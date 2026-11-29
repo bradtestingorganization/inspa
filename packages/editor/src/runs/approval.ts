@@ -1,0 +1,82 @@
+/**
+ * RN-5 the approval card's words (#610, master doc › Canvas screens › E11 Runs): a run over the designer's ask-first
+ * rules (#142; with Visual only on, a change to behaviour, #239) does not land. Its step is held, and the card asks:
+ * "Step 3 changes behaviour · Sort overdue invoices first, in useInvoices.ts. · Visual only is on. · Allow step 3 ·
+ * See the change · Skip it". No git words (Decisions 29 Nov): the held step's ref is never shown.
+ */
+
+/** Why a run waits for approval (protocol AskFirstReasonSchema). */
+export type AskFirstReason = "files" | "dependency" | "locked" | "behaviour";
+
+/** What a held run carries to its card: the edit's `done.needsApproval` (protocol NeedsApprovalSchema), without the ref. */
+export interface Approval {
+  kind: "approval";
+  /** The held run's id, for `/api/runs/approve` and `/api/runs/reject`. */
+  id: string;
+  reasons: AskFirstReason[];
+  maxFiles?: number;
+  step?: number;
+  summary?: string;
+  files?: string[];
+  dependencies?: string[];
+  locked?: string[];
+}
+
+/** The step the card names: "Step 3", or "This step" when the run has no plan. */
+function stepName(a: Approval, lower = false): string {
+  if (a.step) return `${lower ? "step" : "Step"} ${a.step}`;
+  return lower ? "this step" : "This step";
+}
+
+/** The card's title, from the reason that matters most: behaviour, a locked element, a new package, many files. */
+export function approvalTitle(a: Approval): string {
+  const s = stepName(a);
+  if (a.reasons.includes("behaviour")) return `${s} changes behaviour`;
+  if (a.reasons.includes("locked")) return `${s} changes a locked element`;
+  if (a.reasons.includes("dependency")) {
+    const d = a.dependencies ?? [];
+    return d.length === 1 ? `${s} adds ${d[0]}` : `${s} adds new packages`;
+  }
+  const n = a.files?.length;
+  return n ? `${s} changes ${n} files` : `${s} changes more files than you allow`;
+}
+
+/** The held change in a sentence: the first paragraph of the summary, which is the agent's own words. */
+export function approvalSummary(a: Approval): string | null {
+  const first = a.summary?.split(/\n\s*\n/)[0]?.trim();
+  return first ? first : null;
+}
+
+/** The rule that held it, one line. */
+export function approvalRule(a: Approval): string {
+  if (a.reasons.includes("behaviour")) return "Visual only is on.";
+  if (a.reasons.includes("locked")) return "Locked elements ask first.";
+  if (a.reasons.includes("dependency")) return "New packages ask first.";
+  return typeof a.maxFiles === "number" ? `More than ${a.maxFiles} files ask first.` : "Your rules ask first.";
+}
+
+/** The primary button: "Allow step 3", or "Allow it". */
+export function allowLabel(a: Approval): string {
+  return a.step ? `Allow step ${a.step}` : "Allow it";
+}
+
+const REASONS: readonly AskFirstReason[] = ["files", "dependency", "locked", "behaviour"];
+const strings = (v: unknown): string[] | undefined => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && !!x) : undefined);
+
+/** A `done.needsApproval` from the wire as the card's approval, or null when it isn't one. */
+export function parseApproval(v: unknown): Approval | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  if (typeof o.id !== "string" || !o.id) return null;
+  const reasons = (strings(o.reasons) ?? []).filter((r): r is AskFirstReason => (REASONS as readonly string[]).includes(r));
+  if (!reasons.length) return null;
+  const a: Approval = { kind: "approval", id: o.id, reasons };
+  if (typeof o.maxFiles === "number") a.maxFiles = o.maxFiles;
+  if (typeof o.step === "number" && Number.isInteger(o.step) && o.step > 0) a.step = o.step;
+  if (typeof o.summary === "string" && o.summary.trim()) a.summary = o.summary;
+  for (const k of ["files", "dependencies", "locked"] as const) {
+    const list = strings(o[k]);
+    if (list?.length) a[k] = list;
+  }
+  return a;
+}

@@ -10,10 +10,11 @@
  *
  * What today's stream carries: the thread id, progress lines (the card's activity), `done` (landed) and `error`
  * (failed, or stopped when `reason` is `cancelled`), and on `done` the check pass and on-system score when the server
- * ran it (`check`, #444; RN-11, RN-12). Approvals, questions, clashes, steps and cost come with the engine's run events
- * (#443, #556); until then a card shows none of them rather than made-up data.
+ * ran it (`check`, #444; RN-11, RN-12), or `needsApproval` when the house rules held the step (RN-5, #142): the card
+ * then needs you, and Allow or Skip it goes to `/api/runs/approve` or `/api/runs/reject`. Questions, clashes, steps and
+ * cost come with the engine's run events (#443, #556); until then a card shows none of them rather than made-up data.
  */
-import { createRunsStore, SOLO, type Run, type RunsCommands, type RunsHost, type RunsStore, type SessionStore } from "@inspa/editor";
+import { createRunsStore, parseApproval, SOLO, type Approval, type Run, type RunsCommands, type RunsHost, type RunsStore, type SessionStore } from "@inspa/editor";
 import { StepCheckSchema } from "@inspa/protocol";
 import { useEffect, useMemo, useState } from "react";
 import type { EditRequest, EditStreamEvent, InspaApi } from "../api.js";
@@ -31,6 +32,42 @@ interface Pending {
   selection: EditRequest["selection"];
 }
 
+/** The held-run calls (RN-5): `/api/runs/approve` and `/api/runs/reject` (protocol `runs.approve`, `runs.reject`). */
+export interface HeldRunsApi {
+  approve(id: string): Promise<void>;
+  reject(id: string): Promise<void>;
+}
+
+/** A refused held-run call: the server's words and its `reason` (`busy`, `conflict`, `not-found`). */
+class HeldRunError extends Error {
+  constructor(
+    message: string,
+    readonly reason?: string,
+  ) {
+    super(message);
+  }
+}
+
+/** The held-run calls over `fetch`, same origin as the rest of the editor's API. */
+export function fetchHeldRuns(base = "", fetchImpl: typeof fetch = (...a) => fetch(...a)): HeldRunsApi {
+  const post = async (path: string, id: string) => {
+    const res = await fetchImpl(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id }) });
+    if (res.ok) return;
+    const body = (await res.json().catch(() => ({}))) as { error?: unknown; reason?: unknown };
+    throw new HeldRunError(typeof body.error === "string" ? body.error : `${res.status}`, typeof body.reason === "string" ? body.reason : undefined);
+  };
+  return { approve: (id) => post("/api/runs/approve", id), reject: (id) => post("/api/runs/reject", id) };
+}
+
+/** A refused Allow or Skip in the card's words; no git words. */
+function heldErrorText(err: unknown): string {
+  const reason = (err as { reason?: string }).reason;
+  if (reason === "busy") return "Another run is going. Try again when it lands.";
+  if (reason === "conflict") return "Its files changed since. Skip it and ask again.";
+  if (reason === "not-found") return "This step is no longer held.";
+  return (err as Error).message || "That didn't go through.";
+}
+
 export interface RunsController extends RunsHost {
   /** Queue a prompt as a new run; it starts when nothing else is running and the queue isn't paused. */
   send(detail: PromptDetail): string;
@@ -46,7 +83,12 @@ function activityOf(e: EditStreamEvent): string | null {
   return null;
 }
 
-export function createRunsController(api: InspaApi, session: SessionStore, store: RunsStore = createRunsStore()): RunsController {
+export function createRunsController(
+  api: InspaApi,
+  session: SessionStore,
+  store: RunsStore = createRunsStore(),
+  held: HeldRunsApi = fetchHeldRuns(),
+): RunsController {
   const pending = new Map<string, Pending>();
   let current: string | null = null;
   let disposed = false;
@@ -68,6 +110,7 @@ export function createRunsController(api: InspaApi, session: SessionStore, store
     patch(run.id, { state: "running", error: undefined, activity: undefined, check: undefined, at: Date.now(), endedAt: undefined });
     const agent = session.getState().facts.agent ?? undefined;
     if (agent) patch(run.id, { agent });
+    let approval = null as Approval | null;
     try {
       await api.edit(
         { prompt: run.prompt, selection: p.selection },
@@ -80,12 +123,22 @@ export function createRunsController(api: InspaApi, session: SessionStore, store
             if (e.type === "done") {
               const check = StepCheckSchema.safeParse((e as { check?: unknown }).check);
               if (check.success) patch(run.id, { check: check.data });
+              approval = parseApproval((e as { needsApproval?: unknown }).needsApproval);
+              // The held record names no files or summary today; the `done` it rides on does (what would change).
+              if (approval && !approval.files && e.files?.length) approval.files = e.files.filter((f) => typeof f === "string");
+              if (approval && !approval.summary && typeof e.summary === "string" && e.summary.trim()) approval.summary = e.summary;
             }
           },
         },
       );
-      patch(run.id, { state: "landed", endedAt: Date.now(), activity: undefined });
-      store.getState().say(`${run.prompt} landed`);
+      if (approval) {
+        // RN-5: held by the house rules; the files are as they were until it is allowed. The queue goes on meanwhile.
+        patch(run.id, { needs: approval, needsError: undefined, activity: undefined });
+        store.getState().say(`${run.prompt} needs you`);
+      } else {
+        patch(run.id, { state: "landed", endedAt: Date.now(), activity: undefined });
+        store.getState().say(`${run.prompt} landed`);
+      }
     } catch (err) {
       const reason = (err as { reason?: string }).reason;
       if (reason === "cancelled" || stopping.has(run.id)) {
@@ -135,6 +188,31 @@ export function createRunsController(api: InspaApi, session: SessionStore, store
     },
     resume: requeue,
     retry: requeue,
+    approve: (id) => {
+      const r = store.getState().runs.find((x) => x.id === id);
+      if (!r?.needs) return;
+      const prompt = r.prompt;
+      held.approve(r.needs.id).then(
+        () => {
+          patch(id, { state: "landed", needs: undefined, needsError: undefined, endedAt: Date.now() });
+          store.getState().say(`${prompt} landed`);
+        },
+        (err) => patch(id, { needsError: heldErrorText(err) }),
+      );
+    },
+    skip: (id) => {
+      const r = store.getState().runs.find((x) => x.id === id);
+      if (!r?.needs) return;
+      const prompt = r.prompt;
+      held.reject(r.needs.id).then(
+        () => {
+          store.getState().remove(id);
+          pending.delete(id);
+          store.getState().say(`${prompt} skipped`);
+        },
+        (err) => patch(id, { needsError: heldErrorText(err) }),
+      );
+    },
     // No `undo` yet: `/api/undo` takes back the session's last change, not this run's, so a landed card's Undo is
     // drawn disabled until RN-10's "Undo the step" can name the step (#610, part 2).
   };

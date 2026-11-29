@@ -15,6 +15,7 @@ import "./runs.css";
 import { useSession, useView } from "../stores.js";
 import { pillCounts, pillParts, pillShown, runCost, runGroups, runMeta, SOLO, STATE_WORD, type Run, type RunsCommands, type RunsStore } from "./store.js";
 import { checkRows, checkWord, scoreMiss, scoreText } from "./check.js";
+import { allowLabel, approvalRule, approvalSummary, approvalTitle } from "./approval.js";
 import { useRunsKeys } from "./useRunsKeys.js";
 
 export interface RunsHost {
@@ -238,7 +239,74 @@ function Mark({ run }: { run: Run }) {
 
 const DRAG_TYPE = "application/x-inspa-run";
 
+/**
+ * RN-5 the approval card: "Step 3 changes behaviour", the held change in a sentence, the rule that held it, and Allow
+ * step 3 · See the change · Skip it. The Behaviour change flag rides with it (CM-9 moved onto the run card, E10).
+ */
+export function ApprovalCard({ run, commands, you }: { run: Run; commands: RunsCommands; you: string | null }) {
+  const a = run.needs!;
+  const [shown, setShown] = useState(false);
+  const summary = approvalSummary(a);
+  const meta = runMeta(run, you);
+  return (
+    <div className="v-card v-card--need ed-approval" data-testid="run-approval" data-run={run.id} role="group" aria-label={approvalTitle(a)}>
+      <div className="t">
+        <span className="v-ic v-ic--need" aria-hidden="true">
+          !
+        </span>
+        <span className="ed-approval-title">{approvalTitle(a)}</span>
+        {a.reasons.includes("behaviour") && (
+          <span className="tag" data-testid="run-behaviour-flag">
+            Behaviour change
+          </span>
+        )}
+      </div>
+      <div className="ed-approval-prompt" title={run.prompt}>
+        {run.prompt}
+        {meta && <span className="ed-approval-meta"> · {meta}</span>}
+      </div>
+      {summary && <div>{summary}</div>}
+      <div>{approvalRule(a)}</div>
+      {shown && (
+        <ul className="ed-approval-files" data-testid="run-approval-files" aria-label="What would change">
+          {(a.files?.length ? a.files : ["No file list was sent"]).map((f) => (
+            <li key={f} className="e">
+              {f}
+            </li>
+          ))}
+          {a.dependencies?.map((d) => (
+            <li key={`dep:${d}`} className="e">
+              Adds {d}
+            </li>
+          ))}
+        </ul>
+      )}
+      {run.needsError && (
+        <div className="e ed-run-error" role="alert" data-testid="run-approval-error">
+          {run.needsError}
+        </div>
+      )}
+      <div className="a ed-approval-acts">
+        <button type="button" className="v-act v-act--primary" data-testid="run-allow" disabled={!commands.approve} onClick={() => commands.approve?.(run.id)}>
+          {allowLabel(a)}
+        </button>
+        <button type="button" className="v-act" data-testid="run-see-change" aria-expanded={shown} onClick={() => setShown(!shown)}>
+          {shown ? "Hide the change" : "See the change"}
+        </button>
+        <button type="button" className="v-act" data-testid="run-skip" disabled={!commands.skip} onClick={() => commands.skip?.(run.id)}>
+          Skip it
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function RunCard({ run, host, you }: { run: Run; host: RunsHost; you: string | null }) {
+  if (run.needs?.kind === "approval") return <ApprovalCard run={run} commands={host.commands} you={you} />;
+  return <PlainRunCard run={run} host={host} you={you} />;
+}
+
+function PlainRunCard({ run, host, you }: { run: Run; host: RunsHost; you: string | null }) {
   const { store, commands } = host;
   const [errorShown, setErrorShown] = useState(false);
   const queued = run.state === "queued";

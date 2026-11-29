@@ -37,3 +37,10 @@
 .ed-run-error { font-family: var(--mono); color: var(--danger); }
 .ed-run-checks { align-self: flex-start; }
 .ed-run-steps { margin: 0; padding: 0; list-style: none; }
+/* RN-5 the approval card, in the tray under Needs you (kit .v-card--need). */
+.ed-approval .t { flex-wrap: wrap; }
+.ed-approval-title { flex: 1; min-width: 0; }
+.ed-approval-prompt { overflow: hidden; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; }
+.ed-approval-meta { color: var(--muted); }
+.ed-approval-files { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.ed-approval-acts { display: flex; flex-wrap: wrap; gap: 6px; }
