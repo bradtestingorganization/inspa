@@ -627,7 +627,7 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
   // app frame while one gesture runs, in turn a hover across the live app, a drag of the screen by its title (there
   // and back) and a pan and zoom of the camera. Each sample is the longest task of one gesture (0: none over 50 ms), and
   // a round's value is the longest of them, not a p95: SY-6 and E03 say no task, so two slow gestures must show.
-  // Not enforced until main's perf runs give it a baseline.
+  // Enforced since #416's part 6 (0 in all 39 perf jobs of its baseline; perf-budgets.json has the numbers).
   await test.step("long tasks during hover, drag and camera", async () => {
     // The hover must reach a live app (the overlay's hover), not a picture of one.
     await expect(page.locator("iframe.ip-screen-frame")).toHaveCount(1, { timeout: 30_000 });
@@ -878,7 +878,8 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
   // fresh tab each time (its own context: a cold cache, as opening the project is). From the tab's navigation start to
   // the animation frame after the first live frame's app has loaded; the median of a few opens, like `devToCanvas`.
   // Each open also checks "a skeleton appears at 300 ms if it hasn't": a live frame with no snapshot that took well
-  // over 300 ms to load showed its skeleton first. Not enforced until main's perf runs give it a baseline.
+  // over 300 ms to load showed its skeleton first. Enforced since #416's part 6 (361 to 1200 ms in all 39 perf jobs of
+  // its baseline, fail line 1800; perf-budgets.json has the numbers).
   await test.step("first frame after opening Ledgerly (new editor)", async () => {
     await metric(
       "firstFrame",
