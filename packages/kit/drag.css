@@ -17,6 +17,9 @@
  *                       Mount it once, fixed at left/top 0, and write `transform: translate(x, y)` every pointermove or
  *                       animation frame: it never transitions its position, so it never lags the pointer.
  *                       pointer-events: none, so hit-testing sees what is under it. Fades in over 80 ms on mount.
+ *                       E02's layers 0 to 10 are z-index 0 to 10 here (the kit has no z scale): mount the ghost last,
+ *                       in the same stacking context as the chrome, sheets and toasts. If a sheet uses the browser's
+ *                       top layer (showModal, popover), show the ghost as a popover="manual" opened after it.
  *   .v-dropin           FR-9: the dashed placement area inside an empty draft frame. The editor passes the line
  *                       ("Drag components here, or describe it"; Simple wording follows the file, SY-3). The dash is
  *                       one device pixel at every zoom (--v-px, from --k-zoom like connectors.css). It sits on the
