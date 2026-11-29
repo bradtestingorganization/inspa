@@ -500,6 +500,9 @@ describe("@inspa/kit v2 runs (#460)", () => {
     const mono = rule(".v-metric .m");
     expect(px(decl(mono, "font"))).toMatch(/ 11px \/ 17px "IBM Plex Mono"/);
     expect(decl(mono, "font-variant-numeric")).toBe("tabular-nums");
+    // Each metric is one line, so the options line up even when each sits under its own frame.
+    expect(decl(mono, "white-space")).toBe("nowrap");
+    expect(decl(mono, "text-overflow")).toBe("ellipsis");
     expect(decl(rule(".v-metric .no"), "color")).toBe("var(--danger)");
     each((name, theme) => {
       for (const tok of ["--ink", "--ink-2", "--danger"]) expect(on(theme, tok, "--raised"), `${tok} ${name}`).toBeGreaterThanOrEqual(4.5);

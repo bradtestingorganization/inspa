@@ -488,7 +488,14 @@
   font: var(--fw-regular) var(--fs-small) / 17px var(--sans);
 }
 .v-metric b { overflow: hidden; color: var(--ink); font-size: var(--fs-ui); font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; }
-.v-metric .m { font: var(--fw-regular) var(--fs-label) / 17px var(--mono); font-variant-numeric: tabular-nums; }
+/* One line each, so the three options' metrics line up even when each sits under its own frame. */
+.v-metric .m {
+  overflow: hidden;
+  font: var(--fw-regular) var(--fs-label) / 17px var(--mono);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .v-metric .no { color: var(--danger); }
 
 /* Reduced motion keeps the meaning: the tray crossfades in place (no scale; the tokens are 0 here, so 80 ms is
