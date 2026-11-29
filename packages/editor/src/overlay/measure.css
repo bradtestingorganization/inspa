@@ -1,0 +1,10 @@
+/* OV-5 Measure (Measure.tsx): the kit draws the lines (.k-guide, pink, one px) and the labels (.k-measure); this only
+   places them in the overlay layer (screen space), each label centred on its line. */
+.ed-measure { position: absolute; inset: 0; pointer-events: none; }
+.ed-measure > * { position: absolute; }
+.ed-measure .k-guide--h { translate: 0 calc(-0.5 * var(--k-px)); }
+.ed-measure .k-guide--v { translate: calc(-0.5 * var(--k-px)) 0; }
+.ed-measure-label { transform: translate(-50%, -50%); z-index: 1; }
+/* ⌥ hands the frames' apps the pointer for FR-1's ⌥-scroll (frame-parts.css): while Measure is on, they stay shielded
+   so hover keeps working. The first ⌥-wheel ends Measure (useMeasureKeys) and the scroll reaches the app again. */
+:root[data-ed-alt][data-ed-measure] .ed-fr .ed-app { pointer-events: none; }

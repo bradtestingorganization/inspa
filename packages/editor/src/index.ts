@@ -219,4 +219,4 @@ export {
   type Point,
   type Rect,
 } from "./overlay/drawModel.js";
-export type { OverlayCommands, OverlayFeed, OverlayTarget } from "./overlay/commands.js";
+export type { OverlayCommands, OverlayFeed, OverlayRect, OverlayRedline, OverlayTarget } from "./overlay/commands.js";
