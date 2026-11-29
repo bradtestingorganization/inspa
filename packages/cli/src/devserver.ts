@@ -2,6 +2,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { npmDevServer, type DevServerStarter } from "@inspa/core";
+import { kitEnv } from "./kit-dir.js";
 import { recordGroup } from "./launcher/owned.js";
 
 const VITE_CONFIGS = ["ts", "mts", "cts", "js", "mjs", "cjs"].map((ext) => `vite.config.${ext}`);
@@ -132,7 +133,8 @@ export function spawnDevServer(opts: SpawnOptions): Promise<DevServer> {
     detached: !isWindows,
     shell: isWindows,
     windowsHide: true,
-    env: { ...process.env, FORCE_COLOR: "0" },
+    // INSPA_KIT_DIR (#713): where inspa's wireframe kit is, for drafts that import it (./kit-dir.ts).
+    env: { ...process.env, ...kitEnv(), FORCE_COLOR: "0" },
   });
   recordGroup(child, after, "dev server");
 
@@ -187,9 +189,7 @@ export function spawnDevServer(opts: SpawnOptions): Promise<DevServer> {
     child.stdout!.on("data", onData);
     child.stderr!.on("data", onData);
     child.once("error", (e) => finish(new Error(`Could not start \`npm run ${script}\`: ${e.message}`)));
-    child.once("exit", (code) =>
-      finish(new Error(`\`npm run ${script}\` exited (code ${code}) before printing a "Local:" URL.\n${output.trim()}`)),
-    );
+    child.once("exit", (code) => finish(new Error(`\`npm run ${script}\` exited (code ${code}) before printing a "Local:" URL.\n${output.trim()}`)));
     const timer = setTimeout(
       () => finish(new Error(`Timed out after ${timeoutMs / 1000}s waiting for \`npm run ${script}\` to print a "Local:" URL.`)),
       timeoutMs,

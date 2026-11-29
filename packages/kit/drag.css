@@ -1,0 +1,159 @@
+/*
+ * inspa drag from the Library (#725): what is drawn between the Library panel and the frame while a component or an
+ * asset is dragged in. From the master doc › Designer panel › P0-7 (blank-canvas draft); Canvas screens › E08 PN-5
+ * ("Drag onto a frame or an empty draft"), PN-7 ("Drag onto an image: swaps its source. Onto a container: inserts an
+ * img"); E04 FR-9 ("An empty draft has a dashed area: Drag components here, or describe it"); E02 "What sits on top of
+ * what" (layer 10: tooltips and the drag ghost); POL-Motion "Drag to reorder" (sh-2, follows the pointer with no lag);
+ * POL-Feel "Cursors mean something". The drag itself, hit-testing and the code it writes are the editor's and the
+ * engine's; this sheet is only the look.
+ *
+ * Load order: @inspa/kit/tokens.css (and tokens-dark.css for .e-dark), canvas.css and overlay.css (for .k-selchip and
+ * .k-insert), rail.css (the .v-libc cards), then this file.
+ *
+ * Classes:
+ *   .v-dragghost        the drag ghost, layer 10 (z-index: 10, E02's top layer, with tooltips: above chrome, sheets
+ *                       and toasts). A compact copy of the card on --float and sh-2: .pv the component preview (or an
+ *                       <img> asset thumbnail inside .pv), b the name, .c a count badge when several items are dragged.
+ *                       Mount it once, fixed at left/top 0, and write `transform: translate(x, y)` every pointermove or
+ *                       animation frame: it never transitions its position, so it never lags the pointer.
+ *                       pointer-events: none, so hit-testing sees what is under it. Fades in over 80 ms on mount.
+ *                       E02's layers 0 to 10 are z-index 0 to 10 here (the kit has no z scale): mount the ghost last,
+ *                       in the same stacking context as the chrome, sheets and toasts. If a sheet uses the browser's
+ *                       top layer (showModal, popover), show the ghost as a popover="manual" opened after it.
+ *   .v-dropin           FR-9: the dashed placement area inside an empty draft frame. The editor passes the line
+ *                       ("Drag components here, or describe it"; Simple wording follows the file, SY-3). The dash is
+ *                       one device pixel at every zoom (--v-px, from --k-zoom like connectors.css). It sits on the
+ *                       frame's own ground (app white, whatever the editor's theme), so its line and text are mixed
+ *                       from the frame's text colour (currentColor), not from the editor's tokens.
+ *   .k-droptarget       a container on a frame that will take the dragged component: a one-device-pixel --sel outline
+ *                       at the container's box (--k-px). Put a .k-selchip with its name on it, and overlay.css's
+ *                       .k-insert line where the component will land.
+ *   .k-droptarget--swap an image an asset will replace: the outline plus a --sel-soft wash; its .k-selchip says
+ *                       "Replace image".
+ *
+ * Attributes the editor sets:
+ *   [data-libdrag]          on the editor's root (<html> or the shell) for the whole drag: cursor grabbing everywhere.
+ *   [data-libdrag="copy"]   the pointer is over a valid target (an empty draft, a container, an image for an asset):
+ *                           cursor copy.
+ *   [data-libdrag="none"]   over chrome, empty canvas or a locked element (OV-11): cursor not-allowed.
+ *   .v-dragghost[data-drop="none"]  the same "no drop here" on the ghost: it dims to 60% at once.
+ *   .v-dropin[data-over]    a component is over the empty draft: the area takes --sel and its fill.
+ *   .v-dragghost[data-phase="drop"]    released on a target: write no new transform; it fades out where it is, into
+ *                           the insertion point (opacity only, 140 ms). Remove it on transitionend.
+ *   .v-dragghost[data-phase="cancel"]  a refused drop (Esc, or released where it can't go): write the source card's
+ *                           position as its transform; it snaps back to the card (140 ms --ease-out) and fades.
+ *                           Remove it on transitionend.
+ *   .v-dragghost[data-phase="out"]     any other end (the drag left the window): fades out in 60 ms.
+ *   Under prefers-reduced-motion: reduce nothing here animates: the ghost appears and goes at once, so remove it
+ *   straight away on drop or cancel (no transitionend fires).
+ *
+ * Nothing on the canvas animates while dragging except the ghost (its transform, by script) and the .k-insert line
+ * moving between slots (the editor places it; it has no transition). Only opacity (and the cancel's transform) move,
+ * inside prefers-reduced-motion: no-preference. Colours and shadows come only from the inspa tokens.
+ */
+
+/* The drag ghost, layer 10 */
+.v-dragghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 10;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: 200px;
+  padding: 4px 10px 4px 4px;
+  border-radius: var(--r-3);
+  background: var(--float);
+  box-shadow: var(--sh-2);
+  color: var(--ink);
+  font: var(--fw-medium) 11.5px / var(--lh-label) var(--sans);
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: none;
+  will-change: transform;
+}
+.v-dragghost .pv {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 28px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--white);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.v-dragghost .pv > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.v-dragghost b { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: var(--fw-medium); }
+.v-dragghost .c {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border-radius: 9px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font: var(--fw-medium) 10.5px / 1 var(--mono);
+}
+.v-dragghost[data-drop="none"] { opacity: 0.6; }
+.v-dragghost:is([data-phase="drop"], [data-phase="cancel"], [data-phase="out"]) { opacity: 0; }
+
+/* FR-9: the empty draft's drop area */
+.v-dropin {
+  --v-px: calc(1px / var(--k-zoom, 1));
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 120px;
+  padding: 16px;
+  border: var(--v-px) dashed color-mix(in srgb, currentColor 30%, transparent);
+  border-radius: var(--r-3);
+  color: color-mix(in srgb, currentColor 62%, transparent);
+  font: 13px / 18px var(--sans);
+  text-align: center;
+}
+.v-dropin[data-over] { border-color: var(--sel); background: var(--sel-soft); }
+
+/* Drop targets on a frame */
+.k-droptarget {
+  --k-px: calc(1px / var(--k-zoom, 1));
+  --k-color: var(--sel);
+  position: absolute;
+  box-sizing: border-box;
+  border: var(--k-px) solid var(--k-color);
+  pointer-events: none;
+}
+.k-droptarget--swap { background: var(--sel-soft); }
+
+/* Cursors (POL-Feel): grab on a card, grabbing for the drag, copy over a target, not-allowed where it can't go */
+.v-assets > :is(button, a, [draggable="true"]) { cursor: grab; }
+[data-libdrag],
+[data-libdrag] * { cursor: grabbing !important; }
+[data-libdrag="copy"],
+[data-libdrag="copy"] * { cursor: copy !important; }
+[data-libdrag="none"],
+[data-libdrag="none"] * { cursor: not-allowed !important; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .v-dragghost:not([data-phase]) { animation: v-dragghost-in var(--dur-1) linear; }
+  .v-dragghost[data-phase="out"] { transition: opacity 60ms linear; }
+  .v-dragghost[data-phase="drop"] { transition: opacity var(--dur-2) var(--ease-exit); }
+  .v-dragghost[data-phase="cancel"] { transition: transform var(--dur-2) var(--ease-out), opacity var(--dur-2) var(--ease-exit); }
+}
+
+@keyframes v-dragghost-in {
+  from { opacity: 0; }
+}

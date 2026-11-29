@@ -33,7 +33,7 @@ import { outsideScope, type VariantDirection } from "./plan.js";
 import { type CombinePick, combineInstruction } from "./variants-combine.js";
 import { assertSourceAtCommit } from "./source-resolve.js";
 import type { KeepRejectedOptionsResult } from "./draft-options.js";
-import { keepRejectedVariants } from "./variants-keep.js";
+import { keepRejectedVariants, type KeepInput } from "./variants-keep.js";
 
 export interface Variant {
   /** Stable id, e.g. `blue-header-a`. */
@@ -658,7 +658,17 @@ export interface ContinueOptions {
    * drafts' rule (`keepRejectedOptions`). Best effort: the pick has already happened, so a failure is
    * handed to `done`, never thrown.
    */
-  keepRejected?: { name: string; why?: string; done?: (kept: KeepRejectedOptionsResult | undefined, error?: unknown) => void };
+  keepRejected?: {
+    name: string;
+    why?: string;
+    /** What the pick was judged on (E15 › RN-13), kept in the pick's record (#686). */
+    criteria?: string[];
+    /** The votes cast, by option letter, each with an optional reason (E15 › RN-13 "A vote"). */
+    votes?: KeepInput["votes"];
+    /** Why each losing option lost, by option letter. */
+    rejected?: Record<string, string>;
+    done?: (kept: KeepRejectedOptionsResult | undefined, error?: unknown) => void;
+  };
 }
 
 /** `Option B (Bold)`. */
@@ -683,16 +693,22 @@ export async function continueWithVariant(opts: ContinueOptions): Promise<Checkp
     throw e;
   });
   if (opts.keepRejected) {
-    const { name, why, done } = opts.keepRejected;
+    const { name, why, criteria, votes, rejected, done } = opts.keepRejected;
     let kept: KeepRejectedOptionsResult | undefined;
     let error: unknown;
     try {
-      // The losers go on the session's explore ref, never into the working tree or this step (#258).
+      // The losers go on the session's explore ref, never into the working tree or this step (#258). The pick's
+      // record carries the decision (#686): the criteria, the votes, when, and the step it made (`cp`'s, now `cur`).
       kept = await keepRejectedVariants(session.root, variant, opts.variants, {
         session: session.id,
         name,
         prompt: opts.prompt,
         ...(why ? { why } : {}),
+        ...(criteria?.length ? { criteria } : {}),
+        ...(votes?.length ? { votes } : {}),
+        ...(rejected && Object.keys(rejected).length ? { rejected } : {}),
+        at: new Date().toISOString(),
+        step: session.cur,
       });
     } catch (e) {
       error = e;
