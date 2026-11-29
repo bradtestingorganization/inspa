@@ -233,7 +233,10 @@ describe("the wireframe kit in blank drafts (#639, master doc › Decisions › 
     expect(() => parseBlankPlacements({ placements: [wf("WFBox", 0)] }, own)).toThrow(/Placement 1 is not a component in this project's library/);
 
     mkdirSync(path.join(root, "src/components"), { recursive: true });
-    writeFileSync(path.join(root, "src/components/Button.tsx"), "export function Button(props: { children?: string }) {\n  return <button>{props.children}</button>;\n}\n");
+    writeFileSync(
+      path.join(root, "src/components/Button.tsx"),
+      "export function Button(props: { children?: string }) {\n  return <button>{props.children}</button>;\n}\n",
+    );
     expect(blankDraftLibrary(root).map((c) => c.name)).toEqual(["Button"]);
     expect(wireframeKitOptIn(root)).toBe(false);
     writeFileSync(path.join(root, "inspa.config.json"), JSON.stringify({ wireframeKit: true }));
