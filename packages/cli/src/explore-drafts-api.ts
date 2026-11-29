@@ -6,6 +6,8 @@
  *   GET    /api/explore-drafts                       → { drafts: ExploreDraftRecord[] }
  *   POST   /api/explore-drafts { intent, files, ... } → { ok, draft }
  *   GET    /api/explore-drafts/<id>                  → { draft, files: { "A.tsx": "..." } }
+ *   GET    /api/explore-drafts/<id>/render           → { ok, draft, fidelity, takes, files, folder, changed, check }
+ *                                                      (copies it out to `.inspa/explore/<session>--<id>/`, #721)
  *   DELETE /api/explore-drafts/<id>                  → { ok, id }
  *   POST   /api/explore-drafts/<id>/restore          → { ok, draft }   (undoes a delete)
  *   POST   /api/explore-drafts/<id>/pick { losers, why?, reasons?, name? }
@@ -25,10 +27,14 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   createExploreDraft,
   deleteExploreDraft,
+  checkExploreDraft,
+  type ExploreCheck,
+  type ExploreCopy,
   ExploreDraftError,
   isDraftName,
   listExploreDrafts,
   makeExploreDraftReal,
+  materializeExploreDraft,
   pickExploreDraft,
   type ExplorePickInput,
   readExploreDraft,
@@ -181,6 +187,26 @@ async function body(req: IncomingMessage): Promise<unknown> {
   }
 }
 
+/**
+ * The reply of `GET /api/explore-drafts/<id>/render` (FR-19, FR-18): the draft's record with its fidelity (lo-fi by
+ * default, so the kit's wireframe layer can draw it), its takes, and the git-ignored folder its files were copied
+ * to (`.inspa/explore/<session>--<id>/`), which the drafts harness renders from. `changed` is true when the draft
+ * moved on since the last render. `check` is the check pass on it (RN-11): off-token values are proposals in a draft,
+ * never errors, so the reply is 200 whatever it found.
+ */
+export function renderReply(copy: ExploreCopy, check: ExploreCheck) {
+  return {
+    ok: true as const,
+    draft: copy.record,
+    fidelity: copy.record.fidelity,
+    takes: copy.takes,
+    files: copy.files,
+    folder: copy.dir,
+    changed: copy.refreshed,
+    check: { offToken: check.offToken, proposals: check.proposals },
+  };
+}
+
 const NO_SESSION = new ExploreDraftError("no-history", "Explore drafts need a design open on this project");
 
 export function createExploreDraftsApi(opts: EditApiOptions) {
@@ -197,7 +223,7 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
     const rest = path.slice(EXPLORE_DRAFTS_PATH.length).replace(/^\//, "");
     const [id, action, ...extra] = rest ? rest.split("/") : [];
     const method = req.method ?? "GET";
-    if (extra.length || (action !== undefined && action !== "restore" && action !== "make-real" && action !== "pick"))
+    if (extra.length || (action !== undefined && action !== "restore" && action !== "make-real" && action !== "pick" && action !== "render"))
       return sendJson(res, 404, { ok: false, error: "There is no such explore draft action", reason: "not-found" });
 
     if (id === undefined) {
@@ -221,6 +247,14 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
       return sendJson(res, 200, { ok: true, id });
     }
 
+    if (action === "render") {
+      if (method !== "GET") return sendJson(res, 405, { ok: false, error: "Use GET", reason: "invalid-request" });
+      const sid = (await session()).id;
+      const copy = await materializeExploreDraft(opts.root, sid, id);
+      const check = copy && (await checkExploreDraft(opts.root, sid, id));
+      if (!copy || !check) return sendJson(res, 404, { ok: false, error: `There is no explore draft "${id}"`, reason: "not-found" });
+      return sendJson(res, 200, renderReply(copy, check));
+    }
     if (method !== "POST") return sendJson(res, 405, { ok: false, error: "Use POST", reason: "invalid-request" });
     if (action === "restore") {
       const draft = await restoreExploreDraft(opts.root, (await session()).id, id);

@@ -11,6 +11,7 @@ import {
   deleteExploreDraft,
   EXPLORE_RECORD_FILE,
   ExploreDraftError,
+  checkExploreDraft,
   exploreCopyDir,
   exploreDraftId,
   exploreRef,
@@ -485,6 +486,22 @@ describe("rendering explore drafts from the ref (#721, FR-19, FR-18)", () => {
     expect(existsSync(`${abs}.tree`)).toBe(false);
     expect(await materializeExploreDraft(root, s.id, made.id)).toBeUndefined();
     expect(clean()).toBe("");
+  });
+
+  it("the check pass reports a draft's off-token values as proposals, with its kit's tokens counted (RN-11)", async () => {
+    write("src/tokens.css", ":root {\n  --space-4: 16px;\n}\n");
+    const onSystem = await createExploreDraft(root, s.id, {
+      name: "Kit",
+      intent: { asked: "make this" },
+      files: { "A.tsx": welcome("Kit"), "A.css": ".a { padding: var(--space-4); }\n", "kit/tokens.css": ":root {\n  --kit-gap: 12px;\n}\n" },
+    });
+    expect(await checkExploreDraft(root, s.id, onSystem.id)).toEqual({ offToken: 0, proposals: [] });
+    const off = await createExploreDraft(root, s.id, { name: "Off", intent: { asked: "make this" }, files: { "A.css": ".a {\n  color: #3a5bff;\n}\n" } });
+    const found = await checkExploreDraft(root, s.id, off.id);
+    expect(found!.offToken).toBe(1);
+    expect(found!.proposals[0]).toMatchObject({ file: "A.css", line: 2, kind: "color", value: "#3a5bff" });
+    expect(await checkExploreDraft(root, s.id, "nope")).toBeUndefined();
+    expect(clean()).toBe("?? src/tokens.css");
   });
 
   it("a stale copy of a draft the ref no longer holds is removed; bad ids and files are refused", async () => {

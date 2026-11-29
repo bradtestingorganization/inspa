@@ -32,6 +32,8 @@ import {
   FIDELITIES,
 } from "@inspa/protocol";
 import { writeFileAtomic } from "./atomic-write.js";
+import { discoverTokens, loadConfig, parseCssTokens } from "./context.js";
+import { checkDiff, type Finding } from "./guardrails/offSystem.js";
 import { DRAFTS_PATH, draftDir, ensureDesignWorkspace, isDraftName } from "./design-workspace.js";
 import { formatIntent, parseIntent, withPick, withTake, type IntentRecord } from "./draft-intent.js";
 import { draftsLocation, syncDraftsToSideBranch } from "./draft-location.js";
@@ -419,6 +421,8 @@ export async function readExploreDraft(root: string, sessionId: string, id: stri
 export const EXPLORE_COPIES_DIR = `${SCRATCH_DIR}/explore`;
 /** The stamp beside each copy (`<session>--<id>.tree`): the ref's tree of that draft when it was copied. */
 const COPY_STAMP = ".tree";
+/** The folder a starter-kit draft carries its kit in (`kit/Button.tsx`, `kit/tokens.css`). */
+const KIT_DIR = "kit";
 
 /** Root-relative folder of an explore draft's rendered copy, `.inspa/explore/<session>--<id>`. Throws on a bad session or id. */
 export function exploreCopyDir(sessionId: string, id: string): string {
@@ -479,6 +483,35 @@ export async function materializeExploreDraft(root: string, sessionId: string, i
   }
   await writeFile(stamp, `${tree}\n`, "utf8");
   return { record: found.record, dir: rel, files, takes, tree, refreshed: true };
+}
+
+/** The check pass on an explore draft (RN-11): what it found. In a draft these are proposals, never errors. */
+export interface ExploreCheck {
+  /** Off-token values (hard-coded colours, px spacing, off-scale sizes), each in a draft-relative `file`. */
+  proposals: Finding[];
+  /** How many off-token values: 0 is a draft built only from the system. */
+  offToken: number;
+}
+
+/**
+ * Run the check pass on an explore draft's take as it is on the ref, every line counted as new, against the
+ * project's tokens plus any the draft carries in its own `kit/` stylesheets (a starter-kit draft brings its kit,
+ * which is its system: the kit's own files are not checked).
+ * Undefined when the session has no explore draft by that id.
+ */
+export async function checkExploreDraft(root: string, sessionId: string, id: string): Promise<ExploreCheck | undefined> {
+  const found = await readExploreDraft(root, sessionId, id);
+  if (!found) return undefined;
+  const after: Record<string, string> = {};
+  const tokens = [...discoverTokens(root, loadConfig(root)).tokens];
+  for (const [file, data] of found.files) {
+    const text = data.toString("utf8");
+    // The kit is the draft's design system, not its take: its tokens count, its own source isn't checked.
+    if (!file.startsWith(`${KIT_DIR}/`)) after[file] = text;
+    else if (file.endsWith(".css")) tokens.push(...parseCssTokens(text).map((t) => ({ ...t, file })));
+  }
+  const proposals = checkDiff({ before: {}, after, tokens });
+  return { proposals, offToken: proposals.length };
 }
 
 /** Remove an explore draft's rendered copy and its stamp. False when there was none. */

@@ -150,6 +150,36 @@ describe('"make this" keeps its result (OV-12, FR-16)', () => {
 describe("explore-draft routes (FR-19)", () => {
   const files = { "A.tsx": "export default function A() {\n  return <div>Plans</div>;\n}\n" };
 
+  it("renders a lo-fi make-this draft from the ref into a git-ignored copy; the starter kit travels with it", async () => {
+    await rm(path.join(dir, "src/components"), { recursive: true });
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", "no library");
+    await write(".gitignore", "node_modules\n");
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", "no ignore");
+    expect(status()).toBe("");
+    const made = await call("POST", "/api/sketch-drafts", { marks: BOXES_AND_ARROWS, name: "plans" });
+    expect(made.body.library).toBe("starter");
+
+    const r = await call("GET", "/api/explore-drafts/plans/render");
+    expect(r.status).toBe(200);
+    const s = session.current()!;
+    expect(r.body).toMatchObject({ ok: true, fidelity: "lo-fi", takes: ["A"], folder: `.inspa/explore/${s.id}--plans`, changed: true });
+    expect(r.body.files).toEqual(expect.arrayContaining(["A.tsx", "kit/Button.tsx", "kit/tokens.css"]));
+    for (const f of r.body.files as string[]) expect(existsSync(path.join(dir, r.body.folder as string, f)), f).toBe(true);
+    // RN-11: the check pass on the fake agent's starter-kit draft finds 0 off-token values.
+    expect(r.body.check).toEqual({ offToken: 0, proposals: [] });
+    for (const words of strings({ error: r.body.error, folder: r.body.folder, takes: r.body.takes })) expect(hasGitWords(words), words).toBe(false);
+    expect(status()).toBe("");
+    expect((await call("GET", "/api/explore-drafts/plans/render")).body.changed).toBe(false);
+
+    expect((await call("DELETE", "/api/explore-drafts/plans")).status).toBe(200);
+    expect(existsSync(path.join(dir, r.body.folder as string))).toBe(false);
+    expect((await call("GET", "/api/explore-drafts/plans/render")).status).toBe(404);
+    expect((await call("POST", "/api/explore-drafts/plans/render")).status).toBe(405);
+    expect(status()).toBe("");
+  });
+
   it("creates, reads, throws away and brings back an explore draft", async () => {
     const made = await call("POST", "/api/explore-drafts", { name: "plans", intent: { asked: "a plan picker" }, files });
     expect(made.status).toBe(200);
