@@ -13,10 +13,10 @@ import type { FrameCommands } from "../frames/commands.js";
 import { isTextField } from "../keys.js";
 import { toast } from "../surfaces/toasts.js";
 import { ARRANGE_MS } from "./arrange.js";
-import { arrangeStep, type FrameMove } from "./arrangeStep.js";
+import { type ArrangeStep, arrangeStep, type FrameMove } from "./arrangeStep.js";
 
 export function useArrange(doc: DocStore, commands: FrameCommands, root: React.RefObject<HTMLElement | null>): (() => void) | undefined {
-  const last = useRef<FrameMove[] | null>(null);
+  const last = useRef<ArrangeStep | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const move = commands.move;
 
@@ -41,13 +41,23 @@ export function useArrange(doc: DocStore, commands: FrameCommands, root: React.R
 
   useEffect(() => () => clearTimeout(timer.current), []);
 
+  /** The arrange is still the canvas's last step: every frame it moved is where it put it (no drag or arrange since). */
+  const pending = useCallback(() => {
+    const step = last.current;
+    if (!step) return false;
+    const at = new Map(doc.getState().frames.map((f) => [f.id, f]));
+    if (step.moves.every((m) => at.get(m.id)?.x === m.x && at.get(m.id)?.y === m.y)) return true;
+    last.current = null;
+    return false;
+  }, [doc]);
+
   const undo = useCallback(() => {
-    const back = last.current;
-    if (!back) return false;
+    if (!pending()) return false;
+    const back = (last.current as ArrangeStep).back;
     last.current = null;
     apply(back);
     return true;
-  }, [apply]);
+  }, [apply, pending]);
 
   const arrange = useCallback(() => {
     const { frames, arrows } = doc.getState();
@@ -56,22 +66,25 @@ export function useArrange(doc: DocStore, commands: FrameCommands, root: React.R
       toast("Already arranged by flow");
       return;
     }
-    last.current = step.back;
+    last.current = step;
     apply(step.moves);
     toast("Arranged by flow", { undo: () => void undo() });
   }, [apply, doc, undo]);
 
-  // ⌘Z takes the arrange back while it is the canvas's last step; otherwise the key is left to whoever owns it.
+  // ⌘Z takes the arrange back while it is the canvas's last step; otherwise the key is left to whoever owns it. It is
+  // taken first (capture) and stopped there, so the same press never also undoes a change to the code (the host's
+  // session undo listens for ⌘Z on the window too).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== "KeyZ" || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.defaultPrevented) return;
-      if (isTextField(e.target) || !last.current) return;
+      if (isTextField(e.target) || !pending()) return;
       e.preventDefault();
+      e.stopImmediatePropagation();
       undo();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [undo]);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [pending, undo]);
 
   return move ? arrange : undefined;
 }

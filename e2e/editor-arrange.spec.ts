@@ -167,5 +167,19 @@ test.describe("reduced motion", () => {
     await page.keyboard.press("ControlOrMeta+z");
     await expect.poll(() => places(page)).toEqual(START);
     await expect.poll(savedPlaces).toEqual(START);
+
+    // A frame moved by hand after an arrange makes it no longer the last step: ⌘Z leaves the arrange alone.
+    await arrangeFromMenu(page);
+    await expect.poll(() => places(page)).toEqual(ARRANGED);
+    await page.keyboard.press("Shift+Digit1");
+    const head = (await page.locator('[data-frame="s3"]').getByTestId("editor-frame-header").boundingBox())!;
+    await page.mouse.move(head.x + 20, head.y + head.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(head.x + 20, head.y + head.height / 2 + 60, { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(async () => (await places(page)).s3).not.toEqual(ARRANGED.s3);
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.waitForTimeout(300);
+    expect((await places(page)).s2).toEqual(ARRANGED.s2);
   });
 });
