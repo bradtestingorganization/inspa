@@ -533,3 +533,110 @@ describe.skipIf(process.platform === "win32")("RunScheduler landing on older git
     expect(calls()).toHaveLength(1);
   });
 });
+
+describe("RunScheduler: a question, and a failed step held back (RN-6, RN-10, #443)", () => {
+  it("a fake run that asks waits on the question past its lease, and goes on once it is answered", async () => {
+    const s = scheduler({ leaseTtlMs: 100, sweepMs: 10 });
+    let answer: string | undefined;
+    const h = s.submit(
+      ask("A", async (ctx) => {
+        answer = await ctx.ask({ questionId: "q1", text: "Every tab, or only All?", quickAnswers: ["Every tab", "Only All"], target: "src/A.tsx:3" });
+        return fakeWork("A")(ctx);
+      }),
+    );
+    await until(() => s.get(h.id)?.state === "waiting", "the run to wait");
+    expect(s.get(h.id)?.question).toEqual({ questionId: "q1", text: "Every tab, or only All?", quickAnswers: ["Every tab", "Only All"], target: "src/A.tsx:3" });
+    // Several lease lifetimes go by: a run waiting on a person keeps its lease and never guesses past the question.
+    await new Promise((r) => setTimeout(r, 400));
+    expect(s.get(h.id)?.state).toBe("waiting");
+    expect(answer).toBeUndefined();
+    expect(onDisk("src/A.tsx")).toBe(component("A"));
+    expect(s.heldLeases().map((l) => l.write)).toEqual([["src/A.tsx"]]);
+
+    expect(s.answer("nope", "q1", "Every tab")).toBe("not-found");
+    expect(s.answer(h.id, "q2", "Every tab")).toBe("not-asked");
+    expect(s.answer(h.id, "q1", "Every tab")).toBe("ok");
+    expect(s.get(h.id)?.question).toBeUndefined();
+    const r = await h.done;
+    expect(answer).toBe("Every tab");
+    expect(r.state).toBe("landed");
+    expect(onSession("src/A.tsx")).toContain('data-inspa-edit="a"');
+    expect(s.answer(h.id, "q1", "again")).toBe("not-asked");
+  });
+
+  it("refuses a question it cannot show, and a second one while it waits", async () => {
+    const s = scheduler();
+    const errors: string[] = [];
+    const h = s.submit(
+      ask("A", async (ctx) => {
+        for (const q of [{ text: "  " }, { questionId: "bad id", text: "Why?" }, { text: "Which?", quickAnswers: ["1", "2", "3", "4", "5", "6", "7"] }])
+          await ctx.ask(q).catch((e: Error) => errors.push(e.message));
+        const first = ctx.ask({ text: "Which one?" });
+        await ctx.ask({ text: "And this?" }).catch((e: Error) => errors.push(e.message));
+        return { summary: await first };
+      }),
+    );
+    await until(() => s.get(h.id)?.state === "waiting", "the run to wait");
+    expect(errors).toHaveLength(4);
+    expect(errors[3]).toMatch(/already waits/);
+    const q = s.get(h.id)!.question!;
+    expect(q.questionId).toMatch(/^q-/);
+    expect(s.answer(h.id, q.questionId, "that one")).toBe("ok");
+    expect((await h.done).state).toBe("landed");
+  });
+
+  it("stopping a waiting run ends its question", async () => {
+    const s = scheduler();
+    let asked: Promise<string> | undefined;
+    const h = s.submit(
+      ask("A", async (ctx) => {
+        asked = ctx.ask({ questionId: "q1", text: "Which one?" });
+        return { summary: await asked };
+      }),
+    );
+    await until(() => s.get(h.id)?.state === "waiting", "the run to wait");
+    expect(s.stop(h.id)).toBe(true);
+    const r = await h.done;
+    expect(r.state).toBe("stopped");
+    expect(r.question).toBeUndefined();
+    await expect(asked).rejects.toThrow(/ended/);
+    expect(s.answer(h.id, "q1", "late")).toBe("not-asked");
+    expect(s.heldLeases()).toEqual([]);
+  });
+
+  it("a failing fake step leaves the session head where it was, with the failure detail and its three choices", async () => {
+    const s = scheduler();
+    const before = { len: session.checkpoints.length, cur: session.cur, sha: git(top, "rev-parse", session.ref) };
+    const h = s.submit(
+      ask("A", async (ctx) => {
+        await fakeWork("A")(ctx);
+        await ctx.commit("step 1");
+        writeFileSync(join(ctx.root, "src/A.tsx"), "export function A( {\n");
+        throw new TypeError("Unexpected token (1:20)");
+      }),
+    );
+    const r = await h.done;
+    expect(r.state).toBe("failed");
+    expect(r.failure).toEqual({
+      step: 2,
+      error: { kind: "TypeError", message: "Unexpected token (1:20)" },
+      triedFix: false,
+      choices: ["fix", "undo-step", "retry-from-last-good"],
+      ref: runRef(h.id),
+    });
+    expect({ len: session.checkpoints.length, cur: session.cur, sha: git(top, "rev-parse", session.ref) }).toEqual(before);
+    // The held step never reached the run's ref either: the ref holds its last good step.
+    expect(git(top, "show", `${r.head}:app/src/A.tsx`)).toContain('data-inspa-edit="a"');
+  });
+
+  it("a run that fails on its first step offers no retry from a last good step", async () => {
+    const s = scheduler();
+    const r = await s.submit(
+      ask("A", async () => {
+        throw new Error("");
+      }),
+    ).done;
+    expect(r.failure).toEqual({ step: 1, error: { message: "The agent's step failed." }, triedFix: false, choices: ["fix", "undo-step"] });
+    expect(session.checkpoints).toHaveLength(1);
+  });
+});
