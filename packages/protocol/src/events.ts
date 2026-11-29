@@ -4,9 +4,9 @@
  * (`GET /api/events`, upgraded), so the editor's session store is fed by events and changed only by commands.
  *
  * ## Events ({@link DaemonEventSchema}), each a `type` and its fields
- * - `run.*`: an agent run (`runId`). Typed loosely here ({@link RunSocketEventSchema}) until the run events of #314
- *   (`RunEventSchema`: `run.created`, `run.state`, `run.progress`, `run.cost`) are on main; the union then takes those
- *   in its place.
+ * - `run.*`: an agent run (`runId`), #314's {@link RunEventSchema} (`./run-events.ts`): `run.created`, `run.state`,
+ *   `run.progress`, `run.cost`, `run.question`, `run.check`. The daemon sends them from the edit stream today (core
+ *   `editRunEvents`), so the editor's run cards fold them with `applyRunEvent`.
  * - `step.added` / `step.moved`: the design session's History. A step was added (the whole step, as `GET /api/session`
  *   sends it), or the files moved to another step (undo, redo, goto, switch) and `files` changed on disk.
  * - `file.changed`: files under the project root changed, by inspa (`inspa`) or by someone else (`outside`: an editor,
@@ -34,6 +34,7 @@
 import { z } from "zod";
 import { PresenceMemberSchema } from "./commands/presence.js";
 import { SessionStepSchema } from "./commands/session.js";
+import { RunEventSchema } from "./run-events.js";
 import { FrameSnapshotUpdatedEventSchema } from "./frame-snapshots.js";
 import { FrameStatusChangedEventSchema, ProjectBuildChangedEventSchema } from "./frame-status.js";
 
@@ -49,17 +50,6 @@ export const EVENT_SOCKET_TOO_SLOW = 4008;
 /** A root-relative file path. */
 const FilePath = z.string().min(1).max(1000);
 const FileList = z.array(FilePath).min(1).max(1000);
-
-// ── run.* ──
-
-/**
- * A run event, until #314's `RunEventSchema` replaces it in {@link DaemonEventSchema}: a `run.<what>` type about one
- * run (`runId`); its other fields are carried as they are.
- */
-export const RunSocketEventSchema = z.looseObject({
-  type: z.string().regex(/^run\.[a-z][a-z-]*$/),
-  runId: z.string().min(1),
-});
 
 // ── step.* ──
 
@@ -126,7 +116,7 @@ export const KnownDaemonEventSchema = z.discriminatedUnion("type", [
 ]);
 
 /** One event the daemon sends on the event socket. */
-export const DaemonEventSchema = z.union([KnownDaemonEventSchema, RunSocketEventSchema]);
+export const DaemonEventSchema = z.union([KnownDaemonEventSchema, RunEventSchema]);
 export type DaemonEvent = z.infer<typeof DaemonEventSchema>;
 export type DaemonEventType = DaemonEvent["type"];
 
