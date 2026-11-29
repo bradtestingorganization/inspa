@@ -16,6 +16,8 @@
     "postinstall": "node scripts/lockfile-libc.mjs && node scripts/lockfile-pnpm.mjs --postinstall",
     "typecheck": "npm run typecheck:built",
     "typecheck:built": "turbo run typecheck --output-logs=new-only --filter=inspa --filter=@inspa/ui --filter=@inspa/next --filter=ledgerly && node scripts/tsc-cached.mjs -p e2e/tsconfig.json",
+    "format": "node scripts/format-changed.mjs",
+    "format:check": "node scripts/format-changed.mjs --check",
     "lint": "eslint --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content . && node scripts/lint-raw-hex.mjs",
     "test": "npm run lockfile:libc:check && npm run lockfile:pnpm:check && npm run test:unit && npm run e2e",
     "test:unit": "vitest run",
@@ -33,6 +35,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.11.1",
+    "@biomejs/biome": "2.6.8",
     "@eslint/js": "^10.0.1",
     "@playwright/test": "~1.63.0",
     "@tailwindcss/vite": "^4.3.5",
