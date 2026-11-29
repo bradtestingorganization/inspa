@@ -8,9 +8,10 @@
  * report does) loads the page a second time only for a screen with no live frame, or one that did not answer in time:
  * loading every page twice kept the CPU busy for many seconds after the canvas opened.
  */
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { screenRoute, type Screen, type WorkspaceDoc } from "./canvasModel.js";
 import { designCheck } from "./designCheckModel.js";
+import { checkFindings, type CheckFindings } from "./designEmptyModel.js";
 import type { ReportChecks } from "./FlowReport.js";
 import { FrameProbe, PROBE_SETTLE_MS, PROBE_TIMEOUT_MS, type ProbeResult } from "./FrameProbe.js";
 import { isAuditElements } from "./pageAuditModel.js";
@@ -31,7 +32,10 @@ const urlFor = (appUrl: string, route: string): string => {
  */
 export type LiveFrameOf = (id: string) => Window | "pending" | null;
 
-/** Off-system counts by screen id (null: the page could not be read), and the hidden frame reading the next one. */
+/**
+ * Off-system counts by screen id (null: the page could not be read), the same findings counted by kind (the canvas's
+ * Design tab with nothing selected, #146), and the hidden frame reading the next one.
+ */
 export function useScreenChecks(
   doc: WorkspaceDoc,
   appUrl: string | null | undefined,
@@ -39,8 +43,13 @@ export function useScreenChecks(
   dataStates: DataStates | null,
   reloadKey: number,
   liveFrame?: LiveFrameOf,
-): { counts: Record<string, number | null>; probe: ReactNode } {
-  const [counts, setCounts] = useState<Record<string, number | null>>({});
+): { counts: Record<string, number | null>; findings: Record<string, CheckFindings | null>; probe: ReactNode } {
+  const [findings, setFindings] = useState<Record<string, CheckFindings | null>>({});
+  const counts = useMemo(() => {
+    const out: Record<string, number | null> = {};
+    for (const [id, f] of Object.entries(findings)) out[id] = f ? f.count : null;
+    return out;
+  }, [findings]);
   const [tokens, setTokens] = useState<Token[] | null | undefined>(undefined);
   /** Screens read in a hidden frame after all: their live frame did not answer in time. */
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
@@ -61,20 +70,20 @@ export function useScreenChecks(
   useEffect(() => {
     if (seen.current === epoch) return;
     seen.current = epoch;
-    setCounts({});
+    setFindings({});
     setHidden(new Set());
   }, [epoch]);
   const screens = doc.screens.filter((s) => !s.branch);
-  const next: Screen | undefined = tokens ? screens.find((s) => !(s.id in counts)) : undefined;
-  const done = (id: string, n: number | null) => setCounts((cur) => ({ ...cur, [id]: n }));
+  const next: Screen | undefined = tokens ? screens.find((s) => !(s.id in findings)) : undefined;
+  const done = (id: string, f: CheckFindings | null) => setFindings((cur) => ({ ...cur, [id]: f }));
   const onProbed = (s: Screen, r: ProbeResult) => {
     if (!r.audit || !tokens) return done(s.id, null);
     const audit = r.audit;
     const view = designCheck(audit, tokens);
-    if (!checks?.loadIntentional || !view.srcs.length) return done(s.id, view.open.length);
+    if (!checks?.loadIntentional || !view.srcs.length) return done(s.id, checkFindings(view.open));
     checks.loadIntentional(view.srcs).then(
-      (marks) => done(s.id, designCheck(audit, tokens, marks).open.length),
-      () => done(s.id, view.open.length),
+      (marks) => done(s.id, checkFindings(designCheck(audit, tokens, marks).open)),
+      () => done(s.id, checkFindings(view.open)),
     );
   };
   const onProbedRef = useRef(onProbed);
@@ -143,5 +152,5 @@ export function useScreenChecks(
 
   const probe =
     next && appUrl && !live ? <FrameProbe key={`${next.id}|${epoch}`} url={urlFor(appUrl, screenRoute(next, dataStates))} audit onDone={(r) => onProbed(next, r)} /> : null;
-  return { counts, probe };
+  return { counts, findings, probe };
 }

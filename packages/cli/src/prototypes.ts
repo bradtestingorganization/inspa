@@ -1,7 +1,8 @@
 /**
  * Prototype screens (#436): "+ New screen" on the canvas. The designer describes a page; the
- * agent writes it as `.inspa/prototypes/<slug>.tsx` (git-ignored, out of the app's source
- * tree until handoff), and the Vite plugin serves it at `/__inspa/proto/<slug>` (#332).
+ * agent writes it as a one-take screen draft, `inspa/drafts/<slug>/A.tsx` (#28: committed with the
+ * project, never imported by the app, left out of a handoff unless promoted), and the Vite plugin
+ * serves it at `/__inspa/proto/<slug>` (#332).
  *
  *   GET  /api/prototypes                       → { prototypes: [{ slug, file, route }] }
  *   POST /api/prototypes { prompt, name?, sketch? }
@@ -11,8 +12,8 @@
  * `sketch` (Build from a sketch on the canvas, change list H3) is the drawing:
  * `{ mediaType, data (base64), name?, blocks?: [{ n, label, x, y, w, h }] }`, the picture checked as an
  * edit's reference image (PNG, JPEG or WebP, at most 4 MB) and its numbered boxes in % of the sketch.
- * It is kept at `.inspa/sketches/<slug>.<ext>` (git-ignored with the rest of `.inspa/`; not in
- * `.inspa/prototypes/`, whose files checkpoints force-add), goes to the agent as an image input, and
+ * It is kept at `.inspa/sketches/<slug>.<ext>` (git-ignored with the rest of `.inspa/`; not in the
+ * committed draft folder), goes to the agent as an image input, and
  * shows on the thread entry. The prompt asks for the page laid out as the sketch is.
  *
  * The POST creates a placeholder page (a `<main>` with the title) as part of the edit, then
@@ -20,25 +21,34 @@
  * screen built from the app's own components and tokens. So the thread, session step, undo,
  * diffs and Design Check all work as for any edit.
  *
- * The slug logic mirrors `listPrototypes` / `prototypeSlug` in @inspa/vite-plugin
- * (cli doesn't depend on the plugin); keep them in step.
+ * The slug logic mirrors `prototypeSlug` in @inspa/vite-plugin (cli doesn't depend on the plugin);
+ * keep them in step. Which draft folders are screens is @inspa/core's `screenDraftSlugs`, the same
+ * rule as the plugin's `listPrototypes`.
  */
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import path from "node:path";
-import { proposalDraftFolders } from "@inspa/core";
+import {
+  DRAFT_FIRST_TAKE,
+  DraftShotQueue,
+  DRAFTS_PATH,
+  isDraftName,
+  playwrightScreenshotter,
+  screenDraftFile,
+  screenDraftSlugs,
+  type Screenshotter,
+} from "@inspa/core";
 
-export const PROTOTYPES_DIR = ".inspa/prototypes";
 /** Where a sketch Build sent is kept, by the prototype's slug (git-ignored: `.inspa/` ignores itself). */
 export const SKETCHES_DIR = ".inspa/sketches";
 /** Most numbered boxes one sketch sends (a sketch keeps at most 200 marks). */
 export const MAX_SKETCH_BLOCKS = 200;
 const MAX_SKETCH_LABEL = 300;
 export const PROTO_PATH = "/__inspa/proto";
-const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 export const MAX_PROTOTYPE_NAME = 80;
 
+/** A prototype slug is a draft folder name (`isDraftName`). */
 export function isPrototypeSlug(slug: unknown): slug is string {
-  return typeof slug === "string" && SLUG.test(slug);
+  return isDraftName(slug);
 }
 
 export function prototypeSlug(name: string): string {
@@ -51,8 +61,9 @@ export function prototypeSlug(name: string): string {
     .replace(/-+$/g, "");
 }
 
+/** `inspa/drafts/<slug>/A.tsx`, root-relative. Throws on a slug that isn't a draft name. */
 export function prototypeFile(slug: string): string {
-  return `${PROTOTYPES_DIR}/${slug}.tsx`;
+  return screenDraftFile(slug);
 }
 
 export function prototypeRoute(slug: string): string {
@@ -65,19 +76,34 @@ export interface PrototypeInfo {
   route: string;
 }
 
+/** The prototype screens in the project: draft folders with an `A.tsx` and no proposal sidecar. */
 export function listPrototypes(root: string): PrototypeInfo[] {
-  let names: string[];
-  try {
-    names = readdirSync(path.join(root, PROTOTYPES_DIR));
-  } catch {
-    return [];
-  }
-  return names
-    .filter((n) => n.endsWith(".tsx"))
-    .map((n) => n.slice(0, -4))
-    .filter(isPrototypeSlug)
-    .sort()
-    .map((slug) => ({ slug, file: prototypeFile(slug), route: prototypeRoute(slug) }));
+  return screenDraftSlugs(root).map((slug) => ({ slug, file: prototypeFile(slug), route: prototypeRoute(slug) }));
+}
+
+/** The take a prototype screen has: it is a one-take draft (`A.tsx`). */
+const PROTOTYPE_TAKE = DRAFT_FIRST_TAKE.replace(/\.tsx$/, "");
+
+/** One queue for the process, so draft shots are taken one at a time (#305). */
+const prototypeShots = new DraftShotQueue();
+
+/**
+ * After a prototype's take is written or picked: shoot it to `inspa/drafts/<slug>/shots/A.png`
+ * (#305) from its hidden route on the running app, `appUrl` + `/__inspa/proto/<slug>`, in the
+ * background. Returns at once; without a screenshot browser the shot is skipped quietly and
+ * stays stale. Returns the queue so a caller (or a test) can wait for it.
+ */
+export function queuePrototypeShot(root: string, slug: string, appUrl: string, screenshot: Screenshotter = playwrightScreenshotter): DraftShotQueue {
+  if (!isPrototypeSlug(slug)) return prototypeShots;
+  const base = appUrl.replace(/\/+$/, "");
+  prototypeShots.enqueue({
+    root,
+    name: slug,
+    letters: [PROTOTYPE_TAKE],
+    takeUrl: (letter) => (letter === PROTOTYPE_TAKE ? `${base}${prototypeRoute(slug)}` : undefined),
+    screenshot,
+  });
+  return prototypeShots;
 }
 
 /** A short name from the description: its first few words. */
@@ -87,16 +113,15 @@ export function nameFromPrompt(prompt: string): string {
 }
 
 /**
- * A slug for `name` that no prototype uses yet (`name`, `name-2`, …). A slug is also a draft folder
- * name (#28, `inspa/drafts/<slug>/`), so one a component proposal's folder takes (`status-cell` for
- * `StatusCell`) is skipped too: a screen draft and a proposal never share a folder.
+ * A slug for `name` whose draft folder (#28, `inspa/drafts/<slug>/`) doesn't exist yet (`name`,
+ * `name-2`, …). Any draft's folder counts, so a screen never lands in another screen's, a component
+ * proposal's (`status-cell` for `StatusCell`) or a many-take draft's folder.
  */
 export function freePrototypeSlug(root: string, name: string): string {
   const base = (prototypeSlug(name) || "screen").slice(0, 60).replace(/-+$/g, "") || "screen";
-  const proposals = proposalDraftFolders(root);
   for (let i = 1; ; i++) {
     const slug = i === 1 ? base : `${base}-${i}`;
-    if (!proposals.has(slug) && !existsSync(path.join(root, prototypeFile(slug)))) return slug;
+    if (!existsSync(path.join(root, DRAFTS_PATH, slug))) return slug;
   }
 }
 

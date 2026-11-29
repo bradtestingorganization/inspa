@@ -56,6 +56,7 @@ A draft is real code in `inspa/drafts/<name>/`, rendered by inspa's harness with
   - Files read: git's tracked and untracked files that are not ignored, or a walk when the project has no git; `node_modules/`, `dist/` and `.inspa/` are always skipped. A project with no `inspa/` folder has no findings.
 - An off-system value in a draft is a proposed token, shown in the design check as a proposal, not an error.
 - Hand-offs leave unpromoted drafts out. A promoted draft's folder is marked handed-off, not deleted.
+  - Drafts are committed with the project, so a hand-off branch keeps the base's `inspa/drafts/` exactly as it was: only the session's own draft changes (new, edited or deleted drafts) are left out, and a session that only changed drafts has nothing to hand off (`promotePrototypesInTree` in `packages/core/src/prototypes.ts`). Marking a promoted folder handed-off is not built yet.
 - Teams that don't want the folder on `main` keep it on a side branch (`inspa/workspace`) or on this computer only (a Settings choice).
 
 ### Where prototypes and proposals go (#28)
@@ -69,12 +70,17 @@ From the master doc's drafts folder (`welcome/A.tsx B.tsx C.tsx`, `stat-card-den
 | `.inspa/proposals/<Name>.json` (where it came from) | `inspa/drafts/<kebab>/<Name>.json`, beside the component |
 
 - A proposal name whose kebab folder is not a draft name (over 64 characters) has no draft folder and is refused. `HtmlBox` and `HTMLBox` share `html-box`; the sidecar names the component, so the second one is refused while the first exists.
-- A screen draft and a proposal cannot share a folder: a proposal whose folder a screen has is refused, and + New screen skips a slug a proposal's folder has (`invoice-list` → `invoice-list-2`).
+- A screen draft and a proposal cannot share a folder: a proposal whose folder any other draft has is refused, and + New screen skips a slug whose folder exists (`invoice-list` → `invoice-list-2`).
+- A one-letter proposal name (`A`, `B`, …) is refused: it is a take's file name, so `A` would be `inspa/drafts/a/A.tsx`, screen draft `a`'s first take.
+- A draft folder is a screen when it has an `A.tsx` and no `<Name>.json` sidecar (`screenDraftSlugs` in `packages/core/src/prototypes.ts`, `listPrototypes` in the Vite plugin), and a proposal's when it has its `<Name>.json`.
+- Discard, rename and Promote remove a proposal's folder once it is empty; a folder that still holds other files (an `intent.md`, `shots/`) stays.
+- A hand-off leaves every file under `inspa/drafts/` out of the branch; a ticked screen goes in as its page file. A promoted page can't be put in `inspa/drafts/`.
+- The app's component list and Promote's "other spots" search don't count drafts as the app's components or markup.
 - Because `inspa/` is committed, session steps no longer force-add these files past `.gitignore`.
 - Sketches sent with + New screen stay in git-ignored `.inspa/sketches/` for now: they are references, not drafts (`intent.md` `references:` takes them over in #29).
 - The sidecar `<Name>.json` (source file, line, column, markup, tag, Promote's target) is not on the master doc's board, which shows only `intent.md` as a draft's record. It stays beside the component as plain machine data; whether its fields move into `intent.md` front matter is decided with `intent.md` in #29.
 
-Where this stands: the name and folder rules above hold today (`checkFreeName` in `packages/core/src/proposals.ts`, `freePrototypeSlug` in `packages/cli/src/prototypes.ts`), so nothing made now is stuck when the files move. The files themselves are still written to `.inspa/prototypes/` and `.inspa/proposals/`: the move needs the engine half (#45: the dev routes, session tracking and hand-off) in the same landing.
+Where this stands: prototypes and proposals are written to, listed from and served from `inspa/drafts/` (#28 with the engine half, #45, in one landing). Nothing reads `.inspa/prototypes/` or `.inspa/proposals/` any more; files a project still has there from inplace are not moved for it.
 
 ### `intent.md`
 
@@ -107,15 +113,53 @@ Read and written only by `packages/core/src/draft-intent.ts` (public from `@insp
 
 The rules the reader follows:
 
-- Front matter: `draft`, `status` (`sketch`, `draft`, `proposal`, `handed-off`, or `picked <A-Z>`; any other value is kept in the file but left out of the record), `by`, `references` (`[a, b]`, or one `- item` per line). A `#` after a space starts a comment (`status: picked B   # sketch | ...`), kept when the value changes. Values that would not read back plain are written in double quotes.
+- Front matter: `draft`, `status` (`sketch`, `draft`, `proposal`, `handed-off`, `picked <A-Z>`, or `picked mix` when sections of several takes were mixed; any other value is kept in the file but left out of the record), `by`, `references` (`[a, b]`, or one `- item` per line). A `#` after a space starts a comment (`status: picked B   # sketch | ...`), kept when the value changes. Values that would not read back plain are written in double quotes.
 - `## Asked`: the prompt, in double quotes; lines after the first are set in one space.
 - `## Takes`: one line per take, `<letter>  <summary>`, then `# <verdict note>` when there is one. A new or changed note lines up with the notes already there. The first line for a letter wins.
 - `## Off-system`: one line per proposed token, `<token>: <value>`, then two or more spaces and a note.
 - Headings match without case (`## off system` is Off-system). Anything else, other `##` sections and text before the first one included, is the team's and is kept where it is.
 
+### Flow-level options (#232)
+
+From the master doc's P1-2 (Designer panel › PANEL-Actions; gate test 7) and C06 ("the others stay as drafts marked rejected, with the reason in intent.md"). When a designer runs ×3 on a whole flow and picks one option, or mixes sections of several ("header from A, table from B"), the options that lost are kept as takes of one draft. Engine runs the options and merges the winner (`variants.ts`, `combineVariants`); it then calls one function, `keepRejectedOptions` (`packages/core/src/draft-options.ts`, public from `@inspa/core`):
+
+```ts
+await keepRejectedOptions(root, {
+  name: "onboarding",                       // the draft: inspa/drafts/onboarding/
+  prompt: "Make onboarding calmer",         // ## Asked
+  options: [                                // one per option, as engine has them after the run
+    { letter: "a", direction: { name: "Stat-first", changes: ["two cards"] }, baseCommit, branch: "inspa/onboarding-a" },
+    { letter: "b", direction: "Big preview", baseCommit, branch: "inspa/onboarding-b" },
+    { letter: "c", direction: "Split layout", baseCommit, branch: "inspa/onboarding-c", why: "weak on phone" },
+  ],
+  picked: "b",                              // or { mixed: [{ letter: "a", section: "header" }, { letter: "b", section: "table" }] }
+  why: "3 votes to 1",                      // optional
+}); // -> { dir, takes: [{ option, letter, verdict, files }], intent }
+```
+
+```
+inspa/drafts/onboarding/
+  A/src/flow/Welcome.tsx  A/src/flow/Plan.tsx ...   a rejected take: the files that option changed, at their repo paths
+  C/src/flow/Welcome.tsx  ...
+  intent.md
+```
+
+- A single pick keeps every other option; a mix keeps each option none of whose sections were used. The picked options' files are not copied (they are in the session).
+- A take is the files its option changed (`git diff --name-only --relative base..branch`, deletions and anything under `inspa/` or `.inspa/` left out), read from the branch with `git show`, so a 4-screen flow's rejected take is 4 files in one take folder. Paths are relative to `root`, which may sit below the repository's top. Branches and worktrees are left alone: cleanup stays engine's.
+- Relative imports are re-pointed (`repointImports`, `proposals.ts`) so they still resolve from the take folder, except an import of another file the same take holds, which keeps pointing at the take's copy (Welcome's `./Plan` is the rejected Plan, not the app's). The kept files pass `checkDraftImports`.
+- `intent.md`, through `draft-intent.ts`: `## Asked` is the prompt (the latest run's); one `## Takes` line per option, its direction as the summary and `rejected` (or `rejected: <option's why>`) or the pick: `picked, <why>` for a single pick, `picked: header from A, table from B` (then `, <why>`) on each take a mix used. `status:` is `picked <letter>` or `picked mix`; an earlier run's pick loses its note.
+- Running it again for the same draft adds takes and never drops earlier ones: an option whose letter the draft already has (in `intent.md` or as a folder) gets the next free letter, so a second ×3 lands as D, E, F.
+- Every git read happens before anything is written: a missing branch writes nothing.
+- Hand-offs must leave these takes out (they are unpromoted drafts). Today the session hand-off (`packages/core/src/session/handoff.ts`, engine) leaves out `.inspa/prototypes/` and `.inspa/proposals/` but not `inspa/drafts/`; that filter lands with the engine half of #28 (#45).
+
 ### `shots/`
 
-A screenshot per take, so reviewers and agents can see a draft without running it. The master doc does not name the files yet; whoever first writes them (#28, #29) records the naming here.
+A screenshot per take, so reviewers and agents can see a draft without running it. The master doc does not name the files; #305 does (`packages/core/src/draft-shots.ts`):
+
+- Take `A` (`A.tsx`) is shot to `shots/A.png`, take `B` to `shots/B.png`, and so on, at desktop width (1280 by 800, the whole page). A phone frame, when a draft has one, goes to `shots/A@phone.png`. `draftShotPath(name, letter, size?)` gives the root-relative path (named so beside the session's `shotPath`).
+- A shot is stale when it is missing or older than its take's file (`staleShots(root, name)`). Only stale takes are shot.
+- Shots are taken through the shared screenshotter (the screenshot browser), from the take's hidden route, one at a time in the background (`DraftShotQueue`), after a take is written or picked; a prototype screen queues its shot with `queuePrototypeShot` (`packages/cli/src/prototypes.ts`). Without a screenshot browser they are skipped quietly and stay stale: the draft is still written and the designer sees no error.
+- `shots/` is part of the draft, so a hand-off leaves it out with the rest of an unpromoted draft.
 
 ### Blank drafts (#217)
 

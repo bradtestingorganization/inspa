@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { projectFramework, projectStyling } from "./project-stack.js";
 import { reply, type RouteFactory } from "./types.js";
 
 /**
@@ -19,12 +20,25 @@ export function projectName(root: string | undefined): string | undefined {
   return name ? name[0]!.toUpperCase() + name.slice(1) : undefined;
 }
 
-/** `GET /api/health`, `/api/config` and (when the CLI provides it) `/api/setup` (#184). */
+/**
+ * `GET /api/health`, `/api/config` and (when the CLI provides it) `/api/setup` (#184).
+ * `/api/config` also says the app's `framework` and `styling` when they can be told (#165), worked out
+ * from the project's files on the first request (they walk the tree) and kept for the server's life.
+ */
 export const createMetaRoutes: RouteFactory = (ctx) => {
   const project = projectName(ctx.projectRoot);
+  let stack: { framework?: string; styling?: string } | undefined;
+  const projectStack = () => {
+    if (!stack) {
+      const framework = projectFramework(ctx.projectRoot);
+      const styling = projectStyling(ctx.projectRoot);
+      stack = { ...(framework ? { framework } : {}), ...(styling ? { styling } : {}) };
+    }
+    return stack;
+  };
   return (_req, res, path) => {
     if (path === "/api/health") return reply(res, { ok: true, appUrl: ctx.appUrl });
-    if (path === "/api/config") return reply(res, { appUrl: ctx.appUrl, edit: ctx.editEnabled, ...(project ? { project } : {}) });
+    if (path === "/api/config") return reply(res, { appUrl: ctx.appUrl, edit: ctx.editEnabled, ...(project ? { project } : {}), ...projectStack() });
     if (path === "/api/setup" && ctx.setup) return reply(res, ctx.setup());
     return false;
   };

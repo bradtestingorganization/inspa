@@ -1,6 +1,6 @@
 // Playwright project `variant-combine` (derived from this file, see e2e/projects.mjs): Combine options (#472): 3 options → select A + C → Combine → a 4th tile "Combined from A + C" → Pick it; starts `inspa` itself
 //
-// E2E for Combine options on the variant board (#472), with the fake agent on examples/invoices:
+// E2E for Combine options on the variant board (#472), with the fake agent on examples/ledgerly:
 // 3 options → select A and C → Combine → tick A's and C's change (overlapping: flagged, then merged)
 // → a 4th tile "Combined from A + C" appears with its edit highlighted → Pick it → the app's file is
 // the combined option's, and no worktree or branch is left.

@@ -1,7 +1,7 @@
 // The Design tab with nothing selected (#146): Nothing selected, the Project rows and the Design check card.
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DesignEmpty, DesignEmptyLive, NOTHING_SELECTED_HINT, type DesignEmptyApi } from "./DesignEmpty.js";
+import { DesignEmpty, DesignEmptyLive, DesignEmptyProject, NOTHING_SELECTED_HINT, type DesignEmptyApi } from "./DesignEmpty.js";
 import { publishLiveCheck, publishLiveFindings } from "./designCheckBus.js";
 import { depthStore } from "./modes/index.js";
 import type { Token } from "./tokens.js";
@@ -66,6 +66,11 @@ describe("DesignEmpty (#146)", () => {
     expect(screen.queryByTestId("design-empty-check-count")).toBeNull();
     expect(screen.queryByTestId("design-empty-review")).toBeNull();
   });
+
+  it("says the caller's all-clear (the canvas's) with no findings", () => {
+    render(<DesignEmpty project={{}} check={{ count: 0, byKind: {} }} allClear="Every value on the 3 checked screens uses your tokens." />);
+    expect(screen.getByText("Every value on the 3 checked screens uses your tokens.")).toBeTruthy();
+  });
 });
 
 describe("DesignEmptyLive (#146)", () => {
@@ -115,6 +120,17 @@ describe("DesignEmptyLive (#146)", () => {
     expect(show).toHaveBeenCalledTimes(1);
     act(() => publishLiveFindings(null));
     expect(screen.queryByTestId("design-empty-check")).toBeNull();
+  });
+
+  it("DesignEmptyProject reads the project and shows the check its caller gives (the canvas's), not the live one", async () => {
+    const onReview = vi.fn();
+    render(<DesignEmptyProject api={api()} check={{ count: 5, byKind: { color: 3, spacing: 2 } }} onReview={onReview} />);
+    await waitFor(() => expect(value("Agent")).toBe("Claude Code"));
+    expect(screen.getByTestId("design-empty-check-count").textContent).toBe("5");
+    act(() => publishLiveFindings({ count: 1, byKind: { radius: 1 } }));
+    expect(screen.getByTestId("design-empty-check-count").textContent).toBe("5");
+    fireEvent.click(screen.getByTestId("design-empty-review"));
+    expect(onReview).toHaveBeenCalledTimes(1);
   });
 
   it("Simple mode keeps the Tokens row and names no token", async () => {

@@ -9,6 +9,7 @@
  * screen being edited instead of on a separate board. Each live frame is keyed by its letter and keeps its `src`, so a
  * re-render (a zoom, a pan, an option arriving) never reloads one.
  */
+import type { BoardState } from "./App.js";
 import { Skeleton } from "./Board.js";
 import { TITLE_BAR, type Screen } from "./canvasModel.js";
 import { atPath } from "./VariantFullscreen.js";
@@ -43,6 +44,26 @@ export function diffSummary(diffs: ReadonlyArray<{ added?: number; removed?: num
   return `+${added} −${removed} · ${files} file${files === 1 ? "" : "s"}`;
 }
 
+/**
+ * A screen's options as frames, from its board state: generating (no url yet), live or failed; null when it has none
+ * (no options, or a plan still being reviewed). The canvas draws these, and the right panel's Options tab lists them.
+ */
+export function boardFrames(b: BoardState): OptionFrame[] | null {
+  if (b.kind === "pending") return b.branches.map((br, i) => ({ letter: "ABCDEFGH"[i] ?? String(i + 1), name: b.names?.[i] ?? br, url: null }));
+  if (b.kind !== "ready") return null;
+  return b.variants.map((v, i) => ({
+    letter: (v.letter ?? "abcdefgh"[i] ?? String(i + 1)).toUpperCase(),
+    // A short name (the direction, "Warm"), the headline when there is none.
+    name: v.direction?.name ?? v.headline ?? v.branch,
+    url: v.url,
+    summary: diffSummary(v.diffs, v.changedFiles?.length ?? v.diffs?.length ?? 0),
+    ...(v.state === "failed" || v.error ? { error: v.error ?? "This option failed to start." } : {}),
+  }));
+}
+
+/** The phone width (the Phone preset): the Options tab's Phone view draws each option frame at it. */
+export const PHONE_WIDTH = 390;
+
 export function CanvasOptions({
   screen,
   route = screen.route,
@@ -50,6 +71,7 @@ export function CanvasOptions({
   live,
   chrome,
   focused = false,
+  phone = false,
   onPick,
   onDiscard,
 }: {
@@ -61,12 +83,17 @@ export function CanvasOptions({
   chrome: number;
   /** The screen is focused (its editor is open over the canvas): the row stays bright and usable above it. */
   focused?: boolean;
+  /** The Options tab's Phone view (#148): each option's page at the phone width, at the row's scale. */
+  phone?: boolean;
   onPick: (s: Screen, letter: string) => void;
   /** Drop every option (none kept); omitted = no Discard. */
   onDiscard?: (s: Screen) => void;
 }) {
   if (!options.length) return null;
-  const { x, y, w, h, scale } = optionLayout(screen, options.length);
+  const { x, y, w: rowW, h, scale } = optionLayout(screen, options.length);
+  // Phone: each frame shows the option's page at the phone width (never wider than the row's frame).
+  const pageW = phone ? Math.min(PHONE_WIDTH, screen.w) : screen.w;
+  const w = phone ? pageW * scale : rowW;
   const pad = GAP / 2;
   const mark = focused ? { "data-focused": "" } : {};
   const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
@@ -90,7 +117,7 @@ export function CanvasOptions({
         const ready = !!o.url && !o.error;
         const state = o.error ? "failed" : o.url ? "ready" : "generating";
         return (
-          <div key={o.letter} className="ip-option-frame" data-testid="canvas-option" data-letter={o.letter} data-state={state} {...mark} style={{ left: x + i * (w + GAP), top: y, width: w, paddingTop: TITLE_BAR, paddingBottom: OPTION_FOOT }}>
+          <div key={o.letter} className="ip-option-frame" data-testid="canvas-option" data-letter={o.letter} data-state={state} data-view={phone ? "phone" : "side"} {...mark} style={{ left: x + i * (w + GAP), top: y, width: w, paddingTop: TITLE_BAR, paddingBottom: OPTION_FOOT }}>
             <div className="ip-option-head" style={{ width: w / chrome, height: TITLE_BAR, transform: `scale(${chrome})` }}>
               <span className="ip-option-letter">{o.letter}</span>
               <span className="ip-option-name" title={o.name}>
@@ -109,7 +136,7 @@ export function CanvasOptions({
                   {o.error}
                 </div>
               ) : o.url && live ? (
-                <iframe className="ip-option-live" title={`Option ${o.letter}`} src={atPath(o.url, route)} tabIndex={-1} style={{ width: screen.w, height: screen.h, transform: `scale(${scale})` }} />
+                <iframe className="ip-option-live" title={`Option ${o.letter}`} src={atPath(o.url, route)} tabIndex={-1} style={{ width: pageW, height: screen.h, transform: `scale(${scale})` }} />
               ) : (
                 <>
                   <span className="ip-option-dither" aria-hidden="true" />

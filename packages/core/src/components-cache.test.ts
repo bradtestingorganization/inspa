@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { clearComponentCache, componentCatalog, componentDetail, componentScanParses } from "./components.js";
 
-const invoices = fileURLToPath(new URL("../../../examples/invoices/", import.meta.url));
+const invoices = fileURLToPath(new URL("../../../examples/ledgerly/", import.meta.url));
 const dirs: string[] = [];
 afterAll(() => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true });

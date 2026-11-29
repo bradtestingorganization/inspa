@@ -51,7 +51,6 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { matchesGlob } from "../designer-scope.js";
 import { parseColor } from "./offSystem.js";
-import { resolveConfigFile } from "../legacy-names.js";
 
 /** The kinds a rule can name: core's `FindingKind`. */
 export const CHECK_KINDS = ["color", "spacing", "font-size", "radius", "rebuilt-component", "client-boundary"] as const;
@@ -188,7 +187,7 @@ export function loadCheckRules(root: string): LoadedCheckRules {
   const none: LoadedCheckRules = { rules: NO_CHECK_RULES, root: start, errors: [] };
   let dir = start;
   for (let i = 0; i <= MAX_UP; i++) {
-    const file = resolveConfigFile(dir) ?? path.join(dir, CONFIG_FILE); // or the pre-rename name (#1641)
+    const file = path.join(dir, CONFIG_FILE);
     let text: string | undefined;
     try {
       if (existsSync(file)) text = readFileSync(file, "utf8");

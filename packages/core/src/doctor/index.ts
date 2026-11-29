@@ -9,6 +9,8 @@ import { posix, win32 } from "node:path";
 import { AGENT_NAMES } from "../agent/index.js";
 import { CURSOR_BINS } from "../agent/cursor.js";
 import { CURSOR_INSTALL_HINT } from "../agent/errors.js";
+import { providerEnv, providerFor, providerLabel, ProviderConfigError } from "../agent/provider.js";
+import { readAgentProvider, type ProviderSetting } from "../user-settings.js";
 import { SCREENSHOT_BROWSER_FIX, type BrowserStatus } from "../screenshot-browser.js";
 
 /** Result of one check. `ok: false` with `severity: "warning"` never fails the run. */
@@ -261,10 +263,22 @@ export function checkAgent(cwd: string, deps: DoctorDeps, moduleDirs: readonly s
 /** The one thing a designer must do by hand: sign in to their own Claude Code. */
 export const SIGN_IN_FIX = "Run `claude` in a terminal and sign in (once), or set ANTHROPIC_API_KEY.";
 
-export type SignInStatus = { signedIn: true; via: string } | { signedIn: false };
+/**
+ * `provider`: the cloud provider the agent runs through (#241), when one is picked: "Amazon Bedrock (eu-west-1)".
+ * Signed out with `message` and `fix`: the picked provider can't be used as saved, and that is the fix (not "run `claude`").
+ */
+export type SignInStatus = { signedIn: true; via: string; provider?: string } | { signedIn: false; message?: string; fix?: string };
+
+/** The user's saved agent provider (#241), read through the doctor's own file access. */
+export function providerSetting(deps: Pick<DoctorDeps, "env" | "readFile" | "platform" | "homeDir">): ProviderSetting {
+  const home = deps.homeDir ?? deps.env.HOME ?? deps.env.USERPROFILE;
+  // Posix paths unless the deps say win32, like every other doctor check.
+  return readAgentProvider({ env: deps.env, readFile: deps.readFile, platform: deps.platform ?? "linux", ...(home ? { home } : {}) });
+}
 
 /**
  * Is Claude Code signed in? Checked from files and env only, never by calling the agent:
+ * the picked provider (#241: Amazon Bedrock or Google Vertex AI in the user settings file),
  * an API key / OAuth token / Bedrock / Vertex env var, Claude Code's credentials file
  * (`~/.claude/.credentials.json`, Linux and Windows), or the account recorded in
  * `~/.claude.json` after `claude` sign-in (macOS keeps the token in the Keychain).
@@ -272,6 +286,13 @@ export type SignInStatus = { signedIn: true; via: string } | { signedIn: false }
  */
 export function claudeSignInStatus(deps: DoctorDeps): SignInStatus {
   const env = deps.env;
+  const setting = providerSetting(deps);
+  if (!setting.ok) return { signedIn: false, message: setting.error.message, fix: setting.error.fix };
+  const provider = providerFor("claude", setting.provider);
+  if (provider.kind !== "anthropic") {
+    const label = providerLabel(provider);
+    return { signedIn: true, via: label, provider: label };
+  }
   if (env.ANTHROPIC_API_KEY?.trim()) return { signedIn: true, via: "ANTHROPIC_API_KEY" };
   if (env.CLAUDE_CODE_OAUTH_TOKEN?.trim()) return { signedIn: true, via: "CLAUDE_CODE_OAUTH_TOKEN" };
   if (env.CLAUDE_CODE_USE_BEDROCK === "1") return { signedIn: true, via: "Amazon Bedrock" };
@@ -306,11 +327,24 @@ export const OPENAI_SIGN_IN_FIX =
 
 /**
  * Is OpenAI Codex usable? Checked from files and env only, never by calling the agent:
+ * the picked provider (#241: Azure OpenAI, whose key must be in its environment variable),
  * `OPENAI_API_KEY` / `CODEX_API_KEY`, or Codex's login file `auth.json` in `CODEX_HOME`
  * (default `~/.codex`), written by `codex login`.
  */
 export function openaiSignInStatus(deps: DoctorDeps): SignInStatus {
   const env = deps.env;
+  const setting = providerSetting(deps);
+  if (!setting.ok) return { signedIn: false, message: setting.error.message, fix: setting.error.fix };
+  const provider = providerFor("openai", setting.provider);
+  if (provider.kind !== "anthropic") {
+    try {
+      const { label } = providerEnv(provider, env);
+      return { signedIn: true, via: label, provider: label };
+    } catch (err) {
+      if (err instanceof ProviderConfigError) return { signedIn: false, message: err.message, fix: err.fix };
+      throw err;
+    }
+  }
   if (env.OPENAI_API_KEY?.trim()) return { signedIn: true, via: "OPENAI_API_KEY" };
   if (env.CODEX_API_KEY?.trim()) return { signedIn: true, via: "CODEX_API_KEY" };
   const path = deps.platform === "win32" ? win32 : posix;
@@ -377,25 +411,30 @@ export function checkSignIn(deps: DoctorDeps, cwd?: string): CheckResult {
   }
   if (agent === "openai") {
     const o = openaiSignInStatus(deps);
-    if (o.signedIn) return { id: "signin", ok: true, message: `OpenAI Codex is signed in (${o.via})` };
+    if (o.signedIn) return { id: "signin", ok: true, message: signedInMessage("OpenAI Codex", o) };
     return {
       id: "signin",
       ok: false,
       severity: "warning",
-      message: "OpenAI Codex is not signed in, so prompts will fail until you sign in.",
-      fix: OPENAI_SIGN_IN_FIX,
+      message: o.message ? `OpenAI Codex can't run: ${o.message}` : "OpenAI Codex is not signed in, so prompts will fail until you sign in.",
+      fix: o.fix ?? OPENAI_SIGN_IN_FIX,
     };
   }
   if (agent !== "claude") return { id: "signin", ok: true, message: `Sign-in: not needed for the ${agent} agent` };
   const s = claudeSignInStatus(deps);
-  if (s.signedIn) return { id: "signin", ok: true, message: `Claude Code is signed in (${s.via})` };
+  if (s.signedIn) return { id: "signin", ok: true, message: signedInMessage("Claude Code", s) };
   return {
     id: "signin",
     ok: false,
     severity: "warning",
-    message: "Claude Code is not signed in, so prompts will fail until you sign in.",
-    fix: SIGN_IN_FIX,
+    message: s.message ? `Claude Code can't run: ${s.message}` : "Claude Code is not signed in, so prompts will fail until you sign in.",
+    fix: s.fix ?? SIGN_IN_FIX,
   };
+}
+
+/** "Claude Code is signed in through Amazon Bedrock (eu-west-1)" with a provider (#241), else "… is signed in (how)". */
+export function signedInMessage(agent: string, s: Extract<SignInStatus, { signedIn: true }>): string {
+  return s.provider ? `${agent} is signed in through ${s.provider}` : `${agent} is signed in (${s.via})`;
 }
 
 /**
@@ -408,7 +447,8 @@ export function checkAgents(cwd: string, deps: DoctorDeps, moduleDirs: readonly 
   const describe = (label: string, found: boolean, status: () => SignInStatus) => {
     if (!found) return `${label} not found`;
     const s = status();
-    return s.signedIn ? `${label} signed in (${s.via})` : `${label} not signed in`;
+    if (s.signedIn) return s.provider ? `${label} signed in through ${s.provider}` : `${label} signed in (${s.via})`;
+    return s.message ? `${label} can't run (${s.message})` : `${label} not signed in`;
   };
   const cursorBin = findCursorBin(cwd, deps);
   const agents = [

@@ -6,7 +6,6 @@ import { dirname, join, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
 import { doctor, doctorTimings, type DoctorOptions } from "./doctor.js";
 import { askYesNo, runInit } from "./init.js";
-import { describeLegacySetup, findLegacySetup, migrateLegacyProject, type LegacySetupFinding } from "./legacy-project.js";
 import { runCheck } from "./check.js";
 import { runLogin, runLogout, runWhoami, type CloudDeps } from "./cloud-auth.js";
 import { runRemovedProjectHosting } from "./no-project-hosting.js";
@@ -84,6 +83,7 @@ export const HELP = `Usage: inspa [options]
        inspa desktop [--port <port>] [--no-open] [--json]
        inspa open <github pull request url> [--port <port>] [--no-open]
        inspa handoff "<title>" [--to owner/repo] [--draft-pr] [--dry-run]
+       inspa fixtures import <file.har> [--name <name>] [--origin <url>]
 
 Run it from your React app's folder (Vite, Next.js and other common setups are detected),
 or from a folder of HTML and CSS (an index.html, no build step), which Inspa serves itself.
@@ -154,7 +154,7 @@ Check this computer and the project in this folder, one line each, with the fix 
 right: Node, the package manager and installed dependencies, the framework, bundler and React
 version and whether Inspa supports them with and without its plugin, the dev script and its port,
 in a monorepo the app inspa would open, Inspa's packages, what could keep the canvas blank, git
-and hand-off, gh, your agents and their sign-in, and files left from before the rename to Inspa.
+and hand-off, gh, and your agents and their sign-in.
 It only reads files and asks who holds the dev port: nothing is installed, started or written,
 and every command it runs gets at most 1.5 s (3 s for the whole run).
 Exits 1 when a line is a problem (✗); warnings (!) do not fail it.
@@ -387,6 +387,8 @@ export async function run(
   runOptions: RunOptions = {},
 ): Promise<number> {
   if (argv[0] === "check") return runCheck(argv.slice(1), io, cwd);
+  // HAR → inspa/fixtures/<name>.json (#242). Lazy, like the other one-off commands.
+  if (argv[0] === "fixtures") return (await import("./fixtures-cli.js")).runFixtures(argv.slice(1), io, cwd);
   // The agent hooks `init --agent` installs (#1380). Lazy: only a hook run loads the module.
   if (argv[0] === "hook") return (await import("./agent-hooks.js")).runHook(argv.slice(1), io, cwd);
   // Inspa no longer hosts whole projects (https://inspa.app/docs/no-project-hosting.html): `inspa share <folder>` and `inspa pull` say so.
@@ -419,7 +421,6 @@ export async function run(
       return 0;
     }
     if (opts.timings) return doctorTimings(io, cwd);
-    // The old-name check is one of doctor's own lines now (#1444).
     return doctor(io, {
       cwd,
       color: io.color ?? false,
@@ -435,8 +436,6 @@ export async function run(
     return 0;
   }
   if (opts.command === "init") {
-    // A config an older init wrote under the old name (#1641): say what to change, never add a second plugin.
-    if (reportLegacy(io, cwd).some((f) => f.found.startsWith("@")) && !opts.remove) return 1;
     return runInit(io, cwd, undefined, {
       agent: opts.agent,
       writeAgentsMd: opts.writeAgentsMd,
@@ -455,7 +454,6 @@ export async function run(
       io.err(`inspa: --root ${opts.root} does not exist\n`);
       return 1;
     }
-    for (const n of migrateLegacyProject(root)) io.err(`inspa: ${n}\n`);
     return runMcpServer({ root, version: getVersion(), log: io.err });
   }
 
@@ -466,7 +464,6 @@ export async function run(
     const picked = await pickApp({ cwd, app: opts.app, ask, out: io.out, ...(runOptions.rememberedAppsFile ? { file: runOptions.rememberedAppsFile } : {}) });
     // A project with no dev script of its own (an Nx target): the workspace's own binary, or a plain reason why not.
     const devStart = devStartFor(picked);
-    reportLegacy(io, picked.dir);
     session = await start({ ...opts, cwd: picked.dir, ...(devStart.run || devStart.cannotStart ? { devServer: devStart } : {}) }, io);
   } catch (e) {
     if (e instanceof CliError || e instanceof PickError) {
@@ -502,15 +499,6 @@ export async function run(
   });
 }
 
-/** Bring a project's pre-rename state across (#1641, legacy-project.ts) and say what still needs a hand edit. */
-function reportLegacy(io: CliIO, dir: string): LegacySetupFinding[] {
-  for (const n of migrateLegacyProject(dir)) io.out(`inspa: ${n}\n`);
-  const found = findLegacySetup(dir);
-  if (found.length) io.err(describeLegacySetup(found));
-  return found;
-}
-
 export { createVariantsApi };
-export { applyLegacyUserState, findLegacySetup, migrateLegacyProject } from "./legacy-project.js";
 export { createSessionState, publicSession, publicSessionWithFiles, type SessionState } from "./session-state.js";
 export type { HandoffFn, HandoffRequest, VariantsApi, VariantsApiOptions } from "./api.js";

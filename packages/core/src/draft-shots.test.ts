@@ -1,0 +1,201 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  DRAFT_SHOT_VIEWPORT,
+  DraftShotQueue,
+  draftTakeLetters,
+  shotFileName,
+  draftShotPath,
+  staleShots,
+  writeDraftShots,
+  type DraftShotsResult,
+} from "./draft-shots.js";
+import type { ScreenshotRequest, Screenshotter } from "./handoff.js";
+import { ScreenshotsUnavailableError } from "./screenshot-browser.js";
+
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+/** A fake screenshotter that writes a PNG signature to each page file and records the requests. */
+function fakeShooter(): Screenshotter & { calls: ScreenshotRequest[][] } {
+  const calls: ScreenshotRequest[][] = [];
+  const shoot = (async (requests: ScreenshotRequest[]) => {
+    calls.push(requests);
+    for (const r of requests) writeFileSync(r.pageFile, PNG);
+    return requests.map((r) => r.pageFile);
+  }) as Screenshotter & { calls: ScreenshotRequest[][] };
+  shoot.calls = calls;
+  return shoot;
+}
+
+let root: string;
+const draft = (name: string) => path.join(root, "inspa", "drafts", name);
+function writeTake(name: string, letter: string, at?: number): void {
+  mkdirSync(draft(name), { recursive: true });
+  const file = path.join(draft(name), `${letter}.tsx`);
+  writeFileSync(file, `export default function ${letter}() { return null; }\n`);
+  if (at !== undefined) utimesSync(file, at, at);
+}
+function writeShot(name: string, letter: string, at: number): void {
+  const file = path.join(root, draftShotPath(name, letter));
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, PNG);
+  utimesSync(file, at, at);
+}
+const takeUrl = (letter: string) => (letter === "A" ? "http://localhost:5173/__inspa/proto/home" : `http://localhost:5173/take/${letter}`);
+
+beforeEach(() => {
+  root = mkdtempSync(path.join(tmpdir(), "inspa-draft-shots-"));
+});
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true });
+});
+
+describe("draftShotPath", () => {
+  it("names a take's desktop and phone shots in the draft's shots/ folder", () => {
+    expect(draftShotPath("home", "A")).toBe("inspa/drafts/home/shots/A.png");
+    expect(draftShotPath("home", "B", "phone")).toBe("inspa/drafts/home/shots/B@phone.png");
+    expect(shotFileName("C")).toBe("C.png");
+  });
+
+  it("refuses names and letters that could leave the folder", () => {
+    expect(() => draftShotPath("../x", "A")).toThrow(/draft name/);
+    expect(() => draftShotPath("home", "a")).toThrow(/take letter/);
+    expect(() => draftShotPath("home", "../A")).toThrow(/take letter/);
+  });
+});
+
+describe("staleShots", () => {
+  it("lists takes with no shot, or a shot older than the take", () => {
+    writeTake("home", "A", 1000);
+    writeTake("home", "B", 2000);
+    writeTake("home", "C", 3000);
+    writeShot("home", "A", 1500); // fresh
+    writeShot("home", "B", 1500); // older than B.tsx
+    expect(draftTakeLetters(root, "home")).toEqual(["A", "B", "C"]);
+    expect(staleShots(root, "home")).toEqual(["B", "C"]);
+    expect(staleShots(root, "home", ["A", "C", "D"])).toEqual(["C"]);
+  });
+
+  it("is empty for a draft that doesn't exist, and ignores non-take files", () => {
+    expect(staleShots(root, "missing")).toEqual([]);
+    mkdirSync(draft("home"), { recursive: true });
+    writeFileSync(path.join(draft("home"), "intent.md"), "# x\n");
+    writeFileSync(path.join(draft("home"), "Card.tsx"), "");
+    expect(staleShots(root, "home")).toEqual([]);
+  });
+});
+
+describe("writeDraftShots", () => {
+  it("shoots each stale take, one at a time, at desktop width, into shots/<letter>.png", async () => {
+    writeTake("home", "A", 1000);
+    writeTake("home", "B", 1000);
+    const shoot = fakeShooter();
+    const result = await writeDraftShots({ root, name: "home", takeUrl, screenshot: shoot });
+    expect(result).toEqual({ written: ["inspa/drafts/home/shots/A.png", "inspa/drafts/home/shots/B.png"] });
+    expect(shoot.calls).toHaveLength(2);
+    expect(shoot.calls.every((c) => c.length === 1)).toBe(true);
+    expect(shoot.calls[0]![0]).toMatchObject({
+      url: "http://localhost:5173/__inspa/proto/home",
+      pageFile: path.join(root, "inspa/drafts/home/shots/A.png"),
+      viewport: DRAFT_SHOT_VIEWPORT,
+    });
+    expect(readFileSync(path.join(root, "inspa/drafts/home/shots/A.png")).subarray(0, 8)).toEqual(PNG);
+    expect(staleShots(root, "home")).toEqual([]);
+  });
+
+  it("never retakes a fresh shot", async () => {
+    writeTake("home", "A", 1000);
+    writeShot("home", "A", 2000);
+    const shoot = fakeShooter();
+    expect(await writeDraftShots({ root, name: "home", takeUrl, screenshot: shoot })).toEqual({ written: [] });
+    expect(shoot.calls).toHaveLength(0);
+  });
+
+  it("skips a take that isn't served", async () => {
+    writeTake("home", "A", 1000);
+    writeTake("home", "B", 1000);
+    const shoot = fakeShooter();
+    const result = await writeDraftShots({ root, name: "home", takeUrl: (l) => (l === "A" ? takeUrl(l) : undefined), screenshot: shoot });
+    expect(result.written).toEqual(["inspa/drafts/home/shots/A.png"]);
+    expect(staleShots(root, "home")).toEqual(["B"]);
+  });
+
+  it("without a screenshot browser, resolves quietly and leaves the shots stale", async () => {
+    writeTake("home", "A", 1000);
+    const unavailable: Screenshotter = async () => {
+      throw new ScreenshotsUnavailableError("No screenshot browser could be found");
+    };
+    const result = await writeDraftShots({ root, name: "home", takeUrl, screenshot: unavailable });
+    expect(result).toEqual({ written: [], skipped: "No screenshot browser could be found" });
+    expect(staleShots(root, "home")).toEqual(["A"]);
+  });
+
+  it("does not count a shot the screenshotter didn't write", async () => {
+    writeTake("home", "A", 1000);
+    const result = await writeDraftShots({ root, name: "home", takeUrl, screenshot: async () => [] });
+    expect(result).toEqual({ written: [] });
+  });
+
+  it("reports a bad draft name as skipped instead of throwing", async () => {
+    expect((await writeDraftShots({ root, name: "../x", takeUrl, screenshot: fakeShooter() })).skipped).toMatch(/draft name/);
+  });
+});
+
+describe("DraftShotQueue", () => {
+  it("returns at once and runs jobs one at a time, in order", async () => {
+    writeTake("one", "A", 1000);
+    writeTake("two", "A", 1000);
+    let running = 0;
+    let most = 0;
+    const order: string[] = [];
+    const inner = fakeShooter();
+    const slow: Screenshotter = async (requests) => {
+      running++;
+      most = Math.max(most, running);
+      await new Promise((r) => setTimeout(r, 5));
+      order.push(requests[0]!.pageFile);
+      const out = await inner(requests);
+      running--;
+      return out;
+    };
+    const results: Array<[string, DraftShotsResult]> = [];
+    const queue = new DraftShotQueue((name, result) => results.push([name, result]));
+    queue.enqueue({ root, name: "one", takeUrl, screenshot: slow });
+    queue.enqueue({ root, name: "two", takeUrl, screenshot: slow });
+    expect(inner.calls).toHaveLength(0); // nothing waited for
+    await queue.idle();
+    expect(most).toBe(1);
+    expect(order.map((f) => path.relative(root, f))).toEqual([
+      path.join("inspa/drafts/one/shots/A.png"),
+      path.join("inspa/drafts/two/shots/A.png"),
+    ]);
+    expect(results.map(([n]) => n)).toEqual(["one", "two"]);
+  });
+
+  it("merges a second job for a draft that is still waiting", async () => {
+    writeTake("home", "A", 1000);
+    writeTake("home", "B", 1000);
+    const shoot = fakeShooter();
+    const results: DraftShotsResult[] = [];
+    const queue = new DraftShotQueue((_n, r) => results.push(r));
+    queue.enqueue({ root, name: "home", letters: ["A"], takeUrl, screenshot: shoot });
+    queue.enqueue({ root, name: "home", letters: ["B"], takeUrl, screenshot: shoot });
+    await queue.idle();
+    expect(results).toEqual([{ written: ["inspa/drafts/home/shots/A.png", "inspa/drafts/home/shots/B.png"] }]);
+  });
+
+  it("keeps going after a failing job and a throwing callback", async () => {
+    writeTake("home", "A", 1000);
+    const queue = new DraftShotQueue(() => {
+      throw new Error("log failed");
+    });
+    queue.enqueue({ root, name: "home", takeUrl, screenshot: async () => Promise.reject(new Error("boom")) });
+    await queue.idle();
+    const shoot = fakeShooter();
+    queue.enqueue({ root, name: "home", takeUrl, screenshot: shoot });
+    await queue.idle();
+    expect(shoot.calls).toHaveLength(1);
+  });
+});

@@ -14,6 +14,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type AddVariantInput, AddVariantForm, type AddVariantOutcome, VariantStrip } from "./AddVariant.js";
+import { COMPONENT_DRAG_TYPE } from "./CanvasComponentNode.js";
 import { type CatalogComponent, type CatalogDetail, componentId, filterComponents, usesText } from "./components.js";
 import {
   addableControls,
@@ -105,7 +106,14 @@ export function LibraryPanel(props: LibraryPanelProps) {
                 className="ip-lib-card"
                 data-testid="library-item"
                 aria-label={`${c.name}, ${usesText(c.uses)}`}
-                title={`${c.file}:${c.line}`}
+                title={`${c.file}:${c.line} · drag it into a blank draft on the canvas`}
+                draggable
+                onDragStart={(e) => {
+                  // #236: the same drag the canvas's System list and + Component start (a blank draft takes it).
+                  e.dataTransfer.setData(COMPONENT_DRAG_TYPE, JSON.stringify({ name: c.name, file: c.file }));
+                  e.dataTransfer.setData("text/plain", c.name);
+                  e.dataTransfer.effectAllowed = "copy";
+                }}
                 onClick={() => setOpen(componentId(c, all))}
               >
                 <Thumb appUrl={props.appUrl} component={c} />

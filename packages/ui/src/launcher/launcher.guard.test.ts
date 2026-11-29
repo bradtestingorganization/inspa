@@ -5,12 +5,13 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { readCss } from "../test/css.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]));
 const FILES = walk(HERE);
 const SHEETS = FILES.filter((f) => f.endsWith(".css")).map((f) => ({ file: relative(HERE, f), css: readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "") }));
-const TOKENS = new Set([...readFileSync(join(HERE, "..", "tokens.css"), "utf8").matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]!));
+const TOKENS = new Set([...readCss("tokens.css").matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]!));
 
 /** `file: selector { prop: value }` for every declaration that matches. */
 function declarations(test: (prop: string, value: string) => boolean): string[] {

@@ -6,7 +6,7 @@
 // New invoice → ⌘/Ctrl+K → "Recipe: Quiet button" fills the prompt → Apply → that edit lands too.
 // History lists both steps, each titled by its recipe's prompt.
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

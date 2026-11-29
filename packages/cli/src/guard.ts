@@ -18,9 +18,14 @@
  * from this very server, so the browser already sends the right Origin and the UI
  * needs no secret injected into its HTML. The token exists only so scripts and tests
  * can call the API without faking an Origin; it is never served to any page.
+ *
+ * The daemon's router (router.ts, #11) runs {@link checkRequest} as one middleware, {@link sessionGuard},
+ * in front of every route; WebSocket upgrades are checked in server.ts's `upgrade` handler.
  */
 import { randomBytes } from "node:crypto";
-import type { IncomingMessage } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { MiddlewareHandler } from "hono";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 
 export const TOKEN_HEADER = "x-inspa-token";
 
@@ -91,3 +96,26 @@ export function checkRequest(
   }
   return undefined;
 }
+
+/** The bindings `@hono/node-server` hands every request: the raw Node request and response. */
+export interface NodeEnv {
+  Bindings: { incoming: IncomingMessage; outgoing: ServerResponse };
+}
+
+/**
+ * The guard as the router's one middleware (#11): every HTTP request goes through {@link checkRequest}
+ * before any route sees it, and a refusal is answered here with `{ error }`. `port` is read per request
+ * because the server only knows its port once it is listening.
+ */
+export function sessionGuard(port: () => number, token: string): MiddlewareHandler<NodeEnv> {
+  return async (c, next) => {
+    const denied = checkRequest(c.env.incoming, port(), token);
+    if (denied) {
+      return c.body(JSON.stringify({ error: denied.error }), denied.status as ContentfulStatusCode, JSON_HEADERS);
+    }
+    await next();
+  };
+}
+
+/** The headers `sendJson` (http.ts) writes, so a refusal looks the same as it did before the router. */
+export const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } as const;

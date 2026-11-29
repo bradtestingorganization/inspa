@@ -7,7 +7,7 @@
 // - when the dev server stops, the page's socket closes; when it is back on the same port, Vite's own
 //   client reconnects through the proxy, and hot reload works again.
 //
-// Runs against a throwaway copy of examples/invoices (examples/.e2e-proxy-hmr-<random>/, gitignored),
+// Runs against a throwaway copy of examples/ledgerly (examples/.e2e-proxy-hmr-<random>/, gitignored),
 // never the checked-in demo, so the edits do not reach the other specs' dev server.
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";

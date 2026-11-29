@@ -128,12 +128,12 @@ export default defineConfig({
   });
 
   it("is a no-op on the demo app's real vite.config.ts", () => {
-    const demo = readFileSync(new URL("../../../../examples/invoices/vite.config.ts", import.meta.url), "utf8");
+    const demo = readFileSync(new URL("../../../../examples/ledgerly/vite.config.ts", import.meta.url), "utf8");
     expectIdempotent(demo);
   });
 
   it("restores the demo app's config after the plugin is removed", () => {
-    const demo = readFileSync(new URL("../../../../examples/invoices/vite.config.ts", import.meta.url), "utf8");
+    const demo = readFileSync(new URL("../../../../examples/ledgerly/vite.config.ts", import.meta.url), "utf8");
     const stripped = demo
       .replace(/^import inspa from "@inspa\/vite-plugin";\r?\n/m, "")
       .replace(/, inspa\(.*\)(?=\])/, ""); // the demo passes options (dataStates, #291)

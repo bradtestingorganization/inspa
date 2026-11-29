@@ -1,6 +1,6 @@
 /**
  * Integration test for Add variant (#455): `GET /api/add-variant` writes the structured prompt,
- * `POST /api/edit` runs it with the FakeAgent on a temp git copy of examples/invoices, and the
+ * `POST /api/edit` runs it with the FakeAgent on a temp git copy of examples/ledgerly, and the
  * result is one session step that a single undo takes back.
  */
 import { execFileSync } from "node:child_process";
@@ -13,7 +13,7 @@ import { componentDetail, FakeAgent } from "@inspa/core";
 import { createSessionState, startInspaServer, type InspaServer } from "../src/index.js";
 
 const fakeUi = fileURLToPath(new URL("./fixtures/fake-ui/", import.meta.url));
-const invoices = fileURLToPath(new URL("../../../examples/invoices/", import.meta.url));
+const invoices = fileURLToPath(new URL("../../../examples/ledgerly/", import.meta.url));
 
 let dir: string;
 let server: InspaServer | undefined;

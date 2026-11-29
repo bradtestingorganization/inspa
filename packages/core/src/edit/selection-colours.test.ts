@@ -14,7 +14,7 @@ import {
   swapSelectionColour,
 } from "../index.js";
 
-const DEMO = fileURLToPath(new URL("../../../../examples/invoices/src/", import.meta.url));
+const DEMO = fileURLToPath(new URL("../../../../examples/ledgerly/src/", import.meta.url));
 const TABLE_CSS = "src/billing/InvoiceTable.css";
 
 let dirs: string[] = [];
