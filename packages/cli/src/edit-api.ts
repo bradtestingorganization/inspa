@@ -141,13 +141,35 @@ import {
   resolveSelection,
   resolveSource,
 } from "@inspa/core";
-import { checkpointAlso, parseEditRequest, parseRequestImages, parseRoute, parseShotView, shotConditions, shotSelector, shotUrl } from "./edit-routes/request.js";
+import {
+  checkpointAlso,
+  parseEditRequest,
+  parseRequestImages,
+  parseRoute,
+  parseShotView,
+  shotConditions,
+  shotSelector,
+  shotUrl,
+} from "./edit-routes/request.js";
 import { BadRequest, editState, MAX_EDIT_BODY, readBody, sendJson } from "./edit-routes/shared.js";
 import { failure } from "./scope-refusal.js";
 
 // Moved in #957; re-exported so existing imports keep working.
 export { BadRequest } from "./edit-routes/shared.js";
-export { checkpointAlso, MAX_DRAWN_MARKS, parseDrawnMarks, parseEditRequest, parseRequestImages, parseRoute, parseShotView, shotConditions, shotSelector, shotUrl, type RequestImage, type ShotView } from "./edit-routes/request.js";
+export {
+  checkpointAlso,
+  MAX_DRAWN_MARKS,
+  parseDrawnMarks,
+  parseEditRequest,
+  parseRequestImages,
+  parseRoute,
+  parseShotView,
+  shotConditions,
+  shotSelector,
+  shotUrl,
+  type RequestImage,
+  type ShotView,
+} from "./edit-routes/request.js";
 export { textStepPrompt } from "./edit-routes/text-edit.js";
 export { propStepPrompt } from "./edit-routes/prop-edit.js";
 export { insertStepPrompt, moveStepPrompt } from "./edit-routes/insert-move.js";
@@ -217,8 +239,7 @@ export function createEditApi(opts: EditApiOptions) {
   /** Prompt thread (#256): this server run's prompt edits. */
   const thread = new Thread();
 
-  const resolveAgent = (): AgentAdapter =>
-    typeof opts.agent === "function" ? opts.agent() : (opts.agent ?? getAgentFor(opts.root, "edit")); // #524: settings, read per edit
+  const resolveAgent = (): AgentAdapter => (typeof opts.agent === "function" ? opts.agent() : (opts.agent ?? getAgentFor(opts.root, "edit"))); // #524: settings, read per edit
 
   async function handleEdit(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const queuedAt = Date.now(); // #1372: the edit's time is counted from here
@@ -360,7 +381,12 @@ export function createEditApi(opts: EditApiOptions) {
     setup = controller;
     const session = await opts.session?.ensure().catch(() => undefined);
     const images = sketch ? [sketch.image] : [];
-    const entry = thread.start({ prompt: `New screen: ${description.trim()}`, selection, ...(session ? { session: session.id } : {}), ...(images.length ? { images } : {}) });
+    const entry = thread.start({
+      prompt: `New screen: ${description.trim()}`,
+      selection,
+      ...(session ? { session: session.id } : {}),
+      ...(images.length ? { images } : {}),
+    });
     try {
       await runJob(
         req,
@@ -670,7 +696,8 @@ export function createEditApi(opts: EditApiOptions) {
       } catch (e) {
         return refused(e);
       }
-      const step = { ...landed.info.step, kind: "prompt" } as CheckpointInput;
+      // A held option pick (#239) lands as the `variant` step it would have been; every other held run as a prompt step.
+      const step = { ...landed.info.step, kind: landed.info.step?.["kind"] === "variant" ? "variant" : "prompt" } as CheckpointInput;
       history.add(
         historyStep({
           prompt: landed.info.prompt,

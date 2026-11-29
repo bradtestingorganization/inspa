@@ -1,0 +1,263 @@
+/**
+ * The Screens panel (master doc › E08 Panels, PN-3; ⌘1), from the doc store's frames: every screen in flow order,
+ * then the drafts (screens.ts). Each row shows a thumbnail, the name, and the route, or the problem in danger.
+ * "Find a screen" filters the rows and marks the hits; the filters are All, States, Drafts and Problems.
+ *
+ * A row's click flies the camera to its frame and selects it; a double-click focuses it, as F does. The rows are a
+ * listbox (SY-2): one tab stop, ↑ ↓ Home End move between rows, Enter flies to the row. Simple calls it Pages and
+ * shows no routes.
+ *
+ * Its states (PN-2): skeleton rows while the document loads (shown only after 300 ms, the kit's), "No screens yet"
+ * with Add a preview URL when there are none, and a line saying so when the filter or search keeps none.
+ */
+import { useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import type { Frame } from "../doc.js";
+import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
+import type { PanelCamera } from "./flights.js";
+import { flyTarget, focusTarget } from "./geometry.js";
+import { SearchGlyph } from "./icons.js";
+import { canvasSize, PanelHeader } from "./PanelHeader.js";
+import { filterCounts, markSegments, noRowsText, SCREEN_FILTERS, screenRows, visibleRows, type ScreenFilter, type ScreenRow } from "./screens.js";
+
+const SKELETON = ["58%", "44%", "66%", "50%", "40%"];
+
+export function ScreensPanel({
+  title,
+  simple,
+  width,
+  camera,
+  onClose,
+}: {
+  title: string;
+  simple: boolean;
+  width: number;
+  camera: PanelCamera;
+  onClose: () => void;
+}) {
+  const view = useViewApi();
+  const { addPreviewUrl } = useCommands();
+  const frames = useDoc((s) => s.frames);
+  const arrows = useDoc((s) => s.arrows);
+  const loaded = useDoc((s) => s.loaded);
+  const selected = useView((s) => s.selected);
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<ScreenFilter>("all");
+  const [active, setActive] = useState<string | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const uid = useId();
+
+  const rows = useMemo(() => screenRows(frames, arrows, simple), [frames, arrows, simple]);
+  const counts = useMemo(() => filterCounts(rows), [rows]);
+  const shown = useMemo(() => visibleRows(rows, filter, query), [rows, filter, query]);
+  // The listbox's one tab stop: the row last focused, else the selected one, else the first.
+  const stop = shown.find((r) => r.frame.id === active)?.frame.id ?? shown.find((r) => r.frame.id === selected)?.frame.id ?? shown[0]?.frame.id;
+
+  const go = (f: Frame, focus: boolean) => {
+    view.getState().select(f.id);
+    const { w, h } = canvasSize(list.current);
+    camera.fly(focus ? focusTarget(f, w, h, width) : flyTarget(view.getState().camera, f, w, h, width));
+  };
+
+  const focusRow = (i: number) => {
+    const opts = list.current?.querySelectorAll<HTMLElement>("[role=option]");
+    const el = opts?.[Math.max(0, Math.min(i, opts.length - 1))];
+    el?.focus();
+  };
+
+  const onListKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const at = shown.findIndex((r) => r.frame.id === stop);
+    const row = shown[at];
+    switch (e.key) {
+      case "ArrowDown":
+        focusRow(at + 1);
+        break;
+      case "ArrowUp":
+        focusRow(at - 1);
+        break;
+      case "Home":
+        focusRow(0);
+        break;
+      case "End":
+        focusRow(shown.length - 1);
+        break;
+      case "Enter":
+      case " ":
+        if (row) go(row.frame, false);
+        break;
+      default:
+        return;
+    }
+    // Taken here, so the canvas's own keys (arrows, Space to pan) leave it alone.
+    e.preventDefault();
+  };
+
+  const onSearchKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowDown" && shown.length) {
+      e.preventDefault();
+      focusRow(0);
+    } else if (e.key === "Escape" && query) {
+      e.preventDefault();
+      setQuery("");
+    }
+  };
+
+  const groups: { id: ScreenRow["group"]; label: string; rows: ScreenRow[] }[] = [
+    { id: "screens", label: simple ? "All pages" : "All screens · flow order", rows: shown.filter((r) => r.group === "screens") },
+    { id: "drafts", label: "Drafts", rows: shown.filter((r) => r.group === "drafts") },
+  ];
+  const what = simple ? "page" : "screen";
+
+  return (
+    <>
+      <PanelHeader title={title} count={loaded ? frames.length : undefined} onClose={onClose} />
+      <label className="v-search">
+        <SearchGlyph />
+        <input
+          type="text"
+          value={query}
+          placeholder={`Find a ${what}`}
+          aria-label={`Find a ${what}`}
+          aria-controls={`${uid}-list`}
+          autoComplete="off"
+          spellCheck={false}
+          data-testid="screens-search"
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={onSearchKey}
+        />
+      </label>
+      <div className="v-filters" role="group" aria-label="Show">
+        {SCREEN_FILTERS.map((f) => {
+          const n = f.id === "all" ? 0 : counts[f.id];
+          return (
+            <button
+              key={f.id}
+              type="button"
+              className="v-filter"
+              aria-pressed={filter === f.id}
+              data-testid={`screens-filter-${f.id}`}
+              onClick={() => setFilter(f.id)}
+            >
+              {f.label}
+              {n > 0 && ` ${n}`}
+            </button>
+          );
+        })}
+      </div>
+      {!loaded ? (
+        <div className="v-list" role="listbox" aria-label={title} aria-busy="true" id={`${uid}-list`} data-testid="screens-loading">
+          {SKELETON.map((w, i) => (
+            <div key={i} className="v-li v-li--skel" aria-hidden="true">
+              <span className="v-thumb" />
+              <span className="v-skel" style={{ ["--v-w" as string]: w }} />
+              <span className="v-skel" />
+            </div>
+          ))}
+        </div>
+      ) : !frames.length ? (
+        <div className="v-list" id={`${uid}-list`}>
+          <div className="v-pstate" data-testid="screens-empty">
+            <b>{simple ? "No pages yet" : "No screens yet"}</b>
+            <span>Point inspa at your running app and its {what}s show here.</span>
+            <button
+              type="button"
+              className="v-tb v-tb--fill"
+              aria-disabled={addPreviewUrl ? undefined : "true"}
+              title={addPreviewUrl ? undefined : "Coming in the new editor"}
+              onClick={() => addPreviewUrl?.()}
+            >
+              Add a preview URL
+            </button>
+          </div>
+        </div>
+      ) : !shown.length ? (
+        <div className="v-list" id={`${uid}-list`}>
+          <NoRows filter={filter} query={query} simple={simple} />
+        </div>
+      ) : (
+        <div ref={list} className="v-list" role="listbox" aria-label={title} id={`${uid}-list`} data-testid="screens-list" onKeyDown={onListKey}>
+          {groups.map(
+            (g) =>
+              g.rows.length > 0 && (
+                <div key={g.id} className="ed-pan-group" role="group" aria-labelledby={`${uid}-${g.id}`}>
+                  <span className="v-gh" id={`${uid}-${g.id}`}>
+                    {g.label}
+                  </span>
+                  {g.rows.map((r) => (
+                    <ScreenOption
+                      key={r.frame.id}
+                      row={r}
+                      query={query}
+                      selected={r.frame.id === selected}
+                      tabStop={r.frame.id === stop}
+                      onFocus={() => setActive(r.frame.id)}
+                      onClick={() => go(r.frame, false)}
+                      onDoubleClick={() => go(r.frame, true)}
+                    />
+                  ))}
+                </div>
+              ),
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+function NoRows({ filter, query, simple }: { filter: ScreenFilter; query: string; simple: boolean }) {
+  const t = noRowsText(filter, query, simple);
+  return (
+    <div className="v-pstate" data-testid="screens-none">
+      <b>{t.title}</b>
+      {t.body && <span>{t.body}</span>}
+    </div>
+  );
+}
+
+function Marked({ text, query }: { text: string; query: string }) {
+  return <>{markSegments(text, query).map((s, i) => (s.hit ? <mark key={i}>{s.text}</mark> : <span key={i}>{s.text}</span>))}</>;
+}
+
+function ScreenOption({
+  row,
+  query,
+  selected,
+  tabStop,
+  onFocus,
+  onClick,
+  onDoubleClick,
+}: {
+  row: ScreenRow;
+  query: string;
+  selected: boolean;
+  tabStop: boolean;
+  onFocus: () => void;
+  onClick: () => void;
+  onDoubleClick: () => void;
+}) {
+  const f = row.frame;
+  const thumb = `v-thumb${f.draft ? " v-thumb--draft" : ""}${row.problem ? " v-thumb--err" : ""}`;
+  return (
+    <div
+      role="option"
+      className={`v-li${selected ? " v-li--on" : ""}`}
+      aria-selected={selected}
+      tabIndex={tabStop ? 0 : -1}
+      title={row.detail ? `${f.name} · ${row.detail}` : f.name}
+      data-testid="screens-row"
+      data-frame-id={f.id}
+      onFocus={onFocus}
+      onClick={onClick}
+      onDoubleClick={onDoubleClick}
+    >
+      <span className={thumb} aria-hidden="true" />
+      <span className="ed-pan-name">
+        <Marked text={f.name} query={query} />
+      </span>
+      {row.detail && (
+        <span className={row.problem ? "r r--err" : "r"}>
+          <Marked text={row.detail} query={query} />
+        </span>
+      )}
+    </div>
+  );
+}

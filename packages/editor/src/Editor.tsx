@@ -18,6 +18,7 @@ import { Canvas } from "./Canvas.js";
 import { readDepth } from "./depth.js";
 import { createDocStore, type DocStore } from "./doc.js";
 import { useEditorKeys } from "./keys.js";
+import { Rail } from "./panels/Rail.js";
 import { PeopleIsland } from "./PeopleIsland.js";
 import { Popovers } from "./popovers.js";
 import { ProjectIsland } from "./ProjectIsland.js";
@@ -57,6 +58,7 @@ export function Editor({ session, doc: docProp, view: viewProp, commands = NO_CO
         <Canvas snapshots={snapshots} />
         <ProjectIsland />
         <PeopleIsland />
+        <Rail />
         <Popovers />
       </div>
     </EditorContext.Provider>

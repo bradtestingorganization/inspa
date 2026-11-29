@@ -23,6 +23,7 @@ import { intentionalApi, type IntentionalApi } from "./intentional.js";
 import { ticketsApi, type TicketsApi } from "./tickets.js";
 import { proposalsApi, type ProposalsApi } from "./proposals.js";
 import { staticHandoffApi, type StaticHandoffApi } from "./static-handoff.js";
+import { workspacesApi, type WorkspacesApi } from "./workspaces.js";
 import { createHttp } from "./http.js";
 
 /** The whole client: every feature's calls. Add new calls to the matching `api/<feature>.ts`, not here. */
@@ -51,7 +52,8 @@ export interface InspaApi
     IntentionalApi,
     TicketsApi,
     ProposalsApi,
-    StaticHandoffApi {}
+    StaticHandoffApi,
+    WorkspacesApi {}
 
 /** Fetch-based client for the local Inspa server (`npx inspa`). */
 export function createApi(base = "", fetchImpl: typeof fetch = (...a) => fetch(...a)): InspaApi {
@@ -82,6 +84,7 @@ export function createApi(base = "", fetchImpl: typeof fetch = (...a) => fetch(.
     ...ticketsApi(http),
     ...proposalsApi(http),
     ...staticHandoffApi(http),
+    ...workspacesApi(http),
   };
 }
 
