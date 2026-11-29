@@ -202,29 +202,40 @@ export async function syncDraftsToSideBranch(
   const abs = path.resolve(root);
   const repo = await repoOf(abs);
   if (!repo) return {};
-  const parent = await gitOk(abs, ["rev-parse", "--verify", "--quiet", `${DRAFTS_SIDE_REF}^{commit}`]);
-  if (!parent && !existsSync(path.join(abs, DRAFTS_PATH))) return {};
-  const tmp = await mkdtemp(path.join(os.tmpdir(), "inspa-drafts-index-"));
-  const env: NodeJS.ProcessEnv = { ...process.env, ...(await identityEnv(abs)), GIT_INDEX_FILE: path.join(tmp, "index") };
-  try {
-    if (parent) await git(abs, ["read-tree", parent], env);
-    if (existsSync(path.join(abs, DRAFTS_PATH))) {
-      // -f: our own exclude line (and any .gitignore) would otherwise skip the drafts; --ignore-removal: additive only.
-      await git(abs, ["add", "-f", "--ignore-removal", "--", DRAFTS_PATH], env);
+  // Deletions the caller saw: only files under inspa/drafts/ that are really gone from disk.
+  const gone = (opts.removed ?? [])
+    .map((f) => f.split(path.sep).join("/").replace(/^\.\//, ""))
+    .filter((f) => f.startsWith(`${DRAFTS_PATH}/`) && !f.split("/").includes("..") && !existsSync(path.join(abs, f)));
+  const env0: NodeJS.ProcessEnv = { ...process.env, ...(await identityEnv(abs)) };
+  // Two syncs at once (the server's drafts watch and "make real", #431) race on the branch: the
+  // compare-and-swap below fails for the slower one, which then rebuilds on the new tip.
+  for (let attempt = 0; ; attempt++) {
+    const parent = await gitOk(abs, ["rev-parse", "--verify", "--quiet", `${DRAFTS_SIDE_REF}^{commit}`]);
+    if (!parent && !existsSync(path.join(abs, DRAFTS_PATH))) return {};
+    const tmp = await mkdtemp(path.join(os.tmpdir(), "inspa-drafts-index-"));
+    const env: NodeJS.ProcessEnv = { ...env0, GIT_INDEX_FILE: path.join(tmp, "index") };
+    try {
+      if (parent) await git(abs, ["read-tree", parent], env);
+      if (existsSync(path.join(abs, DRAFTS_PATH))) {
+        // -f: our own exclude line (and any .gitignore) would otherwise skip the drafts; --ignore-removal: additive only.
+        await git(abs, ["add", "-f", "--ignore-removal", "--", DRAFTS_PATH], env);
+      }
+      if (parent && gone.length) await git(abs, ["rm", "--cached", "-r", "-q", "--ignore-unmatch", "--", ...gone], env);
+      const tree = (await git(abs, ["write-tree"], env)).trim();
+      if (parent && (await gitOk(abs, ["rev-parse", `${parent}^{tree}`])) === tree) return {};
+      const commit = (await git(abs, ["commit-tree", tree, ...(parent ? ["-p", parent] : []), "-m", message], env)).trim();
+      // Compare-and-swap: a concurrent sync that moved the branch makes this fail instead of losing its commit.
+      try {
+        await git(abs, ["update-ref", "-m", message, DRAFTS_SIDE_REF, commit, parent ?? ""], env);
+      } catch (e) {
+        const now = await gitOk(abs, ["rev-parse", "--verify", "--quiet", `${DRAFTS_SIDE_REF}^{commit}`]);
+        if (attempt < 4 && now !== parent) continue; // the branch moved under us: rebuild on its new tip
+        throw e;
+      }
+      return { commit };
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
     }
-    // Deletions the caller saw: only files under inspa/drafts/ that are really gone from disk.
-    const gone = (opts.removed ?? [])
-      .map((f) => f.split(path.sep).join("/").replace(/^\.\//, ""))
-      .filter((f) => f.startsWith(`${DRAFTS_PATH}/`) && !f.split("/").includes("..") && !existsSync(path.join(abs, f)));
-    if (parent && gone.length) await git(abs, ["rm", "--cached", "-r", "-q", "--ignore-unmatch", "--", ...gone], env);
-    const tree = (await git(abs, ["write-tree"], env)).trim();
-    if (parent && (await gitOk(abs, ["rev-parse", `${parent}^{tree}`])) === tree) return {};
-    const commit = (await git(abs, ["commit-tree", tree, ...(parent ? ["-p", parent] : []), "-m", message], env)).trim();
-    // Compare-and-swap: a concurrent sync that moved the branch makes this fail instead of losing its commit.
-    await git(abs, ["update-ref", "-m", message, DRAFTS_SIDE_REF, commit, parent ?? ""], env);
-    return { commit };
-  } finally {
-    await rm(tmp, { recursive: true, force: true });
   }
 }
 

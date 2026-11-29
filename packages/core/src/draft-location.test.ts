@@ -198,6 +198,26 @@ describe("side-branch", () => {
     ]);
   });
 
+  it("two syncs at once both land: the slower one rebuilds on the new tip (#431)", async () => {
+    writeDraft("welcome");
+    await setDraftsLocation(root, "side-branch");
+    writeDraft("pricing");
+    writeDraft("about");
+    const results = await Promise.all([1, 2, 3, 4].map((n) => syncDraftsToSideBranch(root, `sync ${n}`)));
+    expect(results.some((r) => r.commit)).toBe(true);
+    expect(git("ls-tree", "-r", "--name-only", DRAFTS_SIDE_BRANCH).split("\n")).toEqual([
+      "inspa/drafts/about/A.tsx",
+      "inspa/drafts/pricing/A.tsx",
+      "inspa/drafts/welcome/A.tsx",
+    ]);
+    // Same moment, different files: a write that lands mid-race is never lost.
+    const racing = syncDraftsToSideBranch(root, "a");
+    writeDraft("team");
+    await Promise.all([racing, syncDraftsToSideBranch(root, "b")]);
+    expect(await syncDraftsToSideBranch(root)).toEqual({});
+    expect(git("ls-tree", "-r", "--name-only", DRAFTS_SIDE_BRANCH)).toContain("inspa/drafts/team/A.tsx");
+  });
+
   it("restores missing drafts from the branch on open, without overwriting what is on disk", async () => {
     writeDraft("welcome");
     const shot = path.join(root, "inspa", "drafts", "welcome", "shots", "A.png");
