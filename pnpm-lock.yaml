@@ -108,10 +108,16 @@ importers:
       hono:
         specifier: 4.13.17
         version: 4.13.17
+      ws:
+        specifier: 8.22.1
+        version: 8.22.1
     devDependencies:
       '@inspa/overlay':
         specifier: 0.2.0
         version: link:../overlay
+      '@types/ws':
+        specifier: 8.18.2
+        version: 8.18.2
 
   packages/core:
     dependencies:
