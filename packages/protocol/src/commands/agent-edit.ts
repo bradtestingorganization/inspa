@@ -28,7 +28,15 @@ import { z } from "zod";
 import { defineCommand, NoRequestSchema } from "./command.js";
 import { SessionStepTimingSchema } from "./session.js";
 import { BehaviourChangeSchema } from "../history.js";
-import { DesignFindingSchema, ElementSelectionSchema, FileDiffSchema, PageRouteSchema, ReadyContextSchema, SourceLocationSchema } from "./shapes.js";
+import {
+  DesignFindingSchema,
+  DraftImportWarningSchema,
+  ElementSelectionSchema,
+  FileDiffSchema,
+  PageRouteSchema,
+  ReadyContextSchema,
+  SourceLocationSchema,
+} from "./shapes.js";
 import { NeedsApprovalSchema } from "./runs.js";
 import { StepCheckSchema } from "../check.js";
 import { NewTokenSchema } from "./tokens.js";
@@ -207,6 +215,8 @@ const DoneEventShape = {
   needsApproval: NeedsApprovalSchema.optional(),
   /** The check pass (#444): what the step lands with, when it ran. */
   check: StepCheckSchema.optional(),
+  /** A new screen's or a draft's edit whose draft now crosses the import boundary (#392, cli edit-api); absent when clean. */
+  draftImports: DraftImportWarningSchema.optional(),
   durationMs: z.number(),
 };
 
@@ -302,6 +312,8 @@ export const EditReplySchema = z.object({
   /** The thread entry. */
   thread: z.string(),
   prototype: PrototypeInfoSchema.optional(),
+  /** As on the stream's `done` line: the draft crosses the import boundary (#392); absent when clean. */
+  draftImports: DraftImportWarningSchema.optional(),
 });
 
 /** The JSON answer of an edit that failed or was refused. Refused before it started: no `jobId`, `files` or `thread`. */

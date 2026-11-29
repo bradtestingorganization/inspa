@@ -178,6 +178,26 @@ describe("agent edit commands", () => {
     expect(EditStreamLineSchema.safeParse({ type: "group", jobId: "j1", index: 0, of: 1, file: "a", elements: 1, state: "paused" }).success).toBe(false);
   });
 
+  it("keep a draft's import warning on the done line and the JSON answer (#392)", () => {
+    // As cli edit-api sends it after a new screen's or a draft's edit whose draft crosses the import boundary.
+    const draftImports = {
+      findings: [{ file: "src/App.tsx", line: 3, specifier: "../inspa/drafts/welcome/A", rule: "app-imports-draft" }],
+      lines: ["src/App.tsx:3 ../inspa/drafts/welcome/A (app-imports-draft: the app imports a draft)"],
+      sentence: "The app uses this draft directly, but a draft stays out of the app until it's made real.",
+    };
+    const line = EditStreamLineSchema.safeParse({ ...done, history: 0, draftImports });
+    expect(line.success).toBe(true);
+    expect((line.data as { draftImports?: unknown }).draftImports, "the done line keeps draftImports").toEqual(draftImports);
+
+    const run = cmd("POST", "/api/edit");
+    const { type: _t, timing: _ti, usage: _u, summary, ...rest } = done;
+    const answer = run.response.safeParse({ ok: true, ...rest, message: summary, history: 2, thread: "t3", draftImports });
+    expect(answer.success).toBe(true);
+    expect((answer.data as { draftImports?: unknown }).draftImports, "the JSON answer keeps draftImports").toEqual(draftImports);
+
+    expect(EditStreamLineSchema.safeParse({ ...done, history: 0, draftImports: { ...draftImports, sentence: undefined } }).success).toBe(false);
+  });
+
   it("check a plan", () => {
     const plan = cmd("POST", "/api/edit-plan");
     expect(plan.request.safeParse({ prompt: "make it premium", selection }).success).toBe(true);
