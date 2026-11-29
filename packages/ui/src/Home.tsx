@@ -62,6 +62,7 @@ import { ShareMenu } from "./shell/Share.js";
 import { SendToEngineers } from "./shell/SendToEngineers.js";
 import { Splash } from "./Splash.js";
 import { boardFrames, type OptionFrame } from "./CanvasOptions.js";
+import { useCritDeck } from "./CritDeckHost.js";
 import type { OptionsView } from "./OptionsTab.js";
 
 export interface HomeProps {
@@ -478,6 +479,8 @@ function HomeView({ api: apiProp, search, variantsClient: variantsProp }: HomePr
     }
   }, [buildPrompt, doc, api, prompt]);
   const tickets = useTickets(api);
+  // P1-6: the canvas's Crit deck (its sheet, and building the deck from the screens, their options and notes).
+  const crit = useCritDeck({ api, doc, boards });
   const [ticketFor, setTicketFor] = useState<TicketSubject | null>(null);
   const openTicket = (text: string, screen: Screen | null) => {
     const shoot = api.exportImage;
@@ -676,6 +679,7 @@ function HomeView({ api: apiProp, search, variantsClient: variantsProp }: HomePr
         if (focusScreen?.id === s.id) setPickRequest((cur) => ({ letter, n: (cur?.n ?? 0) + 1 }));
       }}
       onDiscardOptions={(s) => setBoardFor(s.id, { kind: "none" })}
+      onCritDeck={(ids, title) => void crit.open(ids, title)}
       optionsView={optionsView}
       firstRun={firstRun}
       onFirstRun={setFirstRun}
@@ -729,6 +733,7 @@ function HomeView({ api: apiProp, search, variantsClient: variantsProp }: HomePr
       )}
     />
     {prompt.ui}
+    {crit.sheet}
     {ticketFor && (
       <TicketDraftSheet
         subject={ticketFor}
