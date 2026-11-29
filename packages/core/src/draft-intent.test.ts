@@ -13,6 +13,7 @@ import {
   withPick,
   withReference,
   withStatus,
+  withOffSystem,
   withTake,
   writeIntent,
   type IntentRecord,
@@ -270,6 +271,38 @@ describe("updaters", () => {
     expect(() => withStatus(base, "done" as never)).toThrow(/Not a draft status/);
     expect(["sketch", "draft", "proposal", "handed-off", "picked A", "picked mix"].every(isIntentStatus)).toBe(true);
     expect(["picked", "picked a", "picked Mix", "Draft", "", 3].some(isIntentStatus)).toBe(false);
+  });
+
+  it("withOffSystem adds or replaces a token where it stands, and refuses what would not read back", () => {
+    const r = withOffSystem(base, { token: "--shadow-3", value: "0 1px  2px", note: "new" });
+    expect(r.offSystem.at(-1)).toEqual({ token: "--shadow-3", value: "0 1px 2px", note: "new" });
+    expect(withOffSystem(base, { token: "--radius-xl", value: "24px" }).offSystem).toEqual([{ token: "--radius-xl", value: "24px" }]);
+    expect(() => withOffSystem(base, { token: "a b", value: "1px" })).toThrow(/token name/);
+    expect(() => withOffSystem(base, { token: "--a:b", value: "1px" })).toThrow(/token name/);
+    expect(() => withOffSystem(base, { token: "--a", value: "1px\n2px" })).toThrow(/one line/);
+    expect(() => withOffSystem(base, { token: "--a", value: "  " })).toThrow(/needs a value/);
+  });
+});
+
+// QA on PR #161: two records that formatIntent wrote and parseIntent read back differently.
+describe("lines that must read back", () => {
+  const round = (r: IntentRecord) => {
+    const { source: _s, ...back } = parseIntent(formatIntent(r));
+    return back;
+  };
+
+  it("a take's summary never holds a lone #: withTake refuses one, a hand-built record loses it", () => {
+    expect(() => withTake(EMPTY, { letter: "A", summary: "has # hash" })).toThrow(/lone "#"/);
+    expect(() => withTake(EMPTY, { letter: "A", summary: "ends with #" })).toThrow(/lone "#"/);
+    expect(withTake(EMPTY, { letter: "A", summary: "issue #12 in C#" }).takes[0]!.summary).toBe("issue #12 in C#");
+    const built: IntentRecord = { ...EMPTY, draft: "w", takes: [{ letter: "A", summary: "has # hash", note: "n" }] };
+    expect(round(built).takes).toEqual([{ letter: "A", summary: "has hash", note: "n" }]);
+  });
+
+  it("an off-system value with a run of spaces is written with one, so its note stays its note", () => {
+    const built: IntentRecord = { ...EMPTY, draft: "w", offSystem: [{ token: "--a", value: "1px  2px", note: "two values" }] };
+    expect(formatIntent(built)).toContain("--a: 1px 2px  two values\n");
+    expect(round(built).offSystem).toEqual([{ token: "--a", value: "1px 2px", note: "two values" }]);
   });
 });
 
