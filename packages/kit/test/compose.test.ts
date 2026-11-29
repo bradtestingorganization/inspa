@@ -25,7 +25,6 @@ const SHARED: Record<string, string> = {
   ".v-stepn": "pre-existing: connectors.css and rail.css (#563)",
   ".v-acts": "pre-existing: connectors.css and inspector.css, the same row of actions (#563)",
   ".v-note": "pre-existing: connectors.css (canvas note) and inspector.css (muted note) (#563)",
-  ".v-av": "pre-existing: rail.css and shell.css, the avatar (#563)",
   // A deliberate extension: canvas.css draws the cursor, people.css adds only the idle fade's transition (PP-1).
   ".k-cursor": "people.css extends canvas.css's cursor with its idle fade (PP-1)",
 };
@@ -34,10 +33,31 @@ const SHARED: Record<string, string> = {
 export function bareClasses(src: string): Set<string> {
   const out = new Set<string>();
   for (const m of src.matchAll(/([^{};]+)\{/g))
-    for (const sel of m[1]!.split(",")) {
+    for (const sel of topLevelList(m[1]!)) {
       const s = sel.trim();
       if (/^\.[\w-]+$/.test(s)) out.add(s);
     }
+  return out;
+}
+
+/**
+ * A selector list split at its own commas only: the commas inside `:is(…)`, `:where(…)`, `:not(…)` or `:has(…)` belong
+ * to one compound selector (`.a :is(.b, .c)` defines neither `.b` nor `.c` bare).
+ */
+export function topLevelList(list: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i];
+    if (c === "(" || c === "[") depth++;
+    else if ((c === ")" || c === "]") && depth > 0) depth--;
+    else if (c === "," && depth === 0) {
+      out.push(list.slice(start, i));
+      start = i + 1;
+    }
+  }
+  out.push(list.slice(start));
   return out;
 }
 
@@ -47,6 +67,16 @@ export function duplicates(sources: Record<string, string>): Map<string, string[
   for (const [file, src] of Object.entries(sources)) for (const name of bareClasses(src)) owners.set(name, [...(owners.get(name) ?? []), file]);
   return new Map([...owners].filter(([, files]) => files.length > 1).sort(([a], [b]) => a.localeCompare(b)));
 }
+
+describe("the bare-class scan", () => {
+  it("counts a bare class in a top-level list, never one inside :is()/:where()/:not() or an attribute", () => {
+    const src = `.a, .b { x: 1 }
+.s[data-x="1,2"] :is(.c, .d, .e), .f { x: 1 }
+.g:not(.h, .i) > :where(.j, .k) { x: 1 }
+@media (min-width: 1px) { .l, .m:hover { x: 1 } }`;
+    expect([...bareClasses(src)].sort()).toEqual([".a", ".b", ".f", ".l"]);
+  });
+});
 
 describe("kit sheets compose: no bare class in two sheets (#748)", () => {
   const dups = duplicates(Object.fromEntries(SHEETS.map((f) => [f, read(f)])));

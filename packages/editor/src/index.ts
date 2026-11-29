@@ -41,6 +41,8 @@ export {
   type RunsStore,
   type RunState,
 } from "./runs/store.js";
+export { parseApproval, type Approval } from "./runs/approval.js";
+export { fixPrompt } from "./runs/failure.js";
 export { readDepth, writeDepth } from "./depth.js";
 export {
   appStateLabel,
@@ -128,6 +130,7 @@ export {
   type FramesStore,
 } from "./frames/facts.js";
 export { ExploreBadge, isExplore } from "./frames/ExploreBadge.js";
+export { FrameMenuChip, frameMenuItems, type FrameMenuItem } from "./frames/FrameMenu.js";
 export { matchingComponent, matchingCount, matchingText, plainName, type MatchingCount } from "./layers/matchingCount.js";
 export {
   Composer,

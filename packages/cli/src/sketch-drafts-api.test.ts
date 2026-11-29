@@ -233,3 +233,33 @@ describe("parseSketchDraftRequest", () => {
     expect(() => parseSketchDraftRequest({ marks: [{ kind: "note", at: { x: 0, y: 0 }, text: "x".repeat(301) }] })).toThrow(/at most/);
   });
 });
+
+describe("make this over a real screen (FR-19, #775)", () => {
+  it("parses a parent screen and refuses a malformed one", () => {
+    const marks = [{ kind: "box", x: 0, y: 0, w: 10, h: 10 }];
+    expect(parseSketchDraftRequest({ marks, parent: { route: "/invoices", file: "src/Invoices.tsx" } }).parent).toEqual({
+      route: "/invoices",
+      file: "src/Invoices.tsx",
+    });
+    expect(parseSketchDraftRequest({ marks, parent: null }).parent).toBeUndefined();
+    expect(() => parseSketchDraftRequest({ marks, parent: { route: "invoices" } })).toThrow(/parent/);
+    expect(() => parseSketchDraftRequest({ marks, parent: { route: "/x", file: 3 } })).toThrow(/parent/);
+  });
+
+  it("with no design open, a sketch over a screen with a file is refused in plain words", async () => {
+    await write("src/Invoices.tsx", "export default function Invoices() {\n  return <main>Invoices</main>;\n}\n");
+    const r = await post({ marks: BOXES_AND_ARROWS, parent: { route: "/invoices", file: "src/Invoices.tsx" } });
+    expect(r.status).toBe(409);
+    expect(r.body.reason).toBe("no-design");
+    expect(r.body.error).toBe("Open a design first to make this over a screen.");
+  });
+
+  it("a screen with no file in the project falls back to the lo-fi takes and says why", async () => {
+    const r = await post({ marks: BOXES_AND_ARROWS, name: "plans", parent: { route: "/invoices", file: "src/Missing.tsx" } });
+    expect(r.status).toBe(200);
+    expect(r.body.takes[0]!.components).toEqual(["Heading", "Card", "Card", "Button"]);
+    expect((r.body.intent as unknown as { references: string[] }).references).toEqual([
+      "screen /invoices has no file to start from, so this started from a blank page",
+    ]);
+  });
+});

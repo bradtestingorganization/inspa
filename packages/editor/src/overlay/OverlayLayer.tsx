@@ -9,9 +9,10 @@
  * the selection itself changes.
  */
 import "@inspa/kit/canvas.css";
+import "@inspa/kit/surfaces.css";
 import "./overlay.css";
 import { PROTOCOL_VERSION, type MarkBox } from "@inspa/protocol";
-import { useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Frame } from "../doc.js";
 import { linkOverlay } from "../layers/overlayLink.js";
 import { useDoc, useView, useViewApi } from "../stores.js";
@@ -24,6 +25,8 @@ import { announceText, chipText, createOverlayStore, markHandled, OverlayContext
 import { HoverLockChip, LockLabel } from "./LockMark.js";
 import { isLocked, lockChip } from "./locks.js";
 import { useBoundaryKeys } from "./useBoundaryKeys.js";
+import { INTERACT_BANNER, useInteractAttr } from "./interact.js";
+import { useOverlayKeys } from "./useOverlayKeys.js";
 import { useLockKeys, useLocks } from "./useLockKeys.js";
 import { useStore } from "zustand";
 
@@ -89,6 +92,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   const viewSimple = useRef(simple);
   viewSimple.current = simple;
   const selection = useOverlay((s) => s.selection);
+  const interact = useOverlay((s) => s.interact);
   // OV-10: the entered component instance, if any (its own store; ↵ enters, Esc leaves, double-click enters).
   const boundary = boundaryOf(store);
   const inside = useStore(boundary, (s) => s.inside);
@@ -111,6 +115,19 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   const schedule = useRef<() => void>(() => {});
   /** The selection was cleared because its element is gone after a reload (the live region says so). */
   const lost = useRef(false);
+  // OV-2 ↵ ⇧↵ Tab ⇧Tab, OV-4 ⌘⇧A, OV-14 I and V (useOverlayKeys.ts), on the cached box trees.
+  const keyDeps = useMemo(
+    () => ({
+      tree: (frameId: string) => trees.current.get(frameId)?.tree ?? null,
+      ref: (frameId: string, tree: BoxTree, i: number) => confine(boundary.getState().inside, refOf(frameId, tree, i)),
+    }),
+    [boundary],
+  );
+  useOverlayKeys(store, keyDeps);
+  useInteractAttr(
+    store,
+    useCallback(() => layer.current?.parentElement, []),
+  );
 
   // Drawing: everything is placed from the camera, outside React, once per animation frame at most.
   useEffect(() => {
@@ -382,7 +399,11 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     /** Whether ⌘ (Ctrl) is down: from the last pointer move, and from the key itself when it changes with the pointer still. */
     let deep = false;
     const onMove = (e: PointerEvent) => {
-      if (store.getState().interact) return;
+      if (store.getState().interact) {
+        // OV-14: no hover in Interact, but a ⌘-held pointer keeps the frame's boxes fresh for the ⌘-click.
+        if (e.metaKey || e.ctrlKey) at(e, true, true);
+        return;
+      }
       lastMove = e;
       deep = e.metaKey || e.ctrlKey;
       const hit = at(e, deep, true);
@@ -406,6 +427,9 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     const onModifier = (e: KeyboardEvent) => {
       if (e.key !== "Meta" && e.key !== "Control") return;
       const now = e.metaKey || e.ctrlKey;
+      // OV-14: in Interact, ⌘ held shields the frames again, so a ⌘-click reaches the canvas and selects.
+      if (now) root.dataset.cmd = "";
+      else delete root.dataset.cmd;
       if (now === deep) return;
       deep = now;
       rehover.current();
@@ -417,7 +441,9 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       store.getState().setHover(null);
     };
     const onDown = (e: PointerEvent) => {
-      if ((e.button ?? 0) !== 0 || store.getState().interact) return;
+      // OV-14: a press on the canvas takes the keyboard back from an app frame (V works again).
+      if (store.getState().interact && document.activeElement instanceof HTMLIFrameElement) document.activeElement.blur();
+      if ((e.button ?? 0) !== 0 || (store.getState().interact && !(e.metaKey || e.ctrlKey))) return;
       const t = e.target as Element | null;
       if (!t?.closest?.(".ed-frame")) return;
       const hit = at(e, e.metaKey || e.ctrlKey);
@@ -451,7 +477,10 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     root.addEventListener("dblclick", onDouble);
     window.addEventListener("keydown", onModifier);
     window.addEventListener("keyup", onModifier);
+    const onBlur = () => delete root.dataset.cmd;
+    window.addEventListener("blur", onBlur);
     return () => {
+      window.removeEventListener("blur", onBlur);
       root.removeEventListener("pointermove", onMove);
       root.removeEventListener("pointerleave", onLeave);
       root.removeEventListener("pointerdown", onDown, true);
@@ -494,6 +523,14 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
             </div>
           ))}
       </div>
+      {interact && (
+        <div className="v-banner v-banner--quiet ed-interact-banner" role="status" data-testid="editor-interact-banner">
+          {INTERACT_BANNER}
+          <button type="button" onClick={() => store.getState().setInteract(false)} data-testid="editor-interact-exit">
+            Select · V
+          </button>
+        </div>
+      )}
       <div ref={live} className="ed-ov-live" role="status" aria-live="polite" data-testid="editor-overlay-live" />
     </>
   );

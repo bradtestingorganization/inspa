@@ -35,5 +35,17 @@
 .ed-run-word { color: var(--ink-2); }
 .ed-run-grip { align-self: center; color: var(--muted); cursor: grab; letter-spacing: -2px; padding-right: 2px; }
 .ed-run-error { font-family: var(--mono); color: var(--danger); }
+/* RN-10: the whole error under See error, scrolled in its own box so a long stack never stretches the card. */
+.ed-failure-whole { max-height: 160px; margin: 0; overflow: auto; white-space: pre-wrap; }
 .ed-run-checks { align-self: flex-start; }
 .ed-run-steps { margin: 0; padding: 0; list-style: none; }
+/* RN-5 the approval card (kit .v-card--need), in the tray under Needs you and pinned next to the held element. */
+.ed-approval .t { flex-wrap: wrap; }
+.ed-approval-title { flex: 1; min-width: 0; }
+.ed-approval-prompt { overflow: hidden; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; }
+.ed-approval-meta { color: var(--muted); }
+.ed-approval-files { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+/* The pins' layer: screen space over the canvas, under the islands (as RN-9's wash); only the cards take input. */
+.ed-pins { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.ed-pin { position: absolute; left: 0; top: 0; width: 300px; pointer-events: auto; will-change: transform; }
+.ed-pin[hidden] { display: none; }

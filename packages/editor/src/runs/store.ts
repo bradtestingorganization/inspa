@@ -8,6 +8,7 @@
  */
 import type { StepCheck } from "@inspa/protocol";
 import { createStore, type StoreApi } from "zustand/vanilla";
+import type { Approval } from "./approval.js";
 
 /** The run states of `@inspa/protocol` (RunStateSchema); "needs you" is a flag on a live card, not a state. */
 export type RunState = "queued" | "waiting" | "running" | "landing" | "landed" | "conflict" | "failed" | "stopped";
@@ -33,8 +34,14 @@ export interface Run {
   activity?: string;
   /** A failed run's error (RN-10's "See error"). */
   error?: string;
-  /** What waits on the designer: today only an approval held by the house rules (RN-5). */
-  needs?: { kind: "approval"; reasons?: string[] };
+  /** A failed run's one-line fix when its agent couldn't run (sign in, install, pick another model). */
+  hint?: string;
+  /** The files a failed run had changed before it stopped (the edit's `error.files`): what Undo the step puts back. */
+  left?: string[];
+  /** What waits on the designer: today only an approval held by the house rules (RN-5, the edit's `done.needsApproval`). */
+  needs?: Approval;
+  /** Why the last answer to what it needs didn't go through ("Another run is going"). */
+  needsError?: string;
   /** The check pass the step landed with (RN-11) and its on-system score (RN-12), only when the engine ran it (#444). */
   check?: StepCheck;
   /** When it was sent and when it ended (ms). */
@@ -55,6 +62,11 @@ export interface RunsCommands {
   resume?: (id: string) => void;
   retry?: (id: string) => void;
   undo?: (id: string) => void;
+  /** RN-10 Fix it: a new run on the same element with the failed run's error attached. */
+  fix?: (id: string) => void;
+  /** RN-5: land the held step (`/api/runs/approve`) or drop it (`/api/runs/reject`). */
+  approve?: (id: string) => void;
+  skip?: (id: string) => void;
   /** Open the run in the inspector (RN-3 click); the run inspector is a later part of #610. */
   open?: (id: string) => void;
 }

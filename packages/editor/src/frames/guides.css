@@ -1,0 +1,7 @@
+/* OV-13 alignment guides (Guides.tsx): the kit draws the lines (.k-guide) and the label (.k-measure.k-readout); this
+   only places them in the world layer, above the frames, centred on the line they mark. */
+.ed-guides { position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none; }
+.ed-guides .k-guide--v { translate: calc(-0.5 * var(--k-px)) 0; }
+.ed-guides .k-guide--h { translate: 0 calc(-0.5 * var(--k-px)); }
+/* The world layer is scaled by the zoom: scale the label back, so it reads at 10 px on screen at every zoom. */
+.ed-guide-label { transform: translate(-50%, -50%) scale(calc(1 / var(--k-zoom, 1))); }

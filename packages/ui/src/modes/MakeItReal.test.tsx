@@ -14,7 +14,7 @@ const handOff = <button type="button">Hand off</button>;
 describe("MakeItReal", () => {
   afterEach(cleanup);
 
-  it("in Simple shows Make it real, not Hand off, and opens the hand-off flow", () => {
+  it("in Simple shows Send to dev, not Hand off or Make it real, and opens the hand-off flow (#722)", () => {
     const onHandoff = vi.fn();
     render(
       <MakeItReal store={store("simple")} changeCount={2} onHandoff={onHandoff}>
@@ -23,7 +23,8 @@ describe("MakeItReal", () => {
     );
     expect(screen.queryByRole("button", { name: "Hand off" })).toBeNull();
     const btn = screen.getByTestId("make-it-real");
-    expect(btn.textContent).toContain("Make it real");
+    expect(btn.textContent).toContain("Send to dev");
+    expect(btn.textContent).not.toMatch(/make it real/i);
     expect(screen.getByLabelText("2 changes")).toBeTruthy();
     fireEvent.click(btn);
     expect(onHandoff).toHaveBeenCalledTimes(1);
@@ -34,6 +35,7 @@ describe("MakeItReal", () => {
     const btn = screen.getByTestId("make-it-real");
     expect(btn.getAttribute("title")).toBe(MAKE_IT_REAL_TITLE);
     expect(MAKE_IT_REAL_TITLE).not.toMatch(/branch|pull request|PR\b|\.tsx|\//);
+    expect(MAKE_IT_REAL_TITLE).not.toMatch(/real thing|make it real/i);
   });
 
   it("is disabled with nothing to send or no hand-off here", () => {

@@ -29,6 +29,7 @@ import { Popovers } from "./popovers.js";
 import { ProjectIsland } from "./ProjectIsland.js";
 import { Runs, type RunsHost } from "./runs/Runs.js";
 import { RunsWash } from "./runs/Wash.js";
+import { RunsPins } from "./runs/Pins.js";
 import { Surfaces } from "./surfaces/Surfaces.js";
 import type { Depth, SessionStore } from "./session.js";
 import { readShipCode } from "./settings/shipCode.js";
@@ -95,6 +96,7 @@ export function Editor({
               {/* The canvas, edge to edge under the islands: free frames joined by flow arrows. */}
               <Canvas snapshots={snapshots} />
               {runs && <RunsWash store={runs.store} />}
+              {runs && <RunsPins host={runs} />}
               <ProjectIsland />
               <PeopleIsland />
               <Rail />

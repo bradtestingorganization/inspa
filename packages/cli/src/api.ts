@@ -96,6 +96,7 @@ import type {
   VariantPlan,
 } from "@inspa/core";
 import { frameworkDevServer } from "./devserver.js";
+import type { EventBus } from "./event-bus.js";
 import { BodyTooLargeError, readBody, sendJson } from "./http.js";
 import { parseRoute, parseShotView, shotConditions, shotUrl } from "./edit-routes/request.js";
 import { pickReasons } from "./proposals-api.js";
@@ -149,6 +150,11 @@ export interface VariantsApiOptions {
    * `viteBundleMeasurer()` (Vite apps; others are left unmeasured); false: never build.
    */
   measureBundle?: core.BundleMeasurer | false;
+  /**
+   * The event socket (#456, E15 › RN-13): after a set is made, or an option retried, varied or combined, every option's
+   * metrics go out as `options.measured`, so the editor shows them without polling. Unset: nothing is published.
+   */
+  events?: EventBus;
   /** The design session (#208): continued options become its steps, and new options start from it. */
   session?: SessionState;
   /** Session handoff implementation (#221). Default: `handoffSession` from @inspa/core. */
@@ -398,6 +404,19 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
   const opts = { ...options, startDevServer: options.startDevServer ?? frameworkDevServer() };
   const measureBundle = options.measureBundle === false ? undefined : (options.measureBundle ?? core.viteBundleMeasurer());
   let variants: Variant[] = [];
+  /** `options.measured` (#456): the set as the options route now serves it. Advice: a refused event never fails the request. */
+  const publishMeasured = (reason: "made" | "retried" | "more" | "combined"): void => {
+    if (!options.events) return;
+    try {
+      options.events.publish({
+        type: "options.measured",
+        reason,
+        options: variants.map((v) => ({ id: v.id, letter: v.letter, ...(v.metrics ? { metrics: v.metrics } : {}) })),
+      });
+    } catch (e) {
+      console.warn(`[inspa] options.measured was not published: ${(e as Error).message}`);
+    }
+  };
   let lastPlan: VariantPlan | undefined;
   let lastPrompt = "";
   let lastUncommitted = 0;
@@ -584,6 +603,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
     lastContext = context;
     lastApproved = approved;
     lastCriteria = criteria;
+    publishMeasured("made");
     return { variants: variants.map(publicVariant), plan: publicPlan(plan), ...uncommittedField(lastUncommitted, lastFrom) };
   }
 
@@ -616,6 +636,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       // Other retries may have finished meanwhile: swap in only what this run replaced.
       const fresh = new Map(r.variants.map((v) => [v.id, v]));
       variants = variants.map((v) => (r.replaced[v.id] ? fresh.get(r.replaced[v.id]!)! : v));
+      if (Object.keys(r.replaced).length) publishMeasured(mode === "retry" ? "retried" : "more");
       return { variants: variants.map(publicVariant), replaced: r.replaced, failures: r.failures, plan: publicPlan(lastPlan) };
     } finally {
       for (const x of ids) regenerating.delete(x);
@@ -646,6 +667,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
         ...(measureBundle ? { measureBundle } : {}),
       });
       variants = r.variants;
+      publishMeasured("combined");
       return { variants: variants.map(publicVariant), combined: r.combined, plan: publicPlan(lastPlan) };
     } catch (e) {
       if (e instanceof core.CombineError) throw new HttpError(400, e.message);

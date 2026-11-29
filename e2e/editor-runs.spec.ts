@@ -9,6 +9,7 @@
 //   4. ⌘. stops my run; the stopped card offers Resume.
 //   5. A failing run shows a failed card with its error.
 //   6. No git words on any card.
+//   7. RN-5: a behaviour change waits on the approval card under Needs you; Skip drops it, Allow lands it.
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -162,8 +163,24 @@ test("⌘. stops my run and the stopped card offers Resume", async ({ page }) =>
   expect(await page.getByTestId("runs-tray").innerText()).not.toMatch(GIT_WORDS);
 });
 
-test("a failing run shows its failed card with the error", async ({ page }) => {
-  test.setTimeout(120_000);
+/** The step the session's files are at (`GET /api/session`'s `session.cur`); 0 before the first edit. */
+async function sessionSteps(): Promise<number> {
+  const res = await fetch(new URL("/api/session", baseUrl));
+  expect(res.ok).toBe(true);
+  const body = (await res.json()) as { session?: { cur?: unknown } | null };
+  if (!body.session) return 0;
+  expect(typeof body.session.cur).toBe("number");
+  return body.session.cur as number;
+}
+
+// RN-10 / AC6: the failure card with its error, the session left on the last good step, and Fix it sending a new run
+// with the error attached that lands once the agent works again.
+test("RN-10: a failing run shows the failure card; the session stays on the last good step; Fix it sends the error", async ({ page }) => {
+  test.setTimeout(150_000);
+  const before = readFileSync(join(app, REL), "utf8");
+  const steps = await sessionSteps();
+  // The first test's landing is a real step, so this reads a live session rather than a default 0.
+  expect(steps).toBeGreaterThan(0);
   writeFileSync(failFile, "crash");
   try {
     await open(page);
@@ -172,15 +189,26 @@ test("a failing run shows its failed card with the error", async ({ page }) => {
     await expect(pill).toHaveText(/1 failed/, { timeout: 60_000 });
     await pill.click();
     await page.getByTestId("runs-group-ended").click();
-    const card = page.getByTestId("runs-tray").getByTestId("run-card");
+    const card = page.getByTestId("runs-tray").getByTestId("run-failure");
     await expect(card).toHaveAttribute("data-state", "failed");
-    await expect(card.getByTestId("run-retry")).toBeVisible();
-    await card.getByTestId("run-see-error").click();
-    await expect(card.locator(".ed-run-error")).not.toBeEmpty();
+    await expect(card).toContainText("This step didn't land");
+    await expect(card.getByTestId("run-failure-error")).toContainText("exited with code 1");
+    await expect(card.getByTestId("run-failure-where")).toHaveText("Nothing changed. You're still on the last good step.");
+    await expect(card.getByTestId("run-retry")).toHaveText("Retry from last good step");
+    // Nothing to put back: no Undo the step; the file and the session's steps are as they were.
+    await expect(card.getByTestId("run-undo-step")).toHaveCount(0);
+    expect(readFileSync(join(app, REL), "utf8")).toBe(before);
+    expect(await sessionSteps()).toBe(steps);
     expect(await page.getByTestId("runs-tray").innerText()).not.toMatch(GIT_WORDS);
   } finally {
     rmSync(failFile, { force: true });
   }
+
+  // Fix it: a new run whose prompt carries the error; with the agent working again it lands.
+  const card = page.getByTestId("runs-tray").getByTestId("run-failure");
+  await card.getByTestId("run-fix").click();
+  await expect(page.getByTestId("runs-live")).toHaveText(/^Fix this error from "Break the table": .*exited with code 1 landed$/, { timeout: 60_000 });
+  await expect(card).toHaveCount(1);
 });
 
 // RN-11 / RN-12: the server doesn't turn the check pass on yet (#444), so this adds a check to the real fake run's
@@ -325,3 +353,93 @@ for (const motion of ["no-preference", "reduce"] as const) {
     expect(await page.evaluate(() => (window as unknown as { __washes: unknown[] }).__washes.length)).toBe(1);
   });
 }
+
+// RN-5: Visual only is on by default (#239), so `fake:sort` (it also adds a sort to the selected element's file) is
+// held for approval: the card needs you, the file stays as it was; Skip drops it (`/api/runs/reject`), Allow lands it
+// (`/api/runs/approve`).
+test("RN-5: a behaviour change waits on the approval card; Skip drops it, Allow lands it", async ({ page }) => {
+  test.setTimeout(180_000);
+  hold!.release();
+  await open(page);
+  const sortLine = "const fakeOverdueFirst = ";
+  const held = () => page.evaluate(async () => ((await (await fetch("/api/runs/held")).json()) as { runs: Array<{ prompt: string; reasons: string[] }> }).runs);
+  const pill = page.getByTestId("runs-pill");
+  const tray = page.getByTestId("runs-tray");
+  const card = tray.getByTestId("run-approval");
+  expect(readFileSync(join(app, REL), "utf8")).not.toContain(sortLine);
+
+  // Skip it: dropped, the files never touched.
+  await send(page, "Sort overdue first fake:sort");
+  await expect(pill).toHaveText(/1 needs you/, { timeout: 60_000 });
+  await expect(page.getByTestId("runs-live")).toHaveText("Sort overdue first fake:sort needs you");
+  expect(await held()).toEqual([expect.objectContaining({ prompt: "Sort overdue first fake:sort", reasons: ["behaviour"] })]);
+  expect(readFileSync(join(app, REL), "utf8")).not.toContain(sortLine);
+  // A reload keeps it: the editor reads the steps the server holds (`/api/runs/held`).
+  await open(page);
+  await expect(pill).toHaveText(/1 needs you/, { timeout: 30_000 });
+  await pill.click();
+  await expect(page.getByTestId("runs-group-needs")).toContainText("Needs you · 1");
+  await expect(page.getByTestId("runs-group-needs").getByTestId("run-approval")).toHaveCount(1);
+  await expect(card).toContainText("changes behaviour");
+  await expect(card).toContainText("Visual only is on.");
+  await expect(card.getByTestId("run-behaviour-flag")).toHaveText("Behaviour change");
+  await expect(card.getByTestId("run-allow")).toHaveText(/^Allow (step \d+|it)$/);
+  await card.getByTestId("run-see-change").click();
+  await expect(card.getByTestId("run-approval-files")).toContainText("InvoiceTable.tsx");
+  expect(await tray.innerText()).not.toMatch(GIT_WORDS);
+  await card.getByTestId("run-skip").click();
+  await expect(card).toHaveCount(0);
+  await expect(page.getByTestId("runs-live")).toHaveText("Sort overdue first fake:sort skipped");
+  expect(await held()).toEqual([]);
+  expect(readFileSync(join(app, REL), "utf8")).not.toContain(sortLine);
+
+  // Allow, from the card pinned next to the selected header: the held step lands; the card is landed under Landed today.
+  await tray.press("Escape");
+  await expect(page.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+  const th = page.frameLocator("iframe.ed-app").locator("th", { hasText: "Status" }).first();
+  await expect(th).toBeVisible({ timeout: 60_000 });
+  const f = await page.locator("iframe.ed-app").evaluate((el: HTMLIFrameElement) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+  });
+  const r = await th.evaluate((el) => {
+    const b = el.getBoundingClientRect();
+    return { x: b.left, y: b.top, width: b.width, height: b.height };
+  });
+  const at = { x: f.x + (r.x + r.width / 2) * f.k, y: f.y + (r.y + r.height / 2) * f.k };
+  await page.mouse.move(at.x, at.y);
+  await page.keyboard.down("Control");
+  await page.mouse.move(at.x + 1, at.y);
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.keyboard.up("Control");
+  await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-name", "th");
+  await send(page, "Sort overdue first again fake:sort");
+  const pin = page.getByTestId("run-approval-pin");
+  await expect(pin).toBeVisible({ timeout: 60_000 });
+  await expect(pill).toHaveText(/1 needs you/);
+  // Next to the element: its left edge 12 px right of the header's box (or left of it), level with its top.
+  const sb = (await page.getByTestId("editor-sel").boundingBox())!;
+  const cb = (await pin.boundingBox())!;
+  const beside = Math.abs(cb.x - (sb.x + sb.width + 12)) <= 2 || Math.abs(cb.x + cb.width - (sb.x - 12)) <= 2;
+  expect(beside, `pin ${JSON.stringify(cb)} next to ${JSON.stringify(sb)}`).toBe(true);
+  expect(Math.abs(cb.y - sb.y)).toBeLessThanOrEqual(2);
+  await expect(pin.getByTestId("run-behaviour-flag")).toHaveText("Behaviour change");
+  expect(await pin.innerText()).not.toMatch(GIT_WORDS);
+  // Also under Needs you in the tray.
+  await pill.click();
+  await expect(card).toHaveCount(1);
+  await tray.press("Escape");
+  await pin.getByTestId("run-allow").click();
+  await expect(pin).toHaveCount(0, { timeout: 30_000 });
+  await page.keyboard.press("ControlOrMeta+j");
+  await expect(card).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByTestId("runs-live")).toHaveText("Sort overdue first again fake:sort landed");
+  await expect(pill).toHaveText("✓ 1 landed");
+  expect(await held()).toEqual([]);
+  expect(readFileSync(join(app, REL), "utf8")).toContain(sortLine);
+  await page.getByTestId("runs-group-ended").click();
+  const landed = tray.getByTestId("run-card").filter({ hasText: "Sort overdue first again" });
+  await expect(landed).toHaveAttribute("data-state", "landed");
+  expect(await tray.innerText()).not.toMatch(GIT_WORDS);
+});

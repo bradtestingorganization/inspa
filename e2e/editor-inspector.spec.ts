@@ -140,21 +140,27 @@ test("IN-2, IN-3, IN-11: a component instance's header, scope chip, source and U
   await expect(inspector(page)).toHaveAttribute("data-context", "component");
   await expect(page.getByTestId("editor-inspector-kind")).toHaveAttribute("data-kind", "component");
   await expect(page.getByTestId("editor-inspector-name")).toHaveText("StatusPill");
-  // Ledgerly's CSS declares no width breakpoints, so the chip uses Tailwind's default screens (scope.ts): a 1280 px
-  // frame is xl. The theme is light until the theme chip lands (#489).
-  await expect(page.getByTestId("editor-inspector-scope")).toHaveText("xl · light");
+  // Ledgerly's CSS declares no width breakpoints, so the menu offers Tailwind's default screens (scope.ts): a 1280 px
+  // frame is xl. A CSS project with no breakpoints of its own defaults to All sizes (writeScope.ts), so an edit
+  // writes no media query the project never had. The theme is light until the theme chip lands (#489).
+  await expect(page.getByTestId("editor-inspector-scope")).toHaveText("all sizes · light");
   await expect(page.getByTestId("editor-inspector-src")).toHaveText(/^src\/components\/StatusPill\.tsx:\d+ · on Invoices$/);
   // IN-3's menu: the prefixes each row writes; a pick is recorded.
   await page.getByTestId("editor-inspector-scope").click();
   const menu = page.getByRole("menu", { name: "Write this edit to" });
   await expect(menu.getByRole("menuitemradio")).toHaveText(["All sizes", /^xl and up/, /^xl only/, "Light only", /^Light and dark/]);
-  await menu.getByRole("menuitemradio", { name: "All sizes" }).click();
-  await expect(page.getByTestId("editor-inspector-scope")).toHaveText("all sizes · light");
+  await menu.getByRole("menuitemradio", { name: /^xl and up/ }).click();
+  await expect(page.getByTestId("editor-inspector-scope")).toHaveText("xl · light");
 
   // IN-4: Applies to. Every write lands in StatusPill's file today (no call-site writes yet), so it is a Component
   // edit: Component is checked and This one and Like this can't be picked, with a tooltip that says why.
   const applies = page.getByRole("radiogroup", { name: "Applies to" });
-  await expect(applies.getByRole("radio")).toHaveText(["This one", "Like this", "Component"]);
+  await expect(applies.getByRole("radio")).toHaveText([/^This one$/, /^Like this/, /^Component/]);
+  // The counts: Like this, the pills from InvoiceTable's one call site on this screen (the frame's layers tree, the
+  // same count as Select matching); Component, StatusPill's JSX uses across the app (`/api/usages`): just that one.
+  await expect(page.getByTestId("editor-applies-like").locator(".c")).toHaveText("12");
+  await expect(page.getByTestId("editor-applies-component").locator(".c")).toHaveText("1");
+  await expect(page.getByTestId("editor-applies-one").locator(".c")).toHaveCount(0);
   await expect(page.getByTestId("editor-applies-component")).toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("editor-applies-one")).toHaveAttribute("aria-disabled", "true");
   await expect(page.getByTestId("editor-applies-one")).toHaveAttribute("title", /call site/);

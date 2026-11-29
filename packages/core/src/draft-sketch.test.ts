@@ -9,6 +9,7 @@ import { formatIntent, parseIntent } from "./draft-intent.js";
 import {
   describeSketch,
   MAX_SKETCH_TAKES,
+  screenSketchAsk,
   sketchDraft,
   SketchDraftError,
   sketchLibrary,
@@ -327,5 +328,31 @@ describe("sketchLibrary: the components make this builds from", () => {
     write(bare, "package.json", JSON.stringify({ name: "bare" }));
     expect(sketchLibrary(bare)).toEqual([]);
     expect(() => sketchDraft(bare, boxesAndArrows(), sketchLibrary(bare))).toThrow("no components");
+  });
+});
+
+describe("screenSketchAsk: make this over a real screen (FR-19, OV-12 / FR-16, #775)", () => {
+  const marks: SketchMark[] = [
+    { kind: "box", x: 300, y: 200, w: 400, h: 48 },
+    { kind: "note", at: { x: 310, y: 210 }, text: "Filters  here" },
+    { kind: "box", x: 300, y: 280, w: 120, h: 40 },
+    { kind: "arrow", from: { x: 320, y: 220 }, to: { x: 340, y: 300 } },
+    { kind: "note", at: { x: 900, y: 900 }, text: "calmer" },
+    { kind: "pen", points: [{ x: 0, y: 0 }] },
+  ];
+
+  it("numbers the boxes in reading order, places them from the sketch's corner and keeps labels, flows and notes", () => {
+    const ask = screenSketchAsk(marks);
+    expect(ask.sketch).toEqual({ boxes: 2, flows: ["box 1 → box 2"], notes: ["box 1: Filters here", "calmer"], strokes: 1 });
+    expect(ask.asked).toBe('make this: 2 boxes, 1 arrow (box 1 → box 2), 1 stroke, notes: "box 1: Filters here", "calmer"');
+    expect(ask.prompt).toContain("keep the rest of the screen as it is");
+    expect(ask.prompt).toContain('- Box 1: 400×48 px at 0, 0 from the sketch\'s top-left, labelled "Filters here".');
+    expect(ask.prompt).toContain("- Box 2: 120×40 px at 0, 80 from the sketch's top-left.");
+    expect(ask.prompt).toContain("- Arrow: box 1 → box 2.");
+    expect(ask.prompt).toContain('- Note: "calmer".');
+  });
+
+  it("refuses a selection with no box", () => {
+    expect(() => screenSketchAsk([{ kind: "note", at: { x: 0, y: 0 }, text: "x" }])).toThrow(SketchDraftError);
   });
 });

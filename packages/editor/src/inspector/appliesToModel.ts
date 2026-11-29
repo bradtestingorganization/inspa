@@ -13,6 +13,9 @@
  *   guessed.
  * - There is no "Just this" / "Everywhere" variant: Decisions 29 Nov (Files, not modes) removes Simple.
  */
+import type { LayerNode } from "@inspa/protocol";
+import { matchingCount } from "../layers/matchingCount.js";
+import { nodeOfRef } from "../layers/tree.js";
 import type { BlastTarget } from "../usedOn.js";
 import { parseSrcLocation } from "../usedOn.js";
 
@@ -38,6 +41,25 @@ export interface AppliesFacts {
 
 /** Why This one and Like this can't be picked when nothing at the call site can carry the edit. */
 export const NO_CALL_SITE = "Editing one instance needs a write at its call site, which this editor can't make yet: edits change the component";
+
+/**
+ * The counts for the segments, from what the editor already has: Like this from the frame's layers tree (the
+ * instances with the selection's source and call site, layers/matchingCount.ts, not a second counter), Component from
+ * the component's uses across the app (`/api/usages`). Each is left out when it isn't known: no tree yet, a truncated
+ * tree, the selection not in it, or no uses count. Never guessed.
+ */
+export function appliesCounts(
+  tree: { nodes: readonly LayerNode[]; truncated: boolean } | null,
+  el: { src: string; nth: number },
+  uses: number | undefined,
+): Pick<AppliesFacts, "likeThis" | "uses"> {
+  const out: Pick<AppliesFacts, "likeThis" | "uses"> = {};
+  if (uses !== undefined) out.uses = uses;
+  const node = tree && !tree.truncated ? nodeOfRef(tree.nodes, el.src, el.nth) : null;
+  const c = node ? matchingCount(tree!.nodes, node.id, { truncated: tree!.truncated }) : null;
+  if (c?.isComponent) out.likeThis = c.onScreen;
+  return out;
+}
 
 /** IN-4's default: This one when a prop or className can carry the edit, else Component. */
 export function defaultAppliesTo(canCarry: boolean): AppliesTo {

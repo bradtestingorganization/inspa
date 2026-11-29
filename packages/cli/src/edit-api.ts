@@ -168,6 +168,7 @@ import {
 } from "./edit-routes/request.js";
 import { BadRequest, editState, MAX_EDIT_BODY, readBody, sendJson } from "./edit-routes/shared.js";
 import { failure } from "./scope-refusal.js";
+import { createGuestRuns, type GuestStart } from "./guest-runs.js";
 
 // Moved in #957; re-exported so existing imports keep working.
 export { BadRequest } from "./edit-routes/shared.js";
@@ -291,16 +292,28 @@ export function createEditApi(opts: EditApiOptions) {
     if (status === "done" && opts.shots?.url) queuePrototypeShot(opts.root, slug, opts.shots.url, opts.shots.screenshot, [take]);
   };
 
+  /** Guest runs on host files (#198): a guest's admitted `runs.enqueue` runs through `handleEdit` below. */
+  const guests = createGuestRuns({
+    root: opts.root,
+    ...(opts.session ? { session: opts.session } : {}),
+    busy: () => st.busy || isEditRunning(opts.root) || !!opts.session?.isBusy(),
+    start: (req, res, g) => handleEdit(req, res, g),
+  });
+
   const resolveAgent = (): AgentAdapter => (typeof opts.agent === "function" ? opts.agent() : (opts.agent ?? getAgentFor(opts.root, "edit"))); // #524: settings, read per edit
 
-  async function handleEdit(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  /**
+   * `POST /api/edit`, and a guest's admitted `runs.enqueue` (#198, guest-runs.ts): `guest` then gives the request body
+   * (the command's input) and the run's credit and sandbox, and the run goes through this same path.
+   */
+  async function handleEdit(req: IncomingMessage, res: ServerResponse, guest?: GuestStart): Promise<void> {
     const queuedAt = Date.now(); // #1372: the edit's time is counted from here
     let input: ReturnType<typeof parseEditRequest>;
     let agent: AgentAdapter;
     let images: EditImage[];
     let asset: PreparedAsset | undefined;
     try {
-      input = parseEditRequest(await readBody(req, MAX_EDIT_BODY));
+      input = parseEditRequest(guest ? guest.body : await readBody(req, MAX_EDIT_BODY));
       // The selection is held to the files before anything starts (#1422): the agent is told where
       // the element is, so a location that is out of date must not reach it.
       resolveSelection(opts.root, input.selection);
@@ -364,7 +377,8 @@ export function createEditApi(opts: EditApiOptions) {
     });
     try {
       const { asset: _upload, ...rest } = input;
-      const landed = await runJob(req, res, { ...rest, images, ...(asset ? { asset } : {}) }, agent, controller, session, entry.id, queuedAt);
+      const as = guest ? { author: guest.author, sandbox: guest.sandbox, onJob: guest.onJob } : {};
+      const landed = await runJob(req, res, { ...rest, images, ...(asset ? { asset } : {}), ...as }, agent, controller, session, entry.id, queuedAt);
       // #361 (#305): an edit to a screen's take (A, or a more-takes letter #138) refreshes that take's shot, once the run's files are on disk.
       const screen = selectionScreenTake(opts.root, input.selection.src);
       if (screen && landed) shootTake(screen.slug, screen.take, thread.get(entry.id)?.status);
@@ -427,7 +441,7 @@ export function createEditApi(opts: EditApiOptions) {
     // The sketch is kept beside the job (git-ignored), so it can be looked at again after the run.
     let kept: PrototypeSketch | undefined;
     if (sketch) {
-      const at = sketchFile(slug, sketch.image.mediaType);
+      const at = sketchFile(slug, sketch.image.mediaType, take);
       try {
         await mkdir(dirname(joinPath(opts.root, at)), { recursive: true });
         await writeFile(joinPath(opts.root, at), Buffer.from(sketch.image.data, "base64"));
@@ -440,7 +454,7 @@ export function createEditApi(opts: EditApiOptions) {
     const prompt =
       moreOf === undefined
         ? prototypePrompt(file, description, sketchInfo, draftPromptLibrary(opts.root))
-        : prototypeTakePrompt(file, description, take, target.others, sketchInfo);
+        : prototypeTakePrompt(file, description, take, target.others, sketchInfo, draftPromptLibrary(opts.root));
     const route = target.route;
     st.lastEdit = undefined;
     st.busy = true;
@@ -491,6 +505,10 @@ export function createEditApi(opts: EditApiOptions) {
       prototype?: PrototypeInfo;
       /** #564: the new screen's ask, written to its intent.md before its step is recorded. */
       ask?: PrototypeAsk;
+      /** A guest's run (#198): its credit (never the host's), its sandbox, and who wants to know the job once it exists. */
+      author?: GuestStart["author"];
+      sandbox?: GuestStart["sandbox"];
+      onJob?: GuestStart["onJob"];
     },
     agent: AgentAdapter,
     controller: AbortController,
@@ -569,6 +587,7 @@ export function createEditApi(opts: EditApiOptions) {
         : {}),
       ...(input.seed ? { seed: input.seed } : {}),
       queuedAt,
+      ...(input.sandbox ? { sandbox: input.sandbox } : {}),
       onSplit: (x) => (split = x),
       // Ask first (#142): what the session step records if the run is held and then approved.
       askFirst: {
@@ -581,12 +600,15 @@ export function createEditApi(opts: EditApiOptions) {
           ...(input.selection.count ? { count: input.selection.count } : {}),
           ...(input.route ? { route: input.route } : {}),
           model: agent.model ?? DEFAULT_MODEL,
+          // #198: a guest's held run keeps the guest's credit when the host approves it.
+          ...(input.author ? { author: { ...input.author, agent: agent.name } } : {}),
         },
       },
       signal: controller.signal, // a cancel during setup cancels the job at once
       ...(opts.timeoutMs === undefined ? {} : { timeoutMs: opts.timeoutMs }),
     });
     current = job;
+    input.onJob?.(job);
     void job.result.finally(() => {
       if (current === job) current = undefined;
     });
@@ -670,7 +692,8 @@ export function createEditApi(opts: EditApiOptions) {
           ...(input.route ? { route: input.route } : {}),
           model: agent.model ?? DEFAULT_MODEL,
           // #141: the adapter that ran; the session adds the person.
-          author: last.author ?? { agent: agent.name },
+          // #198: a guest's run is credited to the guest (and the adapter that ran), never the host.
+          author: input.author ? { ...input.author, agent: agent.name } : (last.author ?? { agent: agent.name }),
           elapsedMs: Date.now() - started,
           ...(last.usage ? { usage: last.usage } : {}),
           ...(last.timing ? { timing: last.timing } : {}),
@@ -783,6 +806,8 @@ export function createEditApi(opts: EditApiOptions) {
     } catch (e) {
       return sendJson(res, 400, { ok: false, error: e instanceof BadRequest ? e.message : "Body must be JSON: { id }", reason: "invalid-request" });
     }
+    // #198: a guest run waiting for the host before it starts.
+    if (await guests.hostDecides(req, res, id, action)) return;
     const refused = (e: unknown) => {
       if (e instanceof HeldRunError) {
         const status = e.reason === "not-found" ? 404 : e.reason === "conflict" ? 409 : 400;
@@ -843,7 +868,8 @@ export function createEditApi(opts: EditApiOptions) {
     }
   }
 
-  return function handle(req: IncomingMessage, res: ServerResponse, path: string): boolean {
+  const handle = function handle(req: IncomingMessage, res: ServerResponse, path: string): boolean {
+    if (guests.handle(req, res, path)) return true;
     if (path === "/api/runs/held") {
       if (req.method !== "GET") {
         res.writeHead(405, { allow: "GET", "content-type": "application/json" });
@@ -985,4 +1011,6 @@ export function createEditApi(opts: EditApiOptions) {
     }
     return false;
   };
+  /** #198: the host left the shared session; every guest run stops. */
+  return Object.assign(handle, { hostLeftGuests: guests.hostLeft });
 }

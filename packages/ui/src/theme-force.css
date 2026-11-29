@@ -23,6 +23,7 @@
   --spark-2: #22d3ee;
   --spark-3: #f472b6;
   --agent: #f472b6;
+  --agent-soft: rgba(244, 114, 182, 0.14);
   --live: #34d399;
   --ok: #5fcf8f;
   --ok-soft: rgba(95, 207, 143, 0.14);
@@ -81,7 +82,6 @@
   --ip-accent-a3: rgba(91, 127, 255, 0.16);
   --ip-accent-a4: rgba(91, 127, 255, 0.22);
   --ip-primary-hover: #ffffff;
-  --ip-agent-soft: rgba(244, 114, 182, 0.14);
   --ip-scrim: rgba(0, 0, 0, 0.6);
   --ip-syntax-string: #a3e635;
   --ip-syntax-keyword: #c4b5fd;
@@ -116,6 +116,7 @@
     --spark-2: #0891b2;
     --spark-3: #db2777;
     --agent: #be185d;
+    --agent-soft: rgba(219, 39, 119, 0.1);
     --live: #0e9f6e;
     --ok: #1e7a4a;
     --ok-soft: rgba(30, 122, 74, 0.11);
@@ -174,7 +175,6 @@
     --ip-accent-a3: rgba(43, 89, 255, 0.1);
     --ip-accent-a4: rgba(43, 89, 255, 0.14);
     --ip-primary-hover: #333333;
-    --ip-agent-soft: rgba(219, 39, 119, 0.1);
     --ip-scrim: rgba(0, 0, 0, 0.32);
     --ip-syntax-string: #3d6b0b;
     --ip-syntax-keyword: #6d28d9;

@@ -1,4 +1,4 @@
-/** Simple's hand-off sheet (#136): the same sheet Hand off opens, headed "Make it real", with no paths or diffs. */
+/** Simple's hand-off sheet (#136): the same sheet Hand off opens, headed "Send to dev" (#722), with no paths or diffs. */
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SessionHandoffRequest, SessionHandoffResponse, SessionInfo } from "../api.js";
@@ -82,9 +82,20 @@ describe("leavingCopy", () => {
     for (const text of [c.dialogLabel, c.title(1), c.title(3), c.note, c.submit, c.pending, c.doneTitle("pr"), c.doneTitle("pushed"), c.doneTitle("kept")]) {
       expect(text).not.toMatch(MACHINERY);
     }
-    expect(c.title(1)).toBe("Make 1 change real");
-    expect(c.title(3)).toBe("Make 3 changes real");
-    expect(c.submit).toBe("Make it real");
+    expect(c.dialogLabel).toBe("Send to dev");
+    expect(c.title(1)).toBe("Send 1 change to dev");
+    expect(c.title(3)).toBe("Send 3 changes to dev");
+    expect(c.submit).toBe("Send to dev");
+  });
+
+  it('"Make it real" names no sheet and no send button (Decisions › Words: it means only linking a draft to a repo)', () => {
+    for (const depth of FILE_DEPTHS) {
+      for (const s of stringsAt(depth)) {
+        // The draft's people-island button (SH-17, `shellDepth("draft").leaving`) is the link action, so it may say it.
+        if (depth === "draft" && s === shellDepth("draft").leaving.label) continue;
+        expect(s, `${depth}: ${s}`).not.toMatch(/make (it|\d+ changes?) real/i);
+      }
+    }
   });
 
   it("a repo file's sheet says Send to dev (Terms retires Hand off, #565)", () => {
@@ -135,18 +146,19 @@ describe("leavingCopy", () => {
 });
 
 describe("the hand-off sheet by depth", () => {
-  it("in Simple: a Make it real heading, plain names, no file list or diff", () => {
+  it("in Simple: a Send to dev heading, plain names, no file list or diff", () => {
     act(() => depthStore.set("simple"));
     const sheet = open();
-    expect(screen.getByRole("dialog", { name: "Make it real" })).toBe(sheet);
-    expect(screen.getByTestId("handoff-title").textContent).toContain("Make 2 changes real");
+    expect(screen.getByRole("dialog", { name: "Send to dev" })).toBe(sheet);
+    expect(screen.getByTestId("handoff-title").textContent).toContain("Send 2 changes to dev");
     expect(screen.queryByTestId("handoff-files")).toBeNull();
     expect(screen.queryByTestId("handoff-view-diff")).toBeNull();
     expect(screen.getByTestId("handoff-step-1").textContent).toContain("Invoice table");
     expect(screen.getByTestId("handoff-note-1").textContent).toContain("Invoice table");
     expect(screen.getByTestId("handoff-note-2").textContent).toContain("(detached)");
-    expect(screen.getByTestId("session-handoff-submit").textContent).toBe("Make it real");
+    expect(screen.getByTestId("session-handoff-submit").textContent).toBe("Send to dev");
     expect(sheet.textContent).not.toMatch(MACHINERY);
+    expect(sheet.textContent).not.toMatch(/make it real/i);
   });
 
   it("in Simple, sending it still sends the same request, and says it went for review", async () => {
@@ -178,7 +190,7 @@ describe("the hand-off sheet by depth", () => {
     open();
     expect(screen.getByTestId("handoff-files")).toBeTruthy();
     act(() => depthStore.set("simple"));
-    expect(screen.getByTestId("handoff-title").textContent).toContain("Make 2 changes real");
+    expect(screen.getByTestId("handoff-title").textContent).toContain("Send 2 changes to dev");
     expect(screen.queryByTestId("handoff-files")).toBeNull();
   });
 });

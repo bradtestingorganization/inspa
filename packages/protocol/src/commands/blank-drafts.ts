@@ -22,6 +22,7 @@
 import { z } from "zod";
 import { ExploreDraftIdSchema } from "../explore.js";
 import { defineCommand, NoRequestSchema } from "./command.js";
+import { DraftImportWarningSchema } from "./shapes.js";
 
 /** Cli `MAX_BLANK_PLACEMENTS`. */
 const MAX_BLANK_PLACEMENTS = 200;
@@ -114,15 +115,6 @@ const LayoutNodeSchema: z.ZodType<LayoutNode> = z.lazy(() =>
 
 /** A space that had no spacing token to snap to (core `DraftOffToken`). */
 const OffTokenSchema = z.object({ path: z.array(z.number().int().min(0)), property: z.enum(["gap", "padding"]), px: z.number().finite() });
-
-/** The draft's imports reach outside it, or the app imports the draft (cli `DraftImportWarning`). */
-const DraftImportWarningSchema = z.object({
-  findings: z.array(
-    z.object({ file: z.string(), line: z.number().int().positive(), specifier: z.string(), rule: z.enum(["app-imports-draft", "draft-imports-outside"]) }),
-  ),
-  lines: z.array(z.string()),
-  sentence: z.string(),
-});
 
 /** The draft's take, root-relative: `inspa/drafts/<name>/A.tsx`. */
 const DraftFileSchema = z.string().regex(/^inspa\/drafts\/[a-z0-9-]+\/A\.tsx$/);

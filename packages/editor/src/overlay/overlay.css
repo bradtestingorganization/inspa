@@ -20,6 +20,16 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+/* OV-14: Interact mode unshields the frames (interact.ts sets data-interact on the canvas); its quiet banner is the
+   kit's .v-banner--quiet, top centre between the islands (screen-space chrome, layer 6). */
+.ed-canvas[data-interact]:not([data-cmd]) .ed-fr .ed-app { pointer-events: auto; }
+.ed-interact-banner {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  translate: -50% 0;
+  z-index: 30;
+}
 /* OV-10: the boundary's clip is the frame's rect, its edge the instance's box inside it (both placed by the layer). */
 .ed-ov .k-boundary-clip { position: absolute; }
 .ed-ov .k-boundary { position: absolute; left: 0; top: 0; }

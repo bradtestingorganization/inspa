@@ -47,7 +47,9 @@ import { stepTitle } from "../History.js";
 import { requestLauncher } from "../shell/InspaHome.js";
 import { designTokens } from "./designTokens.js";
 import { withoutEditorParam, writeNewEditorSetting } from "./flag.js";
+import { useHostFrameMenu } from "./hostFrameMenu.js";
 import { useHostFrames } from "./hostFrames.js";
+import { useHostFrameStatus } from "./hostFrameStatus.js";
 import { useHostLocks } from "./hostLocks.js";
 import { useHostRuns } from "./hostRuns.js";
 import { type AgentSetup, useHostComposer } from "./hostComposer.js";
@@ -280,6 +282,8 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
       ...(api.getTokens ? { getTokens: () => designTokens(api) } : {}),
       // IN-5 Props: the instance's props from its types and its call site, each edit a direct prop edit.
       ...propsCommands(api),
+      // IN-4 Applies to: Component's count, the component's uses across the app.
+      ...(api.usages ? { getUses: (component: string) => api.usages!(component) } : {}),
       ...(api.styleEdit || api.tailwindEdit
         ? {
             writeStyle: async (req: DesignWrite) => {
@@ -290,7 +294,14 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
                   ...(req.route ? { route: req.route } : {}),
                 });
               } else if (api.styleEdit) {
-                await api.styleEdit({ src: req.src, changes: req.changes, ...(req.route ? { route: req.route } : {}) });
+                // IN-3: the scope chip's media query and themes (#703); left out, the element's own rule.
+                await api.styleEdit({
+                  src: req.src,
+                  changes: req.changes,
+                  ...(req.media ? { media: req.media } : {}),
+                  ...(req.themes?.length ? { themes: req.themes } : {}),
+                  ...(req.route ? { route: req.route } : {}),
+                });
               } else return false;
               return true;
             },
@@ -300,7 +311,8 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
     [go, store, api, composer],
   );
 
-  const frames = useHostFrames(api, doc);
+  const frames = useHostFrameMenu(useHostFrames(api, doc), doc);
+  useHostFrameStatus(frames.store);
   const snapshots = useMemo(() => snapshotsFor(query), [query]);
   const breakpoints = useBreakpoints(api);
   const overlay = useHostLocks(api);

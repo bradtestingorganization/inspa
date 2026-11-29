@@ -9,6 +9,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkDiff } from "@inspa/core/guardrails";
 import { discoverTokens, loadConfig } from "@inspa/core";
+import { sketchDraftCommand } from "@inspa/protocol";
 import { expect, test, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
@@ -360,6 +361,57 @@ test("FR-19 (#775): explore drafts beside Invoices start from its code, and the 
     expect(existsSync(join(tmp, "inspa", "drafts", asDraft.body.made!.name, "A.tsx"))).toBe(true);
     expect((await send(page, "POST", "/api/session/undo", {})).status).toBe(200);
     writeFileSync(join(tmp, file), original);
+  });
+});
+
+test("OV-12 / FR-16 (#775): make this over Invoices starts each take from the screen, and the pick goes back onto it", async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.goto(inspaUrl);
+  await expect(page.getByTestId("canvas-home")).toBeVisible({ timeout: 30_000 });
+  const file = "src/billing/InvoicesPage.tsx";
+  const parent = { route: "/invoices", file };
+  const original = readFileSync(join(tmp, file), "utf8");
+  const head = git("rev-parse", "HEAD");
+  const status = () => git("status", "--porcelain", "--untracked-files=all");
+  const baseline = status();
+
+  await test.step("make this on marks over Invoices: one explore draft that is the Invoices screen, not a blank lo-fi page", async () => {
+    const r = await send(page, "POST", "/api/sketch-drafts", { marks: SKETCH, name: "over", parent });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const body = r.body as unknown as { library: string; intent: { asked: string; references: string[] }; explore: Array<{ id: string; parent: unknown }> };
+    // The reply is what the protocol says it is, so a schema-typed client reads it as sent.
+    expect(sketchDraftCommand.response.safeParse(r.body).success).toBe(true);
+    expect(body.library).toBe("screen");
+    expect(body.explore.map((d) => d.id)).toEqual(["over"]);
+    expect(body.explore[0]!.parent).toEqual(parent);
+    // PF-Explore 02: "make this" gives one lo-fi draft (a view only; the code is the real screen).
+    expect((body.explore[0] as { fidelity?: string }).fidelity).toBe("lo-fi");
+    expect(body.intent.asked).toMatch(/^make this: 4 boxes, 2 arrows \(box 2 → box 4, box 3 → box 4\), notes: "box 1: Pick a plan", "box 4: Continue"$/);
+    expect(body.intent.references.some((x) => x.startsWith("started from screen /invoices (src/billing/InvoicesPage.tsx, version "))).toBe(true);
+    // Words: what the designer reads of the reply says nothing in git terms (Decisions › "Words").
+    const said = [body.intent.asked, ...body.intent.references].join("\n");
+    expect(said).not.toMatch(/\b(?:git|commits?|branch(?:es)?|refs?|HEAD|diffs?|worktrees?)\b/i);
+    const shown = (await send(page, "GET", "/api/explore-drafts/over/render")) as unknown as { body: Render };
+    expect(shown.body.check).toEqual({ offToken: 0, proposals: [] });
+    await openTake(page, shown.body.pages.A!, "New invoice", "make-this-over-invoices.png");
+    expect(status()).toBe(baseline);
+    expect(git("rev-parse", "HEAD")).toBe(head);
+  });
+
+  await test.step("x3 over Invoices gives three explore drafts beside it", async () => {
+    const three = await send(page, "POST", "/api/sketch-drafts", { marks: SKETCH, name: "overs", parent, takes: 3 });
+    expect(three.status, JSON.stringify(three.body)).toBe(200);
+    expect(three.body.explore!.map((d) => d.id)).toEqual(["overs-a", "overs-b", "overs-c"]);
+    expect(status()).toBe(baseline);
+  });
+
+  await test.step("Make it real onto /invoices puts the take back on the screen; Undo restores it", async () => {
+    const made = await send(page, "POST", "/api/explore-drafts/over/make-real", { to: "route" });
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
+    expect(readFileSync(join(tmp, file), "utf8")).not.toBe(original);
+    expect((await send(page, "POST", "/api/session/undo", {})).status).toBe(200);
+    expect(readFileSync(join(tmp, file), "utf8")).toBe(original);
+    expect(status()).toBe(baseline);
   });
 });
 

@@ -290,25 +290,40 @@ describe("listDecisions (#657)", () => {
         `---\ndraft: screen-${i}\nstatus: picked B\nby: Maya, with Claude Code\ncriteria: [scannability]\npicked-at: ${ago(i % 30)}\n---\n## Asked\n"Screen ${i}, calmer"\n## Takes\nA  first   # rejected: too busy\nB  second  # picked, reason ${i}\nC  third   # rejected\n## Votes\nB  Maya  # scans fastest\n`,
       );
     }
-    await listDecisions(root); // warm the module, not the cache: a new root below
-    const fresh = mkdtempSync(path.join(tmpdir(), "inspa-decisions-200-"));
+    await listDecisions(root); // warm the module, not the cache: each of `roots` is a new root
+    // Three copies, one root each: the cache is per root, so each is a cold build. CPU time, best of 3, as the
+    // flow-level test below (#322, #755): one wall-time sample on a loaded runner measures the scheduler.
+    const roots: string[] = [];
     try {
-      sh(fresh, "init", "-q");
-      execFileSync("cp", ["-r", path.join(root, "inspa"), fresh]);
-      let t = performance.now();
-      const index = await listDecisions(fresh);
-      const cold = performance.now() - t;
-      expect(index).toHaveLength(200);
-      expect(cold).toBeLessThan(100);
-      t = performance.now();
-      await listDecisions(fresh);
-      expect(performance.now() - t).toBeLessThan(cold + 5);
+      for (let r = 0; r < 3; r++) {
+        const fresh = mkdtempSync(path.join(tmpdir(), "inspa-decisions-200-"));
+        roots.push(fresh);
+        sh(fresh, "init", "-q");
+        execFileSync("cp", ["-r", path.join(root, "inspa"), fresh]);
+      }
+      const cold: Timed[] = [];
+      for (const fresh of roots) {
+        const run = await timed(() => listDecisions(fresh));
+        cold.push(run);
+        expect(run.result).toHaveLength(200);
+      }
+      const index = cold[0]!.result;
+      const warm: Timed[] = [];
+      for (let r = 0; r < 3; r++) warm.push(await timed(() => listDecisions(roots[0]!)));
+      console.log(
+        `decisions, 200 draft picks: cold cpu ${best(cold, "cpu")} ms (wall ${best(cold, "wall")}), warm cpu ${best(warm, "cpu")} ms (wall ${best(warm, "wall")})`,
+      );
+      expect(best(cold, "cpu")).toBeLessThan(100);
+      // Nothing changed, so nothing is parsed again: every pick is the one the cold build made.
+      const built = new Set(index);
+      expect(warm.every((w) => w.result.length === 200 && w.result.every((d) => built.has(d)))).toBe(true);
+      expect(best(warm, "cpu")).toBeLessThan(best(cold, "cpu") + 5);
       // A search stays well under SY-6's 50 ms per key.
-      t = performance.now();
+      const t = performance.now();
       expect(searchDecisions(index, { q: "reason 17" }).map((d) => d.name)).toContain("screen-17");
       expect(performance.now() - t).toBeLessThan(50);
     } finally {
-      rmSync(fresh, { recursive: true, force: true });
+      for (const fresh of roots) rmSync(fresh, { recursive: true, force: true });
     }
   });
 

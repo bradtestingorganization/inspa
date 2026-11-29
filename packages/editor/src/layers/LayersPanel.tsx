@@ -65,7 +65,7 @@ function iframeOf(id: string): HTMLIFrameElement | null {
 }
 
 /** The live tree of frame `id` at `src`: asked on mount, on Try again, and again whenever the frame loads. */
-function useFrameTree(id: string | null, src: string | null, attempt: number): { tree: TreeState; bridge: Bridge | null } {
+export function useFrameTree(id: string | null, src: string | null, attempt: number): { tree: TreeState; bridge: Bridge | null } {
   const [tree, setTree] = useState<TreeState>({ status: "loading" });
   const [bridge, setBridge] = useState<Bridge | null>(null);
   useEffect(() => {

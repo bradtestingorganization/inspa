@@ -66,6 +66,8 @@ export interface ExplorePromptInput {
   by?: string;
   /** The explore draft to start from (a prompt on an explore draft); the placeholder page when left out. */
   from?: string;
+  /** What `intent.md` says was asked, when it is not the prompt itself ("make this" over a screen, #775). */
+  asked?: string;
 }
 
 /** The folder a starter-kit draft carries its kit in, as core's explore drafts keep it. */
@@ -262,7 +264,7 @@ export async function exploreFromPrompt(root: string, sessionId: string, input: 
           name,
           parent: input.parent ?? source?.record.parent ?? null,
           intent: {
-            asked: takes > 1 ? `${prompt} (take ${letter})` : prompt,
+            asked: takes > 1 ? `${input.asked?.trim() || prompt} (take ${letter})` : input.asked?.trim() || prompt,
             ...(input.by ? { by: input.by } : {}),
             ...(references ? { references } : {}),
           },

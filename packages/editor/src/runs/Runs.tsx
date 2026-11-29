@@ -15,6 +15,8 @@ import "./runs.css";
 import { useSession, useView } from "../stores.js";
 import { pillCounts, pillParts, pillShown, runCost, runGroups, runMeta, SOLO, STATE_WORD, type Run, type RunsCommands, type RunsStore } from "./store.js";
 import { checkRows, checkWord, scoreMiss, scoreText } from "./check.js";
+import { allowLabel, approvalRule, approvalSummary, approvalTitle } from "./approval.js";
+import { errorLine, failureTitle, failureWhere } from "./failure.js";
 import { useRunsKeys } from "./useRunsKeys.js";
 
 export interface RunsHost {
@@ -238,7 +240,131 @@ function Mark({ run }: { run: Run }) {
 
 const DRAG_TYPE = "application/x-inspa-run";
 
+/**
+ * RN-5 the approval card: "Step 3 changes behaviour", the held change in a sentence, the rule that held it, and Allow
+ * step 3 · See the change · Skip it. The Behaviour change flag rides with it (CM-9 moved onto the run card, E10).
+ */
+export function ApprovalCard({ run, commands, you }: { run: Run; commands: RunsCommands; you: string | null }) {
+  const a = run.needs!;
+  const [shown, setShown] = useState(false);
+  const summary = approvalSummary(a);
+  const meta = runMeta(run, you);
+  return (
+    <div className="v-card v-card--need ed-approval" data-testid="run-approval" data-run={run.id} role="group" aria-label={approvalTitle(a)}>
+      <div className="t">
+        <span className="v-ic v-ic--need" aria-hidden="true">
+          !
+        </span>
+        <span className="ed-approval-title">{approvalTitle(a)}</span>
+        {a.reasons.includes("behaviour") && (
+          <span className="tag" data-testid="run-behaviour-flag">
+            Behaviour change
+          </span>
+        )}
+      </div>
+      <div className="ed-approval-prompt" title={run.prompt}>
+        {run.prompt}
+        {meta && <span className="ed-approval-meta"> · {meta}</span>}
+      </div>
+      {summary && <div>{summary}</div>}
+      <div>{approvalRule(a)}</div>
+      {shown && (
+        <ul className="ed-approval-files" data-testid="run-approval-files" aria-label="What would change">
+          {(a.files?.length ? a.files : ["No file list was sent"]).map((f) => (
+            <li key={f} className="e">
+              {f}
+            </li>
+          ))}
+          {a.dependencies?.map((d) => (
+            <li key={`dep:${d}`} className="e">
+              Adds {d}
+            </li>
+          ))}
+        </ul>
+      )}
+      {run.needsError && (
+        <div className="e ed-run-error" role="alert" data-testid="run-approval-error">
+          {run.needsError}
+        </div>
+      )}
+      <div className="a">
+        <button type="button" className="v-act v-act--primary" data-testid="run-allow" disabled={!commands.approve} onClick={() => commands.approve?.(run.id)}>
+          {allowLabel(a)}
+        </button>
+        <button type="button" className="v-act" data-testid="run-see-change" aria-expanded={shown} onClick={() => setShown(!shown)}>
+          {shown ? "Hide the change" : "See the change"}
+        </button>
+        <button type="button" className="v-act" data-testid="run-skip" disabled={!commands.skip} onClick={() => commands.skip?.(run.id)}>
+          Skip it
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * RN-10 the failure card: what didn't land, the error in mono, where the session is now, and Fix it (a new run with
+ * the error attached) · Retry from last good step · Undo the step (only when the run changed files before it
+ * stopped) · See error. The agent's own one fix comes with the engine's run events (#443).
+ */
+export function FailureCard({ run, commands, you }: { run: Run; commands: RunsCommands; you: string | null }) {
+  const [shown, setShown] = useState(false);
+  const meta = runMeta(run, you);
+  const line = errorLine(run.error);
+  const whole = (run.error ?? "").trim();
+  return (
+    <div className="v-card v-card--fail ed-failure" data-testid="run-failure" data-run={run.id} data-state="failed" role="group" aria-label={failureTitle(run)}>
+      <div className="t">
+        <span className="v-ic v-ic--danger" aria-hidden="true">
+          !
+        </span>
+        <span className="ed-approval-title">{failureTitle(run)}</span>
+      </div>
+      <div className="ed-approval-prompt" title={run.prompt}>
+        {run.prompt}
+        {meta && <span className="ed-approval-meta"> · {meta}</span>}
+      </div>
+      {line && (
+        <div className="e" data-testid="run-failure-error">
+          {line}
+        </div>
+      )}
+      {run.hint && <div data-testid="run-failure-hint">{run.hint}</div>}
+      <div data-testid="run-failure-where">{failureWhere(run)}</div>
+      {shown && (
+        <pre className="e ed-failure-whole" data-testid="run-failure-whole">
+          {whole}
+        </pre>
+      )}
+      <div className="a">
+        <button type="button" className="v-act v-act--primary" data-testid="run-fix" disabled={!commands.fix} onClick={() => commands.fix?.(run.id)}>
+          Fix it
+        </button>
+        <button type="button" className="v-act" data-testid="run-retry" disabled={!commands.retry} onClick={() => commands.retry?.(run.id)}>
+          Retry from last good step
+        </button>
+        {!!run.left?.length && (
+          <button type="button" className="v-act" data-testid="run-undo-step" disabled={!commands.undo} onClick={() => commands.undo?.(run.id)}>
+            Undo the step
+          </button>
+        )}
+        {whole !== line && (
+          <button type="button" className="v-act v-act--ghost" data-testid="run-see-error" aria-expanded={shown} onClick={() => setShown(!shown)}>
+            {shown ? "Hide error" : "See error"}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function RunCard({ run, host, you }: { run: Run; host: RunsHost; you: string | null }) {
+  if (run.needs?.kind === "approval") return <ApprovalCard run={run} commands={host.commands} you={you} />;
+  if (run.state === "failed") return <FailureCard run={run} commands={host.commands} you={you} />;
+  return <PlainRunCard run={run} host={host} you={you} />;
+}
+
+function PlainRunCard({ run, host, you }: { run: Run; host: RunsHost; you: string | null }) {
   const { store, commands } = host;
   const [errorShown, setErrorShown] = useState(false);
   const queued = run.state === "queued";

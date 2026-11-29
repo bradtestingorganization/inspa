@@ -250,6 +250,60 @@ test("IN-3: in a Tailwind project the scope chip's 'lg only' writes the class un
   await expect(input).toHaveValue("--space-3");
 });
 
+test("IN-3: in a CSS project the scope chip's 'xl only' writes the rule into a media query", async ({ page }) => {
+  // Ledgerly declares no width breakpoints, so the chip defaults to All sizes (an edit writes the element's own rule)
+  // and names Tailwind's default screens: a 1280 px frame is xl, and 'xl only' is 1280 to 1535 px. The page title's
+  // className is plain (`page-header__title`), so the direct write lands in PageHeader.css (#703).
+  await open(page);
+  const title = page.frameLocator(`[data-frame="s1"] iframe.ed-app`).locator(".page-header__title");
+  const f = await page.locator(`[data-frame="s1"] iframe.ed-app`).evaluate((el: HTMLIFrameElement) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+  });
+  const b = await title.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left + Math.min(20, r.width / 2), y: r.top + r.height / 2 };
+  });
+  // ⌘ (Ctrl) reaches the deepest element: the title, not PageHeader's root.
+  await page.keyboard.down("Control");
+  await page.mouse.move(f.x + b.x * f.k, f.y + b.y * f.k);
+  await expect(page.getByTestId("editor-hover")).toBeVisible();
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.keyboard.up("Control");
+  await expect(page.getByTestId("editor-inspector-src")).toHaveText(/^src\/layout\/PageHeader\.tsx:14 /);
+  const chip = page.getByTestId("editor-inspector-scope");
+  await expect(chip).toHaveText("all sizes · light");
+  await chip.click();
+  await page.getByTestId("editor-scope-size-only").click();
+  await expect(chip).toHaveText("xl only · light");
+
+  const size = page.getByTestId("editor-field-size").getByRole("textbox", { name: "Font size" });
+  await expect(size).toHaveValue("--font-size-xl", { timeout: 15_000 });
+  const css = () => readFileSync(join(app, "src/layout/PageHeader.css"), "utf8");
+  const before = css();
+  await size.focus();
+  // xl is the top of the type scale, so ↓ steps to lg.
+  await page.keyboard.press("ArrowDown");
+  const next = "--font-size-lg";
+  await expect(size).toHaveValue(next);
+  const wrote = page.waitForResponse((r) => r.url().includes("/api/style-edit"));
+  await page.keyboard.press("Enter");
+  const res = await wrote;
+  const body = JSON.parse(res.request().postData() ?? "{}") as { media?: string; themes?: string[]; changes: Array<{ prop: string; value: string }> };
+  expect(body.media).toBe("(min-width: 1280px) and (max-width: 1535px)");
+  expect(body.themes).toBeUndefined();
+  expect(body.changes).toMatchObject([{ prop: "font-size", value: `var(${next})` }]);
+  expect(res.ok(), await res.text()).toBeTruthy();
+  // The base rule keeps its size; the new size sits in the media query, after it.
+  await expect.poll(css).not.toBe(before);
+  const after = css();
+  expect(after).toContain(".page-header__title {\n  margin: 0;\n  font-size: var(--font-size-xl);");
+  expect(after).toMatch(
+    new RegExp(`@media \\(min-width: 1280px\\) and \\(max-width: 1535px\\) \\{\\s*\\.page-header__title \\{\\s*font-size: var\\(${next}\\);`),
+  );
+});
+
 test("polish: the Design tab in light and dark", async ({ page }) => {
   const out = process.env.INSPA_POLISH_DIR;
   test.skip(!out, "set INSPA_POLISH_DIR to save the screenshots");

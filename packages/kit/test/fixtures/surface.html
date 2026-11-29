@@ -1,0 +1,127 @@
+<!doctype html>
+<!-- The canvas at every zoom (#769) as E03 draws it, on @inspa/kit/surface.css and @inspa/kit/surface: the same
+     six-frame canvas at any zoom. ?zoom=0.1 (default 1) sets the camera, ?dark adds .e-dark, ?stopped puts .v-stopped
+     on the frames layer, ?fly replays the first-open fly-in, ?wait holds the live frames not ready. "Arrange by flow" moves
+     the frames between a grid and the flow's row. Served over http (the e2e spec routes packages/kit) because the
+     script is a module. A polish fixture, not product code; the "live app" is a drawn stand-in for the iframe. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kit surface fixture</title>
+<link rel="stylesheet" href="../../fonts.css">
+<link rel="stylesheet" href="../../tokens.css">
+<link rel="stylesheet" href="../../tokens-dark.css">
+<link rel="stylesheet" href="../../frame.css">
+<link rel="stylesheet" href="../../canvas.css">
+<link rel="stylesheet" href="../../connectors.css">
+<link rel="stylesheet" href="../../shell.css">
+<link rel="stylesheet" href="../../surface.css">
+<style>
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--canvas); color: var(--ink); font: 13px / 18px var(--sans); }
+  .k-surface { position: absolute; inset: 0; }
+  .cam { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  .bar { position: absolute; left: 12px; top: 12px; z-index: 2; display: flex; gap: 8px; align-items: center; }
+  .bar .v-tb { background: var(--paper); box-shadow: var(--sh-2); }
+  .zoom { position: absolute; right: 12px; bottom: 12px; z-index: 2; padding: 4px 8px; border-radius: 6px; background: var(--paper); color: var(--ink-2); font: 12px / 16px var(--mono); box-shadow: var(--sh-2); }
+  /* The stand-in app: what a live iframe would paint, in the app's own colours (never the editor's tokens), the same
+     page the tile pictures. */
+  .app { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--white); color: var(--app-ink); }
+  .app .h { height: 36px; padding: 0 14px; display: flex; align-items: center; font: 600 14px / 1 var(--sans); box-shadow: inset 0 -1px 0 #dddddd; }
+  .app .r { height: 26px; margin: 8px 14px 0; border-radius: 4px; background: #f0f0ef; }
+  .k-lod-skel { padding-top: 10px; }
+  .k-lod-skel .k-skel { height: 26px; margin: 8px 14px 0; }
+  .k-lod-skel .k-skel:first-child { width: 30%; margin-top: 0; }
+  .app .r:nth-child(3) { width: calc(50% - 14px); background: #e7ecff; }
+</style>
+</head>
+<body>
+<div class="k-surface" id="surface">
+  <div class="cam" id="cam"></div>
+</div>
+<div class="bar"><button class="v-tb" type="button" id="arrange">Arrange by flow</button><button class="v-tb" type="button" id="replay">Fly in</button></div>
+<div class="zoom" id="zoom"></div>
+<script type="module">
+  import { arrange, flyIn, setCamera } from "../../surface.js";
+  const q = new URLSearchParams(location.search);
+  if (q.has("dark")) document.documentElement.classList.add("e-dark");
+  const surface = document.getElementById("surface");
+  const cam = document.getElementById("cam");
+  if (q.has("stopped")) cam.classList.add("v-stopped");
+  const screens = ["Invoices", "Invoice", "New invoice", "Customers", "Customer", "Settings"];
+  const W = 640, H = 400, GAP = 120;
+  const grid = (i) => ({ x: (i % 3) * (W + GAP), y: Math.floor(i / 3) * (H + GAP + 40) });
+  const flow = (i) => ({ x: i * (W + GAP / 2), y: i % 2 ? 160 : 0 });
+  // A snapshot tile: the last load's picture (an svg drawing of the same page here).
+  const tile = (name) => "data:image/svg+xml," + encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="100%" height="100%" fill="white"/>` +
+    `<text x="14" y="23" font-family="sans-serif" font-weight="600" font-size="14" fill="#1c1b18">${name}</text>` +
+    `<rect y="35" width="100%" height="1" fill="#dddddd"/>` +
+    [0, 1, 2, 3, 4, 5].map((r) => `<rect x="14" y="${44 + r * 34}" width="${r === 1 ? (W - 28) / 2 : W - 28}" height="26" rx="4" fill="${r === 1 ? "#e7ecff" : "#f0f0ef"}"/>`).join("") +
+    `</svg>`);
+  const frames = screens.map((name, i) => {
+    const f = document.createElement("div");
+    f.className = "v-frame k-lod";
+    f.dataset.name = name;
+    f.style.cssText = `width:${W}px;height:${H}px`;
+    // The fifth screen has never loaded: no tile, so it waits for the skeleton (canvas.css .k-skel bars).
+    const img = i === 4 ? `<div class="k-lod-skel">${'<i class="k-skel"></i>'.repeat(5)}</div>` : `<img class="k-lod-tile" alt="" src="${tile(name)}">`;
+    f.innerHTML = `<div class="k-lod-block"><span>${name}</span></div>${img}<div class="k-lod-live"><div class="app"><div class="h">${name}</div>${"<div class=\"r\"></div>".repeat(6)}</div></div>`;
+    cam.append(f);
+    return f;
+  });
+  // A frame selection on the first screen and an element hover and selection inside the second: SH-3's overlay bands.
+  const sel = document.createElement("div");
+  sel.className = "k-sel k-sel--frame";
+  sel.innerHTML = "<i></i><i></i><i></i><i></i>";
+  const esel = document.createElement("div");
+  esel.className = "k-sel";
+  esel.innerHTML = "<i></i><i></i><i></i><i></i>";
+  const hov = document.createElement("div");
+  hov.className = "k-hover";
+  cam.append(sel, esel, hov);
+  let layout = grid;
+  function place() {
+    frames.forEach((f, i) => {
+      const p = layout(i);
+      f.style.left = `${p.x}px`;
+      f.style.top = `${p.y}px`;
+    });
+    const a = layout(0), b = layout(1);
+    Object.assign(sel.style, { left: `${a.x}px`, top: `${a.y}px`, width: `${W}px`, height: `${H}px` });
+    Object.assign(esel.style, { left: `${b.x + 14}px`, top: `${b.y + 78}px`, width: `${(W - 28) / 2}px`, height: "26px" });
+    Object.assign(hov.style, { left: `${b.x + 14}px`, top: `${b.y + 112}px`, width: `${W - 28}px`, height: "26px" });
+  }
+  place();
+  let zoom = Number(q.get("zoom") ?? 1);
+  function fit() {
+    const w = 3 * W + 2 * GAP, h = 2 * H + GAP + 40;
+    const x = (innerWidth - w * zoom) / 2, y = (innerHeight - h * zoom) / 2 + 20;
+    cam.style.transform = `translate(${x}px, ${y}px) scale(${zoom})`;
+    setCamera(surface, { zoom, x, y });
+    document.getElementById("zoom").textContent = `${Math.round(zoom * 100)}%`;
+  }
+  fit();
+  addEventListener("resize", fit);
+  // Live frames become ready a moment after they mount (the app's first paint), and crossfade over their tile.
+  if (!q.has("wait")) setTimeout(() => frames.forEach((f) => (f.dataset.ready = "")), 150);
+  const fly = () => {
+    frames.forEach((f) => f.classList.remove("k-fly-in"));
+    void cam.offsetWidth;
+    flyIn(frames);
+  };
+  if (q.has("fly")) fly();
+  document.getElementById("replay").addEventListener("click", fly);
+  document.getElementById("arrange").addEventListener("click", () => {
+    frames.forEach((f) => f.classList.remove("k-fly-in"));
+    arrange(frames, () => {
+      layout = layout === grid ? flow : grid;
+      place();
+    });
+  });
+  // The polish pass sweeps the camera through every band.
+  window.__surface = { frames, zoomTo: (z) => { zoom = z; fit(); } };
+</script>
+</body>
+</html>
