@@ -14,6 +14,7 @@ import { createSelectionApi } from "./selection-api.js";
 import { createEventBus, type EventBus } from "./event-bus.js";
 import { createEventSocket, EVENTS_PATH } from "./event-socket.js";
 import { createFrameSnapshots, type FrameSnapshotsApi } from "./frame-snapshots.js";
+import { openDraftsLocation, type DraftsSync } from "./drafts-sync.js";
 
 export { readTokens } from "./routes/index.js";
 
@@ -55,6 +56,8 @@ export interface InspaServerOptions {
   exportImage?: Omit<ExportImageApiOptions, "appUrl">;
   /** The event bus behind the event socket (#12); default a new one. */
   events?: EventBus;
+  /** Debounce for committing draft writes to `inspa/workspace` under side-branch (#431); tests shorten it. */
+  draftsSyncDebounceMs?: number;
 }
 
 export interface InspaServer {
@@ -137,6 +140,11 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
   const eventSocket = createEventSocket(events);
   // Frame snapshots and the live-frame lease (#439, SH-3): shot through the canvas shots, refreshed on hot reloads.
   const frameSnapshots = createFrameSnapshots({ shots: canvasShots.frames, events });
+  // Where drafts live (#431): applied on project open, and draft writes go to inspa/workspace under side-branch.
+  // Not awaited: it never blocks startup (#531); close() waits for it.
+  const drafts: DraftsSync | undefined = projectRoot
+    ? openDraftsLocation(projectRoot, opts.draftsSyncDebounceMs !== undefined ? { debounceMs: opts.draftsSyncDebounceMs } : {})
+    : undefined;
   let boundPort = -1;
   // The existing handlers, in their order, mounted behind the router (router.ts, #11), whose one
   // middleware is the session guard (guard.ts): a request reaches them only once the guard passed it.
@@ -222,6 +230,7 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     });
     await frameSnapshots.close();
     await canvasShots.close();
+    await drafts?.close();
   };
   return {
     server,

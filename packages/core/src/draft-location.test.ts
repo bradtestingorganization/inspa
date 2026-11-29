@@ -180,6 +180,24 @@ describe("side-branch", () => {
     ]);
   });
 
+  it("drops only the deleted drafts it is handed, and only when they are gone from disk (#431)", async () => {
+    writeDraft("welcome");
+    writeDraft("pricing");
+    writeDraft("about");
+    await setDraftsLocation(root, "side-branch");
+    rmSync(path.join(root, "inspa", "drafts", "pricing"), { recursive: true });
+    rmSync(path.join(root, "inspa", "drafts", "about"), { recursive: true });
+    // welcome is still on disk, src/ is not a draft, ../ escapes: none of them leave the branch.
+    const { commit } = await syncDraftsToSideBranch(root, "inspa: delete pricing", {
+      removed: ["inspa/drafts/pricing", "inspa/drafts/welcome/A.tsx", "src/app.tsx", "inspa/drafts/../settings.json"],
+    });
+    expect(commit).toBeTruthy();
+    expect(git("ls-tree", "-r", "--name-only", DRAFTS_SIDE_BRANCH).split("\n")).toEqual([
+      "inspa/drafts/about/A.tsx",
+      "inspa/drafts/welcome/A.tsx",
+    ]);
+  });
+
   it("restores missing drafts from the branch on open, without overwriting what is on disk", async () => {
     writeDraft("welcome");
     const shot = path.join(root, "inspa", "drafts", "welcome", "shots", "A.png");

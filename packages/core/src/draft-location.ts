@@ -17,9 +17,9 @@
  * leaving `local` / `side-branch` only removes inspa's own exclude line.
  *
  * Limits: `info/exclude` hides untracked files only, so drafts the session branch already tracks
- * stay tracked (nothing is `git rm --cached`, which would change the session branch). A sync only
- * adds and updates files on `inspa/workspace`; deleting a draft from the branch is left to the
- * delete-draft flow.
+ * stay tracked (nothing is `git rm --cached`, which would change the session branch). A sync adds
+ * and updates files on `inspa/workspace`, and removes only the deleted files it is handed
+ * (`removed`, from the CLI's drafts watcher, #431).
  */
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -173,6 +173,15 @@ async function identityEnv(cwd: string): Promise<NodeJS.ProcessEnv> {
   return env;
 }
 
+export interface SideBranchSyncOptions {
+  /**
+   * Root-relative draft files (under `inspa/drafts/`) that were deleted on disk and should leave
+   * `inspa/workspace` too. Only these are removed: a sync never drops a file it was not told about,
+   * so a fresh clone that has not restored yet still never wipes the branch.
+   */
+  removed?: readonly string[];
+}
+
 export interface SideBranchSync {
   /** The new commit on `inspa/workspace`, or undefined when nothing changed (or there was nothing to sync). */
   commit?: string;
@@ -185,7 +194,11 @@ export interface SideBranchSync {
  * branch but not on disk stays there (a fresh clone that has not restored yet never wipes it).
  * No commit when the tree is unchanged. A project outside git does nothing.
  */
-export async function syncDraftsToSideBranch(root: string, message = "inspa: update drafts"): Promise<SideBranchSync> {
+export async function syncDraftsToSideBranch(
+  root: string,
+  message = "inspa: update drafts",
+  opts: SideBranchSyncOptions = {},
+): Promise<SideBranchSync> {
   const abs = path.resolve(root);
   const repo = await repoOf(abs);
   if (!repo) return {};
@@ -199,6 +212,11 @@ export async function syncDraftsToSideBranch(root: string, message = "inspa: upd
       // -f: our own exclude line (and any .gitignore) would otherwise skip the drafts; --ignore-removal: additive only.
       await git(abs, ["add", "-f", "--ignore-removal", "--", DRAFTS_PATH], env);
     }
+    // Deletions the caller saw: only files under inspa/drafts/ that are really gone from disk.
+    const gone = (opts.removed ?? [])
+      .map((f) => f.split(path.sep).join("/").replace(/^\.\//, ""))
+      .filter((f) => f.startsWith(`${DRAFTS_PATH}/`) && !f.split("/").includes("..") && !existsSync(path.join(abs, f)));
+    if (parent && gone.length) await git(abs, ["rm", "--cached", "-r", "-q", "--ignore-unmatch", "--", ...gone], env);
     const tree = (await git(abs, ["write-tree"], env)).trim();
     if (parent && (await gitOk(abs, ["rev-parse", `${parent}^{tree}`])) === tree) return {};
     const commit = (await git(abs, ["commit-tree", tree, ...(parent ? ["-p", parent] : []), "-m", message], env)).trim();
