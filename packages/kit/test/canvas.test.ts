@@ -337,9 +337,14 @@ describe("@inspa/kit canvas kit: pending states (#270)", () => {
     for (const sel of [".k-skel::after", ".k-frame-loading::after", ".k-frame-ready > *"]) expect(() => anim(sel)).not.toThrow();
   });
 
-  it("no checkerboard or dither: the only conic gradient is the comet's", () => {
-    expect(css).not.toMatch(/repeating-conic-gradient|repeating-linear-gradient|checker|dither/i);
+  it("no checkerboard or dither: the only conic gradient is the comet's, the only hatch the Scratch mark's", () => {
+    expect(css).not.toMatch(/repeating-conic-gradient|checker|dither/i);
     expect([...css.matchAll(/conic-gradient/g)]).toHaveLength(1);
+    // The one repeating gradient is the Scratch state mark (#271, DS-Canvas "Three states"), a badge, never a pending
+    // ground: no pending rule hatches.
+    const hatched = [...top].filter(([, body]) => /repeating-linear-gradient/.test(body)).map(([sel]) => sel);
+    expect(hatched).toEqual([".k-state--scratch"]);
+    expect([...css.matchAll(/repeating-linear-gradient/g)]).toHaveLength(1);
   });
 
   it("light and dark from the tokens only: no theme rules of its own, so the frame ground stays --white", () => {
