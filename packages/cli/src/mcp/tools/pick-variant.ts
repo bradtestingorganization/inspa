@@ -1,6 +1,7 @@
 /**
- * MCP tool `pick_variant` (#1082): "take B" from inside the agent, closing the loop the
- * `variants` tool opens. Applies one option branch `inspa/<slug>-<letter>` to the working
+ * MCP tool `pick_option` (#1082; was `pick_variant`, renamed to the master doc's set in #143 with no alias kept,
+ * its input schema from `@inspa/protocol`): "take B" from inside the agent, closing the loop the
+ * `make_options` tool opens. Applies one option branch `inspa/<slug>-<letter>` to the working
  * tree exactly like the board's "Continue with this option" (`continueWithVariant`: a 3-way
  * apply as a `variant` step of the design session, refusing cleanly on clashing edits), then
  * removes the set's option worktrees and branches (all of them, or only the picked one with
@@ -21,6 +22,7 @@ import {
   type VariantSet,
 } from "@inspa/core";
 import { execFile } from "node:child_process";
+import { protocolTool } from "../protocol-tool.js";
 import { clip } from "../quote.js";
 import type { McpTool, McpToolResult } from "../types.js";
 
@@ -43,32 +45,21 @@ async function sessionFor(root: string): Promise<Session> {
   return found ?? createSession(root, { name: "Design session" });
 }
 
-export const tool: McpTool = {
-  name: "pick_variant",
+export const tool: McpTool = protocolTool({
+  name: "pick_option",
   description:
-    "Keep one of the options the `variants` tool made: apply its branch (inspa/<slug>-<letter>) to the working tree " +
+    "Keep one of the options the make_options tool made: apply its branch (inspa/<slug>-<letter>) to the working tree " +
     "as a step of the Inspa design session, then delete the set's option branches and worktrees. " +
     "Refuses (and changes nothing) when the working tree has edits that clash with the option.",
-  inputSchema: {
-    type: "object",
-    properties: {
-      branch: { type: "string", description: "The option's branch as the variants tool reported it, e.g. `inspa/make-it-pop-b`." },
-      keepOthers: { type: "boolean", default: false, description: "Keep the other options' branches and worktrees (default: remove them)." },
-    },
-    required: ["branch"],
-    additionalProperties: false,
-  },
   async run(args, ctx) {
-    const branch = args?.branch;
-    const keepOthers = args?.keepOthers ?? false;
-    if (typeof branch !== "string" || !branch.trim()) return error("`branch` must be an option branch `inspa/<slug>-<letter>`.");
-    if (typeof keepOthers !== "boolean") return error("`keepOthers` must be true or false.");
+    const { branch, keepOthers } = args;
+    if (!branch.trim()) return error("`branch` must be an option branch `inspa/<slug>-<letter>`.");
 
     let set: VariantSet;
     try {
       set = await variantSetFromBranch(ctx.root, branch.trim());
     } catch (e) {
-      return error(`${clip((e as Error).message)} Pass one of the branches the variants tool reported.`);
+      return error(`${clip((e as Error).message)} Pass one of the branches make_options reported.`);
     }
     const { variant, variants } = set;
     if (!variant.changedFiles.length) return error(`Option ${variant.letter.toUpperCase()} (${variant.branch}) didn't change any files: nothing to apply.`);
@@ -110,4 +101,4 @@ export const tool: McpTool = {
       ],
     };
   },
-};
+});
