@@ -67,10 +67,7 @@ export function fakePlanFor(n: number): VariantDirection[] {
     const name = `${FAKE_DIRECTION_NAMES[i % FAKE_DIRECTION_NAMES.length]}${cycle ? ` ${cycle + 1}` : ""}`;
     return {
       name,
-      changes: [
-        `background ${edit.backgroundColor}`,
-        `mark the element data-inspa-edit="${edit.marker}"`,
-      ],
+      changes: [`background ${edit.backgroundColor}`, `mark the element data-inspa-edit="${edit.marker}"`],
     };
   });
 }
@@ -417,7 +414,9 @@ function waitForHoldFile(file: string, timeoutMs: number, signal?: AbortSignal):
         signal?.removeEventListener("abort", done);
         const waited = timeoutMs >= 1000 ? `${Math.round(timeoutMs / 1000)} s` : `${timeoutMs} ms`;
         return reject(
-          new Error(`FakeAgent: still held after ${waited}: the hold file ${file} was never created (INSPA_FAKE_HOLD_FILE; create the file to let the edit go on)`),
+          new Error(
+            `FakeAgent: still held after ${waited}: the hold file ${file} was never created (INSPA_FAKE_HOLD_FILE; create the file to let the edit go on)`,
+          ),
         );
       }
       t = setTimeout(check, FAKE_HOLD_POLL_MS);
@@ -550,7 +549,10 @@ export const FAKE_LOCATE_MODES = ["snippet", "line", "child", "elsewhere"] as co
 export type FakeLocate = (typeof FAKE_LOCATE_MODES)[number];
 
 /** How one run misbehaves (#1592): the agent's options, overridden by `fake:<word>` hints in the prompt. */
-export function fakeConduct(prompt: string, options: Pick<FakeAgentOptions, "locate" | "stale" | "silent" | "blind"> = {}): Required<Pick<FakeAgentOptions, "locate" | "stale" | "silent" | "blind">> {
+export function fakeConduct(
+  prompt: string,
+  options: Pick<FakeAgentOptions, "locate" | "stale" | "silent" | "blind"> = {},
+): Required<Pick<FakeAgentOptions, "locate" | "stale" | "silent" | "blind">> {
   const has = (word: string) => new RegExp(`(^|[^\\w:])fake:${word}(?![\\w-])`).test(prompt);
   const locate: FakeLocate = has("by-line") ? "line" : has("child") ? "child" : has("elsewhere") ? "elsewhere" : (options.locate ?? "snippet");
   return { locate, stale: has("stale") || !!options.stale, silent: has("silent") || !!options.silent, blind: has("blind") || !!options.blind };
@@ -566,6 +568,24 @@ export const FAKE_SORT_HINT = "fake:sort";
 export function fakeSortLine(file: string): string {
   const typed = /\.[cm]?tsx?$/i.test(file) ? ": Array<{ overdue?: boolean }>" : "";
   return `const fakeOverdueFirst = (rows${typed}) => [...rows].sort((a, b) => Number(!!b.overdue) - Number(!!a.overdue));`;
+}
+
+/**
+ * The check pass (#444): in a prompt, makes the FakeAgent ignore the findings it is sent back with, so its retry writes
+ * the same values again and the step lands marked. Without it, a retry uses the token each finding suggests.
+ */
+export const FAKE_STUBBORN_HINT = "fake:stubborn";
+
+/**
+ * The check pass's retry (#444): the style entries with every value a finding names replaced by the token it suggests
+ * (`#d92d20` → `var(--color-danger)`). A finding with no suggestion is left as it is, so that step still fails.
+ */
+export function fakeCheckFix(styles: Array<[string, string]>, findings: ReadonlyArray<{ value?: string; suggestion?: string }>): Array<[string, string]> {
+  const fixes = findings.filter((f): f is { value: string; suggestion: string } => !!f.value && !!f.suggestion);
+  return styles.map(([k, v]) => {
+    const fix = fixes.find((f) => v.includes(f.value));
+    return fix ? [k, `var(${fix.suggestion.startsWith("--") ? fix.suggestion : `--${fix.suggestion}`})`] : [k, v];
+  });
 }
 
 /** The line added by a FakeAgent that changes something other than the element (`locate: "elsewhere"`). */
@@ -737,7 +757,14 @@ export class FakeAgent implements AgentAdapter {
     if (addVariant) return this.addVariant(task, addVariant, opts);
     // Multi-select (#257): the same edit on every selected element, each file read and written once.
     const targets = [target, ...(task.context.also ?? []).map((a) => a.target)];
-    const styles = parseFakeStyles(task.prompt);
+    let styles = parseFakeStyles(task.prompt);
+    // The check pass's retry (#444): the values it was sent back over become the tokens the findings suggest.
+    const checkFixed = !!task.check?.findings.length && !task.prompt.includes(FAKE_STUBBORN_HINT);
+    if (checkFixed)
+      styles = fakeCheckFix(
+        styles.length ? styles : [["backgroundColor", fakeEditFor(task.variant ?? 0, task.attempt ?? 1).backgroundColor]],
+        task.check!.findings,
+      );
     // States (#265): `- :hover …` lines go into the named CSS rule, not the JSX.
     const stateEdits = parseFakeStateStyles(task.prompt);
     const stateDone: string[] = [];
@@ -789,7 +816,10 @@ export class FakeAgent implements AgentAdapter {
     // What each target was shown as (#1592): the source around it, from its context.
     const shownOf = new Map<unknown, { source?: string | undefined; startLine?: number | undefined }>([
       [target, { source: task.context.surroundingSource, startLine: task.context.surroundingStartLine }],
-      ...(task.context.also ?? []).map((a): [unknown, { source?: string | undefined; startLine?: number | undefined }] => [a.target, { source: a.surroundingSource, startLine: a.surroundingStartLine }]),
+      ...(task.context.also ?? []).map((a): [unknown, { source?: string | undefined; startLine?: number | undefined }] => [
+        a.target,
+        { source: a.surroundingSource, startLine: a.surroundingStartLine },
+      ]),
     ]);
     for (const [file, list] of byFile) {
       const { abs, rel } = resolveInside(opts.cwd, file);
@@ -829,9 +859,7 @@ export class FakeAgent implements AgentAdapter {
     }
     const { tag, edit } = first!;
     const rel = resolveInside(opts.cwd, target.file).rel;
-    const what = styles.length
-      ? `style ${styles.map(([k, v]) => `${k} ${v}`).join(", ")}`
-      : `backgroundColor ${edit.backgroundColor}`;
+    const what = styles.length ? `style ${styles.map(([k, v]) => `${k} ${v}`).join(", ")}` : `backgroundColor ${edit.backgroundColor}`;
     const more = targets.length > 1 ? ` and ${targets.length - 1} more (${done.filter((d) => d !== `${rel}:${target.line}`).join(", ")})` : "";
     const summary =
       (task.direction ? `${task.direction.name}: ` : "") +
@@ -844,12 +872,18 @@ export class FakeAgent implements AgentAdapter {
       (tried.length ? ` (tools: ${tried.join(", ")})` : "") +
       // #444: retries and "more like this" say so, for tests.
       (task.attempt && task.attempt > 1 ? ` (attempt ${task.attempt})` : "") +
+      // #444: the check pass's retry says what it was sent back with.
+      (task.check
+        ? ` (after the check, ${task.check.findings.length} finding${task.check.findings.length === 1 ? "" : "s"}${checkFixed ? "" : ", ignored"})`
+        : "") +
       (task.basedOn ? ` (like option ${task.basedOn.letter.toUpperCase()})` : "") +
       (task.history?.length ? ` (with ${task.history.length} earlier step${task.history.length === 1 ? "" : "s"})` : "") +
       // #269: likewise for reference images: it ignores them but says how many it received.
       (task.images?.length ? ` (with ${task.images.length} reference image${task.images.length === 1 ? "" : "s"})` : "") +
       // #738: a Figma link says where the frame was read from, and the inventory size it got.
-      (task.figma ? ` (Figma frame ${task.figma.nodeId ?? task.figma.fileKey} via ${task.figma.mcp ? `MCP server ${task.figma.mcp.server}` : task.images?.length ? "image" : "link only"})` : "") +
+      (task.figma
+        ? ` (Figma frame ${task.figma.nodeId ?? task.figma.fileKey} via ${task.figma.mcp ? `MCP server ${task.figma.mcp.server}` : task.images?.length ? "image" : "link only"})`
+        : "") +
       (task.components?.length ? ` (with ${task.componentsTotal ?? task.components.length} components)` : "") +
       // #296: an added asset is put on the element as data-inspa-asset="<path>".
       (task.asset ? ` and data-inspa-asset="${task.asset.path}"` : "") +

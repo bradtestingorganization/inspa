@@ -17,6 +17,10 @@
  */
 import { memo, useCallback, useEffect, useRef } from "react";
 import { arrowBetween, chromeScale, fitCamera, zoomAt, type Camera, type Frame } from "./doc.js";
+import { EmptyCanvas, useCanvasArrival } from "./EmptyCanvas.js";
+import { FrameBody, LodProvider, useLevelOfDetail } from "./FrameBody.js";
+import { Navigator } from "./Navigator.js";
+import type { SnapshotSource } from "./snapshots.js";
 import { useDoc, useView, useViewApi } from "./stores.js";
 import type { ViewStore } from "./view.js";
 
@@ -28,7 +32,7 @@ const MIN_GRID = 10;
 /** A press that moves less than this is a click (select), not a pan. */
 const CLICK_SLOP = 4;
 
-export function Canvas() {
+export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   const view = useViewApi();
   const frames = useDoc((s) => s.frames);
   const arrows = useDoc((s) => s.arrows);
@@ -37,6 +41,8 @@ export function Canvas() {
   const world = useRef<HTMLDivElement>(null);
 
   useCameraWriter(view, root, world);
+  // Level of detail (SH-3, lod.ts): which frames are blocks, snapshots or live, from the camera subscription.
+  const lod = useLevelOfDetail(root, snapshots);
 
   const fit = useCallback(() => {
     const el = root.current;
@@ -51,6 +57,7 @@ export function Canvas() {
   }, [loaded, frames, fit, view]);
 
   useCanvasInput(view, root, fit);
+  useCanvasArrival(root);
 
   const byId = new Map(frames.map((f) => [f.id, f]));
   return (
@@ -81,24 +88,21 @@ export function Canvas() {
             />
           );
         })}
-        {frames.map((f) => (
-          <FrameView key={f.id} frame={f} />
-        ))}
+        <LodProvider value={lod}>
+          {frames.map((f) => (
+            <FrameView key={f.id} frame={f} />
+          ))}
+        </LodProvider>
       </div>
-      {loaded && frames.length === 0 && (
-        <p className="ed-canvas-empty" data-testid="editor-canvas-empty">
-          No screens on the canvas yet.
-        </p>
-      )}
-      <ZoomIsland onFit={fit} />
+      <EmptyCanvas />
+      <Navigator onFit={fit} canvas={root} />
     </div>
   );
 }
 
-/** One screen: its header above it, and the live frame (or the draft) under it. Renders only when it or its selection changes. */
+/** One screen: its header above it, and under it the frame at its level of detail. Renders only when it or its selection changes. */
 const FrameView = memo(function FrameView({ frame: f }: { frame: Frame }) {
   const selected = useView((s) => s.selected === f.id);
-  const live = !f.draft && !!f.src;
   return (
     <div
       className="ed-fr"
@@ -119,45 +123,10 @@ const FrameView = memo(function FrameView({ frame: f }: { frame: Frame }) {
           <span className="m">{f.route}</span>
         )}
       </div>
-      <div className={f.draft ? "ed-frame ed-draft" : "ed-frame"}>
-        {live && (
-          <iframe
-            className="ed-app"
-            src={f.src!}
-            title={`Screen ${f.name}`}
-            tabIndex={-1}
-            width={f.w}
-            height={f.h}
-            onLoad={(e) => e.currentTarget.setAttribute("data-loaded", "")}
-          />
-        )}
-      </div>
+      <FrameBody frame={f} />
     </div>
   );
 });
-
-/** The zoom island, bottom right: the zoom in percent and Fit. Renders only when the rounded percentage changes. */
-function ZoomIsland({ onFit }: { onFit: () => void }) {
-  const pct = useView((s) => Math.round(s.camera.zoom * 100));
-  const hidden = useView((s) => s.chromeHidden);
-  return (
-    <div className="e-isl ed-br ed-isl" role="group" aria-label="Zoom" data-testid="editor-zoom" data-hidden={hidden ? "" : undefined} inert={hidden}>
-      <span className="e-name ed-zoom" data-testid="editor-zoom-pct" aria-label={`Zoom ${pct}%`}>
-        {pct}%
-      </span>
-      <button
-        type="button"
-        className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm"
-        title="Zoom to fit (⇧1)"
-        aria-keyshortcuts="Shift+1"
-        data-testid="editor-fit"
-        onClick={onFit}
-      >
-        Fit
-      </button>
-    </div>
-  );
-}
 
 /** Writes the camera to the world layer and the canvas grid, outside React, once per animation frame at most. */
 function useCameraWriter(view: ViewStore, root: React.RefObject<HTMLDivElement | null>, world: React.RefObject<HTMLDivElement | null>) {

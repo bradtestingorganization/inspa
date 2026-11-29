@@ -57,10 +57,21 @@ A draft is real code in `inspa/drafts/<name>/`, rendered by inspa's harness with
   - `draft-imports-outside`: a file under `inspa/drafts/` that imports a bare package not in the root `package.json` `dependencies` or `devDependencies`, a path through a `.inspa/` folder, or a path that leaves the project root.
   - Allowed from a draft: the app's own files (`src/` and anything else in the project outside `.inspa/`), the draft's other files, **other drafts** (a take can reuse a proposal's component before it is promoted), Node built-ins, and the app's declared packages.
   - Files read: git's tracked and untracked files that are not ignored, or a walk when the project has no git; `node_modules/`, `dist/` and `.inspa/` are always skipped. A project with no `inspa/` folder has no findings.
+  - Its callers (#392). **On write**, `checkDraftImports(root, { draft })` keeps one draft's findings: its own files' imports and app files whose import resolves into its folder. `draftImportWarning(root, draft)` (`packages/cli/src/prototypes.ts`) turns them into a step warning, `{ findings, lines, sentence }`: Pro shows `lines` (`file:line specifier (rule: why)`), Simple shows `sentence`, one plain sentence with no path ("This draft uses something the app doesn't have."). A clean draft gives no warning and no extra step text. Make component's create and rename (`proposals-api.ts`) answer it as `draftImports` and end the step's summary with the sentence. New screen's run has `prototypeImportWarning(root, slug, status)` beside `afterPrototypeRun`, for the call in `edit-api.ts` (engine, #361); ×3 takes have no CLI write path yet (engine, #258). This only reports: Simple's one automatic fix (FR-8) may take it later. **For lint**, `node packages/core/dist/draft-imports-cli.js <root>` prints one finding per line and exits 1 when there are any, 0 when there are none, 2 for a root that is missing or not a folder; `npm run lint` (platform, #322) and `inspa check` (engine, #10) are asked to run it.
 - An off-system value in a draft is a proposed token, shown in the design check as a proposal, not an error.
 - Hand-offs leave unpromoted drafts out. A promoted draft's folder is marked handed-off, not deleted.
   - Drafts are committed with the project, so a hand-off branch keeps the base's `inspa/drafts/` exactly as it was: only the session's own draft changes (new, edited or deleted drafts) are left out, and a session that only changed drafts has nothing to hand off (`promotePrototypesInTree` in `packages/core/src/prototypes.ts`). Marking a promoted folder handed-off is not built yet.
 - Teams that don't want the folder on `main` keep it on a side branch (`inspa/workspace`) or on this computer only (a Settings choice). Below.
+
+## Explore projects from the starter kit (#448)
+
+From the master doc's Explore without Figma page (PF-Explore, P0-12): an explore project starts from the repo's design system before any route exists, or from the inspa starter kit when the repo has no component library. In the starter case each explore draft carries its own copy of the kit (`packages/cli/src/prototypes.ts`):
+
+- `exploreStarterKitFiles()`: `kit/tokens.css`, `kit/Button.tsx` and `kit/Card.tsx`, relative to the draft's folder. They are the launcher's `kit` starter (`packages/cli/src/launcher/starter.ts`, `starterFiles`), so there is one copy of the kit's source.
+- `EXPLORE_STARTER_LIBRARY`: the kit's Button and Card as a sketch library, imported as `./kit/Button` and `./kit/Card`; a box's label is their `children`.
+- `exploreStarterSketchDraft(root, marks, { name?, takes?, styling? })`: "make this" (`sketchDraft`, below) with the kit as the library. It returns the takes, the sketch, the intent, and `files`: every file of the explore draft (`A.tsx`, `A.module.css` or `A.css`, the kit), which is what an explore draft stores (#446). Each take starts with `import "./kit/tokens.css";` so the kit's `var(--space-*)` resolve, and every gap is a kit spacing token. Styling follows the repo (`blankDraftStyling`), except that a Tailwind repo gets CSS Modules, because the kit's spaces are `--space-*` and not Tailwind's scale.
+- It writes nothing to the repo. The layout is worked out in a scratch folder that is removed before it returns, with the kit inside the draft's own folder there, so the imports always point at the draft's `kit/`, even when the repo has a `kit/` folder of its own.
+- Made real as a draft (`inspa/drafts/<name>/`), the kit comes along in `kit/`, and `checkDraftImports` finds nothing, because a draft may import its own files. Made real onto a route, a take would need the kit in the app's source first. #446's Make it real refuses a route for a draft that holds more than its takes, so a starter draft is made real as a draft for now.
 
 ## Where drafts live (#393)
 
@@ -233,6 +244,17 @@ Part 2 (#222) writes the tree as the draft's code (`packages/core/src/draft-blan
 - `blankDraftSource(root, tree, { name?, styling? })` → `{ styling, code, cssFile?, css? }`: one default-exported component (`welcome` → `WelcomeDraft`), one import line per module sorted by path, each component imported from its real module relative to the draft file: the nearest components `index.*` that exports it, else its own file. `importPath` is resolved as the app would (a tsconfig alias, a path from the root); a package is kept as written. Props become JSX attributes (`children` text goes between the tags). Two components with one name get `Card as Card2`.
 - Styling (`blankDraftStyling(root)`): `tailwind` when the project uses Tailwind (`flex flex-col gap-6 p-6 items-start`, `grid grid-cols-3 gap-4`; the layout snaps to the Tailwind spacing scale, so every space is a class); else `css-modules` (Vite, Next.js, Create React App, or a `*.module.css` in the project) with a co-located `A.module.css`; else plain `A.css` with `inspa-draft-<name>__*` classes. Stylesheets use `var(--space-*)` only. No inline styles, no px, no colours.
 - The result passes `checkDraftImports` with no findings and the design check (`checkDiff`) with 0 off-token values (`draft-blank.test.ts`, a Tailwind and a CSS-variables fixture).
+
+### Sketch to lo-fi draft (#449)
+
+"Make this" on selected sketch marks and notes (`sketchDraft(root, marks, library, { name?, takes? })` in `draft-sketch.ts`) gives lo-fi takes built only from the library you pass, plus an intent record. Nothing is written; saving the takes as an explore draft (#446) is the caller's step.
+
+- Each box is one component. A note inside a box labels it (the smallest box wins); other notes are notes on the whole sketch.
+- The component is the library entry named by a word of the label (`Continue button` → `Button`), else the best fit for the box's shape: short and narrow → button, short and wide → input, a thin wide band → heading, else card. A label goes into the entry's `textProp` when it has one; otherwise no props are made up.
+- Arrows between two boxes are kept as a flow (`Card → Button`); freehand strokes as a count. Neither becomes code.
+- One take by default; ×3 when asked (at most 3). Take N uses each box's N-th best component.
+- The layout goes through `inferDraftLayout` and `blankDraftSource`, so every gap is a spacing token: 0 off-token values and no findings from `checkDraftImports`.
+- The intent's status is `sketch`, `asked` is `make this: 4 boxes, 2 arrows (Card → Button, Card → Button), notes: "…"`, and each take line says what it's made of. The marks themselves stay in the canvas document next to the draft.
 
 ## Explore drafts (#446)
 

@@ -234,15 +234,6 @@
 .ed-canvas[data-space] { cursor: grab; }
 .ed-canvas[data-panning] { cursor: grabbing; }
 .ed-world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; will-change: transform; }
-.ed-canvas-empty {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  margin: 0;
-  transform: translate(-50%, -50%);
-  font-size: var(--fs-small);
-  color: var(--muted);
-}
 
 /* A frame: the header above it, the app (or the draft) in it. Free on the canvas: nothing groups frames. */
 .ed-fr { position: absolute; box-sizing: border-box; }
@@ -256,13 +247,49 @@
   box-shadow: var(--sh-1);
 }
 .ed-fr[data-selected] > .ed-frame { box-shadow: 0 0 0 calc(1.5 * var(--ed-px, 1px)) var(--sel), var(--sh-1); }
-/* Shielded in this slice: the pointer and the wheel are the canvas's. The app fades in once it has loaded (never a
-   white flash: the frame under it is the app's white). */
-.ed-app { display: block; border: 0; pointer-events: none; opacity: 0; }
+/*
+ * Level of detail (SH-3, lod.ts; FrameBody.tsx sets data-detail on .ed-frame). Shielded in this slice: the pointer
+ * and the wheel are the canvas's, never the app's.
+ *   block     the app's white; below 15% with the screen's name, 13 px on screen at any zoom, and no headers
+ *   snapshot  the tile from the frame's last load, edge to edge
+ *   live      the app, hidden until it has loaded, then a 120 ms linear crossfade over the snapshot (or, with no
+ *             snapshot, over the skeleton that shows only after 300 ms): never a white flash. Opacity only, so the
+ *             crossfade stays with reduced motion (master doc › E14, SY-2: "crossfades only").
+ */
+.ed-app { position: absolute; left: 0; top: 0; display: block; border: 0; pointer-events: none; opacity: 0; transition: opacity 120ms linear; }
 .ed-app[data-loaded] { opacity: 1; }
-@media (prefers-reduced-motion: no-preference) {
-  .ed-app { transition: opacity 120ms linear; }
+.ed-snap {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
 }
+.ed-frame[data-detail="block"] { display: flex; align-items: center; justify-content: center; }
+.ed-block-name {
+  max-width: 90%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+  font: var(--fw-semibold) calc(13 * var(--ed-px, 1px)) / 1.3 var(--sans);
+}
+/* Below 15% (data-lod, the zoom's tier) the block carries the name and the headers go; from 15% a block with nothing to
+   show yet (no snapshot, off the live budget) is plain white under its header. */
+.ed-canvas[data-lod="block"] .ed-fh { visibility: hidden; }
+.ed-canvas:not([data-lod="block"]) .ed-block-name { display: none; }
+/* The skeleton of a frame still loading with no snapshot: the page's rough layout in kit skeleton bars, on white. */
+.ed-skel { position: absolute; inset: 0; background: var(--white); animation: ed-fade 120ms linear both; }
+.ed-skel > .k-skel { position: absolute; }
+.ed-skel-side { left: 0; top: 0; bottom: 0; width: 18%; border-radius: 0; }
+.ed-skel-head { left: 22%; top: 5%; width: 74%; height: 9%; }
+.ed-skel-body { left: 22%; top: 19%; width: 74%; height: 74%; }
+@keyframes ed-fade { from { opacity: 0; } }
 /* A draft (the master doc's k-draft): the app's white with a dashed box inside, no app behind it yet. */
 .ed-draft::before {
   content: "";
@@ -329,6 +356,141 @@
   border-right: 0;
 }
 
-/* The zoom island, bottom right: the zoom in percent and Fit. ⌘\ hides it with the rest of the chrome, toward its edge. */
-.ed-br { right: 12px; bottom: 12px; --e-from: translateY(8px); }
-.ed-zoom { font-family: var(--mono); font-size: var(--fs-small); font-variant-numeric: tabular-nums; min-width: 4ch; justify-content: flex-end; }
+/*
+ * The navigator (SH-4, E03; project/editor2.css .v-isl / .v-ib / .v-tb): bottom right, 12 px from both edges, 40 px
+ * tall with a 4 px inset and 32 px buttons. Its --e-from (8 px down) is the kit's [data-hidden] pose for when ⌘\
+ * hides all chrome (keys.ts); the minimap slides the same way.
+ */
+.ed-br { right: 12px; bottom: 12px; }
+.ed-nav { height: 40px; padding: 4px; gap: 2px; --e-from: translateY(8px); }
+.ed-ib { position: relative; width: 32px; height: 32px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-2); flex: none; }
+.ed-ib svg { width: 16px; height: 16px; }
+.ed-ib[aria-pressed="true"] { background: var(--fill-on); color: var(--ink); }
+.ed-zoom {
+  height: 32px;
+  min-width: calc(4ch + 12px);
+  padding: 0 6px;
+  border-radius: 8px;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.ed-div { width: 1px; height: 20px; background: var(--line); margin: 0 4px; flex: none; }
+:is(.ed-nav .ed-press, .ed-li, .ed-empty-card button):focus-visible { outline: none; box-shadow: 0 0 0 1px var(--paper), 0 0 0 3px var(--sel); }
+
+/* The zoom menu (.v-menu), above the navigator from its right edge; scale .97 → 1 and fade from that corner. */
+.ed-zoom-menu {
+  position: absolute;
+  right: 12px;
+  bottom: 60px;
+  box-sizing: border-box;
+  width: 220px;
+  padding: 4px;
+  border-radius: 8px;
+  background: var(--paper);
+  box-shadow: var(--sh-3);
+  display: flex;
+  flex-direction: column;
+  transform-origin: 100% 100%;
+}
+/* With the minimap open, the menu opens above it rather than over it. */
+.ed-zoom-menu[data-over-map] { bottom: calc(60px + 168px + 8px); }
+.ed-li {
+  appearance: none;
+  border: 0;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  justify-content: flex-start;
+  text-align: left;
+  cursor: pointer;
+}
+.ed-li:not(:disabled):hover { background: var(--fill-hover); }
+.ed-li[aria-checked="true"] { background: var(--fill); font-weight: var(--fw-semibold); }
+.ed-li:disabled { color: var(--muted); cursor: default; }
+.ed-kbd { margin-left: auto; font: 11px var(--mono); color: var(--muted); }
+.ed-sep { height: 1px; background: var(--line); margin: 4px 6px; flex: none; }
+
+/* The minimap (SH-5): 232 × 168 above the navigator, the map scaled to the whole content box; it never scrolls. */
+.ed-minimap {
+  position: absolute;
+  right: 12px;
+  bottom: 60px;
+  box-sizing: border-box;
+  width: 232px;
+  height: 168px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: var(--sh-3);
+  transform-origin: 100% 100%;
+  --e-from: translateY(8px);
+}
+/* Sized inline (MAP_INNER), so it contains itself: the view box moving inside it never lays out or repaints past it. */
+.ed-map { position: relative; flex: none; overflow: hidden; contain: strict; border-radius: 4px; cursor: pointer; touch-action: none; }
+.ed-map[data-dragging] { cursor: grabbing; }
+.ed-map > span { position: absolute; left: 0; top: 0; box-sizing: border-box; border-radius: 2px; pointer-events: none; }
+.ed-map-fr { background: var(--white); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.ed-map-fr[data-draft] { background: repeating-linear-gradient(135deg, var(--fill) 0 3px, var(--white) 3px 6px); }
+.ed-map-fr[data-crashed] { box-shadow: inset 0 0 0 1.5px var(--danger); }
+.ed-map-view { border: 1.5px solid var(--ink); }
+.ed-map > .ed-map-you { pointer-events: auto; cursor: grab; }
+.ed-map[data-dragging] > .ed-map-you { cursor: grabbing; }
+.ed-map-view[data-person="1"] { border-color: var(--person-1); }
+.ed-map-view[data-person="2"] { border-color: var(--person-2); }
+.ed-map-view[data-person="3"] { border-color: var(--person-3); }
+.ed-map-view[data-person="4"] { border-color: var(--person-4); }
+.ed-map-cap { display: flex; align-items: center; gap: 8px; height: 16px; font-size: var(--fs-label); color: var(--muted); }
+.ed-map-who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-map-cap .ed-kbd { margin-left: 0; }
+
+/* Menus and the minimap open like the project island's popovers: 80 ms ease-out from their corner (docs/polish.md). */
+@media (prefers-reduced-motion: no-preference) {
+  .ed-zoom-menu, .ed-minimap { animation: ed-pop-in var(--dur-1) var(--ease-out); }
+}
+@keyframes ed-pop-in { from { opacity: 0; transform: scale(0.97); } }
+
+/* The empty canvas (SH-6, .v-card): one card centred on the canvas, never a blank window. */
+.ed-empty-card {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  box-sizing: border-box;
+  width: 380px;
+  max-width: calc(100% - 24px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: var(--sh-2);
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--ink-2);
+}
+.ed-empty-t { color: var(--ink); font-size: 13px; font-weight: var(--fw-semibold); }
+.ed-empty-a { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* First open: each frame rises 8 px (on screen) and fades in, 220 ms, 40 ms after the one before; reduced motion: none. */
+@media (prefers-reduced-motion: no-preference) {
+  .ed-canvas[data-arriving] .ed-fr { animation: ed-rise var(--dur-3) var(--ease-out) both; animation-delay: calc(var(--ed-i, 0) * 40ms); }
+}
+@keyframes ed-rise { from { opacity: 0; translate: 0 calc(8 * var(--ed-px, 1px)); } }
+
+/* The app stopped: the frames stay, at 60%, as the blocks or snapshots they last showed. */
+.ed-canvas[data-app="stopped"] .ed-fr { opacity: 0.6; }

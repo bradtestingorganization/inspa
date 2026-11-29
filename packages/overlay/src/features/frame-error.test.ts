@@ -4,7 +4,7 @@ import { FrameErrorMessageSchema } from "@inspa/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OverlayContext } from "../context.js";
 import type { OverlayToUiMessage } from "../protocol.js";
-import { appFrame, type FrameErrorOptions, installFrameErrorWith, MAX_FRAME_ERRORS, SOURCE_LOOKUP_MS } from "./frame-error.js";
+import { appFrame, type FrameErrorOptions, installFrameErrorWith, MAX_FRAME_ERRORS, SOURCE_LOOKUP_MS, WAIT_FOR_HELLO_MAX_MS } from "./frame-error.js";
 
 const ORIGIN = "http://localhost:5173";
 const EDITOR = "http://localhost:4400";
@@ -38,6 +38,16 @@ function typeError(line = 42): TypeError {
 }
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
+
+/** Makes the page look framed (a parent window that is not itself) until the returned function is called. */
+function framed(): () => void {
+  const parent = {};
+  Object.defineProperty(window, "parent", { configurable: true, get: () => parent });
+  return () => {
+    delete (window as { parent?: unknown }).parent;
+    if (window.parent !== window) Object.defineProperty(window, "parent", { configurable: true, get: () => window });
+  };
+}
 
 beforeEach(() => {
   posted = [];
@@ -148,14 +158,50 @@ describe("the page crashed (FR-8, #442)", () => {
   it("waits for the editor's hello before posting, and posts to that origin only", async () => {
     vi.useFakeTimers();
     parentOrigin = null;
+    const unframe = framed();
+    try {
+      install();
+      uncaught(typeError());
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(posted).toHaveLength(0);
+      parentOrigin = EDITOR;
+      await vi.advanceTimersByTimeAsync(300);
+      expect(posted).toHaveLength(1);
+      expect(posted[0]!.to).toBe(EDITOR);
+    } finally {
+      unframe();
+    }
+  });
+
+  it("stops waiting for a hello after WAIT_FOR_HELLO_MAX_MS and drops what waited", async () => {
+    vi.useFakeTimers();
+    parentOrigin = null;
+    const unframe = framed();
+    try {
+      install();
+      uncaught(typeError());
+      await vi.advanceTimersByTimeAsync(WAIT_FOR_HELLO_MAX_MS + 500);
+      expect(vi.getTimerCount()).toBe(0);
+      // A hello long after: nothing old goes, and a new error does not start the wait again.
+      parentOrigin = EDITOR;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(posted).toHaveLength(0);
+    } finally {
+      unframe();
+    }
+  });
+
+  it("keeps nothing and polls for nothing in a page that is not in a frame", async () => {
+    vi.useFakeTimers();
+    parentOrigin = null;
+    expect(window.parent).toBe(window);
     install();
     uncaught(typeError());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(0);
+    parentOrigin = EDITOR;
     await vi.advanceTimersByTimeAsync(1000);
     expect(posted).toHaveLength(0);
-    parentOrigin = EDITOR;
-    await vi.advanceTimersByTimeAsync(300);
-    expect(posted).toHaveLength(1);
-    expect(posted[0]!.to).toBe(EDITOR);
   });
 
   it("posts at most MAX_FRAME_ERRORS distinct errors per load and cuts long messages", async () => {

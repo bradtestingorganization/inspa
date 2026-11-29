@@ -10,6 +10,7 @@ import type { Finding } from "../guardrails/offSystem.js";
 import type { BehaviourChange } from "../guardrails/visual-only.js";
 import type { AskFirstReason } from "../guardrails/ask-first.js";
 import type { EditTiming } from "./timing.js";
+import type { StepCheck } from "@inspa/protocol";
 
 /**
  * The selected element, in the overlay's shape. It mirrors the Vite plugin's
@@ -208,6 +209,11 @@ export type EditEvent =
        * or reject it by `id` (`landHeldRun` / `dropHeldRun`).
        */
       needsApproval?: NeedsApproval;
+      /**
+       * The check pass (#444, `RunEditOptions.checkPass`): what the step lands with: the last look, the failed first
+       * one when the agent was sent back once, and `marked` when it still fails. Absent when the check pass is off.
+       */
+      check?: StepCheck;
       durationMs: number;
     }
   | {
