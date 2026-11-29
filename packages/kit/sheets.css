@@ -79,7 +79,8 @@
  *    server switch is the editor's existing switch; this file draws no toggle.
  *  - Extension chips: the doc's .v-chip2 is the composer's; here the chips are their own small class, in mono.
  *  - History avatars: the doc paints people with literal colours; here they are .v-av's person tokens.
- *  - Text under a row's name is --muted where it stands on paper (4.5:1), never on the pressed fill.
+ *  - Text under a row's name is --muted on paper (4.5:1); on a step's hover, press and selected fills it steps up to
+ *    --ink-2, as muted falls under 4.5:1 there.
  *
  * States: hover and press change the fill in the same frame (never animated), and keyboard focus is the kit's focus
  * ring (inset inside lists). Motion: none here. The sheet's rise and the panel's slide are islands.css's; switching a
@@ -331,6 +332,7 @@
 .v-hstep .when { flex: none; margin-left: auto; color: var(--muted); font: var(--fw-regular) 10.5px / 16px var(--mono); font-variant-numeric: tabular-nums; }
 .v-hstep:hover { background: var(--fill-hover); }
 .v-hstep:active { background: var(--fill-on); }
+.v-hstep:is(:hover, :active) :is(.d, .when) { color: var(--ink-2); }
 .v-hstep:is([aria-selected="true"], .v-hstep--on) { background: var(--sel-soft); box-shadow: inset 0 0 0 1px var(--sel); }
 .v-hstep:is([aria-selected="true"], .v-hstep--on) :is(.d, .when) { color: var(--ink-2); }
 .v-hstep:focus-visible { box-shadow: var(--focus-ring-inset); }
