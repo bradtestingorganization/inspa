@@ -144,10 +144,13 @@ function lineOf(text: string, pos: number): number {
 
 /** Root-relative source files, `/`-separated: git's view (tracked plus untracked, not ignored) when it has one, else a walk. */
 function sourceFiles(top: string): string[] {
-  const keep = (rel: string) =>
-    SOURCE_EXT.test(rel) && !rel.split("/").some((seg) => SKIP_DIRS.has(seg));
+  const keep = (rel: string) => SOURCE_EXT.test(rel) && !rel.split("/").some((seg) => SKIP_DIRS.has(seg));
   const listed = gitFiles(top);
-  if (listed) return [...new Set(listed)].filter(keep).filter((rel) => isFile(path.join(top, rel))).sort();
+  if (listed)
+    return [...new Set(listed)]
+      .filter(keep)
+      .filter((rel) => isFile(path.join(top, rel)))
+      .sort();
   const out: string[] = [];
   const walk = (dir: string, rel: string) => {
     let entries;
@@ -278,4 +281,3 @@ function isAllowedPackage(specifier: string, declared: Set<string>): boolean {
   if (specifier.startsWith("node:") || BUILTINS.has(specifier) || BUILTINS.has(packageName(specifier))) return true;
   return declared.has(packageName(specifier));
 }
-

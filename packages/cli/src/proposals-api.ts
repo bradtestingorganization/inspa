@@ -91,7 +91,15 @@ export function createProposalsApi(opts: EditApiOptions) {
         if (e instanceof ProposalError) return sendJson(res, 422, { ok: false, error: e.message, reason: e.reason });
         throw e;
       }
-      st.history.add(historyStep({ prompt: meta.prompt, ...(meta.src ? { src: meta.src } : {}), ...(meta.component ? { component: meta.component } : {}), files: result.files, diffs: (result as { diffs?: never[] }).diffs ?? [] }));
+      st.history.add(
+        historyStep({
+          prompt: meta.prompt,
+          ...(meta.src ? { src: meta.src } : {}),
+          ...(meta.component ? { component: meta.component } : {}),
+          files: result.files,
+          diffs: (result as { diffs?: never[] }).diffs ?? [],
+        }),
+      );
       let n: number | undefined;
       if (session) {
         try {
@@ -159,7 +167,12 @@ export function createProposalsApi(opts: EditApiOptions) {
       if (path === "/api/proposals") {
         const src = str(o, "src");
         const name = str(o, "name");
-        const meta = { prompt: `Proposed <${name}> (a draft, not in the app)`, summary: `Proposal ${name} in inspa/drafts; the app's source is unchanged`, component: name, ...(route ? { route } : {}) };
+        const meta = {
+          prompt: `Proposed <${name}> (a draft, not in the app)`,
+          summary: `Proposal ${name} in inspa/drafts; the app's source is unchanged`,
+          component: name,
+          ...(route ? { route } : {}),
+        };
         return step(res, meta, async () => {
           const proposal = await createProposal(opts.root, { src, name });
           return { proposal, files: [proposal.proposalFile], ...checkWritten(opts.root, meta, proposal.name) };
@@ -184,7 +197,8 @@ export function createProposalsApi(opts: EditApiOptions) {
       if (path === "/api/proposals/promote") {
         const name = str(o, "name");
         const also = o.also === undefined ? [] : o.also;
-        if (!Array.isArray(also) || also.length > MAX_ALSO || also.some((s) => typeof s !== "string" || !s)) throw new BadRequest(`also must be a list of at most ${MAX_ALSO} file:line:col spots`);
+        if (!Array.isArray(also) || also.length > MAX_ALSO || also.some((s) => typeof s !== "string" || !s))
+          throw new BadRequest(`also must be a list of at most ${MAX_ALSO} file:line:col spots`);
         const meta: { prompt: string; summary: string; src?: string; component: string; route?: string } = {
           prompt: `Promoted <${name}> to a component`,
           summary: "Wrote the component and used it in place",

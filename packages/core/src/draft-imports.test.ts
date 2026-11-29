@@ -43,42 +43,40 @@ describe("checkDraftImports", () => {
 
   it("passes a draft that imports the app's own components and tokens", () => {
     app();
-    write("inspa/drafts/welcome/B.tsx", 'import "../../../src/tokens.css";\nimport { Button } from "../../../src/components/Button";\nimport { useState } from "react";\nimport type { FC } from "@types/react";\nexport default Button;\n');
+    write(
+      "inspa/drafts/welcome/B.tsx",
+      'import "../../../src/tokens.css";\nimport { Button } from "../../../src/components/Button";\nimport { useState } from "react";\nimport type { FC } from "@types/react";\nexport default Button;\n',
+    );
     expect(checkDraftImports(root)).toEqual([]);
   });
 
   it("flags the app importing a draft (one finding, with file and line)", () => {
     app();
-    write("src/pages/Home.tsx", 'import { Button } from "../components/Button";\nimport Welcome from "../../inspa/drafts/welcome/A";\nexport default Welcome;\n');
-    expect(checkDraftImports(root)).toEqual([
-      { file: "src/pages/Home.tsx", line: 2, specifier: "../../inspa/drafts/welcome/A", rule: "app-imports-draft" },
-    ]);
+    write(
+      "src/pages/Home.tsx",
+      'import { Button } from "../components/Button";\nimport Welcome from "../../inspa/drafts/welcome/A";\nexport default Welcome;\n',
+    );
+    expect(checkDraftImports(root)).toEqual([{ file: "src/pages/Home.tsx", line: 2, specifier: "../../inspa/drafts/welcome/A", rule: "app-imports-draft" }]);
   });
 
   it("flags a draft importing a package the app does not declare (one finding)", () => {
     app();
     write("inspa/drafts/welcome/C.tsx", 'import { useState } from "react";\nimport pad from "left-pad";\nimport fs from "node:fs";\nexport default pad;\n');
-    expect(checkDraftImports(root)).toEqual([
-      { file: "inspa/drafts/welcome/C.tsx", line: 2, specifier: "left-pad", rule: "draft-imports-outside" },
-    ]);
+    expect(checkDraftImports(root)).toEqual([{ file: "inspa/drafts/welcome/C.tsx", line: 2, specifier: "left-pad", rule: "draft-imports-outside" }]);
   });
 
   it("flags a draft importing from .inspa/ (one finding)", () => {
     app();
     write(".inspa/x.ts", "export const x = 1;\n");
     write("inspa/drafts/welcome/C.tsx", 'import { useState } from "react";\nimport { x } from "../../.inspa/x";\nexport default x;\n');
-    expect(checkDraftImports(root)).toEqual([
-      { file: "inspa/drafts/welcome/C.tsx", line: 2, specifier: "../../.inspa/x", rule: "draft-imports-outside" },
-    ]);
+    expect(checkDraftImports(root)).toEqual([{ file: "inspa/drafts/welcome/C.tsx", line: 2, specifier: "../../.inspa/x", rule: "draft-imports-outside" }]);
   });
 
   it("flags any path through a .inspa/ folder, the project root's included", () => {
     app();
     write(".inspa/x.ts", "export const x = 1;\n");
     write("inspa/drafts/welcome/D.tsx", 'export { x } from "../../../.inspa/x";\n');
-    expect(checkDraftImports(root)).toEqual([
-      { file: "inspa/drafts/welcome/D.tsx", line: 1, specifier: "../../../.inspa/x", rule: "draft-imports-outside" },
-    ]);
+    expect(checkDraftImports(root)).toEqual([{ file: "inspa/drafts/welcome/D.tsx", line: 1, specifier: "../../../.inspa/x", rule: "draft-imports-outside" }]);
   });
 
   it("flags a draft importing a path that leaves the project root", () => {
@@ -93,7 +91,10 @@ describe("checkDraftImports", () => {
     app();
     write("inspa/drafts/stat-card-dense/StatCardDense.tsx", "export function StatCardDense() { return null; }\n");
     write("inspa/drafts/welcome/parts.tsx", "export const Hero = () => null;\n");
-    write("inspa/drafts/welcome/B.tsx", 'import { StatCardDense } from "../stat-card-dense/StatCardDense";\nimport { Hero } from "./parts";\nexport default [StatCardDense, Hero];\n');
+    write(
+      "inspa/drafts/welcome/B.tsx",
+      'import { StatCardDense } from "../stat-card-dense/StatCardDense";\nimport { Hero } from "./parts";\nexport default [StatCardDense, Hero];\n',
+    );
     expect(checkDraftImports(root)).toEqual([]);
   });
 
@@ -102,9 +103,7 @@ describe("checkDraftImports", () => {
     write("tsconfig.json", JSON.stringify({ compilerOptions: { baseUrl: ".", paths: { "@/*": ["src/*"], "@drafts/*": ["inspa/drafts/*"] } } }));
     write("src/pages/Home.tsx", 'import Welcome from "@drafts/welcome/A";\nexport default Welcome;\n');
     write("inspa/drafts/welcome/B.tsx", 'import { Button } from "@/components/Button";\nimport { App } from "src/App";\nexport default [Button, App];\n');
-    expect(checkDraftImports(root)).toEqual([
-      { file: "src/pages/Home.tsx", line: 1, specifier: "@drafts/welcome/A", rule: "app-imports-draft" },
-    ]);
+    expect(checkDraftImports(root)).toEqual([{ file: "src/pages/Home.tsx", line: 1, specifier: "@drafts/welcome/A", rule: "app-imports-draft" }]);
   });
 
   it("skips node_modules, dist, .inspa and git-ignored build output", () => {
@@ -117,9 +116,7 @@ describe("checkDraftImports", () => {
     write(".gitignore", "generated/\n");
     git("init", "-q");
     write("src/Uncommitted.tsx", 'import x from "../inspa/drafts/welcome/A";\nexport default x;\n');
-    expect(checkDraftImports(root)).toEqual([
-      { file: "src/Uncommitted.tsx", line: 1, specifier: "../inspa/drafts/welcome/A", rule: "app-imports-draft" },
-    ]);
+    expect(checkDraftImports(root)).toEqual([{ file: "src/Uncommitted.tsx", line: 1, specifier: "../inspa/drafts/welcome/A", rule: "app-imports-draft" }]);
   });
 });
 

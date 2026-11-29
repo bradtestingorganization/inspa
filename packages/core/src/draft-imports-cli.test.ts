@@ -37,7 +37,10 @@ describe("draft-imports-cli", () => {
   });
 
   it("exits 0 and prints nothing for clean drafts", () => {
-    write("inspa/drafts/welcome/A.tsx", 'import { useState } from "react";\nimport { Button } from "../../../src/components/Button";\nexport default Button;\n');
+    write(
+      "inspa/drafts/welcome/A.tsx",
+      'import { useState } from "react";\nimport { Button } from "../../../src/components/Button";\nexport default Button;\n',
+    );
     expect(main([root], io())).toBe(0);
     expect(out).toEqual([]);
   });
