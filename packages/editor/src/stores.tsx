@@ -22,6 +22,10 @@ export interface EditorCommands {
   share?: () => void;
   /** The people island: Hand off. */
   handOff?: () => void;
+  /** The empty canvas (SH-6): Add a preview URL, Start a draft, Point at a route. */
+  addPreviewUrl?: () => void;
+  startDraft?: () => void;
+  pointAtRoute?: () => void;
 }
 
 interface EditorContextValue {

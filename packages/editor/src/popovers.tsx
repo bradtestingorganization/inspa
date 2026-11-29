@@ -16,7 +16,7 @@ import { useCommands, useSession, useView, useViewApi } from "./stores.js";
 import type { Popover } from "./view.js";
 
 /** Which island button opens each popover, to give focus back to it. */
-const TRIGGER: Record<Popover, string> = { menu: "editor-mark", history: "editor-steps" };
+const TRIGGER: Record<Popover, string> = { menu: "editor-mark", history: "editor-steps", zoom: "editor-zoom-pct" };
 
 export function Popovers() {
   const popover = useView((s) => s.popover);

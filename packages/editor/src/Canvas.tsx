@@ -17,6 +17,8 @@
  */
 import { memo, useCallback, useEffect, useRef } from "react";
 import { arrowBetween, chromeScale, fitCamera, zoomAt, type Camera, type Frame } from "./doc.js";
+import { EmptyCanvas, useCanvasArrival } from "./EmptyCanvas.js";
+import { Navigator } from "./Navigator.js";
 import { useDoc, useView, useViewApi } from "./stores.js";
 import type { ViewStore } from "./view.js";
 
@@ -51,6 +53,7 @@ export function Canvas() {
   }, [loaded, frames, fit, view]);
 
   useCanvasInput(view, root, fit);
+  useCanvasArrival(root);
 
   const byId = new Map(frames.map((f) => [f.id, f]));
   return (
@@ -85,12 +88,8 @@ export function Canvas() {
           <FrameView key={f.id} frame={f} />
         ))}
       </div>
-      {loaded && frames.length === 0 && (
-        <p className="ed-canvas-empty" data-testid="editor-canvas-empty">
-          No screens on the canvas yet.
-        </p>
-      )}
-      <ZoomIsland onFit={fit} />
+      <EmptyCanvas />
+      <Navigator onFit={fit} canvas={root} />
     </div>
   );
 }
@@ -135,21 +134,6 @@ const FrameView = memo(function FrameView({ frame: f }: { frame: Frame }) {
     </div>
   );
 });
-
-/** The zoom island, bottom right: the zoom in percent and Fit. Renders only when the rounded percentage changes. */
-function ZoomIsland({ onFit }: { onFit: () => void }) {
-  const pct = useView((s) => Math.round(s.camera.zoom * 100));
-  return (
-    <div className="e-isl ed-br ed-isl" role="group" aria-label="Zoom" data-testid="editor-zoom">
-      <span className="e-name ed-zoom" data-testid="editor-zoom-pct" aria-label={`Zoom ${pct}%`}>
-        {pct}%
-      </span>
-      <button type="button" className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm" title="Zoom to fit (⇧1)" aria-keyshortcuts="Shift+1" data-testid="editor-fit" onClick={onFit}>
-        Fit
-      </button>
-    </div>
-  );
-}
 
 /** Writes the camera to the world layer and the canvas grid, outside React, once per animation frame at most. */
 function useCameraWriter(view: ViewStore, root: React.RefObject<HTMLDivElement | null>, world: React.RefObject<HTMLDivElement | null>) {
