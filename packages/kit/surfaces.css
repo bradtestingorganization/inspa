@@ -33,8 +33,11 @@
  *                      projects only, the editor leaves it out otherwise).
  *     .v-upsell        "Private links are Cloud. Sign in or upgrade": shown only with no Cloud.
  *   The Cloud tag:   .v-cloud an 18 px tag "Cloud" on the fill in ink-2 (paper on a chosen kind row).
- *   Cloud states:    data-cloud on the popover, set by the editor: "none" (Cloud rows show the tag, a muted name and
- *                    .v-upsell; .v-free hides), "free" (.v-free counts show), "paid" (no counts, no upsell).
+ *   Cloud states:    data-cloud on the popover, set by the editor: "none" (Cloud rows show the tag, a muted name, take
+ *                    no hover or press, and .v-upsell shows; .v-free hides), "free" (.v-free counts show), "paid" (no
+ *                    counts, no upsell). Inviting people is Cloud (Decisions, Multiplayer): with no Cloud the editor
+ *                    renders the invite <input disabled> with a .v-cloud tag in place of the Invite button, and only
+ *                    the host's row.
  *   Session rules:   the popover swaps its body for the rules view (the editor's state; same popover, no new one):
  *                    button.v-back "‹ Session rules", then .v-rules: a .v-f.v-f--toggle (inspector.css) "Approve each
  *                    guest run" with the kit Switch (.v-tg role="switch" aria-checked="true": on by default), and
@@ -253,7 +256,7 @@
 .v-person > button.r:active { background: var(--fill-on); }
 .v-person > button.r:focus-visible { box-shadow: var(--focus-ring); }
 /* The host's own row: Host, not a button, never changed. */
-.v-person--host > .r { color: var(--muted); }
+.v-pop--share .v-person--host > .r { color: var(--muted); }
 /* A link kind with no description is a 28 px row: Live link, Snapshot link, Private link in the main view. */
 .v-kind:not(:has(> .d)) { align-items: center; height: var(--row); padding: 0 8px; row-gap: 0; }
 .v-kind:not(:has(> .d)) .n { font-size: var(--fs-small); font-weight: var(--fw-regular); }
@@ -278,6 +281,7 @@
 .v-upsell { margin: 0; color: var(--ink-2); font-size: var(--fs-small); line-height: var(--lh-small); }
 .v-upsell :is(a, button) { appearance: none; margin: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-weight: var(--fw-semibold); text-decoration: underline; cursor: pointer; }
 /* With no Cloud, a Cloud row is there but not live: muted name, no press; it keeps its tag. */
+.v-pop--share[data-cloud="none"] .v-kind--cloud { pointer-events: none; }
 .v-pop--share[data-cloud="none"] .v-kind--cloud .n { color: var(--muted); }
 /* Session rules view: a back header, the Approve switch (a .v-f--toggle with the kit Switch, .v-tg), the fixed note. */
 .v-back {

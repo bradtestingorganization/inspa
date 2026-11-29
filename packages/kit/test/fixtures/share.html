@@ -84,16 +84,14 @@
 
 <h2>The three Cloud states (data-cloud)</h2>
 <div class="grid">
-  <div class="col"><span class="lab">No Cloud: the tag, a muted Cloud row, Sign in or upgrade</span><div class="v-pop v-pop--share" role="dialog" aria-labelledby="s-none-t" data-cloud="none" id="s-none">
+  <div class="col"><span class="lab">No Cloud: invite and Private are Cloud; Sign in or upgrade</span><div class="v-pop v-pop--share" role="dialog" aria-labelledby="s-none-t" data-cloud="none" id="s-none">
     <b class="t" id="s-none-t">Share Ledgerly</b>
     <div class="v-invite">
-      <label class="v-f"><input type="email" placeholder="Add people by email" aria-label="Add people by email"><button class="u" type="button">Invite</button></label>
+      <label class="v-f"><input type="email" placeholder="Add people by email" aria-label="Add people by email" disabled><span class="u"><span class="v-cloud">Cloud</span></span></label>
       <p class="v-invite-msg" role="alert">Enter an email address, like maya@ledgerly.app</p>
     </div>
     <div class="v-people">
       <div class="v-li v-person v-person--host"><span class="v-av" data-person="4">BH</span><span class="n">Bea Hart (you)</span><span class="r">Host</span></div>
-      <div class="v-li v-person"><span class="v-av" data-person="1">MC</span><span class="n">Maya Chen</span><button class="r" type="button" aria-haspopup="menu" aria-expanded="false" data-role-btn><span>Editor</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg></button></div>
-      <div class="v-li v-person"><span class="v-av" data-person="2">DP</span><span class="n">Dev Patel</span><button class="r" type="button" aria-haspopup="menu" aria-expanded="false" data-role-btn><span>Reviewer</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg></button></div>
     </div>
     <div class="v-sep" role="separator"></div>
     <div class="v-kinds" role="radiogroup" aria-label="Link">

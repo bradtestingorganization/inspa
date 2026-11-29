@@ -55,7 +55,7 @@ describe("@inspa/kit share and roles (#676)", () => {
     const r = rule(".v-person > button.r");
     expect(decl(r, "color")).toBe("var(--ink-2)");
     expect(decl(rule('.v-person > button.r:hover,\n.v-person > button.r[aria-expanded="true"]'.replace(/\s+/g, " ")), "background")).toBe("var(--fill-hover)");
-    expect(decl(rule(".v-person--host > .r"), "color")).toBe("var(--muted)");
+    expect(decl(rule(".v-pop--share .v-person--host > .r"), "color")).toBe("var(--muted)");
     expect(fixture).toMatch(/v-person--host[^]*?<span class="r">Host<\/span>/);
     expect(fixture).toMatch(/<button class="r" type="button" aria-haspopup="menu"/);
   });
@@ -97,6 +97,11 @@ describe("@inspa/kit share and roles (#676)", () => {
     expect(decl(rule('.v-pop--share:not([data-cloud="free"]) .v-free'), "display")).toBe("none");
     expect(decl(rule('.v-pop--share:not([data-cloud="none"]) .v-upsell'), "display")).toBe("none");
     expect(decl(rule('.v-pop--share[data-cloud="none"] .v-kind--cloud .n'), "color")).toBe("var(--muted)");
+    expect(decl(rule('.v-pop--share[data-cloud="none"] .v-kind--cloud'), "pointer-events")).toBe("none");
+    // Inviting is Cloud: with no Cloud the invite is disabled and tagged, and only the host is listed.
+    const none = fixture.match(/<div class="v-pop v-pop--share"[^>]*data-cloud="none"[^]*?Session rules/)![0];
+    expect(none).toMatch(/<input type="email"[^>]*disabled><span class="u"><span class="v-cloud">Cloud<\/span>/);
+    expect(none).not.toContain("data-role-btn");
     for (const state of ["none", "free", "paid"]) expect(fixture).toContain(`data-cloud="${state}"`);
     expect(fixture).toMatch(/Private link<\/span><span class="c"><span class="v-free">2 of 3 free<\/span><span class="v-cloud">Cloud<\/span>/);
     expect(fixture).toMatch(/Snapshot link<\/span><span class="c">GitHub Pages · free/);
