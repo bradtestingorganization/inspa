@@ -11,6 +11,9 @@
  *   GET    /api/explore-drafts/<id>/render           → { ok, draft, fidelity, takes, pages, files, folder, changed, check }
  *                                                      (copies it out to `.inspa/explore/<session>--<id>--<version>/`, #721)
  *   POST   /api/explore-drafts/<id>/files { files }  → { ok, draft }   (adds or replaces files: a new take, #721)
+ *   POST   /api/explore-drafts/<id>/prompt { prompt, takes?, name? } → { ok, explore: ExploreDraftRecord[] }
+ *                                                      (a prompt on an explore draft: the agent starts from it and
+ *                                                      keeps new explore drafts beside it; it never changes, #721)
  *   DELETE /api/explore-drafts/<id>                  → { ok, id }
  *   POST   /api/explore-drafts/<id>/restore          → { ok, draft }   (undoes a delete)
  *   POST   /api/explore-drafts/<id>/pick { losers, why?, reasons?, name? }
@@ -277,7 +280,7 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
     const method = req.method ?? "GET";
     if (
       extra.length ||
-      (action !== undefined && action !== "restore" && action !== "make-real" && action !== "pick" && action !== "render" && action !== "files")
+      (action !== undefined && action !== "restore" && action !== "make-real" && action !== "pick" && action !== "render" && action !== "files" && action !== "prompt")
     )
       return sendJson(res, 404, { ok: false, error: "There is no such explore draft action", reason: "not-found" });
 
@@ -324,6 +327,14 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
       const draft = await writeExploreDraftFiles(opts.root, (await session()).id, id, files);
       if (!draft) return sendJson(res, 404, { ok: false, error: `There is no explore draft "${id}"`, reason: "not-found" });
       return sendJson(res, 200, { ok: true, draft });
+    }
+    if (action === "prompt") {
+      const raw = await body(req);
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new BadRequest("Body must be a JSON object");
+      const ask = { ...parseExplorePromptRequest(raw as Record<string, unknown>), from: id };
+      const agent = typeof opts.agent === "function" ? opts.agent() : (opts.agent ?? getAgentFor(opts.root, "edit"));
+      const explore = await exploreFromPrompt(opts.root, (await session()).id, ask, agent);
+      return sendJson(res, 200, { ok: true, explore });
     }
     if (action === "restore") {
       const draft = await restoreExploreDraft(opts.root, (await session()).id, id);

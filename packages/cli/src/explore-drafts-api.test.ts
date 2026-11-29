@@ -12,6 +12,7 @@ import { ExploreDraftError, exploreRef, getAgent } from "@inspa/core";
 import { findCommand } from "@inspa/protocol";
 import { createEditRoutes } from "./edit-routes.js";
 import { createExploreDraftsApi, exploreFailure, hasGitWords, parseExploreDraftRequest, parseMakeRealRequest } from "./explore-drafts-api.js";
+import { takeRootSrc } from "./explore-prompt.js";
 import { createSketchDraftsApi } from "./sketch-drafts-api.js";
 import { createSessionState, type SessionState } from "./session-state.js";
 
@@ -187,6 +188,64 @@ describe("explore-draft routes (FR-19)", () => {
     expect((await call("POST", "/api/explore-drafts", { prompt: "x", takes: 4 })).status).toBe(400);
   });
 
+  it("a prompt on an explore draft starts from it and keeps a new one beside it; the draft never changes; x3 gives three", async () => {
+    await write("src/tokens.css", ":root {\n  --space-2: 8px;\n  --space-4: 16px;\n  --color-surface: #fffbeb;\n}\n");
+    git(dir, "commit", "-q", "-am", "a colour token");
+    const head = git(dir, "rev-parse", "HEAD");
+    const worktrees = git(dir, "worktree", "list");
+    await call("POST", "/api/sketch-drafts", { marks: BOXES_AND_ARROWS, name: "plans" });
+    const source = (await call("GET", "/api/explore-drafts/plans")).body.files as Record<string, string>;
+    const before = git(dir, "rev-parse", session.current()!.ref);
+
+    const r = await call("POST", "/api/explore-drafts/plans/prompt", { prompt: "Make the plan cards calmer" });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const explore = r.body.explore as Array<{ id: string; fidelity: string; files: string[]; intent: { asked: string; references: string[] } }>;
+    expect(explore.map((d) => [d.id, d.fidelity, d.intent.asked])).toEqual([["plans-2", "lo-fi", "Make the plan cards calmer"]]);
+    expect(explore[0]!.intent.references).toContain("explore draft plans");
+    expect(explore[0]!.files.sort()).toEqual(Object.keys(source).sort());
+    const made = (await call("GET", "/api/explore-drafts/plans-2")).body.files as Record<string, string>;
+    // The fake agent's edit, on the draft's own screen: its sketch layout is still there.
+    expect(made["A.tsx"]).toMatch(/data-inspa-edit="a"/);
+    expect(made["A.tsx"]).toContain("var(--color-surface)");
+    expect(made["A.tsx"]).toContain("Pick a plan");
+    // The draft it started from is as it was.
+    expect((await call("GET", "/api/explore-drafts/plans")).body.files).toEqual(source);
+    expect((await call("GET", "/api/explore-drafts/plans-2/render")).body.check).toEqual({ offToken: 0, proposals: [] });
+
+    const three = await call("POST", "/api/explore-drafts/plans/prompt", { prompt: "Make the plan cards calmer", takes: 3 });
+    expect((three.body.explore as Array<{ id: string }>).map((d) => d.id)).toEqual(["plans-a", "plans-b", "plans-c"]);
+    expect((await call("GET", "/api/explore-drafts")).body.drafts).toHaveLength(5);
+    // Nothing reaches the working tree, the project's history or the design's.
+    const s = session.current()!;
+    expect(s.checkpoints).toHaveLength(1);
+    expect(git(dir, "rev-parse", s.ref)).toBe(before);
+    expect(git(dir, "rev-parse", "HEAD")).toBe(head);
+    expect(git(dir, "worktree", "list")).toBe(worktrees);
+    expect(existsSync(path.join(dir, "inspa"))).toBe(false);
+    expect(git(dir, "status", "--porcelain", "--untracked-files=all")).toBe("");
+
+    expect((await call("POST", "/api/explore-drafts/nope/prompt", { prompt: "x" })).status).toBe(404);
+    expect((await call("POST", "/api/explore-drafts/plans/prompt", { prompt: " " })).status).toBe(400);
+    expect((await call("POST", "/api/explore-drafts/plans/prompt", { prompt: "x", takes: 4 })).status).toBe(400);
+    expect((await call("GET", "/api/explore-drafts/plans/prompt")).status).toBe(405);
+  });
+
+  it("a prompt on a starter-kit explore draft keeps the kit, and the check pass counts the kit's tokens", async () => {
+    await rm(path.join(dir, "src/components"), { recursive: true });
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", "no library");
+    const made = await call("POST", "/api/sketch-drafts", { marks: BOXES_AND_ARROWS, name: "plans" });
+    expect(made.body.library).toBe("starter");
+    const r = await call("POST", "/api/explore-drafts/plans/prompt", { prompt: "Make the plan cards calmer" });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const [draft] = r.body.explore as Array<{ id: string; files: string[] }>;
+    expect(draft!.id).toBe("plans-2");
+    expect(draft!.files).toEqual(expect.arrayContaining(["A.tsx", "kit/Button.tsx", "kit/Card.tsx", "kit/tokens.css"]));
+    const shown = await call("GET", "/api/explore-drafts/plans-2/render");
+    expect(shown.body.check).toEqual({ offToken: 0, proposals: [] });
+    expect(git(dir, "status", "--porcelain", "--untracked-files=all")).toBe("");
+  });
+
   it("renders a lo-fi make-this draft from the ref into a git-ignored copy; the starter kit travels with it", async () => {
     await rm(path.join(dir, "src/components"), { recursive: true });
     git(dir, "add", "-A");
@@ -336,6 +395,14 @@ describe("explore-draft routes (FR-19)", () => {
     await new Promise<void>((r) => bare.close(() => r()));
     expect(res.status).toBe(422);
     expect(((await res.json()) as { reason: string }).reason).toBe("no-history");
+  });
+});
+
+describe("takeRootSrc", () => {
+  it("points the agent at the first element the take's page returns", () => {
+    const code = 'import { Card } from "./kit/Card";\n\nexport default function Plans() {\n  return (\n    <main className="x">\n      <Card />\n    </main>\n  );\n}\n';
+    expect(takeRootSrc("inspa/drafts/plans/A.tsx", code)).toBe("inspa/drafts/plans/A.tsx:5:5");
+    expect(takeRootSrc("A.tsx", "export const x = 1;\n")).toBeUndefined();
   });
 });
 

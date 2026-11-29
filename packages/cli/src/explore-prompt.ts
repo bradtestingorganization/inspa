@@ -10,6 +10,11 @@
  * `createExploreDraft` on `refs/inspa/explore/<session>`.
  * One take by default (Decisions › "Defaults"); x3 gives three explore drafts beside each other, like "make this"
  * (#138's takes and pick model).
+ *
+ * A prompt on an explore draft (`from`) starts each take from that draft's own files instead of the placeholder page
+ * (its kit and stylesheets too) and keeps the result as new explore drafts beside it (`<id>-2`, or `<id>-a` to
+ * `<id>-c` for x3), with its screen and fidelity: the draft it started from never changes, so a pick can still
+ * choose it, and the losers stay as explore drafts with their reasons (Decisions › "Losing options").
  */
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -24,10 +29,13 @@ import {
   createExploreDraft,
   discoverTokens,
   DRAFTS_PATH,
+  type DesignToken,
   type EditTask,
   ExploreDraftError,
   exploreDraftId,
   loadConfig,
+  parseCssTokens,
+  readExploreDraft,
   toEditContext,
 } from "@inspa/core";
 import type { CheckFinding, ExploreDraftRecord, ExploreParent, Fidelity } from "@inspa/protocol";
@@ -47,6 +55,52 @@ export interface ExplorePromptInput {
   parent?: ExploreParent | null;
   fidelity?: Fidelity;
   by?: string;
+  /** The explore draft to start from (a prompt on an explore draft); the placeholder page when left out. */
+  from?: string;
+}
+
+/** The folder a starter-kit draft carries its kit in, as core's explore drafts keep it. */
+const KIT_DIR = "kit";
+
+/**
+ * Where the agent's edit starts in a take: the first JSX element its default export returns, as `file:line:col`
+ * (1-based, what a stamped source says). Undefined when the take has no default export with JSX in it.
+ */
+export function takeRootSrc(file: string, source: string): string | undefined {
+  const start = source.search(/export\s+default\s+function\b/);
+  if (start < 0) return undefined;
+  const at = source.slice(start).search(/<[A-Za-z]/);
+  if (at < 0) return undefined;
+  const before = source.slice(0, start + at).split("\n");
+  return `${file}:${before.length}:${before[before.length - 1]!.length + 1}`;
+}
+
+/** The ask for a take that starts from an explore draft: change the screen already in `file`. */
+export function exploreRevisePrompt(file: string, description: string, hasKit: boolean): string {
+  return [
+    `Change the draft screen in ${file}: ${description.trim()}`,
+    ``,
+    `Rules for this file:`,
+    `- Keep it one React module whose default export is the page component.`,
+    hasKit
+      ? `- Build it only from the components and tokens in ./kit/ next to it. Never write lookalike markup or hard-coded colours and spacing.`
+      : `- Import and use the app's own components, layout and design tokens (relative imports from ${file} into the app's source). Never write lookalike markup or hard-coded colours and spacing.`,
+    `- Keep what the designer didn't ask to change. Don't change any other file.`,
+  ].join("\n");
+}
+
+/**
+ * The check pass's view of a take's folder (RN-11), the same as core's `checkExploreDraft`: the take's own files
+ * against the project's tokens plus any its `kit/` stylesheets carry. The kit is the draft's system, not its take.
+ */
+function checkInput(cwd: string, files: Record<string, string>): { before: Record<string, string>; after: Record<string, string>; tokens: DesignToken[] } {
+  const tokens = [...discoverTokens(cwd, loadConfig(cwd)).tokens];
+  const after: Record<string, string> = {};
+  for (const [file, text] of Object.entries(files)) {
+    if (!file.startsWith(`${KIT_DIR}/`)) after[file] = text;
+    else if (file.endsWith(".css")) tokens.push(...parseCssTokens(text).map((t) => ({ ...t, file })));
+  }
+  return { before: {}, after, tokens };
 }
 
 /** Every file under `dir`, `/`-separated and relative to it, with its text. */
@@ -75,7 +129,13 @@ export async function exploreFromPrompt(root: string, sessionId: string, input: 
   const top = (await run("git", ["rev-parse", "--show-toplevel"], { cwd: abs }).catch(() => undefined))?.stdout.trim();
   const head = top && (await run("git", ["rev-parse", "--verify", "--quiet", "HEAD"], { cwd: top }).catch(() => undefined))?.stdout.trim();
   if (!top || !head) throw new ExploreDraftError("no-history", "Explore drafts need the project's history, and this folder has none yet");
-  const base = exploreDraftId(input.name || prompt);
+  const source = input.from !== undefined ? await readExploreDraft(abs, sessionId, input.from) : undefined;
+  if (input.from !== undefined && !source) throw new ExploreDraftError("not-found", `There is no explore draft "${input.from}"`);
+  const seedFiles = source ? Object.fromEntries([...source.files].map(([f, b]) => [f, b.toString("utf8")])) : undefined;
+  const takeFile = seedFiles ? (seedFiles["A.tsx"] !== undefined ? "A.tsx" : Object.keys(seedFiles).find((f) => /^[A-Z]\.tsx$/.test(f))) : "A.tsx";
+  if (!takeFile) throw new ExploreDraftError("bad-input", `Explore draft "${input.from}" has no screen to start from`);
+  const hasKit = !!seedFiles && Object.keys(seedFiles).some((f) => f.startsWith(`${KIT_DIR}/`));
+  const base = exploreDraftId(input.name || source?.record.id || prompt);
   const scratch = await mkdtemp(path.join(tmpdir(), "inspa-explore-run-"));
   const copy = path.join(scratch, "project");
   const made: ExploreDraftRecord[] = [];
@@ -86,19 +146,30 @@ export async function exploreFromPrompt(root: string, sessionId: string, input: 
       const letter = String.fromCharCode(65 + i);
       const name = takes > 1 ? `${base.slice(0, 62)}-${letter.toLowerCase()}` : base;
       const folder = `${DRAFTS_PATH}/${name}`;
-      const file = `${folder}/A.tsx`;
+      const file = `${folder}/${takeFile}`;
       const dir = path.join(cwd, ...folder.split("/"));
       await rm(dir, { recursive: true, force: true });
       mkdirSync(dir, { recursive: true });
-      const seed = prototypeSeed(prompt.slice(0, 80));
-      writeFileSync(path.join(cwd, file), seed.content);
-      const context = toEditContext(buildContext({ root: cwd, src: seed.src(file), prompt }));
-      const task: EditTask = { prompt: prototypePrompt(file, prompt), context, ...(takes > 1 ? { variant: i, variantCount: takes } : {}) };
+      let task: EditTask;
+      if (seedFiles) {
+        for (const [f, text] of Object.entries(seedFiles)) {
+          mkdirSync(path.dirname(path.join(dir, ...f.split("/"))), { recursive: true });
+          writeFileSync(path.join(dir, ...f.split("/")), text);
+        }
+        const src = takeRootSrc(file, seedFiles[takeFile]!);
+        if (!src) throw new ExploreDraftError("bad-input", `Explore draft "${input.from}" has no screen to start from`);
+        const context = toEditContext(buildContext({ root: cwd, src, prompt }));
+        task = { prompt: exploreRevisePrompt(file, prompt, hasKit), context, ...(takes > 1 ? { variant: i, variantCount: takes } : {}) };
+      } else {
+        const seed = prototypeSeed(prompt.slice(0, 80));
+        writeFileSync(path.join(cwd, file), seed.content);
+        const context = toEditContext(buildContext({ root: cwd, src: seed.src(file), prompt }));
+        task = { prompt: prototypePrompt(file, prompt), context, ...(takes > 1 ? { variant: i, variantCount: takes } : {}) };
+      }
       await agent.run(task, { cwd });
       // The check pass (RN-11, #444): off-token values send the take back once with the tokens they should be.
       // What is left after that stays in the draft as proposals (the render route reports them), never an error.
-      const tokens = discoverTokens(cwd, loadConfig(cwd)).tokens;
-      const first = checkDiff({ before: {}, after: filesUnder(dir), tokens });
+      const first = checkDiff(checkInput(cwd, filesUnder(dir)));
       if (first.length) {
         const findings: CheckFinding[] = first.map((f) => ({
           kind: "off-token",
@@ -115,9 +186,13 @@ export async function exploreFromPrompt(root: string, sessionId: string, input: 
       made.push(
         await createExploreDraft(abs, sessionId, {
           name,
-          parent: input.parent ?? null,
-          intent: { asked: takes > 1 ? `${prompt} (take ${letter})` : prompt, ...(input.by ? { by: input.by } : {}) },
-          ...(input.fidelity ? { fidelity: input.fidelity } : {}),
+          parent: input.parent ?? source?.record.parent ?? null,
+          intent: {
+            asked: takes > 1 ? `${prompt} (take ${letter})` : prompt,
+            ...(input.by ? { by: input.by } : {}),
+            ...(source ? { references: [...source.record.intent.references, `explore draft ${source.record.id}`] } : {}),
+          },
+          ...(input.fidelity || source ? { fidelity: input.fidelity ?? source!.record.fidelity } : {}),
           files,
         }),
       );
