@@ -278,6 +278,17 @@ describe("@inspa/kit v2 runs (#460)", () => {
     expect(decl(fold, "width")).toBe("100%");
     expect(decl(rule(".v-tray button.v-gh:hover"), "color")).toBe("var(--ink)");
     expect(decl(rule(".v-tray button.v-gh:focus-visible"), "box-shadow")).toBe("var(--focus-ring-inset)");
+    // Cards in the tray sit on the tray's ground, never a darker --paper well under it in dark ("lighter is closer").
+    const inTray = rule(".v-tray :is(.v-run, .v-card), .v-tray .v-card .f:focus-visible");
+    expect(decl(inTray, "background")).toBe(decl(tray, "background"));
+    each((name, theme) => {
+      // --paper is darker than --float in dark: the well QA saw. The rule above lifts the card to --float.
+      if (name !== "light") expect(k.colour(theme, "--paper"), `paper differs from float ${name}`).not.toEqual(k.colour(theme, "--float"));
+      for (const tok of ["--ink", "--ink-2", "--muted", "--note", "--danger"]) {
+        expect(on(theme, tok, "--float"), `${tok} on a card in the tray ${name}`).toBeGreaterThanOrEqual(4.5);
+      }
+      expect(on(theme, "--ink-2", "--fill"), `tag in the tray ${name}`).toBeGreaterThanOrEqual(4.5);
+    });
     each((name, theme) => {
       expect(on(theme, "--ink", "--float"), `title ${name}`).toBeGreaterThanOrEqual(4.5);
       expect(on(theme, "--muted", "--float"), `group header ${name}`).toBeGreaterThanOrEqual(4.5);
@@ -419,6 +430,11 @@ describe("@inspa/kit v2 runs (#460)", () => {
     const v = rule(".v-card .ba > *");
     expect(decl(v, "height")).toBe("60px");
     expect(decl(v, "background")).toBe("var(--white)");
+    // Their labels are the app's ink (E11: #111827), a token that never flips: the card's --ink-2 would be 1.65:1 in dark.
+    expect(decl(v, "color")).toBe("var(--app-ink)");
+    expect(k.light).toMatch(/--app-ink:\s*#111827;/);
+    expect(k.dark).not.toMatch(/--app-ink:/);
+    expect(k.eDark).not.toMatch(/--app-ink:/);
     // Question: an answer field beside the quick answers, 28 px on the fill, the kit ring on focus.
     const f = rule(".v-card .f");
     expect(decl(f, "height")).toBe("28px");
@@ -430,6 +446,7 @@ describe("@inspa/kit v2 runs (#460)", () => {
       expect(on(theme, "--ink-2", "--paper"), `body ${name}`).toBeGreaterThanOrEqual(4.5);
       expect(on(theme, "--danger", "--paper"), `failure title ${name}`).toBeGreaterThanOrEqual(4.5);
       expect(on(theme, "--ink", "--fill"), `answer ${name}`).toBeGreaterThanOrEqual(4.5);
+      expect(on(theme, "--app-ink", "--white"), `merge version label ${name}`).toBeGreaterThanOrEqual(4.5);
       expect(on(theme, "--muted", "--fill"), `placeholder ${name}`).toBeGreaterThanOrEqual(4.5);
     });
   });

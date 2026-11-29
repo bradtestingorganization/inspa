@@ -94,7 +94,7 @@
  *   1. .v-run--dim is not opacity .7: that puts the muted meta line at about 3:1 on paper. It drops the lift, the
  *      title goes --ink-2 and the mark fades, so every word stays AA.
  *   2. The tray is on --float, not v-pop's paper: the same in light, one step up in dark ("lighter is closer", #297),
- *      as the kit's menus.
+ *      as the kit's menus. The run cards and v-cards inside it take --float too, so they never draw darker than it.
  *   3. The boards draw cards with inline 10/12 padding to fit their stages; the classes keep editor2.css's 12/14.
  *   4. editor2.css draws actions and badges with inspa.css's i-btn--sm and i-badge, which the kit does not have yet:
  *      .v-act and .tag are those sizes, scoped to the runs, until a kit button lands.
@@ -272,6 +272,10 @@
 .v-tray button.v-gh:active { color: var(--ink); background: var(--fill); }
 .v-tray button.v-gh:focus-visible { outline: none; box-shadow: var(--focus-ring-inset); }
 .v-tray:is([data-starting-style], [data-ending-style]) { opacity: 0; transform: scale(0.97); }
+/* Cards in the tray sit on the tray's own ground, so in dark they are not --paper wells sunk below the --float tray
+   ("lighter is closer", #297); the hairline edge and sh-1 still separate them. Light is unchanged (--float is paper). */
+.v-tray :is(.v-run, .v-card),
+.v-tray .v-card .f:focus-visible { background: var(--float); }
 
 /* RN-3 Run card */
 .v-run {
@@ -405,7 +409,8 @@
 .v-card--fail { box-shadow: var(--sh-2), inset 0 0 0 1.5px var(--danger); }
 .v-card--fail .t { color: var(--danger); }
 .v-card .e { overflow-wrap: anywhere; color: var(--ink-2); font: var(--fw-regular) var(--fs-label) / 16px var(--mono); }
-/* The merge card's two versions are the user's app, so app white in both themes. */
+/* The merge card's two versions are the user's app, so app white and the app's ink in both themes (E11 sets #111827:
+   the card's --ink-2 turns light in dark and would be 1.65:1 on white). */
 .v-card .ba { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .v-card .ba > * {
   box-sizing: border-box;
@@ -419,6 +424,7 @@
   border-radius: 6px;
   background: var(--white);
   box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--app-ink);
 }
 /* The question's answer field */
 .v-card .f {
