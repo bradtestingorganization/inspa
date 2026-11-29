@@ -133,6 +133,17 @@ describe("GuestHost (#198)", () => {
     expect(session.checkpoints.at(-1)!.author).toMatchObject({ person: "Guest Gina" });
   });
 
+  it("a lock the host set while a run waited still wins when the host approves it", () => {
+    controls = { ...controls, guests: { allowRuns: true, approveEachRun: true } };
+    const h = host();
+    const got = h.receive(run("src/Card.tsx:3"));
+    if (!got.ok || got.state !== "waiting-for-host") throw new Error("not held");
+    controls = { ...controls, locks: ["src/Card.tsx:3"] };
+    expect(h.approve(got.held.id)).toMatchObject({ ok: false, code: "locked", lock: "src/Card.tsx:3" });
+    expect(scheduler.list()).toEqual([]);
+    expect(h.waiting()).toEqual([]);
+  });
+
   it("a rejected held run never starts", () => {
     controls = { ...controls, guests: { allowRuns: true, approveEachRun: true } };
     const h = host();
@@ -190,6 +201,12 @@ describe("GuestHost (#198)", () => {
     expect(git(root, "rev-parse", runRef(id))).toBe(head);
     expect(git(root, "show", `${head}:app/src/Card.tsx`)).toContain("Card, first step");
     expect(session.checkpoints).toHaveLength(1); // a stopped run does not land
+
+    // An envelope the relay delivers after the host left starts nothing.
+    const runs = scheduler.list().length;
+    expect(h.receive(run("src/App.tsx:4"))).toMatchObject({ ok: false, code: "host-left" });
+    expect(h.approve(waiting.held.id)).toEqual({ ok: false, code: "not-found" });
+    expect(scheduler.list()).toHaveLength(runs);
   });
 
   it("guestTargetFile resolves spellings of one file to the same lease file", () => {

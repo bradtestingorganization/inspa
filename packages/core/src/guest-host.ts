@@ -16,7 +16,8 @@
  *  - `guests.approveEachRun` (default true): the run is held here, not submitted, until the host calls
  *    {@link GuestHost.approve} (or {@link GuestHost.reject}). A guest's `runs.approve` is refused (`host-only`).
  *  - Host leaves ({@link GuestHost.hostLeaves}): every guest run still going is stopped, and every held one dropped.
- *    A stopped run keeps the steps it made on its ref.
+ *    A stopped run keeps the steps it made on its ref. After that every envelope is refused (`host-left`).
+ *  - {@link GuestHost.approve} admits the held command again first: a lock the host set while it waited still wins.
  *
  * Not here yet (the rest of #198): the daemon route Cloud's relay calls, wiring `work` to the daemon's edit path, and
  * guest direct edits. A direct edit is refused (`unknown-command`) until the daemon checks the locks the edit's own
@@ -31,7 +32,7 @@ import type { RunAuthor, RunRecord, RunScheduler, RunWork } from "./agent/schedu
 import { resolveInsideRoot } from "./context.js";
 import { readAgentControls, type AgentControls } from "./controls.js";
 import type { DrawnMark } from "./agent/types.js";
-import { admitGuestCommand, type GuestAuthor, type GuestRefusal } from "./guests.js";
+import { admitGuestCommand, type GuestAdmission, type GuestAuthor, type GuestCommandEnvelope, type GuestRefusal } from "./guests.js";
 
 /** What the daemon's `work` builder gets for one guest run. */
 export interface GuestRunTask {
@@ -66,17 +67,24 @@ export interface HeldGuestRun {
   requestedAt: string;
 }
 
-export type GuestHostRefusal = GuestRefusal | "bad-envelope";
+/** Core-only codes on top of admission's: `bad-envelope` (not a command the host can read or check), `host-left`. */
+export type GuestHostRefusal = GuestRefusal | "bad-envelope" | "host-left";
 
 export type GuestReceipt =
   | { ok: true; state: "started"; runs: RunRecord[] }
   | { ok: true; state: "waiting-for-host"; held: HeldGuestRun }
   | { ok: false; code: GuestHostRefusal; reason: string; lock?: string; location?: string };
 
-export type GuestDecision = { ok: true; runs: RunRecord[] } | { ok: false; code: "not-found" };
+export type GuestDecision =
+  | { ok: true; runs: RunRecord[] }
+  | { ok: false; code: "not-found" }
+  /** `approve` checks the held command again: the host may have locked its element, or turned guest runs off, since. */
+  | { ok: false; code: GuestHostRefusal; reason: string; lock?: string; location?: string };
 
 interface Held {
   record: HeldGuestRun;
+  /** The parsed envelope, admitted again when the host approves. */
+  envelope: GuestCommandEnvelope;
   plan: Planned[];
   budget?: RunRecord["budget"];
   marks?: RunRecord["marks"];
@@ -108,21 +116,18 @@ export class GuestHost {
   private readonly held = new Map<string, Held>();
   /** Every guest run this host started, so {@link hostLeaves} can stop them. */
   private readonly guestRuns = new Set<string>();
+  /** Set by {@link hostLeaves}: nothing more is received or approved. */
+  private left = false;
 
   constructor(private readonly opts: GuestHostOptions) {}
 
   /** Apply one envelope from Cloud's relay. Never throws on a guest's input. */
   receive(envelope: unknown): GuestReceipt {
+    if (this.left) return HOST_LEFT;
     const parsed = GuestCommandEnvelopeSchema.safeParse(envelope);
     if (!parsed.success) return { ok: false, code: "bad-envelope", reason: "The guest command is not one the host understands." };
     const env = parsed.data;
-    const controls = this.opts.controls?.() ?? readAgentControls(this.opts.root);
-    let admitted;
-    try {
-      admitted = admitGuestCommand(this.opts.root, controls, env);
-    } catch {
-      return { ok: false, code: "bad-envelope", reason: "The guest command is too large to check against the host's locks." };
-    }
+    const admitted = this.admit(env);
     if (!admitted.ok) return admitted;
     if (env.command.name !== "runs.enqueue") {
       return { ok: false, code: "unknown-command", reason: "Direct edits from guests are not available yet. Prompt an agent instead." };
@@ -137,6 +142,7 @@ export class GuestHost {
     }
     const author = runAuthor(admitted.author, this.opts.defaultAgent);
     const held: Held = {
+      envelope: env,
       record: { id: randomUUID(), waitingFor: "host", author, prompt: input.data.prompt, targets: plan.map((p) => p.target), requestedAt: new Date().toISOString() },
       plan,
       ...(input.data.budget ? { budget: input.data.budget } : {}),
@@ -159,6 +165,8 @@ export class GuestHost {
     const h = this.held.get(id);
     if (!h) return { ok: false, code: "not-found" };
     this.held.delete(id);
+    const again = this.admit(h.envelope);
+    if (!again.ok) return again;
     return { ok: true, runs: this.start(h) };
   }
 
@@ -178,10 +186,21 @@ export class GuestHost {
    * run keeps its steps on `refs/inspa/runs/<id>`; the host's own runs go on.
    */
   hostLeaves(): { stopped: string[]; dropped: string[] } {
+    this.left = true;
     const dropped = [...this.held.keys()];
     this.held.clear();
     const stopped = [...this.guestRuns].filter((id) => this.opts.scheduler.stop(id, "The host left the shared session"));
     return { stopped, dropped };
+  }
+
+  /** Admission against the host's controls as they are now. Input too large or too deep to check is a refusal. */
+  private admit(env: GuestCommandEnvelope): GuestAdmission | Extract<GuestReceipt, { ok: false }> {
+    const controls = this.opts.controls?.() ?? readAgentControls(this.opts.root);
+    try {
+      return admitGuestCommand(this.opts.root, controls, env);
+    } catch {
+      return { ok: false, code: "bad-envelope", reason: "The guest command is too large to check against the host's locks." };
+    }
   }
 
   private start(h: Held): RunRecord[] {
@@ -201,6 +220,8 @@ export class GuestHost {
     return handles.map((r) => r.record());
   }
 }
+
+const HOST_LEFT = { ok: false, code: "host-left", reason: "The host has left the shared session." } as const;
 
 /** A protocol mark as the run record keeps it: numbered in the order sent when the guest left `n` out. */
 function drawnMark(m: ProtocolMark, i: number): DrawnMark {
