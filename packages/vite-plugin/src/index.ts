@@ -8,7 +8,8 @@
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { createFilter, normalizePath, type FilterPattern, type HtmlTagDescriptor, type Plugin } from "vite";
+import { createFilter, normalizePath, searchForWorkspaceRoot, type FilterPattern, type HtmlTagDescriptor, type Plugin } from "vite";
+import { KIT_FILES, REACT_IMPORT, findKitDir, isDraftModule, isKitModule, kitMissingMessage } from "./kit.js";
 import { importBare, moduleCode } from "./codegen.js";
 import { previewDecision, previewLogLine } from "./preview-env.js";
 import { stampJsx } from "./transform.js";
@@ -89,6 +90,7 @@ export {
   singleModuleSource,
 } from "./harness.js";
 export type { ComponentHarnessOptions, HarnessCase, LibraryState } from "./harness.js";
+export { KIT_DIR_ENV, KIT_FILES, findKitDir } from "./kit.js";
 
 /** URL the overlay client is served from in dev / preview builds (injected into index.html). */
 export const CLIENT_URL = "/@inspa/client";
@@ -174,6 +176,12 @@ export interface InspaPluginOptions {
    * reloads the canvas with that parameter. Unset: no Data section.
    */
   dataStates?: DataStates;
+  /**
+   * The folder of inspa's bundled @inspa/kit (#653), whose `wireframe.js` and `wireframe.css` drafts get for
+   * `@inspa/kit/wireframe` and `@inspa/kit/wireframe.css`. Default: env `INSPA_KIT_DIR`, else `@inspa/kit` as the
+   * plugin resolves it (see ./kit.ts).
+   */
+  kitDir?: string;
 }
 
 export { previewDecision, previewLogLine } from "./preview-env.js";
@@ -241,6 +249,8 @@ export default function inspa(options: InspaPluginOptions = {}): Plugin {
   let enabled = options.enabled ?? false;
   let root = process.cwd();
   let isServe = true;
+  /** inspa's bundled @inspa/kit (./kit.ts), found when the dev server is configured. */
+  let kitDir: string | undefined;
   /** The component harness only exists on the dev server, and only with the plugin on. */
   const harnessOn = () => enabled && isServe && options.componentHarness !== false;
   if (options.dataStates && !parseDataStates(options.dataStates)) {
@@ -259,9 +269,17 @@ export default function inspa(options: InspaPluginOptions = {}): Plugin {
     // Load perf: the dev server transforms the app (its index.html and every module it imports) and the overlay as it
     // starts (`server.warmup`), so the first screens on the canvas do not each wait for it. A project's own warmup list
     // is kept (Vite adds the two lists together).
-    config(_config, env) {
+    // The wireframe kit (#653) is served to drafts from inspa's own copy, outside the project: the dev server may read
+    // its folder. Setting `server.fs.allow` turns Vite's default (the workspace root) off, so that is kept too unless
+    // the project set its own list (which Vite then adds ours to).
+    config(config, env) {
       if (env.command !== "serve") return;
-      return { server: { watch: { ignored: [INSPA_SCRATCH_GLOB] }, warmup: { clientFiles: warmupFiles() } } };
+      const server = { watch: { ignored: [INSPA_SCRATCH_GLOB] }, warmup: { clientFiles: warmupFiles() } };
+      kitDir = options.enabled === false || options.componentHarness === false ? undefined : findKitDir(options.kitDir);
+      if (!kitDir) return { server };
+      const projectRoot = config.root ? path.resolve(config.root) : process.cwd();
+      const allow = config.server?.fs?.allow ? [kitDir] : [searchForWorkspaceRoot(projectRoot), kitDir];
+      return { server: { ...server, fs: { allow } } };
     },
 
     configResolved(config) {
@@ -378,7 +396,17 @@ export default function inspa(options: InspaPluginOptions = {}): Plugin {
       });
     },
 
-    resolveId(id) {
+    // Synchronous except for the kit's React (a promise from `this.resolve`), so the virtual ids below stay synchronous.
+    resolveId(id, importer) {
+      // The wireframe kit in drafts (#653): its two specifiers from a draft go to inspa's copy, and the React the kit
+      // imports is the app's own (resolved as if the app's root imported it), never a second copy.
+      if (harnessOn() && id in KIT_FILES && isDraftModule(importer, root)) {
+        if (!kitDir) this.error(kitMissingMessage(id));
+        return path.join(kitDir, KIT_FILES[id]!);
+      }
+      if (kitDir && harnessOn() && REACT_IMPORT.test(id) && isKitModule(importer, kitDir)) {
+        return this.resolve(id, path.join(root, "index.html"), { skipSelf: true });
+      }
       if (id === CLIENT_VIRTUAL_ID || id === CLIENT_URL) return RESOLVED_CLIENT_ID;
       if (id.startsWith(`${HARNESS_MODULE}?`)) return harnessOn() ? RESOLVED_HARNESS_PREFIX + id.slice(HARNESS_MODULE.length) : null;
       if (id.startsWith(`${PROTO_MODULE}?`)) return harnessOn() ? RESOLVED_PROTO_PREFIX + id.slice(PROTO_MODULE.length) : null;
