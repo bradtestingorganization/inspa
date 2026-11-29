@@ -11,18 +11,36 @@
  * (a draft folder name, default `sketch`).
  *
  * The library is core's `sketchLibrary` (the shared components, imported from their own files), and the takes are
- * core's `sketchDraft`: deterministic, no agent, every gap a spacing token. The reply carries each take's code, the
- * draft's files relative to its folder (`A.tsx`, `A.module.css`, what an explore draft keeps) and its intent record.
- * Nothing is written yet: storing the result as an explore draft on `refs/inspa/explore/<session>` (#446) is the next
- * part of #449. The marks stay in the canvas document either way.
+ * core's `sketchDraft`: deterministic, no agent, every gap a spacing token. A project with no component library
+ * (P0-12, #656) builds from the inspa starter kit instead (`exploreStarterSketchDraft`, #499): each take imports
+ * `./kit/...`, and the kit travels with the draft. The reply carries each take's code, the draft's files relative to
+ * its folder (`A.tsx`, `A.module.css`, `kit/...`) and its intent record.
  *
- * Refusals are plain sentences with no file or git words (Simple mode shows them as they are): 400 `invalid-request`
- * for a malformed body, 422 `nothing-to-make` when the selection has no box or the project has no component to build
- * from.
+ * The result is kept (#656, OV-12 / FR-16): each take becomes one lo-fi explore draft on
+ * `refs/inspa/explore/<session>` (core `createExploreDraft`), so x3 gives three explore drafts beside each other and
+ * one take (the default, Decisions › "Defaults") gives one. Their records are the reply's `explore`. Nothing touches
+ * the working tree or the session branch; with no design session open, nothing is kept and `explore` is empty. The
+ * marks stay in the canvas document either way.
+ *
+ * Refusals are plain sentences with no file or git words (explore projects show them as they are): 400
+ * `invalid-request` for a malformed body, 422 `nothing-to-make` when the selection has no box.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { isDraftName, MAX_SKETCH_TAKES, sketchDraft, SketchDraftError, sketchLibrary, sketchTakeFiles, type SketchMark, type SketchPoint } from "@inspa/core";
+import {
+  createExploreDraft,
+  isDraftName,
+  MAX_SKETCH_TAKES,
+  type Session,
+  sketchDraft,
+  SketchDraftError,
+  sketchLibrary,
+  sketchTakeFiles,
+  type SketchMark,
+  type SketchPoint,
+} from "@inspa/core";
+import type { ExploreDraftRecord } from "@inspa/protocol";
 import type { EditApiOptions } from "./edit-api.js";
+import { EXPLORE_KIT_DIR, exploreStarterSketchDraft } from "./prototypes.js";
 import { BadRequest, readBody, sendJson } from "./edit-routes/shared.js";
 
 export const SKETCH_DRAFTS_PATH = "/api/sketch-drafts";
@@ -95,6 +113,42 @@ export function parseSketchDraftRequest(raw: unknown): SketchDraftRequest {
 }
 
 export function createSketchDraftsApi(opts: EditApiOptions) {
+  async function currentSession(): Promise<Session | undefined> {
+    try {
+      return await opts.session?.ensure();
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Keep each take as one lo-fi explore draft: `name` for a single take, `name-a`, `name-b`, ... for x3. A take's
+   * explore draft holds its own `A.tsx` (or `B.tsx`), its stylesheet and, from the starter kit, the kit.
+   */
+  async function keepAsExploreDrafts(name: string, draft: ReturnType<typeof sketchDraft>, files: Record<string, string>): Promise<ExploreDraftRecord[]> {
+    const s = await currentSession();
+    if (!s) return [];
+    const kit = Object.entries(files).filter(([f]) => f.startsWith(`${EXPLORE_KIT_DIR}/`));
+    const asked = draft.intent.asked ?? "make this";
+    const out: ExploreDraftRecord[] = [];
+    for (const t of draft.takes) {
+      const own: Record<string, string> = Object.fromEntries(kit);
+      own[`${t.letter}.tsx`] = files[`${t.letter}.tsx`] ?? t.source.code;
+      const css = t.source.cssFile ? files[t.source.cssFile] : undefined;
+      if (t.source.cssFile && css !== undefined) own[t.source.cssFile] = css;
+      const many = draft.takes.length > 1;
+      out.push(
+        await createExploreDraft(opts.root, s.id, {
+          name: many ? `${name}-${t.letter.toLowerCase()}` : name,
+          intent: { asked: many ? `${asked} (take ${t.letter})` : asked, ...(draft.intent.by ? { by: draft.intent.by } : {}), references: draft.intent.references },
+          fidelity: "lo-fi",
+          files: own,
+        }),
+      );
+    }
+    return out;
+  }
+
   async function handle(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
     if (path === `${SKETCH_DRAFTS_PATH}/library`) {
       if (req.method !== "GET") return sendJson(res, 405, { ok: false, error: "Use GET", reason: "invalid-request" });
@@ -116,7 +170,13 @@ export function createSketchDraftsApi(opts: EditApiOptions) {
     }
     const name = request.name ?? "sketch";
     try {
-      const draft = sketchDraft(opts.root, request.marks, sketchLibrary(opts.root), { name, ...(request.takes ? { takes: request.takes } : {}) });
+      const library = sketchLibrary(opts.root);
+      const takes = request.takes ? { takes: request.takes } : {};
+      // No component library: the starter kit (P0-12), never a 422.
+      const starter = library.length === 0 ? exploreStarterSketchDraft(opts.root, request.marks, { name, ...takes }) : undefined;
+      const draft = starter ?? sketchDraft(opts.root, request.marks, library, { name, ...takes });
+      const files = starter ? starter.files : sketchTakeFiles(draft);
+      const explore = await keepAsExploreDrafts(name, draft, files);
       return sendJson(res, 200, {
         ok: true,
         name,
@@ -127,9 +187,11 @@ export function createSketchDraftsApi(opts: EditApiOptions) {
           code: t.source.code,
           ...(t.source.cssFile ? { cssFile: t.source.cssFile, css: t.source.css ?? "" } : {}),
         })),
-        files: sketchTakeFiles(draft),
+        files,
         intent: draft.intent,
         sketch: draft.sketch,
+        library: starter ? "starter" : "repo",
+        explore,
       });
     } catch (e) {
       if (e instanceof SketchDraftError) return sendJson(res, 422, { ok: false, error: e.message, reason: "nothing-to-make" });
