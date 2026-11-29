@@ -668,9 +668,25 @@ class FakeRepo:
         self.checks = []  # merge-check runs, oldest first
         self.pr_comments, self.notes, self.calls, self.merged, self.dispatches, self.sleeps = [], [], [], [], [], []
         self.events, self.reruns, self.rerun_error = [], [], None  # ticket #128's events; reruns of failed jobs (#675)
+        self.locks, self.lock_ids, self.lock_log = [], 1000, []  # #655: every dispatch holds the status issue's lock
 
     def gh(self, method, path, body=None, ok404=False):
         self.calls.append((method, path))
+        if method == "GET" and "issues?state=open&per_page=100&labels=company-status" in path:
+            return [{"number": 1, "labels": [{"name": "company-status"}]}]
+        if method == "POST" and path.endswith("/issues/1/comments"):
+            self.lock_ids += 1
+            c = {"id": self.lock_ids, "body": body["body"], "created_at": stamp()}
+            self.locks.append(c)
+            self.lock_log.append(("take", c["id"]))
+            return c
+        if method == "GET" and re.search(r"/issues/1/comments\?per_page=100&since=", path):
+            return list(self.locks)
+        m = re.search(r"/issues/comments/(\d+)$", path)
+        if method == "DELETE" and m:
+            self.locks = [c for c in self.locks if c["id"] != int(m.group(1))]
+            self.lock_log.append(("release", int(m.group(1))))
+            return None
         if method == "GET" and path.endswith("/pulls/40"):
             return {**fake_pr(), "head": {"sha": self.head, "ref": "agent/40-x"}}
         if method == "GET" and "/rules/branches/" in path:
@@ -701,6 +717,7 @@ class FakeRepo:
                 raise RuntimeError(self.dispatch_error)
             self.test.assertEqual(body["ref"], "main")
             self.dispatches.append(dict(body["inputs"]))
+            self.lock_log.append(("dispatch", tuple(c["id"] for c in self.locks)))
             if self.runs_show_up:
                 i = body["inputs"]
                 self.checks.append({"id": 500 + len(self.checks), "name": "merge-check", "status": "queued",
@@ -732,6 +749,8 @@ class FakeRepo:
 
     def comment(self, n, text):
         self.notes.append((n, text))
+        if "<!-- merge-check head=" in text:
+            self.lock_log.append(("marker", n, tuple(c["id"] for c in self.locks)))
         if n == 40:
             self.pr_comments.append((text, stamp()))
 
@@ -1067,6 +1086,53 @@ class PrMergeOverlap(unittest.TestCase):
             out = r.pr_merge()
             self.assertIn("DISPATCH_FAILED", out, err)
             self.assertEqual((r.merged, r.notes), ([], []), err)
+            self.assertEqual(r.locks, [], err)  # the lock is taken back
+
+    def test_a_dispatch_with_no_mates_holds_the_lock_until_its_marker_is_posted(self):
+        r = self.repo()
+        out = self.dispatched(r)
+        self.assertEqual(r.lock_log, [("take", 1001), ("dispatch", (1001,)), ("marker", 40, (1001,)),
+                                      ("release", 1001)])
+        self.assertEqual(r.locks, [])
+        self.assertNotIn("runs alone", out)  # nothing to batch: it was never going to be a batch
+
+    def test_a_dispatch_with_no_mates_behind_a_live_lock_waits_then_still_dispatches(self):
+        r = self.repo()
+        r.locks.append({"id": 900, "body": "<!-- dispatch-lock base=main agent=other -->", "created_at": stamp()})
+        out = r.pr_merge()
+        self.assertIn("DISPATCH_LOCK_BUSY", out)
+        self.assertNotIn("runs alone", out)
+        self.assertEqual(r.dispatches, [{"pr": "40", "head": "abc123", "base": "main01"}])
+        self.assertEqual([c["id"] for c in r.locks], [900])
+        self.assertTrue(r.sleeps)
+
+    def test_a_dispatch_with_no_status_issue_still_dispatches(self):
+        r = self.repo()
+        real = r.gh
+
+        def no_status(method, path, body=None, ok404=False):
+            if "labels=company-status" in path:
+                return []
+            return real(method, path, body, ok404)
+
+        r.gh = no_status
+        out = r.pr_merge()
+        self.assertIn("DISPATCH_LOCK_UNAVAILABLE", out)
+        self.assertEqual(r.dispatches, [{"pr": "40", "head": "abc123", "base": "main01"}])
+
+    def test_a_parallel_pr_merge_of_the_same_pr_that_dispatched_first_is_not_doubled(self):
+        r = self.repo(runs_show_up=False)
+        take = board.take_dispatch_lock
+
+        def after_other(base):  # another pr-merge of #40 dispatched on main01 and posted its marker before us
+            r.pr_comments.append(("<!-- merge-check head=abc123 base=main01 -->\nRunning...", stamp()))
+            return take(base)
+
+        with mock.patch.object(board, "take_dispatch_lock", after_other):
+            out = r.pr_merge()
+        self.assertIn("PENDING: #40 is in a merge-check another pr-merge dispatched on main main01 meanwhile", out)
+        self.assertEqual(r.dispatches, [])
+        self.assertEqual(r.locks, [])
 
     def test_the_kill_switch_merges_as_is_without_comparing(self):
         for env, variable in (({"INSPA_MERGE_OVERLAP": "off"}, None), ({}, "off"), ({}, "FALSE")):
@@ -1657,6 +1723,46 @@ class PrMergeBatch(unittest.TestCase):
         self.assertIn("PENDING: #41 is in a merge-check another pr-merge dispatched on main main01 meanwhile", out)
         self.assertEqual(r.dispatches, [])
         self.assertEqual(r.locks, [])
+
+    def test_a_pr_with_no_mates_that_a_batch_holder_took_first_is_not_dispatched_again(self):
+        # The #735 pattern: #41 has no mates (#42 has no check of its own), so before #655's last part it dispatched
+        # without the lock, while a holder put it in a batch on the same main. Now it waits for the lock and sees that.
+        r = BatchRepo(self, members=(41, 42))
+        r.comments[42] = []
+        take = board.take_dispatch_lock
+
+        def after_other(base):  # the holder before us batched 41 with 44 on main01: markers posted, run not shown yet
+            r.comments[41].append(("<!-- merge-check head=head41 base=main01 batch=41:head41,44:head44 -->\n...",
+                                   stamp()))
+            return take(base)
+
+        with mock.patch.object(board, "take_dispatch_lock", after_other):
+            out = r.pr_merge(41)
+        self.assertIn("PENDING: #41 is in a merge-check another pr-merge dispatched on main main01 meanwhile", out)
+        self.assertEqual(r.dispatches, [])
+        self.assertEqual(r.locks, [])
+
+    def test_a_holder_does_not_take_a_pr_that_dispatched_alone_while_it_chose_mates(self):
+        # #41 dispatches alone under the lock; #42's batch_mates read #41 before #41's marker, but #42's still_free,
+        # under the lock after #41 released it, sees the marker on main01 and leaves #41 out.
+        r = BatchRepo(self, members=(41, 42))
+        with mock.patch.object(board, "batch_mates", lambda n, base, tip: []):
+            r.pr_merge(41)
+        self.assertEqual(r.dispatches, [{"pr": "41", "head": "head41", "base": "main01"}])
+        r.checks.pop()  # its run has not shown up yet
+        with mock.patch.object(board, "batch_mates", lambda n, base, tip: [(41, "head41")]):
+            r.pr_merge(42)
+        self.assertEqual(r.dispatches[-1], {"pr": "42", "head": "head42", "base": "main01"})
+        self.assertEqual([k for k in r.lock_log if k[0] == "take"], [("take", 1001), ("take", 1002)])
+        self.assertEqual(r.locks, [])
+
+    def test_a_red_batch_head_running_alone_takes_no_lock(self):
+        r = BatchRepo(self)
+        with mock.patch.object(board, "gh", r.gh), mock.patch.object(board, "comment", r.comment), \
+                mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), contextlib.redirect_stdout(io.StringIO()):
+            board.dispatch_check(41, "head41", "main", "its batch went red", alone=True)
+        self.assertEqual(r.dispatches, [{"pr": "41", "head": "head41", "base": "main01"}])
+        self.assertEqual([k for k in r.lock_log if k[0] in ("take", "release")], [])
 
 
 class CiLog(unittest.TestCase):

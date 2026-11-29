@@ -649,11 +649,14 @@ def dispatch_check(n: int, sha: str, base: str, why: str, alone: bool = False) -
     try:
         tip = gh("GET", R(f"commits/{base}"))["sha"]
         mates = [] if alone else batch_mates(n, base, tip)
-        if mates:
-            # #655: only one pr-merge chooses and dispatches a batch at a time, so two never share a mate.
+        if not alone:
+            # #655: only one pr-merge chooses and dispatches at a time, so two never share a mate. A dispatch with no
+            # mates holds the lock too: otherwise a batch holder could take this PR as a mate in the second before its
+            # own run shows up, and it would be in two runs. `alone` (a red batch's head) is never a mate: no lock.
             lock = take_dispatch_lock(base)
             if lock is None:
-                print(f"#{n} runs alone: no batch without the lock")
+                if mates:
+                    print(f"#{n} runs alone: no batch without the lock")
                 mates = []
             elif taken(n, sha, base, tip):
                 release_dispatch_lock(lock)
@@ -795,7 +798,8 @@ def release_dispatch_lock(lock: tuple[int, int] | None) -> None:
 
 def taken(n: int, sha: str, base: str, tip: str) -> bool:
     """PR n is already in a merge-check on `tip` that another pr-merge dispatched (#655): it is named in a run that
-    has not finished, or its head has a batch marker on `tip` whose run has not shown up yet (young, not lost)."""
+    has not finished, or its head has a marker on `tip` (a batch's, or its own run's from a parallel pr-merge of the
+    same PR) whose run has not shown up yet (young, not lost)."""
     try:
         runs = gh("GET", R(f"actions/workflows/{MERGE_CHECK}/runs?event=workflow_dispatch&per_page=100")) or {}
         if n in in_flight(runs, base):
@@ -803,14 +807,14 @@ def taken(n: int, sha: str, base: str, tip: str) -> bool:
         k = latest_check(check_history(n), sha)
     except RuntimeError:
         return False
-    if not k or k["base"] != tip or not k.get("batch"):
+    if not k or k["base"] != tip:
         return False
     try:
         age = (now() - parse_time(k["at"])).total_seconds() / 60
     except (KeyError, TypeError, ValueError):
         age = 0
-    b = k["batch"]
-    want = check_title(b[0][0], b[0][1], k["base"], b)
+    b = k.get("batch")
+    want = check_title(b[0][0], b[0][1], k["base"], b) if b else check_title(n, k["head"], k["base"])
     shown = any(r.get("display_title") == want and r.get("head_branch") == base for r in runs.get("workflow_runs") or [])
     return not shown and age < LOST_MINUTES
 
