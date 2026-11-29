@@ -14,19 +14,23 @@
 
 :root {
   /* ---- 1. inspa design system (master doc, Foundations). Quiet paper, so the product is the colour. ---- */
-  /* Grounds and lines */
-  --paper: #fbfaf6;
-  --raised: #f4f2ec;
-  --canvas: #e9e7e0;
+  /* Grounds and lines: Neutral light, the editor's one light theme (#596, master doc › E14 SY-4 "Two themes",
+     Decisions › Themes, 29 Nov). True greys, so the chrome never tints the user's colours: E14 draws the islands
+     #fafafa and the canvas #e6e6e4; every other ground and line is the grey of the same OKLCH lightness as the old
+     warm value, so each text pair keeps its contrast. Ink and signals are unchanged. The warm palette is the brand's
+     (website, docs, brand/ files carry their own colours), never an editor choice. */
+  --paper: #fafafa;
+  --raised: #f2f2f2;
+  --canvas: #e6e6e4;
   --white: #ffffff;
   /* Text drawn as the user's app on --white (the merge card's two versions, E11 RN-7): the app's own ink, so the same
      in both themes like --white (17.7:1 on it). Never chrome text, which is --ink. */
   --app-ink: #111827;
-  --line: #e0ddd3;
-  --line-strong: #cfcbbf;
-  --fill: #f0eee7;
-  --fill-hover: #e8e5dc;
-  --fill-on: #dedad0;
+  --line: #dddddd;
+  --line-strong: #cbcbcb;
+  --fill: #eeeeee;
+  --fill-hover: #e5e5e5;
+  --fill-on: #dadada;
   /* The floating ground (#297): menus, selects, popovers, dialogs and the paper toast. Paper in light; in dark one
      step lighter than the panel under it (DS-Dark › Depth without shadows: "Lighter is closer"). */
   --float: var(--paper);
@@ -85,8 +89,8 @@
   /* The code block (#520, E09 IN-12 Code tab): dark in both themes, so the syntax colours are one set. The ground is
      the light theme's ink; dark sinks it to the canvas step and gives it a --line edge, since ink on dark paper would
      vanish. Every text colour is at least 4.9:1 on both grounds (inspector.test.ts checks each). */
-  --code-bg: #1c1b18;
-  --code-line: #1c1b18;
+  --code-bg: #1b1b1b;
+  --code-line: #1b1b1b;
   --code-ink: #e9e6dc;
   --code-comment: #8f8a7c;
   --code-hl: #9fb4ff;
