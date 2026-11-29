@@ -60,6 +60,8 @@ export default defineConfig({
           // that needs vi.mock, or that depends on a module being freshly loaded, goes in ISOLATED above, not here.
           // The suite must also pass with `--sequence.shuffle.files` (see the testing docs).
           isolate: false,
+          // Each file starts on a clean page: no overlay left installed, no markup (#322, the setup file says why).
+          setupFiles: ["./scripts/vitest-reset-window.mjs"],
           include: packagesInclude,
           exclude: [...packagesExclude, ...ISOLATED],
         },

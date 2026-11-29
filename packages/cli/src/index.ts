@@ -431,7 +431,21 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   // Frame status (FR-8): the state the events left, and the editor's crash reports (./frame-status-api.ts).
   const frameStatusApi = createFrameStatusApi(frameStatus);
   // Share-link snapshots (FR-17, #445): build, scan and push to the repo's inspa-pages branch (./share-snapshot-api.ts).
-  const shareSnapshotApi = createShareSnapshotApi({ root: opts.cwd });
+  // Options (#633): a picture of each option of the open set, from the option shot endpoint below (current set only).
+  const shareSnapshotApi = createShareSnapshotApi({
+    root: opts.cwd,
+    options: () => variantsApi.current().map((v) => ({ id: v.id, name: `Option ${v.letter.toUpperCase()}${v.headline ? ` · ${v.headline}` : ""}` })),
+    shootOption: async (id, shot) => {
+      if (!late.inspa) throw new Error("Inspa isn't running yet.");
+      const q = new URLSearchParams({ option: id, route: shot.route, w: String(shot.width), h: String(shot.height) });
+      const res = await fetch(new URL(`/api/canvas/shot?${q}`, late.inspa.url), {
+        headers: { "x-inspa-token": late.inspa.token },
+        signal: AbortSignal.timeout(90_000),
+      });
+      if (!res.ok) throw new Error(`The option shot answered ${res.status}.`);
+      return Buffer.from(await res.arrayBuffer());
+    },
+  });
   let inspa: InspaServer;
   try {
     inspa = await startInspaServer({

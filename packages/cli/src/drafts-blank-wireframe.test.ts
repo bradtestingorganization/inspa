@@ -2,8 +2,8 @@
  * The wireframe kit in a blank draft with no repo (#639, master doc › Decisions › Wireframe kit; PANEL-Actions P0-7):
  * on the real Inspa server, in an empty folder that is not a git repository and has no components of its own, a blank
  * draft is made, 3 WF-* components go in through `PUT /api/drafts/<name>/arrangement`, and `A.tsx` imports them from
- * `@inspa/kit/wireframe` with no import warning. In a project with its own library they are refused. (0 off-token values
- * waits on a kit spacing scale: see the note below.)
+ * `@inspa/kit/wireframe` and its stylesheet once, with no import warning and 0 off-token values: the layout snaps to the
+ * kit's spacing scale (#649). In a project with its own library they are refused.
  */
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -59,16 +59,20 @@ describe("blank drafts with no repo take the wireframe kit (#639)", () => {
 
     const put = await call("PUT", "/api/drafts/signup/arrangement", { placements: THREE });
     expect(put.status, JSON.stringify(put.body)).toBe(200);
-    // Not yet 0 off-token (#639, left open): an empty folder has no spacing tokens and the kit ships no spacing
-    // scale, so the layout's own gaps have nothing to snap to. The components themselves add no off-token value.
-    const off = put.body.offToken as Array<{ property: string }>;
-    expect(off.every((o) => /^(gap|padding)/.test(o.property))).toBe(true);
+    // 0 off-token (#649): an empty folder has no spacing tokens, so the layout's gaps snap to the kit's scale.
+    expect(put.body.offToken).toEqual([]);
     expect(put.body.draftImports).toBeUndefined();
 
     const code = readFileSync(join(root, "inspa/drafts/signup/A.tsx"), "utf8");
     expect(code).toMatch(/import \{ WFButton, WFInput, WFNav \} from "@inspa\/kit\/wireframe";/);
     for (const c of ["<WFNav", '<WFInput label="Email"', '<WFButton label="Save"']) expect(code).toContain(c);
     expect(code).not.toMatch(/style=\{|\d+px|#[0-9a-f]{3,6}\b/i);
+    // The kit's look, imported once (#649), before the draft's own stylesheet.
+    expect(code.match(/import "@inspa\/kit\/wireframe\.css";/g)).toHaveLength(1);
+    expect(code.indexOf('import "@inspa/kit/wireframe.css";')).toBeLessThan(code.indexOf('import "./A.css";'));
+    const css = readFileSync(join(root, "inspa/drafts/signup/A.css"), "utf8");
+    expect(css).toContain("gap: var(--wf-space-");
+    expect(css).not.toMatch(/\d+px/);
 
     const got = await call("GET", "/api/drafts/signup/arrangement");
     expect(got.body.placements).toEqual(THREE);

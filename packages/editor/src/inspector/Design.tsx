@@ -7,8 +7,9 @@
  * IN-14 the token picker (./TokenPicker.tsx) on every field that has tokens: ⌥-click the field, or double-click its
  * token. There is no Simple depth here (Decisions 29 Nov, Files, not modes): every section shows in full.
  *
- * IN-4 Applies to sits above these sections, in Inspector.tsx. Still to come (#547): IN-5 Props, and the scope chip's
- * prefixes on writes (./write.ts has them).
+ * IN-4 Applies to sits above these sections, in Inspector.tsx. Writes go to the scope chip's size and theme
+ * (./writeScope.ts): in a Tailwind project the class gets `md:` / `md:max-lg:` / `dark:`. Still to come (#547): IN-5
+ * Props, and CSS media queries (the direct CSS write can only change the element's own rule today).
  */
 import { useEffect, useRef, useState } from "react";
 import type { Frame } from "../doc.js";
@@ -19,6 +20,7 @@ import { asField, boxSides, cssOf, paddingFrom, previewOf, sharedStyles, tokensO
 import { Field } from "./Field.js";
 import { isMixed, parseLength, type FieldValue, type Token } from "./fieldModel.js";
 import { TokenPicker } from "./TokenPicker.js";
+import { useWriteScope } from "./writeScope.js";
 
 const NO_TOKENS: readonly Token[] = [];
 
@@ -65,6 +67,9 @@ export function DesignSections({ frame, els }: { frame: Frame | null; els: reado
   const commands = useCommands();
   const tokens = useTokens();
   const target = useDesignTarget(frame, els);
+  // IN-3: the scope chip's size and theme; the plain class (all sizes, light) sends no variants.
+  const scope = useWriteScope(frame);
+  const plain = scope.states.length === 1 && scope.states[0] === "";
   const [picking, setPicking] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
   // IN-10 folded until used: null follows the styles; a click on the header decides.
@@ -126,7 +131,12 @@ export function DesignSections({ frame, els }: { frame: Frame | null; els: reado
       bySrc.set(e.src, { change: { prop: c.prop, value: c.value, from: c.from, ...(!isMixed(v) && "token" in v ? { token: v.token.name } : {}) } });
     });
     for (const [src, { change }] of bySrc) {
-      const ok = await commands.writeStyle({ src, changes: [change], ...(frame?.route ? { route: frame.route } : {}) });
+      const ok = await commands.writeStyle({
+        src,
+        changes: [change],
+        ...(frame?.route ? { route: frame.route } : {}),
+        ...(plain ? {} : { states: scope.states }),
+      });
       if (ok === false) return false;
     }
     target.refresh();

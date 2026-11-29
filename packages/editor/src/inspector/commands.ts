@@ -22,6 +22,12 @@ export interface DesignWrite {
   src: string;
   changes: DesignChange[];
   route?: string;
+  /**
+   * IN-3: the Tailwind variants the scope chip writes each change under (`["md"]`, `["md:max-lg"]`, `["", "dark"]`;
+   * "" is the plain class), sent as each change's `state` to `/api/tailwind-edit`. Left out: the plain class only. A
+   * CSS write ignores it for now: `/api/style-edit` writes the element's own rule and can't write a media query yet.
+   */
+  states?: string[];
 }
 
 declare module "../stores.js" {

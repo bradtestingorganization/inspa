@@ -20,7 +20,15 @@ import {
 import { shareSnapshotPublishCommand, shareSnapshotSupportCommand } from "@inspa/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startInspaServer, type InspaServer } from "./server.js";
-import { createGithubPost, createShareSnapshotApi, SHARE_STATE_FILE, type ShareSnapshotApiOptions, snapshotGitEnv } from "./share-snapshot-api.js";
+import {
+  createGithubPost,
+  createShareSnapshotApi,
+  type OptionShotSpec,
+  optionShotSpec,
+  SHARE_STATE_FILE,
+  type ShareSnapshotApiOptions,
+  snapshotGitEnv,
+} from "./share-snapshot-api.js";
 
 const fakeUi = fileURLToPath(new URL("../test/fixtures/fake-ui/", import.meta.url));
 const GITHUB_REMOTE = "https://github.com/acme/ledgerly.git";
@@ -304,6 +312,119 @@ describe("POST /api/share/snapshot", () => {
     );
     expect(git(root, "status", "--porcelain")).toBe("");
     expect(git(root, "branch", "--list")).toBe("* main");
+  });
+});
+
+describe("options in a snapshot (#633)", () => {
+  const ok: PublishSnapshotResult = {
+    ok: true,
+    id: "abcdabcdabcdabcdabcd",
+    url: "https://acme.github.io/ledgerly/s/abcdabcdabcdabcdabcd/",
+    files: 4,
+    bytes: 10,
+    ms: 5,
+    commit: "c0ffee",
+    branch: "inspa-pages",
+    pruned: [],
+    siteBytes: 10,
+  };
+  const png = (n: number) => Buffer.from([0x89, 0x50, 0x4e, 0x47, n]);
+  const openSet = [
+    { id: "dense-a", name: "Option A · Denser rows" },
+    { id: "dense-b", name: "Option B" },
+    { id: "dense-c", name: "Option C" },
+  ];
+
+  async function publishWith(body: Record<string, unknown>, shoot: (id: string, shot: OptionShotSpec) => Promise<Buffer>) {
+    acknowledge();
+    let seen: PublishSnapshotOptions | undefined;
+    const shot: [string, OptionShotSpec][] = [];
+    await start({
+      remoteUrl: async () => GITHUB_REMOTE,
+      get: fakeGitHub(PAGES_ON),
+      options: () => openSet,
+      shootOption: (id, spec) => (shot.push([id, spec]), shoot(id, spec)),
+      publish: async (o) => ((seen = o), ok),
+    });
+    const res = await share({ title: "Ledgerly invoices", frames, ...body });
+    return { body: shareSnapshotPublishCommand.response.parse(await res.json()), seen: seen!, shot };
+  }
+
+  it("shoots each option of the open set at the first frame's route and size; a failed shot is left out and counted", async () => {
+    const { body, seen, shot } = await publishWith({}, async (id) => {
+      if (id === "dense-b") throw new Error("404");
+      return png(id === "dense-a" ? 1 : 3);
+    });
+    expect(shot).toEqual(openSet.map((o) => [o.id, { route: "/invoices", width: 1280, height: 800 }]));
+    expect(seen.options).toEqual([
+      { id: "dense-a", name: "Option A · Denser rows", png: png(1), width: 1280, height: 800 },
+      { id: "dense-c", name: "Option C", png: png(3), width: 1280, height: 800 },
+    ]);
+    expect(body).toMatchObject({ ok: true, options: 2, optionsLeftOut: 1 });
+  });
+
+  it("options: false leaves them out and shoots nothing", async () => {
+    const { body, seen, shot } = await publishWith({ options: false }, async () => png(1));
+    expect(shot).toEqual([]);
+    expect(seen.options).toBeUndefined();
+    expect(body.ok && body.options).toBeUndefined();
+  });
+
+  it("no option set open: nothing is shot", async () => {
+    acknowledge();
+    let seen: PublishSnapshotOptions | undefined;
+    let shots = 0;
+    await start({
+      remoteUrl: async () => GITHUB_REMOTE,
+      get: fakeGitHub(PAGES_ON),
+      options: () => [],
+      shootOption: async () => (shots++, png(1)),
+      publish: async (o) => ((seen = o), ok),
+    });
+    const body = shareSnapshotPublishCommand.response.parse(await (await share({ title: "T", frames })).json());
+    expect(body.ok).toBe(true);
+    expect(shots).toBe(0);
+    expect(seen!.options).toBeUndefined();
+  });
+
+  it("optionShotSpec keeps the shot inside what the shot endpoint takes", () => {
+    expect(optionShotSpec({ route: "/x", width: 390, height: 844 })).toEqual({ route: "/x", width: 390, height: 844 });
+    expect(optionShotSpec({ route: "/x", width: 1, height: 9000 })).toEqual({ route: "/x", width: 100, height: 4000 });
+    expect(optionShotSpec({ route: "/" })).toEqual({ route: "/", width: 1280, height: 800 });
+  });
+
+  it("end to end with core: the option pictures land on inspa-pages next to the app", { timeout: 60_000 }, async () => {
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync("git", args, {
+        cwd,
+        encoding: "utf8",
+        env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" },
+      }).trim();
+    const bare = path.join(tmp("inspa-share-remote-"), "ledgerly.git");
+    git(root, "init", "-q", "-b", "main");
+    writeFileSync(path.join(root, "README.md"), "ledgerly\n");
+    git(root, "add", "-A");
+    git(root, "commit", "-q", "-m", "baseline", "--no-gpg-sign");
+    git(root, "init", "-q", "--bare", bare);
+    git(root, "remote", "add", "origin", bare);
+    const build = async (outDir: string) => {
+      mkdirSync(outDir, { recursive: true });
+      writeFileSync(path.join(outDir, "index.html"), "<!doctype html><html><head></head><body></body></html>");
+    };
+    await start({
+      remoteUrl: async () => GITHUB_REMOTE,
+      get: fakeGitHub(PAGES_ON),
+      options: () => openSet.slice(0, 2),
+      shootOption: async (id) => png(id.length),
+      publish: (o) => publishSnapshot({ ...o, build, env: new Map() }),
+    });
+    const body = shareSnapshotPublishCommand.response.parse(await (await share({ title: "T", frames, publicAcknowledged: true })).json());
+    if (!body.ok) throw new Error(body.message);
+    const files = git(bare, "ls-tree", "-r", "--name-only", "inspa-pages").split("\n");
+    expect(files).toEqual(expect.arrayContaining([`s/${body.id}/options/dense-a.png`, `s/${body.id}/options/dense-b.png`]));
+    const viewer = git(bare, "show", `inspa-pages:s/${body.id}/index.html`);
+    expect(viewer).toContain('<img src="options/dense-a.png"');
+    expect(viewer).toContain("Option A · Denser rows");
   });
 });
 
