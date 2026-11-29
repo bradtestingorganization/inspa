@@ -185,6 +185,13 @@ export interface EditSplit {
   after: Map<string, string>;
 }
 
+/** The person an Ask first `step` names in its `author` (a guest's run, #198), as `{ person }`, or nothing. */
+function heldPerson(step: Record<string, unknown> | undefined): { person?: string } {
+  const author = step?.["author"];
+  const person = author && typeof author === "object" ? (author as { person?: unknown }).person : undefined;
+  return typeof person === "string" && person ? { person } : {};
+}
+
 export const DEFAULT_EDIT_TIMEOUT_MS = 5 * 60_000;
 /** Tool names that write a file, across providers (Claude's `Edit` / `MultiEdit` / `Write`, Cursor's `edit` / `write` / `delete`). */
 const WRITE_TOOL = /^(edit|multiedit|write|delete|notebookedit)$/i;
@@ -1099,7 +1106,8 @@ async function execute(
           step: {
             ...opts.askFirst.step,
             summary,
-            author: { agent: opts.agent.name, ...(model ? { model } : {}) },
+            // #198: a guest's run names the guest in its step's author; keep that person, the adapter is the one that ran.
+            author: { ...heldPerson(opts.askFirst.step), agent: opts.agent.name, ...(model ? { model } : {}) },
             ...(agentResult.usage ? { usage: agentResult.usage } : {}),
             // Visual only (#239): a held step keeps its Behaviour change flag when it is approved.
             ...(behaviourChange ? { behaviourChange } : {}),

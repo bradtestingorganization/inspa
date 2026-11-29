@@ -111,6 +111,18 @@ describe("guest runs on host files (#198) through POST /api/guest/command", () =
     expect(step?.author?.person).not.toBe("Host Person");
   });
 
+  it("a guest run that Ask first holds keeps the guest's credit when the host approves it", async () => {
+    writeAgentControls(repo, { approval: { maxFiles: 0 }, guests: { approveEachRun: false } });
+    const res = await guest();
+    expect(res.status).toBe(200);
+    const held = res.body["needsApproval"] as { id: string; reasons: string[] };
+    expect(held.reasons).toContain("files");
+    expect(steps()).toHaveLength(0);
+    const approved = await post("/api/runs/approve", { id: held.id });
+    expect(approved).toMatchObject({ status: 200, body: { ok: true, files: [REL] } });
+    expect(steps()[0]?.author).toMatchObject({ person: GUEST, agent: "fake" });
+  });
+
   it("a run on a locked element is refused, naming the lock, and nothing runs", async () => {
     writeAgentControls(repo, { lock: `${REL}:5:7`, guests: { approveEachRun: false } });
     const res = await guest();
