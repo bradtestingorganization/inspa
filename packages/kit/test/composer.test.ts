@@ -364,11 +364,15 @@ describe("@inspa/kit composer, focused and the rest of E10 (#521)", () => {
     const text = rule(".v-ctext");
     expect(decl(text, "font")).toBe("var(--fw-regular) var(--fs-ui) / 19px var(--sans)");
     expect(decl(text, "min-height")).toBe("28px");
-    expect(decl(text, "max-height")).toBe(`${6 * 19}px`);
+    // Six lines of the field plus its 2 px top and bottom padding; chips hang from the first line.
+    expect(decl(text, "max-height")).toBe(`${6 * 19 + 4}px`);
+    expect(decl(text, "align-items")).toBe("flex-start");
     expect(decl(text, "overflow-y")).toBe("auto");
     const area = rule(".v-ctext textarea");
     expect(decl(area, "max-height")).toBe(`${6 * 19}px`);
     expect(decl(area, "overflow-y")).toBe("auto");
+    expect(decl(area, "padding")).toBe("2px 0");
+    expect(decl(area, "box-sizing")).toBe("content-box");
     expect(decl(area, "resize")).toBe("none");
     expect(decl(area, "background")).toBe("transparent");
     expect(decl(rule(".v-ctext textarea::placeholder"), "color")).toBe("var(--muted)");

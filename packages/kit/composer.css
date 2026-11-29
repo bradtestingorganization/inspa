@@ -34,7 +34,8 @@
  *                    It grows upward only, as layout: nothing animates its width or height.
  *   .v-cbox          the focused box: 720 px, 8 / 6 / 6 / 10 px padding, 10 px radius (inside the capsule's 14),
  *                    paper with a line-strong inset. .v-cbox--mini is the 320 px box the CM-3 menus anchor to (sh-2).
- *   .v-ctext         its text: 13/19, 28 px min, up to six lines (114 px) and then it scrolls. Holds a <textarea>
+ *   .v-ctext         its text: 13/19, 28 px min, up to six lines (114 px, plus the field's 2 px padding) and then it
+ *                    scrolls; chips sit on the first line. Holds a <textarea>
  *                    (or .t typed text, .ph the placeholder and .v-heard dictated words in a static drawing), the
  *                    target chips and .v-mention chips.
  *   .v-cctl          the control row under the text (+ · mic · permission mode · agent · ×3 · Send): .v-cib 28 px
@@ -260,10 +261,10 @@
 .v-ctext {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   min-height: 28px;
-  max-height: 114px;
+  max-height: 118px;
   overflow-y: auto;
   color: var(--ink);
   font: var(--fw-regular) var(--fs-ui) / 19px var(--sans);
@@ -271,12 +272,13 @@
 .v-ctext .ph { color: var(--muted); }
 .v-ctext .v-heard { color: var(--muted); }
 .v-ctext textarea {
-  flex: 1 1 100%;
+  flex: 1 1 160px;
   min-width: 0;
+  box-sizing: content-box;
   min-height: 19px;
   max-height: 114px;
   margin: 0;
-  padding: 0;
+  padding: 2px 0;
   border: 0;
   outline: none;
   resize: none;
