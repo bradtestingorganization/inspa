@@ -3,6 +3,7 @@
 // file in that moment: it then hot-reloads an empty module ("export removed"), and its watcher
 // can drop the follow-up change event, so the app stays blank until the file changes again.
 // A rename is atomic, so every read sees either the old file or the whole new one.
+import { chmodSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { chmod, rename, rm, stat, writeFile } from "node:fs/promises";
 
 let counter = 0;
@@ -11,12 +12,7 @@ let counter = 0;
  * `mode` sets the file's permission bits (e.g. 0o755 from a git tree); without it an existing
  * file keeps its own mode and a new one gets the default.
  */
-export async function writeFileAtomic(
-  file: string,
-  data: string | Uint8Array,
-  encoding?: BufferEncoding,
-  modeOverride?: number,
-): Promise<void> {
+export async function writeFileAtomic(file: string, data: string | Uint8Array, encoding?: BufferEncoding, modeOverride?: number): Promise<void> {
   const tmp = `${file}.inspa-${process.pid}-${++counter}.tmp`;
   const mode =
     modeOverride ??
@@ -30,6 +26,33 @@ export async function writeFileAtomic(
     await rename(tmp, file);
   } catch (e) {
     await rm(tmp, { force: true });
+    throw e;
+  }
+}
+
+/**
+ * The same write for synchronous callers (#239): `.inspa/controls.json` and the house rules are written
+ * by request handlers that reply with the result, while the edit runner and the e2e specs read them.
+ * A plain writeFileSync creates or truncates the file first, so a reader can see an empty file and
+ * fall back to the defaults (`visualOnly` back on, say). Nothing else in this process runs between
+ * the temp write and the rename.
+ */
+export function writeFileAtomicSync(file: string, data: string | Uint8Array, encoding?: BufferEncoding, modeOverride?: number): void {
+  const tmp = `${file}.inspa-${process.pid}-${++counter}.tmp`;
+  let mode = modeOverride;
+  if (mode === undefined) {
+    try {
+      mode = statSync(file).mode & 0o7777;
+    } catch {
+      mode = undefined;
+    }
+  }
+  try {
+    writeFileSync(tmp, data, encoding);
+    if (mode !== undefined) chmodSync(tmp, mode);
+    renameSync(tmp, file);
+  } catch (e) {
+    rmSync(tmp, { force: true });
     throw e;
   }
 }

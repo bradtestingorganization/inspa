@@ -7,5 +7,18 @@ export { MADE_REAL_COPY, MadeReal } from "./MadeReal.js";
 export type { MadeRealProps } from "./MadeReal.js";
 export { leavingCopy } from "./leaving.js";
 export type { LeavingCopy, LeavingOutcome } from "./leaving.js";
-export { SHELL_PLACEHOLDER, SIMPLE_WORDS, gitWordsIn, optionFrameHeader, runCardLine, shellDepth, shellLine } from "./shell.js";
-export type { OptionFrame, OptionFrameHeader, RunLine, ShellDepth } from "./shell.js";
+export { SHELL_PLACEHOLDER, SIMPLE_WORDS, gitWordsIn, holdChipLine, optionFrameHeader, runCardLine, shellDepth, shellLine } from "./shell.js";
+export type { HoldChip, OptionFrame, OptionFrameHeader, RunLine, ShellDepth } from "./shell.js";
+export {
+  DEPTH_DEFAULT_FOR,
+  SHELL_PART_BOARDS,
+  SHELL_PART_GROUPS,
+  SHELL_PART_IDS,
+  SHELL_WORDS,
+  SIZE_PRESETS,
+  defaultDepth,
+  shellParts,
+  shellShow,
+  wordsIn,
+} from "./parts.js";
+export type { AppStatus, DepthDefaultFacts, RailPanelId, ShellPart, ShellPartGroup, ShellPartId, ShellWords, SizePreset, StateKind } from "./parts.js";

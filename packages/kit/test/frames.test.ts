@@ -141,6 +141,53 @@ describe("@inspa/kit frames (#313)", () => {
     expect(contrast(colour(light, "--note"), over(colour(light, "--note-soft"), colour(light, "--canvas")))).toBeLessThan(4.5);
   });
 
+  it("explore chip (FR-19, FR-20): ink semibold in a 1 px dashed ink-2 ring on the chip's ground, never the hatch or a hue", () => {
+    const x = rule(".v-chip--explore");
+    expect(decl(x, "outline")).toBe("1px dashed var(--ink-2)");
+    expect(decl(x, "outline-offset")).toBe("-1px");
+    // The dash replaces the solid line-strong ring.
+    expect(decl(x, "box-shadow")).toBe("none");
+    expect(decl(x, "color")).toBe("var(--ink)");
+    expect(decl(x, "font-weight")).toBe("var(--fw-semibold)");
+    // The chip's own paper ground: no hatch (the draft's) and no soft hue (pinned's note, crashed's danger).
+    expect(decl(x, "background")).toBeUndefined();
+    expect(decl(x, "background-image")).toBeUndefined();
+    expect(x).not.toMatch(/gradient|--note|--danger|--sel|--fill\b/);
+  });
+
+  it("explore chip keeps the chip's size: drawn 22 px with a 24 px hit area, because the dash is an inset outline", () => {
+    const x = rule(".v-chip--explore");
+    // A border would shrink the padding box that ::before is placed in, and with it the 24 px target (SY-2).
+    for (const prop of ["border", "border-width", "height", "padding", "min-width", "margin"]) expect(decl(x, prop), prop).toBeUndefined();
+    expect(css).not.toMatch(/\.v-chip--explore[^{]*::before/);
+    const hit = rule(".v-chip::before");
+    const top = parseFloat(decl(hit, "inset")!.split(/\s+/)[0]!);
+    expect(parseFloat(decl(rule(".v-chip"), "height")!) - 2 * top).toBeGreaterThanOrEqual(24);
+  });
+
+  it("explore chip states: hover and press fill like any chip (it may be a button); focus keeps the dash in the kit ring", () => {
+    // Not one of the label-only status chips, so a <button> explore chip takes the plain chips' hover and press.
+    const plain = ":is(button, a).v-chip:not(.v-chip--draft, .v-chip--pin, .v-chip--err)";
+    expect(decl(rule(`${plain}:hover`), "background")).toBe("var(--fill-hover)");
+    expect(decl(rule(`${plain}:active`), "background")).toBe("var(--fill-on)");
+    const focus = rule(".v-chip--explore:focus-visible");
+    // .v-chip:focus-visible drops the outline; the explore chip puts its dash back and takes the ring alone.
+    expect(decl(focus, "outline")).toBe("1px dashed var(--ink-2)");
+    expect(decl(focus, "box-shadow")).toBe("var(--focus-ring)");
+    // It comes after .v-chip:focus-visible (same specificity), so it wins.
+    expect(css.indexOf(".v-chip--explore:focus-visible")).toBeGreaterThan(css.indexOf(".v-chip:focus-visible"));
+  });
+
+  it("explore chip reads in light, the dark block and .e-dark: text 4.5:1 and the dash 3:1 at rest, on hover and on press", () => {
+    for (const [name, theme] of Object.entries(THEMES)) {
+      const grounds = { rest: chipGround(theme), hover: colour(theme, "--fill-hover"), press: colour(theme, "--fill-on") };
+      for (const [state, ground] of Object.entries(grounds)) {
+        expect(contrast(colour(theme, "--ink"), ground), `${name} ${state} text`).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(colour(theme, "--ink-2"), ground), `${name} ${state} dash`).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+
   it("state stack (FR-4, .v-behind and E00's .e-behind): app-white sheets on sh-1, --e-i x 6 px right and down", () => {
     const b = rule(".v-behind, .e-behind");
     expect(decl(b, "position")).toBe("absolute");
