@@ -126,6 +126,8 @@ class PagedComments:
         if path.startswith(f"{base}/labels"):
             self.labels.append((method, path))
             return {}
+        if method == "GET" and path.startswith(f"{base}/events?"):
+            return []  # no label events: try_claim goes by the markers alone (#464)
         raise AssertionError(f"unexpected gh {method} {path}")
 
     def run(self, fn, agent="me"):
