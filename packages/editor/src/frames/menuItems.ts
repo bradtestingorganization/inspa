@@ -6,8 +6,8 @@
  * the "Coming in the new editor" tooltip, so the menu's shape never jumps as the slices land. Focus is the
  * editor's own (it calls the F flight, #405), so it is live without a host slot.
  *
- * Simple (SY-3) has no Copy URL and no Compare with main (no code or URL words). Make it real (FR-19) shows only on an
- * explore draft.
+ * The rows and their order are the board's FR-11 row. Simple (SY-3) has no Copy URL and no Compare with main. Make it
+ * real (FR-19) shows only on an explore draft.
  */
 import type { FrameCommands } from "./commands.js";
 import { COMING_SOON } from "./commands.js";
@@ -16,11 +16,13 @@ export type FrameMenuItemId =
   | "focus"
   | "interact"
   | "openInChrome"
+  | "shareLink"
   | "copyUrl"
   | "compareWithMain"
   | "duplicateAsDraft"
   | "reload"
   | "makeReal"
+  | "fidelity"
   | "lockFromAgents"
   | "remove";
 
@@ -77,13 +79,16 @@ interface Row {
 const ROWS: readonly Row[] = [
   { id: "focus", label: "Focus", keys: "F" },
   { id: "interact", label: "Interact", keys: "I" },
-  { id: "openInChrome", label: "Open in Chrome", sep: true, page: true },
+  { id: "openInChrome", label: "Check in Chrome", sep: true, page: true },
+  // FR-17 (slice 7) and FR-18 (the dial) have no FrameCommands slot yet: their rows hold their place, disabled.
+  { id: "shareLink", label: "Share link…" },
   { id: "copyUrl", label: "Copy URL", pro: true, page: true },
   { id: "compareWithMain", label: "Compare with main", pro: true, page: true },
-  { id: "duplicateAsDraft", label: "Duplicate as draft", simpleLabel: "Duplicate", sep: true },
+  { id: "duplicateAsDraft", label: "Duplicate as draft", sep: true },
+  { id: "makeReal", label: "Make it real" },
+  { id: "fidelity", label: "Fidelity", keys: "⇧F" },
   // The board's ⌘R hint comes with its key binding (not bound yet: the browser's own ⌘R reloads the whole editor).
   { id: "reload", label: "Reload", page: true },
-  { id: "makeReal", label: "Make it real" },
   { id: "lockFromAgents", label: "Lock from agents", keys: "L", sep: true },
   { id: "remove", label: "Remove from canvas", danger: true },
 ];
@@ -97,6 +102,7 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
     let live: boolean;
     if (r.id === "focus") live = true;
     else if (r.id === "interact") live = !!ctx.interact;
+    else if (!SLOT[r.id]) live = false;
     else live = !!commands[SLOT[r.id]!] && (!r.page || ctx.live);
     const label = ctx.simple && r.simpleLabel ? r.simpleLabel : r.label;
     out.push({

@@ -97,7 +97,7 @@ test("FR-11: rows with no host path are disabled with the tooltip; Simple has no
   await open(page);
   await header(page, "s1").hover();
   await chip(page, "s1").click();
-  for (const id of ["openInChrome", "compareWithMain", "duplicateAsDraft", "lockFromAgents", "remove", "interact"]) {
+  for (const id of ["openInChrome", "shareLink", "compareWithMain", "duplicateAsDraft", "fidelity", "lockFromAgents", "remove", "interact"]) {
     await expect(row(page, id)).toHaveAttribute("aria-disabled", "true");
     await expect(row(page, id)).toHaveAttribute("title", "Coming in the new editor");
   }

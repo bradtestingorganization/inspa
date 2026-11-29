@@ -21,9 +21,11 @@ describe("frameMenuItems", () => {
       "focus",
       "interact",
       "openInChrome",
+      "shareLink",
       "copyUrl",
       "compareWithMain",
       "duplicateAsDraft",
+      "fidelity",
       "reload",
       "lockFromAgents",
       "remove",
@@ -35,7 +37,6 @@ describe("frameMenuItems", () => {
     expect(ids).not.toContain("copyUrl");
     expect(ids).not.toContain("compareWithMain");
     expect(ids).toContain("reload");
-    expect(frameMenuItems(all, { ...pro, simple: true }).find((i) => i.id === "duplicateAsDraft")?.label).toBe("Duplicate");
   });
 
   it("shows a row whose slot the host lacks as disabled with the tooltip", () => {
@@ -43,7 +44,7 @@ describe("frameMenuItems", () => {
     const copy = items.find((i) => i.id === "copyUrl")!;
     expect(copy.disabled).toBe(false);
     expect(copy.title).toBeUndefined();
-    for (const id of ["openInChrome", "compareWithMain", "duplicateAsDraft", "reload", "lockFromAgents", "remove"]) {
+    for (const id of ["openInChrome", "shareLink", "compareWithMain", "duplicateAsDraft", "fidelity", "reload", "lockFromAgents", "remove"]) {
       const it = items.find((i) => i.id === id)!;
       expect(it.disabled, id).toBe(true);
       expect(it.title, id).toBe(COMING_SOON);
