@@ -1,13 +1,13 @@
 // Types for @inspa/kit/fidelity (fidelity.js): the fidelity dial's levels and the frame layer (#447, FR-18).
 
 /** A level of the fidelity dial: Lo-fi (a wireframe), Mid (real type and layout in greyscale), Real (as it ships). */
-export type Fidelity = "lofi" | "mid" | "real";
+export type Fidelity = "lo-fi" | "mid" | "real";
 
 /** The levels, in the dial's order (left to right) and ⇧F's. */
-export declare const FIDELITIES: readonly ["lofi", "mid", "real"];
+export declare const FIDELITIES: readonly ["lo-fi", "mid", "real"];
 
 /** What the dial says for each level. */
-export declare const FIDELITY_LABELS: { readonly lofi: "Lo-fi"; readonly mid: "Mid"; readonly real: "Real" };
+export declare const FIDELITY_LABELS: { readonly "lo-fi": "Lo-fi"; readonly mid: "Mid"; readonly real: "Real" };
 
 /** The level a frame shows when nobody picked one. */
 export declare const DEFAULT_FIDELITY: "real";

@@ -30,7 +30,7 @@ const FIDELITY_JS = (() => {
 
 if (process.env.INSPA_E2E_VIDEO) test.use({ video: { mode: "on", size: { width: 1280, height: 720 } } });
 
-type Level = "lofi" | "mid" | "real";
+type Level = "lo-fi" | "mid" | "real";
 
 /** Draw the frame at `level` the way the overlay will: applyFidelity on the frame's own document. */
 async function draw(frame: Frame, level: Level): Promise<void> {
@@ -127,7 +127,7 @@ test.describe("Ledgerly's Invoices frame (#447)", () => {
     await page.locator(APP_FRAME).screenshot({ path: realShot });
 
     // Lo-fi: greys, system type, no shadows.
-    await draw(frame, "lofi");
+    await draw(frame, "lo-fi");
     const lofi = await look();
     expect(lofi.veil).toBe("grayscale(1)");
     expect(lofi.font).toMatch(/^system-ui\b/);
@@ -163,7 +163,7 @@ test.describe("Ledgerly's Invoices frame (#447)", () => {
 
     // The app's own dark theme goes grey too (the layer reads no colour of its own).
     await frame.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
-    await draw(frame, "lofi");
+    await draw(frame, "lo-fi");
     expect(await chroma(scratch, await pill.screenshot()), "Lo-fi on the app's dark theme: grey").toBeLessThanOrEqual(GREY);
     await page.locator(APP_FRAME).screenshot({ path: test.info().outputPath("invoices-lofi-dark.png") });
     await frame.evaluate(() => document.documentElement.removeAttribute("data-theme"));
@@ -204,7 +204,7 @@ test("Lo-fi draws boxes for images, same size and place; a canvas flattens to gr
   expect(await chroma(scratch, await img.screenshot())).toBeGreaterThan(200);
 
   const frame = page.mainFrame();
-  await draw(frame, "lofi");
+  await draw(frame, "lo-fi");
   expect(await img.boundingBox(), "the image keeps its box").toEqual(before.img);
   expect(await cv.boundingBox(), "the canvas keeps its box").toEqual(before.cv);
   expect(await chroma(scratch, await img.screenshot()), "the image is a grey box").toBeLessThanOrEqual(GREY);
@@ -234,15 +234,15 @@ const kitCss = ["tokens.css", "tokens-dark.css", "shell.css", "frames.css"]
   .join("\n");
 
 const DIAL = (size: "v-dial" | "v-seg", on: Level) =>
-  `<span class="${size}" role="radiogroup" aria-label="Fidelity" aria-keyshortcuts="Shift+F">${(["lofi", "mid", "real"] as const)
+  `<span class="${size}" role="radiogroup" aria-label="Fidelity" aria-keyshortcuts="Shift+F">${(["lo-fi", "mid", "real"] as const)
     .map(
       (l) =>
-        `<button type="button" role="radio" aria-checked="${l === on}" tabindex="${l === on ? 0 : -1}">${{ lofi: "Lo-fi", mid: "Mid", real: "Real" }[l]}</button>`,
+        `<button type="button" role="radio" aria-checked="${l === on}" tabindex="${l === on ? 0 : -1}">${{ "lo-fi": "Lo-fi", mid: "Mid", real: "Real" }[l]}</button>`,
     )
     .join("")}</span>`;
 
 const BOARD = `<div style="position:relative;padding:20px 24px;display:flex;flex-direction:column;gap:18px;background:var(--canvas);font-family:var(--sans)">
-  <div class="v-fh" style="position:relative"><b>Invoices</b><span class="m">/invoices</span><span class="v-chip">Data<span class="c">6</span></span><span class="v-chip">md · 1280</span>${DIAL("v-dial", "lofi")}</div>
+  <div class="v-fh" style="position:relative"><b>Invoices</b><span class="m">/invoices</span><span class="v-chip">Data<span class="c">6</span></span><span class="v-chip">md · 1280</span>${DIAL("v-dial", "lo-fi")}</div>
   <div class="v-fh" style="position:relative"><b>Customers</b><span class="m">/customers</span><span class="v-chip">Data<span class="c">2</span></span>${DIAL("v-dial", "mid")}</div>
   <div style="display:inline-flex;align-self:flex-start;padding:4px;border-radius:12px;background:var(--paper);box-shadow:var(--sh-2)">${DIAL("v-seg", "real")}</div>
 </div>`;

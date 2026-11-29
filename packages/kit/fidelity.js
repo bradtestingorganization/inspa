@@ -19,10 +19,10 @@
 //     <button type="button" role="radio" aria-checked="false" tabindex="-1">Real</button></span>
 
 /** The levels, in the dial's order (left to right) and ⇧F's. */
-export const FIDELITIES = /** @type {const} */ (["lofi", "mid", "real"]);
+export const FIDELITIES = /** @type {const} */ (["lo-fi", "mid", "real"]);
 
 /** What the dial says for each level. */
-export const FIDELITY_LABELS = /** @type {const} */ ({ lofi: "Lo-fi", mid: "Mid", real: "Real" });
+export const FIDELITY_LABELS = /** @type {const} */ ({ "lo-fi": "Lo-fi", mid: "Mid", real: "Real" });
 
 /** The level a frame shows when nobody picked one: the app as it ships. */
 export const DEFAULT_FIDELITY = "real";
@@ -55,8 +55,8 @@ export function nextFidelity(level) {
  * @param {string | null | undefined} [canvas]
  */
 export function fidelityOf(frame, canvas) {
-  if (isFidelity(frame)) return /** @type {"lofi" | "mid" | "real"} */ (frame);
-  if (isFidelity(canvas)) return /** @type {"lofi" | "mid" | "real"} */ (canvas);
+  if (isFidelity(frame)) return /** @type {"lo-fi" | "mid" | "real"} */ (frame);
+  if (isFidelity(canvas)) return /** @type {"lo-fi" | "mid" | "real"} */ (canvas);
   return DEFAULT_FIDELITY;
 }
 

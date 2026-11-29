@@ -31,7 +31,7 @@ const rule = (sel: string) => {
   return body;
 };
 
-const LOFI = '[data-inspa-fidelity="lofi"]';
+const LOFI = '[data-inspa-fidelity="lo-fi"]';
 const APP = ":not([data-inspa-overlay], [data-inspa-overlay] *)";
 
 afterEach(() => {
@@ -52,7 +52,7 @@ describe("@inspa/kit fidelity (#447, FR-18)", () => {
   });
 
   it("three levels in the dial's order, Lo-fi, Mid and Real; Real when nobody picked one", () => {
-    expect(FIDELITIES).toEqual(["lofi", "mid", "real"]);
+    expect(FIDELITIES).toEqual(["lo-fi", "mid", "real"]);
     expect(FIDELITIES.map((f) => FIDELITY_LABELS[f])).toEqual(["Lo-fi", "Mid", "Real"]);
     expect(DEFAULT_FIDELITY).toBe("real");
     expect(FIDELITIES.every(isFidelity)).toBe(true);
@@ -60,17 +60,20 @@ describe("@inspa/kit fidelity (#447, FR-18)", () => {
   });
 
   it("⇧F cycles Lo-fi → Mid → Real → Lo-fi; anything else counts as Real", () => {
-    expect(nextFidelity("lofi")).toBe("mid");
+    expect(nextFidelity("lo-fi")).toBe("mid");
     expect(nextFidelity("mid")).toBe("real");
-    expect(nextFidelity("real")).toBe("lofi");
-    expect(nextFidelity("sketch")).toBe("lofi");
+    expect(nextFidelity("real")).toBe("lo-fi");
+    expect(nextFidelity("sketch")).toBe("lo-fi");
     // Three presses come back to where they started.
     expect(nextFidelity(nextFidelity(nextFidelity("mid")))).toBe("mid");
   });
 
   it("per frame or for the whole canvas: a frame's own level wins, else the canvas's, else Real; unknowns are ignored", () => {
-    expect(fidelityOf("mid", "lofi")).toBe("mid");
-    expect(fidelityOf(undefined, "lofi")).toBe("lofi");
+    // Spelled as @inspa/protocol's explore.ts spells it (PR #471): "lo-fi", not "lofi".
+    expect(fidelityOf("lo-fi")).toBe("lo-fi");
+    expect(isFidelity("lofi")).toBe(false);
+    expect(fidelityOf("mid", "lo-fi")).toBe("mid");
+    expect(fidelityOf(undefined, "lo-fi")).toBe("lo-fi");
     expect(fidelityOf(null, "real")).toBe("real");
     expect(fidelityOf(undefined, undefined)).toBe("real");
     expect(fidelityOf("wireframe", "mid")).toBe("mid");
@@ -102,13 +105,13 @@ describe("@inspa/kit fidelity (#447, FR-18)", () => {
   });
 
   it("the dial's keys, as a radio group: arrows move and wrap, Home is Lo-fi, End is Real, other keys do nothing", () => {
-    expect(fidelityForKey("ArrowRight", "lofi")).toBe("mid");
+    expect(fidelityForKey("ArrowRight", "lo-fi")).toBe("mid");
     expect(fidelityForKey("ArrowDown", "mid")).toBe("real");
-    expect(fidelityForKey("ArrowRight", "real")).toBe("lofi");
-    expect(fidelityForKey("ArrowLeft", "lofi")).toBe("real");
-    expect(fidelityForKey("ArrowUp", "mid")).toBe("lofi");
-    expect(fidelityForKey("Home", "real")).toBe("lofi");
-    expect(fidelityForKey("End", "lofi")).toBe("real");
+    expect(fidelityForKey("ArrowRight", "real")).toBe("lo-fi");
+    expect(fidelityForKey("ArrowLeft", "lo-fi")).toBe("real");
+    expect(fidelityForKey("ArrowUp", "mid")).toBe("lo-fi");
+    expect(fidelityForKey("Home", "real")).toBe("lo-fi");
+    expect(fidelityForKey("End", "lo-fi")).toBe("real");
     expect(fidelityForKey("Enter", "mid")).toBeNull();
     expect(fidelityForKey("ArrowLeft", "nonsense")).toBe("mid"); // unknown counts as Real
   });
@@ -117,8 +120,8 @@ describe("@inspa/kit fidelity (#447, FR-18)", () => {
     document.head.innerHTML = '<style id="app">h1 { color: red }</style>';
     document.body.innerHTML = '<main><h1 class="title">Invoices</h1></main>';
     const before = document.documentElement.outerHTML;
-    expect(applyFidelity(document, "lofi", raw)).toBe("lofi");
-    expect(document.documentElement.getAttribute(FIDELITY_ATTRIBUTE)).toBe("lofi");
+    expect(applyFidelity(document, "lo-fi", raw)).toBe("lo-fi");
+    expect(document.documentElement.getAttribute(FIDELITY_ATTRIBUTE)).toBe("lo-fi");
     const layers = document.querySelectorAll("style[data-inspa-fidelity-layer]");
     expect(layers).toHaveLength(1);
     expect(layers[0]!.textContent).toBe(raw);
@@ -166,14 +169,14 @@ describe("@inspa/kit fidelity.css, the layer drawn inside the app (#447)", () =>
     expect(top.size).toBeGreaterThan(0);
     for (const sel of top.keys()) {
       for (const part of sel.split(/,(?![^(]*\))/)) {
-        expect(part.trim(), sel).toMatch(/^:root(?::is\(\[data-inspa-fidelity="lofi"\], \[data-inspa-fidelity="mid"\]\)|\[data-inspa-fidelity="lofi"\])/);
+        expect(part.trim(), sel).toMatch(/^:root(?::is\(\[data-inspa-fidelity="lo-fi"\], \[data-inspa-fidelity="mid"\]\)|\[data-inspa-fidelity="lo-fi"\])/);
       }
     }
     expect(css).not.toMatch(/data-inspa-fidelity="real"/);
   });
 
   it("greys at Lo-fi and Mid: one still, fixed veil under the overlay (z 2147483646 < 2147483647) that takes no clicks", () => {
-    const veil = rule(':root:is([data-inspa-fidelity="lofi"], [data-inspa-fidelity="mid"])::after');
+    const veil = rule(':root:is([data-inspa-fidelity="lo-fi"], [data-inspa-fidelity="mid"])::after');
     expect(decl(veil, "content")).toBe('""');
     expect(decl(veil, "position")).toBe("fixed");
     expect(decl(veil, "inset")).toBe("0");
@@ -190,7 +193,7 @@ describe("@inspa/kit fidelity.css, the layer drawn inside the app (#447)", () =>
 
   it("Mid keeps real type and layout: its only rule is the grey veil", () => {
     const mid = [...top.keys()].filter((s) => s.includes('"mid"'));
-    expect(mid).toEqual([':root:is([data-inspa-fidelity="lofi"], [data-inspa-fidelity="mid"])::after']);
+    expect(mid).toEqual([':root:is([data-inspa-fidelity="lo-fi"], [data-inspa-fidelity="mid"])::after']);
   });
 
   it("Lo-fi: system type on the app's elements (not their ::before and ::after, where icon fonts draw)", () => {
@@ -254,7 +257,7 @@ describe("@inspa/kit fidelity.css, the layer drawn inside the app (#447)", () =>
     const chip = overlay.querySelector("span")!;
     const lofiType = `:root${LOFI} body ${APP}`;
     const lofiImg = `:root${LOFI} body :is(img, video):not([data-inspa-overlay] *)`;
-    applyFidelity(document, "lofi", raw);
+    applyFidelity(document, "lo-fi", raw);
     expect(h1.matches(lofiType)).toBe(true);
     expect(img.matches(lofiImg)).toBe(true);
     for (const el of [overlay, overlay.firstElementChild!, chip]) {
