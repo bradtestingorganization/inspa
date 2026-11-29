@@ -60,6 +60,7 @@ export * from "./edit/props.js";
 export * from "./edit/rename-token.js";
 export * from "./edit/replace-image.js";
 export * from "./edit/replace-text.js";
+export * from "./edit/run-events.js";
 export * from "./edit/run.js";
 export * from "./edit/selection-colours.js";
 export * from "./edit/set-attr.js";

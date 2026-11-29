@@ -17,14 +17,12 @@
  * - `run.cost`: what it has cost so far (`usage`, the whole run's total up to now, not a delta) and, when the daemon
  *   keeps a daily total, today's spend against the cap. A cost the provider did not report stays absent, never 0.
  *
- * {@link applyRunEvent} folds the events into {@link RunCard}s, the session store's mirror of the runs, so the
- * daemon, the editor and Cloud read one stream the same way. {@link editRunEvents} turns today's edit stream
- * (`POST /api/edit`, core `EditEvent`) into run events, so the cards work with the one run inspa makes today, before
- * the run scheduler (#13) emits these itself.
+ * {@link RunCardSchema} is one run as its card shows it: the fold of its events. Only the shapes live here; how the
+ * events are made and folded is the engine's (`@inspa/core` `editRunEvents` and `applyRunEvent`).
  */
 
 import { z } from "zod";
-import { AgentUsageSchema, EditEventSchema, EditStreamLineSchema } from "./commands/agent-edit.js";
+import { AgentUsageSchema } from "./commands/agent-edit.js";
 import { RunAuthorSchema, RunIdRefSchema, RunStateSchema } from "./commands/run-follow-up.js";
 import { NeedsApprovalSchema } from "./commands/runs.js";
 
@@ -32,7 +30,7 @@ import { NeedsApprovalSchema } from "./commands/runs.js";
 export const MAX_RUN_PLAN_STEPS = 12;
 /** The most targets a run card keeps (a multi-selection edit takes 20 elements). */
 export const MAX_RUN_TARGETS = 20;
-/** How long a card's one-line texts may be; {@link editRunEvents} cuts longer ones with "…". */
+/** How long a card's one-line texts may be; the engine cuts longer ones with "…". */
 export const MAX_RUN_LINE = 200;
 
 /** One line of text for a card: not blank, no line break. */
@@ -44,7 +42,7 @@ const LineSchema = z
 /** The states a run can start in. */
 export const RunStartStateSchema = z.enum(["queued", "waiting", "running"]);
 
-/** States a run has ended in: only `run.cost` (its final usage) still changes its card. */
+/** States a run has ended in. */
 export const ENDED_RUN_STATES = ["landed", "failed", "stopped"] as const satisfies readonly z.infer<typeof RunStateSchema>[];
 
 /** The plan step a run is on: `n` of `of`, 1-based, with the step's own words when known. */
@@ -167,182 +165,3 @@ export const RunCardSchema = z.object({
   updatedAt: z.string(),
 });
 export type RunCard = z.infer<typeof RunCardSchema>;
-
-/** The run has ended: landed, failed or stopped. */
-export function isRunEnded(state: RunCard["state"]): boolean {
-  return (ENDED_RUN_STATES as readonly string[]).includes(state);
-}
-
-/** Copy `obj` without the keys whose value is undefined, so a card never carries `key: undefined`. */
-function defined<T extends Record<string, unknown>>(obj: T): T {
-  return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as T;
-}
-
-function applyToCard(card: RunCard, e: Exclude<RunEvent, { type: "run.created" }>): RunCard {
-  const ended = isRunEnded(card.state);
-  switch (e.type) {
-    case "run.cost":
-      return defined({ ...card, usage: e.usage, today: e.today ?? card.today, updatedAt: e.at });
-    case "run.progress":
-      if (ended) return card;
-      return defined({
-        ...card,
-        step: e.step ?? card.step,
-        parts: e.parts ?? card.parts,
-        file: e.file ?? card.file,
-        activity: e.activity ?? card.activity,
-        updatedAt: e.at,
-      });
-    case "run.state": {
-      if (ended) return card;
-      const endsNow = isRunEnded(e.state);
-      return defined({
-        ...card,
-        state: e.state,
-        headline: e.headline ?? card.headline,
-        // What it waits for only means something while it is queued.
-        waitingOn: e.state === "queued" ? (e.waitingOn ?? card.waitingOn) : undefined,
-        // Held for the designer while it waits; any other state ends the hold.
-        needsApproval: e.needsApproval ?? (e.state === "waiting" ? card.needsApproval : undefined),
-        // Nothing is going on in an ended run.
-        activity: endsNow ? undefined : card.activity,
-        message: e.message ?? card.message,
-        updatedAt: e.at,
-      });
-    }
-  }
-}
-
-/**
- * The cards after one event, in the order the runs were created. `run.created` adds a card (a repeated one is
- * ignored); any other event changes its run's card, and is ignored for a run with no card (created before the
- * editor connected) and, except `run.cost`, for a run that has ended. Returns `cards` itself when nothing changed.
- */
-export function applyRunEvent(cards: readonly RunCard[], e: RunEvent): readonly RunCard[] {
-  const i = cards.findIndex((c) => c.id === e.runId);
-  if (e.type === "run.created") {
-    if (i !== -1) return cards;
-    const card: RunCard = defined({
-      id: e.runId,
-      parentRunId: e.parentRunId,
-      prompt: e.prompt,
-      author: e.author,
-      state: e.state,
-      targets: e.targets,
-      plan: e.plan,
-      waitingOn: e.state === "queued" ? e.waitingOn : undefined,
-      createdAt: e.at,
-      updatedAt: e.at,
-    });
-    return [...cards, card];
-  }
-  const card = cards[i];
-  if (!card) return cards;
-  const next = applyToCard(card, e);
-  if (next === card) return cards;
-  return cards.map((c, j) => (j === i ? next : c));
-}
-
-// ── today's edit stream as run events ──
-
-type EditStreamItem = z.infer<typeof EditEventSchema> | z.infer<typeof EditStreamLineSchema>;
-
-/** The first line of `s`, trimmed and cut to {@link MAX_RUN_LINE} with "…"; undefined when blank. */
-function oneLine(s: string | undefined): string | undefined {
-  const line = s?.split(/\r?\n/).find((l) => l.trim() !== "")?.trim();
-  if (!line) return undefined;
-  return line.length > MAX_RUN_LINE ? `${line.slice(0, MAX_RUN_LINE - 1).trimEnd()}…` : line;
-}
-
-export interface EditRunOptions {
-  /** Who asked (the host's git `user.name`). */
-  person?: string;
-  /** The model the agent runs on, when known before the run reports it. */
-  model?: string;
-  /** The approved plan's steps (Plan first), when the edit carries one. */
-  plan?: readonly string[];
-  /** A follow-up's parent run. */
-  parentRunId?: string;
-}
-
-/**
- * Turns one edit's stream (`POST /api/edit` with `Accept: application/x-ndjson`, or core `runEdit`'s events) into run
- * events, one call per item, in order. `at` is when the item arrived (only `started` carries its own time).
- *
- * - `started` → `run.created`, running, with the selection's elements as targets and the approved plan.
- * - The agent's `status`, `tool` and `file-changed` output → `run.progress` with what it is doing (and the file).
- *   Its prose (`text`) is left to the inspector's terminal.
- * - `group` (a multi-file multi-selection, one call per file at the same time) → `run.progress` with the parts done
- *   and failed. Parts are not steps: today's stream says nothing of plan steps, so `step` stays where it started.
- * - `done` → `run.cost` when the agent reported usage, then `run.state`: `landed`, or `waiting` with `needsApproval`
- *   when ask first held it.
- * - `error` → `run.state` `stopped` (cancelled) or `failed`, with its message.
- */
-export function editRunEvents(options: EditRunOptions = {}): (item: EditStreamItem, at: string) => RunEvent[] {
-  const parentRunId = options.parentRunId;
-  const groups = new Map<number, "queued" | "running" | "done" | "failed">();
-  let groupsOf = 0;
-  const base = (runId: string, at: string) => (parentRunId ? { runId, at, parentRunId } : { runId, at });
-
-  return (item, at) => {
-    switch (item.type) {
-      case "started": {
-        const targets = [item.selection.src, ...(item.selection.also ?? []).map((a) => a.src)].slice(0, MAX_RUN_TARGETS);
-        const plan = options.plan?.map(oneLine).filter((s): s is string => s !== undefined).slice(0, MAX_RUN_PLAN_STEPS);
-        const author = defined({ person: options.person, agent: item.agent, model: options.model });
-        return [
-          defined({
-            type: "run.created" as const,
-            ...base(item.jobId, item.at),
-            prompt: item.prompt,
-            author,
-            state: "running" as const,
-            targets,
-            plan: plan?.length ? plan : undefined,
-          }),
-        ];
-      }
-      case "agent-output": {
-        const ev = item.event;
-        if (ev.type === "text") return [];
-        const activity = oneLine(ev.message);
-        const file = ev.type === "file-changed" ? ev.file : undefined;
-        if (!activity && !file) return [];
-        return [defined({ type: "run.progress" as const, ...base(item.jobId, at), activity, file })];
-      }
-      case "group": {
-        groups.set(item.index, item.state);
-        groupsOf = Math.max(groupsOf, item.of);
-        const states = [...groups.values()];
-        const parts = { of: groupsOf, done: states.filter((s) => s === "done").length, failed: states.filter((s) => s === "failed").length };
-        const file = item.state === "running" ? item.file : undefined;
-        return [defined({ type: "run.progress" as const, ...base(item.jobId, at), parts, file })];
-      }
-      case "done": {
-        const out: RunEvent[] = [];
-        if (item.usage) out.push({ type: "run.cost", ...base(item.jobId, at), usage: item.usage });
-        out.push(
-          defined({
-            type: "run.state" as const,
-            ...base(item.jobId, at),
-            state: item.needsApproval ? ("waiting" as const) : ("landed" as const),
-            needsApproval: item.needsApproval,
-            headline: oneLine(item.headline),
-          }),
-        );
-        return out;
-      }
-      case "error":
-        return [
-          defined({
-            type: "run.state" as const,
-            ...base(item.jobId, at),
-            state: item.reason === "cancelled" ? ("stopped" as const) : ("failed" as const),
-            message: item.message.slice(0, 1000),
-          }),
-        ];
-      default:
-        return [];
-    }
-  };
-}
