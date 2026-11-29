@@ -17,7 +17,7 @@
  * ×3 (the variants route), which fails as a card saying so rather than quietly sending one result.
  */
 import { SOLO, type ComposerCommands, type ComposerPrompt, type DocStore, type Mention, type RunsHost } from "@inspa/editor";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { AppRoute, InspaApi } from "../api.js";
 import { PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
 
@@ -131,14 +131,18 @@ export function useHostComposer(api: InspaApi, doc: DocStore, runs: RunsHost): C
     agent: string;
     signIn: { signedIn: boolean } | null;
   } | null>(null);
-  const [mentions, setMentions] = useState<readonly Mention[]>([]);
+  // Kept in a ref, read when the @ list opens: their arrival re-renders nothing (the editor's commands stay the same
+  // object, so nothing under them churns while the canvas loads).
+  const mentions = useRef<readonly Mention[]>([]);
   useEffect(() => {
     let live = true;
     api.getSetup?.().then(
       (s) => live && setSetup({ agent: s.agent, signIn: s.signIn }),
       () => undefined,
     );
-    void hostMentionables(api).then((m) => live && setMentions(m));
+    void hostMentionables(api).then((m) => {
+      if (live) mentions.current = m;
+    });
     return () => {
       live = false;
     };
@@ -150,8 +154,8 @@ export function useHostComposer(api: InspaApi, doc: DocStore, runs: RunsHost): C
     () => ({
       ...(prompt ? { prompt } : {}),
       ...(prompt && agent ? { connectedAgents: [agent] } : {}),
-      mentionables: () => mentions,
+      mentionables: () => mentions.current,
     }),
-    [prompt, agent, mentions],
+    [prompt, agent],
   );
 }
