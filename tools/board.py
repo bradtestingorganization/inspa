@@ -17,7 +17,9 @@ Label it `drain` to stop new claims: open PRs still land.
   python3 tools/board.py pr-list --lane engine
   python3 tools/board.py pr-wait 40                   # waits for every check run on the PR's head: GREEN, RED or PENDING
   python3 tools/board.py pr-approve 40                # QA: label qa-approved, merge when green
-  python3 tools/board.py pr-merge 40                  # merge if every check run is green (enqueue when main needs a merge queue)
+  python3 tools/board.py pr-merge 40                  # merge if every check run is green (enqueue when main needs a merge queue);
+                                                      # if main moved in a package the PR touches or depends on, update the
+                                                      # branch onto main and merge only once check is green again (#402)
   python3 tools/board.py pr-reject 40 "why"
   python3 tools/board.py release 12 "what's done, branch"
   python3 tools/board.py lock acquire --lane engine   # one orchestrator per lane
@@ -35,6 +37,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import pathlib
 import re
 import subprocess
 import sys
@@ -54,6 +57,10 @@ WAITING = {None, "missing", "queued", "in_progress", "pending", "requested", "wa
 PASSED = {"success", "skipped", "neutral"}  # a run that is not required passes when skipped or neutral too
 FAST = {"P3", "bug", "docs"}  # merge on green CI without a QA review
 LOCK_MINUTES = 75
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+MAX_UPDATES = 2  # pr-merge updates a branch onto main at most this many times per call before it gives up for now
+COMPARE_FILE_CAP = 300  # GitHub's compare reply lists at most this many files; a full list may be cut, so it overlaps
+LOCKFILES = {"package-lock.json", "pnpm-lock.yaml"}
 
 
 def agent_id() -> str:
@@ -342,14 +349,20 @@ def cmd_pr_list(a):
         print(summarize(p))
 
 
-def wait_checks(n: int, minutes: int) -> dict:
+def wait_head(n: int, minutes: int, sha: str | None = None) -> tuple[str, dict]:
+    """Wait until a head has a verdict (or the time is up); returns (that head's sha, its check runs). With `sha` it
+    judges that commit only, never whatever the PR's head is by then (#402: a branch just updated onto main)."""
     deadline = time.time() + minutes * 60
     while True:
-        pr = gh("GET", R(f"pulls/{n}"))
-        c = checks_of(pr["head"]["sha"])
+        head = sha or gh("GET", R(f"pulls/{n}"))["head"]["sha"]
+        c = checks_of(head)
         if verdict(c)[0] != "PENDING" or time.time() > deadline:
-            return c
+            return head, c
         time.sleep(30)
+
+
+def wait_checks(n: int, minutes: int) -> dict:
+    return wait_head(n, minutes)[1]
 
 
 def cmd_pr_wait(a):
@@ -373,13 +386,14 @@ def cmd_pr_merge(a):
         print(f"#{a.number} is {pr['state']}")
         return
     if pr.get("mergeable") is False:
-        reject(a.number, "The PR conflicts with main. Merge origin/main into the branch, keep both sides' intent, rerun the tests.")
+        reject(a.number, CONFLICT)
         print("CONFLICT")
         return
     if "qa-approved" not in labels_of(pr) and not labels_of(pr) & FAST:
         print("NEEDS_QA: P1/P2 PRs merge only after board.py pr-approve")
         return
-    c = wait_checks(a.number, getattr(a, "minutes", 30))
+    minutes = getattr(a, "minutes", 30)
+    sha, c = wait_head(a.number, minutes)
     state, bad = verdict(c)
     if state != "GREEN":
         print(f"{state}: {bad}")
@@ -396,16 +410,179 @@ def cmd_pr_merge(a):
             return
         print(f"QUEUE_UNAVAILABLE: {base} requires a merge queue, and neither GraphQL enqueuePullRequest nor the "
               "auto-merge route worked here; trying a direct merge (GitHub refuses it while the rule is on)")
-    print(f"path: direct merge on {base}")
+    # #402: with no queue, check ran on the branch alone. If main moved since the PR's base in a package the PR touches
+    # or depends on (or the other way round), run check again on main plus the PR before merging; otherwise merge as is.
+    updated = []
+    for rnd in range(MAX_UPDATES + 1):
+        behind, hits = overlap_with_base(a.number, sha, base)
+        if not hits:
+            break
+        why = (f"{base} moved {behind} commit{'s' * (behind != 1)} since this PR's base, "
+               f"overlapping it in {', '.join(sorted(hits))}")
+        if rnd == MAX_UPDATES:
+            print(f"STILL_BEHIND: {why}, after {MAX_UPDATES} updates in this call; run pr-merge again")
+            return
+        print(f"path: {why}; updating the branch onto {base} and re-running check")
+        sha = update_branch(a.number, sha)
+        if not sha:
+            return
+        sha, c = wait_head(a.number, minutes, sha=sha)
+        state, bad = verdict(c)
+        if state == "RED":
+            logs = failed_logs(sha, 40)[-20000:]  # a comment holds 65536 characters
+            reject(a.number, f"Updated onto {base} because {why}, and check re-ran on `{sha[:7]}`: RED "
+                             f"({', '.join(f'{k}={v}' for k, v in bad.items())}). The branch now has a merge commit "
+                             f"from {base}: pull it, fix what {base} plus this PR breaks, push.\n\n"
+                             f"```\n{logs or 'no failed job log found'}\n```")
+            print(f"RED after update: {bad}")
+            return
+        if state != "GREEN":
+            print(f"{state} after update: {bad}")
+            return
+        updated.append(why)
+    print(f"path: direct merge on {base}" + (f" (updated onto {base}, check re-run)" if updated else " (merged as is)"))
     try:
-        gh("PUT", R(f"pulls/{a.number}/merge"), {"merge_method": "squash"})
+        gh("PUT", R(f"pulls/{a.number}/merge"), {"merge_method": "squash", "sha": sha})
     except RuntimeError as e:
         print(f"MERGE_REFUSED: {e}")
         return
+    if updated:
+        comment(a.number, f"<!-- merge-path -->\nUpdated onto {base}, check re-run: {'; then '.join(updated)}. "
+                          f"check on `{sha[:7]}` ({base} plus this PR) was green, so it merged.")
+    else:
+        comment(a.number, f"<!-- merge-path -->\nMerged as is: {base} had no commit since this PR's base in a package "
+                          "this PR touches or depends on, so check was not re-run.")
     t = ticket_of_pr(pr)
     if t:
         comment(t, f"PR #{a.number} merged.")
     print(f"MERGED #{a.number}")
+
+
+CONFLICT = "The PR conflicts with main. Merge origin/main into the branch, keep both sides' intent, rerun the tests."
+
+
+def workspace_graph(root: pathlib.Path = ROOT) -> dict[str, set[str]]:
+    """{workspace dir: the workspace dirs that depend on it, transitively}, from the package.json files of `root`'s
+    workspaces: the turbo package graph (dependencies, devDependencies, peerDependencies, optionalDependencies). It is
+    read from this checkout, so a dependency added on main since then is missing until the checkout is fresh."""
+    try:
+        globs = json.loads((root / "package.json").read_text()).get("workspaces") or []
+    except (OSError, ValueError):
+        return {}
+    if isinstance(globs, dict):
+        globs = globs.get("packages") or []
+    names, deps = {}, {}
+    for g in globs:
+        for pj in sorted(root.glob(f"{g}/package.json")):
+            try:
+                meta = json.loads(pj.read_text())
+            except (OSError, ValueError):
+                continue
+            d = pj.parent.relative_to(root).as_posix()
+            names[meta.get("name") or d] = d
+            deps[d] = {k for f in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies")
+                       for k in (meta.get(f) or {})}
+    direct = {d: {o for o, ds in deps.items() if any(names.get(k) == d for k in ds)} for d in deps}
+    out = {}
+    for d in direct:
+        seen, todo = set(), list(direct[d])
+        while todo:
+            x = todo.pop()
+            if x not in seen:
+                seen.add(x)
+                todo += direct.get(x, ())
+        out[d] = seen - {d}
+    return out
+
+
+def unit_of(path: str, dirs) -> str | None:
+    """What a changed path belongs to, for the overlap rule (#402): a workspace dir; `tools` (its tests run in check);
+    an e2e spec file by itself; None for paths no check reads (docs/, .claude/, top-level *.md, LICENSE); else `root`
+    (lockfiles, root configs, scripts/, .github/, e2e helpers and fixtures, brand/, templates/...), which overlaps
+    with anything."""
+    if path.startswith(("docs/", ".claude/")) or ("/" not in path and (path.endswith(".md") or path == "LICENSE")):
+        return None
+    for d in dirs:
+        if path.startswith(d + "/"):
+            return d
+    m = re.match(r"(packages|apps|examples)/[^/]+/", path)
+    if m:  # a workspace the local graph does not know yet (added on main): itself, with no known dependents
+        return m.group(0).rstrip("/")
+    if path.startswith("tools/"):
+        return "tools"
+    if path.startswith("e2e/") and re.search(r"\.spec\.[cm]?[jt]sx?$", path):
+        return path
+    return "root"
+
+
+def overlap(pr_files, main_files, dependents: dict[str, set[str]]) -> set[str]:
+    """Where main's changes and the PR's meet: a unit both touch, or a unit one side touches that depends on a unit
+    the other side touched. Empty when check on the branch alone already covered main plus the PR. A lockfile change
+    that comes with a workspace's package.json change is that workspace's dependency change, not a root one."""
+    def units(paths):
+        us = {u for u in (unit_of(p, dependents) for p in paths if p not in LOCKFILES) if u}
+        if any(p in LOCKFILES for p in paths) and not any(p.endswith("/package.json") and unit_of(p, dependents) != "root"
+                                                          for p in paths):
+            us.add("root")
+        return us
+    pr_u, main_u = units(pr_files), units(main_files)
+    if not pr_u or not main_u:
+        return set()
+    if "root" in pr_u | main_u:
+        return {"root"}
+
+    def closure(us):
+        return us | {d for u in us for d in dependents.get(u, ())}
+    return (pr_u & closure(main_u)) | (main_u & closure(pr_u))
+
+
+def changed_paths(files) -> list[str]:
+    return [p for f in files for p in (f.get("filename"), f.get("previous_filename")) if p]
+
+
+def pr_paths(n: int) -> list[str]:
+    out = []
+    for page in range(1, 31):  # GitHub lists at most 3000 files
+        got = gh("GET", R(f"pulls/{n}/files?per_page=100&page={page}")) or []
+        out += changed_paths(got)
+        if len(got) < 100:
+            break
+    return out
+
+
+def overlap_with_base(n: int, sha: str, base: str) -> tuple[int, set[str]]:
+    """(commits on `base` that `sha` lacks, where they overlap the PR). Compare `sha...base` diffs `base` against its
+    merge base with the PR's head, so its files are exactly what `base` changed since the PR's base."""
+    cmp = gh("GET", R(f"compare/{sha}...{base}")) or {}
+    behind = cmp.get("ahead_by", 0)
+    if not behind:
+        return 0, set()
+    files = cmp.get("files") or []
+    if len(files) >= COMPARE_FILE_CAP:
+        return behind, {f"{len(files)}+ files (the compare list may be cut)"}
+    return behind, overlap(pr_paths(n), changed_paths(files), workspace_graph())
+
+
+def update_branch(n: int, sha: str) -> str | None:
+    """Merge the base into the PR's branch (REST update-branch) and wait for the new head: its sha, or None (said why)."""
+    try:
+        gh("PUT", R(f"pulls/{n}/update-branch"), {"expected_head_sha": sha})
+    except RuntimeError as e:
+        if "expected head sha" in str(e).lower():
+            print(f"HEAD_MOVED: #{n} got a new push while pr-merge ran; run pr-merge again")
+            return None
+        reject(n, CONFLICT)
+        print(f"CONFLICT on update-branch: {str(e)[:200]}")
+        return None
+    deadline = time.time() + 180
+    while True:
+        head = gh("GET", R(f"pulls/{n}"))["head"]["sha"]
+        if head != sha:
+            return head
+        if time.time() > deadline:
+            print(f"UPDATE_TIMEOUT: #{n}'s head is still {sha[:7]} 3 minutes after update-branch; run pr-merge again")
+            return None
+        time.sleep(5)
 
 
 def merge_queue_required(branch: str) -> bool:
@@ -553,21 +730,29 @@ def cmd_held(a):
             print(f"#{i['number']} {i['title']}")
 
 
+def job_log(job_id: int) -> str:
+    return subprocess.run(["gh", "api", R(f"actions/jobs/{job_id}/logs")], capture_output=True, text=True).stdout
+
+
+def failed_logs(sha: str, lines: int) -> str:
+    """Every workflow run on `sha`, and the last `lines` log lines of each failed job."""
+    runs = gh("GET", R(f"actions/runs?head_sha={sha}&per_page=20")).get("workflow_runs", [])
+    if not runs:
+        return f"no runs for {sha}"
+    out = []
+    for run in runs:
+        out.append(f"run {run['id']} {run['name']}: {run['status']} {run['conclusion']} {run['html_url']}")
+        for j in gh("GET", R(f"actions/runs/{run['id']}/jobs?per_page=50")).get("jobs", []):
+            if j["conclusion"] in ("failure", "timed_out", "cancelled"):
+                out.append(f"--- job {j['name']}: {j['conclusion']}")
+                out += [line for line in job_log(j["id"]).splitlines() if line.strip()][-lines:]
+    return "\n".join(out)
+
+
 def cmd_ci_log(a):
     """Failed job logs for a PR's head (a number) or for main ("main")."""
     sha = gh("GET", R("commits/main"))["sha"] if a.target == "main" else gh("GET", R(f"pulls/{a.target}"))["head"]["sha"]
-    runs = gh("GET", R(f"actions/runs?head_sha={sha}&per_page=20")).get("workflow_runs", [])
-    if not runs:
-        print("no runs for", sha)
-        return
-    for run in runs:
-        print(f"run {run['id']} {run['name']}: {run['status']} {run['conclusion']} {run['html_url']}")
-        for j in gh("GET", R(f"actions/runs/{run['id']}/jobs?per_page=50")).get("jobs", []):
-            if j["conclusion"] in ("failure", "timed_out", "cancelled"):
-                print(f"--- job {j['name']}: {j['conclusion']}")
-                r = subprocess.run(["gh", "api", R(f"actions/jobs/{j['id']}/logs")], capture_output=True, text=True)
-                lines = [l for l in r.stdout.splitlines() if l.strip()]
-                print("\n".join(lines[-a.lines:]))
+    print(failed_logs(sha, a.lines))
 
 
 def main():

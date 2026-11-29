@@ -18,7 +18,7 @@ GREEN = {k: "success" for k in board.REQUIRED_CHECKS}
 
 def fake_pr(n=40):
     return {"number": n, "state": "open", "mergeable": True, "node_id": "PR_kwDOtest", "body": "Ticket #128",
-            "base": {"ref": "main"}, "labels": [{"name": "qa-approved"}]}
+            "base": {"ref": "main"}, "head": {"sha": "abc123", "ref": "agent/40-x"}, "labels": [{"name": "qa-approved"}]}
 
 
 class PrMergeQueue(unittest.TestCase):
@@ -39,6 +39,8 @@ class PrMergeQueue(unittest.TestCase):
                 return {}
             if method == "PUT" and path.endswith("/pulls/40/merge"):
                 return {"merged": True}
+            if method == "GET" and "/compare/" in path:
+                return {"ahead_by": 0, "files": []}  # main has not moved since the PR's base
             raise AssertionError(f"unexpected gh {method} {path}")
 
         def graphql(query, **variables):
@@ -51,7 +53,7 @@ class PrMergeQueue(unittest.TestCase):
         out = io.StringIO()
         with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), \
                 mock.patch.object(board, "gh", gh), mock.patch.object(board, "graphql", graphql), \
-                mock.patch.object(board, "wait_checks", lambda n, m: dict(GREEN)), \
+                mock.patch.object(board, "wait_head", lambda n, m, sha=None: ("abc123", dict(GREEN))), \
                 mock.patch.object(board, "comment", lambda n, text: notes.append((n, text))), \
                 contextlib.redirect_stdout(out):
             board.cmd_pr_merge(argparse.Namespace(number=40, minutes=1))
@@ -63,7 +65,10 @@ class PrMergeQueue(unittest.TestCase):
         self.assertIn("MERGED #40", out)
         self.assertIn(("PUT", "repos/o/r/pulls/40/merge"), calls)
         self.assertNotIn("GRAPHQL", [c[0] for c in calls])
-        self.assertEqual(notes, [(128, "PR #40 merged.")])
+        self.assertEqual(len(notes), 2)
+        self.assertEqual(notes[0][0], 40)
+        self.assertIn("Merged as is", notes[0][1])
+        self.assertEqual(notes[1], (128, "PR #40 merged."))
 
     def test_no_rules_or_unreadable_rules_count_as_off(self):
         for rules in ([], None, RuntimeError("gh api GET rules: HTTP 500")):
@@ -133,11 +138,13 @@ class CheckVerdict(unittest.TestCase):
         gh = self.board_with(runs)
 
         def gh_or_merge(method, path, body=None, ok404=False):
-            if method == "PUT":
+            if method == "PUT" and path.endswith("/merge"):
                 merged.append(path)
                 return {"merged": True}
             if "/rules/branches/" in path:
                 return []
+            if "/compare/" in path:
+                return {"ahead_by": 0, "files": []}
             return gh(method, path, body, ok404)
         out = io.StringIO()
         with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), mock.patch.object(board, "gh", gh_or_merge), \
@@ -200,6 +207,204 @@ class CheckVerdict(unittest.TestCase):
         rerun = failed + [run(901, "e2e (4)", "queued")]
         self.assertEqual(self.pr_wait(rerun)[-1], "PENDING")
         self.assertEqual(self.pr_wait(failed + [run(901, "e2e (4)", "completed", "success")])[-1], "GREEN")
+
+
+# The workspace graph as it was on 29 Nov ({dir: transitive dependents}), so these tests don't move with the repo.
+GRAPH = {
+    "packages/protocol": {"packages/overlay", "packages/core", "packages/vite-plugin", "packages/ui", "packages/cli",
+                          "packages/next", "examples/ledgerly"},
+    "packages/overlay": {"packages/core", "packages/vite-plugin", "packages/ui", "packages/cli", "packages/next",
+                         "examples/ledgerly"},
+    "packages/core": {"packages/cli"},
+    "packages/kit": {"packages/editor", "packages/ui", "packages/cli"},
+    "packages/editor": {"packages/ui", "packages/cli"},
+    "packages/ui": {"packages/cli"},
+    "packages/vite-plugin": {"packages/ui", "packages/cli", "packages/next", "examples/ledgerly"},
+    "packages/next": set(), "packages/cli": set(), "packages/agents": {"packages/core", "packages/cli"},
+    "examples/ledgerly": set(),
+}
+# The real file lists: #350 moved the run schemas (merged 01:42), #340 still imported them from the old file.
+PR_350 = ["packages/core/src/agent/leases.ts", "packages/core/src/agent/scheduler.ts", "packages/core/src/index.ts",
+          "packages/core/src/session/session.ts", "packages/protocol/src/commands/run-follow-up.ts",
+          "packages/protocol/src/commands/runs.ts", "packages/protocol/src/run.test.ts", "packages/protocol/src/run.ts"]
+PR_340 = ["package-lock.json", "packages/core/package.json", "packages/core/src/edit/run-events.ts",
+          "packages/core/src/index.ts", "packages/protocol/src/commands/agent-edit.ts", "packages/protocol/src/index.ts",
+          "packages/protocol/src/run-events.ts", "pnpm-lock.yaml"]
+
+
+class OverlapRule(unittest.TestCase):
+    """#402: which commits on main since a PR's base mean its check has to run again on main plus the PR."""
+
+    def hits(self, pr, main):
+        return board.overlap(pr, main, GRAPH)
+
+    def test_the_350_340_pair_overlaps_with_and_without_the_lockfiles(self):
+        self.assertEqual(self.hits(PR_340, PR_350), {"packages/core", "packages/protocol"})
+        no_locks = [p for p in PR_340 if "lock" not in p]
+        self.assertEqual(self.hits(no_locks, PR_350), {"packages/core", "packages/protocol"})
+
+    def test_a_lockfile_counts_as_root_unless_a_workspace_package_json_came_with_it(self):
+        lock_only = ["package-lock.json", "pnpm-lock.yaml"]
+        self.assertEqual(self.hits(["packages/next/src/a.ts"], lock_only), {"root"})
+        with_dep = lock_only + ["packages/kit/package.json"]
+        self.assertEqual(self.hits(["packages/next/src/a.ts"], with_dep), set())
+        self.assertEqual(self.hits(["packages/ui/src/a.ts"], with_dep), {"packages/ui"})
+        # A root package.json change (a root devDependency) is still root.
+        self.assertEqual(self.hits(["packages/next/src/a.ts"], lock_only + ["package.json"]), {"root"})
+
+    def test_a_dependent_on_either_side_overlaps(self):
+        # main changed protocol; the PR changes ui, which depends on it (and the other way round).
+        self.assertEqual(self.hits(["packages/ui/src/App.tsx"], ["packages/protocol/src/run.ts"]), {"packages/ui"})
+        self.assertEqual(self.hits(["packages/protocol/src/run.ts"], ["packages/ui/src/App.tsx"]), {"packages/ui"})
+        self.assertEqual(self.hits(["packages/cli/src/a.ts"], ["packages/kit/src/b.ts"]), {"packages/cli"})
+
+    def test_unrelated_packages_do_not_overlap(self):
+        self.assertEqual(self.hits(["packages/kit/src/a.css"], ["packages/next/src/b.ts"]), set())
+        self.assertEqual(self.hits(["packages/core/src/a.ts"], ["packages/editor/src/b.ts"]), set())
+        # Two packages with a common dependent (ui) but no edge between them: check on each branch covered it.
+        self.assertEqual(self.hits(["packages/kit/src/a.ts"], ["packages/protocol/src/b.ts"]), set())
+
+    def test_root_files_overlap_anything_and_docs_nothing(self):
+        for root in ("package.json", "package-lock.json", "tsconfig.base.json", "scripts/lint-raw-hex.mjs",
+                     ".github/workflows/ci.yml", "e2e/helpers.ts", "e2e/fixtures/app.ts"):
+            self.assertEqual(self.hits(["packages/next/src/a.ts"], [root]), {"root"}, root)
+            self.assertEqual(self.hits([root], ["tools/board.py"]), {"root"}, root)
+        for doc in ("docs/architecture.md", "README.md", "LICENSE", ".claude/skills/qa/SKILL.md"):
+            self.assertEqual(self.hits(["packages/ui/src/a.ts", "package.json"], [doc]), set(), doc)
+            self.assertEqual(self.hits([doc], ["package.json"]), set(), doc)
+
+    def test_tools_and_e2e_specs_overlap_only_themselves(self):
+        self.assertEqual(self.hits(["tools/board.py"], ["tools/test_board.py"]), {"tools"})
+        self.assertEqual(self.hits(["tools/board.py"], ["packages/protocol/src/a.ts"]), set())
+        self.assertEqual(self.hits(["e2e/canvas.spec.ts"], ["e2e/canvas.spec.ts"]), {"e2e/canvas.spec.ts"})
+        self.assertEqual(self.hits(["e2e/canvas.spec.ts"], ["e2e/runs.spec.ts"]), set())
+
+    def test_a_workspace_the_graph_does_not_know_is_its_own_unit(self):
+        self.assertEqual(self.hits(["packages/daemon/src/a.ts"], ["packages/daemon/package.json"]), {"packages/daemon"})
+        self.assertEqual(self.hits(["packages/daemon/src/a.ts"], ["packages/kit/src/a.ts"]), set())
+
+    def test_renames_count_both_paths(self):
+        files = [{"filename": "packages/core/src/x.ts", "previous_filename": "packages/protocol/src/x.ts"}]
+        self.assertEqual(board.changed_paths(files), ["packages/core/src/x.ts", "packages/protocol/src/x.ts"])
+
+    def test_the_graph_comes_from_the_workspace_package_files(self):
+        g = board.workspace_graph()
+        self.assertIn("packages/core", g["packages/protocol"])  # core imports protocol, directly
+        self.assertIn("packages/cli", g["packages/protocol"])   # cli through core, transitively
+        self.assertEqual(g["packages/cli"], set())
+
+
+class PrMergeOverlap(unittest.TestCase):
+    """#402: pr-merge updates a PR that is behind main and overlaps it, and merges only on a green re-run."""
+
+    def run_merge(self, pr_files, main_files, behind=1, after_update="green", update_error=None, compare_files=None):
+        state = {"head": "abc123"}
+        calls, merged, notes = [], [], []
+        runs_by_sha = {"abc123": all_green_runs(),
+                       "def456": all_green_runs() if after_update == "green"
+                       else with_run(all_green_runs(), "check", "completed", "failure")}
+
+        def gh(method, path, body=None, ok404=False):
+            calls.append((method, path))
+            if method == "GET" and path.endswith("/pulls/40"):
+                return {**fake_pr(), "head": {"sha": state["head"], "ref": "agent/40-x"}}
+            if method == "GET" and "/rules/branches/" in path:
+                return []
+            m = re.search(r"/commits/(\w+)/check-runs", path)
+            if method == "GET" and m:
+                return {"check_runs": runs_by_sha[m.group(1)]}
+            if method == "GET" and "/compare/abc123...main" in path:
+                files = compare_files if compare_files is not None else [{"filename": f} for f in main_files]
+                return {"ahead_by": behind, "files": files}
+            if method == "GET" and "/compare/def456...main" in path:
+                return {"ahead_by": 0, "files": []}
+            if method == "GET" and "/pulls/40/files?" in path:
+                return [{"filename": f} for f in pr_files] if path.endswith("page=1") else []
+            if method == "PUT" and path.endswith("/pulls/40/update-branch"):
+                self.assertEqual(body, {"expected_head_sha": "abc123"})
+                if update_error:
+                    raise RuntimeError(update_error)
+                state["head"] = "def456"
+                return {"message": "Updating pull request branch."}
+            if method == "PUT" and path.endswith("/pulls/40/merge"):
+                merged.append(body)
+                return {"merged": True}
+            if method == "GET" and "actions/runs?head_sha=def456" in path:
+                return {"workflow_runs": [{"id": 7, "name": "ci", "status": "completed", "conclusion": "failure",
+                                           "html_url": "https://example.test/run/7"}]}
+            if method == "GET" and "actions/runs/7/jobs" in path:
+                return {"jobs": [{"id": 70, "name": "check", "conclusion": "failure"}]}
+            if method == "DELETE" or (method == "POST" and path.endswith("/labels")):
+                return None
+            if method == "GET" and path.endswith("/issues/40/comments?per_page=100"):
+                return []
+            raise AssertionError(f"unexpected gh {method} {path}")
+
+        log = "src/edit/run-events.ts(3,10): error TS2305: Module has no exported member 'RunRecordSchema'."
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), mock.patch.object(board, "gh", gh), \
+                mock.patch.object(board, "workspace_graph", lambda root=None: GRAPH), \
+                mock.patch.object(board, "job_log", lambda job_id: f"noise\n{log}\n"), \
+                mock.patch.object(board, "comment", lambda n, text: notes.append((n, text))), \
+                mock.patch.object(board.time, "sleep", lambda s: None), contextlib.redirect_stdout(out):
+            board.cmd_pr_merge(argparse.Namespace(number=40, minutes=0))
+        return out.getvalue(), calls, merged, notes
+
+    def test_replaying_350_then_340_updates_the_second_and_does_not_merge_it_on_red(self):
+        out, calls, merged, notes = self.run_merge(PR_340, PR_350, after_update="red")
+        self.assertIn(("PUT", "repos/o/r/pulls/40/update-branch"), calls)
+        self.assertIn(("GET", "repos/o/r/commits/def456/check-runs?per_page=100"), calls)
+        self.assertEqual(merged, [])
+        self.assertIn("RED after update: {'check': 'failure'}", out)
+        sent_back = [t for n, t in notes if n == 40 and "<!-- sent-back -->" in t]
+        self.assertEqual(len(sent_back), 1)
+        self.assertIn("check re-ran on `def456`: RED (check=failure)", sent_back[0])
+        self.assertIn("--- job check: failure", sent_back[0])
+        self.assertIn("error TS2305", sent_back[0])
+        self.assertTrue(any(n == 128 and "sent back" in t for n, t in notes))  # the ticket goes back to todo
+
+    def test_overlap_and_green_after_update_merges_the_updated_head_and_says_so(self):
+        no_locks = [p for p in PR_340 if "lock" not in p]
+        out, calls, merged, notes = self.run_merge(no_locks, PR_350, behind=2)
+        self.assertIn("main moved 2 commits since this PR's base, overlapping it in packages/core, packages/protocol", out)
+        self.assertIn("path: direct merge on main (updated onto main, check re-run)", out)
+        self.assertEqual(merged, [{"merge_method": "squash", "sha": "def456"}])
+        self.assertIn("MERGED #40", out)
+        self.assertIn("Updated onto main, check re-run", notes[0][1])
+        self.assertIn("`def456`", notes[0][1])
+        self.assertEqual(notes[1], (128, "PR #40 merged."))
+
+    def test_main_moved_elsewhere_merges_as_is_without_another_run(self):
+        out, calls, merged, notes = self.run_merge(["packages/kit/src/button.css"], ["packages/next/src/index.ts"], 5)
+        self.assertNotIn(("PUT", "repos/o/r/pulls/40/update-branch"), calls)
+        self.assertEqual(merged, [{"merge_method": "squash", "sha": "abc123"}])
+        self.assertIn("path: direct merge on main (merged as is)", out)
+        self.assertEqual(notes[0][0], 40)
+        self.assertIn("Merged as is", notes[0][1])
+
+    def test_main_not_moved_never_lists_the_pr_files(self):
+        out, calls, merged, _ = self.run_merge(PR_340, PR_350, behind=0)
+        self.assertEqual(merged, [{"merge_method": "squash", "sha": "abc123"}])
+        self.assertFalse(any("/pulls/40/files" in p for _, p in calls))
+
+    def test_a_cut_compare_list_counts_as_overlap(self):
+        files = [{"filename": f"docs/n{k}.md"} for k in range(board.COMPARE_FILE_CAP)]
+        out, calls, merged, _ = self.run_merge(["packages/kit/a.css"], [], compare_files=files)
+        self.assertIn(("PUT", "repos/o/r/pulls/40/update-branch"), calls)
+        self.assertEqual(merged, [{"merge_method": "squash", "sha": "def456"}])
+
+    def test_a_conflict_on_update_is_sent_back_and_not_merged(self):
+        out, calls, merged, notes = self.run_merge(PR_340, PR_350, update_error="gh api PUT: HTTP 422 merge conflict")
+        self.assertEqual(merged, [])
+        self.assertIn("CONFLICT on update-branch", out)
+        self.assertTrue(any(n == 40 and "conflicts with main" in t for n, t in notes))
+
+    def test_a_push_during_the_update_stops_without_sending_back(self):
+        out, calls, merged, notes = self.run_merge(
+            PR_340, PR_350, update_error="HTTP 422: expected head sha didn't match current head ref.")
+        self.assertEqual(merged, [])
+        self.assertIn("HEAD_MOVED", out)
+        self.assertEqual(notes, [])
 
 
 def issue(n, labels=("todo", "lane:platform"), body=""):
