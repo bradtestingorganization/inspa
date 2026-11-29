@@ -1,0 +1,45 @@
+/*
+ * inspa drag to reorder (#298): the look of @inspa/kit/reorder (reorder.js), from the master doc › Polish ›
+ * POL-Motion › "Drag to reorder": "Lifted item gets sh-2; neighbours make room. 180 ms, --ease-out."
+ *
+ * State, set by reorder.js:
+ *   [data-reorder]     the list createReorder() was given
+ *   [data-reordering]  the list while an item is lifted; --reorder-gap is then the lifted item's size plus the list's
+ *                      gap, the room the neighbours make, so the drop gap matches the item
+ *   [data-lifted]      the item under the pointer: sh-2, above its neighbours, cursor: grabbing, no transition (it
+ *                      follows the pointer through `transform` with no lag)
+ *
+ * --reorder-dur is POL-Motion's 180 ms. tokens.css has no 180 ms duration (80, 140, 220, 320, 600), so it is named
+ * here and not added there; reorder.js reads it, and falls back to 180 ms without this file. Neighbours move through
+ * the Web Animations API on transform only; nothing here transitions width, height, top or left. Colours and shadows
+ * come only from the inspa tokens (@inspa/kit/tokens.css): load them first. Reduced motion: neighbours jump.
+ */
+
+[data-reorder] {
+  --reorder-dur: 180ms;
+}
+
+[data-reorder] > * {
+  touch-action: pan-x pan-y;
+}
+
+[data-reordering] {
+  cursor: grabbing;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+[data-lifted] {
+  position: relative;
+  z-index: 1;
+  box-shadow: var(--sh-2);
+  cursor: grabbing;
+  transition: none;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-reorder] {
+    --reorder-dur: 0ms;
+  }
+}
