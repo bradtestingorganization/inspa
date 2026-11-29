@@ -48,7 +48,7 @@ describe("Layers panel states", () => {
     act(() => vi.advanceTimersByTime(5000));
     const err = within(panel()).getByTestId("layers-error");
     expect(err.getAttribute("role")).toBe("alert");
-    expect(err.textContent).toContain("inspa:get-tree");
+    expect(err.textContent).toContain("No answer from the page");
     act(() => fireEvent.click(within(err).getByRole("button", { name: "Try again" })));
     expect(within(panel()).getByTestId("layers-loading")).toBeTruthy();
   });

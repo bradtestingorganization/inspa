@@ -302,7 +302,7 @@ function FrameLayers({ frameId, src, title }: { frameId: string; src: string; ti
         <div className="v-list" id={`${uid}-tree`}>
           <div className="v-pstate v-pstate--err" role="alert" data-testid="layers-error">
             <b>This screen didn't send its layers</b>
-            <code>The frame didn't answer inspa:get-tree</code>
+            <code>No answer from the page in {TREE_TIMEOUT_MS / 1000} s</code>
             <button type="button" className="v-tb v-tb--fill" onClick={() => setAttempt((n) => n + 1)}>
               Try again
             </button>
