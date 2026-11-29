@@ -677,11 +677,66 @@ def workspace_graph(root: pathlib.Path = ROOT) -> dict[str, set[str]]:
     return out
 
 
-def unit_of(path: str, dirs) -> str | None:
-    """What a changed path belongs to, for the overlap rule (#402): a workspace dir; `tools` (its tests run in check);
-    an e2e spec file by itself; None for paths no check reads (docs/, .claude/, top-level *.md, LICENSE); else `root`
-    (lockfiles, root configs, scripts/, .github/, e2e helpers and fixtures, brand/, templates/...), which overlaps
-    with anything."""
+# e2e files whose output decides which specs check runs (ci.yml's affected-only plan, #322): a change to them
+# changes what check covers for every PR, so they stay `root`.
+E2E_ROOT = {"e2e/affected.mjs", "e2e/affected.json", "e2e/projects.mjs", "e2e/projects.d.mts"}
+# Tests named `compat-*.test.mjs` and `desktop-*.test.mjs` test scripts/compat/ and scripts/desktop/.
+SCRIPT_GROUPS = ("compat", "desktop")
+_ROOT_SCRIPTS: dict[pathlib.Path, frozenset[str]] = {}
+
+
+def root_scripts(root: pathlib.Path = ROOT) -> frozenset[str]:
+    """The scripts/ paths a package.json script runs (the root's, and a workspace's through ../../scripts/): the
+    postinstall, lint, typecheck and build steps check runs over the whole tree, so they stay `root` (#655). Read from
+    this checkout, like workspace_graph, and cached per checkout."""
+    if root in _ROOT_SCRIPTS:
+        return _ROOT_SCRIPTS[root]
+    out = set()
+    for pj in [root / "package.json"] + sorted(root.glob("*/*/package.json")):
+        try:
+            cmds = (json.loads(pj.read_text()).get("scripts") or {}).values()
+        except (OSError, ValueError, AttributeError):
+            continue
+        pat = r"(?<![\w./-])scripts/([\w./-]+)" if pj.parent == root else r"\.\./\.\./scripts/([\w./-]+)"
+        out |= {"scripts/" + m.rstrip("./") for c in cmds for m in re.findall(pat, str(c))}
+    _ROOT_SCRIPTS[root] = frozenset(out)
+    return _ROOT_SCRIPTS[root]
+
+
+def script_unit(path: str, roots: frozenset[str]) -> str:
+    """The unit of a path under scripts/ (#655). `root` for a script a package.json runs, and for everything in a
+    top-level scripts/ dir one of those lives in (kit-types/, compat/). Else `scripts/<stem>`: a test shares its
+    script's stem (lint-raw-hex.test.mjs is scripts/lint-raw-hex), `compat-*`/`desktop-*` files join scripts/compat and
+    scripts/desktop, and `<stem>-<more>` joins `<stem>` when that is a script too (edit-timings-ledger.mjs is
+    scripts/edit-timings). An allow-list (raw-hex.allow.json) is a unit by itself: it is lowered together with the
+    source file whose count fell, and that file's own unit carries the overlap; lint-raw-hex.mjs, which reads it, is
+    root anyway."""
+    if path in roots:
+        return "root"
+    rest = path[len("scripts/"):]
+    top = rest.split("/")[0]
+    if "/" in rest:
+        return "root" if any(r.startswith(f"scripts/{top}/") for r in roots) else f"scripts/{top}"
+    if top.endswith(".allow.json"):
+        return path
+    stem = top.split(".")[0]
+    for g in SCRIPT_GROUPS:
+        if stem.startswith(g + "-"):
+            return script_unit(f"scripts/{g}/", roots)
+    parts = stem.split("-")
+    for i in range(1, len(parts)):  # the shortest `<stem>` prefix that is a script of its own
+        head = "-".join(parts[:i])
+        if (ROOT / "scripts" / f"{head}.mjs").exists():
+            return f"scripts/{head}"
+    return f"scripts/{stem}"
+
+
+def unit_of(path: str, dirs, roots: frozenset[str] | None = None) -> str | None:
+    """What a changed path belongs to, for the overlap rule (#402, narrowed in #655): a workspace dir; `tools` (its
+    tests run in check); an e2e spec file by itself; `e2e` for the other e2e files (helpers, fixtures, their tests,
+    e2e/tsconfig.json), which overlap only e2e; a scripts/ unit (script_unit); None for paths no check reads (docs/,
+    .claude/, top-level *.md, LICENSE); else `root` (lockfiles, root configs and package.json, scripts a package.json
+    runs, e2e's affected-only planner, .github/, brand/, templates/...), which overlaps with anything."""
     if path.startswith(("docs/", ".claude/")) or ("/" not in path and (path.endswith(".md") or path == "LICENSE")):
         return None
     for d in dirs:
@@ -692,19 +747,24 @@ def unit_of(path: str, dirs) -> str | None:
         return m.group(0).rstrip("/")
     if path.startswith("tools/"):
         return "tools"
-    if path.startswith("e2e/") and re.search(r"\.spec\.[cm]?[jt]sx?$", path):
-        return path
+    if path.startswith("e2e/"):
+        if re.search(r"\.spec\.[cm]?[jt]sx?$", path):
+            return path
+        return "root" if path in E2E_ROOT else "e2e"
+    if path.startswith("scripts/"):
+        return script_unit(path, root_scripts() if roots is None else roots)
     return "root"
 
 
-def overlap(pr_files, main_files, dependents: dict[str, set[str]]) -> set[str]:
+def overlap(pr_files, main_files, dependents: dict[str, set[str]], roots: frozenset[str] | None = None) -> set[str]:
     """Where main's changes and the PR's meet: a unit both touch, or a unit one side touches that depends on a unit
     the other side touched. Empty when check on the branch alone already covered main plus the PR. A lockfile change
-    that comes with a workspace's package.json change is that workspace's dependency change, not a root one."""
+    that comes with a workspace's package.json change is that workspace's dependency change, not a root one. `e2e`
+    (the helpers) meets every e2e spec, and scripts/fixtures every scripts/ unit (#655)."""
     def units(paths):
-        us = {u for u in (unit_of(p, dependents) for p in paths if p not in LOCKFILES) if u}
-        if any(p in LOCKFILES for p in paths) and not any(p.endswith("/package.json") and unit_of(p, dependents) != "root"
-                                                          for p in paths):
+        us = {u for u in (unit_of(p, dependents, roots) for p in paths if p not in LOCKFILES) if u}
+        if any(p in LOCKFILES for p in paths) and not any(
+                p.endswith("/package.json") and unit_of(p, dependents, roots) != "root" for p in paths):
             us.add("root")
         return us
     pr_u, main_u = units(pr_files), units(main_files)
@@ -713,9 +773,14 @@ def overlap(pr_files, main_files, dependents: dict[str, set[str]]) -> set[str]:
     if "root" in pr_u | main_u:
         return {"root"}
 
-    def closure(us):
-        return us | {d for u in us for d in dependents.get(u, ())}
-    return (pr_u & closure(main_u)) | (main_u & closure(pr_u))
+    def closure(us, other):
+        out = us | {d for u in us for d in dependents.get(u, ())}
+        if "e2e" in us:
+            out |= {u for u in other if u.startswith("e2e/")}
+        if "scripts/fixtures" in us:
+            out |= {u for u in other if u.startswith("scripts/")}
+        return out
+    return (pr_u & closure(main_u, pr_u)) | (main_u & closure(pr_u, main_u))
 
 
 def changed_paths(files) -> list[str]:
