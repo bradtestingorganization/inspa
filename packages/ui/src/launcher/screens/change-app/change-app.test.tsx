@@ -60,9 +60,8 @@ describe("Change app (#1608)", () => {
 
   it("looks again after something is pressed on the home, so a project removed from the recents takes its line with it", async () => {
     const api = fakeApi([SHOP]);
-    // The line listens for presses in a passive effect that runs after the line is drawn. findByRole can see the
-    // line before React has run that effect (on a loaded runner, after waitFor's own setTimeout), and a click in
-    // that gap is missed. Rendering inside act waits for the list and flushes every effect of drawing it.
+    // Rendering inside act waits for the list and flushes every effect of drawing it. A press in the gap before
+    // those effects is no longer missed (#684, the next test); this one covers the ordinary press.
     await act(async () => {
       render(<Launcher screens={[screen]} steps={[]} api={api} navigate={vi.fn()} pickFolder={null} />);
     });
