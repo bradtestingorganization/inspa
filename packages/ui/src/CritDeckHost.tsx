@@ -8,7 +8,9 @@
  *   option's own dev server (an engine follow-up), so their tiles say so.
  * - download: the review page as a file.
  * - paste back: each comment becomes a designer note (`POST /api/session/notes`) on its screen's page, pinned to an
- *   element that page reported (`critNoteSrc`), so it shows on the canvas, in History › Notes and in the hand-off.
+ *   element that page reported (`critNoteSrc`), so it shows on the canvas, in the editor's Review tab and in the hand-off.
+ * - focus: what had it when `open` was called (the canvas; the screen's ⋯ when its menu item had focus) is noted before
+ *   the menu closes, and gets focus back when the sheet closes.
  */
 import { useCallback, useRef, useState } from "react";
 import type { BoardState } from "./App.js";
@@ -19,6 +21,7 @@ import { critNoteSrc, critOptionSets } from "./critDeckInputs.js";
 import { buildCritDeck, type CritDeck as Deck, type CritNoteBack, type CritShots } from "./critDeckModel.js";
 import { downloadBlob } from "./ExportImage.js";
 import { useScreenSrcsApi } from "./stores/screenSrcs.js";
+import { dialogOpener } from "./useDialogFocus.js";
 
 type CritApi = Pick<InspaApi, "listNotes" | "addNote" | "exportImage">;
 
@@ -41,10 +44,13 @@ export function useCritDeck({ api, doc, boards, fetchImpl = (u) => fetch(u) }: {
   live.current = { doc, boards };
   /** Each open is a new request: a slow notes load never opens an older deck over a newer one. */
   const asked = useRef(0);
+  /** The button that opened the sheet, noted before the menu it was picked from closes. */
+  const opener = useRef<HTMLElement | null>(null);
 
   const open = useCallback(
     async (ids: string[], title?: string) => {
       const n = ++asked.current;
+      opener.current = dialogOpener();
       // In the order asked (the canvas's order of the selection, or the flow's).
       const screens = ids.flatMap((id) => (live.current.doc?.screens ?? []).filter((s) => s.id === id));
       if (!screens.length) return;
@@ -112,6 +118,7 @@ export function useCritDeck({ api, doc, boards, fetchImpl = (u) => fetch(u) }: {
       onDownload={(html, filename) => downloadBlob(new Blob([html], { type: "text/html" }), filename)}
       onPasteBack={pasteBack}
       onClose={() => setDeck(null)}
+      returnFocus={opener.current}
     />
   ) : null;
 

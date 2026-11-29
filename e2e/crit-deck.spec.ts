@@ -82,6 +82,11 @@ test("frames plus options → crit deck → offline review page → comments bac
     await expect(sheet.getByTestId("crit-slides").locator("li")).toHaveCount(4);
     await expect(sheet.getByTestId("crit-slide-s1:options")).toContainText("original + 3 options");
     await expect(sheet.getByText("4 of 4 slides.")).toBeVisible();
+    // E12 SF-1: focus moves into the sheet and stays there; Tab never lands on the canvas behind it.
+    await expect(sheet.getByTestId("crit-title")).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(sheet.locator(":focus")).toHaveCount(1);
   });
 
   let file = "";
@@ -138,8 +143,12 @@ test("frames plus options → crit deck → offline review page → comments bac
       ["/dashboard", "Totals first."],
     ]);
     for (const n of stored.notes) expect(n.src).toMatch(/^[^\s:][^:]*:\d+(:\d+)?$/);
-    await sheet.getByRole("button", { name: "Close" }).click();
+    // Esc closes the sheet and nothing else (E12 SF-1): the three screens stay selected, and focus goes back where it
+    // came from (the canvas: a pointer click on a menu item leaves focus there; from the keyboard it is the menu's ⋯).
+    await page.keyboard.press("Escape");
     await expect(sheet).toHaveCount(0);
+    await expect(page.locator('[data-testid="canvas-screen"][data-selected]')).toHaveCount(3);
+    await expect(page.getByTestId("canvas-space")).toBeFocused();
   });
 
   await test.step("the notes are the session's designer notes: the Review tab lists both (the ticket's History › Notes)", async () => {
