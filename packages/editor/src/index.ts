@@ -109,6 +109,17 @@ export {
   type OpenExternalOptions,
   type OpenResult,
 } from "./frames/checkInChrome.js";
+export {
+  createFramesStore,
+  DEFAULT_VIEWPORTS,
+  FRAMES_EMPTY,
+  type AppViewports,
+  type FrameCommands,
+  type FrameFacts,
+  type FramesData,
+  type FramesProp,
+  type FramesStore,
+} from "./frames/facts.js";
 export { matchingComponent, matchingCount, matchingText, plainName, type MatchingCount } from "./layers/matchingCount.js";
 export { Composer, registerCommand, type ComposerCommand, type ComposerCommands, type ComposerPrompt, type PromptTarget } from "./composer/Composer.js";
 export { Field, type FieldProps } from "./inspector/Field.js";
