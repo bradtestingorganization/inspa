@@ -1,0 +1,596 @@
+/**
+ * Home (master doc › v2 screens › C02 Home): a Full sheet (SF-1) from the mark menu's Home (⌘⇧H). The islands stay
+ * above it. A left nav holds search (⌘P), Folders (create, rename, drop a design or draft on one to file it, and
+ * Unfiled), Projects (one per repo, with their designs) and Drafts (not linked to a repo); the body shows Recent
+ * (Cards or List, last opened first), Start something new and Add context.
+ *
+ * Folders only group things (Decisions, 29 Nov): they never hold context and never show a context count. Context
+ * belongs to a project (its inspa/context/) or a draft, and a project shows Context · N. Moving things between folders
+ * never changes code.
+ *
+ * Every change goes out as a command (stores.tsx): the folder calls mirror `/api/home/folders` from #595 one to one.
+ * No git words here (Terms).
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Sheet } from "../sheets/Sheet.js";
+import { useCommands, type ContextInput, type HomeFolderListing, type HomeInfo, type HomeItem, type StartKind } from "../stores.js";
+
+/** What Home shows of one design or draft. */
+interface Entry {
+  key: string;
+  item: HomeItem;
+  name: string;
+  kind: "Design" | "Draft";
+  source: string;
+  lastOpened?: string;
+  folder: string | null;
+}
+
+/** What the nav has picked: everything, a folder, Unfiled, a project or the drafts. */
+type Pick = { kind: "all" } | { kind: "folder"; id: string } | { kind: "unfiled" } | { kind: "project"; id: string } | { kind: "drafts" };
+
+const START: Array<{ kind: StartKind; title: string; detail: string }> = [
+  { kind: "blank", title: "Blank draft", detail: "An empty frame; drag components in, get on-system code" },
+  { kind: "prompt", title: "From a prompt", detail: "Your agent writes the first screens as drafts, not routes" },
+  { kind: "import", title: "Import an AI-built app", detail: "v0, Lovable, Bolt, Replit or Figma Make, into a real project" },
+  { kind: "open", title: "Open your app", detail: "Running on localhost, a folder, or a preview URL" },
+];
+
+const NOT_YET = "Not wired in this editor yet (#586)";
+
+export function itemKey(item: HomeItem): string {
+  return item.kind === "design" ? `design:${item.project}:${item.design}` : `draft:${item.project}:${item.draft}`;
+}
+
+/** Which folder holds each item, from the listing. */
+function folderOf(listing: HomeFolderListing): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const [folder, items] of Object.entries(listing.items)) for (const item of items) out.set(itemKey(item), folder);
+  return out;
+}
+
+/** Every design and draft Home knows, last opened first. Unfiled is whatever no folder holds. */
+export function homeEntries(info: HomeInfo): Entry[] {
+  const filed = folderOf(info);
+  const out: Entry[] = [];
+  for (const p of info.projects) {
+    for (const d of p.designs) {
+      const item: HomeItem = { kind: "design", project: p.id, design: d.id };
+      const key = itemKey(item);
+      out.push({
+        key,
+        item,
+        name: d.name,
+        kind: "Design",
+        source: d.detail ? `${p.name} · ${d.detail}` : p.name,
+        lastOpened: d.lastOpened,
+        folder: filed.get(key) ?? null,
+      });
+    }
+  }
+  for (const d of info.drafts) {
+    const item: HomeItem = { kind: "draft", project: d.project, draft: d.id };
+    const key = itemKey(item);
+    out.push({
+      key,
+      item,
+      name: d.name,
+      kind: "Draft",
+      source: d.detail ?? "Not linked to a project",
+      lastOpened: d.lastOpened,
+      folder: filed.get(key) ?? null,
+    });
+  }
+  return out.sort((a, b) => (b.lastOpened ?? "").localeCompare(a.lastOpened ?? ""));
+}
+
+/** "2 hours ago", "yesterday", "3 days ago", from an ISO time. */
+export function ago(iso: string | undefined, now = Date.now()): string {
+  if (!iso) return "";
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return "";
+  const min = Math.round((now - t) / 60_000);
+  if (min < 1) return "just now";
+  if (min < 60) return min === 1 ? "1 minute ago" : `${min} minutes ago`;
+  const h = Math.round(min / 60);
+  if (h < 24) return h === 1 ? "1 hour ago" : `${h} hours ago`;
+  const d = Math.round(h / 24);
+  if (d === 1) return "yesterday";
+  if (d < 7) return `${d} days ago`;
+  return d < 14 ? "last week" : `${Math.round(d / 7)} weeks ago`;
+}
+
+export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?: boolean }) {
+  const c = useCommands();
+  const [info, setInfo] = useState<HomeInfo | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [pick, setPick] = useState<Pick>({ kind: "all" });
+  const [query, setQuery] = useState("");
+  const [layout, setLayout] = useState<"cards" | "list">("cards");
+  const [naming, setNaming] = useState<{ id: string | null; name: string } | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const dragged = useRef<HomeItem | null>(null);
+  const search = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let live = true;
+    if (!c.loadHome) return;
+    c.loadHome().then(
+      (next) => live && setInfo(next),
+      (e: unknown) => live && setFailed(e instanceof Error ? e.message : "Home couldn't load"),
+    );
+    return () => {
+      live = false;
+    };
+  }, [c]);
+
+  useEffect(() => {
+    // ⌘P searches Home while it is open (the canvas's Go to a screen waits behind the sheet).
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.code === "KeyP") {
+        e.preventDefault();
+        e.stopPropagation();
+        search.current?.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, []);
+
+  /** A folder call answered with the listing: keep the projects and drafts, take its folders and items. */
+  const take = useCallback((listing: HomeFolderListing) => setInfo((s) => (s ? { ...s, folders: listing.folders, items: listing.items } : s)), []);
+
+  const entries = useMemo(() => (info ? homeEntries(info) : []), [info]);
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return entries.filter((e) => {
+      if (q && !`${e.name} ${e.source}`.toLowerCase().includes(q)) return false;
+      if (pick.kind === "folder") return e.folder === pick.id;
+      if (pick.kind === "unfiled") return e.folder === null;
+      if (pick.kind === "project") return e.item.kind === "design" && e.item.project === pick.id;
+      if (pick.kind === "drafts") return e.item.kind === "draft";
+      return true;
+    });
+  }, [entries, pick, query]);
+
+  const unfiled = entries.filter((e) => e.folder === null).length;
+  const project = pick.kind === "project" ? info?.projects.find((p) => p.id === pick.id) : info?.projects[0];
+  const folderName = (id: string | null) => (id ? (info?.folders.find((f) => f.id === id)?.name ?? "") : "Unfiled");
+
+  /** A folder call: its listing, or its refusal shown as it is (a plain sentence from the route). */
+  const folderCall = async (run: () => Promise<HomeFolderListing>): Promise<HomeFolderListing | null> => {
+    try {
+      const listing = await run();
+      setFailed(null);
+      take(listing);
+      return listing;
+    } catch (e) {
+      setFailed(e instanceof Error ? e.message : "That folder change couldn't be saved");
+      return null;
+    }
+  };
+
+  const saveName = async () => {
+    if (!naming) return;
+    const name = naming.name.trim();
+    setNaming(null);
+    if (!name) return;
+    const { renameFolder, createFolder } = c;
+    if (naming.id) {
+      const id = naming.id;
+      if (renameFolder) await folderCall(() => renameFolder(id, name));
+    } else if (createFolder) {
+      const before = new Set(info?.folders.map((f) => f.id));
+      const listing = await folderCall(() => createFolder(name));
+      const made = listing?.folders.find((f) => !before.has(f.id));
+      if (made) setPick({ kind: "folder", id: made.id });
+    }
+  };
+
+  const drop = async (folder: string | null) => {
+    setOver(null);
+    const item = dragged.current;
+    dragged.current = null;
+    const { fileItem } = c;
+    if (!item || !fileItem) return;
+    await folderCall(() => fileItem(item, folder));
+  };
+
+  const dropTarget = (id: string | null) => ({
+    "data-over": over === (id ?? "") ? "" : undefined,
+    onDragOver: (e: React.DragEvent) => {
+      if (!dragged.current || !c.fileItem) return;
+      e.preventDefault();
+      setOver(id ?? "");
+    },
+    onDragLeave: () => setOver((o) => (o === (id ?? "") ? null : o)),
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault();
+      void drop(id);
+    },
+  });
+
+  const heading =
+    pick.kind === "folder"
+      ? { t: folderName(pick.id), d: "Folder" }
+      : pick.kind === "unfiled"
+        ? { t: "Unfiled", d: "In no folder" }
+        : pick.kind === "project"
+          ? { t: project?.name ?? "", d: project?.detail ?? "Project" }
+          : pick.kind === "drafts"
+            ? { t: "Drafts", d: "Not linked to a project" }
+            : { t: "Recent", d: "Across all folders" };
+
+  return (
+    <Sheet size="full" title="Home" subtitle="Your projects, designs and drafts" onClose={onClose} closing={closing} testId="editor-home">
+      <div className="ed-home">
+        <nav className="ed-home-nav" aria-label="Home">
+          <label className="ed-home-search">
+            <input
+              ref={search}
+              type="search"
+              placeholder="Search designs, projects, context"
+              aria-label="Search Home"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              data-testid="editor-home-search"
+            />
+            <span className="ed-kbd">⌘P</span>
+          </label>
+          <button
+            type="button"
+            className="ed-home-row ed-press"
+            aria-current={pick.kind === "all" ? "page" : undefined}
+            onClick={() => setPick({ kind: "all" })}
+          >
+            <span className="ed-home-row-t">Recent</span>
+          </button>
+
+          <h3 className="ed-home-h">Folders</h3>
+          <div className="ed-home-list" data-testid="editor-home-folders">
+            {info?.folders.map((f) =>
+              naming?.id === f.id ? (
+                <NameField
+                  key={f.id}
+                  value={naming.name}
+                  onChange={(name) => setNaming({ id: f.id, name })}
+                  onDone={saveName}
+                  onCancel={() => setNaming(null)}
+                />
+              ) : (
+                <div key={f.id} className="ed-home-folder" {...dropTarget(f.id)} data-testid={`editor-home-folder-${f.id}`}>
+                  <button
+                    type="button"
+                    className="ed-home-row ed-press"
+                    aria-current={pick.kind === "folder" && pick.id === f.id ? "page" : undefined}
+                    onClick={() => setPick({ kind: "folder", id: f.id })}
+                    onDoubleClick={() => c.renameFolder && setNaming({ id: f.id, name: f.name })}
+                  >
+                    <span className="ed-home-row-t">{f.name}</span>
+                    <span className="ed-home-n ed-mono">{f.count}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="ed-home-ren ed-press"
+                    aria-label={`Rename ${f.name}`}
+                    aria-disabled={!c.renameFolder || undefined}
+                    title={c.renameFolder ? "Rename" : NOT_YET}
+                    onClick={() => c.renameFolder && setNaming({ id: f.id, name: f.name })}
+                    data-testid={`editor-home-rename-${f.id}`}
+                  >
+                    Rename
+                  </button>
+                </div>
+              ),
+            )}
+            <div className="ed-home-folder" {...dropTarget(null)} data-testid="editor-home-folder-unfiled">
+              <button
+                type="button"
+                className="ed-home-row ed-press"
+                aria-current={pick.kind === "unfiled" ? "page" : undefined}
+                onClick={() => setPick({ kind: "unfiled" })}
+              >
+                <span className="ed-home-row-t">Unfiled</span>
+                <span className="ed-home-n ed-mono">{unfiled}</span>
+              </button>
+            </div>
+            {naming && naming.id === null ? (
+              <NameField value={naming.name} onChange={(name) => setNaming({ id: null, name })} onDone={saveName} onCancel={() => setNaming(null)} />
+            ) : (
+              <button
+                type="button"
+                className="ed-home-row ed-home-new ed-press"
+                aria-disabled={!c.createFolder || undefined}
+                title={c.createFolder ? undefined : NOT_YET}
+                onClick={() => c.createFolder && setNaming({ id: null, name: "" })}
+                data-testid="editor-home-new-folder"
+              >
+                New folder
+              </button>
+            )}
+          </div>
+          <p className="ed-home-hint">Drag a design or draft onto a folder to file it.</p>
+
+          <h3 className="ed-home-h">
+            Projects <span className="ed-home-hd">one per repo</span>
+          </h3>
+          <div className="ed-home-list" data-testid="editor-home-projects">
+            {info?.projects.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className="ed-home-row ed-press"
+                aria-current={pick.kind === "project" && pick.id === p.id ? "page" : undefined}
+                onClick={() => setPick({ kind: "project", id: p.id })}
+                data-testid={`editor-home-project-${p.id}`}
+              >
+                <span className="ed-home-row-t">{p.name}</span>
+                <span className="ed-home-n">{p.designs.length === 1 ? "1 design" : `${p.designs.length} designs`}</span>
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="ed-home-row ed-press"
+            aria-current={pick.kind === "drafts" ? "page" : undefined}
+            onClick={() => setPick({ kind: "drafts" })}
+            data-testid="editor-home-drafts"
+          >
+            <span className="ed-home-row-t">Drafts</span>
+            <span className="ed-home-n">{info ? `${info.drafts.length} · not linked` : ""}</span>
+          </button>
+        </nav>
+
+        <div className="ed-home-body">
+          {!c.loadHome ? <p className="ed-home-empty">{NOT_YET}</p> : null}
+          {failed ? (
+            <p className="ed-home-empty" role="alert">
+              {failed}
+            </p>
+          ) : null}
+
+          <section className="ed-home-sec" aria-label={heading.t} data-testid="editor-home-recent">
+            <header className="ed-home-sec-h">
+              <div>
+                <h3>{heading.t}</h3>
+                <span className="ed-home-hd">{heading.d}</span>
+              </div>
+              {pick.kind === "project" && project ? (
+                <span className="ed-home-ctx" data-testid="editor-home-context-count">
+                  Context · {project.context}
+                </span>
+              ) : null}
+              <div className="ed-home-seg" role="radiogroup" aria-label="Layout">
+                {(["cards", "list"] as const).map((l) => (
+                  <button key={l} type="button" role="radio" aria-checked={layout === l} className="ed-press" onClick={() => setLayout(l)}>
+                    {l === "cards" ? "Cards" : "List"}
+                  </button>
+                ))}
+              </div>
+            </header>
+            {info && shown.length === 0 ? <p className="ed-home-empty">{query ? "Nothing matches" : "Nothing here yet"}</p> : null}
+            <div className={layout === "cards" ? "ed-home-cards" : "ed-home-rows"} data-testid="editor-home-items">
+              {shown.map((e) => (
+                <button
+                  key={e.key}
+                  type="button"
+                  draggable
+                  className={layout === "cards" ? "ed-home-card ed-press" : "ed-home-line ed-press"}
+                  onDragStart={(ev) => {
+                    dragged.current = e.item;
+                    ev.dataTransfer?.setData("text/plain", e.name);
+                  }}
+                  onDragEnd={() => {
+                    dragged.current = null;
+                    setOver(null);
+                  }}
+                  onClick={() => c.openItem?.(e.item)}
+                  data-testid={`editor-home-item-${e.key}`}
+                >
+                  <span className="ed-home-card-t">
+                    <b>{e.name}</b> <span className="ed-home-kind">{e.kind}</span>
+                  </span>
+                  <span className="ed-home-card-d">{e.source}</span>
+                  {layout === "list" ? <span className="ed-home-card-d">{folderName(e.folder)}</span> : null}
+                  <span className="ed-home-card-d">{ago(e.lastOpened)}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <section className="ed-home-sec" aria-label="Start something new">
+            <h3>Start something new</h3>
+            <div className="ed-home-start">
+              {START.map((s) => (
+                <button
+                  key={s.kind}
+                  type="button"
+                  className="ed-home-card ed-press"
+                  aria-disabled={!c.startNew || undefined}
+                  title={c.startNew ? undefined : NOT_YET}
+                  onClick={() => c.startNew?.(s.kind)}
+                  data-testid={`editor-home-start-${s.kind}`}
+                >
+                  <b>{s.title}</b>
+                  <span className="ed-home-card-d">{s.detail}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+
+          {project ? (
+            <AddContext
+              key={project.id}
+              projectName={project.name}
+              onAdd={
+                c.addContext
+                  ? async (input) => {
+                      const { count } = await c.addContext!(project.id, input);
+                      setInfo((s) => (s ? { ...s, projects: s.projects.map((p) => (p.id === project.id ? { ...p, context: count } : p)) } : s));
+                    }
+                  : undefined
+              }
+            />
+          ) : null}
+        </div>
+      </div>
+    </Sheet>
+  );
+}
+
+function NameField({ value, onChange, onDone, onCancel }: { value: string; onChange: (v: string) => void; onDone: () => void; onCancel: () => void }) {
+  return (
+    <input
+      className="ed-home-name"
+      aria-label="Folder name"
+      autoFocus
+      maxLength={80}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      onBlur={onDone}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          onDone();
+        } else if (e.key === "Escape") {
+          // Esc leaves the name, not the sheet (data-keeps-esc).
+          e.preventDefault();
+          onCancel();
+        }
+      }}
+      data-keeps-esc=""
+      data-testid="editor-home-folder-name"
+    />
+  );
+}
+
+type ContextMode = "file" | "link" | "transcript" | "doc";
+
+const MODES: Array<{ id: ContextMode; label: string }> = [
+  { id: "file", label: "Upload a file" },
+  { id: "link", label: "Paste a link" },
+  { id: "transcript", label: "Meeting transcript" },
+  { id: "doc", label: "Doc" },
+];
+
+/** A name for a pasted link: its host and path, as a file name. */
+export function linkName(url: string): string {
+  try {
+    const u = new URL(url);
+    return `${u.hostname}${u.pathname}`.replace(/[^a-zA-Z0-9.-]+/g, "-").replace(/-+$/, "") || "link";
+  } catch {
+    return "link";
+  }
+}
+
+function AddContext({ projectName, onAdd }: { projectName: string; onAdd?: (input: ContextInput) => Promise<void> }) {
+  const [mode, setMode] = useState<ContextMode | null>(null);
+  const [text, setText] = useState("");
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const send = async (input: ContextInput) => {
+    if (!onAdd) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onAdd(input);
+      setMode(null);
+      setText("");
+      setName("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "That couldn't be saved");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onFile = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const data = String(reader.result ?? "");
+      void send({ kind: "file", name: file.name, contentBase64: data.slice(data.indexOf(",") + 1) });
+    };
+    reader.readAsDataURL(file);
+  };
+
+  return (
+    <section
+      className="ed-home-sec ed-home-drop"
+      aria-label="Add context"
+      data-testid="editor-home-add-context"
+      onDragOver={(e) => {
+        if (onAdd && e.dataTransfer?.types.includes("Files")) e.preventDefault();
+      }}
+      onDrop={(e) => {
+        const file = e.dataTransfer?.files[0];
+        if (!file) return;
+        e.preventDefault();
+        onFile(file);
+      }}
+    >
+      <h3>Add context or drop files here</h3>
+      <span className="ed-home-hd">Saved to {projectName}. Every agent run on it can read it.</span>
+      <div className="ed-home-modes">
+        {MODES.map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            className="ed-home-chip ed-press"
+            aria-pressed={mode === m.id}
+            aria-disabled={!onAdd || undefined}
+            title={onAdd ? undefined : NOT_YET}
+            onClick={() => onAdd && setMode(mode === m.id ? null : m.id)}
+            data-testid={`editor-home-context-${m.id}`}
+          >
+            {m.label}
+          </button>
+        ))}
+      </div>
+      {mode === "file" ? (
+        <input type="file" aria-label="File to add" disabled={busy} onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
+      ) : mode === "link" ? (
+        <form
+          className="ed-home-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const url = text.trim();
+            if (url) void send({ kind: "link", name: linkName(url), url });
+          }}
+        >
+          <input
+            type="url"
+            aria-label="Link"
+            placeholder="https://"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            data-testid="editor-home-context-url"
+          />
+          <button type="submit" className="ed-home-chip ed-press" disabled={busy || !text.trim()} data-testid="editor-home-context-add">
+            Add
+          </button>
+        </form>
+      ) : mode ? (
+        <form
+          className="ed-home-form ed-home-form--doc"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (text.trim()) void send({ kind: mode, name: name.trim() || (mode === "doc" ? "doc" : "transcript"), content: text });
+          }}
+        >
+          <input aria-label="Name" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
+          <textarea aria-label={mode === "doc" ? "Doc" : "Meeting transcript"} rows={4} value={text} onChange={(e) => setText(e.target.value)} />
+          <button type="submit" className="ed-home-chip ed-press" disabled={busy || !text.trim()}>
+            Add
+          </button>
+        </form>
+      ) : null}
+      {error ? (
+        <p className="ed-home-err" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </section>
+  );
+}

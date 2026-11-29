@@ -21,6 +21,7 @@ import { readDepth } from "./depth.js";
 import { createDocStore, type DocStore } from "./doc.js";
 import { Inspector } from "./inspector/Inspector.js";
 import { InspectorProvider } from "./inspector/InspectorProvider.js";
+import { type OverlayCommands, OverlayCommandsContext } from "./overlay/commands.js";
 import { useEditorKeys } from "./keys.js";
 import { Rail } from "./panels/Rail.js";
 import { PeopleIsland } from "./PeopleIsland.js";
@@ -34,6 +35,7 @@ import type { ExtraSettingsSection } from "./settings/SettingsSheet.js";
 import { Sheets } from "./sheets/Sheets.js";
 import type { SnapshotSource } from "./snapshots.js";
 import { EditorContext, type EditorCommands } from "./stores.js";
+import { FramesProvider, type FramesProp } from "./frames/facts.js";
 import { createViewStore, type ViewStore } from "./view.js";
 
 export interface EditorProps {
@@ -46,6 +48,8 @@ export interface EditorProps {
   commands?: EditorCommands;
   /** The depth for a project with none remembered (SY-3: Simple for HTML/CSS and new projects, Pro for repos). */
   depth?: Depth;
+  /** The frame facts the host feeds and the frame commands it offers (#486); by default none. */
+  frames?: FramesProp;
   /** Where the frames' snapshot tiles come from (SH-3); by default none, so frames out of the live budget are blocks. */
   snapshots?: SnapshotSource;
   /** Sections the host adds to Settings after the editor's own (#278's Client). */
@@ -54,9 +58,12 @@ export interface EditorProps {
   breakpoints?: readonly number[];
   /** The runs the host feeds and the commands on them (E11 RN-1 to RN-3, #610); without it no pill or tray. */
   runs?: RunsHost;
+  /** The overlay's direct-edit commands and the host's locks (E06 OV-6 to OV-11); without it those edits are off. */
+  overlay?: OverlayCommands;
 }
 
 const NO_COMMANDS: EditorCommands = {};
+const NO_OVERLAY: OverlayCommands = {};
 
 export function Editor({
   session,
@@ -64,10 +71,12 @@ export function Editor({
   view: viewProp,
   commands = NO_COMMANDS,
   depth = "pro",
+  frames,
   snapshots,
   settingsSections,
   breakpoints,
   runs,
+  overlay,
 }: EditorProps) {
   const [ownView] = useState(() => viewProp ?? createViewStore({ depth, shipCode: readShipCode() }));
   const [ownDoc] = useState(() => docProp ?? createDocStore());
@@ -78,21 +87,25 @@ export function Editor({
   useDepthMemory(session, view, depth);
   return (
     <EditorContext.Provider value={value}>
-      <InspectorProvider>
-        <div className="ed" data-testid="editor" data-editor="2">
-          {/* The canvas, edge to edge under the islands: free frames joined by flow arrows. */}
-          <Canvas snapshots={snapshots} />
-          <ProjectIsland />
-          <PeopleIsland />
-          <Rail />
-          <Inspector breakpoints={breakpoints} />
-          <Composer />
-          <Popovers />
-          <Sheets settingsSections={settingsSections} />
-          <Surfaces />
-          {runs && <Runs host={runs} />}
-        </div>
-      </InspectorProvider>
+      <FramesProvider value={frames}>
+        <OverlayCommandsContext.Provider value={overlay ?? NO_OVERLAY}>
+          <InspectorProvider>
+            <div className="ed" data-testid="editor" data-editor="2">
+              {/* The canvas, edge to edge under the islands: free frames joined by flow arrows. */}
+              <Canvas snapshots={snapshots} />
+              <ProjectIsland />
+              <PeopleIsland />
+              <Rail />
+              <Inspector breakpoints={breakpoints} />
+              <Composer />
+              <Popovers />
+              <Sheets settingsSections={settingsSections} />
+              <Surfaces />
+              {runs && <Runs host={runs} />}
+            </div>
+          </InspectorProvider>
+        </OverlayCommandsContext.Provider>
+      </FramesProvider>
     </EditorContext.Provider>
   );
 }

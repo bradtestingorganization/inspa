@@ -141,7 +141,7 @@ describe("isStaticSite", () => {
       writeFileSync(path.join(app, "package.json"), '{"scripts":{"dev":"parcel index.html"}}\n');
       expect(isStaticSite(app)).toBe(false);
       await expect(publishSnapshot({ root: app, remote: "unused", title: "x", frames, publicAcknowledged: true, support })).rejects.toThrow(
-        /Vite and Next apps and HTML\/CSS projects for now/,
+        /Vite, Next and React Router apps and HTML\/CSS projects for now/,
       );
       writeFileSync(path.join(app, "package.json"), '{"scripts":{"build":"x"}}\n');
       expect(isStaticSite(app)).toBe(true);

@@ -1,0 +1,34 @@
+/**
+ * The frame commands (#486, master doc › E04 Frames): what a frame asks the host to do. The editor never writes the
+ * canvas document itself; it calls these. `move`, `resize` and `rename` are this slice's (FR-1, FR-2); the optional
+ * slots are filled by the other slice-2 frame tickets. A command the host leaves out shows its control with
+ * `aria-disabled` and the "Coming in the new editor" tooltip, as slice 1 does.
+ */
+import type { FrameTheme } from "./facts.js";
+
+/** The tooltip on a frame control whose command the host does not offer yet. */
+export const COMING_SOON = "Coming in the new editor";
+
+export interface FrameCommands {
+  /** FR-1: the frame's new top-left corner, in canvas px. */
+  move?: (id: string, x: number, y: number) => void;
+  /** FR-1: the frame's new viewport, in CSS px (the width snapped to a breakpoint, or free). */
+  resize?: (id: string, w: number, h: number) => void;
+  /** FR-2: the canvas label only; the route never changes. */
+  rename?: (id: string, name: string) => void;
+  /** FR-3: show this state in this frame. */
+  switchState?: (id: string, state: string) => void;
+  /** FR-10: pin the app's current state as a frame. */
+  pinState?: (id: string) => void;
+  /** FR-6 */
+  setTheme?: (id: string, theme: FrameTheme) => void;
+  /** FR-11 and FR-19 */
+  makeReal?: (id: string) => void;
+  reload?: (id: string) => void;
+  copyUrl?: (id: string) => void;
+  openInChrome?: (id: string) => void;
+  compareWithMain?: (id: string) => void;
+  duplicateAsDraft?: (id: string) => void;
+  lockFromAgents?: (id: string) => void;
+  remove?: (id: string) => void;
+}

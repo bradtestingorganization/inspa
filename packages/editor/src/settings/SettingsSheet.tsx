@@ -12,6 +12,10 @@ import { Sheet } from "../sheets/Sheet.js";
 import { useCommands, useView, useViewApi, type ConnectionsInfo } from "../stores.js";
 import type { SettingsSection } from "../view.js";
 import { writeShipCode } from "./shipCode.js";
+import { THEMES, readTheme, writeTheme, type Theme } from "./theme.js";
+import "@inspa/kit/tokens-neutral.css";
+import "@inspa/kit/tokens-dark.css";
+import "@inspa/kit/sheets.css";
 
 /** A section a host adds to Settings (after the editor's own). */
 export interface ExtraSettingsSection {
@@ -110,15 +114,59 @@ function General() {
   );
 }
 
+/**
+ * Appearance (E14 SY-4, Decisions › Themes, 29 Nov): two themes, Light (neutral) and Dark, or System. Warm is gone
+ * from the editor (#596), so there is no canvas tone choice. Each swatch draws its theme with the kit's own tokens.
+ */
 function Appearance() {
+  const [theme, setTheme] = useState<Theme>(() => readTheme());
+  const pick = (t: Theme) => {
+    setTheme(t);
+    writeTheme(t);
+  };
   return (
     <section className="ed-set-sec">
-      <h3 className="ed-set-h">Appearance</h3>
-      <div className="ed-set-row" aria-disabled="true" title={NOT_YET}>
-        <span className="ed-set-n">
-          <b>Canvas</b>
-          <span className="ed-set-d">Warm or Neutral, and the light and dark themes.</span>
-        </span>
+      <h3 className="ed-set-h">
+        Theme <span className="ed-set-hd">The editor's chrome. Your app keeps its own colours</span>
+      </h3>
+      <div
+        className="v-set-themes"
+        role="radiogroup"
+        aria-label="Theme"
+        data-testid="editor-settings-theme"
+        onKeyDown={(e) => {
+          const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+          if (!step) return;
+          e.preventDefault();
+          const i = THEMES.findIndex((t) => t.id === theme);
+          const next = THEMES[(i + step + THEMES.length) % THEMES.length]!.id;
+          pick(next);
+          (e.currentTarget.querySelector(`[data-theme-id="${next}"]`) as HTMLElement | null)?.focus();
+        }}
+      >
+        {THEMES.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="radio"
+            className="v-set-theme"
+            aria-checked={t.id === theme}
+            tabIndex={t.id === theme ? 0 : -1}
+            data-theme-id={t.id}
+            data-testid={`editor-settings-theme-${t.id}`}
+            onClick={() => pick(t.id)}
+          >
+            {t.id === "system" ? (
+              <span className="v-set-sw v-set-sw--sys" aria-hidden="true">
+                <span className="v-set-sw e-neutral" />
+                <span className="v-set-sw e-dark" />
+              </span>
+            ) : (
+              <span className={`v-set-sw ${t.id === "dark" ? "e-dark" : "e-neutral"}`} aria-hidden="true" />
+            )}
+            {t.label}
+          </button>
+        ))}
       </div>
     </section>
   );
@@ -305,7 +353,8 @@ function CostCap({
   save?: (p: { costCap: { agent: string; dollars: number } }) => Promise<void>;
 }) {
   const [value, setValue] = useState(cap !== undefined ? cap.toFixed(2) : "");
-  const [state, setState] = useState<"idle" | "saved" | "bad">("idle");
+  const [state, setState] = useState<"idle" | "saved" | "bad" | "failed">("idle");
+  const [reason, setReason] = useState("");
   const commit = () => {
     const dollars = Number(value);
     if (!save || value.trim() === "") return;
@@ -316,7 +365,10 @@ function CostCap({
     if (dollars === cap) return;
     save({ costCap: { agent, dollars } }).then(
       () => setState("saved"),
-      () => setState("bad"),
+      (e: unknown) => {
+        setReason(e instanceof Error && e.message ? e.message : "Couldn't save it");
+        setState("failed");
+      },
     );
   };
   const id = `ed-cap-${agent}`;
@@ -328,7 +380,9 @@ function CostCap({
         </label>
         <span className="ed-set-d">
           {spent !== undefined ? `$${spent.toFixed(2)} today` : "Per agent"}
-          {state === "saved" ? " · Saved" : state === "bad" ? " · Enter an amount in dollars" : ""}
+          <span role={state === "failed" ? "alert" : undefined} data-testid={`editor-conn-cap-state-${agent}`}>
+            {state === "saved" ? " · Saved" : state === "bad" ? " · Enter an amount in dollars" : state === "failed" ? ` · ${reason}` : ""}
+          </span>
         </span>
       </span>
       <span className="ed-set-cap">

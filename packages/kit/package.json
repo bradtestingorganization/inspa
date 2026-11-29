@@ -20,6 +20,7 @@
     "./tokens.css": "./tokens.css",
     "./fonts.css": "./fonts.css",
     "./frames.css": "./frames.css",
+    "./frame.css": "./frame.css",
     "./menu.css": "./menu.css",
     "./rail.css": "./rail.css",
     "./canvas.css": "./canvas.css",
@@ -55,7 +56,9 @@
       "types": "./wireframe.d.ts",
       "default": "./wireframe.js"
     },
-    "./people.css": "./people.css"
+    "./people.css": "./people.css",
+    "./handoff.css": "./handoff.css",
+    "./import.css": "./import.css"
   },
   "files": [
     "bar.css",
@@ -65,6 +68,7 @@
     "tokens.css",
     "fonts.css",
     "frames.css",
+    "frame.css",
     "menu.css",
     "rail.css",
     "canvas.css",
@@ -90,7 +94,9 @@
     "wireframe.css",
     "wireframe.js",
     "wireframe.d.ts",
-    "people.css"
+    "people.css",
+    "handoff.css",
+    "import.css"
   ],
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.0",

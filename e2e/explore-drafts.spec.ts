@@ -1,4 +1,4 @@
-// Playwright project `explore-drafts` (derived from this file, see e2e/projects.mjs): the drafts half of gate 6 (#656, FR-19, P0-12, OV-12, P1-9): on Ledgerly with the fake agent, "make this" on a boxes-and-arrows sketch keeps 1 lo-fi explore draft built from the library (x3 keeps three), nothing reaches the working tree or the design's history, a pick with a reason leaves the other two Rejected on refs/inspa/explore/<session>, and Make it real puts exactly the pick into inspa/drafts/<name>/ with its intent.md and 0 off-token values; Undo takes the files back out; starts `inspa` itself
+// Playwright project `explore-drafts` (derived from this file, see e2e/projects.mjs): the drafts half of gate 6 (#656, FR-19, P0-12, OV-12, P1-9): on Ledgerly with the fake agent, "make this" on a boxes-and-arrows sketch keeps 1 lo-fi explore draft built from the library (x3 keeps three), nothing reaches the working tree or the design's history, a pick with a reason leaves the other two Rejected on refs/inspa/explore/<session>, and Make it real puts exactly the pick into inspa/drafts/<name>/ with its intent.md and 0 off-token values; Undo takes the files back out and the explore draft back to the ref, Redo clears it again; starts `inspa` itself
 //
 // The canvas side (the Explore badge, "make this" in the sketch toolbar, Make it real in the frame menu) is the
 // editor's (#560, #586), so this spec sends the requests from the canvas page, as the canvas will.
@@ -167,10 +167,25 @@ test("gate 6, drafts half: make this, x3, pick with a reason, Make it real, Undo
     ]);
   });
 
-  await test.step("Undo takes the files back out of the project", async () => {
+  await test.step("Undo takes the files back out of the project and the explore draft back to the ref", async () => {
     const r = await send(page, "POST", "/api/session/undo", {});
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(existsSync(join(dir, "A.tsx"))).toBe(false);
+    const back = await send(page, "GET", "/api/explore-drafts");
+    expect(back.body.drafts!.map((d) => [d.id, Boolean(d.rejected)]).sort()).toEqual([
+      ["plans-a", true],
+      ["plans-b", false],
+      ["plans-c", true],
+      ["pricing", false],
+    ]);
+    const [ref] = git("for-each-ref", "--format=%(refname)", "refs/inspa/explore/").split("\n").filter(Boolean);
+    expect(git("ls-tree", "--name-only", ref!)).toContain("plans-b");
+    // Redo puts the pick back in the project and clears it from the ref again.
+    const again = await send(page, "POST", "/api/session/redo", {});
+    expect(again.status, JSON.stringify(again.body)).toBe(200);
+    expect(existsSync(join(dir, "A.tsx"))).toBe(true);
+    const cleared = await send(page, "GET", "/api/explore-drafts");
+    expect(cleared.body.drafts!.map((d) => d.id).sort()).toEqual(["plans-a", "plans-c", "pricing"]);
   });
 });
 

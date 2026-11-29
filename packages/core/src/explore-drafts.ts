@@ -51,6 +51,13 @@ export const EXPLORE_RECORD_FILE = "explore.json";
  * #594). `_` can't start a draft id, so it never meets an explore draft's folder, and listing skips it.
  */
 export const EXPLORE_PICKS_DIR = "_picks";
+/**
+ * The folder of the explore ref that notes each Make it real (`_made/<id>.json`: the draft, the step that holds it),
+ * so undoing that step puts the explore draft back on the ref ({@link reconcileMadeReal}). Skipped by listing.
+ */
+export const EXPLORE_MADE_DIR = "_made";
+/** The folder a starter draft (#499) keeps the inspa starter kit in: `kit/Button.tsx`, `kit/tokens.css` ... */
+export const EXPLORE_KIT_FOLDER = "kit";
 /** The fidelity a new explore draft starts at (PF-Explore: it "lands as a lo-fi explore draft"). */
 export const EXPLORE_DEFAULT_FIDELITY: Fidelity = "lo-fi";
 
@@ -657,7 +664,10 @@ export async function makeExploreDraftReal(s: Session, id: string, target: MakeI
     const take = target.take ?? "A";
     const takeFile = `${take}.tsx`;
     if (!TAKE_FILE.test(takeFile) || !files.has(takeFile)) throw new ExploreDraftError("not-found", `Explore draft "${id}" has no take ${take}`);
-    const others = [...files.keys()].filter((f) => !TAKE_FILE.test(f));
+    const ownStyle = (f: string) => f === `${take}.module.css` || f === `${take}.css`;
+    const kitFile = (f: string) => f.startsWith(`${EXPLORE_KIT_FOLDER}/`);
+    const otherTake = (f: string) => /^[A-Z]\.(?:tsx|module\.css|css)$/.test(f);
+    const others = [...files.keys()].filter((f) => !TAKE_FILE.test(f) && !ownStyle(f) && !kitFile(f) && !otherTake(f));
     if (others.length)
       throw new ExploreDraftError("bad-input", `Explore draft "${id}" has more than its takes (${others.join(", ")}); make it real as a draft instead`);
     const auto = promotionTarget(root, id);
@@ -665,7 +675,25 @@ export async function makeExploreDraftReal(s: Session, id: string, target: MakeI
     if (!validPromotionFile(page.file)) throw new ExploreDraftError("bad-input", `A page can't go at ${JSON.stringify(page.file)}`);
     if (!validPromotionRoute(page.route)) throw new ExploreDraftError("bad-input", `Not a route: ${JSON.stringify(page.route)}`);
     if (existsSync(path.join(root, page.file))) throw new ExploreDraftError("taken", `${page.file} already exists`);
-    const code = promotePrototypeSource(files.get(takeFile)!.toString("utf8"), `${DRAFTS_PATH}/${id}/${takeFile}`, page.file, new Map()).code;
+    // The take's stylesheet goes beside the page under the page's name. A starter draft's kit goes into the app's
+    // source once (P0-12, #656: `src/components/kit/`); a kit file the app already has is kept as it is.
+    const moved = new Map<string, string>();
+    for (const f of files.keys()) {
+      if (ownStyle(f)) {
+        const ext = f.endsWith(".module.css") ? ".module.css" : ".css";
+        const to = `${page.file.replace(/\.(?:tsx|jsx)$/, "")}${ext}`;
+        if (existsSync(path.join(root, to))) throw new ExploreDraftError("taken", `${to} already exists`);
+        moved.set(f, to);
+        writes.push({ file: to, data: files.get(f)! });
+      } else if (kitFile(f)) {
+        const to = `${starterKitHome(root)}/${f.slice(EXPLORE_KIT_FOLDER.length + 1)}`;
+        moved.set(f, to);
+        if (!existsSync(path.join(root, to))) writes.push({ file: to, data: files.get(f)! });
+      }
+    }
+    const from = `${DRAFTS_PATH}/${id}/${takeFile}`;
+    const own = repointOwnImports(files.get(takeFile)!.toString("utf8"), path.posix.dirname(from), moved);
+    const code = promotePrototypeSource(own, from, page.file, new Map()).code;
     writes.push({ file: page.file, data: code });
     made = { to: "route", page };
     summary = `Make it real: ${id} at ${page.route}`;
@@ -717,6 +745,8 @@ export async function makeExploreDraftReal(s: Session, id: string, target: MakeI
     } catch {
       cleared = false;
     }
+    // Without its note, Undo leaves the draft cleared: a note that can't be written never fails the step.
+    if (cleared) await noteMadeReal(root, s.id, { id, step: step.at, createdAt: record.createdAt }).catch(() => undefined);
     return { id, ...made, files: [...new Set(written)].sort(), step, cleared };
   } catch (e) {
     // Leave the project as it was: a new draft folder goes, a page file written here goes.
@@ -724,6 +754,116 @@ export async function makeExploreDraftReal(s: Session, id: string, target: MakeI
     else for (const f of written) rmSync(path.join(root, f), { force: true });
     throw e;
   }
+}
+
+/**
+ * Where Make it real `{ to: "route" }` puts a starter draft's kit (P0-12): `src/components/kit` when the app keeps
+ * its code in `src/`, else `components/kit`.
+ */
+export function starterKitHome(root: string): string {
+  return existsSync(path.join(root, "src")) ? `src/components/${EXPLORE_KIT_FOLDER}` : `components/${EXPLORE_KIT_FOLDER}`;
+}
+
+/**
+ * Re-point the imports of a draft's own files that move somewhere else (`moved`: draft-relative file -> root-relative
+ * file), written relative to the draft folder `fromDir` again so `promotePrototypeSource` carries them on to the page.
+ * An import without its extension (`./kit/Button`) follows the folder it is in.
+ */
+function repointOwnImports(code: string, fromDir: string, moved: ReadonlyMap<string, string>): string {
+  const folders = new Map<string, string>();
+  for (const [f, to] of moved) {
+    const dir = path.posix.dirname(f);
+    if (dir !== ".") folders.set(dir, path.posix.dirname(to));
+  }
+  const repoint = (spec: string): string => {
+    if (!spec.startsWith("./")) return spec;
+    const own = path.posix.normalize(spec.slice(2));
+    let to = moved.get(own);
+    if (!to) {
+      const dir = [...folders.keys()].find((d) => own.startsWith(`${d}/`));
+      if (dir) to = `${folders.get(dir)}/${own.slice(dir.length + 1)}`;
+    }
+    if (!to) return spec;
+    const rel = path.posix.relative(fromDir, to);
+    return rel.startsWith(".") ? rel : `./${rel}`;
+  };
+  return code
+    .replace(/(\b(?:from|import)\s*)(["'])([^"'\n]+)\2/g, (_m, pre: string, q: string, spec: string) => `${pre}${q}${repoint(spec)}${q}`)
+    .replace(/(\bimport\(\s*)(["'])([^"'\n]+)\2/g, (_m, pre: string, q: string, spec: string) => `${pre}${q}${repoint(spec)}${q}`);
+}
+
+// ---- undoing Make it real -------------------------------------------------
+
+/** One Make it real, noted on the explore ref at `_made/<id>.json`. */
+interface MadeNote {
+  id: string;
+  /** The session step that holds it: its `at`, which stays the same when other steps are dropped. */
+  step: string;
+  /** The explore draft's `createdAt`, so a later explore draft that took the same id is never touched. */
+  createdAt: string;
+}
+
+async function noteMadeReal(root: string, sessionId: string, note: MadeNote): Promise<void> {
+  const top = await topOf(root);
+  await commitChange(top, exploreRef(sessionId), `inspa explore: made ${note.id} real`, async (env) => {
+    await addBlob(top, env, `${EXPLORE_MADE_DIR}/${note.id}.json`, `${JSON.stringify(note, null, 2)}\n`);
+    return true;
+  });
+}
+
+export interface MadeRealReconciled {
+  /** Explore drafts put back on the ref because their Make it real step was undone (or dropped). */
+  restored: string[];
+  /** Explore drafts cleared again because that step was redone. */
+  cleared: string[];
+}
+
+/**
+ * Keep the explore ref in step with History (#656, FR-19): an explore draft whose Make it real step is no longer in
+ * the session's past (undone, or dropped) is put back on the ref with {@link restoreExploreDraft}, and cleared again
+ * when the step is redone. A step that is gone for good (dropped, or replaced by a new step after an undo) leaves the
+ * draft back on the ref, and its note goes. The explore routes call it before they answer, so the canvas never shows
+ * a draft both on the ref and in `inspa/drafts/`.
+ */
+export async function reconcileMadeReal(s: Session): Promise<MadeRealReconciled> {
+  const done: MadeRealReconciled = { restored: [], cleared: [] };
+  const ref = exploreRef(s.id);
+  const top = await gitOk(path.resolve(s.root), ["rev-parse", "--show-toplevel"]);
+  if (!top) return done;
+  const tip = await tipOf(top, ref);
+  if (!tip) return done;
+  const notes: MadeNote[] = [];
+  for (const e of await listTree(top, tip, EXPLORE_MADE_DIR)) {
+    try {
+      const n = JSON.parse((await blob(top, e.sha)).toString("utf8")) as MadeNote;
+      if (typeof n.id === "string" && isDraftName(n.id) && typeof n.step === "string") notes.push(n);
+    } catch {
+      /* a note that doesn't parse is skipped */
+    }
+  }
+  if (notes.length === 0) return done;
+  const present = new Map((await listExploreDrafts(s.root, s.id)).map((r) => [r.id, r]));
+  const gone: string[] = [];
+  for (const note of notes) {
+    const at = s.checkpoints.findIndex((c) => c.at === note.step);
+    const live = at > 0 && at <= s.cur;
+    const now = present.get(note.id);
+    if (!live && !now) {
+      if (await restoreExploreDraft(s.root, s.id, note.id)) done.restored.push(note.id);
+    } else if (live && now && now.createdAt === note.createdAt) {
+      if (await deleteExploreDraft(s.root, s.id, note.id)) done.cleared.push(note.id);
+    }
+    if (at < 0) gone.push(note.id);
+  }
+  if (gone.length)
+    await commitChange(top, ref, "inspa explore: forget made", async (env, t) => {
+      if (!t) return false;
+      const paths = (await listTree(top, t, EXPLORE_MADE_DIR)).map((e) => e.path).filter((p) => gone.some((id) => p === `${EXPLORE_MADE_DIR}/${id}.json`));
+      if (!paths.length) return false;
+      await git(top, ["update-index", "--force-remove", "-z", "--stdin"], { env, input: `${paths.join("\0")}\0` });
+      return true;
+    });
+  return done;
 }
 
 /** `lost to onboarding (B won): too busy; made real`: what a rejected option's take says once it is made real. */

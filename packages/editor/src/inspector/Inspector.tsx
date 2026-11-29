@@ -43,21 +43,11 @@ import { frameOf, inspected, isOpen, multiSummary, multiTitle, plainName, source
 import { AppliesTo } from "./AppliesTo.js";
 import { appliesOptions, appliesTarget, validAppliesTo, type AppliesFacts, type AppliesTo as AppliesChoice } from "./appliesToModel.js";
 import { DesignSections } from "./Design.js";
+import { PropsSection } from "./Props.js";
 import { clearShift, elementRect, flyTo, frameRect, glide, panelRect } from "./glide.js";
-import {
-  defaultScope,
-  isTailwind,
-  namedBreakpoints,
-  scopeText,
-  sizeAt,
-  sizeOptions,
-  themeOptions,
-  validScope,
-  type Scope,
-  type SizeAt,
-  type Theme,
-} from "./scope.js";
-import { chosenScope, INSPECTOR_MAX, INSPECTOR_MIN, useInspector, useInspectorApi } from "./store.js";
+import { scopeText, sizeOptions, themeOptions, type Scope, type SizeAt, type Theme } from "./scope.js";
+import { INSPECTOR_MAX, INSPECTOR_MIN, useInspector, useInspectorApi } from "./store.js";
+import { BreakpointsContext, useWriteScope } from "./writeScope.js";
 
 export interface InspectorProps {
   /** The widths the project's CSS declares (the host reads `/api/breakpoints`); none: Tailwind's default screens. */
@@ -72,11 +62,6 @@ const WIDTH_STEP = 8;
 /** The canvas under the chrome, to size camera moves. */
 function canvasOf(el: Element | null): HTMLElement | null {
   return el?.closest(".ed")?.querySelector<HTMLElement>(".ed-canvas") ?? null;
-}
-
-/** The frame's theme: light until the theme chip (FR-6, #489) puts one on the frame. */
-function themeOf(_frame: Frame | null): Theme {
-  return "light";
 }
 
 /** Where the selection is on screen, for the camera's ease (the first element of several). */
@@ -137,7 +122,9 @@ export function Inspector({ breakpoints }: InspectorProps) {
       {content === "empty" ? (
         <Empty />
       ) : content.kind === "none" ? null : (
-        <Body what={content} breakpoints={breakpoints} canvas={() => canvasOf(root.current)} />
+        <BreakpointsContext.Provider value={breakpoints}>
+          <Body what={content} canvas={() => canvasOf(root.current)} />
+        </BreakpointsContext.Provider>
       )}
     </section>
   );
@@ -246,29 +233,19 @@ function KindIcon({ kind }: { kind: "component" | "element" | "frame" }) {
   );
 }
 
-function Body({
-  what,
-  breakpoints,
-  canvas,
-}: {
-  what: Exclude<Inspected, { kind: "none" }>;
-  breakpoints: readonly number[] | undefined;
-  canvas: () => HTMLElement | null;
-}) {
+function Body({ what, canvas }: { what: Exclude<Inspected, { kind: "none" }>; canvas: () => HTMLElement | null }) {
   const simple = useView((s) => s.depth === "simple");
   if (what.kind === "frame") return <FrameContext frame={what.frame} simple={simple} />;
-  return <SelectionContext what={what} simple={simple} breakpoints={breakpoints} canvas={canvas} />;
+  return <SelectionContext what={what} simple={simple} canvas={canvas} />;
 }
 
 function SelectionContext({
   what,
   simple,
-  breakpoints,
   canvas,
 }: {
   what: Exclude<Inspected, { kind: "none" | "frame" }>;
   simple: boolean;
-  breakpoints: readonly number[] | undefined;
   canvas: () => HTMLElement | null;
 }) {
   const commands = useCommands();
@@ -300,7 +277,7 @@ function SelectionContext({
           <span className="n" data-testid="editor-inspector-name">
             {name}
           </span>
-          {!simple && frame && <ScopeChip frame={frame} breakpoints={breakpoints} />}
+          {!simple && frame && <ScopeChip frame={frame} />}
           <PinButton />
         </div>
         {multi ? (
@@ -367,16 +344,11 @@ function SourceLine({ src, frame, open }: { src: string; frame: Frame | null; op
 }
 
 /** IN-3: the scope chip and its menu. */
-function ScopeChip({ frame, breakpoints }: { frame: Frame; breakpoints: readonly number[] | undefined }) {
+function ScopeChip({ frame }: { frame: Frame }) {
   const store = useInspectorApi();
-  const styling = useSession((s) => s.facts.styling);
-  const chosen = useInspector((s) => chosenScope(s, frame.id));
   const [menu, setMenu] = useState(false);
   const chip = useRef<HTMLButtonElement>(null);
-  const tailwind = isTailwind(styling);
-  const size = useMemo(() => sizeAt(frame.w, namedBreakpoints(breakpoints)), [frame.w, breakpoints]);
-  const theme = themeOf(frame);
-  const scope = validScope(chosen ?? defaultScope(size), size, tailwind);
+  const { size, theme, scope, tailwind } = useWriteScope(frame);
   return (
     <>
       <button
@@ -532,6 +504,7 @@ function ComponentDesign({ el, frame, simple, canvas }: { el: ElementRef; frame:
   return (
     <>
       <AppliesTo options={appliesOptions(facts)} value={choice} onChange={(next) => setChosen({ src: el.src, choice: next })} />
+      <PropsSection el={el} {...(frame?.route ? { route: frame.route } : {})} />
       <DesignSections frame={frame} els={[el]} />
       <UsedOnSection el={el} edit={edit} simple={simple} canvas={canvas} />
     </>

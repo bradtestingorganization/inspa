@@ -2,7 +2,7 @@
 import type { Dispatch, SetStateAction } from "react";
 import type { EditRequest } from "../api.js";
 import type { DroppedAsset } from "../assets.js";
-import type { DrawnMark } from "../drawModel.js";
+import type { DrawnMark } from "@inspa/editor";
 import type { EditOutcome } from "../EditResult.js";
 import type { HistoryNote } from "../History.js";
 import type { PromptImage } from "../images.js";
@@ -39,4 +39,6 @@ export type RunEdit = (
   out?: { message?: string },
   marks?: DrawnMark[],
   plan?: ApprovedPlan,
+  /** The failure's reason (`stale-source`), and `onFail` to put back what the caller cleared. */
+  failure?: { reason?: string; onFail?: () => void },
 ) => Promise<boolean>;

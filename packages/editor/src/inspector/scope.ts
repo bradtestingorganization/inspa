@@ -84,17 +84,28 @@ export interface ScopeOption<T> {
 
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 
+/** Whether Tailwind knows `name` as a screen without a config (`md:`); a width named by its number ("900") isn't one. */
+const isScreen = (name: string) => TAILWIND_SCREENS.some((s) => s.name === name);
+
+/**
+ * The Tailwind variants for a breakpoint: `md` and `max-md` for a screen, the arbitrary `min-[900px]` and `max-[900px]`
+ * for a width Tailwind has no name for (a bare `900:` is no variant at all, so the class would do nothing). Tailwind's
+ * `max-[900px]` is below 900, as `max-md` is below md.
+ */
+const minVariant = (b: { name: string; width: number }) => (isScreen(b.name) ? b.name : `min-[${b.width}px]`);
+const maxVariant = (b: { name: string; width: number }) => (isScreen(b.name) ? `max-${b.name}` : `max-[${b.width}px]`);
+
 /**
  * The size rows of the menu, for the frame's size. Under every breakpoint "and up" is All sizes, so it is left out;
  * at the widest breakpoint "only" is "and up", so that is left out.
  */
 export function sizeOptions(size: SizeAt, tailwind = true): ScopeOption<SizeScope>[] {
   const out: ScopeOption<SizeScope>[] = [{ id: "all", label: "All sizes", prefix: "" }];
-  if (size.name !== BASE) out.push({ id: "up", label: `${size.name} and up`, prefix: tailwind ? `${size.name}:` : `min-width: ${size.width}px` });
+  if (size.name !== BASE) out.push({ id: "up", label: `${size.name} and up`, prefix: tailwind ? `${minVariant(size)}:` : `min-width: ${size.width}px` });
   if (size.next) {
     const base = size.name === BASE;
     const below = size.next.width - 1;
-    const prefix = tailwind ? `${base ? "" : `${size.name}:`}max-${size.next.name}:` : base ? `max-width: ${below}px` : `${size.width} to ${below}px`;
+    const prefix = tailwind ? `${base ? "" : `${minVariant(size)}:`}${maxVariant(size.next)}:` : base ? `max-width: ${below}px` : `${size.width} to ${below}px`;
     out.push({ id: "only", label: `${size.name} only`, prefix });
   }
   return out;

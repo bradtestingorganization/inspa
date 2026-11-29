@@ -29,6 +29,7 @@ import {
   withOffSystem,
   withPick,
   withPickedAt,
+  withPickedStep,
   withReference,
   withStatus,
   withTake,
@@ -148,6 +149,11 @@ export interface DraftPickReasons {
   votes?: readonly IntentVote[];
   /** When the pick was made (an ISO time), written as `picked-at:` (#657). Left out, the record keeps what it had. */
   at?: string;
+  /**
+   * The History step the pick makes, and the design (session id) it is in, written as `picked-step:` and
+   * `picked-session:` so the Decisions panel links to it (E15 › PN-10 "Each links to its step", #657).
+   */
+  step?: { n: number; session?: string };
 }
 
 /**
@@ -169,6 +175,7 @@ export function recordDraftPick(root: string, name: string, letter: string, reas
     // A vote for a letter the draft has no take for counts for nothing, so it is left out rather than failing the pick.
     for (const v of reasons.votes ?? []) if (next.takes.some((t) => t.letter === v.letter)) next = withVote(next, v);
     if (reasons.at) next = withPickedAt(next, reasons.at);
+    if (reasons.step) next = withPickedStep(next, reasons.step.n, reasons.step.session);
     return next;
   });
 }

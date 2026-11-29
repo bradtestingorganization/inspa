@@ -1,0 +1,107 @@
+// IN-3 (#547): the Design tab's writes go where the scope chip says, in a real Editor under jsdom. The frame is 900 px
+// wide (md between 768 and 1024): the default "md and up" writes under `md`, "md only" under `md:max-lg`, All sizes
+// the plain class, and "Light and dark" the plain class and its `dark:` twin.
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { createDocStore, createSessionStore, createViewStore, Editor, NO_SNAPSHOTS, type DesignWrite, type EditorCommands, type Frame } from "@inspa/editor";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const ORIGIN = "http://localhost:5173";
+const INV: Frame = { id: "inv", name: "Invoices", route: "/invoices", x: 100, y: 50, w: 900, h: 400, src: `${ORIGIN}/invoices` };
+const BOXES = [{ src: "src/components/StatusPill.tsx:3:10", tag: "span", component: "StatusPill", x: 300, y: 40, width: 60, height: 20 }];
+
+beforeEach(() => {
+  vi.stubGlobal("CSS", undefined);
+  vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(1440);
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(900);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+const send = (win: Window, data: unknown) => window.dispatchEvent(new MessageEvent("message", { data, origin: ORIGIN, source: win }));
+
+async function mount(styling: string | null) {
+  const writes: DesignWrite[] = [];
+  const commands: EditorCommands = {
+    writeStyle: async (req) => {
+      writes.push(req);
+      return true;
+    },
+  };
+  const view = createViewStore({ reducedMotion: true, placed: true, camera: { x: 0, y: 0, zoom: 1 } });
+  const doc = createDocStore({ frames: [INV], loaded: true });
+  const session = createSessionStore({ app: { state: "running", url: ORIGIN } });
+  session.getState().mirror({ facts: { ...session.getState().facts, styling } });
+  render(<Editor session={session} doc={doc} view={view} commands={commands} snapshots={NO_SNAPSHOTS} breakpoints={[768, 1024]} />);
+  const win = document.querySelector<HTMLIFrameElement>(`[data-frame="inv"] iframe`)!.contentWindow!;
+  // The frame answers the editor's asks: its boxes, and the selected element's computed styles.
+  vi.spyOn(win, "postMessage").mockImplementation((msg: unknown) => {
+    const m = msg as { type: string; requestId: string };
+    if (m.type === "inspa:get-boxes")
+      queueMicrotask(() =>
+        send(win, { type: "inspa:boxes", version: 1, requestId: m.requestId, scrollX: 0, scrollY: 0, width: 900, height: 400, boxes: BOXES }),
+      );
+    if (m.type === "inspa:inspect")
+      queueMicrotask(() => send(win, { type: "inspa:styles", version: 1, requestId: m.requestId, found: true, styles: { padding: "4px 12px" } }));
+  });
+  await act(async () => send(win, { type: "inspa:ready", version: 1, url: "x" }));
+  await act(async () => new Promise((r) => setTimeout(r, 0)));
+  const body = document.querySelector(`[data-frame="inv"] .ed-frame`)!;
+  act(() => void body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: INV.x + 310, clientY: INV.y + 48 })));
+  return writes;
+}
+
+/** ↑ then ↵ on Padding X: one write. */
+async function stepPaddingX() {
+  const input = await screen.findByRole("textbox", { name: "Padding X" });
+  act(() => input.focus());
+  fireEvent.keyDown(input, { key: "ArrowUp" });
+  await act(async () => {
+    fireEvent.keyDown(input, { key: "Enter" });
+    await new Promise((r) => setTimeout(r, 0));
+  });
+}
+
+function pick(row: string) {
+  fireEvent.click(screen.getByTestId("editor-inspector-scope"));
+  fireEvent.click(screen.getByTestId(row));
+}
+
+describe("Design writes follow the scope chip (IN-3)", () => {
+  it("the default, md and up, writes under md", async () => {
+    const writes = await mount("Tailwind v4");
+    expect(screen.getByTestId("editor-inspector-scope").textContent).toBe("md · light");
+    await stepPaddingX();
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({ src: "src/components/StatusPill.tsx:3:10", route: "/invoices", states: ["md"] });
+    expect(writes[0]!.changes[0]).toMatchObject({ prop: "padding", from: "4px 12px" });
+  });
+
+  it("md only writes under md:max-lg", async () => {
+    const writes = await mount("Tailwind v4");
+    pick("editor-scope-size-only");
+    expect(screen.getByTestId("editor-inspector-scope").textContent).toBe("md only · light");
+    await stepPaddingX();
+    expect(writes.map((w) => w.states)).toEqual([["md:max-lg"]]);
+  });
+
+  it("All sizes writes the plain class: no states", async () => {
+    const writes = await mount("Tailwind v4");
+    pick("editor-scope-size-all");
+    await stepPaddingX();
+    expect(writes).toHaveLength(1);
+    expect(writes[0]!.states).toBeUndefined();
+  });
+
+  it("Light and dark writes the class and its dark: twin", async () => {
+    const writes = await mount("Tailwind v4");
+    pick("editor-scope-size-all");
+    pick("editor-scope-theme-both");
+    expect(screen.getByTestId("editor-inspector-scope").textContent).toBe("all sizes · light + dark");
+    await stepPaddingX();
+    expect(writes.map((w) => w.states)).toEqual([["", "dark"]]);
+  });
+});

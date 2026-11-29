@@ -39,6 +39,8 @@ import type { ViewStore } from "./view.js";
 import { boxesInMarquee, gridSpacing, stepCamera, toCanvas, zoomCameraTo } from "./camera.js";
 import { createCameraMotion, listenPinch, useCameraMemory, type CameraMotion } from "./canvasCamera.js";
 import { isTextField } from "./keys.js";
+import { DraftEmpty, FrameEdges } from "./frames/FrameEdges.js";
+import { FrameHeader } from "./frames/FrameHeader.js";
 
 /** A press that moves less than this is a click (select), not a pan or a marquee. */
 const CLICK_SLOP = 4;
@@ -165,17 +167,10 @@ const FrameView = memo(function FrameView({ frame: f }: { frame: Frame }) {
       data-testid="editor-frame"
       style={{ left: f.x, top: f.y, width: f.w, height: f.h, ["--ed-w" as string]: f.w }}
     >
-      <div className="ed-fh" data-testid="editor-frame-header">
-        <b>{f.name}</b>
-        {f.draft ? (
-          <span className="ed-badge ed-badge--draft" data-testid="editor-frame-draft">
-            Draft
-          </span>
-        ) : (
-          <span className="m">{f.route}</span>
-        )}
-      </div>
+      <FrameHeader frame={f} />
       <FrameBody frame={f} />
+      {f.draft && <DraftEmpty />}
+      <FrameEdges frame={f} />
     </div>
   );
 });

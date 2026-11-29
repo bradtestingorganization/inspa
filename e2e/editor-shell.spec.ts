@@ -83,7 +83,7 @@ test("?editor=2: the canvas is the whole window and the two islands sit 12 px fr
   // As drawn in E07 (SH-7, SH-13): both islands are 40 px, a 4 px inset round 32 px buttons.
   expect(p.height).toBe(40);
   expect(q.height).toBe(40);
-  await expect(page.getByTestId("editor-handoff")).toHaveText("Hand off");
+  await expect(page.getByTestId("editor-handoff")).toHaveText("Send to dev");
 });
 
 test("the step counter opens History under the project island; Escape closes it and gives focus back", async ({ page }) => {

@@ -3,6 +3,7 @@
  * whatever opened it at once (Esc is never delayed) while the sheet fades out.
  */
 import { useEffect, useRef } from "react";
+import { HomeSheet } from "../home/HomeSheet.js";
 import { SettingsSheet, type ExtraSettingsSection } from "../settings/SettingsSheet.js";
 import { useView, useViewApi } from "../stores.js";
 import { usePresence } from "./Sheet.js";
@@ -40,6 +41,7 @@ export function Sheets({ settingsSections }: { settingsSections?: ExtraSettingsS
   }, [sheet]);
 
   const close = () => view.getState().openSheet(null);
+  if (shown === "home") return <HomeSheet onClose={close} closing={closing} />;
   if (shown === "settings") return <SettingsSheet onClose={close} closing={closing} extra={settingsSections} />;
   return null;
 }

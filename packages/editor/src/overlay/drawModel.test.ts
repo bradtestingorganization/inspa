@@ -17,7 +17,7 @@ import {
   undoMark,
   type Mark,
 } from "./drawModel.js";
-import type { MarkBox } from "./protocol.js";
+import type { MarkBox } from "@inspa/protocol";
 
 // The demo's invoices page, roughly: the page, the table, its header row and two header cells, a button.
 const PAGE: MarkBox = { src: "src/billing/InvoicesPage.tsx:10:5", tag: "main", component: "InvoicesPage", x: 0, y: 0, width: 1280, height: 800 };
@@ -111,7 +111,13 @@ describe("drawnMarks (#734)", () => {
   });
 
   it("gives the edit an element when nothing is selected, and a chip", () => {
-    const d = drawnMarks([{ kind: "arrow", from: { x: 0, y: 900 }, to: { x: 4000, y: 4000 } }, { kind: "box", x: 990, y: 30, w: 140, h: 56 }], BOXES);
+    const d = drawnMarks(
+      [
+        { kind: "arrow", from: { x: 0, y: 900 }, to: { x: 4000, y: 4000 } },
+        { kind: "box", x: 990, y: 30, w: 140, h: 56 },
+      ],
+      BOXES,
+    );
     expect(drawSelection(d)).toEqual({ src: BUTTON.usage, component: "Button", tag: "button" });
     expect(drawSelection([])).toBeNull();
     expect(drawingChip(d, 2)).toBe("2 marks on <Button>");
@@ -124,8 +130,25 @@ describe("gestures and undo / redo (#734)", () => {
     expect(boxFrom({ x: 50, y: 60 }, { x: 10, y: 20 })).toEqual({ kind: "box", x: 10, y: 20, w: 40, h: 40 });
     expect(boxFrom({ x: 10, y: 10 }, { x: 12, y: 13 })).toBeNull();
     expect(arrowFrom({ x: 0, y: 0 }, { x: 2, y: 2 })).toBeNull();
-    expect(penFrom([{ x: 0, y: 0 }, { x: 0.5, y: 0.5 }])).toBeNull();
-    expect(penFrom([{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 20, y: 0 }])).toEqual({ kind: "pen", points: [{ x: 0, y: 0 }, { x: 20, y: 0 }] });
+    expect(
+      penFrom([
+        { x: 0, y: 0 },
+        { x: 0.5, y: 0.5 },
+      ]),
+    ).toBeNull();
+    expect(
+      penFrom([
+        { x: 0, y: 0 },
+        { x: 1, y: 0 },
+        { x: 20, y: 0 },
+      ]),
+    ).toEqual({
+      kind: "pen",
+      points: [
+        { x: 0, y: 0 },
+        { x: 20, y: 0 },
+      ],
+    });
   });
 
   it("undoes and redoes; a new mark drops the redo stack", () => {

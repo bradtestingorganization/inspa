@@ -8,7 +8,9 @@
 // an agent is working (prompt sent → run strip on screen). And (#416, master doc › E14-System › SY-6, E03-Canvas › Done
 // when) any click to a visible change, the longest main-thread task during hover, drag and camera moves (E03's
 // frame-timing check), and the daemon's start; and the same pan/zoom and long tasks on the new editor's canvas of 40
-// frames with 8 live (SY-6, SH-3 level of detail), and the first frame after opening Ledgerly there (SY-6, SH-6). Each metric gets warm-up runs that are thrown away, then `samples`
+// frames with 8 live (SY-6, SH-3 level of detail), and the first frame after opening Ledgerly there (SY-6, SH-6). And
+// (#724, SY-6, PP-1) a teammate's cursor end to end: two editors through the presence relay and an in-repo fake of
+// Cloud's room (e2e/fake-presence-room.ts), so it measures inspa's side, not Cloud's network. Each metric gets warm-up runs that are thrown away, then `samples`
 // measured runs; the p95 must be at or under the budget (+ slack). Over budget, the test fails with
 // a table of measured vs budget (also attached to the report and printed). Marks in the app frame and
 // in the Inspa page have different time origins, so durations across the two use epoch times (timeOrigin + t).
@@ -27,6 +29,7 @@ import { join } from "node:path";
 import { expect, type Frame, type Locator, type Page, test } from "@playwright/test";
 import { canvasWorkspace } from "./canvas-screens.mjs";
 import { APP_FRAME, expectInApp, isWindows, killTree, makeDemoCopy, product, removeDir, seedWorkspace, selectInApp, startInspa } from "./helpers";
+import { startFakePresenceRoom } from "./fake-presence-room";
 import { conclude, config as rules, measureMetric, type Result } from "./perf-fitness";
 import { median, p95 } from "./perf-stats.mjs";
 
@@ -436,18 +439,19 @@ const settle = (doc: Doc) => doc.evaluate(() => new Promise<void>((r) => request
  * `click` (#416, SY-6 "any click to a visible change 100 ms"): arm the next click in the page. `sel` matching
  * (`present`) or not is the visible change the click makes; it must not hold yet. The start is the pointerdown's
  * event time (some clicks act on pointerdown: a screen selects on it), the end is the next animation frame after the
- * change is in the DOM (the frame that paints it, like perfMarkNextFrame). Both in the page's own clock.
+ * change is in the DOM (the frame that paints it, like perfMarkNextFrame). Both in the page's own clock. `on` is the
+ * event that starts it: `composerSuggest` arms a key the same way (`keydown`).
  */
-const armVisibleClick = (page: Page, sel: string, present: boolean) =>
+const armVisibleClick = (page: Page, sel: string, present: boolean, on: "pointerdown" | "keydown" = "pointerdown") =>
   page.evaluate(
-    ({ sel, present }) => {
+    ({ sel, present, on }) => {
       const w = window as unknown as { __click?: { down?: number; shown?: number }; __clickObs?: MutationObserver };
       w.__clickObs?.disconnect();
       const done = () => (document.querySelector(sel) !== null) === present;
       if (done()) throw new Error(`before the click, ${sel} is already ${present ? "there" : "gone"}`);
       const c: { down?: number; shown?: number } = {};
       w.__click = c;
-      window.addEventListener("pointerdown", (e) => (c.down = e.timeStamp), { capture: true, once: true });
+      window.addEventListener(on, (e) => (c.down = e.timeStamp), { capture: true, once: true });
       const obs = new MutationObserver(() => {
         if (c.down === undefined || c.shown !== undefined || !done()) return;
         obs.disconnect();
@@ -457,9 +461,9 @@ const armVisibleClick = (page: Page, sel: string, present: boolean) =>
       w.__clickObs = obs;
       obs.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
     },
-    { sel, present },
+    { sel, present, on },
   );
-/** pointerdown → painted, ms, of the click `armVisibleClick` armed. */
+/** pointerdown (or the armed key) → painted, ms, of the click `armVisibleClick` armed. */
 async function visibleClickMs(page: Page, what: string): Promise<number> {
   let ms = 0;
   let seen = "";
@@ -765,7 +769,7 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
   // screen), opened with `?editor=2` in a tab of its own, so the steps after keep the old shell's page as it was. The
   // camera is at 75% (⌘0 then ⌘−: the frame's top-left at 40, 60), the frame live and loaded, its box tree in the
   // overlay layer. Reported only until main's perf runs give them a baseline.
-  await test.step("new editor: hover, click and long tasks during hover and drag", async () => {
+  await test.step("new editor: hover, click, long tasks during hover and drag, composer suggestions", async () => {
     const tab = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     try {
       await tab.goto(new URL("/?editor=2", baseUrl).toString());
@@ -921,6 +925,29 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
         },
         longestOf,
       );
+
+      // Composer suggestions after a key (SY-6 "composer suggestions after a key < 50 ms"; E10 CM-11): the new
+      // editor's composer, focused and empty, then "/" typed with the real keyboard; keydown → the frame that paints
+      // the suggestion list with its rows (the list is not in the DOM while the input is empty). Backspace empties it
+      // again between samples, unmeasured.
+      const input = tab.getByTestId("composer-input");
+      const rows = '[data-testid="composer-sugg"] [role="option"]';
+      await input.click();
+      await expect(input).toBeFocused();
+      await expect(tab.getByTestId("composer")).toHaveAttribute("data-open", "");
+      await expect(input).toHaveValue("");
+      await metric("composerSuggest", async () => {
+        const out: number[] = [];
+        for (let i = 0; i < WARMUP + SAMPLES; i++) {
+          await armVisibleClick(tab, rows, true, "keydown");
+          await tab.keyboard.press("/");
+          out.push(await visibleClickMs(tab, `"/" in the composer → its suggestions`));
+          await tab.keyboard.press("Backspace");
+          await expect(tab.locator(rows)).toHaveCount(0);
+          await expect(input).toHaveValue("");
+        }
+        return out.slice(-SAMPLES);
+      });
     } finally {
       await tab.close();
     }
@@ -1288,6 +1315,96 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
     } finally {
       if (child) await killTree(child);
       if (dev) await stopDevServer(dev);
+      await removeDir(dir);
+    }
+  });
+
+  // Teammate cursor, end to end (#724, master doc › E14-System › SY-6 'teammate cursor, end to end: 150 ms'; E13-People
+  // › PP-1). Two editors on a second inspa server whose presence relay is pointed at e2e/fake-presence-room.ts, an
+  // in-repo stand-in for Cloud's editor-presence room: the number is inspa's side (editor A's frame → A's editor →
+  // inspa's relay → the room → the relay → editor B → B's frame, painted), not Cloud's network. The clock starts at
+  // the pointermove in A's frame and stops at the first animation frame in B's frame where A's cursor has left the
+  // point it was on. Both tabs have reduced motion, so the cursor jumps there: the spring's easing is not in the number
+  // (the budget is arrival). Moves are spaced past the editor's 80 ms pointer throttle, so each one is sent at once.
+  await test.step("teammate cursor, end to end through the presence relay", async () => {
+    const room = await startFakePresenceRoom();
+    const dir = makeDemoCopy(".e2e-perf-room-");
+    seedWorkspace(dir);
+    let child: ChildProcess | undefined;
+    try {
+      const started = await startInspa(dir, room.env);
+      child = started.child;
+      const editorUrl = new URL("/?view=editor", started.url).toString();
+      const tabs: Page[] = [];
+      for (let i = 0; i < 2; i++) {
+        const tab = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+        tabs.push(tab);
+        await tab.goto(editorUrl);
+        await expectInApp(tab, () => expect(tab.frameLocator(APP_FRAME).locator("h1").first()).toBeVisible({ timeout: 30_000 }));
+      }
+      const [a, b] = tabs as [Page, Page];
+      try {
+        await expect.poll(() => room.members(), { timeout: 15_000 }).toBe(2);
+        const frameA = (await (await a.locator(APP_FRAME).elementHandle())!.contentFrame())!;
+        const frameB = (await (await b.locator(APP_FRAME).elementHandle())!.contentFrame())!;
+        const box = (await a.locator(APP_FRAME).boundingBox())!;
+        const points = [
+          { x: box.x + box.width * 0.35, y: box.y + box.height * 0.4 },
+          { x: box.x + box.width * 0.6, y: box.y + box.height * 0.55 },
+        ];
+        // A's cursor shows up in B's frame once A is watched and has moved (re-moved until it does).
+        let moves = 0;
+        const cursorB = b.frameLocator(APP_FRAME).locator('[data-inspa-overlay="peer-cursor"]');
+        await expect(async () => {
+          const p = points[moves++ % 2]!;
+          await a.mouse.move(p.x, p.y);
+          await expect(cursorB).toHaveCount(1, { timeout: 1_000 });
+        }).toPass({ timeout: 20_000 });
+        await a.waitForTimeout(300);
+        // A's frame: the epoch time of every pointermove. B's frame: the epoch time of every animation frame where the
+        // cursor's box moved.
+        await frameA.evaluate(() => {
+          const w = window as unknown as { __tcMoves: number[] };
+          w.__tcMoves = [];
+          addEventListener("pointermove", (e) => w.__tcMoves.push(performance.timeOrigin + e.timeStamp), { capture: true, passive: true });
+        });
+        await frameB.evaluate(() => {
+          const w = window as unknown as { __tcSeen: number[] };
+          w.__tcSeen = [];
+          let last = "";
+          const tick = () => {
+            const el = document.querySelector('[data-inspa-overlay="peer-cursor"]');
+            const r = el?.getBoundingClientRect();
+            const at = r ? `${Math.round(r.left)},${Math.round(r.top)}` : "";
+            if (at && last && at !== last) w.__tcSeen.push(performance.timeOrigin + performance.now());
+            if (at) last = at;
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        });
+        const read = (f: Frame, key: string) => f.evaluate((k) => (window as unknown as Record<string, number[]>)[k] ?? [], key);
+        await metric("teammateCursor", async () => {
+          const out: number[] = [];
+          for (let i = 0; i < WARMUP + SAMPLES; i++) {
+            const sentBefore = (await read(frameA, "__tcMoves")).length;
+            const seenBefore = (await read(frameB, "__tcSeen")).length;
+            const p = points[moves++ % 2]!;
+            await a.mouse.move(p.x, p.y);
+            await expect.poll(async () => (await read(frameB, "__tcSeen")).length, { timeout: 5_000, intervals: [5] }).toBeGreaterThan(seenBefore);
+            const sent = (await read(frameA, "__tcMoves"))[sentBefore]!;
+            const seen = (await read(frameB, "__tcSeen"))[seenBefore]!;
+            if (i >= WARMUP) out.push(seen - sent);
+            // Past the editor's 80 ms pointer throttle, so the next move is sent as it happens.
+            await a.waitForTimeout(120);
+          }
+          return out;
+        });
+      } finally {
+        for (const t of tabs) await t.close();
+      }
+    } finally {
+      if (child) await killTree(child);
+      await room.close();
       await removeDir(dir);
     }
   });
