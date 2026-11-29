@@ -279,7 +279,14 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
                   ...(req.route ? { route: req.route } : {}),
                 });
               } else if (api.styleEdit) {
-                await api.styleEdit({ src: req.src, changes: req.changes, ...(req.route ? { route: req.route } : {}) });
+                // IN-3: the scope chip's media query and themes (#703); left out, the element's own rule.
+                await api.styleEdit({
+                  src: req.src,
+                  changes: req.changes,
+                  ...(req.media ? { media: req.media } : {}),
+                  ...(req.themes?.length ? { themes: req.themes } : {}),
+                  ...(req.route ? { route: req.route } : {}),
+                });
               } else return false;
               return true;
             },

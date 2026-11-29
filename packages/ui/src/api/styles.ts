@@ -26,6 +26,10 @@ export interface StyleEditRequest {
   changes: Array<{ prop: string; value: string; token?: string; from: string }>;
   /** The text the designer typed: the step's headline, and what marks it "Direct write". */
   direct?: string;
+  /** IN-3: write into `@media <media> { .class { … } }` (the scope chip's size). */
+  media?: string;
+  /** IN-3: the themes the write is for; `["dark"]` writes the project's dark rule. Left out: the element's own rule. */
+  themes?: Array<"light" | "dark">;
   route?: string;
 }
 
@@ -40,16 +44,14 @@ export interface StyleEditResponse {
  * Whether Inspa can write a change to an element itself (#1493). `direct: false` carries the
  * refusal the direct write would give (`reason`, and `why`, its sentence); `direct: null`: not known.
  */
-export type DirectSupport =
-  | { direct: true }
-  | { direct: false; reason: string; why: string }
-  | { direct: null };
+export type DirectSupport = { direct: true } | { direct: false; reason: string; why: string } | { direct: null };
 
 /** Reads `GET /api/direct-support`; anything that isn't a clear answer is "not known". */
 export function parseDirectSupport(v: unknown): DirectSupport {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
   if (o.direct === true) return { direct: true };
-  if (o.direct === false && typeof o.reason === "string" && typeof o.why === "string" && o.why.trim()) return { direct: false, reason: o.reason, why: o.why.trim() };
+  if (o.direct === false && typeof o.reason === "string" && typeof o.why === "string" && o.why.trim())
+    return { direct: false, reason: o.reason, why: o.why.trim() };
   return { direct: null };
 }
 
