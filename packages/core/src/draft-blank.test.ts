@@ -11,6 +11,9 @@ import {
   createBlankDraft,
   DRAFT_ARRANGEMENT_FILE,
   readBlankArrangement,
+  WIREFRAME_KIT_CSS,
+  WIREFRAME_KIT_IMPORT,
+  WIREFRAME_KIT_SPACING,
   writeBlankDraft,
 } from "./draft-blank.js";
 import { checkDraftImports } from "./draft-imports.js";
@@ -41,8 +44,8 @@ function fixture(kind: "tailwind" | "css-vars"): string {
   else devDependencies.tailwindcss = "^4.0.0";
   write(root, "package.json", JSON.stringify({ name: "app", private: true, dependencies: { react: "^18.0.0" }, devDependencies }, null, 2));
   write(root, "tsconfig.json", JSON.stringify({ compilerOptions: { jsx: "react-jsx", baseUrl: ".", paths: { "@/*": ["src/*"] } } }, null, 2));
-  write(root, "src/components/Button.tsx", 'export function Button({ label }: { label: string }) {\n  return <button>{label}</button>;\n}\n');
-  write(root, "src/components/Card.tsx", 'export function Card({ title }: { title: string }) {\n  return <section>{title}</section>;\n}\n');
+  write(root, "src/components/Button.tsx", "export function Button({ label }: { label: string }) {\n  return <button>{label}</button>;\n}\n");
+  write(root, "src/components/Card.tsx", "export function Card({ title }: { title: string }) {\n  return <section>{title}</section>;\n}\n");
   write(
     root,
     "src/components/Heading.tsx",
@@ -51,7 +54,7 @@ function fixture(kind: "tailwind" | "css-vars"): string {
   write(
     root,
     "src/components/Input.tsx",
-    'export function Input({ placeholder }: { placeholder?: string }) {\n  return <input placeholder={placeholder} />;\n}\n',
+    "export function Input({ placeholder }: { placeholder?: string }) {\n  return <input placeholder={placeholder} />;\n}\n",
   );
   write(
     root,
@@ -120,7 +123,7 @@ describe.each(["tailwind", "css-vars"] as const)("blank draft in a %s project", 
     const code = readFileSync(take, "utf8");
     expect(code).toContain('import { Button, Card, Heading, Input } from "../../../src/components";');
     expect(code).toContain("export default function WelcomeDraft()");
-    expect(code).toContain('<Heading>Welcome back</Heading>');
+    expect(code).toContain("<Heading>Welcome back</Heading>");
     expect(code).toContain('<Card title="Revenue" />');
     expect(code).toContain('<Button label="Save" />');
     expect(code).not.toMatch(/style=|\d+px|#[0-9a-f]{3,6}\b/i);
@@ -206,7 +209,14 @@ describe("blankDraftSource", () => {
       { id: "a", component: "Card", importPath: "src/components/Card", props: { title: 'Say "hi"' }, x: 0, y: 0, width: 10, height: 10 },
       { id: "b", component: "Card", importPath: "src/legacy/Card", props: { open: true, count: 3 }, x: 0, y: 20, width: 10, height: 10 },
     ];
-    const tree = { kind: "flex", direction: "column", gap: "--space-4", align: "start", justify: "start", children: placements.map((placement) => ({ kind: "item", placement })) } as const;
+    const tree = {
+      kind: "flex",
+      direction: "column",
+      gap: "--space-4",
+      align: "start",
+      justify: "start",
+      children: placements.map((placement) => ({ kind: "item", placement })),
+    } as const;
     const out = blankDraftSource(root, tree, { name: "cards", styling: "tailwind" });
     expect(out.code).toContain('import { Card } from "../../../src/components";');
     expect(out.code).toContain('import { Card as Card2 } from "../../../src/legacy/Card";');
@@ -218,8 +228,14 @@ describe("blankDraftSource", () => {
   it("writes a grid as grid columns in both styling systems", () => {
     const root = fixture("css-vars");
     const tiles: DraftPlacement[] = [0, 1, 2, 3, 4, 5].map((i) => ({
-      id: `t${i}`, component: "Card", importPath: "@/components/Card", props: { title: `T${i}` },
-      x: (i % 3) * 120, y: Math.floor(i / 3) * 120, width: 100, height: 100,
+      id: `t${i}`,
+      component: "Card",
+      importPath: "@/components/Card",
+      props: { title: `T${i}` },
+      x: (i % 3) * 120,
+      y: Math.floor(i / 3) * 120,
+      width: 100,
+      height: 100,
     }));
     const tree = { kind: "grid", columns: 3, gap: "--spacing-4", children: tiles.map((placement) => ({ kind: "item", placement })) } as const;
     expect(blankDraftSource(root, tree, { styling: "tailwind" }).code).toContain('<div className="grid grid-cols-3 gap-4">');
@@ -236,5 +252,80 @@ describe("blankDraftSource", () => {
       writeBlankDraft(root, "broken", [{ id: "x", component: "Missing", importPath: "@/components/Missing", x: 0, y: 0, width: 1, height: 1 }]),
     ).rejects.toThrow(/can't find Missing/);
     expect(existsSync(path.join(root, "inspa/drafts/broken"))).toBe(false);
+  });
+});
+
+describe("blank drafts on the wireframe kit (#649, master doc › Decisions › Wireframe kit)", () => {
+  const KIT = WIREFRAME_KIT_IMPORT;
+  /** A nav, an input and a button stacked with 16 px and 24 px between them. */
+  const three = (): DraftPlacement[] => [
+    { id: "nav", component: "WFNav", importPath: KIT, x: 0, y: 0, width: 640, height: 48 },
+    { id: "email", component: "WFInput", importPath: KIT, x: 0, y: 64, width: 280, height: 56, props: { label: "Email" } },
+    { id: "save", component: "WFButton", importPath: KIT, x: 0, y: 144, width: 96, height: 32, props: { label: "Save" } },
+  ];
+  const emptyFolder = (): string => {
+    const root = mkdtempSync(path.join(tmpdir(), "inspa-blank-wf-"));
+    dirs.push(root);
+    return root;
+  };
+
+  it("copies the kit's spacing scale exactly (WIREFRAME_SPACING in @inspa/kit/wireframe)", async () => {
+    const { WIREFRAME_SPACING } = await import("@inspa/kit/wireframe");
+    expect(WIREFRAME_KIT_SPACING.map((t) => ({ ...t }))).toEqual(WIREFRAME_SPACING.map((t) => ({ name: t.name, value: t.value })));
+    const css = readFileSync(path.resolve(REPO_NODE_MODULES, "@inspa/kit/wireframe.css"), "utf8");
+    for (const t of WIREFRAME_KIT_SPACING) expect(css).toContain(`${t.name}: ${t.value};`);
+  });
+
+  it("a folder with no tokens snaps a kit draft to the kit's scale: 0 off-token, the kit's sheet imported once", async () => {
+    const root = emptyFolder();
+    expect(blankDraftTokens(root)).toEqual([]);
+    expect(blankDraftTokens(root, "css", three())).toEqual(WIREFRAME_KIT_SPACING.map((t) => ({ ...t })));
+
+    const out = await writeBlankDraft(root, "signup", three());
+    expect(out.offToken).toEqual([]);
+    expect(out.source.styling).toBe("css");
+    const code = readFileSync(path.join(root, "inspa/drafts/signup/A.tsx"), "utf8");
+    expect(code).toContain('import { WFButton, WFInput, WFNav } from "@inspa/kit/wireframe";');
+    expect(code.match(/import "@inspa\/kit\/wireframe\.css";/g)).toHaveLength(1);
+    // The kit's sheet comes before the draft's own, so the draft's rules win.
+    expect(code.indexOf(`import "${WIREFRAME_KIT_CSS}";`)).toBeLessThan(code.indexOf('import "./A.css";'));
+    const css = readFileSync(path.join(root, "inspa/drafts/signup/A.css"), "utf8");
+    expect(css).toMatch(/gap: var\(--wf-space-\d\);/);
+    expect(css).not.toMatch(/\d+px/);
+    // The design check passes the take too: with the draft's own tokens, and with the project's alone (none).
+    const after = { "inspa/drafts/signup/A.tsx": code, "inspa/drafts/signup/A.css": css };
+    expect(checkDiff({ before: {}, after, tokens: blankDraftTokens(root, "css", three()) })).toEqual([]);
+    expect(checkDiff({ before: {}, after, tokens: blankDraftTokens(root) })).toEqual([]);
+  });
+
+  it("without a kit part nothing changes: no kit sheet, no kit scale", async () => {
+    const root = emptyFolder();
+    write(root, "Box.tsx", "export function Box() {\n  return <div />;\n}\n");
+    const plain = three().map((p) => ({ ...p, component: "Box", importPath: "./Box" }));
+    expect(blankDraftTokens(root, "css", plain)).toEqual([]);
+    const out = await writeBlankDraft(root, "plain", plain);
+    expect(out.offToken.length).toBeGreaterThan(0);
+    expect(out.source.code).not.toContain("@inspa/kit");
+    const empty = await createBlankDraft(root, "empty");
+    expect(empty.source.code).not.toContain("@inspa/kit");
+  });
+
+  it("a project with its own spacing scale keeps it, even with kit parts", async () => {
+    const root = fixture("css-vars");
+    expect(blankDraftTokens(root, "css-modules", three()).some((t) => t.name.startsWith("--wf-space-"))).toBe(false);
+    const out = await writeBlankDraft(root, "kit-in-app", three());
+    expect(out.offToken).toEqual([]);
+    expect(out.source.css).toMatch(/var\(--space-\d\)/);
+    expect(out.source.css).not.toContain("--wf-space-");
+    expect(out.source.code.match(/import "@inspa\/kit\/wireframe\.css";/g)).toHaveLength(1);
+  });
+
+  it("a Tailwind project snaps to its own scale and still imports the kit's sheet once", () => {
+    const root = fixture("tailwind");
+    expect(blankDraftTokens(root, "tailwind", three()).every((t) => t.name.startsWith("--spacing-"))).toBe(true);
+    const children = three().map((placement) => ({ kind: "item" as const, placement }));
+    const tree = { kind: "flex", direction: "column", gap: "--spacing-4", align: "start", justify: "start", children } as const;
+    const out = blankDraftSource(root, tree, { styling: "tailwind" });
+    expect(out.code.match(/import "@inspa\/kit\/wireframe\.css";/g)).toHaveLength(1);
   });
 });

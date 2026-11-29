@@ -235,9 +235,7 @@ body {
   });
 
   it("parses W3C-style nested json", () => {
-    expect(parseJsonTokens({ color: { ink: { $value: "#111", $type: "color" } } })).toEqual([
-      { name: "--color-ink", value: "#111" },
-    ]);
+    expect(parseJsonTokens({ color: { ink: { $value: "#111", $type: "color" } } })).toEqual([{ name: "--color-ink", value: "#111" }]);
   });
 
   it("reads per-theme values from json $extensions.mode (#747)", () => {
@@ -290,10 +288,7 @@ describe("discoverComponents", () => {
   });
 
   it("honours config.components", () => {
-    expect(discoverComponents(root, { components: ["src/billing"] }).map((c) => c.name)).toEqual([
-      "Table",
-      "Footer",
-    ]);
+    expect(discoverComponents(root, { components: ["src/billing"] }).map((c) => c.name)).toEqual(["Table", "Footer"]);
   });
 });
 
@@ -305,6 +300,13 @@ describe("loadConfig", () => {
     expect(() => loadConfig(dir)).toThrow(/tokens/);
     writeFileSync(path.join(dir, "inspa.config.json"), JSON.stringify({ contextLines: 3, components: ["ui"] }));
     expect(loadConfig(dir)).toEqual({ contextLines: 3, components: ["ui"] });
+    // wireframeKit (#649): true or false, nothing else.
+    writeFileSync(path.join(dir, "inspa.config.json"), JSON.stringify({ wireframeKit: true }));
+    expect(loadConfig(dir)).toEqual({ wireframeKit: true });
+    writeFileSync(path.join(dir, "inspa.config.json"), JSON.stringify({ wireframeKit: false }));
+    expect(loadConfig(dir)).toEqual({ wireframeKit: false });
+    writeFileSync(path.join(dir, "inspa.config.json"), JSON.stringify({ wireframeKit: "yes" }));
+    expect(() => loadConfig(dir)).toThrow(/wireframeKit/);
     rmSync(dir, { recursive: true, force: true });
   });
 });
@@ -339,7 +341,7 @@ describe("buildContext", () => {
     expect(ctx.surroundingSource.split("\n")).toEqual([
       " 17 |           <tr key={r}>",
       " 18 |             <td>{helper(r)}</td>",
-      ">19 |             <td><Pill tone=\"ok\" /></td>",
+      '>19 |             <td><Pill tone="ok" /></td>',
       " 20 |           </tr>",
       " 21 |         ))}",
     ]);
@@ -360,7 +362,15 @@ describe("buildContext", () => {
     expect(ctx.componentSource?.name).toBe("InvoiceTable");
     expect(ctx.tokens.files).toContain("src/tokens.css");
     expect(ctx.tokens.tokens.find((t) => t.name === "--color-accent")?.value).toBe("#2b59ff");
-    expect(ctx.designSystem.components.map((c) => c.name).sort()).toEqual(["Button", "Card", "DownloadIcon", "HelpIcon", "InfoIcon", "StateMessage", "StatusPill"]);
+    expect(ctx.designSystem.components.map((c) => c.name).sort()).toEqual([
+      "Button",
+      "Card",
+      "DownloadIcon",
+      "HelpIcon",
+      "InfoIcon",
+      "StateMessage",
+      "StatusPill",
+    ]);
   });
 });
 

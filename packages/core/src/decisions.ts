@@ -107,6 +107,10 @@ function draftComponent(dir: string): string | undefined {
   return undefined;
 }
 
+/** The History step a pick made, and the design it is in, when the record says (`picked-step`, `picked-session`). */
+const stepLink = (r: IntentRecord): Pick<Decision["links"], "step" | "session"> =>
+  r.pickedStep === undefined ? {} : { step: r.pickedStep, ...(r.pickedSession ? { session: r.pickedSession } : {}) };
+
 function draftDecision(root: string, name: string, r: IntentRecord, mtime: Date): Decision | undefined {
   const pick = chosenOf(r);
   if (!pick) return undefined;
@@ -127,7 +131,7 @@ function draftDecision(root: string, name: string, r: IntentRecord, mtime: Date)
     losers,
     criteria: r.criteria ?? [],
     votes: votesOf(r),
-    links: { draft: name },
+    links: { draft: name, ...stepLink(r) },
   };
 }
 
@@ -172,7 +176,7 @@ function flowDecision(session: string, name: string, r: IntentRecord, losersOf: 
     losers,
     criteria,
     votes: votesOf(r),
-    links: {},
+    links: r.pickedStep === undefined ? {} : { step: r.pickedStep, session: r.pickedSession ?? session },
   };
 }
 

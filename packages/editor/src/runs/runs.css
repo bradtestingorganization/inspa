@@ -35,3 +35,5 @@
 .ed-run-word { color: var(--ink-2); }
 .ed-run-grip { align-self: center; color: var(--muted); cursor: grab; letter-spacing: -2px; padding-right: 2px; }
 .ed-run-error { font-family: var(--mono); color: var(--danger); }
+.ed-run-checks { align-self: flex-start; }
+.ed-run-steps { margin: 0; padding: 0; list-style: none; }

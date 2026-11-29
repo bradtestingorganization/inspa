@@ -37,6 +37,7 @@ export function canHandOff(session: SessionStore, commands: EditorCommands): boo
 /** The keys this editor registers, as the Keyboard shortcuts section lists them (⌘ is Ctrl on Windows and Linux). */
 export const SHORTCUTS: ReadonlyArray<{ keys: string; label: string }> = [
   { keys: "⌘,", label: "Settings" },
+  { keys: "⌘⇧H", label: "Home" },
   { keys: "⌘K", label: "Composer" },
   { keys: "⌘P", label: "Go to a screen" },
   { keys: "⌘\\", label: "Hide or show all chrome" },
@@ -56,6 +57,12 @@ export function useEditorKeys(view: ViewStore, session: SessionStore, commands: 
       if (cmd && !e.shiftKey && !e.altKey && e.code === "Comma") {
         e.preventDefault();
         view.getState().openSheet("settings");
+        return;
+      }
+      // ⌘⇧H opens Home (C02), the mark menu's first item.
+      if (cmd && e.shiftKey && !e.altKey && e.code === "KeyH") {
+        e.preventDefault();
+        view.getState().openSheet("home");
         return;
       }
       if (cmd && !e.shiftKey && !e.altKey && e.code === "Backslash") {

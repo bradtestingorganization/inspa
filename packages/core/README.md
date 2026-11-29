@@ -78,6 +78,7 @@ CSS files contribute their `--custom-properties`;
 | `contextLines` | `15` | Lines of source on each side of the selection |
 | `recipes` | none | Saved prompts (`{ "name", "prompt" }`, both non-empty strings) shown as chips under the Prompt panel's input and as "Recipe: <name>" in the command palette (#295). "Save as recipe" in the UI appends one here (same name = replaced), keeping the other keys, as 2-space JSON. Commit the file and the whole team gets them. A recipe may also carry `"scope"` (`"element"`, `"screen"` or `"session"`) and `"checks"` (`"design"`, `"accessibility"`) (#1381); `listRecipes()` adds the built-in recipes (`src/recipes.ts`) |
 | `designerScope` | none | `{ "allow": [globs], "deny": [globs] }` (#737): the files designer edits may change, relative to the root. Deterministic edits outside it throw `OutOfScopeError`; agent edits get `scopeInstructions()` and `revertOutOfScope()` puts back what they changed outside it; session handoffs add a "Designer scope" section. See `src/designer-scope.ts` |
+| `wireframeKit` | `false` | `true` lets a project with its own component library place the wireframe kit's WF-* parts (`@inspa/kit/wireframe`) in blank drafts too; a draft with no library of its own always has them (#639, #649) |
 
 The prompt text is snapshot-tested in `src/__snapshots__/context.test.ts.snap`;
 update it deliberately with `npx vitest run packages/core -u`.
