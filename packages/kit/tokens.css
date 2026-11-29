@@ -85,7 +85,7 @@
   --measure: #e2366f;
   --measure-soft: rgba(226, 54, 111, 0.14);
   /* E13 PP-9's slots, each at least 3:1 on the light and the dark canvas (#643): E13's #0e9f6e is deepened to #08875c
-     (3.6:1 on the light canvas, it was 2.6:1) and its #a21caf lifted to #ab26b8 (3.3:1 dark, it was 2.9:1); #7c3aed is E13's own. */
+     (3.6:1 on the light canvas, it was under 3:1) and its #a21caf lifted to #ab26b8 (3.3:1 dark, it was 2.9:1); #7c3aed is E13's own. */
   --person-1: #08875c;
   --person-2: #0e7490;
   --person-3: #7c3aed;
