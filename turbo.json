@@ -57,7 +57,8 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/packages/core/src/**",
         "$TURBO_ROOT$/packages/vite-plugin/src/**",
-        "$TURBO_ROOT$/packages/kit/**"
+        "$TURBO_ROOT$/packages/kit/**",
+        "!$TURBO_ROOT$/**/.turbo/**"
       ],
       "outputs": ["dist/**"]
     },
@@ -73,7 +74,8 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/packages/core/src/**",
         "$TURBO_ROOT$/packages/vite-plugin/src/**",
-        "$TURBO_ROOT$/packages/kit/**"
+        "$TURBO_ROOT$/packages/kit/**",
+        "!$TURBO_ROOT$/**/.turbo/**"
       ],
       "outputs": []
     },
@@ -81,6 +83,9 @@
     // its package's files, the root vitest.config.ts and the builds it depends on (`^build`), so touching a package
     // re-runs its tests and its dependents' tests only. The overrides below add what a package's tests read from
     // outside it without a dependency. `npx vitest run` at the root stays the full suite CI and CLAUDE.md call.
+    // An explicit glob, unlike $TURBO_DEFAULT$, does not skip ignored files, so each one that reaches into another
+    // folder also drops `.turbo/` (turbo's own run logs, rewritten every run: a key with them never hits) and any
+    // node_modules/ or dist/ under it.
     "test": {
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/vitest.config.ts"],
@@ -96,31 +101,51 @@
         "$TURBO_ROOT$/packages/vite-plugin/src/**",
         "$TURBO_ROOT$/examples/invoices/**",
         "!$TURBO_ROOT$/examples/invoices/node_modules/**",
-        "!$TURBO_ROOT$/examples/invoices/dist/**"
+        "!$TURBO_ROOT$/examples/invoices/dist/**",
+        "!$TURBO_ROOT$/**/.turbo/**"
       ],
       "outputs": []
     },
+    // vite-plugin's tests import @inspa/core (the root vitest.config.ts aliases it to core's source) and core's
+    // token-themes.ts, and the react19 tests import the CLI's proxy/react19/runtime-uses.ts.
     "@inspa/vite-plugin#test": {
       "dependsOn": ["^build"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/vitest.config.ts",
+        "$TURBO_ROOT$/packages/core/src/**",
+        "$TURBO_ROOT$/packages/cli/src/proxy/**",
         "$TURBO_ROOT$/examples/invoices/**",
         "!$TURBO_ROOT$/examples/invoices/node_modules/**",
-        "!$TURBO_ROOT$/examples/invoices/dist/**"
+        "!$TURBO_ROOT$/examples/invoices/dist/**",
+        "!$TURBO_ROOT$/**/.turbo/**"
       ],
       "outputs": []
     },
-    // The CLI's tests run against examples/invoices and core's test fixtures (core#build already keys core's files).
+    // The CLI's tests run against examples/invoices and core's test fixtures (core#build already keys core's files),
+    // import vite-plugin's source, install @inspa/next from its folder, and read the root templates/ (the HTML/CSS
+    // starter), scripts/compat's fixtures and e2e's perf budgets. (Its launcher test of the desktop runtime bundle reads
+    // apps/desktop/src-tauri/resources/, which is generated and ignored: not a key, the test skips without it.)
     "inspa#test": {
-      "dependsOn": ["^build"],
+      "dependsOn": ["^build", "@inspa/vite-plugin#build", "@inspa/next#build"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/vitest.config.ts",
+        "$TURBO_ROOT$/templates/**",
+        "$TURBO_ROOT$/scripts/compat/test/fixtures/**",
+        "$TURBO_ROOT$/e2e/perf-budgets.json",
+        "$TURBO_ROOT$/e2e/perf.spec.ts",
         "$TURBO_ROOT$/examples/invoices/**",
-        "!$TURBO_ROOT$/examples/invoices/node_modules/**",
-        "!$TURBO_ROOT$/examples/invoices/dist/**"
+        "!$TURBO_ROOT$/**/node_modules/**",
+        "!$TURBO_ROOT$/examples/invoices/dist/**",
+        "!$TURBO_ROOT$/**/.turbo/**"
       ],
+      "outputs": []
+    },
+    // protocol's command-table test reads the CLI's source for its /api/ routes.
+    "@inspa/protocol#test": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/vitest.config.ts", "$TURBO_ROOT$/packages/cli/src/**"],
       "outputs": []
     },
     // Same sources as @inspa/ui#build: the UI's tests compile parts of core and vite-plugin from source.
@@ -131,7 +156,8 @@
         "$TURBO_ROOT$/vitest.config.ts",
         "$TURBO_ROOT$/packages/core/src/**",
         "$TURBO_ROOT$/packages/vite-plugin/src/**",
-        "$TURBO_ROOT$/packages/kit/**"
+        "$TURBO_ROOT$/packages/kit/**",
+        "!$TURBO_ROOT$/**/.turbo/**"
       ],
       "outputs": []
     },
@@ -144,7 +170,8 @@
         "$TURBO_ROOT$/packages/**",
         "$TURBO_ROOT$/examples/**",
         "!$TURBO_ROOT$/**/node_modules/**",
-        "!$TURBO_ROOT$/**/dist/**"
+        "!$TURBO_ROOT$/**/dist/**",
+        "!$TURBO_ROOT$/**/.turbo/**"
       ],
       "outputs": []
     }
