@@ -384,6 +384,8 @@ test("OV-12 / FR-16 (#775): make this over Invoices starts each take from the sc
     expect(body.library).toBe("screen");
     expect(body.explore.map((d) => d.id)).toEqual(["over"]);
     expect(body.explore[0]!.parent).toEqual(parent);
+    // PF-Explore 02: "make this" gives one lo-fi draft (a view only; the code is the real screen).
+    expect((body.explore[0] as { fidelity?: string }).fidelity).toBe("lo-fi");
     expect(body.intent.asked).toMatch(/^make this: 4 boxes, 2 arrows \(box 2 → box 4, box 3 → box 4\), notes: "box 1: Pick a plan", "box 4: Continue"$/);
     expect(body.intent.references.some((x) => x.startsWith("started from screen /invoices (src/billing/InvoicesPage.tsx, version "))).toBe(true);
     // Words: what the designer reads of the reply says nothing in git terms (Decisions › "Words").

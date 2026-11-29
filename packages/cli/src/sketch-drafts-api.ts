@@ -209,7 +209,7 @@ export function createSketchDraftsApi(opts: EditApiOptions) {
     if (!s) return sendJson(res, 409, { ok: false, error: "Open a design first to make this over a screen.", reason: "no-design" });
     const agent = typeof opts.agent === "function" ? opts.agent() : (opts.agent ?? getAgentFor(opts.root, "edit"));
     const takes = request.takes ?? 1;
-    const explore = await exploreFromPrompt(opts.root, s.id, { prompt: ask.prompt, asked: ask.asked, name, takes, parent }, agent);
+    const explore = await exploreFromPrompt(opts.root, s.id, { prompt: ask.prompt, asked: ask.asked, name, takes, parent, fidelity: "lo-fi" }, agent);
     const files: Record<string, string> = {};
     const out: Array<{ letter: string; summary: string; components: string[]; code: string }> = [];
     for (const [i, record] of explore.entries()) {
