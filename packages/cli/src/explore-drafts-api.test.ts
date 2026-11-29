@@ -150,6 +150,42 @@ describe('"make this" keeps its result (OV-12, FR-16)', () => {
 describe("explore-draft routes (FR-19)", () => {
   const files = { "A.tsx": "export default function A() {\n  return <div>Plans</div>;\n}\n" };
 
+  it("a prompt has the agent make one explore draft in a scratch copy; x3 gives three; nothing else changes (P0-12)", async () => {
+    await write("src/tokens.css", ":root {\n  --space-2: 8px;\n  --space-4: 16px;\n  --color-surface: #fffbeb;\n}\n");
+    git(dir, "commit", "-q", "-am", "a colour token");
+    const head = git(dir, "rev-parse", "HEAD");
+    const worktrees = git(dir, "worktree", "list");
+    await call("GET", "/api/explore-drafts");
+    const before = git(dir, "rev-parse", session.current()!.ref);
+    const r = await call("POST", "/api/explore-drafts", { prompt: "A plan picker", name: "plans" });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const explore = r.body.explore as Array<{ id: string; fidelity: string; files: string[]; intent: { asked: string } }>;
+    expect(explore.map((d) => [d.id, d.fidelity, d.intent.asked])).toEqual([["plans", "lo-fi", "A plan picker"]]);
+    expect(explore[0]!.files).toEqual(["A.tsx"]);
+    const read = await call("GET", "/api/explore-drafts/plans");
+    // The fake agent's real edit, on the placeholder page the take starts from.
+    expect((read.body.files as Record<string, string>)["A.tsx"]).toMatch(/data-inspa-edit="a"/);
+    // The check pass sent its raw fallback colour back once; the kept take uses the token.
+    expect((read.body.files as Record<string, string>)["A.tsx"]).toContain("var(--color-surface)");
+    const s = session.current()!;
+    expect(s.checkpoints).toHaveLength(1);
+    expect(git(dir, "rev-parse", s.ref)).toBe(before);
+    expect(git(dir, "rev-parse", "HEAD")).toBe(head);
+    expect(git(dir, "worktree", "list")).toBe(worktrees);
+    expect(existsSync(path.join(dir, "inspa"))).toBe(false);
+    expect(status()).toBe("");
+    // RN-11 on the fake agent's result: 0 off-token values.
+    const shown = await call("GET", "/api/explore-drafts/plans/render");
+    expect(shown.body.check).toEqual({ offToken: 0, proposals: [] });
+
+    const three = await call("POST", "/api/explore-drafts", { prompt: "A plan picker", name: "picker", takes: 3 });
+    expect((three.body.explore as Array<{ id: string }>).map((d) => d.id)).toEqual(["picker-a", "picker-b", "picker-c"]);
+    expect((await call("GET", "/api/explore-drafts")).body.drafts).toHaveLength(4);
+    expect(status()).toBe("");
+    expect((await call("POST", "/api/explore-drafts", { prompt: " " })).status).toBe(400);
+    expect((await call("POST", "/api/explore-drafts", { prompt: "x", takes: 4 })).status).toBe(400);
+  });
+
   it("renders a lo-fi make-this draft from the ref into a git-ignored copy; the starter kit travels with it", async () => {
     await rm(path.join(dir, "src/components"), { recursive: true });
     git(dir, "add", "-A");

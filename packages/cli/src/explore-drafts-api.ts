@@ -5,6 +5,8 @@
  *
  *   GET    /api/explore-drafts                       → { drafts: ExploreDraftRecord[] }
  *   POST   /api/explore-drafts { intent, files, ... } → { ok, draft }
+ *   POST   /api/explore-drafts { prompt, takes?, ... } → { ok, explore: ExploreDraftRecord[] }
+ *                                                      (the agent makes it in a scratch copy, P0-12, #721)
  *   GET    /api/explore-drafts/<id>                  → { draft, files: { "A.tsx": "..." } }
  *   GET    /api/explore-drafts/<id>/render           → { ok, draft, fidelity, takes, files, folder, changed, check }
  *                                                      (copies it out to `.inspa/explore/<session>--<id>/`, #721)
@@ -31,6 +33,7 @@ import {
   type ExploreCheck,
   type ExploreCopy,
   ExploreDraftError,
+  getAgentFor,
   isDraftName,
   listExploreDrafts,
   makeExploreDraftReal,
@@ -45,6 +48,7 @@ import {
 } from "@inspa/core";
 import { FIDELITIES, type Fidelity } from "@inspa/protocol";
 import type { EditApiOptions } from "./edit-api.js";
+import { exploreFromPrompt, type ExplorePromptInput, MAX_EXPLORE_PROMPT_TAKES } from "./explore-prompt.js";
 import { BadRequest, readBody, sendJson } from "./edit-routes/shared.js";
 
 export const EXPLORE_DRAFTS_PATH = "/api/explore-drafts";
@@ -125,6 +129,34 @@ export function parseExploreDraftRequest(raw: unknown): ExploreDraftInput {
   const checked: Record<string, string> = {};
   entries.forEach(([f, v], i) => (checked[f] = text(v, `file ${i + 1}`, MAX_EXPLORE_FILE)));
   out.files = checked;
+  return out;
+}
+
+/** The body of `POST /api/explore-drafts { prompt, takes?, name?, fidelity? }` (P0-12: the agent makes it), checked. */
+export function parseExplorePromptRequest(raw: Record<string, unknown>): ExplorePromptInput {
+  const prompt = text(raw.prompt, "prompt", MAX_ASKED).trim();
+  if (!prompt) throw new BadRequest("Say what to make: prompt can't be empty");
+  const out: ExplorePromptInput = { prompt };
+  if (raw.takes !== undefined) {
+    if (!Number.isInteger(raw.takes) || (raw.takes as number) < 1 || (raw.takes as number) > MAX_EXPLORE_PROMPT_TAKES)
+      throw new BadRequest(`takes must be 1 to ${MAX_EXPLORE_PROMPT_TAKES}`);
+    out.takes = raw.takes as number;
+  }
+  if (raw.name !== undefined) {
+    if (!isDraftName(raw.name)) throw new BadRequest("name must be lower-case letters, digits and hyphens");
+    out.name = raw.name;
+  }
+  if (raw.fidelity !== undefined) {
+    if (!(FIDELITIES as readonly unknown[]).includes(raw.fidelity)) throw new BadRequest(`fidelity must be ${FIDELITIES.join(", ")}`);
+    out.fidelity = raw.fidelity as Fidelity;
+  }
+  if (raw.by !== undefined) out.by = text(raw.by, "by", 200);
+  if (raw.parent !== undefined && raw.parent !== null) {
+    const p = raw.parent as Record<string, unknown>;
+    if (!p || typeof p !== "object" || Array.isArray(p) || typeof p.route !== "string" || !p.route.startsWith("/"))
+      throw new BadRequest("parent must be a screen { route } or null");
+    out.parent = { route: text(p.route, "parent.route", 500), ...(p.file !== undefined ? { file: text(p.file, "parent.file", 500) } : {}) };
+  }
   return out;
 }
 
@@ -229,7 +261,14 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
     if (id === undefined) {
       if (method === "GET") return sendJson(res, 200, { drafts: await listExploreDrafts(opts.root, (await session()).id) });
       if (method !== "POST") return sendJson(res, 405, { ok: false, error: "Use GET or POST", reason: "invalid-request" });
-      const input = parseExploreDraftRequest(await body(req));
+      const raw = await body(req);
+      if (raw && typeof raw === "object" && !Array.isArray(raw) && "prompt" in raw) {
+        const ask = parseExplorePromptRequest(raw);
+        const agent = typeof opts.agent === "function" ? opts.agent() : (opts.agent ?? getAgentFor(opts.root, "edit"));
+        const explore = await exploreFromPrompt(opts.root, (await session()).id, ask, agent);
+        return sendJson(res, 200, { ok: true, explore });
+      }
+      const input = parseExploreDraftRequest(raw);
       const draft = await createExploreDraft(opts.root, (await session()).id, input);
       return sendJson(res, 200, { ok: true, draft });
     }
