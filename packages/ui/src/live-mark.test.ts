@@ -83,7 +83,9 @@ describe("the live mark is the inspa mark (#133)", () => {
   });
 
   it("busy is a still spark spiral, and only then: the mark never spins as a whole (DS-Canvas, Rule 29 Nov, #570)", () => {
-    expect(rule(css, '.ip-live[data-state="busy"]::after')).toMatch(/^background: linear-gradient\(135deg, var\(--ip-spark-1\) [\d.]+%, var\(--ip-spark-2\) [\d.]+%, var\(--ip-spark-3\) [\d.]+%\);$/);
+    expect(rule(css, '.ip-live[data-state="busy"]::after')).toMatch(
+      /^background: linear-gradient\(135deg, var\(--ip-spark-1\) [\d.]+%, var\(--ip-spark-2\) [\d.]+%, var\(--ip-spark-3\) [\d.]+%\);$/,
+    );
     expect(css.match(/--ip-spark-/g)).toHaveLength(3);
     // The mask can't wind its line, so nothing animates or rotates, in any motion setting.
     expect(css).not.toMatch(/animation:|ip-wind|rotate\(/);
@@ -97,6 +99,8 @@ describe("the live mark is the inspa mark (#133)", () => {
   });
 
   it("puts the mark in the top bar at 24 px", () => {
-    expect(rule(read("inspa-home.css").replace(/\/\*[\s\S]*?\*\//g, ""), ".ip-inspa-home .ip-live")).toBe("width: var(--ip-space-24); height: var(--ip-space-24);");
+    expect(rule(read("inspa-home.css").replace(/\/\*[\s\S]*?\*\//g, ""), ".ip-inspa-home .ip-live")).toBe(
+      "width: var(--ip-space-24); height: var(--ip-space-24);",
+    );
   });
 });

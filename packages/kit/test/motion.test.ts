@@ -139,10 +139,18 @@ describe("@inspa/kit/motion (#139)", () => {
     });
 
     it("never overshoots for critically damped, overdamped or springy springs either", () => {
-      for (const s of [{ stiffness: 100, damping: 20 }, { stiffness: 100, damping: 60 }, { stiffness: 500, damping: 5 }, { stiffness: 320, damping: 30, mass: 2 }]) {
+      for (const s of [
+        { stiffness: 100, damping: 20 },
+        { stiffness: 100, damping: 60 },
+        { stiffness: 500, damping: 5 },
+        { stiffness: 320, damping: 30, mass: 2 },
+      ]) {
         const p = sampleSpring(s);
         expect(Math.max(...p), JSON.stringify(s)).toBe(1);
-        expect(p.every((v, i) => i === 0 || v >= p[i - 1]!), JSON.stringify(s)).toBe(true);
+        expect(
+          p.every((v, i) => i === 0 || v >= p[i - 1]!),
+          JSON.stringify(s),
+        ).toBe(true);
       }
     });
   });

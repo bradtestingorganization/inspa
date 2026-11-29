@@ -239,9 +239,9 @@ describe("@inspa/kit canvas kit (#24)", () => {
     });
 
     it("is a canvas kit piece: absolute, out of the pointer's way, pinned to the top-right corner", () => {
-      expect(rule(":where(.k-sel, .k-selchip, .k-hover, .k-measure, .k-pad, .k-agent, .k-agentchip, .k-landed, .k-undone, .k-cursor, .k-pin, .k-state)")).toMatch(
-        /--k-px: calc\(1px \/ var\(--k-zoom, 1\)\);[\s\S]*position: absolute;[\s\S]*pointer-events: none;/,
-      );
+      expect(
+        rule(":where(.k-sel, .k-selchip, .k-hover, .k-measure, .k-pad, .k-agent, .k-agentchip, .k-landed, .k-undone, .k-cursor, .k-pin, .k-state)"),
+      ).toMatch(/--k-px: calc\(1px \/ var\(--k-zoom, 1\)\);[\s\S]*position: absolute;[\s\S]*pointer-events: none;/);
       const base = rule(".k-state");
       expect(decl(base, "top")).toBe("calc(6 * var(--k-px))");
       expect(decl(base, "right")).toBe("calc(6 * var(--k-px))");
