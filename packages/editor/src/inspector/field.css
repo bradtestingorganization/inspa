@@ -1,0 +1,15 @@
+/* IN-13 Field (#547): layout only; the look is the kit's .v-f (@inspa/kit/inspector.css). */
+.ed-f-wrap { min-width: 0; }
+.ed-f-k { cursor: ew-resize; user-select: none; touch-action: none; }
+/* A failed write springs back (docs/polish.md: under 250 ms, transform only). */
+.ed-f[data-spring] { animation: ed-f-spring 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes ed-f-spring {
+  0% { transform: translateX(0); }
+  30% { transform: translateX(-3px); }
+  65% { transform: translateX(2px); }
+  100% { transform: translateX(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ed-f[data-spring] { animation: none; }
+}
+.ed-f-note { margin: 4px 0 0; color: var(--warn-text); font-size: var(--fs-label); }

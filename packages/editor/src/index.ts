@@ -80,3 +80,21 @@ export {
   type OpenResult,
 } from "./frames/checkInChrome.js";
 export { matchingComponent, matchingCount, matchingText, plainName, type MatchingCount } from "./layers/matchingCount.js";
+export { Field, type FieldProps } from "./inspector/Field.js";
+export {
+  completeToken,
+  cssValue,
+  fieldText,
+  isMixed,
+  isOffToken,
+  MIXED,
+  nearestToken,
+  parseLength,
+  scaleOf,
+  scrubValue,
+  sharedValue,
+  stepValue,
+  type FieldValue,
+  type Token,
+} from "./inspector/field.js";
+export { cssScope, flattens, scopedClasses, sizePrefix, type CssScope } from "./inspector/write.js";
