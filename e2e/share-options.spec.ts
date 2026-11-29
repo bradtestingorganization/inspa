@@ -106,7 +106,11 @@ test("a snapshot taken while options are open shows each option's picture", asyn
   expect(variants).toHaveLength(3);
 
   await test.step("the snapshot carries a picture of each option, and its viewer shows them", async () => {
-    const r = await publish(page, { title: "Invoices review", frames: [{ name: "Invoices", route: "/invoices", width: 800, height: 500 }], publicAcknowledged: true });
+    const r = await publish(page, {
+      title: "Invoices review",
+      frames: [{ name: "Invoices", route: "/invoices", width: 800, height: 500 }],
+      publicAcknowledged: true,
+    });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(r.body).toMatchObject({ ok: true, options: 3, optionsLeftOut: 0 });
     const id = String(r.body.id);

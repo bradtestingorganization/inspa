@@ -138,7 +138,14 @@ export async function shootOptions(
   shoot: (id: string, shot: OptionShotSpec) => Promise<Buffer>,
   shot: OptionShotSpec,
 ): Promise<{ shots: SnapshotOptionShot[]; leftOut: number }> {
-  const results = await Promise.all(options.map((o) => shoot(o.id, shot).then((png) => ({ ...o, png, ...shot }), () => null)));
+  const results = await Promise.all(
+    options.map((o) =>
+      shoot(o.id, shot).then(
+        (png) => ({ ...o, png, ...shot }),
+        () => null,
+      ),
+    ),
+  );
   const shots = results.filter((r): r is NonNullable<typeof r> => r !== null).map(({ route: _r, ...s }) => s);
   return { shots, leftOut: results.length - shots.length };
 }
