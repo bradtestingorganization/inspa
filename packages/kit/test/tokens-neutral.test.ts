@@ -9,7 +9,12 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { colour, contrast, dark, decl, eDark, eNeutral, kit, light, over, read, rules } from "./css";
 
-const norm = (v: string) => v.trim().replace(/\s*,\s*/g, ", ").replace(/\s+/g, " ").toLowerCase();
+const norm = (v: string) =>
+  v
+    .trim()
+    .replace(/\s*,\s*/g, ", ")
+    .replace(/\s+/g, " ")
+    .toLowerCase();
 function props(body: string): Map<string, string> {
   const out = new Map<string, string>();
   for (const m of body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) out.set(m[1]!, norm(m[2]!));
@@ -118,7 +123,11 @@ describe("@inspa/kit Neutral light, tokens-neutral.css (#463)", () => {
       for (const t of TEXT) out.push([`${t} on ${g}`, contrast(colour(theme, t), ground), 5]);
       for (const [t, soft] of SIGNAL_TEXT) out.push([`${t} on ${soft} over ${g}`, contrast(colour(theme, t), over(colour(theme, soft), ground)), 4.5]);
     }
-    for (const [t, g] of [["--on-sel", "--sel"], ["--on-note", "--note"], ["--on-ink", "--ink"]] as const) {
+    for (const [t, g] of [
+      ["--on-sel", "--sel"],
+      ["--on-note", "--note"],
+      ["--on-ink", "--ink"],
+    ] as const) {
       out.push([`${t} on ${g}`, contrast(colour(theme, t), colour(theme, g)), 4.5]);
     }
     return out;

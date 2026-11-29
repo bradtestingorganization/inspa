@@ -101,8 +101,18 @@ describe("kit text pairs reach 4.5:1 in light, dark and neutral light (#219, #46
     });
 
     it.each([1, 2, 3, 4])(`${theme}: initials on --person-%i`, (n) => {
-      const kitVars = n === 1 ? {} : { "--ip-kit-person": kitDecl(`.ip-kit-av[data-person="${n}"]`, "--ip-kit-person"), "--ip-kit-on-person": kitDecl(`.ip-kit-av[data-person="${n}"]`, "--ip-kit-on-person") };
-      const base = { "--ip-kit-person": kitDecl(".ip-kit-av", "--ip-kit-person"), "--ip-kit-on-person": kitDecl(".ip-kit-av", "--ip-kit-on-person"), ...kitVars };
+      const kitVars =
+        n === 1
+          ? {}
+          : {
+              "--ip-kit-person": kitDecl(`.ip-kit-av[data-person="${n}"]`, "--ip-kit-person"),
+              "--ip-kit-on-person": kitDecl(`.ip-kit-av[data-person="${n}"]`, "--ip-kit-on-person"),
+            };
+      const base = {
+        "--ip-kit-person": kitDecl(".ip-kit-av", "--ip-kit-person"),
+        "--ip-kit-on-person": kitDecl(".ip-kit-av", "--ip-kit-on-person"),
+        ...kitVars,
+      };
       const text = rgba(resolve(kitDecl(".ip-kit-av", "color"), vars, base));
       const bg = rgba(resolve(kitDecl(".ip-kit-av", "background"), vars, base));
       const ratio = contrast(text, bg);
@@ -118,11 +128,18 @@ describe("kit text pairs reach 4.5:1 in light, dark and neutral light (#219, #46
   it("light --ok-text, --warn-text, --note-text and --live-text reach DS-Dark's 5:1 and keep their signal's hue", () => {
     const hue = (c: string) => {
       const [r, g, b] = rgba(c).map((v) => v / 255) as [number, number, number];
-      const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+      const mx = Math.max(r, g, b),
+        mn = Math.min(r, g, b),
+        d = mx - mn;
       const h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
       return h * 60;
     };
-    for (const [text, signal] of [["--ok-text", "--ok"], ["--warn-text", "--warn"], ["--note-text", "--note"], ["--live-text", "--live"]] as const) {
+    for (const [text, signal] of [
+      ["--ok-text", "--ok"],
+      ["--warn-text", "--warn"],
+      ["--note-text", "--note"],
+      ["--live-text", "--live"],
+    ] as const) {
       const soft = light.get(`${signal}-soft`);
       for (const ground of GROUNDS) {
         const under = soft ? over(soft, light.get(ground)!) : rgba(light.get(ground)!);
@@ -135,6 +152,7 @@ describe("kit text pairs reach 4.5:1 in light, dark and neutral light (#219, #46
   it("the pairs QA measured on #132 did fail: why the text tokens exist", () => {
     expect(contrast(rgba(light.get("--live")!), rgba(light.get("--paper")!))).toBeLessThan(AA);
     expect(contrast(rgba("#ffffff"), rgba(light.get("--person-1")!))).toBeLessThan(AA);
-    for (const s of ["--ok", "--warn", "--note"]) expect(contrast(rgba(light.get(s)!), over(light.get(`${s}-soft`)!, light.get("--paper")!)), s).toBeLessThan(AA);
+    for (const s of ["--ok", "--warn", "--note"])
+      expect(contrast(rgba(light.get(s)!), over(light.get(`${s}-soft`)!, light.get("--paper")!)), s).toBeLessThan(AA);
   });
 });

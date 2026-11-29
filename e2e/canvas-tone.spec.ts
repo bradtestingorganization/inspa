@@ -43,7 +43,11 @@ async function recordFirstGround(page: Page) {
   });
 }
 
-const ground = (page: Page) => page.locator(".ip-canvas-space").first().evaluate((el) => getComputedStyle(el).backgroundColor);
+const ground = (page: Page) =>
+  page
+    .locator(".ip-canvas-space")
+    .first()
+    .evaluate((el) => getComputedStyle(el).backgroundColor);
 const firstGround = (page: Page) => page.evaluate(() => (window as unknown as { __firstGround?: string }).__firstGround);
 
 test("Settings > Canvas: Neutral is grey behind the frames after a reload, light and dark, with no warm first frame", async ({ page }) => {
@@ -116,7 +120,10 @@ test("Settings > Theme: Dark holds from the first frame after a reload, System f
   await expect.poll(async () => (await frames()).length).toBeGreaterThan(5);
   const after = await frames();
   expect(after[0], "the first frame with a body").toBe(DARK_PAPER);
-  expect(after.filter((bg) => bg === LIGHT_PAPER), "no light frame").toEqual([]);
+  expect(
+    after.filter((bg) => bg === LIGHT_PAPER),
+    "no light frame",
+  ).toEqual([]);
   await page.getByTestId("settings-open").click({ timeout: 30_000 });
   const again = page.getByTestId("settings-appearance").getByRole("group", { name: "Theme" });
   await expect(again.getByRole("button", { name: "Dark" })).toHaveAttribute("aria-pressed", "true");

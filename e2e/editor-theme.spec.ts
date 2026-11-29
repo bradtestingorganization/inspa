@@ -39,25 +39,28 @@ test.afterAll(async () => {
 
 /** Before any page script: store the viewer's theme, and sample the editor body's background on every early frame. */
 async function bootWith(page: Page, theme: "light" | "dark" | "neutral" | null, tone: "neutral" | null = null) {
-  await page.addInitScript(([t, c]) => {
-    if (window.top !== window) return; // the app frame is not ours to touch
-    try {
-      if (t) localStorage.setItem("inspa:chrome-theme", t);
-      else localStorage.removeItem("inspa:chrome-theme");
-      if (c) localStorage.setItem("inspa:canvas-tone", c);
-      else localStorage.removeItem("inspa:canvas-tone");
-    } catch {
-      /* storage blocked: System */
-    }
-    const w = window as unknown as { __bgFrames: string[] };
-    w.__bgFrames = [];
-    let n = 0;
-    const sample = () => {
-      if (document.body) w.__bgFrames.push(getComputedStyle(document.body).backgroundColor);
-      if (++n < 120) requestAnimationFrame(sample);
-    };
-    requestAnimationFrame(sample);
-  }, [theme, tone] as const);
+  await page.addInitScript(
+    ([t, c]) => {
+      if (window.top !== window) return; // the app frame is not ours to touch
+      try {
+        if (t) localStorage.setItem("inspa:chrome-theme", t);
+        else localStorage.removeItem("inspa:chrome-theme");
+        if (c) localStorage.setItem("inspa:canvas-tone", c);
+        else localStorage.removeItem("inspa:canvas-tone");
+      } catch {
+        /* storage blocked: System */
+      }
+      const w = window as unknown as { __bgFrames: string[] };
+      w.__bgFrames = [];
+      let n = 0;
+      const sample = () => {
+        if (document.body) w.__bgFrames.push(getComputedStyle(document.body).backgroundColor);
+        if (++n < 120) requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+    },
+    [theme, tone] as const,
+  );
 }
 
 const paper = (page: Page) => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--paper").trim());
@@ -73,7 +76,10 @@ test.describe("on a dark OS", () => {
     await expect.poll(() => page.evaluate(() => (window as unknown as { __bgFrames: string[] }).__bgFrames.length)).toBeGreaterThan(5);
     const frames = await page.evaluate(() => (window as unknown as { __bgFrames: string[] }).__bgFrames);
     expect(frames[0], "the first frame with a body").toBe(LIGHT_PAPER);
-    expect(frames.filter((bg) => bg === DARK_PAPER), "no frame shows the dark --paper").toEqual([]);
+    expect(
+      frames.filter((bg) => bg === DARK_PAPER),
+      "no frame shows the dark --paper",
+    ).toEqual([]);
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
     expect(await paper(page)).toBe("#fbfaf6");
   });
@@ -84,7 +90,10 @@ test.describe("on a dark OS", () => {
     await expect.poll(() => page.evaluate(() => (window as unknown as { __bgFrames: string[] }).__bgFrames.length)).toBeGreaterThan(5);
     const frames = await page.evaluate(() => (window as unknown as { __bgFrames: string[] }).__bgFrames);
     expect(frames[0], "the first frame with a body").toBe(NEUTRAL_PAPER);
-    expect(frames.filter((bg) => bg !== NEUTRAL_PAPER), "every frame is the neutral --paper").toEqual([]);
+    expect(
+      frames.filter((bg) => bg !== NEUTRAL_PAPER),
+      "every frame is the neutral --paper",
+    ).toEqual([]);
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
     await expect(page.locator("html")).toHaveAttribute("data-canvas", "neutral");
     expect(await token(page, "--canvas")).toBe("#e6e6e4");
