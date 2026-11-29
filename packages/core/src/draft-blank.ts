@@ -10,6 +10,9 @@
  * - Styling follows the project ({@link blankDraftStyling}): Tailwind classes when it uses Tailwind;
  *   else a co-located `A.module.css` (CSS Modules) or `A.css` (plain CSS) using `var(--space-*)`.
  *   No inline styles, no px, no colours: every space is a token name from the tree.
+ * - A draft with no design system places the wireframe kit's parts ({@link WIREFRAME_KIT_IMPORT}, master doc ›
+ *   Decisions › Wireframe kit): its take imports the kit's stylesheet once ({@link WIREFRAME_KIT_CSS}), and when the
+ *   project has no spacing tokens its layout snaps to the kit's scale ({@link WIREFRAME_KIT_SPACING}, #649).
  * - {@link createBlankDraft} makes an empty draft; {@link writeBlankDraft} stores the arrangement as
  *   `arrangement.json` (so a later edit re-derives the code from it) and rewrites `A.tsx`.
  *
@@ -25,7 +28,21 @@ import { DRAFT_FIRST_TAKE, draftDir, ensureDesignWorkspace, isDraftName } from "
 import { resolveDraftImport } from "./draft-imports.js";
 import { readIntent, writeIntent, type IntentRecord } from "./draft-intent.js";
 import { inferDraftLayout, type DraftLayout, type DraftLayoutNode, type DraftOffToken, type DraftPlacement } from "./draft-layout.js";
+import { nearestSpaceToken } from "./edit/wrap.js";
 import { detectTailwind, tailwindTokens } from "./tailwind/theme.js";
+
+/** The module a draft imports the wireframe kit's parts from (`WF-Box` ... in `@inspa/kit/wireframe`, #569). */
+export const WIREFRAME_KIT_IMPORT = "@inspa/kit/wireframe";
+/** The wireframe kit's stylesheet: a take that places a kit part imports it once, or the parts render unstyled (#649). */
+export const WIREFRAME_KIT_CSS = "@inspa/kit/wireframe.css";
+/**
+ * The wireframe kit's spacing scale (`WIREFRAME_SPACING` in `@inspa/kit/wireframe`, #648; master doc ›
+ * DS-Foundations › Space), which `wireframe.css` declares on `:root`. Copied, not imported: the kit's module
+ * loads React, which core doesn't. `draft-blank.test.ts` checks this copy against the kit's.
+ */
+export const WIREFRAME_KIT_SPACING: ReadonlyArray<{ readonly name: string; readonly value: string }> = Object.freeze(
+  [4, 8, 12, 16, 24, 32, 48, 64].map((px, i) => Object.freeze({ name: `--wf-space-${i + 1}`, value: `${px}px` })),
+);
 
 /** A blank draft's free arrangement, beside its takes. */
 export const DRAFT_ARRANGEMENT_FILE = "arrangement.json";
@@ -78,14 +95,29 @@ export function blankDraftStyling(root: string): BlankDraftStyling {
 
 /**
  * The spacing tokens a blank draft's layout snaps to: the Tailwind scale (`--spacing-4`, so every
- * space is a class) for a Tailwind project, else the project's own tokens (`discoverTokens`).
+ * space is a class) for a Tailwind project, else the project's own tokens (`discoverTokens`). When
+ * the project has no spacing token and `placements` put a wireframe kit part in the draft, the kit's
+ * scale is added ({@link WIREFRAME_KIT_SPACING}), so a draft with no design system still has 0
+ * off-token values (#649). A project's own spacing scale always wins over the kit's.
  */
-export function blankDraftTokens(root: string, styling: BlankDraftStyling = blankDraftStyling(root)): Array<{ name: string; value: string }> {
+export function blankDraftTokens(
+  root: string,
+  styling: BlankDraftStyling = blankDraftStyling(root),
+  placements: readonly DraftPlacement[] = [],
+): Array<{ name: string; value: string }> {
   if (styling === "tailwind") {
     const info = detectTailwind(root);
     if (info) return tailwindTokens(info.theme).filter((t) => t.name.startsWith("--spacing-"));
   }
-  return discoverTokens(root).tokens.map((t) => ({ name: t.name, value: t.value }));
+  const own = discoverTokens(root).tokens.map((t) => ({ name: t.name, value: t.value }));
+  // No token a space can snap to (the layout's own test) and a kit part in the draft: the kit's scale.
+  if (!nearestSpaceToken(own, 1) && placements.some(usesWireframeKit)) return [...own, ...WIREFRAME_KIT_SPACING.map((t) => ({ ...t }))];
+  return own;
+}
+
+/** True when the placement is a wireframe kit part ({@link WIREFRAME_KIT_IMPORT}). */
+function usesWireframeKit(p: DraftPlacement): boolean {
+  return p.importPath === WIREFRAME_KIT_IMPORT;
 }
 
 /**
@@ -130,6 +162,8 @@ export function blankDraftSource(root: string, tree: DraftLayout | DraftLayoutNo
     bySpec.set(spec, list);
   }
   const imports = [...bySpec.entries()].map(([spec, names]) => `import { ${names.join(", ")} } from ${JSON.stringify(spec)};`);
+  // The kit's look, once, before the draft's own stylesheet so the draft's rules win (#649).
+  if (placements.some(usesWireframeKit)) imports.push(`import ${JSON.stringify(WIREFRAME_KIT_CSS)};`);
 
   const cssFile = styling === "css-modules" ? `${take}.module.css` : styling === "css" ? `${take}.css` : undefined;
   if (styling === "css-modules") imports.push(`import styles from "./${cssFile}";`);
@@ -140,7 +174,11 @@ export function blankDraftSource(root: string, tree: DraftLayout | DraftLayoutNo
     if (styling === "tailwind") return `className="${tailwindClasses(n)}"`;
     const cls = at.length ? `n${at.join("_")}` : "root";
     const selector = styling === "css-modules" ? cls : `${plainCssPrefix(name)}__${cls}`;
-    rules.push(`.${selector} {\n${cssDeclarations(n).map((d) => `${INDENT}${d};`).join("\n")}\n}`);
+    rules.push(
+      `.${selector} {\n${cssDeclarations(n)
+        .map((d) => `${INDENT}${d};`)
+        .join("\n")}\n}`,
+    );
     return styling === "css-modules" ? `className={styles.${cls}}` : `className="${selector}"`;
   };
   const render = (n: DraftLayoutNode, at: number[], depth: number): string[] => {
@@ -157,13 +195,7 @@ export function blankDraftSource(root: string, tree: DraftLayout | DraftLayoutNo
   const body = render(node, [], 2);
   const jsx = body.length === 1 ? [`${INDENT}return ${body[0]!.trim()};`] : [`${INDENT}return (`, ...body, `${INDENT});`];
 
-  const code = [
-    ...(imports.length ? [...imports, ""] : []),
-    `export default function ${componentName}() {`,
-    ...jsx,
-    "}",
-    "",
-  ].join("\n");
+  const code = [...(imports.length ? [...imports, ""] : []), `export default function ${componentName}() {`, ...jsx, "}", ""].join("\n");
   const out: BlankDraftSource = { styling, code };
   if (cssFile) {
     out.cssFile = cssFile;
@@ -212,7 +244,7 @@ export async function writeBlankDraft(root: string, name: string, placements: re
     ids.add(p.id);
   }
   const styling = blankDraftStyling(top);
-  const layout = inferDraftLayout(list, blankDraftTokens(top, styling));
+  const layout = inferDraftLayout(list, blankDraftTokens(top, styling, list));
   const source = blankDraftSource(top, layout, { name, styling });
 
   ensureDesignWorkspace(top);
@@ -231,8 +263,7 @@ export async function writeBlankDraft(root: string, name: string, placements: re
   files.push(rel(DRAFT_ARRANGEMENT_FILE));
 
   const intent =
-    readIntent(top, name) ??
-    writeIntent(top, name, { draft: name, status: "sketch", references: [], asked: BLANK_DRAFT_ASKED, takes: [], offSystem: [] });
+    readIntent(top, name) ?? writeIntent(top, name, { draft: name, status: "sketch", references: [], asked: BLANK_DRAFT_ASKED, takes: [], offSystem: [] });
   return { dir, files, layout, offToken: layout.offToken, source, intent };
 }
 
@@ -434,9 +465,7 @@ function tailwindClasses(n: Exclude<DraftLayoutNode, { kind: "item" }>): string 
 
 function cssDeclarations(n: Exclude<DraftLayoutNode, { kind: "item" }>): string[] {
   const out =
-    n.kind === "grid"
-      ? ["display: grid", `grid-template-columns: repeat(${n.columns}, minmax(0, 1fr))`]
-      : ["display: flex", `flex-direction: ${n.direction}`];
+    n.kind === "grid" ? ["display: grid", `grid-template-columns: repeat(${n.columns}, minmax(0, 1fr))`] : ["display: flex", `flex-direction: ${n.direction}`];
   if (n.gap) out.push(`gap: var(${n.gap})`);
   if (n.padding) out.push(`padding: var(${n.padding})`);
   if (n.kind === "flex") out.push(`align-items: ${ALIGN_CSS[n.align]}`, "justify-content: flex-start");

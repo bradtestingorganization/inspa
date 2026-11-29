@@ -121,11 +121,11 @@ describe("the sheet once it is sent", () => {
     expect(visibleText(result)).not.toMatch(MACHINERY);
   });
 
-  it("in Pro, today's result: the PR link and the Handed off sticker, no Details", async () => {
+  it("in Pro, today's result: the PR link and the Sent to dev sticker, no Details", async () => {
     act(() => depthStore.set("pro"));
     await sendWith(RESULTS.pr);
-    expect(screen.getByTestId("handoff-title").textContent).toContain("Handed off");
-    expect(screen.getByTestId("handoff-sticker").textContent).toBe("Handed off");
+    expect(screen.getByTestId("handoff-title").textContent).toContain("Sent to dev");
+    expect(screen.getByTestId("handoff-sticker").textContent).toBe("Sent to dev");
     expect(screen.getByTestId("pr-url").getAttribute("href")).toBe(prUrl);
     expect(screen.queryByTestId("made-real")).toBeNull();
     expect(screen.queryByTestId("made-real-details")).toBeNull();

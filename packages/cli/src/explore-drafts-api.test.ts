@@ -191,6 +191,39 @@ describe("explore-draft routes (FR-19)", () => {
     const undo = await fetch(`${base}/api/session/undo`, { method: "POST" });
     expect(undo.status).toBe(200);
     expect(existsSync(path.join(dir, "inspa/drafts/plans-b/A.tsx"))).toBe(false);
+    // The explore draft is back on the ref (FR-19), and Redo clears it again.
+    const back = (await call("GET", "/api/explore-drafts")).body.drafts as Array<{ id: string }>;
+    expect(back.map((d) => d.id).sort()).toEqual(["plans-a", "plans-b", "plans-c"]);
+    expect((await call("GET", "/api/explore-drafts/plans-b")).status).toBe(200);
+    expect((await fetch(`${base}/api/session/redo`, { method: "POST" })).status).toBe(200);
+    expect(((await call("GET", "/api/explore-drafts")).body.drafts as Array<{ id: string }>).map((d) => d.id)).toEqual(["plans-a", "plans-c"]);
+  });
+
+  it("makes a starter draft real onto a route: the kit goes once into src/components/kit/, and Undo takes it all back (P0-12)", async () => {
+    await rm(path.join(dir, "src/components"), { recursive: true });
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", "no library");
+    const sketched = await call("POST", "/api/sketch-drafts", { marks: BOXES_AND_ARROWS, name: "plans" });
+    expect(sketched.body.library).toBe("starter");
+    const r = await call("POST", "/api/explore-drafts/plans/make-real", { to: "route" });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const made = r.body.made as { page: { file: string; route: string }; files: string[] };
+    expect(made.page).toEqual({ file: "src/pages/Plans.tsx", route: "/plans" });
+    expect(made.files).toEqual(
+      expect.arrayContaining(["src/pages/Plans.tsx", "src/components/kit/Button.tsx", "src/components/kit/Card.tsx", "src/components/kit/tokens.css"]),
+    );
+    expect(made.files.some((f) => f.startsWith("inspa/"))).toBe(false);
+    const page = await readFile(path.join(dir, "src/pages/Plans.tsx"), "utf8");
+    expect(page).toContain(`"../components/kit/Button"`);
+    expect(page).toContain(`"../components/kit/tokens.css"`);
+    expect(page).not.toMatch(/from "\.\/kit\//);
+    for (const f of made.files) expect(existsSync(path.join(dir, f)), f).toBe(true);
+
+    expect((await fetch(`${base}/api/session/undo`, { method: "POST" })).status).toBe(200);
+    expect(existsSync(path.join(dir, "src/pages/Plans.tsx"))).toBe(false);
+    expect(existsSync(path.join(dir, "src/components/kit"))).toBe(false);
+    expect(((await call("GET", "/api/explore-drafts")).body.drafts as Array<{ id: string }>).map((d) => d.id)).toEqual(["plans"]);
+    expect(status()).toBe("");
   });
 
   it("picks one with a reason: the others stay on the ref, Rejected with theirs, and the pick's record lists every take", async () => {

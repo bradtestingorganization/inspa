@@ -219,6 +219,37 @@ test("IN-14: ⌥-click Fill opens the token picker; 'dang' lists the danger toke
   await expect(inspector(page)).toBeVisible();
 });
 
+test("IN-3: in a Tailwind project the scope chip's 'lg only' writes the class under lg:max-xl", async ({ page }) => {
+  // Ledgerly is styled with CSS tokens, so its config says so; this test reads it as a Tailwind project (the session's
+  // Styling fact) to drive the Tailwind write. The server still refuses the write ("not-tailwind"): what this shows is
+  // the request the scope chip makes. core puts such a state on the utility (classes.ts), as `lg:max-xl:px-4`.
+  await page.route("**/api/config", async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...((await res.json()) as object), styling: "Tailwind v4" } });
+  });
+  await open(page);
+  await clickPill(page, "s3", 0);
+  const chip = page.getByTestId("editor-inspector-scope");
+  // 1024 px wide is lg (Tailwind's default screens: ledgerly declares no breakpoints); the default is lg and up.
+  await expect(chip).toHaveText("lg · light");
+  await chip.click();
+  await page.getByTestId("editor-scope-size-only").click();
+  await expect(chip).toHaveText("lg only · light");
+  const input = page.getByTestId("editor-field-pad-x").getByRole("textbox", { name: "Padding X" });
+  await expect(input).toHaveValue("--space-3", { timeout: 15_000 });
+  await input.focus();
+  await page.keyboard.press("ArrowUp");
+  const wrote = page.waitForRequest((r) => r.url().includes("/api/tailwind-edit"));
+  await page.keyboard.press("Enter");
+  const body = JSON.parse((await wrote).postData() ?? "{}") as { items: Array<{ src: string; changes: unknown[] }> };
+  expect(body.items).toHaveLength(1);
+  expect(body.items[0]!.src).toContain("src/components/StatusPill.tsx");
+  expect(body.items[0]!.changes).toEqual([{ prop: "padding", value: "var(--space-1) var(--space-4)", token: "--space-4", state: "lg:max-xl" }]);
+  // Refused, so the field springs back.
+  await expect(page.getByTestId("editor-field-pad-x-note")).toContainText("back as it was");
+  await expect(input).toHaveValue("--space-3");
+});
+
 test("polish: the Design tab in light and dark", async ({ page }) => {
   const out = process.env.INSPA_POLISH_DIR;
   test.skip(!out, "set INSPA_POLISH_DIR to save the screenshots");

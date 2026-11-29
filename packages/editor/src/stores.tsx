@@ -54,7 +54,7 @@ export interface EditorCommands {
   copyPreviewUrl?: () => void;
   /** The people island: Share, when the host has its own surface for it (else the Share popover opens). */
   share?: () => void;
-  /** The people island: Hand off (⌘⇧↵). The sheet is slice 7. */
+  /** The people island: Send to dev (⌘⇧↵). The sheet is slice 7. */
   handOff?: () => void;
   /** The empty canvas (SH-6): Add a preview URL, Start a draft, Point at a route. */
   addPreviewUrl?: () => void;
@@ -66,7 +66,76 @@ export interface EditorCommands {
   saveSettings?: (patch: SettingsPatch) => Promise<void>;
   /** Settings › Connections › Extensions: open inspa/extensions/ in the file browser. */
   openExtensions?: () => void;
+  /**
+   * Home (C02), a Full sheet. The folder calls mirror #595's `/api/home/folders` (protocol `commands/home.ts`) one to
+   * one; the host wires them once engine registers the route (#314). Each resolves to the folder listing after it.
+   */
+  loadHome?: () => Promise<HomeInfo>;
+  createFolder?: (name: string) => Promise<HomeFolderListing>;
+  renameFolder?: (id: string, name: string) => Promise<HomeFolderListing>;
+  /** Files a design or draft into a folder, or back to Unfiled with null. Never changes code. */
+  fileItem?: (item: HomeItem, folder: string | null) => Promise<HomeFolderListing>;
+  /** Opens a design or draft from Home. */
+  openItem?: (item: HomeItem) => void;
+  /** Home › Start something new. */
+  startNew?: (kind: StartKind) => void;
+  /**
+   * Home › Add context (`/api/context` POST): saved to the project's inspa/context/ (or with a draft), readable by
+   * every agent run. Resolves to the new Context · N.
+   */
+  addContext?: (project: string, input: ContextInput) => Promise<{ count: number }>;
 }
+
+/** A design or a draft on Home, as `/api/home/folders` names it: `project` is the folder that holds it. */
+export type HomeItem = { kind: "design"; project: string; design: string } | { kind: "draft"; project: string; draft: string };
+
+export interface HomeFolder {
+  id: string;
+  name: string;
+  createdAt: string;
+  count: number;
+}
+
+/** `GET /api/home/folders`: folders, and what each holds. Unfiled is everything Home shows that is in no folder. */
+export interface HomeFolderListing {
+  folders: HomeFolder[];
+  items: Record<string, HomeItem[]>;
+}
+
+/** One project on Home: one per repo, with its designs. */
+export interface HomeProject {
+  /** The folder that holds it, the key HomeItem.project uses. */
+  id: string;
+  name: string;
+  /** "localhost:5173 · Vite + React". */
+  detail?: string;
+  /** Context · N: what is in its inspa/context/. */
+  context: number;
+  designs: Array<{ id: string; name: string; detail?: string; lastOpened?: string }>;
+}
+
+/** A draft: a canvas not linked to a repo. */
+export interface HomeDraft {
+  project: string;
+  id: string;
+  name: string;
+  detail?: string;
+  lastOpened?: string;
+  context?: number;
+}
+
+export interface HomeInfo extends HomeFolderListing {
+  projects: HomeProject[];
+  drafts: HomeDraft[];
+}
+
+export type StartKind = "blank" | "prompt" | "import" | "open";
+
+/** What Add context sends (protocol `addContextCommand`). */
+export type ContextInput =
+  | { kind: "link"; name: string; url: string; draft?: string }
+  | { kind: "transcript" | "doc"; name: string; content: string; draft?: string }
+  | { kind: "file"; name: string; contentBase64: string; draft?: string };
 
 /** One agent inspa can drive (C10): Claude Code, Codex, Cursor. */
 export interface AgentConnection {

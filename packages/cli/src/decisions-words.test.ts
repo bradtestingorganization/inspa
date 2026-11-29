@@ -51,6 +51,7 @@ it("has no git words in any string of the index, for draft picks and flow-level 
     criteria: ["calm"],
     votes: [{ letter: "B", who: "Maya", reason: "calmest" }],
     at: new Date().toISOString(),
+    step: { n: 2, session: "calm-welcome-mi3k-a1b2c3" },
   });
 
   // A real flow-level pick: two options on their own lines of work, one kept as a loser on the explore ref.
@@ -76,6 +77,7 @@ it("has no git words in any string of the index, for draft picks and flow-level 
     by: "Maya, with Claude Code",
     votes: [{ letter: "b", who: "Sam", reason: "fewer clicks" }],
     at: new Date().toISOString(),
+    step: 3,
   });
   await createExploreDraft(root, "s1", { name: "loose", intent: { asked: "Loose idea" }, files: { "A.tsx": "export default 1;\n" } });
 
@@ -85,6 +87,7 @@ it("has no git words in any string of the index, for draft picks and flow-level 
   expect(flow.losers[0]?.lives).toEqual({ kind: "explore-draft", id: "onboarding-a", session: "s1" });
   expect(flow.votes).toEqual([{ letter: "B", who: "Sam", reason: "fewer clicks" }]);
   expect(flow.criteria).toEqual(["calm", "works on phone"]);
+  expect(flow.links).toEqual({ step: 3, session: "s1" }); // keepRejectedOptions writes the step it is given
   expect(searchDecisions(index, { q: "clicks" }).map((d) => d.id)).toEqual(["pick:s1:onboarding"]);
 
   const all = strings(index);

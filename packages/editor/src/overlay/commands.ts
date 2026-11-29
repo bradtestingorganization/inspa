@@ -1,0 +1,47 @@
+/**
+ * The overlay's edit commands (#561's seam for OV-6 to OV-11): what a direct edit on the canvas asks the host to do.
+ * Every slot is optional; a missing one means its control shows `aria-disabled` with "Coming in the new editor", and
+ * its key does nothing. The host implements each slot in its own `packages/ui/src/editor2/host*.ts` and passes them
+ * all through the one optional `overlay` prop on `EditorProps`. Each part adds only its own slot's implementation.
+ */
+import { createContext, useContext } from "react";
+
+/** The element an edit is on, by frame and source location (an `ElementRef`'s identity), and the OV-10 scope. */
+export interface OverlayTarget {
+  frameId: string;
+  /** Its `data-inspa-src`: where it is written. */
+  src: string;
+  /** Which of the elements written at `src` it is. */
+  nth: number;
+  /** Inside a component boundary (OV-10, `boundaryOf(overlay).getState().inside`), edits go to the component file. */
+  scope?: { file: string };
+}
+
+/** A read-only list the host keeps and the editor subscribes to (`useSyncExternalStore`'s shape). */
+export interface OverlayFeed<T> {
+  get(): T;
+  subscribe(listener: () => void): () => void;
+}
+
+export interface OverlayCommands {
+  /** OV-6, OV-7: write style values (Tailwind classes or CSS) on the element; one call is one step in History. */
+  setStyle?(target: OverlayTarget, values: Readonly<Record<string, string | null>>): Promise<void>;
+  /** OV-8: move the element to `index` among its parent's children (the JSX order). */
+  move?(target: OverlayTarget, index: number): Promise<void>;
+  /** OV-9: replace the element's text. */
+  text?(target: OverlayTarget, text: string): Promise<void>;
+  /** OV-11: lock or unlock the element written at `src` from agents (agents can never lease it; hand edits work). */
+  setLock?(src: string, locked: boolean): Promise<void>;
+  /** OV-11: the elements locked from agents, as the host's keys (`file:line`). */
+  locks?: OverlayFeed<readonly string[]>;
+  /** OV-11: the key a lock is kept under, for an element's `data-inspa-src` (the host's `lockKeyOf`). */
+  lockKeyOf?(src: string): string;
+}
+
+const NONE: OverlayCommands = {};
+
+export const OverlayCommandsContext = createContext<OverlayCommands>(NONE);
+
+export function useOverlayCommands(): OverlayCommands {
+  return useContext(OverlayCommandsContext);
+}

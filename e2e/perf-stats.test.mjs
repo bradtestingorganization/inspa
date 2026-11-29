@@ -160,16 +160,16 @@ describe("e2e/perf-stats.mjs allowedMs: the line a CI run fails at (#4)", () => 
     expect(budgets.hoverFramesV2).toMatchObject({ p95: 1, unit: "frames" });
     expect(budgets.clickV2).toMatchObject({ p95: 100 });
     expect(budgets.longTaskV2).toMatchObject({ p95: 50 });
+    // "Composer suggestions after a key: < 50 ms" (SY-6, E10 CM-11), on the new editor's composer.
+    expect(budgets.composerSuggest).toMatchObject({ p95: 50 });
   });
 
   // A metric reported only names the ticket that flips it to enforced once main's perf runs give it a baseline (#180).
   const REPORTED_ONLY = {
-    daemonStart: 416,
     longTask40x8: 416,
-    hoverV2: 416,
     hoverFramesV2: 416,
-    clickV2: 416,
     longTaskV2: 416,
+    composerSuggest: 416,
   };
 
   it("every budget in perf-budgets.json is enforced, except the ones reported only with a follow-up ticket (#180, #416)", () => {

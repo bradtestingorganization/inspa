@@ -1,7 +1,7 @@
 /**
  * The people island (master doc › E07 Islands, SH-13): 12 px from the top-right, the same 40 px island as the
  * project's. Who you're with and the two ways out: presence (SH-14, only when someone else is here, so solo or
- * offline it holds just the rest), the depth switch (SH-15), Share (SH-16) and Hand off (SH-17), the one primary
+ * offline it holds just the rest), the depth switch (SH-15), Share (SH-16) and Send to dev (SH-17), the one primary
  * button in the window.
  *
  * Controls that can't act yet stay in the Tab order with `aria-disabled` and a tooltip that says why.
@@ -142,14 +142,15 @@ function HandOff() {
   const commands = useCommands();
   const session = useSessionApi();
   const can = !!commands.handOff && available && ready > 0;
-  const word = simple ? "Make it real" : "Hand off";
+  // Decisions, 29 Nov: the button says Send to dev (Hand off is a retired term).
+  const word = simple ? "Make it real" : "Send to dev";
   const why =
     ready <= 0
-      ? "Nothing to hand off yet: make a change first"
+      ? "Nothing to send yet: make a change first"
       : !commands.handOff
-        ? "Hand off arrives with its sheet (slice 7, #312)"
+        ? "Send to dev arrives with its sheet (slice 7, #312)"
         : !available
-          ? "Hand off can't start in this session"
+          ? "Send to dev can't start in this session"
           : null;
   const count = ready === 1 ? "1 change" : `${ready} changes`;
   return (

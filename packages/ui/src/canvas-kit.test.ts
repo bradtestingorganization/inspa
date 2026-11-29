@@ -34,6 +34,6 @@ describe("the canvas kit in the editor (#24)", () => {
     expect(defined.get("--spark-rest")).toBe("rgba(190, 24, 93, 0.1)");
     expect(defined.get("--measure")).toBe("#e2366f");
     expect(defined.get("--measure-soft")).toBe("rgba(226, 54, 111, 0.14)");
-    expect(["--person-1", "--person-2", "--person-3", "--person-4"].map((n) => defined.get(n))).toEqual(["#0e9f6e", "#0e7490", "#b45309", "#6d28d9"]);
+    expect(["--person-1", "--person-2", "--person-3", "--person-4"].map((n) => defined.get(n))).toEqual(["#08875c", "#0e7490", "#7c3aed", "#ab26b8"]);
   });
 });
