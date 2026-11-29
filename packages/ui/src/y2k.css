@@ -1,16 +1,16 @@
-/* The Y2K kit: the sticker and the marching-ants marquee. Moved from ink.css (#26), rules verbatim and in ink.css's order. */
+/* The Y2K kit: the sticker and the marching-ants marquee. Moved from ink.css (#26); on the inspa token names where they match exactly (kit/ink-names.test.ts). */
 /* allow-accent: 4 -- var(--ip-accent) uses in this file (ink.test.ts: blue means selected). Lower it when you remove one; never raise it. */
 /* ---------- Y2K kit (#1341, #1342): accents with one job each, never on a control at rest ---------- */
 /* Sticker: the one place the holo is a fill. One per screen, for a first or for something new. */
 .ip-sticker {
-  display: inline-flex; align-items: center; gap: var(--ip-space-6); flex: none; height: 24px; padding: 0 var(--ip-space-8);
+  display: inline-flex; align-items: center; gap: var(--ip-space-6); flex: none; height: 24px; padding: 0 var(--space-8);
   font-family: var(--ip-mono); font-size: var(--ip-fs-xs); font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; color: var(--ip-foil-ink);
   background: linear-gradient(115deg, var(--ip-foil-1), var(--ip-foil-2) 45%, var(--ip-foil-3) 80%, var(--ip-foil-1));
-  border-radius: var(--ip-radius-sm); box-shadow: inset 0 0 0 1px var(--ip-foil-ink), 2px 2px 0 var(--ip-foil-ink); transform: rotate(-2deg);
+  border-radius: var(--r-1); box-shadow: inset 0 0 0 1px var(--ip-foil-ink), 2px 2px 0 var(--ip-foil-ink); transform: rotate(-2deg);
 }
 /* Marquee: marching ants for a drag-select, stepping four frames. */
 .ip-marquee {
-  position: absolute; pointer-events: none; background-color: var(--ip-accent-soft);
+  position: absolute; pointer-events: none; background-color: var(--sel-soft);
   background-image: linear-gradient(90deg, var(--ip-accent) 50%, transparent 0), linear-gradient(90deg, var(--ip-accent) 50%, transparent 0), linear-gradient(0deg, var(--ip-accent) 50%, transparent 0), linear-gradient(0deg, var(--ip-accent) 50%, transparent 0);
   background-size: 8px 1px, 8px 1px, 1px 8px, 1px 8px; background-position: 0 0, 0 100%, 0 0, 100% 0; background-repeat: repeat-x, repeat-x, repeat-y, repeat-y;
 }

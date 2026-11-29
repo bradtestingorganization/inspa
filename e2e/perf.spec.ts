@@ -30,6 +30,7 @@ import { expect, type Frame, type Locator, type Page, test } from "@playwright/t
 import { canvasWorkspace } from "./canvas-screens.mjs";
 import { APP_FRAME, expectInApp, isWindows, killTree, makeDemoCopy, product, removeDir, seedWorkspace, selectInApp, startInspa } from "./helpers";
 import { startFakePresenceRoom } from "./fake-presence-room";
+import { attributed, attributionLine, type LongTaskEntry } from "./long-task-attribution.mjs";
 import { conclude, config as rules, measureMetric, type Result } from "./perf-fitness";
 import { median, p95 } from "./perf-stats.mjs";
 
@@ -240,6 +241,8 @@ function firstFrameProbe() {
 const SKELETON_MS = 300;
 const SKELETON_MARGIN = 200;
 
+/** Per document and gesture, the longest entries over 50 ms `longTasksStart`'s observer keeps as records. */
+const LONG_TASKS_KEPT = 6;
 /**
  * `longTask` (#416, SY-6 "no main-thread task during hover, drag or camera < 50 ms"): start a `longtask`
  * PerformanceObserver in `doc`. The browser reports only tasks over 50 ms, so what it collects is the long tasks.
@@ -247,33 +250,77 @@ const SKELETON_MARGIN = 200;
  * the style, layout and paint a `longtask` leaves out; QA's note on #437), and the reading is the longest of both.
  */
 const longTasksStart = (doc: Doc) =>
-  doc.evaluate(() => {
-    const w = window as unknown as { __lt?: { obs: PerformanceObserver; max: number } };
+  doc.evaluate((keep) => {
+    type Rec = Record<string, unknown> & { duration: number };
+    const w = window as unknown as { __lt?: { obs: PerformanceObserver; max: number; take: (e: PerformanceEntry) => void; kept: Rec[] } };
     w.__lt?.obs.disconnect();
+    // Each entry over 50 ms is also kept as a plain record (the `keep` longest), so the reading can name its script
+    // (#416): a live PerformanceEntry does not come back through evaluate with its fields.
+    const rec = (e: PerformanceEntry): Rec => {
+      const x = e as PerformanceEntry & Record<string, unknown>;
+      const base = { entryType: e.entryType, href: location.href, startTime: e.startTime, duration: e.duration };
+      if (e.entryType === "long-animation-frame") {
+        const scripts = ((x.scripts as Array<Record<string, unknown>> | undefined) ?? []).map((s) => ({
+          invoker: String(s.invoker ?? ""),
+          invokerType: String(s.invokerType ?? ""),
+          sourceURL: String(s.sourceURL ?? ""),
+          sourceFunctionName: String(s.sourceFunctionName ?? ""),
+          sourceCharPosition: Number(s.sourceCharPosition ?? -1),
+          duration: Number(s.duration ?? 0),
+          forcedStyleAndLayoutDuration: Number(s.forcedStyleAndLayoutDuration ?? 0),
+        }));
+        return {
+          ...base,
+          blockingDuration: Number(x.blockingDuration ?? 0),
+          renderStart: Number(x.renderStart ?? 0),
+          styleAndLayoutStart: Number(x.styleAndLayoutStart ?? 0),
+          scripts,
+        };
+      }
+      const a = (x.attribution as Array<Record<string, unknown>> | undefined)?.[0];
+      return a ? { ...base, container: { type: String(a.containerType ?? ""), src: String(a.containerSrc ?? ""), name: String(a.containerName ?? "") } } : base;
+    };
     const state = {
       max: 0,
+      kept: [] as Rec[],
+      take: (e: PerformanceEntry) => {
+        state.max = Math.max(state.max, e.duration);
+        if (e.duration <= 50) return;
+        state.kept.push(rec(e));
+        state.kept.sort((p, q) => q.duration - p.duration);
+        state.kept.length = Math.min(state.kept.length, keep);
+      },
       obs: new PerformanceObserver((list) => {
-        for (const e of list.getEntries()) state.max = Math.max(state.max, e.duration);
+        for (const e of list.getEntries()) state.take(e);
       }),
     };
     state.obs.observe({ type: "longtask" });
     if (PerformanceObserver.supportedEntryTypes.includes("long-animation-frame")) state.obs.observe({ type: "long-animation-frame" });
     w.__lt = state;
-  });
+  }, LONG_TASKS_KEPT);
+/**
+ * The records of the long tasks `longTasksStop` collected since `metric` began the round (#416): `metric` picks the
+ * one the round's reading came from, so the perf log names the script that ran in it.
+ */
+const longTaskRecords: LongTaskEntry[] = [];
 /**
  * Stop `doc`'s observer and return the longest task it saw, ms (0: none over 50 ms). `takeRecords` reads the entries
- * the observer has not delivered yet (delivery is low priority and can lag the task).
+ * the observer has not delivered yet (delivery is low priority and can lag the task). Its records go to
+ * `longTaskRecords`.
  */
-const longTasksStop = (doc: Doc) =>
-  doc.evaluate(() => {
-    const w = window as unknown as { __lt?: { obs: PerformanceObserver; max: number } };
+const longTasksStop = async (doc: Doc) => {
+  const { max, kept } = await doc.evaluate(() => {
+    const w = window as unknown as { __lt?: { obs: PerformanceObserver; max: number; take: (e: PerformanceEntry) => void; kept: unknown[] } };
     const state = w.__lt;
     if (!state) throw new Error("no long-task observer in this document");
-    for (const e of state.obs.takeRecords()) state.max = Math.max(state.max, e.duration);
+    for (const e of state.obs.takeRecords()) state.take(e);
     state.obs.disconnect();
     delete w.__lt;
-    return state.max;
+    return { max: state.max, kept: state.kept };
   });
+  longTaskRecords.push(...(kept as LongTaskEntry[]));
+  return max;
+};
 /**
  * `hoverFrames` (#416, SY-6 "hover outline follows the pointer: 1 frame"): in the app frame, count animation frames
  * from each pointer event to the frame whose callback places the hover outline. The overlay places it in a rAF
@@ -503,8 +550,13 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
     const b = config.budgets[key]!;
     results.push(
       await measureMetric({ key, label: b.label, budget: b.p95, slack: b.slack, enforce: b.enforce, unit: b.unit }, async () => {
+        longTaskRecords.length = 0;
         const values = await sample();
-        return { value: stat(values), samples: values.length };
+        const value = stat(values);
+        // A long-task row's round over 50 ms: which entry it read, and the script that ran in it (#416).
+        const a = attributed(longTaskRecords, value);
+        longTaskRecords.length = 0;
+        return { value, samples: values.length, ...(a ? { detail: { line: attributionLine(a), data: a } } : {}) };
       }),
     );
   };
@@ -708,7 +760,13 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
           ),
       );
       await settle(doc);
-      expect(await longTasksStop(doc), "an 80 ms task is seen as a long task").toBeGreaterThanOrEqual(80);
+      longTaskRecords.length = 0;
+      const seen = await longTasksStop(doc);
+      expect(seen, "an 80 ms task is seen as a long task").toBeGreaterThanOrEqual(80);
+      // What a long-task row prints for an over-budget round, shown on the known one (no assertion: whether the browser
+      // attributes a script to code that evaluate injected varies).
+      const a = attributed(longTaskRecords, seen);
+      console.log(`long-task self-check: ${a ? attributionLine(a) : `no record for ${seen} ms`}`);
     }
     const space = page.getByTestId("canvas-space");
     const title = page.getByTestId("canvas-screen-title").first();

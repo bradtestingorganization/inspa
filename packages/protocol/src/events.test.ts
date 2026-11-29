@@ -6,6 +6,7 @@ import {
   EventSocketFrameSchema,
   EventSocketQuerySchema,
   findCommand,
+  RunEventSchema,
   type DaemonEvent,
 } from "./index.js";
 
@@ -23,7 +24,7 @@ describe("daemon events (#12)", () => {
     { type: "presence.join", member },
     { type: "presence.update", member: { ...member, focus: { src: "src/App.tsx:4", label: "<Card>" } } },
     { type: "presence.leave", id: "m1", reason: "timeout" },
-    // #314's shapes, so swapping the placeholder for its RunEventSchema changes only the union.
+    // #314's RunEventSchema.
     { type: "run.created", runId: "r1", at: "2026-11-29T00:00:00.000Z", prompt: "louder", author: { person: "Maya", agent: "fake" }, state: "running" },
     { type: "run.state", runId: "r1", at: "2026-11-29T00:00:01.000Z", state: "landed" },
   ];
@@ -32,15 +33,17 @@ describe("daemon events (#12)", () => {
     expect(DaemonEventSchema.parse(event)).toEqual(event);
   });
 
-  it("keeps a run event's other fields as they are until #314's run events replace the placeholder", () => {
+  it("takes run events as #314's RunEventSchema reads them", () => {
     const e = { type: "run.progress", runId: "r1", at: "2026-11-29T00:00:00.000Z", step: { n: 1, of: 3 } };
-    expect(DaemonEventSchema.parse(e)).toEqual(e);
+    expect(DaemonEventSchema.parse(e)).toEqual(RunEventSchema.parse(e));
   });
 
   it.each([
     ["an unknown type", { type: "nope" }],
     ["a run event without its run", { type: "run.state", state: "landed" }],
     ["a bare run type", { type: "run.", runId: "r1" }],
+    ["a run event #314 does not describe", { type: "run.foo", runId: "r1", at: "2026-11-29T00:00:00.000Z" }],
+    ["a run state that is not one", { type: "run.state", runId: "r1", at: "2026-11-29T00:00:00.000Z", state: "exploded" }],
     ["a file change with no files", { type: "file.changed", files: [], by: "inspa" }],
     ["a file change by no one", { type: "file.changed", files: ["a.ts"] }],
     ["an hmr route that is not a path", { type: "hmr.applied", route: "//evil.example" }],
