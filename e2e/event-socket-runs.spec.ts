@@ -86,8 +86,12 @@ test("an edit is on the event socket as run.* events, after its step.added, and 
   expect(added).toBeGreaterThanOrEqual(0);
   expect(added).toBeLessThan(events.indexOf(run.at(-1)!));
 
-  // The reconnect: hello says `complete`, then the same events with the same seqs.
+  // The reconnect: hello says `complete`, then the events this client saw with the same seqs (and any published
+  // between the two sockets after them), none twice.
   expect(result.again[0]).toMatchObject({ kind: "hello", replay: "complete" });
   const seqs = (fs: Frame[]) => fs.filter((f) => f.kind === "event").map((f) => f.seq);
-  expect(seqs(result.again)).toEqual(seqs(result.frames));
+  const saw = seqs(result.frames);
+  const replayed = seqs(result.again);
+  expect(replayed.slice(0, saw.length)).toEqual(saw);
+  expect(new Set(replayed).size).toBe(replayed.length);
 });
