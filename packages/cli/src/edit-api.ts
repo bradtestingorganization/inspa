@@ -80,11 +80,14 @@
  * plain 400 JSON response, and a busy root is always 409, in both modes.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { EditStreamItem } from "@inspa/protocol";
+import type { EventBus } from "./event-bus.js";
 import type { SessionState } from "./session-state.js";
 import { progressLine, Thread } from "./thread.js";
 import {
   afterPrototypeRun,
   draftImportWarning,
+  draftPromptLibrary,
   listPrototypes,
   MAX_PROTOTYPE_NAME,
   nameFromPrompt,
@@ -137,6 +140,7 @@ import {
   isEditRunning,
   recordEdit,
   recordUnchangedEdit,
+  editRunEvents,
   runEdit,
   sessionPrimer,
   snapshot,
@@ -209,6 +213,12 @@ export interface EditApiOptions {
    * only once it is ready). Unset: no shots.
    */
   shots?: { url: string; screenshot?: Screenshotter; browserStatus?: () => BrowserStatus; timeoutMs?: number; warm?: StepShooter["warm"] };
+  /**
+   * The event socket's bus (#12): each edit's stream is published on it as `run.*` events (core `editRunEvents`),
+   * after the edit route has dealt with each item (so a landed run's `step.added` comes before its `run.state`).
+   * Unset: no run events.
+   */
+  events?: EventBus;
 }
 
 export const NDJSON = "application/x-ndjson";
@@ -428,7 +438,9 @@ export function createEditApi(opts: EditApiOptions) {
     }
     const sketchInfo = sketch ? (kept ?? { file: "(not saved)", blocks: sketch.blocks }) : undefined;
     const prompt =
-      moreOf === undefined ? prototypePrompt(file, description, sketchInfo) : prototypeTakePrompt(file, description, take, target.others, sketchInfo);
+      moreOf === undefined
+        ? prototypePrompt(file, description, sketchInfo, draftPromptLibrary(opts.root))
+        : prototypeTakePrompt(file, description, take, target.others, sketchInfo);
     const route = target.route;
     st.lastEdit = undefined;
     st.busy = true;
@@ -687,6 +699,18 @@ export function createEditApi(opts: EditApiOptions) {
       }
     };
 
+    // #12: the run on the event socket. A run event the bus refuses is a daemon bug, but it never fails the edit.
+    const toRunEvents = opts.events ? editRunEvents(input.plan?.steps.length ? { plan: input.plan.steps } : {}) : undefined;
+    const publishRun = (event: EditEvent) => {
+      if (!opts.events || !toRunEvents) return;
+      try {
+        // core's EditEvent is the stream item protocol describes; its context types just lack zod's index signatures.
+        for (const e of toRunEvents(event as EditStreamItem, new Date().toISOString())) opts.events.publish(e);
+      } catch (e) {
+        console.error("inspa: a run event was not sent:", e instanceof Error ? e.message : e);
+      }
+    };
+
     if ((req.headers.accept ?? "").includes(NDJSON)) {
       res.writeHead(200, { "content-type": `${NDJSON}; charset=utf-8`, "cache-control": "no-store" });
       // A closed connection (the UI reloaded, #266) does not cancel the job: it keeps running,
@@ -702,6 +726,7 @@ export function createEditApi(opts: EditApiOptions) {
       if (input.prototype) send({ type: "prototype", ...input.prototype });
       for await (const event of job) {
         await remember(event);
+        publishRun(event);
         send(event.type === "done" ? { ...event, history: steps.length, ...(draftImports ? { draftImports } : {}) } : event);
       }
       dropUnusedShots();
@@ -710,7 +735,10 @@ export function createEditApi(opts: EditApiOptions) {
     }
 
     // Read the events here too, so the thread (#256) gets the progress lines.
-    for await (const event of job) await remember(event);
+    for await (const event of job) {
+      await remember(event);
+      publishRun(event);
+    }
     const last = await job.result;
     dropUnusedShots();
     if (last.type === "done") {
@@ -762,9 +790,18 @@ export function createEditApi(opts: EditApiOptions) {
       }
       return sendJson(res, 500, { ok: false, error: (e as Error).message });
     };
+    // #12: the held run's card (`run.state` waiting, from its edit's `done`) ends here. A held run's id is its job id.
+    const runEnded = (state: "landed" | "stopped", message?: string) => {
+      try {
+        opts.events?.publish({ type: "run.state", runId: id, at: new Date().toISOString(), state, ...(message ? { message } : {}) });
+      } catch (e) {
+        console.error("inspa: a run event was not sent:", e instanceof Error ? e.message : e);
+      }
+    };
     if (action === "reject") {
       try {
         await dropHeldRun(opts.root, id);
+        runEnded("stopped", "Rejected: it did not land.");
         return sendJson(res, 200, { ok: true, id });
       } catch (e) {
         return refused(e);
@@ -799,6 +836,7 @@ export function createEditApi(opts: EditApiOptions) {
       );
       st.lastEdit = undefined;
       const cp = session ? await checkpoint(session, step).catch(() => undefined) : undefined;
+      runEnded("landed");
       return sendJson(res, 200, { ok: true, id, files: landed.files, ...(cp && session ? { step: session.cur } : {}) });
     } finally {
       st.busy = false;

@@ -294,6 +294,75 @@ test("FR-19 / P0-12 / RN-11: an explore draft renders from the ref, and a prompt
   });
 });
 
+test("FR-19 (#775): explore drafts beside Invoices start from its code, and the pick goes back onto /invoices", async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.goto(inspaUrl);
+  await expect(page.getByTestId("canvas-home")).toBeVisible({ timeout: 30_000 });
+  const file = "src/billing/InvoicesPage.tsx";
+  const parent = { route: "/invoices", file };
+  const original = readFileSync(join(tmp, file), "utf8");
+  const head = git("rev-parse", "HEAD");
+  const status = () => git("status", "--porcelain", "--untracked-files=all");
+  const baseline = status();
+  const sessionTip = () => git("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/");
+
+  await test.step("a prompt beside Invoices: one explore draft that renders the Invoices screen; nothing else changes", async () => {
+    const tip = sessionTip();
+    const r = await send(page, "POST", "/api/explore-drafts", { prompt: "explore a calmer Invoices", name: "beside", parent });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.explore!.map((d) => d.id)).toEqual(["beside"]);
+    const shown = (await send(page, "GET", "/api/explore-drafts/beside/render")) as unknown as { body: Render };
+    expect(shown.body.check).toEqual({ offToken: 0, proposals: [] });
+    // The take is the Invoices screen itself (its header actions), not a blank page with the prompt on it.
+    await openTake(page, shown.body.pages.A!, "New invoice", "explore-draft-beside-invoices.png");
+    expect(status()).toBe(baseline);
+    expect(git("rev-parse", "HEAD")).toBe(head);
+    expect(sessionTip()).toBe(tip);
+  });
+
+  await test.step("x3 gives three beside Invoices; pick one with a reason, the others stay Rejected", async () => {
+    const three = await send(page, "POST", "/api/explore-drafts", { prompt: "explore a calmer Invoices", name: "inv", parent, takes: 3 });
+    expect(three.body.explore!.map((d) => d.id)).toEqual(["inv-a", "inv-b", "inv-c"]);
+    const picked = await send(page, "POST", "/api/explore-drafts/inv-b/pick", {
+      losers: ["inv-a", "inv-c"],
+      why: "calmest",
+      reasons: { "inv-a": ["too loud"], "inv-c": ["too busy"] },
+    });
+    expect(picked.status, JSON.stringify(picked.body)).toBe(200);
+    const listed = (await send(page, "GET", "/api/explore-drafts")).body.drafts!;
+    for (const id of ["inv-a", "inv-c"]) expect(listed.find((d) => d.id === id)?.rejected).toBeTruthy();
+    expect(status()).toBe(baseline);
+  });
+
+  await test.step("Make it real onto /invoices: one step, 0 off-token values; Undo puts the file and the draft back", async () => {
+    const made = await send(page, "POST", "/api/explore-drafts/inv-b/make-real", { to: "route" });
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
+    const now = readFileSync(join(tmp, file), "utf8");
+    expect(now).not.toBe(original);
+    expect(now).toContain('from "../components/Button.js"');
+    expect(now).not.toContain("as default");
+    expect(status()).toContain(file);
+    const tokens = discoverTokens(tmp, loadConfig(tmp)).tokens;
+    expect(checkDiff({ before: { [file]: original }, after: { [file]: now }, tokens })).toEqual([]);
+    expect((await send(page, "POST", "/api/session/undo", {})).status).toBe(200);
+    expect(readFileSync(join(tmp, file), "utf8")).toBe(original);
+    expect((await send(page, "GET", "/api/explore-drafts")).body.drafts!.some((d) => d.id === "inv-b")).toBe(true);
+    expect(status()).toBe(baseline);
+  });
+
+  await test.step("the Invoices file changed since the seed: onto the route is refused in plain words; as a draft works", async () => {
+    writeFileSync(join(tmp, file), original.replace('title="Invoices"', 'title="All invoices"'));
+    const refused = await send(page, "POST", "/api/explore-drafts/beside/make-real", { to: "route" });
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toMatch(/changed since this explore draft started from it/);
+    const asDraft = await send(page, "POST", "/api/explore-drafts/beside/make-real", {});
+    expect(asDraft.status, JSON.stringify(asDraft.body)).toBe(200);
+    expect(existsSync(join(tmp, "inspa", "drafts", asDraft.body.made!.name, "A.tsx"))).toBe(true);
+    expect((await send(page, "POST", "/api/session/undo", {})).status).toBe(200);
+    writeFileSync(join(tmp, file), original);
+  });
+});
+
 test.describe("acceptance 4: a repo with no component library", () => {
   let bare = "";
   let bareInspa: ChildProcess | undefined;

@@ -17,6 +17,7 @@ import {
   type KeepRejectedOptionsResult,
 } from "./draft-options.js";
 import type { IntentVote } from "./draft-intent.js";
+import type { OptionMetrics } from "@inspa/protocol";
 import type { VariantDirection } from "./plan.js";
 
 /** What of a live option keeping needs: its letter, branch and base commit, and how it was made. */
@@ -29,6 +30,8 @@ export interface KeepableVariant {
   summary?: string;
   headline?: string;
   combinedFrom?: string[];
+  /** Option metrics (#456): what the check pass measured, kept with a losing option (Decisions › Losing options). */
+  metrics?: OptionMetrics;
 }
 
 /** A keep's own inputs: the session (whose explore ref the losers go on), the pick's name, the ask and why it won. */
@@ -100,6 +103,7 @@ function flowOption(v: KeepableVariant, input?: Pick<KeepInput, "votes" | "rejec
     ...(direction ? { direction } : {}),
     ...(lost ? { why: lost } : {}),
     ...(votes ? { votes } : {}),
+    ...(v.metrics ? { metrics: v.metrics } : {}),
   };
 }
 
