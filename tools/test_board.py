@@ -507,7 +507,8 @@ class OverlapRule(unittest.TestCase):
             root = pathlib.Path(d)
             (root / "packages" / "a").mkdir(parents=True)
             (root / "package.json").write_text(json.dumps({"scripts": {
-                "lint": "eslint . && node scripts/lint-x.mjs", "t": "tsc -p scripts/kt/tsconfig.json",
+                "lint": "eslint . && node scripts/lint-x.mjs", "typecheck:kit": "tsc -p scripts/kt/tsconfig.json",
+                "pack:install": "node scripts/pack/from-tarballs.mjs",  # check never runs it: not root
                 "other": "node packages/a/scripts/own.mjs"}}))
             (root / "packages" / "a" / "package.json").write_text(json.dumps({"scripts": {
                 "build": "node ../../scripts/tsc-c.mjs -p tsconfig.json && node scripts/local.mjs"}}))
@@ -515,6 +516,27 @@ class OverlapRule(unittest.TestCase):
         self.assertEqual(got, {"scripts/lint-x.mjs", "scripts/kt/tsconfig.json", "scripts/tsc-c.mjs"})
         self.assertEqual(board.unit_of("scripts/kt/check.ts", {}, got), "root")
         self.assertEqual(board.unit_of("scripts/other.mjs", {}, got), "scripts/other")
+        self.assertEqual(board.unit_of("scripts/pack/x.mjs", {}, got), "scripts/pack")
+
+    def test_a_script_overlaps_the_e2e_specs_that_import_it(self):
+        self.assertIn("e2e/inline-pick.spec.ts", board.script_readers()["scripts/compat"])
+        prepare = ["scripts/compat/lib/prepare.mjs"]
+        self.assertEqual(self.hits(prepare, ["e2e/inline-pick.spec.ts"]), {"e2e/inline-pick.spec.ts"})
+        self.assertEqual(self.hits(["e2e/inline-pick.spec.ts"], prepare), {"e2e/inline-pick.spec.ts"})
+        self.assertEqual(self.hits(prepare, ["e2e/canvas.spec.ts", "packages/ui/src/a.ts"]), set())
+        self.assertEqual(self.hits(prepare, ["scripts/compat-matrix.test.mjs"]), {"scripts/compat"})
+
+    def test_a_workflow_check_does_not_run_goes_with_its_script(self):
+        for wf, unit in (("compat-real-world.yml", "scripts/compat"), ("compat.yml", "scripts/compat"),
+                         ("branch-cleanup.yml", "scripts/branch-cleanup"), ("cef-watch.yml", "scripts/desktop"),
+                         ("desktop.yml", "scripts/desktop")):
+            self.assertEqual(board.unit_of(f".github/workflows/{wf}", GRAPH), unit, wf)
+        for wf in ("ci.yml", "merge-check.yml", "main-e2e.yml", "release.yml"):  # check runs or reads it, or unknown
+            self.assertEqual(board.unit_of(f".github/workflows/{wf}", GRAPH), "root", wf)
+        # #621 (13:23 and 13:44 UTC): a compat workflow and its scripts vs a main with no root change.
+        pr_621 = [".github/workflows/compat-real-world.yml", "scripts/compat-real-world.test.mjs",
+                  "scripts/compat/lib/real-world-run.mjs"]
+        self.assertEqual(self.hits(pr_621, ["packages/ui/src/a.ts", "e2e/canvas.spec.ts"]), set())
 
     def test_a_workspace_the_graph_does_not_know_is_its_own_unit(self):
         self.assertEqual(self.hits(["packages/daemon/src/a.ts"], ["packages/daemon/package.json"]), {"packages/daemon"})
