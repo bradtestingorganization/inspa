@@ -146,6 +146,12 @@ export function flipTo(el, fromRect, options = {}) {
 // come from `dur`, `ease` and `spring` above, so there is one source of numbers (test/motion.test.ts compares them with
 // tokens.css). inspa tunes values; it never authors animation (PF-Explore › What it doesn't replace).
 
+/** @typedef {{ readonly token: string, readonly ms: number }} MotionDurationToken */
+/**
+ * @typedef {{ readonly token: string, readonly value: string, readonly spring?: undefined }
+ *   | { readonly token: string, readonly spring: { readonly stiffness: number, readonly damping: number }, readonly value?: undefined }} MotionEasingToken
+ */
+
 /** `inOut` -> `in-out`: the CSS spelling of an `ease` key. */
 const kebab = (/** @type {string} */ k) => k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 /** The duration steps in the order the picker lists them, shortest first. */
@@ -155,6 +161,7 @@ const DUR_ORDER = /** @type {const} */ (["instant", 1, 2, 3, 4, "settle"]);
  * The IN-14 token picker's options for the Motion section: every duration token (--dur-instant to --dur-settle, in ms)
  * and every easing (--ease-out, --ease-in-out, --ease-exit as CSS curves, then spring.camera, spring.cursor and
  * spring.pick). A value that matches none of them is off-token, flagged like any other field (.v-f--warn).
+ * @type {{ readonly duration: readonly MotionDurationToken[], readonly easing: readonly MotionEasingToken[] }}
  */
 export const motionTokens = Object.freeze({
   duration: Object.freeze(DUR_ORDER.map((k) => Object.freeze({ token: `--dur-${k}`, ms: dur[k] }))),

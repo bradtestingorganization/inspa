@@ -243,17 +243,13 @@ test.describe("motion assets (#726)", () => {
       const want = await page.evaluate(() => (window as unknown as W).__motion.curve());
       await expect(page.locator("#path")).toHaveAttribute("d", want.d);
       // The dot runs once, on the curve's own timing: across in linear time, up on the easing
-      const run = await page
-        .locator("#curve .y")
-        .evaluate((el) =>
-          el
-            .getAnimations()
-            .map((a) => ({
-              easing: (a.effect as KeyframeEffect).getComputedTiming().easing,
-              duration: (a.effect as KeyframeEffect).getComputedTiming().duration,
-              iterations: (a.effect as KeyframeEffect).getComputedTiming().iterations,
-            })),
-        );
+      const run = await page.locator("#curve .y").evaluate((el) =>
+        el.getAnimations().map((a) => ({
+          easing: (a.effect as KeyframeEffect).getComputedTiming().easing,
+          duration: (a.effect as KeyframeEffect).getComputedTiming().duration,
+          iterations: (a.effect as KeyframeEffect).getComputedTiming().iterations,
+        })),
+      );
       expect(run).toHaveLength(1);
       expect(run[0]!.iterations).toBe(1);
       expect(run[0]!.duration).toBe(want.ms);

@@ -72,13 +72,14 @@ export declare function flipTo(el: Element, fromRect: RectLike, options?: { spri
 
 /** One duration option of the Motion section's token picker. */
 export interface MotionDurationToken {
-  readonly token: "--dur-instant" | "--dur-1" | "--dur-2" | "--dur-3" | "--dur-4" | "--dur-settle";
+  /** "--dur-instant", "--dur-1" ... "--dur-settle" */
+  readonly token: string;
   readonly ms: number;
 }
-/** One easing option: a CSS curve (`value`) or a Motion spring (`spring`). */
+/** One easing option: a CSS curve (`value`, token "--ease-out" ...) or a Motion spring (`spring`, token "spring.pick" ...). */
 export type MotionEasingToken =
-  | { readonly token: "--ease-out" | "--ease-in-out" | "--ease-exit"; readonly value: string; readonly spring?: undefined }
-  | { readonly token: "spring.camera" | "spring.cursor" | "spring.pick"; readonly spring: Spring; readonly value?: undefined };
+  | { readonly token: string; readonly value: string; readonly spring?: undefined }
+  | { readonly token: string; readonly spring: Spring; readonly value?: undefined };
 
 /** The IN-14 token picker's options for the Motion section, built from `dur`, `ease` and `spring` (#726). */
 export declare const motionTokens: {
