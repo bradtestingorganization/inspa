@@ -71,6 +71,23 @@ button.ip-history-toggle:hover { color: var(--ink); background: var(--fill-hover
 .ip-shots[data-of="screen"] .ip-shot-btn img { width: 100%; height: 64px; max-height: none; object-fit: cover; object-position: top left; }
 .ip-history-body .ip-shot-btn:focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
 .ip-shot-none { font-size: var(--ip-fs-xs); color: var(--ink-2); }
+/* Blast radius strips (#563, from #233): the Design panel's Used on and Plan first's plan strip. Their thumbnails share
+   Changes' kept-shot box, but a Used on thumbnail is a button that focuses its screen, not a zoom: pointer, and the
+   focus ring outside History too. The plan's are view only. `.ip-blast` (the strip), `.ip-blast-shot` (a thumbnail)
+   and `.ip-blast-hit` (the note-colour line on a screen the edit changes) are the names for the strip; the
+   `.ip-quick-section > .ip-shots` selectors cover today's markup until it moves onto them. */
+:is(.ip-blast, .ip-quick-section > .ip-shots) :is(.ip-blast-shot, .ip-shot-btn) { position: relative; }
+:is(.ip-blast, .ip-quick-section > .ip-shots) :is(button.ip-blast-shot, button.ip-shot-btn) { cursor: pointer; }
+:is(.ip-blast, .ip-quick-section > .ip-shots) :is(button.ip-blast-shot, button.ip-shot-btn):disabled { cursor: default; }
+:is(.ip-blast, .ip-quick-section > .ip-shots) :is(div.ip-blast-shot, div.ip-shot-btn) { cursor: default; }
+:is(.ip-blast, .ip-quick-section > .ip-shots) :is(.ip-blast-shot, .ip-shot-btn):focus-visible { outline: none; box-shadow: var(--ip-focus-ring); }
+.ip-blast-shot {
+  display: grid; place-items: center; width: 100%; height: 64px; padding: 0; overflow: hidden;
+  font-size: var(--ip-fs-xs); color: var(--ink-2);
+  background: var(--fill); border: 0; border-radius: var(--r-2); box-shadow: inset 0 0 0 1px var(--line);
+}
+.ip-blast-shot img { display: block; width: 100%; height: 64px; object-fit: cover; object-position: top left; }
+.ip-blast-hit { position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1.5px var(--note); pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) {
   .ip-shot-skeleton { animation: ip-shot-wait 1200ms var(--ease-standard) infinite alternate; }
 }
