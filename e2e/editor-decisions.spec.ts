@@ -92,6 +92,17 @@ test("⌘6 shows the pick with its take, why, losers, criteria and votes; search
   await expect(panel.getByTestId("decisions-empty")).toContainText("No picks match");
   await search.fill("");
   await expect(row).toHaveCount(1);
+  // SY-6: under 50 ms per key once the index is warm.
+  const times: number[] = [];
+  for (const q of ["t", "ti", "tin", "tint"]) {
+    const t0 = Date.now();
+    const r = await page.request.get(new URL(`/api/decisions?q=${q}`, baseUrl).toString());
+    times.push(Date.now() - t0);
+    expect(r.status()).toBe(200);
+  }
+  info.annotations.push({ type: "per-key ms", description: times.join(", ") });
+  console.log(`decisions per-key ms: ${times.join(", ")}`);
+  expect(Math.max(...times)).toBeLessThan(50);
   expect(await panel.textContent()).not.toMatch(/\b(PR|MR|branch|commit|pull|push|merge|rebase|diff)\b/i);
 });
 

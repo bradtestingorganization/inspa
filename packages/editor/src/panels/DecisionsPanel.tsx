@@ -231,18 +231,25 @@ function DecisionRow({ d, open }: { d: Decision; open?: EditorCommands["openDeci
           {d.losers.map((l) => (
             <li key={l.letter} style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
               <span className="v-thumb v-thumb--draft" aria-hidden="true" />
-              <button
-                type="button"
-                className="ed-dec-chip"
-                data-testid="decision-loser"
-                title={l.lives.kind === "explore-draft" ? "Open the explore draft" : "Open the draft"}
-                onClick={() =>
-                  go(l.lives.kind === "explore-draft" ? { kind: "explore-draft", id: l.lives.id } : { kind: "draft", draft: l.lives.draft, letter: l.letter })
-                }
-              >
-                {l.letter}
-                {l.summary ? ` · ${l.summary}` : ""}
-              </button>
+              {open ? (
+                <button
+                  type="button"
+                  className="ed-dec-chip"
+                  data-testid="decision-loser"
+                  title={l.lives.kind === "explore-draft" ? "Open the explore draft" : "Open the draft"}
+                  onClick={() =>
+                    go(l.lives.kind === "explore-draft" ? { kind: "explore-draft", id: l.lives.id } : { kind: "draft", draft: l.lives.draft, letter: l.letter })
+                  }
+                >
+                  {l.letter}
+                  {l.summary ? ` · ${l.summary}` : ""}
+                </button>
+              ) : (
+                <span className="ed-dec-chip" data-testid="decision-loser">
+                  {l.letter}
+                  {l.summary ? ` · ${l.summary}` : ""}
+                </span>
+              )}
               <span className="ed-dec-chip" data-testid="decision-rejected">
                 Rejected
               </span>
@@ -276,7 +283,7 @@ function DecisionRow({ d, open }: { d: Decision; open?: EditorCommands["openDeci
         <span data-testid="decision-meta" title={d.when}>
           {[about, who, when].filter(Boolean).join(" · ")}
         </span>
-        {d.links.draft && (
+        {open && d.links.draft && (
           <a
             className="step"
             href="#"
@@ -289,7 +296,7 @@ function DecisionRow({ d, open }: { d: Decision; open?: EditorCommands["openDeci
             Draft
           </a>
         )}
-        {d.links.step !== undefined && (
+        {open && d.links.step !== undefined && (
           <a
             className="step"
             href="#"
@@ -301,6 +308,11 @@ function DecisionRow({ d, open }: { d: Decision; open?: EditorCommands["openDeci
           >
             Step {d.links.step}
           </a>
+        )}
+        {!open && d.links.step !== undefined && (
+          <span className="step" data-testid="decision-step">
+            Step {d.links.step}
+          </span>
         )}
       </div>
     </article>
