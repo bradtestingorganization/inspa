@@ -17,6 +17,8 @@ import { ConnectError, planDevServer, type ConnectDeps, type ConnectedDevServer,
 import type { DevServer } from "./devserver.js";
 import { createVariantsApi } from "./api.js";
 import { createSessionState } from "./session-state.js";
+import { publishStepEvents } from "./session-events.js";
+import { createEventBus } from "./event-bus.js";
 import { startInspaServer, type InspaServer } from "./server.js";
 import { writeServerInfo } from "./selection-api.js";
 import type { EditApiOptions } from "./edit-api.js";
@@ -333,7 +335,10 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   // History (#205): the previous run's session is picked up again, and every move through
   // it rebuilds the chain-editing history.
   const history = new EditHistory();
-  const session = createSessionState(opts.cwd, { history });
+  // The event socket (#12): History's steps and moves are published on the bus the server sends from.
+  const events = createEventBus();
+  const session = createSessionState(opts.cwd, { history, events });
+  const stopStepEvents = publishStepEvents(events, opts.cwd);
   // Visual compare (#214): screenshot the app before and after each prompt step.
   const shots = { url: appUrl };
   const variantsApi = createVariantsApi({ root: opts.cwd, beforeUrl: appUrl, session, history, optionShots: {}, ...(app.startDevServer ? { startDevServer: app.startDevServer } : {}) });
@@ -347,8 +352,10 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
       api: variantsApi.handle,
       setup: setup.info,
       mainUrl: () => variantsApi.compareBase()?.url,
+      events,
     });
   } catch (e) {
+    stopStepEvents();
     setup.close();
     await Promise.all([dev?.stop(), app.close()]);
     unlock();
@@ -368,6 +375,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   // Stopping (incl. Ctrl+C) also stops variant dev servers and removes unpicked worktrees/branches.
   const stop = () =>
     (stopping ??= Promise.all([inspa.close(), dev?.stop(), variantsApi.close(), app.close()]).then(() => {
+      stopStepEvents();
       process.off("exit", dropServerInfo);
       dropServerInfo();
       setup.close();
