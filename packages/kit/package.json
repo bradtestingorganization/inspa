@@ -27,6 +27,7 @@
     "./shell.css": "./shell.css",
     "./runs.css": "./runs.css",
     "./surfaces.css": "./surfaces.css",
+    "./sheets.css": "./sheets.css",
     "./tokens-dark.css": "./tokens-dark.css",
     "./tokens-neutral.css": "./tokens-neutral.css",
     "./motion": {
@@ -68,6 +69,7 @@
     "shell.css",
     "runs.css",
     "surfaces.css",
+    "sheets.css",
     "tokens-dark.css",
     "tokens-neutral.css",
     "motion.js",
