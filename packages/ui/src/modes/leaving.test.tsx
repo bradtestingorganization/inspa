@@ -4,7 +4,41 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SessionHandoffRequest, SessionHandoffResponse, SessionInfo } from "../api.js";
 import { SessionHandoffSheet } from "../SessionHandoff.js";
 import { depthStore } from "./depth.js";
-import { leavingCopy } from "./leaving.js";
+import { FILE_DEPTHS, showsGit, type FileDepth } from "./fileDepth.js";
+import { LEAVING_OUTCOMES, leavingCopy } from "./leaving.js";
+import { MADE_REAL_COPY } from "./MadeReal.js";
+import { MAKE_IT_REAL_TITLE } from "./MakeItReal.js";
+import { gitWordsIn, shellDepth } from "./shell.js";
+
+/** Every string a person can read at `depth`: the sheet's words, and the draft's own way-out strings. */
+function stringsAt(depth: FileDepth): string[] {
+  const c = leavingCopy(depth);
+  const out = [c.dialogLabel, c.sticker, c.note, c.submit, c.pending];
+  for (const n of [0, 1, 3]) out.push(c.title(n));
+  for (const o of LEAVING_OUTCOMES) out.push(c.doneTitle(o));
+  const shell = shellDepth(depth);
+  out.push(shell.leaving.label, shell.placeholder);
+  if (depth === "draft") {
+    out.push(MAKE_IT_REAL_TITLE);
+    for (const o of LEAVING_OUTCOMES) out.push(MADE_REAL_COPY[o].body, MADE_REAL_COPY[o].link ?? "");
+  }
+  return out.filter((s) => s !== "");
+}
+
+describe("the git-word guard over the way out (Decisions › No git words, #722)", () => {
+  for (const depth of FILE_DEPTHS) {
+    it(`${depth}: ${showsGit(depth) ? "git words allowed" : "no git words in any string"}`, () => {
+      const strings = stringsAt(depth);
+      expect(strings.length).toBeGreaterThan(10);
+      if (!showsGit(depth)) {
+        for (const s of strings) expect(gitWordsIn(s), `${depth}: ${s}`).toEqual([]);
+      } else {
+        // With "I ship code" the sheet names the pull request and the branch: that's the point of the setting.
+        expect(strings.some((s) => gitWordsIn(s).length > 0)).toBe(true);
+      }
+    });
+  }
+});
 
 afterEach(() => {
   cleanup();
@@ -54,19 +88,34 @@ describe("leavingCopy", () => {
   });
 
   it("a repo file's sheet says Send to dev (Terms retires Hand off, #565)", () => {
-    const c = leavingCopy("hand-off");
+    const c = leavingCopy("repo");
     expect(c.dialogLabel).toBe("Send to dev");
     expect(c.title(1)).toBe("Send 1 change to dev");
     expect(c.title(2)).toBe("Send 2 changes to dev");
-    expect(c.doneTitle("pushed")).toBe("Branch pushed");
+    expect(c.doneTitle("pushed")).toBe("One click left");
     expect(c.doneTitle("pr")).toBe("Sent to dev");
     expect(c.sticker).toBe("Sent to dev");
     expect(c.submit).toBe("Send to dev");
     expect(c.pending).toBe("Sending…");
+    expect(c.note).not.toContain("One branch and a draft PR");
+  });
+
+  it('"I ship code" on a repo file: Open pull request, and Branch pushed once pushed', () => {
+    const c = leavingCopy("repo+code");
+    expect(c.dialogLabel).toBe("Open pull request");
+    expect(c.submit).toBe("Open pull request");
+    expect(c.title(2)).toBe("Open a pull request with 2 changes");
+    expect(c.doneTitle("pushed")).toBe("Branch pushed");
+    expect(c.doneTitle("pr")).toBe("Pull request opened");
+  });
+
+  it("the classic leaving flag still maps: make-it-real is a draft's words, hand-off a repo file's", () => {
+    expect(leavingCopy("make-it-real")).toBe(leavingCopy("draft"));
+    expect(leavingCopy("hand-off")).toBe(leavingCopy("repo"));
   });
 
   it("no sheet at any depth says Hand off any more", () => {
-    for (const leaving of ["make-it-real", "hand-off"] as const) {
+    for (const leaving of FILE_DEPTHS) {
       const c = leavingCopy(leaving);
       const words = [
         c.dialogLabel,
