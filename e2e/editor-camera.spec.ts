@@ -247,11 +247,15 @@ test.describe("with motion", () => {
 
     // Around the click: whether the flight was under way just before the navigator's handler ran (capture phase,
     // before React's), the readout it stepped from, and whether the flight was still on just after (bubble phase).
+    // A flight lasts 280 to 520 ms. Under load a locator click's actionability checks (and every other round trip)
+    // can outlast it, so the pointer waits over + before F, and the press is a bare down and up: nothing in between.
+    // The probe's flyingBefore guard, not a wait, proves the click landed mid-flight.
+    const plus = await box(page.getByTestId("editor-zoom-in"));
+    await page.mouse.move(plus.x + plus.width / 2, plus.y + plus.height / 2);
     await armClickProbe(page, '[data-testid="editor-zoom-in"]');
     await page.keyboard.press("f");
-    await expect(canvas(page)).toHaveAttribute("data-flying", "");
-    await waitFrames(page, 5);
-    await page.getByTestId("editor-zoom-in").click();
+    await page.mouse.down();
+    await page.mouse.up();
     const probe = await readClickProbe(page);
     expect(probe.flyingBefore, "the click landed mid-flight").toBe(true);
     expect(probe.flyingAfter, "the click stopped the flight at once").toBe(false);
@@ -273,12 +277,14 @@ test.describe("with motion", () => {
     await frame(page, "Customers").click();
     // Centre the map press on Dashboard's place on the map (the first frame): F flies to Customers, the far end.
     const spot = await box(page.getByTestId("editor-minimap-frame").first());
+    // The view box draws over the map's frames and moves every frame: press the spot itself, not a locator. As with
+    // the navigator's +, the pointer waits over the spot before F and the press is a bare down: no round trip between
+    // F and the press, which under load could outlast the flight. The probe's flyingBefore guard proves it was mid-flight.
+    await page.mouse.move(spot.x + spot.width / 2, spot.y + spot.height / 2);
     await armClickProbe(page, '[data-testid="editor-minimap-map"]', "pointerdown");
     await page.keyboard.press("f");
-    await expect(canvas(page)).toHaveAttribute("data-flying", "");
-    await waitFrames(page, 5);
-    // The view box draws over the map's frames and moves every frame: press the spot itself, not a locator.
-    await page.mouse.click(spot.x + spot.width / 2, spot.y + spot.height / 2);
+    await page.mouse.down();
+    await page.mouse.up();
     const probe = await readClickProbe(page);
     expect(probe.flyingBefore, "the press landed mid-flight").toBe(true);
     expect(probe.flyingAfter, "the press stopped the flight at once").toBe(false);
@@ -299,18 +305,6 @@ test.describe("with motion", () => {
 function nextPreset(zoom: number): number {
   return [0.04, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 4].find((p) => p > zoom * (1 + 1e-3)) ?? 4;
 }
-
-/** Waits `n` animation frames in the page. */
-const waitFrames = (page: Page, n: number) =>
-  page.evaluate(
-    (count) =>
-      new Promise<void>((r) => {
-        let left = count;
-        const tick = () => (--left <= 0 ? r() : requestAnimationFrame(tick));
-        requestAnimationFrame(tick);
-      }),
-    n,
-  );
 
 interface ClickProbe {
   flyingBefore: boolean | null;
