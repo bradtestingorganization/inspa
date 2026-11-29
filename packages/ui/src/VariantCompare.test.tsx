@@ -98,7 +98,13 @@ describe("selecting options on the board (#272)", () => {
   });
 
   it(`selects at most ${MAX_COMPARE}`, () => {
-    const five = ["a", "b", "c", "d", "e"].map((l, i) => ({ ...three[0]!, id: `p-${l}`, letter: l, branch: `inspa/p-${l}`, url: `http://localhost:${5300 + i}/` }));
+    const five = ["a", "b", "c", "d", "e"].map((l, i) => ({
+      ...three[0]!,
+      id: `p-${l}`,
+      letter: l,
+      branch: `inspa/p-${l}`,
+      url: `http://localhost:${5300 + i}/`,
+    }));
     render(<Board variants={five} client={handoffClient()} />);
     fireEvent.click(screen.getByRole("button", { name: "Select all" }));
     expect(screen.getByTestId("view-selected").textContent).toContain(`(${MAX_COMPARE})`);
@@ -140,6 +146,33 @@ describe("selected options side by side (#272)", () => {
     expect((screen.getByRole("checkbox", { name: "Select C" }) as HTMLInputElement).checked).toBe(true);
     fireEvent.click(screen.getByTestId("view-selected"));
     expect(dialog().getAttribute("aria-label")).toBe("Options B, C full screen");
+  });
+
+  it("Esc with focus inside a pane (forwarded by its overlay as inspa:key) closes it too (#618)", () => {
+    renderBoard();
+    tick("B");
+    tick("C");
+    fireEvent.click(screen.getByTestId("view-selected"));
+    const c = overlay(frameOf("Option C full screen"));
+    // Not Esc, a modified Esc, a key release, or an Esc from a window that isn't a pane: the view stays.
+    c.say({ type: "inspa:key", key: "k", meta: true, ctrl: false, shift: false, alt: false });
+    c.say({ type: "inspa:key", key: "Escape", meta: false, ctrl: false, shift: true, alt: false });
+    c.say({ type: "inspa:key", key: "Escape", meta: false, ctrl: false, shift: false, alt: false, up: true });
+    act(
+      () =>
+        void window.dispatchEvent(
+          new MessageEvent("message", {
+            data: { version: 1, type: "inspa:key", key: "Escape", meta: false, ctrl: false, shift: false, alt: false },
+            source: window,
+            origin: "http://localhost:5203",
+          }),
+        ),
+    );
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    c.say({ type: "inspa:key", key: "Escape", meta: false, ctrl: false, shift: false, alt: false });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect((screen.getByRole("checkbox", { name: "Select B" }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole("checkbox", { name: "Select C" }) as HTMLInputElement).checked).toBe(true);
   });
 
   it("layout: halves for 2, a row or 2×2 grid for 3–4, and Stack; viewport presets size every pane", () => {
@@ -334,10 +367,15 @@ describe("sync (#272)", () => {
   it("ignores messages from other origins", () => {
     const { b, c } = openBC();
     const win = frameOf("Option B full screen").contentWindow!;
-    act(() =>
-      void window.dispatchEvent(
-        new MessageEvent("message", { data: { type: "inspa:view", version: 1, url: "x", scrollX: 0, scrollY: 999 }, source: win, origin: "http://evil.test" }),
-      ),
+    act(
+      () =>
+        void window.dispatchEvent(
+          new MessageEvent("message", {
+            data: { type: "inspa:view", version: 1, url: "x", scrollX: 0, scrollY: 999 },
+            source: win,
+            origin: "http://evil.test",
+          }),
+        ),
     );
     expect(c.types()).not.toContain("inspa:goto");
     expect(b.types()).not.toContain("inspa:goto");
@@ -347,7 +385,10 @@ describe("sync (#272)", () => {
 describe("edit marks helpers (#272)", () => {
   it("changedRanges reads new-side lines from unified hunks", () => {
     expect(changedRanges(diff(12))).toEqual([[12, 12]]);
-    expect(changedRanges("@@ -3,2 +3,4 @@\n a\n+b\n+c\n d\n@@ -40,3 +42,2 @@\n x\n-y\n z\n")).toEqual([[4, 5], [42, 42]]);
+    expect(changedRanges("@@ -3,2 +3,4 @@\n a\n+b\n+c\n d\n@@ -40,3 +42,2 @@\n x\n-y\n z\n")).toEqual([
+      [4, 5],
+      [42, 42],
+    ]);
     // A pure deletion at the end of a hunk marks the line above it.
     expect(changedRanges("@@ -5,2 +5,1 @@\n a\n-b\n")).toEqual([[5, 5]]);
     expect(changedRanges("@@ -1 +1 @@\n-a\n+b\n\\ No newline at end of file\n")).toEqual([[1, 1]]);

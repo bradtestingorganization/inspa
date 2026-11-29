@@ -26,6 +26,7 @@ import { PeopleIsland } from "./PeopleIsland.js";
 import { Popovers } from "./popovers.js";
 import { ProjectIsland } from "./ProjectIsland.js";
 import { Runs, type RunsHost } from "./runs/Runs.js";
+import { Surfaces } from "./surfaces/Surfaces.js";
 import type { Depth, SessionStore } from "./session.js";
 import { readShipCode } from "./settings/shipCode.js";
 import type { ExtraSettingsSection } from "./settings/SettingsSheet.js";
@@ -86,6 +87,7 @@ export function Editor({
           <Inspector breakpoints={breakpoints} />
           <Popovers />
           <Sheets settingsSections={settingsSections} />
+          <Surfaces />
           {runs && <Runs host={runs} />}
         </div>
       </InspectorProvider>

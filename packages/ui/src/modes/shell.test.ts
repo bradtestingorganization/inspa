@@ -1,55 +1,100 @@
 import { describe, expect, it } from "vitest";
-import { depthFlags } from "./depth.js";
+import { FILE_DEPTHS } from "./fileDepth.js";
 import { SHELL_WORDS, shellShow } from "./parts.js";
-import { SHELL_PLACEHOLDER, SIMPLE_WORDS, gitWordsIn, holdChipLine, optionFrameHeader, runCardLine, shellDepth, shellLine } from "./shell.js";
+import {
+  DRAFT_FAILURE,
+  PLAIN_WORDS,
+  SHELL_PLACEHOLDER,
+  failedStep,
+  gitWordsIn,
+  holdChipLine,
+  optionFrameHeader,
+  runCardLine,
+  shellDepth,
+  shellLine,
+} from "./shell.js";
 
-const simple = shellDepth("simple");
-const pro = shellDepth("pro");
+// `simple` is a draft file; `pro` is a repo file with "I ship code" on (the only depth with git words).
+const simple = shellDepth("draft");
+const repo = shellDepth("repo");
+const pro = shellDepth("repo+code");
 
-describe("shellDepth", () => {
-  it("Simple on the new shell: no Layers, no terminal, no git words, ×3, Make it real", () => {
+describe("shellDepth (SY-3: depth follows the file)", () => {
+  it("a draft file: the design set with Layers, no code or git words, one result, Make it real, one fix tried", () => {
     expect(simple).toEqual({
-      depth: "simple",
-      layers: false,
+      depth: "draft",
+      layers: true,
       terminal: false,
       diff: false,
       filePaths: false,
       tokenNames: false,
       gitWords: false,
-      defaultOptions: 3,
+      defaultOptions: 1,
       leaving: { kind: "make-it-real", label: "Make it real" },
-      placeholder: SHELL_PLACEHOLDER.simple,
-      show: shellShow("simple"),
-      words: SHELL_WORDS.simple,
+      placeholder: SHELL_PLACEHOLDER.draft,
+      show: shellShow("draft"),
+      words: SHELL_WORDS.draft,
       autoFix: true,
     });
-    expect(pro.autoFix).toBe(false);
   });
 
-  it("Pro shows the machinery: Layers, terminal, git words, one result, Hand off", () => {
-    expect(pro).toMatchObject({ layers: true, terminal: true, diff: true, filePaths: true, tokenNames: true, gitWords: true, defaultOptions: 1 });
-    expect(pro.leaving).toEqual({ kind: "hand-off", label: "Hand off" });
+  it("a repo file adds the code features and Send to dev, still with no git words or terminal", () => {
+    expect(repo).toMatchObject({ layers: true, diff: true, filePaths: true, tokenNames: true, gitWords: false, terminal: false, defaultOptions: 1 });
+    expect(repo.leaving).toEqual({ kind: "send-to-dev", label: "Send to dev" });
+    expect(repo.autoFix).toBe(false);
+  });
+
+  it('"I ship code" adds git words, Open pull request and Push, and the terminal', () => {
+    expect(pro).toMatchObject({ gitWords: true, terminal: true, diff: true, filePaths: true, defaultOptions: 1 });
+    expect(pro.leaving).toEqual({ kind: "pull-request", label: "Open pull request", push: "Push" });
     expect(pro.placeholder).toBe("Describe a change");
   });
 
-  it("agrees with the classic editor's flags, so switching shells never changes what a depth hides", () => {
-    for (const d of ["simple", "pro"] as const) {
-      const f = depthFlags(d);
-      const s = shellDepth(d);
-      expect([s.layers, s.terminal, s.diff, s.filePaths, s.tokenNames, s.defaultOptions, s.leaving.kind]).toEqual([
-        f.layers,
-        f.terminal,
-        f.diff,
-        f.filePaths,
-        f.tokenNames,
-        f.defaultOptions,
-        f.leaving,
-      ]);
-    }
+  it("one result by default in every file (Decisions › Defaults, P1-9)", () => {
+    for (const d of FILE_DEPTHS) expect(shellDepth(d).defaultOptions).toBe(1);
   });
 
   it("is plain data the host can pass across the package line", () => {
-    expect(JSON.parse(JSON.stringify(simple))).toEqual(simple);
+    for (const d of FILE_DEPTHS) expect(JSON.parse(JSON.stringify(shellDepth(d)))).toEqual(shellDepth(d));
+  });
+
+  it('without "I ship code", none of the shell\'s own words is a git word', () => {
+    for (const d of ["draft", "repo"] as const) {
+      const s = shellDepth(d);
+      for (const text of [s.leaving.label, s.placeholder]) expect(gitWordsIn(text), `${d}: ${text}`).toEqual([]);
+    }
+  });
+});
+
+describe("failedStep (E11 RN-10, E04 FR-8)", () => {
+  const step = {
+    error: "TypeError: Cannot read properties of undefined (reading 'map')\n    at InvoiceTable (src/InvoiceTable.tsx:14:9)",
+    file: "src/InvoiceTable.tsx:14",
+  };
+
+  it("a draft tries one fix by itself, with the error attached", () => {
+    const first = failedStep(simple, { ...step, fixesTried: 0 });
+    expect(first.kind).toBe("retry");
+    expect(first.kind === "retry" && first.prompt).toContain("TypeError: Cannot read properties of undefined");
+  });
+
+  it("a draft whose fix failed too says a plain sentence and offers Undo, with no stack trace", () => {
+    const after = failedStep(simple, { ...step, fixesTried: 1 });
+    expect(after).toEqual({ kind: "show", text: DRAFT_FAILURE, actions: ["Undo"] });
+    expect(JSON.stringify(after)).not.toMatch(/TypeError|InvoiceTable|\.tsx/);
+    expect(gitWordsIn(DRAFT_FAILURE)).toEqual([]);
+  });
+
+  it("a repo file shows the error, the file and Fix it, and never retries by itself", () => {
+    for (const s of [repo, pro]) {
+      expect(failedStep(s, { ...step, fixesTried: 0 })).toEqual({
+        kind: "show",
+        text: "TypeError: Cannot read properties of undefined (reading 'map')",
+        detail: step.error,
+        file: "src/InvoiceTable.tsx:14",
+        actions: ["Fix it", "Undo"],
+      });
+    }
   });
 });
 
@@ -109,23 +154,31 @@ describe("gitWordsIn", () => {
     expect(gitWordsIn(text)).toEqual([]);
   });
 
-  it("knows every word it has a Simple word for, and none of the Simple words is a git word", () => {
-    for (const [git, plain] of Object.entries(SIMPLE_WORDS)) {
+  it("knows every word it has a plain word for, and none of the plain words is a git word", () => {
+    for (const [git, plain] of Object.entries(PLAIN_WORDS)) {
       expect(gitWordsIn(git), git).toEqual([git]);
       expect(gitWordsIn(plain), plain).toEqual([]);
     }
   });
 
-  it("says take, keep and share for branch, merge and push", () => {
-    expect([SIMPLE_WORDS.branch, SIMPLE_WORDS.merge, SIMPLE_WORDS.push]).toEqual(["take", "keep", "share"]);
+  it("says Send to dev, Changes and Version (Decisions › No git words)", () => {
+    expect([PLAIN_WORDS["pull request"], PLAIN_WORDS.PR, PLAIN_WORDS.push, PLAIN_WORDS.diff, PLAIN_WORDS.git]).toEqual([
+      "Send to dev",
+      "Send to dev",
+      "Send to dev",
+      "Changes",
+      "Version",
+    ]);
+    expect([PLAIN_WORDS.branch, PLAIN_WORDS.merge]).toEqual(["take", "keep"]);
   });
 });
 
 describe("shellLine", () => {
-  it("Pro shows the line as it is", () => {
+  it('"I ship code" shows the line as it is', () => {
     expect(shellLine(pro, "Committing to inspa/late-a", "Writing take A")).toBe("Committing to inspa/late-a");
   });
-  it("Simple swaps a line with git words for the plain one", () => {
+  it("a draft or repo file swaps a line with git words for the plain one", () => {
+    expect(shellLine(repo, "Committing to inspa/late-a", "Writing take A")).toBe("Writing take A");
     expect(shellLine(simple, "Committing to inspa/late-a", "Writing take A")).toBe("Writing take A");
   });
   it("Simple keeps a line that is already plain", () => {
