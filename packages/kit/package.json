@@ -55,7 +55,8 @@
       "types": "./wireframe.d.ts",
       "default": "./wireframe.js"
     },
-    "./people.css": "./people.css"
+    "./people.css": "./people.css",
+    "./import.css": "./import.css"
   },
   "files": [
     "bar.css",
@@ -90,7 +91,8 @@
     "wireframe.css",
     "wireframe.js",
     "wireframe.d.ts",
-    "people.css"
+    "people.css",
+    "import.css"
   ],
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.0",

@@ -80,6 +80,10 @@ export interface IntentRecord {
   criteria?: string[];
   /** When the pick was made, an ISO time (`picked-at:`, #657). */
   pickedAt?: string;
+  /** The History step the pick made (`picked-step:`, #657): a step number of {@link IntentRecord.pickedSession}. */
+  pickedStep?: number;
+  /** The design (session id) the pick's step is in (`picked-session:`, #657). */
+  pickedSession?: string;
   /** What was asked, the prompt as it was typed. */
   asked?: string;
   takes: IntentTake[];
@@ -220,6 +224,17 @@ export function withPickedAt(record: IntentRecord, at: string): IntentRecord {
   return { ...record, pickedAt: at.trim() };
 }
 
+/**
+ * Stamp the History step the pick made: its number and, when known, the design (session id) it is in. Throws on a
+ * step that is not a whole number from 0, or a session id that is not one plain word.
+ */
+export function withPickedStep(record: IntentRecord, step: number, session?: string): IntentRecord {
+  if (!Number.isInteger(step) || step < 0 || step > 999_999_999) throw new Error(`Not a step number: ${JSON.stringify(step)}`);
+  const s = session?.trim();
+  if (s !== undefined && !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(s)) throw new Error(`Not a session id: ${JSON.stringify(session)}`);
+  return { ...record, pickedStep: step, ...(s ? { pickedSession: s } : {}) };
+}
+
 /** Set the status. Throws on a value that is not a stage or `picked <letter>`. */
 export function withStatus(record: IntentRecord, status: IntentStatus): IntentRecord {
   if (!isIntentStatus(status))
@@ -276,8 +291,8 @@ export function writeIntent(root: string, name: string, record: IntentRecord): I
 // The file, split into the parts the record maps to. Every part keeps its raw text, line ends
 // included, so whatever the record does not change is written back as it was.
 
-type FmKey = "draft" | "status" | "by" | "references" | "criteria" | "picked-at";
-const FM_KEYS: readonly FmKey[] = ["draft", "status", "by", "references", "criteria", "picked-at"];
+type FmKey = "draft" | "status" | "by" | "references" | "criteria" | "picked-at" | "picked-step" | "picked-session";
+const FM_KEYS: readonly FmKey[] = ["draft", "status", "by", "references", "criteria", "picked-at", "picked-step", "picked-session"];
 /** Front-matter keys whose value is a list (`[a, b]`, or one `- item` per line). */
 const FM_LISTS: ReadonlySet<FmKey> = new Set<FmKey>(["references", "criteria"]);
 type SectionKey = "asked" | "takes" | "votes" | "off-system";
@@ -451,6 +466,8 @@ function readFm(key: FmKey, text: string): string | string[] | undefined {
   }
   const s = unquote(v);
   if (key === "status") return isIntentStatus(s) ? s : undefined;
+  // Like an unknown status: a step that is not a whole number is kept in the file and left out of the record.
+  if (key === "picked-step") return /^\d{1,9}$/.test(s) ? s : undefined;
   return s || undefined;
 }
 
@@ -458,6 +475,8 @@ function wantFm(r: IntentRecord, key: FmKey): string | string[] | undefined {
   if (key === "references") return r.references?.length ? r.references : undefined;
   if (key === "criteria") return r.criteria?.length ? r.criteria : undefined;
   if (key === "picked-at") return r.pickedAt || undefined;
+  if (key === "picked-step") return r.pickedStep === undefined ? undefined : String(r.pickedStep);
+  if (key === "picked-session") return r.pickedSession || undefined;
   return r[key] || undefined;
 }
 
@@ -785,6 +804,9 @@ export function parseIntent(text: string): IntentRecord {
   const by = fmValue("by") as string | undefined;
   const criteria = fmValue("criteria") as string[] | undefined;
   const pickedAt = fmValue("picked-at") as string | undefined;
+  const stepText = fmValue("picked-step") as string | undefined;
+  const pickedStep = stepText === undefined ? undefined : Number(stepText);
+  const pickedSession = fmValue("picked-session") as string | undefined;
   const asked = section("asked") as string | undefined;
   const votes = section("votes") as IntentVote[] | undefined;
   return {
@@ -794,6 +816,8 @@ export function parseIntent(text: string): IntentRecord {
     references: (fmValue("references") as string[] | undefined) ?? [],
     ...(criteria ? { criteria } : {}),
     ...(pickedAt ? { pickedAt } : {}),
+    ...(pickedStep !== undefined ? { pickedStep } : {}),
+    ...(pickedSession ? { pickedSession } : {}),
     ...(asked ? { asked } : {}),
     takes: (section("takes") as IntentTake[] | undefined) ?? [],
     ...(votes?.length ? { votes } : {}),

@@ -121,7 +121,8 @@ export function pickReasons(o: Record<string, unknown>, now: () => Date = () => 
       return { letter: x.letter, ...(who ? { who } : {}), ...(reason ? { reason } : {}) };
     });
   }
-  if (out.criteria || out.votes) out.at = now().toISOString();
+  // Every pick is stamped, so the Decisions panel's newest-first order survives a checkout or a clone (file times don't).
+  out.at = now().toISOString();
   return out;
 }
 
@@ -208,7 +209,7 @@ export function createProposalsApi(opts: EditApiOptions) {
   async function step<T extends { files: string[] }>(
     res: ServerResponse,
     meta: { prompt: string; summary: string; src?: string; component?: string; route?: string },
-    write: () => Promise<T>,
+    write: (at: { step?: { n: number; session: string } }) => Promise<T>,
   ): Promise<void> {
     if (st.busy || isEditRunning(opts.root) || opts.session?.isBusy()) {
       return sendJson(res, 409, { ok: false, error: "Another edit is still running. Wait for it to finish.", reason: "busy" });
@@ -224,9 +225,11 @@ export function createProposalsApi(opts: EditApiOptions) {
         }
       }
       const snap = session ? undefined : await snapshot(opts.root).catch(() => undefined);
+      // The step this write becomes: the checkpoint below adds it after the current one (hand edits are already in).
+      const next = session ? { step: { n: session.cur + 1, session: session.id } } : {};
       let result: T;
       try {
-        result = await write();
+        result = await write(next);
       } catch (e) {
         if (e instanceof ProposalError) return sendJson(res, 422, { ok: false, error: e.message, reason: e.reason });
         throw e;
@@ -381,8 +384,9 @@ export function createProposalsApi(opts: EditApiOptions) {
     if (refused) return sendJson(res, refused.reason === "invalid-request" ? 400 : 422, refused);
     const slug = o.slug as string;
     const take = o.take as string;
-    return step(res, { prompt: `Picked take ${take} of ${slug}`, summary: "Drafts only: the other takes are kept", component: slug }, async () => {
-      const r = pickPrototypeTake(opts.root, slug, take, reasons);
+    return step(res, { prompt: `Picked take ${take} of ${slug}`, summary: "Drafts only: the other takes are kept", component: slug }, async (at) => {
+      // The pick's History step goes in intent.md, so the Decisions panel links to it (E15 › PN-10, #657).
+      const r = pickPrototypeTake(opts.root, slug, take, { ...reasons, ...(at.step ? { step: at.step } : {}) });
       if (!r.ok) throw new Error(r.error);
       return r;
     });

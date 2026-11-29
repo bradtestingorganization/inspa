@@ -144,8 +144,11 @@ describe("the pick", () => {
   });
 
   it("checks the request's reasons: strings only, letters only", () => {
-    expect(pickReasons({ why: "  clearer  ", rejected: { A: "busy", C: " " } })).toEqual({ why: "clearer", rejected: { A: "busy" } });
-    expect(pickReasons({})).toEqual({});
+    // Every pick is stamped with when it was made (#657: the Decisions panel's order).
+    const now = () => new Date("2026-11-29T12:00:00.000Z");
+    const at = "2026-11-29T12:00:00.000Z";
+    expect(pickReasons({ why: "  clearer  ", rejected: { A: "busy", C: " " } }, now)).toEqual({ why: "clearer", rejected: { A: "busy" }, at });
+    expect(pickReasons({}, now)).toEqual({ at });
     expect(() => pickReasons({ why: 3 })).toThrow(/why/);
     expect(() => pickReasons({ rejected: { a: "x" } })).toThrow(/rejected/);
     expect(() => pickReasons({ rejected: ["x"] })).toThrow(/rejected/);
