@@ -18,6 +18,8 @@ import "./editor.css";
 import { Canvas } from "./Canvas.js";
 import { readDepth } from "./depth.js";
 import { createDocStore, type DocStore } from "./doc.js";
+import { Inspector } from "./inspector/Inspector.js";
+import { InspectorProvider } from "./inspector/InspectorProvider.js";
 import { useEditorKeys } from "./keys.js";
 import { Rail } from "./panels/Rail.js";
 import { PeopleIsland } from "./PeopleIsland.js";
@@ -45,11 +47,22 @@ export interface EditorProps {
   snapshots?: SnapshotSource;
   /** Sections the host adds to Settings after the editor's own (#278's Client). */
   settingsSections?: ExtraSettingsSection[];
+  /** The widths the project's CSS declares (`/api/breakpoints`), for the inspector's scope chip (IN-3). */
+  breakpoints?: readonly number[];
 }
 
 const NO_COMMANDS: EditorCommands = {};
 
-export function Editor({ session, doc: docProp, view: viewProp, commands = NO_COMMANDS, depth = "pro", snapshots, settingsSections }: EditorProps) {
+export function Editor({
+  session,
+  doc: docProp,
+  view: viewProp,
+  commands = NO_COMMANDS,
+  depth = "pro",
+  snapshots,
+  settingsSections,
+  breakpoints,
+}: EditorProps) {
   const [ownView] = useState(() => viewProp ?? createViewStore({ depth, shipCode: readShipCode() }));
   const [ownDoc] = useState(() => docProp ?? createDocStore());
   const view = viewProp ?? ownView;
@@ -59,15 +72,18 @@ export function Editor({ session, doc: docProp, view: viewProp, commands = NO_CO
   useDepthMemory(session, view, depth);
   return (
     <EditorContext.Provider value={value}>
-      <div className="ed" data-testid="editor" data-editor="2">
-        {/* The canvas, edge to edge under the islands: free frames joined by flow arrows. */}
-        <Canvas snapshots={snapshots} />
-        <ProjectIsland />
-        <PeopleIsland />
-        <Rail />
-        <Popovers />
-        <Sheets settingsSections={settingsSections} />
-      </div>
+      <InspectorProvider>
+        <div className="ed" data-testid="editor" data-editor="2">
+          {/* The canvas, edge to edge under the islands: free frames joined by flow arrows. */}
+          <Canvas snapshots={snapshots} />
+          <ProjectIsland />
+          <PeopleIsland />
+          <Rail />
+          <Inspector breakpoints={breakpoints} />
+          <Popovers />
+          <Sheets settingsSections={settingsSections} />
+        </div>
+      </InspectorProvider>
     </EditorContext.Provider>
   );
 }
