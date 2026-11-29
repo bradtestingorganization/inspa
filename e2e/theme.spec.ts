@@ -99,4 +99,31 @@ test("switch the canvas to Dark → the page and the Inspector show the dark tok
     await expect.poll(pageBg).toBe(LIGHT_PAGE);
     expect(git(app, "status", "--porcelain")).toBe("");
   });
+
+  // #463 (E14 SY-4 "Never themed"): the editor's own Neutral light is not the app's theme. With the editor on Neutral
+  // light the app keeps its own light page, the app's Dark preview still works inside the frame, and System puts it
+  // back; the editor's attributes never reach the frame.
+  await test.step("the editor on Neutral light and back: the app's theme is only the frame's own", async () => {
+    await page.evaluate(() => localStorage.setItem("inspa:chrome-theme", "neutral"));
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-canvas", "neutral");
+    await expect(target).toBeVisible({ timeout: 30_000 });
+    await expect.poll(pageBg).toBe(LIGHT_PAGE);
+    expect(await frame.locator("html").getAttribute("data-canvas")).toBeNull();
+    expect(await frame.locator("html").getAttribute("data-theme")).toBeNull();
+
+    await menuClick(theme.getByRole("button", { name: "Dark" }), "theme-menu");
+    await expect(frame.locator("html")).toHaveAttribute("data-theme", "dark");
+    await expect.poll(pageBg).toBe(DARK_PAGE);
+    await expect(page.locator("html")).toHaveAttribute("data-canvas", "neutral"); // the editor stays Neutral light
+    await menuClick(theme.getByRole("button", { name: "System" }), "theme-menu");
+    await expect.poll(pageBg).toBe(LIGHT_PAGE);
+
+    await page.evaluate(() => localStorage.removeItem("inspa:chrome-theme"));
+    await page.reload();
+    await expect(page.locator("html")).not.toHaveAttribute("data-canvas", /.*/);
+    await expect(target).toBeVisible({ timeout: 30_000 });
+    await expect.poll(pageBg).toBe(LIGHT_PAGE);
+    expect(git(app, "status", "--porcelain")).toBe("");
+  });
 });

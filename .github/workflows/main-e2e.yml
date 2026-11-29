@@ -14,6 +14,13 @@
 # it like any other ticket. tools/board.py's base_red reads this workflow's newest finished run, so pr-merge keeps a PR
 # whose merge-check fails while main is red: with a 2-hour schedule that verdict can lag, hence the dispatch above.
 #
+# Build once (#322): `warm` builds main cold, runs lint and typecheck:built to fill ESLint's and tsc's caches, and saves
+# them with Turborepo's task cache under ci.yml's `check-*` key. The 4 shards restore that exact entry in the same run,
+# so their `npm run build` is all cache hits instead of 4 cold builds. A scheduled run is in main's cache scope, so the
+# same entry is what a pull request's `check` job and e2e shards restore through their `check-<os>-<lockfile>-` prefix
+# (ci.yml has no push trigger, so before this nothing saved a `check-*` entry on main and PRs built cold). A red or
+# missing `warm` never stops the shards: they build cold, as before.
+#
 # All runs share one concurrency group that never cancels a running run, so at most one runs and one waits.
 name: main-e2e
 
@@ -57,9 +64,44 @@ jobs:
             echo "main \`${GITHUB_SHA::7}\` has no green main-e2e run yet: running every spec." >> "$GITHUB_STEP_SUMMARY"
           fi
 
-  e2e:
+  # Fills the `check-*` cache for this commit, starting from nothing so the entry holds only main HEAD's outputs (a
+  # restored entry would carry every older build's turbo artifacts forward). Lint and typecheck only warm their caches
+  # here: a PR is gated on them in ci.yml, so a failure here doesn't fail the run.
+  warm:
     needs: gate
     if: needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      # The key is ci.yml's `check` cache key, character for character, taken before the build (as the restore in
+      # ci.yml and in the shards below takes it): the shards restore this exact key, and a PR's `check` and e2e shards
+      # find it through their restore-keys prefix.
+      - id: key
+        run: echo "key=check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('packages/*/src/**', 'packages/*/test/**', 'apps/*/src/**', 'examples/*/src/**', 'e2e/**', 'scripts/**', '**/tsconfig*.json', 'eslint.config.js', 'turbo.json') }}" >> "$GITHUB_OUTPUT"
+      - run: npm run build
+      - run: npm run lint
+        continue-on-error: true
+      - run: npm run typecheck:built
+        continue-on-error: true
+      # The same paths as ci.yml's `check` cache.
+      - uses: actions/cache/save@v4
+        with:
+          path: |
+            node_modules/.cache
+            node_modules/.vite/vitest
+            examples/*/node_modules/.cache
+          key: ${{ steps.key.outputs.key }}
+
+  e2e:
+    needs: [gate, warm]
+    # !cancelled(): a failed `warm` only costs the cache, never the safety net.
+    if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -79,6 +121,18 @@ jobs:
       # Tests make real commits and branches (sessions, options, hand-off) and need a git identity.
       - run: git config --global user.name ci && git config --global user.email ci@localhost
       - run: npm ci --no-audit --no-fund
+      # `warm`'s entry for this commit, restored after `npm ci` because it empties node_modules: the build below is then
+      # all Turborepo hits. With no entry (warm failed) the prefixes fall back to an older one, or the build runs cold.
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            node_modules/.cache
+            node_modules/.vite/vitest
+            examples/*/node_modules/.cache
+          key: check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('packages/*/src/**', 'packages/*/test/**', 'apps/*/src/**', 'examples/*/src/**', 'e2e/**', 'scripts/**', '**/tsconfig*.json', 'eslint.config.js', 'turbo.json') }}
+          restore-keys: |
+            check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+            check-${{ runner.os }}-
       - run: npm run build
       # The same browser cache as ci.yml's e2e shards. A scheduled or dispatched run is in main's cache scope, so what
       # it saves here is what every PR's first e2e run restores (#322: PR shards missed it, nothing saved it on main).
@@ -100,10 +154,11 @@ jobs:
   # The ticket for a red main. No checkout and no code from the repository: it reads the shards' logs through the API
   # and posts. A scheduled run reports when its shards end in any way but success, cancelled included (a shard that hits
   # its time limit ends as cancelled, and nothing cancels a scheduled run otherwise: the concurrency group never
-  # does); an on-demand run reports a failure, not a cancel a person made. A run the gate skipped never reports.
+  # does); an on-demand run reports a failure, not a cancel a person made. A run the gate skipped never reports, nor
+  # does a run dispatched on another branch (`gh workflow run main-e2e.yml --ref <branch>`, to try a change to this file).
   notify:
     needs: e2e
-    if: always() && needs.e2e.result != 'success' && needs.e2e.result != 'skipped' && (github.event_name == 'schedule' || needs.e2e.result == 'failure')
+    if: always() && github.ref == 'refs/heads/main' && needs.e2e.result != 'success' && needs.e2e.result != 'skipped' && (github.event_name == 'schedule' || needs.e2e.result == 'failure')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

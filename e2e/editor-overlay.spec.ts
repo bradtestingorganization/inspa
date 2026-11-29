@@ -115,7 +115,16 @@ test("OV-3 / OV-4: a click selects a StatusPill (◇ StatusPill), ⇧-click adds
   await page.mouse.down();
   await page.mouse.up();
   await expect(page.getByTestId("editor-selchip")).toHaveText("◇ StatusPill");
-  near(await rectOf(page, "editor-sel"), a);
+  // The inspector opens with the selection, and the camera eases the pill clear of it when it was under it (#545, E02
+  // Geometry, 220 ms): once the camera has settled, the box is on the pill.
+  await expect
+    .poll(async () => {
+      const x = (await pillRect(page, 0)).x;
+      await page.waitForTimeout(100);
+      return Math.abs((await pillRect(page, 0)).x - x);
+    })
+    .toBeLessThan(0.5);
+  near(await rectOf(page, "editor-sel"), await pillRect(page, 0));
   // The element's frame is selected with it.
   await expect(page.getByTestId("editor-frame")).toHaveAttribute("data-selected", "");
   const b = await pillRect(page, 1);

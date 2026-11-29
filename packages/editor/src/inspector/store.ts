@@ -1,0 +1,83 @@
+/**
+ * The inspector store (master doc › E09 Inspector, IN-1, IN-3, IN-12): per person and per window, never synced. It
+ * holds the pin that keeps the inspector open with nothing selected, the open tab (Design or Code), the inspector's
+ * width (296 px, 280 to 420 by dragging its edge) and the scope chip's choice for the frame it was made on. What is
+ * selected is not here: that is the overlay store's elements and the view's frame (overlay/selection.ts), and the
+ * inspector reads both.
+ *
+ * It is its own store, joined to the view store the way the overlay store is: switching to Simple, which has no Code
+ * tab (IN-12), goes back to Design.
+ */
+import { createContext, useContext } from "react";
+import { useStore } from "zustand";
+import { createStore, type StoreApi } from "zustand/vanilla";
+import type { ViewStore } from "../view.js";
+import type { Scope } from "./scope.js";
+
+export type InspectorTab = "design" | "code";
+
+/** IN-1: 296 px, 280 to 420 by dragging. */
+export const INSPECTOR_WIDTH = 296;
+export const INSPECTOR_MIN = 280;
+export const INSPECTOR_MAX = 420;
+
+export const clampWidth = (w: number) => Math.round(Math.min(INSPECTOR_MAX, Math.max(INSPECTOR_MIN, w)));
+
+export interface InspectorData {
+  pinned: boolean;
+  tab: InspectorTab;
+  width: number;
+  /** IN-3: the scope chosen in the chip's menu, and the frame it was chosen on. On another frame the default applies. */
+  scope: { frameId: string; scope: Scope } | null;
+}
+
+export interface InspectorState extends InspectorData {
+  setPinned: (on: boolean) => void;
+  setTab: (tab: InspectorTab) => void;
+  setWidth: (w: number) => void;
+  /** Records the scope chip's choice for `frameId`. */
+  setScope: (frameId: string, scope: Scope) => void;
+}
+
+export type InspectorStore = StoreApi<InspectorState>;
+
+export function createInspectorStore(view: ViewStore, init: Partial<InspectorData> = {}): InspectorStore {
+  const store = createStore<InspectorState>((set) => ({
+    pinned: false,
+    tab: "design",
+    width: INSPECTOR_WIDTH,
+    scope: null,
+    ...init,
+    setPinned: (on) => set((s) => (s.pinned === on ? s : { pinned: on })),
+    setTab: (tab) => set((s) => (s.tab === tab ? s : { tab })),
+    setWidth: (w) => set((s) => (s.width === clampWidth(w) ? s : { width: clampWidth(w) })),
+    setScope: (frameId, scope) => set({ scope: { frameId, scope } }),
+  }));
+  view.subscribe((v, prev) => {
+    if (v.depth !== prev.depth && v.depth === "simple") store.getState().setTab("design");
+  });
+  return store;
+}
+
+/** The scope chip's choice on `frameId`, or null when none was made there (the default applies). */
+export function chosenScope(s: InspectorData, frameId: string | null): Scope | null {
+  return frameId && s.scope?.frameId === frameId ? s.scope.scope : null;
+}
+
+export const InspectorContext = createContext<InspectorStore | null>(null);
+
+function useInspectorStore(): InspectorStore {
+  const store = useContext(InspectorContext);
+  if (!store) throw new Error("@inspa/editor: no <Editor> above the inspector");
+  return store;
+}
+
+/** A slice of the inspector store. */
+export function useInspector<U>(selector: (s: InspectorState) => U): U {
+  return useStore(useInspectorStore(), selector);
+}
+
+/** The inspector store itself, to set it from handlers without subscribing. */
+export function useInspectorApi(): InspectorStore {
+  return useInspectorStore();
+}

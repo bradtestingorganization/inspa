@@ -25,6 +25,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { discoverComponents, discoverTokens, loadConfig, type DesignSystemComponent, type InspaConfig } from "./context.js";
 import { DRAFT_FIRST_TAKE, DRAFTS_PATH, isDraftName, screenDraftFile } from "./design-workspace.js";
+import { recordDraftStage } from "./draft-record.js";
 import { repoPaths } from "./edit/git.js";
 
 /** The hidden dev route prefix the Vite plugin serves prototypes at. */
@@ -218,7 +219,16 @@ export async function promotePrototypesInTree(
       await git(top, ["update-index", "--add", "--cacheinfo", `100644,${blob},${target}`], env);
       promoted.push({ ...p, from, unresolvedLinks: next.unresolvedLinks });
     }
-    return { tree: (await git(top, ["write-tree"], env)).trim(), promoted };
+    const written = (await git(top, ["write-tree"], env)).trim();
+    // Each promoted screen's intent record (#564) moves up to `proposal`; recording never fails the hand-off.
+    for (const p of promoted) {
+      try {
+        recordDraftStage(root, p.slug, "proposal");
+      } catch (e) {
+        console.warn(`inspa: could not update ${DRAFTS_PATH}/${p.slug}/intent.md: ${(e as Error).message}`);
+      }
+    }
+    return { tree: written, promoted };
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
