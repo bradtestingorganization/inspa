@@ -63,4 +63,16 @@ describe("viewport edge snap (FR-1)", () => {
   it("with no breakpoints, snaps to the presets", () => {
     expect(snapStops(DEFAULT_VIEWPORTS, false).map((s) => s.width)).toEqual([390, 834, 1440]);
   });
+  it("with the presets for stops in Pro, names a width only when it is the preset's own", () => {
+    const presets = snapStops(DEFAULT_VIEWPORTS, false);
+    // Ledgerly has no breakpoints: a 1280 frame is not a Tablet because Tablet (834) is under it.
+    expect(resizeLabel(1280, 1148, presets, false)).toBe("1280 → 1148");
+    expect(resizeLabel(1280, 834, presets, false)).toBe("1280 → Tablet 834");
+    expect(resizeLabel(1440, 1280, presets, false)).toBe("Desktop · 1440 → 1280");
+    expect(resizeLabel(390, 834, presets, false)).toBe("Phone · 390 → Tablet 834");
+  });
+  it("a breakpoint still names every width from it up to the next", () => {
+    expect(resizeLabel(900, 1100, stops, false)).toBe("md · 900 → lg 1100");
+    expect(resizeLabel(500, 640, stops, false)).toBe("500 → sm 640");
+  });
 });

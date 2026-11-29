@@ -1,8 +1,8 @@
 // Playwright project `editor-frames` (derived from this file, see e2e/projects.mjs): the v2 frame on the new canvas
 // (#486, master doc › E04 Frames, FR-1, FR-2, FR-9) on examples/ledgerly, behind ?editor=2:
-//   1. the header is 22 px tall and sits 6 px above its frame at 25%, 100% and 200%; at 10% only the name shows;
+//   1. the header is 22 px tall and sits 6 px above its frame at 25%, 100% and 200%; under 15% the block carries the name;
 //   2. dragging a header moves the frame, and the move is saved (still there after a reload);
-//   3. dragging the right edge snaps to one of the app's stops, says which while dragging, and is saved;
+//   3. dragging the right edge snaps to one of the app's stops, says which in words while dragging, and is saved;
 //   4. double-click renames the canvas label; a draft shows the hatched Draft chip; hover and selected rings show.
 import type { ChildProcess } from "node:child_process";
 import { execFileSync } from "node:child_process";
@@ -68,33 +68,57 @@ async function open(page: Page) {
   await expect(page.getByTestId("editor-frame")).toHaveCount(3, { timeout: 30_000 });
 }
 
-/** Sets the zoom with ⌘0 (100%) then ⌘= / ⌘− steps of 1.25. */
-async function zoomTo(page: Page, steps: number) {
+/**
+ * Zooms to the ⌘= / ⌘− step nearest `want` percent, from ⌘0 (100%), and returns the readout it lands on. It reads
+ * the steps instead of counting them, so it holds for the 1.25× steps (26%, 195%) and for SH-2's presets (#458:
+ * 4, 10, 25, 50, 75, 100, 150, 200, 400%, which land exactly).
+ */
+async function zoomTo(page: Page, want: number): Promise<number> {
+  const pct = page.getByTestId("editor-zoom-pct");
+  const read = async () => Number((await pct.textContent())?.replace("%", ""));
   await page.getByTestId("editor-canvas").click({ position: { x: 700, y: 880 } });
   await page.keyboard.press("Control+0");
-  for (let i = 0; i < Math.abs(steps); i++) await page.keyboard.press(steps > 0 ? "Control+=" : "Control+-");
+  await expect(pct).toHaveText("100%");
+  const [toward, back] = want > 100 ? ["Control+=", "Control+-"] : ["Control+-", "Control+="];
+  let at = 100;
+  for (let i = 0; i < 30 && at !== want; i++) {
+    await page.keyboard.press(toward);
+    await expect(pct).not.toHaveText(`${at}%`);
+    const next = await read();
+    if (want > 100 ? next < want : next > want) {
+      at = next;
+      continue;
+    }
+    // Reached or passed it: keep whichever step is nearer.
+    if (Math.abs(next - want) <= Math.abs(at - want)) return next;
+    await page.keyboard.press(back);
+    await expect(pct).toHaveText(`${at}%`);
+    return at;
+  }
+  return at;
 }
 
 const frame = (page: Page, id: string) => page.locator(`[data-frame="${id}"]`);
 
-test("the header is 22 px tall, 6 px above its frame, at 25%, 100% and 200%; at 10% only the name shows", async ({ page }) => {
+test("the header is 22 px tall, 6 px above its frame, at 25%, 100% and 200%; under 15% the block carries the name", async ({ page }) => {
   await open(page);
-  const pct = page.getByTestId("editor-zoom-pct");
-  for (const [steps, want] of [
-    [0, "100%"],
-    [3, "195%"],
-    [-6, "26%"],
-  ] as const) {
-    await zoomTo(page, steps);
-    await expect(pct).toHaveText(want);
+  for (const want of [100, 200, 25]) {
+    const at = await zoomTo(page, want);
+    // On the step nearest the zoom asked for, and never under 25%, where the chrome stops keeping its size (doc.ts).
+    expect(Math.abs(at - want) / want).toBeLessThan(0.1);
+    expect(at).toBeGreaterThanOrEqual(25);
     const f = await box(frame(page, "s1").locator(".ed-frame"));
     const h = await box(frame(page, "s1").getByTestId("editor-frame-header"));
-    expect(Math.abs(h.height - 22)).toBeLessThan(0.6);
-    expect(Math.abs(f.y - (h.y + h.height) - 6)).toBeLessThan(0.6);
+    expect(Math.abs(h.height - 22), `header height at ${at}%`).toBeLessThan(0.6);
+    expect(Math.abs(f.y - (h.y + h.height) - 6), `header gap at ${at}%`).toBeLessThan(0.6);
   }
-  await zoomTo(page, -11);
-  await expect(pct).toHaveText("9%");
-  await expect(frame(page, "s1").getByTestId("editor-frame-header")).toHaveText("Dashboard");
+  // Under 15% only the name shows: in the frame's block at screen size (SH-3, #454), in place of the header.
+  const at = await zoomTo(page, 10);
+  expect(at).toBeLessThan(15);
+  await expect(frame(page, "s1").getByTestId("editor-frame-header")).toBeHidden();
+  await expect(frame(page, "s1").getByTestId("editor-frame-header")).toHaveAttribute("data-mode", "-none");
+  await expect(frame(page, "s1").getByTestId("editor-frame-block")).toBeVisible();
+  await expect(frame(page, "s1").getByTestId("editor-frame-block")).toHaveText("Dashboard");
 });
 
 test("dragging a header moves the frame, and it is saved", async ({ page }) => {
@@ -122,22 +146,27 @@ test("dragging a header moves the frame, and it is saved", async ({ page }) => {
 test("dragging the right edge snaps to a stop, says which, and is saved", async ({ page }) => {
   await open(page);
   await page.keyboard.press("Shift+!");
-  const stops = await page.evaluate(async () => {
-    const v = (await (await fetch("/api/app/viewports")).json()) as { breakpoints: { width: number }[]; presets: { width: number }[] };
-    return (v.breakpoints.length ? v.breakpoints : v.presets).map((b) => b.width);
-  });
+  type Stop = { name?: string; width: number };
+  const v = await page.evaluate(async () => (await (await fetch("/api/app/viewports")).json()) as { breakpoints: Stop[]; presets: Stop[] });
+  const presets = !v.breakpoints.length;
+  const stops = [...(presets ? v.presets : v.breakpoints)].sort((a, b) => a.width - b.width);
   const zoom = (await box(frame(page, "s1").locator(".ed-frame"))).width / 1280;
   const edge = await box(frame(page, "s1").getByTestId("editor-frame-edge-right"));
   // Aim 20 canvas px past the widest stop under 1280: inside SNAP_PX, so it snaps back to that stop.
-  const target = Math.max(...stops.filter((w) => w < 1260));
+  const target = stops.filter((s) => s.width < 1260).at(-1)!;
+  // The words: a breakpoint names the widths from it up to the next ("md · 768 → lg 1024"); a device preset names
+  // only its own width, so a 1280 frame is no Tablet on an app with no breakpoints ("1280 → Tablet 834").
+  const named = (w: number) => (presets ? stops.find((s) => s.width === w) : stops.filter((s) => s.width <= w).at(-1));
+  const from = named(1280)?.name;
+  const label = `${from ? `${from} · ` : ""}1280 → ${target.name ? `${target.name} ` : ""}${target.width}`;
   await page.mouse.move(edge.x + edge.width / 2, edge.y + 100);
   await page.mouse.down();
-  await page.mouse.move(edge.x + edge.width / 2 - (1280 - target - 20) * zoom, edge.y + 100, { steps: 8 });
-  await expect(page.getByTestId("editor-frame-measure")).toContainText(`${target}`);
+  await page.mouse.move(edge.x + edge.width / 2 - (1280 - target.width - 20) * zoom, edge.y + 100, { steps: 8 });
+  await expect(page.getByTestId("editor-frame-measure")).toHaveText(label);
   await page.mouse.up();
   await expect(page.getByTestId("editor-frame-measure")).toHaveCount(0);
-  await expect.poll(() => savedScreen("s1").w).toBe(target);
-  expect(await frame(page, "s1").evaluate((el) => el.style.width)).toBe(`${target}px`);
+  await expect.poll(() => savedScreen("s1").w).toBe(target.width);
+  expect(await frame(page, "s1").evaluate((el) => el.style.width)).toBe(`${target.width}px`);
 });
 
 test("double-click renames the canvas label; the draft has its chip; hover and selected rings; only canvas.json changes", async ({ page }) => {

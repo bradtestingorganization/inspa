@@ -14,6 +14,8 @@
   cursor: default;
 }
 .ed-fr > .v-fh b { flex: 0 1 auto; }
+/* Below 15% (SH-3, data-lod on the canvas) the frame's block carries its name at screen size, in place of the header. */
+.ed-canvas[data-lod="block"] .ed-fr > .v-fh { visibility: hidden; }
 .ed-fr[data-moving] > .v-fh { cursor: grabbing; }
 .v-fh-rename {
   box-sizing: border-box;
@@ -63,7 +65,8 @@
   transform-origin: 0 50%;
 }
 
-/* FR-9: an empty draft's dashed area (editor.css draws the dashes) and its words. */
+/* FR-9: an empty draft's dashed area (editor.css draws the dashes) and its words, over the frame's body. A block body
+   (SH-3) has no dashes, so no words either. */
 .v-fr-empty {
   position: absolute;
   inset: 20px;
@@ -75,6 +78,7 @@
   text-align: center;
   pointer-events: none;
 }
+.ed-fr > .ed-frame[data-detail="block"] ~ .v-fr-empty { display: none; }
 
 /* FR-1: ⌥-scroll scrolls inside the frame (FrameEdges.tsx sets data-ed-alt while ⌥ is held). */
 :root[data-ed-alt] .ed-fr .ed-app { pointer-events: auto; }

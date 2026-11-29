@@ -51,12 +51,19 @@ export interface SnapStop {
   /** "md", "Tablet"; a plain @media width has no name. */
   name?: string;
   width: number;
+  /** A device preset (Phone, Tablet, Desktop), not one of the app's breakpoints: it names only its own width. */
+  preset?: true;
 }
 
-/** The widths an edge drag snaps to: the app's breakpoints in Pro, the presets (Phone, Tablet, Desktop) in Simple. */
+/**
+ * The widths an edge drag snaps to: the app's breakpoints in Pro, the presets (Phone, Tablet, Desktop) in Simple or
+ * when the app has no breakpoints.
+ */
 export function snapStops(v: AppViewports, simple: boolean): SnapStop[] {
-  const stops = simple || !v.breakpoints.length ? v.presets : v.breakpoints;
-  return [...stops].map((s) => ({ ...(s.name ? { name: s.name } : {}), width: s.width })).sort((a, b) => a.width - b.width);
+  const preset = simple || !v.breakpoints.length;
+  return [...(preset ? v.presets : v.breakpoints)]
+    .map((s): SnapStop => ({ ...(s.name ? { name: s.name } : {}), width: s.width, ...(preset ? { preset: true as const } : {}) }))
+    .sort((a, b) => a.width - b.width);
 }
 
 /** The width a drag to `width` lands on: the nearest stop within SNAP_PX, or the width itself. */
@@ -75,16 +82,26 @@ export function stopAt(width: number, stops: readonly SnapStop[]): SnapStop | nu
 }
 
 /**
- * The label beside the edge while it is dragged: where it started and where it is, "md · 768 → lg 1024". In Simple
- * the device names only ("Tablet → Desktop"), as the presets have no breakpoint words.
+ * The stop that names `width`. A breakpoint names every width from it up to the next ("md" for 900 when md is 768);
+ * a device preset names only its own width: a 1280 frame is not a Tablet because Tablet (834) is under it.
+ */
+export function stopNaming(width: number, stops: readonly SnapStop[]): SnapStop | null {
+  if (stops.some((s) => s.preset)) return stops.find((s) => s.width === width) ?? null;
+  return stopAt(width, stops);
+}
+
+/**
+ * The label beside the edge while it is dragged: where it started and where it is, "md · 768 → lg 1024", or with the
+ * presets for stops "1280 → Tablet 834". In Simple the device names only ("Tablet → Desktop"), as the presets have no
+ * breakpoint words.
  */
 export function resizeLabel(from: number, to: number, stops: readonly SnapStop[], simple: boolean): string {
   if (simple) {
     const name = (w: number) => (w < 600 ? "Phone" : w < 1100 ? "Tablet" : "Desktop");
     return `${name(from)} → ${name(to)}`;
   }
-  const a = stopAt(from, stops);
-  const b = stopAt(to, stops);
+  const a = stopNaming(from, stops);
+  const b = stopNaming(to, stops);
   const left = a?.name ? `${a.name} · ${from}` : `${from}`;
   const right = b?.name ? `${b.name} ${to}` : `${to}`;
   return `${left} → ${right}`;
