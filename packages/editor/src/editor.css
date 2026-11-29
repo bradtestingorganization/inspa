@@ -507,7 +507,7 @@
 .e-sheet-b:has(> .ed-set) { padding: 0; display: flex; min-height: 0; }
 .ed-set { display: flex; flex: 1; min-height: 0; }
 .ed-set-nav { display: flex; flex-direction: column; gap: 2px; flex: none; width: 168px; padding: 12px 8px; border-right: 1px solid var(--line); }
-.ed-set-tab { height: 30px; padding: 0 10px; border-radius: var(--r-3); text-align: left; font-size: 13px; color: var(--ink-2); }
+.ed-set-tab { display: flex; align-items: center; justify-content: flex-start; height: 30px; padding: 0 10px; border-radius: var(--r-3); text-align: left; font-size: 13px; color: var(--ink-2); }
 .ed-set-tab[aria-current="page"] { background: var(--fill-on); color: var(--ink); font-weight: var(--fw-semibold); }
 .ed-set-body { flex: 1; min-width: 0; overflow: auto; padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 20px; }
 .ed-set-sec { display: flex; flex-direction: column; gap: 6px; }
