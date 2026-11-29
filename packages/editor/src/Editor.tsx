@@ -16,6 +16,7 @@ import "@inspa/kit/islands.css";
 import "./editor.css";
 import { Canvas } from "./Canvas.js";
 import { readDepth } from "./depth.js";
+import { ChromeNotice } from "./frames/ChromeNotice.js";
 import { createDocStore, type DocStore } from "./doc.js";
 import { useEditorKeys } from "./keys.js";
 import { PeopleIsland } from "./PeopleIsland.js";
@@ -58,6 +59,7 @@ export function Editor({ session, doc: docProp, view: viewProp, commands = NO_CO
         <ProjectIsland />
         <PeopleIsland />
         <Popovers />
+        <ChromeNotice />
       </div>
     </EditorContext.Provider>
   );

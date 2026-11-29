@@ -1,0 +1,8 @@
+/* Check in Chrome's notice (#235): the kit's quiet banner (@inspa/kit/surfaces.css), top centre between the islands. */
+.ed-chrome-notice {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+}
