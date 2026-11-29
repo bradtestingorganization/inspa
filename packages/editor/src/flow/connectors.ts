@@ -141,14 +141,14 @@ function facing(side: Side, src: Box, t: Point): number {
  * Where the connector enters the target: its left edge when the source end is left of it, otherwise its top edge,
  * stopping above the header (HEADER_ROOM) so a line never runs through the header.
  */
-export function targetEntry(target: Box, from: Point): { p: Point; side: "left" | "top" } {
+export function targetEntry(target: Box, from: Point, headerRoom: number = HEADER_ROOM): { p: Point; side: "left" | "top" } {
   if (from.x < target.x) return { p: { x: target.x, y: target.y + Math.min(target.h / 2, 48) }, side: "left" };
-  return { p: { x: target.x + Math.min(target.w / 2, 48), y: target.y - HEADER_ROOM }, side: "top" };
+  return { p: { x: target.x + Math.min(target.w / 2, 48), y: target.y - headerRoom }, side: "top" };
 }
 
-/** A frame grown by `pad` on every side, its header included above. */
-function inflate(b: Box, pad: number): Box {
-  return { x: b.x - pad, y: b.y - HEADER_ROOM - pad, w: b.w + 2 * pad, h: b.h + HEADER_ROOM + 2 * pad };
+/** A frame grown by `pad` on every side, its header (`headerRoom` tall) included above. */
+function inflate(b: Box, pad: number, headerRoom: number = HEADER_ROOM): Box {
+  return { x: b.x - pad, y: b.y - headerRoom - pad, w: b.w + 2 * pad, h: b.h + headerRoom + 2 * pad };
 }
 
 /** Whether the axis-aligned segment a→b passes through the inside of box `o`. */
@@ -198,14 +198,15 @@ export const bends = (pts: readonly Point[]) => Math.max(0, simplify(pts).length
  * them (the candidates are tried from the fewest bends up); otherwise round the outside of everything. Below 15% zoom,
  * a straight line between the frames' centres, cut at their edges.
  */
-export function route(src: Box, dst: Box, frames: readonly Box[], opts: { at?: Connector["at"]; zoom?: number } = {}): Point[] {
+export function route(src: Box, dst: Box, frames: readonly Box[], opts: { at?: Connector["at"]; zoom?: number; headerRoom?: number } = {}): Point[] {
   if ((opts.zoom ?? 1) < STRAIGHT_BELOW_ZOOM) return straight(src, dst);
   const s = sourceDot(src, dst, opts.at);
-  const e = targetEntry(dst, s.p);
+  const room = opts.headerRoom ?? HEADER_ROOM;
+  const e = targetEntry(dst, s.p, room);
   const s1 = step(s.p, s.side, CLEARANCE);
   const e1 = step(e.p, e.side, CLEARANCE);
   // The source and target count too, except the stubs that leave and enter them.
-  const obstacles = frames.map((f) => inflate(f, CLEARANCE - 0.5));
+  const obstacles = frames.map((f) => inflate(f, CLEARANCE - 0.5, room));
   const inner = (pts: Point[]) => clear(pts.slice(1, -1), obstacles);
   const candidates: Point[][] = [];
   const xs = channelsX(s1, e1, obstacles);
@@ -375,16 +376,23 @@ export interface ConnectorInput {
 
 /**
  * Every connector's route, round every frame and bundled with its neighbours (FR-12). Below 15% zoom (`straightLines`)
- * each is straight, frame to frame, and nothing is bundled. Arrows whose frames are gone are left out.
+ * each is straight, frame to frame, and nothing is bundled. Arrows whose frames are gone are left out. `headerRoom` is
+ * how tall the headers are in canvas px at this zoom (they keep their size on screen, so they grow as the canvas
+ * shrinks): routes stay clear of them and enter a top edge above them.
  */
-export function layoutConnectors(frames: readonly (Box & { id: string })[], arrows: readonly ConnectorInput[], straightLines = false): ConnectorLayout[] {
+export function layoutConnectors(
+  frames: readonly (Box & { id: string })[],
+  arrows: readonly ConnectorInput[],
+  straightLines = false,
+  headerRoom: number = HEADER_ROOM,
+): ConnectorLayout[] {
   const byId = new Map(frames.map((f) => [f.id, f]));
   const kept: { a: ConnectorInput; pts: Point[] }[] = [];
   for (const a of arrows) {
     const src = byId.get(a.from);
     const dst = byId.get(a.to);
     if (!src || !dst || src === dst) continue;
-    kept.push({ a, pts: straightLines ? straight(src, dst) : route(src, dst, frames, { at: a.at }) });
+    kept.push({ a, pts: straightLines ? straight(src, dst) : route(src, dst, frames, { at: a.at, headerRoom }) });
   }
   const routes = straightLines ? kept.map((k) => k.pts) : bundle(kept.map((k) => k.pts));
   return kept.map(({ a }, i) => {

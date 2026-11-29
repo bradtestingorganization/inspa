@@ -5,18 +5,22 @@
  * rest at 35%, all at full with ⇧C. Labels show for the selected frame's connectors and with ⇧C.
  *
  * Routes are computed from the frames whenever the document moves them, never stored. Zoom never renders this:
- * strokes and dashes are sized with --ed-px in CSS, and only crossing 15% (straight, unlabelled) re-renders.
+ * strokes and dashes are sized with --ed-px in CSS; only crossing 15% (straight, unlabelled) or a step of the headers'
+ * scale re-renders.
  */
 import { memo, useMemo } from "react";
-import type { Arrow, Frame } from "../doc.js";
+import { chromeScale, HEADER_ROOM, type Arrow, type Frame } from "../doc.js";
 import { useView } from "../stores.js";
 import { labelShown, labelText, layoutConnectors, STRAIGHT_BELOW_ZOOM, strengthOf } from "./connectors.js";
 
 export const ConnectorLayer = memo(function ConnectorLayer({ frames, arrows }: { frames: readonly Frame[]; arrows: readonly Arrow[] }) {
   const straightLines = useView((s) => s.camera.zoom < STRAIGHT_BELOW_ZOOM);
+  // The headers' height in canvas px, rounded up to a whole step of their scale: a re-route only when the zoom crosses
+  // 100%, 50%, 33% or 25%, and never a route through a header that grew.
+  const headerStep = useView((s) => Math.ceil(chromeScale(s.camera.zoom) - 1e-6));
   const selected = useView((s) => s.selected);
   const showAll = useView((s) => s.allConnectors);
-  const layouts = useMemo(() => layoutConnectors(frames, arrows, straightLines), [frames, arrows, straightLines]);
+  const layouts = useMemo(() => layoutConnectors(frames, arrows, straightLines, HEADER_ROOM * headerStep), [frames, arrows, straightLines, headerStep]);
   if (!layouts.length) return null;
   const ctx = { selectedFrame: selected, showAll, zoom: straightLines ? 0 : 1 };
   return (

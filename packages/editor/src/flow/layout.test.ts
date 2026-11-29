@@ -33,6 +33,14 @@ describe("layoutConnectors (FR-12)", () => {
     for (let i = 0; i < c!.points.length - 1; i++) expect(segmentHits(c!.points[i]!, c!.points[i + 1]!, mid)).toBe(false);
   });
 
+  it("keeps clear of headers that grew at low zoom (headerRoom)", () => {
+    const frames = [frame("a", 0, 0), frame("mid", 300, -40, 200, 220), frame("b", 700, 0)];
+    const room = 128;
+    const [c] = layoutConnectors(frames, [{ from: "a", to: "b" }], false, room);
+    const mid = { x: 300 - CLEARANCE + 1, y: -40 - room - CLEARANCE + 1, w: 200 + 2 * CLEARANCE - 2, h: 220 + room + 2 * CLEARANCE - 2 };
+    for (let i = 0; i < c!.points.length - 1; i++) expect(segmentHits(c!.points[i]!, c!.points[i + 1]!, mid)).toBe(false);
+  });
+
   it("below 15% zoom is straight, frame to frame, with no corners", () => {
     const frames = [frame("a", 0, 0), frame("b", 400, 300)];
     const [c] = layoutConnectors(frames, [{ from: "a", to: "b" }], true);
