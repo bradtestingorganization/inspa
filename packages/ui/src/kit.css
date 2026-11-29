@@ -274,9 +274,10 @@ kbd, .ip-kbd,
 .ip-kit-input[data-invalid]:focus { box-shadow: inset 0 0 0 1px var(--danger), var(--ip-focus-ring); }
 .ip-kit-input:is(:disabled, [aria-disabled="true"], [data-disabled]) { color: var(--muted); opacity: 0.6; cursor: not-allowed; }
 
-/* Shared floating surface: menus, select lists and popovers. 8 px radius, sh-2, on paper. */
+/* Shared floating surface: menus, select lists and popovers. 8 px radius, sh-2, on the floating ground (--float: paper
+   in light, one step above the panel in dark; #297). */
 .ip-kit-popup {
-  box-sizing: border-box; color: var(--ink); background: var(--paper);
+  box-sizing: border-box; color: var(--ink); background: var(--float);
   border: 0; border-radius: var(--r-3); box-shadow: var(--sh-2);
   font-family: var(--sans); font-size: var(--ip-fs-sm); outline: none; /* allow-focus: Base UI popup container (#899) focused by script on open (tabIndex -1), not a tab stop; its items carry the ring */
   transform-origin: var(--transform-origin);
@@ -296,6 +297,15 @@ kbd, .ip-kbd,
 .ip-kit-menu-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ip-kit-menu-kbd { margin-left: auto; color: var(--muted); font-family: var(--mono); font-size: var(--ip-fs-xs); }
 .ip-kit-menu-sep { height: 0; margin: var(--space-4) calc(-1 * var(--pad-popover)); border: 0; border-top: 1px solid var(--line); }
+/* Dark (#297): --fill is only half a step above --float (1.05:1, where light's --fill on --paper is 1.11:1), so a
+   highlighted item, and a Row hovered or on inside a menu, take --fill-hover (1.18:1); on and hovered, --fill-on.
+   A selected Row keeps its soft blue. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) :is(.ip-kit-menu-item[data-highlighted], .ip-kit-menu .ip-kit-row--on:not(.ip-kit-row--sel), .ip-kit-menu .ip-kit-row:not(:disabled, [aria-disabled="true"], .ip-kit-row--sel):hover) { background: var(--fill-hover); }
+  :root:not([data-theme="light"]) .ip-kit-menu .ip-kit-row--on:not(:disabled, [aria-disabled="true"], .ip-kit-row--sel):hover { background: var(--fill-on); }
+}
+:root[data-theme="dark"] :is(.ip-kit-menu-item[data-highlighted], .ip-kit-menu .ip-kit-row--on:not(.ip-kit-row--sel), .ip-kit-menu .ip-kit-row:not(:disabled, [aria-disabled="true"], .ip-kit-row--sel):hover) { background: var(--fill-hover); }
+:root[data-theme="dark"] .ip-kit-menu .ip-kit-row--on:not(:disabled, [aria-disabled="true"], .ip-kit-row--sel):hover { background: var(--fill-on); }
 
 /* Select trigger: looks like a field; the list is a menu. */
 .ip-kit-select {
@@ -340,7 +350,7 @@ kbd, .ip-kbd,
   position: fixed; z-index: var(--ip-z-sheet); top: 12vh; left: 50%; transform: translateX(-50%);
   box-sizing: border-box; width: min(480px, calc(100vw - 32px)); max-height: 76vh; overflow: auto; /* allow-height: max-height: 76vh -- a sheet is bounded by the viewport, not a control */
   display: flex; flex-direction: column; gap: var(--space-12); padding: var(--space-24);
-  color: var(--ink); background: var(--paper); font-family: var(--sans); font-size: var(--ip-fs-md);
+  color: var(--ink); background: var(--float); font-family: var(--sans); font-size: var(--ip-fs-md);
   border: 0; border-radius: var(--r-4); box-shadow: var(--sh-3); outline: none; /* allow-focus: Base UI dialog container (#899) focused by script when it has no focusable child, not a tab stop */
 }
 .ip-kit-dialog-title { margin: 0; font-size: var(--ip-fs-lg); line-height: var(--ip-lh-lg); font-weight: var(--fw-semibold); }
@@ -543,7 +553,7 @@ kbd, .ip-kbd,
   border-radius: var(--r-3); box-shadow: var(--sh-2); pointer-events: auto;
 }
 .ip-kit-toast--ink { color: var(--on-ink); background: var(--ink); }
-.ip-kit-toast--paper { color: var(--ink); background: var(--paper); }
+.ip-kit-toast--paper { color: var(--ink); background: var(--float); }
 .ip-kit-toast-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ip-kit-toast-live { color: var(--live); }
 .ip-kit-toast--ink .ip-kit-btn { color: var(--on-ink); background: color-mix(in srgb, var(--on-ink) var(--ip-kit-toast-action), transparent); }
