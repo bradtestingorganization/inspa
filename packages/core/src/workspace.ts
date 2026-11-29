@@ -18,6 +18,10 @@
  * app declared) or a request state (#307: `loading`, `request-error`), absent = live data (#328).
  * Optional `page` (design-system canvas): the canvas page that was open, `screens` (absent, the default) or
  * `system` (the Design system page: tokens boards and component sheets, laid out by the UI, nothing else stored).
+ * Optional `blankDrafts` (#236, #281; still version 2, an added optional field): blank-canvas drafts,
+ * `{ id, draft, x, y, w, h, items: [{ id, component, import, props, x, y, w, h }] }`. `draft` is the folder name
+ * (`isDraftName`), `items` are library components placed in the draft's own coordinates with their props
+ * (string, number or boolean values). A malformed draft or item, or a repeated id, is dropped.
  * A missing file
  * gives the default layout (the app's `/` at desktop). A file that can't be read as a
  * workspace is moved aside to `workspace.json.corrupt-<time>` with a warning, never a crash.
@@ -26,6 +30,7 @@ import { existsSync } from "node:fs";
 import { readFile, rename } from "node:fs/promises";
 import path from "node:path";
 import { writeFileAtomic } from "./atomic-write.js";
+import { isDraftName } from "./design-workspace.js";
 import { SCRATCH_IMAGE_NAME } from "./scratch-images.js";
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
 
@@ -153,6 +158,33 @@ export interface WorkspaceScratch {
   marks?: WorkspaceMark[];
 }
 
+/** A component placed in a blank draft (#236), in the draft's own coordinates (its top-left corner is 0, 0). */
+export interface WorkspaceBlankDraftItem {
+  id: string;
+  /** The component's name (`Button`). */
+  component: string;
+  /** The file it is imported from, relative to the project root (`src/components/Button.tsx`). */
+  import: string;
+  /** The props it renders with. */
+  props: Record<string, string | number | boolean>;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** A blank-canvas draft (#236): an empty frame library components are dragged into, in canvas coordinates. */
+export interface WorkspaceBlankDraft {
+  id: string;
+  /** The draft's folder name, `inspa/drafts/<draft>/` (`isDraftName`). */
+  draft: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  items: WorkspaceBlankDraftItem[];
+}
+
 /** The canvas page open (design-system canvas): the screens, or the Design system page. */
 export type WorkspacePage = "screens" | "system";
 
@@ -169,6 +201,8 @@ export interface Workspace {
   components?: WorkspaceComponent[];
   /** Scratch notes and drafts (Ink v8); absent = none. */
   scratch?: WorkspaceScratch[];
+  /** Blank-canvas drafts (#236); absent = none. */
+  blankDrafts?: WorkspaceBlankDraft[];
 }
 
 export interface LoadedWorkspace {
@@ -268,6 +302,7 @@ export function parseWorkspace(v: unknown): Workspace {
   const sections = parseSections(o.sections, seen, new Set(components.map((c) => c.id)));
   const flows = parseFlows(o.flows, seen);
   const scratch = parseScratch(o.scratch);
+  const blankDrafts = parseBlankDrafts(o.blankDrafts);
   return {
     schemaVersion: 2,
     screens,
@@ -277,6 +312,7 @@ export function parseWorkspace(v: unknown): Workspace {
     ...(flows.length ? { flows } : {}),
     ...(components.length ? { components } : {}),
     ...(scratch.length ? { scratch } : {}),
+    ...(blankDrafts.length ? { blankDrafts } : {}),
   };
 }
 
@@ -326,7 +362,7 @@ function parseScratch(v: unknown): WorkspaceScratch[] {
     if (!raw || typeof raw !== "object") continue;
     const o = raw as Record<string, unknown>;
     if (typeof o.id !== "string" || !o.id || ids.has(o.id) || (o.kind !== "note" && o.kind !== "draft" && o.kind !== "image" && o.kind !== "sketch" && o.kind !== "proposal") || !box(o)) continue;
-    // A component proposal's sheet (./proposals.ts): its file is `.inspa/proposals/<name>.tsx`.
+    // A component proposal's sheet (./proposals.ts): its file is `inspa/drafts/<kebab-name>/<name>.tsx` (#28).
     if (o.kind === "proposal" && !(typeof o.name === "string" && /^[A-Z][A-Za-z0-9]{0,79}$/.test(o.name))) continue;
     if (o.kind === "image" && !(typeof o.image === "string" && SCRATCH_IMAGE_NAME.test(o.image))) continue;
     ids.add(o.id);
@@ -362,6 +398,50 @@ export function draftPrompt(d: Pick<WorkspaceScratch, "name" | "blocks">): strin
   return blocks.length
     ? `${name}: a new screen with, from top to bottom: ${blocks.join("; ")}. Use the app's existing components and tokens.`
     : `${name}: a new screen. Use the app's existing components and tokens.`;
+}
+
+/** Most blank drafts one canvas keeps, and most items one blank draft keeps (as the editor's blankDraftModel). */
+const MAX_BLANK_DRAFTS = 40;
+const MAX_BLANK_DRAFT_ITEMS = 60;
+const MAX_PROP_TEXT = 500;
+const PROP_KEY = /^[A-Za-z_$][\w$-]{0,63}$/;
+
+/** A blank draft item's props: identifier-like keys with string (cut to 500), finite number or boolean values. */
+function parseBlankDraftProps(v: unknown): Record<string, string | number | boolean> {
+  const out: Record<string, string | number | boolean> = {};
+  if (!v || typeof v !== "object" || Array.isArray(v)) return out;
+  for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+    if (!PROP_KEY.test(k)) continue;
+    if (typeof x === "string") out[k] = x.slice(0, MAX_PROP_TEXT);
+    else if (typeof x === "boolean" || num(x)) out[k] = x;
+  }
+  return out;
+}
+
+/**
+ * Well-formed blank-canvas drafts (#236, #281). A malformed draft or item, or a repeated id, is dropped; so is
+ * anything but an array (an optional field the editor owns should never cost the designer the whole canvas).
+ */
+function parseBlankDrafts(v: unknown): WorkspaceBlankDraft[] {
+  if (!Array.isArray(v)) return [];
+  const box = (o: Record<string, unknown>) => num(o.x) && num(o.y) && num(o.w) && num(o.h) && o.w > 0 && o.h > 0;
+  const out: WorkspaceBlankDraft[] = [];
+  for (const raw of v.slice(0, MAX_BLANK_DRAFTS)) {
+    if (!raw || typeof raw !== "object") continue;
+    const o = raw as Record<string, unknown>;
+    if (typeof o.id !== "string" || !o.id || out.some((d) => d.id === o.id)) continue;
+    if (!isDraftName(o.draft) || !box(o)) continue;
+    const items: WorkspaceBlankDraftItem[] = [];
+    for (const r of Array.isArray(o.items) ? o.items.slice(0, MAX_BLANK_DRAFT_ITEMS) : []) {
+      if (!r || typeof r !== "object") continue;
+      const i = r as Record<string, unknown>;
+      if (typeof i.id !== "string" || !i.id || items.some((x) => x.id === i.id)) continue;
+      if (typeof i.component !== "string" || !i.component || typeof i.import !== "string" || !i.import || !box(i)) continue;
+      items.push({ id: i.id, component: i.component, import: i.import, props: parseBlankDraftProps(i.props), x: i.x as number, y: i.y as number, w: i.w as number, h: i.h as number });
+    }
+    out.push({ id: o.id, draft: o.draft, x: o.x as number, y: o.y as number, w: o.w as number, h: o.h as number, items });
+  }
+  return out;
 }
 
 /** Well-formed flows (#331): screens must be known, each at most once per flow (first place wins). */

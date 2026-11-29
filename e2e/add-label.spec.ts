@@ -5,7 +5,7 @@
 // suggested from its <SearchIcon /> → Apply writes aria-label="Search" into the JSX (no agent) →
 // after hot reload the section shows the new name, History has one step, and Undo restores the code.
 //
-// The demo has no unlabeled icon button, so the throwaway copy of examples/invoices (see
+// The demo has no unlabeled icon button, so the throwaway copy of examples/ledgerly (see
 // edit-loop.spec.ts for why it lives under examples/) gets one first, next to the sidebar brand,
 // committed as the copy's baseline. The shipped demo stays untouched, so no other spec's selectors
 // move (as replace-image.spec.ts does for its <img>).

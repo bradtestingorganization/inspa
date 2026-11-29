@@ -6,7 +6,7 @@
 // the page title (a prop at the call site), the Overdue pill (a label map shared by 3 pills), a
 // customer name (seed data), and computed text (no literal: the agent).
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";

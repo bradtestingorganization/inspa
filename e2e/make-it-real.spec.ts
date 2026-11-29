@@ -1,6 +1,6 @@
 // Playwright project `make-it-real` (derived from this file, see e2e/projects.mjs): Simple's way out (#136): Simple shows "Make it real" and no "Hand off", clicking it opens the hand-off sheet in plain words (no files, no diff); Pro shows "Hand off" and no "Make it real"; the canvas bar follows the same choice; starts `inspa` itself
 //
-// E2E with the fake agent on a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under
+// E2E with the fake agent on a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under
 // examples/). One inspector edit gives the session a change, so both ways out are enabled. Every test stands alone:
 // playwright.config.ts is fullyParallel and CI runs --shard, so any one of them can run by itself, in any order.
 // The done-screen test hands its session off, so it starts its own inspa on its own copy and makes its own change.

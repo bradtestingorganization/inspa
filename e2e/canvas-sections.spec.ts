@@ -4,7 +4,7 @@
 // + Section, name it "Onboarding" → drag the section by its label → both screens moved with it →
 // reload → the section, its name and the layout are kept (.inspa/workspace.json).
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";

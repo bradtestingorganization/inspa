@@ -12,7 +12,7 @@
 import { z } from "zod";
 import { defineCommand, NoRequestSchema } from "./command.js";
 import { FileDiffSchema } from "./shapes.js";
-import { StepAuthorSchema, StepVoteSchema } from "../history.js";
+import { BehaviourChangeSchema, StepAuthorSchema, StepVoteSchema } from "../history.js";
 
 /** An image body (`image/png`, or a thread image's own type), not JSON. */
 const ImageBytes = z.instanceof(Uint8Array);
@@ -76,6 +76,8 @@ export const SessionStepSchema = z.object({
   vote: StepVoteSchema.optional(),
   elapsedMs: z.number().optional(),
   direct: z.literal(true).optional(),
+  /** Visual only (#239): the step changed logic; the hand-off flags it "Behaviour change". */
+  behaviourChange: BehaviourChangeSchema.optional(),
   timing: SessionStepTimingSchema.optional(),
   /** What the step changed on disk, when it could be read. */
   files: z.array(z.string()).optional(),
@@ -90,6 +92,12 @@ export const SessionSnapshotSchema = z.object({
   cur: StepNumber,
   steps: z.array(SessionStepSchema),
 });
+
+/**
+ * The step a write outside History just added (a kept component preview, a picked option), as cli `api.ts` answers
+ * it beside the whole session: its number, kind and what History shows for it.
+ */
+export const AddedStepSchema = SessionStepSchema.pick({ n: true, kind: true, prompt: true, summary: true });
 
 /** What every history action answers. `restored` / `removed` are there when the files moved. */
 const historyReply = z.object({

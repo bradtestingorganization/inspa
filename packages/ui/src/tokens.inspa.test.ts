@@ -7,31 +7,14 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { readCss, rootTokens } from "./test/css.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const raw = readFileSync(join(here, "tokens.css"), "utf8");
-const css = raw.replace(/\/\*[\s\S]*?\*\//g, "");
+const raw = readCss("tokens.css");
 
-function blockAfter(src: string, from: number): string {
-  const open = src.indexOf("{", from);
-  let depth = 0;
-  for (let i = open; i < src.length; i++) {
-    if (src[i] === "{") depth++;
-    else if (src[i] === "}" && --depth === 0) return src.slice(open + 1, i);
-  }
-  throw new Error("unbalanced braces in tokens.css");
-}
-
-function declarations(body: string): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const m of body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) out.set(m[1]!, m[2]!.trim());
-  return out;
-}
-
-const light = declarations(blockAfter(css, css.search(/^:root\s*\{/m)));
-const darkMedia = blockAfter(css, css.indexOf("@media (prefers-color-scheme: dark)"));
-const darkOnly = declarations(blockAfter(darkMedia, darkMedia.indexOf(":root")));
-const reduce = declarations(blockAfter(css, css.indexOf("@media (prefers-reduced-motion: reduce)")));
+const light = rootTokens("light");
+const darkOnly = rootTokens("dark");
+const reduce = rootTokens("reduce");
 
 /** The master doc's tokens (project/inspa.css of the founder's design canvas), with their values. */
 const MASTER: Record<string, string> = {
@@ -217,11 +200,13 @@ describe("inspa design-system tokens (#21)", () => {
   });
 
   it("loads the Studio fonts from @inspa/kit before any rule", () => {
-    const imports = [...raw.matchAll(/@import\s+"([^"]+)";/g)].map((m) => m[1]);
-    expect(imports[0]).toBe("@inspa/kit/fonts.css");
+    const require = createRequire(import.meta.url);
+    const imports = (text: string) => [...text.matchAll(/@import\s+"([^"]+)";/g)].map((m) => m[1]);
+    // tokens.css starts with the kit's tokens (#220), which start with the kit's fonts.
+    expect(imports(readFileSync(join(here, "tokens.css"), "utf8"))[0]).toBe("@inspa/kit/tokens.css");
+    expect(imports(readFileSync(require.resolve("@inspa/kit/tokens.css"), "utf8"))[0]).toBe("@inspa/kit/fonts.css");
     expect(raw).not.toMatch(/@fontsource-variable\/geist(-mono)?\//);
     expect(raw.indexOf("@import")).toBeLessThan(raw.search(/^:root\s*\{/m));
-    const require = createRequire(import.meta.url);
     expect(readFileSync(require.resolve("@inspa/kit/fonts.css"), "utf8")).toContain("@fontsource/instrument-sans/");
   });
 });

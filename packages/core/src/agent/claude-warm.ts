@@ -114,6 +114,10 @@ class PushStream<T> implements AsyncIterable<T> {
 export interface WarmSessionOptions {
   cwd: string;
   model?: string | undefined;
+  /** The Claude Code process's env (#241, a Bedrock or Vertex provider); undefined inherits inspa's own. */
+  env?: Record<string, string | undefined> | undefined;
+  /** Which provider `env` is for (provider.ts `providerKey`); a session is only reused for the same one. */
+  provider?: string | undefined;
   startup: StartupFn;
   /** Called once, when the session starts, for the shared components it is primed with. */
   primer?: (() => SessionPrimer) | undefined;
@@ -129,6 +133,7 @@ type State = "starting" | "ready" | "busy" | "closed";
 export class WarmClaudeSession {
   readonly cwd: string;
   readonly model: string | undefined;
+  readonly provider: string | undefined;
   /** Settles when the process is up (or failed to start); never rejects. */
   readonly started: Promise<void>;
   private state: State = "starting";
@@ -151,6 +156,7 @@ export class WarmClaudeSession {
   constructor(private readonly o: WarmSessionOptions) {
     this.cwd = resolve(o.cwd);
     this.model = o.model;
+    this.provider = o.provider;
     const options: Record<string, unknown> = {
       cwd: o.cwd,
       permissionMode: "default",
@@ -160,6 +166,7 @@ export class WarmClaudeSession {
       hooks: preToolUseHooks((toolName, input) => this.preToolUse(toolName, input)),
     };
     if (o.model) options.model = o.model;
+    if (o.env) options.env = o.env;
     let starting: Promise<WarmQueryLike>;
     try {
       starting = o.startup({ options });
@@ -422,7 +429,7 @@ export class WarmPool {
     const existing = this.sessions.get(key);
     // Never touch a session an edit is running on (the designer selected something else meanwhile).
     if (existing?.busy) return existing;
-    if (existing?.usable && existing.model === o.model) {
+    if (existing?.usable && existing.model === o.model && existing.provider === o.provider) {
       existing.touch();
       return existing;
     }
@@ -443,11 +450,14 @@ export class WarmPool {
     return session;
   }
 
-  /** The session that can serve an edit in `cwd` on `model`, if any. One on another model is closed. */
-  take(cwd: string, model: string | undefined): WarmClaudeSession | undefined {
+  /**
+   * The session that can serve an edit in `cwd` on `model` through `provider` (#241), if any. One on
+   * another model or provider is closed.
+   */
+  take(cwd: string, model: string | undefined, provider?: string): WarmClaudeSession | undefined {
     const session = this.sessions.get(resolve(cwd));
     if (!session || session.busy) return undefined;
-    if (!session.usable || session.model !== model) {
+    if (!session.usable || session.model !== model || session.provider !== provider) {
       session.close();
       return undefined;
     }

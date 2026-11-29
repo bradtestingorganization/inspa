@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { startInspaServer, type InspaServer } from "../server.js";
 import { projectFramework, projectStyling } from "./project-stack.js";
 
-const invoices = fileURLToPath(new URL("../../../../examples/invoices/", import.meta.url));
+const invoices = fileURLToPath(new URL("../../../../examples/ledgerly/", import.meta.url));
 const tailwindFixture = fileURLToPath(new URL("../../../../e2e/fixtures/tailwind/", import.meta.url));
 const fakeUi = fileURLToPath(new URL("../../test/fixtures/fake-ui/", import.meta.url));
 
@@ -34,7 +34,7 @@ function project(files: Record<string, string>): string {
   return dir;
 }
 
-/** examples/invoices copied out of the repo, without what it builds or installs. */
+/** examples/ledgerly copied out of the repo, without what it builds or installs. */
 function invoicesCopy(): string {
   const dir = mkdtempSync(join(tmpdir(), "inspa-stack-invoices-"));
   dirs.push(dir);
@@ -45,7 +45,7 @@ function invoicesCopy(): string {
 const pkg = (deps: Record<string, string>) => JSON.stringify({ name: "app", dependencies: deps });
 
 describe("projectFramework / projectStyling", () => {
-  it("examples/invoices is Vite + React, Plain CSS", () => {
+  it("examples/ledgerly is Vite + React, Plain CSS", () => {
     expect(projectFramework(invoices)).toBe("Vite + React");
     expect(projectStyling(invoices)).toBe("Plain CSS");
   });
@@ -89,7 +89,7 @@ describe("projectFramework / projectStyling", () => {
 describe("GET /api/config framework and styling", () => {
   const config = async () => (await fetch(new URL("/api/config", server!.url))).json();
 
-  it("says them for examples/invoices", async () => {
+  it("says them for examples/ledgerly", async () => {
     server = await startInspaServer({ uiDir: fakeUi, appUrl: "http://localhost:5999/", port: 0, projectRoot: invoicesCopy() });
     expect(await config()).toMatchObject({ framework: "Vite + React", styling: "Plain CSS" });
   });

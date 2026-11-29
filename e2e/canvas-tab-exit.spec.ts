@@ -1,4 +1,4 @@
-// No keyboard trap on the canvas (#1037, WCAG 2.1.2), on examples/invoices in Select mode:
+// No keyboard trap on the canvas (#1037, WCAG 2.1.2), on examples/ledgerly in Select mode:
 //   1. Nothing selected: Tab from the top of the page reaches the canvas (the app iframe) right after
 //      its scroll area ("App canvas", #1003); Shift+Tab from there goes back to it (the overlay leaves
 //      Tab to the browser).

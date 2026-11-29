@@ -132,11 +132,16 @@ export const HighlightMessageSchema = z.object({
 });
 export type HighlightMessage = z.infer<typeof HighlightMessageSchema>;
 
-/** UI → app (Ink v8, I4): a faint spark wash on the element the agent is working on; `src: null` clears it. */
+/**
+ * UI → app (#63, the master doc's DS-Canvas "Agent working"): the spark comet on the element the agent is working on,
+ * and the agent chip under it; `src: null` clears both. `agent` is the name on the chip (e.g. "Claude Code"); without
+ * it the chip says "Agent".
+ */
 export const GlintMessageSchema = z.object({
   type: z.literal("inspa:glint"),
   version: VersionSchema,
   src: z.string().nullable(),
+  agent: z.string().optional(),
 });
 export type GlintMessage = z.infer<typeof GlintMessageSchema>;
 

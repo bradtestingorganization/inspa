@@ -8,7 +8,7 @@
 .ip-history-step { flex-wrap: wrap; }
 .ip-history-more { order: 99; flex: 1 0 100%; padding: 0 8px 6px; /* allow-off-grid: 1 */ }
 
-.ip-note-tool[aria-pressed="true"] { background: var(--ip-note); border-color: var(--ip-note); color: var(--ip-on-accent); }
+.ip-note-tool[aria-pressed="true"] { background: var(--ip-note); border-color: var(--ip-note); color: var(--on-note); }
 
 /* #521: a screen whose editor has an options run shows only this chip; the board is in the editor. */
 .ip-screen-options { color: var(--ip-text); font-weight: 600; background: var(--ip-fill-pressed); border: 1px solid transparent; border-radius: var(--ip-radius-sm); padding: 0 0.6em; }

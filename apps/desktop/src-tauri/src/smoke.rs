@@ -38,6 +38,7 @@ fn launcher_js(project: &str) -> String {
     'plugin:dialog|message': await tryInvoke('plugin:dialog|message', {{ message: 'x' }}),
     'plugin:window|close': await tryInvoke('plugin:window|close', {{}}),
     'plugin:dialog|open': await tryInvoke('plugin:dialog|open', {{ options: {{ directory: true, multiple: false, title: 'Open a folder' }} }}),
+    open_in_chrome: await tryInvoke('open_in_chrome', {{ urls: ['file:///etc/hosts'] }}),
   }});
   const a = document.createElement('a'); a.href = 'https://github.com/login/device'; a.target = '_blank'; a.rel = 'noreferrer'; document.body.appendChild(a); a.click();
   await sleep(400);
@@ -71,7 +72,7 @@ fn pull_js(press_open: bool) -> String {
 fn editor_js() -> String {
     format!(
         r#"(async () => {{ {COMMON}
-  await report('editor', {{ href: location.href, title: document.title, tauri: typeof window.__TAURI__, 'plugin:dialog|open': await tryInvoke('plugin:dialog|open', {{ options: {{}} }}) }});
+  await report('editor', {{ href: location.href, title: document.title, tauri: typeof window.__TAURI__, 'plugin:dialog|open': await tryInvoke('plugin:dialog|open', {{ options: {{}} }}), open_in_chrome: await tryInvoke('open_in_chrome', {{ urls: [] }}) }});
   await report('done', {{}});
 }})();"#
     )

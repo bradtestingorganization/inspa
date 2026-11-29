@@ -12,9 +12,7 @@
 import { z } from "zod";
 import { defineCommand, NoRequestSchema } from "./command.js";
 import {
-  AddedStepSchema,
   DesignFindingSchema,
-  DesignSessionStateSchema,
   DirectEditReplyShape,
   ElementSelectionSchema,
   FileDiffSchema,
@@ -24,6 +22,7 @@ import {
   ReadyContextSchema,
   SourceLocationSchema,
 } from "./shapes.js";
+import { AddedStepSchema, SessionSnapshotSchema } from "./session.js";
 
 /** One declared prop of a component (core `ComponentProp`). */
 export const ComponentPropSchema = z.object({
@@ -418,7 +417,7 @@ export const keepComponentPreviewCommand = defineCommand({
   path: "/api/component-preview/keep",
   summary: "Apply the live preview as one session step. 404 with no preview; 409 conflict (`files`), the preview stays.",
   request: NoRequestSchema,
-  response: z.object({ ok: z.literal(true), step: AddedStepSchema, session: DesignSessionStateSchema }),
+  response: z.object({ ok: z.literal(true), step: AddedStepSchema, session: SessionSnapshotSchema }),
 });
 
 export const discardComponentPreviewCommand = defineCommand({

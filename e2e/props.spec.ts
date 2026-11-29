@@ -4,7 +4,7 @@
 // `variant` select → pick "primary" → InvoicesPage.tsx changes at that call site's line only
 // (no agent call) → hot reload shows it → History has an Inspector step → Undo restores it.
 //
-// Runs against a throwaway copy of examples/invoices (see edit-loop.spec.ts for why it lives under examples/).
+// Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";

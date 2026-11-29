@@ -63,3 +63,26 @@ describe("the top bar's terminal button", () => {
     expect(screen.getByTestId("topbar-terminal")).toBeTruthy();
   });
 });
+
+// #149 (master doc › C04 Inspect): "Edited" after the breadcrumb, and Hand off with the session's change count.
+describe("the top bar's Edited badge and Hand off count", () => {
+  it("shows Edited after the breadcrumb only while the selection is edited", () => {
+    const { rerender } = render(<TopBar {...props({ selectionLabel: "<StatusPill>", edited: false })} />);
+    expect(screen.queryByTestId("edited-badge")).toBeNull();
+    rerender(<TopBar {...props({ selectionLabel: "<StatusPill>", edited: true })} />);
+    const badge = screen.getByTestId("edited-badge");
+    expect(badge.textContent).toBe("Edited");
+    expect(badge.title).toMatch(/^<StatusPill> has changes in this session/);
+    // After the last crumb, inside "Where you are".
+    expect(badge.closest("nav")?.getAttribute("aria-label")).toBe("Where you are");
+    expect(screen.getByTestId("current-route").compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    rerender(<TopBar {...props({ selectionLabel: "<StatusPill>", edited: false })} />);
+    expect(screen.queryByTestId("edited-badge")).toBeNull();
+  });
+
+  it("says how many changes Hand off sends", () => {
+    render(<TopBar {...props({ changeCount: 1, canHandoffSession: true })} />);
+    expect(screen.getByTestId("topbar-handoff").textContent).toBe("Hand off1");
+    expect(screen.getByTestId("handoff-count").getAttribute("aria-label")).toBe("1 change");
+  });
+});

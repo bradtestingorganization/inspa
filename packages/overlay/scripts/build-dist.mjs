@@ -39,8 +39,10 @@ function walk(dir, out = []) {
  * The overlay as one module (`client.bundle.js`): the client is ~90 small modules, and every screen on the canvas is
  * its own page, so each frame asked the dev server for all of them (1,472 requests for 16 screens). The plugin and
  * the CLI's proxy serve this file in place of `client.js` when it is there (OVERLAY_BUNDLE). It is the same code,
- * bundled by Vite's own bundler (rolldown) and minified like every other file. If the bundler cannot be loaded,
- * nothing is written and the modules are served one by one, as before.
+ * bundled by Vite's own bundler (rolldown) and minified like every other file. The bundle is required (#51): the
+ * overlay imports its protocol constants from `@inspa/protocol/overlay/constants`, a bare specifier a browser cannot
+ * resolve, so the modules alone do not load in the app frame. The bundle inlines that module (it has no imports,
+ * so no zod comes with it). Rolldown ships with Vite, which this script already needs.
  */
 export async function bundleOverlay(dist) {
   const entry = path.join(dist, "client.js");
@@ -49,9 +51,8 @@ export async function bundleOverlay(dist) {
   let rolldown;
   try {
     ({ rolldown } = await import("rolldown"));
-  } catch {
-    console.warn("[build-dist] rolldown not found: the overlay is served as separate modules");
-    return;
+  } catch (err) {
+    throw new Error("[build-dist] cannot load rolldown, so the overlay cannot be bundled (and its modules do not load alone in a browser)", { cause: err });
   }
   const bundle = await rolldown({ input: entry, platform: "browser", logLevel: "warn" });
   try {

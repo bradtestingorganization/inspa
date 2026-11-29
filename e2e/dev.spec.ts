@@ -1,4 +1,4 @@
-// Playwright project `dev` (derived from this file, see e2e/projects.mjs): `vite` dev server of examples/invoices (stamped by @inspa/vite-plugin)
+// Playwright project `dev` (derived from this file, see e2e/projects.mjs): `vite` dev server of examples/ledgerly (stamped by @inspa/vite-plugin)
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -6,7 +6,7 @@ import { expect, test } from "@playwright/test";
 
 // Line of InvoiceTable's root `<table` in the real source, so the test follows edits to the file.
 const source = readFileSync(
-  fileURLToPath(new URL("../examples/invoices/src/billing/InvoiceTable.tsx", import.meta.url)),
+  fileURLToPath(new URL("../examples/ledgerly/src/billing/InvoiceTable.tsx", import.meta.url)),
   "utf8",
 );
 const tableLine = source.split(/\r?\n/).findIndex((l) => l.includes("<table")) + 1;
