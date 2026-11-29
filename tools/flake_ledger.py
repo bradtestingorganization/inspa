@@ -215,11 +215,32 @@ def table() -> list[tuple[str, str]]:
         return ownership_table(f.read())
 
 
-def run_entries(run: dict) -> list[dict] | None:
-    """The flaky entries in one workflow run's `flaky-*` artifacts, or None when the run has none (it ran before
-    the reporter, or no shard got as far as the upload)."""
-    arts = board.gh("GET", board.R(f"actions/runs/{run['id']}/artifacts?per_page=100")) or {}
-    flaky = [a for a in arts.get("artifacts", []) if a["name"].startswith("flaky-") and not a.get("expired")]
+FLAKY_NAMES = ("flaky-e2e-1", "flaky-e2e-2", "flaky-e2e-3", "flaky-e2e-4", "flaky-perf")  # ci.yml's and main-e2e's
+
+
+def recent_artifacts(since: dt.datetime, pages: int = 10) -> dict[int, list[dict]]:
+    """The repo's flaky-* artifacts made since `since`, by workflow run id: one listing per artifact name (newest
+    first), not one call per run, so a day's sweep costs a few calls instead of hundreds."""
+    out: dict[int, list[dict]] = {}
+    stamp = since.strftime("%Y-%m-%dT%H:%M:%SZ")
+    for name in FLAKY_NAMES:
+        for page in range(1, pages + 1):
+            got = board.gh("GET", board.R(f"actions/artifacts?name={name}&per_page=100&page={page}")) or {}
+            arts = got.get("artifacts", [])
+            for a in arts:
+                if (a.get("created_at") or "") >= stamp:
+                    out.setdefault((a.get("workflow_run") or {}).get("id"), []).append(a)
+            if len(arts) < 100 or (arts[-1].get("created_at") or "") < stamp:
+                break
+    return out
+
+
+def run_entries(run: dict, arts: list[dict] | None = None) -> list[dict] | None:
+    """The flaky entries in one workflow run's `flaky-*` artifacts (`arts`, else listed for the run), or None when
+    the run has none (it ran before the reporter, or no shard got as far as the upload)."""
+    if arts is None:
+        arts = (board.gh("GET", board.R(f"actions/runs/{run['id']}/artifacts?per_page=100")) or {}).get("artifacts", [])
+    flaky = [a for a in arts if a["name"].startswith("flaky-") and not a.get("expired")]
     if not flaky:
         return None
     out = []
@@ -308,10 +329,11 @@ def collect(hours: int, logs: tuple[str, ...] = ()) -> list[tuple[dict, list[dic
     attempts before a green rerun (ci.yml, main-e2e and merge-check)."""
     since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours)
     found = []
+    arts = recent_artifacts(since)
     for wf in WORKFLOWS + (board.MERGE_CHECK,):
         for r in recent_runs(wf, since):
             if wf in WORKFLOWS:
-                entries = run_entries(r)
+                entries = run_entries(r, arts.get(r["id"], []))
                 if entries is None and wf in logs:
                     entries = log_entries(r)
                 if entries:
@@ -321,7 +343,7 @@ def collect(hours: int, logs: tuple[str, ...] = ()) -> list[tuple[dict, list[dic
 
 
 def gather(hours: int, logs: tuple[str, ...] = (), dry_run: bool = False) -> str:
-    found = collect(hours, logs)
+    found = sorted(collect(hours, logs), key=lambda f: f[0]["at"])  # oldest first: a row keeps its newest line
     tbl = table()
 
     def apply(rows):

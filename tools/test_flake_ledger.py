@@ -214,6 +214,17 @@ class Collect(unittest.TestCase):
              mock.patch.object(fl.board, "repo", return_value="o/r"):
             self.assertIsNone(fl.run_entries({"id": 9}))
 
+    def test_recent_artifacts_are_one_listing_per_name_grouped_by_run(self):
+        import datetime as dt
+        arts = {"artifacts": [{"id": 1, "name": "flaky-e2e-2", "created_at": "2026-11-29T18:39:00Z", "workflow_run": {"id": 9}},
+                              {"id": 2, "name": "flaky-e2e-2", "created_at": "2026-11-27T00:00:00Z", "workflow_run": {"id": 8}}]}
+        calls = []
+        with mock.patch.object(fl.board, "gh", side_effect=lambda m, p, *a, **k: calls.append(p) or arts), \
+             mock.patch.object(fl.board, "repo", return_value="o/r"):
+            got = fl.recent_artifacts(dt.datetime(2026, 11, 28, tzinfo=dt.timezone.utc))
+        self.assertEqual(len(calls), len(fl.FLAKY_NAMES))  # one page each: the listing is shorter than 100
+        self.assertEqual({k: [a["id"] for a in v] for k, v in got.items()}, {9: [1] * len(fl.FLAKY_NAMES)})
+
     def test_gather_posts_no_empty_ledger(self):
         with mock.patch.object(fl, "collect", return_value=[]), \
              mock.patch.object(fl, "ledger_comment", return_value=None), \
