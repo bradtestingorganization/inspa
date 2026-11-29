@@ -17,7 +17,7 @@
  * with React Router's own error.
  */
 import { spawn } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -148,11 +148,15 @@ export function flattenReactRouterClient(clientDir: string, base: string, outDir
   rmSync(path.join(clientDir, ".vite"), { recursive: true, force: true });
   const segments = base.split("/").filter(Boolean);
   const pagesDir = path.join(clientDir, ...segments);
-  const top = segments[0];
-  if (existsSync(pagesDir) && top && statSync(pagesDir).isDirectory()) {
+  if (segments.length && existsSync(pagesDir) && statSync(pagesDir).isDirectory()) {
     const moved = path.join(path.dirname(clientDir), "inspa-pages");
     renameSync(pagesDir, moved);
-    rmSync(path.join(clientDir, top), { recursive: true, force: true });
+    // Only the folders the base made, once empty: a public file under the base's first segment (`public/shop/logo.png`,
+    // or Vite's `assets/` when the repo is called `assets`) stays where the app put it.
+    for (let d = path.dirname(pagesDir); d !== clientDir && d.startsWith(clientDir); d = path.dirname(d)) {
+      if (readdirSync(d).length) break;
+      rmdirSync(d);
+    }
     for (const name of readdirSync(moved)) {
       if (existsSync(path.join(clientDir, name)))
         throw new SnapshotBuildError(`The app's build wrote both a page and a file at "${name}"; the snapshot can't hold both.`);

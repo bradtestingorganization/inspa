@@ -176,11 +176,25 @@ describe("React Router app detection and settings", () => {
     writeFileSync(path.join(client, "shop", "s", "abc", "app", "about", "index.html"), "<html>about</html>");
     writeFileSync(path.join(client, "assets", "a.js"), "1");
     writeFileSync(path.join(client, "favicon.ico"), "ico");
+    // A public file under the base's first segment (public/shop/logo.png) is the app's, not the base's.
+    writeFileSync(path.join(client, "shop", "logo.png"), "png");
     writeFileSync(path.join(client, ".vite", "manifest.json"), "{}");
     const out = path.join(work, "out");
     flattenReactRouterClient(client, "/shop/s/abc/app/", out);
     const list = execFileSync("find", [".", "-type", "f"], { cwd: out, encoding: "utf8" }).trim().split("\n").sort();
-    expect(list).toEqual(["./about/index.html", "./assets/a.js", "./favicon.ico", "./index.html"]);
+    expect(list).toEqual(["./about/index.html", "./assets/a.js", "./favicon.ico", "./index.html", "./shop/logo.png"]);
+  });
+
+  it("keeps Vite's assets when the repo is called assets", () => {
+    const work = tmp("inspa-rr-flatten-");
+    const client = path.join(work, "client");
+    mkdirSync(path.join(client, "assets", "s", "abc", "app"), { recursive: true });
+    writeFileSync(path.join(client, "assets", "s", "abc", "app", "index.html"), "<html>home</html>");
+    writeFileSync(path.join(client, "assets", "entry.js"), "1");
+    const out = path.join(work, "out");
+    flattenReactRouterClient(client, "/assets/s/abc/app/", out);
+    const list = execFileSync("find", [".", "-type", "f"], { cwd: out, encoding: "utf8" }).trim().split("\n").sort();
+    expect(list).toEqual(["./assets/entry.js", "./index.html"]);
   });
 
   it("refuses a build that prerendered no page for /", () => {
