@@ -18,8 +18,11 @@ import {
   type RunEvent,
 } from "@inspa/protocol";
 
-/** The run has ended: landed, failed or stopped. */
-export function isRunEnded(state: RunCard["state"]): boolean {
+/**
+ * The run card has ended: landed, failed or stopped. Not the scheduler's `isRunEnded` (agent/scheduler.ts), which also
+ * counts `conflict`: a card in conflict still needs the designer, so it stays live.
+ */
+export function isRunCardEnded(state: RunCard["state"]): boolean {
   return (ENDED_RUN_STATES as readonly string[]).includes(state);
 }
 
@@ -29,7 +32,7 @@ function defined<T extends Record<string, unknown>>(obj: T): T {
 }
 
 function applyToCard(card: RunCard, e: Exclude<RunEvent, { type: "run.created" }>): RunCard {
-  const ended = isRunEnded(card.state);
+  const ended = isRunCardEnded(card.state);
   switch (e.type) {
     case "run.cost":
       return defined({ ...card, usage: e.usage, today: e.today ?? card.today, updatedAt: e.at });
@@ -45,7 +48,7 @@ function applyToCard(card: RunCard, e: Exclude<RunEvent, { type: "run.created" }
       });
     case "run.state": {
       if (ended) return card;
-      const endsNow = isRunEnded(e.state);
+      const endsNow = isRunCardEnded(e.state);
       return defined({
         ...card,
         state: e.state,
