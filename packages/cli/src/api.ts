@@ -144,6 +144,11 @@ export interface VariantsApiOptions {
   /** Handoff implementation. Default: `handoff` from @inspa/core (tests pass a mock). */
   handoff?: HandoffFn;
   startDevServer?: DevServerStarter;
+  /**
+   * Option metrics (#456, E15 › RN-13): measures the built app for each option's bundle size change. Default
+   * `viteBundleMeasurer()` (Vite apps; others are left unmeasured); false: never build.
+   */
+  measureBundle?: core.BundleMeasurer | false;
   /** The design session (#208): continued options become its steps, and new options start from it. */
   session?: SessionState;
   /** Session handoff implementation (#221). Default: `handoffSession` from @inspa/core. */
@@ -265,6 +270,7 @@ function publicVariant(v: Variant) {
     ...(v.behaviourChange ? { behaviourChange: v.behaviourChange } : {}),
     ...(v.model ? { model: v.model } : {}),
     ...(v.elapsedMs !== undefined ? { elapsedMs: v.elapsedMs } : {}),
+    ...(v.metrics ? { metrics: v.metrics } : {}),
   };
 }
 
@@ -390,6 +396,7 @@ function excludeList(v: unknown): number[] {
 export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
   // Dev servers for options and previews pick `next dev` or Vite per worktree (#1083).
   const opts = { ...options, startDevServer: options.startDevServer ?? frameworkDevServer() };
+  const measureBundle = options.measureBundle === false ? undefined : (options.measureBundle ?? core.viteBundleMeasurer());
   let variants: Variant[] = [];
   let lastPlan: VariantPlan | undefined;
   let lastPrompt = "";
@@ -568,6 +575,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       directions: plan.directions,
       agent,
       startDevServer: opts.startDevServer,
+      ...(measureBundle ? { measureBundle } : {}),
       ...(from ? { from } : {}),
     });
     lastPlan = plan;
@@ -603,6 +611,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
         task: { prompt: lastPrompt, context: lastContext, ...(lastApproved ? { plan: lastApproved } : {}) },
         agent: agentFor("options"),
         ...(opts.startDevServer ? { startDevServer: opts.startDevServer } : {}),
+        ...(measureBundle ? { measureBundle } : {}),
       });
       // Other retries may have finished meanwhile: swap in only what this run replaced.
       const fresh = new Map(r.variants.map((v) => [v.id, v]));
@@ -634,6 +643,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
         task: { prompt: lastPrompt, context: lastContext, ...(lastApproved ? { plan: lastApproved } : {}) },
         agent: agentFor("options"),
         ...(opts.startDevServer ? { startDevServer: opts.startDevServer } : {}),
+        ...(measureBundle ? { measureBundle } : {}),
       });
       variants = r.variants;
       return { variants: variants.map(publicVariant), combined: r.combined, plan: publicPlan(lastPlan) };
