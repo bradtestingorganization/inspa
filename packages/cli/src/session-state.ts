@@ -93,6 +93,8 @@ import { createReadStream, existsSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import * as core from "@inspa/core";
 import type { EditHistory, Session, SideShots } from "@inspa/core";
+import type { DaemonEvent } from "@inspa/protocol";
+import type { EventBus } from "./event-bus.js";
 import { sendJson } from "./http.js";
 
 export interface SessionState {
@@ -131,6 +133,34 @@ export interface SessionStateOptions {
   prReader?: core.PrReader | null;
   /** Branch the sessions' design check compares with (#1378). Default: the checked-out branch, else `main`. */
   baseRef?: string;
+  /** The event socket's bus (#12): every History action that moves the files publishes `step.moved` on it. */
+  events?: EventBus;
+}
+
+/** The History actions that leave the files at another step, or in another session (#12, `step.moved`). */
+const MOVES = new Set(["undo", "redo", "goto", "drop", "fork", "switch", "new", "discard"]);
+/** `step.moved.files` is at most this long; a client that needs more reads `GET /api/session`. */
+const MAX_EVENT_FILES = 1000;
+
+/** The canvas's session and step, to tell whether an action moved them. */
+export interface SessionPlace {
+  id: string;
+  cur: number;
+}
+
+/**
+ * The `step.moved` event (#12) for a History action's answer, or undefined when the action moved nothing: it
+ * failed, it adds a step instead (`checkpoint`, `revert`: core reports those, session-events.ts publishes
+ * `step.added`), it is not a move (`star`, `rename`), it left no session on the canvas, or the canvas is where it
+ * was (`before`) with no file changed (discarding another session).
+ */
+export function stepMovedEvent(action: string, result: ActionResult, before?: SessionPlace): DaemonEvent | undefined {
+  if (result.status !== 200 || !MOVES.has(action)) return undefined;
+  const session = result.body.session as { id?: unknown; cur?: unknown } | null | undefined;
+  if (!session || typeof session.id !== "string" || typeof session.cur !== "number") return undefined;
+  const files = Array.isArray(result.body.files) ? (result.body.files as unknown[]).filter((f): f is string => typeof f === "string" && f.length > 0) : [];
+  if (!files.length && before?.id === session.id && before.cur === session.cur) return undefined;
+  return { type: "step.moved", sessionId: session.id, cur: session.cur, files: files.slice(0, MAX_EVENT_FILES) };
 }
 
 export interface ActionResult {
@@ -800,8 +830,18 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
       };
     }
     navigating = true;
+    const before = session ? { id: session.id, cur: session.cur } : undefined;
     try {
-      return await run(action, body);
+      const result = await run(action, body);
+      const moved = o.events ? stepMovedEvent(action, result, before) : undefined;
+      if (o.events && moved) {
+        try {
+          o.events.publish(moved);
+        } catch {
+          /* an event the bus refuses never fails the move */
+        }
+      }
+      return result;
     } catch (e) {
       if (e instanceof ActionError) {
         return {
