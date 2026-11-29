@@ -20,6 +20,7 @@ import { createDocStore, type DocStore } from "./doc.js";
 import { Inspector } from "./inspector/Inspector.js";
 import { InspectorProvider } from "./inspector/InspectorProvider.js";
 import { useEditorKeys } from "./keys.js";
+import { Rail } from "./panels/Rail.js";
 import { PeopleIsland } from "./PeopleIsland.js";
 import { Popovers } from "./popovers.js";
 import { ProjectIsland } from "./ProjectIsland.js";
@@ -62,6 +63,7 @@ export function Editor({ session, doc: docProp, view: viewProp, commands = NO_CO
           <Canvas snapshots={snapshots} />
           <ProjectIsland />
           <PeopleIsland />
+          <Rail />
           <Inspector breakpoints={breakpoints} />
           <Popovers />
         </div>

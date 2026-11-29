@@ -236,6 +236,115 @@ describe("the page crashed (FR-8, #442)", () => {
   });
 });
 
+describe("errors a React error boundary caught (FR-8, #442)", () => {
+  /** What react-dom 19.3.1's development `defaultOnCaughtError` logs for an error its boundary caught. */
+  const reactCaught = (error: unknown) =>
+    console.error(
+      "%o\n\n%s\n\n%s\n",
+      error,
+      "The above error occurred in the <InvoiceTable> component.",
+      "React will try to recreate this component tree from scratch using the error boundary you provided, ErrorBoundary.",
+    );
+  let logged: unknown[][];
+  let realError: typeof console.error;
+  beforeEach(() => {
+    logged = [];
+    realError = console.error;
+    console.error = (...args: unknown[]) => {
+      logged.push(args);
+    };
+  });
+  afterEach(() => {
+    dispose?.();
+    dispose = undefined;
+    console.error = realError;
+  });
+
+  it("posts one inspa:frame-error via boundary, and the log still reaches the console", async () => {
+    const resolve = vi.fn(async () => ({ file: "src/billing/InvoiceTable.tsx", line: 42, column: 13 }));
+    install({ resolve });
+    reactCaught(typeError());
+    reactCaught(typeError());
+    await flush();
+    expect(logged).toHaveLength(2);
+    expect(posted).toHaveLength(1);
+    expect(posted[0]!.to).toBe(EDITOR);
+    expect(posted[0]!.message).toMatchObject({
+      type: "inspa:frame-error",
+      message: "TypeError: items is undefined",
+      via: "boundary",
+      source: { file: "src/billing/InvoiceTable.tsx", line: 42 },
+    });
+    expect(FrameErrorMessageSchema.safeParse(posted[0]!.message).success).toBe(true);
+  });
+
+  it("posts the same boundary error again after a hot update, once", async () => {
+    install();
+    reactCaught(typeError());
+    await flush();
+    expect(posted).toHaveLength(1);
+    window.dispatchEvent(new Event(HOT_UPDATE_EVENT));
+    reactCaught(typeError());
+    reactCaught(typeError());
+    await flush();
+    expect(posted).toHaveLength(2);
+    expect(posted[1]!.message).toMatchObject({ type: "inspa:frame-error", via: "boundary" });
+  });
+
+  it("posts once when the window already reported the same error (React 18 in development)", async () => {
+    install();
+    uncaught(typeError());
+    // React 18's line carries no error object, and the same error again from the same place is not news.
+    console.error(
+      "The above error occurred in the <InvoiceTable> component:\n\n    at InvoiceTable\n\nReact will try to recreate this component tree from scratch using the error boundary you provided, ErrorBoundary.",
+    );
+    reactCaught(typeError());
+    await flush();
+    expect(posted).toHaveLength(1);
+    expect(posted[0]!.message).toMatchObject({ via: "error" });
+  });
+
+  it("leaves the app's own console.error calls alone", async () => {
+    install();
+    console.error(typeError());
+    console.error("Failed to load invoices", new Error("network"));
+    await flush();
+    expect(posted).toHaveLength(0);
+    expect(logged).toHaveLength(2);
+  });
+
+  it("puts console.error back when disposed, and keeps a later replacement", async () => {
+    const before = console.error;
+    install();
+    expect(console.error).not.toBe(before);
+    dispose?.();
+    dispose = undefined;
+    expect(console.error).toBe(before);
+
+    install();
+    const later = vi.fn();
+    console.error = later;
+    dispose?.();
+    dispose = undefined;
+    expect(console.error).toBe(later);
+    reactCaught(typeError());
+    await flush();
+    expect(posted).toHaveLength(0);
+  });
+
+  it("never throws out of console.error, even when the error cannot be read", async () => {
+    install();
+    const hostile = {
+      get message(): string {
+        throw new Error("no");
+      },
+      stack: "",
+    };
+    expect(() => reactCaught(hostile)).not.toThrow();
+    expect(logged).toHaveLength(1);
+  });
+});
+
 describe("appFrame", () => {
   it("skips dependencies and other origins, in V8 and Firefox stacks", () => {
     const v8 = `Error: x\n    at a (https://cdn.example/lib.js:1:1)\n    at b (${ORIGIN}/node_modules/.vite/deps/react.js:2:2)\n    at C (${ORIGIN}/src/C.tsx:7:3)`;
