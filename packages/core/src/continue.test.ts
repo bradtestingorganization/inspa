@@ -103,6 +103,20 @@ describe("continueWithVariant (#208)", () => {
     expect(await read(repo)).toBe(await readFile(path.join(FIXTURE, "src/App.tsx"), "utf8"));
   });
 
+  it("Visual only (#239): a fake:sort option is flagged and its step keeps the flag; a visual option has none", async () => {
+    const visual = await make();
+    expect(visual.map((v) => v.behaviourChange)).toEqual([undefined, undefined, undefined]);
+    const plain = await continueWithVariant({ session: s, variant: visual[0]!, variants: visual, prompt: task.prompt });
+    expect(plain.behaviourChange).toBeUndefined();
+
+    const sortTask = { ...task, prompt: "overdue first fake:sort" };
+    const sorted = await createVariants({ root: repo, n: 2, slug: "sorted", task: sortTask, agent: new FakeAgent(), startDevServer: starter, from: plain.sha });
+    for (const v of sorted) expect(v.behaviourChange!.reasons).toEqual([expect.stringMatching(/^src\/App\.tsx: sorting\/logic: "const fakeOverdueFirst = /)]);
+    const cp2 = await continueWithVariant({ session: s, variant: sorted[1]!, variants: sorted, prompt: sortTask.prompt });
+    expect(cp2).toMatchObject({ kind: "variant", behaviourChange: { reasons: sorted[1]!.behaviourChange!.reasons } });
+    expect(s.checkpoints[s.cur]!.behaviourChange).toEqual(sorted[1]!.behaviourChange);
+  });
+
   it("screenshots every option into the new step before removing them (#671)", async () => {
     const variants = await make();
     const b = variants[1]!;

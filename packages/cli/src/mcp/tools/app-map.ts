@@ -1,8 +1,11 @@
 /**
- * MCP tools `list_routes` and `find_usages` (#991): tell an agent which pages the
+ * MCP tools `get_canvas` and `find_usages` (#991): tell an agent which screens the
  * app has (so it screenshots the right route) and where a component or token is
  * used (its blast radius) before it edits one. Read-only; discovery is `@inspa/core`
  * (`discoverRoutes` from the Pages tab, `findTokenRefs` from Where used).
+ *
+ * `get_canvas` is in the master doc's set (#143): its input schema comes from `@inspa/protocol`.
+ * It was `list_routes`; no alias is kept.
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -14,6 +17,7 @@ import {
   loadConfig,
   walkProjectFiles,
 } from "@inspa/core";
+import { protocolTool } from "../protocol-tool.js";
 import { clip, QUOTE_MAX } from "../quote.js";
 import type { McpTool, McpToolResult } from "../types.js";
 
@@ -28,13 +32,12 @@ function textResult(text: string): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
-export const listRoutes: McpTool = {
-  name: "list_routes",
+export const getCanvas: McpTool = protocolTool({
+  name: "get_canvas",
   description:
-    "List the app's routes (pages): path, label and where each is declared. Found from react-router config, " +
+    "List the app's screens (its routes): path, label and where each is declared. Found from react-router config, " +
     "file-based route folders (src/pages, app/routes, ...) or nav links. Dynamic routes (`:id`, `*`) need a value " +
     "before they can be opened or screenshotted.",
-  inputSchema: { type: "object", properties: {}, additionalProperties: false },
   async run(_args, ctx) {
     try {
       const { router, routes } = discoverRoutes(ctx.root);
@@ -48,7 +51,7 @@ export const listRoutes: McpTool = {
       return errorResult(`Could not list routes: ${clip((err as Error).message)}`);
     }
   },
-};
+});
 
 const SOURCE_FILE = /\.(tsx|jsx|ts|js)$/;
 const SKIP_FILE = /\.d\.ts$|\.(test|spec|stories)\.[jt]sx?$/;
@@ -183,4 +186,4 @@ export const findUsages: McpTool = {
   },
 };
 
-export const tools: McpTool[] = [listRoutes, findUsages];
+export const tools: McpTool[] = [getCanvas, findUsages];

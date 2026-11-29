@@ -2,7 +2,7 @@ import {
   type ClipboardEvent as ReactClipboardEvent,
   type DragEvent as ReactDragEvent,
   type FormEvent,
-  type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+  type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { HostedFrame } from "./Canvas.js";
 import type { AddFontRequest } from "./FontLibrary.js";
 import {
@@ -55,12 +55,10 @@ import {
 import { findFigmaLink } from "./figma.js";
 import { IMAGE_TYPES, MAX_IMAGES, imageFiles, imageProblem, readImageFile, requestImages, type PromptImage } from "./images.js";
 import {
-  EMPTY_THREAD,
   eventAction,
   hasRunning,
   promptHistory,
   rerunMove,
-  threadReducer,
   type ThreadEntry,
   type ThreadSelection,
   walkHistory,
@@ -190,6 +188,7 @@ import { useNotes } from "./app/useNotes.js";
 import { useOmnibar } from "./app/useOmnibar.js";
 import { usePages } from "./app/usePages.js";
 import { usePanels } from "./app/usePanels.js";
+import { SessionScope, useSession, useSessionCommands } from "./stores/session.js";
 import { useViewApi, useViewEffect, ViewScope, ViewSlice } from "./stores/viewStore.js";
 import { useViewport } from "./app/useViewport.js";
 import { chainOf, useSessionHistory } from "./app/useSessionHistory.js";
@@ -361,13 +360,15 @@ function originOf(url: string): string | null {
 }
 
 /**
- * The editor. Each one opens its own view scope (stores/viewStore.tsx): its panels and menus live as long as it does,
- * so a screen's editor opens with them as new.
+ * The editor. Each one opens its own view scope (stores/viewStore.tsx) and session scope (stores/session.tsx): its
+ * panels and menus, and its mirror of the session, live as long as it does, so a screen's editor opens with them as new.
  */
 export function App(props: AppProps) {
   return (
     <ViewScope>
-      <Editor {...props} />
+      <SessionScope>
+        <Editor {...props} />
+      </SessionScope>
     </ViewScope>
   );
 }
@@ -378,22 +379,28 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   /** The editor's view store (#15): panels and menus; its setters never change. */
   const viewApi = useViewApi();
   const api = useMemo(() => apiProp ?? createApi(), [apiProp]);
+  /**
+   * The session store (#16): the session, its runs and the selection, mirrored read-only. Only these commands change
+   * it: the session endpoints, and the feed for what the overlay and the edit stream report. They never change.
+   */
+  const session$ = useSessionCommands(api);
   const variantsClient = useMemo(() => variantsProp ?? createVariantsClient(), [variantsProp]);
   const [appUrl, setAppUrl] = useState<string | null | undefined>(initialAppUrl);
   const [mode, setMode] = useState<CanvasMode>("edit");
   /** Design-mode drags not yet in the code (#190). */
   const [pendingDesign, setPendingDesign] = useState<PendingGroup[]>([]);
-  const [selection, setSelection] = useState<Selection | null>(null);
+  const selection = useSession((s) => s.selection);
+  const { setSelection, setMulti, setSelectionLost } = session$;
   /**
    * Multi-select (#257): every selected element, oldest first (`selection` is the last),
    * when the designer shift-clicked more than one; empty for a single selection.
    */
-  const [multi, setMulti] = useState<Selection[]>([]);
+  const multi = useSession((s) => s.multi);
   const multiOn = multi.length > 1;
   /** Select matching (#445): what the last ⌥⌘A found; cleared by any other selection. */
   const [matching, setMatching] = useState<MatchingResult | null>(null);
   /** The overlay couldn't re-find the selection after a hot reload (#128). */
-  const [selectionLost, setSelectionLost] = useState(false);
+  const selectionLost = useSession((s) => s.selectionLost);
   const [scope, setScope] = useState<EditScope>("instance");
   /** Several elements (#1368): each at its own place, or the selected instances' components. */
   const [multiScope, setMultiScope] = useState<MultiScope>("instances");
@@ -433,7 +440,8 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
   const failed = agentFailure.shown;
   const pending = edit.kind === "pending";
   /** Prompt thread (#256): the session's prompts with progress and results (server list + this tab's edit). */
-  const [thread, dispatchThread] = useReducer(threadReducer, EMPTY_THREAD);
+  const thread = useSession((s) => s.runs);
+  const dispatchThread = session$.run;
   /** "Edit and rerun": the entry the next submit replaces. */
   const [rerunOf, setRerunOf] = useState<ThreadEntry | null>(null);
   /** Queued edits (#733): prompts sent while an edit runs; each runs as its own step when the previous ends. */
@@ -583,23 +591,16 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
 
   // Handoff (#437): the sheet's "New screens" list.
   const loadPrototypesForHandoff = useCallback(() => (api.listPrototypes ? api.listPrototypes() : Promise.resolve([])), [api]);
-  const history = useSessionHistory({ api, pending, setEdit, tickets });
+  const history = useSessionHistory({ api, commands: session$, pending, setEdit, tickets });
   const {
-    chain, setChain, sessionApi, session, setSession, historyBusy, setHistoryBusy, historyNote, setHistoryNote, sessions,
+    chain, setChain, sessionApi, session, historyBusy, setHistoryBusy, historyNote, setHistoryNote, sessions,
     setUndoable, undoing, undoNote, setUndoNote, refreshSession, compare, setCompare, handoffOpen, setHandoffOpen,
     stepDiff, setStepDiff, viewStepDiff, moveSession, undoEdit, canHandoffSession, canUndo, canRedo, undoAny, redoAny, tryUndo, tryRedo,
     sessionsOpen, setSessionsOpen, starStep, sessionsChanged, startFromIssue, actOnSession,
   } = history;
 
   /** Prompt thread (#256): re-read the server's list (it outlives this tab). */
-  const refreshThread = useCallback(async () => {
-    if (!api.getThread) return;
-    try {
-      dispatchThread({ type: "load", entries: await api.getThread() });
-    } catch {
-      /* keep what we have */
-    }
-  }, [api]);
+  const refreshThread = useCallback(() => session$.refreshThread(), [session$]);
   // On load, and whenever the session's steps move (step numbers and "undone" follow them).
   useEffect(() => {
     void refreshThread();
@@ -2037,8 +2038,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
     if (move && api.sessionAction) {
       setHistoryBusy(true);
       try {
-        const res = await api.sessionAction(move.action, move.action === "drop" ? { n: move.n } : {});
-        setSession(res.session);
+        const res = await session$.act(move.action, move.action === "drop" ? { n: move.n } : {});
         setChain(chainOf(res.session));
       } catch (err) {
         setEdit({
@@ -3731,7 +3731,7 @@ function Editor({ api: apiProp, variantsClient: variantsProp, search, initialRou
       {sessionsOpen && api.sessionCards && api.sessionAction && (
         <SessionsSheet
           load={() => api.sessionCards!()}
-          act={(action, body) => api.sessionAction!(action, body)}
+          act={(action, body) => session$.send(action, body)}
           onChanged={sessionsChanged}
           cardExtra={(card) => <TicketChips tickets={ticketsOfSession(tickets.list, card.id)} />}
           onClose={() => setSessionsOpen(false)}
