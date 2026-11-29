@@ -93,9 +93,9 @@ describe("prototype screens API (#436)", () => {
     expect(tasks[0]!.prompt).toContain("Empty state for invoices with a call to action");
     expect(tasks[0]!.prompt).toMatch(/default export/);
     expect(tasks[0]!.prompt).toMatch(/app's own components/);
-    // #437: each one carries where a handoff would promote it by default.
+    // #437: each one carries where a handoff would promote it by default; #138: and its takes (one ask, take A, no pick).
     expect(await (await get("/api/prototypes")).json()).toEqual({
-      prototypes: [{ ...body.prototype, promote: { file: "src/pages/EmptyStateForInvoicesWith.tsx", route: "/empty-state-for-invoices-with" } }],
+      prototypes: [{ ...body.prototype, takes: ["A"], promote: { file: "src/pages/EmptyStateForInvoicesWith.tsx", route: "/empty-state-for-invoices-with" } }],
     });
     // Nothing in the app's tracked source changed: the only new files are the draft's (#28).
     expect(git("status", "--porcelain")).toBe("?? inspa/\n");
