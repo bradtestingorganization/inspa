@@ -61,89 +61,21 @@ jobs:
       # The board tool's own tests (tools/test_*.py, stdlib unittest, GitHub mocked).
       - run: python3 -m unittest discover -s tools -p 'test_*.py'
 
-  # Built once for the 4 e2e shards (#322), which download it instead of each running the build, and the PR's e2e
-  # plan: `node e2e/affected.mjs --ci-plan` maps the PR's changed paths to the Playwright projects they touch (the
-  # selector of #526/#680, `ciPlan` there). A shared file, a .github/ change, or a source no project maps runs the
-  # whole suite on all 4 shards; a small change runs its projects plus the always-run loop on 1 shard (one more per
-  # 10 projects); a PR with no product file (only tools/, .claude/, a root *.md) runs none. main runs every spec on
-  # every push (main-e2e.yml). Any failure while planning runs everything.
-  build:
-    if: github.event_name != 'merge_group'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    outputs:
-      shards: ${{ steps.plan.outputs.shards || '4' }}
-      projects: ${{ steps.plan.outputs.projects }}
-      summary: ${{ steps.plan.outputs.summary }}
-    steps:
-      # The merge commit and its first parent (the base branch), for the PR's changed paths.
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      # No npm ci needed: e2e/affected.mjs uses only node:fs and e2e/projects.mjs. --no-renames lists a renamed or
-      # deleted file's old path too, so a moved spec still selects its project.
-      - name: plan e2e
-        id: plan
-        run: |
-          set -uo pipefail
-          plan="$RUNNER_TEMP/e2e-plan.txt"
-          if git diff --no-renames --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt" \
-            && node e2e/affected.mjs --ci-plan "$RUNNER_TEMP/changed.txt" > "$plan" && grep -qx 'shards=[0-4]' "$plan"; then
-            cat "$plan" >> "$GITHUB_OUTPUT"
-          else
-            printf 'all=true\nshards=4\nprojects=\nsummary=e2e: all projects on 4 shards (the plan failed)\n' | tee "$plan" >> "$GITHUB_OUTPUT"
-          fi
-          cat "$plan"
-          {
-            echo "### e2e plan"
-            grep '^summary=' "$plan" | cut -d= -f2-
-            echo
-            echo "<details><summary>changed paths</summary>"
-            echo
-            sed 's/^/    /' "$RUNNER_TEMP/changed.txt" 2>/dev/null
-            echo "</details>"
-          } >> "$GITHUB_STEP_SUMMARY"
-      - if: steps.plan.outputs.shards != '0'
-        run: npm ci --no-audit --no-fund
-      # The check job's Turborepo cache, read only (never saved here): a hit restores what a build of the same inputs
-      # emitted, so the build takes seconds instead of about 40 when `check` already built the same sources.
-      - if: steps.plan.outputs.shards != '0'
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            node_modules/.cache
-            node_modules/.vite/vitest
-            examples/*/node_modules/.cache
-          key: check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('packages/*/src/**', 'packages/*/test/**', 'apps/*/src/**', 'examples/*/src/**', 'e2e/**', 'scripts/**', '**/tsconfig*.json', 'eslint.config.js', 'turbo.json') }}
-          restore-keys: |
-            check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
-            check-${{ runner.os }}-
-      - if: steps.plan.outputs.shards != '0'
-        run: npm run build
-      # One tarball, so the shards get the build's executable bits; they extract it with --touch (see below).
-      - if: steps.plan.outputs.shards != '0'
-        run: tar -czf "$RUNNER_TEMP/e2e-build.tgz" $(ls -d packages/*/dist apps/*/dist examples/*/dist 2>/dev/null)
-      - if: steps.plan.outputs.shards != '0'
-        uses: actions/upload-artifact@v4
-        with:
-          name: e2e-build
-          path: ${{ runner.temp }}/e2e-build.tgz
-          retention-days: 1
-          # "Re-run all jobs" uploads it again; a v4 artifact's name is otherwise taken for the whole run.
-          overwrite: true
-
   # The Playwright suite in 4 shards: each starts its own dev and production servers on free ports. INSPA_AGENT=fake
-  # makes deterministic edits with no AI, so no agent login is needed. All 4 always start and pass, so the required
-  # checks `e2e (1)` .. `e2e (4)` (tools/board.py REQUIRED_CHECKS) exist on every PR: a shard the plan doesn't need
-  # skips its steps and succeeds in seconds (a job-level `if` would report it `skipped`, which board.py counts red).
-  # It still takes a runner for those seconds.
+  # makes deterministic edits with no AI, so no agent login is needed.
+  # Affected-only (#322): each shard plans for itself. `node e2e/affected.mjs --ci-plan` maps the PR's changed paths
+  # to the Playwright projects they touch (the selector of #526/#680, `ciPlan` there). A shared file, a .github/
+  # change, or a source no project maps runs the whole suite on all 4 shards; a small change runs its projects plus
+  # the always-run loop on 1 shard (one more per 10 projects); a PR with no product file (only tools/, .claude/, a
+  # root *.md) runs none. Any failure while planning runs everything. main runs every spec on every push
+  # (main-e2e.yml). A shard the plan doesn't need skips its steps and succeeds in seconds, so the required checks
+  # `e2e (1)` .. `e2e (4)` (tools/board.py REQUIRED_CHECKS) exist and pass on every PR.
+  # No job runs before the shards, on purpose: while the ~20 parallel jobs are saturated, a job's queue wait (often
+  # 10-30 min) dwarfs its run, so a planning or build job in front of the shards puts a second queue wait on every
+  # PR's critical path (#345's first version: one shared build job saved about 40 s per shard and cost a whole queue
+  # wait). Planning takes a second, and the build restores check's Turborepo cache instead of a shared artifact.
   e2e:
     if: github.event_name != 'merge_group'
-    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -154,54 +86,86 @@ jobs:
       INSPA_AGENT: fake
       # perf.spec.ts runs in the `perf` job below, alone on its runner.
       INSPA_E2E_SKIP_PERF: "1"
-      E2E_RUN: ${{ matrix.shard <= fromJSON(needs.build.outputs.shards) }}
-      E2E_SHARDS: ${{ needs.build.outputs.shards }}
-      # Empty for the whole suite (one shared project, oneProjectRun in e2e/projects.mjs); else `--project=<name> ...`.
-      E2E_PROJECTS: ${{ needs.build.outputs.projects }}
-      E2E_SUMMARY: ${{ needs.build.outputs.summary }}
     steps:
-      - run: |
-          echo "$E2E_SUMMARY"
-          if [ "$E2E_RUN" != true ]; then echo "e2e shard ${{ matrix.shard }} not needed: the plan uses $E2E_SHARDS of 4 ($E2E_SUMMARY)" | tee -a "$GITHUB_STEP_SUMMARY"; fi
-      - if: env.E2E_RUN == 'true'
-        uses: actions/checkout@v4
-      - if: env.E2E_RUN == 'true'
-        uses: actions/setup-node@v4
+      # The merge commit and its first parent (the base branch), for the PR's changed paths.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+      # No npm ci needed to plan: e2e/affected.mjs uses only node:fs and e2e/projects.mjs. --no-renames lists a
+      # renamed or deleted file's old path too, so a moved spec still selects its project.
+      - name: plan e2e
+        id: plan
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -uo pipefail
+          plan="$RUNNER_TEMP/e2e-plan.txt"
+          if git diff --no-renames --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt" \
+            && node e2e/affected.mjs --ci-plan "$RUNNER_TEMP/changed.txt" > "$plan" && grep -qx 'shards=[0-4]' "$plan"; then
+            :
+          else
+            printf 'all=true\nshards=4\nprojects=\nsummary=e2e: all projects on 4 shards (the plan failed)\n' > "$plan"
+          fi
+          shards=$(sed -n 's/^shards=//p' "$plan")
+          if [ "$SHARD" -le "$shards" ]; then run=true; else run=false; fi
+          { cat "$plan"; echo "run=$run"; } >> "$GITHUB_OUTPUT"
+          cat "$plan"
+          echo "run=$run"
+          {
+            echo "### e2e plan"
+            grep '^summary=' "$plan" | cut -d= -f2-
+            echo
+            if [ "$run" != true ]; then echo "Shard $SHARD not needed: the plan uses $shards of 4."; echo; fi
+            echo "<details><summary>changed paths</summary>"
+            echo
+            sed 's/^/    /' "$RUNNER_TEMP/changed.txt" 2>/dev/null
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
       # Tests make real commits and branches (sessions, options, hand-off) and need a git identity.
-      - if: env.E2E_RUN == 'true'
+      - if: steps.plan.outputs.run == 'true'
         run: git config --global user.name ci && git config --global user.email ci@localhost
-      # node_modules still comes from npm ci (about 10 s from the npm cache): a 1.1 GB node_modules tarball would
-      # take longer to pack, upload and unpack.
-      - if: env.E2E_RUN == 'true'
+      - if: steps.plan.outputs.run == 'true'
         run: npm ci --no-audit --no-fund
-      - if: env.E2E_RUN == 'true'
-        uses: actions/download-artifact@v4
+      # The check job's Turborepo cache, read only (never saved here), restored after `npm ci` because it empties
+      # node_modules: a hit restores what a build of the same inputs emitted, so what this PR didn't change builds
+      # in seconds (about 40 s for a cold build).
+      - if: steps.plan.outputs.run == 'true'
+        uses: actions/cache/restore@v4
         with:
-          name: e2e-build
-          path: ${{ runner.temp }}
-      # --touch: extracted files get the time of extraction, newer than this checkout's sources, so nothing that
-      # compares a build with its sources (examples/ledgerly/scripts/build-plugin.mjs) rebuilds it.
-      - if: env.E2E_RUN == 'true'
-        run: tar -xzf "$RUNNER_TEMP/e2e-build.tgz" --touch
+          path: |
+            node_modules/.cache
+            node_modules/.vite/vitest
+            examples/*/node_modules/.cache
+          key: check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('packages/*/src/**', 'packages/*/test/**', 'apps/*/src/**', 'examples/*/src/**', 'e2e/**', 'scripts/**', '**/tsconfig*.json', 'eslint.config.js', 'turbo.json') }}
+          restore-keys: |
+            check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+            check-${{ runner.os }}-
+      - if: steps.plan.outputs.run == 'true'
+        run: npm run build
       # The browser download is cached per Playwright version; --with-deps still installs the system packages.
-      - if: env.E2E_RUN == 'true'
+      - if: steps.plan.outputs.run == 'true'
         id: pw
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-      - if: env.E2E_RUN == 'true'
+      - if: steps.plan.outputs.run == 'true'
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
-      - if: env.E2E_RUN == 'true'
+      - if: steps.plan.outputs.run == 'true'
         run: npx playwright install --with-deps chromium
-      # $E2E_PROJECTS is split into words unquoted on purpose (ciPlanOutput allows only [A-Za-z0-9_.-] names).
-      - if: env.E2E_RUN == 'true'
+      # $E2E_PROJECTS is split into words unquoted on purpose (ciPlanOutput allows only [A-Za-z0-9_.-] names). It is
+      # empty for the whole suite (one shared project, oneProjectRun in e2e/projects.mjs).
+      - if: steps.plan.outputs.run == 'true'
+        env:
+          E2E_SHARDS: ${{ steps.plan.outputs.shards }}
+          E2E_PROJECTS: ${{ steps.plan.outputs.projects }}
         run: npx playwright test --shard=${{ matrix.shard }}/$E2E_SHARDS $E2E_PROJECTS --reporter=list
       - uses: actions/upload-artifact@v4
-        if: failure() && env.E2E_RUN == 'true'
+        if: failure() && steps.plan.outputs.run == 'true'
         with:
           name: e2e-results-${{ matrix.shard }}
           path: test-results/
