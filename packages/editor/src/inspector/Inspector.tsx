@@ -41,7 +41,8 @@ import { useCommands, useDoc, useSession, useView, useViewApi } from "../stores.
 import { parseSrcLocation, usedOn, type BlastTarget } from "../usedOn.js";
 import { frameOf, inspected, isOpen, multiSummary, multiTitle, plainName, sourceLabel, type Inspected } from "./context.js";
 import { AppliesTo } from "./AppliesTo.js";
-import { appliesOptions, appliesTarget, validAppliesTo, type AppliesFacts, type AppliesTo as AppliesChoice } from "./appliesToModel.js";
+import { useFrameTree } from "../layers/LayersPanel.js";
+import { appliesCounts, appliesOptions, appliesTarget, validAppliesTo, type AppliesFacts, type AppliesTo as AppliesChoice } from "./appliesToModel.js";
 import { DesignSections } from "./Design.js";
 import { PropsSection } from "./Props.js";
 import { clearShift, elementRect, flyTo, frameRect, glide, panelRect } from "./glide.js";
@@ -493,12 +494,13 @@ function ScopeMenu({
  * selection (a new selection starts from the default) and Used on's outlines follow it.
  *
  * `canCarry` is false until the host can write at an instance's call site: every write today goes to the element's own
- * line, inside the component's file, so it is a Component edit (appliesToModel.ts). The counts join when the inspector
- * has the frame's layers tree and the uses count (layers/matchingCount.ts).
+ * line, inside the component's file, so it is a Component edit (appliesToModel.ts). The counts come from the frame's
+ * layers tree (asked the way the Layers panel asks it) and the component's uses (`getUses`), each left out until known.
  */
 function ComponentDesign({ el, frame, simple, canvas }: { el: ElementRef; frame: Frame | null; simple: boolean; canvas: () => HTMLElement | null }) {
   const [chosen, setChosen] = useState<{ src: string; choice: AppliesChoice } | null>(null);
-  const facts: AppliesFacts = { canCarry: false };
+  const counts = useAppliesCounts(el, frame);
+  const facts: AppliesFacts = { canCarry: false, ...counts };
   const choice = validAppliesTo(chosen?.src === el.src ? chosen.choice : null, facts);
   const edit = useMemo(() => appliesTarget(choice, el.src), [choice, el.src]);
   return (
@@ -509,6 +511,28 @@ function ComponentDesign({ el, frame, simple, canvas }: { el: ElementRef; frame:
       <UsedOnSection el={el} edit={edit} simple={simple} canvas={canvas} />
     </>
   );
+}
+
+/** IN-4's counts for `el`: Like this from its frame's layers tree, Component from the component's uses. */
+function useAppliesCounts(el: ElementRef, frame: Frame | null): Pick<AppliesFacts, "likeThis" | "uses"> {
+  const { getUses } = useCommands();
+  const live = frame && !frame.draft && frame.src ? frame : null;
+  const { tree } = useFrameTree(live ? live.id : null, live ? live.src! : null, 0);
+  const [uses, setUses] = useState<{ name: string; n: number } | null>(null);
+  useEffect(() => {
+    if (!getUses || !el.isComponent) return;
+    let gone = false;
+    // A slow answer for the last selection never lands on this one: it is kept by the name it counts.
+    getUses(el.name).then(
+      (n) => !gone && setUses({ name: el.name, n }),
+      () => !gone && setUses(null),
+    );
+    return () => {
+      gone = true;
+    };
+  }, [getUses, el.name, el.isComponent]);
+  const ready = tree.status === "ready" ? tree : null;
+  return useMemo(() => appliesCounts(ready, el, uses && uses.name === el.name ? uses.n : undefined), [ready, el, uses]);
 }
 
 /** IN-11 Used on: the blast radius of an edit at the Applies to choice, before it lands (P0-8). */

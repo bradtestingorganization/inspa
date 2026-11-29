@@ -269,6 +269,8 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
       ...(api.getTokens ? { getTokens: () => designTokens(api) } : {}),
       // IN-5 Props: the instance's props from its types and its call site, each edit a direct prop edit.
       ...propsCommands(api),
+      // IN-4 Applies to: Component's count, the component's uses across the app.
+      ...(api.usages ? { getUses: (component: string) => api.usages!(component) } : {}),
       ...(api.styleEdit || api.tailwindEdit
         ? {
             writeStyle: async (req: DesignWrite) => {

@@ -46,6 +46,8 @@ declare module "../stores.js" {
     openSource?: (src: string) => void;
     /** IN-13, IN-14: the project's design tokens (`/api/tokens`). Left out, fields show raw values only. */
     getTokens?: () => Promise<readonly Token[]>;
+    /** IN-4: how many JSX uses of `component` the app has (`/api/usages`), Component's count. Left out, no count. */
+    getUses?: (component: string) => Promise<number>;
     /**
      * IN-13: write a Design-tab edit to the source (`/api/style-edit`, or `/api/tailwind-edit` in a Tailwind
      * project). Rejects, or resolves false, when it can't: the field springs back. Left out, fields are read-only.

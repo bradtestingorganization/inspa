@@ -1,5 +1,6 @@
+import type { LayerNode } from "@inspa/protocol";
 import { describe, expect, it } from "vitest";
-import { appliesOptions, appliesTarget, defaultAppliesTo, NO_CALL_SITE, validAppliesTo } from "./appliesToModel.js";
+import { appliesCounts, appliesOptions, appliesTarget, defaultAppliesTo, NO_CALL_SITE, validAppliesTo } from "./appliesToModel.js";
 
 describe("IN-4 Applies to", () => {
   it("defaults to This one when a prop or className can carry the edit, else Component", () => {
@@ -39,5 +40,44 @@ describe("IN-4 Applies to", () => {
     expect(appliesTarget("one", "src/components/StatusPill.tsx:7:3")).toEqual({ file: "src/components/StatusPill.tsx", line: 7 });
     expect(appliesTarget("like", "src/components/StatusPill.tsx:7")).toEqual({ file: "src/components/StatusPill.tsx", line: 7 });
     expect(appliesTarget("component", "not a source")).toBeNull();
+  });
+
+  describe("counts", () => {
+    const PILL = "src/components/StatusPill.tsx:7:5";
+    const pill = (id: string, usage: string): LayerNode => ({
+      id,
+      kind: "component",
+      label: "StatusPill",
+      component: "StatusPill",
+      tag: "span",
+      src: PILL,
+      usage,
+      children: [],
+    });
+    const div = (id: string, kids: LayerNode[]): LayerNode => ({
+      id,
+      kind: "element",
+      label: "div",
+      component: "Page",
+      tag: "div",
+      src: "src/Page.tsx:3:1",
+      children: kids,
+    });
+    // Two pills from one call site (a list), one from another.
+    const nodes = [div("d", [pill("a", "src/List.tsx:9:7"), pill("b", "src/List.tsx:9:7"), pill("c", "src/Header.tsx:4:3")])];
+
+    it("counts Like this from the layers tree (same source and call site) and Component from the uses", () => {
+      expect(appliesCounts({ nodes, truncated: false }, { src: PILL, nth: 1 }, 11)).toEqual({ likeThis: 2, uses: 11 });
+      expect(appliesCounts({ nodes, truncated: false }, { src: PILL, nth: 2 }, 11)).toEqual({ likeThis: 1, uses: 11 });
+    });
+
+    it("leaves a count out when it isn't known, never a 0 or a guess", () => {
+      expect(appliesCounts(null, { src: PILL, nth: 0 }, undefined)).toEqual({});
+      expect(appliesCounts(null, { src: PILL, nth: 0 }, 4)).toEqual({ uses: 4 });
+      expect(appliesCounts({ nodes, truncated: true }, { src: PILL, nth: 0 }, undefined)).toEqual({});
+      expect(appliesCounts({ nodes, truncated: false }, { src: "src/Other.tsx:1:1", nth: 0 }, undefined)).toEqual({});
+      // A plain element has no Like this count: the count is a component's.
+      expect(appliesCounts({ nodes, truncated: false }, { src: "src/Page.tsx:3:1", nth: 0 }, undefined)).toEqual({});
+    });
   });
 });
