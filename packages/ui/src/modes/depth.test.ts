@@ -12,8 +12,16 @@ function memory(init: Record<string, string> = {}) {
 }
 
 describe("depthFlags", () => {
-  it("Simple hides layers, terminal, diff, file paths and token names, asks for three takes, and leaves by Make it real", () => {
-    expect(depthFlags("simple")).toEqual({ layers: false, terminal: false, diff: false, filePaths: false, tokenNames: false, defaultOptions: 3, leaving: "make-it-real" });
+  it("Simple hides layers, terminal, diff, file paths and token names, asks for one result (P1-9), and leaves by Make it real", () => {
+    expect(depthFlags("simple")).toEqual({
+      layers: false,
+      terminal: false,
+      diff: false,
+      filePaths: false,
+      tokenNames: false,
+      defaultOptions: 1,
+      leaving: "make-it-real",
+    });
   });
   it("Pro shows everything, asks for one result, and leaves by Hand off", () => {
     expect(depthFlags("pro")).toEqual({ layers: true, terminal: true, diff: true, filePaths: true, tokenNames: true, defaultOptions: 1, leaving: "hand-off" });
