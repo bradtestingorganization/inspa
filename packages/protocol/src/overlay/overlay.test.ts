@@ -15,6 +15,7 @@ import {
   DrawToUiMessageSchema,
   EditsToOverlayMessageSchema,
   EditsToUiMessageSchema,
+  FrameErrorToUiMessageSchema,
   HotUpdateMessageSchema,
   InspaMessageSchema,
   LayersToOverlayMessageSchema,
@@ -65,7 +66,18 @@ const tree: LayerNode = {
   component: "InvoiceTable",
   tag: "table",
   src: "src/billing/InvoiceTable.tsx:40:3",
-  children: [{ id: "n2", kind: "element", label: 'th "Customer"', component: "InvoiceTable", tag: "th", src: "src/billing/InvoiceTable.tsx:41:7", hidden: true, children: [] }],
+  children: [
+    {
+      id: "n2",
+      kind: "element",
+      label: 'th "Customer"',
+      component: "InvoiceTable",
+      tag: "th",
+      src: "src/billing/InvoiceTable.tsx:41:7",
+      hidden: true,
+      children: [],
+    },
+  ],
 };
 
 interface Family {
@@ -76,7 +88,7 @@ interface Family {
   invalid: object;
 }
 
-/** One valid and one invalid example per message family and direction (16 families). */
+/** One valid and one invalid example per message family and direction (17 families app → UI). */
 const toUi: Family[] = [
   {
     name: "core",
@@ -111,7 +123,10 @@ const toUi: Family[] = [
       src: "src/Button.tsx:3:5",
       style: { color: "red" },
       state: "hover",
-      rules: [{ selector: ".btn:hover", file: "src/Button.css" }, { selector: ".card:hover .btn", inside: true }],
+      rules: [
+        { selector: ".btn:hover", file: "src/Button.css" },
+        { selector: ".card:hover .btn", inside: true },
+      ],
       base: null,
       states: ["checked"],
     },
@@ -123,7 +138,10 @@ const toUi: Family[] = [
     valid: {
       type: "inspa:themes",
       version,
-      mechanisms: [{ kind: "media", values: ["dark"] }, { kind: "attribute", name: "data-theme", target: "html", values: ["light", "dark"] }],
+      mechanisms: [
+        { kind: "media", values: ["dark"] },
+        { kind: "attribute", name: "data-theme", target: "html", values: ["light", "dark"] },
+      ],
       themes: ["light", "dark"],
       forced: null,
       current: "light",
@@ -138,7 +156,18 @@ const toUi: Family[] = [
       type: "inspa:a11y",
       version,
       src: "src/Button.tsx:3:5",
-      facts: { color: "rgb(0,0,0)", backgrounds: ["rgb(255,255,255)"], fontSize: "14px", fontWeight: "400", name: "Pay", nameFrom: "contents", role: "button", missingLabel: false, focusable: true, tabIndex: 0 },
+      facts: {
+        color: "rgb(0,0,0)",
+        backgrounds: ["rgb(255,255,255)"],
+        fontSize: "14px",
+        fontWeight: "400",
+        name: "Pay",
+        nameFrom: "contents",
+        role: "button",
+        missingLabel: false,
+        focusable: true,
+        tabIndex: 0,
+      },
     },
     invalid: { type: "inspa:a11y", version, src: "src/Button.tsx:3:5", facts: { color: "rgb(0,0,0)" } },
   },
@@ -171,9 +200,23 @@ const toUi: Family[] = [
       type: "inspa:audit",
       version,
       url: "http://localhost:5173/",
-      elements: [{ src: "src/A.tsx:1:1", component: "A", tag: "div", count: 2, values: { "padding-top": "13px" }, contrast: { color: "red", backgrounds: [], fontSize: "12px", fontWeight: "400" } }],
+      elements: [
+        {
+          src: "src/A.tsx:1:1",
+          component: "A",
+          tag: "div",
+          count: 2,
+          values: { "padding-top": "13px" },
+          contrast: { color: "red", backgrounds: [], fontSize: "12px", fontWeight: "400" },
+        },
+      ],
     },
-    invalid: { type: "inspa:audit", version, url: "http://localhost:5173/", elements: [{ src: "src/A.tsx:1:1", component: "A", tag: "div", count: 1, values: { width: "10px" } }] },
+    invalid: {
+      type: "inspa:audit",
+      version,
+      url: "http://localhost:5173/",
+      elements: [{ src: "src/A.tsx:1:1", component: "A", tag: "div", count: 1, values: { width: "10px" } }],
+    },
   },
   {
     name: "tokens",
@@ -201,8 +244,23 @@ const toUi: Family[] = [
   {
     name: "draw",
     schema: DrawToUiMessageSchema,
-    valid: { type: "inspa:boxes", version, requestId: "r1", scrollX: 0, scrollY: 0, width: 1280, height: 800, boxes: [{ src: "src/A.tsx:1:1", tag: "div", x: 0, y: 0, width: 10, height: 10 }] },
+    valid: {
+      type: "inspa:boxes",
+      version,
+      requestId: "r1",
+      scrollX: 0,
+      scrollY: 0,
+      width: 1280,
+      height: 800,
+      boxes: [{ src: "src/A.tsx:1:1", tag: "div", x: 0, y: 0, width: 10, height: 10 }],
+    },
     invalid: { type: "inspa:boxes", version, requestId: "r1", scrollX: 0, scrollY: 0, width: 1280, height: 800 },
+  },
+  {
+    name: "frame-error",
+    schema: FrameErrorToUiMessageSchema,
+    valid: { type: "inspa:frame-error", version, message: "TypeError: items is undefined", stack: "", source: { file: "src/A.tsx", line: 3 } },
+    invalid: { type: "inspa:frame-error", version, stack: "" },
   },
 ];
 
@@ -234,7 +292,14 @@ const toOverlay: Family[] = [
   {
     name: "styles",
     schema: StylesToOverlayMessageSchema,
-    valid: { type: "inspa:style-preview", version, src: "src/A.tsx:1:1", component: "A", tag: "div", changes: [{ prop: "padding", value: "var(--space-4)", token: "--space-4", state: "hover" }] },
+    valid: {
+      type: "inspa:style-preview",
+      version,
+      src: "src/A.tsx:1:1",
+      component: "A",
+      tag: "div",
+      changes: [{ prop: "padding", value: "var(--space-4)", token: "--space-4", state: "hover" }],
+    },
     invalid: { type: "inspa:move-selection", version, dir: 2 },
   },
   {
@@ -276,7 +341,20 @@ const toOverlay: Family[] = [
   {
     name: "audit",
     schema: AuditToOverlayMessageSchema,
-    valid: { type: "inspa:check-marks", version, marks: [{ id: "space|src/A.tsx:1:1|padding-top", src: "src/A.tsx:1:1", prop: "padding-top", from: "13px", label: "13px → space-3", fix: { prop: "padding", value: "var(--space-3)" } }] },
+    valid: {
+      type: "inspa:check-marks",
+      version,
+      marks: [
+        {
+          id: "space|src/A.tsx:1:1|padding-top",
+          src: "src/A.tsx:1:1",
+          prop: "padding-top",
+          from: "13px",
+          label: "13px → space-3",
+          fix: { prop: "padding", value: "var(--space-3)" },
+        },
+      ],
+    },
     invalid: { type: "inspa:stress", version, modes: ["upside-down"] },
   },
   {
@@ -288,7 +366,11 @@ const toOverlay: Family[] = [
   {
     name: "anchors",
     schema: AnchorsToOverlayMessageSchema,
-    valid: { type: "inspa:anchors", version, anchors: [{ id: "t1", n: 1, src: null, component: "A", cssPath: "main > div", text: null, position: { x: 0.5, y: 0 } }] },
+    valid: {
+      type: "inspa:anchors",
+      version,
+      anchors: [{ id: "t1", n: 1, src: null, component: "A", cssPath: "main > div", text: null, position: { x: 0.5, y: 0 } }],
+    },
     invalid: { type: "inspa:anchors", version, anchors: [{ id: "t1", n: 1 }] },
   },
   {
