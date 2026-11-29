@@ -1,0 +1,151 @@
+/**
+ * The Design tab's data (#547, master doc › E09 Inspector): the selected element's computed values, asked from its
+ * frame over the overlay bridge (`inspa:inspect`, answered by `inspa:styles`), read as field values named the way the
+ * source names them (a token when the value is one), and the frame previews (`inspa:style-preview`). Pure helpers
+ * are unit tested; `useDesignTarget` is the frame's side.
+ */
+import { PROTOCOL_VERSION } from "@inspa/protocol";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { Frame } from "../doc.js";
+import { createBridge, frameOrigin, type Bridge } from "../overlay/bridge.js";
+import type { ElementRef } from "../overlay/selection.js";
+import { cssValue, isMixed, parseLength, sharedValue, type FieldValue, type Token } from "./fieldModel.js";
+
+/** A token as the project declares it (`--space-3: 12px`), and what a write puts in CSS for it. */
+export const tokenRef = (t: Token) => (t.name.startsWith("--") ? `var(${t.name})` : t.name);
+
+const KIND: Record<string, RegExp> = {
+  space: /space|spacing|gap|pad/i,
+  colour: /colou?r|bg|fill|text|ink|surface|danger|success|warning/i,
+};
+
+const hex = (h: string) => {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(h.trim());
+  if (!m) return null;
+  const x = m[1]!.length === 3 ? [...m[1]!].map((c) => c + c).join("") : m[1]!;
+  return `rgb(${parseInt(x.slice(0, 2), 16)}, ${parseInt(x.slice(2, 4), 16)}, ${parseInt(x.slice(4, 6), 16)})`;
+};
+
+/** A colour in the form `getComputedStyle` gives it (`rgb(r, g, b)`), so a token's `#hex` matches a computed value. */
+export function normColour(v: string): string {
+  const t = v.trim().toLowerCase();
+  return hex(t) ?? t.replace(/\s+/g, " ").replace(/rgba\((\d+), (\d+), (\d+), 1\)/, "rgb($1, $2, $3)");
+}
+
+/** The tokens that fit a field kind: space tokens for padding and gap, colour tokens for fill and text. */
+export function tokensOf(kind: "space" | "colour", tokens: readonly Token[]): Token[] {
+  if (kind === "space") return tokens.filter((t) => KIND.space!.test(t.name) && parseLength(t.value) !== null);
+  return tokens.filter((t) => (KIND.colour!.test(t.name) || hex(t.value)) && /^(#|rgb|hsl|oklch)/i.test(t.value.trim()));
+}
+
+/** A computed value as a field value: the token whose value it is, else raw. */
+export function asField(value: string | undefined, tokens: readonly Token[], kind: "space" | "colour" | "raw"): FieldValue {
+  const v = (value ?? "").trim();
+  if (kind === "space") {
+    const px = parseLength(v);
+    const t = px === null ? undefined : tokens.find((k) => parseLength(k.value) === px);
+    if (t) return { token: t };
+  } else if (kind === "colour") {
+    const c = normColour(v);
+    const t = tokens.find((k) => normColour(k.value) === c);
+    if (t) return { token: t };
+  }
+  return { raw: v };
+}
+
+/**
+ * An element's padding as its Y and X (top and right): from the `padding` shorthand (CSS's one to four values), or
+ * from the longhands the overlay's `inspa:styles` answer carries (`padding-top`, `padding-right`).
+ */
+export function boxSides(s: Record<string, string | undefined>): { y: string; x: string } {
+  const parts = (s.padding ?? "").trim().split(/\s+/).filter(Boolean);
+  const t = parts[0] ?? s["padding-top"] ?? "0px";
+  const r = parts[1] ?? parts[0] ?? s["padding-right"] ?? t;
+  return { y: t, x: r };
+}
+
+/** The `from` a padding write checks: the shorthand, or the longhands as one. */
+export function paddingFrom(s: Record<string, string | undefined>): string {
+  if (s.padding) return s.padding;
+  const [t, r, b, l] = ["top", "right", "bottom", "left"].map((k) => s[`padding-${k}`] ?? "0px") as [string, string, string, string];
+  if (t === b && r === l) return t === r ? t : `${t} ${r}`;
+  return `${t} ${r} ${b} ${l}`;
+}
+
+/** What a field value writes in CSS: `var(--space-3)` for a token, the raw value else. */
+export function cssOf(v: FieldValue): string {
+  if (isMixed(v)) return "";
+  return "token" in v ? tokenRef(v.token) : v.raw;
+}
+
+/** IN-15: several elements' styles as one, a value only where they all agree. */
+export function sharedStyles(all: readonly Record<string, string>[], read: (s: Record<string, string>) => FieldValue): FieldValue {
+  return sharedValue(all.map(read));
+}
+
+/** The CSS value the frame previews for a field value (the declared value, so the preview needs no variables). */
+export const previewOf = (v: FieldValue) => cssValue(v) ?? "";
+
+function iframeOf(id: string): HTMLIFrameElement | null {
+  for (const f of document.querySelectorAll<HTMLElement>("[data-frame]")) if (f.dataset.frame === id) return f.querySelector("iframe");
+  return null;
+}
+
+export interface DesignTarget {
+  /** The selected elements' computed styles, in selection order; null while they are asked. */
+  styles: Record<string, string>[] | null;
+  /** Shows `changes` on the frame at once (`[]` drops the preview). */
+  preview: (changes: Array<{ prop: string; value: string }>) => void;
+  /** Asks the styles again (after a write lands). */
+  refresh: () => void;
+}
+
+/** The selected elements' frame: a bridge to it, their styles, and the preview. */
+export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[]): DesignTarget {
+  const [styles, setStyles] = useState<Record<string, string>[] | null>(null);
+  const bridge = useRef<Bridge | null>(null);
+  const [tick, setTick] = useState(0);
+  const key = els.map((e) => `${e.src}#${e.nth}`).join("|");
+  const src = frame?.src ?? null;
+  const id = frame?.id ?? null;
+  useEffect(() => {
+    if (!id || !src) return;
+    const origin = frameOrigin(src, location.href);
+    if (!origin) return;
+    const b = createBridge(window, () => iframeOf(id)?.contentWindow, origin);
+    bridge.current = b;
+    return () => {
+      b.close();
+      if (bridge.current === b) bridge.current = null;
+    };
+  }, [id, src]);
+  const targets = useMemo(() => els.map((e) => ({ src: e.src, component: e.isComponent ? e.name : "", tag: e.isComponent ? "" : e.name })), [key]);
+  useEffect(() => {
+    const b = bridge.current;
+    if (!b || !targets.length) return;
+    let live = true;
+    const uniq = [...new Map(targets.map((t) => [t.src, t])).values()];
+    void Promise.all(uniq.map((t) => b.request({ type: "inspa:inspect", src: t.src } as never, "inspa:styles", 4000))).then((answers) => {
+      if (!live) return;
+      const bySrc = new Map(uniq.map((t, i) => [t.src, answers[i]?.found ? (answers[i]?.styles ?? {}) : {}]));
+      setStyles(targets.map((t) => bySrc.get(t.src) ?? {}));
+    });
+    return () => {
+      live = false;
+    };
+  }, [targets, tick, id, src]);
+  useEffect(() => setStyles(null), [key]);
+  return useMemo(
+    () => ({
+      styles,
+      preview: (changes) => {
+        const b = bridge.current;
+        if (!b) return;
+        const uniq = [...new Map(targets.map((t) => [t.src, t])).values()];
+        for (const t of uniq) b.post({ type: "inspa:style-preview", version: PROTOCOL_VERSION, ...t, changes });
+      },
+      refresh: () => setTick((n) => n + 1),
+    }),
+    [styles, targets],
+  );
+}

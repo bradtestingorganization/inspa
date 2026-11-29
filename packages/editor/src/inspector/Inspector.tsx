@@ -40,6 +40,7 @@ import { useOverlay, type ElementRef } from "../overlay/selection.js";
 import { useCommands, useDoc, useSession, useView, useViewApi } from "../stores.js";
 import { parseSrcLocation, usedOn } from "../usedOn.js";
 import { frameOf, inspected, isOpen, multiSummary, multiTitle, plainName, sourceLabel, type Inspected } from "./context.js";
+import { DesignSections } from "./Design.js";
 import { clearShift, elementRect, flyTo, frameRect, glide, panelRect } from "./glide.js";
 import {
   defaultScope,
@@ -334,8 +335,11 @@ function SelectionContext({
             Coming in the new editor
           </p>
         ) : (
-          // The Design sections (Applies to, Props, Layout, Spacing, Type, Colour, Border) are the next slice (#312).
-          what.kind === "component" && <UsedOnSection el={what.el} simple={simple} canvas={canvas} />
+          // Layout, Spacing and Colour (#547); Applies to, Props, Type and Border come with the rest of #547.
+          <>
+            <DesignSections frame={frame} els={multi ? what.els : [what.el]} simple={simple} />
+            {what.kind === "component" && <UsedOnSection el={what.el} simple={simple} canvas={canvas} />}
+          </>
         )}
       </div>
     </>
