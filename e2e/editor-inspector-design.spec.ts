@@ -299,7 +299,9 @@ test("IN-3: in a CSS project the scope chip's 'xl only' writes the rule into a m
   await expect.poll(css).not.toBe(before);
   const after = css();
   expect(after).toContain(".page-header__title {\n  margin: 0;\n  font-size: var(--font-size-xl);");
-  expect(after).toMatch(new RegExp(`@media \\(min-width: 1280px\\) and \\(max-width: 1535px\\) \\{\\s*\\.page-header__title \\{\\s*font-size: var\\(${next}\\);`));
+  expect(after).toMatch(
+    new RegExp(`@media \\(min-width: 1280px\\) and \\(max-width: 1535px\\) \\{\\s*\\.page-header__title \\{\\s*font-size: var\\(${next}\\);`),
+  );
 });
 
 test("polish: the Design tab in light and dark", async ({ page }) => {
