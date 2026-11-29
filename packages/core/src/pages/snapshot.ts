@@ -1,0 +1,259 @@
+/**
+ * Share-link snapshots (#445, P0-10; master doc › Canvas screens › E15 › FR-17): a static build of the chosen frames
+ * and states, pushed to the repo's `inspa-pages` branch and served by GitHub Pages at `owner.github.io/repo/s/<id>/`.
+ *
+ * {@link publishSnapshot} is the whole flow: check the public notice was accepted and Pages can serve it
+ * (support.ts) → build the app (build.ts) → {@link assembleSnapshot} → scan every file (scan.ts; any hit blocks with
+ * file, line and column) → push (git-publish.ts).
+ *
+ * A snapshot at `s/<id>/` is:
+ * - `index.html`: the viewer, one labelled frame per chosen frame and state;
+ * - `app/`: the app's production build, its `index.html` with a small boot script first in `<head>`;
+ * - `snapshot.json`: id, title, createdAt and the frames (what pruning sorts by).
+ *
+ * Data: snapshots use synthetic fixtures only (FR-17 "No secrets"). A fixture counts as synthetic only when its
+ * `from` says so (`synthetic` or `synthetic:<what>`); what the recorder (P0-1) captured from a real API has its
+ * origin or `har:<file>` there and is refused. The app's own seeded data (Ledgerly's `src/data/invoices.ts`,
+ * emitted by its build as `api/invoices`) is synthetic by construction and ships as a file of the build.
+ *
+ * The boot script makes a build that expects to be served from `/` work from the snapshot's sub-path: it pins the
+ * document's base to `app/`, answers same-origin requests from the synthetic fixtures, sends other root-absolute
+ * same-origin requests (`fetch("/api/invoices")`) to the same path under `app/`, and, for a frame on another route,
+ * puts that route in the address before the app reads it. Nothing of the designer's (frame session, cookies,
+ * storage, env) is read or written by the snapshot: the build runs with a bare env and the boot script only reads
+ * the URL.
+ */
+import { randomBytes } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import type { Fixture } from "../fixtures.js";
+import { buildViteApp, isViteApp, readBuildDir, SnapshotBuildError } from "./build.js";
+import { type PagesFile, pushSnapshot, SNAPSHOT_RECORD, type PushSnapshotResult } from "./git-publish.js";
+import { describeScanFinding, readBuiltEnv, type ScanFinding, scanSnapshot } from "./scan.js";
+import { type PagesSupport, snapshotUrl } from "./support.js";
+
+export interface SnapshotFrame {
+  /** What the viewer labels it: `Invoices · Empty`. */
+  name: string;
+  /** The app route, root-absolute: `/invoices`. */
+  route: string;
+  /** The state's query, if any: `?state=empty`. */
+  search?: string;
+  /** The frame's size on the canvas; default 1280 × 800. */
+  width?: number;
+  height?: number;
+}
+
+export interface SnapshotRecord {
+  id: string;
+  title: string;
+  createdAt: string;
+  frames: SnapshotFrame[];
+}
+
+export class SnapshotRefusedError extends Error {}
+
+/** A lower-case, unguessable id (20 base-32 characters, 100 bits): a Pages site is public to anyone with the URL. */
+export function newSnapshotId(): string {
+  const alphabet = "abcdefghijklmnopqrstuvwxyz234567";
+  return [...randomBytes(20)].map((b) => alphabet[b & 31]).join("");
+}
+
+/** True for a fixture someone made up (`from: "synthetic"` or `"synthetic:<what>"`), not one recorded from an API. */
+export function isSyntheticFixture(f: Pick<Fixture, "from">): boolean {
+  return f.from === "synthetic" || f.from.startsWith("synthetic:");
+}
+
+const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+/** JSON safe inside a `<script>` element. */
+const scriptJson = (v: unknown) =>
+  JSON.stringify(v)
+    .replace(/</g, "\\u003c")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+
+/** The query parameter the viewer uses to open a frame on its route. */
+export const ROUTE_PARAM = "inspa-route";
+
+/** The boot script put first in the app's `<head>` (see the module comment). */
+export function bootScript(fixtures: readonly Fixture[]): string {
+  const table = fixtures.map((f) => ({
+    k: `${f.method.toUpperCase()} ${f.urlPattern}`,
+    s: f.status,
+    t: f.headers["content-type"] ?? "application/json",
+    b: f.body,
+  }));
+  return `<script data-inspa-snapshot>(function(){
+var base=new URL("./",location.href);var b=document.createElement("base");b.href=base.href;document.head.prepend(b);
+var fx=${scriptJson(table)};
+function key(m,u){var q=new URLSearchParams(u.search),p=[];q.forEach(function(v,k){p.push([k,v])});p.sort(function(a,c){return a[0]<c[0]?-1:a[0]>c[0]?1:0});var s=new URLSearchParams(p).toString();return m.toUpperCase()+" "+u.pathname+(s?"?"+s:"")}
+var f0=window.fetch.bind(window);
+window.fetch=function(input,init){var req=input instanceof Request?input:null;var raw=req?req.url:String(input);var u=new URL(raw,location.href);var m=(init&&init.method)||(req&&req.method)||"GET";
+if(u.origin!==location.origin)return f0(input,init);
+var k=key(m,u);for(var i=0;i<fx.length;i++){if(fx[i].k===k){var f=fx[i];return Promise.resolve(new Response(typeof f.b==="string"?f.b:JSON.stringify(f.b),{status:f.s,headers:{"content-type":f.t}}))}}
+if(u.pathname.indexOf(base.pathname)!==0){u=new URL(u.pathname.slice(1)+u.search+u.hash,base);return f0(req?new Request(u.href,req):u.href,init)}
+return f0(input,init)};
+var q=new URLSearchParams(location.search),r=q.get(${JSON.stringify(ROUTE_PARAM)});
+if(r&&r.charAt(0)==="/"&&r.charAt(1)!=="/"){q.delete(${JSON.stringify(ROUTE_PARAM)});var s=q.toString();history.replaceState(null,"",r+(s?"?"+s:"")+location.hash)}
+})();</script>`;
+}
+
+/** The app's `index.html` with the boot script first in `<head>` and a `noindex` robots tag. */
+export function withBootScript(html: string, fixtures: readonly Fixture[]): string {
+  const inject = `${bootScript(fixtures)}<meta name="robots" content="noindex">`;
+  const head = /<head(?:\s[^>]*)?>/i.exec(html);
+  if (head) return html.slice(0, head.index + head[0].length) + inject + html.slice(head.index + head[0].length);
+  const htmlTag = /<html(?:\s[^>]*)?>/i.exec(html);
+  if (htmlTag) return `${html.slice(0, htmlTag.index + htmlTag[0].length)}<head>${inject}</head>${html.slice(htmlTag.index + htmlTag[0].length)}`;
+  return `<head>${inject}</head>${html}`;
+}
+
+/** Where a frame's iframe points, relative to the viewer: `app/index.html?state=empty&inspa-route=%2Finvoices`. */
+export function frameSrc(frame: SnapshotFrame): string {
+  const q = new URLSearchParams(frame.search?.replace(/^\?/, "") ?? "");
+  q.set(ROUTE_PARAM, frame.route);
+  return `app/index.html?${q.toString()}`;
+}
+
+/** The viewer page: every chosen frame at its canvas size, labelled. Uses system colours only (light and dark). */
+export function viewerHtml(record: SnapshotRecord): string {
+  const frames = record.frames
+    .map((f) => {
+      const w = f.width ?? 1280;
+      const h = f.height ?? 800;
+      return `<figure><figcaption>${escapeHtml(f.name)}</figcaption><iframe src="${escapeHtml(frameSrc(f))}" width="${w}" height="${h}" title="${escapeHtml(f.name)}" loading="lazy"></iframe></figure>`;
+    })
+    .join("\n");
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>${escapeHtml(record.title)}</title>
+<style>
+:root{color-scheme:light dark;font:14px/1.45 system-ui,sans-serif}
+body{margin:0;padding:24px 16px 48px;background:Canvas;color:CanvasText}
+header{max-width:1280px;margin:0 auto 24px}
+h1{font-size:20px;margin:0 0 4px}
+p{margin:0;color:GrayText}
+main{display:flex;flex-direction:column;align-items:center;gap:32px}
+figure{margin:0;max-width:100%}
+figcaption{font-weight:600;margin:0 0 8px}
+iframe{display:block;max-width:100%;border:1px solid GrayText;border-radius:6px;background:Canvas}
+</style>
+</head>
+<body>
+<header><h1>${escapeHtml(record.title)}</h1><p>A snapshot with sample data, made with inspa on ${escapeHtml(record.createdAt.slice(0, 10))}. View only.</p></header>
+<main>
+${frames}
+</main>
+</body>
+</html>
+`;
+}
+
+export interface AssembleOptions {
+  record: SnapshotRecord;
+  /** The app's build output (paths relative to its out dir). */
+  app: readonly PagesFile[];
+  /** Fixtures to answer the app's requests with; every one must be synthetic. */
+  fixtures?: readonly Fixture[];
+}
+
+/** The files of snapshot `record.id`, relative to its `s/<id>/` folder. Throws when a fixture isn't synthetic. */
+export function assembleSnapshot(opts: AssembleOptions): PagesFile[] {
+  const fixtures = opts.fixtures ?? [];
+  const recorded = fixtures.filter((f) => !isSyntheticFixture(f));
+  if (recorded.length) {
+    const list = recorded.map((f) => `${f.method} ${f.urlPattern} (from ${f.from})`).join(", ");
+    throw new SnapshotRefusedError(
+      `Snapshots use sample data only, never data recorded from a real API: ${list}. Mark made-up fixtures with from: "synthetic".`,
+    );
+  }
+  if (!opts.record.frames.length) throw new SnapshotRefusedError("Pick at least one frame to snapshot.");
+  for (const f of opts.record.frames) {
+    if (!f.route.startsWith("/") || f.route.startsWith("//"))
+      throw new SnapshotRefusedError(`A frame's route must start with one "/": ${JSON.stringify(f.route)}`);
+  }
+  const index = opts.app.find((f) => f.path === "index.html");
+  if (!index) throw new SnapshotBuildError("The build has no index.html.");
+  const app = opts.app.map((f) =>
+    f === index ? { path: "app/index.html", data: withBootScript(f.data.toString(), fixtures) } : { path: `app/${f.path}`, data: f.data },
+  );
+  return [{ path: "index.html", data: viewerHtml(opts.record) }, { path: SNAPSHOT_RECORD, data: `${JSON.stringify(opts.record, null, 2)}\n` }, ...app];
+}
+
+export interface PublishSnapshotOptions {
+  /** The app's folder, inside its git repo. */
+  root: string;
+  /** The git remote to push to (name or URL). */
+  remote: string;
+  title: string;
+  frames: SnapshotFrame[];
+  fixtures?: readonly Fixture[];
+  /** The designer accepted that a Pages snapshot is public to anyone with the link (asked once per project). */
+  publicAcknowledged: boolean;
+  /** From {@link classifyPagesSupport}; when given and not ok, nothing is built. */
+  support?: PagesSupport;
+  /** Default: the app's Vite build. */
+  build?: (outDir: string) => Promise<void>;
+  /** Default: the project's env files and the process env (scan.ts `readBuiltEnv`). */
+  env?: ReadonlyMap<string, string | readonly string[]>;
+  id?: string;
+  now?: () => Date;
+  siteLimitBytes?: number;
+  gitEnv?: Record<string, string>;
+}
+
+export type PublishSnapshotResult =
+  | ({ ok: true; id: string; url: string | null; files: number; bytes: number; ms: number } & PushSnapshotResult)
+  | { ok: false; reason: "public-unacknowledged"; message: string }
+  | { ok: false; reason: "unsupported"; support: Exclude<PagesSupport, { ok: true }>; message: string }
+  | { ok: false; reason: "scan"; findings: ScanFinding[]; message: string };
+
+/** Build, assemble, scan and push one snapshot. Build and push failures throw; a block is a result. */
+export async function publishSnapshot(opts: PublishSnapshotOptions): Promise<PublishSnapshotResult> {
+  const started = Date.now();
+  if (!opts.publicAcknowledged) {
+    return {
+      ok: false,
+      reason: "public-unacknowledged",
+      message: "A snapshot on GitHub Pages is public to anyone with the link. Confirm that once for this project before publishing.",
+    };
+  }
+  if (opts.support && !opts.support.ok) return { ok: false, reason: "unsupported", support: opts.support, message: opts.support.message };
+  const build =
+    opts.build ??
+    ((outDir: string) => {
+      if (!isViteApp(opts.root))
+        throw new SnapshotBuildError("Snapshots build Vite apps for now; this app has no vite.config. Share a Live or Private link instead.");
+      return buildViteApp({ root: opts.root, outDir });
+    });
+  const id = opts.id ?? newSnapshotId();
+  const tmp = await mkdtemp(path.join(tmpdir(), "inspa-snapshot-"));
+  try {
+    const outDir = path.join(tmp, "out");
+    await build(outDir);
+    const record: SnapshotRecord = { id, title: opts.title, createdAt: (opts.now?.() ?? new Date()).toISOString(), frames: opts.frames };
+    const files = assembleSnapshot({ record, app: readBuildDir(outDir), fixtures: opts.fixtures });
+    const findings = scanSnapshot(files, opts.env ?? readBuiltEnv(opts.root));
+    if (findings.length) {
+      const lines = findings.slice(0, 20).map(describeScanFinding);
+      const more = findings.length > lines.length ? `\n…and ${findings.length - lines.length} more` : "";
+      return {
+        ok: false,
+        reason: "scan",
+        findings,
+        message: `Not published: the build contains what looks like a key or a built env value. Remove it from the app's client code or env, then share again.\n${lines.join("\n")}${more}`,
+      };
+    }
+    const pushed = await pushSnapshot({ repoDir: opts.root, remote: opts.remote, id, files, siteLimitBytes: opts.siteLimitBytes, gitEnv: opts.gitEnv });
+    const bytes = files.reduce((n, f) => n + (typeof f.data === "string" ? Buffer.byteLength(f.data) : f.data.length), 0);
+    const url = opts.support?.ok ? snapshotUrl(opts.support.siteUrl, id) : null;
+    return { ok: true, id, url, files: files.length, bytes, ms: Date.now() - started, ...pushed };
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+}

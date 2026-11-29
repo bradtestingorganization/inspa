@@ -242,14 +242,18 @@ interface Atom {
 
 /**
  * A whole declaration that is gone when the code runs: a type alias, an interface, a type-only import or export, an
- * ambient (`declare`) one, an overload signature.
+ * ambient (`declare`) one, an overload signature. Not a `declare const enum`: the compiler copies its values into
+ * the code that uses them (`E.A` becomes `1`), so they run.
  */
 function isTypeOnlyDeclaration(n: ts.Node): boolean {
   if (ts.isTypeAliasDeclaration(n) || ts.isInterfaceDeclaration(n)) return true;
   if (ts.isImportDeclaration(n)) return !!n.importClause?.isTypeOnly;
   if (ts.isExportDeclaration(n) || ts.isImportEqualsDeclaration(n)) return n.isTypeOnly;
   if ((ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n)) && !n.body) return true;
-  return ts.canHaveModifiers(n) && !!ts.getModifiers(n)?.some((m) => m.kind === ts.SyntaxKind.DeclareKeyword);
+  if (!ts.canHaveModifiers(n)) return false;
+  const modifiers = ts.getModifiers(n) ?? [];
+  if (ts.isEnumDeclaration(n) && modifiers.some((m) => m.kind === ts.SyntaxKind.ConstKeyword)) return false;
+  return modifiers.some((m) => m.kind === ts.SyntaxKind.DeclareKeyword);
 }
 
 /** `class A implements B`: the clause is a type. (`extends B` is not: B runs.) */
@@ -344,7 +348,11 @@ function read(file: string, text: string): Reading {
     const kids = n.getChildren(sf);
     const out: Array<{ start: number; end: number }> = [];
     for (let i = 0; i + 2 < kids.length; i++) {
-      if (kids[i]!.kind === ts.SyntaxKind.LessThanToken && kids[i + 1]!.kind === ts.SyntaxKind.SyntaxList && kids[i + 2]!.kind === ts.SyntaxKind.GreaterThanToken) {
+      if (
+        kids[i]!.kind === ts.SyntaxKind.LessThanToken &&
+        kids[i + 1]!.kind === ts.SyntaxKind.SyntaxList &&
+        kids[i + 2]!.kind === ts.SyntaxKind.GreaterThanToken
+      ) {
         out.push({ start: kids[i]!.getStart(sf), end: kids[i + 2]!.end });
       }
     }
@@ -428,7 +436,8 @@ function read(file: string, text: string): Reading {
       if (ts.isJsxAttribute(n)) {
         const name = attrName(n.name);
         if (isVisualAttr(name)) {
-          for (const e of sideEffects(n.initializer, isClass)) atoms.push({ kind: "call", name, key: `${name}:${render(e, { fold: false, collect: true })}`, quote: quote(e) });
+          for (const e of sideEffects(n.initializer, isClass))
+            atoms.push({ kind: "call", name, key: `${name}:${render(e, { fold: false, collect: true })}`, quote: quote(e) });
           return;
         }
         if ((name === "src" || name === "srcSet") && isImageTag(n.parent.parent.tagName.getText(sf))) return;
@@ -578,7 +587,12 @@ function tokenModuleCode(file: string, text: string): Atom[] {
   const atoms: Atom[] = [];
   const add = (n: ts.Node, name?: string, key = tokenText(sf, n)) => {
     const one = n.getText(sf).replace(/\s+/g, " ").trim();
-    atoms.push({ kind: name ? "import" : "statement", key, quote: one.length <= MAX_QUOTE ? one : `${one.slice(0, MAX_QUOTE - 1).trimEnd()}…`, ...(name ? { name } : {}) });
+    atoms.push({
+      kind: name ? "import" : "statement",
+      key,
+      quote: one.length <= MAX_QUOTE ? one : `${one.slice(0, MAX_QUOTE - 1).trimEnd()}…`,
+      ...(name ? { name } : {}),
+    });
   };
   const isLiteral = (a: ts.Expression) => {
     const u = unparen(a);

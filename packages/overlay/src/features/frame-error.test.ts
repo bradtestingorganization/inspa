@@ -4,7 +4,8 @@ import { FrameErrorMessageSchema } from "@inspa/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OverlayContext } from "../context.js";
 import type { OverlayToUiMessage } from "../protocol.js";
-import { appFrame, type FrameErrorOptions, installFrameErrorWith, MAX_FRAME_ERRORS, SOURCE_LOOKUP_MS } from "./frame-error.js";
+import { HOT_UPDATE_EVENT } from "../style-sync.js";
+import { appFrame, type FrameErrorOptions, installFrameErrorWith, MAX_FRAME_ERRORS, SOURCE_LOOKUP_MS, WAIT_FOR_HELLO_MAX_MS } from "./frame-error.js";
 
 const ORIGIN = "http://localhost:5173";
 const EDITOR = "http://localhost:4400";
@@ -38,6 +39,16 @@ function typeError(line = 42): TypeError {
 }
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
+
+/** Makes the page look framed (a parent window that is not itself) until the returned function is called. */
+function framed(): () => void {
+  const parent = {};
+  Object.defineProperty(window, "parent", { configurable: true, get: () => parent });
+  return () => {
+    delete (window as { parent?: unknown }).parent;
+    if (window.parent !== window) Object.defineProperty(window, "parent", { configurable: true, get: () => window });
+  };
+}
 
 beforeEach(() => {
   posted = [];
@@ -87,6 +98,20 @@ describe("the page crashed (FR-8, #442)", () => {
     uncaught(typeError(57));
     await flush();
     expect(posted).toHaveLength(2);
+  });
+
+  it("posts the same error again after a hot update, once", async () => {
+    install();
+    uncaught(typeError());
+    await flush();
+    expect(posted).toHaveLength(1);
+    // The updated code throws the same error from the same place: news, since the daemon may have cleared the crash.
+    window.dispatchEvent(new Event(HOT_UPDATE_EVENT));
+    uncaught(typeError());
+    uncaught(typeError());
+    await flush();
+    expect(posted).toHaveLength(2);
+    expect(posted[1]!.message).toMatchObject({ type: "inspa:frame-error", message: "TypeError: items is undefined" });
   });
 
   it("adds the file and line the resolver found, from the project's first frame", async () => {
@@ -148,14 +173,50 @@ describe("the page crashed (FR-8, #442)", () => {
   it("waits for the editor's hello before posting, and posts to that origin only", async () => {
     vi.useFakeTimers();
     parentOrigin = null;
+    const unframe = framed();
+    try {
+      install();
+      uncaught(typeError());
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(posted).toHaveLength(0);
+      parentOrigin = EDITOR;
+      await vi.advanceTimersByTimeAsync(300);
+      expect(posted).toHaveLength(1);
+      expect(posted[0]!.to).toBe(EDITOR);
+    } finally {
+      unframe();
+    }
+  });
+
+  it("stops waiting for a hello after WAIT_FOR_HELLO_MAX_MS and drops what waited", async () => {
+    vi.useFakeTimers();
+    parentOrigin = null;
+    const unframe = framed();
+    try {
+      install();
+      uncaught(typeError());
+      await vi.advanceTimersByTimeAsync(WAIT_FOR_HELLO_MAX_MS + 500);
+      expect(vi.getTimerCount()).toBe(0);
+      // A hello long after: nothing old goes, and a new error does not start the wait again.
+      parentOrigin = EDITOR;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(posted).toHaveLength(0);
+    } finally {
+      unframe();
+    }
+  });
+
+  it("keeps nothing and polls for nothing in a page that is not in a frame", async () => {
+    vi.useFakeTimers();
+    parentOrigin = null;
+    expect(window.parent).toBe(window);
     install();
     uncaught(typeError());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(0);
+    parentOrigin = EDITOR;
     await vi.advanceTimersByTimeAsync(1000);
     expect(posted).toHaveLength(0);
-    parentOrigin = EDITOR;
-    await vi.advanceTimersByTimeAsync(300);
-    expect(posted).toHaveLength(1);
-    expect(posted[0]!.to).toBe(EDITOR);
   });
 
   it("posts at most MAX_FRAME_ERRORS distinct errors per load and cuts long messages", async () => {
@@ -172,6 +233,115 @@ describe("the page crashed (FR-8, #442)", () => {
     uncaught(typeError());
     await flush();
     expect(posted).toHaveLength(0);
+  });
+});
+
+describe("errors a React error boundary caught (FR-8, #442)", () => {
+  /** What react-dom 19.3.1's development `defaultOnCaughtError` logs for an error its boundary caught. */
+  const reactCaught = (error: unknown) =>
+    console.error(
+      "%o\n\n%s\n\n%s\n",
+      error,
+      "The above error occurred in the <InvoiceTable> component.",
+      "React will try to recreate this component tree from scratch using the error boundary you provided, ErrorBoundary.",
+    );
+  let logged: unknown[][];
+  let realError: typeof console.error;
+  beforeEach(() => {
+    logged = [];
+    realError = console.error;
+    console.error = (...args: unknown[]) => {
+      logged.push(args);
+    };
+  });
+  afterEach(() => {
+    dispose?.();
+    dispose = undefined;
+    console.error = realError;
+  });
+
+  it("posts one inspa:frame-error via boundary, and the log still reaches the console", async () => {
+    const resolve = vi.fn(async () => ({ file: "src/billing/InvoiceTable.tsx", line: 42, column: 13 }));
+    install({ resolve });
+    reactCaught(typeError());
+    reactCaught(typeError());
+    await flush();
+    expect(logged).toHaveLength(2);
+    expect(posted).toHaveLength(1);
+    expect(posted[0]!.to).toBe(EDITOR);
+    expect(posted[0]!.message).toMatchObject({
+      type: "inspa:frame-error",
+      message: "TypeError: items is undefined",
+      via: "boundary",
+      source: { file: "src/billing/InvoiceTable.tsx", line: 42 },
+    });
+    expect(FrameErrorMessageSchema.safeParse(posted[0]!.message).success).toBe(true);
+  });
+
+  it("posts the same boundary error again after a hot update, once", async () => {
+    install();
+    reactCaught(typeError());
+    await flush();
+    expect(posted).toHaveLength(1);
+    window.dispatchEvent(new Event(HOT_UPDATE_EVENT));
+    reactCaught(typeError());
+    reactCaught(typeError());
+    await flush();
+    expect(posted).toHaveLength(2);
+    expect(posted[1]!.message).toMatchObject({ type: "inspa:frame-error", via: "boundary" });
+  });
+
+  it("posts once when the window already reported the same error (React 18 in development)", async () => {
+    install();
+    uncaught(typeError());
+    // React 18's line carries no error object, and the same error again from the same place is not news.
+    console.error(
+      "The above error occurred in the <InvoiceTable> component:\n\n    at InvoiceTable\n\nReact will try to recreate this component tree from scratch using the error boundary you provided, ErrorBoundary.",
+    );
+    reactCaught(typeError());
+    await flush();
+    expect(posted).toHaveLength(1);
+    expect(posted[0]!.message).toMatchObject({ via: "error" });
+  });
+
+  it("leaves the app's own console.error calls alone", async () => {
+    install();
+    console.error(typeError());
+    console.error("Failed to load invoices", new Error("network"));
+    await flush();
+    expect(posted).toHaveLength(0);
+    expect(logged).toHaveLength(2);
+  });
+
+  it("puts console.error back when disposed, and keeps a later replacement", async () => {
+    const before = console.error;
+    install();
+    expect(console.error).not.toBe(before);
+    dispose?.();
+    dispose = undefined;
+    expect(console.error).toBe(before);
+
+    install();
+    const later = vi.fn();
+    console.error = later;
+    dispose?.();
+    dispose = undefined;
+    expect(console.error).toBe(later);
+    reactCaught(typeError());
+    await flush();
+    expect(posted).toHaveLength(0);
+  });
+
+  it("never throws out of console.error, even when the error cannot be read", async () => {
+    install();
+    const hostile = {
+      get message(): string {
+        throw new Error("no");
+      },
+      stack: "",
+    };
+    expect(() => reactCaught(hostile)).not.toThrow();
+    expect(logged).toHaveLength(1);
   });
 });
 

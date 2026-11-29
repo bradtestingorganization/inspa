@@ -7,14 +7,26 @@
  * server can start it and stream it later. Only one job runs per root.
  */
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { type SourceLocation } from "../index.js";
 import { resolveInside } from "@inspa/agents";
 import { AgentError, type AgentErrorKind } from "@inspa/agents";
-import type { AgentAdapter, AgentMark, AlsoTarget, DrawnMark, EditContext, EditHistoryStep, EditImage, EditResult } from "../agent/types.js";
+import type {
+  AgentAdapter,
+  AgentEvent,
+  AgentMark,
+  AlsoTarget,
+  DrawnMark,
+  EditContext,
+  EditHistoryStep,
+  EditImage,
+  EditResult,
+  EditTask,
+} from "../agent/types.js";
+import type { CheckResult, StepCheck } from "@inspa/protocol";
+import { checkLine, checkStep, retryNote, stepCheck, type CheckPassOptions, type CheckStepInput } from "./check-pass.js";
 import { writeAsset } from "../assets.js";
 import type { ApprovedPlan } from "../edit-plan.js";
 import { designReference } from "../figma.js";
@@ -25,16 +37,30 @@ import { addedDependencies, askFirst, askFirstNote, touchedLocks, type ChangedFi
 import { holdRun, type HeldRunInfo } from "./held-runs.js";
 import { checkNextClientBoundary } from "../guardrails/nextClientBoundary.js";
 import { CHECKED_EXTENSIONS, checkDiff, type Finding } from "../guardrails/offSystem.js";
-import { checkRebuilt, componentsWithSource, sortFindings } from "../guardrails/rebuilt.js";
+import { checkRebuilt, componentsWithSource, sortFindings, type RebuiltComponent } from "../guardrails/rebuilt.js";
 import { applyHouseRules, readHouseRules } from "../rules.js";
 import { describeControls, lockedAmong, readAgentControls } from "../controls.js";
 import { applyRules, checkRulesFor } from "../guardrails/rules.js";
-import { classifyChanges, type BehaviourChange, type FileChange } from "../guardrails/visual-only.js";
+import type { BehaviourChange } from "../guardrails/visual-only.js";
+import { behaviourChangeOf } from "./behaviour.js";
 import { diffSnapshots, snapshotTree, type TreeSnapshot } from "./git.js";
 import { alsoChangedNote, LandingGuard, LandingStartError, refusedMessage, type LandingSplit } from "./landing.js";
 import { assertInDesignerScope, designerScope, outOfScope, revertOutOfScope, scopeInstructions, type ScopeRevert } from "../designer-scope.js";
 import { isTerminalEvent, MAX_SELECTED, type EditErrorReason, type EditEvent, type EditGroupResult, type NeedsApproval, type Selection } from "./events.js";
-import { confineParts, elementScope, groupResults, groupsSummary, MAX_PARALLEL_GROUPS, partPrompt, planGroups, runParts, timingGroups, type EditGroup, type PartOutcome, type PartRun } from "./groups.js";
+import {
+  confineParts,
+  elementScope,
+  groupResults,
+  groupsSummary,
+  MAX_PARALLEL_GROUPS,
+  partPrompt,
+  planGroups,
+  runParts,
+  timingGroups,
+  type EditGroup,
+  type PartOutcome,
+  type PartRun,
+} from "./groups.js";
 import { sumUsage } from "@inspa/agents";
 import type { EditTiming, StartDetail } from "./timing.js";
 import { isRuntimeSession, plainLocation, resolveSelection, resolveSource, type ResolvedSelection } from "../source-resolve.js";
@@ -132,6 +158,14 @@ export interface RunEditOptions {
    * record as the session step once it is approved (`landHeldRun`). Unset: no check, the step lands as before.
    */
   askFirst?: { step?: Record<string, unknown> };
+  /**
+   * The check pass (#444, master doc › E15 › RN-11, RN-12): look at the finished step before it lands (off-token
+   * values, contrast, and the renderer's and critics' findings when given) and score it. On a blocking finding the
+   * agent is sent back once with the findings, in the same step; the second result lands either way, marked when it
+   * still fails. `done` carries the result as `check`. `true` is the check with no renderer or critics. Unset: off.
+   * A multi-file multi-selection (parallel calls) is looked at and scored but not sent back yet.
+   */
+  checkPass?: CheckPassOptions | true;
 }
 
 /**
@@ -303,7 +337,9 @@ function summarize(ctx: EditContext): string {
 /** The context line of a change that runs as several calls (#1367): its files, and what `summarize` says of the first. */
 function summarizeParts(parts: readonly PartRun[], context: EditContext): string {
   const names = parts.map((p) => `${p.group.file.split("/").pop()}${p.group.elements > 1 ? ` (${p.group.elements} elements)` : ""}`);
-  const rest = summarize({ ...context, also: [] }).split(" · ").slice(1);
+  const rest = summarize({ ...context, also: [] })
+    .split(" · ")
+    .slice(1);
   return [`${parts.length} files at the same time: ${names.join(", ")}`, ...rest].join(" · ");
 }
 
@@ -464,7 +500,8 @@ async function execute(
     // Designer controls (Ink v8): a locked element is never edited; the agent is told about the others and the scope.
     const controls = readAgentControls(root);
     const locked = lockedAmong(controls, [opts.selection.src, ...(opts.selection.also ?? []).map((a) => a.src)]);
-    if (locked) throw new EditFailure("invalid-request", `${locked} is locked from the agent. Unlock it in Inspa (L, or the agent menu in the dock) to change it.`);
+    if (locked)
+      throw new EditFailure("invalid-request", `${locked} is locked from the agent. Unlock it in Inspa (L, or the agent menu in the dock) to change it.`);
 
     try {
       before = await snapshotTree(root);
@@ -536,7 +573,8 @@ async function execute(
     let context: EditContext;
     try {
       const build = opts.buildContext ?? projectContext;
-      const contextOf = (t: SourceLocation, selection: Selection) => withAbort(Promise.resolve(build({ root, target: t, selection: resolveSelection(root, selection), prompt })), signal);
+      const contextOf = (t: SourceLocation, selection: Selection) =>
+        withAbort(Promise.resolve(build({ root, target: t, selection: resolveSelection(root, selection), prompt })), signal);
       for (const group of groups) {
         const t = plainLocation(resolveSource(root, group.selection.src));
         if (group.selection.component) t.component = group.selection.component;
@@ -569,7 +607,10 @@ async function execute(
     /** What files held before the agent ran, for the landing check: undefined when it is not known. */
     const beforeEdit = async (files: string[]): Promise<Map<string, string | null | undefined>> => {
       const out = new Map<string, string | null | undefined>();
-      const head = await headBaseline(root, files.filter((f) => !baseline?.has(f))).catch(() => undefined);
+      const head = await headBaseline(
+        root,
+        files.filter((f) => !baseline?.has(f)),
+      ).catch(() => undefined);
       for (const f of files) {
         const was = baseline?.has(f) ? baseline.get(f) : head?.get(f);
         out.set(f, was === undefined || was === "too-big" ? undefined : was === null ? null : was.toString("utf8"));
@@ -594,12 +635,36 @@ async function execute(
     }
     // House rules (#1380): `.inspa/rules.md` goes into the prompt and filters the Design Check below.
     const houseRules = readHouseRules(root);
+    // The check pass (#444): on when the caller asks for it.
+    const checkPass: CheckPassOptions | undefined = opts.checkPass === true ? {} : opts.checkPass || undefined;
+    /** The check pass's failed first look, when the agent was sent back with it. */
+    let firstCheck: CheckResult | undefined;
+    /** What the check pass adds to the step's summary. */
+    const checkNotes: string[] = [];
+    const lookInput = (attempt: number, files: string[], found: StepFindings): CheckStepInput => ({
+      root,
+      attempt,
+      files,
+      before: found.before,
+      after: found.after,
+      findings: found.findings,
+      ...(context.tokens ? { tokens: context.tokens } : {}),
+      components: found.components,
+      signal,
+    });
+    /** One look at the step as it is now: undefined when its files could not be read (the check is advice). */
+    const lookAt = async (attempt: number, files: string[], base: DiffBaseline): Promise<CheckResult | undefined> => {
+      const found = await designFindings(root, files, base, context.tokens, houseRules);
+      return found ? checkStep({ ...lookInput(attempt, files, found), options: checkPass ?? {} }) : undefined;
+    };
     const controlLines = describeControls(controls);
     const rulesText = [houseRules?.text ?? "", ...controlLines].join("\n").trim();
     // Timing (#1372): everything is measured from when the edit was queued.
     const queuedAt = opts.queuedAt !== undefined && opts.queuedAt <= started ? opts.queuedAt : started;
     const since = () => Date.now() - queuedAt;
-    const stamps: { agentStartedMs: number; firstToolMs?: number; firstWriteMs?: number; agentReadyMs?: number; firstOutputMs?: number } = { agentStartedMs: since() };
+    const stamps: { agentStartedMs: number; firstToolMs?: number; firstWriteMs?: number; agentReadyMs?: number; firstOutputMs?: number } = {
+      agentStartedMs: since(),
+    };
     /** Start, broken down (#1701): what the agent told about the start of its run. The first of each is kept. */
     const startDetail: StartDetail = {};
     const onMark = (mark: AgentMark): void => {
@@ -723,43 +788,77 @@ async function execute(
       };
     } else {
       const wrote = new Set<string>();
-      const agentRun = opts.agent.run(
-        {
-          prompt: agentPrompt,
-          context,
-          ...(rulesText ? { rules: rulesText } : {}),
-          visualOnly: controls.visualOnly,
-          ...(opts.variant === undefined ? {} : { variant: opts.variant }),
-          ...(opts.variantCount === undefined ? {} : { variantCount: opts.variantCount }),
-          ...(opts.history?.length ? { history: opts.history } : {}),
-          ...(opts.followsRun ? { followsRun: opts.followsRun } : {}),
-          ...(opts.images?.length ? { images: opts.images } : {}),
-          ...(opts.plan ? { plan: opts.plan } : {}),
-          ...(opts.asset ? { asset: { path: opts.asset.path, importHint: opts.asset.importHint } } : {}),
-          ...design,
-          // Scoped mode (#1370): a new screen is built from the whole project, never scoped to its seed file.
-          ...(opts.mode === "open" || opts.seed ? { mode: "open" as const } : {}),
+      const task: EditTask = {
+        prompt: agentPrompt,
+        context,
+        ...(rulesText ? { rules: rulesText } : {}),
+        visualOnly: controls.visualOnly,
+        ...(opts.variant === undefined ? {} : { variant: opts.variant }),
+        ...(opts.variantCount === undefined ? {} : { variantCount: opts.variantCount }),
+        ...(opts.history?.length ? { history: opts.history } : {}),
+        ...(opts.followsRun ? { followsRun: opts.followsRun } : {}),
+        ...(opts.images?.length ? { images: opts.images } : {}),
+        ...(opts.plan ? { plan: opts.plan } : {}),
+        ...(opts.asset ? { asset: { path: opts.asset.path, importHint: opts.asset.importHint } } : {}),
+        ...design,
+        // Scoped mode (#1370): a new screen is built from the whole project, never scoped to its seed file.
+        ...(opts.mode === "open" || opts.seed ? { mode: "open" as const } : {}),
+      };
+      /** How one agent call is run: its landing guard, and the set its writes go into. */
+      const runOptions = (guard: LandingGuard, into: Set<string>) => ({
+        cwd: root,
+        signal,
+        runId: jobId,
+        beforeWrite: guard.beforeWrite,
+        afterWrite: guard.afterWrite,
+        onMark,
+        onEvent: (event: AgentEvent) => {
+          if (signal.aborted) return;
+          if (event.type === "file-changed") {
+            into.add(event.file);
+            guard.wrote(event.file);
+          }
+          if (event.type === "tool" || event.type === "file-changed") stamps.firstToolMs ??= since();
+          // The first write: the agent asked for a write tool, or (providers that only report it) a file changed.
+          if (event.type === "file-changed" || (event.type === "tool" && WRITE_TOOL.test(event.tool))) stamps.firstWriteMs ??= since();
+          emit({ type: "agent-output", jobId, event });
         },
-        {
-          cwd: root,
-          signal,
-          runId: jobId,
-          beforeWrite: guards[0]!.beforeWrite,
-          afterWrite: guards[0]!.afterWrite,
-          onMark,
-          onEvent: (event) => {
-            if (signal.aborted) return;
-            if (event.type === "file-changed") {
-              wrote.add(event.file);
-              guards[0]!.wrote(event.file);
+      });
+      /**
+       * A retry that failed part-way (#444): put back what it wrote, so the first result is what lands. The guard puts back
+       * the selected elements' files and the files the agent announced; a file it only reported goes back to the first
+       * result's text, or to what it held before the edit. `clean`: nothing of the retry is left.
+       */
+      const putBackRetry = async (guard: LandingGuard, rewrote: ReadonlySet<string>, firstTexts: ReadonlyMap<string, string | null>) => {
+        await guard.verify(rewrote, baseOf, false).catch(() => undefined); // says which texts were the agent's
+        const undo = await guard.restore();
+        let wrote = undo.backups.length > 0;
+        const stuck: string[] = [];
+        const covered = new Set(guard.files);
+        for (const f of rewrote) {
+          if (covered.has(f) || guard.announced(f)) continue;
+          if (firstTexts.has(f)) {
+            const abs = resolve(root, f);
+            const text = firstTexts.get(f)!;
+            if ((await readFile(abs, "utf8").catch(() => null)) === text) continue;
+            try {
+              if (text === null) await rm(abs, { force: true });
+              else await writeFile(abs, text, "utf8");
+              wrote = true;
+            } catch {
+              stuck.push(f);
             }
-            if (event.type === "tool" || event.type === "file-changed") stamps.firstToolMs ??= since();
-            // The first write: the agent asked for a write tool, or (providers that only report it) a file changed.
-            if (event.type === "file-changed" || (event.type === "tool" && WRITE_TOOL.test(event.tool))) stamps.firstWriteMs ??= since();
-            emit({ type: "agent-output", jobId, event });
-          },
-        },
-      );
+          } else if (before) {
+            const r = await revertOutOfScope(root, [f], before, baseline);
+            if (r.reverted.length) wrote = true;
+            stuck.push(...r.kept);
+          } else stuck.push(f);
+        }
+        const stuckNote = stuck.length ? `Could not put back ${stuck.join(", ")}; undo this step to restore ${stuck.length === 1 ? "it" : "them"}.` : "";
+        const message = [undo.kept.length ? refusedMessage(undo) : "", stuckNote].filter(Boolean).join(" ");
+        return { clean: !undo.kept.length && !stuck.length, wrote, message };
+      };
+      const agentRun = opts.agent.run(task, runOptions(guards[0]!, wrote));
       let ran: EditResult;
       try {
         ran = await withAbort(agentRun, signal);
@@ -788,6 +887,90 @@ async function execute(
       }
       if (verdict.split) splits.push(verdict.split);
       if (verdict.alsoChanged) alsoChanged.push(...verdict.alsoChanged);
+      // The check pass (#444): look at the step before it lands. A blocking finding sends the agent back once, with
+      // the findings (and screenshots) attached, in the same step: one commit, one Undo. Never a loop.
+      if (checkPass && checkPass.retry !== false && baseline) {
+        // Only what the step will hold: not files outside the designer scope (put back below), nor someone else's save.
+        const notOurs = new Set([...splits.flatMap((x) => x.outside), ...outOfScope(scope, await changedSoFar())]);
+        const firstFiles = (await changedSoFar()).filter((f) => !notOurs.has(f));
+        const looked = await lookAt(1, firstFiles, baseline);
+        throwIfCancelled(signal);
+        if (looked && !looked.passed) {
+          // The retry is shown its element as the first write left it: a fresh context, and a landing guard from it.
+          let guard: LandingGuard | undefined;
+          let retryContext: EditContext | undefined;
+          try {
+            const build = opts.buildContext ?? projectContext;
+            retryContext = await withAbort(Promise.resolve(build({ root, target, selection: resolveSelection(root, opts.selection), prompt })), signal);
+            if (opts.marks?.length) retryContext.marks = opts.marks;
+            guard = new LandingGuard(root, [retryContext]);
+          } catch (err) {
+            throwIfCancelled(signal);
+            // The element moved or can't be read: the first result lands, marked.
+            checkNotes.push(
+              `The check could not send it back (${err instanceof LandingStartError ? "the element moved" : errMessage(err)}); the first result lands.`,
+            );
+          }
+          if (guard && retryContext) {
+            guards.push(guard);
+            firstCheck = looked;
+            emit({ type: "agent-output", jobId, event: { type: "status", message: `Check: ${checkLine(looked)}. Sending it back once with the findings.` } });
+            // The retry starts from the agent's first write: Inspa's own for this edit, so the landing check never takes
+            // it for someone else's save (which would split the step in two).
+            const firstTexts = new Map<string, string | null>();
+            for (const f of firstFiles) {
+              const text = await readFile(resolve(root, f), "utf8").catch(() => null);
+              ownWrites.set(f, text);
+              firstTexts.set(f, text);
+            }
+            const rewrote = new Set<string>();
+            const retryTask: EditTask = {
+              ...task,
+              prompt: `${agentPrompt}\n\n${retryNote(looked)}`,
+              context: retryContext,
+              check: { attempt: 2, findings: looked.findings.filter((f) => f.blocking), ...(looked.shots ? { shots: looked.shots } : {}) },
+            };
+            const retryRun = opts.agent.run(retryTask, runOptions(guard, rewrote));
+            try {
+              const again = await withAbort(retryRun, signal);
+              for (const f of again.changedFiles ?? []) rewrote.add(f);
+              const v = await guard.verify(rewrote, baseOf, again.announced === true);
+              if (v.refusal) {
+                checkNotes.push(`The retry after the check was put back: ${refusedMessage(await guard.restore())}`);
+              } else {
+                if (v.split) splits.push(v.split);
+                if (v.alsoChanged) alsoChanged.push(...v.alsoChanged);
+                for (const f of rewrote) wrote.add(f);
+                const usage = sumUsage([ran.usage, again.usage]);
+                agentResult = {
+                  summary: [ran.summary, again.summary].filter((t) => t.trim()).join("\n\nAfter the check: "),
+                  ...(again.headline || ran.headline ? { headline: again.headline ?? ran.headline } : {}),
+                  ...(usage ? { usage } : {}),
+                  ...(ran.mode ? { mode: ran.mode } : {}),
+                  ...(ran.widened || again.widened ? { widened: true } : {}),
+                  ...(ran.warm || again.warm ? { warm: true } : {}),
+                };
+              }
+            } catch (err) {
+              const c = getCancelReason();
+              if (c || err instanceof EditFailure) {
+                guard.stop();
+                await Promise.race([retryRun.catch(() => {}), sleep(grace)]);
+                throw err instanceof EditFailure ? err : new EditFailure(c!.reason, c!.message);
+              }
+              // The second result lands either way: here that is the first one, marked. What the retry wrote before
+              // it failed is put back first, so the step never holds half a retry while it says the first result landed.
+              const why = errMessage(err);
+              const back = await putBackRetry(guard, rewrote, firstTexts);
+              checkNotes.push(
+                back.clean
+                  ? `The retry after the check failed (${why}); ${back.wrote ? "what it wrote was put back and " : ""}the first result lands.`
+                  : `The retry after the check failed (${why}), and not all of what it wrote could be put back: ${back.message}`,
+              );
+            }
+          }
+        }
+      }
     }
     const model = agentResult.usage?.model ?? opts.agent.model;
     const timing: EditTiming = {
@@ -817,7 +1000,9 @@ async function execute(
         throw agentFailure(`The ${opts.agent.name} agent could not change any of the ${outcomes.length} files. ${why}`, failed[0]!.error);
       }
       const said = groupsSummary(outcomes);
-      agentResult.summary = stuck.length ? `${said.summary}\nCould not put back ${stuck.join(", ")}; undo this step to restore ${stuck.length === 1 ? "it" : "them"}.` : said.summary;
+      agentResult.summary = stuck.length
+        ? `${said.summary}\nCould not put back ${stuck.join(", ")}; undo this step to restore ${stuck.length === 1 ? "it" : "them"}.`
+        : said.summary;
       if (said.headline) agentResult.headline = said.headline;
       timing.groups = timingGroups(outcomes);
     }
@@ -850,20 +1035,15 @@ async function execute(
       }
     }
     let findings: Finding[] | undefined;
+    let check: StepCheck | undefined;
     if (baseline) {
-      try {
-        const checked = files.filter((f) => CHECKED_EXTENSIONS.some((ext) => f.endsWith(ext)) || f.endsWith(".jsx"));
-        const { before: was, after: now } = await fileContents(root, checked, baseline);
-        findings = checkDiff({ before: was, after: now, ...(context.tokens ? { tokens: context.tokens } : {}) });
-        try {
-          const components = componentsWithSource(root, loadConfig(root));
-          findings = sortFindings([...findings, ...checkRebuilt({ before: was, after: now, components })]);
-        } catch {
-          // no components / unreadable config: the off-system findings still stand
-        }
-        findings = applyRules(applyHouseRules(findings, houseRules), { contents: now, rules: checkRulesFor(root) }).findings; // house rules (#1380), then inline `inspa-ignore-*` exceptions (#1376) and the team rules (#1496)
-      } catch {
-        findings = undefined; // the guardrail is advice; never fail the edit over it
+      const found = await designFindings(root, files, baseline, context.tokens, houseRules);
+      findings = found?.findings; // undefined: the guardrail is advice; never fail the edit over it
+      // The check pass (#444): what the step lands with, from the same findings the step shows.
+      if (checkPass && found) {
+        const last = await checkStep({ ...lookInput(firstCheck ? 2 : 1, files, found), options: checkPass });
+        check = stepCheck(firstCheck ?? last, firstCheck ? last : undefined);
+        if (check.retried || check.marked) checkNotes.unshift(`Check: ${checkLine(check.result)}${check.marked ? ". Landed marked: needs a look." : "."}`);
       }
       // Next App Router: a Server Component given a hook/handler/browser global (#1174).
       if (findings) findings.push(...(await checkNextClientBoundary({ root, files }).catch(() => [])));
@@ -882,7 +1062,7 @@ async function execute(
     const also = [...new Set(alsoChanged)].filter((f) => files.includes(f)).sort();
     // What each call landed, once nothing more is put back (the designer scope above included).
     const groupsDone: EditGroupResult[] | undefined = outcomes ? groupResults(outcomes, files) : undefined;
-    const said = [agentResult.summary, ...(scopeRevert ? [scopeRevertNote(scopeRevert)] : []), ...(also.length ? [alsoChangedNote(also)] : [])];
+    const said = [agentResult.summary, ...checkNotes, ...(scopeRevert ? [scopeRevertNote(scopeRevert)] : []), ...(also.length ? [alsoChangedNote(also)] : [])];
     // Ask first (#142): a step over the designer's limits is held off the session until it is approved. With Visual
     // only on (#239), so is a step that changes behaviour.
     let needsApproval: NeedsApproval | undefined;
@@ -896,7 +1076,10 @@ async function execute(
       if (verdict.needsApproval) {
         const note = askFirstNote(verdict, change, controls.approval);
         const summary = [...said, note].join("\n\n");
-        const extra = { ...(change.locked?.length ? { locked: [...change.locked] } : {}), ...(change.dependencies?.length ? { dependencies: [...change.dependencies] } : {}) };
+        const extra = {
+          ...(change.locked?.length ? { locked: [...change.locked] } : {}),
+          ...(change.dependencies?.length ? { dependencies: [...change.dependencies] } : {}),
+        };
         const info: HeldRunInfo = {
           id: jobId,
           at: new Date().toISOString(),
@@ -924,7 +1107,9 @@ async function execute(
           needsApproval = { id: jobId, ref, reasons: verdict.reasons, maxFiles: controls.approval.maxFiles, ...extra };
           said.push(note);
         } catch (err) {
-          said.push(`This change needed your approval (${verdict.reasons.join(", ")}) but Inspa could not hold it: ${errMessage(err)}. It has landed; review it in History.`);
+          said.push(
+            `This change needed your approval (${verdict.reasons.join(", ")}) but Inspa could not hold it: ${errMessage(err)}. It has landed; review it in History.`,
+          );
         }
       }
     }
@@ -936,6 +1121,7 @@ async function execute(
       ...(findings ? { findings } : {}),
       ...(behaviourChange ? { behaviourChange } : {}),
       ...(needsApproval ? { needsApproval } : {}),
+      ...(check ? { check } : {}),
       summary: said.join("\n\n"),
       ...(also.length ? { alsoChanged: also } : {}),
       ...(scopeRevert ? { outOfScope: scopeRevert } : {}),
@@ -957,21 +1143,50 @@ async function execute(
   }
 }
 
+/** The off-system findings on a step and what they were read from (`designFindings`). */
+interface StepFindings {
+  findings: Finding[];
+  before: Record<string, string>;
+  after: Record<string, string>;
+  components: RebuiltComponent[];
+}
+
+/**
+ * The off-system findings on the step's files, as the step shows them and the check pass looks at them: the
+ * off-system guardrail, a raw element where a component exists, then the house rules (#1380), inline `inspa-ignore-*`
+ * exceptions (#1376) and the team rules (#1496). Undefined when the files could not be read.
+ */
+async function designFindings(
+  root: string,
+  files: string[],
+  baseline: DiffBaseline,
+  tokens: EditContext["tokens"],
+  houseRules: ReturnType<typeof readHouseRules>,
+): Promise<StepFindings | undefined> {
+  try {
+    const checked = files.filter((f) => CHECKED_EXTENSIONS.some((ext) => f.endsWith(ext)) || f.endsWith(".jsx"));
+    const { before: was, after: now } = await fileContents(root, checked, baseline);
+    let findings = checkDiff({ before: was, after: now, ...(tokens ? { tokens } : {}) });
+    let components: RebuiltComponent[] = [];
+    try {
+      components = componentsWithSource(root, loadConfig(root));
+      findings = sortFindings([...findings, ...checkRebuilt({ before: was, after: now, components })]);
+    } catch {
+      // no components / unreadable config: the off-system findings still stand
+    }
+    findings = applyRules(applyHouseRules(findings, houseRules), { contents: now, rules: checkRulesFor(root) }).findings;
+    return { findings, before: was, after: now, components };
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Visual only (#239): the edit's files as they were before it and are now, classified. Undefined when the change
  * is visual. A file that is gone was deleted; one that is there but was not read is too large to read.
  */
 async function behaviourOf(root: string, files: string[], baseline: DiffBaseline): Promise<BehaviourChange | undefined> {
-  const { before, after } = await fileContents(root, files, baseline);
-  const changes: FileChange[] = files.map((file) =>
-    file in after
-      ? { file, before: before[file] ?? null, after: after[file]! }
-      : existsSync(resolve(root, file))
-        ? { file, before: null, after: null, unread: true }
-        : { file, before: "", after: null },
-  );
-  const verdict = classifyChanges(changes);
-  return verdict.kind === "behaviour" ? { reasons: verdict.reasons } : undefined;
+  return behaviourChangeOf(root, files, await fileContents(root, files, baseline));
 }
 
 /**
@@ -983,7 +1198,10 @@ export async function stepChangeSet(root: string, files: string[], baseline: Dif
   const lockFiles = [...new Set(locks.map((l) => l.replace(/:\d+$/, "")))].filter((f) => files.includes(f));
   const want = [...new Set([...pkgs, ...lockFiles])];
   if (!want.length) return { files };
-  const head = await headBaseline(root, want.filter((f) => !baseline?.has(f)));
+  const head = await headBaseline(
+    root,
+    want.filter((f) => !baseline?.has(f)),
+  );
   const wasOf = (f: string) => (baseline?.has(f) ? baseline.get(f) : head.get(f)) ?? null;
   const nowOf = (f: string) => readFile(resolve(root, f)).catch(() => null);
   const dependencies: string[] = [];
@@ -1017,7 +1235,8 @@ export async function stepChangeSet(root: string, files: string[], baseline: Dif
 export function scopeRevertNote(r: ScopeRevert): string {
   const list = (fs: string[]) => fs.join(", ");
   const parts: string[] = [];
-  if (r.reverted.length) parts.push(`Reverted ${r.reverted.length} change${r.reverted.length === 1 ? "" : "s"} outside the designer scope: ${list(r.reverted)}.`);
+  if (r.reverted.length)
+    parts.push(`Reverted ${r.reverted.length} change${r.reverted.length === 1 ? "" : "s"} outside the designer scope: ${list(r.reverted)}.`);
   if (r.kept.length) parts.push(`Could not revert ${list(r.kept)} (outside the designer scope); undo this step or ask an engineer.`);
   return parts.join(" ");
 }

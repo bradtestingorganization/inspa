@@ -6,9 +6,12 @@
  * when the runtime source mapping can read it, where it was thrown in the project's own files. The editor words it.
  *
  * - **Once per error per load.** The same error from the same place (its name and message, and its first frame's
- *   script, line and column) posts once; a page load starts over. At most {@link MAX_FRAME_ERRORS} per load.
+ *   script, line and column) posts once; a page load starts over, and so does a hot update (`inspa:hot-update`, which
+ *   the Vite plugin's client fires): the updated code may throw the same error again, and the daemon may have
+ *   cleared the crash. At most {@link MAX_FRAME_ERRORS} per load or update.
  * - **Only to the editor.** An error message can carry page text, so it goes to the origin that said `inspa:hello`
- *   only. Errors from before the hello wait (at most {@link MAX_FRAME_ERRORS}) and go when it comes.
+ *   only. Errors from before the hello wait (at most {@link MAX_FRAME_ERRORS}) and go when it comes, for at most
+ *   {@link WAIT_FOR_HELLO_MAX_MS}; a page that is not in a frame keeps none and never waits.
  * - **Not noise.** `ResizeObserver loop …` (a browser warning sent as an error), a cross-origin `Script error.` with no
  *   error object (nothing to say), and errors thrown by the overlay's own script are left out.
  * - **Where, never a guess.** `source` comes from the first frame of the stack in a script of the page's own origin
@@ -16,14 +19,20 @@
  *   (`window.__INSPA__.root`; without it the dev server's path, which serves the root at `/`). A frame with no map, a
  *   dependency, or a lookup slower than {@link SOURCE_LOOKUP_MS} gives no `source`: the error still posts.
  *
- * Errors an error boundary catches never reach the window: React reports them on `console.error` only, and the page
- * still shows (the boundary's fallback). They are not posted here.
+ * Errors an error boundary catches never reach the window: React 19 reports them on `console.error` only, and the
+ * page shows the boundary's fallback instead of the screen. The overlay hears them there ({@link BOUNDARY_LOG}): a
+ * `console.error` call that carries React's "recreate this component tree … using the error boundary you provided"
+ * line and the thrown error posts it with `via: "boundary"`, once, like any other. The call itself still reaches the
+ * console unchanged. React 18 in development also fires the error on the window before its boundary catches it, so
+ * there it posts from the window and its console line (which carries no error object) adds nothing. A production
+ * build logs only the error, which reads like any app log: it is not posted.
  */
 import type { FrameSource } from "@inspa/protocol";
 import type { OverlayContext } from "../context.js";
 import type { OverlayFeature } from "../features.js";
 import { type FrameErrorMessage, PROTOCOL_VERSION } from "../protocol.js";
 import { relativeToRoot } from "../runtime-source/paths.js";
+import { HOT_UPDATE_EVENT } from "../style-sync.js";
 import { loadMapFor } from "../runtime-source/react19/maps.js";
 import { originalPosition } from "../runtime-source/react19/sourcemap.js";
 
@@ -38,6 +47,17 @@ const STACK_MAX = 16_000;
 export const OVERLAY_SCRIPT = /\/@inspa\/overlay\/|\/packages\/overlay\/(?:src|dist)\/|\/__inspa\/overlay/;
 /** How often waiting errors look for the editor's hello. */
 const WAIT_FOR_HELLO_MS = 250;
+/** How long waiting errors wait for the hello in all before they are dropped (a frame of some other page). */
+export const WAIT_FOR_HELLO_MAX_MS = 30_000;
+
+/** React's line for an error a boundary caught (react-dom 19's and 18's `defaultOnCaughtError` / `logCapturedError`). */
+export const BOUNDARY_LOG = /React will try to recreate this component tree from scratch using the error boundary you provided/;
+
+/** The thrown value of a `console.error` call React made for an error a boundary caught, or undefined. */
+export function boundaryErrorOf(args: readonly unknown[]): unknown {
+  if (!args.some((a) => typeof a === "string" && BOUNDARY_LOG.test(a))) return undefined;
+  return args.find((a) => a instanceof Error || (typeof a === "object" && a !== null && "message" in a && "stack" in a));
+}
 
 /** A position in a script the browser ran (1-based), as a stack frame prints it. */
 export interface ScriptFrame {
@@ -171,11 +191,27 @@ export function installFrameErrorWith(ctx: OverlayContext, options: FrameErrorOp
   let timer: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
 
+  // A page that is not in a frame (opened in a browser tab, or the canvas shots' headless page) has no editor to hear
+  // it: its errors are not kept, and nothing waits for a hello that never comes.
+  const framed = (() => {
+    try {
+      return win.parent !== win;
+    } catch {
+      return true;
+    }
+  })();
+  let waitedMs = 0;
   const flush = () => {
     timer = null;
     if (disposed) return;
     const to = ctx.parentOrigin;
     if (!to) {
+      waitedMs += WAIT_FOR_HELLO_MS;
+      // No hello in time: the frame is not the editor's. Drop what waited and stop looking.
+      if (waitedMs >= WAIT_FOR_HELLO_MAX_MS) {
+        waiting.length = 0;
+        return;
+      }
       timer = setTimeout(flush, WAIT_FOR_HELLO_MS);
       return;
     }
@@ -188,11 +224,12 @@ export function installFrameErrorWith(ctx: OverlayContext, options: FrameErrorOp
       ctx.post(msg, to);
       return;
     }
+    if (!framed || waitedMs >= WAIT_FOR_HELLO_MAX_MS) return;
     if (waiting.length < MAX_FRAME_ERRORS) waiting.push(msg);
     if (timer === null) timer = setTimeout(flush, WAIT_FOR_HELLO_MS);
   };
 
-  const report = (thrown: unknown, fallback: string, via: "error" | "rejection", where?: ScriptFrame | null) => {
+  const report = (thrown: unknown, fallback: string, via: "error" | "rejection" | "boundary", where?: ScriptFrame | null) => {
     const { message, stack, name } = describeThrown(thrown, fallback);
     if (!message || /^ResizeObserver loop/.test(fallback) || /ResizeObserver loop/.test(message)) return;
     const frame = (stack && appFrame(stack, origin)) || where || null;
@@ -235,16 +272,53 @@ export function installFrameErrorWith(ctx: OverlayContext, options: FrameErrorOp
   const onRejection = (e: Event) => {
     report((e as PromiseRejectionEvent).reason, "Unhandled promise rejection", "rejection");
   };
+  const unhookConsole = hookBoundaryLog(win, (thrown) => report(thrown, "Error", "boundary"));
+  // A hot update runs changed code: an error it throws again is news (the editor may have cleared the crash).
+  const onHotUpdate = () => {
+    seen.clear();
+  };
   win.addEventListener("error", onError);
   win.addEventListener("unhandledrejection", onRejection);
+  win.addEventListener(HOT_UPDATE_EVENT, onHotUpdate);
 
   return {
     dispose() {
       disposed = true;
+      unhookConsole();
       if (timer !== null) clearTimeout(timer);
       win.removeEventListener("error", onError);
       win.removeEventListener("unhandledrejection", onRejection);
+      win.removeEventListener(HOT_UPDATE_EVENT, onHotUpdate);
     },
+  };
+}
+
+/**
+ * Wraps `win.console.error` so `onCaught` hears the errors React's boundaries caught. The original runs first, with the
+ * same `this` and arguments, and nothing the overlay does can throw out of it. The returned function puts the original
+ * back, unless something else replaced `console.error` since (then the wrapper stays, and only stops listening).
+ */
+function hookBoundaryLog(win: Window, onCaught: (thrown: unknown) => void): () => void {
+  const con = (win as unknown as { console?: Console }).console;
+  const original = con?.error;
+  if (!con || typeof original !== "function") return () => {};
+  let listening = true;
+  const wrapped = function (this: unknown, ...args: unknown[]) {
+    const result = original.apply(this, args);
+    if (listening) {
+      try {
+        const thrown = boundaryErrorOf(args);
+        if (thrown !== undefined) onCaught(thrown);
+      } catch {
+        // The overlay never breaks the page's logging.
+      }
+    }
+    return result;
+  };
+  con.error = wrapped;
+  return () => {
+    listening = false;
+    if (con.error === wrapped) con.error = original;
   };
 }
 

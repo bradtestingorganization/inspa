@@ -43,5 +43,38 @@ export {
   type DocStore,
   type Frame,
 } from "./doc.js";
+export { createDetailStore, type DetailClock, type DetailStore } from "./detail.js";
+export {
+  BLOCK_BELOW,
+  CROSSFADE_MS,
+  KEEP_ALIVE_MS,
+  LIVE_FROM,
+  MAX_LIVE,
+  MAX_WARM,
+  planDetail,
+  SKELETON_MS,
+  zoomTier,
+  type Detail,
+  type LodFrame,
+  type LodInput,
+  type LodPlan,
+} from "./lod.js";
+export { createFakeSnapshotSource, fakeTile, NO_SNAPSHOTS, type FakeSnapshotSource, type SnapshotSource } from "./snapshots.js";
 export { createViewStore, type Popover, type ViewData, type ViewState, type ViewStore } from "./view.js";
 export { affectedScreens, parseSrcLocation, planTargets, rendersTarget, usedOn, type BlastTarget, type UsedOn } from "./usedOn.js";
+export {
+  CHROME_FAILED,
+  checkInChrome,
+  chromeTarget,
+  chromeTargets,
+  DEFAULT_FAILED,
+  openExternal,
+  openFailureText,
+  openInDefaultBrowser,
+  POPUP_BLOCKED,
+  THEME_QUERY,
+  type ChromeFrame,
+  type ChromeTarget,
+  type OpenExternalOptions,
+  type OpenResult,
+} from "./frames/checkInChrome.js";

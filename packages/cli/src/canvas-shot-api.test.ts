@@ -164,6 +164,27 @@ describe("the shot cache on disk and in the browser (load perf)", () => {
     expect(shots).toBe(2);
   });
 
+  it("says when a route's newest shot was taken, for a frame on a snapshot (FR-8): now for a new one, the file's time for a kept one", async () => {
+    const root = project();
+    let s = await startIn(root, async () => PNG);
+    expect(s.shotTakenAt("/a")).toBeUndefined();
+    const before = Date.now();
+    expect((await get(s, "route=/a&w=200&h=200&v=0")).status).toBe(200);
+    const taken = s.shotTakenAt("/a?tab=1");
+    expect(taken).toBeDefined();
+    expect(Date.parse(taken!)).toBeGreaterThanOrEqual(before - 1000);
+    expect(s.shotTakenAt("/b")).toBeUndefined();
+    const dir = path.join(root, SHOT_CACHE_DIR);
+    const kept = () => (existsSync(dir) ? readdirSync(dir).filter((n) => n.endsWith(".png")) : []);
+    for (let i = 0; i < 50 && !kept().length; i++) await new Promise((r) => setTimeout(r, 20));
+    const old = new Date("2026-11-28T10:00:00.000Z");
+    utimesSync(path.join(dir, kept()[0]!), old, old);
+    await s.close();
+    s = await startIn(root, async () => PNG);
+    expect((await get(s, "route=/a&w=200&h=200&v=0&cache=only")).status).toBe(200);
+    expect(s.shotTakenAt("/a")).toBe(old.toISOString());
+  });
+
   it("answers If-None-Match with a 304 when the shot is the same", async () => {
     const s = await startIn(project(), async () => PNG);
     const first = await get(s, "route=/a&w=200&h=200&v=0");
@@ -223,6 +244,10 @@ describe("prune", () => {
       utimesSync(f, new Date(), new Date(Date.now() + i * 1000));
     }
     await prune(dir, 2);
-    expect(readdirSync(dir).filter((n) => n.endsWith(".png")).sort()).toEqual(["3.png", "4.png"]);
+    expect(
+      readdirSync(dir)
+        .filter((n) => n.endsWith(".png"))
+        .sort(),
+    ).toEqual(["3.png", "4.png"]);
   });
 });

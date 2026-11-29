@@ -64,6 +64,23 @@ describe("top islands (E07)", () => {
     expect(screen.getByTestId("project-island").hasAttribute("data-hidden")).toBe(false);
   });
 
+  it("⌘\\ hides the navigator and the open minimap too (E03 SH-5), and they take no input while hidden", () => {
+    mount();
+    key("KeyM", { key: "m" });
+    const hidden = (id: string) => {
+      const el = screen.getByTestId(id);
+      return el.hasAttribute("data-hidden") && el.hasAttribute("inert");
+    };
+    expect(hidden("editor-navigator")).toBe(false);
+    expect(hidden("editor-minimap")).toBe(false);
+    key("Backslash", { ctrlKey: true });
+    expect(hidden("editor-navigator")).toBe(true);
+    expect(hidden("editor-minimap")).toBe(true);
+    key("Backslash", { ctrlKey: true });
+    expect(hidden("editor-navigator")).toBe(false);
+    expect(hidden("editor-minimap")).toBe(false);
+  });
+
   it("⇧H toggles History, but not while a text field has focus", () => {
     const { view } = mount();
     key("KeyH", { shiftKey: true });

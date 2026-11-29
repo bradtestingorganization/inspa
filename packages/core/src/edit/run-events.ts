@@ -9,6 +9,7 @@
  */
 
 import { ENDED_RUN_STATES, type EditStreamItem, MAX_RUN_LINE, MAX_RUN_PLAN_STEPS, MAX_RUN_TARGETS, type RunCard, type RunEvent } from "@inspa/protocol";
+import { sumOnSystem } from "./check-pass.js";
 
 /**
  * The run card has ended: landed, failed or stopped. Not the scheduler's `isRunEnded` (agent/scheduler.ts), which also
@@ -38,6 +39,17 @@ function applyToCard(card: RunCard, e: Exclude<RunEvent, { type: "run.created" }
         activity: undefined,
         updatedAt: e.at,
       });
+    case "run.check": {
+      if (ended) return card;
+      const blocking = e.check.findings.filter((f) => f.blocking).length;
+      return defined({
+        ...card,
+        check: defined({ attempt: e.check.attempt, passed: e.check.passed, blocking, retrying: e.retrying, marked: e.marked }),
+        // A look that sends the agent back is replaced by the retry's: only the look a step lands with counts.
+        score: e.retrying ? card.score : sumOnSystem([card.score, e.check.score]),
+        updatedAt: e.at,
+      });
+    }
     case "run.progress":
       if (ended) return card;
       return defined({
@@ -136,8 +148,9 @@ export interface EditRunOptions {
  *   Its prose (`text`) is left to the inspector's terminal.
  * - `group` (a multi-file multi-selection, one call per file at the same time) → `run.progress` with the parts done
  *   and failed. Parts are not steps: today's stream says nothing of plan steps, so `step` stays where it started.
- * - `done` → `run.cost` when the agent reported usage, then `run.state`: `landed`, or `waiting` with `needsApproval`
- *   when ask first held it.
+ * - `done` → `run.check` for each look of the check pass when it ran (the failed first one `retrying`, the one it
+ *   lands with `marked` when it still fails), `run.cost` when the agent reported usage, then `run.state`: `landed`, or
+ *   `waiting` with `needsApproval` when ask first held it.
  * - `error` → `run.state` `stopped` (cancelled) or `failed`, with its message.
  */
 export function editRunEvents(options: EditRunOptions = {}): (item: EditStreamItem, at: string) => RunEvent[] {
@@ -185,6 +198,10 @@ export function editRunEvents(options: EditRunOptions = {}): (item: EditStreamIt
       }
       case "done": {
         const out: RunEvent[] = [];
+        if (item.check) {
+          if (item.check.first) out.push({ type: "run.check", ...base(item.jobId, at), check: item.check.first, retrying: true });
+          out.push({ type: "run.check", ...base(item.jobId, at), check: item.check.result, ...(item.check.marked ? { marked: true as const } : {}) });
+        }
         if (item.usage) out.push({ type: "run.cost", ...base(item.jobId, at), usage: item.usage });
         out.push(
           defined({
