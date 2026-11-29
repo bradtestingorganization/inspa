@@ -111,7 +111,8 @@ async function context(req: IncomingMessage, res: ServerResponse, url: URL, meth
     if (url.searchParams.has("folder")) attachContextToFolder();
     if (method === "GET") {
       const q = listContextCommand.request.safeParse({ draft: draftParam });
-      if (!q.success || (q.data.draft !== undefined && !isDraftName(q.data.draft))) return refuse(res, 400, "invalid-request", "That draft name can't be used.");
+      if (!q.success || (q.data.draft !== undefined && !isDraftName(q.data.draft)))
+        return refuse(res, 400, "invalid-request", "That draft name can't be used.");
       const entries = listContextIn(contextDir(opts.root, q.data.draft));
       sendJson(res, 200, { entries, count: entries.length });
       return true;

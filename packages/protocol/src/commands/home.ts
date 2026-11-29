@@ -95,8 +95,7 @@ export const addContextCommand = defineCommand({
   group: "project",
   method: "POST",
   path: "/api/context",
-  summary:
-    "Add context to the project (or a draft): a link, a pasted transcript or doc, or an uploaded file (base64). Credential-shaped text is refused.",
+  summary: "Add context to the project (or a draft): a link, a pasted transcript or doc, or an uploaded file (base64). Credential-shaped text is refused.",
   request: z
     .object({
       draft: DraftNameSchema.optional(),

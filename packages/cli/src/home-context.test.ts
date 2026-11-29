@@ -125,9 +125,7 @@ describe("Project context", () => {
 
   it("refuses text with a credential-shaped string, and writes nothing", () => {
     expect(() => addContext(dir, { kind: "doc", name: "Setup", content: `use key ${fakeKey()} for staging` })).toThrow(/password, key or token/);
-    expect(() =>
-      addContext(dir, { kind: "file", name: "env.txt", content: new TextEncoder().encode(`KEY=${fakeKey()}\n`) }),
-    ).toThrow(/password, key or token/);
+    expect(() => addContext(dir, { kind: "file", name: "env.txt", content: new TextEncoder().encode(`KEY=${fakeKey()}\n`) })).toThrow(/password, key or token/);
     const withLogin = new URL("https://example.test/");
     withLogin.username = "u";
     withLogin.password = "p".repeat(3);
