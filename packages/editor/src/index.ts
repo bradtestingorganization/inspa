@@ -78,3 +78,4 @@ export {
   type OpenExternalOptions,
   type OpenResult,
 } from "./frames/checkInChrome.js";
+export { matchingComponent, matchingCount, matchingText, plainName, type MatchingCount } from "./layers/matchingCount.js";
