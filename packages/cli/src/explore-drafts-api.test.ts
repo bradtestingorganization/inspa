@@ -400,7 +400,8 @@ describe("explore-draft routes (FR-19)", () => {
 
 describe("takeRootSrc", () => {
   it("points the agent at the first element the take's page returns", () => {
-    const code = 'import { Card } from "./kit/Card";\n\nexport default function Plans() {\n  return (\n    <main className="x">\n      <Card />\n    </main>\n  );\n}\n';
+    const code =
+      'import { Card } from "./kit/Card";\n\nexport default function Plans() {\n  return (\n    <main className="x">\n      <Card />\n    </main>\n  );\n}\n';
     expect(takeRootSrc("inspa/drafts/plans/A.tsx", code)).toBe("inspa/drafts/plans/A.tsx:5:5");
     expect(takeRootSrc("A.tsx", "export const x = 1;\n")).toBeUndefined();
   });

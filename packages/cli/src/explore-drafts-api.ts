@@ -280,7 +280,13 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
     const method = req.method ?? "GET";
     if (
       extra.length ||
-      (action !== undefined && action !== "restore" && action !== "make-real" && action !== "pick" && action !== "render" && action !== "files" && action !== "prompt")
+      (action !== undefined &&
+        action !== "restore" &&
+        action !== "make-real" &&
+        action !== "pick" &&
+        action !== "render" &&
+        action !== "files" &&
+        action !== "prompt")
     )
       return sendJson(res, 404, { ok: false, error: "There is no such explore draft action", reason: "not-found" });
 

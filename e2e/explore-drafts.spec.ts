@@ -292,7 +292,10 @@ test.describe("acceptance 4: a repo with no component library", () => {
     for (const d of ["components", "layout", "billing", "App.test.tsx", "states.test.tsx", "loader.test.tsx", "App.css"])
       rmSync(join(bare, "src", d), { recursive: true, force: true });
     writeFileSync(join(bare, "src", "App.tsx"), "export default function App() {\n  return (\n    <main>\n      <h1>Ledgerly</h1>\n    </main>\n  );\n}\n");
-    writeFileSync(join(bare, "src", "main.tsx"), readFileSync(join(bare, "src", "main.tsx"), "utf8").replace('import { App } from "./App.js";', 'import App from "./App.js";'));
+    writeFileSync(
+      join(bare, "src", "main.tsx"),
+      readFileSync(join(bare, "src", "main.tsx"), "utf8").replace('import { App } from "./App.js";', 'import App from "./App.js";'),
+    );
     bareGit("add", "-A");
     bareGit("commit", "-q", "-m", "no component library", "--no-gpg-sign");
     seedWorkspace(bare, { schemaVersion: 2, screens: [{ id: "s1", route: "/invoices", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 }] });
