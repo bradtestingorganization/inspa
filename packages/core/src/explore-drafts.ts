@@ -634,7 +634,14 @@ export async function pickExploreDraft(root: string, sessionId: string, input: E
     return true;
   });
   const by = input.by?.trim() ? oneLineText(input.by) : winner.intent.by;
-  let record: IntentRecord = { draft: input.name, references: [...winner.intent.references], asked: askedOf(winner), takes: [], offSystem: [], ...(by ? { by } : {}) };
+  let record: IntentRecord = {
+    draft: input.name,
+    references: [...winner.intent.references],
+    asked: askedOf(winner),
+    takes: [],
+    offSystem: [],
+    ...(by ? { by } : {}),
+  };
   const summary = (r: ExploreDraftRecord) => takeSummary(`${r.id}: ${askedOf(r)}`);
   const takes = [{ letter: won, summary: summary(winner) } as { letter: string; summary: string; note?: string }];
   for (const r of rejected) {

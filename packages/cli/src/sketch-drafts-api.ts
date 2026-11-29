@@ -140,7 +140,11 @@ export function createSketchDraftsApi(opts: EditApiOptions) {
       out.push(
         await createExploreDraft(opts.root, s.id, {
           name: many ? `${name}-${t.letter.toLowerCase()}` : name,
-          intent: { asked: many ? `${asked} (take ${t.letter})` : asked, ...(draft.intent.by ? { by: draft.intent.by } : {}), references: draft.intent.references },
+          intent: {
+            asked: many ? `${asked} (take ${t.letter})` : asked,
+            ...(draft.intent.by ? { by: draft.intent.by } : {}),
+            references: draft.intent.references,
+          },
           fidelity: "lo-fi",
           files: own,
         }),
