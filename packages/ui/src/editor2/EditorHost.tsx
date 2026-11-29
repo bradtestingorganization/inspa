@@ -37,6 +37,7 @@ import {
   type Step,
 } from "@inspa/editor";
 import { useEffect, useMemo, useState } from "react";
+import { tailwindChanges } from "./designWrites.js";
 import "../tokens.css";
 import "../kit.css";
 import { createApi, resolveAppUrl, type InspaApi, type SessionInfo, type WorkspacesInfo } from "../api.js";
@@ -259,7 +260,7 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
               const tailwind = /tailwind/i.test(store.getState().facts.styling ?? "");
               if (tailwind && api.tailwindEdit) {
                 await api.tailwindEdit({
-                  items: [{ src: req.src, changes: req.changes.map(({ from: _f, ...c }) => c) }],
+                  items: [{ src: req.src, changes: tailwindChanges(req) }],
                   ...(req.route ? { route: req.route } : {}),
                 });
               } else if (api.styleEdit) {
