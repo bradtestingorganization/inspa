@@ -301,8 +301,9 @@ class PrMergeOverlap(unittest.TestCase):
         state = {"head": "abc123"}
         calls, merged, notes = [], [], []
         runs_by_sha = {"abc123": all_green_runs(),
-                       "def456": all_green_runs() if after_update == "green"
-                       else with_run(all_green_runs(), "check", "completed", "failure")}
+                       "def456": {"green": all_green_runs(),
+                                  "red": with_run(all_green_runs(), "check", "completed", "failure"),
+                                  "pending": with_run(all_green_runs(), "check", "in_progress")}[after_update]}
 
         def gh(method, path, body=None, ok404=False):
             calls.append((method, path))
@@ -373,6 +374,12 @@ class PrMergeOverlap(unittest.TestCase):
         self.assertIn("Updated onto main, check re-run", notes[0][1])
         self.assertIn("`def456`", notes[0][1])
         self.assertEqual(notes[1], (128, "PR #40 merged."))
+
+    def test_still_pending_after_update_neither_merges_nor_sends_back(self):
+        out, calls, merged, notes = self.run_merge(PR_340, PR_350, after_update="pending")
+        self.assertEqual(merged, [])
+        self.assertIn("PENDING after update: {'check': 'in_progress'}", out)
+        self.assertEqual(notes, [])
 
     def test_main_moved_elsewhere_merges_as_is_without_another_run(self):
         out, calls, merged, notes = self.run_merge(["packages/kit/src/button.css"], ["packages/next/src/index.ts"], 5)
