@@ -347,27 +347,45 @@
 }
 .ed-badge--draft { background: repeating-linear-gradient(135deg, var(--fill) 0 4px, var(--paper) 4px 8px); box-shadow: inset 0 0 0 1px var(--line-strong); }
 
-/* A flow arrow: from where it starts, its length wide, turned to point at the next frame; 1.5 px on screen. An end at
-   a frame's header moves in along the arrow as the header grows (--ed-t0 / --ed-t1 per unit of --ed-chrome above 1,
-   doc.ts arrowEnds), so the arrowhead stops above the header at any zoom. */
-.ed-flow {
-  --ed-k: max(0, var(--ed-chrome, 1) - 1);
+/* Connectors (E05, FR-12, flow/ConnectorLayer.tsx): one SVG under the frames, its routes in canvas px. Strokes, dashes
+   and the dot are sized in --ed-px, so they stay 1.5 px on screen at any zoom without a render. */
+.ed-conn {
   position: absolute;
-  width: max(0px, calc((var(--ed-len, 0) - (var(--ed-t0, 0) + var(--ed-t1, 0)) * var(--ed-k)) * 1px));
-  transform: rotate(var(--ed-a, 0rad)) translateX(calc(var(--ed-t0, 0) * var(--ed-k) * 1px));
-  height: 0;
-  border-top: calc(1.5 * var(--ed-px, 1px)) solid var(--muted);
-  transform-origin: 0 0;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
   pointer-events: none;
 }
-.ed-flow::after {
-  content: "";
+.ed-conn-c { transition: opacity var(--dur-2, 160ms) var(--ease-out, ease-out); }
+.ed-conn-line {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: calc(1.5 * var(--ed-px, 1px));
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  marker-end: url(#ed-conn-head);
+}
+.ed-conn-head { fill: var(--muted); }
+.ed-conn-c[data-kind="redirect"] .ed-conn-line { stroke-dasharray: calc(6 * var(--ed-px, 1px)) calc(4 * var(--ed-px, 1px)); }
+.ed-conn-c[data-kind="opens"] .ed-conn-line { stroke-width: calc(2 * var(--ed-px, 1px)); stroke-dasharray: calc(2 * var(--ed-px, 1px)) calc(3 * var(--ed-px, 1px)); }
+.ed-conn-dot { r: calc(3 * var(--ed-px, 1px)); fill: var(--paper); stroke: var(--muted); stroke-width: calc(1.5 * var(--ed-px, 1px)); }
+/* The label (FR-13): a 20 px pill at the middle of the longest segment, the same size on screen at any zoom. */
+.ed-conn-label {
   position: absolute;
-  right: calc(-1 * var(--ed-px, 1px));
-  top: calc(-4.5 * var(--ed-px, 1px));
-  border: calc(4 * var(--ed-px, 1px)) solid transparent;
-  border-left: calc(6 * var(--ed-px, 1px)) solid var(--muted);
-  border-right: 0;
+  z-index: 1;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--paper);
+  box-shadow: var(--sh-1, 0 1px 2px rgba(0, 0, 0, 0.08)), inset 0 0 0 1px var(--line);
+  color: var(--ink-2);
+  font-size: var(--fs-label, 11px);
+  line-height: 20px;
+  white-space: nowrap;
+  transform: translate(-50%, -50%) scale(calc(1 / var(--k-zoom, 1)));
+  pointer-events: none;
 }
 
 /* The marquee (SH-1, a drag on the empty canvas): the selection blue, 1 px, over a soft fill; drawn outside React. */

@@ -77,7 +77,7 @@ export interface StrengthContext {
 }
 
 /** The connector's opacity: full for the selected or hovered frame's, 35% for the rest, ⇧C all at full; seen ones at half, and none outside Interact mode. */
-export function strengthOf(c: Connector, ctx: StrengthContext): number {
+export function strengthOf(c: Pick<Connector, "kind" | "from" | "to">, ctx: StrengthContext): number {
   if (c.kind === "seen" && !ctx.interact) return 0;
   const mine = (f: string | null | undefined) => f != null && (c.from === f || c.to === f);
   const base = ctx.showAll || mine(ctx.selectedFrame) || mine(ctx.hoveredFrame) ? 1 : FAINT;
@@ -85,7 +85,7 @@ export function strengthOf(c: Connector, ctx: StrengthContext): number {
 }
 
 /** Whether the label shows: on hover, for the selected frame's connectors, and always with ⇧C; never below 15% zoom. */
-export function labelShown(c: Connector, ctx: StrengthContext & { hoveredConnector?: string | null; zoom: number }): boolean {
+export function labelShown(c: Pick<Connector, "id" | "from" | "to">, ctx: StrengthContext & { hoveredConnector?: string | null; zoom: number }): boolean {
   if (ctx.zoom < STRAIGHT_BELOW_ZOOM) return false;
   if (ctx.showAll) return true;
   if (ctx.hoveredConnector === c.id) return true;
@@ -349,4 +349,55 @@ export function labelAt(pts: readonly Point[]): Point {
 /** Hidden connectors (code links can only be hidden, never deleted): the visible ones, and the set after a hide or a restore. */
 export function visibleConnectors<C extends Pick<Connector, "id">>(all: readonly C[], hidden: ReadonlySet<string>): C[] {
   return all.filter((c) => !hidden.has(c.id));
+}
+
+/** What the canvas draws for one connector: its route, its SVG path and where its label sits. */
+export interface ConnectorLayout {
+  id: string;
+  from: string;
+  to: string;
+  /** The kind when the engine found it; null for an arrow the document only orders (a flow step), drawn plain and unlabelled. */
+  kind: ConnectorKind | null;
+  text: string;
+  points: Point[];
+  d: string;
+  label: Point;
+}
+
+/** An arrow of the canvas document, with the connector fields the engine adds when it found the link (#314). */
+export interface ConnectorInput {
+  from: string;
+  to: string;
+  kind?: ConnectorKind;
+  text?: string;
+  at?: Connector["at"];
+}
+
+/**
+ * Every connector's route, round every frame and bundled with its neighbours (FR-12). Below 15% zoom (`straightLines`)
+ * each is straight, frame to frame, and nothing is bundled. Arrows whose frames are gone are left out.
+ */
+export function layoutConnectors(frames: readonly (Box & { id: string })[], arrows: readonly ConnectorInput[], straightLines = false): ConnectorLayout[] {
+  const byId = new Map(frames.map((f) => [f.id, f]));
+  const kept: { a: ConnectorInput; pts: Point[] }[] = [];
+  for (const a of arrows) {
+    const src = byId.get(a.from);
+    const dst = byId.get(a.to);
+    if (!src || !dst || src === dst) continue;
+    kept.push({ a, pts: straightLines ? straight(src, dst) : route(src, dst, frames, { at: a.at }) });
+  }
+  const routes = straightLines ? kept.map((k) => k.pts) : bundle(kept.map((k) => k.pts));
+  return kept.map(({ a }, i) => {
+    const points = routes[i] ?? [];
+    return {
+      id: `${a.from}>${a.to}${a.text ? `:${a.text}` : ""}`,
+      from: a.from,
+      to: a.to,
+      kind: a.kind ?? null,
+      text: a.text ?? "",
+      points,
+      d: pathD(points, straightLines ? 0 : CORNER),
+      label: labelAt(points),
+    };
+  });
 }

@@ -38,6 +38,13 @@ export interface Frame {
 export interface Arrow {
   from: string;
   to: string;
+  /**
+   * Set only for a link the engine found (FR-12, engine #314): which kind, the navigating element's text and where it
+   * sits in the source frame. An arrow without it (a flow step the document orders) is drawn plain and unlabelled.
+   */
+  kind?: "link" | "redirect" | "opens" | "seen";
+  text?: string;
+  at?: { x: number; y: number; w: number; h: number };
 }
 
 export interface DocData {
