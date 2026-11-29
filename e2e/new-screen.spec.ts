@@ -80,9 +80,7 @@ test("+ New screen → prototype on the canvas → open it → edit it with the 
 
   // Draft shots (#305): the finished run queues take A's screenshot in the background, into the draft's shots/.
   const shotFile = join(tmp, "inspa", "drafts", slug, "shots", "A.png");
-  await expect
-    .poll(() => (existsSync(shotFile) ? readFileSync(shotFile).subarray(0, 8).toString("hex") : ""), { timeout: 60_000 })
-    .toBe("89504e470d0a1a0a"); // the PNG signature
+  await expect.poll(() => (existsSync(shotFile) ? readFileSync(shotFile).subarray(0, 8).toString("hex") : ""), { timeout: 60_000 }).toBe("89504e470d0a1a0a"); // the PNG signature
   expect(statSync(shotFile).size).toBeGreaterThan(1000);
   await expect(page.getByRole("alert")).toHaveCount(0); // a shot never reaches the designer as an error
 
