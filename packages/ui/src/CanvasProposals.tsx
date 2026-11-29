@@ -12,6 +12,7 @@
 import { type FormEvent, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { ProposalInfo, ProposalSpot } from "./api/proposals.js";
 import { Icon } from "./Icon.js";
+import { draftImportNotice, useDepth } from "./modes/index.js";
 import { PROPOSAL_NAME, type ScratchItem } from "./scratchModel.js";
 
 /** What the canvas can do with a proposal (Home wires each to the API and refreshes the list). */
@@ -217,6 +218,32 @@ export function DraftTakes({
   );
 }
 
+/**
+ * The draft import warning on a selected proposal (#392; master doc › MODE-Drafts, "Rules that keep drafts honest" and
+ * "What each depth shows": Errors). `GET /api/proposals` adds `draftImports` to a proposal whose draft imports
+ * something the app couldn't, or that an app file imports. Every depth gets the plain sentence; a depth that shows file
+ * paths also lists each `file:line specifier (rule)`. A clean proposal renders nothing.
+ */
+export function DraftImportsNote({ raw }: { raw: unknown }) {
+  const depth = useDepth();
+  const notice = draftImportNotice(raw, depth);
+  if (!notice) return null;
+  return (
+    <div className="ip-cp-section ip-guard ip-guard-warn" role="alert" data-testid="proposal-draft-imports">
+      <span className="ip-guard-head">{notice.sentence}</span>
+      {notice.lines.length > 0 && (
+        <ul className="ip-guard-list" aria-label="Imports across the draft boundary">
+          {notice.lines.map((l) => (
+            <li key={l}>
+              <code>{l}</code>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /** The right panel's Design for a selected proposal. */
 export function ProposalPanel({ proposal, actions, onClose }: { proposal: ProposalInfo; actions: ProposalActions; onClose: () => void }) {
   const [name, setName] = useState(proposal.name);
@@ -287,6 +314,7 @@ export function ProposalPanel({ proposal, actions, onClose }: { proposal: Propos
           From the &lt;{proposal.tag}&gt; in {proposal.file.split("/").pop()} · Promote writes {proposal.target}
         </span>
       </div>
+      <DraftImportsNote raw={(proposal as ProposalInfo & { draftImports?: unknown }).draftImports} />
       <div className="ip-cp-section">
         <div className="ip-cp-title">Props it would take</div>
         {proposal.props.length ? (
