@@ -150,6 +150,7 @@ import { useBoardState } from "./app/useBoardState.js";
 import { useComponentPreview } from "./app/useComponentPreview.js";
 import { useEditPlan } from "./app/useEditPlan.js";
 import { useDirectWrite } from "./app/useDirectWrite.js";
+import { useStylePreview } from "./app/useStylePreview.js";
 import { useCanvasTools } from "./app/useCanvasTools.js";
 import { useProjectDepth } from "./app/useProjectDepth.js";
 import { useDepthFlags } from "./modes/index.js";
@@ -1592,41 +1593,7 @@ function Editor({
   const selectionHidden = useMemo(() => !!selection && hiddenIn(selection, layersHidden, layerTree?.nodes ?? null), [selection, layersHidden, layerTree]);
 
   // Live preview of the inspector's changes: one inspa:style-preview per element whose set changed.
-  useEffect(() => {
-    const wanted = new Map<string, { g: PendingGroup; changes: StyleChange[] }>();
-    for (const g of pendingDesign) {
-      const changes = g.changes.filter((c) => inspectorOwned.includes(`${g.key}|${changeKey(c)}`));
-      if (changes.length) wanted.set(g.src, { g, changes });
-    }
-    const sent = previewSent.current;
-    for (const [src, { g, changes }] of wanted) {
-      const json = JSON.stringify(changes);
-      if (sent.get(src) === json) continue;
-      sent.set(src, json);
-      broadcast({
-        type: "inspa:style-preview",
-        version: PROTOCOL_VERSION,
-        src,
-        ...(g.usage ? { usage: g.usage } : {}),
-        component: g.component,
-        tag: g.tag,
-        changes,
-      });
-    }
-    for (const src of [...sent.keys()]) {
-      if (wanted.has(src)) continue;
-      sent.delete(src);
-      const g = selection && selection.src === src ? selection : null;
-      broadcast({
-        type: "inspa:style-preview",
-        version: PROTOCOL_VERSION,
-        src,
-        component: g?.component ?? "",
-        tag: g?.tag ?? "",
-        changes: [],
-      });
-    }
-  }, [pendingDesign, inspectorOwned, broadcast, selection]);
+  useStylePreview({ pendingDesign, inspectorOwned, broadcast, selection, previewSent });
 
   // "3 options" from the inspector: seed the prompt with its values; the designer presses Create.
   const selectedChanges = selection ? (pendingDesign.find((g) => g.key === groupKey(selection))?.changes ?? []) : [];
