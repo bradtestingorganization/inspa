@@ -15,6 +15,7 @@
     "./package.json": "./package.json",
     "./bar.css": "./bar.css",
     "./composer.css": "./composer.css",
+    "./connectors.css": "./connectors.css",
     "./inspector.css": "./inspector.css",
     "./tokens.css": "./tokens.css",
     "./fonts.css": "./fonts.css",
@@ -57,6 +58,7 @@
   "files": [
     "bar.css",
     "composer.css",
+    "connectors.css",
     "inspector.css",
     "tokens.css",
     "fonts.css",
