@@ -39,6 +39,7 @@ import { checkNextClientBoundary, type ClientBoundaryFinding } from "./guardrail
 import { CHECKED_EXTENSIONS, checkDiff, type Finding, type TokenInput } from "./guardrails/offSystem.js";
 import { checkRebuilt, componentsWithSource, sortFindings } from "./guardrails/rebuilt.js";
 import { applyRules, checkRulesFor } from "./guardrails/rules.js";
+import type { BehaviourChange } from "./guardrails/visual-only.js";
 import { handoffTitle } from "./naming.js";
 import { capPrBody, clipText, safeText } from "./pr-body.js";
 import { applyHouseRules, readHouseRules } from "./rules.js";
@@ -107,6 +108,11 @@ export interface HandoffOptions {
   summary?: string;
   /** Variant letter (`b`) when the handoff is one of several options: `… (Inspa handoff, option B)`. */
   option?: string;
+  /**
+   * Visual only (#239): the change touches logic, as `guardrails/visual-only.ts` read the option's diff. The PR body
+   * says "**Behaviour change**" with the reasons first, so the reviewer reads it as code.
+   */
+  behaviourChange?: BehaviourChange;
   /** `false` never uses `gh`; `true` / undefined uses it when it's on PATH. */
   gh?: boolean;
   /** Git remote to push to. Default `origin`. */
@@ -383,6 +389,8 @@ export interface PrBodyInput {
   source?: SourceLocation;
   /** The agent's summary of the edit: a "What changed" section. */
   summary?: string;
+  /** Visual only (#239): the change touches logic; a "**Behaviour change**" line goes first. */
+  behaviourChange?: BehaviourChange;
   branch: string;
   /** Screenshot paths inside `rev` (default: the branch). */
   screenshots: string[];
@@ -479,6 +487,18 @@ export function designCheckSection(check: DesignCheck): string[] {
   return lines;
 }
 
+/** Longest reason text after "**Behaviour change**:" (#239). */
+const MAX_BEHAVIOUR_CHARS = 600;
+
+/**
+ * "**Behaviour change**: <reasons>" for a change that touches logic (#239), shared by the single-prompt body and the
+ * session body's step lines. The reasons go on one line, joined, clipped and made safe for markdown.
+ */
+export function behaviourChangeText(change: BehaviourChange): string {
+  const reasons = change.reasons.map((r) => r.replace(/\s+/g, " ").trim()).filter(Boolean);
+  return `**Behaviour change**: ${reasons.length ? safeText(clipText(reasons.join("; "), MAX_BEHAVIOUR_CHARS)) : "changes logic, not only how it looks"}`;
+}
+
 /** Markdown PR body: prompt, notes, source location, before/after screenshots. */
 export function prBody(input: PrBodyInput): string {
   return capPrBody([prBodyLines(input)]);
@@ -489,7 +509,10 @@ export const MAX_PROMPT_CHARS = 20_000;
 export const MAX_NOTES_CHARS = 10_000;
 
 function prBodyLines(input: PrBodyInput): string[] {
-  const lines: string[] = ["## Design handoff from Inspa", "", "**Prompt**", "", quote(safeText(clipText(input.prompt.trim(), MAX_PROMPT_CHARS))), ""];
+  const lines: string[] = ["## Design handoff from Inspa", ""];
+  // Visual only (#239): said first, so the reviewer reads the change as code.
+  if (input.behaviourChange) lines.push(`${behaviourChangeText(input.behaviourChange)}. Review it as code, not only how it looks.`, "");
+  lines.push("**Prompt**", "", quote(safeText(clipText(input.prompt.trim(), MAX_PROMPT_CHARS))), "");
   lines.push("**Designer's notes**", "", input.notes?.trim() ? safeText(clipText(input.notes.trim(), MAX_NOTES_CHARS)) : "_None._", "");
   if (input.summary?.trim()) lines.push("## What changed", "", clipText(input.summary.trim(), MAX_NOTES_CHARS), "");
   if (input.source) lines.push(`**Source:** \`${formatSourceLabel(input.source)}\``, "");
@@ -607,7 +630,15 @@ export async function handoff(opts: HandoffOptions): Promise<HandoffResult> {
       return requests;
     },
     body: (parts) =>
-      prBody({ prompt: opts.prompt, notes: opts.notes, source, summary: opts.summary, branch, ...parts }),
+      prBody({
+        prompt: opts.prompt,
+        notes: opts.notes,
+        source,
+        summary: opts.summary,
+        ...(opts.behaviourChange ? { behaviourChange: opts.behaviourChange } : {}),
+        branch,
+        ...parts,
+      }),
   });
 }
 
