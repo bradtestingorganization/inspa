@@ -81,7 +81,9 @@ describe("assembleSnapshot", () => {
   });
 
   it("the boot script is one valid script", () => {
-    const js = bootScript([fixture("synthetic")]).replace(/^<script data-inspa-snapshot>/, "").replace(/<\/script>$/, "");
+    const js = bootScript([fixture("synthetic")])
+      .replace(/^<script data-inspa-snapshot>/, "")
+      .replace(/<\/script>$/, "");
     expect(() => new Function(js)).not.toThrow();
   });
 
@@ -185,7 +187,16 @@ describe("publishSnapshot (fake build, local bare remote)", () => {
   });
 
   it("Pages on: no setup steps", async () => {
-    const r = await publishSnapshot({ root: project, remote, title: "T", frames: record.frames, publicAcknowledged: true, support, build: fakeBuild("ok()"), env: new Map() });
+    const r = await publishSnapshot({
+      root: project,
+      remote,
+      title: "T",
+      frames: record.frames,
+      publicAcknowledged: true,
+      support,
+      build: fakeBuild("ok()"),
+      env: new Map(),
+    });
     expect(r.ok && r.pagesSetup).toBeUndefined();
   });
 
