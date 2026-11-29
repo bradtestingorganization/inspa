@@ -13,7 +13,7 @@
 //
 // Runs against a throwaway copy of examples/ledgerly (see edit-loop.spec.ts for why it lives under examples/).
 import type { ChildProcess } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { expectInApp, git, killTree, makeDemoCopy, menuClick, openPanel, readText, removeDir, seedWorkspace, startInspa } from "./helpers";
@@ -77,6 +77,12 @@ test("+ New screen → prototype on the canvas → open it → edit it with the 
   // The screen renders the prototype page through the app's dev server.
   const shot = page.frameLocator(`iframe[title="Screen ${route}"]`);
   await expect(shot.getByRole("heading", { level: 1, name: "Billing overview" })).toBeVisible({ timeout: 30_000 });
+
+  // Draft shots (#305): the finished run queues take A's screenshot in the background, into the draft's shots/.
+  const shotFile = join(tmp, "inspa", "drafts", slug, "shots", "A.png");
+  await expect.poll(() => (existsSync(shotFile) ? readFileSync(shotFile).subarray(0, 8).toString("hex") : ""), { timeout: 60_000 }).toBe("89504e470d0a1a0a"); // the PNG signature
+  expect(statSync(shotFile).size).toBeGreaterThan(1000);
+  await expect(page.getByRole("alert")).toHaveCount(0); // a shot never reaches the designer as an error
 
   // Double-click opens it in the editor; select the heading and prompt an edit.
   await proto.locator(".ip-screen-shield").dblclick();

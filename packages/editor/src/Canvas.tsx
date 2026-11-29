@@ -28,6 +28,7 @@ import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { chromeScale, fitCamera, frameBounds, zoomAt, type Camera, type Frame } from "./doc.js";
 import { EmptyCanvas, useCanvasArrival } from "./EmptyCanvas.js";
 import { FrameBody, LodProvider, useLevelOfDetail } from "./FrameBody.js";
+import { BuildBanner } from "./frames/BuildBanner.js";
 import { Navigator } from "./Navigator.js";
 import { OverlayLayer } from "./overlay/OverlayLayer.js";
 import { overlayHandled } from "./overlay/selection.js";
@@ -41,6 +42,7 @@ import { createCameraMotion, listenPinch, useCameraMemory, type CameraMotion } f
 import { isTextField } from "./keys.js";
 import { DraftEmpty, FrameEdges } from "./frames/FrameEdges.js";
 import { FrameHeader } from "./frames/FrameHeader.js";
+import { Guides } from "./frames/Guides.js";
 import { ConnectorLayer } from "./flow/ConnectorLayer.js";
 
 /** A press that moves less than this is a click (select), not a pan or a marquee. */
@@ -94,6 +96,8 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
     motion.stop();
     touched.current = true;
   }, [motion]);
+  /** A navigator zoom landed: ease back inside the soft bounds, as after a key zoom (SH-2). */
+  const settle = useCallback(() => motion.settle(), [motion]);
   const personFit = useCallback(() => {
     personInput();
     fit();
@@ -123,10 +127,12 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
         </LodProvider>
         {/* Above the frames, so the source dot sits on the edge; routes stay 16 px clear of every frame. */}
         <ConnectorLayer frames={frames} arrows={arrows} />
+        <Guides />
       </div>
       <OverlayLayer />
+      <BuildBanner />
       <EmptyCanvas />
-      <Navigator onFit={personFit} onInput={personInput} canvas={root} />
+      <Navigator onFit={personFit} onInput={personInput} onSettle={settle} canvas={root} />
     </div>
   );
 }

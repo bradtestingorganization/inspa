@@ -6,7 +6,7 @@
 .ip-option-letter { display: grid; place-items: center; flex: none; width: 20px; height: 20px; font-weight: 600; color: var(--ink); background: var(--fill); border-radius: var(--r-1); }
 .ip-option-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--ip-fs-sm); font-weight: 600; color: var(--ink); }
 .ip-option-pick, .ip-option-busy { margin-left: auto; }
-.ip-option-busy { display: inline-flex; align-items: center; gap: var(--space-4); height: 20px; padding: 0 var(--ip-space-6); color: var(--agent); background: var(--ip-agent-soft); border-radius: var(--r-1); }
+.ip-option-busy { display: inline-flex; align-items: center; gap: var(--space-4); height: 20px; padding: 0 var(--ip-space-6); color: var(--agent); background: var(--agent-soft); border-radius: var(--r-1); }
 .ip-option-body { position: relative; overflow: hidden; background: var(--paper); box-shadow: 0 0 0 1px var(--ip-gray-a4), 0 2px 8px var(--ip-hover); }
 .ip-option-live { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; }
 /* The VariantTile footer (Ink): the diff summary in tabular numerals, then the tile's one primary, Pick. */

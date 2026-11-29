@@ -17,6 +17,8 @@
  */
 
 import { z } from "zod";
+import { EditReplySchema } from "./agent-edit.js";
+import { defineCommand, NoRequestSchema } from "./command.js";
 import { directEditCommands } from "./direct-edits.js";
 
 /** A guest's role in the session. Only editors prompt. */
@@ -46,7 +48,9 @@ export const GuestFromSchema = z.object({
  */
 export const GUEST_COMMAND_NAMES: readonly string[] = ["runs.enqueue", "runs.approve", "runs.reject", ...directEditCommands.map((c) => c.name)];
 
-export const GuestCommandNameSchema = z.string().refine((name) => GUEST_COMMAND_NAMES.includes(name), "runs.enqueue, runs.approve, runs.reject or a direct edit command");
+export const GuestCommandNameSchema = z
+  .string()
+  .refine((name) => GUEST_COMMAND_NAMES.includes(name), "runs.enqueue, runs.approve, runs.reject or a direct edit command");
 
 export const GuestCommandSchema = z.object({
   name: GuestCommandNameSchema,
@@ -75,3 +79,61 @@ export const GuestSettingsSchema = z.object({
   /** Each guest run waits for the host's approval before it starts. Default true. */
   approveEachRun: z.boolean(),
 });
+
+/** A refused guest command (403), from core `admitGuestCommand`. */
+export const GuestRefusalSchema = z.object({
+  ok: z.literal(false),
+  code: GuestRefusalCodeSchema,
+  /** A sentence for the guest. */
+  reason: z.string(),
+  /** `locked`: the lock, as the host saved it. */
+  lock: z.string().optional(),
+  /** `bad-location`: the location, as sent, that is not a file in the host's project. */
+  location: z.string().optional(),
+});
+
+/** A guest run the host's daemon holds (`waiting` for the host) or is running. */
+export const GuestRunSchema = z.object({
+  id: z.string().min(1),
+  state: z.enum(["waiting", "running"]),
+  person: z.string(),
+  prompt: z.string(),
+  at: z.string(),
+});
+
+/**
+ * `POST /api/guest/command` (#198): Cloud relays a guest's envelope to the host's daemon. 403 with
+ * {@link GuestRefusalSchema}; 202 `waiting` when the host approves each guest run (the host starts it with
+ * `runs.approve` and drops it with `runs.reject`); otherwise the run's answer, as `edit.run` gives it.
+ */
+export const guestCommandCommand = defineCommand({
+  name: "runs.guestCommand",
+  group: "runs",
+  method: "POST",
+  path: "/api/guest/command",
+  summary: "Apply a guest's command (relayed by Cloud) inside the host's scope and locks, credited to the guest. 403 refused, 202 waiting for the host.",
+  request: GuestCommandEnvelopeSchema,
+  response: z.union([z.object({ ok: z.literal(true), id: z.string().min(1), state: z.literal("waiting"), needsApproval: z.literal("host") }), EditReplySchema]),
+});
+
+export const listGuestRunsCommand = defineCommand({
+  name: "runs.guestRuns",
+  group: "runs",
+  method: "GET",
+  path: "/api/guest/runs",
+  summary: "The guest runs waiting for the host or running now.",
+  request: NoRequestSchema,
+  response: z.object({ runs: z.array(GuestRunSchema) }),
+});
+
+export const guestHostLeftCommand = defineCommand({
+  name: "runs.guestHostLeft",
+  group: "runs",
+  method: "POST",
+  path: "/api/guest/host-left",
+  summary: "The host left the shared session: stop every guest run (a waiting one is dropped); each keeps its ref.",
+  request: NoRequestSchema,
+  response: z.object({ ok: z.literal(true), stopped: z.array(z.string()) }),
+});
+
+export const guestCommands = [guestCommandCommand, listGuestRunsCommand, guestHostLeftCommand] as const;

@@ -19,6 +19,7 @@ import type { Frame } from "./doc.js";
 import { CROSSFADE_MS, showSkeleton, SKELETON_MS, zoomTier, type Detail } from "./lod.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "./snapshots.js";
 import { EditorContext } from "./stores.js";
+import { FrameStatus, useFrameStatusClass, useShowsSnapshot } from "./frames/FrameStatus.js";
 
 interface LodContextValue {
   detail: DetailStore;
@@ -93,15 +94,19 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
   const tile = useSnapshot(f.id);
   const snap = !f.draft && detail !== "block" ? tile : null;
   const draft = !!f.draft && detail !== "block";
+  // FR-8: a snapshot or a broken build fades the frame; a snapshot shows its last picture, not the app.
+  const status = useFrameStatusClass(f.id);
+  const stopped = useShowsSnapshot(f.id);
   return (
-    <div className={draft ? "ed-frame ed-draft" : "ed-frame"} data-detail={detail} data-testid="editor-frame-body">
+    <div className={`${draft ? "ed-frame ed-draft" : "ed-frame"}${status ? ` ${status}` : ""}`} data-detail={detail} data-testid="editor-frame-body">
       {detail === "block" && (
         <span className="ed-block-name" data-testid="editor-frame-block">
           {f.name}
         </span>
       )}
       {snap && <img className="ed-snap" src={snap} alt="" draggable={false} decoding="async" data-testid="editor-snapshot" />}
-      {detail === "live" && f.src && <LiveApp key={f.src} frame={f} src={f.src} snapshot={!!snap} />}
+      {detail === "live" && f.src && !stopped && <LiveApp key={f.src} frame={f} src={f.src} snapshot={!!snap} />}
+      {detail !== "block" && <FrameStatus frame={f} />}
     </div>
   );
 });

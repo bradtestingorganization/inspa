@@ -15,6 +15,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType, 
 import type { Frame } from "../doc.js";
 import { useView, useViewApi } from "../stores.js";
 import { useFrameCommands, useFrameFacts } from "./facts.js";
+import { useFrameSnap } from "./Guides.js";
 import { headerMode, headerSub, modeKey, modeOf, type ChipsShown } from "./header.js";
 import "@inspa/kit/frames.css";
 import "./frame-parts.css";
@@ -59,6 +60,7 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
   const facts = useFrameFacts(f.id);
   const commands = useFrameCommands();
   const view = useViewApi();
+  const beginSnap = useFrameSnap();
   const mode = modeOf(useView((s) => modeKey(headerMode(f.w * s.camera.zoom, s.camera.zoom, s.depth === "simple"))));
   const shown = useChips(mode.chips);
   const sub = headerSub(f, facts?.file, mode);
@@ -92,6 +94,7 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
     const sx = e.clientX;
     const sy = e.clientY;
     const zoom = view.getState().camera.zoom;
+    const snap = beginSnap(f, el);
     let moved = false;
     let x = f.x;
     let y = f.y;
@@ -105,6 +108,7 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
       el.dataset.moving = "";
       x = Math.round(f.x + dx / zoom);
       y = Math.round(f.y + dy / zoom);
+      ({ x, y } = snap.move(x, y, ev));
       el.style.left = `${x}px`;
       el.style.top = `${y}px`;
     };
@@ -128,6 +132,7 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
         // Not captured (a synthetic pointer, or jsdom).
       }
       delete el.dataset.moving;
+      snap.end();
       if (commit && moved && (x !== f.x || y !== f.y)) move(f.id, x, y);
       else if (moved) {
         // React would not put back a style whose props did not change.

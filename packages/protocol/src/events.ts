@@ -18,6 +18,9 @@
  *   `./frame-snapshots.ts`).
  * - `frames.status.changed` / `project.build.changed` (FR-8, ./frame-status.ts): a frame can't show its screen and why
  *   (crashed, sign-in, snapshot), or the project's build broke or was fixed (one event for the project).
+ * - `options.measured` (#456, E15 › RN-13): a ×3 set was made, or an option in it retried, varied or combined, and each
+ *   option's metrics from the check pass (on-system, contrast, accessibility, bundle size change) are what the options
+ *   route now serves. x3 options are not runs, so they are their own event, keyed by option id.
  *
  * ## The socket ({@link EventSocketFrameSchema}): the daemon sends, the editor only listens
  * Every event gets a `seq` (1, 2, 3, … for one daemon process, `boot`) and the time it was sent. The daemon keeps the
@@ -37,6 +40,7 @@ import { SessionStepSchema } from "./commands/session.js";
 import { RunEventSchema } from "./run-events.js";
 import { FrameSnapshotUpdatedEventSchema } from "./frame-snapshots.js";
 import { FrameStatusChangedEventSchema, ProjectBuildChangedEventSchema } from "./frame-status.js";
+import { OptionMetricsSchema } from "./explore.js";
 
 /** The socket's path on the daemon (an HTTP `GET` that upgrades to a WebSocket). */
 export const EVENT_SOCKET_PATH = "/api/events";
@@ -101,6 +105,24 @@ export const PresenceLeaveEventSchema = z.object({
   reason: z.enum(["closed", "timeout"]),
 });
 
+// ── options.measured ──
+
+/** One option of the set and its metrics; `metrics` is absent when the check pass couldn't run on it. */
+export const MeasuredOptionSchema = z.object({
+  id: z.string().min(1).max(500),
+  letter: z.string().min(1).max(8),
+  metrics: OptionMetricsSchema.optional(),
+});
+
+export const OptionsMeasuredEventSchema = z.object({
+  type: z.literal("options.measured"),
+  /** What made the set change: a new set, a retried option, more like one, or a combination. */
+  reason: z.enum(["made", "retried", "more", "combined"]),
+  /** Every option of the set as the options route serves it now. */
+  options: z.array(MeasuredOptionSchema).max(16),
+});
+export type OptionsMeasuredEvent = z.infer<typeof OptionsMeasuredEventSchema>;
+
 /** Every event but `run.*`, by `type`. */
 export const KnownDaemonEventSchema = z.discriminatedUnion("type", [
   StepAddedEventSchema,
@@ -113,6 +135,7 @@ export const KnownDaemonEventSchema = z.discriminatedUnion("type", [
   FrameSnapshotUpdatedEventSchema,
   FrameStatusChangedEventSchema,
   ProjectBuildChangedEventSchema,
+  OptionsMeasuredEventSchema,
 ]);
 
 /** One event the daemon sends on the event socket. */

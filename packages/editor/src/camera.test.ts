@@ -14,6 +14,7 @@ import {
   runFlight,
   saveCamera,
   springProgress,
+  readoutStep,
   stepCamera,
   stepZoom,
   toCanvas,
@@ -65,6 +66,15 @@ describe("zoom presets (SH-2: ⌘+ / ⌘−)", () => {
     expect(stepZoom(9, 1)).toBe(4);
     expect(stepZoom(0.04, -1)).toBe(0.04);
     expect(stepZoom(0.001, -1)).toBe(0.04);
+  });
+
+  it("stepCamera steps from the readout, like the navigator's − and +", () => {
+    // 99.6% reads 100%: ⌘+ goes on to 150% and ⌘− to 75%, so the readout always changes.
+    expect(stepCamera({ x: 0, y: 0, zoom: 0.996 }, 1, VW / 2, VH / 2).zoom).toBe(1.5);
+    expect(stepCamera({ x: 0, y: 0, zoom: 0.996 }, -1, VW / 2, VH / 2).zoom).toBe(0.75);
+    expect(stepCamera({ x: 0, y: 0, zoom: 1.004 }, -1, VW / 2, VH / 2).zoom).toBe(0.75);
+    for (const z of [0.03, 0.041, 0.56, 0.996, 1.004, 2.5, 4.2])
+      for (const dir of [1, -1] as const) expect(stepCamera({ x: 0, y: 0, zoom: z }, dir, 0, 0).zoom).toBe(readoutStep(z, dir));
   });
 
   it("stepCamera keeps the point it zooms about", () => {

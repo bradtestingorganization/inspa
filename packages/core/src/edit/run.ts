@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { type SourceLocation } from "../index.js";
 import { resolveInside } from "@inspa/agents";
-import { AgentError, type AgentErrorKind } from "@inspa/agents";
+import { AgentError, type AgentErrorKind, type RunSandbox } from "@inspa/agents";
 import type {
   AgentAdapter,
   AgentEvent,
@@ -166,6 +166,12 @@ export interface RunEditOptions {
    * A multi-file multi-selection (parallel calls) is looked at and scored but not sent back yet.
    */
   checkPass?: CheckPassOptions | true;
+  /**
+   * Guest runs (#198, #240): `"guest"` runs every agent call of this edit in the guest sandbox (edit tools only, no
+   * shell, network or env, secret files denied). An adapter that can't honour it throws `SandboxUnavailable` before it
+   * starts. Unset: the host's own run, unsandboxed.
+   */
+  sandbox?: RunSandbox;
 }
 
 /**
@@ -177,6 +183,13 @@ export interface EditSplit {
   before: Map<string, string | null>;
   /** Root-relative file someone changed again after the agent's last write → what it held right after that write. */
   after: Map<string, string>;
+}
+
+/** The person an Ask first `step` names in its `author` (a guest's run, #198), as `{ person }`, or nothing. */
+function heldPerson(step: Record<string, unknown> | undefined): { person?: string } {
+  const author = step?.["author"];
+  const person = author && typeof author === "object" ? (author as { person?: unknown }).person : undefined;
+  return typeof person === "string" && person ? { person } : {};
 }
 
 export const DEFAULT_EDIT_TIMEOUT_MS = 5 * 60_000;
@@ -720,6 +733,7 @@ async function execute(
             context: part.context,
             ...(rulesText ? { rules: rulesText } : {}),
             visualOnly: controls.visualOnly,
+            ...(opts.sandbox ? { sandbox: opts.sandbox } : {}),
             ...(opts.history?.length ? { history: opts.history } : {}),
             part: { index, of: parts.length, otherFiles: otherFiles(part.group) },
           };
@@ -793,6 +807,7 @@ async function execute(
         context,
         ...(rulesText ? { rules: rulesText } : {}),
         visualOnly: controls.visualOnly,
+        ...(opts.sandbox ? { sandbox: opts.sandbox } : {}),
         ...(opts.variant === undefined ? {} : { variant: opts.variant }),
         ...(opts.variantCount === undefined ? {} : { variantCount: opts.variantCount }),
         ...(opts.history?.length ? { history: opts.history } : {}),
@@ -1091,7 +1106,8 @@ async function execute(
           step: {
             ...opts.askFirst.step,
             summary,
-            author: { agent: opts.agent.name, ...(model ? { model } : {}) },
+            // #198: a guest's run names the guest in its step's author; keep that person, the adapter is the one that ran.
+            author: { ...heldPerson(opts.askFirst.step), agent: opts.agent.name, ...(model ? { model } : {}) },
             ...(agentResult.usage ? { usage: agentResult.usage } : {}),
             // Visual only (#239): a held step keeps its Behaviour change flag when it is approved.
             ...(behaviourChange ? { behaviourChange } : {}),

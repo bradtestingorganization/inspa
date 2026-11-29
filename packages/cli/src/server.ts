@@ -133,11 +133,13 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     ...(opts.shotOption ? { option: opts.shotOption } : {}),
     ...(opts.canvasShooter ? { shoot: opts.canvasShooter } : {}),
   });
+  const events = opts.events ?? createEventBus();
   const routes = createRoutes({
     appUrl: opts.appUrl,
     projectRoot,
     editEnabled: !!editRoutes,
     ...(opts.setup ? { setup: opts.setup } : {}),
+    events,
   });
   // MCP read selection (#591): GET/PUT /api/selection. A selection also starts the edit agent (#1371),
   // so it is warm by the time the designer sends a prompt.
@@ -147,7 +149,6 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     ...(projectRoot ? { root: projectRoot } : {}),
   });
   const token = newSessionToken();
-  const events = opts.events ?? createEventBus();
   const eventSocket = createEventSocket(events);
   // `file.changed` (#12): files under the project root changed, by Inspa or by someone else.
   const fileWatcher =

@@ -20,6 +20,7 @@ import { launcherCommands } from "./launcher.js";
 import { presenceCommands } from "./presence.js";
 import { projectCommands } from "./project.js";
 import { runsCommands } from "./runs.js";
+import { guestCommands } from "./guests.js";
 import { proposalsCommands } from "./proposals.js";
 import { exploreCommands } from "./explore.js";
 import { scratchImageCommands } from "./scratch-images.js";
@@ -97,6 +98,7 @@ export const COMMANDS: readonly Command[] = [
   ...inspectorAssetCommands,
   ...intentionalCommands,
   ...runsCommands,
+  ...guestCommands,
   ...proposalsCommands,
   ...exploreCommands,
   ...scratchImageCommands,
