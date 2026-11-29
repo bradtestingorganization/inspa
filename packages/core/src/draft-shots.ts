@@ -15,6 +15,8 @@
 import { mkdirSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { DRAFT_SHOTS_DIR, DRAFTS_PATH, draftDir, isDraftName } from "./design-workspace.js";
+// One take-letter rule for every drafts module (draft-takes.ts, #138), public from there.
+import { isTakeLetter } from "./draft-takes.js";
 import type { Screenshotter } from "./handoff.js";
 import { shortError } from "./screenshot-browser.js";
 
@@ -24,15 +26,8 @@ export const DRAFT_SHOT_VIEWPORT = { width: 1280, height: 800 } as const;
 /** Which frame a shot shows: desktop (no suffix) or phone (`@phone`). */
 export type DraftShotSize = "desktop" | "phone";
 
-/** A take's letter: one capital letter, `A` first. */
-const TAKE_LETTER = /^[A-Z]$/;
 /** A take's code file in the draft folder: `A.tsx`, `B.tsx`, … */
 const TAKE_FILE = /^([A-Z])\.tsx$/;
-
-/** True when `letter` names a take (`A` to `Z`). */
-export function isTakeLetter(letter: unknown): letter is string {
-  return typeof letter === "string" && TAKE_LETTER.test(letter);
-}
 
 /** A shot's file name in `shots/`: `A.png`, or `A@phone.png` for the phone frame. Throws on a bad letter. */
 export function shotFileName(letter: string, size: DraftShotSize = "desktop"): string {
