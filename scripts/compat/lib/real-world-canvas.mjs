@@ -124,5 +124,6 @@ export async function runCanvas(
     else writeFileSync(target, original);
   }
   if (inspa?.log) out.log = inspa.log();
+  else if (out.error?.startsWith("inspa: ")) out.log = out.error;
   return out;
 }

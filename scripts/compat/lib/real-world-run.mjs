@@ -271,6 +271,6 @@ export function renderRealWorldReport(results, { missing = [] } = {}) {
     ...(missing.length ? ["", `No app yet for: ${missing.join(", ")}`] : []),
     ...(noCanvas.length ? ["", `Canvas not run (no canvas entry yet, or the run stopped before it): ${noCanvas.join(", ")}.`] : []),
     "",
-    "The canvas check opens one route in the canvas frame, selects an element and makes one direct text edit; the other routes and the hand-off are not checked on the canvas yet (#229).",
+    "The canvas check opens one route in the canvas frame, selects an element and makes one direct text edit; the other routes and Send to dev are not checked on the canvas yet (#229).",
   ].join("\n");
 }
