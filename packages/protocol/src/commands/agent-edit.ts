@@ -28,6 +28,7 @@ import { SessionStepTimingSchema } from "./session.js";
 import { BehaviourChangeSchema } from "../history.js";
 import { DesignFindingSchema, ElementSelectionSchema, FileDiffSchema, PageRouteSchema, ReadyContextSchema, SourceLocationSchema } from "./shapes.js";
 import { NeedsApprovalSchema } from "./runs.js";
+import { StepCheckSchema } from "../check.js";
 import { NewTokenSchema } from "./tokens.js";
 import { ApprovedEditPlanSchema } from "./variants.js";
 
@@ -83,7 +84,11 @@ export const DrawnMarkSchema = z.object({
   /** A note's text; spaces are collapsed and it is cut to 300 characters. */
   text: z.string().optional(),
   /** The element under the mark: `file:line[:col]`. */
-  src: z.string().max(1000).regex(/^[^:]+:\d+(:\d+)?$/).optional(),
+  src: z
+    .string()
+    .max(1000)
+    .regex(/^[^:]+:\d+(:\d+)?$/)
+    .optional(),
   component: z.string().max(100).optional(),
   tag: z.string().max(40).optional(),
   /** The mark's box on the annotated screenshot, CSS px. */
@@ -94,7 +99,10 @@ export const DrawnMarkSchema = z.object({
 const EditViewSchema = z.object({
   width: z.number().min(100).max(4000),
   height: z.number().min(100).max(4000),
-  theme: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
+  theme: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,64}$/)
+    .optional(),
 });
 
 /**
@@ -103,7 +111,10 @@ const EditViewSchema = z.object({
  * `;`, braces, line break or comment.
  */
 const EditNewTokenSchema = NewTokenSchema.extend({
-  name: z.string().trim().regex(/^--[A-Za-z0-9][A-Za-z0-9_-]{0,62}$/),
+  name: z
+    .string()
+    .trim()
+    .regex(/^--[A-Za-z0-9][A-Za-z0-9_-]{0,62}$/),
   value: z
     .string()
     .trim()
@@ -185,6 +196,8 @@ const DoneEventShape = {
   partial: z.boolean().optional(),
   /** Ask first: the step did not land; it is held for approval (`runs.approve` / `runs.reject`). */
   needsApproval: NeedsApprovalSchema.optional(),
+  /** The check pass (#444): what the step lands with, when it ran. */
+  check: StepCheckSchema.optional(),
   durationMs: z.number(),
 };
 
@@ -406,8 +419,7 @@ export const reloadSeenCommand = defineCommand({
   group: "edit",
   method: "POST",
   path: "/api/timing/reloaded",
-  summary:
-    "The UI saw the app hot-reload: it counts for the last edit's timing (the server's own clock is the time). `recorded` once it is on the step.",
+  summary: "The UI saw the app hot-reload: it counts for the last edit's timing (the server's own clock is the time). `recorded` once it is on the step.",
   request: NoRequestSchema,
   response: z.object({ ok: z.literal(true), recorded: z.boolean() }),
 });
