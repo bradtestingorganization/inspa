@@ -49,12 +49,10 @@ import {
   playwrightScreenshotter,
   prototypeHref,
   readBlankArrangement,
-  recordEdit,
   screenDraftFile,
   screenDraftSlugs,
   sketchDraft,
   SketchDraftError,
-  snapshot,
   writeBlankDraft,
   type BlankDraftStyling,
   type DraftImportFinding,
@@ -431,9 +429,9 @@ export function exploreStarterSketchDraft(root: string, marks: readonly SketchMa
  * library (core's `componentCatalog`: its name and its file), with finite numbers; at most {@link MAX_BLANK_PLACEMENTS}.
  *
  * Each write is one session step, like + New screen's (the session tracks `inspa/drafts/`; the designer scope
- * applies), so Undo takes back the last arrangement change. Bad input is a 400 with a plain sentence, a name
- * that is not a draft name a 400, an unknown blank draft a 404, a taken name or a busy server a 409. No reply
- * quotes the request body: messages name a placement by its number, never by its content.
+ * applies), so Undo takes back the last arrangement change; with no session there is no undo point. Bad input is
+ * a 400 with a plain sentence, a name that is not a draft name a 400, an unknown blank draft a 404, a taken name or
+ * a busy server a 409. No reply quotes the request body: messages name a placement by its number, never by its content.
  */
 export const BLANK_DRAFTS_PATH = "/api/drafts";
 export const MAX_BLANK_PLACEMENTS = 200;
@@ -577,7 +575,7 @@ function methodNotAllowed(res: ServerResponse, allow: string): void {
 export function createBlankDraftApi(opts: EditApiOptions) {
   const st = editState(opts);
 
-  /** Runs `write` as one step: busy check, hand edits first, then a checkpoint (or an undo point without a session). */
+  /** Runs `write` as one session step: busy check, hand edits first, then a checkpoint. */
   async function step<T extends { files: string[] }>(res: ServerResponse, meta: { prompt: string; summary: string }, write: () => Promise<T>): Promise<void> {
     if (st.busy || isEditRunning(opts.root) || opts.session?.isBusy()) {
       return sendJson(res, 409, { ok: false, error: "Another edit is still running. Wait for it to finish.", reason: "busy" });
@@ -592,7 +590,6 @@ export function createBlankDraftApi(opts: EditApiOptions) {
           /* best effort */
         }
       }
-      const snap = session ? undefined : await snapshot(opts.root).catch(() => undefined);
       const result = await write();
       st.history.add(historyStep({ prompt: meta.prompt, files: result.files, diffs: [] }));
       let n: number | undefined;
@@ -603,8 +600,10 @@ export function createBlankDraftApi(opts: EditApiOptions) {
         } catch {
           /* written; just not a step */
         }
-      } else if (snap) {
-        st.lastEdit = await recordEdit(snap).catch(() => undefined);
+      } else {
+        // Undo is the session's (a draft lives in `inspa/drafts/`, which only a session tracks). Without one, the
+        // older undo point is dropped, so Undo never skips over this write to take back an earlier edit.
+        st.lastEdit = undefined;
       }
       return sendJson(res, 200, { ...result, ...(n !== undefined ? { step: n } : {}) });
     } finally {
