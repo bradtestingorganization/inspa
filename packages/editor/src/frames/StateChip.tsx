@@ -139,7 +139,13 @@ export function StateChip({ frame }: { frame: Frame }) {
                 ),
             )}
             <div className="v-sep" role="separator" />
-            {!simple && <ActionRow id="add-fixture" label="Add a state from a fixture" run={commands.addFixtureState && (() => (close(true), commands.addFixtureState!(frame.id)))} />}
+            {!simple && (
+              <ActionRow
+                id="add-fixture"
+                label="Add a state from a fixture"
+                run={commands.addFixtureState && (() => (close(true), commands.addFixtureState!(frame.id)))}
+              />
+            )}
             <ActionRow
               id="pin"
               label={simple ? "Save this view" : "Pin the app's current state"}
