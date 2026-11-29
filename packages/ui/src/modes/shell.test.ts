@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { depthFlags } from "./depth.js";
-import { SHELL_PLACEHOLDER, SIMPLE_WORDS, gitWordsIn, optionFrameHeader, runCardLine, shellDepth, shellLine } from "./shell.js";
+import { SHELL_WORDS, shellShow } from "./parts.js";
+import { SHELL_PLACEHOLDER, SIMPLE_WORDS, gitWordsIn, holdChipLine, optionFrameHeader, runCardLine, shellDepth, shellLine } from "./shell.js";
 
 const simple = shellDepth("simple");
 const pro = shellDepth("pro");
@@ -18,7 +19,11 @@ describe("shellDepth", () => {
       defaultOptions: 3,
       leaving: { kind: "make-it-real", label: "Make it real" },
       placeholder: SHELL_PLACEHOLDER.simple,
+      show: shellShow("simple"),
+      words: SHELL_WORDS.simple,
+      autoFix: true,
     });
+    expect(pro.autoFix).toBe(false);
   });
 
   it("Pro shows the machinery: Layers, terminal, git words, one result, Hand off", () => {
@@ -59,6 +64,20 @@ describe("gitWordsIn", () => {
     ["Pushed, then checkout HEAD", ["Pushed", "checkout", "HEAD"]],
     ["Stashed your work in a worktree", ["Stashed", "worktree"]],
     ["See the diff in the repo", ["diff", "repo"]],
+    // QA on #347: the guard missed these.
+    ["You checked out an older step", ["checked out"]],
+    ["Open a pull-request", ["pull-request"]],
+    ["Catch up with main", ["main"]],
+    ["Started from main @ a1c3f9e", ["main"]],
+    ["Merged into main.", ["Merged", "main"]],
+    ["main", ["main"]],
+    ["Rebased onto origin/main.", ["Rebased", "origin/main"]],
+    ["Saved on refs/inspa/sessions/abc, then", ["refs/inspa/sessions/abc"]],
+    ["Push notifications are pushed", ["pushed"]],
+    // QA on #421: E07 SH-11's "Reset to main…" ends on an ellipsis.
+    ["Reset to main…", ["main"]],
+    ["Behind main.", ["main"]],
+    ["Open the diff viewer", ["diff"]],
   ])("finds the git words in %j", (text, words) => {
     expect(gitWordsIn(text)).toEqual(words);
   });
@@ -74,6 +93,18 @@ describe("gitWordsIn", () => {
     "Saved in inspa/drafts/welcome",
     "Digit spacing, emerge, prune, GitHub sign-in",
     "approve this approach",
+    // QA on #347: product words that only share a git word.
+    "Turn on push notifications",
+    "Repository settings",
+    "Switch to the diff view",
+    "Back to the main menu",
+    "The main screen of the app",
+    "Main",
+    "Check out the new header",
+    // QA on #421: a page called Main is not the branch.
+    "Switch to Main",
+    "Click on Main.",
+    "Go to Main.",
   ])("leaves %j alone", (text) => {
     expect(gitWordsIn(text)).toEqual([]);
   });
@@ -125,7 +156,11 @@ describe("optionFrameHeader (C06)", () => {
   });
 
   it("no Simple header carries a git word", () => {
-    const frames = [{ branch: "main" }, { letter: "A", branch: "inspa/late-a", summary: "Writing…" }, { letter: "B", branch: "inspa/late-b", summary: "merged into main" }];
+    const frames = [
+      { branch: "main" },
+      { letter: "A", branch: "inspa/late-a", summary: "Writing…" },
+      { letter: "B", branch: "inspa/late-b", summary: "merged into main" },
+    ];
     for (const f of frames) {
       const h = optionFrameHeader(simple, f);
       expect(gitWordsIn([h.title, h.meta, h.note].filter(Boolean).join(" "))).toEqual([]);
@@ -143,5 +178,19 @@ describe("runCardLine (C05)", () => {
   });
   it("leaves out what it does not know", () => {
     expect(runCardLine(pro, { agent: "Codex" })).toBe("Codex");
+  });
+});
+
+describe("holdChipLine (RN-4, C05's agent chip)", () => {
+  const run = { agent: "Claude Code", file: "InvoiceTable.tsx", step: 2, steps: 3, target: "the table" };
+  it("Pro: the agent, the file and the step", () => {
+    expect(holdChipLine(pro, run)).toBe("Claude Code · InvoiceTable.tsx · step 2 of 3");
+  });
+  it("Simple: what it is working on, with no agent, file or step", () => {
+    expect(holdChipLine(simple, run)).toBe("Working on the table");
+  });
+  it("Simple says Working… without a plain target", () => {
+    expect(holdChipLine(simple, { agent: "Codex", file: "A.tsx" })).toBe("Working…");
+    expect(holdChipLine(simple, { agent: "Codex", target: "inspa/late-a" })).toBe("Working…");
   });
 });

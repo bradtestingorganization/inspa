@@ -5,7 +5,9 @@
 // edit, from each fake-agent edit's recorded timing. And (#126) the same pan/zoom on a canvas of 40 screens, and the
 // time from starting `inspa` next to a dev server that is already running to the canvas showing the app. And (#125) a
 // direct edit written to the file (Apply styles → on disk) and the first sign
-// an agent is working (prompt sent → run strip on screen). Each metric gets warm-up runs that are thrown away, then `samples`
+// an agent is working (prompt sent → run strip on screen). And (#416, master doc › E14-System › SY-6, E03-Canvas › Done
+// when) any click to a visible change, the longest main-thread task during hover, drag and camera moves (E03's
+// frame-timing check), and the daemon's start. Each metric gets warm-up runs that are thrown away, then `samples`
 // measured runs; the p95 must be at or under the budget (+ slack). Over budget, the test fails with
 // a table of measured vs budget (also attached to the report and printed). Marks in the app frame and
 // in the Inspa page have different time origins, so durations across the two use epoch times (timeOrigin + t).
@@ -72,8 +74,7 @@ test.afterAll(async () => {
 type Doc = Page | Frame;
 
 /** Epoch times (timeOrigin + startTime) of every mark or measure named `name` in a document. */
-const marks = (doc: Doc, name: string) =>
-  doc.evaluate((n) => performance.getEntriesByName(n).map((e) => performance.timeOrigin + e.startTime), name);
+const marks = (doc: Doc, name: string) => doc.evaluate((n) => performance.getEntriesByName(n).map((e) => performance.timeOrigin + e.startTime), name);
 /** Durations of every measure named `name` in a document. */
 const durations = (doc: Doc, name: string) => doc.evaluate((n) => performance.getEntriesByName(n).map((e) => e.duration), name);
 const clear = (doc: Doc) =>
@@ -90,9 +91,7 @@ const clear = (doc: Doc) =>
  */
 async function nextMark(doc: Doc, name: string, n: number, after = -Infinity): Promise<number> {
   let first: number | undefined;
-  await expect
-    .poll(async () => (first = (await marks(doc, name)).slice(n).find((t) => t >= after)) !== undefined, { timeout: 10_000 })
-    .toBe(true);
+  await expect.poll(async () => (first = (await marks(doc, name)).slice(n).find((t) => t >= after)) !== undefined, { timeout: 10_000 }).toBe(true);
   return first!;
 }
 
@@ -204,6 +203,91 @@ function screenReady() {
     const screens = Array.from(document.querySelectorAll<HTMLIFrameElement>("iframe.ip-screen-frame"));
     if (screens.some((f) => f.contentWindow === e.source)) w.__screenReadyAt = Date.now();
   });
+}
+
+/**
+ * `longTask` (#416, SY-6 "no main-thread task during hover, drag or camera < 50 ms"): start a `longtask`
+ * PerformanceObserver in `doc`. The browser reports only tasks over 50 ms, so what it collects is the long tasks.
+ */
+const longTasksStart = (doc: Doc) =>
+  doc.evaluate(() => {
+    const w = window as unknown as { __lt?: { obs: PerformanceObserver; max: number } };
+    w.__lt?.obs.disconnect();
+    const state = {
+      max: 0,
+      obs: new PerformanceObserver((list) => {
+        for (const e of list.getEntries()) state.max = Math.max(state.max, e.duration);
+      }),
+    };
+    state.obs.observe({ type: "longtask" });
+    w.__lt = state;
+  });
+/**
+ * Stop `doc`'s observer and return the longest task it saw, ms (0: none over 50 ms). `takeRecords` reads the entries
+ * the observer has not delivered yet (delivery is low priority and can lag the task).
+ */
+const longTasksStop = (doc: Doc) =>
+  doc.evaluate(() => {
+    const w = window as unknown as { __lt?: { obs: PerformanceObserver; max: number } };
+    const state = w.__lt;
+    if (!state) throw new Error("no long-task observer in this document");
+    for (const e of state.obs.takeRecords()) state.max = Math.max(state.max, e.duration);
+    state.obs.disconnect();
+    delete w.__lt;
+    return state.max;
+  });
+/** `longTask`'s statistic: the longest of all its gestures' longest tasks (0 for none). */
+const longestOf = (values: number[]) => Math.max(0, ...values);
+/** Let the last task of a gesture end (and its long-task entry be made): the next frame, then 50 ms. */
+const settle = (doc: Doc) => doc.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 50))));
+
+/**
+ * `click` (#416, SY-6 "any click to a visible change 100 ms"): arm the next click in the page. `sel` matching
+ * (`present`) or not is the visible change the click makes; it must not hold yet. The start is the pointerdown's
+ * event time (some clicks act on pointerdown: a screen selects on it), the end is the next animation frame after the
+ * change is in the DOM (the frame that paints it, like perfMarkNextFrame). Both in the page's own clock.
+ */
+const armVisibleClick = (page: Page, sel: string, present: boolean) =>
+  page.evaluate(
+    ({ sel, present }) => {
+      const w = window as unknown as { __click?: { down?: number; shown?: number }; __clickObs?: MutationObserver };
+      w.__clickObs?.disconnect();
+      const done = () => (document.querySelector(sel) !== null) === present;
+      if (done()) throw new Error(`before the click, ${sel} is already ${present ? "there" : "gone"}`);
+      const c: { down?: number; shown?: number } = {};
+      w.__click = c;
+      window.addEventListener("pointerdown", (e) => (c.down = e.timeStamp), { capture: true, once: true });
+      const obs = new MutationObserver(() => {
+        if (c.down === undefined || c.shown !== undefined || !done()) return;
+        obs.disconnect();
+        c.shown = 0;
+        requestAnimationFrame(() => (c.shown = performance.now()));
+      });
+      w.__clickObs = obs;
+      obs.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+    },
+    { sel, present },
+  );
+/** pointerdown → painted, ms, of the click `armVisibleClick` armed. */
+async function visibleClickMs(page: Page, what: string): Promise<number> {
+  let ms = 0;
+  let seen = "";
+  await expect
+    .poll(
+      async () => {
+        const c = await page.evaluate(() => (window as unknown as { __click?: { down?: number; shown?: number } }).__click);
+        seen = JSON.stringify(c);
+        if (!c?.down || !c.shown) return false;
+        ms = c.shown - c.down;
+        return true;
+      },
+      { timeout: 10_000, intervals: [5], message: `the click (${what}) made its visible change` },
+    )
+    .toBe(true)
+    .catch((e: Error) => {
+      throw new Error(`${e.message}\nclick ${what}: ${seen}`);
+    });
+  return ms;
 }
 
 async function centre(l: Locator) {
@@ -327,6 +411,145 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
     await metric("frame", () => panZoomFrames(page));
   });
 
+  // Any click to a visible change ≤ 100 ms (#416, SY-6), on the canvas the frame step left open: switching a tool on
+  // and off (Pen, Section), selecting the screen by its title and clearing the selection on empty canvas, in turn.
+  // Each is pointerdown → the frame that paints the change it makes (armVisibleClick). Not enforced until main's
+  // perf runs give it a baseline.
+  await test.step("any click → visible change", async () => {
+    const space = page.getByTestId("canvas-space");
+    const title = page.getByTestId("canvas-screen-title").first();
+    const selected = '[data-testid="canvas-screen"][data-selected]';
+    const at = async (l: Locator, dx: number, dy: number) => {
+      const b = (await l.boundingBox())!;
+      return { x: b.x + (dx < 0 ? b.width + dx : dx), y: b.y + (dy < 0 ? b.height + dy : dy) };
+    };
+    const tool = (id: string, on: boolean) => ({
+      sel: `[data-testid="${id}"][aria-pressed="true"]`,
+      present: on,
+      where: () => centre(page.getByTestId(id)),
+    });
+    const clicks = [
+      tool("canvas-sketch", true),
+      tool("canvas-sketch", false),
+      tool("canvas-section-tool", true),
+      tool("canvas-section-tool", false),
+      { sel: selected, present: true, where: async () => ({ x: (await at(title, 10, 0)).x, y: (await centre(title)).y }) },
+      // Empty canvas: the corner the pan gestures start from.
+      { sel: selected, present: false, where: () => at(space, -40, -40) },
+    ];
+    // The frame step's pans moved the camera off the screen: fit it back in view (Shift+1, Fit all).
+    await page.keyboard.press("Shift+Digit1");
+    await expect(async () => {
+      const b = (await title.boundingBox())!;
+      expect(b.x >= 0 && b.y >= 0 && b.x + b.width <= 1440 && b.y + b.height <= 900, `the screen's title is in view: ${JSON.stringify(b)}`).toBe(true);
+    }).toPass({ timeout: 10_000 });
+    await expect(page.locator(selected)).toHaveCount(0);
+    // Counted across rounds, like hover's moves: each click expects the state the one before it left.
+    let n = 0;
+    const next = async () => {
+      const c = clicks[n++ % clicks.length]!;
+      const p = await c.where();
+      await armVisibleClick(page, c.sel, c.present);
+      await page.mouse.click(p.x, p.y);
+      return visibleClickMs(page, `${c.sel} ${c.present ? "on" : "off"} at ${Math.round(p.x)},${Math.round(p.y)}`);
+    };
+    await metric("click", async () => {
+      const out: number[] = [];
+      for (let i = 0; i < WARMUP + SAMPLES; i++) out.push(await next());
+      return out.slice(-SAMPLES);
+    });
+    // Finish the turn (unmeasured), so no tool is left on and nothing selected for the next step.
+    while (n % clicks.length) await next();
+    await expect(page.locator(selected)).toHaveCount(0);
+    for (const id of ["canvas-sketch", "canvas-section-tool"]) await expect(page.getByTestId(id)).toHaveAttribute("aria-pressed", "false");
+  });
+
+  // No main-thread task over 50 ms during hover, drag or a camera move (#416, SY-6; E03-Canvas › Done when, "the e2e
+  // frame-timing check"), on the same canvas: a `longtask` PerformanceObserver in the Inspa page and in the live screen's
+  // app frame while one gesture runs, in turn a hover across the live app, a drag of the screen by its title (there
+  // and back) and a pan and zoom of the camera. Each sample is the longest task of one gesture (0: none over 50 ms), and
+  // a round's value is the longest of them, not a p95: SY-6 and E03 say no task, so two slow gestures must show.
+  // Not enforced until main's perf runs give it a baseline.
+  await test.step("long tasks during hover, drag and camera", async () => {
+    // The hover must reach a live app (the overlay's hover), not a picture of one.
+    await expect(page.locator("iframe.ip-screen-frame")).toHaveCount(1, { timeout: 30_000 });
+    await expect(page.locator("iframe.ip-screen-frame[data-loading]")).toHaveCount(0, { timeout: 60_000 });
+    const docs = async (): Promise<Doc[]> => {
+      const live = (await (await page.locator("iframe.ip-screen-frame").elementHandle())!.contentFrame())!;
+      return [page, live];
+    };
+    expect(await page.evaluate(() => PerformanceObserver.supportedEntryTypes.includes("longtask")), "this browser reports long tasks").toBe(true);
+    // The instrument works in both documents: an 80 ms task in each is read as one.
+    for (const doc of await docs()) {
+      await longTasksStart(doc);
+      await doc.evaluate(
+        () =>
+          new Promise<void>((r) =>
+            setTimeout(() => {
+              const t = performance.now();
+              while (performance.now() - t < 80);
+              r();
+            }),
+          ),
+      );
+      await settle(doc);
+      expect(await longTasksStop(doc), "an 80 ms task is seen as a long task").toBeGreaterThanOrEqual(80);
+    }
+    const space = page.getByTestId("canvas-space");
+    const title = page.getByTestId("canvas-screen-title").first();
+    const liveFrame = page.locator("iframe.ip-screen-frame").first();
+    let drags = 0;
+    let pans = 0;
+    const gestures: Array<() => Promise<void>> = [
+      async () => {
+        const b = (await liveFrame.boundingBox())!;
+        const y = b.y + Math.min(b.height / 3, 200);
+        for (let i = 0; i <= 20; i++) await page.mouse.move(b.x + b.width * (0.1 + (0.8 * (i % 11)) / 10), y + (i > 10 ? 40 : 0));
+      },
+      async () => {
+        const b = (await title.boundingBox())!;
+        const dx = drags++ % 2 ? -60 : 60;
+        await page.mouse.move(b.x + 10, b.y + b.height / 2);
+        await page.mouse.down();
+        for (let i = 1; i <= 10; i++) await page.mouse.move(b.x + 10 + (dx * i) / 10, b.y + b.height / 2 + (i * 4) / 10);
+        await page.mouse.up();
+      },
+      async () => {
+        // A pan there and back across samples, so the screen stays in view.
+        const b = (await space.boundingBox())!;
+        const back = pans++ % 2 ? -1 : 1;
+        const x0 = back > 0 ? b.x + b.width - 40 : b.x + b.width - 40 - 19 * 6;
+        const y0 = back > 0 ? b.y + b.height - 40 : b.y + b.height - 40 - 19 * 3;
+        await page.mouse.move(x0, y0);
+        await page.mouse.down();
+        for (let i = 0; i < 20; i++) await page.mouse.move(x0 - back * i * 6, y0 - back * i * 3);
+        await page.mouse.up();
+        await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+        await page.keyboard.down("Control");
+        for (let i = 0; i < 10; i++) await page.mouse.wheel(0, i < 5 ? 4 : -4);
+        await page.keyboard.up("Control");
+      },
+    ];
+    let n = 0;
+    await metric(
+      "longTask",
+      async () => {
+        const out: number[] = [];
+        for (let i = 0; i < WARMUP + SAMPLES; i++) {
+          const watched = await docs();
+          for (const doc of watched) await longTasksStart(doc);
+          await gestures[n++ % gestures.length]!();
+          await settle(page);
+          let longest = 0;
+          for (const doc of watched) longest = Math.max(longest, await longTasksStop(doc));
+          out.push(longest);
+        }
+        return out.slice(-SAMPLES);
+      },
+      longestOf,
+    );
+  });
+
   // The two new budgets (#125, docs/architecture.md › Budgets), enforced since main's baseline (#180).
   // Both edit the file, so they come after the read-only metrics.
   const applyStyles = panel.getByRole("button", { name: "Apply styles" });
@@ -441,7 +664,10 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
   // was queued, when the agent started and finished and when the step was recorded. Last, because it edits a file.
   await test.step("edit overhead around the agent", async () => {
     const file = "src/billing/InvoiceTable.tsx";
-    const line = readFileSync(join(app, file), "utf8").split(/\r?\n/).findIndex((l) => l.includes('<th scope="col">Customer</th>')) + 1;
+    const line =
+      readFileSync(join(app, file), "utf8")
+        .split(/\r?\n/)
+        .findIndex((l) => l.includes('<th scope="col">Customer</th>')) + 1;
     expect(line).toBeGreaterThan(0);
     const headers = { origin: new URL(baseUrl).origin };
     let edits = 0;
@@ -493,13 +719,41 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
   // running (the developer's own `npm run dev`); each sample starts `inspa` in that folder with no flags (it attaches,
   // the zero-config path) and opens the canvas in a fresh browser context, from spawning `inspa` until the first
   // screen's frame has loaded the app with the overlay (`inspa:ready` from that frame). Enforced since #180.
-  await test.step("running dev server → canvas", async () => {
+  await test.step("daemon start and running dev server → canvas", async () => {
     const dir = makeDemoCopy(".e2e-perf-dev-");
     let dev: ChildProcess | undefined;
     let child: ChildProcess | undefined;
     try {
       seedWorkspace(dir);
       dev = await startDevServer(dir);
+      // Daemon start < 1 s (#416, SY-6): the same start of `inspa` next to the running dev server, from spawning it
+      // until its health endpoint (`GET /api/health`) answers `ok`; the median of a few starts. The daemon is the
+      // project's `inspa` (the server the editor talks to), started as every e2e start does it (fake agent, no
+      // screenshot browser). Not enforced until main's perf runs give it a baseline.
+      await metric(
+        "daemonStart",
+        async () => {
+          const out: number[] = [];
+          for (let i = 0; i < DEV_WARMUP + DEV_STARTS; i++) {
+            const t0 = Date.now();
+            const started = await startInspa(dir);
+            child = started.child;
+            try {
+              const res = await fetch(new URL("/api/health", started.url));
+              const end = Date.now();
+              expect(res.status, "the daemon's health endpoint answers").toBe(200);
+              expect(((await res.json()) as { ok?: boolean }).ok).toBe(true);
+              expect(started.log(), "inspa attaches to the dev server that is already running").toMatch(/Attaching to your dev server at/);
+              out.push(end - t0);
+            } finally {
+              await killTree(child);
+              child = undefined;
+            }
+          }
+          return out.slice(-DEV_STARTS);
+        },
+        median,
+      );
       await metric(
         "devToCanvas",
         async () => {

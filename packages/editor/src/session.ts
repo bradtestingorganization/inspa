@@ -7,8 +7,15 @@
  */
 import { createStore, type StoreApi } from "zustand/vanilla";
 
-/** Whether the project's app is up: running (frames can load), starting, stopped, or none configured. */
-export type AppState = "running" | "starting" | "stopped" | "none";
+/**
+ * The app status chip's seven states (master doc › E07 Islands, SH-10), plus `none` (no app configured):
+ * running (frames can load), starting, reloading (a hot reload in flight), broken (the build fails), stopped,
+ * preview (a deployed URL plus the repo: edits show after the next deploy) and relay-lost (a Cloud relay reconnecting).
+ */
+export type AppState = "running" | "starting" | "reloading" | "broken" | "stopped" | "preview" | "relay-lost" | "none";
+
+/** Simple or Pro (master doc › E14 System, SY-3): visibility flags on one set of parts. */
+export type Depth = "simple" | "pro";
 
 /** One step of the session's history: a change a person or an agent made, as one commit on the session's ref. */
 export interface Step {
@@ -22,30 +29,72 @@ export interface Step {
   route?: string;
 }
 
-/** A person in the room. `color` is their place in the kit's fixed set (--person-1..4). */
+/** A person (or an agent) in the room. `color` is their place in the kit's fixed set (--person-1..4). */
 export interface Person {
   id: string;
   name: string;
   color?: 1 | 2 | 3 | 4;
+  /** Their role here ("Editor", "Reviewer"), for the hover line. */
+  role?: string;
+  /** What they're on ("Invoices"), for the hover line. */
+  on?: string;
+  /** An agent; drawn as the spark avatar while it works. */
+  agent?: boolean;
+  working?: boolean;
+  /** When they last did something (ms since the epoch): idle, at 60%, after five minutes. */
+  lastActive?: number;
+}
+
+/** The project popover's facts (SH-9). A fact the session doesn't have is null and reads "not found". */
+export interface ProjectFacts {
+  framework: string | null;
+  styling: string | null;
+  tokens: string | null;
+  agent: string | null;
+  devServer: string | null;
+  screens: string | null;
+}
+
+/** The session chip's git facts (SH-11). */
+export interface Branch {
+  /** Where the session started ("main @ a1c3f9e"). */
+  from: string | null;
+  /** How many commits main is ahead of the session. */
+  behind: number;
+  /** The session conflicts with main (the chip turns amber). */
+  conflict: boolean;
+}
+
+/** A project the project popover can switch to. */
+export interface RecentProject {
+  id: string;
+  name: string;
+  /** What it is, on the right ("HTML/CSS", "preview"). */
+  kind?: string;
 }
 
 export interface SessionData {
   /** The project's name (the first thing on the project island). Null until the daemon says. */
   project: string | null;
-  /** The current session's name, if it has one. */
+  /** The current session's name (its branch), if it has one. */
   session: string | null;
-  app: { state: AppState; url: string | null };
+  /** The app, and since when it is in that state (ms since the epoch), for "Starting · 4 s" and Reloading's 400 ms. */
+  app: { state: AppState; url: string | null; since?: number; preview?: string };
+  facts: ProjectFacts;
+  branch: Branch;
+  recent: readonly RecentProject[];
   /** The session's steps, oldest first. */
   steps: readonly Step[];
   /** The step the files are at: steps after it are undone (redo brings them back). */
   cur: number;
   /** You, when the room knows you (signed in to inspa Cloud). */
   you: Person | null;
-  /** Everyone else here, in the order they came. */
+  /** Everyone else here, people and agents, in the order they came. */
   people: readonly Person[];
-  /** What Hand off would send: how many changes are ready, and whether a hand-off can start at all. */
-  handoff: { ready: number; available: boolean };
-  /** The agent, for the mark: still when idle, the spiral turns while it works. */
+  /** What Hand off would send: how many changes are ready, whether one carries a Behaviour change, and whether a
+   * hand-off can start at all. */
+  handoff: { ready: number; available: boolean; behaviour?: boolean };
+  /** Any agent in this session, for the mark: ink at rest, the spiral winds while one works. */
   agent: "idle" | "working";
 }
 
@@ -58,6 +107,9 @@ export const SESSION_EMPTY: SessionData = {
   project: null,
   session: null,
   app: { state: "starting", url: null },
+  facts: { framework: null, styling: null, tokens: null, agent: null, devServer: null, screens: null },
+  branch: { from: null, behind: 0, conflict: false },
+  recent: [],
   steps: [],
   cur: 0,
   you: null,
@@ -104,18 +156,76 @@ export function historyLabel(cur: number, total: number): string {
   return undone ? `${stepsLabel(cur)} · ${undone} undone` : stepsLabel(cur);
 }
 
-/** The project island's running state, in a word. */
-export function appStateLabel(state: AppState): string {
-  switch (state) {
+/** How the status chip is drawn: live green, quiet fill, selection blue, danger, warning. */
+export type StatusTone = "live" | "off" | "sel" | "err" | "warn";
+
+/** A hot reload shorter than this shows nothing: Reloading appears only after it (SH-10). */
+export const RELOAD_SHOW_MS = 400;
+
+export interface AppStatus {
+  /** The state the chip shows (a quick reload shows as running). */
+  state: AppState;
+  label: string;
+  tone: StatusTone;
+  /** The hover line, when the state has one. */
+  hint?: string;
+}
+
+/**
+ * The app status chip (SH-10) for an app state, in Pro words or in Simple ones ("Ready", "Starting", "Something
+ * broke", "Paused"). A reload under 400 ms still reads Running, so a quick HMR never flickers the chip.
+ */
+export function appStatus(app: SessionData["app"], depth: Depth = "pro", now: number = Date.now()): AppStatus {
+  const simple = depth === "simple";
+  const age = app.since === undefined ? 0 : Math.max(0, now - app.since);
+  const ready: AppStatus = { state: "running", label: simple ? "Ready" : "Running", tone: "live" };
+  switch (app.state) {
     case "running":
-      return "Running";
+      return ready;
+    case "reloading":
+      if (age <= RELOAD_SHOW_MS) return ready;
+      return simple ? ready : { state: "reloading", label: "Reloading", tone: "sel" };
     case "starting":
-      return "Starting";
+      return { state: "starting", label: simple || app.since === undefined ? "Starting" : `Starting · ${Math.floor(age / 1000)} s`, tone: "off" };
+    case "broken":
+      return { state: "broken", label: simple ? "Something broke" : "Build broken", tone: "err" };
     case "stopped":
-      return "Stopped";
+      return { state: "stopped", label: simple ? "Paused" : "Stopped", tone: "off" };
+    case "preview":
+      return { state: "preview", label: simple ? "Ready" : `Preview · ${app.preview ?? "deploy"}`, tone: "off", hint: "Edits show after deploy" };
+    case "relay-lost":
+      return { state: "relay-lost", label: simple ? "Paused" : "Relay lost · reconnecting", tone: "warn" };
     default:
-      return "No app";
+      return { state: "none", label: simple ? "Paused" : "No app", tone: "off" };
   }
+}
+
+/** The project island's running state, in Pro words. */
+export function appStateLabel(state: AppState): string {
+  return appStatus({ state, url: null }).label;
+}
+
+/** Presence draws at most this many avatars; the rest fold into one "+n" (SH-14). */
+export const MAX_AVATARS = 3;
+
+/** Idle after this long without activity (SH-14). */
+export const IDLE_MS = 5 * 60 * 1000;
+
+/** The avatars presence draws, and how many fold into "+n". */
+export function presence<T>(everyone: readonly T[]): { shown: T[]; more: number } {
+  const shown = everyone.slice(0, MAX_AVATARS);
+  return { shown, more: everyone.length - shown.length };
+}
+
+/** A person's hover line: "Maya Chen · Editor · on Invoices", "Claude Code · working". */
+export function personLine(p: Person, you = false): string {
+  const role = p.agent ? (p.working ? "working" : "agent") : p.role;
+  return [you ? `${p.name} (you)` : p.name, role, p.on ? `on ${p.on}` : null].filter(Boolean).join(" · ");
+}
+
+/** No activity for five minutes. */
+export function isIdle(p: Person, now: number = Date.now()): boolean {
+  return p.lastActive !== undefined && now - p.lastActive > IDLE_MS;
 }
 
 /** Two letters for an avatar: "Maya Chen" → "MC", "dev" → "DE". */

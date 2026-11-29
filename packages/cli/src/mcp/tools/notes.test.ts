@@ -49,9 +49,9 @@ const NOTES = [
   { id: "c", n: 3, src: "src/Hero.tsx:4:5", text: "bigger CTA", detached: true, at: "" },
 ];
 
-describe("MCP get_notes (#1077)", () => {
+describe("MCP get_comments (#1077, was get_notes)", () => {
   it("has an object schema with an optional src arg", () => {
-    expect(tool.name).toBe("get_notes");
+    expect(tool.name).toBe("get_comments");
     expect(tool.inputSchema.type).toBe("object");
     expect((tool.inputSchema as { required?: unknown }).required).toBeUndefined();
     expect(tool.description).toMatch(/designer/);

@@ -30,7 +30,8 @@
   },
   "scripts": {
     "build": "node ../../scripts/tsc-cached.mjs -p tsconfig.json && node scripts/copy-overlay.mjs",
-    "typecheck": "node ../../scripts/tsc-cached.mjs -p tsconfig.json --noEmit"
+    "typecheck": "node ../../scripts/tsc-cached.mjs -p tsconfig.json --noEmit",
+    "test": "vitest run --root ../.. packages/cli"
   },
   "dependencies": {
     "@hono/node-server": "2.1.6",

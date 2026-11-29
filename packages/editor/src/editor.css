@@ -1,8 +1,9 @@
 /*
- * The new editor's own layout (master doc › E00 Editor overhaul, project/editor.css). The surfaces themselves (island,
- * floating panel, sheet) are the kit's (@inspa/kit/islands.css) and the controls are the kit's buttons and avatars;
- * this sheet only lays the shell out: the canvas fills the window, and the islands' buttons and popovers sit on it.
- * Colours come only from the inspa tokens. Prefix ed-.
+ * The new editor's own layout (master doc › E07 Islands and E01 Editor; the visual spec is project/editor2.css, its
+ * v- classes, over project/editor.css). The surfaces themselves (island, floating panel, sheet) are the kit's
+ * (@inspa/kit/islands.css); this sheet sizes the islands to E07 and lays out their controls and popovers, then the
+ * infinite canvas under them: its frames, flow arrows and the zoom island (C03 Canvas, #312 part 2). Islands (z 3) and
+ * popovers (z 2) sit above the frames. Colours come only from the inspa tokens. Prefix ed-.
  */
 
 /* The window: nothing but the canvas, with the islands over it. */
@@ -34,7 +35,11 @@
 :root[data-theme="dark"] .ed-canvas { --ed-dot: color-mix(in srgb, var(--white) 6%, transparent); }
 .ed-canvas[data-grid="none"] { background-image: none; }
 
-/* Island buttons: no chrome of their own; hover and press fill in the same frame (never animated). */
+/* SH-7, SH-13: both islands are 40 px tall with a 4 px inset round 32 px buttons (v-isl). */
+.ed-isl { height: 40px; padding: 4px; gap: 2px; z-index: 3; font-size: 13px; }
+.ed :focus-visible { outline: none; box-shadow: var(--focus-ring); }
+
+/* Island buttons (v-tb): no chrome of their own; hover and press fill in the same frame (never animated). */
 .ed-press {
   appearance: none;
   border: 0;
@@ -44,22 +49,181 @@
   font: inherit;
   cursor: pointer;
 }
-.ed-press.e-mark { padding: 0; }
-.ed-press.e-name { height: 28px; border-radius: var(--r-3); }
-.ed-press:hover { background: var(--fill-hover); }
-.ed-press:active, .ed-press[aria-expanded="true"] { background: var(--fill-on); }
-.ed-steps { font-family: var(--mono); font-size: var(--fs-small); color: var(--muted); font-variant-numeric: tabular-nums; }
+.ed-tb {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--r-3);
+  font-size: 13px;
+  color: var(--ink);
+  flex: none;
+  white-space: nowrap;
+}
+.ed-press:not([aria-disabled]):hover { background: var(--fill-hover); }
+.ed-press:not([aria-disabled]):active, .ed-press[aria-expanded="true"] { background: var(--fill-on); }
+.ed-ic { width: 14px; height: 14px; flex: none; color: var(--muted); }
+.ed-ic--sm { width: 11px; height: 11px; color: currentColor; }
+.ed-mono { font-family: var(--mono); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.ed-div { width: 1px; height: 20px; background: var(--line); margin: 0 4px; flex: none; }
 
-/* The running state when the app is not running: the same pill, quiet. */
-.e-live.ed-app-off { background: var(--fill); color: var(--muted); }
-.e-live.ed-app-off[data-state="starting"] > .ip-kit-dot { background: var(--warn); }
-.e-live.ed-app-off[data-state="stopped"] > .ip-kit-dot,
-.e-live.ed-app-off[data-state="none"] > .ip-kit-dot { background: var(--muted); }
-.e-live > .ip-kit-dot { width: 7px; height: 7px; }
+/* SH-8: the mark, a 32 px button round the 22 px mark. */
+.ed-mark-btn { width: 32px; padding: 0; justify-content: center; }
 
-.ed-count { font-variant-numeric: tabular-nums; }
+/* SH-9: the project name truncates at 180 px. */
+.ed-name b { display: block; max-width: 180px; overflow: hidden; text-overflow: ellipsis; font-weight: var(--fw-semibold); }
 
-/* The mark: the small cut of brand/inspa-mark-small.svg in the tokens. */
+/* SH-10: the app status chip (v-status), in its tones. */
+.ed-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  margin: 0 2px;
+  border-radius: var(--r-pill);
+  font-size: 11px;
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+  flex: none;
+}
+.ed-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: currentColor; }
+.ed-status[data-tone="live"] { background: color-mix(in srgb, var(--live) 10%, transparent); color: var(--live-text, var(--live)); }
+.ed-status[data-tone="off"] { background: var(--fill); color: var(--muted); }
+.ed-status[data-tone="sel"] { background: var(--sel-soft); color: var(--sel-text); }
+.ed-status[data-tone="err"] { background: var(--danger-soft); color: var(--danger); }
+.ed-status[data-tone="warn"] { background: var(--warn-soft); color: var(--warn); }
+.ed-status[data-state="starting"] .ed-dot { background: var(--warn); }
+.ed-status[data-state="preview"] { color: var(--ink-2); }
+.ed-press.ed-status:not([aria-disabled]):hover { box-shadow: inset 0 0 0 1px var(--line-strong); }
+
+/* SH-11: the session chip. Behind main shows a small count; a conflict turns it amber. */
+.ed-session .ed-mono { color: var(--muted); }
+.ed-behind { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ed-session[data-conflict] { background: var(--warn-soft); }
+.ed-session[data-conflict] :is(.ed-ic, .ed-mono, .ed-behind) { color: var(--warn); }
+
+/* SH-12: History, a clock and the count; the count crossfades when a step lands. */
+.ed-steps { padding: 0 8px; }
+.ed-steps .ed-count { color: var(--ink-2); }
+@media (prefers-reduced-motion: no-preference) {
+  .ed-count[data-tick] { animation: ed-fade var(--dur-2) linear; }
+}
+@keyframes ed-fade { from { opacity: 0; } }
+
+/* SH-14: presence, 26 px avatars overlapped 6 px; a working agent is the spark avatar; idle people at 60%. */
+.ed-avs { display: inline-flex; padding: 0 4px; flex: none; }
+.ed-av {
+  appearance: none;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  position: relative;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: var(--fw-semibold) 10px / 1 var(--sans);
+  color: var(--white);
+  background: var(--fill-on);
+  box-shadow: 0 0 0 2px var(--paper);
+  flex: none;
+  cursor: default;
+}
+.ed-avs .ed-av + .ed-av { margin-left: -6px; }
+.ed-av[data-person="1"] { background: var(--person-1); color: var(--on-person-1); }
+.ed-av[data-person="2"] { background: var(--person-2); color: var(--on-person-2); }
+.ed-av[data-person="3"] { background: var(--person-3); color: var(--on-person-3); }
+.ed-av[data-person="4"] { background: var(--person-4); color: var(--on-person-4); }
+.ed-av[data-agent] { background: conic-gradient(var(--spark-1), var(--spark-2), var(--spark-3), var(--spark-1)); }
+.ed-av[data-idle] { opacity: 0.6; }
+.ed-av--more { background: var(--fill-on); color: var(--ink-2); }
+.ed-av--sm { width: 22px; height: 22px; box-shadow: none; }
+
+/* SH-15: the depth switch (v-seg). */
+.ed-seg { display: inline-flex; gap: 2px; padding: 2px; margin: 0 2px; border-radius: var(--r-3); background: var(--fill); flex: none; }
+.ed-seg > button {
+  appearance: none;
+  border: 0;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: transparent;
+  font: var(--fw-medium) 12px / 1 var(--sans);
+  color: var(--muted);
+  cursor: pointer;
+}
+.ed-seg > button:hover { color: var(--ink); }
+.ed-seg > button[aria-checked="true"] { background: var(--paper); color: var(--ink); font-weight: var(--fw-semibold); box-shadow: var(--sh-1); }
+
+/* SH-17: Hand off, ink, the one primary in the window; with nothing ready it is fill and disabled. */
+.ed-handoff { appearance: none; border: 0; margin: 0; font: inherit; font-weight: var(--fw-semibold); background: var(--ink); color: var(--on-ink); cursor: pointer; }
+.ed-handoff[data-on]:hover { background: color-mix(in srgb, var(--ink) 88%, var(--paper)); }
+.ed-handoff[aria-disabled] { background: var(--fill); color: var(--muted); cursor: default; }
+.ed-handoff-n { opacity: 0.75; }
+.ed-amber { width: 6px; height: 6px; border-radius: 50%; background: var(--warn); flex: none; }
+
+/* Popovers under the islands (the kit panel's placement), over the canvas: v-menu and v-pop. */
+.ed-pop { z-index: 2; max-height: calc(100% - 64px - 12px); box-shadow: var(--sh-3); }
+.ed-pop:focus { outline: none; }
+.ed-menu { width: 248px; padding: 4px; border-radius: var(--r-3); font-size: 12.5px; }
+.ed-pop-w { width: 288px; padding: 14px; gap: 10px; font-size: 12.5px; line-height: 18px; color: var(--ink-2); }
+.ed-li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  justify-content: flex-start;
+  text-align: left;
+  flex: none;
+}
+.ed-li-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ed-li-r { margin-left: auto; font: 10.5px var(--mono); color: var(--muted); }
+.ed-li[aria-disabled] { color: var(--muted); cursor: default; }
+.ed-li[data-danger]:not([aria-disabled]) { color: var(--danger); }
+.ed-kbd { margin-left: auto; color: var(--muted); font: 11px var(--mono); }
+.ed-sep { height: 1px; background: var(--line); margin: 4px 6px; flex: none; }
+.ed-hr { height: 1px; background: var(--line); flex: none; }
+.ed-t { color: var(--ink); font-size: 13px; font-weight: var(--fw-semibold); }
+.ed-label { font-size: var(--fs-label); font-weight: var(--fw-semibold); color: var(--muted); }
+.ed-quiet { color: var(--muted); }
+.ed-kv { display: grid; grid-template-columns: 84px minmax(0, 1fr); row-gap: 6px; column-gap: 8px; font-size: 12px; }
+.ed-kv-row { display: contents; }
+.ed-kv .k { color: var(--muted); }
+.ed-nf { color: var(--muted); font-style: italic; }
+.ed-thumb { width: 26px; height: 18px; flex: none; border-radius: 3px; background: var(--white); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.ed-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ed-col { display: flex; flex-direction: column; gap: 2px; margin: 0 -8px; }
+.ed-grow { flex: 1; min-width: 0; }
+.ed-self-start { align-self: flex-start; }
+.ed-log { margin: 0; padding: 8px 10px; border-radius: 6px; background: var(--fill); font: 11px / 16px var(--mono); color: var(--muted); white-space: pre-wrap; }
+.ed-confirm { display: flex; flex-direction: column; gap: 8px; padding: 8px; border-radius: 6px; background: var(--danger-soft); color: var(--ink); }
+.ed-cloud { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: var(--r-pill); background: var(--sel-soft); color: var(--sel-text); font: var(--fw-semibold) 10px / 1 var(--sans); }
+.ed-li--static { cursor: default; }
+
+.ed-history { width: 288px; }
+.ed-small { font-size: var(--fs-label); color: var(--muted); font-variant-numeric: tabular-nums; }
+.ed-steps-list { list-style: none; margin: 0; padding: 0 0 6px; overflow-y: auto; min-height: 0; }
+.ed-step { min-width: 0; }
+.ed-step-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ed-step[data-undone] { color: var(--muted); }
+.ed-step[data-undone] .ed-step-label { text-decoration: line-through; text-decoration-color: var(--line-strong); }
+.ed-empty { margin: 0; padding: 4px 14px 14px; font-size: var(--fs-small); color: var(--muted); white-space: normal; }
+
+/* The mark: the small cut of brand/inspa-mark-small.svg in the tokens. Ink at rest; while an agent works the spiral
+   takes the spark colours and winds, 2.4 s a turn; reduced motion keeps the spark colours still. */
 .ed-mark { width: 22px; height: 22px; display: block; }
 .ed-mark-back, .ed-mark-spiral { stroke: var(--ink); }
 .ed-mark-sel, .ed-mark-handle { stroke: var(--sel); }
@@ -72,31 +236,6 @@
   .ed-mark[data-working] .ed-mark-spiral { animation: ed-turn 2.4s linear infinite; }
 }
 @keyframes ed-turn { to { transform: rotate(360deg); } }
-
-/* Popovers under the project island (the kit panel's left placement), over the canvas. */
-.ed-pop { z-index: 2; max-height: calc(100% - 64px - 12px); }
-.ed-menu { width: 220px; padding: 6px 0; }
-.ed-menu-items { display: flex; flex-direction: column; }
-.ed-item {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  font: inherit;
-  font-size: var(--fs-small);
-  justify-content: flex-start;
-  text-align: left;
-  cursor: pointer;
-}
-.ed-item:not(:disabled):hover { background: var(--fill-hover); }
-.ed-item:disabled { color: var(--muted); cursor: default; }
-.ed-history { width: 288px; }
-.ed-small { font-size: var(--fs-label); color: var(--muted); font-variant-numeric: tabular-nums; }
-.ed-steps-list { list-style: none; margin: 0; padding: 0 0 6px; overflow-y: auto; min-height: 0; }
-.ed-step { min-width: 0; }
-.ed-step-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.ed-step[data-undone] { color: var(--muted); }
-.ed-step[data-undone] .ed-step-label { text-decoration: line-through; text-decoration-color: var(--line-strong); }
-.ed-empty { margin: 0; padding: 4px 14px 14px; font-size: var(--fs-small); color: var(--muted); white-space: normal; }
 
 /*
  * The infinite canvas (#312, part 2; C03 Canvas). The camera is written by Canvas.tsx outside React: the world
@@ -264,6 +403,6 @@
 }
 @keyframes ed-ctx-in { from { opacity: 0; transform: scale(0.97); } }
 
-/* The zoom island, bottom right: the zoom in percent and Fit. */
-.ed-br { right: 12px; bottom: 12px; }
+/* The zoom island, bottom right: the zoom in percent and Fit. ⌘\ hides it with the rest of the chrome, toward its edge. */
+.ed-br { right: 12px; bottom: 12px; --e-from: translateY(8px); }
 .ed-zoom { font-family: var(--mono); font-size: var(--fs-small); font-variant-numeric: tabular-nums; min-width: 4ch; justify-content: flex-end; }

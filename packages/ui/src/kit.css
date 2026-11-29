@@ -4,7 +4,7 @@
  * A control is a fill with no outline. The primary action is ink (--ip-primary), never the accent:
  * blue means "selected" and nothing else. There are no bevels.
  */
-/* allow-accent: 2 -- var(--ip-accent) uses in this file (ink.test.ts: blue means selected). Lower it when you remove one; never raise it. */
+/* allow-accent: 1 -- var(--ip-accent) uses in this file (ink.test.ts: blue means selected). Lower it when you remove one; never raise it. */
 
 /* Text levels (#898): title 12/600, label 11/500, value 12/400. Panel tabs and section labels
    in styles.css follow the same sizes; new markup uses these classes. */
@@ -144,8 +144,9 @@ input.ip-input:not(.ip-mock-repo) { min-height: var(--ip-control-lg); }
 /* Inspector fields sit in dense rows: inline, 24px. */
 .ip-insp-input, .ip-insp-control select { min-height: var(--ip-control-sm); padding-block: 0; }
 .ip-insp-input, .ip-insp-control select, .ip-pages-go input, .ip-bp-width input { font-family: var(--ip-mono); }
-/* Field states: hover shows an edge; pressing a select (or clicking into a field) shows the accent edge;
-   disabled fields are dimmed and do not react. */
+/* Field states: hover shows an edge; pressing a select shows the accent edge; disabled fields are dimmed and do not
+   react. A focused field is paper and the ring only, no border (#360, DS-Components .i-field--focus: "a fill or a
+   line, never both"), so the pressed edge skips a field that already has keyboard-visible focus. */
 :is(.ip-input, .ip-insp-input, .ip-insp-control select, .ip-insp-req-kind, .ip-insp-req-match, .ip-comps-search,
   .ip-layers-find-input, .ip-pages-go input, .ip-bp-width input, .ip-recipe-name, .ip-canvas-new-screen input,
   .ip-screen-settings select, .ip-screen-settings input, .ip-screen-title input, .ip-section-label input,
@@ -155,7 +156,7 @@ input.ip-input:not(.ip-mock-repo) { min-height: var(--ip-control-lg); }
   .ip-layers-find-input, .ip-pages-go input, .ip-bp-width input, .ip-recipe-name, .ip-canvas-new-screen input,
   .ip-screen-settings select, .ip-screen-settings input, .ip-screen-title input, .ip-section-label input,
   .ip-flow-name, .ip-flow-add select, .ip-replace-form input[type="text"], .ip-sheet-notes textarea,
-  .ip-dnote-form textarea, .ip-tile-notes, .ip-fs-notes, .ip-plan-name, .ip-plan-change):not(:disabled, [aria-disabled="true"]):active { border-color: var(--ip-accent); }
+  .ip-dnote-form textarea, .ip-tile-notes, .ip-fs-notes, .ip-plan-name, .ip-plan-change):not(:disabled, [aria-disabled="true"], :focus-visible):active { border-color: var(--ip-accent); }
 :is(.ip-input, .ip-insp-input, .ip-insp-control select, .ip-insp-req-kind, .ip-insp-req-match, .ip-comps-search,
   .ip-layers-find-input, .ip-pages-go input, .ip-bp-width input, .ip-recipe-name, .ip-canvas-new-screen input,
   .ip-screen-settings select, .ip-screen-settings input, .ip-screen-title input, .ip-section-label input,
@@ -168,7 +169,7 @@ input.ip-input:not(.ip-mock-repo) { min-height: var(--ip-control-lg); }
   .ip-screen-settings select, .ip-screen-settings input, .ip-screen-title input, .ip-section-label input,
   .ip-flow-name, .ip-flow-add select, .ip-replace-form input[type="text"], .ip-sheet-notes textarea,
   .ip-dnote-form textarea, .ip-tile-notes, .ip-fs-notes, .ip-plan-name, .ip-plan-change):focus-visible {
-  border-color: var(--ip-accent); background-color: var(--ip-bg); box-shadow: var(--ip-focus-ring);
+  border-color: transparent; background-color: var(--paper); box-shadow: var(--ip-focus-ring);
 }
 .ip-input::placeholder, textarea::placeholder, input::placeholder { color: var(--ip-muted); }
 /* More contrast asked for: controls gain an outline. */

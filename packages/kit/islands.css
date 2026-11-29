@@ -6,6 +6,8 @@
  *   .e-mark .e-name .e-sep .e-live     the project island's mark, names, divider and Running pill
  *   .e-panel        a floating panel under the islands; .e-panel--l the Screens panel (240), .e-panel--r the inspector (288)
  *   .e-ph .e-sec .e-sec-t .e-kv        the panel's header, sections, section titles (.n a count) and key-value grid
+ *                   (the v2 inspector's sections are .v-sec and .v-sh in @inspa/kit/inspector.css, the same part: the new
+ *                   shell uses those; these stay for the E00 panel)
  *   .e-row          a 30 px list row (.r a mono value on the right); .e-row--on the current one, .e-row--sel the selected
  *   .e-thumb .e-search .e-pills .e-pill   a row's screen thumbnail, the panel search field, state filter pills
  *   .e-scrim        the scrim behind a sheet; .e-sheet the one modal surface (hand-off, connections, settings)
@@ -16,13 +18,19 @@
  *   [data-starting-style]  just mounted: drawn from the hidden pose, then slide in
  *   [data-ending-style]    unmounting: slide out to the hidden pose
  *
+ * v2 (#417): the top islands' parts are redrawn in @inspa/kit/shell.css (master doc › E07 Top islands, E03 navigator).
+ * These E00 classes stay as they are while packages/editor uses them (their box sizes do not change); each one's
+ * replacement: .e-isl -> .v-isl (40 px, 4 px inset, 2 px gap), .e-tl / .e-tr -> .v-tl / .v-tr, .e-mark -> .v-mark
+ * (32 px), .e-name (as a button) -> .v-tb, .e-sep -> .v-div, .e-live -> .v-status--live (and the other SH-10 states).
+ * The panels, rows, pills and sheet are replaced by later v2 slices of #313.
+ *
  * Colours come only from the inspa tokens (@inspa/kit/tokens.css): load them first. Light and dark follow the tokens.
  * Motion (docs/polish.md): islands and panels slide in 140 ms (--dur-2) ease-out and leave 80 ms ease-exit; a sheet
  * rises 8 px and fades in 220 ms (--dur-3), closes in 140 ms, its scrim fades with it. Only transform and opacity
  * move, inside prefers-reduced-motion: no-preference; reduced motion shows and hides at once.
  */
 
-/* Islands: the only chrome */
+/* Islands: the only chrome. Replaced by .v-isl, .v-tl, .v-tr (shell.css). */
 .e-isl {
   position: absolute;
   box-sizing: border-box;
@@ -40,6 +48,7 @@
 }
 .e-tl { left: 12px; top: 12px; }
 .e-tr { right: 12px; top: 12px; }
+/* Replaced by .v-mark, .v-tb (b), .v-div and .v-status--live (shell.css). */
 .e-mark { width: 28px; height: 28px; border-radius: var(--r-3); display: inline-flex; align-items: center; justify-content: center; }
 .e-mark img, .e-mark svg { width: 22px; height: 22px; }
 .e-name { display: flex; align-items: center; gap: 6px; padding: 0 6px; font-size: var(--fs-ui); color: var(--muted); }
