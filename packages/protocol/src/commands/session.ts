@@ -139,11 +139,7 @@ export const revertSessionCommand = sessionPost(
   z.union([z.object({ n: StepNumber.min(1) }), z.object({ steps: z.array(StepNumber.min(1)).min(1) })]),
   historyReply.extend({ reverted: z.array(z.number()), step: StepNumber }),
 );
-export const newSessionCommand = sessionPost(
-  "new",
-  "Start a new session from the files as they are now.",
-  z.object({ name: z.string().optional() }),
-);
+export const newSessionCommand = sessionPost("new", "Start a new session from the files as they are now.", z.object({ name: z.string().optional() }));
 export const renameSessionCommand = sessionPost(
   "rename",
   "Rename the session on the canvas, or the one with `id` (then `session` is the canvas's, maybe null).",
