@@ -157,7 +157,7 @@ test("gate 5: 6 library components dragged into an empty draft become on-system 
 
   await test.step("the draft's frame shows the 6 components", async () => {
     const route = "/__inspa/proto/blank-draft";
-    const app = new URL(await page.locator('[data-testid="canvas-screen"] iframe').first().getAttribute("src") ?? "/", inspaUrl);
+    const app = new URL((await page.locator('[data-testid="canvas-screen"] iframe').first().getAttribute("src")) ?? "/", inspaUrl);
     const view = await page.context().newPage();
     await view.goto(new URL(route, app).toString());
     await expect(view.locator("button.btn").first()).toBeVisible({ timeout: 30_000 });

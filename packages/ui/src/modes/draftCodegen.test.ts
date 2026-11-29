@@ -28,7 +28,11 @@ describe("httpDraftCodegen (#230)", () => {
   });
 
   it("makes the blank draft under the canvas's name when the server has none, then writes it", async () => {
-    const answers = [json(404, { ok: false, error: "There is no blank draft with that name.", reason: "not-found" }), json(200, { ok: true, name: "blank-draft" }), json(200, written)];
+    const answers = [
+      json(404, { ok: false, error: "There is no blank draft with that name.", reason: "not-found" }),
+      json(200, { ok: true, name: "blank-draft" }),
+      json(200, written),
+    ];
     const fetchImpl = vi.fn<typeof fetch>(async () => answers.shift()!);
     const r = await httpDraftCodegen({ base: "", fetchImpl }).makeCode(layout);
     expect(r.written).toBe(true);
@@ -63,7 +67,9 @@ describe("httpDraftCodegen (#230)", () => {
       most = Math.max(most, open);
       await new Promise((r) => setTimeout(r, 5));
       open--;
-      return n++ === 0 ? json(400, { ok: false, error: "Placement 1 is not a component in this project's library.", reason: "unknown-component" }) : json(200, written);
+      return n++ === 0
+        ? json(400, { ok: false, error: "Placement 1 is not a component in this project's library.", reason: "unknown-component" })
+        : json(200, written);
     });
     const codegen = httpDraftCodegen({ base: "", fetchImpl });
     const [a, b] = await Promise.allSettled([codegen.makeCode(layout), codegen.makeCode(layout)]);
