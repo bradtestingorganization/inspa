@@ -8,9 +8,11 @@
  */
 import path from "node:path";
 import { collectSite, type SiteFile } from "./site.js";
+import { readPartials, webComponents } from "./web-components.js";
 import { writeZip } from "./zip.js";
 
-export const EXPORT_TARGETS = ["zip"] as const;
+/** `zip`: the site; `web-components`: the site plus its shared sections as web components (`components/`). */
+export const EXPORT_TARGETS = ["zip", "web-components"] as const;
 export type ExportTarget = (typeof EXPORT_TARGETS)[number];
 
 export interface SiteExport {
@@ -20,10 +22,19 @@ export interface SiteExport {
   warnings: string[];
 }
 
+export interface ExportOptions {
+  /** Add the shared sections as web components: `components/<tag>.js`, `index.js`, `README.md` (#566). */
+  webComponents?: boolean;
+}
+
 /** The site in project folder `dir`, zipped (byte-identical for the same tree). */
-export function exportSiteZip(dir: string): SiteExport {
+export function exportSiteZip(dir: string, opts: ExportOptions = {}): SiteExport {
   const warnings: string[] = [];
-  const files = collectSite(dir, { warnings });
+  let files = collectSite(dir, { warnings });
+  if (opts.webComponents) {
+    const sheets = files.filter((f) => /\.css$/i.test(f.path));
+    files = [...files, ...webComponents(readPartials(dir), sheets).files].sort((a, b) => (a.path < b.path ? -1 : 1));
+  }
   return { zip: writeZip(files), files, warnings };
 }
 
@@ -61,7 +72,7 @@ export function staticExportResponse(root: string, body: unknown): ExportRespons
   }
   let out: SiteExport;
   try {
-    out = exportSiteZip(root);
+    out = exportSiteZip(root, { webComponents: target === "web-components" });
   } catch (e) {
     return json(500, { error: `Could not export the site: ${(e as Error).message}` });
   }

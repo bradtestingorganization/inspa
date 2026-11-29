@@ -65,6 +65,13 @@ export function framesWith(frames: readonly Frame[], id: string, c: Change): Fra
   return frames.map((f) => (f.id === id ? { ...f, ...c } : f));
 }
 
+/** The values `c` would change on frame `f`, as they are now: the change that undoes it. */
+export function undo(f: Frame, c: Change): Change {
+  const out: Record<string, unknown> = {};
+  for (const k of Object.keys(c)) out[k] = (f as unknown as Record<string, unknown>)[k];
+  return out as Change;
+}
+
 async function fetchViewports(): Promise<AppViewports> {
   const r = await fetch("/api/app/viewports");
   if (!r.ok) throw new Error(`viewports: ${r.status}`);
@@ -100,9 +107,12 @@ export function useHostFrames(api: InspaApi, doc: DocStore, viewports: () => Pro
     const write = async (id: string, c: Change) => {
       // At once, before the read: the frame stays where it was dropped. The drag wrote its place to the DOM only, so a
       // rollback must be a real change of the frame's props for React to put it back.
-      const before = doc.getState().frames;
-      doc.getState().mirror({ frames: framesWith(before, id, c) });
-      const facts = store.getState().frames;
+      // A rollback puts back only what this write changed on this one frame, so a write to another frame made while
+      // this one was saving stays.
+      const was = doc.getState().frames.find((f) => f.id === id);
+      const back = was ? undo(was, c) : null;
+      doc.getState().mirror({ frames: framesWith(doc.getState().frames, id, c) });
+      const facts = store.getState().frames[id];
       try {
         const { workspace } = await api.getWorkspace!();
         const next = withFrame(workspace, id, c);
@@ -111,8 +121,8 @@ export function useHostFrames(api: InspaApi, doc: DocStore, viewports: () => Pro
         await api.saveWorkspace!(next);
       } catch {
         // The read, the frame or the save failed: the frame goes back, visibly (docs/polish.md).
-        doc.getState().mirror({ frames: before });
-        store.getState().mirror({ frames: facts });
+        if (back) doc.getState().mirror({ frames: framesWith(doc.getState().frames, id, back) });
+        if (facts) store.getState().mirror({ frames: { ...store.getState().frames, [id]: facts } });
       }
     };
     return {

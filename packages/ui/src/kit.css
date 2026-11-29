@@ -322,7 +322,9 @@ kbd, .ip-kbd,
 .ip-kit-select-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ip-kit-select-icon { display: inline-flex; color: var(--muted); flex: none; }
 .ip-kit-select-popup { min-width: var(--anchor-width); }
-.ip-kit-select-check { color: var(--sel-text); font-size: var(--ip-fs-xs); }
+.ip-kit-select-icon svg { width: var(--ip-icon); height: var(--ip-icon); }
+.ip-kit-select-check { display: inline-flex; color: var(--sel-text); }
+.ip-kit-select-check svg { width: var(--ip-icon); height: var(--ip-icon); }
 
 /* Popover: a small panel anchored to its trigger. */
 .ip-kit-popover { display: flex; flex-direction: column; gap: var(--space-8); padding: var(--space-12); max-width: min(360px, calc(100vw - 24px)); }
@@ -561,3 +563,8 @@ kbd, .ip-kbd,
 .ip-kit-toast--ink .ip-kit-btn:not(:disabled, [aria-disabled="true"], [data-disabled]):hover { background: color-mix(in srgb, var(--on-ink) calc(var(--ip-kit-toast-action) * 2), transparent); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ip-kit-toast { --ip-kit-toast-action: 10%; } }
 :root[data-theme="dark"] .ip-kit-toast { --ip-kit-toast-action: 10%; }
+
+/* Tabular numbers (POL-Feel, Visual craft, #563): every field, shortcut, progress caption and count badge sets its
+   figures on one width, so a value doesn't jitter while it is scrubbed or ticks over. The kit area sheets set the same
+   on their own number-bearing parts (inspector.css .v-f, frame.css, frames.css, canvas.css chips). */
+.ip-kit-field, .ip-kit-input, .ip-kit-kbd, .ip-kit-progress-caption, .ip-kit-badge { font-variant-numeric: tabular-nums; }
