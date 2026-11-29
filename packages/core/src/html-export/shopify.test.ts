@@ -137,6 +137,7 @@ describe("toLiquid", () => {
     const { settings } = toLiquid("<p>Hi</p><p>{{text_1}}</p>", {}, () => null);
     const ids = settings.map((s) => s.id);
     expect(new Set(ids).size).toBe(ids.length);
+    expect(settings[1]).toEqual({ type: "text", id: "text_1_1", label: "Text 1" }); // no page fills it: no default
   });
 
   it("makes setting ids Shopify-legal", () => {

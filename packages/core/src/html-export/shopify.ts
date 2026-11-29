@@ -32,7 +32,8 @@ export interface ShopifySetting {
   type: "text";
   id: string;
   label: string;
-  default: string;
+  /** Left out when there is no text to start with (a placeholder no page fills). */
+  default?: string;
 }
 
 export interface ShopifySchema {
@@ -139,7 +140,7 @@ export function toLiquid(html: string, defaults: Readonly<Record<string, string>
     while (ids.has(id)) id = `${stem}_${++n}`;
     counts.set(stem, n);
     ids.add(id);
-    settings.push({ type: "text", id, label, default: def });
+    settings.push(def ? { type: "text", id, label, default: def } : { type: "text", id, label });
     return id;
   };
   const byKey = new Map<string, string>();
