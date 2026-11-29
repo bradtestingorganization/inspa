@@ -31,12 +31,22 @@ export function repoKeyOf(remote: string): string | null {
 export function projectKeyOf(root: string, readRemote: (dir: string) => string | null = originOf): string {
   const remote = readRemote(root);
   const key = remote ? repoKeyOf(remote) : null;
-  return key ?? (basename(root).replace(/[^\w.-]+/g, "-").replace(/^[.-]+/, "") || "project");
+  return (
+    key ??
+    (basename(root)
+      .replace(/[^\w.-]+/g, "-")
+      .replace(/^[.-]+/, "") ||
+      "project")
+  );
 }
 
 function originOf(dir: string): string | null {
   try {
-    return execFileSync("git", ["config", "--get", "remote.origin.url"], { cwd: dir, stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }).toString().trim() || null;
+    return (
+      execFileSync("git", ["config", "--get", "remote.origin.url"], { cwd: dir, stdio: ["ignore", "pipe", "ignore"], timeout: 5000 })
+        .toString()
+        .trim() || null
+    );
   } catch {
     return null;
   }
@@ -94,9 +104,7 @@ export function createPresenceRelay(deps: PresenceRelayDeps = {}) {
   const relays = new Map<string, Relay>();
   const doFetch = deps.fetch ?? fetch;
   let slugCache: { cloud: string; slug: string | null } | null = null;
-  const mirror = deps.events
-    ? createPresenceMirror({ events: deps.events, ...(deps.onEventError ? { onError: deps.onEventError } : {}) })
-    : undefined;
+  const mirror = deps.events ? createPresenceMirror({ events: deps.events, ...(deps.onEventError ? { onError: deps.onEventError } : {}) }) : undefined;
 
   async function upstream(): Promise<Upstream | { off: "signed-out" | "no-workspace" | "error"; message: string }> {
     const env = deps.env ?? process.env;
@@ -104,7 +112,10 @@ export function createPresenceRelay(deps: PresenceRelayDeps = {}) {
     if (!creds) return { off: "signed-out", message: "Sign in to Inspa Cloud (`inspa login`) to see who else is here." };
     let slug = env.INSPA_CLOUD_WORKSPACE || (slugCache?.cloud === creds.cloud ? slugCache.slug : undefined);
     if (slug === undefined) {
-      const r = await doFetch(`${creds.cloud}/api/me`, { headers: { authorization: `Bearer ${creds.token}`, accept: "application/json" }, signal: AbortSignal.timeout(10_000) });
+      const r = await doFetch(`${creds.cloud}/api/me`, {
+        headers: { authorization: `Bearer ${creds.token}`, accept: "application/json" },
+        signal: AbortSignal.timeout(10_000),
+      });
       if (r.status === 401) return { off: "signed-out", message: "Your Inspa Cloud sign-in expired. Run `inspa login` again." };
       if (!r.ok) return { off: "error", message: `Inspa Cloud answered ${r.status}` };
       const body = (await r.json()) as { workspaces?: Array<{ slug?: string }> };
@@ -121,7 +132,8 @@ export function createPresenceRelay(deps: PresenceRelayDeps = {}) {
   async function stream(req: IncomingMessage, res: ServerResponse): Promise<void> {
     res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", connection: "keep-alive" });
     res.flushHeaders?.();
-    const send = (event: string, data: unknown) => !res.writableEnded && res.write(`event: ${event}\ndata: ${typeof data === "string" ? data : JSON.stringify(data)}\n\n`);
+    const send = (event: string, data: unknown) =>
+      !res.writableEnded && res.write(`event: ${event}\ndata: ${typeof data === "string" ? data : JSON.stringify(data)}\n\n`);
     const off = (reason: string, message: string) => {
       send("off", { reason, message });
       res.end();

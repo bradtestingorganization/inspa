@@ -4,7 +4,15 @@ import { describe, expect, it } from "vitest";
 import { createEventBus } from "./event-bus.js";
 import { createPresenceMirror } from "./presence-events.js";
 
-const person = (id: string, extra: Record<string, unknown> = {}) => ({ id, name: id.toUpperCase(), color: "#0e9f6e", cursor: null, view: null, focus: null, ...extra });
+const person = (id: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  name: id.toUpperCase(),
+  color: "#0e9f6e",
+  cursor: null,
+  view: null,
+  focus: null,
+  ...extra,
+});
 
 function setup() {
   const events = createEventBus();
