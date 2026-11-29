@@ -17,7 +17,14 @@ import {
   kebab,
   loadHandWritten,
   loadMap,
+  perfPlan,
+  perfPlanOutput,
   select,
+  UNIT_ALWAYS,
+  unitDeps,
+  unitDirs,
+  unitGraph,
+  unitPlan,
   workspaceTests,
 } from "./affected.mjs";
 
@@ -30,7 +37,7 @@ group("e2e/affected.mjs", () => {
       Object.keys(raw)
         .filter((k) => k !== "_readme")
         .sort(),
-    ).toEqual(["always", "manual", "shared", "smoke", "trainOnly", "unitAll"]);
+    ).toEqual(["always", "manual", "perfPaths", "shared", "smoke", "trainOnly", "unitAll"]);
     // The PR tier (the CI runner's `pr_tier`): both lists must name real projects, and the smoke set includes the always-run loop.
     const names = configProjects().map((p) => p.name);
     for (const p of [...raw.smoke, ...raw.trainOnly]) expect(names).toContain(p);
@@ -372,5 +379,140 @@ group("e2e/affected.mjs", () => {
     expect(kebab("BoxModel")).toBe("box-model");
     expect(kebab("a11yModel")).toBe("a11y-model");
     expect(readFileSync(join(product, "e2e", "affected.json"), "utf8").endsWith("\n")).toBe(true);
+  });
+});
+
+// #674: the PR tier's perf job and check's vitest run only for what a change affects; main runs both in full.
+group("perf and unit plans (#674)", () => {
+  it("a tools/-only PR runs neither perf nor product vitest", () => {
+    for (const files of [["tools/board.py"], ["tools/board.py", "tools/test_board.py", ".claude/skills/x/SKILL.md", "CLAUDE.md"]]) {
+      expect(perfPlan(files)).toEqual({ run: false, summary: "perf skipped: no product file changed" });
+      expect(unitPlan(files)).toMatchObject({ run: false, all: false, dirs: [] });
+    }
+    expect(perfPlanOutput(perfPlan(["tools/board.py"]))).toBe("run=false\nsummary=perf skipped: no product file changed");
+  });
+
+  it("a .github/ change runs perf and the whole unit suite", () => {
+    expect(perfPlan([".github/workflows/ci.yml"])).toMatchObject({ run: true, summary: expect.stringContaining("CI changed") });
+    expect(unitPlan([".github/workflows/ci.yml", "tools/board.py"])).toMatchObject({ run: true, all: true });
+  });
+
+  it("a packages/kit/*.css PR runs perf: kit CSS is in the editor's frame", () => {
+    for (const f of ["packages/kit/bar.css", "packages/kit/islands.css", "packages/kit/tokens.css"]) expect(perfPlan([f]).run, f).toBe(true);
+  });
+
+  it("perf runs for every path it measures, and for shared or unmapped files", () => {
+    for (const f of [
+      "packages/ui/src/BoxModel.tsx",
+      "packages/editor/src/inspector/Inspector.tsx",
+      "packages/overlay/src/client.ts",
+      "packages/core/src/index.ts",
+      "packages/agents/src/provider.ts",
+      "packages/cli/src/server.ts",
+      "packages/protocol/src/index.ts",
+      "packages/vite-plugin/src/transform.ts",
+      "packages/next/src/index.ts",
+      "examples/ledgerly/src/App.tsx",
+      "e2e/perf.spec.ts",
+      "e2e/perf-fitness.ts",
+      "e2e/perf-budgets.json",
+      "e2e/perf-stats.mjs",
+      "e2e/canvas-screens.mjs",
+      "e2e/helpers.ts",
+      "playwright.config.ts",
+      "packages/ui/vite.config.ts",
+      "turbo.json",
+      "package-lock.json",
+      "scripts/tsc-cached.mjs",
+    ])
+      expect(perfPlan([f]).run, f).toBe(true);
+    // A source no project maps (a new package) still runs perf.
+    expect(perfPlan(["packages/newthing/src/a.ts"]).run).toBe(true);
+  });
+
+  it("perf skips when no path it measures changed, and says so", () => {
+    for (const files of [["e2e/canvas.spec.ts"], ["docs/architecture.md"], ["apps/desktop/src-tauri/src/main.rs", "e2e/canvas.spec.ts"]])
+      expect(perfPlan(files), files.join()).toEqual({ run: false, summary: "perf skipped: no path it measures changed" });
+  });
+
+  it("vitest.config.ts, the lockfile, scripts/, a test-setup file or a path in no workspace run the whole unit suite", () => {
+    for (const f of [
+      "vitest.config.ts",
+      "packages/ui/vitest.config.ts",
+      "package-lock.json",
+      "package.json",
+      "tsconfig.base.json",
+      "turbo.json",
+      "scripts/credential-literals.mjs",
+      "packages/ui/src/test-setup.ts",
+      "packages/cli/src/test-secrets.ts",
+      "e2e/affected.mjs",
+      "e2e/projects.mjs",
+      "eslint.config.js",
+      "docs/architecture.md",
+    ])
+      expect(unitPlan([f]), f).toMatchObject({ run: true, all: true, dirs: [] });
+  });
+
+  it("a packages/core/src change runs core's tests and those of its dependents, and e2e/ and scripts/", () => {
+    const plan = unitPlan(["packages/core/src/index.ts"]);
+    expect(plan.run).toBe(true);
+    if (plan.all) return; // every workspace depends on core: the whole suite is the same set
+    for (const d of ["packages/core/", "packages/cli/", "packages/ui/", ...UNIT_ALWAYS]) expect(plan.dirs).toContain(d);
+    const graph = unitGraph();
+    for (const d of graph["packages/core"]) expect(plan.dirs).toContain(`${d}/`);
+  });
+
+  it("a one-file packages/ui change runs ui, its dependents and e2e/ and scripts/, nothing else", () => {
+    const plan = unitPlan(["packages/ui/src/BoxModel.tsx"]);
+    const expected = ["packages/ui", ...unitGraph()["packages/ui"]].sort();
+    if (expected.length === unitDirs().length) expect(plan.all).toBe(true);
+    else expect(plan.dirs).toEqual([...expected.map((d) => `${d}/`), ...UNIT_ALWAYS]);
+    expect(perfPlan(["packages/ui/src/BoxModel.tsx"]).run).toBe(true);
+  });
+
+  it("an e2e spec runs only the tree-wide tests (e2e/, scripts/); an apps/desktop file plans without a package.json", () => {
+    expect(unitPlan(["e2e/canvas.spec.ts"])).toMatchObject({ run: true, all: false, dirs: UNIT_ALWAYS });
+    expect(unitDirs()).toContain("apps/desktop");
+    const plan = unitPlan(["apps/desktop/src-tauri/src/main.rs"]);
+    expect(plan.run).toBe(true);
+    if (!plan.all) expect(plan.dirs).toContain("apps/desktop/");
+  });
+
+  it("the graph: imports are followed transitively, a read of another package's files is one hop, comments don't count", () => {
+    const root = mkdtempSync(join(tmpdir(), "inspa-unitgraph-"));
+    try {
+      const pkg = (dir, name, deps = {}, files = {}) => {
+        mkdirSync(join(root, dir, "src"), { recursive: true });
+        writeFileSync(join(root, dir, "package.json"), JSON.stringify({ name, dependencies: deps }));
+        for (const [f, text] of Object.entries(files)) writeFileSync(join(root, dir, "src", f), text);
+      };
+      pkg("packages/a", "@inspa/a");
+      pkg("packages/b", "@inspa/b", { "@inspa/a": "*" });
+      pkg("packages/c", "@inspa/c", {}, { "x.test.ts": 'import { b } from "../../b/src/index";\n' });
+      pkg("packages/r", "@inspa/r", {}, { "r.test.ts": 'const css = readFileSync(join(here, "..", "..", "c", "src", "x.css"));\n' });
+      pkg("packages/s", "@inspa/s", {}, { "s.ts": "import { r } from '@inspa/r';\n" });
+      pkg("packages/q", "@inspa/q", {}, { "q.ts": "// see packages/a and @inspa/a\n/* packages/b */\nexport const q = 1;\n" });
+      pkg("apps/desk", "", {}, { "d.test.ts": 'const t = fileURLToPath(new URL("../../../packages/b/src/", import.meta.url));\n' });
+      const dirs = unitDirs(root);
+      expect(dirs).toEqual(["apps/desk", "packages/a", "packages/b", "packages/c", "packages/q", "packages/r", "packages/s"]);
+      const deps = unitDeps(root, dirs);
+      expect([...deps["packages/b"].imports]).toEqual(["packages/a"]);
+      expect([...deps["packages/c"].imports]).toEqual(["packages/b"]);
+      expect([...deps["packages/r"].reads]).toEqual(["packages/c"]);
+      expect([...deps["packages/s"].imports]).toEqual(["packages/r"]);
+      expect([...deps["apps/desk"].reads]).toEqual(["packages/b"]);
+      expect(deps["packages/q"]).toEqual({ imports: new Set(), reads: new Set() });
+      const g = unitGraph(root, dirs);
+      // a: b imports it, c imports b. r reads c's files (not a's), so r is not affected by a.
+      expect(g["packages/a"]).toEqual(["packages/b", "packages/c"]);
+      // c: r reads it, and s imports r (r's own code may read c at run time).
+      expect(g["packages/c"]).toEqual(["packages/r", "packages/s"]);
+      expect(g["packages/b"]).toEqual(["apps/desk", "packages/c"]);
+      const plan = unitPlan(["packages/a/src/i.ts"], { graph: g, dirs });
+      expect(plan.dirs).toEqual(["packages/a/", "packages/b/", "packages/c/", ...UNIT_ALWAYS]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

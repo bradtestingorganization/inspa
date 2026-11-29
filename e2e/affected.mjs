@@ -101,7 +101,17 @@ const DEFAULTS = {
     "new-screen": ["packages/ui/src/PrototypeLink.tsx"],
     perf: ["packages/ui/**", "packages/vite-plugin/**", "e2e/perf-budgets.json"],
   },
-  perfPaths: ["packages/**", "examples/**", "e2e/perf*", "scripts/**", "playwright.config.ts", "**/vite.config.*", "turbo.json", "package.json", "package-lock.json"],
+  perfPaths: [
+    "packages/**",
+    "examples/**",
+    "e2e/perf*",
+    "scripts/**",
+    "playwright.config.ts",
+    "**/vite.config.*",
+    "turbo.json",
+    "package.json",
+    "package-lock.json",
+  ],
 };
 
 /** "BoxModel" -> "box-model", "a11yModel" -> "a11y-model", "swap-api" -> "swap-api". */
@@ -597,10 +607,21 @@ function runVitest() {
   }
   console.log(plan.summary);
   if (process.env.GITHUB_STEP_SUMMARY) {
-    const paths = changed.trim() ? changed.trim().split("\n").map((l) => `    ${l}`).join("\n") : "    (not read)";
+    const paths = changed.trim()
+      ? changed
+          .trim()
+          .split("\n")
+          .map((l) => `    ${l}`)
+          .join("\n")
+      : "    (not read)";
     try {
-      appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### unit plan\n${plan.summary}\n\n<details><summary>changed paths</summary>\n\n${paths}\n</details>\n\n`);
-    } catch {}
+      appendFileSync(
+        process.env.GITHUB_STEP_SUMMARY,
+        `### unit plan\n${plan.summary}\n\n<details><summary>changed paths</summary>\n\n${paths}\n</details>\n\n`,
+      );
+    } catch (e) {
+      console.warn(`could not write the job summary: ${e?.message ?? e}`); // the plan is in the log above
+    }
   }
   if (!plan.run) return 0;
   const args = ["vitest", "run", ...(plan.all ? [] : ["--passWithNoTests", ...plan.dirs])];

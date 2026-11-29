@@ -1,7 +1,10 @@
 # main's full e2e, every 2 hours and on demand (#322): the safety net for two PRs that pass alone and break together.
 # It used to run on every push to main, and most of those runs were cancelled or waiting behind the next merge; one run
-# every 2 hours tests the newest main, whatever landed since. `check` and `perf` don't run here: a PR is merged only on
-# its own green ci.yml run, and on a merge-check run of main plus the PR when main has moved (merge-check.yml).
+# every 2 hours tests the newest main, whatever landed since. Since #674 it also runs the whole unit suite (`unit`) and
+# the whole perf project (`perf`): a PR's ci.yml runs only the vitest workspaces and the perf run its change affects
+# (e2e/affected.mjs --vitest and --perf-plan), so these are the net for a mapping that missed something. The rest of
+# `check` (lint, typecheck, format) doesn't run here: a PR is merged only on its own green ci.yml run, and on a
+# merge-check run of main plus the PR when main has moved (merge-check.yml).
 #
 #   gh workflow run main-e2e.yml          # after a fix for a red main lands, so the board sees green without waiting
 #
@@ -151,14 +154,90 @@ jobs:
           path: test-results/
           retention-days: 7
 
+  # The whole unit suite (#674): a PR's `check` runs vitest only for the workspaces its change affects
+  # (e2e/affected.mjs --vitest), so this is the net for an edge that plan missed. As ci.yml's `check` runs it.
+  unit:
+    needs: [gate, warm]
+    if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # Tests make real commits and branches and need a git identity.
+      - run: git config --global user.name ci && git config --global user.email ci@localhost
+      - run: npm ci --no-audit --no-fund
+      # `warm`'s entry for this commit (see the e2e shards).
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            node_modules/.cache
+            node_modules/.vite/vitest
+            examples/*/node_modules/.cache
+          key: check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('packages/*/src/**', 'packages/*/test/**', 'apps/*/src/**', 'examples/*/src/**', 'e2e/**', 'scripts/**', '**/tsconfig*.json', 'eslint.config.js', 'turbo.json') }}
+          restore-keys: |
+            check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+            check-${{ runner.os }}-
+      - run: npm run build
+      - run: npx vitest run
+
+  # The whole perf project (#674), alone on its runner, as ci.yml's `perf` job runs it on a PR that changes a path it
+  # measures: the net for a slowdown from a path perfPlan doesn't map.
+  perf:
+    needs: [gate, warm]
+    if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      INSPA_AGENT: fake
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # Tests make real commits and branches and need a git identity.
+      - run: git config --global user.name ci && git config --global user.email ci@localhost
+      - run: npm ci --no-audit --no-fund
+      # `warm`'s entry for this commit (see the e2e shards).
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            node_modules/.cache
+            node_modules/.vite/vitest
+            examples/*/node_modules/.cache
+          key: check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('packages/*/src/**', 'packages/*/test/**', 'apps/*/src/**', 'examples/*/src/**', 'e2e/**', 'scripts/**', '**/tsconfig*.json', 'eslint.config.js', 'turbo.json') }}
+          restore-keys: |
+            check-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+            check-${{ runner.os }}-
+      - run: npm run build
+      - id: pw
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --project perf --reporter=list
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: perf-results
+          path: test-results/
+          retention-days: 7
+
   # The ticket for a red main. No checkout and no code from the repository: it reads the shards' logs through the API
   # and posts. A scheduled run reports when its shards end in any way but success, cancelled included (a shard that hits
   # its time limit ends as cancelled, and nothing cancels a scheduled run otherwise: the concurrency group never
   # does); an on-demand run reports a failure, not a cancel a person made. A run the gate skipped never reports, nor
   # does a run dispatched on another branch (`gh workflow run main-e2e.yml --ref <branch>`, to try a change to this file).
   notify:
-    needs: e2e
-    if: always() && github.ref == 'refs/heads/main' && needs.e2e.result != 'success' && needs.e2e.result != 'skipped' && (github.event_name == 'schedule' || needs.e2e.result == 'failure')
+    needs: [e2e, unit, perf]
+    # Any of the three red (the e2e shards, the whole unit suite, the whole perf project) is main red (#674).
+    if: always() && github.ref == 'refs/heads/main' && (contains(needs.*.result, 'failure') || (github.event_name == 'schedule' && contains(needs.*.result, 'cancelled')))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -177,7 +256,7 @@ jobs:
           : > "$SPECS"
           # The list reporter ends a failing shard with one line per failed test: `  1) [project] › e2e/x.spec.ts:12:3 › title`.
           for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=50" \
-              --jq '.jobs[] | select(.name | startswith("e2e")) | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled") | .id' 2>/dev/null); do
+              --jq '.jobs[] | select((.name | startswith("e2e")) or .name == "unit" or .name == "perf") | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled") | .id' 2>/dev/null); do
             gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" 2>/dev/null \
               | sed -E 's/^[0-9TZ:.-]+ //' | grep -E '^ +[0-9]+\) .*\.spec\.ts:[0-9]+' | sed -E 's/^ +[0-9]+\) //' >> "$SPECS" || true
           done
