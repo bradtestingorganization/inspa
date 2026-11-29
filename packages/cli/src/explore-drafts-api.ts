@@ -10,6 +10,7 @@
  *   GET    /api/explore-drafts/<id>                  → { draft, files: { "A.tsx": "..." } }
  *   GET    /api/explore-drafts/<id>/render           → { ok, draft, fidelity, takes, pages, files, folder, changed, check }
  *                                                      (copies it out to `.inspa/explore/<session>--<id>--<version>/`, #721)
+ *   POST   /api/explore-drafts/<id>/files { files }  → { ok, draft }   (adds or replaces files: a new take, #721)
  *   DELETE /api/explore-drafts/<id>                  → { ok, id }
  *   POST   /api/explore-drafts/<id>/restore          → { ok, draft }   (undoes a delete)
  *   POST   /api/explore-drafts/<id>/pick { losers, why?, reasons?, name? }
@@ -44,6 +45,7 @@ import {
   type ExplorePickInput,
   readExploreDraft,
   restoreExploreDraft,
+  writeExploreDraftFiles,
   type ExploreDraftInput,
   type MakeItRealTarget,
   type Session,
@@ -273,7 +275,10 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
     const rest = path.slice(EXPLORE_DRAFTS_PATH.length).replace(/^\//, "");
     const [id, action, ...extra] = rest ? rest.split("/") : [];
     const method = req.method ?? "GET";
-    if (extra.length || (action !== undefined && action !== "restore" && action !== "make-real" && action !== "pick" && action !== "render"))
+    if (
+      extra.length ||
+      (action !== undefined && action !== "restore" && action !== "make-real" && action !== "pick" && action !== "render" && action !== "files")
+    )
       return sendJson(res, 404, { ok: false, error: "There is no such explore draft action", reason: "not-found" });
 
     if (id === undefined) {
@@ -313,6 +318,13 @@ export function createExploreDraftsApi(opts: EditApiOptions) {
       return sendJson(res, 200, renderReply(opts.root, copy, check));
     }
     if (method !== "POST") return sendJson(res, 405, { ok: false, error: "Use POST", reason: "invalid-request" });
+    if (action === "files") {
+      const raw = await body(req);
+      const { files } = parseExploreDraftRequest({ intent: { asked: id }, ...(raw && typeof raw === "object" ? raw : {}) });
+      const draft = await writeExploreDraftFiles(opts.root, (await session()).id, id, files);
+      if (!draft) return sendJson(res, 404, { ok: false, error: `There is no explore draft "${id}"`, reason: "not-found" });
+      return sendJson(res, 200, { ok: true, draft });
+    }
     if (action === "restore") {
       const draft = await restoreExploreDraft(opts.root, (await session()).id, id);
       if (!draft) return sendJson(res, 404, { ok: false, error: `There is no thrown-away explore draft "${id}" to bring back`, reason: "not-found" });

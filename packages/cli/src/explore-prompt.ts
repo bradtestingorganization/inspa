@@ -69,7 +69,8 @@ export async function exploreFromPrompt(root: string, sessionId: string, input: 
   const prompt = String(input.prompt ?? "").trim();
   if (!prompt) throw new ExploreDraftError("bad-input", "Say what to make");
   const takes = input.takes ?? 1;
-  if (!Number.isInteger(takes) || takes < 1 || takes > MAX_EXPLORE_PROMPT_TAKES) throw new ExploreDraftError("bad-input", `Ask for 1 to ${MAX_EXPLORE_PROMPT_TAKES} takes`);
+  if (!Number.isInteger(takes) || takes < 1 || takes > MAX_EXPLORE_PROMPT_TAKES)
+    throw new ExploreDraftError("bad-input", `Ask for 1 to ${MAX_EXPLORE_PROMPT_TAKES} takes`);
   const abs = path.resolve(root);
   const top = (await run("git", ["rev-parse", "--show-toplevel"], { cwd: abs }).catch(() => undefined))?.stdout.trim();
   const head = top && (await run("git", ["rev-parse", "--verify", "--quiet", "HEAD"], { cwd: top }).catch(() => undefined))?.stdout.trim();

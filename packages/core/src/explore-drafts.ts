@@ -482,7 +482,12 @@ export async function materializeExploreDraft(root: string, sessionId: string, i
   const abs = path.join(path.resolve(root), rel);
   const files = [...found.files.keys()].sort();
   const takes = files.map((f) => TAKE_FILE.exec(f)?.[1]).filter((t): t is string => !!t);
-  const stale = () => Promise.all(copiesOf(root, sessionId, id).filter((d) => d !== abs).map((d) => rm(d, { recursive: true, force: true })));
+  const stale = () =>
+    Promise.all(
+      copiesOf(root, sessionId, id)
+        .filter((d) => d !== abs)
+        .map((d) => rm(d, { recursive: true, force: true })),
+    );
   if (existsSync(abs)) {
     await stale();
     return { record: found.record, dir: rel, files, takes, tree, refreshed: false };
