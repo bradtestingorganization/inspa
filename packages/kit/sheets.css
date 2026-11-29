@@ -363,7 +363,8 @@
  *                       "3 · no repo"). The on row is [aria-current] (or .v-li--on): the fill and semibold. New folder
  *                       is a .v-li--dim row; .v-home-hint the muted line "Drag a design or draft onto a folder to file
  *                       it." with a 12 px grip glyph.
- *       [data-drop-over] on a folder row while a design is dragged over it: .v-drop's look at row scale (sel-soft over
+ *       [data-drop-over] on a folder row (or on a wrapper around it) while a design is dragged over it: .v-drop's
+ *                       look at row scale (sel-soft over
  *                       paper, a 1.5 px sel ring, sel-text). It changes in the same frame; nothing moves.
  *     .v-home-body      the folder view, a 16 px column that scrolls, 16 px 24 px 24 px in; a size container, so the
  *                       blocks and grids answer the sheet's width, not the window's
@@ -397,7 +398,7 @@
  * the sheet they head the nav column (SF-1 Full has one header, the sheet's). C02's .i-badge and .i-btn are not in the
  * kit: .v-home-tag and .v-sb draw them. The Running pill keeps .v-status--live's own fill (C02 sets ok on paper).
  * Text under a name is --muted on paper and raised (4.5:1); on a card's or row's hover and press fills it steps up to
- * --ink-2. The search's focus is one two-tone ring outside it (1 px paper, 2 px sel: --focus-ring, SY-2), never the
+ * --ink-2, as muted is under 4.5:1 on fill-on. The search's focus is one two-tone ring outside it (1 px paper, 2 px sel: --focus-ring, SY-2), never the
  * browser's outline inside it. Nothing here moves: hover, press and both drag-overs change in the same frame.
  */
 .v-home { display: flex; flex: 1 1 auto; min-height: 0; }
@@ -423,16 +424,17 @@
 .v-home-nav .v-li .r { font-variant-numeric: tabular-nums; }
 .v-home-nav .v-li:hover { background: var(--fill-hover); }
 .v-home-nav .v-li:active { background: var(--fill-on); }
+.v-home-nav .v-li:active :is(.r, > svg), .v-home-nav .v-li--dim:active { color: var(--ink-2); }
 .v-home-nav .v-li:is([aria-current]:not([aria-current="false"]), .v-li--on) { background: var(--fill); font-weight: var(--fw-semibold); }
 .v-home-nav .v-li:is([aria-current]:not([aria-current="false"]), .v-li--on) > svg { color: var(--ink); }
 .v-home-nav .v-li--dim { color: var(--muted); }
 .v-home-nav .v-li:focus-visible { box-shadow: var(--focus-ring-inset); }
-.v-home-nav .v-li[data-drop-over] {
+.v-home-nav .v-li[data-drop-over], .v-home-nav [data-drop-over] > .v-li {
   background: linear-gradient(var(--sel-soft), var(--sel-soft)), var(--paper);
   box-shadow: inset 0 0 0 1.5px var(--sel);
   color: var(--sel-text);
 }
-.v-home-nav .v-li[data-drop-over] :is(svg, .r) { color: var(--sel-text); }
+.v-home-nav :is(.v-li[data-drop-over], [data-drop-over] > .v-li) :is(svg, .r) { color: var(--sel-text); }
 .v-home-hint {
   display: flex;
   gap: 6px;
@@ -460,6 +462,7 @@
 .v-home-hd h2 { margin: 0; overflow: hidden; color: var(--ink); font: var(--fw-semibold) var(--fs-heading) / var(--lh-heading) var(--sans); text-overflow: ellipsis; white-space: nowrap; }
 .v-home-hd .sub { color: var(--muted); font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans); }
 .v-home-sort .m { color: var(--muted); font-weight: var(--fw-regular); }
+:is(.v-home-sort, .v-home-ctx):active :is(.m, .n) { color: var(--ink-2); }
 .v-home-blocks { display: grid; flex: none; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 @container v-home (max-width: 760px) {
   .v-home-blocks { grid-template-columns: minmax(0, 1fr); }

@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { colour, contrast, dark, decl, eDark, eNeutral, kit, light, over, read, ruleOf, tokenProblems, tokens } from "./css";
+import { colour, contrast, dark, decl, eDark, eNeutral, kit, light, names, over, read, ruleOf, tokenProblems, tokens, used } from "./css";
 
 const css = read("sheets.css");
 const rule = ruleOf(css);
@@ -211,7 +211,7 @@ describe("@inspa/kit sheets (#636)", () => {
     const drop = ruleOf(read("surfaces.css"))(".v-drop");
     const fill = decl(drop, "background");
     expect(fill).toBe("linear-gradient(var(--sel-soft), var(--sel-soft)), var(--paper)");
-    const row = rule(".v-home-nav .v-li[data-drop-over]");
+    const row = rule(".v-home-nav .v-li[data-drop-over], .v-home-nav [data-drop-over] > .v-li");
     expect(decl(row, "background")).toBe(fill);
     expect(decl(row, "box-shadow")).toBe("inset 0 0 0 1.5px var(--sel)");
     expect(decl(row, "color")).toBe(decl(drop, "color"));
@@ -277,6 +277,24 @@ describe("@inspa/kit sheets (#636)", () => {
     expect(decl(rule(".v-home-empty"), "border")).toBe("1.5px dashed var(--line-strong)");
   });
 
+  it("pressed rows and buttons step muted text up to ink-2 (muted on fill-on is under 4.5:1)", () => {
+    expect(decl(rule(".v-home-nav .v-li:active :is(.r, > svg), .v-home-nav .v-li--dim:active"), "color")).toBe("var(--ink-2)");
+    expect(decl(rule(":is(.v-home-sort, .v-home-ctx):active :is(.m, .n)"), "color")).toBe("var(--ink-2)");
+    expect(decl(rule(":is(a, button).v-home-tr:is(:hover, :active) :is(.src, .when)"), "color")).toBe("var(--ink-2)");
+  });
+
+  it("every colour token the Home section reads is defined in light, .e-dark and .e-neutral", () => {
+    const start = read("sheets.css").indexOf(".v-home {");
+    const home = read("sheets.css").slice(start);
+    expect(start).toBeGreaterThan(0);
+    const colourTokens = [...used(home)].filter((n) => /^(#|rgba?\()/.test(light.match(new RegExp(`${n}:\\s*([^;]+);`))?.[1] ?? ""));
+    expect(colourTokens.length).toBeGreaterThan(10);
+    for (const n of colourTokens) {
+      expect(names(eDark).has(n), `${n} in .e-dark`).toBe(true);
+      expect(names(eNeutral).has(n), `${n} in .e-neutral`).toBe(true);
+    }
+  });
+
   it("Home text reads at 4.5:1 on paper and raised in light, the dark block, .e-dark and Neutral light", () => {
     for (const [name, theme] of Object.entries(THEMES)) {
       const c = (t: string) => colour(theme, t);
@@ -291,6 +309,9 @@ describe("@inspa/kit sheets (#636)", () => {
         navOn: contrast(c("--ink"), c("--fill")),
         navHover: contrast(c("--ink"), c("--fill-hover")),
         navPress: contrast(c("--ink"), c("--fill-on")),
+        navPressCount: contrast(c("--ink-2"), c("--fill-on")),
+        buttonPressAside: contrast(c("--ink-2"), c("--fill-on")),
+        dropPanelLine: contrast(c("--sel-text"), selSoft),
         countOnRow: contrast(c("--muted"), c("--fill")),
         dropRow: contrast(c("--sel-text"), selSoft),
         cardHover: contrast(c("--ink"), c("--fill")),
