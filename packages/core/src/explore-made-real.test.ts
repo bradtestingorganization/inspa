@@ -73,7 +73,10 @@ describe("undoing Make it real (#656, FR-19)", () => {
     expect(await reconcileMadeReal(s)).toEqual({ restored: [], cleared: ["plans"] });
     expect(await ids()).toEqual(["pricing"]);
     // Nothing of it reached the working tree's status beyond the draft itself.
-    expect(sh(root, "status", "--porcelain", "--untracked-files=all", "--", "inspa/drafts").split("\n").sort()).toEqual(["?? inspa/drafts/plans/A.tsx", "?? inspa/drafts/plans/intent.md"]);
+    expect(sh(root, "status", "--porcelain", "--untracked-files=all", "--", "inspa/drafts").split("\n").sort()).toEqual([
+      "?? inspa/drafts/plans/A.tsx",
+      "?? inspa/drafts/plans/intent.md",
+    ]);
   });
 
   it("a new step after Undo keeps the draft on the ref for good, and its note goes", async () => {
