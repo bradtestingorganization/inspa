@@ -16,11 +16,7 @@ import type { ElementRef, OverlayStore } from "./selection.js";
 const CHROME =
   "button, a[href], summary, input, select, textarea, [role=button], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=option], [role=tab], [role=switch], [role=checkbox], [role=radio], [role=tree], [role=treeitem], [role=dialog], .ed-isl, .ed-pop, .ed-rail";
 
-export type OverlayKeyAction =
-  | { walk: "child" | "parent" | "next" | "prev" }
-  | { matching: true }
-  | { interact: boolean }
-  | null;
+export type OverlayKeyAction = { walk: "child" | "parent" | "next" | "prev" } | { matching: true } | { interact: boolean } | null;
 
 type KeyLike = Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "defaultPrevented" | "isComposing" | "repeat" | "target">;
 

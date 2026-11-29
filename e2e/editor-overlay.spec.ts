@@ -212,9 +212,13 @@ test("OV-2: ⇧↵ selects the parent; Tab walks to a sibling and ⇧Tab back", 
   const parent = await rectOf(page, "editor-sel");
   // Tab: a sibling of the parent, somewhere else; ⇧Tab comes back to it.
   await page.keyboard.press("Tab");
-  await expect.poll(async () => Math.abs((await rectOf(page, "editor-sel")).x - parent.x) + Math.abs((await rectOf(page, "editor-sel")).y - parent.y)).toBeGreaterThan(2);
+  await expect
+    .poll(async () => Math.abs((await rectOf(page, "editor-sel")).x - parent.x) + Math.abs((await rectOf(page, "editor-sel")).y - parent.y))
+    .toBeGreaterThan(2);
   await page.keyboard.press("Shift+Tab");
-  await expect.poll(async () => Math.abs((await rectOf(page, "editor-sel")).x - parent.x) + Math.abs((await rectOf(page, "editor-sel")).y - parent.y)).toBeLessThan(1);
+  await expect
+    .poll(async () => Math.abs((await rectOf(page, "editor-sel")).x - parent.x) + Math.abs((await rectOf(page, "editor-sel")).y - parent.y))
+    .toBeLessThan(1);
 });
 
 test("OV-14: I enters Interact (the app takes clicks, a banner says so), ⌘-click still selects, V returns to Select", async ({ page }) => {
