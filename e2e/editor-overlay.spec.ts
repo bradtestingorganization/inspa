@@ -235,7 +235,7 @@ test("OV-3: the chip's label crossfades when its words change, and a click on th
     w.__out = [];
     new MutationObserver((list) => {
       for (const m of list)
-        for (const n of m.addedNodes) if (n instanceof HTMLElement && n.classList.contains("k-label-out")) w.__out.push(n.textContent ?? "");
+        for (const n of Array.from(m.addedNodes)) if (n instanceof HTMLElement && n.classList.contains("k-label-out")) w.__out.push(n.textContent ?? "");
     }).observe(el, { childList: true, subtree: true });
   });
   const b = await pillRect(page, 1);
