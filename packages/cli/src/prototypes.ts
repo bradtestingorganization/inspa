@@ -40,7 +40,9 @@ import {
   draftDir,
   DraftShotQueue,
   DRAFTS_PATH,
+  draftBy,
   formatDraftImportFinding,
+  gitUserName,
   handEditedFiles,
   historyStep,
   isDraftName,
@@ -49,6 +51,7 @@ import {
   playwrightScreenshotter,
   prototypeHref,
   readBlankArrangement,
+  recordDraftAsked,
   screenDraftFile,
   screenDraftSlugs,
   sketchDraft,
@@ -60,6 +63,7 @@ import {
   type DraftLayoutNode,
   type DraftOffToken,
   type DraftPlacement,
+  type IntentRecord,
   type Screenshotter,
   type SketchDraft,
   type SketchLibraryComponent,
@@ -137,19 +141,56 @@ export function queuePrototypeShot(root: string, slug: string, appUrl: string, s
   return prototypeShots;
 }
 
+/** What a + New screen ask said: the typed description, the agent that builds it, the sketch file when Build sent one. */
+export interface PrototypeAsk {
+  prompt: string;
+  /** The agent's name, for `by` (`Maya, with Claude Code`). */
+  agent?: string;
+  /** Root-relative path of the kept sketch (`.inspa/sketches/<slug>.png`), written as a reference. */
+  sketch?: string;
+  /** Who asked; default `git config user.name` in `root`. */
+  by?: string;
+}
+
+/**
+ * + New screen's intent record (#564, master doc › MODE-Drafts › "An intent record"): writes
+ * `inspa/drafts/<slug>/intent.md` with `## Asked` = the typed description, `by`, take A, and the
+ * sketch as a reference. Recording never fails the run: a bad slug, an empty prompt or a write
+ * error is logged and undefined comes back.
+ */
+export function recordPrototypeAsk(root: string, slug: string, ask: PrototypeAsk): IntentRecord | undefined {
+  try {
+    if (!isPrototypeSlug(slug)) throw new Error(`"${slug}" isn't a draft name`);
+    const by = ask.by ?? draftBy({ person: gitUserName(root), ...(ask.agent ? { agent: ask.agent } : {}) });
+    return recordDraftAsked(root, slug, {
+      prompt: ask.prompt,
+      ...(by ? { by } : {}),
+      ...(ask.sketch ? { references: [ask.sketch] } : {}),
+      takes: [{ letter: PROTOTYPE_TAKE }],
+    });
+  } catch (e) {
+    console.warn(`inspa: could not write ${DRAFTS_PATH}/${slug}/intent.md: ${(e as Error).message}`);
+    return undefined;
+  }
+}
+
 /**
  * The one call `POST /api/prototypes` makes once its run is over (#305): `status` is the thread
  * entry's (`done`, `error`, `stopped`, or `running`/undefined if it never finished) and `shots` the
  * edit API's (`EditApiOptions.shots`: the app URL and, in tests, a screenshotter). Only a run that
  * finished (`done`) on a server that takes screenshots queues the take's shot; anything else
- * queues nothing. Returns at once (the queue, when a shot was queued).
+ * queues nothing. With `ask` (#564), the draft's `intent.md` is written from it first
+ * ({@link recordPrototypeAsk}) when the draft folder exists. Returns at once (the queue, when a shot was queued).
  */
 export function afterPrototypeRun(
   root: string,
   slug: string,
   status: string | undefined,
   shots: { url: string; screenshot?: Screenshotter } | undefined,
+  ask?: PrototypeAsk,
 ): DraftShotQueue | undefined {
+  // A finished or stopped run whose take was written keeps its ask (#564); a failed one too, so the draft says what was asked.
+  if (ask && isPrototypeSlug(slug) && existsSync(path.join(root, DRAFTS_PATH, slug))) recordPrototypeAsk(root, slug, ask);
   if (status !== "done" || !shots?.url) return undefined;
   return queuePrototypeShot(root, slug, shots.url, shots.screenshot ?? playwrightScreenshotter);
 }

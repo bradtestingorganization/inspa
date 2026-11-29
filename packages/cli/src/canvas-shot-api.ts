@@ -74,9 +74,31 @@ export interface CanvasShotApiOptions {
 
 export interface CanvasShotApi {
   handle(req: IncomingMessage, res: ServerResponse, path: string): boolean;
+  /** Frame snapshots (#439, frame-snapshots.ts) take their shots here: the same browser, limit and caches. */
+  frames: FrameShots;
   /** When the newest shot served for `route` (its path) was taken, ISO; undefined before one (FR-8 snapshot). */
   takenAt(route: string): string | undefined;
+  /** Stops background shots and waits for the shots being written to disk, so the folder can be removed after. */
   close(): Promise<void>;
+}
+
+/** What one frame shows: its route, size, forced theme and the viewer's colour scheme. */
+export interface FrameShotSpec {
+  route: string;
+  width: number;
+  height: number;
+  theme: string | null;
+  scheme: "light" | "dark" | null;
+}
+
+/** Shots of this project's app for frame snapshots, keyed like `GET /api/canvas/shot` with no `v`. */
+export interface FrameShots {
+  /** The project's source fingerprint. `fresh`: read it again now, not the one memoised in the last second. */
+  fingerprint(fresh?: boolean): Promise<string>;
+  /** The shot of `spec` at source `source`, from memory or disk only (null when not taken), and when it was taken. */
+  peek(spec: FrameShotSpec, source: string): Promise<{ png: Buffer; takenAt: number } | null>;
+  /** Take the shot of `spec` at source `source` (or reuse the one already taken). */
+  take(spec: FrameShotSpec, source: string): Promise<Buffer>;
 }
 
 export const MIN_SHOT_SIDE = 100;
@@ -225,12 +247,19 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
 
   // The fingerprint, re-read at most once a second (a canvas asks for all its shots at once).
   let fp: { at: number; value: Promise<string> } | null = null;
-  const fingerprint = (): Promise<string> => {
+  const fingerprint = (fresh = false): Promise<string> => {
     if (opts.fingerprint) return opts.fingerprint();
     if (!opts.root) return Promise.resolve("");
     const now = Date.now();
-    if (!fp || now - fp.at > 1000) fp = { at: now, value: sourceFingerprint(opts.root).catch(() => String(now)) };
+    if (fresh || !fp || now - fp.at > 1000) fp = { at: now, value: sourceFingerprint(opts.root).catch(() => String(now)) };
     return fp.value;
+  };
+
+  /** Shots being written under `diskDir`: `close()` waits for them (a shot that ends after close is not written). */
+  const pending = new Set<Promise<unknown>>();
+  const track = (p: Promise<unknown>): void => {
+    const done = p.catch(() => undefined).finally(() => pending.delete(done));
+    pending.add(done);
   };
 
   /** Where a shot is kept on disk; null for one that is not kept (no root, or the main app's). */
@@ -238,7 +267,8 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
   let writes = 0;
   const toDisk = async (etag: string | null, png: Buffer) => {
     const file = diskFile(etag);
-    if (!file || !diskDir) return;
+    // After close() nothing is written: the project folder may be going away.
+    if (!file || !diskDir || closed) return;
     try {
       await mkdir(diskDir, { recursive: true });
       const tmp = `${file}.${process.pid}.tmp`;
@@ -260,7 +290,7 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
       if (kept) return kept;
       const png = await limit(() => shoot(req));
       noteTaken(key, Date.now());
-      void toDisk(etag, png);
+      track(toDisk(etag, png));
       return png;
     })().then(
       (png) => {
@@ -306,6 +336,38 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
     }
   };
 
+  /** The cache key and ETag of a shot of this project's app (not the main app's). */
+  const keyOf = (url: string, width: number, height: number, theme: string | null, scheme: "light" | "dark" | null, v: string, source: string) => {
+    const key = JSON.stringify([url, width, height, theme, scheme, v, source]);
+    return { key, etag: createHash("sha1").update(key).digest("hex").slice(0, 24) };
+  };
+
+  const frameRequest = (spec: FrameShotSpec): CanvasShotRequest => ({
+    url: shotUrl(opts.appUrl, spec.route),
+    width: spec.width,
+    height: spec.height,
+    theme: spec.theme,
+    scheme: spec.scheme,
+  });
+  const frames: FrameShots = {
+    fingerprint: (fresh) => fingerprint(fresh),
+    async peek(spec, source) {
+      const req = frameRequest(spec);
+      const { key, etag } = keyOf(req.url, req.width, req.height, req.theme, req.scheme ?? null, "", source);
+      const png = await cached(key, etag);
+      if (!png) return null;
+      const file = diskFile(etag);
+      const kept = file ? await stat(file).catch(() => null) : null;
+      return { png, takenAt: kept ? Math.round(kept.mtimeMs) : Date.now() };
+    },
+    take(spec, source) {
+      if (closed) return Promise.reject(new Error("the canvas shots are closed"));
+      const req = frameRequest(spec);
+      const { key, etag } = keyOf(req.url, req.width, req.height, req.theme, req.scheme ?? null, "", source);
+      return get(key, etag, req);
+    },
+  };
+
   const send = (res: ServerResponse, status: number, body: unknown) => {
     res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
     res.end(JSON.stringify(body));
@@ -334,8 +396,7 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
       void (async () => {
         // The main app is another checkout: its source is not this project's, so its shots are not kept on disk.
         const source = q.branch === "main" ? `main:${base}` : await fingerprint();
-        const key = JSON.stringify([url, q.width, q.height, q.theme, q.scheme, q.v, source]);
-        const etag = createHash("sha1").update(key).digest("hex").slice(0, 24);
+        const { key, etag } = keyOf(url, q.width, q.height, q.theme, q.scheme, q.v, source);
         const quoted = `"${etag}"`;
         if (req.headers["if-none-match"] === quoted) {
           res.writeHead(304, { etag: quoted, "cache-control": "private, no-cache" });
@@ -366,6 +427,7 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
       });
       return true;
     },
+    frames,
     takenAt(route) {
       const at = routeAt.get(routePath(route));
       return at === undefined ? undefined : new Date(at).toISOString();
@@ -374,6 +436,8 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
       closed = true;
       if (idleTimer) clearTimeout(idleTimer);
       later.clear();
+      // A disk write still running would write into a folder its caller may remove next.
+      while (pending.size) await Promise.all([...pending]);
       await owned?.close();
     },
   };
