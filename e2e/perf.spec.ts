@@ -217,13 +217,20 @@ function screenReady() {
  * editor loads: in the page's own clock (0 = the tab's navigation start), when the first live frame's iframe was put in
  * (`live`), when a frame skeleton first showed (`skeleton`), whether any snapshot tile showed (`snapshot`), and the
  * animation frame after the first live app loaded (`shown`: its 120 ms crossfade starts in that frame).
+ * `tick` is when the probe's own `skeletonMs` timer, started with `live`, actually ran: the page's main thread was free
+ * to run the editor's skeleton timer from then on. The demo's iframe is same-origin, so it loads on that same thread,
+ * and on a busy runner the timer can wait until the load event: then the skeleton and `data-loaded` land in one commit
+ * (equal timestamps, #322) and nobody could have seen a skeleton, whatever the editor does.
  */
-function firstFrameProbe() {
+function firstFrameProbe(skeletonMs: number) {
   if (window.top !== window) return;
-  const f: { live?: number; skeleton?: number; snapshot?: boolean; loaded?: number; shown?: number } = {};
+  const f: { live?: number; tick?: number; skeleton?: number; snapshot?: boolean; loaded?: number; shown?: number } = {};
   (window as unknown as { __ff: typeof f }).__ff = f;
   const look = () => {
-    if (f.live === undefined && document.querySelector("iframe.ed-app")) f.live = performance.now();
+    if (f.live === undefined && document.querySelector("iframe.ed-app")) {
+      f.live = performance.now();
+      setTimeout(() => (f.tick = performance.now()), skeletonMs);
+    }
     if (f.skeleton === undefined && document.querySelector('[data-testid="editor-frame-skeleton"]')) f.skeleton = performance.now();
     if (!f.snapshot && document.querySelector('[data-testid="editor-snapshot"]')) f.snapshot = true;
     if (f.loaded === undefined && document.querySelector("iframe.ed-app[data-loaded]")) {
@@ -237,7 +244,10 @@ function firstFrameProbe() {
   const obs = new MutationObserver(look);
   obs.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-loaded"] });
 }
-/** SH-6's skeleton, checked on each open: a frame that took this much longer than its 300 ms to load showed one. */
+/**
+ * SH-6's skeleton, checked on each open: a frame still loading this long after the page's thread was free to run a
+ * 300 ms timer (the probe's `tick`) showed one. The margin covers the editor's timer starting a little after the probe's.
+ */
 const SKELETON_MS = 300;
 const SKELETON_MARGIN = 200;
 
@@ -1199,15 +1209,24 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
         for (let i = 0; i < DEV_WARMUP + DEV_STARTS; i++) {
           const tab = await browser.newPage({ viewport: { width: 1440, height: 900 } });
           try {
-            await tab.addInitScript(firstFrameProbe);
+            await tab.addInitScript(firstFrameProbe, SKELETON_MS);
             await tab.goto(new URL("/?editor=2", baseUrl).toString());
             await tab.waitForFunction(() => (window as unknown as { __ff: { shown?: number } }).__ff.shown !== undefined, null, {
               timeout: 60_000,
             });
             const f = await tab.evaluate(
-              () => (window as unknown as { __ff: { live: number; skeleton?: number; snapshot?: boolean; loaded: number; shown: number } }).__ff,
+              () =>
+                (window as unknown as { __ff: { live: number; tick?: number; skeleton?: number; snapshot?: boolean; loaded: number; shown: number } })
+                  .__ff,
             );
-            if (!f.snapshot && f.loaded - f.live > SKELETON_MS + SKELETON_MARGIN) {
+            // Applies only when the thread ran a 300 ms timer well before the load; a starved runner is not a skeleton
+            // the editor failed to show (#322). Each open says whether it applied, so the check is never silently off.
+            const applies = !f.snapshot && f.tick !== undefined && f.loaded - f.tick > SKELETON_MARGIN;
+            const at = (t?: number) => (t === undefined ? "-" : Math.round(t - f.live));
+            console.log(
+              `firstFrame open ${i + 1}: live ${Math.round(f.live)} ms, tick +${at(f.tick)}, skeleton +${at(f.skeleton)}, loaded +${at(f.loaded)}; skeleton check ${applies ? "applied" : "n/a"}`,
+            );
+            if (applies) {
               expect(f.skeleton, `a frame that took ${Math.round(f.loaded - f.live)} ms to load showed its skeleton (SH-6)`).toBeDefined();
               expect(f.skeleton!, "the skeleton showed before the app").toBeLessThan(f.loaded);
             }
