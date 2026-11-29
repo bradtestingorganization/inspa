@@ -79,7 +79,18 @@ const sources = () => messages.filter((m): m is SourceMessage => m.type === "ins
 const said = (count: number) => vi.waitFor(() => expect(sources().length).toBeGreaterThanOrEqual(count), { timeout: 5000, interval: 10 });
 
 // A capture of another file's test must not be replayed here, nor this one's there (`isolate: false`).
-beforeEach(() => clearBundlerGlobals());
+// The first test starts from what the file before it left in the shared window, so it gets the same clean page as
+// the others (#322: only the first test of this file failed in CI, with no message at all): an overlay still
+// installed would be returned by installOverlay and post to that file's listener, a DevTools hook would be the
+// one React registers with, and that file's elements would be in the page the lookup reads.
+beforeEach(() => {
+  clearBundlerGlobals();
+  (w.__INSPA_OVERLAY__ as OverlayHandle | undefined)?.destroy();
+  delete w.__INSPA_OVERLAY__;
+  delete w[HOOK];
+  delete w.__INSPA__;
+  document.body.innerHTML = "";
+});
 
 afterEach(() => {
   clearBundlerGlobals();
