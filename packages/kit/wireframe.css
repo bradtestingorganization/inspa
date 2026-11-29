@@ -231,6 +231,7 @@
   background: var(--wf-fill);
 }
 .wf-brand {
+  flex: none;
   width: 72px;
   height: 14px;
   border-radius: 3px;
