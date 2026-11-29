@@ -41,6 +41,7 @@ import {
   DraftShotQueue,
   DRAFTS_PATH,
   draftBy,
+  draftPick,
   DraftTakeError,
   draftTakes,
   formatDraftImportFinding,
@@ -121,11 +122,21 @@ export interface PrototypeInfo {
   slug: string;
   file: string;
   route: string;
+  /** Its takes' letters, A first (#138): `["A"]` for one ask, `["A", "B", "C"]` after ×3. Always set by `listPrototypes`. */
+  takes?: string[];
+  /** The picked take's letter (intent.md `status: picked B`), absent until one is picked. */
+  picked?: string;
 }
 
-/** The prototype screens in the project: draft folders with an `A.tsx` and no proposal sidecar. */
+/**
+ * The prototype screens in the project: draft folders with an `A.tsx` and no proposal sidecar, each with its takes
+ * and its pick (#138), so the canvas can show the takes side by side (`DraftTakes`) from this one list.
+ */
 export function listPrototypes(root: string): PrototypeInfo[] {
-  return screenDraftSlugs(root).map((slug) => ({ slug, file: prototypeFile(slug), route: prototypeRoute(slug) }));
+  return screenDraftSlugs(root).map((slug) => {
+    const picked = draftPick(root, slug);
+    return { slug, file: prototypeFile(slug), route: prototypeRoute(slug), takes: prototypeTakes(root, slug), ...(picked ? { picked } : {}) };
+  });
 }
 
 /** The take a prototype screen has: it is a one-take draft (`A.tsx`). */
@@ -328,10 +339,17 @@ export function prototypeTakes(root: string, slug: string): string[] {
  * The agent's instructions for another take of the same ask (#138): take A's description and rules
  * ({@link prototypePrompt}) for this take's own file, told to differ from the takes already there.
  */
-export function prototypeTakePrompt(file: string, description: string, letter: string, others: readonly string[], sketch?: PrototypeSketch): string {
+export function prototypeTakePrompt(
+  file: string,
+  description: string,
+  letter: string,
+  others: readonly string[],
+  sketch?: PrototypeSketch,
+  library: DraftPromptLibrary = "repo",
+): string {
   const beside = others.filter((l) => l !== letter);
   return [
-    prototypePrompt(file, description, sketch),
+    prototypePrompt(file, description, sketch, library),
     ``,
     `This is take ${letter} of this screen: another answer to the same ask${beside.length ? `, beside take${beside.length === 1 ? "" : "s"} ${beside.join(", ")} in the same folder` : ""}.`,
     `- Make it a real alternative (a different layout or emphasis), not a copy. Don't change the other takes' files.`,
@@ -463,10 +481,13 @@ export function parseSketchBlocks(v: unknown): SketchBlock[] {
   return out;
 }
 
-/** Where the sketch of the prototype `slug` is kept, by its media type. */
-export function sketchFile(slug: string, mediaType: string): string {
+/**
+ * Where the sketch of the prototype `slug` is kept, by its media type: `<slug>.png` for take A, `<slug>.B.png` for a
+ * later take (#138), so a ×3 run with a sketch never overwrites the one take A was built from.
+ */
+export function sketchFile(slug: string, mediaType: string, take: string = "A"): string {
   const ext = mediaType === "image/jpeg" ? "jpg" : mediaType === "image/webp" ? "webp" : "png";
-  return `${SKETCHES_DIR}/${slug}.${ext}`;
+  return `${SKETCHES_DIR}/${slug}${take === "A" ? "" : `.${take}`}.${ext}`;
 }
 
 /** What the prompt says about a sketch sent with the description. */

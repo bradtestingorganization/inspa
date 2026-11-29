@@ -427,7 +427,7 @@ export function createEditApi(opts: EditApiOptions) {
     // The sketch is kept beside the job (git-ignored), so it can be looked at again after the run.
     let kept: PrototypeSketch | undefined;
     if (sketch) {
-      const at = sketchFile(slug, sketch.image.mediaType);
+      const at = sketchFile(slug, sketch.image.mediaType, take);
       try {
         await mkdir(dirname(joinPath(opts.root, at)), { recursive: true });
         await writeFile(joinPath(opts.root, at), Buffer.from(sketch.image.data, "base64"));
@@ -440,7 +440,7 @@ export function createEditApi(opts: EditApiOptions) {
     const prompt =
       moreOf === undefined
         ? prototypePrompt(file, description, sketchInfo, draftPromptLibrary(opts.root))
-        : prototypeTakePrompt(file, description, take, target.others, sketchInfo);
+        : prototypeTakePrompt(file, description, take, target.others, sketchInfo, draftPromptLibrary(opts.root));
     const route = target.route;
     st.lastEdit = undefined;
     st.busy = true;

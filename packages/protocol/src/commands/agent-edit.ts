@@ -165,6 +165,13 @@ export const PrototypeInfoSchema = z.object({
   file: z.string(),
   /** `/__inspa/proto/<slug>`. */
   route: z.string(),
+  /** Its takes' letters, A first (#138); ×3 adds B and C beside A. */
+  takes: z.array(z.string().regex(/^[A-Z]$/)).optional(),
+  /** The picked take's letter, when one is picked. */
+  picked: z
+    .string()
+    .regex(/^[A-Z]$/)
+    .optional(),
 });
 
 /** One progress event of the agent, passed through (core `AgentEvent`). */

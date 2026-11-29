@@ -215,4 +215,9 @@ test("one take by default, x3 adds B and C in the same draft folder, each render
       .filter((f) => /^[A-Z]\.tsx$/.test(f) || f === "intent.md")
       .sort(),
   ).toEqual(["A.tsx", "B.tsx", "C.tsx", "intent.md"]);
+
+  // The screens list carries the takes and the pick, so the canvas can show Take A, B, C side by side from it.
+  const list = await page.request.get(`${api}/api/prototypes`, { headers });
+  const listed = ((await list.json()) as { prototypes: Array<{ slug: string; takes?: string[]; picked?: string }> }).prototypes;
+  expect(listed.find((p) => p.slug === slug)).toMatchObject({ takes: ["A", "B", "C"], picked: "B" });
 });
