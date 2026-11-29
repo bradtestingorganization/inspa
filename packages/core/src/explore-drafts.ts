@@ -583,8 +583,13 @@ export interface ExplorePicked {
   intent: IntentRecord;
 }
 
-/** The take letter an explore draft holds (`B` for one holding `B.tsx`), `A` when it holds several or none. */
+/**
+ * The take letter an explore draft stands for: the one its ask names (`make this: ... (take B)`, how "make this" keeps
+ * each x3 take as its own one-take draft), else the one take file it holds (`B` for `B.tsx`), else `A`.
+ */
 function takeLetterOf(record: ExploreDraftRecord): string {
+  const named = /\(take ([A-Z])\)$/.exec(record.intent.asked)?.[1];
+  if (named) return named;
   const letters = record.files.flatMap((f) => {
     const m = TAKE_FILE.exec(f);
     return m?.[1] ? [m[1]] : [];

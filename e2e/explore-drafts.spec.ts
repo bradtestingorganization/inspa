@@ -147,15 +147,18 @@ test("gate 6, drafts half: make this, x3, pick with a reason, Make it real, Undo
     const r = await send(page, "POST", "/api/explore-drafts/plans-b/make-real", {});
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(r.body.made?.name).toBe("plans-b");
-    expect(existsSync(join(dir, "B.tsx"))).toBe(true);
+    expect(existsSync(join(dir, "A.tsx"))).toBe(true);
     expect(readFileSync(join(dir, "intent.md"), "utf8")).toMatch(/make this/);
     const changed = git("status", "--porcelain", "--untracked-files=all", "--", "inspa/drafts");
-    expect(changed).toMatch(/plans-b\/B\.tsx/);
+    expect(changed).toMatch(/plans-b\/A\.tsx/);
     expect(changed).not.toMatch(/plans-[ac]|pricing/);
     const after: Record<string, string> = {};
-    for (const f of ["B.tsx", "B.module.css", "B.css"]) if (existsSync(join(dir, f))) after[`inspa/drafts/plans-b/${f}`] = readFileSync(join(dir, f), "utf8");
+    for (const f of ["A.tsx", "A.module.css", "A.css"]) if (existsSync(join(dir, f))) after[`inspa/drafts/plans-b/${f}`] = readFileSync(join(dir, f), "utf8");
     const tokens = discoverTokens(tmp, loadConfig(tmp)).tokens;
     expect(checkDiff({ before: {}, after, tokens })).toEqual([]);
+    // A one-take screen draft like any other: listed, so the harness serves it.
+    const protos = await send(page, "GET", "/api/prototypes");
+    expect(JSON.stringify(protos.body)).toContain("plans-b");
     const left = await send(page, "GET", "/api/explore-drafts");
     expect(left.body.drafts!.map((d) => [d.id, Boolean(d.rejected)]).sort()).toEqual([
       ["plans-a", true],
@@ -167,6 +170,6 @@ test("gate 6, drafts half: make this, x3, pick with a reason, Make it real, Undo
   await test.step("Undo takes the files back out of the project", async () => {
     const r = await send(page, "POST", "/api/session/undo", {});
     expect(r.status, JSON.stringify(r.body)).toBe(200);
-    expect(existsSync(join(dir, "B.tsx"))).toBe(false);
+    expect(existsSync(join(dir, "A.tsx"))).toBe(false);
   });
 });

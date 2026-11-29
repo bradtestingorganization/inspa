@@ -122,8 +122,10 @@ export function createSketchDraftsApi(opts: EditApiOptions) {
   }
 
   /**
-   * Keep each take as one lo-fi explore draft: `name` for a single take, `name-a`, `name-b`, ... for x3. A take's
-   * explore draft holds its own `A.tsx` (or `B.tsx`), its stylesheet and, from the starter kit, the kit.
+   * Keep each take as one lo-fi explore draft: `name` for a single take, `name-a`, `name-b`, ... for x3. Each one is a
+   * one-take screen draft: its take is `A.tsx` (take B's `B.module.css` becomes `A.module.css`, its import with it),
+   * so once made real it is listed and served like any draft, and Make it real onto a route takes it by default. The
+   * take it was stays in its ask (`... (take B)`), which is what a pick reads. Plus, from the starter kit, the kit.
    */
   async function keepAsExploreDrafts(name: string, draft: ReturnType<typeof sketchDraft>, files: Record<string, string>): Promise<ExploreDraftRecord[]> {
     const s = await currentSession();
@@ -133,9 +135,14 @@ export function createSketchDraftsApi(opts: EditApiOptions) {
     const out: ExploreDraftRecord[] = [];
     for (const t of draft.takes) {
       const own: Record<string, string> = Object.fromEntries(kit);
-      own[`${t.letter}.tsx`] = files[`${t.letter}.tsx`] ?? t.source.code;
+      let code = files[`${t.letter}.tsx`] ?? t.source.code;
       const css = t.source.cssFile ? files[t.source.cssFile] : undefined;
-      if (t.source.cssFile && css !== undefined) own[t.source.cssFile] = css;
+      if (t.source.cssFile && css !== undefined) {
+        const cssA = t.source.cssFile.replace(/^[A-Z]\./, "A.");
+        code = code.replace(`"./${t.source.cssFile}"`, `"./${cssA}"`);
+        own[cssA] = css;
+      }
+      own["A.tsx"] = code;
       const many = draft.takes.length > 1;
       out.push(
         await createExploreDraft(opts.root, s.id, {

@@ -125,8 +125,12 @@ describe('"make this" keeps its result (OV-12, FR-16)', () => {
     expect(r.status).toBe(200);
     expect((r.body.explore as Array<{ id: string }>).map((d) => d.id)).toEqual(["sketch-a", "sketch-b", "sketch-c"]);
     const b = await call("GET", "/api/explore-drafts/sketch-b");
-    expect(Object.keys(b.body.files as object)).toContain("B.tsx");
-    expect(Object.keys(b.body.files as object)).not.toContain("A.tsx");
+    // Each one is a one-take screen draft: its take is A.tsx, with its stylesheet renamed and re-imported.
+    const bFiles = b.body.files as Record<string, string>;
+    expect(Object.keys(bFiles).sort()).toEqual(["A.module.css", "A.tsx"]);
+    expect(bFiles["A.tsx"]).toContain('"./A.module.css"');
+    expect(bFiles["A.tsx"]).not.toContain("B.module.css");
+    expect((b.body.draft as { intent: { asked: string } }).intent.asked).toMatch(/\(take B\)$/);
     expect(status()).toBe("");
   });
 
@@ -178,8 +182,7 @@ describe("explore-draft routes (FR-19)", () => {
     expect(made.name).toBe("plans-b");
     expect(made.cleared).toBe(true);
     expect(made.step).toBe(1);
-    expect(made.files).toEqual(expect.arrayContaining(["inspa/drafts/plans-b/B.tsx", "inspa/drafts/plans-b/intent.md"]));
-    expect(existsSync(path.join(dir, "inspa/drafts/plans-b/A.tsx"))).toBe(false);
+    expect(made.files).toEqual(expect.arrayContaining(["inspa/drafts/plans-b/A.tsx", "inspa/drafts/plans-b/intent.md"]));
     expect(await readFile(path.join(dir, "inspa/drafts/plans-b/intent.md"), "utf8")).toMatch(/make this: .*take B/);
     const left = (await call("GET", "/api/explore-drafts")).body.drafts as Array<{ id: string }>;
     expect(left.map((d) => d.id)).toEqual(["plans-a", "plans-c"]);
@@ -187,7 +190,7 @@ describe("explore-draft routes (FR-19)", () => {
 
     const undo = await fetch(`${base}/api/session/undo`, { method: "POST" });
     expect(undo.status).toBe(200);
-    expect(existsSync(path.join(dir, "inspa/drafts/plans-b/B.tsx"))).toBe(false);
+    expect(existsSync(path.join(dir, "inspa/drafts/plans-b/A.tsx"))).toBe(false);
   });
 
   it("picks one with a reason: the others stay on the ref, Rejected with theirs, and the pick's record lists every take", async () => {
@@ -229,7 +232,7 @@ describe("explore-draft routes (FR-19)", () => {
       ["plans-a", ["too busy"]],
       ["plans-c", ["button too far down"]],
     ]);
-    expect(git(dir, "status", "--porcelain", "--untracked-files=all")).toMatch(/inspa\/drafts\/plans-b\/B\.tsx/);
+    expect(git(dir, "status", "--porcelain", "--untracked-files=all")).toMatch(/inspa\/drafts\/plans-b\/A\.tsx/);
     expect(git(dir, "status", "--porcelain", "--untracked-files=all")).not.toMatch(/plans-[ac]/);
     expect((await call("POST", "/api/explore-drafts/plans-b/pick", { losers: ["nope"] })).status).toBe(404);
     expect((await call("POST", "/api/explore-drafts/plans-a/pick", { losers: "plans-c" })).status).toBe(400);
