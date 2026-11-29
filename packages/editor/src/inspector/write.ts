@@ -58,7 +58,7 @@ export function splitVariants(cls: string): { variants: string[]; utility: strin
 }
 
 /** Tailwind's size variants, and the max- ones the "only" scope writes. */
-const SIZE_VARIANT = /^(max-)?(sm|md|lg|xl|2xl|\[\d+px\]|\d+)$/;
+const SIZE_VARIANT = /^(min-|max-)?(sm|md|lg|xl|2xl|\[\d+px\]|\d+)$/;
 
 /**
  * Whether an All-sizes write of the utility family `family` ("px-", "bg-") would flatten a value the element sets
