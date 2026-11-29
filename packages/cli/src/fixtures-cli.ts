@@ -4,11 +4,13 @@
  * (`harToFixtures` in `@inspa/core`): same-origin API responses only, `content-type` the only header, credentials
  * redacted. The proxy answers from that file in replay or fallback mode, with no backend running.
  */
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { importHarFile } from "./proxy/fixtures.js";
+import { deriveStates, toMswHandlers } from "@inspa/core";
+import { createFixtureStore, fixturesFilePath, importHarFile } from "./proxy/fixtures.js";
 
 export const FIXTURES_HELP = `Usage: inspa fixtures import <file.har> [--name <name>] [--origin <url>]
+       inspa fixtures export-msw [--name <name>] [--out <file>]
 
 Turns the API responses in a HAR file (Chrome DevTools › Network › Export HAR) into
 inspa/fixtures/<name>.json, so the canvas can show real data with no backend running.
@@ -18,6 +20,12 @@ in bodies and in URLs alike.
 
   --name <name>    The fixtures file (default: "default"). Lower case, digits, - and _.
   --origin <url>   The app's origin in the HAR (default: the origin of its first page).
+
+export-msw writes inspa/fixtures/<name>.json as MSW handlers (handlers.ts by default) for
+your own repo and Storybook: "handlers" as recorded, and "states" with its empty,
+loading and error versions. Nothing is written into your app unless you run it.
+
+  --out <file>     Where to write it (default: handlers.ts). An existing file is replaced.
 `;
 
 interface FixturesIO {
@@ -30,6 +38,7 @@ export function runFixtures(argv: readonly string[], io: FixturesIO, cwd: string
     io.out(FIXTURES_HELP);
     return argv.length === 0 ? 1 : 0;
   }
+  if (argv[0] === "export-msw") return exportMsw(argv.slice(1), io, cwd);
   if (argv[0] !== "import") {
     io.err(`inspa fixtures: unknown command "${argv[0]}"\n\n${FIXTURES_HELP}`);
     return 1;
@@ -64,10 +73,52 @@ export function runFixtures(argv: readonly string[], io: FixturesIO, cwd: string
   }
   try {
     const result = importHarFile(harFile, cwd, { ...(name === undefined ? {} : { name }), ...(origin === undefined ? {} : { origin }) });
-    io.out(`${result.added} fixture${result.added === 1 ? "" : "s"} from ${path.basename(harFile)} in ${path.relative(cwd, result.file)} (${result.total} in all).\n`);
+    io.out(
+      `${result.added} fixture${result.added === 1 ? "" : "s"} from ${path.basename(harFile)} in ${path.relative(cwd, result.file)} (${result.total} in all).\n`,
+    );
     return 0;
   } catch (err) {
     io.err(`inspa fixtures import: ${(err as Error).message}\n`);
     return 1;
   }
+}
+
+/** `inspa fixtures export-msw [--name <name>] [--out <file>]` (#243): a fixtures file's states as MSW v2 handlers. */
+function exportMsw(argv: readonly string[], io: FixturesIO, cwd: string): number {
+  let name = "default";
+  let out = "handlers.ts";
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    const eq = arg.indexOf("=");
+    const value = eq > 0 ? arg.slice(eq + 1) : argv[++i];
+    if ((arg === "--name" || arg.startsWith("--name=")) && value) name = value;
+    else if ((arg === "--out" || arg.startsWith("--out=")) && value) out = value;
+    else {
+      io.err(`inspa fixtures export-msw: unexpected "${arg}"\n\n${FIXTURES_HELP}`);
+      return 1;
+    }
+  }
+  let file: string;
+  try {
+    file = fixturesFilePath(cwd, name);
+  } catch (err) {
+    io.err(`inspa fixtures export-msw: ${(err as Error).message}\n`);
+    return 1;
+  }
+  if (!existsSync(file)) {
+    io.err(`inspa fixtures export-msw: ${path.relative(cwd, file)} does not exist (record or import fixtures first)\n`);
+    return 1;
+  }
+  const fixtures = createFixtureStore({ file }).list();
+  if (fixtures.length === 0) {
+    io.err(`inspa fixtures export-msw: ${path.relative(cwd, file)} has no fixtures\n`);
+    return 1;
+  }
+  const target = path.resolve(cwd, out);
+  mkdirSync(path.dirname(target), { recursive: true });
+  writeFileSync(target, toMswHandlers(deriveStates(fixtures, { name })));
+  io.out(
+    `MSW handlers for ${fixtures.length} fixture${fixtures.length === 1 ? "" : "s"} in ${path.relative(cwd, target)} (as recorded, empty, loading, error).\n`,
+  );
+  return 0;
 }

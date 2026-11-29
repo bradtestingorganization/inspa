@@ -33,15 +33,17 @@ function paramOf(url: string): string | null {
 
 /** The state a request names (header, its own query, its page's query), or null. Only fixtures-name-shaped ids. */
 export function stateIdOf(req: IncomingMessage, url: string): string | null {
-  let referer: string | null = null;
-  try {
-    const raw = first(req.headers.referer);
-    referer = raw ? paramOf(new URL(raw).search) : null;
-  } catch {
-    referer = null;
-  }
-  const id = first(req.headers[STATE_HEADER]).trim() || paramOf(url) || referer;
+  const id = first(req.headers[STATE_HEADER]).trim() || paramOf(url) || refererParam(first(req.headers.referer));
   return id && isFixturesName(id) ? id : null;
+}
+
+function refererParam(raw: string): string | null {
+  if (!raw) return null;
+  try {
+    return paramOf(new URL(raw).search);
+  } catch {
+    return null;
+  }
 }
 
 /** The URL without its `__inspa_state` parameter (unchanged when it has none). */

@@ -85,6 +85,10 @@
  *   (`record`), answered from it without the target (`replay`), or answered from it when the target is down or
  *   answers 5xx (`fallback`). `handle.fixtures.setMode()` switches between them while the proxy runs.
  *
+ * - States per frame (#243, ./states.ts): with `fixtures`, a request naming a state (`x-inspa-state`, or
+ *   `__inspa_state` on its URL or its page's) is answered from that state (empty, loading, error, or another
+ *   fixtures file), in any mode; other frames' requests are unaffected.
+ *
  * - Frame status (FR-8, #442, ./app-signals.ts): with `onAppSignal`, the proxy reports what it sees of the app: a page
  *   navigation redirected (`redirect`, for sign-in) or answered (`page`), the dev server answering (`reachable`) or
  *   refusing the connection (`unreachable`), and its hot-reload sockets' messages and losses (./upgrade.ts). Only
@@ -519,7 +523,9 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
   setImmediate(warmUpRuntimeParser);
   const log = options.onRequestError ?? ((line: string) => console.error(line));
   const fixtures = options.fixtures ? createFixtureStore(options.fixtures, log) : null;
-  const states = fixtures ? createStateServer(fixtures, { log, ...(options.stateLoadingDelayMs === undefined ? {} : { loadingDelayMs: options.stateLoadingDelayMs }) }) : null;
+  const states = fixtures
+    ? createStateServer(fixtures, { log, ...(options.stateLoadingDelayMs === undefined ? {} : { loadingDelayMs: options.stateLoadingDelayMs }) })
+    : null;
 
   const requestTimeout = options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
   const server = http.createServer(

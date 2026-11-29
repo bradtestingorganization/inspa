@@ -60,7 +60,7 @@ describe("toMswHandlers", () => {
     expect(source).toContain("await delay('infinite');");
     expect(source).toContain("import { delay, http, HttpResponse } from 'msw';");
     expect(source).toContain("new HttpResponse('ok', { headers: { 'Content-Type': 'text/plain' } })");
-    expect(source).toContain("HttpResponse.json({\"id\":\"inv-6\"}, { status: 201 })");
+    expect(source).toContain('HttpResponse.json({"id":"inv-6"}, { status: 201 })');
   });
 
   it("evaluates to the recorded bodies", () => {

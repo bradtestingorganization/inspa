@@ -1,5 +1,5 @@
 // #243: a request naming a state is answered from that state's fixtures; other requests reach the app.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http, { type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -33,7 +33,9 @@ function startUpstream(seen: Seen[]): Promise<{ server: Server; target: string }
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify(UPSTREAM_ROWS));
   });
-  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, target: `http://127.0.0.1:${(server.address() as AddressInfo).port}` })));
+  return new Promise((resolve) =>
+    server.listen(0, "127.0.0.1", () => resolve({ server, target: `http://127.0.0.1:${(server.address() as AddressInfo).port}` })),
+  );
 }
 
 function get(base: string, pathname: string, headers: Record<string, string> = {}): Promise<{ status: number; headers: IncomingHttpHeaders; text: string }> {
@@ -75,7 +77,13 @@ async function setUp(files: Record<string, Fixture[]> = { default: [fixture()] }
   for (const [name, list] of Object.entries(files)) writeFileSync(fixturesFilePath(root, name), serializeFixturesFile(name, list));
   const up = await startUpstream(seen);
   upstream = up.server;
-  proxy = await startProxy({ target: up.target, root, fixtures: { file: fixturesFilePath(root, "default"), mode: "off" }, stateLoadingDelayMs: loadingDelayMs, onRequestError: () => {} });
+  proxy = await startProxy({
+    target: up.target,
+    root,
+    fixtures: { file: fixturesFilePath(root, "default"), mode: "off" },
+    stateLoadingDelayMs: loadingDelayMs,
+    onRequestError: () => {},
+  });
   return proxy.url;
 }
 
@@ -144,6 +152,23 @@ describe("proxy states per frame (#243)", () => {
     expect(JSON.parse(unknown.text)).toEqual(UPSTREAM_ROWS);
     const bad = await get(base, "/api/invoices", { [STATE_HEADER]: "../etc" });
     expect(JSON.parse(bad.text)).toEqual(UPSTREAM_ROWS);
+  });
+
+  it("inspa fixtures export-msw writes handlers.ts only when asked", async () => {
+    const { runFixtures } = await import("../fixtures-cli.js");
+    const out: string[] = [];
+    const err: string[] = [];
+    const io = { out: (t: string) => out.push(t), err: (t: string) => err.push(t) };
+    expect(runFixtures(["export-msw"], io, root)).toBe(1);
+    expect(err.join("")).toContain("does not exist");
+    expect(existsSync(path.join(root, "handlers.ts"))).toBe(false);
+    mkdirSync(path.join(root, "inspa", "fixtures"), { recursive: true });
+    writeFileSync(fixturesFilePath(root, "default"), serializeFixturesFile("default", [fixture()]));
+    expect(runFixtures(["export-msw", "--out", "src/mocks/handlers.ts"], io, root)).toBe(0);
+    const text = readFileSync(path.join(root, "src", "mocks", "handlers.ts"), "utf8");
+    expect(text).toContain("http.get('/api/invoices'");
+    expect(text).toContain("'error': [");
+    expect(out.join("")).toContain(`MSW handlers for 1 fixture in ${path.join("src", "mocks", "handlers.ts")}`);
   });
 
   it("stripStateParam keeps the rest of the URL", () => {

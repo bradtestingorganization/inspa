@@ -49,8 +49,7 @@ function handlerLines(variant: StateVariant, indent: string): string[] {
     const key = `${method} ${route}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    if (variant.kind === "loading")
-      lines.push(`${indent}http.${method}(${quote(route)}, async () => {`, `${indent}  await delay('infinite');`, `${indent}}),`);
+    if (variant.kind === "loading") lines.push(`${indent}http.${method}(${quote(route)}, async () => {`, `${indent}  await delay('infinite');`, `${indent}}),`);
     else lines.push(`${indent}http.${method}(${quote(route)}, () => ${responseExpr(f)}),`);
   }
   return lines;
