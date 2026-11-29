@@ -74,8 +74,7 @@ test.afterAll(async () => {
 type Doc = Page | Frame;
 
 /** Epoch times (timeOrigin + startTime) of every mark or measure named `name` in a document. */
-const marks = (doc: Doc, name: string) =>
-  doc.evaluate((n) => performance.getEntriesByName(n).map((e) => performance.timeOrigin + e.startTime), name);
+const marks = (doc: Doc, name: string) => doc.evaluate((n) => performance.getEntriesByName(n).map((e) => performance.timeOrigin + e.startTime), name);
 /** Durations of every measure named `name` in a document. */
 const durations = (doc: Doc, name: string) => doc.evaluate((n) => performance.getEntriesByName(n).map((e) => e.duration), name);
 const clear = (doc: Doc) =>
@@ -92,9 +91,7 @@ const clear = (doc: Doc) =>
  */
 async function nextMark(doc: Doc, name: string, n: number, after = -Infinity): Promise<number> {
   let first: number | undefined;
-  await expect
-    .poll(async () => (first = (await marks(doc, name)).slice(n).find((t) => t >= after)) !== undefined, { timeout: 10_000 })
-    .toBe(true);
+  await expect.poll(async () => (first = (await marks(doc, name)).slice(n).find((t) => t >= after)) !== undefined, { timeout: 10_000 }).toBe(true);
   return first!;
 }
 
@@ -534,19 +531,23 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
       },
     ];
     let n = 0;
-    await metric("longTask", async () => {
-      const out: number[] = [];
-      for (let i = 0; i < WARMUP + SAMPLES; i++) {
-        const watched = await docs();
-        for (const doc of watched) await longTasksStart(doc);
-        await gestures[n++ % gestures.length]!();
-        await settle(page);
-        let longest = 0;
-        for (const doc of watched) longest = Math.max(longest, await longTasksStop(doc));
-        out.push(longest);
-      }
-      return out.slice(-SAMPLES);
-    }, longestOf);
+    await metric(
+      "longTask",
+      async () => {
+        const out: number[] = [];
+        for (let i = 0; i < WARMUP + SAMPLES; i++) {
+          const watched = await docs();
+          for (const doc of watched) await longTasksStart(doc);
+          await gestures[n++ % gestures.length]!();
+          await settle(page);
+          let longest = 0;
+          for (const doc of watched) longest = Math.max(longest, await longTasksStop(doc));
+          out.push(longest);
+        }
+        return out.slice(-SAMPLES);
+      },
+      longestOf,
+    );
   });
 
   // The two new budgets (#125, docs/architecture.md › Budgets), enforced since main's baseline (#180).
@@ -663,7 +664,10 @@ test("hover, select, Inspector preview, ⌘K and canvas pan/zoom stay within the
   // was queued, when the agent started and finished and when the step was recorded. Last, because it edits a file.
   await test.step("edit overhead around the agent", async () => {
     const file = "src/billing/InvoiceTable.tsx";
-    const line = readFileSync(join(app, file), "utf8").split(/\r?\n/).findIndex((l) => l.includes('<th scope="col">Customer</th>')) + 1;
+    const line =
+      readFileSync(join(app, file), "utf8")
+        .split(/\r?\n/)
+        .findIndex((l) => l.includes('<th scope="col">Customer</th>')) + 1;
     expect(line).toBeGreaterThan(0);
     const headers = { origin: new URL(baseUrl).origin };
     let edits = 0;

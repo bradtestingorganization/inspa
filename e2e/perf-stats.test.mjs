@@ -43,7 +43,16 @@ describe("e2e/perf-stats.mjs: a metric is the median of its rounds against the b
   });
 
   it("gives the same verdict as measuring every round", () => {
-    const sets = [[33, 34, 35], [51, 52, 53], [33, 80, 34], [51, 33, 52], [80, 33, 34], [33, 51, 52], [50, 50.1, 50], [50.1, 50, 50.1]];
+    const sets = [
+      [33, 34, 35],
+      [51, 52, 53],
+      [33, 80, 34],
+      [51, 33, 52],
+      [80, 33, 34],
+      [33, 51, 52],
+      [50, 50.1, 50],
+      [50.1, 50, 50.1],
+    ];
     for (const all of sets) {
       const taken = [];
       let v = "again";
