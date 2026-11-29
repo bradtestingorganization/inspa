@@ -1,7 +1,7 @@
 import { createDocStore, createRunsStore, type ComposerPrompt } from "@inspa/editor";
 import { describe, expect, it, vi } from "vitest";
 import type { AppRoute } from "../api.js";
-import { agentConnected, composerAgentOf, createPrompt, hostMentionables, promptText, routeSrc } from "./hostComposer.js";
+import { agentConnected, composerAgentOf, createPrompt, hostMentionables, promptContext, routeSrc } from "./hostComposer.js";
 import type { PromptDetail } from "./hostRuns.js";
 
 const ROUTES: AppRoute[] = [
@@ -114,22 +114,30 @@ describe("hostComposer", () => {
     const { prompt, sent, getRoutes } = setup();
     await prompt(p("a"));
     await prompt(p("b"));
-    expect(sent).toEqual([
-      { prompt: "Overdue rows louder", selection: { src: "src/App.tsx:14" } },
-      { prompt: "Overdue rows louder", selection: { src: "src/App.tsx:12" } },
+    expect(sent.map((d) => ({ ...d, selection: d.selection.src }))).toEqual([
+      { prompt: "Overdue rows louder", selection: "src/App.tsx:14", context: "Screen: Invoices (/invoices)", route: "/invoices" },
+      { prompt: "Overdue rows louder", selection: "src/App.tsx:12", context: "Screen: Home (/)", route: "/" },
     ]);
+    expect(sent[0]!.selection).toMatchObject({ label: "Invoices", rect: { width: 100, height: 100 } });
     expect(getRoutes).toHaveBeenCalledTimes(1);
   });
 
-  it("carries mentions as a context line, not @agent", async () => {
+  it("takes the route's declaration, never a link to it", () => {
+    const link: AppRoute = { path: "/invoices", label: "Invoices", dynamic: false, source: "link", file: "src/Sidebar.tsx", line: 3 };
+    expect(routeSrc([link, ...ROUTES], "/invoices")).toBe("src/App.tsx:14");
+    expect(routeSrc([link], "/invoices")).toBeNull();
+  });
+
+  it("carries the screen and the mentions as context the card doesn't show, not @agent", async () => {
     const { prompt, sent } = setup();
     const mentions = [
       { kind: "token" as const, id: "color.danger", label: "color.danger" },
       { kind: "agent" as const, id: "codex", label: "Codex" },
     ];
     await prompt(p("a", { mentions }));
-    expect(sent[0]!.prompt).toBe("Overdue rows louder\n\nContext: token color.danger");
-    expect(promptText("x", [])).toBe("x");
+    expect(sent[0]!.prompt).toBe("Overdue rows louder");
+    expect(sent[0]!.context).toBe("Screen: Invoices (/invoices)\nContext: token color.danger");
+    expect(promptContext({ name: "Home", route: "/" }, [])).toBe("Screen: Home (/)");
   });
 
   it("fails visibly, never with a made-up location: no target, a draft, an unknown route, ×3", async () => {
@@ -144,7 +152,7 @@ describe("hostComposer", () => {
     expect(cards.map((r) => r.error)).toEqual([
       "Select a screen to change first.",
       "New screen isn't in the app yet, so there's no code to change.",
-      "Couldn't find where Settings (/settings) is written in the project.",
+      "Couldn't tell which file draws Settings (/settings), so nothing was changed.",
       "Three options aren't available from the composer yet. Turn ×3 off to send one.",
     ]);
   });

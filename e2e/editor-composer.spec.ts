@@ -4,13 +4,14 @@
 //   1. ⌘K from the canvas focuses it; it grows upward to 720 px with its bottom edge fixed; Esc collapses it and
 //      keeps the text as a draft.
 //   2. Typing a screen's name offers Go to (the prompt row last), and ↵ on it selects the screen; ⌘P opens Go to mode.
-//   3. With no agent wired to the composer yet, the prompt row and the control row say how to connect, and / still
-//      lists the commands, with no git words ("with the live version").
+//   3. With no agent connected (the default agent signed out), the prompt row and the control row say how to connect,
+//      and / still lists the commands, with no git words ("with the live version").
 //   4. Suggestions show within 50 ms of a key, and with the Screens panel open the composer sits right of it.
 // Screenshots (idle, focused with suggestions, no agent, both themes) go to the test's output folder (the polish
 // pass); INSPA_E2E_VIDEO=1 also records a video of the focus, grow and collapse.
 import type { ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
@@ -50,7 +51,12 @@ async function box(target: Locator) {
   return b;
 }
 
-async function open(page: Page, theme: "light" | "dark" = "light") {
+async function open(page: Page, theme: "light" | "dark" = "light", opts: { noAgent?: boolean } = {}) {
+  // No agent: the default agent, signed out (the fake agent the server runs is always connected).
+  if (opts.noAgent)
+    await page.route("**/api/setup", (route) =>
+      route.fulfill({ json: { agent: "claude", signIn: { signedIn: false, message: "Not signed in", fix: "claude login" }, browser: { state: "unknown" } } }),
+    );
   await page.emulateMedia({ colorScheme: theme });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/?editor=2", baseUrl).toString());
@@ -104,7 +110,7 @@ test("a screen's name offers Go to and ↵ selects it; ⌘P opens Go to mode", a
 
 for (const theme of ["light", "dark"] as const) {
   test(`with no agent, commands work and prompting says how to connect, no git words (${theme})`, async ({ page }, info) => {
-    await open(page, theme);
+    await open(page, theme, { noAgent: true });
     await page.keyboard.press("ControlOrMeta+k");
     await expect(page.getByTestId("composer-noagent")).toContainText("To prompt, connect an agent.");
     await page.keyboard.type("/");
@@ -156,12 +162,16 @@ for (const theme of ["light", "dark"] as const) {
     await page.keyboard.type("Match @");
     const menu = page.getByTestId("composer-mention-menu");
     await expect(menu).toBeVisible();
-    await expect(menu.getByTestId("composer-mention-screen-s2")).toContainText("screen");
-    await expect(menu.getByTestId("composer-mention-agent-codex")).toContainText("agent");
     await expect(page.getByTestId("composer-sugg")).toHaveCount(0);
+    // Part 3: the host adds the project's tokens and components, so the screens are narrowed to by name.
+    await expect(menu.locator('[data-testid^="composer-mention-token-"]').first()).toContainText("token");
     await page.screenshot({ path: info.outputPath(`composer-mentions-${theme}.png`) });
-    await page.keyboard.type("inv");
-    await page.keyboard.press("Enter");
+    await page.keyboard.type("cod");
+    await expect(menu.getByTestId("composer-mention-agent-codex")).toContainText("agent");
+    for (let i = 0; i < 3; i++) await page.keyboard.press("Backspace");
+    await page.keyboard.type("invoices");
+    await expect(menu.getByTestId("composer-mention-screen-s2")).toContainText("screen");
+    await menu.getByTestId("composer-mention-screen-s2").click();
     await expect(page.getByTestId("composer-chip-screen-s2")).toHaveText("@Invoices");
     await expect(page.getByTestId("composer-input")).toHaveValue("Match ");
     await expect(menu).toHaveCount(0);
@@ -197,4 +207,99 @@ test("Esc leaves with the draft kept, Esc again clears it", async ({ page }) => 
   await expect(page.getByTestId("composer-input")).toHaveValue("A draft to drop");
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("composer-input")).toHaveValue("");
+});
+
+// Part 3 (#609, CM-10): the host wires the composer to the runs queue. With the fake agent connected, a prompt on a
+// selected screen is a real `POST /api/edit` (its route resolved to where the app's router declares it), the input
+// clears and the runs pill shows it within 1 s; two selected screens and one prompt start two runs. The demo's routes
+// are known only from its sidebar links, which are not the screens, so those tests give it a router (`/api/routes`)
+// that declares both screens on App.tsx's <main> line; the last test shows the demo as it is: a failed card that says
+// why, and no edit sent.
+async function withRouter(page: Page) {
+  const lines = readFileSync(join(app, "src/App.tsx"), "utf8").split(/\r?\n/);
+  const line = lines.findIndex((l) => l.includes("<main")) + 1;
+  expect(line).toBeGreaterThan(0);
+  const route = (path: string, label: string) => ({ path, label, dynamic: false, source: "router", file: "src/App.tsx", line });
+  await page.route("**/api/routes", (r) =>
+    r.fulfill({ json: { router: "react-router", routes: [route("/dashboard", "Dashboard"), route("/invoices", "Invoices")] } }),
+  );
+  return `src/App.tsx:${line}`;
+}
+
+async function selectByName(page: Page, name: string) {
+  await page.keyboard.press("ControlOrMeta+p");
+  await page.keyboard.type(name);
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("composer-target")).toHaveText(name);
+}
+
+test("a prompt on a selected screen sends one edit and the runs pill shows it within 1 s", async ({ page }, info) => {
+  test.setTimeout(120_000);
+  const src = await withRouter(page);
+  await open(page);
+  await selectByName(page, "Invoices");
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(page.getByTestId("composer-noagent")).toHaveCount(0);
+  await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change to Invoices");
+  await page.keyboard.type("Overdue rows louder");
+  await expect(page.getByTestId("composer-row-prompt")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("composer-send-ready.png") });
+  const edit = page.waitForRequest((r) => r.url().endsWith("/api/edit") && r.method() === "POST");
+  const t0 = Date.now();
+  await page.keyboard.press("Enter");
+  const pill = page.getByTestId("runs-pill");
+  await expect(pill).toBeVisible({ timeout: 1000 });
+  expect(Date.now() - t0).toBeLessThan(1500);
+  await expect(page.getByTestId("composer-input")).toHaveValue("");
+  const body = (await edit).postDataJSON() as { prompt: string; selection: { src: string }; route?: string };
+  expect(body.prompt).toBe("Overdue rows louder\n\nScreen: Invoices (/invoices)");
+  expect(body.selection.src).toBe(src);
+  expect(body.route).toBe("/invoices");
+  await expect(page.getByTestId("runs-pill")).not.toContainText("Screen:");
+  await expect(pill).toHaveText(/1 landed/, { timeout: 60_000 });
+});
+
+test("a screen the project only links to fails as a card that says why, and sends nothing", async ({ page }) => {
+  await open(page);
+  let edits = 0;
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/edit") && r.method() === "POST") edits++;
+  });
+  await selectByName(page, "Dashboard");
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("Calmer header");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("runs-pill")).toHaveText(/1 failed/, { timeout: 1000 });
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("ControlOrMeta+j");
+  await page.getByTestId("runs-group-ended").click();
+  await expect(page.getByTestId("runs-tray").getByTestId("run-card")).toContainText("Calmer header");
+  await page.getByTestId("run-see-error").click();
+  await expect(page.getByTestId("runs-tray")).toContainText("Couldn't tell which file draws Dashboard (/dashboard), so nothing was changed.");
+  expect(edits).toBe(0);
+});
+
+test("two selected screens and one prompt start two runs", async ({ page }) => {
+  test.setTimeout(180_000);
+  await withRouter(page);
+  await open(page);
+  const frames = page.getByTestId("editor-frame");
+  const a = await box(frames.nth(0));
+  const b = await box(frames.nth(1));
+  await page.mouse.move(a.x + 10, a.y + a.height + 40);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 20, b.y + b.height - 20, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.locator('[data-testid="editor-frame"][data-selected]')).toHaveCount(2);
+  await expect(page.getByTestId("composer-target")).toHaveText("2 screens");
+  const srcs: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/edit") && r.method() === "POST") srcs.push((r.postDataJSON() as { selection: { src: string } }).selection.src);
+  });
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("Denser stat cards");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("runs-pill")).toBeVisible({ timeout: 1000 });
+  await expect(page.getByTestId("runs-pill")).toHaveText(/2 landed/, { timeout: 120_000 });
+  expect(srcs).toHaveLength(2);
 });

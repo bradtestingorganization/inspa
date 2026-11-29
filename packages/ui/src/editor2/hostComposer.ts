@@ -8,8 +8,8 @@
  *   line that declare it (`GET /api/routes`, exact match). A target that resolves to nothing fails visibly as its own
  *   run card with the reason; no made-up location is ever sent.
  * - Each prompt goes to the runs queue as `inspa:prompt` (hostRuns.ts), one per target, so the runs pill shows it at
- *   once. Picked mentions (CM-5) travel as a context line after the prompt until the edit request has a field for
- *   them.
+ *   once, with the frame's route. The screen's name and the picked mentions (CM-5) travel as context lines the agent
+ *   reads after the prompt (the card shows only the prompt), until the edit request has fields for them.
  * - `mentionables` (CM-3c): the project's tokens and components, fetched once.
  *
  * Not yet carried (said on the ticket): the permission mode (`.inspa/controls.json` has scope and askFirst, not
@@ -35,17 +35,30 @@ export function composerAgentOf(agent: string): string | undefined {
   return undefined;
 }
 
-/** The source location `POST /api/edit` takes for a route: where the route is declared. Exact match only. */
+/**
+ * The source location `POST /api/edit` takes for a route: where the router or the file routes declare it. Exact match
+ * only. A route known only from a link to it (`source: "link"`) gives nothing: that line is the link (a nav item), not
+ * the screen, and an edit scoped to it would change the link.
+ */
 export function routeSrc(routes: readonly AppRoute[], route: string): string | null {
-  const r = routes.find((x) => x.path === route && x.file);
+  const r = routes.find((x) => x.path === route && x.file && x.source !== "link");
   return r ? `${r.file}:${Math.max(1, r.line || 1)}` : null;
 }
 
-/** CM-5: the picked mentions as a context line the agent reads after the prompt. */
-export function promptText(text: string, mentions: readonly Mention[]): string {
+/**
+ * What the agent reads after the prompt (the run card shows only the prompt): the screen it is about, since the source
+ * location is where its route is declared and not the screen itself, and CM-5's picked mentions (not @agent).
+ */
+export function promptContext(screen: { name: string; route: string }, mentions: readonly Mention[]): string {
   const ctx = mentions.filter((m) => m.kind !== "agent");
-  if (!ctx.length) return text;
-  return `${text}\n\nContext: ${ctx.map((m) => `${m.kind} ${m.id}`).join(", ")}`;
+  const lines = [`Screen: ${screen.name} (${screen.route})`];
+  if (ctx.length) lines.push(`Context: ${ctx.map((m) => `${m.kind} ${m.id}`).join(", ")}`);
+  return lines.join("\n");
+}
+
+/** A whole screen as the edit's selection: its route's source location, no element (the server reads only `src`). */
+export function screenSelection(src: string, screen: { name: string; w: number; h: number }): PromptDetail["selection"] {
+  return { src, source: null, component: "", tag: "", props: {}, rect: { x: 0, y: 0, width: screen.w, height: screen.h }, label: screen.name, text: "" };
 }
 
 let failSeq = 0;
@@ -86,8 +99,8 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
     if (!frame) return fail(p.text, "Select a screen to change first.");
     if (frame.draft || !frame.route) return fail(p.text, `${frame.name} isn't in the app yet, so there's no code to change.`);
     const src = routeSrc(await routeList(), frame.route);
-    if (!src) return fail(p.text, `Couldn't find where ${frame.name} (${frame.route}) is written in the project.`);
-    dispatch({ prompt: promptText(p.text, p.mentions), selection: { src } });
+    if (!src) return fail(p.text, `Couldn't tell which file draws ${frame.name} (${frame.route}), so nothing was changed.`);
+    dispatch({ prompt: p.text, selection: screenSelection(src, frame), context: promptContext(frame, p.mentions), route: frame.route });
   };
 }
 
