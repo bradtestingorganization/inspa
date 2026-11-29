@@ -46,6 +46,7 @@ import { stepTitle } from "../History.js";
 import { requestLauncher } from "../shell/InspaHome.js";
 import { designTokens } from "./designTokens.js";
 import { withoutEditorParam, writeNewEditorSetting } from "./flag.js";
+import { useHostRuns } from "./hostRuns.js";
 
 /** How often the session is read again while the tab is visible, in ms (until session events, #18). */
 export const SESSION_POLL_MS = 3000;
@@ -274,8 +275,9 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
 
   const snapshots = useMemo(() => snapshotsFor(query), [query]);
   const breakpoints = useBreakpoints(api);
+  const runs = useHostRuns(api, store);
 
-  return <Editor session={store} doc={doc} commands={commands} snapshots={snapshots} breakpoints={breakpoints} />;
+  return <Editor session={store} doc={doc} commands={commands} snapshots={snapshots} breakpoints={breakpoints} runs={runs} />;
 }
 
 /**

@@ -1,4 +1,4 @@
-/* The dock at a narrow canvas, and the editor's dock as one fixed row. Moved from ink-v8.css (#26), rules verbatim and in ink-v8.css's order. */
+/* The dock at a narrow canvas, and the editor's dock as one fixed row. Moved from ink-v8.css (#26); on the inspa token names where they match exactly (kit/ink-names.test.ts). */
 /* ---------- The dock at a narrow canvas (Ink v8, B6): one row, as in the design. The resting bar (720px) holds the
    prototype's 32px tools plus undo and redo: the scope's word folds (its lock stays) and Agent only shrinks to its dot,
    both back once the bar fills (780px). Below 600px undo and redo fold too (⌘Z, and Changes). ---------- */
@@ -9,8 +9,8 @@
 @container ip-dockbar (max-width: 760px) {
   .ip-dock .ip-leash-label { display: none; }
   .ip-dock .ip-composer-card .ip-input, .ip-dock .ip-composer-card input.ip-input:not(.ip-mock-repo) { min-width: 80px; }
-  .ip-dock .ip-agent-only { display: inline-flex; align-items: center; width: var(--ip-space-16); padding: 0; overflow: hidden; color: transparent; white-space: nowrap; }
-  .ip-dock .ip-agent-only::before { content: ""; flex: none; display: inline-block; margin-right: var(--ip-space-16); width: var(--ip-space-6); height: var(--ip-space-6); border-radius: var(--ip-radius-full); background: var(--ip-text-2); }
+  .ip-dock .ip-agent-only { display: inline-flex; align-items: center; width: var(--space-16); padding: 0; overflow: hidden; color: transparent; white-space: nowrap; }
+  .ip-dock .ip-agent-only::before { content: ""; flex: none; display: inline-block; margin-right: var(--space-16); width: var(--ip-space-6); height: var(--ip-space-6); border-radius: var(--r-pill); background: var(--ink-2); }
   .ip-dock .ip-promptbar > :is(.ip-composer-head, .ip-chip) { max-width: 30%; }
   .ip-dock .ip-composer-card .ip-input, .ip-dock .ip-composer-card input.ip-input:not(.ip-mock-repo) { flex-basis: 80px; }
 }
@@ -18,6 +18,6 @@
 /* The editor's dock is one fixed row (Ink v8): the bar sits at its bottom and everything else (pending changes, notes,
    the result strips, a composer that needs more lines) stacks upwards over the canvas, so the app's frame never
    resizes while you work. */
-.ip-dock:not(.ip-dock--home) { height: calc(var(--ip-control-lg) + var(--ip-space-4) * 2 + var(--ip-space-8) + var(--ip-space-16)); padding: 0; }
+.ip-dock:not(.ip-dock--home) { height: calc(var(--ip-control-lg) + var(--space-4) * 2 + var(--space-8) + var(--space-16)); padding: 0; }
 .ip-dock:not(.ip-dock--home):has(.ip-recipes :is(.ip-recipe:not([data-built-in]), .ip-recipe-save, .ip-recipe-note), .ip-promptbar > .ip-refining) { padding: 0; }
-.ip-dock:not(.ip-dock--home) > .ip-dock-stack { position: absolute; left: var(--ip-space-16); right: var(--ip-space-16); bottom: var(--ip-space-16); width: auto; justify-content: flex-end; }
+.ip-dock:not(.ip-dock--home) > .ip-dock-stack { position: absolute; left: var(--space-16); right: var(--space-16); bottom: var(--space-16); width: auto; justify-content: flex-end; }

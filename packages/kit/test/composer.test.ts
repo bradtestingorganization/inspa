@@ -43,6 +43,10 @@ function rules(src: string): Map<string, string> {
   return out;
 }
 const top = rules(css);
+/** The sheet without its one motion block (#607's level meter), for the "nothing else moves" checks. */
+const still = css.replace(/@media \(prefers-reduced-motion: no-preference\) \{[^}]*\}\s*\}/, "");
+/** The level meter's own inputs (#607): --level is written by the editor, --v-level and --f are the meter's. */
+const meterVars = new Set(["--level", "--v-level", "--f"]);
 const rule = (sel: string) => {
   const body = top.get(sel);
   if (body === undefined) throw new Error(`no rule ${sel}`);
@@ -284,7 +288,7 @@ describe("@inspa/kit composer (#420)", () => {
   });
 
   it("every token it reads is defined, and every one dark changes is in .e-dark too", () => {
-    const used = new Set([...css.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]!));
+    const used = new Set([...css.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]!).filter((n) => !meterVars.has(n)));
     expect(used.size).toBeGreaterThan(10);
     const inLight = names(light);
     const inDarkMedia = names(darkMedia);
@@ -317,8 +321,11 @@ describe("@inspa/kit composer (#420)", () => {
     }
   });
 
-  it("nothing moves: no transition or animation, so hover and press are instant and reduced motion has nothing to stop", () => {
-    expect(css).not.toMatch(/\b(?:transition|animation)\s*:/);
+  it("nothing moves but the level meter: hover and press are instant; the meter's one transition is motion-gated", () => {
+    // #607: the dictating level meter is the only thing that moves, inside prefers-reduced-motion: no-preference.
+    expect(css.match(/\b(?:transition|animation)\s*:/g)).toHaveLength(1);
+    expect(block(css, "@media (prefers-reduced-motion: no-preference) {")).toMatch(/^\s*\.v-level i \{ transition: transform var\(--dur-1\)/);
+    expect(still).not.toMatch(/\b(?:transition|animation)\s*:/);
   });
 
   for (const [theme, sheet] of Object.entries(themes)) {
@@ -377,8 +384,8 @@ describe("@inspa/kit composer, focused and the rest of E10 (#521)", () => {
     expect(decl(area, "background")).toBe("transparent");
     expect(decl(rule(".v-ctext textarea::placeholder"), "color")).toBe("var(--muted)");
     expect(decl(rule(".v-ctext .v-heard"), "color")).toBe("var(--muted)");
-    // Growth is layout: nothing animates a width or height (and nothing here animates at all, checked above).
-    expect(css).not.toMatch(/transition/);
+    // Growth is layout: nothing animates a width or height (only the #607 level meter's bars move, checked above).
+    expect(still).not.toMatch(/transition/);
   });
 
   it("CM-3 control row: 28 px tools, a spacer, the key hint muted at 11 px; tools hover and press in place", () => {
@@ -670,14 +677,20 @@ const scenes = {
   "dark (OS)": { html: "", wrap: "", os: true },
   "[data-theme=dark]": { html: 'data-theme="dark"', wrap: "", os: false },
   ".e-dark": { html: "", wrap: "e-dark", os: false },
+  // #607: Neutral light pins data-theme="light", so the OS-dark rules must not reach it even on a dark OS.
+  "Neutral light (dark OS)": { html: 'data-theme="light" data-canvas="neutral"', wrap: "", os: true },
 } as const;
 /** The background token the cascade gives a suggestion row, with these sheets in this order. */
-function rowBackground(sheets: string[], scene: keyof typeof scenes, row: string, state: keyof typeof states): string {
+function rowBackground(
+  sheets: string[],
+  scene: keyof typeof scenes,
+  row: string,
+  state: keyof typeof states,
+  list = '<div class="v-sugg" role="listbox">',
+): string {
   const { html, wrap, os } = scenes[scene];
   const flags = states[state].map((f) => ` data-t-${f}`).join("");
-  const dom = new JSDOM(
-    `<!doctype html><html ${html}><body><div class="${wrap}"><div class="v-sugg" role="listbox">${row.replace(">", `${flags}>`)}</div></div></body></html>`,
-  );
+  const dom = new JSDOM(`<!doctype html><html ${html}><body><div class="${wrap}">${list}${row.replace(">", `${flags}>`)}</div></div></body></html>`);
   const el = dom.window.document.querySelector(".v-li")!;
   let best: { spec: Spec; order: number; background: string } = { spec: [-1, 0, 0], order: -1, background: "" };
   let order = 0;
@@ -716,7 +729,7 @@ describe("@inspa/kit composer suggestions with menu.css (#420, QA on #426)", () 
     if (selected) return "var(--sel-soft)";
     if (state === "pressed") return "var(--fill-on)";
     if (!highlighted) return state === "hover" ? "var(--fill-hover)" : "transparent";
-    if (scene === "light") return state === "hover" ? "var(--fill-hover)" : "var(--fill)";
+    if (scene === "light" || scene.startsWith("Neutral")) return state === "hover" ? "var(--fill-hover)" : "var(--fill)";
     return state === "hover" ? "var(--fill-on)" : "var(--fill-hover)";
   };
   for (const scene of Object.keys(scenes) as (keyof typeof scenes)[]) {
@@ -729,6 +742,243 @@ describe("@inspa/kit composer suggestions with menu.css (#420, QA on #426)", () 
           const composerFirst = rowBackground([css, menuCss], scene, row, state);
           expect.soft(menuFirst, `${name} ${state}, composer.css last`).toBe(expected(scene, highlighted, state, selected));
           expect.soft(composerFirst, `${name} ${state}, menu.css last`).toBe(expected(scene, highlighted, state, selected));
+        }
+      }
+    });
+  }
+});
+
+// #607: CM-3a to CM-3d (the + menu, / commands and skills, the @ list, the permission mode) and E10 state 7, dictating.
+describe("@inspa/kit composer input menus and dictation (#607)", () => {
+  const neutral = block(strip(readFileSync(join(kit, "tokens-neutral.css"), "utf8")), ".e-neutral {");
+  // The two editor themes (29 Nov), with dark in each of its sheets.
+  const both = { "Neutral light": neutral, "dark (OS)": darkMedia, ".e-dark": eDark } as const;
+
+  it("CM-3 menus: a 320 px .v-menu rising from the composer's bottom-left corner on the popover motion; 28 px rows", () => {
+    const m = rule(".v-cmenu.v-menu");
+    expect(decl(m, "width")).toBe("320px");
+    expect(decl(m, "transform-origin")).toBe("bottom left");
+    // menu.css owns the motion (transform and opacity in --dur-1, exit curve, reduced motion at once); the start and
+    // end pose here adds a 4 px rise, so it still only moves transform and opacity.
+    const pose = rule(".v-cmenu.v-menu:is([data-starting-style], [data-ending-style])");
+    expect(decl(pose, "transform")).toBe("translateY(4px) scale(0.97)");
+    expect(pose.split(";").filter((d) => d.trim())).toHaveLength(1);
+    expect(menuCss).toMatch(/\.v-menu \{ transition: transform var\(--dur-1\) var\(--ease-out\), opacity var\(--dur-1\) var\(--ease-out\); \}/);
+    expect(menuCss).toMatch(/\.v-menu\[data-ending-style\] \{ transition: transform var\(--dur-1\) var\(--ease-exit\)/);
+    // Rows are menu.css's --row (28 px): nothing here sets a one-line row's height.
+    expect(light).toMatch(/--row: 28px;/);
+    for (const [sel, body] of top) if (/^\.v-cmenu \.v-li(?:$|:)/.test(sel)) expect(decl(body, "height"), sel).toBeUndefined();
+    expect(decl(rule(".v-cmenu.v-menu .v-gh"), "padding")).toBe("6px 8px 2px");
+    expect(decl(rule(".v-cmenu.v-menu .v-gh:first-child"), "padding-top")).toBe("4px");
+    // Each outranks the menu.css rule it overrides, so width, origin, pose and head padding hold whichever sheet loads last.
+    const beats = (mine: string, theirs: string) => {
+      const [a, b] = [specificity(mine), specificity(theirs)];
+      return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+    };
+    expect(menuCss).toContain(".v-menu:is([data-starting-style], [data-ending-style]) {");
+    expect(menuCss).toContain(".v-menu .v-gh { padding: 6px 8px 2px; }");
+    expect(beats(".v-cmenu.v-menu", ".v-menu")).toBeGreaterThan(0);
+    expect(beats(".v-cmenu.v-menu:is([data-starting-style], [data-ending-style])", ".v-menu:is([data-starting-style], [data-ending-style])")).toBeGreaterThan(
+      0,
+    );
+    expect(beats(".v-cmenu.v-menu .v-gh", ".v-menu .v-gh")).toBeGreaterThan(0);
+    expect(beats(".v-cmenu.v-menu .v-gh:first-child", ".v-menu .v-gh")).toBeGreaterThan(0);
+  });
+
+  it("CM-3a + menu: 14 px ink-2 icons, keys in mono on the right (.k2), MCP rows with a muted detail", () => {
+    const mi = rule(".v-mi");
+    expect(decl(mi, "width")).toBe("14px");
+    expect(decl(mi, "height")).toBe("14px");
+    expect(decl(mi, "color")).toBe("var(--ink-2)");
+    expect(menuCss).toMatch(/\.v-li \.k2 \{[^}]*margin-left: auto;[^}]*font: var\(--fw-regular\) var\(--fs-label\) var\(--mono\);/);
+    expect(menuCss).toMatch(/\.v-li \.r \{ margin-left: auto;[^}]*color: var\(--muted\);/);
+  });
+
+  it("CM-3b / commands and skills: mono command, one-line muted description; the picked skill chip", () => {
+    const cmd = rule(".v-cmd");
+    expect(decl(cmd, "font")).toBe("var(--fw-medium) 11.5px / 1 var(--mono)");
+    expect(decl(cmd, "color")).toBe("var(--ink)");
+    const desc = rule(".v-desc");
+    expect(decl(desc, "color")).toBe("var(--muted)");
+    expect(decl(desc, "white-space")).toBe("nowrap");
+    expect(decl(desc, "text-overflow")).toBe("ellipsis");
+    expect(decl(desc, "font")).toBe("var(--fw-regular) 11.5px / 16px var(--sans)");
+    // .v-skill: the .v-mention geometry, distinct in weight, ground and hairline.
+    const skill = rule(".v-skill");
+    const mention = rule(".v-mention");
+    for (const p of ["height", "padding", "border-radius", "display", "align-items"]) expect(decl(skill, p), p).toBe(decl(mention, p));
+    expect(decl(skill, "height")).toBe("20px");
+    expect(decl(skill, "border-radius")).toBe("4px");
+    expect(decl(skill, "font")).toBe("var(--fw-semibold) 11.5px / 1 var(--mono)");
+    expect(decl(skill, "background")).toBe("var(--paper)");
+    expect(decl(skill, "box-shadow")).toBe("inset 0 0 0 1px var(--ink-2)");
+    expect(decl(skill, "background")).not.toBe(decl(mention, "background"));
+    expect(decl(skill, "box-shadow")).not.toBe(decl(mention, "box-shadow"));
+  });
+
+  it("CM-3c @ list: type tag muted 11 on the right, the ◇ glyph in --component, the @file: filter as a chip", () => {
+    const kind = rule(".v-kind");
+    expect(decl(kind, "margin-left")).toBe("auto");
+    expect(decl(kind, "color")).toBe("var(--muted)");
+    expect(decl(kind, "font")).toBe("var(--fw-regular) var(--fs-label) / 1 var(--sans)");
+    expect(light).toMatch(/--fs-label: 11px;/);
+    expect(decl(rule(".v-glyph"), "color")).toBe("var(--component)");
+    expect(decl(rule(".v-glyph"), "width")).toBe("14px");
+    const f = rule(".v-cfilter");
+    expect(decl(f, "height")).toBe("20px");
+    expect(decl(f, "border-radius")).toBe("4px");
+    expect(decl(f, "font")).toBe("var(--fw-medium) 11.5px / 1 var(--mono)");
+    expect(decl(f, "color")).toBe("var(--sel-text)");
+    expect(decl(f, "background")).toBe("var(--sel-soft)");
+  });
+
+  it("CM-3d permission mode: two-line rows (6 / 8 px, name over description), Auto in the .v-mod--auto amber, a footnote", () => {
+    const two = rule(".v-cmenu .v-li.v-two");
+    expect(decl(two, "height")).toBe("auto");
+    expect(decl(two, "padding")).toBe("6px 8px");
+    expect(decl(two, "align-items")).toBe("flex-start");
+    expect(decl(two, "white-space")).toBe("normal");
+    // (0,3,0): beats menu.css's .v-li height (0,1,0) and .v-li:has(> .v-tn) (0,2,0) whatever the load order.
+    expect(specificity(".v-cmenu .v-li.v-two")).toEqual([0, 3, 0]);
+    const ot = rule(".v-two .v-ot");
+    expect(decl(ot, "flex-direction")).toBe("column");
+    expect(decl(ot, "gap")).toBe("1px");
+    expect(decl(rule(".v-two .v-ot b"), "font-weight")).toBe("var(--fw-semibold)");
+    expect(decl(rule(".v-two .v-desc"), "white-space")).toBe("normal");
+    expect(decl(rule(".v-two--auto .v-ot b"), "color")).toBe(decl(rule(".v-mod--auto"), "color"));
+    expect(decl(rule(".v-ck"), "margin-left")).toBe("auto");
+    expect(decl(rule(".v-ck"), "width")).toBe("14px");
+    const note = rule(".v-mnote");
+    expect(decl(note, "padding")).toBe("4px 8px 6px");
+    expect(decl(note, "color")).toBe("var(--muted)");
+    expect(decl(note, "font")).toBe("var(--fw-regular) 11.5px / 16px var(--sans)");
+  });
+
+  it("state 7 dictating: the live mic is --on-danger on --danger; --level (0..1) drives six bars up to 16 px", () => {
+    const live = rule(".v-cib.v-cib--live, .v-cib.v-cib--live:is(:hover, :active)");
+    expect(decl(live, "background")).toBe("var(--danger)");
+    expect(decl(live, "color")).toBe("var(--on-danger)");
+    // (0,2,0) and up: beats .v-cib:hover, .v-cib--on and .v-cib:active, so the live state never flickers.
+    expect(specificity(".v-cib.v-cib--live")).toEqual([0, 2, 0]);
+    const meter = rule(".v-level");
+    expect(decl(meter, "--v-level")).toBe("var(--level, 0)");
+    expect(decl(meter, "height")).toBe("16px");
+    const bar = rule(".v-level i");
+    expect(decl(bar, "width")).toBe("2px");
+    expect(decl(bar, "background")).toBe("var(--danger)");
+    // Each bar is 16 px and scales, never animating height (docs/polish.md): evaluate its drawn height for a level.
+    expect(decl(bar, "height")).toBe("16px");
+    const formula = decl(bar, "transform")!.replace(/^scaleY\((.*)\)$/, "$1");
+    const share = (n: number) => {
+      for (const [sel, body] of top) {
+        const m = sel.match(/^\.v-level i:nth-child\((\d*)n(?: \+ (\d+))?\)$/);
+        if (m && (n - Number(m[2] ?? 0)) % Number(m[1]) === 0) return Number(decl(body, "--f"));
+      }
+      return Number(decl(bar, "--f"));
+    };
+    const height = (n: number, level: number) =>
+      16 *
+      Number(
+        Function(
+          `return ${formula
+            .replace(/^calc\((.*)\)$/, "$1")
+            .replace("var(--f)", String(share(n)))
+            .replace("var(--v-level)", String(level))
+            .replace(/px/g, "")}`,
+        )(),
+      );
+    expect([1, 2, 3, 4, 5, 6].map((n) => height(n, 0))).toEqual([2, 2, 2, 2, 2, 2]);
+    expect([1, 2, 3, 4, 5, 6].map((n) => height(n, 1))).toEqual([7.25, 12.5, 16, 9.875, 13.375, 6.375]);
+    expect(height(3, 0.5)).toBe(9);
+    expect(Math.max(...[1, 2, 3, 4, 5, 6].map((n) => height(n, 1)))).toBe(16);
+    // Reduced motion: a static half level, and no transition (that is only under no-preference).
+    expect(block(css, "@media (prefers-reduced-motion: reduce) {")).toMatch(/\.v-level \{ --v-level: 0\.5; \}/);
+    expect(decl(rule(".v-ctext .v-heard"), "color")).toBe("var(--muted)");
+  });
+
+  it("--on-danger is defined key for key in tokens.css (light and dark), tokens-dark.css and tokens-neutral.css", () => {
+    expect(names(light)).toContain("--on-danger");
+    expect(names(darkMedia)).toContain("--on-danger");
+    expect(names(eDark)).toContain("--on-danger");
+    expect(names(neutral)).toContain("--on-danger");
+  });
+
+  it("every token it reads is in tokens.css, and each one the dark block changes is in tokens-dark.css and tokens-neutral.css", () => {
+    const used = [...new Set([...css.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]!))].filter((n) => !meterVars.has(n));
+    for (const name of used) {
+      expect(names(light), name).toContain(name);
+      if (names(darkMedia).has(name)) {
+        expect(names(eDark), name).toContain(name);
+        expect(names(neutral), name).toContain(name);
+      }
+    }
+    for (const name of ["--danger", "--on-danger", "--warn-text", "--component", "--sel-text", "--sel-soft", "--sel", "--float"]) {
+      expect(used, name).toContain(name);
+    }
+  });
+
+  it("tokens only: no #hex, no rgb( in composer.css", () => {
+    expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+    expect(css).not.toMatch(/\brgba?\(/);
+  });
+
+  for (const [theme, sheet] of Object.entries(both)) {
+    it(`text reads at AA (4.5:1) in ${theme}: menu rows, descriptions, kinds, Auto amber, filter, skill, live mic`, () => {
+      // Rows at rest, highlighted (light --fill, dark --fill-hover) and hovered (dark --fill-on) on the floating ground.
+      for (const ground of [["--float"], ["--float", "--fill"], ["--float", "--fill-hover"], ["--float", "--fill-on"]]) {
+        // On --fill-on (pressed; dark's hovered highlight) the muted parts step up to ink-2, checked below.
+        const texts = ground.includes("--fill-on") ? ["--ink", "--ink-2", "--warn-text"] : ["--ink", "--ink-2", "--muted", "--warn-text"];
+        for (const text of texts) {
+          expect(ratio(sheet, text, ...ground), `${text} on ${ground.join(" + ")}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+      const stepUp = rule('.v-cmenu .v-li:is(:active, :is(.v-li--on, [aria-selected="true"], [data-highlighted]):hover) :is(.v-desc, .v-kind, .k2, .r)');
+      expect(decl(stepUp, "color")).toBe("var(--ink-2)");
+      // It outranks menu.css's .v-li .k2 / .v-li .r (0,2,0) and .v-desc (0,1,0) whatever the load order.
+      expect(
+        specificity('.v-cmenu .v-li:is(:active, :is(.v-li--on, [aria-selected="true"], [data-highlighted]):hover) :is(.v-desc, .v-kind, .k2, .r)')[1],
+      ).toBeGreaterThan(2);
+      expect(ratio(sheet, "--component", "--float")).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(sheet, "--ink", "--float", "--sel-soft")).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(sheet, "--sel-text", "--float", "--sel-soft")).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(sheet, "--ink", "--paper")).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(sheet, "--on-danger", "--danger")).toBeGreaterThanOrEqual(4.5);
+      // Auto's amber on its .v-mod--auto chip, which the menu row matches.
+      expect(ratio(sheet, "--warn-text", "--paper", "--warn-soft")).toBeGreaterThanOrEqual(4.5);
+    });
+  }
+
+  // Keyboard look in all four menus: the highlighted row is the fill (a step up in dark), a selected row stays blue.
+  const menus = {
+    "+ menu": ['<div class="v-menu v-cmenu" role="menu">', "menuitem"],
+    "/ commands": ['<div class="v-menu v-cmenu" role="listbox">', "option"],
+    "@ list": ['<div class="v-menu v-cmenu" role="listbox">', "option"],
+    "permission mode": ['<div class="v-menu v-cmenu" role="menu">', "menuitemradio"],
+  } as const;
+  const expected = (scene: string, kind: string, state: keyof typeof states) => {
+    if (kind === "sel") return "var(--sel-soft)";
+    if (state === "pressed") return "var(--fill-on)";
+    if (kind === "rest") return state === "hover" ? "var(--fill-hover)" : "transparent";
+    if (scene === "light" || scene.startsWith("Neutral")) return state === "hover" ? "var(--fill-hover)" : "var(--fill)";
+    return state === "hover" ? "var(--fill-on)" : "var(--fill-hover)";
+  };
+  for (const scene of Object.keys(scenes) as (keyof typeof scenes)[]) {
+    it(`each menu's rows: highlight and selection whichever sheet loads last, in ${scene}`, () => {
+      for (const [menu, [list, role]] of Object.entries(menus)) {
+        const rowsOf = {
+          rest: `<div class="v-li" role="${role}">Row</div>`,
+          on: `<div class="v-li v-li--on" role="${role}">Row</div>`,
+          aria: `<div class="v-li" role="${role}" aria-selected="true">Row</div>`,
+          highlighted: `<div class="v-li" role="${role}" data-highlighted="">Row</div>`,
+          two: `<div class="v-li v-two v-li--on" role="${role}">Row</div>`,
+          sel: `<div class="v-li v-li--sel" role="${role}" aria-selected="true">Row</div>`,
+        };
+        for (const [kind, row] of Object.entries(rowsOf)) {
+          for (const state of Object.keys(states) as (keyof typeof states)[]) {
+            const want = expected(scene, kind, state);
+            expect.soft(rowBackground([menuCss, css], scene, row, state, list), `${menu} ${kind} ${state}, composer last`).toBe(want);
+            expect.soft(rowBackground([css, menuCss], scene, row, state, list), `${menu} ${kind} ${state}, menu.css last`).toBe(want);
+          }
         }
       }
     });
