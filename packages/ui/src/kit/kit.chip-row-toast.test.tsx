@@ -388,7 +388,8 @@ describe("kit.css: chips, rows and toasts match the master doc (#221)", () => {
     const ink = body("kit.css", ".ip-kit-toast--ink");
     expect([decl(ink, "color"), decl(ink, "background")]).toEqual(["var(--on-ink)", "var(--ink)"]);
     const paper = body("kit.css", ".ip-kit-toast--paper");
-    expect([decl(paper, "color"), decl(paper, "background")]).toEqual(["var(--ink)", "var(--paper)"]);
+    // The paper toast floats, so it paints --float: --paper in light, one step up in dark (#297).
+    expect([decl(paper, "color"), decl(paper, "background")]).toEqual(["var(--ink)", "var(--float)"]);
     expect(decl(body("kit.css", ".ip-kit-toast-live"), "color")).toBe("var(--live)");
     const btn = body("kit.css", ".ip-kit-toast--ink .ip-kit-btn");
     expect(decl(btn, "background")).toBe("color-mix(in srgb, var(--on-ink) var(--ip-kit-toast-action), transparent)");

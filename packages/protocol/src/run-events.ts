@@ -23,8 +23,8 @@
 
 import { z } from "zod";
 import { AgentUsageSchema } from "./commands/agent-edit.js";
-import { RunAuthorSchema, RunStateSchema } from "./run.js";
 import { NeedsApprovalSchema, RunIdSchema } from "./commands/runs.js";
+import { RunAuthorSchema, RunStateSchema } from "./run.js";
 
 /** The most plan steps a run shows (core's planner keeps at most 12). */
 export const MAX_RUN_PLAN_STEPS = 12;

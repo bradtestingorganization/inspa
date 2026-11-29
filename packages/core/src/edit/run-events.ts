@@ -18,7 +18,10 @@ import {
   type RunEvent,
 } from "@inspa/protocol";
 
-/** The run card has ended: landed, failed or stopped (the scheduler's `isRunEnded` also counts `conflict`). */
+/**
+ * The run card has ended: landed, failed or stopped. Not the scheduler's `isRunEnded` (agent/scheduler.ts), which also
+ * counts `conflict`: a card in conflict still needs the designer, so it stays live.
+ */
 export function isRunCardEnded(state: RunCard["state"]): boolean {
   return (ENDED_RUN_STATES as readonly string[]).includes(state);
 }
