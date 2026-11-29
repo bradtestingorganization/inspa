@@ -351,7 +351,11 @@ describe("crashed (FR-8, #442)", () => {
     expect(tracker.all()).toHaveLength(2);
     app.broadcast({ type: "full-reload", path: "*" });
     await until(() => tracker.all().length === 0, "cleared");
-    expect(frameEvents().slice(-2).map((e) => [e.frameId, e.status.kind])).toEqual([
+    expect(
+      frameEvents()
+        .slice(-2)
+        .map((e) => [e.frameId, e.status.kind]),
+    ).toEqual([
       ["invoices", "live"],
       ["settings", "live"],
     ]);
