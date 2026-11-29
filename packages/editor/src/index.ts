@@ -96,6 +96,25 @@ export {
   type OpenResult,
 } from "./frames/checkInChrome.js";
 export { matchingComponent, matchingCount, matchingText, plainName, type MatchingCount } from "./layers/matchingCount.js";
+export { Field, type FieldProps } from "./inspector/Field.js";
+export {
+  completeToken,
+  cssValue,
+  fieldText,
+  isMixed,
+  isOffToken,
+  MIXED,
+  nearestToken,
+  parseLength,
+  scaleOf,
+  scrubValue,
+  sharedValue,
+  stepValue,
+  type FieldValue,
+  type Token,
+} from "./inspector/fieldModel.js";
+export { cssScope, flattens, scopedClasses, sizePrefix, type CssScope } from "./inspector/write.js";
+export type { DesignChange, DesignWrite } from "./inspector/commands.js";
 export { createToastQueue, MAX_TOASTS, toast, TOAST_MS, toasts, type Toast, type ToastClock, type ToastQueue } from "./surfaces/toasts.js";
 export { BANNER_ORDER, banners, pickBanner, type Banner, type BannerKind, type BannerSignals } from "./surfaces/banners.js";
 export { emptyCanvasItems, filterItems, menuItems, registerMenu, type MenuItem, type MenuItems, type MenuTarget } from "./surfaces/menu.js";
