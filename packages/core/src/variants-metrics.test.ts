@@ -19,7 +19,9 @@ const before = { "src/Card.tsx": 'export const Card = () => <div className="card
 describe("optionMetrics", () => {
   it("scores an on-system change 100% with no issues", async () => {
     const after = { "src/Card.tsx": 'export const Card = () => <div className="card" style={{ padding: "var(--space-2)" }}>Hi</div>;\n' };
-    const m = OptionMetricsSchema.parse(await optionMetrics({ root: "/x", files: ["src/Card.tsx"], before, after, findings: checkDiff({ before, after, tokens }), tokens }));
+    const m = OptionMetricsSchema.parse(
+      await optionMetrics({ root: "/x", files: ["src/Card.tsx"], before, after, findings: checkDiff({ before, after, tokens }), tokens }),
+    );
     expect(m).toMatchObject({ onSystem: 1, a11yFindings: 0, contrastIssues: 0, blocking: 0 });
     expect(m.score).toEqual({ tokens: 1, components: 0, raw: 0, share: 1 });
     expect("bundleDeltaBytes" in m).toBe(false);
