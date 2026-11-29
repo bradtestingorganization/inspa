@@ -31,8 +31,8 @@ export const CAMERA_MAX_ZOOM = 4;
 /** ⌘+ / ⌘− step through these (SH-2): 4, 10, 25, 50, 75, 100, 150, 200 and 400%. */
 export const ZOOM_PRESETS: readonly number[] = Object.freeze([0.04, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 4]);
 
-/** How close a zoom must be to a preset to count as on it (so 1.0000001 is 100%, not just above it). */
-const PRESET_EPS = 1e-6;
+/** How close a zoom must be to a preset to count as on it (a fit at 99.99% steps to 150%, not to 100%; #406). */
+const PRESET_EPS = 1e-3;
 
 export function clampCameraZoom(zoom: number): number {
   if (!Number.isFinite(zoom)) return 1;
@@ -44,7 +44,8 @@ export function clampCameraZoom(zoom: number): number {
  * nearer one that way (56% steps to 75% or 50%); at either end of the range it stays there.
  */
 export function stepZoom(zoom: number, dir: 1 | -1): number {
-  const z = clampCameraZoom(zoom);
+  // Not clamped first: from below 4% the next preset up is 4%, from above 400% the next one down is 400%.
+  const z = Number.isFinite(zoom) ? zoom : 1;
   if (dir > 0) {
     for (const p of ZOOM_PRESETS) if (p > z * (1 + PRESET_EPS)) return p;
     return CAMERA_MAX_ZOOM;
@@ -126,6 +127,18 @@ export function unionBox(boxes: readonly Box[]): Box | null {
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
+/**
+ * The ids of the boxes a marquee from canvas (x0, y0) to (x1, y1) touches (SH-1, "Drag empty marquee-selects frames"),
+ * in their order. Touching is enough: a box only partly inside is selected.
+ */
+export function boxesInMarquee<T extends Box & { id: string }>(boxes: readonly T[], x0: number, y0: number, x1: number, y1: number): string[] {
+  const l = Math.min(x0, x1);
+  const r = Math.max(x0, x1);
+  const t = Math.min(y0, y1);
+  const b = Math.max(y0, y1);
+  return boxes.filter((f) => f.x < r && f.x + f.w > l && f.y < b && f.y + f.h > t).map((f) => f.id);
+}
+
 // ---- Soft bounds (SH-2: "the content box plus one window; past it the camera eases back") ----
 
 /**
@@ -192,6 +205,8 @@ function settleSeconds(): number {
   return t;
 }
 const SPRING_SETTLE_S = settleSeconds();
+/** The spring's progress at its settle point: the flight divides by it, so it reaches exactly 1 at `duration`. */
+const SPRING_SETTLE_P = springProgress(SPRING_SETTLE_S);
 
 export interface Flight {
   from: Camera;
@@ -223,7 +238,8 @@ export function createFlight(from: Camera, to: Camera, vw: number, vh: number, r
   const at = (ms: number): Camera => {
     if (duration <= 0 || ms >= duration) return to;
     if (ms <= 0) return from;
-    const p = springProgress((ms / duration) * SPRING_SETTLE_S);
+    // Normalised so the last frame lands on `to` (#405: without it the spring stopped 0.1% short and the end jumped).
+    const p = springProgress((ms / duration) * SPRING_SETTLE_S) / SPRING_SETTLE_P;
     const q = Math.min(1, Math.max(0, p));
     const zoom = clampCameraZoom(Math.exp(l0 + (l1 - l0) * p - dip * 4 * q * (1 - q)));
     const cx = c0.x + (c1.x - c0.x) * p;

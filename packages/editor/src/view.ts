@@ -19,6 +19,11 @@ export interface ViewData {
   camera: Camera;
   /** True once the camera was set by a person or by fitting the frames: the canvas fits itself only before that. */
   placed: boolean;
+  /**
+   * Every selected frame (a marquee selects several, SH-1), in canvas order; `selected` is the first of them, the one
+   * F flies to. Empty when nothing is selected.
+   */
+  selection: readonly string[];
   /** The selected frame's id, or null. */
   selected: string | null;
   /** `prefers-reduced-motion`, read once when the editor opens (docs/polish.md). */
@@ -38,6 +43,8 @@ export interface ViewState extends ViewData {
   toggle: (p: Popover) => void;
   /** Moves the camera (and marks it placed). */
   setCamera: (c: Camera) => void;
+  /** Selects these frames (a marquee), or nothing with an empty list. */
+  selectMany: (ids: readonly string[]) => void;
   /** Selects a frame, or nothing with null. */
   select: (id: string | null) => void;
   /** Opens or closes the minimap. */
@@ -62,6 +69,7 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     popover: null,
     camera: { x: 0, y: 0, zoom: 1 },
     placed: false,
+    selection: [],
     selected: null,
     reducedMotion: readReducedMotion(),
     minimap: false,
@@ -71,7 +79,9 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     open: (p) => set((s) => (s.popover === p ? s : { popover: p })),
     toggle: (p) => set((s) => ({ popover: s.popover === p ? null : p })),
     setCamera: (c) => set((s) => (s.placed && s.camera.x === c.x && s.camera.y === c.y && s.camera.zoom === c.zoom ? s : { camera: c, placed: true })),
-    select: (id) => set((s) => (s.selected === id ? s : { selected: id })),
+    selectMany: (ids) =>
+      set((s) => (s.selection.length === ids.length && s.selection.every((id, i) => id === ids[i]) ? s : { selection: [...ids], selected: ids[0] ?? null })),
+    select: (id) => set((s) => (s.selected === id && s.selection.length === (id ? 1 : 0) ? s : { selected: id, selection: id ? [id] : [] })),
     toggleMinimap: () => set((s) => ({ minimap: !s.minimap })),
     toggleChrome: () => set((s) => (s.chromeHidden ? { chromeHidden: false } : { chromeHidden: true, popover: null })),
     setDepth: (d) => set((s) => (s.depth === d ? s : { depth: d })),
