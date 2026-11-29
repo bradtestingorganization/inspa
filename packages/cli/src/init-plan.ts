@@ -20,7 +20,16 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { addInspaPlugin, addInspaScript, inspaScriptManual, NEXT_CLIENT_PACKAGE, newPagesApp, PLUGIN_PACKAGE, viteConfigFormat, type InspaScriptHost } from "@inspa/core";
+import {
+  addInspaPlugin,
+  addInspaScript,
+  inspaScriptManual,
+  NEXT_CLIENT_PACKAGE,
+  newPagesApp,
+  PLUGIN_PACKAGE,
+  viteConfigFormat,
+  type InspaScriptHost,
+} from "@inspa/core";
 import { detectProject, nodeDetectFs } from "./detect/index.js";
 import { detectFramework, findViteConfig } from "./devserver.js";
 import { addWithInspa, NEXT_CONFIG_FILES, NEXT_PACKAGE } from "./init-next.js";
@@ -399,12 +408,18 @@ const entries = (dir: string) => {
 
 /** True when a Pages Router folder holds a page: any source file outside `api/`. */
 function hasPages(dir: string, top = true): boolean {
-  return entries(dir).some((entry) => (entry.isDirectory() ? !(top && entry.name === "api") && entry.name !== "node_modules" && hasPages(join(dir, entry.name), false) : PAGE_FILE.test(entry.name)));
+  return entries(dir).some((entry) =>
+    entry.isDirectory()
+      ? !(top && entry.name === "api") && entry.name !== "node_modules" && hasPages(join(dir, entry.name), false)
+      : PAGE_FILE.test(entry.name),
+  );
 }
 
 /** The first file with extension `.jsx` in a folder tree (a JavaScript app that names its components `.jsx`). */
 function usesJsxExtension(dir: string): boolean {
-  return entries(dir).some((entry) => (entry.isDirectory() ? entry.name !== "node_modules" && usesJsxExtension(join(dir, entry.name)) : entry.name.endsWith(".jsx")));
+  return entries(dir).some((entry) =>
+    entry.isDirectory() ? entry.name !== "node_modules" && usesJsxExtension(join(dir, entry.name)) : entry.name.endsWith(".jsx"),
+  );
 }
 
 /**
@@ -431,7 +446,8 @@ export function planNextOverlay(cwd: string): { files: InitFileChange[]; manualS
     const before = read(path);
     const result = addInspaScript(before, host, basename(path));
     if (result.reason) manualSteps.push({ name, reason: result.reason, manual: inspaScriptManual(host, name) });
-    else if (result.changed) files.push({ path, name, before, after: result.source, diff: unifiedDiff(name, before, result.source), edits: result.edits, git: gitState(path) });
+    else if (result.changed)
+      files.push({ path, name, before, after: result.source, diff: unifiedDiff(name, before, result.source), edits: result.edits, git: gitState(path) });
   };
 
   const appDir = [join(cwd, "app"), join(cwd, "src", "app")].find((dir) => existsSync(dir));
@@ -447,7 +463,11 @@ export function planNextOverlay(cwd: string): { files: InitFileChange[]; manualS
     for (const layout of layouts) edit(layout, "layout");
     if (layouts.length === 0) {
       const name = `${shown(appDir)}/layout.tsx`;
-      manualSteps.push({ name, reason: `Could not find the root layout (${shown(appDir)}/layout.tsx or .jsx/.js).`, manual: inspaScriptManual("layout", name) });
+      manualSteps.push({
+        name,
+        reason: `Could not find the root layout (${shown(appDir)}/layout.tsx or .jsx/.js).`,
+        manual: inspaScriptManual("layout", name),
+      });
     }
   }
   if (pagesDir) {
@@ -458,7 +478,16 @@ export function planNextOverlay(cwd: string): { files: InitFileChange[]; manualS
       const path = join(pagesDir, typescript ? "_app.tsx" : usesJsxExtension(pagesDir) ? "_app.jsx" : "_app.js");
       const name = shown(path);
       const after = newPagesApp(typescript);
-      files.push({ path, name, before: "", create: true, after, diff: unifiedDiff(name, "", after, true), edits: ["created it: Next's default App, plus `<InspaScript />`"], git: "clean" });
+      files.push({
+        path,
+        name,
+        before: "",
+        create: true,
+        after,
+        diff: unifiedDiff(name, "", after, true),
+        edits: ["created it: Next's default App, plus `<InspaScript />`"],
+        git: "clean",
+      });
     }
   }
   if (!appDir && !pagesDir) {
@@ -487,14 +516,13 @@ export function planInit(cwd: string, options: PlanInitOptions = {}): InitPlan {
   const path = vitePath ?? join(cwd, nextName!);
   const name = basename(path);
   const before = readFileSync(path, "utf8");
-  const result = vitePath
-    ? addInspaPlugin(before, { format: viteConfigFormat(name, nearestPackageType(dirname(path))) })
-    : addWithInspa(before, name);
+  const result = vitePath ? addInspaPlugin(before, { format: viteConfigFormat(name, nearestPackageType(dirname(path))) }) : addWithInspa(before, name);
   const files: InitFileChange[] = [];
   const manualSteps: InitManualStep[] = [];
   const notes: string[] = [];
   if (result.reason) manualSteps.push({ name, reason: result.reason, manual: result.manual ?? "" });
-  else if (result.changed) files.push({ path, name, before, after: result.source, diff: unifiedDiff(name, before, result.source), edits: result.edits, git: gitState(path) });
+  else if (result.changed)
+    files.push({ path, name, before, after: result.source, diff: unifiedDiff(name, before, result.source), edits: result.edits, git: gitState(path) });
   if (!vitePath) {
     const overlay = planNextOverlay(cwd);
     files.push(...overlay.files);

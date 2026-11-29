@@ -91,7 +91,10 @@ describe("inspa init in a Next.js app adds the overlay too", () => {
     expect(yes.out).toContain("Updated next.config.mjs");
     expect(yes.out).toContain("Updated app/layout.tsx");
     expect(read("app/layout.tsx")).toBe(
-      LAYOUT.replace(`import "./globals.css";\n`, `import "./globals.css";\nimport { InspaScript } from "@inspa/next/client";\n`).replace("{children}</body>", "{children}<InspaScript /></body>"),
+      LAYOUT.replace(`import "./globals.css";\n`, `import "./globals.css";\nimport { InspaScript } from "@inspa/next/client";\n`).replace(
+        "{children}</body>",
+        "{children}<InspaScript /></body>",
+      ),
     );
     expect(read("next.config.mjs")).toContain("export default withInspa(nextConfig);");
     expect(yes.out).toContain("npm install -D @inspa/next");
@@ -138,7 +141,9 @@ describe("inspa init in a Next.js app adds the overlay too", () => {
     app("15.5.0");
     write("app/layout.tsx", LAYOUT);
     write("pages/_app.tsx", APP);
-    expect(planInit(dir, { cliRoot: published }).files.map((f) => f.name)).toEqual(expect.arrayContaining(["next.config.mjs", "app/layout.tsx", "pages/_app.tsx"]));
+    expect(planInit(dir, { cliRoot: published }).files.map((f) => f.name)).toEqual(
+      expect.arrayContaining(["next.config.mjs", "app/layout.tsx", "pages/_app.tsx"]),
+    );
 
     rmSync(join(dir, "pages/_app.tsx"));
     write("pages/api/hello.ts", "export default function handler(req, res) {\n  res.json({});\n}\n");
@@ -151,7 +156,9 @@ describe("inspa init in a Next.js app adds the overlay too", () => {
     app("15.5.0");
     write("app/(shop)/layout.tsx", LAYOUT);
     write("app/(marketing)/layout.tsx", LAYOUT);
-    expect(planInit(dir, { cliRoot: published }).files.map((f) => f.name)).toEqual(expect.arrayContaining(["app/(shop)/layout.tsx", "app/(marketing)/layout.tsx"]));
+    expect(planInit(dir, { cliRoot: published }).files.map((f) => f.name)).toEqual(
+      expect.arrayContaining(["app/(shop)/layout.tsx", "app/(marketing)/layout.tsx"]),
+    );
   });
 
   it("a layout it cannot edit safely: the config is still written, the layout is left alone with the lines to paste, exit 1", async () => {
@@ -221,7 +228,9 @@ describe("the install command init prints for a Next.js app works for its bundle
     const cli = join(packages, "cli");
     expect(checkoutClosure("@inspa/next", cli)?.map((p) => p.name)).toEqual(["@inspa/protocol", "@inspa/split", "@inspa/vite-plugin", "@inspa/next"]);
     const how = nextInstall(cli, "yarn", true);
-    expect(how.install.split("\n")[1]).toBe("yarn add -D ./inspa-protocol-1.0.0.tgz ./inspa-split-1.0.0.tgz ./inspa-vite-plugin-1.0.0.tgz ./inspa-next-1.0.0.tgz");
+    expect(how.install.split("\n")[1]).toBe(
+      "yarn add -D ./inspa-protocol-1.0.0.tgz ./inspa-split-1.0.0.tgz ./inspa-vite-plugin-1.0.0.tgz ./inspa-next-1.0.0.tgz",
+    );
     expect(how.note).toContain("into four .tgz files");
     expect(how.note).toContain(`"@inspa/split": "file:./inspa-split-1.0.0.tgz"`);
     // A dependency missing from the checkout: no pack that would 404, the link install instead.

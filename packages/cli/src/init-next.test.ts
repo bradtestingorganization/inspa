@@ -42,9 +42,7 @@ describe("addWithInspa", () => {
   it("wraps an ESM function config", () => {
     const src = `export default (phase, { defaultConfig }) => {\n  return { ...defaultConfig, reactStrictMode: true };\n};\n`;
     const r = wrap(src);
-    expect(r.source).toContain(
-      `export default withInspa((phase, { defaultConfig }) => {\n  return { ...defaultConfig, reactStrictMode: true };\n});\n`,
-    );
+    expect(r.source).toContain(`export default withInspa((phase, { defaultConfig }) => {\n  return { ...defaultConfig, reactStrictMode: true };\n});\n`);
     expect(r.source.startsWith(`import withInspa from "@inspa/next";\n`)).toBe(true);
   });
 
@@ -58,9 +56,7 @@ describe("addWithInspa", () => {
 
   it("treats .cjs as CommonJS even with no require yet", () => {
     const r = wrap(`"use strict";\nmodule.exports = { output: "export" };\n`, "next.config.cjs");
-    expect(r.source).toBe(
-      `"use strict";\nconst { withInspa } = require("@inspa/next");\n\nmodule.exports = withInspa({ output: "export" });\n`,
-    );
+    expect(r.source).toBe(`"use strict";\nconst { withInspa } = require("@inspa/next");\n\nmodule.exports = withInspa({ output: "export" });\n`);
   });
 
   it("wraps a TS config typed with NextConfig", () => {
@@ -165,9 +161,7 @@ describe("inspa init in a Next app", () => {
     const code = await run(["init", "--yes"], { out: (t) => (out += t), err: () => {} }, dir);
     expect(code).toBe(0);
     expect(out).toContain("Updated next.config.mjs");
-    expect(readFileSync(file, "utf8")).toBe(
-      `import withInspa from "@inspa/next";\n\nconst nextConfig = {};\nexport default withInspa(nextConfig);\n`,
-    );
+    expect(readFileSync(file, "utf8")).toBe(`import withInspa from "@inspa/next";\n\nconst nextConfig = {};\nexport default withInspa(nextConfig);\n`);
     // From this repo's checkout the package is not on npm yet (#34). Next 16 runs Turbopack, which cannot
     // load a linked folder, so the checkout is packed and the tarballs installed (#1618).
     const nextDir = realpathSync(fileURLToPath(new URL("../../next", import.meta.url)));
