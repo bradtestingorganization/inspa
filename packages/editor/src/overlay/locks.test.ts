@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultLockKey, isLocked, lockAnnounce, lockChip, lockKey } from "./locks.js";
+import { isLocked, lockAnnounce, lockChip, lockKey } from "./locks.js";
 import type { ElementRef } from "./selection.js";
 
 const el = (src: string, name = "PageHeader"): ElementRef => ({
@@ -24,19 +24,15 @@ const key = (k: string, mods: Partial<KeyboardEvent> = {}) => ({
 });
 
 describe("lock keys and labels (OV-11)", () => {
-  it("keys a source location by file and line, as the server does", () => {
-    expect(defaultLockKey("src/pages/Invoices.tsx:12:5")).toBe("src/pages/Invoices.tsx:12");
-    expect(defaultLockKey("src/a.tsx:07")).toBe("src/a.tsx:7");
-    expect(defaultLockKey("weird")).toBe("weird");
-  });
-
-  it("mirrors the host's list: an element is locked when its key is in it", () => {
+  it("mirrors the host's list: an element is locked when its key (the host's keyOf) is in it", () => {
     const locks = ["src/pages/Invoices.tsx:12"];
-    expect(isLocked(locks, "src/pages/Invoices.tsx:12:5")).toBe(true);
-    expect(isLocked(locks, "src/pages/Invoices.tsx:13:5")).toBe(false);
-    expect(isLocked([], "src/pages/Invoices.tsx:12:5")).toBe(false);
-    // The host's own keyOf wins.
-    expect(isLocked(["K"], "anything", () => "K")).toBe(true);
+    const byLine = (src: string) => src.replace(/:\d+$/, "");
+    expect(isLocked(locks, "src/pages/Invoices.tsx:12:5", byLine)).toBe(true);
+    expect(isLocked(locks, "src/pages/Invoices.tsx:13:5", byLine)).toBe(false);
+    expect(isLocked([], "src/pages/Invoices.tsx:12:5", byLine)).toBe(false);
+    // With no keyOf, the source location itself is the key.
+    expect(isLocked(locks, "src/pages/Invoices.tsx:12:5")).toBe(false);
+    expect(isLocked(["src/a.tsx:3:1"], "src/a.tsx:3:1")).toBe(true);
   });
 
   it("labels the chip and the announcement", () => {
@@ -52,12 +48,12 @@ describe("L toggles the lock (OV-11)", () => {
 
   it("locks an unlocked selection, and unlocks a locked one", () => {
     expect(lockKey(key("l"), [a], false, [])).toEqual({ srcs: [a.src], locked: true });
-    expect(lockKey(key("L"), [a], false, ["src/a.tsx:3"])).toEqual({ srcs: [a.src], locked: false });
+    expect(lockKey(key("L"), [a], false, ["src/a.tsx:3:1"])).toEqual({ srcs: [a.src], locked: false });
   });
 
   it("brings a mixed selection to the primary's new state, changing only those that differ", () => {
-    expect(lockKey(key("l"), [a, b], false, ["src/b.tsx:9"])).toEqual({ srcs: [a.src], locked: true });
-    expect(lockKey(key("l"), [b, a], false, ["src/b.tsx:9"])).toEqual({ srcs: [b.src], locked: false });
+    expect(lockKey(key("l"), [a, b], false, ["src/b.tsx:9:1"])).toEqual({ srcs: [a.src], locked: true });
+    expect(lockKey(key("l"), [b, a], false, ["src/b.tsx:9:1"])).toEqual({ srcs: [b.src], locked: false });
   });
 
   it("does nothing without a selection, in Interact, with a modifier, on repeat or when already handled", () => {

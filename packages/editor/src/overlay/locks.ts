@@ -6,14 +6,11 @@
  */
 import type { ElementRef } from "./selection.js";
 
-/** The key a lock is kept under when the host gives none: `src/a.tsx:12:5` → `src/a.tsx:12`. */
-export function defaultLockKey(src: string): string {
-  const m = /^(.+?):(\d+)(?::\d+)?$/.exec(src.trim());
-  return m ? `${m[1]}:${Number(m[2])}` : src;
-}
+/** With no `keyOf`, the source location itself is the key: the host's `lockKeyOf` is the one rule, given with its locks. */
+const sameKey = (src: string): string => src;
 
 /** Whether the element written at `src` is locked from agents. */
-export function isLocked(locks: readonly string[], src: string, keyOf: (src: string) => string = defaultLockKey): boolean {
+export function isLocked(locks: readonly string[], src: string, keyOf: (src: string) => string = sameKey): boolean {
   return locks.length > 0 && locks.includes(keyOf(src));
 }
 
