@@ -37,7 +37,9 @@ import {
   checkpoint,
   createProposal,
   discardProposal,
+  draftBy,
   exploreDesignSystem,
+  gitUserName,
   handEditedFiles,
   historyStep,
   isEditRunning,
@@ -46,6 +48,7 @@ import {
   proposalDraftName,
   proposalMatches,
   ProposalError,
+  recordDraftAsked,
   recordEdit,
   renameProposal,
   snapshot,
@@ -86,6 +89,21 @@ function checkWritten(root: string, meta: { summary: string }, proposalName: str
   if (!warning) return {};
   meta.summary = `${meta.summary}. ${warning.sentence}`;
   return { draftImports: warning };
+}
+
+/**
+ * Make component's intent record (#564): the proposal's draft folder gets `intent.md` with
+ * `## Asked` saying what was made from where, and `by`. Never fails the create: an error is logged.
+ */
+export function recordProposalAsk(root: string, name: string, src: string): void {
+  const draft = proposalDraftName(name);
+  if (!draft) return;
+  try {
+    const by = draftBy({ person: gitUserName(root) });
+    recordDraftAsked(root, draft, { prompt: `Make component ${name} from ${src}`, ...(by ? { by } : {}) });
+  } catch (e) {
+    console.warn(`inspa: could not write inspa/drafts/${draft}/intent.md: ${(e as Error).message}`);
+  }
 }
 
 export function createProposalsApi(opts: EditApiOptions) {
@@ -202,6 +220,7 @@ export function createProposalsApi(opts: EditApiOptions) {
         };
         return step(res, meta, async () => {
           const proposal = await createProposal(opts.root, { src, name });
+          recordProposalAsk(opts.root, proposal.name, src);
           return { proposal, files: [proposal.proposalFile], ...checkWritten(opts.root, meta, proposal.name) };
         });
       }

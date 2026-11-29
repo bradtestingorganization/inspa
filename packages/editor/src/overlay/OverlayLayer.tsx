@@ -13,6 +13,7 @@ import "./overlay.css";
 import type { MarkBox } from "@inspa/protocol";
 import { useEffect, useRef, useState } from "react";
 import type { Frame } from "../doc.js";
+import { linkOverlay } from "../layers/overlayLink.js";
 import { useDoc, useView, useViewApi } from "../stores.js";
 import { createBridge, frameOrigin, type Bridge } from "./bridge.js";
 import { buildTree, chipPlacement, EMPTY_TREE, hitTest, isInstance, nameOf, type BoxTree } from "./hit.js";
@@ -234,6 +235,19 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     return () => root.removeEventListener("load", onLoad, true);
   }, [frames, store]);
   const retry = useRef<(id: string, entered: boolean) => void>(() => {});
+
+  // The Layers panel (PN-4) selects and hovers through this store, and finds an element's box in these trees.
+  useEffect(
+    () =>
+      linkOverlay(view, {
+        store,
+        resolve: (frameId, src, nth) => {
+          const tree = trees.current.get(frameId)?.tree;
+          return tree ? findAgain(tree, { frameId, src, nth, box: { x: 0, y: 0, width: 0, height: 0 }, name: "", isComponent: false }) : null;
+        },
+      }),
+    [view, store],
+  );
   /** Hit-tests the last pointer position again, when a frame's boxes arrive. */
   const rehover = useRef<() => void>(() => {});
 

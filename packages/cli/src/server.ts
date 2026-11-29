@@ -13,6 +13,7 @@ import { createExportImageApi, type ExportImageApiOptions } from "./export-image
 import { createSelectionApi } from "./selection-api.js";
 import { createEventBus, type EventBus } from "./event-bus.js";
 import { createEventSocket, EVENTS_PATH } from "./event-socket.js";
+import { createFrameSnapshots, type FrameSnapshotsApi } from "./frame-snapshots.js";
 
 export { readTokens } from "./routes/index.js";
 
@@ -64,6 +65,8 @@ export interface InspaServer {
   token: string;
   /** What the event socket (`/api/events`, #12) sends: publish the daemon's events here. */
   events: EventBus;
+  /** Frame snapshots and the live-frame lease (#439, `/api/frames/…`). */
+  frames: FrameSnapshotsApi;
   /** When the newest canvas shot of `route` was taken (ISO), for a frame on a snapshot (FR-8); undefined before one. */
   shotTakenAt: (route: string) => string | undefined;
   close: () => Promise<void>;
@@ -132,6 +135,8 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
   const token = newSessionToken();
   const events = opts.events ?? createEventBus();
   const eventSocket = createEventSocket(events);
+  // Frame snapshots and the live-frame lease (#439, SH-3): shot through the canvas shots, refreshed on hot reloads.
+  const frameSnapshots = createFrameSnapshots({ shots: canvasShots.frames, events });
   let boundPort = -1;
   // The existing handlers, in their order, mounted behind the router (router.ts, #11), whose one
   // middleware is the session guard (guard.ts): a request reaches them only once the guard passed it.
@@ -144,7 +149,7 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     }
     // Project/read routes live in routes/index.ts (#962); edit-tool routes in edit-routes.ts (#552).
     if (routes(req, res, path)) return;
-    if (canvasShots.handle(req, res, path) || selectionApi(req, res, path)) return;
+    if (canvasShots.handle(req, res, path) || frameSnapshots.handle(req, res, path) || selectionApi(req, res, path)) return;
     // Edit-tool routes live in edit-routes.ts (#552). Each matches only its own paths, so
     // trying export-image after them is equivalent to the old interleaved order.
     if (editRoutes?.(req, res, path) || exportImageApi?.(req, res, path)) return;
@@ -215,6 +220,7 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
       server.closeAllConnections();
       server.close(() => ok());
     });
+    await frameSnapshots.close();
     await canvasShots.close();
   };
   return {
@@ -223,6 +229,7 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     url: `http://${host === "0.0.0.0" ? "localhost" : host}:${port}/`,
     token,
     events,
+    frames: frameSnapshots,
     shotTakenAt: (route) => canvasShots.takenAt(route),
     close,
   };

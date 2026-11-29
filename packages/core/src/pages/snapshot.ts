@@ -4,7 +4,9 @@
  *
  * {@link publishSnapshot} is the whole flow: check the public notice was accepted and Pages can serve it
  * (support.ts) → build the app (build.ts) → {@link assembleSnapshot} → scan every file (scan.ts; any hit blocks with
- * file, line and column) → push (git-publish.ts).
+ * file, line and column) → push (git-publish.ts). Pages being off doesn't stop it (`canPublish`): the first snapshot
+ * creates the `inspa-pages` branch a repo admin then selects, and the result carries `pagesSetup`, the steps that
+ * make it live.
  *
  * A snapshot at `s/<id>/` is:
  * - `index.html`: the viewer, one labelled frame per chosen frame and state;
@@ -31,7 +33,7 @@ import type { Fixture } from "../fixtures.js";
 import { buildViteApp, isViteApp, readBuildDir, SnapshotBuildError } from "./build.js";
 import { type PagesFile, pushSnapshot, SNAPSHOT_RECORD, type PushSnapshotResult } from "./git-publish.js";
 import { describeScanFinding, readBuiltEnv, type ScanFinding, scanSnapshot } from "./scan.js";
-import { type PagesSupport, snapshotUrl } from "./support.js";
+import { PAGES_BRANCH, type PagesSupport, snapshotUrl } from "./support.js";
 
 export interface SnapshotFrame {
   /** What the viewer labels it: `Invoices · Empty`. */
@@ -88,12 +90,25 @@ export function bootScript(fixtures: readonly Fixture[]): string {
 var base=new URL("./",location.href);var b=document.createElement("base");b.href=base.href;document.head.prepend(b);
 var fx=${scriptJson(table)};
 function key(m,u){var q=new URLSearchParams(u.search),p=[];q.forEach(function(v,k){p.push([k,v])});p.sort(function(a,c){return a[0]<c[0]?-1:a[0]>c[0]?1:0});var s=new URLSearchParams(p).toString();return m.toUpperCase()+" "+u.pathname+(s?"?"+s:"")}
+function find(m,u){var k=key(m,u);for(var i=0;i<fx.length;i++){if(fx[i].k===k)return fx[i]}return null}
+function text(f){return typeof f.b==="string"?f.b:JSON.stringify(f.b)}
+function under(u){return u.pathname.indexOf(base.pathname)===0?null:new URL(u.pathname.slice(1)+u.search+u.hash,base)}
 var f0=window.fetch.bind(window);
 window.fetch=function(input,init){var req=input instanceof Request?input:null;var raw=req?req.url:String(input);var u=new URL(raw,location.href);var m=(init&&init.method)||(req&&req.method)||"GET";
 if(u.origin!==location.origin)return f0(input,init);
-var k=key(m,u);for(var i=0;i<fx.length;i++){if(fx[i].k===k){var f=fx[i];return Promise.resolve(new Response(typeof f.b==="string"?f.b:JSON.stringify(f.b),{status:f.s,headers:{"content-type":f.t}}))}}
-if(u.pathname.indexOf(base.pathname)!==0){u=new URL(u.pathname.slice(1)+u.search+u.hash,base);return f0(req?new Request(u.href,req):u.href,init)}
+var f=find(m,u);if(f)return Promise.resolve(new Response(text(f),{status:f.s,headers:{"content-type":f.t}}));
+var v=under(u);if(v)return f0(req?new Request(v.href,req):v.href,init);
 return f0(input,init)};
+var X=window.XMLHttpRequest;if(X){var xo=X.prototype.open,xs=X.prototype.send;
+X.prototype.open=function(m,raw){var a=[].slice.call(arguments),u=new URL(String(raw),location.href);this.__inspaFx=null;
+if(u.origin===location.origin){var f=find(String(m),u);if(f)this.__inspaFx=f;else{var v=under(u);if(v)a[1]=v.href}}
+return xo.apply(this,a)};
+X.prototype.send=function(){var f=this.__inspaFx;if(!f)return xs.apply(this,arguments);var x=this,b=text(f);
+function d(k,v){Object.defineProperty(x,k,{configurable:true,value:v})}
+setTimeout(function(){var t=x.responseType,r=b;if(t==="json"){try{r=JSON.parse(b)}catch(e){r=null}}else if(t==="blob")r=new Blob([b],{type:f.t});else if(t==="arraybuffer")r=new TextEncoder().encode(b).buffer;
+d("readyState",4);d("status",f.s);d("statusText","");d("responseURL",location.href);d("response",r);if(t===""||t==="text")d("responseText",b);
+d("getResponseHeader",function(n){return String(n).toLowerCase()==="content-type"?f.t:null});d("getAllResponseHeaders",function(){return "content-type: "+f.t+"\\r\\n"});
+x.dispatchEvent(new Event("readystatechange"));x.dispatchEvent(new ProgressEvent("load"));x.dispatchEvent(new ProgressEvent("loadend"))},0)}}
 var q=new URLSearchParams(location.search),r=q.get(${JSON.stringify(ROUTE_PARAM)});
 if(r&&r.charAt(0)==="/"&&r.charAt(1)!=="/"){q.delete(${JSON.stringify(ROUTE_PARAM)});var s=q.toString();history.replaceState(null,"",r+(s?"?"+s:"")+location.hash)}
 })();</script>`;
@@ -195,7 +210,7 @@ export interface PublishSnapshotOptions {
   fixtures?: readonly Fixture[];
   /** The designer accepted that a Pages snapshot is public to anyone with the link (asked once per project). */
   publicAcknowledged: boolean;
-  /** From {@link classifyPagesSupport}; when given and not ok, nothing is built. */
+  /** From {@link classifyPagesSupport}; when given and not ok, nothing is built, unless it says `canPublish` (Pages off). */
   support?: PagesSupport;
   /** Default: the app's Vite build. */
   build?: (outDir: string) => Promise<void>;
@@ -208,7 +223,17 @@ export interface PublishSnapshotOptions {
 }
 
 export type PublishSnapshotResult =
-  | ({ ok: true; id: string; url: string | null; files: number; bytes: number; ms: number } & PushSnapshotResult)
+  | ({
+      ok: true;
+      id: string;
+      /** Null when the site's address isn't known yet (Pages off). */
+      url: string | null;
+      files: number;
+      bytes: number;
+      ms: number;
+      /** Pages is off: the snapshot is on `inspa-pages` and goes live at `url` once a repo admin follows `steps`. */
+      pagesSetup?: { message: string; steps: string[]; url: string | null };
+    } & PushSnapshotResult)
   | { ok: false; reason: "public-unacknowledged"; message: string }
   | { ok: false; reason: "unsupported"; support: Exclude<PagesSupport, { ok: true }>; message: string }
   | { ok: false; reason: "scan"; findings: ScanFinding[]; message: string };
@@ -223,7 +248,8 @@ export async function publishSnapshot(opts: PublishSnapshotOptions): Promise<Pub
       message: "A snapshot on GitHub Pages is public to anyone with the link. Confirm that once for this project before publishing.",
     };
   }
-  if (opts.support && !opts.support.ok) return { ok: false, reason: "unsupported", support: opts.support, message: opts.support.message };
+  if (opts.support && !opts.support.ok && !opts.support.canPublish)
+    return { ok: false, reason: "unsupported", support: opts.support, message: opts.support.message };
   const build =
     opts.build ??
     ((outDir: string) => {
@@ -252,7 +278,16 @@ export async function publishSnapshot(opts: PublishSnapshotOptions): Promise<Pub
     const pushed = await pushSnapshot({ repoDir: opts.root, remote: opts.remote, id, files, siteLimitBytes: opts.siteLimitBytes, gitEnv: opts.gitEnv });
     const bytes = files.reduce((n, f) => n + (typeof f.data === "string" ? Buffer.byteLength(f.data) : f.data.length), 0);
     const url = opts.support?.ok ? snapshotUrl(opts.support.siteUrl, id) : null;
-    return { ok: true, id, url, files: files.length, bytes, ms: Date.now() - started, ...pushed };
+    // Pages is off (`canPublish`): the branch exists now, so what's left is the admin's part of the steps.
+    const pagesSetup =
+      opts.support && !opts.support.ok
+        ? {
+            message: `Published to "${PAGES_BRANCH}". GitHub Pages isn't on yet, so the link works once a repo admin turns it on for "${PAGES_BRANCH}".`,
+            steps: (opts.support.steps ?? []).slice(1),
+            url: opts.support.siteUrl ? snapshotUrl(opts.support.siteUrl, id) : null,
+          }
+        : undefined;
+    return { ok: true, id, url, files: files.length, bytes, ms: Date.now() - started, ...pushed, ...(pagesSetup ? { pagesSetup } : {}) };
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }

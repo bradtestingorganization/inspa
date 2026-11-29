@@ -1,4 +1,5 @@
 // The run scheduler (#13): parallel runs with write leases, each landing on the session from its own run ref.
+import { RunMergeSchema } from "@inspa/protocol";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -268,8 +269,8 @@ describe("RunScheduler (#13)", () => {
     const s = scheduler();
     const wrote = gate();
     const go = gate();
-    const h = s.submit(
-      ask("A", async (ctx) => {
+    const h = s.submit({
+      ...ask("A", async (ctx) => {
         writeFileSync(join(ctx.root, "src/A.tsx"), component("A").replace(">A<", ">by the run<"));
         await ctx.commit();
         wrote.open();
@@ -277,18 +278,58 @@ describe("RunScheduler (#13)", () => {
         writeFileSync(join(ctx.root, "src/A.tsx"), component("A").replace(">A<", ">by the run<"));
         return { summary: "run" };
       }),
-    );
+      author: { person: "Sam", agent: "fake" },
+    });
     await wrote.promise;
     writeFileSync(join(root, "src/A.tsx"), component("A").replace(">A<", ">by hand<"));
-    const hand = await checkpoint(session, { kind: "manual", summary: "hand" });
+    const hand = await checkpoint(session, { kind: "manual", summary: "hand", author: { person: "Maya" } });
     go.open();
     const r = await h.done;
     expect(r.state).toBe("conflict");
     expect(r.conflict).toEqual({ files: ["src/A.tsx"] });
+    // The merge card (RN-7): the element both changed, as the run has it and as the session has it.
+    expect(RunMergeSchema.safeParse(r.merge).success).toBe(true);
+    expect(r.merge).toEqual({
+      element: "A",
+      ours: { who: "Sam's", runId: r.id, source: '<div className="a">by the run</div>', location: "src/A.tsx:3:5" },
+      theirs: { who: "Maya's", source: '<div className="a">by hand</div>', location: "src/A.tsx:3:5" },
+    });
     expect(session.checkpoints.at(-1)?.sha).toBe(hand.sha);
     expect(git(top, "rev-parse", session.ref)).toBe(hand.sha);
     expect(git(top, "show", `${runRef(r.id)}:app/src/A.tsx`)).toContain(">by the run<");
     expect(s.heldLeases()).toEqual([]);
+  });
+
+  it("a conflict on a file with no JSX shows the lines both changed, and names nobody it does not know", async () => {
+    const s = scheduler();
+    const wrote = gate();
+    const go = gate();
+    const h = s.submit(
+      ask(
+        "tokens",
+        async (ctx) => {
+          writeFileSync(join(ctx.root, "src/tokens.css"), ":root {\n  --space-2: 10px;\n}\n");
+          await ctx.commit();
+          wrote.open();
+          await go.promise;
+          writeFileSync(join(ctx.root, "src/tokens.css"), ":root {\n  --space-2: 10px;\n}\n");
+        },
+        { files: ["src/tokens.css"] },
+      ),
+    );
+    await wrote.promise;
+    writeFileSync(join(root, "src/tokens.css"), ":root {\n  --space-2: 12px;\n}\n");
+    git(top, "config", "user.name", ""); // the step names no person, whatever the host's git says
+    await checkpoint(session, { kind: "tokens", summary: "hand", author: { agent: "claude" } });
+    go.open();
+    const r = await h.done;
+    expect(r.state).toBe("conflict");
+    expect(RunMergeSchema.safeParse(r.merge).success).toBe(true);
+    expect(r.merge).toEqual({
+      element: "tokens",
+      ours: { who: "This run's", runId: r.id, source: "  --space-2: 10px;", location: "src/tokens.css:2" },
+      theirs: { who: "Another agent's", source: "  --space-2: 12px;", location: "src/tokens.css:2" },
+    });
   });
 
   it("stops runs: a queued one never starts, a running one is aborted", async () => {
@@ -489,6 +530,37 @@ describe.skipIf(process.platform === "win32")("RunScheduler landing on older git
     rmSync(shim, { recursive: true, force: true });
   });
   const calls = () => readFileSync(log, "utf8").trim().split("\n");
+
+  it("shows one element twice when the run and a hand edit changed different lines of it (RN-7)", async () => {
+    vi.stubEnv("INSPA_TEST_GIT_DENY", "--write-tree");
+    const multi = (cls: string, label: string) => `export function A() {\n  return (\n    <div className="${cls}">\n      ${label}\n    </div>\n  );\n}\n`;
+    writeFileSync(join(root, "src/A.tsx"), multi("a", "A"));
+    await checkpoint(session, { kind: "manual", summary: "multi-line", author: { person: "Maya" } });
+    const s = scheduler();
+    const wrote = gate();
+    const go = gate();
+    const h = s.submit(
+      ask("A", async (ctx) => {
+        writeFileSync(join(ctx.root, "src/A.tsx"), multi("run", "A"));
+        await ctx.commit();
+        wrote.open();
+        await go.promise;
+        writeFileSync(join(ctx.root, "src/A.tsx"), multi("run", "A"));
+      }),
+    );
+    await wrote.promise;
+    writeFileSync(join(root, "src/A.tsx"), multi("a", "by hand"));
+    await checkpoint(session, { kind: "manual", summary: "hand", author: { person: "Maya" } });
+    go.open();
+    const r = await h.done;
+    expect(r.state).toBe("conflict");
+    expect(RunMergeSchema.safeParse(r.merge).success).toBe(true);
+    expect(r.merge).toMatchObject({
+      element: "A",
+      ours: { source: '<div className="run">\n      A\n    </div>', location: "src/A.tsx:3:5" },
+      theirs: { who: "Maya's", source: '<div className="a">\n      by hand\n    </div>', location: "src/A.tsx:3:5" },
+    });
+  });
 
   async function threeRuns(): Promise<void> {
     const s = scheduler();
