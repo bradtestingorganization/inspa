@@ -1206,7 +1206,7 @@ CHECK_SCRIPT_NAMES = re.compile(r"^((pre|post)?install|prepare|build|lint|typech
                                 r"lockfile:.*|test(:unit|:root)?)$")
 # The workflow check itself runs (ci.yml's steps): root. Every other workflow is its script's unit, or a unit of its
 # own that overlaps the units whose files name it (workflow_readers, #655): merge-check.yml and main-e2e.yml are read
-# by tools/ and e2e/ tests, not by the whole tree, and warm-main.yml by nothing check runs.
+# by tools/ and e2e/ tests, not by the whole tree, and warm-main.yml only by tools/ (board.py and its tests name it).
 CHECK_WORKFLOWS = {"ci"}
 # Scripts whose tests run over the real tree in check's vitest ("finds none under product/", "passes on this repo"),
 # found by grepping scripts/*.test.mjs for tests on this repo: any PR can break them, so they stay root.
@@ -1303,7 +1303,8 @@ def workflow_readers(root: pathlib.Path = ROOT) -> dict[str, set[str]]:
     """{.github/workflows/<name>.yml: the units of the files in tools/, scripts/, e2e/ and the workspaces that name
     `<name>.yml` outside a comment} for the workflows unit_of gives a unit of their own (#655). main moving one of
     them overlaps only those units, not every PR: merge-check.yml meets `tools` (the ci.yml step parity test),
-    main-e2e.yml meets `tools` and `e2e`, warm-main.yml meets nothing check runs. Scanned from this checkout, cached."""
+    main-e2e.yml meets `tools` and `e2e`, warm-main.yml only `tools` (named in tools/, read by nothing check
+    runs). Scanned from this checkout, cached."""
     if root in _WORKFLOW_READERS:
         return _WORKFLOW_READERS[root]
     names = {p.name: f".github/workflows/{p.name}" for p in sorted((root / ".github" / "workflows").glob("*.y*ml"))}
