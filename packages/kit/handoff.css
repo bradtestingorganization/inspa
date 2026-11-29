@@ -1,0 +1,217 @@
+/*
+ * inspa Send to dev sheet body (#691): what goes inside the large sheet (.e-sheet--lg, islands.css, E12 SF-1) that the
+ * Send to dev button (SH-17, E07) opens. Built from SH-17 and the v2 screens; the older C09 board is reference only.
+ * On the inspa tokens, light and dark. The words follow Decisions › No git words: the designer variant says Send to dev,
+ * Changes and Version; "PR", "branch" and "Open pull request" appear only in the "I ship code" variant.
+ *
+ *   .v-sd            the body: three columns 280 / fluid / 300 with 1 px --line dividers; under a 1280 px window the
+ *                    right column drops below the detail (SY-5), two columns
+ *   .v-sd-list       the changes list; .v-sd-chg a row (a button or label): .v-sd-box the 14 px checkbox, .tx the title
+ *                    and .m the meta line (file · steps · who, tabular); .v-sd-chg--on the open row on --fill,
+ *                    .v-sd-chg--off a muted row ("kept as a draft"); [aria-checked] / [aria-pressed] work too
+ *   .v-sd-flag       the Behaviour change flag: amber, the same signal as SH-17's dot
+ *   .v-sd-detail     the middle column: .v-sd-dh the title row with a .v-tabs switch (Before and after · Changes);
+ *                    .v-sd-ba two equal columns, each .v-sd-cap over a .v-sd-shot frame thumbnail on --white;
+ *                    .v-sd-pane a tab's content (crossfades in 120 ms); the diff is a .v-code (inspector.css IN-12)
+ *   .v-sd-side       the right column: .v-sh section titles, .v-sd-sum the summary, .v-sd-kv the checks grid (.ok /
+ *                    .warn / .danger values, .v-score for on-system %), .v-sd-dec the decisions line, .v-sd-send the
+ *                    send-as rows (.v-sd-link the copy-link row; a .v-iseg for Stacked PRs / One PR / Branch with
+ *                    "I ship code"), .v-sd-go the full-width primary button, .v-sd-note the "inspa never merges" line,
+ *                    .v-sd-fail the line that explains failing checks, .v-sd-why the disabled button's reason
+ *
+ * States: .v-sd[data-sending] locks the list and the button shows a still spark ring (.v-ring, runs.css) and
+ * "Sending"; .v-sd-go:disabled is 0 changes selected; .v-sd-fail shows when checks fail (the button stays enabled).
+ * Motion: nothing new but the tab crossfade, 120 ms, under prefers-reduced-motion: no-preference; opacity only.
+ */
+
+/* Body: three columns */
+.v-sd {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr) 300px;
+  flex: 1 1 auto;
+  min-height: 0;
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-ui) / var(--lh-ui) var(--sans);
+}
+.v-sd > * { min-width: 0; min-height: 0; overflow: auto; }
+
+/* Changes list */
+.v-sd-list { display: flex; flex-direction: column; gap: 2px; padding: 12px; border-right: 1px solid var(--line); }
+.v-sd-lh { padding: 4px 10px 8px; color: var(--muted); font: var(--fw-semibold) var(--fs-label) / var(--lh-label) var(--sans); }
+.v-sd-chg {
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  margin: 0;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--r-3);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+.v-sd-chg:hover { background: var(--fill-hover); }
+.v-sd-chg:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.v-sd-chg:is(.v-sd-chg--on, [aria-current="true"]) { background: var(--fill); }
+.v-sd-chg .tx { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.v-sd-chg .tx b { font: var(--fw-semibold) var(--fs-ui) / var(--lh-ui) var(--sans); }
+.v-sd-chg .m {
+  color: var(--muted);
+  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v-sd-chg--off .tx { color: var(--muted); }
+.v-sd-chg--off .tx b { font-weight: var(--fw-medium); }
+
+/* The checkbox: ink with a paper tick when on, a line-strong ring when off */
+.v-sd-box {
+  box-sizing: border-box;
+  position: relative;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+  border-radius: var(--r-1);
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.v-sd-box::after {
+  content: "";
+  position: absolute;
+  left: 4.5px;
+  top: 1.5px;
+  width: 3px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.v-sd-chg--off .v-sd-box,
+.v-sd-box--off { background: var(--paper); box-shadow: inset 0 0 0 1.5px var(--line-strong); }
+.v-sd-chg--off .v-sd-box::after,
+.v-sd-box--off::after { content: none; }
+
+/* Behaviour change flag: the amber of SH-17's dot */
+.v-sd-flag {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--r-1);
+  background: var(--warn-soft);
+  color: var(--warn-text);
+  font: var(--fw-semibold) var(--fs-label) / 1 var(--sans);
+  white-space: nowrap;
+}
+.v-sd-flag::before { content: ""; width: 6px; height: 6px; border-radius: var(--r-pill); background: var(--warn); }
+
+/* Detail column */
+.v-sd-detail { display: flex; flex-direction: column; gap: 12px; padding: 16px 20px; }
+.v-sd-dh { display: flex; align-items: center; gap: 12px; }
+.v-sd-dh > b { flex: 1; min-width: 0; font: var(--fw-semibold) var(--fs-body) / var(--lh-body) var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v-sd-dh .v-tabs { padding: 0; border-bottom: 0; }
+.v-sd-pane { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.v-sd-pane[hidden] { display: none; }
+.v-sd-ba { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.v-sd-ba > * { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.v-sd-cap { color: var(--muted); font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans); }
+.v-sd-shot {
+  position: relative;
+  aspect-ratio: 3 / 2;
+  border-radius: var(--r-2);
+  background: var(--white);
+  box-shadow: var(--sh-1), 0 0 0 1px var(--line);
+  overflow: hidden;
+}
+.v-sd-shot > img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top left; }
+.v-sd-detail .v-code { margin: 0; }
+
+/* Right column */
+.v-sd-side { display: flex; flex-direction: column; gap: 12px; padding: 16px 20px; border-left: 1px solid var(--line); }
+.v-sd-sum { margin: 0; color: var(--ink-2); font: var(--fw-regular) 12.5px / 18px var(--sans); }
+.v-sd-kv {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  align-items: center;
+  row-gap: 6px;
+  column-gap: 8px;
+  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+.v-sd-kv .k { color: var(--muted); }
+.v-sd-kv .ok { color: var(--ok-text); font-weight: var(--fw-medium); }
+.v-sd-kv .warn { color: var(--warn-text); font-weight: var(--fw-medium); }
+.v-sd-kv .danger { color: var(--danger); font-weight: var(--fw-medium); }
+.v-sd-kv .v-score,
+.v-sd-kv .v-sd-flag { justify-self: start; }
+.v-sd-fail { margin: 0; color: var(--danger); font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans); }
+.v-sd-dec { color: var(--ink-2); font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans); font-variant-numeric: tabular-nums; }
+.v-sd-send { display: flex; flex-direction: column; gap: 8px; }
+.v-sd-send .v-iseg > * { flex: 1; }
+.v-sd-link {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 4px 0 10px;
+  border-radius: var(--r-3);
+  background: var(--fill);
+  color: var(--ink-2);
+  font: var(--fw-regular) var(--fs-small) / 1 var(--mono);
+}
+.v-sd-link > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v-sd-grow { flex: 1 1 auto; min-height: 8px; }
+.v-sd-go {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: var(--control-lg);
+  margin: 0;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--r-3);
+  background: var(--ink);
+  color: var(--on-ink);
+  font: var(--fw-semibold) var(--fs-ui) / 1 var(--sans);
+  cursor: default;
+}
+.v-sd-go:hover { background: var(--ink-2); }
+.v-sd-go:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.v-sd-go .n { font-family: var(--mono); font-variant-numeric: tabular-nums; opacity: 0.75; }
+.v-sd-go:disabled,
+.v-sd-go[aria-disabled="true"] { background: var(--fill); color: var(--muted); }
+.v-sd-why { color: var(--muted); font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans); }
+.v-sd-note { color: var(--muted); font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans); text-align: center; }
+
+/* Sending: the list is locked and the button carries a still spark ring */
+.v-sd[data-sending] .v-sd-list { pointer-events: none; }
+.v-sd[data-sending] .v-sd-chg { color: var(--muted); }
+.v-sd-go .v-ring { width: 14px; height: 14px; }
+
+/* Under a 1280 px window (SY-5): changes list + detail, the right column below the detail */
+@media (max-width: 1279px) {
+  .v-sd { grid-template-columns: 280px minmax(0, 1fr); grid-template-rows: auto auto; overflow: auto; }
+  .v-sd > * { overflow: visible; }
+  .v-sd-list { grid-row: 1 / span 2; }
+  .v-sd-side { grid-column: 2; border-left: 0; border-top: 1px solid var(--line); }
+  .v-sd-grow { display: none; }
+}
+
+/* The before and after / changes swap: a 120 ms crossfade, instant with reduced motion */
+@media (prefers-reduced-motion: no-preference) {
+  .v-sd-pane { animation: v-sd-in 120ms var(--ease-out) both; }
+  @keyframes v-sd-in { from { opacity: 0; } to { opacity: 1; } }
+}
