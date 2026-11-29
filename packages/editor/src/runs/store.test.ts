@@ -5,7 +5,7 @@ const run = (id: string, state: Run["state"], extra: Partial<Run> = {}): Run => 
 
 describe("runs pill (RN-1)", () => {
   it("counts by state with needs you always last", () => {
-    const runs = [run("a", "running", { needs: { kind: "approval" } }), run("b", "running"), run("c", "running")];
+    const runs = [run("a", "running", { needs: { kind: "approval", id: "h", reasons: ["behaviour"] } }), run("b", "running"), run("c", "running")];
     const c = pillCounts({ runs, paused: false }, 2000);
     expect(pillParts(c).map((p) => p.text)).toEqual(["2 running", "1 needs you"]);
   });
@@ -30,7 +30,7 @@ describe("runs tray (RN-2)", () => {
       run("a", "running", { at: now }),
       run("b", "queued", { at: now, by: "maya" }),
       run("c", "landed", { at: now, endedAt: now }),
-      run("d", "running", { at: now, needs: { kind: "approval" } }),
+      run("d", "running", { at: now, needs: { kind: "approval", id: "h", reasons: ["behaviour"] } }),
       run("e", "stopped", { at: now, endedAt: now + 1 }),
     ];
     const g = runGroups(runs, "everyone", "me", now);
