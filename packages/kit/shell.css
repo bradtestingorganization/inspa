@@ -1,6 +1,8 @@
 /*
- * inspa editor shell v2 (#313, #417): the top islands and the navigator, from the master doc's project/editor2.css
- * (Canvas screens › E07 Top islands, SH-7 to SH-17; E03 Canvas, SH-4 Navigator; geometry from E02 Inventory).
+ * inspa editor shell v2 (#313, #417, #597): the top islands and the navigator, from the master doc's project/editor2.css
+ * (Canvas screens › E07 Top islands, SH-7 to SH-17; E03 Canvas, SH-4 Navigator, SH-5 Minimap, SH-6 Empty canvas;
+ * geometry from E02 Inventory), as the 29 Nov Decisions have them: no depth switch (Files, not modes), the primary is
+ * Send to dev (Words), and no git words unless "I ship code" is on (No git words).
  * The canvas is the whole window; these are the only chrome on it at rest.
  *
  *   .v-isl          an island (SH-7, SH-13, SH-4): 40 px tall, 4 px inset, 2 px gap, 12 px radius, sh-2 on paper
@@ -9,16 +11,44 @@
  *   .v-count        a 16 px count badge on a button's corner, mono 10 px on --note; --ink on ink
  *   .v-tb           a 32 px text button (SH-12 History, SH-16 Share, the project name): 13 px, 10 px padding;
  *                   .m muted text, b the semibold name (truncates at 180 px, SH-7), .n an inline mono count;
- *                   --primary the one primary in the window (SH-17 Hand off), --fill, --off
+ *                   --primary the one primary in the window (SH-17 Send to dev, below), --fill, --off
  *   .v-div          the 1 x 20 px divider between groups
  *   .v-mark         the inspa mark as the app menu (SH-8): a 32 px button holding the 22 px mark. Its SVG parts are
  *                   .v-mark-back .v-mark-sel .v-mark-handle .v-mark-spiral, the spark stops .v-mark-stop1..3
  *   .v-status       app status (SH-10): a 24 px pill with a .v-dot, in seven states (below)
  *   .v-dot          a 7 px dot in the text's colour
- *   .v-seg          the depth switch (SH-15): a 2 px padded fill track of 28 px items; .on or aria-pressed is paper
+ *   .v-seg          the shared segmented control: a 2 px padded fill track of 28 px items; .on or aria-pressed is
+ *                   paper (the fidelity dial FR-18, the runs tray filter). SH-15, the depth switch, was removed 29 Nov:
+ *                   depth follows the file, so nothing in the islands uses it.
  *   .v-avs .v-av    presence (SH-14): 26 px avatars overlapped 6 px with a 2 px paper ring; data-person="1".."4"
  *                   picks the teammate colour; --more the "+n", --agent an agent working, --idle, --follow
  *   .v-nav-zoom     the navigator's zoom readout (SH-4): a .v-tb in 12 px mono with tabular figures, fixed width
+ *
+ * SH-17, Send to dev (.v-tb--primary), on repo files: "Send to dev", .n the ready count, a .v-dot when one carries a
+ * Behaviour change. The label sits in .v-swap, which stacks every label it holds in one cell and shows the .on one,
+ * so the island keeps the widest label's width and never jumps when "I ship code" switches it to "Open pull
+ * request". A draft file shows "Make it real" (FR-19) in the same slot and the same ink. 0 changes: the fill and
+ * muted text, aria-disabled="true" (not :disabled, so it still takes hover and its tooltip can say why), no press.
+ *
+ *   .v-session      SH-11, the session chip: a .v-tb with the branch in mono (.m); .v-session-n the "4 behind"
+ *                   count (11 px, muted, tabular); [data-conflict] warn-soft with warn text. Shown on repo files
+ *                   only (the editor decides; no git words on a draft).
+ *   .v-pop--session the session popover's body: .t a mono title, .v-pop-sum the one-line summary, then .v-li rows,
+ *                   .v-li--danger for "Reset to main…"
+ *   .v-hist         SH-12, History: the clock and .n the step count; .n[data-tick] crossfades in when a step lands
+ *                   (140 ms linear, POL-Motion; reduced motion: instant). Re-key the count per step to replay it.
+ *   .v-facts        SH-9, the project popover's facts: an 84 px key column (.k muted), 12 px; .mono for the dev
+ *                   server; .nf a fact that wasn't found (muted, with a button or link to fix it). .v-pop-h the
+ *                   "Switch to" heading, then .v-li rows with a .v-thumb and a .r kind; .v-pop-sep a hairline.
+ *   .v-avcard       SH-14, the presence hover card: b the name, .m the role and what they're on ("on Invoices").
+ *   .v-menu--zoom   SH-4, the zoom menu: a .v-menu 220 px, 8 px above the navigator from its right edge; with the
+ *                   minimap open ([data-over-map]) it opens above the map. Scale .97 to 1 and fade, 80 ms ease-out.
+ *   .v-map          SH-5, the minimap: 232 x 168 above the navigator, never scrolls. .v-map-area holds the parts:
+ *                   .v-map-fr a frame (white, line-strong inset; [data-draft] hatched; [data-crashed] danger),
+ *                   .v-ring a spark where a run holds something, .v-map-view your view box (ink, 1.5 px) or a
+ *                   teammate's (data-person="1".."4"); .v-map-cap the caption ("You · Maya", .k2 the M key).
+ *   .v-empty        SH-6, the empty canvas: a .v-card (runs.css) centred, 380 px: .t, a line and .a three actions.
+ *   .v-stopped      SH-6, the app stopped: last session's snapshots at 60%.
  *
  * SH-10, every state (E07 › App status), text AA at 11 px on the island's paper in light and dark:
  *   Running        .v-status--live      --live-text on --live at 10%
@@ -36,8 +66,9 @@
  *
  * States: hover and press change the fill in the same frame (never animated, docs/polish.md); [aria-expanded="true"]
  * looks pressed while its popover is open; keyboard focus is the kit focus ring (--focus-ring, #359). Disabled
- * buttons dim to 0.45 and take no input, except the primary, which goes to the fill (SH-17: "0 changes: Hand off in
- * fill, disabled"). Nothing here moves but the working mark; the depth switch's 220 ms panel fade is the editor's.
+ * buttons dim to 0.45 and take no input, except the primary, which goes to the fill and keeps its hover for the tooltip
+ * (SH-17: "0 changes: Send to dev in fill, disabled, tooltip says why"). Nothing here moves but the working mark, the
+ * History count's crossfade and the zoom menu and minimap opening, all only without reduced motion.
  *
  * Colours come only from the inspa tokens (@inspa/kit/tokens.css): load them first. Dark follows the tokens, under
  * the OS setting, [data-theme="dark"] and .e-dark (@inspa/kit/tokens-dark.css), with no dark rules here.
@@ -148,7 +179,13 @@
 .v-tb--primary .n { opacity: 0.75; }
 /* A Behaviour change among the ready changes (SH-17): an amber dot that reads on ink in both themes (3:1). */
 .v-tb--primary .v-dot { width: 6px; height: 6px; background: color-mix(in srgb, var(--warn) 70%, var(--on-ink)); }
-.v-tb--primary:is(:disabled, [aria-disabled="true"]) { background: var(--fill); color: var(--muted); pointer-events: none; }
+/* 0 changes: the fill, muted, no press; hover still lands, so the tooltip can say why (no pointer-events: none). */
+.v-tb--primary:is(:disabled, [aria-disabled="true"]),
+.v-tb--primary:is(:disabled, [aria-disabled="true"]):is(:hover, :active) { background: var(--fill); color: var(--muted); cursor: default; }
+/* The label slot: every label in one cell, the .on one shown, so the island holds the widest and never jumps. */
+.v-swap { display: inline-grid; justify-items: center; }
+.v-swap > * { grid-area: 1 / 1; }
+.v-swap > :not(.on) { visibility: hidden; }
 
 .v-div { flex: none; width: 1px; height: 20px; margin: 0 4px; background: var(--line); }
 
@@ -210,7 +247,7 @@
 :is(button, a).v-status:is(:hover, :active, [aria-expanded="true"]) { box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 35%, transparent); }
 .v-dot { flex: none; width: 7px; height: 7px; border-radius: var(--r-pill); background: currentColor; }
 
-/* Depth switch (SH-15) */
+/* The shared segmented control (the fidelity dial FR-18, the runs filter). Not the depth switch: SH-15 is gone. */
 .v-seg {
   box-sizing: border-box;
   display: inline-flex;
@@ -275,6 +312,93 @@
    figures (E03 › Navigator) and holds a fixed width, so 4% to 400% never shifts the buttons beside it. */
 .v-nav-zoom { justify-content: center; min-width: 52px; padding: 0 6px; font-family: var(--mono); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
 
+/* Session chip (SH-11): the branch in mono, a small "4 behind", amber in conflict with main. */
+.v-session .m { font-family: var(--mono); font-size: var(--fs-small); }
+.v-session-n { color: var(--muted); font-size: var(--fs-label); font-variant-numeric: tabular-nums; }
+.v-session[data-conflict],
+.v-session[data-conflict]:is(:hover, :active, [aria-expanded="true"]) { background: var(--warn-soft); }
+.v-session[data-conflict] :is(svg, .m, .v-session-n) { color: var(--warn-text); }
+/* The session popover (SH-11): a mono title, the summary, the action rows; Reset to main in danger. */
+.v-pop--session .t { font-family: var(--mono); font-size: 12.5px; }
+.v-pop-sum { color: var(--ink-2); }
+.v-pop .v-li { margin: 0; }
+.v-pop .v-li .r { margin-left: auto; color: var(--muted); }
+.v-li--danger { color: var(--danger); }
+
+/* History (SH-12): the clock and the step count. */
+.v-hist { padding: 0 8px; }
+.v-hist .n { color: var(--ink-2); }
+
+/* Project popover (SH-9): the facts grid, the Switch to list, Open a folder. */
+.v-facts { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 6px 8px; color: var(--ink); font-size: var(--fs-small); }
+.v-facts .k { color: var(--muted); }
+.v-facts .mono { font-family: var(--mono); font-size: 11.5px; }
+.v-facts .nf { color: var(--muted); }
+.v-facts .nf :is(a, button) { margin-left: 6px; color: var(--sel-text); text-decoration: underline; cursor: pointer; }
+.v-pop-h { color: var(--muted); font-size: var(--fs-label); font-weight: var(--fw-semibold); }
+.v-pop-sep { flex: none; height: 1px; background: var(--line); }
+
+/* Presence hover card (SH-14): name, role, what they're on. */
+.v-avcard {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: var(--r-3);
+  background: var(--float);
+  box-shadow: var(--sh-3);
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-small) / 16px var(--sans);
+  white-space: nowrap;
+}
+.v-avcard b { font-weight: var(--fw-semibold); }
+.v-avcard .m { color: var(--muted); font-size: var(--fs-label); }
+
+/* Zoom menu (SH-4): 8 px above the 40 px navigator (12 + 40 + 8 = 60), from its right edge; above the map when open
+   (60 + 168 + 8 = 236). */
+.v-menu--zoom { position: absolute; right: 12px; bottom: 60px; width: 220px; transform-origin: 100% 100%; }
+.v-menu--zoom[data-over-map] { bottom: 236px; }
+
+/* Minimap (SH-5): 232 x 168 above the navigator; it scales to the whole content box and never scrolls. */
+.v-map {
+  position: absolute;
+  right: 12px;
+  bottom: 60px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 232px;
+  height: 168px;
+  padding: 10px;
+  overflow: hidden;
+  border-radius: var(--r-4);
+  background: var(--float);
+  box-shadow: var(--sh-3);
+  transform-origin: 100% 100%;
+}
+.v-map-area { position: relative; flex: 1; min-height: 0; overflow: hidden; contain: strict; border-radius: var(--r-1); cursor: pointer; touch-action: none; }
+.v-map-area > * { position: absolute; box-sizing: border-box; }
+.v-map-fr { border-radius: 2px; background: var(--white); box-shadow: inset 0 0 0 1px var(--line-strong); pointer-events: none; }
+.v-map-fr[data-draft] { background: repeating-linear-gradient(135deg, var(--fill) 0 3px, var(--white) 3px 6px); }
+.v-map-fr[data-crashed] { box-shadow: inset 0 0 0 1.5px var(--danger); }
+.v-map-area > .v-ring { width: 10px; height: 10px; pointer-events: none; }
+.v-map-view { border: 1.5px solid var(--ink); border-radius: 2px; cursor: grab; }
+.v-map-view[data-person] { pointer-events: none; }
+.v-map-view[data-person="1"] { border-color: var(--person-1); }
+.v-map-view[data-person="2"] { border-color: var(--person-2); }
+.v-map-view[data-person="3"] { border-color: var(--person-3); }
+.v-map-view[data-person="4"] { border-color: var(--person-4); }
+.v-map-cap { display: flex; flex: none; align-items: center; gap: 8px; height: 16px; color: var(--muted); font-size: var(--fs-label); }
+.v-map-cap > :first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v-map-cap .k2 { font-family: var(--mono); }
+
+/* Empty canvas (SH-6): one .v-card centred on the canvas, never a blank window; the app stopped dims the snapshots. */
+.v-empty { position: absolute; left: 50%; top: 50%; width: 380px; max-width: calc(100% - 24px); gap: 10px; transform: translate(-50%, -50%); }
+.v-empty .a { display: flex; flex-wrap: wrap; gap: 6px; }
+.v-stopped { opacity: 0.6; }
+
 /* Keyboard focus: the kit ring (1 px paper, 2 px blue) on chrome only (E14 SY-2). */
 :is(.v-ib, .v-tb, .v-mark, .v-status, .v-av, .v-seg > *):focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .v-av--follow:focus-visible { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--live), var(--focus-ring); }
@@ -285,5 +409,9 @@
 /* The working mark turns; reduced motion keeps it still in the spark colours (rule above). */
 @media (prefers-reduced-motion: no-preference) {
   :is(.v-mark--working, .v-mark[data-working]) .v-mark-spiral { animation: v-wind 2.4s linear infinite; }
+  .v-hist .n[data-tick] { animation: v-tick var(--dur-2) linear; }
+  :is(.v-menu--zoom, .v-map) { animation: v-open var(--dur-1) var(--ease-out); }
 }
 @keyframes v-wind { to { transform: rotate(360deg); } }
+@keyframes v-tick { from { opacity: 0; } }
+@keyframes v-open { from { opacity: 0; transform: scale(0.97); } }

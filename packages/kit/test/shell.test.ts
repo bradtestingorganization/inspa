@@ -1,6 +1,7 @@
-// The v2 top islands and navigator (#417, #313): @inspa/kit/shell.css draws the master doc's E07 islands and their
-// buttons (SH-7, SH-8, SH-10, SH-12 to SH-15, SH-17) and the E03 navigator (SH-4) from project/editor2.css, at E02's
-// geometry (islands 40 px, 4 px inset, 12 px radius, sh-2; buttons 32 px), on the inspa tokens only, light and dark.
+// The v2 top islands and navigator (#417, #313, #597): @inspa/kit/shell.css draws the master doc's E07 islands and
+// their parts (SH-7 to SH-14, SH-17; SH-15 the depth switch is gone, 29 Nov) and the E03 navigator, zoom menu, minimap
+// and empty canvas (SH-4 to SH-6) from project/editor2.css, at E02's geometry (islands 40 px, 4 px inset, 12 px
+// radius, sh-2; buttons 32 px), on the inspa tokens only, light and dark.
 // Parses the stylesheet: vitest stubs CSS imports. Sizes are resolved through the tokens to pixels.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -9,7 +10,8 @@ import { describe, expect, it } from "vitest";
 
 const kit = join(dirname(fileURLToPath(import.meta.url)), "..");
 const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "");
-const css = strip(readFileSync(join(kit, "shell.css"), "utf8"));
+const source = readFileSync(join(kit, "shell.css"), "utf8");
+const css = strip(source);
 const tokens = strip(readFileSync(join(kit, "tokens.css"), "utf8"));
 const tokensDark = strip(readFileSync(join(kit, "tokens-dark.css"), "utf8"));
 
@@ -112,6 +114,14 @@ const contrast = (a: Rgb, b: Rgb) => {
   return (hi! + 0.05) / (lo! + 0.05);
 };
 const paper = (theme: Theme) => over(raw("--paper", theme), [255, 255, 255]);
+/** The floating ground popovers sit on (--float: paper in light, --raised in dark). */
+const float = (theme: Theme): Rgb => {
+  const v = raw("--float", theme);
+  const alias = v.match(/^var\((--[\w-]+)\)$/)?.[1];
+  return over(alias ? raw(alias, theme) : v, [255, 255, 255]);
+};
+/** A text colour as the stylesheet writes it, on a ground. */
+const textOn = (value: string, theme: Theme, ground: Rgb) => contrast(paint(value, theme, ground), ground);
 /** A rule's text colour on its own background, both over the island's paper. */
 function ruleContrast(sel: string, theme: Theme, bgSel = sel): number {
   const ground = paint(decl(rule(bgSel), "background")!, theme, paper(theme));
@@ -187,10 +197,11 @@ describe("@inspa/kit shell v2 (#417)", () => {
     expect(decl(primary, "font-weight")).toBe("var(--fw-semibold)");
     expect(decl(rule(".v-tb--fill"), "background")).toBe("var(--fill)");
     expect(decl(rule(".v-tb--off"), "color")).toBe("var(--muted)");
-    // SH-17: with nothing to hand off, the primary is "Hand off" in fill, disabled.
-    const off = rule('.v-tb--primary:is(:disabled, [aria-disabled="true"])');
+    // SH-17: with nothing to send, "Send to dev" in fill, disabled; it still takes hover, so its tooltip can say why.
+    const off = rule('.v-tb--primary:is(:disabled, [aria-disabled="true"]), .v-tb--primary:is(:disabled, [aria-disabled="true"]):is(:hover, :active)');
     expect(decl(off, "background")).toBe("var(--fill)");
-    expect(decl(off, "pointer-events")).toBe("none");
+    expect(decl(off, "color")).toBe("var(--muted)");
+    expect(decl(off, "pointer-events")).toBeUndefined();
     const div = rule(".v-div");
     expect(px(decl(div, "width"))).toBe(1);
     expect(px(decl(div, "height"))).toBe(20);
@@ -257,7 +268,7 @@ describe("@inspa/kit shell v2 (#417)", () => {
     }
   });
 
-  it("depth switch (SH-15): a 2 px padded fill track of 28 px items; .on and aria-pressed on paper with sh-1", () => {
+  it("segmented control (.v-seg, the fidelity dial and runs filter): a 2 px padded fill track of 28 px items; .on on paper", () => {
     const seg = rule(".v-seg");
     expect(px(decl(seg, "padding"))).toBe(2);
     expect(px(decl(seg, "gap"))).toBe(2);
@@ -333,6 +344,126 @@ describe("@inspa/kit shell v2 (#417)", () => {
     const disabled = rule(':is(.v-ib, .v-tb:not(.v-tb--primary), .v-mark, .v-seg > *):is(:disabled, [aria-disabled="true"])');
     expect(decl(disabled, "opacity")).toBe("0.45");
     expect(decl(disabled, "pointer-events")).toBe("none");
+  });
+
+  it("SH-15 is gone and the words are 29 Nov's: no depth switch role, no Hand off", () => {
+    expect(source).not.toMatch(/Hand off/);
+    expect(source).not.toMatch(/\.v-seg\s+the depth switch/);
+    // .v-seg stays: the fidelity dial (FR-18) and the runs filter use it.
+    expect(top.has(".v-seg")).toBe(true);
+  });
+
+  it("Send to dev (SH-17): the label slot holds the widest label, so Open pull request and Make it real never jump", () => {
+    expect(decl(rule(".v-swap"), "display")).toBe("inline-grid");
+    expect(decl(rule(".v-swap > *"), "grid-area")).toBe("1 / 1");
+    expect(decl(rule(".v-swap > :not(.on)"), "visibility")).toBe("hidden");
+    for (const theme of ["light", "dark"] as const) {
+      // 0 changes: muted text on the fill, AA at 13 px.
+      const fill = paint("var(--fill)", theme, paper(theme));
+      expect(textOn("var(--muted)", theme, fill), theme).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("session chip (SH-11): the branch in 12 px mono, an 11 px muted tabular behind count, warn in conflict; the popover", () => {
+    const m = rule(".v-session .m");
+    expect(decl(m, "font-family")).toBe("var(--mono)");
+    expect(px(decl(m, "font-size"))).toBe(12);
+    const n = rule(".v-session-n");
+    expect(px(decl(n, "font-size"))).toBe(11);
+    expect(decl(n, "color")).toBe("var(--muted)");
+    expect(decl(n, "font-variant-numeric")).toBe("tabular-nums");
+    const conflict = rule('.v-session[data-conflict], .v-session[data-conflict]:is(:hover, :active, [aria-expanded="true"])');
+    expect(decl(conflict, "background")).toBe("var(--warn-soft)");
+    expect(decl(rule(".v-session[data-conflict] :is(svg, .m, .v-session-n)"), "color")).toBe("var(--warn-text)");
+    expect(decl(rule(".v-pop--session .t"), "font-family")).toBe("var(--mono)");
+    expect(decl(rule(".v-li--danger"), "color")).toBe("var(--danger)");
+    for (const theme of ["light", "dark"] as const) {
+      expect(textOn("var(--muted)", theme, paper(theme)), `behind ${theme}`).toBeGreaterThanOrEqual(4.5);
+      const soft = paint("var(--warn-soft)", theme, paper(theme));
+      expect(textOn("var(--warn-text)", theme, soft), `conflict ${theme}`).toBeGreaterThanOrEqual(4.5);
+      expect(textOn("var(--danger)", theme, float(theme)), `reset ${theme}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("History (SH-12): the count crossfades in when a step lands, only without reduced motion", () => {
+    expect(decl(rule(".v-hist .n"), "color")).toBe("var(--ink-2)");
+    expect(decl(rule(".v-hist .n[data-tick]", noPref), "animation")).toBe("v-tick var(--dur-2) linear");
+    expect(css).toMatch(/@keyframes v-tick\s*\{\s*from\s*\{\s*opacity:\s*0;\s*\}\s*\}/);
+    expect(lightRoot.get("--dur-2")).toBe("140ms");
+  });
+
+  it("project popover (SH-9): an 84 px key column at 12 px, muted keys, mono dev server, a not-found fact with a fix", () => {
+    const f = rule(".v-facts");
+    expect(decl(f, "display")).toBe("grid");
+    expect(decl(f, "grid-template-columns")).toBe("84px minmax(0, 1fr)");
+    expect(px(decl(f, "font-size"))).toBe(12);
+    expect(decl(rule(".v-facts .k"), "color")).toBe("var(--muted)");
+    expect(decl(rule(".v-facts .mono"), "font-family")).toBe("var(--mono)");
+    expect(decl(rule(".v-facts .nf"), "color")).toBe("var(--muted)");
+    expect(decl(rule(".v-facts .nf :is(a, button)"), "color")).toBe("var(--sel-text)");
+    expect(decl(rule(".v-pop .v-li .r"), "color")).toBe("var(--muted)");
+    expect(px(decl(rule(".v-pop-sep"), "height"))).toBe(1);
+    for (const theme of ["light", "dark"] as const) {
+      for (const c of ["var(--muted)", "var(--ink)", "var(--sel-text)"]) {
+        expect(textOn(c, theme, float(theme)), `${c} ${theme}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it("presence (SH-14): the hover card on the floating ground, the follow ring green, idle at 60%", () => {
+    const card = rule(".v-avcard");
+    expect(decl(card, "background")).toBe("var(--float)");
+    expect(decl(card, "box-shadow")).toBe("var(--sh-3)");
+    expect(decl(rule(".v-avcard b"), "font-weight")).toBe("var(--fw-semibold)");
+    expect(decl(rule(".v-avcard .m"), "color")).toBe("var(--muted)");
+    expect(decl(rule(".v-av--follow"), "box-shadow")).toContain("var(--live)");
+    expect(decl(rule(".v-av--idle"), "opacity")).toBe("0.6");
+  });
+
+  it("zoom menu (SH-4): 220 px from the navigator's right edge, 8 px above it, above the map when it's open", () => {
+    const z = rule(".v-menu--zoom");
+    expect(px(decl(z, "right"))).toBe(12);
+    // The navigator: 12 px from the bottom, 40 px tall, then an 8 px gap.
+    expect(px(decl(z, "bottom"))).toBe(12 + 40 + 8);
+    expect(px(decl(z, "width"))).toBe(220);
+    expect(decl(z, "transform-origin")).toBe("100% 100%");
+    // Over the 168 px map, with the same 8 px gap.
+    expect(px(decl(rule(".v-menu--zoom[data-over-map]"), "bottom"))).toBe(60 + 168 + 8);
+    expect(decl(rule(":is(.v-menu--zoom, .v-map)", noPref), "animation")).toBe("v-open var(--dur-1) var(--ease-out)");
+    expect(lightRoot.get("--dur-1")).toBe("80ms");
+    expect(css).toMatch(/@keyframes v-open\s*\{\s*from\s*\{\s*opacity:\s*0;\s*transform:\s*scale\(0\.97\);\s*\}\s*\}/);
+  });
+
+  it("minimap (SH-5): 232 x 168 above the navigator, never scrolls; frames, drafts, crashes, your view and teammates'", () => {
+    const m = rule(".v-map");
+    expect(px(decl(m, "width"))).toBe(232);
+    expect(px(decl(m, "height"))).toBe(168);
+    expect(px(decl(m, "bottom"))).toBe(60);
+    expect(px(decl(m, "right"))).toBe(12);
+    expect(decl(m, "overflow")).toBe("hidden");
+    expect(decl(rule(".v-map-area"), "overflow")).toBe("hidden");
+    const fr = rule(".v-map-fr");
+    expect(decl(fr, "background")).toBe("var(--white)");
+    expect(decl(fr, "box-shadow")).toBe("inset 0 0 0 1px var(--line-strong)");
+    expect(decl(rule(".v-map-fr[data-draft]"), "background")).toMatch(/^repeating-linear-gradient\(135deg/);
+    expect(decl(rule(".v-map-fr[data-crashed]"), "box-shadow")).toBe("inset 0 0 0 1.5px var(--danger)");
+    expect(decl(rule(".v-map-view"), "border")).toBe("1.5px solid var(--ink)");
+    for (const n of [1, 2, 3, 4]) expect(decl(rule(`.v-map-view[data-person="${n}"]`), "border-color")).toBe(`var(--person-${n})`);
+    expect(px(decl(rule(".v-map-area > .v-ring"), "width"))).toBe(10);
+    const cap = rule(".v-map-cap");
+    expect(decl(cap, "color")).toBe("var(--muted)");
+    expect(px(decl(cap, "font-size"))).toBe(11);
+  });
+
+  it("empty canvas (SH-6): the card centred at 380 px with its actions; the app stopped dims snapshots to 60%", () => {
+    const e = rule(".v-empty");
+    expect(decl(e, "position")).toBe("absolute");
+    expect(decl(e, "left")).toBe("50%");
+    expect(decl(e, "top")).toBe("50%");
+    expect(decl(e, "transform")).toBe("translate(-50%, -50%)");
+    expect(px(decl(e, "width"))).toBe(380);
+    expect(decl(rule(".v-empty .a"), "display")).toBe("flex");
+    expect(decl(rule(".v-stopped"), "opacity")).toBe("0.6");
   });
 
   it("uses only the inspa tokens: no raw colour, and every token is defined in light, OS dark and .e-dark", () => {
