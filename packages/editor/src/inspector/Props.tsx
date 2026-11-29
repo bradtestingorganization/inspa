@@ -53,10 +53,12 @@ export function PropsPanel({ el, route, getProps, setProp }: PropsPanelProps) {
     };
   }, [getProps, el.name, el.usage, version]);
 
+  // Another instance: drop the last one's rows at once, so nothing is written at its call site meanwhile.
   useEffect(() => {
     setNote(null);
     setPending({});
-  }, [el.src, el.usage]);
+    setLoad({ kind: "loading" });
+  }, [el.src, el.usage, el.name]);
 
   if (!getProps) return null;
   if (load.kind !== "ok") {
