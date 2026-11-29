@@ -80,6 +80,7 @@
  * plain 400 JSON response, and a busy root is always 409, in both modes.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { EditStreamItem } from "@inspa/protocol";
 import type { EventBus } from "./event-bus.js";
 import type { SessionState } from "./session-state.js";
 import { progressLine, Thread } from "./thread.js";
@@ -700,7 +701,8 @@ export function createEditApi(opts: EditApiOptions) {
     const publishRun = (event: EditEvent) => {
       if (!opts.events || !toRunEvents) return;
       try {
-        for (const e of toRunEvents(event, new Date().toISOString())) opts.events.publish(e);
+        // core's EditEvent is the stream item protocol describes; its context types just lack zod's index signatures.
+        for (const e of toRunEvents(event as EditStreamItem, new Date().toISOString())) opts.events.publish(e);
       } catch (e) {
         console.error("inspa: a run event was not sent:", e instanceof Error ? e.message : e);
       }
