@@ -14,7 +14,6 @@
   "packages/overlay/src/features/notes.ts": 2,
   "packages/overlay/src/features/proposed.ts": 2,
   "packages/overlay/src/features/runtime-source.ts": 1,
-  "packages/overlay/src/kit-css.ts": 19,
   "packages/overlay/src/tokenUsage.ts": 1,
   "packages/ui/src/asset-drop.css": 1,
   "packages/ui/src/canvas-home.css": 3,
