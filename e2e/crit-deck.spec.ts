@@ -190,8 +190,15 @@ test("frames plus options → crit deck → offline review page → comments bac
     await expect(page.locator('[data-testid="canvas-screen"][data-selected]')).toHaveCount(3);
   });
 
+  await test.step("a click on a screen's title, then Enter, still opens that screen (Enter is the canvas's off a menu item)", async () => {
+    await screenEl(page, "s2").getByTestId("canvas-screen-title").locator(".ip-screen-name").click();
+    await expect(page.locator('[data-testid="canvas-screen"][data-selected]')).toHaveCount(1);
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("focus-editor")).toBeVisible({ timeout: 30_000 });
+  });
+
   await test.step("the notes are the session's designer notes: the Review tab lists both (the ticket's History › Notes)", async () => {
-    await screenEl(page, "s2").locator(".ip-screen-shield").dblclick();
+    // Open on /dashboard from the step before.
     await expect(page.getByTestId("focus-editor")).toBeVisible({ timeout: 30_000 });
     const review = page.getByRole("tab", { name: "Review" });
     await expect(async () => {
