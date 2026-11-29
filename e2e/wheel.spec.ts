@@ -72,10 +72,30 @@ test("the wheel on the canvas home and in the editor", async ({ page }) => {
 
   await test.step("holding Q opens the wheel at the pointer; its centre names the screen under it", async () => {
     await page.mouse.move(at.x, at.y);
+    // Not before the hold threshold (WHEEL_HOLD_MS, 200 ms): timed in the page, from the key's event to the wheel's
+    // first render. Checking for no wheel from the test after the key went down raced the threshold: a test process
+    // slower than 200 ms to look saw the wheel already drawn and failed (#322: wheel.spec.ts:60, runs 46204469493 and
+    // 46214597052, 'Expected: 0, Received: 1').
+    await page.evaluate(() => {
+      const t: { down?: number; shown?: number } = {};
+      (window as unknown as { __wheelTiming: typeof t }).__wheelTiming = t;
+      const onDown = (e: KeyboardEvent) => {
+        if (e.key === "q" && t.down === undefined) t.down = e.timeStamp;
+      };
+      window.addEventListener("keydown", onDown, { capture: true });
+      new MutationObserver((_, o) => {
+        if (t.down === undefined || !document.querySelector('[data-testid="wheel"]')) return;
+        t.shown = performance.now();
+        o.disconnect();
+        window.removeEventListener("keydown", onDown, { capture: true });
+      }).observe(document.body, { childList: true, subtree: true });
+    });
     await page.keyboard.down("q");
-    // Not before the hold threshold (200 ms).
-    await expect(wheel).toHaveCount(0);
     await expect(page.getByTestId("wheel-centre")).toBeVisible();
+    const timing = await page.evaluate(() => (window as unknown as { __wheelTiming: { down?: number; shown?: number } }).__wheelTiming);
+    expect(timing.down, "the page saw Q go down").toBeDefined();
+    expect(timing.shown, "the wheel's first render was seen").toBeDefined();
+    expect(timing.shown! - timing.down!, "the wheel waits for the hold threshold").toBeGreaterThanOrEqual(190); // less clock coarsening
     await expect(wheel).toHaveAttribute("data-level", "screen");
     await expect(page.getByTestId("wheel-centre")).toContainText("Screen");
     await expect(page.getByTestId("wheel-centre")).toContainText("/invoices");

@@ -46,7 +46,7 @@ The designer selected 2 elements: the one above and the 1 below. Apply the reque
 This is option B of 3: "Bold". Make exactly these changes, and nothing else:
 - font-size 16→24 (--text-xl)
 - weight 600
-Edit only the selected element/component (src/App.tsx, src/Title.tsx) and its own CSS, unless the change list says otherwise.
+Edit only the selected element/component (src/App.tsx, src/Title.tsx, src/Footer.tsx) and its own CSS, unless the change list says otherwise.
 Do not touch other components, pages or shared tokens.
 
 The designer attached a reference image (above) as visual context for this request,

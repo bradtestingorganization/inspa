@@ -85,9 +85,7 @@ test("3 options with a slow agent: the Original tile is first and live before an
   const fs = page.getByTestId("variant-fullscreen");
   await expect(fs).toHaveAttribute("data-variant", `${slug}-a`);
   await expect(fs.getByText("Original (your app)")).toBeVisible();
-  await expect(
-    page.frameLocator('iframe[title="Original full screen"]').getByRole("columnheader", { name: "Customer" }),
-  ).toBeVisible({ timeout: 60_000 });
+  await expect(page.frameLocator('iframe[title="Original full screen"]').getByRole("columnheader", { name: "Customer" })).toBeVisible({ timeout: 60_000 });
   await fs.getByRole("button", { name: "Back to board" }).click();
 
   // Side by side: Original + A + B.
@@ -96,7 +94,15 @@ test("3 options with a slow agent: the Original tile is first and live before an
   await board.getByRole("checkbox", { name: "Select B" }).check();
   await board.getByTestId("view-selected").click();
   await expect(page.getByTestId("compare-pane-original")).toBeVisible();
+  // Esc closes the view from the editor's window (VariantCompare's keydown listener). The view focuses itself on
+  // open, but its panes are the app in iframes: once one of them holds focus, a key pressed goes to that app and the
+  // editor never sees it. That is the likeliest reason the view stayed open over the board, and Pick A timed out behind it for 5 min (#322,
+  // run 46222522007: '<iframe title="Option A full screen"> ... intercepts pointer events'). Focus the view, as a
+  // person's Esc after looking at it would land there, and check it closed before going on.
+  const compare = page.getByTestId("variant-compare");
+  await compare.focus();
   await page.keyboard.press("Escape");
+  await expect(compare).toBeHidden({ timeout: 10_000 });
 
   // Pick A: the other options' worktrees and dev servers are cleaned up.
   await board.getByTestId(`pick-${slug}-a`).click();

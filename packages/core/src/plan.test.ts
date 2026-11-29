@@ -2,20 +2,15 @@ import { describe, expect, it } from "vitest";
 import { buildClaudePrompt, ClaudeAgent, type SdkMessage } from "./agent/claude.js";
 import { FakeAgent, fakePlanFor } from "./agent/fake.js";
 import type { AgentAdapter, EditContext, EditTask } from "./agent/types.js";
-import {
-  buildPlanPrompt,
-  fallbackPlan,
-  normalizeDirections,
-  outsideScope,
-  parsePlan,
-  PlanParseError,
-  planVariants,
-} from "./plan.js";
+import { buildPlanPrompt, fallbackPlan, normalizeDirections, outsideScope, parsePlan, PlanParseError, planVariants, scopeFiles } from "./plan.js";
 
 const context: EditContext = {
   target: { file: "src/billing/InvoiceTable.tsx", line: 42, component: "InvoiceTable" },
-  tokens: [{ name: "--space-2", value: "8px" }, { name: "--color-surface-2", value: "#f4f5f7" }],
-  styles: { "padding": "12px 16px", "font-size": "14px" },
+  tokens: [
+    { name: "--space-2", value: "8px" },
+    { name: "--color-surface-2", value: "#f4f5f7" },
+  ],
+  styles: { padding: "12px 16px", "font-size": "14px" },
 };
 
 const PLAN = {
@@ -62,9 +57,7 @@ describe("normalizeDirections", () => {
   it("accepts designer-edited directions, including ones without changes", () => {
     expect(normalizeDirections([{ name: "A", changes: [] }])).toEqual([{ name: "A", changes: [] }]);
     expect(() => normalizeDirections("x")).toThrow(PlanParseError);
-    expect(() => normalizeDirections(Array.from({ length: 27 }, (_, i) => ({ name: `D${i}`, changes: [] })))).toThrow(
-      /at most 26/,
-    );
+    expect(() => normalizeDirections(Array.from({ length: 27 }, (_, i) => ({ name: `D${i}`, changes: [] })))).toThrow(/at most 26/);
   });
 });
 
@@ -109,11 +102,12 @@ describe("planVariants", () => {
     expect(plan.planned).toBe(true);
     expect(plan.directions).toEqual(fakePlanFor(3));
     expect(plan.directions.map((d) => d.name)).toEqual(["Warm", "Cool", "Fresh"]);
-    expect(plan.directions[1]!.changes).toEqual([
-      "background var(--inspa-fake-b, #bfdbfe)",
-      'mark the element data-inspa-edit="b"',
-    ]);
-    expect(fakePlanFor(7).map((d) => d.name).slice(5)).toEqual(["Warm 2", "Cool 2"]);
+    expect(plan.directions[1]!.changes).toEqual(["background var(--inspa-fake-b, #bfdbfe)", 'mark the element data-inspa-edit="b"']);
+    expect(
+      fakePlanFor(7)
+        .map((d) => d.name)
+        .slice(5),
+    ).toEqual(["Warm 2", "Cool 2"]);
   });
 
   it("ClaudeAgent.plan sends the planning prompt with read-only tools and returns the answer", async () => {
@@ -200,9 +194,30 @@ describe("outsideScope", () => {
       target: { file: "src/billing/InvoicesPage.tsx", line: 10 },
       scope: { kind: "instance", component: "Button", instance: "src/billing/InvoicesPage.tsx:10:5", definition: "src/components/Button.tsx:3:1" },
     };
-    expect(outsideScope(["src/components/Button.tsx", "src/components/Button.css", "src/App.tsx"], ctx)).toEqual([
-      "src/App.tsx",
+    expect(outsideScope(["src/components/Button.tsx", "src/components/Button.css", "src/App.tsx"], ctx)).toEqual(["src/App.tsx"]);
+  });
+
+  it("flow-level options (#258): every screen of the selection, and its component's files, is in scope", () => {
+    const ctx: EditContext = {
+      target: { file: "src/flow/Invoices.tsx", line: 4 },
+      also: [
+        { target: { file: "src/flow/Detail.tsx", line: 4 } },
+        { target: { file: "src/flow/Pay.tsx", line: 4 } },
+        {
+          target: { file: "src/components/Receipt.tsx", line: 2 },
+          scope: { kind: "instance", component: "Receipt", instance: "src/flow/Done.tsx:6:5", definition: "src/components/Receipt.tsx:2:1" },
+        },
+      ],
+    };
+    expect([...scopeFiles(ctx)].sort()).toEqual([
+      "src/components/Receipt.tsx",
+      "src/flow/Detail.tsx",
+      "src/flow/Done.tsx",
+      "src/flow/Invoices.tsx",
+      "src/flow/Pay.tsx",
     ]);
+    const changed = ["src/flow/Invoices.tsx", "src/flow/Detail.tsx", "src/flow/Pay.tsx", "src/flow/Done.tsx", "src/layout/Sidebar.tsx"];
+    expect(outsideScope(changed, ctx)).toEqual(["src/layout/Sidebar.tsx"]);
   });
 
   it("fallbackPlan makes N generic options", () => {
