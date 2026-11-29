@@ -6,7 +6,9 @@
  * when the runtime source mapping can read it, where it was thrown in the project's own files. The editor words it.
  *
  * - **Once per error per load.** The same error from the same place (its name and message, and its first frame's
- *   script, line and column) posts once; a page load starts over. At most {@link MAX_FRAME_ERRORS} per load.
+ *   script, line and column) posts once; a page load starts over, and so does a hot update (`inspa:hot-update`, which
+ *   the Vite plugin's client fires): the updated code may throw the same error again, and the daemon may have
+ *   cleared the crash. At most {@link MAX_FRAME_ERRORS} per load or update.
  * - **Only to the editor.** An error message can carry page text, so it goes to the origin that said `inspa:hello`
  *   only. Errors from before the hello wait (at most {@link MAX_FRAME_ERRORS}) and go when it comes, for at most
  *   {@link WAIT_FOR_HELLO_MAX_MS}; a page that is not in a frame keeps none and never waits.
@@ -25,6 +27,7 @@ import type { OverlayContext } from "../context.js";
 import type { OverlayFeature } from "../features.js";
 import { type FrameErrorMessage, PROTOCOL_VERSION } from "../protocol.js";
 import { relativeToRoot } from "../runtime-source/paths.js";
+import { HOT_UPDATE_EVENT } from "../style-sync.js";
 import { loadMapFor } from "../runtime-source/react19/maps.js";
 import { originalPosition } from "../runtime-source/react19/sourcemap.js";
 
@@ -255,8 +258,13 @@ export function installFrameErrorWith(ctx: OverlayContext, options: FrameErrorOp
   const onRejection = (e: Event) => {
     report((e as PromiseRejectionEvent).reason, "Unhandled promise rejection", "rejection");
   };
+  // A hot update runs changed code: an error it throws again is news (the editor may have cleared the crash).
+  const onHotUpdate = () => {
+    seen.clear();
+  };
   win.addEventListener("error", onError);
   win.addEventListener("unhandledrejection", onRejection);
+  win.addEventListener(HOT_UPDATE_EVENT, onHotUpdate);
 
   return {
     dispose() {
@@ -264,6 +272,7 @@ export function installFrameErrorWith(ctx: OverlayContext, options: FrameErrorOp
       if (timer !== null) clearTimeout(timer);
       win.removeEventListener("error", onError);
       win.removeEventListener("unhandledrejection", onRejection);
+      win.removeEventListener(HOT_UPDATE_EVENT, onHotUpdate);
     },
   };
 }

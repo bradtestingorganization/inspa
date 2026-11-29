@@ -20,6 +20,7 @@ import { createSessionState } from "./session-state.js";
 import { publishStepEvents } from "./session-events.js";
 import { createEventBus } from "./event-bus.js";
 import { createFrameStatus, probeTcp } from "./frame-status.js";
+import { createFrameStatusApi } from "./frame-status-api.js";
 import { startInspaServer, type InspaServer } from "./server.js";
 import { writeServerInfo } from "./selection-api.js";
 import type { EditApiOptions } from "./edit-api.js";
@@ -353,6 +354,8 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     optionShots: {},
     ...(app.startDevServer ? { startDevServer: app.startDevServer } : {}),
   });
+  // Frame status (FR-8): the state the events left, and the editor's crash reports (./frame-status-api.ts).
+  const frameStatusApi = createFrameStatusApi(frameStatus);
   let inspa: InspaServer;
   try {
     inspa = await startInspaServer({
@@ -360,7 +363,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
       appUrl,
       port: opts.port,
       edit: { root: opts.cwd, session, history, shots, ...opts.edit },
-      api: variantsApi.handle,
+      api: async (req, res) => (await frameStatusApi(req, res)) || variantsApi.handle(req, res),
       setup: setup.info,
       mainUrl: () => variantsApi.compareBase()?.url,
       events,
