@@ -69,3 +69,31 @@ export declare function sampleSpring(spring: SpringOptions): number[];
  * Returns null, doing nothing, under reduced motion or when there is nothing to move.
  */
 export declare function flipTo(el: Element, fromRect: RectLike, options?: { spring?: SpringOptions }): Animation | null;
+
+/** One duration option of the Motion section's token picker. */
+export interface MotionDurationToken {
+  readonly token: "--dur-instant" | "--dur-1" | "--dur-2" | "--dur-3" | "--dur-4" | "--dur-settle";
+  readonly ms: number;
+}
+/** One easing option: a CSS curve (`value`) or a Motion spring (`spring`). */
+export type MotionEasingToken =
+  | { readonly token: "--ease-out" | "--ease-in-out" | "--ease-exit"; readonly value: string; readonly spring?: undefined }
+  | { readonly token: "spring.camera" | "spring.cursor" | "spring.pick"; readonly spring: Spring; readonly value?: undefined };
+
+/** The IN-14 token picker's options for the Motion section, built from `dur`, `ease` and `spring` (#726). */
+export declare const motionTokens: {
+  readonly duration: readonly MotionDurationToken[];
+  readonly easing: readonly MotionEasingToken[];
+};
+
+/** The numbers of a `cubic-bezier(x1, y1, x2, y2)`, or null. */
+export declare function parseBezier(value: string): [number, number, number, number] | null;
+
+/**
+ * The curve preview's SVG path, from (0, h) to (w, 0) (default 120 x 48): a cubic-bezier for a CSS easing, a polyline
+ * through `sampleSpring` for a spring (never above y 0), a line for `linear`; null for anything it cannot draw.
+ */
+export declare function motionCurvePath(curve: string | SpringOptions, w?: number, h?: number): string | null;
+
+/** A CSS easing and duration for a curve: a CSS curve as it is (with `fallbackMs`), a spring as `linear(...)`. */
+export declare function motionTiming(curve: string | SpringOptions, fallbackMs?: number): { easing: string; ms: number };
