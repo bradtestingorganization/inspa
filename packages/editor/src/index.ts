@@ -7,6 +7,8 @@ export type {
   AgentConnection,
   ConnectionsInfo,
   ContextInput,
+  DecisionLink,
+  DecisionQuery,
   EditorCommands,
   HomeDraft,
   HomeFolder,
@@ -15,9 +17,14 @@ export type {
   HomeItem,
   HomeProject,
   SettingsPatch,
+  ShareSupport,
+  SnapshotFrame,
+  SnapshotRequest,
+  SnapshotResult,
   StartKind,
 } from "./stores.js";
 export { HomeSheet } from "./home/HomeSheet.js";
+export { DecisionsPanel, decisionFilters } from "./panels/DecisionsPanel.js";
 export { MCP_COMMAND, type ExtraSettingsSection } from "./settings/SettingsSheet.js";
 export { Sheet, type SheetProps, type SheetSize } from "./sheets/Sheet.js";
 export { SHORTCUTS } from "./keys.js";
@@ -120,6 +127,7 @@ export {
   type FramesProp,
   type FramesStore,
 } from "./frames/facts.js";
+export { ExploreBadge, isExplore } from "./frames/ExploreBadge.js";
 export { matchingComponent, matchingCount, matchingText, plainName, type MatchingCount } from "./layers/matchingCount.js";
 export {
   Composer,

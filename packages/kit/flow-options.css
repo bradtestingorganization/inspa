@@ -1,0 +1,364 @@
+/*
+ * inspa flow-level options (#768): ×3 on a whole flow, from the master doc's PANEL-Actions › P1-2 Flow-level options,
+ * E11 Runs › RN-8 Options set ("works on an element, a screen or a flow") and E15 Trust › RN-13 Option criteria, laid
+ * out as C06 Options draws them (the look is E11 and E15's, on the inspa tokens). Decisions › Losing options: losers
+ * stay explore drafts marked Rejected, outside the code and Send to dev. Decisions › Defaults: ×3 is a choice.
+ *
+ * Load after @inspa/kit/tokens.css, frames.css (.v-fh, .v-chip), canvas.css (.k-generating, .k-skel,
+ * .k-agent, .k-option-in / .k-option-out), connectors.css (.v-ch, .v-head), shell.css (.v-avs, .v-av), runs.css
+ * (.v-act), inspector.css (.v-sec, .v-sh) and options.css (.v-opt, .v-why). This file adds only the flow set's own parts.
+ *
+ * On the canvas:
+ *   .v-flowask        the set's header: a .v-chip with the flow ("Invoices → Detail"), the ask in ink-2 (.ask), and
+ *                     "×3, flow level" in mono (.x)
+ *   .v-optrow         one option as a row: its .v-fh header across the top (letter .v-opt, the draft's name in
+ *                     .m mono, a one-line .v-optsum), then .v-optscreens, then .v-optvote at the row's end.
+ *                     Hover and .v-optrow--picked (or aria-current="true") outline it in --sel; it never animates.
+ *                     The original's header has no letter: <b>Original</b>, .m "main".
+ *                     The .m slot says the draft's name, never a branch path, unless "I ship code" is on (Decisions ›
+ *                     No git words).
+ *   .v-optrow--writing an option still arriving: its frames are .k-generating .k-skel bars, the aura a .k-agent
+ *                     (canvas.css), and its .v-optsum says "Writing…" in muted text
+ *   .v-optscreens     the flow's frames, left to right, a .v-optlink between each two: a 32 px gap holding the
+ *                     connector kit's .v-ch line and .v-head, centred on the frames
+ *   .v-optframe       one screen of the option: the app's white, 4 px corners, sh-1, its size the editor's (a writing
+ *                     row's frame is also .k-generating)
+ *   .v-from           on a frame of a mixed row: "from B", a 16 px tag on the frame's top left corner
+ *   .v-optmet         RN-13, the option's numbers in mono with tabular figures, 10 px apart: on-system %, contrast
+ *                     issues, bundle size; .bad (an issue found) in --warn-text, semibold
+ *   .v-optvote        the row's vote cluster: the voters' .v-avs, then Pick X, a .v-act; the leader's is
+ *                     .v-act--primary
+ *
+ * In the Options panel (the rail's .v-pan or the inspector's frame; sections are .v-sec with a .v-sh header):
+ *   .v-optph          the header: b "Options", .n "3 for one flow"
+ *   .v-cmp            Compare: Side by side / Click through / Phone, the kit's segmented tabs on --fill; the current
+ *                     one is aria-selected="true" (or .on), on paper with sh-1. 28 px buttons
+ *   .v-votes          live votes, a grid of .v-vote rows: the letter (.v-opt), .bar (a 4 px track, its <i> as wide as
+ *                     --v-share, 0..1), .n the count in mono tabular ("-" for none). .v-vote--lead fills its bar in --sel,
+ *                     the rest in --muted. A .v-why (options.css) under a row is the reason, across the bar's column
+ *   .v-mix            Mix and match: a key/value grid, the screen's name (.k) then a .v-mixf, a <button> drawn as a
+ *                     select ("from B" and a CSS chevron), 28 px, that opens the option menu (the editor's)
+ *   .v-keep           Keep the mix: a full-width .v-act--primary, then the muted .note (A, B and C stay as explore
+ *                     drafts marked Rejected, outside the code)
+ *
+ * Motion (POL-Motion, canvas.css reused): each .v-optrow takes .k-option-in with --k-i its place (0, 1, 2 …), so rows
+ * arrive --stagger (40 ms) apart; on Keep the mix the losers take .k-option-out and the kept row FLIPs to its new place
+ * with flipTo() from @inspa/kit/motion. Reduced motion shows both at once (canvas.css, motion.js). Nothing here
+ * animates on its own; the --v-share bar changes width with no transition (votes are live: no tween to read).
+ *
+ * Every control is a <button> and shows the kit focus ring on keyboard focus. Panel targets are 28 px (SY-2): the
+ * tabs, the mix fields and Keep; the canvas row's Pick stays runs.css's 24 px .v-act, as on every canvas header.
+ * Colours come only from the inspa tokens; light, Neutral light (.e-neutral) and dark follow them.
+ */
+
+/* P1-2 the set's header */
+.v-flowask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--ink-2);
+  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans);
+}
+.v-flowask .ask {
+  min-width: 0;
+  color: var(--ink-2);
+}
+.v-flowask .x {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* P1-2 an option row */
+.v-optrow {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: max-content max-content;
+  grid-template-rows: auto auto auto;
+  column-gap: 16px;
+  row-gap: 6px;
+  align-items: center;
+  width: max-content;
+  max-width: 100%;
+  padding: 8px;
+  border-radius: var(--r-3);
+}
+.v-optrow > .v-fh {
+  position: static;
+  grid-column: 1 / -1;
+}
+.v-optrow > .v-optmet {
+  grid-column: 1;
+}
+.v-optrow > .v-optvote {
+  grid-row: 2;
+  grid-column: 2;
+}
+.v-optrow:hover,
+.v-optrow:is(.v-optrow--picked, [aria-current="true"]) {
+  box-shadow: inset 0 0 0 1.5px var(--sel);
+}
+.v-optrow:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.v-optsum {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v-optrow--writing .v-optsum {
+  font-style: italic;
+}
+
+/* the flow's frames, joined by the connector kit */
+.v-optscreens {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.v-optframe {
+  position: relative;
+  box-sizing: border-box;
+  flex: none;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--white);
+  box-shadow: var(--sh-1);
+}
+.v-optlink {
+  position: relative;
+  flex: none;
+  align-self: stretch;
+  width: 32px;
+}
+.v-optlink > .v-ch {
+  top: 50%;
+  left: 4px;
+  width: 20px;
+}
+.v-optlink > .v-head {
+  top: calc(50% - 3.75px);
+  left: 22px;
+}
+.v-from {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 1;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: var(--r-1);
+  background: var(--paper);
+  box-shadow: var(--sh-1);
+  color: var(--ink-2);
+  font: var(--fw-semibold) 10px / 1 var(--sans);
+  white-space: nowrap;
+}
+
+/* RN-13 the option's numbers */
+.v-optmet {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: var(--ink-2);
+  font: var(--fw-regular) 11px / 16px var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.v-optmet .bad {
+  color: var(--warn-text);
+  font-weight: var(--fw-semibold);
+}
+
+/* the row's vote cluster */
+.v-optvote {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+/* Options panel */
+.v-optph {
+  box-sizing: border-box;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 40px;
+  padding: 12px var(--pad-panel) 8px;
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans);
+}
+.v-optph b {
+  font-weight: var(--fw-semibold);
+}
+.v-optph .n {
+  color: var(--muted);
+}
+
+/* Compare: the kit's segmented tabs */
+.v-cmp {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--r-2);
+  background: var(--fill);
+}
+.v-cmp > button {
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--ink-2);
+  font: var(--fw-medium) var(--fs-small) / 1 var(--sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.v-cmp > button:hover {
+  color: var(--ink);
+}
+.v-cmp > button:is(.on, [aria-selected="true"]) {
+  background: var(--paper);
+  box-shadow: var(--sh-1);
+  color: var(--ink);
+  font-weight: var(--fw-semibold);
+}
+.v-cmp > button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* Votes, live */
+.v-votes {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 28px;
+  column-gap: 10px;
+  row-gap: 8px;
+  align-items: center;
+}
+.v-vote {
+  display: contents;
+}
+.v-vote .v-opt {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--r-1);
+  background: var(--fill);
+  color: var(--ink);
+  font: var(--fw-semibold) var(--fs-label) / 1 var(--sans);
+}
+.v-vote--lead .v-opt {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.v-vote .bar {
+  display: block;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--fill-on);
+}
+.v-vote .bar > i {
+  display: block;
+  width: calc(var(--v-share, 0) * 100%);
+  height: 100%;
+  background: var(--muted);
+}
+.v-vote--lead .bar > i {
+  background: var(--sel);
+}
+.v-vote .n {
+  color: var(--ink-2);
+  font: var(--fw-regular) 11px / 16px var(--mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.v-votes > .v-why {
+  grid-column: 2 / -1;
+  margin-top: -4px;
+}
+
+/* Mix and match */
+.v-mix {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  column-gap: 8px;
+  row-gap: 6px;
+  align-items: center;
+  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans);
+}
+.v-mix > .k {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v-mixf {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  margin: 0;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-1);
+  background: var(--fill);
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-small) / 1 var(--sans);
+  text-align: left;
+  cursor: pointer;
+}
+.v-mixf::after {
+  content: "";
+  flex: none;
+  width: 5px;
+  height: 5px;
+  margin: -3px 2px 0 auto;
+  border-right: 1.5px solid var(--muted);
+  border-bottom: 1.5px solid var(--muted);
+  rotate: 45deg;
+}
+.v-mixf:hover {
+  background: var(--fill-hover);
+}
+.v-mixf:is([aria-expanded="true"], :focus-visible) {
+  outline: none;
+  background: var(--paper);
+  box-shadow: var(--focus-ring);
+}
+
+/* Keep the mix */
+.v-keep {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.v-keep > .v-act {
+  justify-content: center;
+  width: 100%;
+  height: 28px;
+}
+.v-keep > .note {
+  color: var(--muted);
+  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans);
+}

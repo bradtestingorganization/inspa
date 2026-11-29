@@ -46,6 +46,8 @@ export interface ViewData {
   chromeHidden: boolean;
   /** Simple or Pro (SY-3, SH-15): per person, remembered per project (depth.ts). Switching never moves the canvas. */
   depth: Depth;
+  /** ⇧C (E05, SY-1): every connector at full strength with its label. */
+  allConnectors: boolean;
 }
 
 export interface ViewState extends ViewData {
@@ -68,6 +70,8 @@ export interface ViewState extends ViewData {
   openSheet: (id: SheetId | null, section?: SettingsSection) => void;
   setSettingsSection: (s: SettingsSection) => void;
   setShipCode: (on: boolean) => void;
+  /** ⇧C: shows every connector at full strength, or back to the selected frame's. */
+  toggleConnectors: () => void;
 }
 
 export type ViewStore = StoreApi<ViewState>;
@@ -94,6 +98,7 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     minimap: false,
     chromeHidden: false,
     depth: "pro",
+    allConnectors: false,
     ...init,
     open: (p) => set((s) => (s.popover === p ? s : { popover: p })),
     toggle: (p) => set((s) => ({ popover: s.popover === p ? null : p })),
@@ -107,5 +112,6 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     openSheet: (id, section) => set((s) => (id ? { sheet: id, popover: null, settingsSection: section ?? s.settingsSection } : { sheet: null })),
     setSettingsSection: (section) => set((s) => (s.settingsSection === section ? s : { settingsSection: section })),
     setShipCode: (on) => set((s) => (s.shipCode === on ? s : { shipCode: on })),
+    toggleConnectors: () => set((s) => ({ allConnectors: !s.allConnectors })),
   }));
 }

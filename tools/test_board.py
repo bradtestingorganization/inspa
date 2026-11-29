@@ -21,7 +21,7 @@ GREEN = {k: "success" for k in board.REQUIRED_CHECKS}
 
 
 def fake_pr(n=40):
-    return {"number": n, "state": "open", "mergeable": True, "node_id": "PR_kwDOtest", "body": "Ticket #128",
+    return {"number": n, "state": "open", "mergeable": True, "node_id": "PR_kwDOtest", "body": "Ticket #128\n\nCloses #128",
             "base": {"ref": "main"}, "head": {"sha": "abc123", "ref": "agent/40-x"}, "labels": [{"name": "qa-approved"}]}
 
 
@@ -1188,6 +1188,7 @@ class BatchRepo:
         self.comments = {n: [] for n in members}
         self.notes, self.merged, self.dispatches, self.reruns = [], [], [], []
         self.checks = []
+        self.parts, self.tickets = set(), {}  # #787: PRs opened as parts (no Closes); ticket number -> labels
         for n in members:  # each PR's own earlier run: green on main00
             self.comments[n].append((f"<!-- merge-check head=head{n} base=main00 -->\nRunning...", stamp(40)))
             self.checks.append(self.run(board.check_title(n, f"head{n}", "main00"), "completed", "success"))
@@ -1209,7 +1210,8 @@ class BatchRepo:
 
     def pull(self, n):
         p = self.prs[n]
-        out = {**fake_pr(n), "body": f"Ticket #{n + 100}", "head": {"sha": p["head"], "ref": f"agent/{n}-x"}}
+        body = f"Ticket #{n + 100}" + (" (one slice)" if n in self.parts else f"\n\nCloses #{n + 100}")
+        out = {**fake_pr(n), "body": body, "head": {"sha": p["head"], "ref": f"agent/{n}-x"}}
         if p["merged"]:
             out.update(state="closed", merged_at=stamp(), merge_commit_sha=p["merged"])
         return out
@@ -1267,6 +1269,15 @@ class BatchRepo:
             return None
         if method == "GET" and re.search(r"/issues/\d+/events\?per_page=100&page=", path):
             return []  # no needs-human hold was ever cleared
+        m = re.search(r"/issues/(\d+)$", path)
+        if method == "GET" and m and int(m.group(1)) in self.tickets:
+            n = int(m.group(1))
+            return {"number": n, "state": "open", "labels": [{"name": l} for l in sorted(self.tickets[n])]}
+        m = re.search(r"/issues/(\d+)/labels(?:/([\w-]+))?$", path)
+        if m and int(m.group(1)) in self.tickets:
+            ls = self.tickets[int(m.group(1))]
+            ls.difference_update([m.group(2)]) if method == "DELETE" else ls.update(body["labels"])
+            return None
         if method == "DELETE" or (method == "POST" and path.endswith("/labels")):
             return None
         m = re.search(r"/issues/(\d+)/comments\?per_page=100$", path)
@@ -1584,6 +1595,7 @@ class FakeTicket:
     def __init__(self, n=464, labels=("in-progress", "lane:platform")):
         self.n, self.labels, self.comments, self.events, self.t = n, set(labels), [], [], 0
         self.events_fail = False
+        self.open_prs, self.state = [], "open"  # #787: the repo's open PRs, the issue's state
 
     def stamp(self):
         self.t += 1
@@ -1609,6 +1621,10 @@ class FakeTicket:
         if method == "DELETE" and path.startswith(f"{base}/labels/"):
             self.labels.discard(path.rsplit("/", 1)[1])
             return None
+        if method == "GET" and path == base:
+            return {"number": self.n, "state": self.state, "labels": [{"name": l} for l in sorted(self.labels)]}
+        if method == "GET" and path == "repos/o/r/pulls?state=open&per_page=100":
+            return list(self.open_prs)
         raise AssertionError(f"unexpected gh {method} {path}")
 
     def run(self, fn, agent):
@@ -1665,6 +1681,189 @@ class StaleClaims(unittest.TestCase):
         t.gh("POST", "repos/o/r/issues/464/labels", {"labels": ["todo"]})
         t.comments.append({"body": "<!-- claim agent=first -->\nClaimed by `first`.", "created_at": t.stamp(), "user": {}})
         self.assertFalse(t.claim("second"))
+
+
+def part_pr(n=40, t=128, closes=False, title="x"):
+    body = f"Ticket #{t}" + (f"\n\nCloses #{t}" if closes else " (one slice)")
+    return {**fake_pr(n), "title": title, "body": body}
+
+
+class PartMerged(unittest.TestCase):
+    """#787: a part PR's merge leaves its ticket open; one left in in-review goes back to todo and is claimable."""
+
+    def left_in_review(self):
+        # The #609 case: the part PR was sent back, a fixer claimed the ticket and ran `move in-review`.
+        t = FakeTicket(n=128, labels=("in-progress", "lane:editor"))
+        t.comments.append({"body": "<!-- claim agent=fixer -->\nClaimed by `fixer`.", "created_at": t.stamp(), "user": {}})
+        t.move("in-review", agent="fixer", note="fixed the conflict")
+        self.assertEqual(t.labels, {"in-review", "lane:editor"})
+        return t
+
+    def merged(self, t, pr):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            t.run(lambda: board.part_merged(pr), "merger")
+        return out.getvalue()
+
+    def test_a_merged_part_puts_its_in_review_ticket_back_in_todo_and_the_next_claim_wins(self):
+        t = self.left_in_review()
+        self.merged(t, part_pr())
+        self.assertEqual(t.labels, {"todo", "lane:editor"})
+        self.assertTrue(t.comments[-1]["body"].startswith("<!-- release agent=merger -->"))
+        self.assertIn("part PR #40 merged", t.comments[-1]["body"])
+        self.assertTrue(t.claim("next"))  # the fixer's claim is before the release marker: it no longer wins
+        self.assertEqual(t.labels, {"in-progress", "lane:editor"})
+
+    def test_a_pr_that_closes_the_ticket_reads_and_changes_nothing(self):
+        for body in ("Ticket #128\n\nCloses #128", "Ticket #128\n\nfixes: #128", "Ticket #128\nResolved #128"):
+            with mock.patch.object(board, "gh", mock.Mock(side_effect=AssertionError("no call expected"))):
+                board.part_merged({**fake_pr(), "body": body})
+        self.assertFalse(board.closes_ticket({"body": "Ticket #128\n\nCloses #1280"}, 128))
+
+    def test_only_in_review_moves(self):
+        for labels in (("in-progress", "lane:editor"), ("todo", "lane:editor"), ("in-review", "needs-human")):
+            t = FakeTicket(n=128, labels=labels)
+            self.merged(t, part_pr())
+            self.assertEqual(t.labels, set(labels))
+            self.assertEqual(t.comments, [])
+        t = self.left_in_review()
+        t.state = "closed"
+        self.merged(t, part_pr())
+        self.assertIn("in-review", t.labels)
+
+    def test_another_open_pr_that_closes_it_keeps_it_in_review(self):
+        t = self.left_in_review()
+        t.open_prs = [part_pr(n=41, closes=True)]
+        self.merged(t, part_pr())
+        self.assertIn("in-review", t.labels)
+        t.open_prs = [part_pr(n=41)]  # another part: the area goes back to todo, as pr-open --part leaves it
+        self.merged(t, part_pr())
+        self.assertEqual(t.labels, {"todo", "lane:editor"})
+
+    def test_an_unreadable_ticket_never_raises(self):
+        def gh(*a, **k):
+            raise RuntimeError("gh api GET issues/128: HTTP 502")
+        out = io.StringIO()
+        with mock.patch.object(board, "gh", gh), mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), \
+                contextlib.redirect_stdout(out):
+            board.part_merged(part_pr())
+        self.assertIn("reap releases it later", out.getvalue())
+
+    def test_move_in_review_with_only_a_part_pr_open_goes_to_todo(self):
+        t = FakeTicket(n=128, labels=("in-progress", "lane:editor"))
+        t.comments.append({"body": "<!-- claim agent=fixer -->\nClaimed by `fixer`.", "created_at": t.stamp(), "user": {}})
+        t.open_prs = [part_pr(), {"number": 9, "title": "other", "body": "Ticket #12\n\nCloses #12"}]
+        t.move("in-review", agent="fixer", note="fixed the conflict")
+        self.assertEqual(t.labels, {"todo", "lane:editor"})
+        self.assertTrue(any(c["body"].startswith("<!-- release agent=fixer -->") and "fixed the conflict" in c["body"]
+                            for c in t.comments))
+        self.assertTrue(t.claim("next"))
+        t = FakeTicket(n=128, labels=("in-progress", "lane:editor"))
+        t.open_prs = [part_pr(closes=True)]  # a whole-feature PR: in-review as asked
+        t.move("in-review", note="fixed")
+        self.assertEqual(t.labels, {"in-review", "lane:editor"})
+
+    def test_pr_merge_of_a_part_sends_the_ticket_to_todo(self):
+        labels, posted = {"in-review", "lane:editor"}, []
+
+        def gh(method, path, body=None, ok404=False):
+            if method == "GET" and path.endswith("/pulls/40"):
+                return part_pr()
+            if method == "GET" and path.endswith("/issues/128"):
+                return {"number": 128, "state": "open", "labels": [{"name": l} for l in labels]}
+            if method == "GET" and path.endswith("/pulls?state=open&per_page=100"):
+                return []
+            if method == "GET" and "/rules/branches/main" in path:
+                return []
+            if method == "PUT" and path.endswith("/pulls/40/merge"):
+                return {"merged": True}
+            if method == "GET" and "/compare/" in path:
+                return {"ahead_by": 0, "files": []}
+            if method == "GET" and ("/actions/variables/" in path or "/comments" in path):
+                return None
+            raise AssertionError(f"unexpected gh {method} {path}")
+
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r"}), mock.patch.object(board, "gh", gh), \
+                mock.patch.object(board, "wait_head", lambda n, m, sha=None: ("abc123", dict(GREEN))), \
+                mock.patch.object(board, "comment", lambda n, text: posted.append((n, text))), \
+                mock.patch.object(board, "set_labels",
+                                  lambda n, add=(), remove=(): (labels.difference_update(remove), labels.update(add))), \
+                contextlib.redirect_stdout(out):
+            board.cmd_pr_merge(argparse.Namespace(number=40, minutes=1))
+        self.assertIn("MERGED #40", out.getvalue())
+        self.assertEqual(labels, {"todo", "lane:editor"})
+        self.assertIn((128, "PR #40 merged."), posted)
+        self.assertTrue(posted[-1][1].startswith("<!-- release agent="))
+
+    def test_a_green_batch_sends_its_parts_tickets_to_todo(self):
+        r = BatchRepo(self)
+        r.parts = {42}
+        r.tickets = {141: {"in-review"}, 142: {"in-review"}, 143: {"in-progress"}}
+        out = r.pr_merge(41)
+        self.assertIn("PENDING", out)
+        r.finish("success")
+        out = r.pr_merge(41)
+        self.assertEqual(r.merged, [41, 42, 43])
+        self.assertEqual(r.tickets, {141: {"in-review"}, 142: {"todo"}, 143: {"in-progress"}})
+        self.assertIn("#142 -> todo (part PR #42 merged)", out)
+
+
+class ReapInReview(unittest.TestCase):
+    """#787: reap releases a ticket in in-review with no open PR for over an hour; claim only hands out todo."""
+
+    NOW = dt.datetime(2026, 11, 29, 20, 0, tzinfo=dt.timezone.utc)
+
+    def reap(self, tickets, open_prs=(), lane=None, review_hours=1, labelled=None):
+        """tickets: {n: (labels, hours since the in-review label)}. Returns the tickets reaped."""
+        posted, moved = [], []
+        def issues(state="open", labels=""):
+            return [{"number": n, "labels": [{"name": l} for l in ls], "updated_at": "2026-11-29T19:59:00Z"}
+                    for n, (ls, _) in tickets.items() if labels in ls]
+        def since(n, label="todo"):
+            self.assertEqual(label, "in-review")
+            h = tickets[n][1]
+            return None if h is None else self.NOW - dt.timedelta(hours=h)
+        with mock.patch.dict(os.environ, {"INSPA_REPO": "o/r", "AGENT_ID": "reaper"}), \
+                mock.patch.object(board, "prs", lambda state="open": list(open_prs)), \
+                mock.patch.object(board, "issues", issues), mock.patch.object(board, "now", lambda: self.NOW), \
+                mock.patch.object(board, "last_todo_label_time", since), \
+                mock.patch.object(board, "comments", lambda n, since=None: []), \
+                mock.patch.object(board, "comment", lambda n, text: posted.append((n, text))), \
+                mock.patch.object(board, "set_labels", lambda n, add=(), remove=(): moved.append((n, add, remove))), \
+                contextlib.redirect_stdout(io.StringIO()):
+            board.cmd_reap(argparse.Namespace(hours=2, lane=lane, review_hours=review_hours))
+        for n, text in posted:
+            self.assertTrue(text.startswith(f"<!-- release agent=reaper -->\nReaped: in in-review over {review_hours:g} h"))
+        self.assertEqual([n for n, _, _ in moved], [n for n, _ in posted])
+        for _, add, remove in moved:
+            self.assertEqual(list(add), ["todo"])
+            self.assertIn("in-review", remove)
+        return [n for n, _ in posted]
+
+    def test_an_hour_in_review_with_no_open_pr_is_released(self):
+        self.assertEqual(self.reap({609: (["in-review", "lane:editor"], 3), 610: (["in-review"], 0.5)}), [609])
+
+    def test_an_open_pr_for_it_keeps_it_by_ticket_line_or_mention(self):
+        tickets = {609: (["in-review"], 3), 547: (["in-review"], 3), 78: (["in-review"], 3)}
+        prs = [{"number": 1, "title": "composer", "body": "Ticket #609\n\nCloses #609"},
+               {"number": 2, "title": "inspector props (#547, part)", "body": "by hand"},
+               {"number": 3, "title": "reap", "body": "see #787 and #7800"}]
+        self.assertEqual(self.reap(tickets, prs), [78])
+
+    def test_lane_and_holds(self):
+        tickets = {1: (["in-review", "lane:editor"], 3), 2: (["in-review", "lane:kit"], 3),
+                   3: (["in-review", "lane:editor", "needs-human"], 3), 4: (["in-review", "lane:editor", "parked"], 3)}
+        self.assertEqual(self.reap(tickets, lane="editor"), [1])
+
+    def test_unreadable_label_events_fall_back_to_the_last_update(self):
+        self.assertEqual(self.reap({5: (["in-review"], None)}), [])  # updated a minute ago
+        self.assertEqual(self.reap({5: (["in-review"], None)}, review_hours=0), [5])
+
+    def test_cli_default_is_one_hour(self):
+        with mock.patch.object(sys, "argv", ["board.py", "reap", "--lane", "editor"]), \
+                mock.patch.object(board, "cmd_reap", lambda a: self.assertEqual((a.hours, a.review_hours), (2, 1))):
+            board.main()
 
 
 if __name__ == "__main__":

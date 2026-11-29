@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeAgent, type AgentAdapter, type EditTask, type Screenshotter } from "@inspa/core";
 import { createSessionState, startInspaServer, type InspaServer } from "../src/index.js";
-import { freePrototypeSlug } from "../src/prototypes.js";
+import { freePrototypeSlug, WIREFRAME_IMPORT } from "../src/prototypes.js";
 
 const fakeUi = fileURLToPath(new URL("./fixtures/fake-ui/", import.meta.url));
 const invoices = fileURLToPath(new URL("../../../examples/ledgerly/", import.meta.url));
@@ -271,6 +271,31 @@ describe("Build from a sketch (change list H3)", () => {
     const img = await get(entry.images![0]!.url!);
     expect(img.status).toBe(200);
     expect(Buffer.from(await img.arrayBuffer()).equals(Buffer.from(PNG, "base64"))).toBe(true);
+  });
+
+  it("a draft with no repo linked is told to build from the wireframe kit; ledgerly's names its own components (#771)", async () => {
+    // ledgerly has a component library: the repo's components, never the kit.
+    await post("/api/prototypes", { prompt: "Welcome screen", name: "Welcome" });
+    expect(tasks[0]!.prompt).toMatch(/app's own components/);
+    expect(tasks[0]!.prompt).not.toContain(WIREFRAME_IMPORT);
+    // A repo-less root (no components of its own): the same ask names the wireframe kit and its parts.
+    await server?.close();
+    server = undefined;
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    dir = mkdtempSync(join(tmpdir(), "inspa-proto-api-kit-"));
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "computer-draft", private: true }));
+    execFileSync("sh", ["-c", "mkdir -p .inspa && printf '*\\n' > .inspa/.gitignore"], { cwd: dir });
+    git("init", "-q");
+    git("add", ".");
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init");
+    tasks = [];
+    await start();
+    const res = await post("/api/prototypes", { prompt: "Welcome screen", name: "Welcome" });
+    expect(res.status, JSON.stringify(await res.clone().json())).toBe(200);
+    const prompt = tasks[0]!.prompt;
+    expect(prompt).toContain(`from "${WIREFRAME_IMPORT}"`);
+    expect(prompt).toContain("WFButton");
+    expect(prompt).not.toMatch(/app's own components, layout/);
   });
 
   it("without a sketch the agent gets no image and no sketch instructions", async () => {

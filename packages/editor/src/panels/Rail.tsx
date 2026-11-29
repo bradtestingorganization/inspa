@@ -43,6 +43,7 @@ import { canvasSize, PanelHeader } from "./PanelHeader.js";
 import { usePanelKeys } from "./panelKeys.js";
 import { LayersPanel } from "../layers/LayersPanel.js";
 import { ScreensPanel } from "./ScreensPanel.js";
+import { DecisionsPanel } from "./DecisionsPanel.js";
 import { createPanelStore, PANEL_MAX, PANEL_MIN, panelDef, panelLabel, panelsFor, type PanelId, type PanelStore } from "./store.js";
 
 /** The panel's element id, for the rail buttons' aria-controls. */
@@ -172,6 +173,7 @@ function PanelFrame({
     };
   }, []);
   const title = panelLabel(panelDef(id), depth);
+  const commands = useContext(EditorContext)?.commands;
   const close = () => store.getState().close();
   return (
     <section
@@ -190,6 +192,8 @@ function PanelFrame({
           <ScreensPanel title={title} simple={depth === "simple"} width={width} camera={camera} onClose={close} />
         ) : id === "layers" ? (
           <LayersPanel title={title} onClose={close} />
+        ) : id === "decisions" ? (
+          <DecisionsPanel title={title} load={commands?.loadDecisions} open={commands?.openDecision} onClose={close} />
         ) : (
           <ComingSoon id={id} title={title} onClose={close} />
         )}
@@ -200,14 +204,13 @@ function PanelFrame({
 }
 
 /** What each panel without a body yet will hold, under "Coming in the new editor". */
-const COMING: Record<Exclude<PanelId, "screens" | "layers">, string> = {
+const COMING: Record<Exclude<PanelId, "screens" | "layers" | "decisions">, string> = {
   library: "Your repo's components, tokens and assets, to drag onto a frame.",
   checks: "Off-token values and contrast, each fixed in one step.",
   comments: "Every thread on the canvas, and reviewers' requests.",
-  decisions: "What was picked, what it beat, and why.",
 };
 
-function ComingSoon({ id, title, onClose }: { id: Exclude<PanelId, "screens" | "layers">; title: string; onClose: () => void }) {
+function ComingSoon({ id, title, onClose }: { id: Exclude<PanelId, "screens" | "layers" | "decisions">; title: string; onClose: () => void }) {
   return (
     <>
       <PanelHeader title={title} onClose={onClose} />

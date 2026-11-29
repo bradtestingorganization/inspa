@@ -28,14 +28,13 @@ export interface DaemonRouterOptions {
   handle: NodeHandler;
 }
 
-const jsonError = (error: string, status: number): Response =>
-  new Response(JSON.stringify({ error }), { status, headers: JSON_HEADERS });
+const jsonError = (error: string, status: number): Response => new Response(JSON.stringify({ error }), { status, headers: JSON_HEADERS });
 
 /** The Hono app: the guard, the command check, then the mounted handlers. */
 export function createDaemonRouter(opts: DaemonRouterOptions): Hono<NodeEnv> {
   const app = new Hono<NodeEnv>();
   app.use(sessionGuard(opts.port, opts.token));
-  // Reads are checked against the command schemas of @inspa/protocol (command-check.ts); writes follow.
+  // Reads, and the writes on CHECKED_WRITES, are checked against the command schemas of @inspa/protocol (command-check.ts).
   app.use(commandCheck());
   app.all("*", (c) => {
     opts.handle(c.env.incoming, c.env.outgoing);

@@ -146,11 +146,14 @@ test("frames: one free frame per screen with its name and route, flow arrows bet
     expect(f.x + f.width).toBeLessThanOrEqual(vp.width);
     expect(f.y + f.height).toBeLessThanOrEqual(vp.height);
   }
-  // Each arrow runs from one frame's right side to the next one's left side.
+  // Each connector (E05, FR-12) runs from its dot on one frame's right edge to the next one's left edge: its box is
+  // the route plus its 1.5 px stroke, which spills past the edges by up to 3 px on screen.
   const [dash, inv] = [await box(frames.nth(0)), await box(frames.nth(1))];
   const arrow = await box(page.getByTestId("editor-flow").first());
-  expect(arrow.x).toBeGreaterThanOrEqual(dash.x + dash.width);
-  expect(arrow.x + arrow.width).toBeLessThanOrEqual(inv.x + 1);
+  expect(arrow.x).toBeGreaterThanOrEqual(dash.x + dash.width - 3);
+  expect(arrow.x).toBeLessThanOrEqual(dash.x + dash.width + 1);
+  expect(arrow.x + arrow.width).toBeLessThanOrEqual(inv.x + 3);
+  expect(arrow.x + arrow.width).toBeGreaterThanOrEqual(inv.x - 3);
 
   // The frames are the live app: the Invoices frame shows the Invoices page. Fit is under 40%, where frames are
   // snapshots or blocks (SH-3, #407): at 100% the middle frame, Invoices, is live.

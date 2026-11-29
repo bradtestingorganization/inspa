@@ -6,6 +6,7 @@
  */
 
 import { z } from "zod";
+import { OnSystemScoreSchema } from "./check.js";
 
 /**
  * The fidelity dial's three settings (FR-18): `lo-fi` draws a frame as a wireframe, `mid` keeps real type and layout
@@ -37,14 +38,26 @@ export const ExploreIntentSchema = z.object({
 export type ExploreIntent = z.infer<typeof ExploreIntentSchema>;
 
 /**
- * What the check pass measured for an option (E15 › RN-13): the caller supplies them, never the agent; drafts only
- * keeps them. `onSystem` is the share of values on the design system (0 to 1), `contrastIssues` a count, the deltas
- * against the screen before.
+ * What the check pass measured for an option (E15 › RN-13 Option criteria, Build order P0-11): computed by the check
+ * pass on the option's diff (core `optionMetrics`, #456), never by the agent. Every ×3 option carries them on the
+ * options route, and an option that loses a pick keeps them. A number that couldn't be measured is absent, never 0.
  */
 export const OptionMetricsSchema = z.object({
-  onSystem: z.number().finite().optional(),
+  /** RN-12: the share of the values the option changed that are tokens or system components, 0 to 1. Absent when it changed no values (nothing to score is not 100%). */
+  onSystem: z.number().min(0).max(1).optional(),
+  /** The counts behind `onSystem` (RN-12). */
+  score: OnSystemScoreSchema.optional(),
+  /** Accessibility findings the option added (the accessibility critic), contrast left to `contrastIssues`. */
+  a11yFindings: z.number().int().nonnegative().optional(),
+  /** Text/background pairs below WCAG AA (4.5:1) that the option's change sets. */
   contrastIssues: z.number().int().nonnegative().optional(),
+  /** Blocking findings in all: what the check pass would send back. */
+  blocking: z.number().int().nonnegative().optional(),
+  /** The app's built size with the option minus without it, in bytes. Absent when the app couldn't be built. */
+  bundleDeltaBytes: z.number().int().optional(),
+  /** The same in KB, as records kept before #456 wrote it. */
   bundleDeltaKb: z.number().finite().optional(),
+  /** LCP with the option minus without it, in ms; only where the app can be measured (not measured yet). */
   lcpDeltaMs: z.number().finite().optional(),
 });
 export type OptionMetrics = z.infer<typeof OptionMetricsSchema>;
