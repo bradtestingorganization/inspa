@@ -144,8 +144,15 @@ test("gate 5: 6 library components dragged into an empty draft become on-system 
     expect(all, all).not.toMatch(/\b(?:top|left)\s*:\s*["']?-?\d/);
     // Every gap and padding is a token (`var(--space-*)` or a token class), never a raw length.
     expect(all, all).not.toMatch(/\b(?:gap|row-gap|column-gap|padding|margin)\s*:[^;]*\d+(?:\.\d+)?px/);
-    const findings = checkDiff({ before: {}, after, tokens: discoverTokens(tmp, loadConfig(tmp)).tokens });
+    const tokens = discoverTokens(tmp, loadConfig(tmp)).tokens;
+    const findings = checkDiff({ before: {}, after, tokens });
     expect(findings, JSON.stringify(findings)).toEqual([]);
+    // The control: the same check over the same files with one raw value added does find it, so the 0 above is real.
+    const sheet = Object.keys(after).find((f) => f.endsWith(".css"));
+    const spoiled = sheet
+      ? { ...after, [sheet]: `${after[sheet]}\n.spoiled { gap: 13px; color: #123456; }\n` }
+      : { ...after, "inspa/drafts/blank-draft/A.tsx": src.replace("<div className", '<div style={{ gap: "13px", color: "#123456" }} className') };
+    expect(checkDiff({ before: {}, after: spoiled, tokens }).length).toBeGreaterThan(0);
   });
 
   await test.step("the draft's frame shows the 6 components", async () => {
