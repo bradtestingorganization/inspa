@@ -16,7 +16,7 @@ import { describeAgentConformance, isScopedPrompt, type ConformanceFixture, type
 import { CursorAgent, type CursorChild, type CursorSpawner } from "./cursor.js";
 import { FakeAgent } from "./fake.js";
 import { OpenAIAgent, type CodexEvent, type CodexInput, type CodexLike, type CodexThreadOptions } from "./openai.js";
-import { isInside } from "./paths.js";
+import { isInside } from "@inspa/agents";
 
 describeAgentConformance("fake", ({ script }) => ({
   agent: new FakeAgent(script.hang || script.pause ? { delayMs: 600_000 } : {}),

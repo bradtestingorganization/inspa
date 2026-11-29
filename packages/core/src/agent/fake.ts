@@ -6,10 +6,10 @@
  */
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { toAgentError } from "./errors.js";
+import { toAgentError } from "@inspa/agents";
 import { checkToolUse } from "./claude-tools.js";
-import { assertKnownSandbox } from "./guest-sandbox.js";
-import { resolveInside } from "./paths.js";
+import { assertKnownSandbox } from "@inspa/agents";
+import { resolveInside } from "@inspa/agents";
 import { runWithModes, WIDER_MARKER } from "./mode.js";
 import { sendMark, throwIfAborted } from "./types.js";
 import type { AgentAdapter, AgentUsage, EditResult, EditTask, RunOptions } from "./types.js";
