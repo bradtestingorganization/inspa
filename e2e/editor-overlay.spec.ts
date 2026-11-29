@@ -4,6 +4,8 @@
 //      element's on-screen rect within 1 px, at 50% and at 150% zoom.
 //   2. OV-3 / OV-4: a click selects it and the chip reads "◇ StatusPill"; ⇧-click adds a second, "2 · StatusPill".
 //   3. SY-6: moving the pointer across 20 elements runs no main-thread task over 50 ms.
+//   4. OV-3: the chip's label crossfades (.k-label-out) when its words change, a click on the chip opens Layers to the
+//      selection, and SY-2 announces "N like this".
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
@@ -219,6 +221,47 @@ test("OV-2: ⇧↵ selects the parent; Tab walks to a sibling and ⇧Tab back", 
   await expect
     .poll(async () => Math.abs((await rectOf(page, "editor-sel")).x - parent.x) + Math.abs((await rectOf(page, "editor-sel")).y - parent.y))
     .toBeLessThan(1);
+});
+
+test("OV-3: the chip's label crossfades when its words change, and a click on the chip shows it in Layers", async ({ page }) => {
+  // The project runs with reduced motion, where the words swap at once (unit-tested); this one runs with motion.
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await open(page);
+  await zoomTo(page, 0.75);
+  await selectPill(page);
+  // Record every outgoing label the chip keys in (the kit's .k-label-out, gone after its 80 ms fade).
+  await page.getByTestId("editor-overlay").evaluate((el) => {
+    const w = window as unknown as { __out: string[] };
+    w.__out = [];
+    new MutationObserver((list) => {
+      for (const m of list)
+        for (const n of m.addedNodes) if (n instanceof HTMLElement && n.classList.contains("k-label-out")) w.__out.push(n.textContent ?? "");
+    }).observe(el, { childList: true, subtree: true });
+  });
+  const b = await pillRect(page, 1);
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill");
+  await page.keyboard.down("Shift");
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.keyboard.up("Shift");
+  await expect(page.getByTestId("editor-selchip")).toHaveText("2 · StatusPill");
+  expect(await page.evaluate(() => (window as unknown as { __out: string[] }).__out)).toEqual(["◇ StatusPill"]);
+  await expect(page.locator("[data-testid=editor-selchip] .k-label-out")).toHaveCount(0);
+  // SY-2: the selection is announced with how many are like this.
+  await expect(page.getByTestId("editor-overlay-live")).toHaveText(/^2 selected: StatusPill, component, on Invoices\. \d+ like this\.$/);
+
+  await expect(page.getByTestId("editor-panel")).toHaveCount(0);
+  // The pills sit at the inspector's edge here: pan the chip clear of it first (the wheel pans).
+  const chip = await rectOf(page, "editor-selchip");
+  await page.mouse.move(400, 450);
+  await page.mouse.wheel(Math.max(0, chip.x - 400), 0);
+  await expect.poll(async () => (await rectOf(page, "editor-selchip")).x).toBeLessThan(420);
+  await page.getByTestId("editor-selchip").click();
+  await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-panel", "layers");
+  // The selection stays, and Layers opens to it (its row is selected and scrolled into view).
+  await expect(page.getByTestId("editor-selchip")).toHaveText("2 · StatusPill");
+  await expect(page.locator("[data-testid=editor-panel] [aria-selected=true]").first()).toBeVisible({ timeout: 15_000 });
 });
 
 test("OV-14: I enters Interact (the app takes clicks, a banner says so), ⌘-click still selects, V returns to Select", async ({ page }) => {
