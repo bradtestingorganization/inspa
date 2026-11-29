@@ -596,11 +596,31 @@ function formatSection(key: SectionKey, text: string | undefined, r: IntentRecor
   }
   if (key === "takes") {
     const takes = want as IntentTake[];
-    const content = sectionParts(text, key).content.map(bare);
-    // New and changed notes line up with the ones already in the file, else with each other.
-    const col =
-      content.map((l) => parseTakeLine(l)?.hashAt ?? -1).find((c) => c >= 0) ??
-      Math.max(0, ...takes.map((t) => takeLine({ letter: t.letter, summary: t.summary, ...(t.shot ? { shot: t.shot } : {}) }, 0).length)) + 2;
+    const width = (t: IntentTake): number => takeLine({ letter: t.letter, summary: t.summary, ...(t.shot ? { shot: t.shot } : {}) }, 0).length;
+    const byLetter = new Map(takes.map((t) => [t.letter, t]));
+    // The lines mergeList keeps as they are (the first line of each letter the record still has
+    // unchanged) and the takes it redraws (changed or new), so the column is worked out from both.
+    const seen = new Set<string>();
+    const kept: number[] = [];
+    const any: number[] = [];
+    const drawn = new Set(takes.map((t) => t.letter));
+    for (const l of sectionParts(text, key).content.map(bare)) {
+      const p = parseTakeLine(l);
+      if (!p || seen.has(p.take.letter)) continue;
+      seen.add(p.take.letter);
+      const w = byLetter.get(p.take.letter);
+      if (w && same(p.take, w)) {
+        drawn.delete(w.letter);
+        if (p.hashAt >= 0) kept.push(p.hashAt);
+      }
+      if (p.hashAt >= 0) any.push(p.hashAt);
+    }
+    // New and changed notes share one column: the column of the notes already in the file when
+    // they fit it, else wider, past the longest redrawn line (a shot link makes a line longer).
+    // Untouched lines keep their spacing. A fresh section lines every note up past the longest line.
+    const fit = Math.max(0, ...takes.filter((t) => drawn.has(t.letter) && t.note).map(width)) + 2;
+    const there = kept[0] ?? any[0];
+    const col = there !== undefined ? Math.max(there, fit) : Math.max(0, ...takes.map(width)) + 2;
     return mergeList(text, key, takes, (l) => parseTakeLine(l)?.take, (t) => t.letter, (t) => takeLine(t, col));
   }
   return mergeList(text, key, want as IntentOffSystem[], parseOffLine, (o) => o.token, offLine);

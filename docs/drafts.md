@@ -116,7 +116,7 @@ The rules the reader follows:
 
 - Front matter: `draft`, `status` (`sketch`, `draft`, `proposal`, `handed-off`, `picked <A-Z>`, or `picked mix` when sections of several takes were mixed; any other value is kept in the file but left out of the record), `by`, `references` (`[a, b]`, or one `- item` per line). A `#` after a space starts a comment (`status: picked B   # sketch | ...`), kept when the value changes. Values that would not read back plain are written in double quotes.
 - `## Asked`: the prompt, in double quotes; lines after the first are set in one space.
-- `## Takes`: one line per take, `<letter>  <summary>`, then `[shot](shots/<letter>.png)` when the take has a shot (#305), then `# <verdict note>` when there is one. A new or changed note lines up with the notes already there. The first line for a letter wins.
+- `## Takes`: one line per take, `<letter>  <summary>`, then `[shot](shots/<letter>.png)` when the take has a shot (#305), then `# <verdict note>` when there is one. New and changed notes share one column: the column of the notes already there when they fit it, else a wider one two spaces past the longest new or changed line (a shot link makes a line longer). Untouched lines keep their spacing, so after a link widens the column they keep the old one until they change too; a fresh section lines every note up past its longest line. The first line for a letter wins.
 - `## Off-system`: one line per proposed token, `<token>: <value>`, then two or more spaces and a note.
 - Headings match without case (`## off system` is Off-system). Anything else, other `##` sections and text before the first one included, is the team's and is kept where it is.
 

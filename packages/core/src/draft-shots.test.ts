@@ -261,4 +261,68 @@ describe("intent.md shot links", () => {
     const r2 = await writeDraftShots({ root, name: "home", takeUrl, screenshot: fakeShooter() });
     expect(r2).toEqual({ written: ["inspa/drafts/home/shots/B.png"] });
   });
+
+  it("links the shots a run wrote before a later shot failed", async () => {
+    writeTake("home", "A", 1000);
+    writeTake("home", "B", 1000);
+    writeFileSync(path.join(draft("home"), "intent.md"), INTENT);
+    const ok = fakeShooter();
+    const shoot: Screenshotter = async (reqs) => {
+      if (reqs[0]?.url.includes("/take/B")) throw new Error("page crashed");
+      return ok(reqs);
+    };
+    const r = await writeDraftShots({ root, name: "home", takeUrl, screenshot: shoot });
+    expect(r).toEqual({ written: ["inspa/drafts/home/shots/A.png"], skipped: "page crashed" });
+    expect(intent()).toContain("A  stat-first  [shot](shots/A.png)  # rejected\nB  big preview\n");
+  });
+});
+
+describe("intent.md shot links keep the notes on one column (#371 QA)", () => {
+  // The master doc's own example (MODE-Drafts), its notes lined up on one column.
+  const INTENT = [
+    "---",
+    "draft: home",
+    "status: picked B",
+    "---",
+    "## Takes",
+    'A  stat-first, two cards      # rejected: "too busy"',
+    "B  big preview, one button    # picked, 3 votes to 1",
+    "C  split layout               # rejected: weak on phone",
+    "",
+  ].join("\n");
+  const intent = () => readFileSync(path.join(draft("home"), "intent.md"), "utf8");
+  const noteCols = () =>
+    intent()
+      .split("\n")
+      .filter((l) => /^[A-Z] /.test(l))
+      .map((l) => l.indexOf(" # ") + 1);
+
+  it("links all three takes with their notes on one column, and a dropped link keeps it", () => {
+    for (const l of ["A", "B", "C"]) {
+      writeTake("home", l, 1000);
+      writeShot("home", l, 2000);
+    }
+    writeFileSync(path.join(draft("home"), "intent.md"), INTENT);
+    expect(linkDraftShots(root, "home")).toEqual(["A", "B", "C"]);
+    // The longest linked line is B's (47 characters): every note starts 2 past it.
+    expect(noteCols()).toEqual([49, 49, 49]);
+    expect(intent()).toContain(`${"A  stat-first, two cards  [shot](shots/A.png)".padEnd(49)}# rejected: "too busy"\n`);
+
+    rmSync(path.join(draft("home"), "shots", "B.png"));
+    expect(linkDraftShots(root, "home")).toEqual(["B"]);
+    expect(noteCols()).toEqual([49, 49, 49]);
+    expect(intent()).toContain(`${"B  big preview, one button".padEnd(49)}# picked, 3 votes to 1\n`);
+
+    const before = intent();
+    expect(linkDraftShots(root, "home")).toEqual([]);
+    expect(intent()).toBe(before);
+  });
+
+  it("puts a redrawn line that fits the untouched lines' column back on it", () => {
+    for (const l of ["A", "B", "C"]) writeTake("home", l, 1000);
+    writeFileSync(path.join(draft("home"), "intent.md"), INTENT.replace("C  split layout               #", "C  split layout  [shot](shots/C.png)  #"));
+    // C's shot is gone: its line drops the link and its note goes back to A's and B's column.
+    expect(linkDraftShots(root, "home")).toEqual(["C"]);
+    expect(intent()).toBe(INTENT);
+  });
 });

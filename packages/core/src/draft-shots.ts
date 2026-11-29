@@ -127,6 +127,8 @@ export async function writeDraftShots(opts: WriteDraftShotsOptions): Promise<Dra
       const out = await opts.screenshot([{ url, pageFile: file, viewport: { ...DRAFT_SHOT_VIEWPORT } }]);
       if (out.some((f) => path.resolve(f) === file)) written.push(rel);
     } catch (e) {
+      // The shots written before the failure are linked now, not on the next run.
+      linkShotsQuietly(root, opts.name);
       return { written, skipped: shortError(e) };
     }
   }
