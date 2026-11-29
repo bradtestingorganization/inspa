@@ -98,33 +98,25 @@ describe("<SettingsSheet> (#524)", () => {
 describe("<SettingsSheet> Appearance > Canvas (#249)", () => {
   const html = document.documentElement;
 
-  it("Neutral sets data-canvas on <html>, Warm removes it, and the choice survives a reload", async () => {
+  // #596 (two themes): the kit's canvas tone is an alias that does nothing new until the editor lane removes this
+  // control (#312). It shows Neutral, and neither button changes <html> or the stored theme.
+  it("shows Neutral, and neither button touches <html> or the stored theme any more (#596)", async () => {
     const { api } = fakeApi();
     render(<SettingsSheet api={api} onClose={() => {}} />);
     const canvas = within(screen.getByTestId("settings-appearance")).getByRole("group", { name: "Canvas" });
     const warm = within(canvas).getByRole("button", { name: "Warm" });
     const neutral = within(canvas).getByRole("button", { name: "Neutral" });
-    expect(warm.getAttribute("aria-pressed")).toBe("true"); // warm is the default
+    expect(neutral.getAttribute("aria-pressed")).toBe("true");
     expect(html.hasAttribute("data-canvas")).toBe(false);
-
-    fireEvent.click(neutral);
-    expect(html.getAttribute("data-canvas")).toBe("neutral");
-    await waitFor(() => expect(neutral.getAttribute("aria-pressed")).toBe("true"));
-
-    // Reload: a fresh page has no attribute and a fresh module; boot's applyStoredAppearance() brings neutral back.
-    html.removeAttribute("data-canvas");
-    vi.resetModules();
-    const fresh = await import("./kit/appearance.js");
-    expect(fresh.getCanvasTone()).toBe("neutral");
-    expect(fresh.applyStoredAppearance()).toBe("neutral");
-    expect(html.getAttribute("data-canvas")).toBe("neutral");
 
     fireEvent.click(warm);
+    fireEvent.click(neutral);
     expect(html.hasAttribute("data-canvas")).toBe(false);
-    await waitFor(() => expect(warm.getAttribute("aria-pressed")).toBe("true"));
+    expect(html.hasAttribute("data-theme")).toBe(false);
+    await waitFor(() => expect(neutral.getAttribute("aria-pressed")).toBe("true"));
     vi.resetModules();
-    const again = await import("./kit/appearance.js");
-    expect(again.applyStoredAppearance()).toBe("warm");
+    const fresh = await import("./kit/appearance.js");
+    expect(fresh.applyStoredAppearance()).toBe("system");
     expect(html.hasAttribute("data-canvas")).toBe(false);
   });
 

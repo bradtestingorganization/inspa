@@ -233,7 +233,7 @@ describe("focus ring tokens (#777, #295)", () => {
   });
 
   const resolved = {
-    light: ["0 0 0 1px #fbfaf6, 0 0 0 3px #2f5bff", "inset 0 0 0 2px #2f5bff, inset 0 0 0 3px #fbfaf6"],
+    light: ["0 0 0 1px #fafafa, 0 0 0 3px #2f5bff", "inset 0 0 0 2px #2f5bff, inset 0 0 0 3px #fafafa"],
     "OS dark": ["0 0 0 1px #211f1c, 0 0 0 3px #5b7dff", "inset 0 0 0 2px #5b7dff, inset 0 0 0 3px #211f1c"],
     '[data-theme="dark"]': ["0 0 0 1px #211f1c, 0 0 0 3px #5b7dff", "inset 0 0 0 2px #5b7dff, inset 0 0 0 3px #211f1c"],
     present: ["0 0 0 1px #211f1c, 0 0 0 3px #5b7dff", "inset 0 0 0 2px #5b7dff, inset 0 0 0 3px #211f1c"],

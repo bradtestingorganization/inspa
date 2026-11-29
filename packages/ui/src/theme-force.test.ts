@@ -14,6 +14,6 @@ describe("theme-force.css (Ink v8)", () => {
   it("pins dark and light with the same properties tokens.css switches", () => {
     const css = read("./theme-force.css");
     expect(css).toMatch(/:root\[data-theme="dark"\] \{[^}]*--paper: #211f1c;[^}]*--on-sel: #0c1238;[^}]*--ip-gray-1: #1a1a1a;[^}]*color-scheme: dark;/);
-    expect(css).toMatch(/@media \(prefers-color-scheme: dark\) \{\s*:root\[data-theme="light"\] \{[^}]*--paper: #fbfaf6;[^}]*--on-sel: #ffffff;[^}]*--ip-gray-1: #ffffff;/);
+    expect(css).toMatch(/@media \(prefers-color-scheme: dark\) \{\s*:root\[data-theme="light"\] \{[^}]*--paper: #fafafa;[^}]*--on-sel: #ffffff;[^}]*--ip-gray-1: #ffffff;/);
   });
 });
