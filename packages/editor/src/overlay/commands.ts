@@ -4,7 +4,24 @@
  * its key does nothing. The host implements each slot in its own `packages/ui/src/editor2/host*.ts` and passes them
  * all through the one optional `overlay` prop on `EditorProps`. Each part adds only its own slot's implementation.
  */
+import type { MeasureLine } from "@inspa/protocol";
 import { createContext, useContext } from "react";
+
+/** A box in a frame's own CSS px (OV-5). */
+export interface OverlayRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** One measured distance (OV-5): px and the spacing token it equals, from (x1, y1) to (x2, y2) in the frame's CSS px. */
+export interface OverlayRedline extends MeasureLine {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
 
 /** The element an edit is on, by frame and source location (an `ElementRef`'s identity), and the OV-10 scope. */
 export interface OverlayTarget {
@@ -36,6 +53,11 @@ export interface OverlayCommands {
   locks?: OverlayFeed<readonly string[]>;
   /** OV-11: the key a lock is kept under, for an element's `data-inspa-src` (the host's `lockKeyOf`). */
   lockKeyOf?(src: string): string;
+  /**
+   * OV-5: the distances from the selected box `from` to `to` (another element, or the selection's parent), each named
+   * with the project's spacing token when it equals one. Synchronous: it runs on every hover change while ⌥ is held.
+   */
+  measure?(from: OverlayRect, to: OverlayRect): readonly OverlayRedline[];
 }
 
 const NONE: OverlayCommands = {};
