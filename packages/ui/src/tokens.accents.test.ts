@@ -196,19 +196,56 @@ describe("Y2K as accents only (#908)", () => {
   });
 });
 
-// Focus ring (#777): two tones, inner ground then outer accent. The outer band must reach 3:1 (WCAG 1.4.11) against
-// every ground a focused control can sit on, and against the inner band that separates it from the control.
+// Focus ring (#777, #295): two tones, 1 px of paper then 2 px of blue (DS-Components "Focus is the two-tone ring:
+// 1 px paper, 2 px blue"). The blue band must reach 3:1 (WCAG 1.4.11) against every ground a focused control can sit
+// on, and against the paper band that separates it from the control.
 const presentOnly = declarations(blockAfter(css, css.search(/^\.ip-present\s*\{/m)));
 const present = new Map([...dark, ...presentOnly]);
+// <html data-theme="dark"> (theme-force.css, generated from tokens.css): the light :root with the pinned dark block on top.
+const forced = read("theme-force.css");
+const pinnedDark = new Map([...light, ...declarations(blockAfter(forced, forced.indexOf(':root[data-theme="dark"]')))]);
 const focusThemes = { light, dark, present } as const;
 
-describe("focus ring tokens (#777)", () => {
-  it("both rings are two-tone: the inner ground band and the outer accent band", () => {
-    for (const vars of Object.values(focusThemes)) {
-      expect(vars.get("--ip-focus-ring")).toBe("0 0 0 2px var(--ip-focus-inner), 0 0 0 4px var(--ip-focus-outer)");
-      expect(vars.get("--ip-focus-ring-inset")).toBe("inset 0 0 0 2px var(--ip-focus-outer), inset 0 0 0 3px var(--ip-focus-inner)");
+/** `value` with every var() replaced by what it resolves to in `vars`, as the browser computes it on that element. */
+function expand(value: string, vars: Map<string, string>, depth = 0): string {
+  if (depth > 10) throw new Error(`var() cycle at ${value}`);
+  return value.replace(/var\((--[\w-]+)\)/g, (_, name: string) => {
+    const next = vars.get(name);
+    if (next === undefined) throw new Error(`${name} is not defined`);
+    return expand(next, vars, depth + 1);
+  });
+}
+
+describe("focus ring tokens (#777, #295)", () => {
+  it("--focus-ring is exactly DS-Components' ring, and the inset form is 2 px blue then 1 px paper", () => {
+    expect(light.get("--focus-ring")).toBe("0 0 0 1px var(--paper), 0 0 0 3px var(--sel)");
+    expect(light.get("--focus-ring-inset")).toBe("inset 0 0 0 2px var(--sel), inset 0 0 0 3px var(--paper)");
+    // Dark needs no second value: the ring reads the lifted --sel and --paper on the same element.
+    expect(darkOnly.has("--focus-ring")).toBe(false);
+    expect(darkOnly.has("--focus-ring-inset")).toBe(false);
+  });
+
+  it("the Ink names are the inspa ring in every theme", () => {
+    for (const vars of [light, dark, pinnedDark, present]) {
+      expect(vars.get("--ip-focus-ring")).toBe("var(--focus-ring)");
+      expect(vars.get("--ip-focus-ring-inset")).toBe("var(--focus-ring-inset)");
     }
   });
+
+  const resolved = {
+    light: ["0 0 0 1px #fbfaf6, 0 0 0 3px #2f5bff", "inset 0 0 0 2px #2f5bff, inset 0 0 0 3px #fbfaf6"],
+    "OS dark": ["0 0 0 1px #211f1c, 0 0 0 3px #5b7dff", "inset 0 0 0 2px #5b7dff, inset 0 0 0 3px #211f1c"],
+    '[data-theme="dark"]': ["0 0 0 1px #211f1c, 0 0 0 3px #5b7dff", "inset 0 0 0 2px #5b7dff, inset 0 0 0 3px #211f1c"],
+    present: ["0 0 0 1px #211f1c, 0 0 0 3px #5b7dff", "inset 0 0 0 2px #5b7dff, inset 0 0 0 3px #211f1c"],
+  } as const;
+  const varsOf = { light, "OS dark": dark, '[data-theme="dark"]': pinnedDark, present } as const;
+  for (const [theme, [ring, inset]] of Object.entries(resolved)) {
+    it(`${theme}: --ip-focus-ring resolves to 1 px paper, 2 px --sel`, () => {
+      const vars = varsOf[theme as keyof typeof varsOf];
+      expect(expand("var(--ip-focus-ring)", vars)).toBe(ring);
+      expect(expand("var(--ip-focus-ring-inset)", vars)).toBe(inset);
+    });
+  }
 
   for (const [theme, vars] of Object.entries(focusThemes)) {
     for (const ground of ["--ip-bg", "--ip-bg-raised", "--ip-canvas", "--ip-focus-inner"]) {
