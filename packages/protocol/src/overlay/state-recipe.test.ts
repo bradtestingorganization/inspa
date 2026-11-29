@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  MAX_PIN_STEPS,
   MAX_RECIPE_BYTES,
-  MAX_RECIPE_STEPS,
   OverlayToUiMessageSchema,
   PROTOCOL_VERSION,
   type RecipeStep,
@@ -29,9 +29,9 @@ describe("state recipe (FR-10)", () => {
     expect(StateRecipeSchema.safeParse({ ...recipe, steps: [{ action: "click", target: { selector: "", src: null } }] }).success).toBe(false);
   });
 
-  it(`keeps at most ${MAX_RECIPE_STEPS} steps`, () => {
-    expect(StateRecipeSchema.safeParse({ ...recipe, steps: Array(MAX_RECIPE_STEPS).fill(click) }).success).toBe(true);
-    expect(StateRecipeSchema.safeParse({ ...recipe, steps: Array(MAX_RECIPE_STEPS + 1).fill(click) }).success).toBe(false);
+  it(`keeps at most ${MAX_PIN_STEPS} steps`, () => {
+    expect(StateRecipeSchema.safeParse({ ...recipe, steps: Array(MAX_PIN_STEPS).fill(click) }).success).toBe(true);
+    expect(StateRecipeSchema.safeParse({ ...recipe, steps: Array(MAX_PIN_STEPS + 1).fill(click) }).success).toBe(false);
   });
 
   it("refuses a 17 KB recipe, though every field is within its own limit", () => {
@@ -82,8 +82,10 @@ describe("capture and restore messages", () => {
     expect(StateRestoredMessageSchema.safeParse({ ...base, ok: false, reason: "timeout" }).success).toBe(true);
     expect(StateRestoredMessageSchema.safeParse({ ...base, ok: false }).success).toBe(false);
     expect(StateRestoredMessageSchema.safeParse({ ...base, ok: true, reason: "unreachable" }).success).toBe(false);
+    expect(StateRestoredMessageSchema.safeParse({ ...base, ok: false, reason: "unreachable" }).success).toBe(false);
     expect(StateRestoredMessageSchema.safeParse({ ...base, ok: false, reason: "timeout", step: 0 }).success).toBe(false);
-    expect(StateRestoredMessageSchema.safeParse({ ...base, ok: false, reason: "unreachable", step: MAX_RECIPE_STEPS }).success).toBe(false);
+    expect(StateRestoredMessageSchema.safeParse({ ...base, ok: true, step: 0 }).success).toBe(false);
+    expect(StateRestoredMessageSchema.safeParse({ ...base, ok: false, reason: "unreachable", step: MAX_PIN_STEPS }).success).toBe(false);
     expect(StateRestoredMessageSchema.safeParse({ ...base, ok: false, reason: "gone" }).success).toBe(false);
   });
 });

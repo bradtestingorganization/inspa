@@ -17,13 +17,9 @@
  */
 
 import { z } from "zod";
+import { FrameStateIdSchema, MAX_PIN_STEPS } from "../frame-states.js";
 import { VersionSchema } from "./version.js";
 
-/**
- * Most steps a recipe replays. Equal to `MAX_PIN_STEPS` of the frame-state contract (#330, still open when this
- * landed); that file should import this one rather than keep its own.
- */
-export const MAX_RECIPE_STEPS = 8;
 /** Largest recipe kept, in bytes of its JSON (UTF-8): a canvas file stays small. */
 export const MAX_RECIPE_BYTES = 16 * 1024;
 
@@ -68,11 +64,9 @@ export const StateRecipeSchema = z
     /** The route the steps start on (path, query and hash), e.g. `/invoices?tab=overdue`. */
     route: z.string().startsWith("/").max(2048),
     /** The fixture or frame state the steps ran over (`default`, `no-invoices`), or null for the app's live data. */
-    state: z
-      .string()
-      .regex(/^[a-z0-9][a-z0-9_-]{0,63}$/)
-      .nullable(),
-    steps: z.array(RecipeStepSchema).max(MAX_RECIPE_STEPS),
+    state: FrameStateIdSchema.nullable(),
+    /** At most `MAX_PIN_STEPS` (the frame-state contract's cap on a pinned state's replay). */
+    steps: z.array(RecipeStepSchema).max(MAX_PIN_STEPS),
   })
   .refine((r) => jsonBytes(r) <= MAX_RECIPE_BYTES, { message: `a recipe is at most ${MAX_RECIPE_BYTES} bytes of JSON` });
 export type StateRecipe = z.infer<typeof StateRecipeSchema>;
@@ -115,7 +109,7 @@ export const RestoreStateMessageSchema = z.object({
 export type RestoreStateMessage = z.infer<typeof RestoreStateMessageSchema>;
 
 /**
- * Why a restore failed: `unreachable` (a step's element is not on the page, `step` says which), `timeout` (the app
+ * Why a restore failed: `unreachable` (a step's element is not on the page; `step`, required, says which), `timeout` (the app
  * never drew the first target), `invalid` (the recipe did not parse).
  */
 export const RESTORE_FAILURES = ["unreachable", "timeout", "invalid"] as const;
@@ -135,11 +129,13 @@ export const StateRestoredMessageSchema = z
       .number()
       .int()
       .min(0)
-      .max(MAX_RECIPE_STEPS - 1)
+      .max(MAX_PIN_STEPS - 1)
       .optional(),
   })
   .refine((m) => m.ok === (m.reason === undefined), { message: "a failed restore says why, and only a failed one" })
-  .refine((m) => m.step === undefined || m.reason === "unreachable", { message: "only an unreachable step has an index" });
+  .refine((m) => (m.step !== undefined) === (m.reason === "unreachable"), {
+    message: "an unreachable restore says which step, and only an unreachable one has a step index",
+  });
 export type StateRestoredMessage = z.infer<typeof StateRestoredMessageSchema>;
 
 /** This family's messages by direction: `./index.ts` builds `OverlayToUiMessage` / `UiToOverlayMessage` from these. */
