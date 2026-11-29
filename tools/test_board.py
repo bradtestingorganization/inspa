@@ -621,12 +621,54 @@ class OverlapRule(unittest.TestCase):
                          ("branch-cleanup.yml", "scripts/branch-cleanup"), ("cef-watch.yml", "scripts/desktop"),
                          ("desktop.yml", "scripts/desktop")):
             self.assertEqual(board.unit_of(f".github/workflows/{wf}", GRAPH), unit, wf)
-        for wf in ("ci.yml", "merge-check.yml", "main-e2e.yml", "release.yml"):  # check runs or reads it, or unknown
-            self.assertEqual(board.unit_of(f".github/workflows/{wf}", GRAPH), "root", wf)
+        self.assertEqual(board.unit_of(".github/workflows/ci.yml", GRAPH), "root")  # check runs its steps
+        self.assertEqual(board.unit_of(".github/dependabot.yml", GRAPH), "root")  # not a workflow: unknown
         # #621 (13:23 and 13:44 UTC): a compat workflow and its scripts vs a main with no root change.
         pr_621 = [".github/workflows/compat-real-world.yml", "scripts/compat-real-world.test.mjs",
                   "scripts/compat/lib/real-world-run.mjs"]
         self.assertEqual(self.hits(pr_621, ["packages/ui/src/a.ts", "e2e/canvas.spec.ts"]), set())
+
+    def test_a_workflow_with_no_script_overlaps_only_what_names_it(self):
+        """#655 (20:15 to 21:15 UTC): 9 of 10 budget merges named `root`, from main commits whose only root file was
+        merge-check.yml, main-e2e.yml or warm-main.yml (#774, #777, #782, #784, #796, #797, #801, #803, #804)."""
+        wf = ".github/workflows/"
+        for name in ("merge-check.yml", "main-e2e.yml", "warm-main.yml", "release.yml", "gate11.yml"):
+            self.assertEqual(board.unit_of(wf + name, GRAPH), wf + name, name)
+        readers = board.workflow_readers()
+        self.assertIn("tools", readers[wf + "merge-check.yml"])  # the ci.yml/merge-check.yml step parity test
+        self.assertNotIn("root", readers[wf + "merge-check.yml"])  # e2e/affected.mjs names it only in comments
+        self.assertTrue({"tools", "e2e"} <= readers[wf + "main-e2e.yml"])  # flake_ledger, affected.test.mjs
+        self.assertIn("apps/desktop", readers[wf + "release.yml"])  # apps/desktop/test/release.test.ts
+        self.assertIn("scripts/gate11", readers[wf + "gate11.yml"])  # scripts/gate11/workflow.test.mjs
+        ui = ["packages/ui/src/a.ts", "e2e/canvas.spec.ts"]
+        for main in ([wf + "merge-check.yml"], [wf + "main-e2e.yml"], [wf + "warm-main.yml"], [wf + "gate11.yml"]):
+            self.assertEqual(self.hits(ui, main), set(), main)
+            self.assertEqual(self.hits(main, ui), set(), main)
+        self.assertEqual(self.hits(["tools/board.py"], [wf + "merge-check.yml"]), {"tools"})
+        self.assertEqual(self.hits([wf + "main-e2e.yml"], ["e2e/helpers.ts"]), {"e2e"})
+        self.assertEqual(self.hits(["apps/desktop/src/a.ts"], [wf + "release.yml"]), {"apps/desktop"})
+        self.assertEqual(self.hits([wf + "warm-main.yml"], [wf + "warm-main.yml"]), {wf + "warm-main.yml"})
+        # d2241ed (#782): main-e2e.yml with tools/ files still meets a tools PR, and still misses a packages/ui one.
+        d2241ed = [wf + "main-e2e.yml", "tools/flake_ledger.py", "tools/board.py"]
+        self.assertEqual(self.hits(["packages/ui/src/a.ts"], d2241ed), set())
+        self.assertEqual(self.hits(["tools/test_board.py"], d2241ed), {"tools"})
+        self.assertEqual(self.hits(["packages/ui/src/a.ts"], [wf + "ci.yml"]), {"root"})
+
+    def test_workflow_readers_skip_comments_and_a_root_reader_makes_it_root(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            (root / ".github" / "workflows").mkdir(parents=True)
+            for n in ("only-comment.yml", "read.yml", "nobody.yml", "planned.yml"):
+                (root / ".github" / "workflows" / n).write_text("on: push\n")
+            (root / "e2e").mkdir()
+            (root / "e2e" / "affected.mjs").write_text("// see only-comment.yml\n/* read.yml too */\nconst w = 'planned.yml';\n")
+            (root / "e2e" / "h.test.mjs").write_text('const p = ".github/workflows/read.yml"; // https://x\n')
+            (root / "tools").mkdir()
+            (root / "tools" / "t.py").write_text('# only-comment.yml\nopen("read.yml")\n')
+            got = board.workflow_readers(root)
+        # A root file (the e2e planner) naming one makes it root in unit_of.
+        self.assertEqual(got, {".github/workflows/read.yml": {"e2e", "tools"}, ".github/workflows/planned.yml": {"root"}})
+        self.assertEqual(board._uncomment('x = "a//b.yml" // c.yml', False), 'x = "a//b.yml" ')
 
     def test_a_workspace_the_graph_does_not_know_is_its_own_unit(self):
         self.assertEqual(self.hits(["packages/daemon/src/a.ts"], ["packages/daemon/package.json"]), {"packages/daemon"})
