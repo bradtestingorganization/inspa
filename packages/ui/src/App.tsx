@@ -887,8 +887,11 @@ function Editor({
         if (ins && (msg.usage === ins.src || msg.src === ins.src) && msg.component === ins.name && (ins.text === undefined || msg.text === ins.text)) {
           if (ins.timer) clearTimeout(ins.timer);
           insertSelectRef.current = null;
-          setRightTab("inspector");
-          setRightCollapsed(false);
+          // A tab the person picked while it loaded stays (#618: Changes after a swap was sent back to Design).
+          if (viewApi.getState().rightTab === ins.tab) {
+            setRightTab("inspector");
+            setRightCollapsed(false);
+          }
         }
       }
       notesUi.noteSelected(msg);
@@ -2427,7 +2430,7 @@ function Editor({
   const { styleClip, setPaste, clipNote, selectedKeys, pasteNow, siteLabel, copyStyleNow, pasteStyleNow, isPasteChecked, togglePaste, pasteSuggestion } =
     clipboard;
 
-  const insert = useInsert({ api, pending, historyBusy, send, broadcast, routeField, runEdit, landing });
+  const insert = useInsert({ api, pending, historyBusy, send, broadcast, routeField, runEdit, rightTab: () => viewApi.getState().rightTab, landing });
   const { inserting, beginInsert, cancelInsert, selectInserted, insertSelectRef } = insert;
   // Component proposals (Ink's Scratch rule): the "proposed <Name>" outlines on the screen, and Make component's proposals.
   const proposalMarkers = useProposalMarkers({ api, broadcast, sendTo, componentView: !!componentView });
