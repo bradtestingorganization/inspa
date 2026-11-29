@@ -22,6 +22,10 @@
  * exported page gets the boot script without the `<base>` pin, and each frame opens its route's folder
  * (`/about` → `app/about/`), so Next's router sees the route it exported.
  *
+ * A React Router 7 framework app (react-router-export.ts `isReactRouterApp`) is a `react-router` snapshot: built with
+ * `ssr: false` and every static route prerendered under the same pinned path, then served like a `next` one (each
+ * frame opens its route's folder, no `<base>` pin).
+ *
  * Data: snapshots use synthetic fixtures only (FR-17 "No secrets"). A fixture counts as synthetic only when its
  * `from` says so (`synthetic` or `synthetic:<what>`); what the recorder (P0-1) captured from a real API has its
  * origin or `har:<file>` there and is refused. The app's own seeded data (Ledgerly's `src/data/invoices.ts`,
@@ -42,6 +46,7 @@ import type { Fixture } from "../fixtures.js";
 import { buildViteApp, builtEnvOptions, copyStaticSite, isStaticSite, isViteApp, readBuildDir, SnapshotBuildError } from "./build.js";
 import { type PagesFile, pushSnapshot, SNAPSHOT_RECORD, type PushSnapshotResult } from "./git-publish.js";
 import { buildNextApp, isNextApp, nextBasePath } from "./next-export.js";
+import { buildReactRouterApp, isReactRouterApp } from "./react-router-export.js";
 import { describeScanFinding, readBuiltEnv, type ScanFinding, scanSnapshot, withExtraBuiltEnv } from "./scan.js";
 import { type GitHubRepoRef, PAGES_BRANCH, type PagesSupport, pagesSiteUrl, snapshotUrl } from "./support.js";
 
@@ -67,12 +72,16 @@ export interface SnapshotRecord {
   /**
    * `spa` (default): one app, every frame opens `app/index.html` on its route. `pages`: an HTML/CSS project, each
    * frame opens its own page file (`/pricing.html` → `app/pricing.html`). `next`: a Next static export, each frame
-   * opens its route's exported folder (`/about` → `app/about/`).
+   * opens its route's exported folder (`/about` → `app/about/`). `react-router`: a React Router 7 app prerendered
+   * the same way (`/about` → `app/about/`).
    */
   kind?: SnapshotKind;
 }
 
-export type SnapshotKind = "spa" | "pages" | "next";
+export type SnapshotKind = "spa" | "pages" | "next" | "react-router";
+
+/** The kinds built for one fixed address (`<site path>/s/<id>/app/`), whose frames open their route's folder. */
+const PINNED_KINDS: ReadonlySet<SnapshotKind> = new Set(["next", "react-router"]);
 
 export class SnapshotRefusedError extends Error {}
 
@@ -154,8 +163,9 @@ export function frameSrc(frame: SnapshotFrame, kind: SnapshotKind = "spa"): stri
   const q = new URLSearchParams(frame.search?.replace(/^\?/, "") ?? "");
   if (frame.page) {
     const s = q.toString();
-    // A Next export is opened at its route's folder (`about/index.html` → `about/`), the URL its router expects.
-    const page = kind === "next" ? frame.page.replace(/(^|\/)index\.html$/, "$1") : frame.page;
+    // A Next export or a prerendered React Router build is opened at its route's folder (`about/index.html` →
+    // `about/`), the URL its router expects.
+    const page = PINNED_KINDS.has(kind) ? frame.page.replace(/(^|\/)index\.html$/, "$1") : frame.page;
     return `app/${page.split("/").map(encodeURIComponent).join("/")}${s ? `?${s}` : ""}`;
   }
   q.set(ROUTE_PARAM, frame.route);
@@ -245,9 +255,9 @@ export function assembleSnapshot(opts: AssembleOptions): PagesFile[] {
   }
   const index = opts.app.find((f) => f.path === "index.html");
   if (!index) throw new SnapshotBuildError("The build has no index.html.");
-  if (opts.record.kind === "pages" || opts.record.kind === "next") {
+  if (opts.record.kind === "pages" || (opts.record.kind && PINNED_KINDS.has(opts.record.kind))) {
     // Every page gets the boot script (any of them can be opened, and links move between them); partials don't.
-    // A Next export's own URLs are absolute under its basePath, so it gets no `<base>` pin.
+    // A Next export's (or React Router build's) own URLs are absolute under its base path, so it gets no `<base>` pin.
     const pinBase = opts.record.kind === "pages";
     const pages = opts.app.filter(isPage);
     const names = new Set(pages.map((f) => f.path));
@@ -284,7 +294,10 @@ export interface PublishSnapshotOptions {
   repo?: GitHubRepoRef;
   /** Default: the app's Vite build or Next static export, or a copy of an HTML/CSS project's files. */
   build?: (outDir: string) => Promise<void>;
-  /** Default: `next` for a Next app (next-export.ts `isNextApp`), `pages` for an HTML/CSS project (build.ts `isStaticSite`), else `spa`. */
+  /**
+   * Default: `react-router` for a React Router 7 framework app (react-router-export.ts `isReactRouterApp`), `next` for
+   * a Next app (next-export.ts `isNextApp`), `pages` for an HTML/CSS project (build.ts `isStaticSite`), else `spa`.
+   */
   kind?: SnapshotKind;
   /** Default: the project's env files and the process env (scan.ts `readBuiltEnv`). */
   env?: ReadonlyMap<string, string | readonly string[]>;
@@ -324,12 +337,14 @@ export async function publishSnapshot(opts: PublishSnapshotOptions): Promise<Pub
     return { ok: false, reason: "unsupported", support: opts.support, message: opts.support.message };
   // A Next app is exported (checked first: one with a root index.html would otherwise pass for an HTML/CSS project);
   // an HTML/CSS project is its own site, copied as it is, one page per frame.
-  const kind: SnapshotKind = opts.kind ?? (isNextApp(opts.root) ? "next" : isStaticSite(opts.root) ? "pages" : "spa");
+  // A React Router app is checked first too: it has a vite.config, and a plain Vite build of it has no index.html.
+  const kind: SnapshotKind =
+    opts.kind ?? (isReactRouterApp(opts.root) ? "react-router" : isNextApp(opts.root) ? "next" : isStaticSite(opts.root) ? "pages" : "spa");
   const id = opts.id ?? newSnapshotId();
   const siteUrl = opts.support?.siteUrl ?? (opts.repo ? pagesSiteUrl(opts.repo) : null);
-  if (kind === "next" && !opts.build && !siteUrl)
+  if (PINNED_KINDS.has(kind) && !opts.build && !siteUrl)
     throw new SnapshotRefusedError(
-      "A Next app's snapshot needs its GitHub Pages address, and this project's isn't known. Share a Live or Private link instead.",
+      `A ${kind === "next" ? "Next" : "React Router"} app's snapshot needs its GitHub Pages address, and this project's isn't known. Share a Live or Private link instead.`,
     );
   // What a Next config's `env` resolved to: inlined into the bundle whatever its names, so the scan looks for it.
   let nextEnv: Record<string, string> = {};
@@ -341,9 +356,10 @@ export async function publishSnapshot(opts: PublishSnapshotOptions): Promise<Pub
         nextEnv = (await buildNextApp({ root: opts.root, outDir, basePath: nextBasePath(siteUrl!, id) })).env;
         return;
       }
+      if (kind === "react-router") return buildReactRouterApp({ root: opts.root, outDir, basePath: nextBasePath(siteUrl!, id) });
       if (!isViteApp(opts.root))
         throw new SnapshotBuildError(
-          "Snapshots build Vite and Next apps and HTML/CSS projects for now; this app is none of them. Share a Live or Private link instead.",
+          "Snapshots build Vite, Next and React Router apps and HTML/CSS projects for now; this app is none of them. Share a Live or Private link instead.",
         );
       return buildViteApp({ root: opts.root, outDir });
     });
