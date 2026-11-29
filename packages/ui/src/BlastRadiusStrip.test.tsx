@@ -124,6 +124,24 @@ describe("PlanBlastRadius (#233 part 2: the agent's plan)", () => {
     expect(screen.queryByTestId("plan-blast-radius")).toBeNull();
   });
 
+  it("on a big canvas: two rows of thumbnails, the rest named on one line (Run plan stays in reach)", () => {
+    const store = seeded();
+    const s = store.getState();
+    s.setScreens([...s.screens, { id: "s5", title: "Reports", shot: null }, { id: "s6", title: "Team", shot: null }]);
+    s.setSrcs("s5", [`${HEADER}:12:5`]);
+    s.setSrcs("s6", [`${HEADER}:12:5`]);
+    inScope(store, <PlanBlastRadius files={[HEADER]} />);
+    const strip = screen.getByTestId("plan-blast-radius");
+    expect(within(strip).getByRole("heading").textContent).toBe("Changes 6 screens");
+    expect(within(strip).getAllByTestId("blast-screen")).toHaveLength(4);
+    expect(within(strip).getByTestId("blast-more").textContent).toBe("And 2 more: Reports, Team");
+    // The Design panel's strip (a scrolling panel) shows them all.
+    cleanup();
+    inScope(store, <BlastRadius target={header("component")} />);
+    expect(screen.getAllByTestId("blast-screen")).toHaveLength(6);
+    expect(screen.queryByTestId("blast-more")).toBeNull();
+  });
+
   it("follows the screens' pages while the plan is open", () => {
     const store = seeded();
     inScope(store, <PlanBlastRadius files={[PILL]} />);

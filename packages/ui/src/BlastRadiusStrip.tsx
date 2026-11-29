@@ -28,9 +28,11 @@ interface StripProps {
   /** A thumbnail click focuses its screen (else they are view only). */
   focusable: boolean;
   testId: string;
+  /** At most this many thumbnails; the rest are named on one line under them. Omitted: all. */
+  max?: number;
 }
 
-function BlastStrip({ targets, note, focusable, testId }: StripProps) {
+function BlastStrip({ targets, note, focusable, testId, max }: StripProps) {
   const srcs = useScreenSrcs((s) => s.srcs);
   const screens = useScreenSrcs((s) => s.screens);
   const current = useScreenSrcs((s) => s.current);
@@ -38,12 +40,14 @@ function BlastStrip({ targets, note, focusable, testId }: StripProps) {
   const hit = useMemo(() => affectedScreens(screens, srcs, JSON.parse(targets) as BlastTarget[], current), [screens, srcs, targets, current]);
   if (hit.length === 0) return null;
   const label = blastLabel(hit.length);
+  const shown = max === undefined ? hit : hit.slice(0, max);
+  const rest = hit.slice(shown.length);
   return (
     <section className="ip-quick ip-quick-section" aria-label={label} data-testid={testId} data-count={hit.length}>
       <h3>{label}</h3>
       <p className="ip-quick-meta">{note}</p>
       <div className="ip-shots" data-of="screen">
-        {hit.map((s) => (
+        {shown.map((s) => (
           <figure key={s.id} className="ip-shot" data-testid="blast-screen" data-screen={s.id} data-current={s.id === current ? "" : undefined}>
             {focusable ? (
               <button
@@ -70,6 +74,11 @@ function BlastStrip({ targets, note, focusable, testId }: StripProps) {
           </figure>
         ))}
       </div>
+      {rest.length > 0 && (
+        <p className="ip-quick-meta" data-testid="blast-more">
+          And {rest.length} more: {rest.map((s) => s.title).join(", ")}
+        </p>
+      )}
     </section>
   );
 }
@@ -88,7 +97,18 @@ export function BlastRadius({ target }: { target: EditSelection | MultiEditSelec
   );
 }
 
+/** Thumbnails in the plan's strip: two rows, so the sheet keeps Run plan in reach on a laptop; the rest are named. */
+export const PLAN_BLAST_THUMBS = 4;
+
 /** The plan's strip (Plan first): the screens that render any file the agent's plan touches, before it runs. */
 export function PlanBlastRadius({ files }: { files: readonly string[] }) {
-  return <BlastStrip targets={JSON.stringify(planTargets(files))} note="Running this plan changes every screen below." focusable={false} testId="plan-blast-radius" />;
+  return (
+    <BlastStrip
+      targets={JSON.stringify(planTargets(files))}
+      note="Running this plan changes every screen below."
+      focusable={false}
+      testId="plan-blast-radius"
+      max={PLAN_BLAST_THUMBS}
+    />
+  );
 }

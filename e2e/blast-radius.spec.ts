@@ -118,7 +118,8 @@ test("a shared component's edit shows the screens it changes; a single-screen on
 // touches the selection's file: PageHeader.tsx (every screen) shows the four; StatusPill.tsx (Invoices only) none.
 test("an agent's plan that touches a shared component shows the screens it changes before it runs", async ({ page }) => {
   test.setTimeout(240_000);
-  await page.setViewportSize({ width: 1920, height: 1080 });
+  // A laptop window: the strip makes the plan taller, and Run plan must still be in reach.
+  await page.setViewportSize({ width: 1280, height: 800 });
   const app = page.frameLocator(APP_FRAME);
   const sheet = page.getByTestId("edit-plan");
   const strip = sheet.getByTestId("plan-blast-radius");
@@ -158,6 +159,7 @@ test("an agent's plan that touches a shared component shows the screens it chang
     await expect(strip.getByTestId("blast-screen").locator("figcaption")).toHaveText(["/invoices", "/dashboard", "/customers", "/settings"]);
     await expect(strip.getByRole("button")).toHaveCount(0);
     await expect(strip).not.toContainText(".tsx");
+    await expect(sheet.getByTestId("edit-plan-run")).toBeInViewport();
     expect(git(tmp, "status", "--porcelain")).toBe("");
     await test.info().attach("blast-radius-plan.png", { body: await page.screenshot(), contentType: "image/png" });
     if (process.env.INSPA_E2E_SHOT_DIR) {
