@@ -81,6 +81,14 @@ describe("SY-2 targets, focus and reduced motion", () => {
     expect(px(decl(ruleOf(insp)(".v-f"), "height"))).toBe(28);
     expect(decl(ruleOf(read("menu.css"))(".v-li"), "height")).toBe("var(--row)");
     expect(read("tokens.css")).toMatch(/--row:\s*28px;/);
+    // Under 24 px drawn, a 24 px hit area: the scope chip (22 + 2 + 2), a header's action (20 + 2 + 2), the switch
+    // (16 + 4 + 4), the lock (16 + 4 + 4)
+    const ins = ruleOf(insp);
+    expect(decl(ins(":is(button.v-scope, .v-sh button.n)::before"), "inset")).toBe("-2px 0");
+    expect(decl(ins("button.v-scope, .v-sh button.n"), "position")).toBe("relative");
+    expect(decl(ins(".v-tg::before"), "inset")).toBe("-4px");
+    expect(decl(ins(".v-tg"), "height")).toBe("16px");
+    expect(decl(ruleOf(rail)(".v-lock::before"), "inset")).toBe("-4px");
   });
 
   it("the five landmarks, in F6 order, carry the markup E14 lists in the chrome fixture the editor copies", () => {
@@ -125,5 +133,13 @@ describe("SY-2 targets, focus and reduced motion", () => {
       }
     }
     expect(seen).toBeGreaterThan(0);
+    // An animation outside any media block runs under reduced motion too: none of those may move.
+    for (const file of files) {
+      for (const [sel, body] of rules(read(file))) {
+        for (const m of body.matchAll(/animation(?:-name)?:\s*([^;]+);/g)) {
+          for (const name of m[1]!.split(/[\s,]+/)) expect(moving.has(name), `${file} ${sel}: ${name} moves outside no-preference`).toBe(false);
+        }
+      }
+    }
   });
 });

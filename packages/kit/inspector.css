@@ -421,6 +421,12 @@ button.v-sh:hover { background: var(--fill); }
 /* IN-5 Props: a boolean as a toggle on the right of a 28 px field row: the kit Switch's 28 x 16 track and 12 px thumb,
    drawn from the tokens. Its track at rest is --line-strong, not the Switch's --fill-on: it sits on the field's fill. */
 .v-f--toggle > :is(.v-tg, [role="switch"]) { margin-left: auto; }
+/* E14 SY-2, never under 24 px: the scope chip (22), a header's action (20) and the switch (16) keep their drawn size and
+   take a 24 px hit area around it. */
+button.v-scope,
+.v-sh button.n { position: relative; }
+:is(button.v-scope, .v-sh button.n)::before { content: ""; position: absolute; inset: -2px 0; }
+.v-tg::before { content: ""; position: absolute; inset: -4px; }
 .v-tg {
   box-sizing: border-box;
   position: relative;
