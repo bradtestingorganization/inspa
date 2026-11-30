@@ -47,7 +47,8 @@ import { designerNotesSection, type DesignerNote } from "./notes.js";
 import type { DesignerScope } from "../context.js";
 import { designerScope, designerScopeSection } from "../designer-scope.js";
 import { changedFiles, checkpointTree, stepAuthor, withoutSteps, type Checkpoint, type CheckpointInput, type CheckpointKind, type Session } from "./session.js";
-import type { Decision } from "@inspa/protocol";
+import type { Decision, OnSystemScore } from "@inspa/protocol";
+import { sumOnSystem } from "../edit/check-pass.js";
 import { listDecisions } from "../decisions.js";
 import { decisionsSection, handoffDecisions } from "./handoff-decisions.js";
 
@@ -135,6 +136,8 @@ export interface SessionStep {
   vote?: CheckpointInput["vote"];
   /** Visual only (#239): the step changed logic; the PR body says "**Behaviour change**" under it. */
   behaviourChange?: CheckpointInput["behaviourChange"];
+  /** The check pass (#444, RN-11/RN-12): the step's on-system score and whether it landed marked (needs a look). */
+  check?: { score: OnSystemScore; marked: boolean };
 }
 
 /** The "Behaviour change" line under a flagged step (#239), or undefined for a visual step. */
@@ -334,6 +337,34 @@ export interface SessionPrBodyInput extends PrBodyParts {
   decisions?: Decision[];
 }
 
+const percent = (share: number) => `${Math.round(share * 100)}%`;
+
+/** A step's check in the PR body: "on-system 100%", "needs a look · on-system 50%". */
+export function stepCheckLine(step: Pick<SessionStep, "check">): string | undefined {
+  if (!step.check) return undefined;
+  const { score, marked } = step.check;
+  const parts = [...(marked ? ["needs a look"] : []), ...(score.share !== undefined ? [`on-system ${percent(score.share)}`] : [])];
+  return parts.length ? parts.join(" · ") : "checked";
+}
+
+/**
+ * RN-12, summed per hand-off: the steps' on-system counts added up (never their shares averaged), as one line under the
+ * header, with how many checked steps landed marked. Nothing when no step was checked.
+ */
+export function onSystemLines(steps: readonly Pick<SessionStep, "check">[]): string[] {
+  const checked = steps.filter((s) => s.check);
+  if (!checked.length) return [];
+  const sum = sumOnSystem(checked.map((s) => s.check!.score));
+  const on = sum.tokens + sum.components;
+  const marked = checked.filter((s) => s.check!.marked).length;
+  const score =
+    sum.share === undefined
+      ? "no changed values to score"
+      : `${percent(sum.share)} (${on} of ${plural(on + sum.raw, "changed value")} use the design system's tokens or components)`;
+  const look = marked ? ` · ${plural(marked, "step")} landed marked: needs a look` : "";
+  return [`**On-system:** ${score} · ${plural(checked.length, "checked step")}${look}`, ""];
+}
+
 /** File-name stem of screenshot pair `i` (0-based): `shot-1-before`, `shot-1-before-element`, … */
 const shotName = (i: number, side: "before" | "after", element: boolean) => `shot-${i + 1}-${side}${element ? "-element" : ""}`;
 
@@ -367,6 +398,7 @@ export function sessionPrBody(input: SessionPrBodyInput): string {
           "",
         ]
       : []),
+    ...onSystemLines(input.steps),
     "## Steps",
     "",
   ]);
@@ -377,6 +409,8 @@ export function sessionPrBody(input: SessionPrBodyInput): string {
       if (behaviour) lines.push(`   - ${behaviour}`);
       if (s.kind === "tokens") lines.push("   - **Design-system change:** edits the shared tokens, so it affects every screen that uses them.");
       if (s.element) lines.push(`   - Element: \`${s.element}\``);
+      const check = stepCheckLine(s);
+      if (check) lines.push(`   - Check: ${check}`);
       const credit = stepCreditLine(s);
       if (credit) lines.push(`   - By: ${credit}`);
       if (s.vote) lines.push(`   - Vote: picked with ${s.vote.votes} of ${plural(s.vote.of, "vote")}`);
@@ -537,6 +571,7 @@ export async function handoffSession(session: Session, opts: SessionHandoffOptio
       ...(cp.vote ? { vote: cp.vote } : {}),
       ...(cp.direct ? { direct: true as const } : {}),
       ...(cp.behaviourChange ? { behaviourChange: { reasons: [...cp.behaviourChange.reasons] } } : {}),
+      ...(cp.check ? { check: { score: cp.check.result.score, marked: cp.check.marked } } : {}),
       files: mapProtoFiles(await changedFiles(copy, i - 1, i)),
     });
   }

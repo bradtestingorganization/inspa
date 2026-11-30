@@ -1167,6 +1167,8 @@ async function execute(
             ...(agentResult.usage ? { usage: agentResult.usage } : {}),
             // Visual only (#239): a held step keeps its Behaviour change flag when it is approved.
             ...(behaviourChange ? { behaviourChange } : {}),
+            // The check pass (#444): the approved step keeps what its look found and its on-system score.
+            ...(check ? { check } : {}),
             timing,
           },
         };

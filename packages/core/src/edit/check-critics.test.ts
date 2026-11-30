@@ -12,6 +12,8 @@ import type { EditResult, EditTask, RunOptions } from "../agent/types.js";
 import { checkFindingOf, criticMessage, criticsCheck, withoutTwins } from "./check-critics.js";
 import { checkStep, retryNote } from "./check-pass.js";
 import type { EditEvent } from "./events.js";
+import { writeAgentControls } from "../controls.js";
+import { landHeldRun } from "./held-runs.js";
 import { runEdit, type RunEditOptions } from "./run.js";
 
 const FIXTURE = fileURLToPath(new URL("../../test/fixtures/basic", import.meta.url));
@@ -159,6 +161,16 @@ describe("runEdit with critics in the check pass", () => {
     expect(agent.tasks).toHaveLength(2);
     expect(StepCheckSchema.parse(done.check)).toMatchObject({ retried: true, marked: true, result: { passed: false } });
     expect(done.summary).toContain("1 critic finding");
+  });
+
+  it("keeps the check on a step held by ask first, so the approved step carries it", async () => {
+    writeAgentControls(dir, { approval: { maxFiles: 0 } });
+    const agent = new LogoAgent();
+    const { done } = await edit(agent, { askFirst: { step: { kind: "prompt", prompt: "add the logo" } } });
+    expect(done.needsApproval?.id).toBeTruthy();
+    const { info } = await landHeldRun(dir, done.needsApproval!.id);
+    expect(StepCheckSchema.parse(info.step?.["check"])).toEqual(done.check);
+    expect(info.step?.["check"]).toMatchObject({ retried: true, marked: false });
   });
 
   it("runs no critics when the caller passes none", async () => {
