@@ -173,6 +173,13 @@ export const SESSION_EMPTY: SessionData = {
 
 export type SessionStore = StoreApi<SessionState>;
 
+/**
+ * The session store's reading half: what components get (`useSessionApi`). The mirror is read-only to them: only the
+ * host writes it (`mirror`); a component that wants something changed sends a command (`EditorCommands`), and the
+ * host mirrors the daemon's answer (#16).
+ */
+export type SessionReader = Pick<StoreApi<SessionData>, "getState" | "getInitialState" | "subscribe">;
+
 export function createSessionStore(init: Partial<SessionData> = {}): SessionStore {
   return createStore<SessionState>((set) => ({
     ...SESSION_EMPTY,

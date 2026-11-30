@@ -11,7 +11,7 @@ import { useEffect, useMemo } from "react";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { Frame } from "../doc.js";
-import type { SessionStore, Step } from "../session.js";
+import type { SessionReader, Step } from "../session.js";
 import { useCommands, useDoc, useSession, useSessionApi } from "../stores.js";
 import type { BeforeShot } from "./host.js";
 
@@ -49,8 +49,8 @@ interface BeforeState {
 }
 type BeforeStore = StoreApi<BeforeState>;
 
-const stores = new WeakMap<SessionStore, BeforeStore>();
-function beforeStore(session: SessionStore): BeforeStore {
+const stores = new WeakMap<SessionReader, BeforeStore>();
+function beforeStore(session: SessionReader): BeforeStore {
   let s = stores.get(session);
   if (!s) {
     s = createStore<BeforeState>((set) => ({

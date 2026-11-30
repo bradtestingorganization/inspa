@@ -9,7 +9,7 @@ import type { Decision } from "@inspa/protocol";
 import type { DocState, DocStore } from "./doc.js";
 import type { CanvasNote, Flow } from "./flow/flows.js";
 import type { ToolsHost } from "./present/host.js";
-import type { SessionState, SessionStore } from "./session.js";
+import type { SessionData, SessionReader, SessionStore } from "./session.js";
 import type { ViewState, ViewStore } from "./view.js";
 
 /**
@@ -68,6 +68,8 @@ export interface EditorCommands {
   pointer?: (at: { x: number; y: number } | null) => void;
   /** Presence (SH-14): follow someone (PP-4). */
   follow?: (id: string) => void;
+  /** Presence (PP-4): stop following (Esc, a wheel or press on the canvas, a click that flies to someone). */
+  unfollow?: () => void;
   /** Share (SH-16). */
   invite?: (email: string) => void;
   sessionRules?: () => void;
@@ -363,8 +365,8 @@ function useEditorContext(): EditorContextValue {
   return ctx;
 }
 
-/** A slice of the session mirror. */
-export function useSession<U>(selector: (s: SessionState) => U): U {
+/** A slice of the session mirror (read-only: a change goes out as a command). */
+export function useSession<U>(selector: (s: SessionData) => U): U {
   return useStore(useEditorContext().session, selector);
 }
 
@@ -378,8 +380,8 @@ export function useView<U>(selector: (s: ViewState) => U): U {
   return useStore(useEditorContext().view, selector);
 }
 
-/** The session store itself, to read it from handlers without subscribing. */
-export function useSessionApi(): SessionStore {
+/** The session store's reading half, to read it from handlers without subscribing. It has no writer (#16). */
+export function useSessionApi(): SessionReader {
   return useEditorContext().session;
 }
 
