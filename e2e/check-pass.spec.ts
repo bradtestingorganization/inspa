@@ -5,6 +5,8 @@
 //     on the token the finding suggests (var(--color-danger)). The reply carries the check: retried, not marked,
 //     on-system 100%; the first look scored 0%.
 //  2. A prompt the fake agent won't fix (`fake:stubborn`) is retried once and lands marked: "needs a look".
+//     The step is rendered at every size the canvas shows its route in (RN-11 › Render): the run's own frame (1280×800)
+//     and a phone frame the canvas asked a snapshot of (390×844, dark), one screenshot each under .inspa/check/.
 //  3. Send to dev's summary sums the on-system score over the hand-off's steps (RN-12) and names the marked step.
 // The unit-level cases (on-system step not sent back, off by default, the streamed done line, run.check events) are in
 // packages/cli/src/edit-check-pass.test.ts and packages/core/src/edit/run-check.test.ts.
@@ -47,7 +49,13 @@ interface Reply {
     retried: boolean;
     marked: boolean;
     first?: { attempt: number; passed: boolean; score: { share: number } };
-    result: { attempt: number; passed: boolean; score: { share: number }; findings: Array<{ kind: string; value?: string }> };
+    result: {
+      attempt: number;
+      passed: boolean;
+      score: { share: number };
+      findings: Array<{ kind: string; value?: string }>;
+      shots?: Array<{ frame: string; size?: string; path: string }>;
+    };
   };
 }
 
@@ -59,10 +67,15 @@ test("a raw hex is checked, sent back once, and lands on-system; a step that sti
   const url = (path: string) => new URL(path, started.url).toString();
   const read = () => readFileSync(join(app, REL), "utf8");
   const edit = async (prompt: string): Promise<Reply> => {
-    const res = await request.post(url("/api/edit"), { headers, data: { prompt, selection: SELECTION }, timeout: 120_000 });
+    const res = await request.post(url("/api/edit"), { headers, data: { prompt, selection: SELECTION, view: { width: 1280, height: 800 } }, timeout: 120_000 });
     expect(res.status(), await res.text()).toBe(200);
     return (await res.json()) as Reply;
   };
+
+  // The canvas shows this route in a second frame, a phone in dark mode: the frame's snapshot query tells the daemon so.
+  // Its first snapshot also starts the screenshot browser the check pass renders with (it never starts one itself).
+  const phone = url("/api/frames/phone/snapshot?route=/&w=390&h=844&scheme=dark");
+  await expect.poll(async () => (await request.get(phone)).status(), { timeout: 60_000 }).toBe(200);
 
   const fixed = await edit(`make the title red\n- color: ${RED}`);
   expect(fixed.files).toEqual([REL]);
@@ -73,6 +86,15 @@ test("a raw hex is checked, sent back once, and lands on-system; a step that sti
     result: { attempt: 2, passed: true, score: { share: 1 } },
   });
   expect(fixed.message).toContain("Check: Checked · on-system 100%.");
+  // RN-11 › Render: both sizes, the run's own frame first, each a screenshot on disk.
+  const shots = fixed.check!.result.shots ?? [];
+  expect(shots.map((s) => s.size)).toEqual(["1280×800", "390×844 · dark"]);
+  for (const s of shots) {
+    expect(s.path).toMatch(/^\.inspa\/check\/.+\.png$/);
+    expect(existsSync(join(app, s.path)), s.path).toBe(true);
+  }
+  // Each shot is of its own size (a PNG's width is at bytes 16 to 19 of its header).
+  expect(shots.map((s) => readFileSync(join(app, s.path)).readUInt32BE(16))).toEqual([1280, 390]);
   expect(read()).toContain("var(--color-danger)");
   expect(read()).not.toContain(RED);
 
