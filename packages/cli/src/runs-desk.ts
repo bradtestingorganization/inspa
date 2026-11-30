@@ -56,8 +56,10 @@ const MAX_FAILED = 50;
 
 export class RunDesk {
   private readonly runs = new Map<string, Held>();
-  /** RN-10: runs whose step was held back, and what their failure card offers. */
-  private readonly failures = new Map<string, readonly FailureChoice[]>();
+  /** RN-10: runs whose step was held back, what their failure card offers, and what broke. */
+  private readonly failures = new Map<string, { choices: readonly FailureChoice[]; error?: string }>();
+  /** RN-10 `fix`: runs the designer picked fix on, waiting for the edit that starts from their held step (and what broke). */
+  private readonly fixes = new Map<string, { error?: string }>();
   private n = 0;
   constructor(
     private readonly root: string,
@@ -158,30 +160,52 @@ export class RunDesk {
    * A run ended failed with its step held back: its failure card offers `choices`. Returns the runs whose cards it
    * pushed out (more than {@link MAX_FAILED}): no one can pick on them now, so the caller drops their held steps.
    */
-  failed(runId: string, choices: readonly FailureChoice[]): string[] {
+  failed(runId: string, choices: readonly FailureChoice[], error?: string): string[] {
     this.failures.delete(runId);
-    this.failures.set(runId, choices);
+    this.failures.set(runId, { choices, ...(error ? { error } : {}) });
     const gone: string[] = [];
     while (this.failures.size > MAX_FAILED) {
       const oldest = this.failures.keys().next().value!;
       this.failures.delete(oldest);
       gone.push(oldest);
     }
+    // A fix pick waits on the same held step; it is bounded the same way.
+    while (this.fixes.size > MAX_FAILED) {
+      const oldest = this.fixes.keys().next().value!;
+      this.fixes.delete(oldest);
+      gone.push(oldest);
+    }
     return gone;
   }
 
-  /** The run has a failure card still waiting for a pick. */
+  /** The run has a failure card still waiting for a pick, or a fix pick waiting for its edit: its held step is in use. */
   hasFailure(runId: string): boolean {
-    return this.failures.has(runId);
+    return this.failures.has(runId) || this.fixes.has(runId);
   }
 
-  /** One pick on a failure card; the card is answered once. */
+  /**
+   * One pick on a failure card; the card is answered once. `fix` is remembered until the edit that starts from the
+   * held step (`/api/edit { fromHeldStep }`, {@link takeFix}) comes.
+   */
   pickOnFailure(runId: string, choice: FailureChoice): "ok" | "not-failed" | "not-offered" {
-    const choices = this.failures.get(runId);
-    if (!choices) return "not-failed";
-    if (!choices.includes(choice)) return "not-offered";
+    const card = this.failures.get(runId);
+    if (!card) return "not-failed";
+    if (!card.choices.includes(choice)) return "not-offered";
     this.failures.delete(runId);
+    if (choice === "fix") this.fixes.set(runId, card.error ? { error: card.error } : {});
     return "ok";
+  }
+
+  /** The edit that starts from run `runId`'s held step: undefined unless fix was picked on its card. Taken once. */
+  takeFix(runId: string): { error?: string } | undefined {
+    const fix = this.fixes.get(runId);
+    this.fixes.delete(runId);
+    return fix;
+  }
+
+  /** That edit stopped before it could start from the held step (refused, nothing written): the fix pick stands. */
+  keepFix(runId: string, fix: { error?: string }): void {
+    this.fixes.set(runId, fix);
   }
 
   /** The run that holds `src` (same file and line) and is going, not waiting on the designer: a second run on it would clash. */

@@ -168,6 +168,8 @@ export function parseEditRequest(raw: string): {
   marks?: DrawnMark[];
   plan?: ApprovedPlan;
   view?: ShotView;
+  /** RN-10 `fix` (#443): the failed run whose held step this edit starts from. */
+  fromHeldStep?: string;
 } {
   let body: unknown;
   try {
@@ -176,6 +178,9 @@ export function parseEditRequest(raw: string): {
     throw new BadRequest("Body must be JSON: { selection: { src }, prompt }");
   }
   if (!body || typeof body !== "object") throw new BadRequest("Body must be a JSON object");
+  const held = (body as { fromHeldStep?: unknown }).fromHeldStep;
+  if (held !== undefined && (typeof held !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(held) || held.includes("..")))
+    throw new BadRequest("fromHeldStep must be the id of the failed run whose step was held back");
   const { selection: sel, prompt, fresh, replaces, images: rawImages, asset: rawAsset, route: rawRoute, token: rawToken, marks: rawMarks, plan: rawPlan, view: rawView } = body as {
     selection?: unknown;
     prompt?: unknown;
@@ -279,5 +284,6 @@ export function parseEditRequest(raw: string): {
     ...(typeof replaces === "string" && replaces ? { replaces: replaces.slice(0, 64) } : {}),
     ...(route ? { route } : {}),
     ...(view ? { view } : {}),
+    ...(typeof held === "string" ? { fromHeldStep: held } : {}),
   };
 }
