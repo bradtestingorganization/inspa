@@ -4,8 +4,10 @@
 //      InvoiceTable.tsx before inspa starts) shows "This screen crashed" in the frame, with the message and the file and
 //      line, and the header chip in danger; its neighbour stays live.
 //   2. in Simple (a draft file), the crashed card is a plain sentence with no file path, message or stack.
-// Not here yet (#560 is landing in parts): the sign-in card (302 → /login), snapshots when the app stops, the one build
-// banner on a compile error, and the no-white-frame pixel check at 100 ms.
+//   3. through inspa's proxy (a demo copy without the Vite plugin): a route answering 302 → /login shows the sign-in
+//      card and says so in the polite live region (SY-2), and Sign in in this frame lets the app through;
+//   4. through the proxy: a compile error dims every frame and shows exactly one banner; fixing it brings them back.
+// Not here yet (#560 is landing in parts): snapshots when the app stops, and the no-white-frame pixel check at 100 ms.
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -133,4 +135,108 @@ test("in Simple (a draft file) the crashed card is a plain sentence: no file pat
     await page.screenshot({
       path: join(process.env.INSPA_SHOTS, "frame-crashed-simple.png"),
     });
+});
+
+// Sign-in and build broken come from what the daemon's proxy sees of the app (packages/cli/src/frame-status.ts): a
+// page navigation answered with a redirect to a sign-in route, and the dev server's hot-reload error. So this block
+// runs its own demo copy without the Inspa Vite plugin, which inspa then opens through its proxy (zero config), with
+// a dev-only `/account` route that answers 302 → /login.
+test.describe("through the proxy", () => {
+  const PROXY_WORKSPACE = {
+    schemaVersion: 2,
+    screens: [
+      { id: "p1", route: "/dashboard", label: "Dashboard", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 },
+      { id: "p2", route: "/account", label: "Account", viewport: "desktop", x: 1440, y: 0, w: 1280, h: 800 },
+    ],
+  };
+  const SIGN_IN_WALL = `function signInWall(): Plugin {
+  const wall: Connect.NextHandleFunction = (req, res, next) => {
+    if ((req.url ?? "").split("?")[0] !== "/account") return next();
+    res.statusCode = 302;
+    res.setHeader("Location", "/login?next=%2Faccount");
+    res.end();
+  };
+  return { name: "sign-in-wall", configureServer: (server) => void server.middlewares.use(wall) };
+}
+`;
+  let papp = "";
+  let pinspa: ChildProcess | undefined;
+  let pbase = "";
+
+  test.beforeAll(async () => {
+    test.setTimeout(120_000);
+    papp = makeDemoCopy(".e2e-editor-frame-status-proxy-");
+    seedWorkspace(papp, PROXY_WORKSPACE);
+    const configFile = join(papp, "vite.config.ts");
+    let config = readFileSync(configFile, "utf8");
+    // No Inspa plugin: inspa opens the app through its proxy (packages/cli/src/app-proxy.ts, rule 3).
+    config = config.replace(/^import inspa from "@inspa\/vite-plugin";\n/m, "");
+    config = config.replace(/inspa\(\{[^\n]*?\}\), /, "signInWall(), ");
+    config = config.replace("export default defineConfig(", `${SIGN_IN_WALL}\nexport default defineConfig(`);
+    expect(config).not.toContain("@inspa/vite-plugin");
+    expect(config).toContain("plugins: [react(), signInWall(), invoicesApi()]");
+    writeFileSync(configFile, config);
+    const started = await startInspa(papp);
+    pinspa = started.child;
+    pbase = started.url;
+    expect(started.log(), "the app should be opened through inspa's proxy").not.toMatch(/Opening your app directly/);
+  });
+
+  test.afterAll(async () => {
+    if (pinspa) await killTree(pinspa);
+    if (papp) await removeDir(papp);
+  });
+
+  const open = async (page: Page) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(new URL("/?editor=2", pbase).toString());
+    await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });
+    await page.keyboard.press("Shift+!");
+  };
+
+  test("a route answering 302 → /login shows the sign-in card, says so politely, and Sign in in this frame lets the app through", async ({ page }) => {
+    await open(page);
+    const card = frame(page, "p2").getByTestId("editor-frame-status");
+    await expect(card).toHaveAttribute("data-status", "sign-in", { timeout: 30_000 });
+    await expect(card.locator("b")).toHaveText("This page needs a sign-in");
+    await expect(card).toContainText("Sign in once here; inspa keeps the session for this project only.");
+    await expect(frame(page, "p2").getByTestId("editor-frame-status-chip")).toHaveText("Sign in");
+    // SY-2: the change is said in a polite live region.
+    const live = frame(page, "p2").getByTestId("editor-frame-status-live");
+    await expect(live).toHaveAttribute("aria-live", "polite");
+    await expect(live).toHaveText("Account needs a sign-in");
+    // The neighbour isn't behind a sign-in.
+    await expect(frame(page, "p1").getByTestId("editor-frame-status")).toHaveCount(0);
+    if (process.env.INSPA_SHOTS) await page.screenshot({ path: join(process.env.INSPA_SHOTS, "frame-sign-in.png") });
+
+    await card.getByRole("button", { name: "Sign in in this frame" }).click();
+    await expect(frame(page, "p2").getByTestId("editor-frame-status")).toHaveCount(0);
+    await expect(frame(page, "p2").getByTestId("editor-frame-status-chip")).toHaveCount(0);
+    // It stays away through the next status reads (the host reads them every 3 s).
+    await page.waitForTimeout(4_000);
+    await expect(frame(page, "p2").getByTestId("editor-frame-status")).toHaveCount(0);
+  });
+
+  test("a compile error dims every frame and shows exactly one banner; fixing it brings them back", async ({ page }) => {
+    await open(page);
+    await expect(page.getByTestId("editor-build-banner")).toHaveCount(0);
+    // A syntax error in a module every frame loads (the app's root).
+    const file = join(papp, "src/App.tsx");
+    const good = readFileSync(file, "utf8");
+    try {
+      writeFileSync(file, `${good}\nexport const broken = ;\n`);
+      await expect(page.getByTestId("editor-build-banner")).toHaveCount(1, { timeout: 30_000 });
+      await expect(page.getByTestId("editor-build-banner")).toHaveAttribute("role", "alert");
+      for (const id of ["p1", "p2"]) {
+        await expect(frame(page, id).getByTestId("editor-frame-body")).toHaveClass(/v-frame--dim/);
+        // Frames don't repeat it: no card about the build in any frame.
+        await expect(frame(page, id).locator('[data-testid="editor-frame-status"][data-status="crashed"]')).toHaveCount(0);
+      }
+      if (process.env.INSPA_SHOTS) await page.screenshot({ path: join(process.env.INSPA_SHOTS, "frame-build-broken.png") });
+    } finally {
+      writeFileSync(file, good);
+    }
+    await expect(page.getByTestId("editor-build-banner")).toHaveCount(0, { timeout: 30_000 });
+    for (const id of ["p1", "p2"]) await expect(frame(page, id).getByTestId("editor-frame-body")).not.toHaveClass(/v-frame--dim/);
+  });
 });
