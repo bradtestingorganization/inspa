@@ -1,5 +1,0 @@
-/* The selection's scope and notes at the top of the right panel. Moved from ink-v8.css (#26); on the inspa token names where they match exactly (kit/ink-names.test.ts). */
-/* The selection's scope and notes (Ink v8): the top of the right panel, as the design's "This instance | Component". */
-.ip-design-scope { display: flex; flex-direction: column; gap: var(--ip-space-6); padding: var(--space-8) var(--space-12); border-bottom: 1px solid var(--line); }
-.ip-design-scope:empty { display: none; }
-.ip-design-scope .ip-matching-note { max-width: none; }

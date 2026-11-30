@@ -138,6 +138,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       for (const f of layer.current?.parentElement?.querySelectorAll<HTMLElement>("[data-frame]") ?? []) if (f.dataset.frame === id) return f.querySelector("iframe");
       return null;
     },
+    inside: () => boundary.getState().inside,
     notify,
   });
   const directRef = useRef(directEdit);
@@ -516,7 +517,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       if (!hit || hit.frameId !== sel[0]!.frameId || hit.src !== sel[0]!.src || hit.nth !== sel[0]!.nth) return;
       // A leaf that is not a component is text: edit it in place.
       const node = trees.current.get(hit.frameId)?.tree.nodes.find((n) => n.box.src === hit.src && n.box.x === hit.box.x && n.box.y === hit.box.y && n.box.width === hit.box.width);
-      if (!sel[0]!.isComponent && node && !node.children.length) {
+      if (node && !node.children.length && directRef.current.isText(sel[0]!)) {
         markHandled(e);
         directRef.current.editText(hit.frameId, hit.src, hit.usage);
         return;

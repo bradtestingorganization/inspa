@@ -9,7 +9,7 @@
  *
  * Each says what happened in `notify` (the live region and the notice). A failure leaves the code as it was.
  */
-import { PROTOCOL_VERSION } from "@inspa/protocol";
+import { PROTOCOL_VERSION, type LayerNode } from "@inspa/protocol";
 import { useEffect, useRef } from "react";
 import { isTextField } from "../keys.js";
 import type { Bridge, FrameMessage } from "./bridge.js";
@@ -23,6 +23,8 @@ export interface DirectEditDeps {
   bridge: (frameId: string) => Bridge | undefined;
   tree: (frameId: string) => BoxTree | undefined;
   iframe: (frameId: string) => HTMLIFrameElement | null;
+  /** The component instance entered (OV-10), if any: its text can be edited, where on its outside ↵ enters it. */
+  inside: () => { frameId: string; src: string; nth: number } | null;
   notify: (text: string, failed?: boolean) => void;
 }
 
@@ -51,8 +53,33 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
       (info) => {
         if (!info.editable) return notify(info.message ?? "This text isn't written in one place in the code; ask in the prompt.", true);
         editing.current.set(src, info.at);
-        b.post({ type: "inspa:text-begin", version: PROTOCOL_VERSION, src });
-        iframe(frameId)?.focus();
+        // The frame's own overlay does the typing, on its own selection: select the element there (by its layers-tree
+        // row), ask for the text edit (`text-ask` makes it expect our `text-begin`), then begin.
+        const off = b.onMessage((m) => {
+          if (m.type === "inspa:tree") {
+            const find = (nodes: readonly LayerNode[]): LayerNode | undefined => {
+              for (const n of nodes) {
+                if (n.src === src && (usage === undefined || n.usage === usage || n.usage === undefined)) return n;
+                const k = find(n.children);
+                if (k) return k;
+              }
+              return undefined;
+            };
+            const node = find(m.nodes);
+            if (!node) return off(), notify("Couldn't find that element in the page to edit its text.", true);
+            b.post({ type: "inspa:select-node", version: PROTOCOL_VERSION, id: node.id });
+            // The overlay selects on its next frame; ask once it has.
+            setTimeout(() => b.post({ type: "inspa:text-ask", version: PROTOCOL_VERSION, src }), 120);
+          } else if (m.type === "inspa:text-request" && m.src === src) {
+            off();
+            b.post({ type: "inspa:text-begin", version: PROTOCOL_VERSION, src });
+            iframe(frameId)?.focus();
+          }
+        });
+        setTimeout(off, 4000);
+        // Page text goes only to a window that said hello.
+        b.post({ type: "inspa:hello", version: PROTOCOL_VERSION });
+        b.post({ type: "inspa:get-tree", version: PROTOCOL_VERSION });
       },
       (e) => notify(`Couldn't read the text's source: ${reason(e)}`, true),
     );
@@ -99,7 +126,9 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
   /** Whether the selection is text: a leaf that is not a component. */
   const isText = (first: ElementRef) => {
     const node = nodeOf(d.current.tree(first.frameId), first);
-    return !!node && !node.children.length && !first.isComponent;
+    const inside = d.current.inside();
+    const entered = !!inside && inside.frameId === first.frameId && inside.src === first.src && inside.nth === first.nth;
+    return !!node && !node.children.length && (!first.isComponent || entered);
   };
 
   useEffect(() => {
