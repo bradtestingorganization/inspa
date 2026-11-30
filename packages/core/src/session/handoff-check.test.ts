@@ -3,16 +3,28 @@
 import { describe, expect, it } from "vitest";
 import { onSystemLines, sessionPrBody, stepCheckLine } from "./handoff.js";
 
-const base = { name: "S", excluded: [], shots: [], branch: "inspa/s", screenshots: [], screenshotsSkipped: "none", designCheck: { error: "n/a" } } as unknown as Parameters<
-  typeof sessionPrBody
->[0];
+const base = {
+  name: "S",
+  excluded: [],
+  shots: [],
+  branch: "inspa/s",
+  screenshots: [],
+  screenshotsSkipped: "none",
+  designCheck: { error: "n/a" },
+} as unknown as Parameters<typeof sessionPrBody>[0];
 
 describe("on-system score per hand-off (#444, RN-12)", () => {
   it("sums the checked steps' counts and marks the steps that need a look", () => {
     const body = sessionPrBody({
       ...base,
       steps: [
-        { n: 1, kind: "prompt", text: "tint overdue rows", files: ["src/A.tsx"], check: { score: { tokens: 3, components: 1, raw: 0, share: 1 }, marked: false } },
+        {
+          n: 1,
+          kind: "prompt",
+          text: "tint overdue rows",
+          files: ["src/A.tsx"],
+          check: { score: { tokens: 3, components: 1, raw: 0, share: 1 }, marked: false },
+        },
         { n: 2, kind: "prompt", text: "louder pill", files: ["src/B.tsx"], check: { score: { tokens: 0, components: 0, raw: 1, share: 0 }, marked: true } },
         { n: 3, kind: "inspector", text: "padding 16px", files: ["src/A.tsx"] },
       ],

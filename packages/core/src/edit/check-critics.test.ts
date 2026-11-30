@@ -31,7 +31,14 @@ describe("the critics adapter", () => {
     expect(criticMessage({ message: "A button has no name.", selector: "#pay" })).toBe("A button has no name. (#pay)");
     // A message the retry prompt carries stays one numbered line per finding.
     const note = retryNote(
-      CheckResultSchema.parse({ attempt: 1, passed: false, findings: [f, { ...f, blocking: true }], rendered: false, score: { tokens: 0, components: 0, raw: 0 }, durationMs: 1 }),
+      CheckResultSchema.parse({
+        attempt: 1,
+        passed: false,
+        findings: [f, { ...f, blocking: true }],
+        rendered: false,
+        score: { tokens: 0, components: 0, raw: 0 },
+        durationMs: 1,
+      }),
     );
     expect(note.split("\n").filter((l) => /^- /.test(l))).toEqual([]);
   });
