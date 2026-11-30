@@ -77,6 +77,8 @@ export interface ViewData {
   historySeenAt: number;
   /** The frames the History entry under the pointer changed (C11): outlined on the canvas while it is hovered. */
   historyHover: readonly string[];
+  /** The History step being viewed (SF-10 › click a step's time): its number and time ("13:30"), or null for now. */
+  historyViewing: { n: number; at: string } | null;
 }
 
 export interface ViewState extends ViewData {
@@ -120,6 +122,8 @@ export interface ViewState extends ViewData {
   openHistory: (at?: number | null) => void;
   /** ⇧H: opens History on the latest entry, or closes it when it is open. */
   toggleHistory: () => void;
+  /** Shows the app as it was after a step (closing the sheet, which covers the canvas), or back to now with null. */
+  viewStep: (v: { n: number; at: string } | null) => void;
 }
 
 export type ViewStore = StoreApi<ViewState>;
@@ -157,6 +161,7 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     historyAt: null,
     historySeenAt: Date.now(),
     historyHover: [],
+    historyViewing: null,
     ...init,
     open: (p) => set((s) => (s.popover === p ? s : { popover: p })),
     toggle: (p) => set((s) => ({ popover: s.popover === p ? null : p })),
@@ -184,6 +189,7 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     setShipCode: (on) => set((s) => (s.shipCode === on ? s : { shipCode: on })),
     toggleConnectors: () => set((s) => ({ allConnectors: !s.allConnectors })),
     setHoveredFrame: (id) => set((s) => (s.hoveredFrame === id ? s : { hoveredFrame: id })),
+    viewStep: (v) => set((s) => (v ? { historyViewing: v, historyHover: [], sheet: s.sheet === "history" ? null : s.sheet } : { historyViewing: null })),
     setHistoryHover: (ids) => set((s) => (!ids.length && !s.historyHover.length ? s : { historyHover: ids })),
     setDragging: (d) => set((s) => (!d && !s.dragging ? s : { dragging: d })),
     selectConnector: (id) =>

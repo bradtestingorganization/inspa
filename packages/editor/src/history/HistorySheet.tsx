@@ -17,8 +17,9 @@ import { useFrameCommands } from "../frames/facts.js";
 import { Sheet } from "../sheets/Sheet.js";
 import { useCommands, useDoc, useSession, useView, useViewApi } from "../stores.js";
 import { handoffScore, stepScoreChip, type ScoreChip } from "../runs/check.js";
-import type { Step } from "../session.js";
 import { toast } from "../surfaces/toasts.js";
+import { colorOfName } from "../people/CommentPins.js";
+import { initials, type Step } from "../session.js";
 import {
   FILTERS,
   changeViews,
@@ -244,6 +245,13 @@ function Entry({
   simple: boolean;
 }) {
   const n = e.steps.length;
+  const you = useSession((s) => s.you?.name ?? null);
+  const view = useViewApi();
+  // The avatar: your own name for your entries (not "You"), else the person's.
+  const person = e.mine ? (you ?? e.who) : e.who;
+  // Clicking the time shows the app as it was after the entry's newest step (SF-10), when it made one.
+  const last = e.steps[e.steps.length - 1];
+  const viewAt = last && e.at !== undefined ? () => view.getState().viewStep({ n: last.n, at: timeOf(last.at ?? e.at) }) : undefined;
   const cost = costLabel(e.cost);
   const check = checkLabel(e.check);
   const score =
@@ -268,8 +276,27 @@ function Entry({
       data-testid="history-entry"
     >
       <span className="ed-hist-who">
+        <span className="v-av" data-person={colorOfName(person)} aria-hidden="true">
+          {initials(person) || "?"}
+        </span>
         <b>{e.who}</b> {entryVerb(e.kind)}
-        <span className="tm">{timeOf(e.at)}</span>
+        {viewAt ? (
+          <button
+            type="button"
+            className="tm"
+            title={`Show the app as it was at ${timeOf(e.at)}`}
+            aria-label={`Show the app as it was at ${timeOf(e.at)}`}
+            onClick={(ev) => {
+              ev.stopPropagation();
+              viewAt();
+            }}
+            data-testid="history-view-at"
+          >
+            {timeOf(e.at)}
+          </button>
+        ) : (
+          <span className="tm">{timeOf(e.at)}</span>
+        )}
       </span>
       {e.kind === "prompt" ? (
         <>

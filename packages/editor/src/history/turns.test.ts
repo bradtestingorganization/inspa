@@ -11,6 +11,7 @@ import {
   fileLine,
   filterEntries,
   followUpTarget,
+  frameAtStep,
   framesChanged,
   groupByDay,
   hereIndex,
@@ -322,5 +323,43 @@ describe("History and changes: skipped behaviour changes (C11, #879)", () => {
       name: "InvoiceTable",
       element: { src: sort.rerun.src, name: "InvoiceTable", isComponent: true, box: { x: 0, y: 0, width: 0, height: 0 } },
     });
+  });
+});
+
+describe("History: the app as it was at a step (SF-10, the Viewing banner)", () => {
+  const st = (n: number, route: string): Step => ({ n, label: `step ${n}`, route }) as Step;
+  const steps = [st(1, "/invoices"), st(2, "/dashboard"), st(3, "/invoices"), st(4, "/invoices")];
+  const inv = { id: "f1", name: "Invoices", route: "/invoices" };
+  const dash = { id: "f2", name: "Dashboard", route: "/dashboard" };
+
+  it("keeps a frame live when no later step changed its screen", () => {
+    expect(frameAtStep(steps, 4, inv)).toEqual({ kind: "live" });
+    expect(frameAtStep(steps, 2, dash)).toEqual({ kind: "live" });
+  });
+
+  it("shows the after picture of the last step at or before it on that screen", () => {
+    expect(frameAtStep(steps, 2, inv)).toEqual({ kind: "shot", n: 1, side: "after" });
+    expect(frameAtStep(steps, 3, inv)).toEqual({ kind: "shot", n: 3, side: "after" });
+  });
+
+  it("shows the before picture of the first later step when the screen changed only after it", () => {
+    expect(frameAtStep(steps, 1, dash)).toEqual({ kind: "shot", n: 2, side: "before" });
+  });
+
+  it("has nothing for a draft or a frame with no screen, rather than showing the app now", () => {
+    expect(frameAtStep(steps, 1, { ...inv, draft: true })).toEqual({ kind: "none" });
+    expect(frameAtStep(steps, 1, { id: "f3", name: "Loose", route: null })).toEqual({ kind: "none" });
+  });
+
+  it("viewing a step closes the sheet that covers the canvas, and Back to now clears it", () => {
+    const v = createViewStore();
+    v.getState().openHistory(3);
+    v.getState().setHistoryHover(["f1"]);
+    v.getState().viewStep({ n: 3, at: "13:30" });
+    expect(v.getState().historyViewing).toEqual({ n: 3, at: "13:30" });
+    expect(v.getState().sheet).toBeNull();
+    expect(v.getState().historyHover).toEqual([]);
+    v.getState().viewStep(null);
+    expect(v.getState().historyViewing).toBeNull();
   });
 });

@@ -327,6 +327,26 @@ export function framesChanged(e: HistoryEntry, frames: readonly TargetFrame[]): 
   return frames.filter((f) => !f.draft && !!f.route && routes.has(f.route)).map((f) => f.id);
 }
 
+/**
+ * How one frame shows while History views the app as it was after step `n` (E12 SF-10 › click a step's time, SF-6
+ * "Viewing 13:30"). Rebuilt from the steps' pictures, not from an engine checkout of the files:
+ * - `live`: no later step changed its screen, so the running frame already is how it was (read-only while viewing);
+ * - `shot`: the picture of it then: the after picture of the last step at or before `n` on its screen, else the before
+ *   picture of the first step after `n` (a screen first changed later looked like that until then);
+ * - `none`: a draft or a frame with no screen, which steps don't record: it says so instead of showing the app now.
+ */
+export type ViewedFrame = { kind: "live" } | { kind: "shot"; n: number; side: "before" | "after" } | { kind: "none" };
+
+export function frameAtStep(steps: readonly Step[], n: number, frame: TargetFrame): ViewedFrame {
+  if (frame.draft || !frame.route) return { kind: "none" };
+  const on = steps.filter((s) => s.route === frame.route);
+  const later = on.filter((s) => s.n > n);
+  if (!later.length) return { kind: "live" };
+  const upTo = on.filter((s) => s.n <= n);
+  const last = upTo[upTo.length - 1];
+  return last ? { kind: "shot", n: last.n, side: "after" } : { kind: "shot", n: later[0]!.n, side: "before" };
+}
+
 /** The frame fields a follow-up's target needs. */
 export interface TargetFrame {
   id: string;

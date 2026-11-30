@@ -16,7 +16,7 @@ import "@inspa/kit/surfaces.css";
 import "@inspa/kit/menu.css";
 import "./surfaces.css";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
-import { useSession } from "../stores.js";
+import { useSession, useView, useViewApi } from "../stores.js";
 import { pickBanner, sessionSignals } from "./banners.js";
 import { filterItems, menuItems, stepIndex, withSeparators, type MenuItem, type MenuTarget } from "./menu.js";
 import { createSurfaceStack } from "./stack.js";
@@ -66,12 +66,20 @@ function BannerSlot() {
   const signals = useSession((s) => s.banners);
   const appState = useSession((s) => s.app.state);
   const following = useSession((s) => s.people.find((p) => p.id === s.following)?.name ?? null);
-  const banner = pickBanner(sessionSignals({ banners: signals, app: { state: appState } }, following));
+  // Viewing a History step (SF-10): "Viewing 13:30 · Back to now".
+  const viewing = useView((s) => s.historyViewing?.at ?? null);
+  const view = useViewApi();
+  const banner = pickBanner({ ...sessionSignals({ banners: signals, app: { state: appState } }, following), ...(viewing ? { viewing } : {}) });
   if (!banner) return null;
   return (
     <div className="ed-banner-slot">
       <span className={`v-banner v-banner--${banner.tone}`} role="status" data-testid="editor-banner" data-kind={banner.kind}>
         {banner.text}
+        {banner.kind === "viewing" && (
+          <button type="button" onClick={() => view.getState().viewStep(null)} data-testid="history-back-to-now">
+            Back to now
+          </button>
+        )}
       </span>
     </div>
   );
