@@ -10,8 +10,10 @@
  * Writes (#11, part 3) are checked for the commands on {@link CHECKED_WRITES}: the check reads the body off the Node
  * stream (up to {@link MAX_CHECKED_BODY} bytes), parses it with the command's `request` schema, and hands the same
  * bytes to the handler through `stashBody` (http.ts), so the handler's own `readBody` still applies its byte limit,
- * its JSON errors and its defaults. A body that is empty, not JSON, or over the cap is not judged here: the handler
- * answers it as it always has. This is the bridge to the end state (each area a Hono handler given the parsed
+ * its JSON errors and its defaults. A body that is not JSON, or over the cap, is not judged here: the handler answers
+ * it as it always has. An empty (or whitespace-only) body is judged as what its handler reads it as: `{}` for the
+ * commands on {@link EMPTY_AS_OBJECT}, whose handlers save an empty body as `{}`; for the others the handler's
+ * `readJsonBody` refuses it with its own `BAD_JSON_MESSAGE`, so it is left to them. This is the bridge to the end state (each area a Hono handler given the parsed
  * body): a command joins the list only once its handler reads its body through `readBody`/`readJsonBody` of
  * http.ts, since a handler that reads the stream itself would wait for a body the check has already taken.
  *
@@ -49,6 +51,14 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   "edit.markIntentional",
   "canvas.frame-status.report",
 ]);
+
+/**
+ * The checked writes whose handlers read an empty (or whitespace-only) body as `{}` (http.ts `readJsonBody` with
+ * `empty: {}`: routes/settings.ts, routes/controls.ts, routes/workspace.ts). The check judges their empty body as `{}`,
+ * so an empty `PUT /api/workspace` is refused like any body without `screens`. A command whose handler starts or
+ * stops reading an empty body as `{}` joins or leaves this list in the same change.
+ */
+export const EMPTY_AS_OBJECT: ReadonlySet<string> = new Set(["project.saveSettings", "project.saveControls", "project.saveWorkspace"]);
 
 /** The most the check reads into memory: the largest limit among {@link CHECKED_WRITES} (project.saveWorkspace). */
 export const MAX_CHECKED_BODY = 1_000_000;
@@ -134,18 +144,23 @@ export function collectBody(req: IncomingMessage, cap: number): Promise<StashedB
 }
 
 /**
- * Check one write's body. Returns the refusal, or undefined when the handler should judge it: valid, empty, not
- * JSON (the handler gives its own `BAD_JSON_MESSAGE`), or over the cap (the handler gives its 413).
+ * Check one write's body. Returns the refusal, or undefined when the handler should judge it: valid, not JSON (the
+ * handler gives its own `BAD_JSON_MESSAGE`), over the cap (the handler gives its 413), or empty for a command whose
+ * handler refuses an empty body itself. An empty body for a command on `emptyAsObject` is checked as `{}`.
  */
-export function checkBody(command: Command, body: StashedBody): string | undefined {
+export function checkBody(command: Command, body: StashedBody, emptyAsObject: ReadonlySet<string> = EMPTY_AS_OBJECT): string | undefined {
   if (body.over) return undefined;
   const text = body.bytes.toString("utf8");
-  if (!text.trim()) return undefined;
   let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    return undefined;
+  if (!text.trim()) {
+    if (!emptyAsObject.has(command.name)) return undefined;
+    value = {};
+  } else {
+    try {
+      value = JSON.parse(text);
+    } catch {
+      return undefined;
+    }
   }
   const parsed = command.request.safeParse(value);
   // Never quote the body back (#1572): describeIssues names paths and rules, not the values sent.
@@ -157,6 +172,8 @@ export interface CommandCheckOptions {
   writes?: ReadonlySet<string>;
   /** The largest body read for the check; {@link MAX_CHECKED_BODY} by default. */
   maxBody?: number;
+  /** The writes whose empty body is checked as `{}`; {@link EMPTY_AS_OBJECT} by default. */
+  emptyAsObject?: ReadonlySet<string>;
 }
 
 const refusal = (error: string): string => JSON.stringify({ ok: false, error, reason: "invalid-request" });
@@ -165,6 +182,7 @@ const refusal = (error: string): string => JSON.stringify({ ok: false, error, re
 export function commandCheck(opts: CommandCheckOptions = {}): MiddlewareHandler<NodeEnv> {
   const writes = opts.writes ?? CHECKED_WRITES;
   const maxBody = opts.maxBody ?? MAX_CHECKED_BODY;
+  const emptyAsObject = opts.emptyAsObject ?? EMPTY_AS_OBJECT;
   return async (c, next) => {
     const url = new URL(c.req.url);
     const refused = checkQuery(c.req.method, url);
@@ -172,7 +190,7 @@ export function commandCheck(opts: CommandCheckOptions = {}): MiddlewareHandler<
     const command = checkedWrite(c.req.method, url, writes);
     if (command) {
       const body = await collectBody(c.env.incoming, maxBody);
-      const error = checkBody(command, body);
+      const error = checkBody(command, body, emptyAsObject);
       if (error) return c.body(refusal(error), 400, JSON_HEADERS);
       stashBody(c.env.incoming, body);
     }
