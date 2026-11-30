@@ -107,15 +107,16 @@ export function chipText(sel: readonly ElementRef[], simple = false): string {
 }
 
 /**
- * SY-2: what a screen reader hears when the selection changes ("StatusPill, component, on Invoices. 3 like this.").
- * `likeThis` is how many elements on the frame are written where the primary is (what ⌘⇧A selects, itself included);
- * it is said only when there are others.
+ * SY-2: what a screen reader hears when the selection changes ("StatusPill, component, on Invoices, md, light. 3 like
+ * this."). `likeThis` is how many elements on the frame are written where the primary is (what ⌘⇧A selects, itself
+ * included); it is said only when there are others. `frame` is the frame's size and theme (announce.ts `frameWords`),
+ * said after its name.
  */
-export function announceText(sel: readonly ElementRef[], frameName: string | undefined, likeThis = 0): string {
+export function announceText(sel: readonly ElementRef[], frameName: string | undefined, likeThis = 0, frame: readonly string[] = []): string {
   const first = sel[0];
   if (!first) return "Selection cleared";
   const what = first.isComponent ? `${first.name}, component` : first.name;
-  const on = frameName ? `, on ${frameName}` : "";
+  const on = frameName ? `, on ${[frameName, ...frame].join(", ")}` : "";
   const base = sel.length > 1 ? `${sel.length} selected: ${what}${on}` : `${what}${on}`;
   return likeThis > 1 ? `${base}. ${likeThis} like this.` : base;
 }

@@ -432,3 +432,58 @@ test("offline, prompts queue locally and go in order once the connection is back
   ]);
   await expect(page.getByTestId("runs-pill")).toHaveText(/2 landed/, { timeout: 90_000 });
 });
+
+test("CM-2 tools: Select and Interact, the active one in ink; a click switches without opening the composer", async ({ page }, info) => {
+  for (const theme of ["light", "dark"] as const) {
+    const composer = await open(page, theme);
+    const select = page.getByTestId("composer-tool-select");
+    const interact = page.getByTestId("composer-tool-interact");
+    await expect(select).toHaveAttribute("aria-checked", "true");
+    await expect(interact).toHaveAttribute("aria-checked", "false");
+    await expect(select).toHaveAttribute("title", "Select (V)");
+    await expect(interact).toHaveAttribute("title", "Interact (I)");
+    // The active tool is in ink: the same fill as the ink token, unlike the resting tool.
+    const ink = await page.evaluate(() => {
+      const probe = document.createElement("div");
+      probe.style.background = "var(--ink)";
+      document.querySelector(".ed-compwrap")!.appendChild(probe);
+      const c = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return c;
+    });
+    expect(await select.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(ink);
+    expect(await interact.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(ink);
+    // Still a 48 px capsule at rest, 12 px above the bottom.
+    const idle = await box(composer);
+    expect(idle.height).toBe(48);
+    expect(Math.round(900 - (idle.y + idle.height))).toBe(12);
+    await page.screenshot({ path: info.outputPath(`composer-tools-${theme}.png`) });
+
+    // A click on Interact turns on the overlay's Interact (OV-14's banner) and leaves the composer at rest.
+    await interact.click();
+    await expect(page.getByTestId("editor-interact-banner")).toBeVisible();
+    await expect(interact).toHaveAttribute("aria-checked", "true");
+    await expect(select).toHaveAttribute("aria-checked", "false");
+    await expect(composer).not.toHaveAttribute("data-open", "");
+    expect(await interact.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(ink);
+    await page.screenshot({ path: info.outputPath(`composer-tools-interact-${theme}.png`) });
+
+    // The keys stay the overlay's: V on the canvas goes back to Select, and the buttons follow.
+    await page.keyboard.press("v");
+    await expect(page.getByTestId("editor-interact-banner")).toHaveCount(0);
+    await expect(select).toHaveAttribute("aria-checked", "true");
+
+    // While typing, the row collapses to the active tool; emptied, both come back.
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(page.getByTestId("composer-input")).toBeFocused();
+    const radios = page.getByTestId("composer-tools").getByRole("radio");
+    await expect(radios).toHaveCount(2);
+    await page.keyboard.type("make it calmer");
+    await expect(radios).toHaveCount(1);
+    await expect(select).toBeVisible();
+    await page.screenshot({ path: info.outputPath(`composer-tools-typing-${theme}.png`) });
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press("Backspace");
+    await expect(radios).toHaveCount(2);
+  }
+});

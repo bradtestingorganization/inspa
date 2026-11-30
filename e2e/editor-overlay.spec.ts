@@ -5,7 +5,7 @@
 //   2. OV-3 / OV-4: a click selects it and the chip reads "◇ StatusPill"; ⇧-click adds a second, "2 · StatusPill".
 //   3. SY-6: moving the pointer across 20 elements runs no main-thread task over 50 ms.
 //   4. OV-3: the chip's label crossfades (.k-label-out) when its words change, a click on the chip opens Layers to the
-//      selection, and SY-2 announces "N like this".
+//      selection, and SY-2 announces the frame's size and theme and "N like this".
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
@@ -228,6 +228,12 @@ test("OV-3: the chip's label crossfades when its words change, and a click on th
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await open(page);
   await zoomTo(page, 0.75);
+  // SY-2 says the frame's size and theme in its header chips' words: wait for the chips (the frame facts) before the
+  // selection that is announced. Ledgerly has a dark mode, so the theme chip shows, reading System.
+  await expect(page.getByTestId("editor-frame-theme")).toHaveAttribute("data-theme-value", "system");
+  const sizeChip = (await page.getByTestId("editor-frame-size").innerText()).trim();
+  // "md · 1280" says "md", a preset says its name, a bare width says "1280 px".
+  const sizeWord = /^\d+$/.test(sizeChip) ? `${sizeChip} px` : sizeChip.split(" · ")[0]!;
   await selectPill(page);
   // Record every outgoing label the chip keys in (the kit's .k-label-out, gone after its 80 ms fade).
   await page.getByTestId("editor-overlay").evaluate((el) => {
@@ -248,8 +254,10 @@ test("OV-3: the chip's label crossfades when its words change, and a click on th
   await expect(page.getByTestId("editor-selchip")).toHaveText("2 · StatusPill");
   expect(await page.evaluate(() => (window as unknown as { __out: string[] }).__out)).toEqual(["◇ StatusPill"]);
   await expect(page.locator("[data-testid=editor-selchip] .k-label-out")).toHaveCount(0);
-  // SY-2: the selection is announced with how many are like this.
-  await expect(page.getByTestId("editor-overlay-live")).toHaveText(/^2 selected: StatusPill, component, on Invoices\. \d+ like this\.$/);
+  // SY-2: the selection is announced with its frame's size and theme, and with how many are like this.
+  await expect(page.getByTestId("editor-overlay-live")).toHaveText(
+    new RegExp(`^2 selected: StatusPill, component, on Invoices, ${sizeWord}, system theme\\. \\d+ like this\\.$`),
+  );
 
   await expect(page.getByTestId("editor-panel")).toHaveCount(0);
   // The pills sit at the inspector's edge here: pan the chip clear of it first (the wheel pans).

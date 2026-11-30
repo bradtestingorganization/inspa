@@ -10,14 +10,15 @@ import path from "node:path";
 import { exportShopifyZip } from "./shopify.js";
 import { collectSite, type SiteFile } from "./site.js";
 import { readPartials, webComponents } from "./web-components.js";
+import { exportWebflowZip } from "./webflow.js";
 import { writeZip } from "./zip.js";
 
 /**
  * The targets `POST /api/static/export` serves; the Export menu offers only these. `zip`: the site; `web-components`:
  * the site plus its shared sections as web components (`components/`); `shopify`: theme sections (`sections/`,
- * `snippets/`, `assets/`).
+ * `snippets/`, `assets/`); `webflow`: one stylesheet of class selectors, `variables.json` and `WEBFLOW.md`.
  */
-export const EXPORT_TARGETS = ["zip", "web-components", "shopify"] as const;
+export const EXPORT_TARGETS = ["zip", "web-components", "shopify", "webflow"] as const;
 export type ExportTarget = (typeof EXPORT_TARGETS)[number];
 
 export interface SiteExport {
@@ -50,7 +51,7 @@ export function exportFileName(dir: string, target: ExportTarget = "zip"): strin
     .toLowerCase()
     .replace(/[^a-z0-9._-]+/g, "-")
     .replace(/^[-.]+|[-.]+$/g, "");
-  return `${slug || "site"}${target === "shopify" ? "-shopify" : ""}.zip`;
+  return `${slug || "site"}${target === "shopify" || target === "webflow" ? `-${target}` : ""}.zip`;
 }
 
 export interface ExportResponse {
@@ -77,7 +78,12 @@ export function staticExportResponse(root: string, body: unknown): ExportRespons
   }
   let out: SiteExport;
   try {
-    out = target === "shopify" ? exportShopifyZip(root) : exportSiteZip(root, { webComponents: target === "web-components" });
+    out =
+      target === "shopify"
+        ? exportShopifyZip(root)
+        : target === "webflow"
+          ? exportWebflowZip(root)
+          : exportSiteZip(root, { webComponents: target === "web-components" });
   } catch (e) {
     return json(500, { error: `Could not export the site: ${(e as Error).message}` });
   }

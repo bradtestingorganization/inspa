@@ -2,7 +2,7 @@
  * The composer (master doc › E10 Composer; #609, part 1): one input at the bottom of the canvas for commands (/),
  * going to a screen (⌘P) and prompting the agent (⌘K). Built so far: the frame (CM-1), the input with its control
  * row (CM-3), / commands (CM-3b, built-ins plus `registerCommand`), the permission mode (CM-3e), the target chip for
- * the selected elements or frames (CM-4), ×3 (CM-7), the agent's name (CM-8, plain ink), Send (CM-10), the suggestions (CM-11)
+ * the selected elements or frames (CM-4), the tools (CM-2, Select and Interact), ×3 (CM-7), the agent's name (CM-8, plain ink), Send (CM-10), the suggestions (CM-11)
  * and the no-agent state. The +, @ and voice menus, attachments, the agent picker and the element chip are part 2.
  *
  * It holds no project state: it reads the doc and view stores and sends through the host's `prompt` command, one
@@ -36,6 +36,7 @@ import { inputKey, useComposerKeys } from "./useComposerKeys.js";
 import { setComposerRect } from "./anchor.js";
 import { agentName, dropQuery, mentionables, mentionQuery, mentionRows, type Mention } from "./mentions.js";
 import { AgentMenu, MentionChip, MentionMenu, PlusMenu, type PlusItem } from "./menus.js";
+import { ComposerTools } from "./tools.js";
 
 export { registerCommand, type ComposerCommand } from "./commands.js";
 export { useComposerAnchor, type ComposerRect } from "./anchor.js";
@@ -529,6 +530,7 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
           if (!open) focus();
         }}
       >
+        <ComposerTools typing={open && hasText} />
         <div className={open ? "v-cbox" : "v-in"} style={{ minWidth: open ? undefined : MIN_INPUT }}>
           <div className={open ? "v-ctext" : "ed-cline"}>
             {s.goTo && (

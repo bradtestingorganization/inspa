@@ -147,6 +147,11 @@ export function useFrameFacts(id: string): FrameFacts | null {
   return useStore(useContext(FramesContext).store, (s) => selectFrame(s, id));
 }
 
+/** The facts store itself, for a reader that needs the latest facts outside a render (SY-2's announcement). */
+export function useFramesStore(): FramesStore {
+  return useContext(FramesContext).store;
+}
+
 export function useAppViewports(): AppViewports {
   return useStore(useContext(FramesContext).store, (s) => s.viewports);
 }
