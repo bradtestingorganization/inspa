@@ -64,7 +64,13 @@ beforeEach(async () => {
   git(repo, "commit", "-q", "-m", "init");
   events = createEventBus();
   seen = [];
-  stops = [events.subscribe((f) => seen.push(f.event)), publishStepEvents(events, repo)];
+  // #879: `history.entry` follows every step.added asynchronously; session-history.test.ts covers it.
+  stops = [
+    events.subscribe((f) => {
+      if (f.event.type !== "history.entry") seen.push(f.event);
+    }),
+    publishStepEvents(events, repo),
+  ];
   state = createSessionState(repo, { resume: false, events });
   const agent = new FakeAgent();
   const handle = createEditApi({ root: repo, agent: () => agent, session: state, events });

@@ -94,7 +94,7 @@ import { createReadStream, existsSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import * as core from "@inspa/core";
 import type { EditHistory, Session, SideShots } from "@inspa/core";
-import type { DaemonEvent } from "@inspa/protocol";
+import type { DaemonEvent, SessionHistory } from "@inspa/protocol";
 import type { EventBus } from "./event-bus.js";
 import { sendJson } from "./http.js";
 
@@ -183,6 +183,38 @@ const NOTES_PATH = "/api/session/notes";
 const DIFF_PATH = "/api/session/diff";
 const LIST_PATH = "/api/session/list";
 const OVERVIEW_PATH = "/api/session/overview";
+const HISTORY_PATH = "/api/session/history";
+
+/**
+ * History as a conversation (#879, C11): `GET /api/session/history` → `{ session, cur, days: [{ day, entries }],
+ * counts }`, core `sessionHistory` over the session's steps, skipped runs and element shots. An entry made in a
+ * draft (`inspa/drafts/…`) carries no file names. Revert one change with `POST /api/session/revert { n: step }`, a
+ * whole turn with `{ steps }` (its changes still in the files), each one new step.
+ */
+export async function publicHistory(s: Session | undefined): Promise<SessionHistory> {
+  if (!s) return core.sessionHistory(undefined);
+  return core.sessionHistory(s, await historyOptions(s));
+}
+
+/** The files, shots and draft test `sessionHistory` reads for `s`. */
+export async function historyOptions(s: Session): Promise<core.HistoryOptions> {
+  const files = await stepFiles(s).catch(() => [] as Array<string[] | undefined>);
+  const shots = new Map<number, { before?: string; after?: string }>();
+  const url = (f: string) => `${SHOT_PREFIX}${s.id}/${encodeURIComponent(f)}`;
+  for (const m of await core.readStepShots(s).catch(() => [])) {
+    const before = m.before?.element;
+    const after = m.after?.element;
+    if (before || after) shots.set(m.n, { ...(before ? { before: url(before) } : {}), ...(after ? { after: url(after) } : {}) });
+  }
+  return { files, shots, isDraft: isDraftWork };
+}
+
+/** A step made in a draft (`inspa/drafts/<name>/…`, Decisions › Files, not modes): no file names in its entry. */
+function isDraftWork(src: string | undefined, files?: readonly string[]): boolean {
+  const inDrafts = (p: string) => p.replace(/\\/g, "/").replace(/^\.\//, "").startsWith(`${core.DRAFTS_PATH}/`);
+  if (src) return inDrafts(src);
+  return !!files?.length && files.every(inDrafts);
+}
 
 /** One row of the History panel's session switcher (#493). */
 export function sessionSummary(s: Session, currentId?: string) {
@@ -364,6 +396,8 @@ export function publicSession(s: Session, files?: Array<string[] | undefined>) {
       ...(c.timing ? { timing: { ...c.timing } } : {}),
       ...(c.check ? { check: c.check } : {}),
       ...(files?.[n] ? { files: files[n] } : {}),
+      ...(c.runId ? { runId: c.runId } : {}),
+      ...(c.reverts?.length ? { reverts: [...c.reverts] } : {}),
       at: c.at,
     })),
   };
@@ -559,7 +593,7 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
     let changed: core.FileDiff[];
     try {
       const from = s.cur;
-      await core.revertSteps(s, ns, { kind: "revert", summary, ...(route ? { route } : {}) });
+      await core.revertSteps(s, ns, { kind: "revert", summary, reverts: ns, ...(route ? { route } : {}) });
       changed = await core.diff(s, from, s.cur).catch(() => []);
     } catch (e) {
       if (e instanceof core.SessionConflictError) throw new ActionError(409, "conflict", conflictMessage(e, `undo change ${ns.join(", ")}`), e.files);
@@ -986,6 +1020,19 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
             else sendJson(res, 500, { ok: false, error: e instanceof Error ? e.message : String(e) });
           },
         );
+        return true;
+      }
+      if (path === HISTORY_PATH) {
+        if (req.method !== "GET") {
+          sendJson(res, 405, { error: "Use GET" });
+          return true;
+        }
+        loading
+          .then(() => publicHistory(session))
+          .then(
+            (body) => sendJson(res, 200, body),
+            (e: unknown) => sendJson(res, 500, { error: e instanceof Error ? e.message : String(e) }),
+          );
         return true;
       }
       if (path === DIFF_PATH) {

@@ -1,0 +1,424 @@
+/**
+ * History and changes (master doc › Canvas screens › C11, E12 SF-10 rules, SF-1 Large): one sheet where the session's
+ * history reads like the conversation that made it. Left, the entries grouped by day, newest first: a prompt turn is
+ * the person, their prompt with its target chip, the agent's reply indented, and its change pills; direct edits and
+ * picks are their own entries. "You are here" marks the step the files are at. Right, the selected entry's changes,
+ * and one change opened: before and after, the element, the file (repo files only), Show on canvas, Ask about this
+ * change, Revert this change. A revert is always a new step (SF-10 rules).
+ *
+ * Keyboard: ↑ ↓ move between entries, ↵ opens the entry's first change, Esc goes back one level, then closes.
+ * Drafts read in plain words: no files and no code (Decisions › Files, not modes).
+ */
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { compose } from "../composer/compose.js";
+import { Sheet } from "../sheets/Sheet.js";
+import { useCommands, useDoc, useSession, useView, useViewApi } from "../stores.js";
+import type { Step } from "../session.js";
+import { toast } from "../surfaces/toasts.js";
+import {
+  FILTERS,
+  costLabel,
+  entriesOf,
+  entryAt,
+  entryVerb,
+  fileLine,
+  filterEntries,
+  groupByDay,
+  hereIndex,
+  historySummary,
+  timeOf,
+  type HistoryEntry,
+  type HistoryFilter,
+} from "./turns.js";
+import "./history.css";
+
+export function HistorySheet({ onClose, closing }: { onClose: () => void; closing?: boolean }) {
+  const steps = useSession((s) => s.steps);
+  const cur = useSession((s) => s.cur);
+  const ready = useSession((s) => s.handoff.ready);
+  const you = useSession((s) => s.you);
+  const at = useView((s) => s.historyAt);
+  const depth = useView((s) => s.depth);
+  const frames = useDoc((d) => d.frames);
+  const view = useViewApi();
+  // Repo files show their files; a draft canvas (every frame a draft, or a draft file in Simple) reads in plain words.
+  const repo = depth !== "simple" && !(frames.length > 0 && frames.every((f) => f.draft));
+
+  const [filter, setFilter] = useState<HistoryFilter>("all");
+  const [query, setQuery] = useState("");
+  const all = useMemo(() => entriesOf(steps, cur, you?.name ?? null), [steps, cur, you]);
+  const shown = useMemo(() => filterEntries(all, filter, query), [all, filter, query]);
+  const [selId, setSelId] = useState<number | null>(() => entryAt(all, at)?.id ?? null);
+  const [opened, setOpened] = useState<number | null>(null);
+  // A way in that names a step (a run card, the landed toast) selects its entry, each time.
+  useEffect(() => {
+    if (at !== null) setSelId(entryAt(all, at)?.id ?? null);
+  }, [at]); // only on a new way in, not on every poll of the steps
+  // A step that lands while the sheet is open is seen.
+  useEffect(() => view.setState({ historySeenAt: Date.now() }), [steps.length, view]);
+  const sel = shown.find((e) => e.id === selId) ?? shown[0] ?? null;
+  const openStep = sel && opened !== null ? (sel.steps.find((s) => s.n === opened) ?? null) : null;
+
+  const listRef = useRef<HTMLDivElement>(null);
+  const select = useCallback((id: number) => {
+    setSelId(id);
+    setOpened(null);
+    requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>(`[data-entry="${id}"]`)?.focus());
+  }, []);
+  const onListKey = (e: ReactKeyboardEvent) => {
+    if (!sel) return;
+    const i = shown.indexOf(sel);
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const next = shown[Math.min(shown.length - 1, Math.max(0, i + (e.key === "ArrowDown" ? 1 : -1)))];
+      if (next) select(next.id);
+    } else if (e.key === "Enter" && sel.steps.length) {
+      e.preventDefault();
+      setOpened(sel.steps[0]!.n);
+    }
+  };
+  const onEscape = useCallback(() => {
+    if (opened === null) return false;
+    const back = sel?.id;
+    setOpened(null);
+    requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>(`[data-entry="${back}"]`)?.focus());
+    return true;
+  }, [opened, sel]);
+
+  const tools = (
+    <div className="ed-hist-tools">
+      <span className="v-iseg ed-hist-seg" role="tablist" aria-label="Show">
+        {FILTERS.map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            role="tab"
+            aria-selected={filter === f.id}
+            className={filter === f.id ? "on" : undefined}
+            onClick={() => setFilter(f.id)}
+            data-testid={`history-filter-${f.id}`}
+          >
+            {f.label}
+          </button>
+        ))}
+      </span>
+      <input
+        type="search"
+        className="ip-kit-input ip-kit-input--sm ed-hist-search"
+        placeholder="Find a prompt or element"
+        aria-label="Find a prompt or element"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        data-keeps-esc={query ? "" : undefined}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && query) setQuery("");
+        }}
+        data-testid="history-search"
+      />
+    </div>
+  );
+
+  const groups = groupByDay(shown);
+  const here = hereIndex(shown);
+  let idx = 0;
+  return (
+    <Sheet
+      size="lg"
+      title="History"
+      subtitle={historySummary(steps, ready)}
+      onClose={onClose}
+      closing={closing}
+      testId="history-sheet"
+      tools={tools}
+      onEscape={onEscape}
+    >
+      <div className="ed-hist-body">
+        <div className="ed-hist-chat">
+          <div className="ed-hist-scroll" role="listbox" aria-label="Conversation" ref={listRef} onKeyDown={onListKey} data-testid="history-entries">
+            {shown.length === 0 ? (
+              <p className="ed-empty" data-testid="history-empty">
+                {all.length ? "Nothing matches" : "Every change you or an agent makes lands here, with the prompt that made it."}
+              </p>
+            ) : (
+              groups.map((g) => (
+                <div key={g.day} className="ed-hist-group" role="group" aria-label={g.day}>
+                  <span className="ed-hist-day">{g.day}</span>
+                  {g.entries.map((e) => {
+                    const at = idx++;
+                    // Under the newest entry the files are at (C11); every entry undone, under the last (the start).
+                    const mark = at === here || (here === shown.length && at === shown.length - 1);
+                    return (
+                      <div key={e.id} className="ed-hist-slot">
+                        <Entry entry={e} selected={sel?.id === e.id} onSelect={() => select(e.id)} />
+                        {mark && (
+                          <span className="ed-hist-here" data-testid="history-here">
+                            You are here
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+        <div className="ed-hist-det" key={`${sel?.id ?? "none"}-${opened ?? "list"}`}>
+          {sel && openStep ? (
+            <ChangeOpened entry={sel} step={openStep} repo={repo} onBack={() => onEscape()} onClose={onClose} />
+          ) : sel ? (
+            <Changes entry={sel} repo={repo} onOpen={setOpened} />
+          ) : null}
+        </div>
+      </div>
+    </Sheet>
+  );
+}
+
+function Entry({ entry: e, selected, onSelect }: { entry: HistoryEntry; selected: boolean; onSelect: () => void }) {
+  const n = e.steps.length;
+  const cost = costLabel(e.cost);
+  return (
+    <div
+      role="option"
+      aria-selected={selected}
+      tabIndex={selected ? 0 : -1}
+      className="ed-hist-turn"
+      data-entry={e.id}
+      data-kind={e.kind}
+      data-undone={e.undone ? "" : undefined}
+      onClick={onSelect}
+      data-testid="history-entry"
+    >
+      <span className="ed-hist-who">
+        <b>{e.who}</b> {entryVerb(e.kind)}
+        <span className="tm">{timeOf(e.at)}</span>
+      </span>
+      {e.kind === "prompt" ? (
+        <>
+          <span className="ed-hist-ask">
+            {e.target && <span className="i-chip">◇ {e.target}</span>}
+            {e.prompt ?? e.line}
+          </span>
+          <span className="ed-hist-reply">
+            <span>
+              <b>{e.agent}</b> · {n === 1 ? "1 step" : `${n} steps`}
+              {cost ? ` · ${cost}` : ""}
+            </span>
+            {e.line !== e.prompt && <span>{e.line}</span>}
+          </span>
+        </>
+      ) : (
+        <span className="ed-hist-direct">
+          {e.target && <span className="i-chip">◇ {e.target}</span>}
+          {e.line}
+        </span>
+      )}
+      <span className="ed-hist-meta">
+        <span className="ed-hist-pill" data-on={selected ? "" : undefined}>
+          {n === 1 ? "1 change" : `${n} changes`}
+        </span>
+        {e.kind === "edit" && <span className="ed-hist-pill ed-hist-pill--dim">Direct edit</span>}
+        {e.undone && <span className="ed-hist-pill ed-hist-pill--dim">Undone</span>}
+      </span>
+    </div>
+  );
+}
+
+function Changes({ entry: e, repo, onOpen }: { entry: HistoryEntry; repo: boolean; onOpen: (n: number) => void }) {
+  const { revertSteps } = useCommands();
+  const [busy, setBusy] = useState(false);
+  const revert = revertSteps
+    ? () => {
+        setBusy(true);
+        revertSteps(e.steps.map((s) => s.n)).then(
+          () => setBusy(false),
+          (err: unknown) => {
+            setBusy(false);
+            toast(err instanceof Error && err.message ? err.message : "Couldn't revert that");
+          },
+        );
+      }
+    : undefined;
+  const followUp = () => compose({ text: "", mentions: e.target ? [{ kind: "component", id: e.target, label: e.target }] : [] });
+  return (
+    <>
+      <div className="ed-hist-dh">
+        <div>
+          <div className="t" data-testid="history-turn-title">
+            {e.prompt ?? e.line}
+          </div>
+          <div className="s">
+            {[timeOf(e.at), e.agent ?? e.who, e.steps.length === 1 ? "1 change" : `${e.steps.length} changes`].filter(Boolean).join(" · ")}
+          </div>
+        </div>
+        <div className="ed-hist-acts">
+          <button type="button" className="ip-kit-btn ip-kit-btn--sm" disabled={!revert || busy} onClick={revert} data-testid="history-revert-turn">
+            Revert this turn
+          </button>
+          <button type="button" className="ip-kit-btn ip-kit-btn--sm" onClick={followUp} data-testid="history-follow-up">
+            Follow up
+          </button>
+        </div>
+      </div>
+      <div className="ed-hist-list" role="list" aria-label="Changes in this turn">
+        {e.steps.map((s) => (
+          <div key={s.n} className="ed-hist-ch" role="listitem" data-testid="history-change">
+            <Shots n={s.n} small />
+            <span className="ed-hist-tx">
+              <span className="n">{s.label}</span>
+              {s.component && (
+                <span className="d">
+                  <span className="i-chip">◇ {s.component}</span>
+                </span>
+              )}
+              {repo && fileLine(s.src ?? s.files?.[0]) && (
+                <span className="f" data-testid="history-file">
+                  {fileLine(s.src ?? s.files?.[0])}
+                </span>
+              )}
+            </span>
+            <button type="button" className="ip-kit-btn ip-kit-btn--sm" onClick={() => onOpen(s.n)} data-testid="history-open-change">
+              Open ›
+            </button>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function ChangeOpened({
+  entry: e,
+  step: s,
+  repo,
+  onBack,
+  onClose,
+}: {
+  entry: HistoryEntry;
+  step: Step;
+  repo: boolean;
+  onBack: () => void;
+  onClose: () => void;
+}) {
+  const { revertSteps } = useCommands();
+  const view = useViewApi();
+  const frames = useDoc((d) => d.frames);
+  const [busy, setBusy] = useState(false);
+  const i = e.steps.indexOf(s);
+  const file = repo ? fileLine(s.src ?? s.files?.[0]) : null;
+  const showOnCanvas = () => {
+    const frame = s.route ? frames.find((f) => f.route === s.route) : undefined;
+    onClose();
+    if (frame) view.getState().select(frame.id);
+  };
+  const ask = () => {
+    onClose();
+    compose({ text: `About “${s.label}”: `, mentions: s.component ? [{ kind: "component", id: s.component, label: s.component }] : [] });
+  };
+  const revert = revertSteps
+    ? () => {
+        setBusy(true);
+        revertSteps([s.n]).then(
+          () => {
+            setBusy(false);
+            onBack();
+          },
+          (err: unknown) => {
+            setBusy(false);
+            toast(err instanceof Error && err.message ? err.message : "Couldn't revert that");
+          },
+        );
+      }
+    : undefined;
+  return (
+    <div className="ed-hist-open" data-testid="history-change-opened">
+      <div className="ed-hist-dh">
+        <div>
+          <button type="button" className="ed-hist-back" onClick={onBack} data-testid="history-back">
+            ‹ All {e.steps.length === 1 ? "changes" : `${e.steps.length} changes`} in {e.prompt ?? e.line}
+          </button>
+          <div className="t">{s.label}</div>
+          <div className="s">
+            Step {i + 1} of {e.steps.length}
+            {e.agent ? ` · ${e.agent}` : ""}
+          </div>
+        </div>
+      </div>
+      <Shots n={s.n} />
+      <div className="ed-hist-kv">
+        {s.component && (
+          <>
+            <span className="k">Element</span>
+            <span>
+              <span className="i-chip">◇ {s.component}</span>
+            </span>
+          </>
+        )}
+        {s.route && (
+          <>
+            <span className="k">Used on</span>
+            <span>{frames.find((f) => f.route === s.route)?.name ?? s.route}</span>
+          </>
+        )}
+        {file && (
+          <>
+            <span className="k">File</span>
+            <span className="ed-mono" data-testid="history-file">
+              {file}
+            </span>
+          </>
+        )}
+      </div>
+      <div className="ed-grow" />
+      <div className="ed-hist-ft">
+        <button type="button" className="ip-kit-btn ip-kit-btn--sm" onClick={showOnCanvas} data-testid="history-show-on-canvas">
+          Show on canvas
+        </button>
+        <button type="button" className="ip-kit-btn ip-kit-btn--sm" onClick={ask} data-testid="history-ask">
+          Ask about this change
+        </button>
+        <span className="ed-grow" />
+        <button
+          type="button"
+          className="ip-kit-btn ip-kit-btn--sm ip-kit-btn--danger"
+          disabled={!revert || busy}
+          onClick={revert}
+          data-testid="history-revert-change"
+        >
+          Revert this change
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Before and after for one step, from the daemon's shots (History › compare). Side by side. */
+function Shots({ n, small }: { n: number; small?: boolean }) {
+  const { loadStepShots } = useCommands();
+  const [shots, setShots] = useState<{ before?: string; after?: string; why?: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    if (!loadStepShots) {
+      setShots({ why: "No picture for this change" });
+      return;
+    }
+    loadStepShots(n).then(
+      (r) => live && setShots(r),
+      () => live && setShots({ why: "No picture for this change" }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [n, loadStepShots]);
+  return (
+    <div className={small ? "ed-hist-ba ed-hist-ba--sm" : "ed-hist-ba"} data-testid={small ? undefined : "history-before-after"}>
+      {(["before", "after"] as const).map((k) => (
+        <figure key={k}>
+          <figcaption>{k === "before" ? "Before" : "After"}</figcaption>
+          {shots?.[k] ? <img src={shots[k]} alt={`${k === "before" ? "Before" : "After"} change ${n}`} /> : <i aria-hidden="true" />}
+        </figure>
+      ))}
+    </div>
+  );
+}

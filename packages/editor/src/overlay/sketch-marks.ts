@@ -171,8 +171,8 @@ export interface SketchState {
   history: SketchTaken[];
   setOn(on: boolean): void;
   add(mark: SketchMark): void;
-  /** The waiting marks, handed to a run: they leave the canvas and go into history. */
-  take(): SketchMark[];
+  /** The waiting marks (only those on `frameIds`, when given), handed to a run: they leave the canvas and go into history. */
+  take(frameIds?: readonly string[]): SketchMark[];
 }
 
 export type SketchStore = StoreApi<SketchState>;
@@ -186,10 +186,11 @@ export function createSketchStore(now: () => number = Date.now): SketchStore {
       if (get().on !== on) set({ on });
     },
     add: (mark) => set((s) => ({ marks: [...s.marks, mark] })),
-    take: () => {
-      const marks = get().marks;
+    take: (frameIds) => {
+      const all = get().marks;
+      const marks = frameIds ? all.filter((m) => frameIds.includes(m.frameId)) : all;
       if (!marks.length) return [];
-      set((s) => ({ marks: [], history: [...s.history, { at: now(), marks }] }));
+      set((s) => ({ marks: s.marks.filter((m) => !marks.includes(m)), history: [...s.history, { at: now(), marks }] }));
       return marks;
     },
   }));
@@ -207,9 +208,9 @@ export function sketchOf(overlay: OverlayStore): SketchStore {
   return s;
 }
 
-/** Hands the waiting marks to a run and clears them from the canvas (they stay in history). */
-export function takeSketchMarks(overlay: OverlayStore): SketchMark[] {
-  return sketchOf(overlay).getState().take();
+/** Hands the waiting marks (only those on `frameIds`, when given) to a run and clears them from the canvas (they stay in history). */
+export function takeSketchMarks(overlay: OverlayStore, frameIds?: readonly string[]): SketchMark[] {
+  return sketchOf(overlay).getState().take(frameIds);
 }
 
 const NONE: SketchMark[] = [];

@@ -126,6 +126,10 @@ export interface CheckpointInput {
    * agent finished, step recorded, hot reload seen, and the model and mode. See ../edit/timing.ts.
    */
   timing?: EditTiming;
+  /** #879: the run (edit job) that made the step. A run's steps are one prompt turn in History (`turns.ts`). */
+  runId?: string;
+  /** #879: a `revert` step: the steps it took back, so History marks those changes reverted. */
+  reverts?: number[];
 }
 
 export interface Checkpoint extends CheckpointInput {
@@ -178,7 +182,34 @@ export interface Session {
   handoff?: SessionHandoffRecord;
   /** Edits whose agent ran and changed no file (#1701), newest last, at most `MAX_UNCHANGED_EDITS`. */
   unchanged?: UnchangedEdit[];
+  /**
+   * #879: runs held for approval (#142, a behaviour change) that the designer skipped. Rejecting drops the held ref,
+   * so this is what History still knows of them: the change shows "skipped", with "Run it now".
+   */
+  skipped?: SkippedRun[];
 }
+
+/** A held run the designer skipped (#879), as History lists it. */
+export interface SkippedRun {
+  /** The run (edit job) id: the turn it belongs to. */
+  runId: string;
+  /** When it was skipped (ISO). */
+  at: string;
+  prompt: string;
+  summary?: string;
+  /** Why it was held (`behaviour`, `files`, …). */
+  reasons: string[];
+  /** The behaviour change's reasons, when that was why. */
+  behaviour?: string[];
+  files: string[];
+  src?: string;
+  component?: string;
+  route?: string;
+  author?: CheckpointAuthor;
+}
+
+/** How many skipped runs a session keeps. */
+export const MAX_SKIPPED_RUNS = 50;
 
 /**
  * An edit whose agent ran and changed no file (#1701). It makes no step (there is nothing to undo), so
@@ -756,6 +787,35 @@ export async function recordUnchangedEdit(s: Session, input: Omit<UnchangedEdit,
   await save(s);
 }
 
+/** Note a held run the designer skipped (#879): History lists it as a skipped change of its run's turn. */
+export async function recordSkippedRun(s: Session, input: Omit<SkippedRun, "at"> & { at?: string }): Promise<SkippedRun> {
+  const clip = (t: string) => t.slice(0, 500);
+  const run: SkippedRun = {
+    runId: input.runId,
+    at: input.at ?? new Date().toISOString(),
+    prompt: clip(input.prompt),
+    ...(input.summary ? { summary: clip(input.summary) } : {}),
+    reasons: input.reasons.slice(0, 20),
+    ...(input.behaviour?.length ? { behaviour: input.behaviour.slice(0, 20) } : {}),
+    files: input.files.slice(0, 100),
+    ...(input.src ? { src: input.src } : {}),
+    ...(input.component ? { component: input.component } : {}),
+    ...(input.route ? { route: input.route } : {}),
+    ...(input.author ? { author: { ...input.author } } : {}),
+  };
+  s.skipped = [...(s.skipped ?? []), run].slice(-MAX_SKIPPED_RUNS);
+  await save(s);
+  for (const l of skipListeners) l(s, run);
+  return run;
+}
+
+const skipListeners = new Set<(s: Session, run: SkippedRun) => void>();
+/** Called after a skipped run is recorded (#879), so the daemon can tell the editor's History. Returns the unsubscribe. */
+export function onRunSkipped(listener: (s: Session, run: SkippedRun) => void): () => void {
+  skipListeners.add(listener);
+  return () => skipListeners.delete(listener);
+}
+
 function checkIndex(s: Session, n: number, min = 0): void {
   if (!Number.isInteger(n) || n < min || n >= s.checkpoints.length) throw new RangeError(`No checkpoint ${n} (session has 0..${s.checkpoints.length - 1})`);
 }
@@ -876,9 +936,17 @@ async function rebuildWithout(repo: Repo, old: Checkpoint[], n: number): Promise
     });
     const orig = old[k]!;
     prev = await commitTree(repo.top, tree, prev, message(rebuilt.length, orig));
-    rebuilt.push({ ...orig, sha: prev });
+    rebuilt.push(renumberReverts({ ...orig, sha: prev }, n));
   }
   return rebuilt;
+}
+
+/** #879: a revert step's `reverts` once step `n` is gone: `n` leaves the list and the later steps move down by one. */
+export function renumberReverts<C extends Pick<Checkpoint, "reverts">>(c: C, n: number): C {
+  if (!c.reverts) return c;
+  const reverts = c.reverts.filter((r) => r !== n).map((r) => (r > n ? r - 1 : r));
+  const { reverts: _old, ...rest } = c;
+  return (reverts.length ? { ...rest, reverts } : rest) as C;
 }
 
 /**

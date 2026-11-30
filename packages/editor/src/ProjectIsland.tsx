@@ -135,21 +135,30 @@ function SessionChip() {
   );
 }
 
-/** Clock and step count (SH-12); Simple shows the clock only. The count crossfades when a step lands. */
+/**
+ * Clock and step count (SH-12); Simple shows the clock only. The count crossfades when a step lands, and a blue dot
+ * stays until History is opened after a new step (C11). It opens History and changes on the latest entry.
+ */
 function HistoryButton({ simple }: { simple: boolean }) {
   const cur = useSession((s) => s.cur);
-  const pop = usePopoverButton("history");
+  const seenAt = useView((s) => s.historySeenAt);
+  const open = useView((s) => s.sheet === "history");
+  const fresh = useSession((s) => s.steps.some((x) => x.at !== undefined && x.at > seenAt));
+  const view = useViewApi();
   const first = useRef(cur);
   const ticked = first.current !== cur;
+  const dot = fresh && !open;
   return (
     <button
       type="button"
       className="ed-tb ed-press ed-steps"
       aria-haspopup="dialog"
-      aria-label={`History, ${stepsLabel(cur).toLowerCase()}`}
+      aria-expanded={open}
+      aria-label={`History, ${stepsLabel(cur).toLowerCase()}${dot ? ", a new step landed" : ""}`}
       title="History (⇧H)"
       data-testid="editor-steps"
-      {...pop}
+      data-new={dot ? "" : undefined}
+      onClick={() => view.getState().toggleHistory()}
     >
       <Clock />
       {!simple && (

@@ -217,10 +217,34 @@ export function hostOf(url: string): string {
   }
 }
 
+/**
+ * One daemon step as History and changes (C11) draws it: what made it, the prompt and the agent's summary, the
+ * element, the files, when, and the cost when the agent reported one. Until #879's turns, one step is one entry.
+ */
+export function stepOf(s: SessionInfo["steps"][number]): Step {
+  const at = Date.parse(s.at);
+  const cost = (s as { usage?: { costUsd?: number } }).usage?.costUsd;
+  return {
+    n: s.n,
+    label: stepTitle(s),
+    ...(s.route ? { route: s.route } : {}),
+    ...(s.kind ? { kind: s.kind } : {}),
+    ...(s.prompt ? { prompt: s.prompt } : {}),
+    ...(s.summary ? { summary: s.summary } : {}),
+    ...(s.component ? { component: s.component } : {}),
+    ...(s.src ? { src: s.src } : {}),
+    ...(s.files?.length ? { files: s.files } : {}),
+    ...(Number.isFinite(at) ? { at } : {}),
+    ...(s.model ? { agent: s.model } : {}),
+    ...(typeof cost === "number" ? { cost } : {}),
+    ...(s.direct ? { direct: true } : {}),
+  };
+}
+
 /** The session's steps as the editor's History shows them (step 0, the session's start, is not a step). */
 export function stepsOf(session: SessionInfo | null): Pick<SessionData, "steps" | "cur" | "session" | "handoff"> {
   if (!session) return { steps: [], cur: 0, session: null, handoff: { ready: 0, available: false } };
-  const steps: Step[] = session.steps.filter((s) => s.n > 0).map((s) => ({ n: s.n, label: stepTitle(s), ...(s.route ? { route: s.route } : {}) }));
+  const steps: Step[] = session.steps.filter((s) => s.n > 0).map(stepOf);
   return { steps, cur: session.cur, session: session.name || null, handoff: { ready: session.cur, available: true } };
 }
 

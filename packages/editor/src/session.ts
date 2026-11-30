@@ -28,6 +28,29 @@ export interface Step {
   author?: string;
   /** The app route it was made on. */
   route?: string;
+  /**
+   * What made it, as the daemon records it: "prompt" (an agent run), "pick" (an option picked), "revert", or a direct
+   * edit ("inspector", "text", "move", "tokens", "manual"...). History (C11) draws prompts as turns and the rest as
+   * their own entries. Until the engine's turns land (#879) one step is one entry.
+   */
+  kind?: string;
+  /** The prompt a person sent, for a prompt step. */
+  prompt?: string;
+  /** The agent's one-line summary of what it did. */
+  summary?: string;
+  /** The element it was made on: its component's name and where it is written (`src/App.tsx:12:5`). */
+  component?: string;
+  src?: string;
+  /** The files it changed (repo files only; a draft has none worth showing). */
+  files?: readonly string[];
+  /** When it was made (ms since the epoch). */
+  at?: number;
+  /** The model or agent that made it ("Claude Code", "opus"), for an agent's step. */
+  agent?: string;
+  /** What the run cost in dollars, when the agent reported it. */
+  cost?: number;
+  /** A typed request inspa wrote itself, with no agent. */
+  direct?: boolean;
 }
 
 /** A person (or an agent) in the room. `color` is their place in the kit's fixed set (--person-1..8, in the order they join). */

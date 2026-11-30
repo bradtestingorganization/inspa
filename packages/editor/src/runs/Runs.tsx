@@ -83,7 +83,16 @@ export function Runs({ host }: { host: RunsHost }) {
     <div
       className="ed-runs"
       data-hidden={hidden || undefined}
-      style={anchor ? { left: anchor.left, top: anchor.top - 8, bottom: "auto", transform: "translateY(-100%)" } : undefined}
+      style={
+        anchor
+          ? {
+              left: anchor.left,
+              top: anchor.top - 8,
+              bottom: "auto",
+              transform: "translateY(-100%)",
+            }
+          : undefined
+      }
     >
       <div className="ed-sr" aria-live="polite" data-testid="runs-live" key={said.n}>
         {said.text}
@@ -575,15 +584,28 @@ function PlanCard({ run, commands }: { run: Run; commands: RunsCommands }) {
   );
 }
 
-/** RN-6 the question card: what the agent asked, quick answers as buttons and a field. The run waits. */
-function QuestionCard({ run, commands }: { run: Run; commands: RunsCommands }) {
+/**
+ * RN-6 the question card: who asks ("Claude Code asks", E11), what the agent asked, quick answers as buttons and a
+ * field. The run waits. In the tray under Needs you, and pinned next to what the run holds (Pins.tsx).
+ */
+export function QuestionCard({ run, commands }: { run: Run; commands: RunsCommands }) {
   const q = run.question!;
   const [text, setText] = useState("");
   const send = (a: string) => a.trim() && commands.answer?.(run.id, q.id, a.trim());
+  const asks = `${run.agent ?? "The agent"} asks`;
   return (
-    <div className="v-card v-card--need ed-approval" data-testid="run-question" data-run={run.id} role="group" aria-label="Question">
-      <div className="t">{q.text}</div>
-      <div className="ed-approval-prompt" title={run.prompt}>
+    <div className="v-card v-card--need ed-approval" data-testid="run-question" data-run={run.id} role="group" aria-label={asks}>
+      <div className="t">
+        <span className="v-ic v-ic--need" aria-hidden="true">
+          ?
+        </span>
+        {asks}
+      </div>
+      {/* The question reads first, in body text; the prompt it came from is the muted line under it. */}
+      <div className="ed-approval-prompt" data-testid="run-question-text">
+        {q.text}
+      </div>
+      <div className="e" title={run.prompt}>
         {run.prompt}
       </div>
       <div className="a">
@@ -598,7 +620,7 @@ function QuestionCard({ run, commands }: { run: Run; commands: RunsCommands }) {
           aria-label="Your answer"
           data-testid="run-answer"
           value={text}
-          placeholder="Your answer"
+          placeholder="Type an answer"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") send(text);
@@ -614,6 +636,11 @@ function QuestionCard({ run, commands }: { run: Run; commands: RunsCommands }) {
           Answer
         </button>
       </div>
+      {run.needsError && (
+        <div className="e ed-run-error" role="alert" data-testid="run-question-error">
+          {run.needsError}
+        </div>
+      )}
     </div>
   );
 }
@@ -825,6 +852,7 @@ function Actions({
   errorShown: boolean;
   simple: boolean;
 }) {
+  const view = useViewApi();
   const act = (label: string, fn: (() => void) | undefined, primary = false, testid?: string) => (
     <button type="button" className={`v-act${primary ? " v-act--primary" : ""}`} disabled={!fn} onClick={fn} data-testid={testid}>
       {label}
@@ -847,7 +875,13 @@ function Actions({
     case "landing":
       return <div className="a">{act("Stop", commands.stop && (() => commands.stop!([run.id])), false, "run-stop")}</div>;
     case "landed":
-      return <div className="a">{act("Undo", commands.undo && (() => commands.undo!(run.id)), false, "run-undo")}</div>;
+      // C11: See changes opens History and changes on the turn this run landed as.
+      return (
+        <div className="a">
+          {run.stepN !== undefined && act("See changes", () => view.getState().openHistory(run.stepN), true, "run-see-changes")}
+          {act("Undo", commands.undo && (() => commands.undo!(run.id)), false, "run-undo")}
+        </div>
+      );
     case "failed":
       return (
         <div className="a">

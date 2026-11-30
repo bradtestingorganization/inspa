@@ -11,10 +11,10 @@ import type { Camera } from "./doc.js";
 import type { Depth } from "./session.js";
 
 /** A popover hung off an island (master doc › E07 Islands), or the navigator's zoom menu (E03 SH-4). One at a time. */
-export type Popover = "menu" | "project" | "status" | "session" | "history" | "share" | "zoom";
+export type Popover = "menu" | "project" | "status" | "session" | "share" | "zoom";
 
 /** A sheet (master doc › E12 SF-1): one at a time, over the canvas. */
-export type SheetId = "shortcuts" | "settings" | "home" | "handoff" | "system" | "sessions" | "import" | "route" | "preview";
+export type SheetId = "shortcuts" | "settings" | "home" | "handoff" | "system" | "sessions" | "import" | "route" | "preview" | "history";
 
 /** The Settings sheet's sections (C10); a host adds its own by id (EditorProps.settingsSections). */
 export type SettingsSection = "general" | "appearance" | "agents" | "connections" | "shortcuts" | (string & {});
@@ -71,6 +71,10 @@ export interface ViewData {
   playing: { flow: string; at: number } | null;
   /** The open tool sheet (crit deck, export, flow report), or null. */
   tool: ToolRequest | null;
+  /** History and changes (C11): the step whose entry it opens on, or null for the latest. */
+  historyAt: number | null;
+  /** When History was last seen (ms): a step made after it puts the blue dot on the History button (SH-12). */
+  historySeenAt: number;
 }
 
 export interface ViewState extends ViewData {
@@ -108,6 +112,10 @@ export interface ViewState extends ViewData {
   play: (p: { flow: string; at: number } | null) => void;
   /** Opens a tool sheet (closing any popover), or closes it with null. */
   openTool: (t: ToolRequest | null) => void;
+  /** Opens History and changes (C11) on the entry of step `at` (the latest when left out), and marks it seen. */
+  openHistory: (at?: number | null) => void;
+  /** ⇧H: opens History on the latest entry, or closes it when it is open. */
+  toggleHistory: () => void;
 }
 
 export type ViewStore = StoreApi<ViewState>;
@@ -142,6 +150,8 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     flow: null,
     playing: null,
     tool: null,
+    historyAt: null,
+    historySeenAt: Date.now(),
     ...init,
     open: (p) => set((s) => (s.popover === p ? s : { popover: p })),
     toggle: (p) => set((s) => ({ popover: s.popover === p ? null : p })),
@@ -161,6 +171,9 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     toggleMinimap: () => set((s) => ({ minimap: !s.minimap })),
     toggleChrome: () => set((s) => (s.chromeHidden ? { chromeHidden: false } : { chromeHidden: true, popover: null })),
     setDepth: (d) => set((s) => (s.depth === d ? s : { depth: d })),
+    openHistory: (at) => set({ sheet: "history", popover: null, historyAt: at ?? null, historySeenAt: Date.now() }),
+    toggleHistory: () =>
+      set((s) => (s.sheet === "history" ? { sheet: null } : { sheet: "history", popover: null, historyAt: null, historySeenAt: Date.now() })),
     openSheet: (id, section) => set((s) => (id ? { sheet: id, popover: null, settingsSection: section ?? s.settingsSection } : { sheet: null })),
     setSettingsSection: (section) => set((s) => (s.settingsSection === section ? s : { settingsSection: section })),
     setShipCode: (on) => set((s) => (s.shipCode === on ? s : { shipCode: on })),
