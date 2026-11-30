@@ -107,7 +107,7 @@ export function Editor({
   useShellCommands(view, session, commands);
   useWindowSize(view);
   useFirstRun();
-  useDepthMemory(session, view, depth);
+  useFileDepth(view, depth);
   return (
     <EditorContext.Provider value={value}>
       <FramesProvider value={frames}>
@@ -140,16 +140,10 @@ export function Editor({
   );
 }
 
-/** SH-15: the depth remembered for this project, once the host says which project it is. */
-function useDepthMemory(session: SessionStore, view: ViewStore, fallback: Depth) {
-  useEffect(() => {
-    let project = session.getState().project;
-    const apply = () => view.getState().setDepth(fallback);
-    if (project) apply();
-    return session.subscribe((s) => {
-      if (s.project === project) return;
-      project = s.project;
-      apply();
-    });
-  }, [session, view, fallback]);
+/**
+ * The depth follows the file (Decisions › "Files, not modes"; E14 SY-3): the host reads whether the canvas is linked
+ * to a repo and passes it down. Nothing a person picks and nothing remembered (SH-15, the switch, went).
+ */
+function useFileDepth(view: ViewStore, depth: Depth) {
+  useEffect(() => view.getState().setDepth(depth), [view, depth]);
 }

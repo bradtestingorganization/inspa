@@ -1,7 +1,7 @@
 // Playwright project `editor-frame-one-fix` (derived from this file, see e2e/projects.mjs): on a draft file, a frame
 // that crashes gets one fix by itself before the card asks the designer (#315; master doc › E04 FR-8 Frame status,
 // Simple column; E14 SY-3 Runs row; Decisions › Reliability, "one automatic retry"). examples/ledgerly with the real
-// daemon and the FakeAgent. The project is shown as a draft file by answering `/api/components` with no components.
+// daemon and the FakeAgent. The project is shown as a draft file by answering `/api/drafts/file` with no repo linked.
 // The crash is reported the way the editor relays the overlay's `inspa:frame-error`: `POST /api/frames/status`.
 //   1. The fix works: one fix run goes by itself while the card says "Trying one fix by itself…"; it lands, the frame
 //      loads again, the overlay says it's ready, and the card goes. One edit only.
@@ -56,7 +56,7 @@ test.afterAll(async () => {
 /** Opens the editor as a draft file, with the frame live; returns the prompts of the edits it sends. */
 async function open(page: Page): Promise<string[]> {
   const prompts: string[] = [];
-  await page.route("**/api/components", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ components: [] }) }));
+  await page.route("**/api/drafts/file", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ repoLinked: false }) }));
   await page.route("**/api/edit", async (route) => {
     if (route.request().method() !== "POST") return route.continue();
     prompts.push((route.request().postDataJSON() as { prompt: string }).prompt);

@@ -18,6 +18,7 @@ import {
   draftPromptLibrary,
   linkDraftToRepo,
   makeDraftReal,
+  projectRepoLinked,
   prototypePrompt,
   swapKitPlacements,
   WIREFRAME_IMPORT,
@@ -178,5 +179,17 @@ describe("draftLinkTargets: the repos Make it real may write to", () => {
     const last = (p: string) => p.split(/[\\/]/).pop();
     expect(draftLinkTargets(computer, recents).map(last)).toEqual(["computer", "ledgerly"]);
     expect(draftLinkTargets(computer, join(dir, "none.json")).map(last)).toEqual(["computer"]);
+  });
+});
+
+describe("projectRepoLinked: the fact the editor's depth follows (Files, not modes)", () => {
+  it("is true for a canvas opened from a repo (a git work tree at the folder or above) and false for any other", () => {
+    // The temp folder itself must not sit inside a repo, or nothing under it can be a draft.
+    if (projectRepoLinked(dir)) return;
+    expect(projectRepoLinked(computer)).toBe(false);
+    mkdirSync(join(repo, ".git"));
+    expect(projectRepoLinked(repo)).toBe(true);
+    mkdirSync(join(repo, "site"));
+    expect(projectRepoLinked(join(repo, "site"))).toBe(true);
   });
 });

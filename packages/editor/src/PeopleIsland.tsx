@@ -8,6 +8,7 @@
  */
 import { useSizeClass } from "./windowSize.js";
 import { tip } from "./surfaces/tips.js";
+import { toast } from "./surfaces/toasts.js";
 import { canHandOff, openHandoff } from "./keys.js";
 import { initials, isIdle, personColor, personLine, presence, type Person } from "./session.js";
 import { useAgentMembers } from "./people/guests.js";
@@ -98,6 +99,17 @@ function ShareButton() {
   );
 }
 
+/**
+ * The people island's "Make it real" on a draft canvas (Terms › Make it real: "Frame menu, people island in drafts"):
+ * it opens the repo picker of the canvas's one blank draft (MakeRealChip on its header). With several, the person
+ * picks the draft on its own header; with none there is nothing to link yet.
+ */
+export function makeItReal(root: ParentNode = document): void {
+  const chips = root.querySelectorAll<HTMLButtonElement>('[data-testid="editor-frame-make-real"]');
+  if (chips.length === 1) return chips[0]!.click();
+  toast(chips.length ? "Several drafts here: use Make it real on the one you want" : "Nothing to make real yet: start a draft first");
+}
+
 function HandOff() {
   const ready = useSession((s) => s.handoff.ready);
   const available = useSession((s) => s.handoff.available);
@@ -106,12 +118,13 @@ function HandOff() {
   const commands = useCommands();
   const session = useSessionApi();
   const view = useViewApi();
-  const can = (!!commands.handOff || !!commands.loadHandoff) && available && ready > 0;
+  const can = simple || ((!!commands.handOff || !!commands.loadHandoff) && available && ready > 0);
   // Decisions, 29 Nov: the button says Send to dev (Hand off is a retired term).
   const ship = useView((s) => s.shipCode);
   const word = simple ? "Make it real" : ship ? "Open pull request" : "Send to dev";
-  const why =
-    ready <= 0
+  const why = simple
+    ? "Make it real: link this draft to a repo"
+    : ready <= 0
       ? "Nothing to send yet: make a change first"
       : !commands.handOff && !commands.loadHandoff
         ? "Send to dev arrives with its sheet (slice 7, #312)"
@@ -125,16 +138,18 @@ function HandOff() {
       className="ed-tb ed-handoff"
       data-on={can ? "" : undefined}
       aria-disabled={!can || undefined}
-      aria-label={ready > 0 ? `${word}, ${count} ready${behaviour ? ", one changes behaviour" : ""}` : word}
+      aria-label={ready > 0 && !simple ? `${word}, ${count} ready${behaviour ? ", one changes behaviour" : ""}` : word}
       title={why ?? `${word}: ${count} (⌘⇧↵)`}
       data-testid="editor-handoff"
       onClick={() => {
+        // Decisions › Words: in a draft, "Make it real" only links the draft to a repo, never the hand-off.
+        if (simple) return makeItReal();
         if (canHandOff(session, commands)) openHandoff(view, commands);
       }}
     >
       {word}
-      {ready > 0 ? <span className="ed-mono ed-handoff-n">{ready}</span> : null}
-      {behaviour && ready > 0 ? <span className="ed-amber" aria-hidden="true" data-testid="editor-handoff-behaviour" /> : null}
+      {ready > 0 && !simple ? <span className="ed-mono ed-handoff-n">{ready}</span> : null}
+      {behaviour && ready > 0 && !simple ?<span className="ed-amber" aria-hidden="true" data-testid="editor-handoff-behaviour" /> : null}
     </button>
   );
 }

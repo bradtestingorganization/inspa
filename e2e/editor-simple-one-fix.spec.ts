@@ -2,7 +2,7 @@
 // run tries one fix by itself before the designer sees a failure (#315; master doc › E11 RN-10 and E04 FR-8, Simple
 // column; E14 SY-3 Runs row; Decisions › Reliability, "one automatic retry"). examples/ledgerly with the real daemon
 // and the FakeAgent, made to crash with its fail file (INSPA_FAKE_FAIL_FILE). The project is shown as a draft file by
-// answering `/api/components` with no components (depth follows the file: no library, no repo features).
+// answering `/api/drafts/file` with no repo linked (depth follows the file: no repo, no repo features).
 //   1. The fix works: the first edit crashes, the host sends a second edit carrying the error, the fail file goes
 //      before it runs, and the same card lands. No failure card, no third edit.
 //   2. The fix fails too: the failure card says the agent tried one fix by itself, in plain words; two edits only.
@@ -56,7 +56,7 @@ test.afterAll(async () => {
 /** Opens the editor as a draft file; counts the edits it sends and hands each to `onEdit` before it goes on. */
 async function open(page: Page, onEdit: (n: number) => void): Promise<string[]> {
   const prompts: string[] = [];
-  await page.route("**/api/components", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ components: [] }) }));
+  await page.route("**/api/drafts/file", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ repoLinked: false }) }));
   await page.route("**/api/edit", async (route) => {
     if (route.request().method() !== "POST") return route.continue();
     prompts.push((route.request().postDataJSON() as { prompt: string }).prompt);
