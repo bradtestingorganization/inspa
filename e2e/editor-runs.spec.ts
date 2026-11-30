@@ -213,6 +213,37 @@ test("⌘. stops my run and the stopped card offers Resume", async ({ page }) =>
   expect(await page.getByTestId("runs-tray").innerText()).not.toMatch(GIT_WORDS);
 });
 
+// The race #610 reported from #1035's CI: the card goes running while the host still reads /api/session, before the edit
+// is posted. A ⌘. in that window must stop the run, not let it land.
+test("⌘. pressed before the edit is posted stops the run; nothing lands", async ({ page }) => {
+  test.setTimeout(120_000);
+  const before = await sessionSteps();
+  await open(page);
+  const edits: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && new URL(r.url()).pathname === "/api/edit") edits.push(r.url());
+  });
+  await page.route("**/api/session", async (r) => {
+    await new Promise((ok) => setTimeout(ok, 3000));
+    await r.continue();
+  });
+  await send(page, "Quieter table header");
+  const pill = page.getByTestId("runs-pill");
+  await expect(pill).toHaveText(/1 running/);
+  await page.keyboard.press("ControlOrMeta+Period");
+  await page.keyboard.press("ControlOrMeta+j");
+  await page.getByTestId("runs-group-ended").click();
+  const card = page.getByTestId("runs-tray").getByTestId("run-card").filter({ hasText: "Quieter table header" });
+  await expect(card).toHaveAttribute("data-state", "stopped", { timeout: 30_000 });
+  await expect(card.getByTestId("run-resume")).toBeVisible();
+  // It stays stopped: no edit was posted, so the session has no new step.
+  await page.waitForTimeout(1500);
+  await expect(card).toHaveAttribute("data-state", "stopped");
+  expect(await sessionSteps()).toBe(before);
+  expect(edits).toEqual([]);
+  await page.unroute("**/api/session");
+});
+
 /** The step the session's files are at (`GET /api/session`'s `session.cur`); 0 before the first edit. */
 async function sessionSteps(): Promise<number> {
   const res = await fetch(new URL("/api/session", baseUrl));

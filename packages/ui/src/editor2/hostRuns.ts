@@ -343,6 +343,9 @@ export function createRunsController(
         leash: { ask: "Ask before edits", visual: "Visual only", auto: "Auto" }[p.mode],
       });
     try {
+      // ⌘. between the card going running and the edit being posted: the server has no edit to cancel yet, so the
+      // stop is honoured here and nothing is sent (a stop lost in that window used to land the run).
+      if (stopping.has(run.id)) throw Object.assign(new Error("Stopped"), { reason: "cancelled" });
       if (p.x3) {
         await makeOptions(run, p);
         return;
@@ -384,7 +387,11 @@ export function createRunsController(
             // Decisions > Context: the context files the run was told about, listed on its card.
             const used = e.type === "context" ? (e as { used?: unknown }).used : undefined;
             if (Array.isArray(used)) patch(run.id, { context: used.map((f) => String(f).split("/").pop() ?? String(f)) });
-            if (e.type === "started" && e.jobId) serverIds.set(run.id, e.jobId);
+            if (e.type === "started" && e.jobId) {
+              serverIds.set(run.id, e.jobId);
+              // ⌘. after the post but before the server named the edit: cancel it now that it has a name.
+              if (stopping.has(run.id)) void api.cancelEdit?.(e.jobId).catch(() => undefined);
+            }
             // RN-6 / RN-7: the engine's runs desk asks the designer, and says when two changes clashed on the element.
             if (e.type === "question" && e.runId && e.questionId && e.text) {
               serverIds.set(run.id, e.runId);
