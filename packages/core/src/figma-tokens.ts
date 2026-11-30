@@ -118,24 +118,47 @@ function kindOf(value: string): Kind {
 
 const norm = (v: string) => v.trim().toLowerCase().replace(/\s+/g, " ");
 
+/** A value Figma has, as the CSS custom property it would become: what {@link diffTokenCandidates} diffs. */
+export interface TokenCandidate {
+  figma: string;
+  name: string;
+  value: string;
+}
+
+/** Each variable (its collection's default mode) as a candidate. Booleans and remote (library) variables are skipped. */
+export function figmaVariableCandidates(vars: FigmaVariablesResponse): TokenCandidate[] {
+  const all = Object.values(vars.meta.variables).filter((v) => !v.remote && v.resolvedType !== "BOOLEAN");
+  const byId = new Map(all.map((v) => [v.id, figmaVariableToCssName(v.name)]));
+  const out: TokenCandidate[] = [];
+  for (const v of all) {
+    const mode = vars.meta.variableCollections[v.variableCollectionId]?.defaultModeId;
+    const raw = mode !== undefined ? v.valuesByMode[mode] : Object.values(v.valuesByMode)[0];
+    const value = raw === undefined ? null : cssValue(raw, v.resolvedType, byId);
+    if (value !== null) out.push({ figma: v.name, name: byId.get(v.id)!, value });
+  }
+  return out;
+}
+
 /**
  * Every Figma variable (its collection's default mode) as a token proposal, diffed against the repo's tokens.
  * Booleans and remote (library) variables are skipped.
  */
 export function figmaTokenProposals(vars: FigmaVariablesResponse, repoTokens: ReadonlyArray<{ name: string; value: string }>): TokenProposal[] {
+  return diffTokenCandidates(figmaVariableCandidates(vars), repoTokens);
+}
+
+/** Diff candidates (variables, styles or both; the first of a name wins) against the repo's tokens. */
+export function diffTokenCandidates(candidates: readonly TokenCandidate[], repoTokens: ReadonlyArray<{ name: string; value: string }>): TokenProposal[] {
   const repo = new Map<string, string>();
   for (const t of repoTokens) if (!repo.has(t.name)) repo.set(t.name, t.value);
-  const all = Object.values(vars.meta.variables).filter((v) => !v.remote && v.resolvedType !== "BOOLEAN");
-  const byId = new Map(all.map((v) => [v.id, figmaVariableToCssName(v.name)]));
   const out: TokenProposal[] = [];
-  for (const v of all) {
-    const mode = vars.meta.variableCollections[v.variableCollectionId]?.defaultModeId;
-    const raw = mode !== undefined ? v.valuesByMode[mode] : Object.values(v.valuesByMode)[0];
-    const value = raw === undefined ? null : cssValue(raw, v.resolvedType, byId);
-    if (value === null) continue;
-    const name = byId.get(v.id)!;
+  const seen = new Set<string>();
+  for (const c of candidates) {
+    if (seen.has(c.name)) continue;
+    seen.add(c.name);
+    const { name, value } = c;
     const current = repo.get(name);
-    const base = { figma: v.name, name, value };
+    const base = { figma: c.figma, name, value };
     if (current === undefined) out.push({ ...base, status: "new" });
     else if (norm(current) === norm(value)) out.push({ ...base, status: "same", current });
     else if (/^var\(/.test(current.trim()) && !/^var\(/.test(value))
@@ -147,15 +170,128 @@ export function figmaTokenProposals(vars: FigmaVariablesResponse, repoTokens: Re
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
 
+function repoTokensOf(root: string): Array<{ name: string; value: string }> {
+  try {
+    return discoverTokens(root, loadConfig(root)).tokens;
+  } catch {
+    return []; // No tokens yet: everything is new.
+  }
+}
+
 /** {@link figmaTokenProposals} against the project's own tokens. */
 export function figmaTokenProposalsFor(root: string, vars: FigmaVariablesResponse): TokenProposal[] {
-  let tokens: Array<{ name: string; value: string }> = [];
-  try {
-    tokens = discoverTokens(root, loadConfig(root)).tokens;
-  } catch {
-    // No tokens yet: everything is new.
+  return figmaTokenProposals(vars, repoTokensOf(root));
+}
+
+/** {@link diffTokenCandidates} against the project's own tokens. */
+export function figmaCandidateProposalsFor(root: string, candidates: readonly TokenCandidate[]): TokenProposal[] {
+  return diffTokenCandidates(candidates, repoTokensOf(root));
+}
+
+// ---- styles -------------------------------------------------------------
+
+interface FigmaPaint {
+  type: string;
+  visible?: boolean;
+  opacity?: number;
+  color?: FigmaColor;
+}
+
+/** The subset of a style's node (`GET /v1/files/:key/nodes`) the on-ramp reads. */
+export interface FigmaStyleNode {
+  name: string;
+  fills?: FigmaPaint[];
+  style?: { fontFamily?: string; fontWeight?: number; fontSize?: number; lineHeightPx?: number; letterSpacing?: number };
+}
+
+export interface FigmaStyles {
+  styles: Array<{ node_id: string; name: string; style_type: "FILL" | "TEXT" | "EFFECT" | "GRID" | string }>;
+  nodes: Record<string, FigmaStyleNode | undefined>;
+}
+
+/**
+ * Figma styles as candidates. Every plan has styles (the variables endpoint is Enterprise-only), so this is the path
+ * most teams take. FILL → a colour (the first visible solid paint; gradients and images are skipped); TEXT → one
+ * token per property (`--heading-font-size`, `-line-height`, `-font-weight`, `-font-family`, `-letter-spacing`), so
+ * each can be accepted on its own. EFFECT and GRID styles have no token kind here. Figma styles have no spacing or
+ * radius: those only come from variables.
+ */
+export function figmaStyleCandidates(styles: FigmaStyles): TokenCandidate[] {
+  const out: TokenCandidate[] = [];
+  const px = (n: number) => (n === 0 ? "0" : `${Number(n.toFixed(3))}px`);
+  for (const s of styles.styles) {
+    const node = styles.nodes[s.node_id];
+    if (!node) continue;
+    const base = figmaVariableToCssName(s.name);
+    if (s.style_type === "FILL") {
+      const paint = (node.fills ?? []).find((p) => p.type === "SOLID" && p.visible !== false && p.color);
+      if (!paint?.color) continue;
+      const c = { ...paint.color, a: (paint.color.a ?? 1) * (paint.opacity ?? 1) };
+      out.push({ figma: s.name, name: base, value: cssValue(c, "COLOR", new Map())! });
+    } else if (s.style_type === "TEXT" && node.style) {
+      const t = node.style;
+      const add = (suffix: string, value: string | undefined) => {
+        if (value !== undefined) out.push({ figma: `${s.name} · ${suffix.replace(/-/g, " ")}`, name: `${base}-${suffix}`, value });
+      };
+      add("font-family", t.fontFamily);
+      add("font-size", typeof t.fontSize === "number" ? px(t.fontSize) : undefined);
+      add("font-weight", typeof t.fontWeight === "number" ? String(t.fontWeight) : undefined);
+      add("line-height", typeof t.lineHeightPx === "number" ? px(t.lineHeightPx) : undefined);
+      add("letter-spacing", typeof t.letterSpacing === "number" && t.letterSpacing !== 0 ? px(t.letterSpacing) : undefined);
+    }
   }
-  return figmaTokenProposals(vars, tokens);
+  return out;
+}
+
+/** Read a file's styles and the nodes that hold their values (two GETs). Read-only. */
+export async function fetchFigmaStyles(fileKey: string, opts: { token: string; fetch?: FigmaFetch }): Promise<FigmaStyles> {
+  const token = String(opts.token ?? "").trim();
+  if (!token) throw new FigmaImportError("no-token", "Add your Figma token in Settings › Connections first");
+  if (!/^[A-Za-z0-9]+$/.test(fileKey)) throw new FigmaImportError("bad-link", "That isn't a Figma file");
+  const fetchFn = opts.fetch ?? (globalThis.fetch as unknown as FigmaFetch);
+  const get = async (url: string) => {
+    const res = await fetchFn(url, { method: "GET", headers: { "X-Figma-Token": token } });
+    if (res.status === 401 || res.status === 403)
+      throw new FigmaImportError("figma", "Figma refused the token reading the file's styles: check it in Settings › Connections");
+    if (res.status === 404) throw new FigmaImportError("not-found", "Figma has no file at that link");
+    if (!res.ok) throw new FigmaImportError("figma", `Figma answered ${res.status} reading the file's styles`);
+    return res.json();
+  };
+  const list = ((await get(`${FIGMA_API}/v1/files/${fileKey}/styles`)) as { meta?: { styles?: FigmaStyles["styles"] } }).meta?.styles ?? [];
+  const wanted = list.filter((s) => s.style_type === "FILL" || s.style_type === "TEXT").slice(0, 400);
+  const nodes: FigmaStyles["nodes"] = {};
+  if (wanted.length) {
+    const ids = encodeURIComponent(wanted.map((s) => s.node_id).join(","));
+    const body = (await get(`${FIGMA_API}/v1/files/${fileKey}/nodes?ids=${ids}`)) as { nodes?: Record<string, { document?: FigmaStyleNode } | null> };
+    for (const s of wanted) {
+      const doc = body.nodes?.[s.node_id]?.document;
+      if (doc) nodes[s.node_id] = doc;
+    }
+  }
+  return { styles: wanted, nodes };
+}
+
+/**
+ * Everything Figma has for a file as candidates: variables first (they win on a name), then styles. A plan without
+ * the variables endpoint (it is Enterprise-only) still gets its styles; if styles fail too, that error is thrown,
+ * so a refused token still says so.
+ */
+export async function fetchFigmaTokenCandidates(fileKey: string, opts: { token: string; fetch?: FigmaFetch }): Promise<TokenCandidate[]> {
+  let vars: TokenCandidate[] = [];
+  let varsError: unknown = null;
+  try {
+    vars = figmaVariableCandidates(await fetchFigmaVariables(fileKey, opts));
+  } catch (e) {
+    if (e instanceof FigmaImportError && (e.code === "no-token" || e.code === "bad-link")) throw e;
+    varsError = e;
+  }
+  let styles: TokenCandidate[] = [];
+  try {
+    styles = figmaStyleCandidates(await fetchFigmaStyles(fileKey, opts));
+  } catch (e) {
+    if (varsError) throw e;
+  }
+  return [...vars, ...styles];
 }
 
 export interface AcceptedTokens {

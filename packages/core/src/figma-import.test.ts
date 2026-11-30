@@ -10,6 +10,7 @@ import {
   fetchFigmaFrame,
   figmaNameKey,
   importFigmaFrame,
+  discoverCodeConnect,
   mapFigmaFrame,
   type FigmaFetch,
   type FigmaNode,
@@ -222,5 +223,29 @@ describe("Figma frame on-ramp (#557, FR-20, P1-1)", () => {
     );
     expect(figma.calls.every((c) => c.method === "GET")).toBe(true);
     expect(await listExploreDrafts(root, s.id)).toEqual([]);
+  });
+});
+
+describe("Code Connect discovery (#557, FR-20)", () => {
+  it("reads figma.connect(Component, url) from *.figma.tsx files, skipping node_modules", () => {
+    write(
+      "src/components/Button.figma.tsx",
+      `import figma from "@figma/code-connect";\nimport { Button } from "./Button";\nfigma.connect(Button, "https://www.figma.com/design/AbC123xyz/Kit?node-id=10-20", { props: {} });\n`,
+    );
+    write("src/components/Card.figma.tsx", `figma.connect(\n  Card,\n  'https://figma.com/design/AbC123xyz/Kit?node-id=30-40',\n)\n`);
+    write("node_modules/x/Fake.figma.tsx", `figma.connect(Fake, "https://www.figma.com/design/AbC123xyz/Kit?node-id=50-60")\n`);
+    expect(discoverCodeConnect(root)).toEqual({ "10:20": "Button", "30:40": "Card" });
+  });
+
+  it("maps an instance whose component set is Code Connected in the repo", () => {
+    write("src/components/Chip.figma.tsx", `figma.connect(Chip, "https://www.figma.com/design/AbC123xyz/Kit?node-id=70-1")\n`);
+    const entry: FigmaNodesEntry = {
+      document: { id: "1:2", name: "Frame", type: "FRAME", children: [{ id: "5:1", name: "Tag", type: "INSTANCE", componentId: "70:2" }] },
+      components: { "70:2": { key: "kv", name: "Size=Small", componentSetId: "70:1" } },
+      componentSets: { "70:1": { key: "ks", name: "Tag" } },
+    };
+    const m = mapFigmaFrame(entry, components(), discoverCodeConnect(root));
+    expect(m.mapped).toEqual([expect.objectContaining({ id: "5:1", component: "Chip", via: "code-connect" })]);
+    expect(m.unmapped).toEqual([]);
   });
 });
