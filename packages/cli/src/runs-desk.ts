@@ -135,6 +135,12 @@ export class RunDesk {
     return "ok";
   }
 
+  /** The run that holds `src` (same file and line) and is going, not waiting on the designer: a second run on it would clash. */
+  holder(src: string): string | undefined {
+    const at = (s: string) => s.replace(/:\d+$/, "");
+    return [...this.runs].find(([, r]) => !r.question && !r.merge && at(r.src) === at(src))?.[0];
+  }
+
   /** The open questions, for a tab that opened after they were asked. */
   open(): Array<{ runId: string } & DeskQuestion> {
     return [...this.runs].flatMap(([runId, r]) => (r.question ? [{ runId, questionId: r.question.questionId, text: r.question.text, ...(r.question.quickAnswers ? { quickAnswers: r.question.quickAnswers } : {}), ...(r.question.target ? { target: r.question.target } : {}) }] : []));

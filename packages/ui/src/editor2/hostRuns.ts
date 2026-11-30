@@ -325,6 +325,7 @@ export function createRunsController(
             // Decisions > Context: the context files the run was told about, listed on its card.
             const used = e.type === "context" ? (e as { used?: unknown }).used : undefined;
             if (Array.isArray(used)) patch(run.id, { context: used.map((f) => String(f).split("/").pop() ?? String(f)) });
+            if (e.type === "started" && e.jobId) serverIds.set(run.id, e.jobId);
             // RN-6 / RN-7: the engine's runs desk asks the designer, and says when two changes clashed on the element.
             if (e.type === "question" && e.runId && e.questionId && e.text) {
               serverIds.set(run.id, e.runId);
@@ -559,7 +560,7 @@ ${p.context}`
           continue;
         }
         stopping.add(id);
-        void api.cancelEdit?.().catch(() => undefined);
+        void api.cancelEdit?.(serverIds.get(id)).catch(() => undefined);
       }
     },
     // RN-6 / RN-7: the answers go to the documented routes (protocol runs.answer, runs.resolve) for a run the scheduler

@@ -608,6 +608,7 @@ function SharePop({ animate }: { animate: boolean }) {
       <span className="ed-hr" />
       <ShareLinks />
       <span className="ed-hr" />
+      <div className="ed-share-group">
       <Item role={undefined} cmd={() => view.getState().openTool({ kind: "crit", ids: toolTargets(view.getState().selection, frames) })} testId="editor-share-crit">
         Crit deck…
       </Item>
@@ -619,13 +620,16 @@ function SharePop({ animate }: { animate: boolean }) {
       >
         Export as PNG…
       </Item>
+      </div>
       <span className="ed-hr" />
+      <div className="ed-share-group">
       <Item role={undefined} cmd={c.sessionRules} title={CLOUD} right={<span className="ed-cloud">Cloud</span>}>
         Session rules
       </Item>
       <Item role={undefined} cmd={c.copyPreviewUrl} testId="editor-share-copy">
         Copy local preview URL
       </Item>
+      </div>
     </Pop>
   );
 }

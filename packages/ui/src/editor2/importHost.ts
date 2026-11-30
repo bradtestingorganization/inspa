@@ -6,12 +6,14 @@
  */
 import type { ContextItem, EditorCommands, FigmaImported, TokenProposalRow } from "@inspa/editor";
 import { createHttp } from "../api/http.js";
-import { requestLauncher } from "../shell/InspaHome.js";
 
 interface FrameReply {
   draft: { id: string; name?: string };
   mapping: { mapped: Array<{ name: string; component: string; via: FigmaImported["mapped"][number]["via"] }>; unmapped: Array<{ name: string; type: string }>; score: number };
 }
+
+/** A repository address is cloned; anything else is a folder or .zip on this computer. */
+const where = (location: string) => ({ source: /^(https:|git@|ssh:)/i.test(location.trim()) ? "git" : "folder", location: location.trim() });
 
 const fileLink = (key: string, id: string) => `https://www.figma.com/design/${key}?node-id=${id.replace(":", "-")}`;
 
@@ -33,7 +35,16 @@ export function importCommands(refresh: () => void, go: (url: string) => void, b
     },
     figmaTokens: async (link) => (await http.postJson<{ proposals: TokenProposalRow[] }>("/api/figma/tokens", { link })).proposals,
     figmaAcceptTokens: async (link, names) => void (await http.postJson("/api/figma/tokens/accept", { link, names })),
-    importProject: () => void requestLauncher(fetchImpl).then(go, () => undefined),
+    importProject: async ({ builder, location }) => {
+      const r = await http.postJson<{ editorUrl: string }>("/api/import/project", { ...where(location) });
+      go(r.editorUrl);
+    },
+    // #851: a deployed preview with this repo's clone on disk: a session on the clone that fronts the URL.
+    addPreviewUrlTo: async (url, repo) => {
+      const r = await http.postJson<{ editorUrl: string }>("/api/import/project", { ...where(repo), url });
+      go(r.editorUrl);
+      return "Opening the preview…";
+    },
     startFromPrompt: async (prompt) => {
       await http.postJson("/api/explore-drafts", { prompt, takes: 1 });
       refresh();

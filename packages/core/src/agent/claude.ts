@@ -47,6 +47,7 @@ import {
   type ToolDecision,
 } from "./claude-tools.js";
 import { StartMarks } from "./claude-marks.js";
+import { askServer, type AskSdk } from "./claude-ask.js";
 import { defaultWarmPool, WarmFailure, type StartupFn, type WarmPool } from "./claude-warm.js";
 import { OPEN_MAX_TURNS, runWithModes, SCOPED_MAX_TURNS, SCOPED_TOOLS, ScopedRunIncomplete, WIDER_MARKER, type ModeAttempt } from "./mode.js";
 import type { AgentAdapter, AgentUsage, EditResult, EditTask, RunOptions, SessionPrimer } from "./types.js";
@@ -134,9 +135,9 @@ export const CLAUDE_GUEST_PROVIDER_UNAVAILABLE =
 
 const SDK_PACKAGE = "@anthropic-ai/claude-agent-sdk";
 
-async function loadSdk(): Promise<{ query: QueryFn; startup?: StartupFn }> {
+async function loadSdk(): Promise<{ query: QueryFn; startup?: StartupFn } & Partial<AskSdk>> {
   try {
-    return (await import(SDK_PACKAGE)) as { query: QueryFn; startup?: StartupFn };
+    return (await import(SDK_PACKAGE)) as { query: QueryFn; startup?: StartupFn } & Partial<AskSdk>;
   } catch (err) {
     throw new Error(
       `Inspa could not load ${SDK_PACKAGE}, which ships with Inspa; its install looks incomplete. ` +
@@ -217,13 +218,16 @@ export class ClaudeAgent implements AgentAdapter {
 
   private async startWarm(cwd: string, primer?: () => SessionPrimer): Promise<void> {
     const env = this.childEnv();
-    const startup = this.options.startup ?? (await loadSdk()).startup;
+    const sdk = await loadSdk().catch(() => undefined);
+    const startup = this.options.startup ?? sdk?.startup;
+    const hasAsk = !!sdk?.tool && !!sdk.createSdkMcpServer && !this.options.startup;
     if (typeof startup !== "function") return; // an SDK without startup(): every edit runs cold
     this.pool.prepare({
       cwd,
       model: this.options.model,
       ...(env ? { env, provider: this.warmProviderKey } : {}),
       startup,
+      ...(hasAsk ? { askServer: (current: () => RunOptions["ask"] | undefined) => askServer(sdk as AskSdk, current) } : {}),
       primer,
       idleMs: this.options.warmIdleMs,
       firstMessageMs: this.options.warmFirstMessageMs,
@@ -296,6 +300,11 @@ export class ClaudeAgent implements AgentAdapter {
     if (env && task.sandbox === undefined) options.env = env;
     // Build from a Figma frame (#738): load the project's Figma MCP server for this run (never a guest's: #240).
     if (task.figma?.mcp && task.sandbox === undefined) options.mcpServers = { [task.figma.mcp.server]: task.figma.mcp.config };
+    // RN-6: a run that can ask the designer (an editor run) gets the in-process ask_designer tool.
+    if (opts.ask && task.sandbox === undefined && !this.options.query) {
+      const sdk = await loadSdk();
+      if (sdk.tool && sdk.createSdkMcpServer) options.mcpServers = { ...(options.mcpServers as object | undefined), inspa: askServer(sdk as AskSdk, () => opts.ask) };
+    }
 
     const prompt: EditPromptOptions = { ...(scope ? { scopedFiles: scope.files } : {}), ...(attempt.retry ? { retry: attempt.retry } : {}) };
     emit({ type: "status", message: `Claude: working on ${formatSourceLabel(task.context.target)}` });

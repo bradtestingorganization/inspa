@@ -59,6 +59,8 @@ export function checkToolUse(
   scope?: ToolScope,
   sandbox?: RunSandbox,
 ): ToolDecision {
+  // RN-6: the designer question is not a file tool; it never edits anything.
+  if (toolName === "mcp__inspa__ask_designer" && sandbox !== "guest") return { behavior: "allow", updatedInput: input };
   if (sandbox === "guest") {
     const refusal = guestToolRefusal(toolName, input, cwd);
     if (refusal) return { behavior: "deny", message: refusal };

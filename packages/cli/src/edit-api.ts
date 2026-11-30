@@ -360,10 +360,15 @@ export function createEditApi(opts: EditApiOptions) {
       }
     }
     if (st.busy || isEditRunning(opts.root) || opts.session?.isBusy()) {
+      // RN-7: one edit per project at a time (the landing check, undo point and chain history are per project; lifting that
+      // is not safe yet). A run waiting on a question lets another start (see `ask` in core's runEdit); a second run on an
+      // element a run that is working holds is refused as a clash, naming the holder, so it is not mistaken for plain busy.
+      const holder = desk.holder(input.selection.src);
       return sendJson(res, 409, {
         ok: false,
-        error: "Another edit is still running. Wait for it to finish or cancel it.",
-        reason: "busy",
+        error: holder ? "Another run is changing this element right now. Ask again when it lands." : "Another edit is still running. Wait for it to finish or cancel it.",
+        reason: holder ? "clash" : "busy",
+        ...(holder ? { holder } : {}),
       });
     }
     try {
@@ -1073,10 +1078,20 @@ export function createEditApi(opts: EditApiOptions) {
         return true;
       }
       if (path === "/api/edit/cancel") {
-        const job = current ?? [...live].at(-1);
-        job?.cancel("Cancelled from the Inspa UI");
-        if (!job) setup?.abort(new Error("Cancelled from the Inspa UI"));
-        sendJson(res, 200, { ok: true, cancelled: job ? job.id : null });
+        // `{ runId }` (the job id, from the stream's `started`) stops that run; without it, the newest one.
+        readBody(req, MAX_EDIT_BODY).then((raw) => {
+          let want: unknown;
+          try {
+            want = (JSON.parse(raw || "{}") as { runId?: unknown }).runId;
+          } catch {
+            want = undefined;
+          }
+          const job = (typeof want === "string" ? [...live].find((j) => j.id === want) : undefined) ?? (typeof want === "string" ? undefined : (current ?? [...live].at(-1)));
+          if (typeof want === "string" && !job) return sendJson(res, 404, { ok: false, error: "That run isn't going.", reason: "not-found" });
+          job?.cancel("Cancelled from the Inspa UI");
+          if (!job) setup?.abort(new Error("Cancelled from the Inspa UI"));
+          sendJson(res, 200, { ok: true, cancelled: job ? job.id : null });
+        }, (e: unknown) => sendJson(res, 400, { ok: false, error: (e as Error).message }));
         return true;
       }
       handleEdit(req, res).catch((e: unknown) => {

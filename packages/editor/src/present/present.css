@@ -5,7 +5,7 @@
 .ed-play-stage .ed-play-frame { position: absolute; inset: auto; left: 0; top: 0; transform-origin: 0 0; max-width: none; }
 .ed-play-shield { position: absolute; inset: 0; z-index: 1; cursor: not-allowed; }
 .ed-play-dots { display: flex; align-items: center; gap: 6px; }
-.ed-play-dot { flex: none; box-sizing: border-box; width: 8px; min-width: 8px; height: 8px; min-height: 8px; padding: 0; border: 0; border-radius: 50%; background: var(--line-strong); cursor: pointer; transition: background var(--dur-1, 100ms) var(--ease-out), transform var(--dur-1, 100ms) var(--ease-out); }
+.ed-play-dot { flex: none; box-sizing: border-box; width: 8px; min-width: 8px; height: 8px; min-height: 8px; padding: 0; border: 0; border-radius: 50%; background: var(--line-strong); cursor: pointer; transition: background var(--dur-1, 80ms) var(--ease-out), transform var(--dur-1, 80ms) var(--ease-out); }
 .ed-play-dot[data-done] { background: var(--ink-2); }
 .ed-play-dot[aria-current="step"] { background: var(--ink); transform: scale(1.35); }
 .ed-play-dot:focus-visible { outline: 2px solid var(--sel); outline-offset: 2px; }
@@ -16,7 +16,7 @@
 
 /* Changed chip and Peek before */
 .ed-changed-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--sel); flex: none; }
-.ed-peek { position: absolute; inset: 0; z-index: 2; overflow: hidden; border-radius: 4px; background: var(--white); pointer-events: none; animation: ed-peek-in var(--dur-1, 100ms) var(--ease-out) both; }
+.ed-peek { position: absolute; inset: 0; z-index: 2; overflow: hidden; border-radius: 4px; background: var(--white); pointer-events: none; animation: ed-peek-in var(--dur-1, 80ms) var(--ease-out) both; }
 .ed-peek-img { display: block; width: 100%; height: auto; max-width: none; user-select: none; -webkit-user-drag: none; }
 .ed-peek-tag { position: absolute; left: 8px; top: 8px; transform: scale(var(--ed-chrome, 1)); transform-origin: 0 0; padding: 4px 8px; border-radius: 6px; background: var(--ink); color: var(--on-ink, var(--white)); font: var(--fw-semibold) 11px / 1 var(--sans); }
 @keyframes ed-peek-in { from { opacity: 0; } to { opacity: 1; } }

@@ -31,6 +31,7 @@
  */
 import { createHash } from "node:crypto";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
+import https from "node:https";
 import path from "node:path";
 import { webpackModuleFactories } from "@inspa/core";
 
@@ -46,8 +47,8 @@ export type Fetch = (pathAndQuery: string) => Promise<string | null>;
 export function fetchFromTarget(target: URL, maxBytes = MAX_BYTES, timeoutMs = TIMEOUT_MS): Fetch {
   return (pathAndQuery) =>
     new Promise((resolve) => {
-      const req = http.get(
-        { hostname: target.hostname.replace(/^\[|\]$/g, ""), port: target.port || 80, path: pathAndQuery, headers: { "accept-encoding": "identity", host: target.host } },
+      const req = (target.protocol === "https:" ? https : http).get(
+        { hostname: target.hostname.replace(/^\[|\]$/g, ""), port: target.port || (target.protocol === "https:" ? 443 : 80), path: pathAndQuery, headers: { "accept-encoding": "identity", host: target.host } },
         (res) => {
           if (res.statusCode !== 200 || Number(res.headers["content-length"] ?? 0) > maxBytes) {
             res.resume();

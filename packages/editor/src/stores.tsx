@@ -92,11 +92,11 @@ export interface EditorCommands {
   figmaTokens?: (link: string) => Promise<TokenProposalRow[]>;
   figmaAcceptTokens?: (link: string, names: readonly string[]) => Promise<void>;
   /** An AI-builder project (v0, Lovable, Bolt, Replit, Figma Make): brought in through inspa home (clone or open a folder). */
-  importProject?: (builder: string) => void;
+  importProject?: (req: { builder: string; location: string }) => Promise<void>;
   /** Home › From a prompt: the agent writes the first screens as explore drafts. */
   startFromPrompt?: (prompt: string) => Promise<void>;
   /** Preview URL attach (#851): resolves to a plain-words note on what it needs. */
-  addPreviewUrlTo?: (url: string) => Promise<string>;
+  addPreviewUrlTo?: (url: string, repo: string) => Promise<string>;
   /** The composer's context chips: what is saved in inspa/context/ (and the draft's own). */
   listContext?: () => Promise<ContextItem[]>;
   /** First run (SH-6): put pages of the app on the canvas ("Add N more"), or a real URL for a route with parameters. */

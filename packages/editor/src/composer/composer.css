@@ -32,3 +32,6 @@
    focused capsule they stay on its bottom row, as the kit puts its direct .v-ib children. */
 .ed-ctools { display: flex; flex: none; gap: 2px; }
 .v-comp--open > .ed-ctools { margin-bottom: 6px; }
+/* Rows are <button>s: left-aligned, with a detail or shortcut pushed to the right edge (E10 CM-3). */
+.ed-cmenu .v-li { justify-content: flex-start; width: 100%; text-align: left; }
+.ed-cmenu .v-li > :last-child:not(:first-child) { margin-left: auto; }

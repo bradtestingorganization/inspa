@@ -219,7 +219,8 @@ async function readNdjson(body: ReadableStream<Uint8Array>, onLine: (v: EditStre
 export interface EditApi {
   edit(req: EditRequest, opts?: EditOptions): Promise<EditResult>;
   /** Cancel the running edit, if any. */
-  cancelEdit?(): Promise<void>;
+  /** Stops the run with this daemon id (the stream's `started` jobId), else the newest one. */
+  cancelEdit?(runId?: string): Promise<void>;
   /**
    * Undo the last completed edit (`POST /api/undo`, #107). Resolves with the files
    * put back; rejects with an ApiError whose `reason` is `nothing-to-undo`, `busy`
@@ -277,9 +278,9 @@ export function editApi({ base, fetchImpl, call }: Http): EditApi {
       if (end?.type === "error") throw new ApiError(end.message ?? "The edit failed", 500, end.reason, end.files, end.hint);
       throw new ApiError("The Inspa server closed the connection before the edit finished", 502);
     },
-    async cancelEdit() {
+    async cancelEdit(runId) {
       // JSON content type: the local server rejects any other type on POST (#145).
-      await call("/api/edit/cancel", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+      await call("/api/edit/cancel", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runId ? { runId } : {}) });
     },
     async undo() {
       const res = await fetchImpl(base + "/api/undo", {

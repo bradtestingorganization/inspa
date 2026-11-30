@@ -98,6 +98,7 @@
  * - Only `http:` targets.
  */
 import { createReadStream, existsSync, statSync } from "node:fs";
+import https from "node:https";
 import http, { type IncomingMessage, type OutgoingHttpHeaders, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
@@ -325,6 +326,7 @@ function sendText(res: ServerResponse, status: number, body: string, type = "tex
  * `status` when nothing has been sent yet, else drop the connection (the status line is gone). Never throws.
  */
 function answerFailure(res: ServerResponse, err: unknown, status: number, log: (line: string) => void): void {
+  if (process.env.INSPA_PROXY_DEBUG) console.error(err);
   try {
     log(failureLine(err, status));
   } catch {
@@ -482,17 +484,19 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
   } catch {
     return Promise.reject(new Error(`Inspa proxy: "${options.target}" is not a URL.`));
   }
-  if (targetUrl.protocol !== "http:") {
-    return Promise.reject(new Error(`Inspa proxy: only http: dev servers are supported (got "${options.target}").`));
+  if (targetUrl.protocol !== "http:" && targetUrl.protocol !== "https:") {
+    return Promise.reject(new Error(`Inspa proxy: only http: and https: targets are supported (got "${options.target}").`));
   }
+  // #851: a deployed preview or staging URL. TLS to the upstream; Host, Origin and Referer say the upstream's own.
+  const secure = targetUrl.protocol === "https:";
   const target = targetUrl.origin;
   const overlayDir = options.overlayDir ?? defaultOverlayDir();
-  const agent = new http.Agent({ keepAlive: true });
+  const agent: http.Agent = secure ? new https.Agent({ keepAlive: true }) : new http.Agent({ keepAlive: true });
   /** #1704: the parses of `GET /__inspa/jsx-uses`, off this event loop. */
   const uses = createUsesPool();
   /** The early script (#1422), read once before the proxy listens; null when this overlay build has none. */
   let early: string | null = null;
-  const adjustsHeaders = !options.keepHeaders && isLoopbackTarget(target);
+  const adjustsHeaders = !options.keepHeaders && (isLoopbackTarget(target) || secure);
   let reported = false;
   const framing = (proxyHost: string): Framing | null =>
     adjustsHeaders
@@ -626,12 +630,27 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
       setHeader(headers, "if-modified-since", undefined);
     }
 
+    if (secure) {
+      // The remote server sees its own name, not the proxy's: virtual hosts, CORS and CSRF checks agree.
+      setHeader(headers, "host", targetUrl.host);
+      if (req.headers.origin) setHeader(headers, "origin", target);
+      const ref = first(req.headers.referer);
+      if (ref) {
+        try {
+          const r = new URL(ref);
+          setHeader(headers, "referer", `${target}${r.pathname}${r.search}`);
+        } catch {
+          setHeader(headers, "referer", undefined);
+        }
+      }
+    }
     let upstream: http.ClientRequest;
     try {
-      upstream = http.request({
+      upstream = (secure ? https : http).request({
         agent,
         hostname: targetUrl.hostname.replace(/^\[|\]$/g, ""),
-        port: targetUrl.port || 80,
+        port: targetUrl.port || (secure ? 443 : 80),
+        ...(secure && !/^[\d.]+$|:/.test(targetUrl.hostname) ? { servername: targetUrl.hostname } : {}),
         method: req.method,
         path: url,
         headers: headers as OutgoingHttpHeaders,

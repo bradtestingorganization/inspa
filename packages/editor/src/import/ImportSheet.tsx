@@ -34,6 +34,7 @@ export function ImportSheet({ onClose, closing }: { onClose: () => void; closing
   const c = useCommands();
   const [tab, setTab] = useState<Tab>("figma");
   const [builder, setBuilder] = useState<string | null>(null);
+  const [where, setWhere] = useState("");
   const [connected, setConnected] = useState<boolean | null>(null);
   const [token, setToken] = useState("");
   const [link, setLink] = useState("");
@@ -135,11 +136,29 @@ export function ImportSheet({ onClose, closing }: { onClose: () => void; closing
             {builder ? (
               <div className="v-imp-hint v-card" data-testid="import-builder-steps">
                 <p>
-                  <b>{BUILDERS.find((b) => b.id === builder)!.name}</b> exports to a GitHub repo. Once it is there, inspa clones it, finds the app and opens it as a real project, on your components and tokens. Or open the folder if it is already on this computer.
+                  <b>{BUILDERS.find((b) => b.id === builder)!.name}</b> exports to a GitHub repo. Paste its address and inspa downloads it, installs it, finds the app and opens it as a real project. Or give the folder or .zip if it is already on this computer.
                 </p>
-                <button type="button" className="v-sb p" disabled={!c.importProject} title={c.importProject ? undefined : "Needs inspa home"} onClick={() => c.importProject?.(builder)} data-testid="import-open-home">
-                  Open inspa home to bring it in
-                </button>
+                <form
+                  className="ed-home-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!where.trim() || !c.importProject) return;
+                    setBusy("import");
+                    setError(null);
+                    c.importProject({ builder, location: where.trim() }).catch((err) => setError(why(err, "That couldn't be brought in"))).finally(() => setBusy(null));
+                  }}
+                >
+                  <input aria-label="Repository address or folder" placeholder="https://github.com/you/your-app, or a folder or .zip on this computer" value={where} onChange={(e) => setWhere(e.target.value)} data-testid="import-where" />
+                  <button type="submit" className="v-sb p" disabled={!where.trim() || !c.importProject || busy !== null} data-testid="import-bring-project">
+                    {busy === "import" ? "Bringing it in…" : "Bring it in"}
+                  </button>
+                </form>
+                {busy === "import" ? <p className="v-imp-never">Downloading, installing and starting it. This can take a few minutes.</p> : null}
+                {error ? (
+                  <p className="v-imp-err" role="alert" data-testid="import-project-error">
+                    <span className="m">{error}</span>
+                  </p>
+                ) : null}
               </div>
             ) : null}
           </>
