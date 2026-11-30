@@ -303,18 +303,17 @@ export function ApprovalCard({ run, commands, you }: { run: Run; commands: RunsC
   const a = run.needs!;
   const [shown, setShown] = useState(false);
   const summary = approvalSummary(a);
-  const meta = runMeta(
-    run,
-    you,
-    useView((s) => s.depth === "simple"),
-  );
+  // A draft file's card asks in plain words and names no step or file (SY-3, E11 RN-5 Simple).
+  const simple = useView((s) => s.depth === "simple");
+  const meta = runMeta(run, you, simple);
+  const title = approvalTitle(a, simple);
   return (
-    <div className="v-card v-card--need ed-approval" data-testid="run-approval" data-run={run.id} role="group" aria-label={approvalTitle(a)}>
+    <div className="v-card v-card--need ed-approval" data-testid="run-approval" data-run={run.id} role="group" aria-label={title}>
       <div className="t">
         <span className="v-ic v-ic--need" aria-hidden="true">
           !
         </span>
-        <span className="ed-approval-title">{approvalTitle(a)}</span>
+        <span className="ed-approval-title">{title}</span>
         {a.reasons.includes("behaviour") && (
           <span className="tag" data-testid="run-behaviour-flag">
             Behaviour change
@@ -325,11 +324,13 @@ export function ApprovalCard({ run, commands, you }: { run: Run; commands: RunsC
         {run.prompt}
         {meta && <span className="ed-approval-meta"> · {meta}</span>}
       </div>
-      {summary && <div>{summary}</div>}
+      {/* The agent's own sentence can name files, so a draft file's card keeps it behind See the change (SY-3). */}
+      {summary && !simple && <div>{summary}</div>}
       <div>{approvalRule(a)}</div>
       {shown && (
         <ul className="ed-approval-files" data-testid="run-approval-files" aria-label="What would change">
-          {(a.files?.length ? a.files : ["No file list was sent"]).map((f) => (
+          {/* A draft file names no file (SY-3): See the change says what changes, not where. */}
+          {(simple ? [approvalSummary(a) ?? "The change is ready to look at on the canvas."] : a.files?.length ? a.files : ["No file list was sent"]).map((f) => (
             <li key={f} className="e">
               {f}
             </li>
@@ -348,7 +349,7 @@ export function ApprovalCard({ run, commands, you }: { run: Run; commands: RunsC
       )}
       <div className="a">
         <button type="button" className="v-act v-act--primary" data-testid="run-allow" disabled={!commands.approve} onClick={() => commands.approve?.(run.id)}>
-          {allowLabel(a)}
+          {allowLabel(a, simple)}
         </button>
         <button type="button" className="v-act" data-testid="run-see-change" aria-expanded={shown} onClick={() => setShown(!shown)}>
           {shown ? "Hide the change" : "See the change"}
@@ -428,6 +429,7 @@ export function FailureCard({ run, commands, you }: { run: Run; commands: RunsCo
 /** RN-8 the options card: the options beside the original, a Pick on each. The rest stay as rejected drafts. */
 function OptionsCard({ run, commands }: { run: Run; commands: RunsCommands }) {
   const o = run.options!;
+  const simple = useView((s) => s.depth === "simple");
   const [mix, setMix] = useState<string[]>([]);
   const [why, setWhy] = useState("");
   // Only options still on the card count (a Mix replaces the set with the combined option added).
@@ -500,8 +502,10 @@ function OptionsCard({ run, commands }: { run: Run; commands: RunsCommands }) {
               data-testid="run-pick"
               disabled={!commands.pick || o.busy}
               onClick={() => commands.pick?.(run.id, i.id, why)}
+              aria-label={simple ? `Pick this one, option ${i.letter}` : undefined}
             >
-              Pick {i.letter}
+              {/* A draft file's options say "Pick this one" (SY-3, E11 RN-8 Simple). */}
+              {simple ? "Pick this one" : `Pick ${i.letter}`}
             </button>
           )}
         </div>
