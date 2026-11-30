@@ -4,12 +4,16 @@
  * to the composer, and a folder opens as a project) and system notifications (SF-9: when a run lands or needs you while
  * inspa is in the background, the host's `notify` says so; clicking it returns to the place, notify.ts).
  */
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { attachFilesToComposer } from "../composer/attach.js";
 import type { RunsStore } from "../runs/store.js";
-import { useCommands, useSession, useViewApi } from "../stores.js";
+import { useCommands, useDocApi, useSession, useViewApi } from "../stores.js";
+import { hitTest, refOf, type BoxTree } from "../overlay/hit.js";
+import { OverlayContext } from "../overlay/selection.js";
+import { boxTreeOf, frameAt } from "../panels/libraryDrag.js";
+import { iframeOf } from "../layers/LayersPanel.js";
 import { toCanvas } from "../camera.js";
-import { allImages, dropTarget, dropText, droppedFolder, imageAt, sameTarget, splitImages, type DropTarget } from "./drop.js";
+import { allImages, dropTarget, dropText, droppedFolder, imageAt, onElement, sameTarget, splitImages, type DropTarget } from "./drop.js";
 import { browserNotify, inBackground, runNotes, type NotifyCommand } from "./notify.js";
 import { toast } from "./toasts.js";
 
@@ -120,12 +124,33 @@ export function ConfirmDialog() {
 
 const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
 
-/** Where the box goes over a frame: that frame's box, in the overlay's own coordinates; null for a centred box. */
+/** The element's box on screen: its frame-px box scaled by how big the frame's page is drawn. */
+function elementRect(frameId: string, box: { x: number; y: number; width: number; height: number }): Pick<DOMRect, "left" | "top" | "right" | "bottom"> | null {
+  const iframe = iframeOf(frameId);
+  if (!iframe?.offsetWidth) return null;
+  const r = iframe.getBoundingClientRect();
+  const k = r.width / iframe.offsetWidth;
+  const left = r.left + box.x * k;
+  const top = r.top + box.y * k;
+  // Only the part the frame shows: a long table runs on below the frame's page.
+  const clip = {
+    left: Math.max(left, r.left),
+    top: Math.max(top, r.top),
+    right: Math.min(left + box.width * k, r.right),
+    bottom: Math.min(top + box.height * k, r.bottom),
+  };
+  return clip.right > clip.left && clip.bottom > clip.top ? clip : null;
+}
+
+/**
+ * Where the box goes over a frame: the element's box when one is under the pointer, else that frame's box, in the
+ * overlay's own coordinates; null for a centred box.
+ */
 function boxOver(over: DropTarget | null, layer: HTMLElement | null): { left: number; top: number; width: number; height: number } | null {
   if (over?.kind !== "element" || !over.frame || !layer) return null;
   const frame = document.querySelector<HTMLElement>(`[data-frame="${CSS.escape(over.frame)}"]`);
   if (!frame) return null;
-  const f = frame.getBoundingClientRect();
+  const f = (over.el && elementRect(over.frame, over.el.box)) || frame.getBoundingClientRect();
   const l = layer.getBoundingClientRect();
   // Kept inside the overlay, so a frame partly off screen still shows its whole message.
   const left = Math.max(f.left, l.left) - l.left;
@@ -134,6 +159,9 @@ function boxOver(over: DropTarget | null, layer: HTMLElement | null): { left: nu
   const height = Math.min(f.bottom, l.bottom) - l.top - top;
   return width > 0 && height > 0 ? { left, top, width, height } : null;
 }
+
+/** A box smaller than this can't hold its words: they go on one line just below it. */
+const SMALL_BOX = { w: 240, h: 120 };
 
 type DropCommands = {
   attach?: (files?: readonly File[]) => void;
@@ -155,6 +183,8 @@ export function DropOverlay() {
   // host may leave any out.
   const { attach, openFolder, addImageNote } = useCommands() as DropCommands;
   const view = useViewApi();
+  const doc = useDocApi();
+  const overlay = useContext(OverlayContext);
   const [over, setOver] = useState<DropTarget | null>(null);
   // Every dragged item is an image the canvas can keep (only said when the host can keep one).
   const [images, setImages] = useState(false);
@@ -172,10 +202,46 @@ export function DropOverlay() {
   useLayoutEffect(() => setRect(boxOver(over, layer.current)), [over]);
   useEffect(() => {
     let depth = 0;
+    // Each frame's box tree, asked once per drag (the drag shield keeps the page from answering hit tests itself).
+    let trees = new Map<string, BoxTree | null>();
+    let last: { x: number; y: number } | null = null;
+    // The element under a screen point, hit-tested as hover does (the component instance around the deepest box).
+    const elementAt = (x: number, y: number, frameId: string) => {
+      const canvas = document.querySelector<HTMLElement>('[data-testid="editor-canvas"]');
+      if (!canvas) return null;
+      const at = frameAt(doc.getState().frames, view.getState().camera, canvas.getBoundingClientRect(), x, y);
+      if (!at || at.frame.id !== frameId) return null;
+      if (!trees.has(frameId)) {
+        trees.set(frameId, null);
+        const mine = trees;
+        void boxTreeOf(at.frame).then((tree) => {
+          // A reply after the drag ended (or a new drag began) is dropped.
+          if (mine !== trees || !tree) return;
+          trees.set(frameId, tree);
+          if (last) target(last.x, last.y, document.elementFromPoint(last.x, last.y));
+        });
+        return null;
+      }
+      const tree = trees.get(frameId);
+      const hit = tree ? hitTest(tree, at.x, at.y) : null;
+      return tree && hit ? refOf(frameId, tree, hit.i) : null;
+    };
+    const target = (x: number, y: number, el: Element | null): DropTarget => {
+      const t = dropTarget(el);
+      const next = t.kind === "element" && t.frame ? onElement(t, elementAt(x, y, t.frame)) : t;
+      setOver((was) => (was && sameTarget(was, next) ? was : next));
+      return next;
+    };
+    const reset = () => {
+      depth = 0;
+      trees = new Map();
+      last = null;
+      setOver(null);
+    };
     // Says where it lands as the pointer moves; the same target keeps the same object, so nothing re-renders.
     const aim = (e: DragEvent) => {
-      const next = dropTarget(e.target as Element | null);
-      setOver((was) => (was && sameTarget(was, next) ? was : next));
+      last = { x: e.clientX, y: e.clientY };
+      target(e.clientX, e.clientY, e.target as Element | null);
       setImages(!!addImageNote && allImages(e.dataTransfer?.items));
     };
     const enter = (e: DragEvent) => {
@@ -186,7 +252,7 @@ export function DropOverlay() {
     const leave = (e: DragEvent) => {
       if (!hasFiles(e)) return;
       depth = Math.max(0, depth - 1);
-      if (depth === 0) setOver(null);
+      if (depth === 0) reset();
     };
     const dragover = (e: DragEvent) => {
       if (!hasFiles(e)) return;
@@ -196,8 +262,10 @@ export function DropOverlay() {
     const drop = (e: DragEvent) => {
       if (!hasFiles(e)) return;
       e.preventDefault();
-      depth = 0;
-      setOver(null);
+      // Where it landed, read before the drag's state goes (the element comes from this drag's box trees).
+      const at = dropTarget(e.target as Element | null);
+      const target = at.kind === "element" && at.frame ? onElement(at, elementAt(e.clientX, e.clientY, at.frame)) : at;
+      reset();
       // A folder opens as a project, wherever it lands.
       const folder = droppedFolder(e.dataTransfer?.items);
       if (folder) {
@@ -207,7 +275,6 @@ export function DropOverlay() {
       }
       const files = Array.from(e.dataTransfer?.files ?? []);
       if (!files.length) return;
-      const target = dropTarget(e.target as Element | null);
       // Over the composer, it takes them itself.
       if (target.kind === "composer") return;
       // On empty canvas, each image becomes an image note centred where it landed (SF-8); anything else attaches.
@@ -222,17 +289,16 @@ export function DropOverlay() {
           return;
         }
       }
-      // On a frame, a reference for a prompt about it: the frame becomes the prompt's target (CM-4 follows the
-      // selection), then the files attach as for any drop.
-      if (target.kind === "element" && target.frame) view.getState().select(target.frame);
+      // On a frame, a reference for a prompt about it: the element under the drop (else the frame) becomes the
+      // prompt's target (CM-4 follows the selection; selecting the element selects its frame too), then the files
+      // attach as for any drop.
+      if (target.kind === "element" && target.el && overlay) overlay.getState().select(target.el);
+      else if (target.kind === "element" && target.frame) view.getState().select(target.frame);
       if (attach) attach(files);
       else if (!attachFilesToComposer(files)) toast("Drop files on the composer to attach them");
     };
     // A drag that ends without a drop or a last leave (it went back to another app): the next pointer move clears it.
-    const settle = () => {
-      depth = 0;
-      setOver(null);
-    };
+    const settle = () => reset();
     document.addEventListener("dragenter", enter);
     document.addEventListener("dragleave", leave);
     document.addEventListener("dragover", dragover);
@@ -247,12 +313,19 @@ export function DropOverlay() {
       document.removeEventListener("dragend", settle);
       document.removeEventListener("pointermove", settle);
     };
-  }, [attach, openFolder, addImageNote, view]);
+  }, [attach, openFolder, addImageNote, view, doc, overlay]);
   if (!over) return null;
   const text = dropText(over, images);
   return (
     <div ref={layer} className="ed-drop" data-testid="editor-drop" data-target={over.kind}>
-      <div ref={box} className="v-drop ed-drop-box" role="status" style={rect ?? undefined} data-testid="editor-drop-box">
+      <div
+        ref={box}
+        className="v-drop ed-drop-box"
+        role="status"
+        style={rect ?? undefined}
+        data-small={rect && (rect.width < SMALL_BOX.w || rect.height < SMALL_BOX.h) ? "" : undefined}
+        data-testid="editor-drop-box"
+      >
         <span className="ed-drop-label">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
             <path d="M8 3v10M3 8h10" />

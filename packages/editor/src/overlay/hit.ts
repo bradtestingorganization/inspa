@@ -5,6 +5,7 @@
  * answer, and every pointer move after that is arithmetic on it. Pure, so it is unit tested directly.
  */
 import type { MarkBox } from "@inspa/protocol";
+import type { ElementRef } from "./selection.js";
 
 /** One element of a frame, with its place in the tree. Coordinates are the frame's viewport CSS px. */
 export interface BoxNode {
@@ -127,4 +128,21 @@ export function chipPlacement(box: { y: number; height: number }, chipHeight: nu
   const above = box.y - gap - chipHeight;
   if (above >= top) return { y: above, below: false };
   return { y: box.y + box.height + gap, below: true };
+}
+
+/** Node `i` of `frameId`'s tree as a selectable element: its source, which of the elements written there it is, its box and name. */
+export function refOf(frameId: string, tree: BoxTree, i: number): ElementRef {
+  const n = tree.nodes[i]!;
+  const b = n.box;
+  let nth = 0;
+  for (let k = 0; k < i; k++) if (tree.nodes[k]!.box.src === b.src) nth++;
+  return {
+    frameId,
+    src: b.src,
+    nth,
+    box: { x: b.x, y: b.y, width: b.width, height: b.height },
+    name: nameOf(tree, n),
+    isComponent: isInstance(tree, n),
+    ...(b.usage ? { usage: b.usage } : {}),
+  };
 }
