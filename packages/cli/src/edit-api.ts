@@ -21,6 +21,9 @@
  *   into the assets folder under a new name as part of this edit, and the agent gets its path.
  *   `plan?: { steps: string[], answers?: [{ question, answer }] }` (#736, Plan first): the plan the
  *   designer approved after `POST /api/edit-plan`; the agent carries it out as this one edit.
+ *   `fromHeldStep?: <runId>` (#443, RN-10 `fix`): start from the step that failed run held back, once the designer
+ *   picked `fix` on its failure card (`POST /api/runs/resolve`); 409 `not-fixed` otherwise. The held step's files are
+ *   written first (refused, nothing written, when one changed since); if this run fails too they go back again.
  *
  * `route` (here and on /api/text-edit and /api/prop-edit, #264) is the app path the
  * designer was on; the session step records it so History can reopen that page.

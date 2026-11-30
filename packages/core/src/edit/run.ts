@@ -685,7 +685,11 @@ async function execute(
         resolveInside(root, file);
         const now = await readFile(resolve(root, file), "utf8").catch(() => null);
         // Never write over a change made since: the held step only applies to the files it was held on.
-        if (now !== parent) throw new EditFailure("invalid-request", `${file} changed since run ${runId} failed, so its held step no longer applies. Retry from the last good step instead.`);
+        if (now !== parent)
+          throw new EditFailure(
+            "invalid-request",
+            `${file} changed since run ${runId} failed, so its held step no longer applies. Retry from the last good step instead.`,
+          );
       }
       resumed = files;
       for (const [file, { held }] of files) {

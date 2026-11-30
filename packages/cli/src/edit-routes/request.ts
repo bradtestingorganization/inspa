@@ -18,8 +18,8 @@ import {
   MAX_SELECTED,
   type Selection,
 } from "@inspa/core";
+import { RunIdSchema } from "@inspa/protocol";
 import { BadRequest } from "./shared.js";
-
 
 /** A reference image as the request sent it (#269): the bytes, or a ref to an earlier entry's. */
 export type RequestImage = EditImage | { ref: string };
@@ -179,9 +179,22 @@ export function parseEditRequest(raw: string): {
   }
   if (!body || typeof body !== "object") throw new BadRequest("Body must be a JSON object");
   const held = (body as { fromHeldStep?: unknown }).fromHeldStep;
-  if (held !== undefined && (typeof held !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(held) || held.includes("..")))
+  // As the command (protocol `edit.run`) refuses it.
+  if (held !== undefined && !RunIdSchema.safeParse(held).success)
     throw new BadRequest("fromHeldStep must be the id of the failed run whose step was held back");
-  const { selection: sel, prompt, fresh, replaces, images: rawImages, asset: rawAsset, route: rawRoute, token: rawToken, marks: rawMarks, plan: rawPlan, view: rawView } = body as {
+  const {
+    selection: sel,
+    prompt,
+    fresh,
+    replaces,
+    images: rawImages,
+    asset: rawAsset,
+    route: rawRoute,
+    token: rawToken,
+    marks: rawMarks,
+    plan: rawPlan,
+    view: rawView,
+  } = body as {
     selection?: unknown;
     prompt?: unknown;
     fresh?: unknown;
@@ -208,7 +221,13 @@ export function parseEditRequest(raw: string): {
   if (typeof s.definition === "string" && s.definition) selection.definition = s.definition;
   // #1611: `src` is the usage of a component with no source in the project; the agent is told so.
   const of = s.usageOf as Record<string, unknown> | undefined;
-  if (of && typeof of === "object" && typeof of.component === "string" && of.component && (of.from === "outside" || of.from === "package" || of.from === "unknown")) {
+  if (
+    of &&
+    typeof of === "object" &&
+    typeof of.component === "string" &&
+    of.component &&
+    (of.from === "outside" || of.from === "package" || of.from === "unknown")
+  ) {
     const short = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 1024 && !/[\r\n]/.test(v);
     selection.usageOf = {
       component: of.component.slice(0, 200).replace(/[\r\n]/g, " "),

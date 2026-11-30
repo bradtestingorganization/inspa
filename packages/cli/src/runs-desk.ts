@@ -13,6 +13,8 @@
  * - RN-10 Failure: a run whose step the edit runner held back (core `runEdit`'s `error.failure`) keeps its card here
  *   until the designer picks once (`POST /api/runs/resolve { kind: "failure", runId, choice }`). A card pushed out by
  *   newer ones, or left by an earlier daemon, can't be picked on: the edit API drops its held step (#443 cleanup).
+ *   A `fix` pick is remembered ({@link RunDesk.takeFix}) until one `POST /api/edit { fromHeldStep: runId }` starts
+ *   from the held step (core `RunEditOptions.fromHeldStep`); without the pick that edit is refused 409 `not-fixed`.
  *
  * The edit runner lets go of the project while a run waits (core `RunEditOptions.ask`), so a second run on the same
  * element can start and land during the wait: that is what makes the clash.

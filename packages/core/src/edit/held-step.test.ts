@@ -220,7 +220,13 @@ describe("RN-10 fix: a run starts from the held step (#443)", () => {
   it("writes the held files first, tells the agent, and lands the fix as one step from the last good one", async () => {
     const failed = await holdOne();
     const seen: { file?: string; prompt?: string } = {};
-    const job = runEdit({ root: dir, selection, prompt: "fix it", agent: fixing(FIXED, seen), fromHeldStep: { runId: failed, error: "broken is not defined" } });
+    const job = runEdit({
+      root: dir,
+      selection,
+      prompt: "fix it",
+      agent: fixing(FIXED, seen),
+      fromHeldStep: { runId: failed, error: "broken is not defined" },
+    });
     const last = (await collect(job)).at(-1)!;
     expect(last.type).toBe("done");
     if (last.type !== "done") return;
