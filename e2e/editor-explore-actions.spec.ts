@@ -1,0 +1,111 @@
+// Playwright project `editor-explore-actions` (derived from this file, see e2e/projects.mjs): an explore draft's frame
+// menu in the new editor (#315; master doc › PF-Explore, E15 FR-19, Terms › Explore draft, Make it real), over the real
+// daemon's explore-draft routes on a demo copy, INSPA_AGENT=fake:
+//   1. Remove from canvas throws the draft away in one step: the frame goes and a toast says so; its Undo brings the
+//      same frame back. `git status` is unchanged throughout (explore drafts live outside the working tree).
+//   2. Make it real puts a draft onto a page and the toast names its route; the page file is in the project.
+//   3. A draft that can't go onto a page (it holds more than its takes) says why in plain words, and the toast's
+//      Keep as a draft moves it into inspa/drafts/ instead.
+import type { ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { git, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+
+const WORKSPACE = {
+  schemaVersion: 2,
+  screens: [{ id: "s1", route: "/invoices", label: "Invoices", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 }],
+  flows: [],
+};
+
+let app = "";
+let inspa: ChildProcess | undefined;
+let baseUrl = "";
+
+const draft = (name: string, extra: Record<string, string> = {}) => ({
+  name,
+  intent: { asked: `${name} page` },
+  files: { "A.tsx": `export default function Draft() { return <main data-draft="${name}">${name}</main>; }\n`, ...extra },
+});
+
+test.beforeAll(async ({ request }) => {
+  test.setTimeout(120_000);
+  app = makeDemoCopy(".e2e-editor-explore-actions-");
+  seedWorkspace(app, WORKSPACE);
+  const started = await startInspa(app);
+  inspa = started.child;
+  baseUrl = started.url;
+  for (const d of [draft("pricing"), draft("plans"), draft("calm", { "split.css": "main { display: grid; }\n" })]) {
+    const res = await request.post(new URL("/api/explore-drafts", baseUrl).toString(), { headers: { origin: new URL(baseUrl).origin }, data: d });
+    expect(res.status(), await res.text()).toBe(200);
+  }
+});
+
+test.afterAll(async () => {
+  if (inspa) await killTree(inspa);
+  if (app) await removeDir(app);
+  expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
+});
+
+const frame = (page: Page, id: string) => page.locator(`[data-frame="explore:${id}"]`);
+const menu = (page: Page) => page.getByTestId("editor-frame-menu");
+const toast = (page: Page) => page.getByTestId("editor-toast");
+
+async function open(page: Page, id: string) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(new URL("/", baseUrl).toString());
+  await expect(page.getByTestId("editor-rail")).toBeVisible({ timeout: 30_000 });
+  await expect(frame(page, id)).toHaveCount(1, { timeout: 30_000 });
+}
+
+async function menuItem(page: Page, id: string, item: string) {
+  await frame(page, id).scrollIntoViewIfNeeded();
+  await frame(page, id).getByTestId("editor-frame-header").click({ button: "right" });
+  await expect(menu(page)).toBeVisible();
+  await menu(page).locator(`[data-item="${item}"]`).click();
+  await expect(menu(page)).toHaveCount(0);
+}
+
+test.describe.configure({ mode: "serial" });
+
+test("Remove from canvas throws an explore draft away, and the toast's Undo brings it back", async ({ page }, info) => {
+  test.setTimeout(90_000);
+  await open(page, "pricing");
+  const before = git(app, "status", "--porcelain");
+  await menuItem(page, "pricing", "remove");
+  await expect(frame(page, "pricing")).toHaveCount(0, { timeout: 15_000 });
+  const t = toast(page).filter({ hasText: "Removed pricing" });
+  await expect(t).toBeVisible();
+  await page.screenshot({ path: info.outputPath("removed-toast.png") });
+  await t.getByRole("button", { name: "Undo" }).click();
+  await expect(frame(page, "pricing")).toHaveCount(1, { timeout: 15_000 });
+  await expect(toast(page).filter({ hasText: "Brought back pricing" })).toBeVisible();
+  expect(git(app, "status", "--porcelain")).toBe(before);
+});
+
+test("Make it real puts an explore draft onto a page and says its route", async ({ page }, info) => {
+  test.setTimeout(90_000);
+  await open(page, "plans");
+  await menuItem(page, "plans", "makeReal");
+  const t = toast(page).filter({ hasText: /^Made plans real at \/plans/ });
+  await expect(t).toBeVisible({ timeout: 15_000 });
+  await page.screenshot({ path: info.outputPath("made-real-toast.png") });
+  await expect(frame(page, "plans")).toHaveCount(0, { timeout: 15_000 });
+  expect(git(app, "status", "--porcelain", "-uall")).toMatch(/src\/pages\/.*plans/i);
+});
+
+test("a draft that can't go onto a page says why, and Keep as a draft moves it into inspa/drafts/", async ({ page }, info) => {
+  test.setTimeout(90_000);
+  await open(page, "calm");
+  await menuItem(page, "calm", "makeReal");
+  const t = toast(page).filter({ hasText: "Couldn't make calm real" });
+  await expect(t).toBeVisible({ timeout: 15_000 });
+  await expect(t).toContainText("has more than its takes");
+  await expect(t).not.toContainText(/branch|commit|\bgit\b/i);
+  await page.screenshot({ path: info.outputPath("keep-as-draft-toast.png") });
+  await t.getByTestId("editor-toast-action").click();
+  await expect(toast(page).filter({ hasText: "Made calm real as the draft calm" })).toBeVisible({ timeout: 15_000 });
+  await expect(frame(page, "calm")).toHaveCount(0, { timeout: 15_000 });
+  expect(existsSync(path.join(app, "inspa", "drafts", "calm", "A.tsx"))).toBe(true);
+  expect(existsSync(path.join(app, "inspa", "drafts", "calm", "split.css"))).toBe(true);
+});

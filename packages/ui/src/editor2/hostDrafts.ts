@@ -211,16 +211,17 @@ class Refused extends Error {
 async function call(method: "POST" | "DELETE", path: string, body?: unknown): Promise<Record<string, unknown>> {
   let res: Response;
   try {
-    res = await fetch(path, {
-      method,
-      ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
-    });
+    // Every write says it is JSON, a DELETE too: the daemon answers 415 to one that doesn't.
+    res = await fetch(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) });
   } catch {
     throw new Refused("inspa isn't answering", undefined);
   }
   const answer = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok || answer.ok === false)
-    throw new Refused(typeof answer.error === "string" && answer.error ? answer.error : "That didn't work", typeof answer.reason === "string" ? answer.reason : undefined);
+    throw new Refused(
+      typeof answer.error === "string" && answer.error ? answer.error : "That didn't work",
+      typeof answer.reason === "string" ? answer.reason : undefined,
+    );
   return answer;
 }
 

@@ -10,7 +10,9 @@ type Answer = { status: number; body: Record<string, unknown> };
 function stubFetch(script: Answer[]) {
   const calls: Array<{ method: string; url: string; body?: unknown }> = [];
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
-    calls.push({ method: init?.method ?? "GET", url, ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}) });
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    expect(new Headers(init?.headers).get("content-type")).toBe("application/json");
+    calls.push({ method: init?.method ?? "GET", url, ...(body && Object.keys(body).length ? { body } : {}) });
     const a = script[calls.length - 1] ?? { status: 500, body: {} };
     return new Response(JSON.stringify(a.body), { status: a.status, headers: { "content-type": "application/json" } });
   });
