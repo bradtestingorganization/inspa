@@ -31,8 +31,9 @@ import { stashBody, type StashedBody } from "./http.js";
  * directly (the project routes use http.ts `readJsonBody`), or through the edit routes' stand-in (source-rev.ts
  * `guardEditRoutes` takes the stash and feeds it on). Each has a limit at or under {@link MAX_CHECKED_BODY}, and
  * its schema accepts every body its tests send. Not yet here: bodies over the cap (assets, fonts, images, scratch
- * images, the agent edit), and areas whose schema is stricter than the route's own reply, which need a decision per
- * area (tickets.ts; recipes and drafts-location, whose routes answer an unknown value with their own sentence).
+ * images, the agent edit), areas whose schema is stricter than the route's own reply, which need a decision per
+ * area (tickets.ts; recipes and drafts-location, whose routes answer an unknown value with their own sentence), and
+ * `edit.insert`, whose `props` is a record: a refusal would name a sent prop's key (#1572).
  */
 export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   "project.saveSettings",
@@ -50,6 +51,17 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   "edit.intentional",
   "edit.markIntentional",
   "canvas.frame-status.report",
+  // The routes that read their body with edit-routes/shared.ts `readBody`, which takes the stashed copy too (#12).
+  "edit.textEdit",
+  "edit.move",
+  "edit.structure",
+  "edit.wrap",
+  "edit.unwrap",
+  "edit.link",
+  "components.setProp",
+  "components.detach",
+  "components.create",
+  "tokens.setValue",
 ]);
 
 /**
@@ -60,8 +72,11 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
  */
 export const EMPTY_AS_OBJECT: ReadonlySet<string> = new Set(["project.saveSettings", "project.saveControls", "project.saveWorkspace"]);
 
-/** The most the check reads into memory: the largest limit among {@link CHECKED_WRITES} (project.saveWorkspace). */
-export const MAX_CHECKED_BODY = 1_000_000;
+/**
+ * The most the check reads into memory: the largest limit among {@link CHECKED_WRITES} (the edit routes'
+ * `MAX_BODY`, 1 MiB). A handler with a smaller limit still applies it to the stashed bytes.
+ */
+export const MAX_CHECKED_BODY = 1024 * 1024;
 
 /** The query string as the handlers see it: one string per name, the first one given. */
 export function queryObject(search: URLSearchParams): Record<string, string> {
