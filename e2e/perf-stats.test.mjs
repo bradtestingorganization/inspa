@@ -157,6 +157,8 @@ describe("e2e/perf-stats.mjs allowedMs: the line a CI run fails at (#4)", () => 
 
   // A metric reported only names the ticket that flips it to enforced once main's perf runs give it a baseline (#180).
   const REPORTED_ONLY = {
+    // SY-6 "pan and zoom, 40 frames, 8 live: 60 fps": reported only since #885 drew every found link; #886 brings it back.
+    frame40x8: 886,
     longTask40x8: 416,
     longTaskV2: 416,
     composerSuggest: 416,
