@@ -24,7 +24,8 @@
  *
  * A React Router 7 framework app (react-router-export.ts `isReactRouterApp`) is a `react-router` snapshot: built with
  * `ssr: false` and every static route prerendered under the same pinned path, then served like a `next` one (each
- * frame opens its route's folder, no `<base>` pin).
+ * frame opens its route's folder, no `<base>` pin). A TanStack Start app (build.ts `isTanStackStartApp`) is a
+ * `tanstack-start` snapshot, prerendered and served the same way (tanstack-start-export.ts).
  *
  * Data: snapshots use synthetic fixtures only (FR-17 "No secrets"). A fixture counts as synthetic only when its
  * `from` says so (`synthetic` or `synthetic:<what>`); what the recorder (P0-1) captured from a real API has its
@@ -47,6 +48,7 @@ import { buildViteApp, builtEnvOptions, copyStaticSite, isStaticSite, isTanStack
 import { type PagesFile, pushSnapshot, SNAPSHOT_RECORD, type PushSnapshotResult } from "./git-publish.js";
 import { buildNextApp, isNextApp, nextBasePath } from "./next-export.js";
 import { buildReactRouterApp, isReactRouterApp } from "./react-router-export.js";
+import { buildTanStackStartApp } from "./tanstack-start-export.js";
 import { describeScanFinding, readBuiltEnv, type ScanFinding, scanSnapshot, withExtraBuiltEnv } from "./scan.js";
 import { type GitHubRepoRef, PAGES_BRANCH, type PagesSupport, pagesSiteUrl, snapshotUrl } from "./support.js";
 
@@ -102,15 +104,18 @@ export interface SnapshotRecord {
    * `spa` (default): one app, every frame opens `app/index.html` on its route. `pages`: an HTML/CSS project, each
    * frame opens its own page file (`/pricing.html` → `app/pricing.html`). `next`: a Next static export, each frame
    * opens its route's exported folder (`/about` → `app/about/`). `react-router`: a React Router 7 app prerendered
-   * the same way (`/about` → `app/about/`).
+   * the same way (`/about` → `app/about/`). `tanstack-start`: a TanStack Start app prerendered the same way.
    */
   kind?: SnapshotKind;
 }
 
-export type SnapshotKind = "spa" | "pages" | "next" | "react-router";
+export type SnapshotKind = "spa" | "pages" | "next" | "react-router" | "tanstack-start";
 
 /** The kinds built for one fixed address (`<site path>/s/<id>/app/`), whose frames open their route's folder. */
-const PINNED_KINDS: ReadonlySet<SnapshotKind> = new Set(["next", "react-router"]);
+const PINNED_KINDS: ReadonlySet<SnapshotKind> = new Set(["next", "react-router", "tanstack-start"]);
+
+/** What a pinned kind is called in a message. */
+const PINNED_NAMES: Partial<Record<SnapshotKind, string>> = { next: "Next", "react-router": "React Router", "tanstack-start": "TanStack Start" };
 
 export class SnapshotRefusedError extends Error {}
 
@@ -396,23 +401,26 @@ export async function publishSnapshot(opts: PublishSnapshotOptions): Promise<Pub
   }
   if (opts.support && !opts.support.ok && !opts.support.canPublish)
     return { ok: false, reason: "unsupported", support: opts.support, message: opts.support.message };
-  // A TanStack Start app has a vite.config, so it would otherwise take the plain Vite path, whose build has no
-  // index.html. It has no snapshot build yet (Decisions › Frameworks lists it "in full"; still open on #445): say so
-  // before anything is built or pushed.
-  if (!opts.build && !opts.kind && isTanStackStartApp(opts.root))
-    throw new SnapshotRefusedError(
-      "Snapshots can't build TanStack Start apps yet, so this one can't be shared as a snapshot. Share a Live or Private link instead.",
-    );
   // A Next app is exported (checked first: one with a root index.html would otherwise pass for an HTML/CSS project);
   // an HTML/CSS project is its own site, copied as it is, one page per frame.
-  // A React Router app is checked first too: it has a vite.config, and a plain Vite build of it has no index.html.
+  // React Router and TanStack Start apps are checked first too: each has a vite.config, and a plain Vite build of
+  // either writes no index.html.
   const kind: SnapshotKind =
-    opts.kind ?? (isReactRouterApp(opts.root) ? "react-router" : isNextApp(opts.root) ? "next" : isStaticSite(opts.root) ? "pages" : "spa");
+    opts.kind ??
+    (isReactRouterApp(opts.root)
+      ? "react-router"
+      : isTanStackStartApp(opts.root)
+        ? "tanstack-start"
+        : isNextApp(opts.root)
+          ? "next"
+          : isStaticSite(opts.root)
+            ? "pages"
+            : "spa");
   const id = opts.id ?? newSnapshotId();
   const siteUrl = opts.support?.siteUrl ?? (opts.repo ? pagesSiteUrl(opts.repo) : null);
   if (PINNED_KINDS.has(kind) && !opts.build && !siteUrl)
     throw new SnapshotRefusedError(
-      `A ${kind === "next" ? "Next" : "React Router"} app's snapshot needs its GitHub Pages address, and this project's isn't known. Share a Live or Private link instead.`,
+      `A ${PINNED_NAMES[kind]} app's snapshot needs its GitHub Pages address, and this project's isn't known. Share a Live or Private link instead.`,
     );
   // What a Next config's `env` resolved to: inlined into the bundle whatever its names, so the scan looks for it.
   let nextEnv: Record<string, string> = {};
@@ -425,9 +433,11 @@ export async function publishSnapshot(opts: PublishSnapshotOptions): Promise<Pub
         return;
       }
       if (kind === "react-router") return buildReactRouterApp({ root: opts.root, outDir, basePath: nextBasePath(siteUrl!, id) });
+      if (kind === "tanstack-start")
+        return buildTanStackStartApp({ root: opts.root, outDir, basePath: nextBasePath(siteUrl!, id), routes: opts.frames.map((f) => f.route) });
       if (!isViteApp(opts.root))
         throw new SnapshotBuildError(
-          "Snapshots build Vite, Next and React Router apps and HTML/CSS projects for now; this app is none of them. Share a Live or Private link instead.",
+          "Snapshots build Vite, Next, React Router and TanStack Start apps and HTML/CSS projects for now; this app is none of them. Share a Live or Private link instead.",
         );
       return buildViteApp({ root: opts.root, outDir });
     });
