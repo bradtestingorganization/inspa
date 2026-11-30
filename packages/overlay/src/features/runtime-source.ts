@@ -38,6 +38,7 @@ import type { OverlayContext } from "../context.js";
 import type { OverlayFeature } from "../features.js";
 import { PROTOCOL_VERSION, type ReadyMessage, type SourceMessage, type StampSource } from "../protocol.js";
 import { whyNotStamped } from "../element.js";
+import { findBuildRoot, sourceRoot } from "../runtime-source/build-root.js";
 import { browserName, isStackReadingBrowser, pageUserAgent, PLUGIN_READS_NO_STACK } from "../runtime-source/browser.js";
 import { findReactFiber, installRuntimeStamper, MISS_REASONS, pluginUsageReader, reactMajor, type MissReason, type RuntimeStamper, type UnstampedCounts } from "../runtime-source/index.js";
 
@@ -149,10 +150,10 @@ export function installSourceLookup(ctx: OverlayContext): SourceLookup {
   let largeTimer: ReturnType<typeof setInterval> | undefined;
   let largeWarned = false;
 
-  const projectRoot = (): string | undefined => {
-    const root = meta().root;
-    return typeof root === "string" && root ? root : undefined;
-  };
+  // A deployed preview (#851): the folder its build ran in, once the proxy has said (../runtime-source/build-root.ts).
+  const projectRoot = (): string | undefined => sourceRoot(meta() as { root?: unknown; buildRoot?: unknown });
+  /** Asked the proxy where the page was built (once per page). */
+  let askedBuildRoot = false;
   let seenRoot = projectRoot();
 
   const keyOf = (a: Answer | null) => (a ? `${a.source}|${a.react ?? ""}|${a.detail ?? ""}` : "");
@@ -215,6 +216,13 @@ export function installSourceLookup(ctx: OverlayContext): SourceLookup {
           look(last);
         }, PENDING_RECHECK_MS);
         return;
+      }
+      // No element is inside the project: a deployed preview built elsewhere may be (#851). Ask once, then look again.
+      if (!askedBuildRoot && stamper) {
+        askedBuildRoot = true;
+        void findBuildRoot(win, doc).then((found) => {
+          if (found && !disposed) look(last);
+        });
       }
       return settle(withReact("none", whyNoSource(reactMajor(win, fiber), root, unstamped)));
     }

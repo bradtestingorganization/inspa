@@ -27,6 +27,7 @@
  * there it posts from the window and its console line (which carries no error object) adds nothing. A production
  * build logs only the error, which reads like any app log: it is not posted.
  */
+import { sourceRoot } from "../runtime-source/build-root.js";
 import type { FrameSource } from "@inspa/protocol";
 import type { OverlayContext } from "../context.js";
 import type { OverlayFeature } from "../features.js";
@@ -140,7 +141,7 @@ export function mapResolver(win: Window): SourceResolver {
     if (!map) return null;
     const at = originalPosition(map, frame.line, frame.column);
     if (!at) return null;
-    const root = (win as unknown as { __INSPA__?: { root?: unknown } }).__INSPA__?.root;
+    const root = sourceRoot((win as unknown as { __INSPA__?: { root?: unknown; buildRoot?: unknown } }).__INSPA__);
     const origin = win.location?.origin ?? "";
     const file = typeof root === "string" && root ? relativeToRoot(at.source, root) : pathOfServerUrl(at.source, origin);
     if (!file || file.includes("/node_modules/") || file.startsWith("node_modules/")) return null;

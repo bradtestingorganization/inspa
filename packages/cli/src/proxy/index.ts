@@ -112,6 +112,7 @@ import { hashSource } from "@inspa/core";
 import { createUsesPool, type UsesPool } from "./react19/runtime-uses-pool.js";
 import { viteRuntimeRequest, wrapperModule } from "./react19/vite-runtime.js";
 import { fileRev } from "../source-rev.js";
+import { BUILD_ROOT_PATH, buildRootOf } from "./build-root.js";
 import { socketRewriteSource } from "./socket.js";
 import { forwardUpgrades, isEventStream } from "./upgrade.js";
 import { createIntegrityWatch, createWebpackRuntimeTransform, warmUpRuntimeParser } from "./webpack-runtime.js";
@@ -452,6 +453,13 @@ function serveReserved(req: IncomingMessage, res: ServerResponse, root: string, 
     const query = new URLSearchParams((req.url ?? "").split("?")[1]?.split("#")[0] ?? "");
     for (const file of query.getAll("f").slice(0, MAX_REV_FILES)) revs[file] = fileRev(root, file);
     sendText(res, 200, JSON.stringify({ revs }), "application/json; charset=utf-8");
+    return;
+  }
+  if (pathname === BUILD_ROOT_PATH) {
+    // #851: the folder a deployed preview was built in, from one file name its build recorded (./build-root.ts).
+    const query = new URLSearchParams((req.url ?? "").split("?")[1]?.split("#")[0] ?? "");
+    const file = query.get("f");
+    sendText(res, 200, JSON.stringify({ buildRoot: file ? buildRootOf(root, file) : null }), "application/json; charset=utf-8");
     return;
   }
   if (pathname === EARLY_PATH && early !== null) {
