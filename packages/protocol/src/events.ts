@@ -11,7 +11,9 @@
  *   sends it), or the files moved to another step (undo, redo, goto, switch) and `files` changed on disk.
  * - `file.changed`: files under the project root changed, by inspa (`inspa`) or by someone else (`outside`: an editor,
  *   an outside agent, git).
- * - `hmr.applied`: the app frames picked up a change (the dev server's hot update reached the page).
+ * - `hmr.applied`: the app frames picked up a change: the dev server sent the page a hot update (or a full reload),
+ *   read through the app's proxy, once per update however many frames hear it (the daemon's `hmr-events.ts`). Only
+ *   sent when the app is proxied; with the Vite or Next build plugin the page talks to the dev server directly.
  * - `presence.join` / `presence.update` / `presence.leave`: who else is in the editor (the members of `GET
  *   /api/presence`, Inspa Cloud's room).
  * - `frames.snapshot.updated`: a frame has a newer snapshot tile (its first, or a re-shot after a hot reload; SH-3,

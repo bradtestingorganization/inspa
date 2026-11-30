@@ -22,6 +22,7 @@ import { createEventBus } from "./event-bus.js";
 import { createFrameStatus, probeTcp } from "./frame-status.js";
 import { createFrameStatusApi } from "./frame-status-api.js";
 import { createFixturesApi } from "./fixtures-api.js";
+import { createHmrEvents } from "./hmr-events.js";
 import { createShareSnapshotApi } from "./share-snapshot-api.js";
 import { startInspaServer, type InspaServer } from "./server.js";
 import { writeServerInfo } from "./selection-api.js";
@@ -396,6 +397,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     takenAt: (route) => late.inspa?.shotTakenAt(route),
     probe: () => probeTcp(devUrl),
   });
+  const hmrEvents = createHmrEvents({ events, root: opts.cwd });
   // Zero-config (#1424): without the Inspa plugin in the config, the app (and every option /
   // compare dev server) is opened through the local proxy. The rule and the flags: ./app-proxy.ts.
   let app: OpenedApp;
@@ -407,7 +409,11 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
       keepHeaders: opts.keepHeaders,
       fixtures: { mode: opts.fixtures, name: opts.fixturesName },
       out: io.out,
-      onAppSignal: frameStatus.signal,
+      // Frame status, and `hmr.applied` from the dev server's hot updates (./hmr-events.ts).
+      onAppSignal: (signal) => {
+        frameStatus.signal(signal);
+        hmrEvents.signal(signal);
+      },
     });
   } catch (e) {
     frameStatus.close();
