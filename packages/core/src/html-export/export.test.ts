@@ -54,9 +54,9 @@ describe("staticExportResponse", () => {
 
   it("defaults to zip and refuses an unknown target", () => {
     expect(staticExportResponse(dir, {}).status).toBe(200);
-    const bad = staticExportResponse(dir, { target: "webflow" });
+    const bad = staticExportResponse(dir, { target: "pdf" });
     expect(bad.status).toBe(400);
-    expect(JSON.parse(bad.body as string).error).toMatch(/Unknown export target "webflow"/);
+    expect(JSON.parse(bad.body as string).error).toMatch(/Unknown export target "pdf"/);
   });
 
   it("answers 500 for a folder it can't read", () => {

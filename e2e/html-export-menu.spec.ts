@@ -77,7 +77,7 @@ test.afterAll(async () => {
 
 test("every target the menu offers downloads a zip that unzip -t accepts", async () => {
   const menu = exportMenu({ projectKind: "html-css", targets, depth: "draft", cloud: false });
-  expect(menu?.items.map((i) => i.label)).toEqual(expect.arrayContaining(["Zip", "Shopify sections", "Web components"]));
+  expect(menu?.items.map((i) => i.label)).toEqual(expect.arrayContaining(["Zip", "Shopify sections", "Webflow", "Web components"]));
   for (const item of menu!.items) {
     const saved: string[] = [];
     const save = async (blob: Blob, filename: string) => {
@@ -95,12 +95,13 @@ test("every target the menu offers downloads a zip that unzip -t accepts", async
     if (item.target === "zip") expect(list).toEqual(expect.arrayContaining(["index.html", "styles/tokens.css"]));
     if (item.target === "shopify") expect(list).toEqual(expect.arrayContaining(["sections/site-header.liquid", "assets/inspa-tokens.css"]));
     if (item.target === "web-components") expect(list).toContain("components/index.js");
+    if (item.target === "webflow") expect(list).toEqual(expect.arrayContaining(["css/site.css", "variables.json", "WEBFLOW.md"]));
   }
 });
 
 test("an unknown target gets the plain sentence, and nothing is saved", async () => {
   let saved = 0;
-  const out = await runExport("webflow", fetch, { save: () => void saved++, base });
+  const out = await runExport("not-a-target", fetch, { save: () => void saved++, base });
   expect(out).toEqual({ ok: false, error: "This export isn't available for this project." });
   expect(saved).toBe(0);
 });
