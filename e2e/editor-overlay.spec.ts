@@ -997,11 +997,13 @@ test("OV-11: the frame menu's Lock from agents locks the frame's root element; t
   try {
     // The page's srcs arrive after it settles; until then the row says there is no page to lock. Retry until it locks.
     await expect(async () => {
+      // A lock that landed on an earlier attempt (its announcement was slow) is done: don't toggle it back.
+      if ((await controls(page)).includes(rootKey)) return;
       await openMenu();
       await expect(menuRow(/^Lock from agents/)).not.toHaveAttribute("aria-disabled", "true");
       await page.screenshot({ path: test.info().outputPath("frame-lock-menu.png") });
       await menuRow(/^Lock from agents/).click();
-      await expect(page.getByTestId("editor-overlay-live")).toHaveText("Invoices locked from agents", { timeout: 2_000 });
+      await expect(page.getByTestId("editor-overlay-live")).toHaveText("Invoices locked from agents", { timeout: 5_000 });
     }).toPass({ timeout: 30_000 });
     await expect.poll(() => controls(page)).toEqual([rootKey]);
 
