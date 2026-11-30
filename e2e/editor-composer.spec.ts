@@ -114,7 +114,9 @@ test("CM-2 Sketch: the button turns OV-12's Sketch on in ink, Select turns it of
     const composer = page.getByTestId("composer");
     const select = page.getByTestId("composer-tool-select");
     const sketch = page.getByTestId("composer-tool-sketch");
-    await expect(sketch).toHaveAttribute("title", "Sketch (P)");
+    await expect(sketch).toHaveAttribute("data-tip", "Sketch");
+    await expect(sketch).toHaveAttribute("data-tip-key", "P");
+    await expect(sketch).not.toHaveAttribute("title");
     await expect(sketch).toHaveAttribute("aria-checked", "false");
     // E10's order: Select, Interact, Draft frame (when the host can make one), Sketch, Comment (when it can comment).
     const ids = await page
@@ -344,7 +346,8 @@ test("CM-2 Comment C opens Comments with the field focused, like C; Space held s
   for (const theme of ["light", "dark"] as const) {
     await open(page, theme);
     const comment = page.getByTestId("composer-tool-comment");
-    await expect(comment).toHaveAttribute("title", "Comment (C)");
+    await expect(comment).toHaveAttribute("data-tip", "Comment");
+    await expect(comment).toHaveAttribute("data-tip-key", "C");
     await expect(comment).toHaveAttribute("aria-label", "Comment");
     await comment.click();
     await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-panel", "comments");
@@ -361,7 +364,8 @@ test("CM-2 Comment C opens Comments with the field focused, like C; Space held s
     await page.keyboard.down("Space");
     await expect(select).toHaveAttribute("data-hand", "");
     await expect(select).toHaveAttribute("aria-label", "Hand");
-    await expect(select).toHaveAttribute("title", "Hand (hold Space)");
+    await expect(select).toHaveAttribute("data-tip", "Hand");
+    await expect(select).toHaveAttribute("data-tip-key", "Hold Space");
     expect(await select.boundingBox()).toEqual(before);
     await page.screenshot({
       path: info.outputPath(`composer-hand-${theme}.png`),

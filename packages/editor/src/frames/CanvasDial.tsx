@@ -5,6 +5,7 @@
  * and tells the host (`setCanvasFidelity`), which draws it into every frame without a level of its own.
  */
 import { FIDELITIES, FIDELITY_ARIA_SHORTCUT, FIDELITY_LABELS, fidelityForKey, type Fidelity } from "@inspa/kit/fidelity";
+import { tip } from "../surfaces/tips.js";
 import { useFrameCommands } from "./facts.js";
 import { canvasFidelity, useCanvasFidelity } from "./fidelity.js";
 
@@ -22,7 +23,7 @@ export function CanvasDial() {
       role="radiogroup"
       aria-label="Fidelity of the whole canvas"
       aria-keyshortcuts={FIDELITY_ARIA_SHORTCUT}
-      title="Fidelity of the whole canvas (⇧F with nothing selected)"
+      {...tip("Fidelity of the whole canvas", "⇧F")}
       data-testid="editor-canvas-dial"
     >
       {FIDELITIES.map((l) => (

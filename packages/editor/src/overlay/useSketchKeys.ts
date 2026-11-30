@@ -21,7 +21,8 @@ export function sketchKey(e: KeyLike, on: boolean, interact: boolean): "on" | "o
 export function useSketchKeys(overlay: OverlayStore, sketch: SketchStore): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isTextField(e.target)) return;
+      // A field's keys are its own, and so are an open menu's (E12 SF-3: typing filters it, so "p" in "pick" is not Sketch).
+      if (isTextField(e.target) || (e.target instanceof Element && e.target.closest('[role="menu"]'))) return;
       const act = sketchKey(e, sketch.getState().on, overlay.getState().interact);
       if (!act) return;
       e.preventDefault();
