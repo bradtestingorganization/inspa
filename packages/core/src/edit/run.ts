@@ -47,7 +47,7 @@ import { detectTailwind, tailwindTokens } from "../tailwind/theme.js";
 import type { BehaviourChange } from "../guardrails/visual-only.js";
 import { behaviourChangeOf } from "./behaviour.js";
 import { diffSnapshots, snapshotTree, type TreeSnapshot } from "./git.js";
-import { alsoChangedNote, LandingGuard, LandingStartError, refusedMessage, type LandingSplit, type UndoReport } from "./landing.js";
+import { alsoChangedNote, findMoved, LandingGuard, LandingStartError, refusedMessage, type LandingSplit, type UndoReport } from "./landing.js";
 import { holdEditStep } from "./held-step.js";
 import { assertInDesignerScope, designerScope, outOfScope, revertOutOfScope, scopeInstructions, type ScopeRevert } from "../designer-scope.js";
 import {
@@ -76,7 +76,15 @@ import {
 } from "./groups.js";
 import { sumUsage } from "@inspa/agents";
 import type { EditTiming, StartDetail } from "./timing.js";
-import { isRuntimeSession, plainLocation, resolveSelection, resolveSource, type ResolvedSelection } from "../source-resolve.js";
+import {
+  isRuntimeSession,
+  makeSelectionToken,
+  plainLocation,
+  resolveSelection,
+  resolveSource,
+  splitSelectionToken,
+  type ResolvedSelection,
+} from "../source-resolve.js";
 
 /** Input to a pluggable context builder (#7's `buildContext` fits behind this). */
 export interface BuildContextInput {
@@ -267,6 +275,29 @@ export function scopeContext(selection: Selection): EditContext["scope"] {
   }
   if (typeof selection.uses === "number") out.uses = selection.uses;
   return out;
+}
+
+/**
+ * The check pass's retry (#444) is built from the selection, so it must point at the selected element as the agent's
+ * first write left it. When that write moved it (a line added above it), `target` and the selection's `src` are moved
+ * to where it now is ({@link findMoved}); a src that carried a selection token gets one for its new place, as the
+ * server makes after its own edit. Unchanged when it did not move or cannot be told apart.
+ */
+export function movedSelection<S extends { src: string }>(
+  target: SourceLocation,
+  selection: S,
+  before: string | null | undefined,
+  now: string | null | undefined,
+): { target: SourceLocation; selection: S } {
+  const same = { target, selection };
+  if (typeof before !== "string" || typeof now !== "string" || before === now) return same;
+  const at = findMoved(before, now, target.file, target.line, target.column);
+  if (!at || (at.line === target.line && at.column === (target.column ?? at.column))) return same;
+  const token = splitSelectionToken(selection.src);
+  const loc = (token ? token.location : selection.src).replace(/:\d+(?::\d+)?$/, `:${at.line}:${at.column}`);
+  const src = token ? makeSelectionToken(loc, now, at.line, at.column) : loc;
+  if (!src) return same;
+  return { target: { ...target, line: at.line, column: at.column }, selection: { ...selection, src } };
 }
 
 /** Lines of source around each extra element of a multi-selection (#257). */
@@ -881,7 +912,14 @@ async function execute(
         try {
           const t = plainLocation(resolveSource(root, o.group.selection.src));
           if (o.group.selection.component) t.component = o.group.selection.component;
-          const context = await withAbort(Promise.resolve(build({ root, target: t, selection: resolveSelection(root, o.group.selection), prompt })), signal);
+          // Its first write may have moved its element: the retry is pointed at where it now is.
+          const was = (await baseOf([t.file])).get(t.file);
+          const now = await readFile(resolve(root, t.file), "utf8").catch(() => null);
+          const moved = movedSelection(t, o.group.selection, was, now);
+          const context = await withAbort(
+            Promise.resolve(build({ root, target: moved.target, selection: resolveSelection(root, moved.selection), prompt })),
+            signal,
+          );
           retries.push({ index, part: { group: o.group, context }, guard: new LandingGuard(root, [context]), own });
         } catch (err) {
           throwIfCancelled(signal);
@@ -1225,7 +1263,14 @@ async function execute(
           let retryContext: EditContext | undefined;
           try {
             const build = opts.buildContext ?? projectContext;
-            retryContext = await withAbort(Promise.resolve(build({ root, target, selection: resolveSelection(root, opts.selection), prompt })), signal);
+            // The first write may have moved the element (a line added above it): the retry is pointed at where it now is.
+            const was = (await baseOf([target.file])).get(target.file);
+            const now = await readFile(resolve(root, target.file), "utf8").catch(() => null);
+            const moved = movedSelection(target, opts.selection, was, now);
+            retryContext = await withAbort(
+              Promise.resolve(build({ root, target: moved.target, selection: resolveSelection(root, moved.selection), prompt })),
+              signal,
+            );
             if (opts.marks?.length) retryContext.marks = opts.marks;
             guard = new LandingGuard(root, [retryContext]);
           } catch (err) {
