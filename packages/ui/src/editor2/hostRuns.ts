@@ -58,6 +58,8 @@ export interface PromptDetail {
   };
   /** CM-7: ask for three options (`/api/variants`) instead of one edit. */
   x3?: boolean;
+  /** The run is itself a fix (a frame's Fix it, FR-8): it never tries another fix by itself. */
+  isFix?: boolean;
 }
 
 /** CM-3e: the controls a permission mode sets for one run (`PUT /api/controls`); the project's own come back after. */
@@ -869,6 +871,7 @@ export function useHostRuns(api: InspaApi, session: SessionStore, doc?: Pick<Doc
         ...(d.mode === "ask" || d.mode === "visual" || d.mode === "auto" ? { mode: d.mode } : {}),
         ...(d.x3 ? { x3: true } : {}),
         ...(d.plan ? { plan: true } : {}),
+        ...(d.isFix ? { isFix: true } : {}),
         ...(Array.isArray(d.images) && d.images.length ? { images: d.images } : {}),
       });
     };

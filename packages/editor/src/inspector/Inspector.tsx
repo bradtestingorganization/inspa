@@ -56,10 +56,14 @@ import { scopeText, sizeOptions, themeOptions, type Scope, type SizeAt, type The
 import { useShortFold } from "../surfaces/shortFold.js";
 import { INSPECTOR_MAX, INSPECTOR_MIN, useInspector, useInspectorApi } from "./store.js";
 import { BreakpointsContext, useWriteScope } from "./writeScope.js";
+import { NO_SNAPSHOTS, type SnapshotSource } from "../snapshots.js";
+import { ThumbsContext, useThumb } from "./thumbs.js";
 
 export interface InspectorProps {
   /** The widths the project's CSS declares (the host reads `/api/breakpoints`); none: Tailwind's default screens. */
   breakpoints?: readonly number[];
+  /** Where Used on's thumbnails come from: the canvas's snapshot tiles (SH-3); none, empty tiles. */
+  snapshots?: SnapshotSource;
 }
 
 /** IN-11: six thumbnails, then "+n". */
@@ -80,7 +84,7 @@ function selectionRect(what: Inspected, cam: { x: number; y: number; zoom: numbe
   return el ? elementRect(what.frame, el.box, cam) : null;
 }
 
-export function Inspector({ breakpoints }: InspectorProps) {
+export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorProps) {
   const view = useViewApi();
   const store = useInspectorApi();
   const selection = useOverlay((s) => s.selection);
@@ -132,7 +136,9 @@ export function Inspector({ breakpoints }: InspectorProps) {
         <Empty />
       ) : content.kind === "none" ? null : (
         <BreakpointsContext.Provider value={breakpoints}>
-          <Body what={content} canvas={() => canvasOf(root.current)} />
+          <ThumbsContext.Provider value={snapshots}>
+            <Body what={content} canvas={() => canvasOf(root.current)} />
+          </ThumbsContext.Provider>
         </BreakpointsContext.Provider>
       )}
     </section>
@@ -580,21 +586,9 @@ function UsedOnSection({ el, els, edit, canvas }: { el: ElementRef; els?: readon
       </span>
       {
         <div className="v-blast">
-          {shown.map((f) => {
-            const hit = u.changes.includes(f.id);
-            return (
-              <button
-                key={f.id}
-                type="button"
-                className={hit ? "hit" : undefined}
-                aria-label={hit ? `${f.name}, changes with this edit` : f.name}
-                title={f.name}
-                data-testid="editor-usedon-screen"
-                data-frame-id={f.id}
-                onClick={() => go(f)}
-              />
-            );
-          })}
+          {shown.map((f) => (
+            <UsedOnThumb key={f.id} frame={f} hit={u.changes.includes(f.id)} onGo={go} />
+          ))}
           {more > 0 && (
             <span className="more" aria-label={`and ${more} more`}>
               +{more}
@@ -602,7 +596,41 @@ function UsedOnSection({ el, els, edit, canvas }: { el: ElementRef; els?: readon
           )}
         </div>
       }
+      {/* P0-8: before the edit lands, how many screens it changes (the outlined ones), the current one included. */}
+      {u.changes.length > 1 && (
+        <p className="ed-insp-note ed-insp-blast" data-testid="editor-usedon-changes">
+          Changes {u.changes.length} screens
+        </p>
+      )}
     </div>
+  );
+}
+
+/** One Used on screen: its snapshot tile (re-shot after a hot reload), outlined when this edit changes it. */
+function UsedOnThumb({ frame: f, hit, onGo }: { frame: Frame; hit: boolean; onGo: (f: Frame) => void }) {
+  const tile = useThumb(f.id);
+  return (
+    <button
+      type="button"
+      className={hit ? "hit" : undefined}
+      aria-label={hit ? `${f.name}, changes with this edit` : f.name}
+      title={f.name}
+      data-testid="editor-usedon-screen"
+      data-frame-id={f.id}
+      onClick={() => onGo(f)}
+    >
+      {tile && (
+        <img
+          src={tile}
+          alt=""
+          draggable={false}
+          decoding="async"
+          data-testid="editor-usedon-thumb"
+          onError={(e) => (e.currentTarget.style.display = "none")}
+          onLoad={(e) => (e.currentTarget.style.display = "")}
+        />
+      )}
+    </button>
   );
 }
 

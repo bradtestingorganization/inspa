@@ -1135,6 +1135,28 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
     if (dropper.handle(e)) return;
     if (designCheck.handle(e)) return; // a design check tag (#1376)
     const me = e as MouseEvent;
+    if (isInteractSelect(me)) {
+      // Interact (OV-14, mode off in a frame): "⌘-click selects". The app gets none of the press, so a link doesn't
+      // open and a button doesn't fire; the editor hears about it once, on the click, and selects at that point.
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.type === "click") {
+        const el = findStamped(pointedTarget(e));
+        const comp = el?.getAttribute(COMPONENT_ATTRIBUTE) ?? null;
+        post({
+          type: "inspa:click",
+          version: PROTOCOL_VERSION,
+          x: me.clientX,
+          y: me.clientY,
+          meta: me.metaKey,
+          ctrl: me.ctrlKey,
+          shift: me.shiftKey,
+          src: el?.getAttribute(SRC_ATTRIBUTE) ?? null,
+          label: el ? (comp ? `<${comp}>` : el.tagName.toLowerCase()) : null,
+        });
+      }
+      return;
+    }
     if (insert.active) {
       // Insert mode (#339): the app sees none of it; a click drops the component there.
       e.preventDefault();
@@ -1197,6 +1219,9 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
       // Some embedders forbid programmatic focus; Esc then relies on inspa:clear from the UI.
     }
   }
+
+  /** OV-14: a primary-button ⌘/Ctrl-click (no Alt) while in Interact (mode off) inside a frame selects in the editor. */
+  const isInteractSelect = (me: MouseEvent): boolean => current === "off" && win.parent !== win && me.button === 0 && (me.metaKey || me.ctrlKey) && !me.altKey;
 
   // Keyboard nudge (#305): with an element selected in a select/design mode, bare and Shift+
   // arrows (and Enter, which applies the nudges) go to the UI instead of scrolling the app.

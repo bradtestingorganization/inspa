@@ -157,6 +157,7 @@ export {
   type AppViewports,
   type FrameCommands,
   type FrameFacts,
+  type FrameFix,
   type FramesData,
   type FramesProp,
   type FramesStore,
@@ -170,6 +171,7 @@ export { isWireframe, wireframeLibrary, WIREFRAME_FILE } from "./drafts/wirefram
 export { ExplorePickChip } from "./drafts/ExplorePickChip.js";
 export { ExploreProjectCard } from "./drafts/ExploreProjectCard.js";
 export { MakeCodeChip } from "./drafts/MakeCodeChip.js";
+export { MakeRealChip, linkedText } from "./drafts/MakeRealChip.js";
 export {
   BLANK_DRAFT_SIZE,
   COMPONENT_DRAG_TYPE,
@@ -259,6 +261,8 @@ export { BANNER_ORDER, banners, pickBanner, type Banner, type BannerKind, type B
 export { emptyCanvasItems, filterItems, menuItems, registerMenu, type MenuItem, type MenuItems, type MenuTarget } from "./surfaces/menu.js";
 export { createSurfaceStack, type OpenSurface, type SurfaceKind, type SurfaceStack } from "./surfaces/stack.js";
 export { openMenu, surfaces } from "./surfaces/Surfaces.js";
+export { placeTip, tip, TIP_DELAY, TIP_WARM, tipDelay, type TipSide } from "./surfaces/tips.js";
+export { dropTarget, dropText, droppedFolder, type DropTarget } from "./surfaces/drop.js";
 export { closeCompare, openCompare, type CompareTarget } from "./surfaces/compare.js";
 export { boundaryOf, type BoundaryState, type BoundaryStore, type Inside } from "./overlay/boundary-geometry.js";
 export {

@@ -318,6 +318,7 @@ export function createEditApi(opts: EditApiOptions) {
     start: (req, res, g) => handleEdit(req, res, g),
     routes: () => guestDirectEditRoutes(opts),
   });
+  st.guestsLeave = guests.hostLeaves;
 
   const resolveAgent = (): AgentAdapter => (typeof opts.agent === "function" ? opts.agent() : (opts.agent ?? getAgentFor(opts.root, "edit"))); // #524: settings, read per edit
 

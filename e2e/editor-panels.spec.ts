@@ -78,7 +78,8 @@ test("the rail: six buttons at 12 / 64; ⌘1 opens Screens with every frame, ⌘
   await page.keyboard.press("ControlOrMeta+1");
   await expect(page.getByRole("button", { name: "Screens", exact: true })).toHaveAttribute("aria-expanded", "true");
   await expect(panel(page)).toBeVisible();
-  // Screens in flow order (the flow's arrows, not the order the layout lists them), then the draft.
+  // Screens in flow order (the flow's steps, then the links found in the code; not the order the layout lists them),
+  // then the draft.
   await expect(rows(page)).toHaveCount(4);
   expect(await rows(page).evaluateAll((els) => els.map((e) => e.getAttribute("data-frame-id")))).toEqual(["s1", "s2", "s3", "d1"]);
   await expect(page.getByTestId("editor-panel-count")).toHaveText("4");

@@ -1,0 +1,205 @@
+// Playwright project `editor-surfaces`: the transient surfaces of the editor (#585, master doc › E12 Surfaces) on the
+// demo:
+//   1. SF-5 tooltips: name and key after a 500 ms rest, below a top-island control; the next one along the toolbar
+//      shows at once; a key or a press hides it; Esc still closes the open popover, not just the tooltip.
+//   2. SF-8 drop: files dragged over the window say where they land (the canvas, a named frame) and what the drop
+//      does, with no git words; leaving the window takes the overlay away; a dropped folder opens as a project
+//      (`openFolder`, which this host sends to the launcher).
+import type { ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+
+let app = "";
+let inspa: ChildProcess | undefined;
+let baseUrl = "";
+
+test.use({ video: process.env.INSPA_E2E_VIDEO ? { mode: "on", size: { width: 1440, height: 900 } } : "off" });
+
+test.beforeAll(async () => {
+  test.setTimeout(120_000);
+  app = makeDemoCopy(".e2e-editor-surfaces-");
+  seedWorkspace(app);
+  const started = await startInspa(app);
+  inspa = started.child;
+  baseUrl = started.url;
+});
+
+test.afterAll(async () => {
+  if (inspa) await killTree(inspa);
+  if (app) await removeDir(app);
+  expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
+});
+
+async function box(target: Locator) {
+  const b = await target.boundingBox();
+  if (!b) throw new Error("no box");
+  return b;
+}
+
+async function open(page: Page) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(new URL("/", baseUrl).toString());
+  await expect(page.getByTestId("editor-frame").first()).toBeVisible({ timeout: 30_000 });
+}
+
+const GIT_WORDS = /\b(commit|branch|PR|pull|push|main|merge)\b/i;
+
+test("SF-5: a tooltip waits 500 ms, names the control and its key, then the next one along the toolbar is instant", async ({ page }) => {
+  await open(page);
+  const tip = page.getByTestId("editor-tooltip");
+  const steps = page.getByTestId("editor-steps");
+  const mark = page.getByTestId("editor-mark");
+  // No native title alongside it: one tooltip, not two.
+  await expect(steps).not.toHaveAttribute("title");
+
+  // Timed in the page: from the pointer arriving on the control to the tooltip appearing.
+  await page.evaluate(() => {
+    const w = window as unknown as { __over?: number; __shown?: number };
+    document.querySelector('[data-testid="editor-steps"]')?.addEventListener("pointerover", () => (w.__over ??= performance.now()));
+    new MutationObserver(() => {
+      if (document.querySelector('[data-testid="editor-tooltip"]')) w.__shown ??= performance.now();
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  const s = await box(steps);
+  await page.mouse.move(s.x + s.width / 2, s.y + s.height / 2);
+  await expect(tip).toBeVisible({ timeout: 1_500 });
+  const waited = await page.evaluate(() => {
+    const w = window as unknown as { __over?: number; __shown?: number };
+    return (w.__shown ?? 0) - (w.__over ?? 0);
+  });
+  expect(waited).toBeGreaterThanOrEqual(490);
+  await expect(tip).toHaveText("History⇧H");
+  await expect(tip.locator("kbd")).toHaveText("⇧H");
+  // Below the island, 8 px off, so it is not where the pointer came from.
+  const t = await box(tip);
+  expect(t.y).toBeGreaterThanOrEqual(s.y + s.height + 6);
+  expect(t.y).toBeLessThanOrEqual(s.y + s.height + 10);
+
+  // Along the toolbar: the next control's tooltip shows at once, with no fade.
+  const m = await box(mark);
+  await page.mouse.move(m.x + m.width / 2, m.y + m.height / 2, { steps: 4 });
+  await expect(tip).toHaveText("inspa menu", { timeout: 150 });
+  await expect(tip).toHaveAttribute("data-instant", "");
+
+  // A key hides it, and the next rest waits again.
+  await page.keyboard.press("Shift");
+  await expect(tip).toHaveCount(0);
+
+  // Off any control: nothing.
+  await page.mouse.move(720, 450);
+  await page.waitForTimeout(700);
+  await expect(tip).toHaveCount(0);
+});
+
+test("SF-5: a press hides the tooltip and Esc still closes the popover it opened, focus back on its button", async ({ page }) => {
+  await open(page);
+  const steps = page.getByTestId("editor-steps");
+  await steps.hover();
+  await expect(page.getByTestId("editor-tooltip")).toBeVisible({ timeout: 1_500 });
+  await steps.click();
+  await expect(page.getByTestId("editor-tooltip")).toHaveCount(0);
+  const pop = page.getByRole("dialog").first();
+  await expect(pop).toBeVisible();
+  // Moving inside the open control brings no tooltip back over what it opened.
+  const s = await box(steps);
+  await page.mouse.move(s.x + 4, s.y + s.height / 2, { steps: 3 });
+  await page.mouse.move(s.x + s.width - 4, s.y + s.height / 2, { steps: 3 });
+  await page.waitForTimeout(700);
+  expect(await page.getByTestId("editor-tooltip").count()).toBe(0);
+  await page.keyboard.press("Escape");
+  await expect(pop).toBeHidden();
+  await expect(steps).toBeFocused();
+});
+
+/** Fires a drag event at the element under (x, y), carrying `files` (and a folder entry when `folder` is set). */
+async function drag(page: Page, type: "dragenter" | "dragover" | "dragleave" | "drop", x: number, y: number, folder?: string) {
+  await page.evaluate(
+    ({ type, x, y, folder }) => {
+      const target = document.elementFromPoint(x, y) ?? document.body;
+      const dt = new DataTransfer();
+      dt.items.add(new File(["x"], "shot.png", { type: "image/png" }));
+      const e = new DragEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, dataTransfer: dt });
+      if (folder) {
+        // A folder's entry, as a desktop drop carries it (DataTransfer can't be given one from a page).
+        const items = [{ kind: "file", webkitGetAsEntry: () => ({ isDirectory: true, name: folder }), getAsFile: () => null }];
+        Object.defineProperty(e, "dataTransfer", { value: { types: ["Files"], items, files: [] } });
+      }
+      target.dispatchEvent(e);
+    },
+    { type, x, y, folder },
+  );
+}
+
+/** A point on the empty canvas: on the editor, off every frame, island, panel and button. */
+async function emptyPoint(page: Page) {
+  const at = await page.evaluate(() => {
+    for (let y = 120; y < innerHeight - 120; y += 40) {
+      for (let x = innerWidth - 120; x > 300; x -= 40) {
+        const el = document.elementFromPoint(x, y);
+        if (!el?.closest('[data-testid="editor"]')) continue;
+        if (el.closest("[data-frame], button, [role=group], [role=navigation], aside, [data-testid=composer], input, textarea")) continue;
+        return { x, y };
+      }
+    }
+    return null;
+  });
+  if (!at) throw new Error("no empty canvas to drop on");
+  return at;
+}
+
+test("SF-8: dragging files says where they land and what happens; leaving takes it away", async ({ page }) => {
+  await open(page);
+  const overlay = page.getByTestId("editor-drop");
+
+  // Empty canvas, away from the frames and the islands.
+  const frame = page.getByTestId("editor-frame").first();
+  const f = await box(frame);
+  const empty = await emptyPoint(page);
+  await drag(page, "dragenter", empty.x, empty.y);
+  await expect(overlay).toBeVisible();
+  const canvasWords = await overlay.innerText();
+  await expect(page.getByTestId("editor-drop-does")).toContainText("a folder opens as a project");
+  expect(canvasWords).not.toMatch(GIT_WORDS);
+
+  // Over a frame: its name, as a reference.
+  await drag(page, "dragover", f.x + f.width / 2, f.y + f.height / 2);
+  await expect(overlay).toHaveAttribute("data-target", "element");
+  await expect(page.getByTestId("editor-drop-where")).toHaveText(/^Drop on \S/);
+  await expect(page.getByTestId("editor-drop-does")).toHaveText("to attach as a reference");
+  expect(await overlay.innerText()).not.toMatch(GIT_WORDS);
+  // It takes no input: the frame under it is still what the pointer is on.
+  await expect(overlay).toHaveCSS("pointer-events", "none");
+
+  await drag(page, "dragleave", empty.x, empty.y);
+  await expect(overlay).toHaveCount(0);
+});
+
+test("SF-8: a file dropped on the canvas attaches to the prompt, as the overlay said", async ({ page }) => {
+  await open(page);
+  const at = await emptyPoint(page);
+  await drag(page, "dragenter", at.x, at.y);
+  await expect(page.getByTestId("editor-drop-does")).toContainText("to attach to your prompt");
+  await drag(page, "drop", at.x, at.y);
+  await expect(page.getByTestId("editor-drop")).toHaveCount(0);
+  await expect(page.getByTestId("composer-attachment")).toHaveCount(1);
+  await expect(page.getByTestId("editor-toast")).toHaveCount(0);
+});
+
+test("SF-8: a dropped folder opens as a project (openFolder: this host goes to the launcher)", async ({ page }) => {
+  await open(page);
+  let asked = 0;
+  await page.route("**/api/launcher", (route) => {
+    asked++;
+    // Answer with no launcher, so the page stays put to be checked.
+    return route.fulfill({ status: 503, json: { error: "no launcher in this test" } });
+  });
+  const at = await emptyPoint(page);
+  await drag(page, "dragenter", at.x, at.y);
+  await expect(page.getByTestId("editor-drop")).toBeVisible();
+  await drag(page, "drop", at.x, at.y, "invoices");
+  await expect(page.getByTestId("editor-drop")).toHaveCount(0);
+  await expect.poll(() => asked, { timeout: 5_000 }).toBe(1);
+  // Nothing attached to the prompt for a folder.
+  await expect(page.getByTestId("editor-toast")).toHaveCount(0);
+});

@@ -454,10 +454,11 @@ function OptionsCard({ run, commands }: { run: Run; commands: RunsCommands }) {
           {i.metrics && (
             <span className="ed-opt-metrics" data-testid="run-option-metrics">
               {i.metrics.onSystem !== undefined ? ` · ${Math.round(i.metrics.onSystem * 100)}% on-system` : ""}
-              {i.metrics.contrastIssues ? ` · ${i.metrics.contrastIssues} contrast` : ""}
+              {/* RN-13: on-system, contrast and the bundle change show on every option, zero included (E15). */}
+              {i.metrics.contrastIssues !== undefined ? ` · contrast ${i.metrics.contrastIssues} ${i.metrics.contrastIssues === 1 ? "issue" : "issues"}` : ""}
               {i.metrics.a11yFindings ? ` · ${i.metrics.a11yFindings} accessibility` : ""}
-              {i.metrics.bundleDeltaBytes
-                ? ` · ${i.metrics.bundleDeltaBytes > 0 ? "+" : "-"}${(Math.abs(i.metrics.bundleDeltaBytes) / 1024).toFixed(1)} KB`
+              {i.metrics.bundleDeltaBytes !== undefined
+                ? ` · ${i.metrics.bundleDeltaBytes < 0 ? "-" : "+"}${(Math.abs(i.metrics.bundleDeltaBytes) / 1024).toFixed(1)} KB`
                 : ""}
             </span>
           )}

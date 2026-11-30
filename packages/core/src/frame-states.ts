@@ -1,18 +1,30 @@
 /**
- * Per-frame states (#314, master doc › Canvas screens › E00 Editor overhaul, and PANEL-Actions › P0-2 "States are
- * frames"): how one frame's report is built. The shapes, the kinds, the cap and the commands are the contract in
- * `@inspa/protocol` (`FrameStatesSchema`, `FRAME_STATE_COMMANDS`); this is the engine's policy for filling them,
- * which the daemon's `frames.states` route serves. The editor never computes a report: it asks the daemon.
+ * Per-frame states (#314, #440; master doc › Canvas screens › E04 Frames › FR-3 State chip and menu, FR-10 Pinned
+ * state; IDs from E02 Inventory): how one frame's report is built. The shapes, the kinds, the cap and the commands
+ * are the contract in `@inspa/protocol` (`FrameStatesSchema`, `FRAME_STATE_COMMANDS`); this is the engine's policy
+ * for filling them, which the daemon's `frames.states` route serves. The editor never computes a report: it asks
+ * the daemon.
  *
  * Pure: no file system. The daemon reads `inspa/fixtures/*.json` and the frame's pins and passes them in.
  *
  * The caller passes valid input: file names that are `FixturesName`s, the app's declaration as overlay
- * `parseDataStates` returns it (values matching `[\w.-]{1,64}`), and only modal states in `pinned`. Other input
- * gives a report `FrameStatesSchema` refuses.
+ * `parseDataStates` returns it (values matching `[\w.-]{1,64}`), and only pinned states (modal or drawer) in
+ * `pinned`. Other input gives a report `FrameStatesSchema` refuses.
  */
 
-import { type DataStates, type FrameState, type FrameStateKind, type FrameStates, MAX_FRAME_STATES } from "@inspa/protocol";
+import {
+  type DataStates,
+  type FrameState,
+  type FrameStateKind,
+  type FrameStates,
+  isPinnedStateKind,
+  MAX_FRAME_STATES,
+  type PinnedStateKind,
+} from "@inspa/protocol";
 import type { Fixture } from "./fixtures.js";
+
+/** A state kind that is not a pinned one: what fixtures files and declared values show. */
+type DataStateKind = Exclude<FrameStateKind, PinnedStateKind>;
 
 /** An empty answer: an empty array, null, an empty object or string, or an object whose lists are all empty. */
 function isEmptyBody(body: unknown): boolean {
@@ -27,15 +39,23 @@ function isEmptyBody(body: unknown): boolean {
 
 /**
  * The kind a fixtures file shows: `error` when any answer is 4xx or 5xx, `empty` when every answer's body is empty
- * (`isEmptyBody`), else `data`. A file with no fixtures is `empty`.
+ * (`isEmptyBody`), else `data`. A file with no fixtures is `empty`. (Loading is told by the file's name: a fixture
+ * has no delay to read; see `frameStatesFromFixtures`.)
  */
-export function fixturesStateKind(fixtures: readonly Pick<Fixture, "status" | "body">[]): Exclude<FrameStateKind, "modal"> {
+export function fixturesStateKind(fixtures: readonly Pick<Fixture, "status" | "body">[]): Exclude<DataStateKind, "loading"> {
   if (fixtures.some((f) => f.status >= 400)) return "error";
   return fixtures.every((f) => isEmptyBody(f.body)) ? "empty" : "data";
 }
 
-const KIND_ORDER: Record<FrameStateKind, number> = { data: 0, empty: 1, error: 2, modal: 3 };
-const KIND_NAME: Record<FrameStateKind, string> = { data: "Data", empty: "Empty", error: "Error", modal: "Modal" };
+const KIND_ORDER: Record<FrameStateKind, number> = { data: 0, empty: 1, loading: 2, error: 3, modal: 4, drawer: 4 };
+const KIND_NAME: Record<FrameStateKind, string> = {
+  data: "Data",
+  empty: "Empty",
+  loading: "Loading",
+  error: "Error",
+  modal: "Modal",
+  drawer: "Drawer",
+};
 
 /** "server-error" → "Server error"; `default` and a name equal to its kind take the kind's name. */
 function stateName(name: string, kind: FrameStateKind): string {
@@ -44,9 +64,13 @@ function stateName(name: string, kind: FrameStateKind): string {
   return (words.charAt(0).toUpperCase() + words.slice(1)).slice(0, 40) || KIND_NAME[kind];
 }
 
-/** A declared value's kind: by its name (`empty`, `no-invoices` → empty; `error`, `failed` → error), else data. */
-function declaredKind(value: string): Exclude<FrameStateKind, "modal"> {
+/** A name that says the screen is still waiting for its data (E04's "Loading · held"). */
+const LOADING_NAME = /loading|pending|held|skeleton|spinner/i;
+
+/** A declared value's kind: by its name (`empty`, `no-invoices` → empty; `loading` → loading; `error`, `failed` → error), else data. */
+function declaredKind(value: string): DataStateKind {
   if (/error|fail|500|404|denied|offline/i.test(value)) return "error";
+  if (LOADING_NAME.test(value)) return "loading";
   if (/empty|none|no[-_]|zero|blank/i.test(value)) return "empty";
   return "data";
 }
@@ -58,7 +82,7 @@ export interface FrameStatesInput {
   files?: readonly { name: string; fixtures: readonly Pick<Fixture, "status" | "body">[] }[];
   /** What the app declared in `inspa:ready` (#291), if anything. */
   declared?: DataStates | null;
-  /** The frame's pinned states, kept as they were pinned. */
+  /** The frame's pinned states, kept as they were pinned (one whose replay failed may carry `reachable: false`). */
   pinned?: readonly FrameState[];
   /** The state the frame shows; absent or unknown: the first state. */
   current?: string;
@@ -66,13 +90,14 @@ export interface FrameStatesInput {
 
 /**
  * A frame's states: Data first (the `default` fixtures file, else the live app), then the other fixtures files and
- * declared values by kind (Data, Empty, Error), then the pinned modals in pin order. At most `MAX_FRAME_STATES`;
- * a repeated id keeps its first state, a pinned state over a missing base is dropped.
+ * declared values by kind (Data, Empty, Loading, Error), then the pinned modals and drawers in pin order. At most
+ * `MAX_FRAME_STATES`; a repeated id keeps its first state. A pinned state whose base state is gone stays, marked
+ * `reachable: false` with `reason: "missing-base"`, so the editor shows "Couldn't reach this state" with Re-record.
  */
 export function frameStatesFromFixtures(input: FrameStatesInput): FrameStates {
   const found: FrameState[] = [];
   for (const file of input.files ?? []) {
-    const kind = fixturesStateKind(file.fixtures);
+    const kind = LOADING_NAME.test(file.name) ? "loading" : fixturesStateKind(file.fixtures);
     found.push({ id: file.name, name: stateName(file.name, kind), kind, source: { from: "fixtures", name: file.name } });
   }
   const declared = input.declared;
@@ -95,7 +120,11 @@ export function frameStatesFromFixtures(input: FrameStatesInput): FrameStates {
     if (states.length === MAX_FRAME_STATES || states.some((x) => x.id === s.id)) continue;
     if (s.source.from === "pinned") {
       const base = s.source.base;
-      if (!states.some((x) => x.id === base && x.kind !== "modal")) continue;
+      if (!states.some((x) => x.id === base && !isPinnedStateKind(x.kind))) {
+        const { step: _step, ...rest } = s;
+        states.push({ ...rest, reachable: false, reason: "missing-base" });
+        continue;
+      }
     }
     states.push(s);
   }

@@ -39,6 +39,12 @@ export type FrameStatusFact =
   | { kind: "sign-in"; from?: string; to?: string }
   | { kind: "snapshot"; reason: "app-stopped" | "relay-lost"; at?: string; url?: string };
 
+/**
+ * The agent's own one fix for a crashed frame on a draft file (E04 FR-8 Simple; Decisions › Reliability, "one automatic
+ * retry"): `trying` while that fix runs, `tried` once it ran and the screen still doesn't show. Absent otherwise.
+ */
+export type FrameFix = "trying" | "tried";
+
 export interface FrameFacts {
   states: readonly FrameStateFact[];
   /** The state shown, or null for the live app. */
@@ -47,6 +53,8 @@ export interface FrameFacts {
   viewport: number;
   theme: FrameTheme;
   status: FrameStatusFact;
+  /** The agent's own one fix for this frame's crash, on a draft file (FR-8 Simple). */
+  fix?: FrameFix;
   kind: FrameKind;
   /** A draft's file (`inspa/drafts/…`), shown in its header in place of a route (FR-9). */
   file?: string;

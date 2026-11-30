@@ -67,7 +67,8 @@ import { useHostFidelity } from "./hostFidelity.js";
 import { useHostViewports } from "./hostViewports.js";
 import { useHostLocks } from "./hostLocks.js";
 import { useHostRuns } from "./hostRuns.js";
-import { type AgentSetup, useHostComposer } from "./hostComposer.js";
+import { type AgentSetup, agentConnected, useHostComposer } from "./hostComposer.js";
+import { useHostFrameFix } from "./hostFrameFix.js";
 import { decisionsCommands } from "./decisionsHost.js";
 import { panelsCommands } from "./panelsHost.js";
 import { systemCommands } from "./hostSystem.js";
@@ -178,17 +179,9 @@ export function docOf(ws: WorkspaceDoc, appUrl: string | null, mainUrl: string |
     const src = appUrl ? harnessUrl(appUrl, c) : null;
     frames.push({ id: c.id, name: c.name, route: "", x: c.x, y: c.y, w: c.w, h: c.h, src: src ? `${src}&single=1` : null });
   }
+  // No arrows from the layout: a connector is a link the engine found (hostConnectors, FR-12). A flow orders screens
+  // (FR-14) but draws no arrow of its own, so a flow between screens that do not link shows no connector.
   const arrows: Arrow[] = [];
-  const pairs = new Set<string>();
-  for (const f of ws.flows ?? []) {
-    const ids = f.screens.filter((id) => byId.has(id));
-    for (let i = 1; i < ids.length; i++) {
-      const key = `${ids[i - 1]}>${ids[i]}`;
-      if (pairs.has(key)) continue;
-      pairs.add(key);
-      arrows.push({ from: ids[i - 1]!, to: ids[i]! });
-    }
-  }
   // Canvas notes (FR-16), each anchored to the frame its corner is on.
   // Flows (FR-14): the Screens panel lists them first; picking one dims the rest and numbers its steps.
   return { frames, arrows, notes: notesOf(ws, frames), flows: flowsOf(ws) };
@@ -238,6 +231,7 @@ export function stepOf(s: SessionInfo["steps"][number]): Step {
     ...(s.model ? { agent: s.model } : {}),
     ...(typeof cost === "number" ? { cost } : {}),
     ...(s.direct ? { direct: true } : {}),
+    ...(s.check ? { check: s.check } : {}),
   };
 }
 
@@ -485,6 +479,8 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   const imports = useMemo(() => importCommands(refreshDrafts, go), [refreshDrafts, go]);
   const editorCommands = useMemo(() => ({ ...commands, ...imports, ...ops.commands, showRejected: setShowRejected }), [commands, imports, ops.commands]);
   useHostFrameStatus(frames.store);
+  // FR-8 Simple: on a draft file a crashed frame gets one fix by itself before the card asks the designer.
+  useHostFrameFix(frames.store, runs.store, frames.commands?.fixError, depth === "simple", agentConnected(agentSetup));
   const snapshots = useMemo(() => snapshotsFor(query, doc, frames.store), [query, doc, frames.store]);
   const breakpoints = useBreakpoints(api);
   const overlay = useHostEdits(api, doc, useHostMeasure(api, useHostLocks(api)));

@@ -1,14 +1,14 @@
 /**
- * The composer's tools (master doc › E10 Composer, CM-2): Select V, Interact I, Draft frame D and Sketch P, at the
- * composer's left, then a divider before the input. The active tool is in ink; each button's tooltip names its key.
- * While typing, the row collapses to the active tool.
+ * The composer's tools (master doc › E10 Composer, CM-2; #883): Select V, Interact I, Draft frame D and Sketch P, in
+ * their own island left of the composer. The active tool is in ink; each button's tooltip names its key. While the
+ * composer is expanded the island folds to the active tool and opens on hover or keyboard focus.
  *
  * The buttons call the existing handlers and never bind the keys again: V and I stay `useOverlayKeys.ts`'s
  * (`setInteract`, OV-14, #487), P and Esc `useSketchKeys.ts`'s (the sketch store's `setOn`, OV-12, #561). Comment C
  * and the Space hand are left out until a handler the composer can call lands (a tool whose handler hasn't landed is
  * never shown disabled). Without an overlay store above (no live frames), there are no tools at all.
  */
-import { useContext, useEffect, useSyncExternalStore, type ReactElement } from "react";
+import { useContext, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactElement } from "react";
 import { toCanvas } from "../camera.js";
 import { useFrameCommands } from "../frames/facts.js";
 import { useFidelityKey } from "../drafts/FidelityDial.js";
@@ -37,9 +37,9 @@ export function activeTool(interact: boolean, sketching: boolean): ToolId {
   return sketching ? "sketch" : interact ? "interact" : "select";
 }
 
-/** CM-2: every tool at rest; while typing, only the active one. */
-export function visibleTools(tools: readonly ComposerTool[], active: ToolId, typing: boolean): readonly ComposerTool[] {
-  return typing ? tools.filter((t) => t.id === active) : tools;
+/** CM-2: every tool at rest or open; folded (the composer expanded, not hovered), only the active one. */
+export function visibleTools(tools: readonly ComposerTool[], active: ToolId, folded: boolean): readonly ComposerTool[] {
+  return folded ? tools.filter((t) => t.id === active) : tools;
 }
 
 const noSubscribe = () => () => {};
@@ -99,22 +99,67 @@ function useDraftFrame(): (() => void) | null {
   return make;
 }
 
-/** The tool buttons and their divider, as direct children of `.v-comp` (the kit's layout). */
-export function ComposerTools({ typing }: { typing: boolean }) {
+/** CM-2 hover timings (E10 state 8): open after 120 ms of hover, fold 300 ms after the pointer leaves. */
+export const OPEN_AFTER_MS = 120;
+export const FOLD_AFTER_MS = 300;
+
+/**
+ * The tools island (E10 CM-2, #883): its own 48 px island left of the composer. While the composer is expanded it
+ * folds to the active tool with a grip line under it; 120 ms of hover, or keyboard focus, opens all of them leftward
+ * over the canvas (sh-3, right edge fixed). The folded island keeps its place and width, so the composer beside it never
+ * moves under the pointer. It folds 300 ms after the pointer leaves, or at once when a tool is picked; a pick while the
+ * composer is expanded leaves the input (the composer collapses and keeps its text as a draft), so the canvas has the
+ * keys again.
+ */
+export function ComposerTools({ folded }: { folded: boolean }) {
   const overlay = useContext(OverlayContext);
   const draftFrame = useDraftFrame();
   useFidelityKey();
   const interact = useSyncExternalStore(overlay ? overlay.subscribe : noSubscribe, () => overlay?.getState().interact ?? false);
   const sketch = overlay ? sketchOf(overlay) : null;
   const sketching = useSyncExternalStore(sketch ? sketch.subscribe : noSubscribe, () => sketch?.getState().on ?? false);
+  const [opened, setOpened] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clear = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+  };
+  const later = (ms: number, next: boolean) => {
+    clear();
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      setOpened(next);
+    }, ms);
+  };
+  // Not folded: nothing to open; a stale hover or timer never carries into the next fold.
+  useEffect(() => {
+    if (!folded) {
+      clear();
+      setOpened(false);
+    }
+  }, [folded]);
+  useEffect(() => clear, []);
   if (!overlay || !sketch) return null;
   const active = activeTool(interact, sketching);
+  const open = folded && opened;
+  const tools = visibleTools(TOOLS, active, folded && !opened);
+  const done = () => {
+    clear();
+    setOpened(false);
+    // A pick while the composer is expanded gives the keys back to the canvas; its text stays as a draft.
+    if (folded) (document.activeElement as HTMLElement | null)?.blur();
+  };
   // Each tool turns the others off: Sketch ends on Select or Interact; Interact ends on Select or Sketch.
   const choose = (id: ToolId) => {
     sketch.getState().setOn(id === "sketch" ? !sketching : false);
     overlay.getState().setInteract(id === "interact");
+    done();
   };
-  const tools = visibleTools(TOOLS, active, typing);
+  const keepComposer = (e: MouseEvent) => {
+    // The capsule opens on a press; a press on a tool is the tool's, so the composer stays as it was until the click.
+    e.stopPropagation();
+    e.preventDefault();
+  };
   // E10's order: Select, Interact, Draft frame, Sketch.
   const toolButton = (t: ComposerTool) => {
     const on = t.id === active;
@@ -128,11 +173,7 @@ export function ComposerTools({ typing }: { typing: boolean }) {
         className={`v-ib${on ? " v-ib--ink" : ""}`}
         title={`${t.name} (${t.key})`}
         data-testid={`composer-tool-${t.id}`}
-        // The capsule opens on a press; a press on a tool is the tool's, so the composer stays as it was.
-        onMouseDown={(e) => {
-          e.stopPropagation();
-          e.preventDefault();
-        }}
+        onMouseDown={keepComposer}
         onClick={() => choose(t.id)}
       >
         <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -141,22 +182,39 @@ export function ComposerTools({ typing }: { typing: boolean }) {
       </button>
     );
   };
+  const showDraft = draftFrame && !(folded && !opened);
   return (
-    <>
-      <div className="ed-ctools" role="radiogroup" aria-label="Tools" data-testid="composer-tools">
+    <div
+      className={`ed-tisl${folded ? " ed-tisl--fold" : ""}`}
+      data-testid="composer-tools-island"
+      data-folded={folded ? "" : undefined}
+      data-open={open ? "" : undefined}
+      onPointerEnter={() => folded && later(OPEN_AFTER_MS, true)}
+      onPointerLeave={() => folded && later(FOLD_AFTER_MS, false)}
+      onFocus={() => {
+        if (!folded) return;
+        clear();
+        setOpened(true);
+      }}
+      onBlur={(e) => {
+        if (folded && !e.currentTarget.contains(e.relatedTarget as Node | null)) later(0, false);
+      }}
+    >
+      <div className="ed-tbar" role="radiogroup" aria-label="Tools" data-testid="composer-tools">
         {tools.filter((t) => t.id !== "sketch").map(toolButton)}
-        {draftFrame && !typing && (
+        {showDraft && (
           <button
+            key="draft"
             type="button"
             aria-label="Draft frame"
             className="v-ib"
             title="Draft frame (D)"
             data-testid="composer-tool-draft"
-            onMouseDown={(e) => {
-              e.stopPropagation();
-              e.preventDefault();
+            onMouseDown={keepComposer}
+            onClick={() => {
+              draftFrame();
+              done();
             }}
-            onClick={draftFrame}
           >
             <svg viewBox="0 0 16 16" aria-hidden="true">
               <rect x="2.5" y="3.5" width="11" height="9" rx="1" fill="none" stroke="currentColor" strokeWidth="1.3" strokeDasharray="2 1.6" />
@@ -165,7 +223,6 @@ export function ComposerTools({ typing }: { typing: boolean }) {
         )}
         {tools.filter((t) => t.id === "sketch").map(toolButton)}
       </div>
-      <span className="v-div" aria-hidden="true" />
-    </>
+    </div>
   );
 }

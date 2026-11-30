@@ -100,11 +100,18 @@ test("a run lands: toast, run card and the History dot each open the sheet on th
   await expect(sheet).toHaveCount(0);
   await expect(history).toBeFocused();
 
-  // The run card's See changes opens it on the same turn.
-  await page.getByTestId("runs-pill").click();
+  // The run card's See changes opens it on the same turn. Pressed from the keyboard: the welcome toast can sit over the
+  // runs pill for a moment and take a mouse click.
+  const press = async (testId: string) => {
+    const el = page.getByTestId(testId).first();
+    await el.focus();
+    await page.keyboard.press("Enter");
+  };
+  await press("runs-pill");
   const seeChanges = page.getByTestId("run-see-changes").first();
-  if (!(await seeChanges.isVisible())) await page.getByTestId("runs-group-ended").click();
-  await seeChanges.click();
+  await expect(page.getByTestId("runs-group-ended").or(seeChanges).first()).toBeVisible();
+  if (!(await seeChanges.isVisible())) await press("runs-group-ended");
+  await press("run-see-changes");
   await expect(sheet.locator('[data-testid="history-entry"][aria-selected="true"]')).toContainText("make the empty title red");
   await page.keyboard.press("Escape");
   await expect(sheet).toHaveCount(0);
@@ -190,4 +197,48 @@ test("a turn's changes: open one for before and after, Revert this change adds o
   await expect(entries).toHaveCount(3, { timeout: 20_000 });
   await expect(entries.first()).toHaveAttribute("data-kind", "revert");
   await expect.poll(() => readFileSync(join(app, REL), "utf8"), { timeout: 10_000 }).toBe(original);
+});
+
+test("a follow-up from the sheet sends with the turn's target and lands as the next entry", async ({ page }, info) => {
+  test.setTimeout(120_000);
+  await open(page);
+  await page.keyboard.press("Shift+H");
+  const sheet = page.getByTestId("history-sheet");
+  const entries = sheet.getByTestId("history-entry");
+  await expect(entries).toHaveCount(3);
+  const turn = sheet.locator('[data-testid="history-entry"][data-kind="prompt"]');
+  await turn.click();
+  const box = sheet.getByTestId("history-follow");
+  await expect(box.locator(".i-chip")).toHaveText("◇ StateMessage");
+  const input = box.getByTestId("history-follow-input");
+  await expect(input).toHaveAttribute("placeholder", /^Follow up on make the empty title red/);
+  await expect(box.getByTestId("history-follow-send")).toBeDisabled();
+
+  // Typing a capital H in the box types it; ⇧H doesn't close the sheet. Esc clears the text first.
+  await input.click();
+  await page.keyboard.type("Hello");
+  await expect(input).toHaveValue("Hello");
+  await expect(sheet).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(input).toHaveValue("");
+  await expect(sheet).toBeVisible();
+
+  await input.fill("make the empty title bolder too\n- font-weight: 700");
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: info.outputPath("follow-up.png") });
+  await input.press("Enter");
+  await expect(input).toHaveValue("");
+
+  // The run lands as the next entry, on the same element, and is selected.
+  await expect(entries).toHaveCount(4, { timeout: 60_000 });
+  const top = entries.first();
+  await expect(top).toHaveAttribute("data-kind", "prompt");
+  await expect(top).toContainText("make the empty title bolder too");
+  await expect(top.locator(".i-chip")).toHaveText("◇ StateMessage");
+  await expect(top).toHaveAttribute("aria-selected", "true");
+  await expect.poll(() => readFileSync(join(app, REL), "utf8"), { timeout: 10_000 }).not.toBe(original);
+  // The landing is already here as the next entry: no landed toast over the box.
+  await page.waitForTimeout(250);
+  await expect(page.getByTestId("editor-toast-action")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("follow-up-landed.png") });
 });

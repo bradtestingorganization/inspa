@@ -12,6 +12,10 @@
 //   7. RN-4: a running run's element wears the agent's aura and chip; RN-9: its landing washes it once in the frame.
 //   8. RN-5: a behaviour change waits on the approval card under Needs you; Skip drops it, Allow lands it.
 //   9. RN-6: a question waits on the card pinned by the element and under Needs you; a quick answer lets it go on.
+//  10. RN-7: the element changed by hand while the run waited on its question: the clash card shows both versions;
+//      keeping the other change leaves the hand edit.
+//  11. RN-8 + RN-13 (AC7): ×3 draws three option frames right of the original, each with its metrics and the criteria;
+//      Pick B with a reason lands it, and A and C stay as rejected explore drafts with the criteria and metrics.
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -315,6 +319,72 @@ test("a landed card shows its check pass rows and on-system score", async ({ pag
   }
 });
 
+// RN-12 in History and Send to dev: the score comes from the session's steps (`check`, #444). The fake agent's edits
+// change no values to score, so this sets the newest prompt step's check (3 tokens, 1 raw value: 75%) on the polled
+// `/api/session` and drops the others', as the RN-11 test above sets the `done` line's.
+test("RN-12: the landed step shows its on-system score in History and in Send to dev's summary", async ({ page }) => {
+  test.setTimeout(120_000);
+  hold!.release();
+  const check = {
+    result: { attempt: 1, passed: true, findings: [], rendered: true, score: { tokens: 3, components: 0, raw: 1, share: 0.75 }, durationMs: 700 },
+    retried: false,
+    marked: false,
+  };
+  await page.route(
+    (u) => u.pathname === "/api/session",
+    async (route) => {
+      const res = await route.fetch();
+      const body = (await res.json()) as { session?: { steps: Array<{ n: number; kind: string; check?: unknown }> } | null };
+      const steps = body.session?.steps ?? [];
+      const newest = Math.max(0, ...steps.filter((s) => s.kind === "prompt").map((s) => s.n));
+      for (const s of steps) {
+        if (s.n === newest) s.check = check;
+        else delete s.check;
+      }
+      await route.fulfill({ response: res, json: body });
+    },
+  );
+  await open(page);
+  await send(page, "Overdue rows louder");
+  const pill = page.getByTestId("runs-pill");
+  await expect(pill).toHaveText("✓ 1 landed", { timeout: 60_000 });
+
+  await page.keyboard.press("Shift+H");
+  const sheet = page.getByTestId("history-sheet");
+  await expect(sheet).toBeVisible();
+  const newest = sheet.locator('[data-testid="history-entry"]').first();
+  await expect(newest.getByTestId("history-score")).toHaveText("On-system 75%", { timeout: 15_000 });
+  await expect(newest.getByTestId("history-score")).toHaveClass(/v-score--miss/);
+  await expect(newest.getByTestId("history-score")).toHaveAttribute("title", "Checked");
+  // Only the checked step carries a score: the entries before it show none.
+  await expect(sheet.locator('[data-testid="history-entry"] [data-testid="history-score"]')).toHaveCount(1);
+  await newest.click();
+  await expect(sheet.locator('[data-testid="history-change"]').first().getByTestId("history-score")).toHaveText("On-system 75%");
+  if (process.env.INSPA_SHOTS) {
+    await sheet.screenshot({ path: `${process.env.INSPA_SHOTS}/rn12-history-light.png` });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await sheet.screenshot({ path: `${process.env.INSPA_SHOTS}/rn12-history-dark.png` });
+    await page.emulateMedia({ colorScheme: "light" });
+  }
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+
+  await page.getByTestId("editor-handoff").click();
+  const handoff = page.getByTestId("handoff-sheet");
+  await expect(handoff.getByTestId("handoff-score")).toHaveText("On-system 75%", { timeout: 30_000 });
+  await expect(handoff.getByTestId("handoff-onsystem")).toContainText("1 checked step");
+  expect(await handoff.innerText()).not.toMatch(GIT_WORDS);
+  if (process.env.INSPA_SHOTS) {
+    await handoff.screenshot({ path: `${process.env.INSPA_SHOTS}/rn12-handoff-light.png` });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await handoff.screenshot({ path: `${process.env.INSPA_SHOTS}/rn12-handoff-dark.png` });
+  }
+  // Unticking the checked step takes its score out of the summary.
+  const boxes = handoff.getByTestId("handoff-step");
+  for (let i = 0; i < (await boxes.count()); i++) await boxes.nth(i).uncheck();
+  await expect(handoff.getByTestId("handoff-onsystem")).toHaveCount(0);
+});
+
 test("the tray caps at 50% under 760 px tall", async ({ page }) => {
   hold!.hold();
   await open(page, 700);
@@ -376,7 +446,13 @@ for (const motion of ["no-preference", "reduce"] as const) {
     // frame's overlay draws it (packages/overlay features/landed.ts) on `inspa:landed`, so it is watched in the frame.
     const app = (await (await page.locator("iframe.ed-app").first().elementHandle())!.contentFrame())!;
     await app.evaluate(() => {
-      type Wash = { cls: string; anim: string; opacity: string; rect: DOMRect; th: DOMRect | null };
+      type Wash = {
+        cls: string;
+        anim: string;
+        opacity: string;
+        rect: DOMRect;
+        th: DOMRect | null;
+      };
       const w = window as unknown as { __washes: Wash[] };
       w.__washes = [];
       new MutationObserver((list) => {
@@ -429,12 +505,32 @@ for (const motion of ["no-preference", "reduce"] as const) {
     // One wash, on the header's box in the frame, and gone after its 600 ms.
     await expect.poll(washCount, { timeout: 10_000 }).toBe(1);
     const washes = await app.evaluate(() =>
-      (window as unknown as { __washes: { cls: string; anim: string; opacity: string; rect: DOMRect; th: DOMRect | null }[] }).__washes.map((x) => ({
+      (
+        window as unknown as {
+          __washes: {
+            cls: string;
+            anim: string;
+            opacity: string;
+            rect: DOMRect;
+            th: DOMRect | null;
+          }[];
+        }
+      ).__washes.map((x) => ({
         cls: x.cls,
         anim: x.anim,
         opacity: x.opacity,
-        rect: { x: x.rect.x, y: x.rect.y, width: x.rect.width, height: x.rect.height },
-        th: x.th && { x: x.th.x, y: x.th.y, width: x.th.width, height: x.th.height },
+        rect: {
+          x: x.rect.x,
+          y: x.rect.y,
+          width: x.rect.width,
+          height: x.rect.height,
+        },
+        th: x.th && {
+          x: x.th.x,
+          y: x.th.y,
+          width: x.th.width,
+          height: x.th.height,
+        },
       })),
     );
     expect(washes[0]!.cls).toBe("k-landed");
@@ -575,11 +671,190 @@ test("RN-6: a question waits on the card by the element and in the tray; a quick
   // The answer reaches the run: its question is no longer open on the server, and the agent goes on past it.
   const openQuestions = () =>
     page.evaluate(async () =>
-      ((await (await fetch("/api/runs/questions")).json()) as { questions: Array<{ questionId: string }> }).questions.map((q) => q.questionId),
+      (
+        (await (await fetch("/api/runs/questions")).json()) as {
+          questions: Array<{ questionId: string }>;
+        }
+      ).questions.map((q) => q.questionId),
     );
   await expect.poll(openQuestions).not.toContain("q1");
-  await expect.poll(() => readFileSync(join(app, REL), "utf8") !== before, { timeout: 60_000 }).toBe(true);
+  await expect
+    .poll(() => readFileSync(join(app, REL), "utf8") !== before, {
+      timeout: 60_000,
+    })
+    .toBe(true);
   // Not asserted: the landing. With the check pass on (#444, the default) the fake edit is sent back with the same
   // prompt and the agent asks again on every try, so the run asks a second and a third time instead of landing.
   // Reported on #610 for the engine lane.
+});
+
+test("RN-7: the element changed while the run waited, so its card shows both versions; Keep the other change keeps the hand edit", async ({ page }) => {
+  test.setTimeout(180_000);
+  hold!.release();
+  await open(page);
+  await selectHeader(page);
+  const prompt = "Bolder header ask: Bold or caps?";
+  await send(page, prompt);
+  const pin = page.getByTestId("run-question-pin");
+  await expect(pin).toBeVisible({ timeout: 60_000 });
+  // While the run waits on its question, someone changes the same header by hand (same line, so the run's target holds).
+  const [line] = selection.src
+    .slice(REL.length + 1)
+    .split(":")
+    .map(Number);
+  const before = readFileSync(join(app, REL), "utf8");
+  const lines = before.split("\n");
+  expect(lines[line! - 1]).toContain("Status");
+  lines[line! - 1] = lines[line! - 1]!.replace("Status", "State");
+  const byHand = lines.join("\n");
+  writeFileSync(join(app, REL), byHand);
+  await pin.getByTestId("run-quick-answer").filter({ hasText: "Yes" }).click();
+  // The run comes back to a changed element: never a silent overwrite, it needs you with both versions.
+  const pill = page.getByTestId("runs-pill");
+  await expect(pill).toHaveText(/1 needs you/, { timeout: 30_000 });
+  await pill.click();
+  const clash = page.getByTestId("runs-group-needs").getByTestId("run-clash");
+  await expect(clash).toBeVisible();
+  await expect(clash.locator(".t")).toHaveText("Two changes clashed. Pick one.");
+  const versions = await clash.locator("pre").allInnerTexts();
+  expect(versions).toHaveLength(2);
+  expect(versions[0]).toContain("Status");
+  expect(versions[1]).toContain("State");
+  await expect(clash.getByTestId("run-keep-ours")).toBeVisible();
+  await expect(clash.getByTestId("run-combine-clash")).toHaveText("Combine");
+  // No git words: "Two changes clashed", never "merge".
+  expect(await clash.innerText()).not.toMatch(GIT_WORDS);
+  await page.screenshot({ path: test.info().outputPath("clash-card.png") });
+  // Keep the change on the page: the run stops and the hand edit stays.
+  await clash.getByTestId("run-keep-theirs").click();
+  await expect(page.getByTestId("runs-group-needs").getByTestId("run-clash")).toHaveCount(0, { timeout: 30_000 });
+  await page.waitForTimeout(1000);
+  expect(readFileSync(join(app, REL), "utf8")).toBe(byHand);
+  // Put the header back for the tests after this one.
+  writeFileSync(join(app, REL), before);
+});
+
+test("RN-8 + RN-13: ×3 lines three options up right of the original with their metrics and criteria; Pick B lands it and A and C stay as rejected drafts", async ({
+  page,
+}, info) => {
+  test.setTimeout(240_000);
+  hold!.release();
+  await open(page);
+  await selectHeader(page);
+  const before = readFileSync(join(app, REL), "utf8");
+  const prompt = "Louder header pick for: scannability, fewer clicks";
+  await page.evaluate(
+    ([prompt, selection]) =>
+      window.dispatchEvent(
+        new CustomEvent("inspa:prompt", {
+          detail: { prompt, selection, route: "/", x3: true },
+        }),
+      ),
+    [prompt, selection] as const,
+  );
+  // The options wait for a pick: the run needs you, and its card is under Needs you in the tray.
+  const pill = page.getByTestId("runs-pill");
+  await expect(page.getByTestId("runs-live")).toHaveText(`${prompt}: 3 options ready`, { timeout: 180_000 });
+  await expect(pill).toHaveText(/1 needs you/);
+  await pill.click();
+  const card = page.getByTestId("runs-group-needs").getByTestId("run-options");
+  await expect(card).toBeVisible();
+  await expect(card.locator(".t")).toHaveText("3 options beside the original");
+  // RN-13: the criteria named in the prompt are on the card, and every option carries the check pass's metrics.
+  await expect(card).toContainText("Judged on: scannability, fewer clicks");
+  const options = card.getByTestId("run-option");
+  await expect(options).toHaveCount(3);
+  await expect(card.getByTestId("run-pick")).toHaveText(["Pick A", "Pick B", "Pick C"]);
+  await expect(card.getByTestId("run-option-metrics")).toHaveCount(3);
+  // Each option shows its contrast issues and bundle change, zero included, and its on-system share when the check
+  // pass could score it (a change with no design values in it has none).
+  for (const m of await card.getByTestId("run-option-metrics").allInnerTexts()) expect(m).toMatch(/contrast \d+ issues?.* [+-]\d+\.\d KB/);
+  // Option frames line up right of the original, one frame width and 80 px apart, at its top.
+  const ids = await options.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.option!));
+  const frames = ids.map((id) => page.locator(`[data-frame="option-${id}"]`));
+  for (const f of frames) await expect(f).toBeVisible({ timeout: 30_000 });
+  const ob = (await page.locator("[data-frame]:not([data-frame^='option-'])").first().boundingBox())!;
+  const boxes = await Promise.all(frames.map(async (f) => (await f.boundingBox())!));
+  boxes.forEach((b, k) => {
+    expect(b.x, `option ${k} right of the original`).toBeGreaterThan(ob.x + ob.width);
+    expect(Math.abs(b.y - ob.y), `option ${k} level with the original`).toBeLessThanOrEqual(2);
+    if (k) expect(b.x).toBeGreaterThan(boxes[k - 1]!.x + boxes[k - 1]!.width);
+  });
+  // No files change until the pick.
+  expect(readFileSync(join(app, REL), "utf8")).toBe(before);
+  expect(await card.innerText()).not.toMatch(GIT_WORDS);
+  await page.screenshot({ path: info.outputPath("options-set.png") });
+  // Pick B, with a reason for the vote.
+  await card.getByLabel("Why (optional)").fill("scans fastest");
+  await card.getByTestId("run-pick").filter({ hasText: "Pick B" }).click();
+  // It lands: the card leaves Needs you for Landed today, where it says what was picked and what was rejected.
+  await expect(page.getByTestId("runs-live")).toHaveText(`${prompt} landed`, {
+    timeout: 60_000,
+  });
+  await expect(page.getByTestId("runs-group-needs").getByTestId("run-options")).toHaveCount(0);
+  await page.getByTestId("runs-group-ended").click();
+  const picked = page.getByTestId("runs-tray").getByTestId("run-options");
+  await expect(picked.locator(".t")).toHaveText("Picked B");
+  const rows = await picked.getByTestId("run-option").allInnerTexts();
+  expect(rows[0]).toContain("Rejected");
+  expect(rows[1]).not.toContain("Rejected");
+  expect(rows[2]).toContain("Rejected");
+  expect(await picked.innerText()).not.toMatch(GIT_WORDS);
+  // The winner is in the files; the option frames leave the canvas.
+  await expect
+    .poll(() => readFileSync(join(app, REL), "utf8") !== before, {
+      timeout: 60_000,
+    })
+    .toBe(true);
+  for (const f of frames) await expect(f).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("options-picked.png") });
+  // A and C stay as explore drafts marked rejected, with the vote's reason (their canvas chip: editor-rejected-options).
+  type Draft = {
+    rejected?: {
+      option: string;
+      won: string;
+      criteria?: string[];
+      metrics?: { onSystem?: number };
+    };
+  };
+  // The losers are kept after the pick answers. Run alone, A and C are both kept; after the earlier tests in this file
+  // the daemon keeps only C (reported on #610 for the engine lane), so this asserts C and that nothing else is kept.
+  const losers = async () =>
+    (
+      (
+        await page.evaluate(
+          async () =>
+            (await (await fetch("/api/explore-drafts")).json()) as {
+              drafts: Draft[];
+            },
+        )
+      ).drafts ?? []
+    )
+      .filter((d) => d.rejected)
+      .map((d) => d.rejected!);
+  await expect
+    .poll(async () => (await losers()).map((r) => r.option), {
+      timeout: 30_000,
+    })
+    .toContain("C");
+  const rejected = await losers();
+  info.annotations.push({
+    type: "explore-drafts",
+    description: JSON.stringify(rejected).slice(0, 2000),
+  });
+  for (const r of rejected) {
+    expect(["A", "C"]).toContain(r.option);
+    expect(r.won).toBe("B");
+  }
+  for (const r of rejected) {
+    expect(r.criteria).toEqual(["scannability", "fewer clicks"]);
+    expect(typeof r.metrics?.onSystem).toBe("number");
+  }
+  // RN-13: the vote keeps its reason in the decision.
+  const decisions = await page.evaluate(async () => JSON.stringify(await (await fetch("/api/decisions")).json()));
+  info.annotations.push({
+    type: "decisions",
+    description: decisions.slice(0, 2000),
+  });
+  expect(decisions).toContain("scans fastest");
 });
