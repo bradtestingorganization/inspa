@@ -178,7 +178,13 @@ export function createFrameStatesApi(opts: FrameStatesApiOptions): FrameStatesAp
       if (name === "frames.state.pin") {
         const req = FRAME_STATE_COMMANDS["frames.state.pin"].request.parse(body);
         if (pins.length >= MAX_SCREEN_PINS) return { status: 409, reason: "full", error: `A screen keeps at most ${MAX_SCREEN_PINS} pinned states.` };
-        const pin: WorkspacePin = { id: newPinId(req.name), name: req.name, kind: req.kind, route: req.recipe.route.split(/[?#]/)[0] || "/", recipe: req.recipe };
+        const pin: WorkspacePin = {
+          id: newPinId(req.name),
+          name: req.name,
+          kind: req.kind,
+          route: req.recipe.route.split(/[?#]/)[0] || "/",
+          recipe: req.recipe,
+        };
         screen.pinned = [...pins, pin];
       } else {
         const stateId = String((parsed.data as Record<string, unknown>).stateId);

@@ -562,8 +562,7 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
         res.end(req.method === "HEAD" ? undefined : png);
       })().catch((e: unknown) => {
         if (res.headersSent) return res.end();
-        if (e instanceof StateReplayError)
-          return send(res, 409, { error: e.message, reason: e.reason, ...(e.step !== undefined ? { step: e.step } : {}) });
+        if (e instanceof StateReplayError) return send(res, 409, { error: e.message, reason: e.reason, ...(e.step !== undefined ? { step: e.step } : {}) });
         const unavailable = e instanceof ScreenshotsUnavailableError;
         send(res, unavailable ? 503 : 502, {
           error: e instanceof Error ? e.message : String(e),
