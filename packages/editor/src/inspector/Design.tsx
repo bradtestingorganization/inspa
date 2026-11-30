@@ -7,7 +7,7 @@
  * IN-14 the token picker (./TokenPicker.tsx) on every field that has tokens: ⌥-click the field, or double-click its
  * token. An off-token value names its nearest token under the field, and Match writes it (IN-9). There is no Simple depth here (Decisions 29 Nov, Files, not modes): every section shows in full.
  * IN-7 Spacing shows padding as X and Y, or its four sides from the header's "4 sides" (the board gives ⌥-click to the
- * token picker as well; the picker keeps it). Uneven padding opens on its four sides, so X and Y never flatten it.
+ * token picker as well; the picker keeps it). Uneven padding always shows its four sides, so X and Y never flatten it.
  * Margin sits under its own fold (discouraged, the board says), open by itself when a side is set.
  *
  * IN-4 Applies to sits above these sections, in Inspector.tsx. Writes go to the scope chip's size and theme
@@ -245,7 +245,9 @@ export function DesignSections({ frame, els }: { frame: Frame | null; els: reado
   const used = (s: Styles) =>
     (s["border-top-style"] ?? "none") !== "none" || !/^(0px)?$/.test(s["border-top-left-radius"] ?? "") || !/^(none)?$/.test(s["box-shadow"] ?? "");
   const borderOpen = fold ?? all.some(used);
-  const fourOpen = four ?? all.some((s) => uneven(s, "padding"));
+  // Uneven padding always shows its four sides (no "X and Y" to go back to): an X or Y write would flatten it.
+  const unevenPad = all.some((s) => uneven(s, "padding"));
+  const fourOpen = unevenPad || (four ?? false);
   const marginOpen = marginFold ?? all.some((s) => boxUsed(s, "margin"));
   /** IN-14: the picker for the field it opened from (read after the fields above have registered). */
   const picker = () => {
@@ -294,9 +296,11 @@ export function DesignSections({ frame, els }: { frame: Frame | null; els: reado
       <div className="v-sec" data-testid="editor-design-spacing">
         <span className="v-sh">
           Spacing
-          <button type="button" className="n" aria-pressed={fourOpen} onClick={() => setFour(!fourOpen)} data-testid="editor-design-sides">
-            {fourOpen ? "X and Y" : "4 sides"}
-          </button>
+          {!unevenPad && (
+            <button type="button" className="n" aria-pressed={fourOpen} onClick={() => setFour(!fourOpen)} data-testid="editor-design-sides">
+              {fourOpen ? "X and Y" : "4 sides"}
+            </button>
+          )}
         </span>
         {fourOpen ? (
           // Two to a row (T R, B L): four to a row cuts a token's name to "--spa".
