@@ -4,7 +4,7 @@
  * lands"); the route writes only to this project or one this computer has opened (the launcher's recents).
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -103,7 +103,17 @@ describe("POST /api/drafts/<name>/link (Make it real)", () => {
 
     expect((await call("POST", "/api/drafts/nope/link", { to: other })).status).toBe(404);
     expect((await call("POST", "/api/drafts/Bad_Name/link", {})).status).toBe(400);
-    expect((await call("GET", "/api/drafts/welcome/link")).status).toBe(405);
+    expect((await call("PUT", "/api/drafts/welcome/link", {})).status).toBe(405);
+  });
+
+  it("GET lists the projects the person can pick: this one first, then the ones this computer opened", async () => {
+    const r = await call("GET", "/api/drafts/welcome/link");
+    expect(r.status).toBe(200);
+    const b = (await r.json()) as { name: string; targets: Array<{ path: string; name: string; here: boolean }> };
+    expect(b.name).toBe("welcome");
+    expect(b.targets.map((t) => t.here)).toEqual([true, false]);
+    expect(b.targets[1]!.path).toBe(realpathSync(other));
+    expect((await call("GET", "/api/drafts/nope/link")).status).toBe(404);
   });
 
   it("refuses a project that already has a draft by that name (409), and nothing moves", async () => {

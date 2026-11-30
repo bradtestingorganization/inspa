@@ -645,6 +645,7 @@ export function exploreStarterSketchDraft(root: string, marks: readonly SketchMa
  *   PUT  /api/drafts/<name>/arrangement { placements } (or the editor's `{ draft, items }`)
  *                                                    → { ok, name, file, files, layout, offToken, step? }
  *   GET  /api/drafts/<name>/arrangement             → { name, placements }
+ *   GET  /api/drafts/<name>/link                    → { name, targets: [{ path, name, here }] } (the repo picker's list)
  *   POST /api/drafts/<name>/link { to? }            → { ok, name, root, file, files, context, placements, swapped, kept, step? }
  *     Make it real ({@link makeDraftReal}): `to` is an absolute project folder from {@link draftLinkTargets} (this
  *     project when left out); any other path is a 403 and nothing is written.
@@ -1052,7 +1053,7 @@ export function createBlankDraftApi(opts: EditApiOptions) {
 
   /** `POST /api/drafts/<name>/link { to? }`: Make it real for a blank draft ({@link makeDraftReal}). */
   async function link(req: IncomingMessage, res: ServerResponse, raw: string): Promise<void> {
-    if (req.method !== "POST") return methodNotAllowed(res, "POST");
+    if (req.method !== "POST" && req.method !== "GET") return methodNotAllowed(res, "GET, POST");
     let name: string;
     try {
       name = decodeURIComponent(raw);
@@ -1060,6 +1061,12 @@ export function createBlankDraftApi(opts: EditApiOptions) {
       throw new BlankDraftError(400, "invalid-name", BAD_NAME);
     }
     if (!isDraftName(name)) throw new BlankDraftError(400, "invalid-name", BAD_NAME);
+    if (req.method === "GET") {
+      // The repo picker's list: this project first, then the projects this computer has opened.
+      if (!isBlankDraft(opts.root, name)) throw new BlankDraftError(404, "not-found", "There is no blank draft with that name.");
+      const targets = draftLinkTargets(opts.root).map((p, i) => ({ path: p, name: path.basename(p), here: i === 0 }));
+      return sendJson(res, 200, { name, targets });
+    }
     const o = await body(req, {});
     if (!o || typeof o !== "object" || Array.isArray(o)) throw new BlankDraftError(400, "invalid-request", "The body must be a JSON object.");
     const to = (o as Record<string, unknown>).to;
