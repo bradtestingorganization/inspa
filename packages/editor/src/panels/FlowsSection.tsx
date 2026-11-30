@@ -72,8 +72,7 @@ export function FlowsSection({ simple }: { simple: boolean }) {
   return (
     <div className="ed-flows" role="group" aria-label="Flows" data-testid="screens-flows">
       <div className="ed-flows-h">
-        <span className="v-gh">Flows</span>
-        {flows.length > 0 && <span className="n">{flows.length}</span>}
+        <span className="v-gh">Flows{flows.length > 0 && <span className="n">{flows.length}</span>}</span>
         <button
           type="button"
           className="v-tb ed-flows-new"
@@ -121,7 +120,12 @@ export function FlowsSection({ simple }: { simple: boolean }) {
               </span>
             </button>
             {on && f.steps.length > 0 && (
-              <button type="button" className="v-tb ed-flow-play" data-testid="flows-play" onClick={() => view.getState().play({ flow: f.id, at: 0 })}>
+              <button
+                type="button"
+                className="v-tb v-tb--fill ed-flow-play"
+                data-testid="flows-play"
+                onClick={() => view.getState().play({ flow: f.id, at: 0 })}
+              >
                 Play
               </button>
             )}
