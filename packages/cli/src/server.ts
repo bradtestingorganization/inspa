@@ -125,8 +125,7 @@ function listen(server: Server, port: number, host: string): Promise<number> {
 export async function startInspaServer(opts: InspaServerOptions): Promise<InspaServer> {
   const root = resolve(opts.uiDir);
   const host = opts.host ?? "127.0.0.1";
-  // every deterministic-edit tool: see edit-routes.ts (#552). The check pass renders at the canvas's frame sizes (#444).
-  const editRoutes = opts.edit ? createEditRoutes({ canvasFrames: () => frameSnapshots.frames(), ...opts.edit }) : undefined;
+  const editRoutes = opts.edit ? createEditRoutes(opts.edit) : undefined; // every deterministic-edit tool: see edit-routes.ts (#552)
   const exportImageApi = opts.appUrl ? createExportImageApi({ appUrl: opts.appUrl, ...opts.exportImage }) : undefined; // Export as PNG (#471)
   const projectRoot = opts.projectRoot ?? opts.edit?.root;
   // Cached screenshots of off-screen / zoomed-out canvas screens (#415).
@@ -169,6 +168,8 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     shots: canvasShots.frames,
     events,
   });
+  // #444 (RN-11 › Render): the check pass renders a run's route at the sizes the canvas's frames show it in.
+  if (opts.edit) editState(opts.edit).canvasFrames = () => frameSnapshots.frames();
   // Where drafts live (#431): applied on project open, and draft writes go to inspa/workspace under side-branch.
   // Not awaited: it never blocks startup (#531); close() waits for it.
   const drafts: DraftsSync | undefined = projectRoot

@@ -82,7 +82,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { EditStreamItem } from "@inspa/protocol";
 import type { EventBus } from "./event-bus.js";
-import { checkViews, pageRenderer, type CheckView } from "./check-render.js";
+import { checkViews, pageRenderer } from "./check-render.js";
 import { RunDesk, type DeskItem } from "./runs-desk.js";
 import type { SessionState } from "./session-state.js";
 import { progressLine, Thread } from "./thread.js";
@@ -233,11 +233,6 @@ export interface EditApiOptions {
    * The CLI turns it on with `INSPA_CHECK_PASS=1` until the default flips (see #444).
    */
   checkPass?: CheckPassOptions | true;
-  /**
-   * The canvas's frames (route, size, theme, scheme), newest first: the frame snapshots' table (`frames()`, the server
-   * sets it). The check pass renders the run's route at each of their sizes too. Unset: only the run's own frame size.
-   */
-  canvasFrames?: () => readonly (CheckView & { route: string })[];
   /** RN-6, RN-7: what runs ask the designer (`ask_designer`) and the merge cards; made from `root` and `events` when unset. */
   desk?: RunDesk;
 }
@@ -602,7 +597,7 @@ export function createEditApi(opts: EditApiOptions) {
     // RN-11 › Render: at the run's own frame size, and at every other size the canvas shows this route in.
     const render =
       opts.checkPass && opts.shots?.url
-        ? pageRenderer(opts.root, shotUrl(opts.shots.url, input.route), input.route ?? "Page", checkViews(input.view, input.route, opts.canvasFrames?.()))
+        ? pageRenderer(opts.root, shotUrl(opts.shots.url, input.route), input.route ?? "Page", checkViews(input.view, input.route, st.canvasFrames?.()))
         : undefined;
     const checkPass: CheckPassOptions | undefined = opts.checkPass
       ? { ...(opts.checkPass === true ? {} : opts.checkPass), ...(render && !(opts.checkPass !== true && opts.checkPass.render) ? { render } : {}) }

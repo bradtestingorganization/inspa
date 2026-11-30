@@ -48,8 +48,9 @@ interface Reply {
   check?: {
     retried: boolean;
     marked: boolean;
-    first?: { attempt: number; passed: boolean; score: { share: number } };
+    first?: { attempt: number; passed: boolean; score: { share: number }; durationMs?: number };
     result: {
+      durationMs?: number;
       attempt: number;
       passed: boolean;
       score: { share: number };
@@ -95,6 +96,8 @@ test("a raw hex is checked, sent back once, and lands on-system; a step that sti
   }
   // Each shot is of its own size (a PNG's width is at bytes 16 to 19 of its header).
   expect(shots.map((s) => readFileSync(join(app, s.path)).readUInt32BE(16))).toEqual([1280, 390]);
+  // The budget (RN-11: under 4 s a step on Ledgerly), recorded rather than asserted: CI runners vary.
+  console.log(`check pass: first look ${fixed.check!.first?.durationMs} ms, retry look ${fixed.check!.result.durationMs} ms, 2 sizes`);
   expect(read()).toContain("var(--color-danger)");
   expect(read()).not.toContain(RED);
 
