@@ -192,6 +192,8 @@ test("SF-3: a Flows row has its own menu with the row's verbs; ↵ picks, ⇧F10
   // Typing filters; ↵ runs the item: the same as the row's click.
   await page.keyboard.type("pic");
   await expect(menu.getByRole("menuitem")).toHaveText(["Pick↵"]);
+  // The "p" typed into the menu is the menu's: it doesn't also turn on Sketch (P).
+  await expect(page.getByTestId("composer-tool-sketch")).toHaveAttribute("aria-checked", "false");
   await page.keyboard.press("Enter");
   await expect(menu).toHaveCount(0);
   await expect(row).toHaveAttribute("aria-pressed", "true");
