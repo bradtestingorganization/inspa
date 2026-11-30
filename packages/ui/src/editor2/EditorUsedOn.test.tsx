@@ -44,7 +44,16 @@ async function mount() {
       const m = msg as { type: string; requestId: string };
       if (m.type === "inspa:get-boxes")
         queueMicrotask(() =>
-          send(win, { type: "inspa:boxes", version: 1, requestId: m.requestId, scrollX: 0, scrollY: 0, width: 400, height: 300, boxes: f.id === "inv" ? BOXES : [] }),
+          send(win, {
+            type: "inspa:boxes",
+            version: 1,
+            requestId: m.requestId,
+            scrollX: 0,
+            scrollY: 0,
+            width: 400,
+            height: 300,
+            boxes: f.id === "inv" ? BOXES : [],
+          }),
         );
       if (m.type === "inspa:note-markers") queueMicrotask(() => send(win, { type: "inspa:page-srcs", version: 1, url: f.src!, srcs: SRCS[f.id] }));
     });

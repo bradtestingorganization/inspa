@@ -52,8 +52,7 @@ async function open(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/?snapshots=fake", baseUrl).toString());
   await expect(page.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
-  for (const id of ["s1", "s2", "s3"])
-    await expect(page.locator(`[data-frame="${id}"] iframe.ed-app`)).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+  for (const id of ["s1", "s2", "s3"]) await expect(page.locator(`[data-frame="${id}"] iframe.ed-app`)).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   await expect(appFrame(page, "s1").locator(".pill").first()).toBeVisible({ timeout: 60_000 });
   await expect(appFrame(page, "s2").locator(".pill").first()).toBeVisible({ timeout: 60_000 });
   await expect(appFrame(page, "s3").locator(".state-message")).toBeVisible({ timeout: 60_000 });
