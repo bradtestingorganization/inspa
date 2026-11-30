@@ -226,12 +226,14 @@ export function DropOverlay() {
   return (
     <div ref={layer} className="ed-drop" data-testid="editor-drop" data-target={over.kind}>
       <div ref={box} className="v-drop ed-drop-box" role="status" style={rect ?? undefined} data-testid="editor-drop-box">
-        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
-          <path d="M8 3v10M3 8h10" />
-        </svg>
-        <span data-testid="editor-drop-where">{text.where}</span>
-        <span className="d" data-testid="editor-drop-does">
-          {text.does}
+        <span className="ed-drop-label">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+            <path d="M8 3v10M3 8h10" />
+          </svg>
+          <span data-testid="editor-drop-where">{text.where}</span>
+          <span className="d" data-testid="editor-drop-does">
+            {text.does}
+          </span>
         </span>
       </div>
     </div>
