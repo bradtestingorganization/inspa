@@ -34,7 +34,10 @@ describe("draftLinkApi (Make it real for a blank draft, FR-19)", () => {
       files: [],
       context: [{ name: "brief.md" }],
       placements: [],
-      swapped: [{ from: "WF-Button", to: "Button" }, { from: "WF-Input", to: "Input" }],
+      swapped: [
+        { from: "WF-Button", to: "Button" },
+        { from: "WF-Input", to: "Input" },
+      ],
       kept: ["WF-Image"],
     });
     const r = await draftLinkApi({ base: "", fetchImpl }).link("welcome", "/work/ledgerly");

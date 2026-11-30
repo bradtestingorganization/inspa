@@ -88,7 +88,15 @@ export function MakeRealChip({ frame }: { frame: Frame }) {
         >
           <div className="v-gh">Link to a repo</div>
           {status.targets.map((t) => (
-            <button key={t.path} type="button" role="menuitem" className="v-li ed-mr-row" data-testid="editor-make-real-target" title={t.path} onClick={() => void pick(t)}>
+            <button
+              key={t.path}
+              type="button"
+              role="menuitem"
+              className="v-li ed-mr-row"
+              data-testid="editor-make-real-target"
+              title={t.path}
+              onClick={() => void pick(t)}
+            >
               <span>{t.name}</span>
               {t.here && <span className="v-kind">This project</span>}
             </button>
