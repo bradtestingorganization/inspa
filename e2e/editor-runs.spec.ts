@@ -961,6 +961,11 @@ test("RN-8: Compare overlays the original on an option with a slider; Mix A + B 
   const go = card.getByTestId("run-option-mix-go");
   await expect(go).toHaveText("Mix A + B");
   expect(await card.innerText()).not.toMatch(GIT_WORDS);
+  // Polish evidence: the card with A and B ticked and the Mix button, light then dark.
+  await card.screenshot({ path: info.outputPath("options-mix-light.png") });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await card.screenshot({ path: info.outputPath("options-mix-dark.png") });
+  await page.emulateMedia({ colorScheme: "light" });
   await go.click();
   await expect(live).toHaveText(`${prompt}: combined option ready`, { timeout: 120_000 });
   // The combined option joins the set, last, with its own frame beside the others; nothing is in the files yet.
