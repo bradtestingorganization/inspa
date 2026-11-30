@@ -698,6 +698,7 @@
 .ed-home-empty { margin: 0; font-size: 13px; color: var(--muted); }
 .ed-home-drop { padding: 16px; border-radius: var(--r-4, 10px); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .ed-home-modes { display: flex; flex-wrap: wrap; gap: 6px; }
+.ed-home-explore-from { flex-basis: 100%; font-size: 13px; color: var(--muted); }
 .ed-home-chip { height: 28px; padding: 0 10px; border-radius: var(--r-3); background: var(--fill); font-size: 13px; color: var(--ink); }
 .ed-home-chip[aria-pressed="true"] { background: var(--sel-soft); box-shadow: inset 0 0 0 1px var(--sel); }
 .ed-home-form { display: flex; gap: 6px; }

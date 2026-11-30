@@ -64,6 +64,13 @@ describe("connectionsCommands", () => {
     expect(saveSettings).toHaveBeenCalledWith({ costCaps: { claude: 5 } });
   });
 
+  it("removes one agent's cap with null when its field is emptied", async () => {
+    const saveSettings = vi.fn(async () => info("claude"));
+    const c = connectionsCommands({ getSettings: async () => info("claude", undefined, { claude: 5 }), saveSettings });
+    await c.saveSettings!({ costCap: { agent: "claude", dollars: null } });
+    expect(saveSettings).toHaveBeenCalledWith({ costCaps: { claude: null } });
+  });
+
   it("refuses a cap of $0 plainly without calling the daemon, and passes the daemon's refusal through", async () => {
     const saveSettings = vi.fn(async () => {
       throw new Error("The daily cost cap for claude must be more than $0 and at most $10000");

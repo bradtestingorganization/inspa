@@ -40,12 +40,28 @@ interface Entry {
 /** What the nav has picked: everything, a folder, Unfiled, a project or the drafts. */
 type Pick = { kind: "all" } | { kind: "folder"; id: string } | { kind: "unfiled" } | { kind: "project"; id: string } | { kind: "drafts" };
 
-const START: Array<{ kind: StartKind; title: string; detail: string }> = [
+/**
+ * Start something new's cards. "explore" (P0-12; master doc › PF-Explore, flow step 01) is Home's own: it expands in
+ * place and starts an explore project in the open project, never through the host's `startNew`.
+ */
+type StartCard = StartKind | "explore";
+
+const START: Array<{ kind: StartCard; title: string; detail: string }> = [
   { kind: "blank", title: "Blank draft", detail: "An empty frame; drag components in, get on-system code" },
   { kind: "prompt", title: "From a prompt", detail: "Your agent writes the first screens as drafts, not routes" },
   { kind: "import", title: "Import an AI-built app", detail: "v0, Lovable, Bolt, Replit or Figma Make, into a real project" },
   { kind: "open", title: "Open your app", detail: "Running on localhost, a folder, or a preview URL" },
+  { kind: "explore", title: "Explore from your design system", detail: "Loose ideas from your own components, before any screen exists" },
 ];
+
+type ExploreStart = { source: "repo" | "starter"; components: number; tokens: number };
+
+/** What an explore project starts from, in plain words (the same line as the empty canvas's card). */
+function exploreFrom(ds: ExploreStart): string {
+  if (ds.source === "starter") return "The inspa starter kit: a Button, a Card, and its colours and spacing";
+  const n = (k: number, one: string) => `${k} ${k === 1 ? one : `${one}s`}`;
+  return `${n(ds.components, "component")} and ${n(ds.tokens, "token")} from your design system`;
+}
 
 const NOT_YET = "Not wired in this editor yet (#586)";
 
@@ -123,29 +139,53 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
   const dragged = useRef<HomeItem | null>(null);
   const search = useRef<HTMLInputElement>(null);
   const view = useViewApi();
-  const create = useFrameCommands().blank?.create;
+  const blank = useFrameCommands().blank;
+  const create = blank?.create;
+  const exploreProject = blank?.exploreProject;
   const docApi = useDocApi();
-  // Start something new: a prompt or "open" expands in place; Import opens its own sheet; a blank draft starts at once.
-  const [start, setStart] = useState<StartKind | null>(null);
+  // Start something new: a prompt, "open" or "explore" expands in place; Import opens its own sheet; a blank draft
+  // starts at once.
+  const [start, setStart] = useState<StartCard | null>(null);
   const [promptText, setPromptText] = useState("");
   const [starting, setStarting] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
-  const begin = (kind: StartKind) => {
+  // Explore: what the open project's explore project starts from (`GET /api/explore` through the host), once asked.
+  const [explore, setExplore] = useState<ExploreStart | null | "loading">(null);
+  useEffect(() => {
+    if (start !== "explore" || !exploreProject) return;
+    let live = true;
+    setExplore("loading");
+    exploreProject().then(
+      (d) => live && setExplore(d),
+      () => live && setExplore(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [start, exploreProject]);
+  /** A new blank draft to the right of every frame, selected and flown to, so it is never off screen or under another. */
+  const newDraft = () => {
+    if (!create) return;
+    const right = Math.max(0, ...docApi.getState().frames.map((f) => f.x + f.w));
+    const at = { x: right + 80 + 640, y: 400 };
+    void create(at).then((id) => {
+      if (!id) return;
+      view.getState().select(id);
+      setTimeout(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "f", code: "KeyF", bubbles: true })), 50);
+    });
+  };
+  const begin = (kind: StartCard) => {
     if (kind === "import") return view.getState().openSheet("import");
     if (kind === "blank" && (create || c.startDraft)) {
       onClose();
-      if (!create) return c.startDraft!();
-      // To the right of every frame, selected and flown to, so it is never made off screen or under another frame.
-      const right = Math.max(0, ...docApi.getState().frames.map((f) => f.x + f.w));
-      const at = { x: right + 80 + 640, y: 400 };
-      return void create(at).then((id) => {
-        if (!id) return;
-        view.getState().select(id);
-        setTimeout(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "f", code: "KeyF", bubbles: true })), 50);
-      });
+      return create ? newDraft() : c.startDraft!();
     }
-    if (kind === "prompt" || kind === "open") return setStart(start === kind ? null : kind);
+    if (kind === "prompt" || kind === "open" || kind === "explore") return setStart(start === kind ? null : kind);
     c.startNew?.(kind);
+  };
+  const startExploring = () => {
+    onClose();
+    newDraft();
   };
   const sendPrompt = async () => {
     const text = promptText.trim();
@@ -513,6 +553,31 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
                 >
                   Add a preview URL
                 </button>
+              </div>
+            ) : null}
+            {start === "explore" ? (
+              <div className="ed-home-modes" data-testid="editor-home-explore" aria-live="polite">
+                <span className="ed-home-card-d ed-home-explore-from" data-testid="editor-home-explore-from">
+                  {explore === "loading"
+                    ? "Reading your design system…"
+                    : explore
+                      ? `${exploreFrom(explore)}. Nothing in your project changes until you choose Make it real.`
+                      : "Open your app first: an explore project starts from its design system."}
+                </span>
+                <button
+                  type="button"
+                  className="ed-home-chip ed-press"
+                  disabled={!explore || explore === "loading" || !create}
+                  onClick={startExploring}
+                  data-testid="editor-home-explore-start"
+                >
+                  Start exploring
+                </button>
+                {!explore ? (
+                  <button type="button" className="ed-home-chip ed-press" onClick={() => setStart("open")} data-testid="editor-home-explore-open">
+                    Open your app
+                  </button>
+                ) : null}
               </div>
             ) : null}
             {startError ? (
