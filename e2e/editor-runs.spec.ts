@@ -319,14 +319,17 @@ test("RN-10: a held step's card offers Undo the step and Retry through runs.reso
         return JSON.stringify({ ...e, files: [], failure });
       })
       .join("\n");
-    await route.fulfill({ response: res, body });
+    // The body grew: send it without the original length, so the page reads all of it.
+    const headers = { ...res.headers() };
+    delete headers["content-length"];
+    await route.fulfill({ status: res.status(), headers, body });
   });
   const picks: unknown[] = [];
   let edits = 0;
   page.on("request", (r) => {
     if (r.url().endsWith("/api/runs/resolve")) picks.push(r.postDataJSON());
   });
-  page.on("requestfinished", (r) => {
+  page.on("request", (r) => {
     if (r.url().endsWith("/api/edit")) edits++;
   });
   writeFileSync(failFile, "crash");
@@ -345,7 +348,9 @@ test("RN-10: a held step's card offers Undo the step and Retry through runs.reso
     await card.getByTestId("run-retry").click();
     await expect.poll(() => edits, { timeout: 60_000 }).toBe(2);
     expect(picks).toEqual([expect.objectContaining({ kind: "failure", choice: "retry-from-last-good" })]);
-    await expect(card).toHaveAttribute("data-state", "failed", { timeout: 30_000 });
+    // The second edit was posted after the pick, so this is the new card: failed again, held again.
+    await expect(card).toHaveAttribute("data-state", "failed", { timeout: 60_000 });
+    await expect(card.getByTestId("run-undo-step")).toBeVisible();
     if (process.env.INSPA_SHOTS) {
       await card.screenshot({ path: `${process.env.INSPA_SHOTS}/rn10-held-light.png` });
       await page.emulateMedia({ colorScheme: "dark" });
