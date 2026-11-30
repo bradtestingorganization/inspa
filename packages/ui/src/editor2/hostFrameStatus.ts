@@ -134,8 +134,9 @@ export function useHostFrameStatus(store: FramesStore, read: () => Promise<unkno
         () => undefined,
       );
     // The frame is found from the page, not from the facts store's ids: a frame's iframe can load (and its page
-    // crash) before the layout feed has filled the store. A crash for a frame the store doesn't list yet waits in
-    // `last.statuses`, and the store subscription below puts it on the frame when the frame arrives.
+    // crash) before the layout feed has filled the store. A crash for a frame the store doesn't list yet is kept in
+    // `last.statuses` and posted to the daemon; the store subscription below puts it on the frame when the frame
+    // arrives. The next poll replaces `last` with the daemon's answer, which then carries the posted crash.
     const frameOf = (w: MessageEventSource | null) => {
       if (!w) return null;
       return frameIdOfWindow(document, w);
