@@ -204,6 +204,21 @@ test.describe("sheets: Settings, Connections, Home, Add context, Share (#586)", 
     await expect(page.getByTestId("editor-share-link")).toHaveValue(/\/s\/2\/$/);
     await expect(page.getByTestId("editor-share-notice")).toHaveCount(0);
     expect(posts[1]?.publicAcknowledged).toBeUndefined();
+    // The selected frame alone went with both.
+    expect(JSON.stringify(posts[0]?.frames)).toContain("/invoices");
+    expect(JSON.stringify(posts[0]?.frames)).not.toContain("/dashboard");
+
+    // The frame menu's Share link opens the same popover for that frame (FR-17).
+    await page.keyboard.press("Escape");
+    const dash = page.locator('[data-frame="s1"]');
+    await dash.getByTestId("editor-frame-header").hover();
+    await dash.getByTestId("editor-frame-menu-chip").click();
+    await page.getByTestId("editor-frame-menu").getByRole("menuitem", { name: "Share link…" }).click();
+    await expect(page.getByTestId("editor-share-links")).toBeVisible();
+    await page.getByTestId("editor-share-snapshot").click();
+    await expect(page.getByTestId("editor-share-link")).toHaveValue(/\/s\/3\/$/);
+    expect(JSON.stringify(posts[2]?.frames)).toContain("/dashboard");
+    expect(JSON.stringify(posts[2]?.frames)).not.toContain("/invoices");
   });
 
   test("6. no git words in Settings, Shortcuts or Home while I ship code is off; Send to dev, not Hand off", async ({ page }) => {
