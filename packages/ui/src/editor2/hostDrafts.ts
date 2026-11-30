@@ -26,15 +26,19 @@ import type { ExploreDraftRecord } from "@inspa/protocol";
 import type { ProposalInfo } from "../api/proposals.js";
 import type { PrototypeInfo } from "../api/prototypes.js";
 import { addBlankDraft, blankDraftsOf, draftLayout, removeDraft, withBlankDrafts, type BlankDraft } from "../blankDraftModel.js";
-import type { WorkspaceDoc } from "../canvasModel.js";
+import { newId, type Screen, type WorkspaceDoc } from "../canvasModel.js";
 import { takeRoute } from "../CanvasProposals.js";
+import { docOf } from "./EditorHost.js";
 import { initialProps, libraryUrl } from "../library.js";
 import { httpDraftCodegen } from "../modes/draftCodegen.js";
 import { draftLinkApi } from "../modes/draftLink-api.js";
 import { exploreDraftFrame, shownDraftFrames } from "../modes/draftFrames.js";
 import { exploreApi } from "../modes/explore-api.js";
-import { withBoxes } from "./hostFrames.js";
+import { factsOf, withBoxes } from "./hostFrames.js";
 import { prototypeSlugOf } from "../PrototypeLink.js";
+
+/** The hidden dev route prototypes (one-take screen drafts) are served at (core's `PROTO_ROUTE`). */
+const PROTO_ROUTE = "/__inspa/proto";
 
 /** The gap between sibling takes and below the screens, in canvas px. */
 export const TAKE_GAP = 80;
@@ -93,6 +97,9 @@ export function withDrafts(
     const letters = (proto?.takes ?? []).filter((l) => /^[A-Z]$/.test(l));
     if (!proto || letters.length < 2) {
       frames.push(f);
+      // A one-take screen draft (`inspa/drafts/<slug>/A.tsx`, served at /__inspa/proto/<slug>) is a Draft frame (FR-9):
+      // its header shows the draft's file. An explore draft made real into Drafts lands as one (FR-19).
+      if (proto) facts[f.id] = { ...blank("draft", proto.file), viewport: f.w };
       continue;
     }
     const picked = proto.picked && letters.includes(proto.picked) ? proto.picked : undefined;
@@ -191,9 +198,34 @@ export async function readDrafts(
   return { prototypes, explore, exploreSrc, proposals: (await listProposals?.().catch(() => [])) ?? [] };
 }
 
-async function post(path: string, body: unknown): Promise<void> {
+async function post(path: string, body: unknown): Promise<unknown> {
   const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   if (!res.ok) throw new Error(`${path}: ${res.status}`);
+  return res.json().catch(() => null);
+}
+
+/** Where a made-real explore draft now lives (`POST …/make-real`'s `made`): its proto route in Drafts, or its page's route. */
+export function madeRealRoute(reply: unknown): string | null {
+  const made = (reply as { made?: { to?: string; name?: string; page?: { route?: string } } } | null)?.made;
+  if (made?.to === "draft" && typeof made.name === "string" && made.name) return `${PROTO_ROUTE}/${made.name}`;
+  if (made?.to === "route" && typeof made.page?.route === "string" && made.page.route.startsWith("/")) return made.page.route;
+  return null;
+}
+
+/**
+ * The layout with a screen for a made-real explore draft at the explore frame's place, so it stays where it was on the
+ * canvas (FR-19). The same layout when a screen already shows that route.
+ */
+export function withMadeReal(ws: WorkspaceDoc, route: string, at: Pick<Frame, "x" | "y" | "w" | "h" | "name">): { ws: WorkspaceDoc; screen: Screen | null } {
+  if (ws.screens.some((s) => s.route === route && !s.branch)) return { ws, screen: null };
+  const screen: Screen = { id: newId(ws.screens), route, viewport: "custom", x: at.x, y: at.y, w: at.w, h: at.h, ...(at.name ? { label: at.name } : {}) };
+  return { ws: { ...ws, screens: [...ws.screens, screen] }, screen };
+}
+
+/** What Make it real needs to put the result on the canvas: the doc store (the explore frame's place) and the app's URL. */
+export interface MadeRealPlace {
+  doc: DocStore;
+  appUrl: () => Promise<string | null>;
 }
 
 /**
@@ -206,6 +238,7 @@ export function draftCommands(
   refresh: () => void,
   api?: InspaApi,
   prev?: FrameCommands,
+  place?: MadeRealPlace,
 ): Pick<FrameCommands, "pickTake" | "pickExplore" | "makeReal" | "blank" | "remove"> {
   const blank = api?.getWorkspace && api.saveWorkspace ? blankCommands(api, facts, refresh) : undefined;
   return {
@@ -235,9 +268,28 @@ export function draftCommands(
       }
       if (!id.startsWith("explore:")) return;
       // FR-19 (E15): into inspa/drafts/ (with its intent) or onto a page. Both are one step History can undo.
-      void post(`/api/explore-drafts/${encodeURIComponent(id.slice("explore:".length))}/make-real`, { to }).then(refresh, refresh);
+      // The explore frame's place is read now: the refresh after the daemon answers takes the explore frame away.
+      const at = place?.doc.getState().frames.find((f) => f.id === id);
+      void post(`/api/explore-drafts/${encodeURIComponent(id.slice("explore:".length))}/make-real`, { to })
+        .then(async (reply) => {
+          const route = madeRealRoute(reply);
+          // It lands where the explore frame was: a Draft frame (inspa/drafts/<name>) or the page's frame.
+          if (route && at && place && api?.getWorkspace && api.saveWorkspace) await placeMadeReal(api, facts, place, route, at);
+        })
+        .then(refresh, refresh);
     },
   };
+}
+
+/** Saves a screen for a made-real explore draft at its frame's place, and draws it at once (the doc and its facts). */
+async function placeMadeReal(api: InspaApi, facts: FramesStore, place: MadeRealPlace, route: string, at: Frame): Promise<void> {
+  const [{ workspace }, appUrl] = await Promise.all([api.getWorkspace!(), place.appUrl()]);
+  const made = withMadeReal(workspace, route, at);
+  if (!made.screen) return;
+  const saved = await api.saveWorkspace!(made.ws);
+  place.doc.getState().mirror(docOf(saved, appUrl));
+  const mine = factsOf(saved)[made.screen.id];
+  if (mine) facts.getState().mirror({ frames: { ...facts.getState().frames, [made.screen.id]: mine } });
 }
 
 /**

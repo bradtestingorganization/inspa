@@ -63,7 +63,9 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
   const beginSnap = useFrameSnap();
   const mode = modeOf(useView((s) => modeKey(headerMode(f.w * s.camera.zoom, s.camera.zoom, s.depth === "simple"))));
   const shown = useChips(mode.chips);
-  const sub = headerSub(f, facts?.file, mode);
+  // A Draft frame (FR-9): a blank draft, or one that renders an inspa/drafts/ file (a take, a made-real explore draft).
+  const draft = !!f.draft || facts?.kind === "draft";
+  const sub = headerSub({ route: f.route, draft }, facts?.file, mode);
   const [editing, setEditing] = useState(false);
 
   // The drag in progress (its `end`), so a second press or an unmount never leaves its listeners behind.
@@ -174,11 +176,11 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
         <b title={commands.rename ? "Double-click to rename" : undefined}>{f.name}</b>
       )}
       {sub && (
-        <span className="m" data-testid={f.draft ? "editor-frame-file" : undefined}>
+        <span className="m" data-testid={draft ? "editor-frame-file" : undefined}>
           {sub}
         </span>
       )}
-      {f.draft && (
+      {draft && (
         <span className="v-chip v-chip--draft" data-testid="editor-frame-draft">
           Draft
         </span>
