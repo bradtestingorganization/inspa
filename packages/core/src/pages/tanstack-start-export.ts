@@ -19,15 +19,32 @@
  * frame's route; a route whose server function or loader can't run at build time fails the build with Start's error.
  */
 import { spawn } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { bareBuildEnv, resolveViteBin, SnapshotBuildError } from "./build.js";
-import { flattenReactRouterClient, reactRouterBase } from "./react-router-export.js";
+import {
+  flattenReactRouterClient,
+  reactRouterBase,
+} from "./react-router-export.js";
 
 /** The Vite config names, in Vite's own order. */
-const VITE_CONFIGS = ["vite.config.js", "vite.config.mjs", "vite.config.ts", "vite.config.cjs", "vite.config.mts", "vite.config.cts"];
+const VITE_CONFIGS = [
+  "vite.config.js",
+  "vite.config.mjs",
+  "vite.config.ts",
+  "vite.config.cjs",
+  "vite.config.mts",
+  "vite.config.cts",
+];
 
 /** The generated Vite config in the staged copy, passed to `vite build --config`. */
 export const TANSTACK_START_VITE_WRAPPER = "inspa.snapshot.vite.config.mjs";
@@ -36,13 +53,23 @@ export const TANSTACK_START_VITE_WRAPPER = "inspa.snapshot.vite.config.mjs";
 export const START_HOOKS = "inspa.snapshot.start-hooks.mjs";
 
 /** The Start Vite plugin entries the hook wraps: one per framework adapter, plus the pre-1.0 umbrella package. */
-export const START_PLUGIN_SPECIFIER = /^@tanstack\/(?:react-|solid-|vue-)?start\/plugin\/vite$/;
+export const START_PLUGIN_SPECIFIER =
+  /^@tanstack\/(?:react-|solid-|vue-)?start\/plugin\/vite$/;
 
 /** The same entries as files, once resolved (`.../@tanstack/react-start/dist/esm/plugin/vite.js`). */
-export const START_PLUGIN_FILE = /\/@tanstack\/(?:react-|solid-|vue-)?start\/(?:dist\/(?:esm\/)?)?plugin\/vite\.m?js$/;
+export const START_PLUGIN_FILE =
+  /\/@tanstack\/(?:react-|solid-|vue-)?start\/(?:dist\/(?:esm\/)?)?plugin\/vite\.m?js$/;
 
 /** Never copied into the staged build: dependencies are linked, the rest is build output, generated files or history. */
-const NOT_STAGED = new Set(["node_modules", "dist", ".output", ".tanstack", ".nitro", ".vinxi", ".git"]);
+const NOT_STAGED = new Set([
+  "node_modules",
+  "dist",
+  ".output",
+  ".tanstack",
+  ".nitro",
+  ".vinxi",
+  ".git",
+]);
 
 /** A frame's route as a Start prerender page path (no query or hash), or null when it isn't one. */
 function pagePath(route: string): string | null {
@@ -111,20 +138,39 @@ export default async function inspaSnapshotViteConfig(env) {
  * Copy the Start project at `root` into a fresh folder for the build: no build output or `.git`, `node_modules`
  * linked, the generated Vite config and module hook written. Returns the folder; the caller removes it.
  */
-export function stageTanStackStartProject(root: string, base: string, pages: string[]): string {
+export function stageTanStackStartProject(
+  root: string,
+  base: string,
+  pages: string[],
+): string {
   const abs = path.resolve(root);
   const viteConfig = VITE_CONFIGS.find((f) => existsSync(path.join(abs, f)));
   if (!viteConfig)
-    throw new SnapshotBuildError("This TanStack Start app has no vite.config, so it can't be built for a snapshot. Share a Live or Private link instead.");
+    throw new SnapshotBuildError(
+      "This TanStack Start app has no vite.config, so it can't be built for a snapshot. Share a Live or Private link instead.",
+    );
   const stage = mkdtempSync(path.join(tmpdir(), "inspa-tanstack-start-"));
   try {
     cpSync(abs, stage, {
       recursive: true,
-      filter: (src) => src === abs || !NOT_STAGED.has(path.relative(abs, src).split(path.sep)[0]!),
+      filter: (src) =>
+        src === abs ||
+        !NOT_STAGED.has(path.relative(abs, src).split(path.sep)[0]!),
     });
-    if (existsSync(path.join(abs, "node_modules"))) symlinkSync(path.join(abs, "node_modules"), path.join(stage, "node_modules"), "junction");
-    writeFileSync(path.join(stage, TANSTACK_START_VITE_WRAPPER), startViteWrapper(viteConfig, base));
-    writeFileSync(path.join(stage, "inspa.snapshot.start-loader.mjs"), startLoaderSource(pages));
+    if (existsSync(path.join(abs, "node_modules")))
+      symlinkSync(
+        path.join(abs, "node_modules"),
+        path.join(stage, "node_modules"),
+        "junction",
+      );
+    writeFileSync(
+      path.join(stage, TANSTACK_START_VITE_WRAPPER),
+      startViteWrapper(viteConfig, base),
+    );
+    writeFileSync(
+      path.join(stage, "inspa.snapshot.start-loader.mjs"),
+      startLoaderSource(pages),
+    );
     writeFileSync(path.join(stage, START_HOOKS), HOOKS_SOURCE);
     return stage;
   } catch (e) {
@@ -148,16 +194,31 @@ export interface TanStackStartBuildOptions {
  * never written to: the build runs on {@link stageTanStackStartProject}'s copy, which is removed afterwards. Rejects
  * with the build's last output lines on failure.
  */
-export async function buildTanStackStartApp(opts: TanStackStartBuildOptions): Promise<void> {
+export async function buildTanStackStartApp(
+  opts: TanStackStartBuildOptions,
+): Promise<void> {
   const bin = resolveViteBin(opts.root);
   const base = reactRouterBase(opts.basePath);
-  const pages = [...new Set((opts.routes ?? []).map(pagePath).filter((p): p is string => p !== null))];
+  const pages = [
+    ...new Set(
+      (opts.routes ?? []).map(pagePath).filter((p): p is string => p !== null),
+    ),
+  ];
   const stage = stageTanStackStartProject(opts.root, base, pages);
   try {
     await new Promise<void>((resolve, reject) => {
       const child = spawn(
         process.execPath,
-        ["--import", pathToFileURL(path.join(stage, START_HOOKS)).href, bin, "build", "--config", TANSTACK_START_VITE_WRAPPER, "--logLevel", "warn"],
+        [
+          "--import",
+          pathToFileURL(path.join(stage, START_HOOKS)).href,
+          bin,
+          "build",
+          "--config",
+          TANSTACK_START_VITE_WRAPPER,
+          "--logLevel",
+          "warn",
+        ],
         { cwd: stage, env: bareBuildEnv(), stdio: ["ignore", "pipe", "pipe"] },
       );
       let log = "";
@@ -166,19 +227,32 @@ export async function buildTanStackStartApp(opts: TanStackStartBuildOptions): Pr
       };
       child.stdout.on("data", keep);
       child.stderr.on("data", keep);
-      const timer = setTimeout(() => child.kill("SIGKILL"), opts.timeoutMs ?? 180_000);
+      const timer = setTimeout(
+        () => child.kill("SIGKILL"),
+        opts.timeoutMs ?? 180_000,
+      );
       child.on("error", (e) => {
         clearTimeout(timer);
-        reject(new SnapshotBuildError(`Couldn't start the build: ${e.message}`));
+        reject(
+          new SnapshotBuildError(`Couldn't start the build: ${e.message}`),
+        );
       });
       child.on("close", (code, signal) => {
         clearTimeout(timer);
         if (code === 0) resolve();
-        else reject(new SnapshotBuildError(`The app's build failed${signal ? " (timed out)" : ""}:\n${log.trim().split("\n").slice(-12).join("\n")}`));
+        else
+          reject(
+            new SnapshotBuildError(
+              `The app's build failed${signal ? " (timed out)" : ""}:\n${log.trim().split("\n").slice(-12).join("\n")}`,
+            ),
+          );
       });
     });
     const client = path.join(stage, "dist", "client");
-    if (!existsSync(client)) throw new SnapshotBuildError("The app's build finished but wrote no dist/client folder.");
+    if (!existsSync(client))
+      throw new SnapshotBuildError(
+        "The app's build finished but wrote no dist/client folder.",
+      );
     flattenReactRouterClient(client, base, opts.outDir);
   } finally {
     rmSync(stage, { recursive: true, force: true });

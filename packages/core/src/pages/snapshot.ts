@@ -44,13 +44,42 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Fixture } from "../fixtures.js";
-import { buildViteApp, builtEnvOptions, copyStaticSite, isStaticSite, isTanStackStartApp, isViteApp, readBuildDir, SnapshotBuildError } from "./build.js";
-import { type PagesFile, pushSnapshot, SNAPSHOT_RECORD, type PushSnapshotResult } from "./git-publish.js";
+import {
+  buildViteApp,
+  builtEnvOptions,
+  copyStaticSite,
+  isStaticSite,
+  isTanStackStartApp,
+  isViteApp,
+  readBuildDir,
+  SnapshotBuildError,
+} from "./build.js";
+import {
+  type PagesFile,
+  pushSnapshot,
+  SNAPSHOT_RECORD,
+  type PushSnapshotResult,
+} from "./git-publish.js";
 import { buildNextApp, isNextApp, nextBasePath } from "./next-export.js";
-import { buildReactRouterApp, isReactRouterApp } from "./react-router-export.js";
+import {
+  buildReactRouterApp,
+  isReactRouterApp,
+} from "./react-router-export.js";
 import { buildTanStackStartApp } from "./tanstack-start-export.js";
-import { describeScanFinding, readBuiltEnv, type ScanFinding, scanSnapshot, withExtraBuiltEnv } from "./scan.js";
-import { type GitHubRepoRef, PAGES_BRANCH, type PagesSupport, pagesSiteUrl, snapshotUrl } from "./support.js";
+import {
+  describeScanFinding,
+  readBuiltEnv,
+  type ScanFinding,
+  scanSnapshot,
+  withExtraBuiltEnv,
+} from "./scan.js";
+import {
+  type GitHubRepoRef,
+  PAGES_BRANCH,
+  type PagesSupport,
+  pagesSiteUrl,
+  snapshotUrl,
+} from "./support.js";
 
 export interface SnapshotFrame {
   /** What the viewer labels it: `Invoices · Empty`. */
@@ -109,13 +138,26 @@ export interface SnapshotRecord {
   kind?: SnapshotKind;
 }
 
-export type SnapshotKind = "spa" | "pages" | "next" | "react-router" | "tanstack-start";
+export type SnapshotKind =
+  | "spa"
+  | "pages"
+  | "next"
+  | "react-router"
+  | "tanstack-start";
 
 /** The kinds built for one fixed address (`<site path>/s/<id>/app/`), whose frames open their route's folder. */
-const PINNED_KINDS: ReadonlySet<SnapshotKind> = new Set(["next", "react-router", "tanstack-start"]);
+const PINNED_KINDS: ReadonlySet<SnapshotKind> = new Set([
+  "next",
+  "react-router",
+  "tanstack-start",
+]);
 
 /** What a pinned kind is called in a message. */
-const PINNED_NAMES: Partial<Record<SnapshotKind, string>> = { next: "Next", "react-router": "React Router", "tanstack-start": "TanStack Start" };
+const PINNED_NAMES: Partial<Record<SnapshotKind, string>> = {
+  next: "Next",
+  "react-router": "React Router",
+  "tanstack-start": "TanStack Start",
+};
 
 export class SnapshotRefusedError extends Error {}
 
@@ -130,7 +172,14 @@ export function isSyntheticFixture(f: Pick<Fixture, "from">): boolean {
   return f.from === "synthetic" || f.from.startsWith("synthetic:");
 }
 
-const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+const escapeHtml = (s: string) =>
+  s.replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ]!,
+  );
 /** JSON safe inside a `<script>` element. */
 const scriptJson = (v: unknown) =>
   JSON.stringify(v)
@@ -146,7 +195,11 @@ export const ROUTE_PARAM = "inspa-route";
  * the page sits (a `pages` snapshot's `app/about/index.html` is 1): the app's root is that many `../` up, and only a
  * page at the root gets the pinned `<base>` (a nested page's own relative links must keep resolving from its folder).
  */
-export function bootScript(fixtures: readonly Fixture[], depth = 0, pinBase = true): string {
+export function bootScript(
+  fixtures: readonly Fixture[],
+  depth = 0,
+  pinBase = true,
+): string {
   const table = fixtures.map((f) => ({
     k: `${f.method.toUpperCase()} ${f.urlPattern}`,
     s: f.status,
@@ -183,23 +236,39 @@ if(r&&r.charAt(0)==="/"&&r.charAt(1)!=="/"){q.delete(${JSON.stringify(ROUTE_PARA
 }
 
 /** The app's `index.html` with the boot script first in `<head>` and a `noindex` robots tag. */
-export function withBootScript(html: string, fixtures: readonly Fixture[], depth = 0, pinBase = true): string {
+export function withBootScript(
+  html: string,
+  fixtures: readonly Fixture[],
+  depth = 0,
+  pinBase = true,
+): string {
   const inject = `${bootScript(fixtures, depth, pinBase)}<meta name="robots" content="noindex">`;
   const head = /<head(?:\s[^>]*)?>/i.exec(html);
-  if (head) return html.slice(0, head.index + head[0].length) + inject + html.slice(head.index + head[0].length);
+  if (head)
+    return (
+      html.slice(0, head.index + head[0].length) +
+      inject +
+      html.slice(head.index + head[0].length)
+    );
   const htmlTag = /<html(?:\s[^>]*)?>/i.exec(html);
-  if (htmlTag) return `${html.slice(0, htmlTag.index + htmlTag[0].length)}<head>${inject}</head>${html.slice(htmlTag.index + htmlTag[0].length)}`;
+  if (htmlTag)
+    return `${html.slice(0, htmlTag.index + htmlTag[0].length)}<head>${inject}</head>${html.slice(htmlTag.index + htmlTag[0].length)}`;
   return `<head>${inject}</head>${html}`;
 }
 
 /** Where a frame's iframe points, relative to the viewer: `app/index.html?state=empty&inspa-route=%2Finvoices`. */
-export function frameSrc(frame: SnapshotFrame, kind: SnapshotKind = "spa"): string {
+export function frameSrc(
+  frame: SnapshotFrame,
+  kind: SnapshotKind = "spa",
+): string {
   const q = new URLSearchParams(frame.search?.replace(/^\?/, "") ?? "");
   if (frame.page) {
     const s = q.toString();
     // A Next export or a prerendered React Router build is opened at its route's folder (`about/index.html` →
     // `about/`), the URL its router expects.
-    const page = PINNED_KINDS.has(kind) ? frame.page.replace(/(^|\/)index\.html$/, "$1") : frame.page;
+    const page = PINNED_KINDS.has(kind)
+      ? frame.page.replace(/(^|\/)index\.html$/, "$1")
+      : frame.page;
     return `app/${page.split("/").map(encodeURIComponent).join("/")}${s ? `?${s}` : ""}`;
   }
   q.set(ROUTE_PARAM, frame.route);
@@ -207,7 +276,8 @@ export function frameSrc(frame: SnapshotFrame, kind: SnapshotKind = "spa"): stri
 }
 
 /** True for an HTML file that is a page, not a partial (the static server's rule: a partial has no `<html>`). */
-const isPage = (f: PagesFile) => /\.html?$/i.test(f.path) && /<html[\s>]/i.test(f.data.toString());
+const isPage = (f: PagesFile) =>
+  /\.html?$/i.test(f.path) && /<html[\s>]/i.test(f.data.toString());
 
 /**
  * The page a `pages` snapshot's frame opens: `/` → `index.html`, `/pricing.html` as it is, `/about` → `about.html`
@@ -220,9 +290,15 @@ export function resolvePage(route: string, pages: ReadonlySet<string>): string {
   } catch {
     p = route.replace(/^\/+/, "");
   }
-  const candidates = p === "" || p.endsWith("/") ? [`${p}index.html`] : [p, `${p}.html`, `${p}/index.html`];
+  const candidates =
+    p === "" || p.endsWith("/")
+      ? [`${p}index.html`]
+      : [p, `${p}.html`, `${p}/index.html`];
   const hit = candidates.find((c) => pages.has(c));
-  if (!hit) throw new SnapshotRefusedError(`This project has no page for ${route}. Pick a frame on one of its pages.`);
+  if (!hit)
+    throw new SnapshotRefusedError(
+      `This project has no page for ${route}. Pick a frame on one of its pages.`,
+    );
   return hit;
 }
 
@@ -241,7 +317,9 @@ export function viewerHtml(record: SnapshotRecord): string {
         `<figure><figcaption>${escapeHtml(o.name)}</figcaption><img src="${escapeHtml(o.image)}" width="${o.width}" height="${o.height}" alt="${escapeHtml(o.name)}" loading="lazy"></figure>`,
     )
     .join("\n");
-  const optionsSection = options ? `\n<section aria-labelledby="options"><h2 id="options">Options</h2>\n${options}\n</section>` : "";
+  const optionsSection = options
+    ? `\n<section aria-labelledby="options"><h2 id="options">Options</h2>\n${options}\n</section>`
+    : "";
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -285,16 +363,28 @@ export interface AssembleOptions {
 }
 
 /** The option pictures' files and their record entries. Throws on an id that isn't a variant id. */
-function optionFiles(options: readonly SnapshotOptionShot[]): { files: PagesFile[]; entries: SnapshotOptionEntry[] } {
+function optionFiles(options: readonly SnapshotOptionShot[]): {
+  files: PagesFile[];
+  entries: SnapshotOptionEntry[];
+} {
   const files: PagesFile[] = [];
   const entries: SnapshotOptionEntry[] = [];
   const seen = new Set<string>();
   for (const o of options) {
-    if (!OPTION_ID_RE.test(o.id) || seen.has(o.id)) throw new SnapshotRefusedError(`Not an option id: ${JSON.stringify(o.id)}`);
+    if (!OPTION_ID_RE.test(o.id) || seen.has(o.id))
+      throw new SnapshotRefusedError(
+        `Not an option id: ${JSON.stringify(o.id)}`,
+      );
     seen.add(o.id);
     const image = `options/${o.id}.png`;
     files.push({ path: image, data: o.png });
-    entries.push({ id: o.id, name: o.name, image, width: o.width, height: o.height });
+    entries.push({
+      id: o.id,
+      name: o.name,
+      image,
+      width: o.width,
+      height: o.height,
+    });
   }
   return { files, entries };
 }
@@ -304,39 +394,77 @@ export function assembleSnapshot(opts: AssembleOptions): PagesFile[] {
   const fixtures = opts.fixtures ?? [];
   const recorded = fixtures.filter((f) => !isSyntheticFixture(f));
   if (recorded.length) {
-    const list = recorded.map((f) => `${f.method} ${f.urlPattern} (from ${f.from})`).join(", ");
+    const list = recorded
+      .map((f) => `${f.method} ${f.urlPattern} (from ${f.from})`)
+      .join(", ");
     throw new SnapshotRefusedError(
       `Snapshots use sample data only, never data recorded from a real API: ${list}. Mark made-up fixtures with from: "synthetic".`,
     );
   }
-  if (!opts.record.frames.length) throw new SnapshotRefusedError("Pick at least one frame to snapshot.");
+  if (!opts.record.frames.length)
+    throw new SnapshotRefusedError("Pick at least one frame to snapshot.");
   for (const f of opts.record.frames) {
     if (!f.route.startsWith("/") || f.route.startsWith("//"))
-      throw new SnapshotRefusedError(`A frame's route must start with one "/": ${JSON.stringify(f.route)}`);
+      throw new SnapshotRefusedError(
+        `A frame's route must start with one "/": ${JSON.stringify(f.route)}`,
+      );
   }
   const index = opts.app.find((f) => f.path === "index.html");
   if (!index) throw new SnapshotBuildError("The build has no index.html.");
   const shots = optionFiles(opts.options ?? []);
-  const withOptions = (r: SnapshotRecord): SnapshotRecord => (shots.entries.length ? { ...r, options: shots.entries } : r);
-  if (opts.record.kind === "pages" || (opts.record.kind && PINNED_KINDS.has(opts.record.kind))) {
+  const withOptions = (r: SnapshotRecord): SnapshotRecord =>
+    shots.entries.length ? { ...r, options: shots.entries } : r;
+  if (
+    opts.record.kind === "pages" ||
+    (opts.record.kind && PINNED_KINDS.has(opts.record.kind))
+  ) {
     // Every page gets the boot script (any of them can be opened, and links move between them); partials don't.
     // A Next export's (or React Router build's) own URLs are absolute under its base path, so it gets no `<base>` pin.
     const pinBase = opts.record.kind === "pages";
     const pages = opts.app.filter(isPage);
     const names = new Set(pages.map((f) => f.path));
-    const record: SnapshotRecord = withOptions({ ...opts.record, frames: opts.record.frames.map((f) => ({ ...f, page: resolvePage(f.route, names) })) });
+    const record: SnapshotRecord = withOptions({
+      ...opts.record,
+      frames: opts.record.frames.map((f) => ({
+        ...f,
+        page: resolvePage(f.route, names),
+      })),
+    });
     const app = opts.app.map((f) =>
       names.has(f.path)
-        ? { path: `app/${f.path}`, data: withBootScript(f.data.toString(), fixtures, f.path.split("/").length - 1, pinBase) }
+        ? {
+            path: `app/${f.path}`,
+            data: withBootScript(
+              f.data.toString(),
+              fixtures,
+              f.path.split("/").length - 1,
+              pinBase,
+            ),
+          }
         : { path: `app/${f.path}`, data: f.data },
     );
-    return [{ path: "index.html", data: viewerHtml(record) }, { path: SNAPSHOT_RECORD, data: `${JSON.stringify(record, null, 2)}\n` }, ...shots.files, ...app];
+    return [
+      { path: "index.html", data: viewerHtml(record) },
+      { path: SNAPSHOT_RECORD, data: `${JSON.stringify(record, null, 2)}\n` },
+      ...shots.files,
+      ...app,
+    ];
   }
   const app = opts.app.map((f) =>
-    f === index ? { path: "app/index.html", data: withBootScript(f.data.toString(), fixtures) } : { path: `app/${f.path}`, data: f.data },
+    f === index
+      ? {
+          path: "app/index.html",
+          data: withBootScript(f.data.toString(), fixtures),
+        }
+      : { path: `app/${f.path}`, data: f.data },
   );
   const record = withOptions(opts.record);
-  return [{ path: "index.html", data: viewerHtml(record) }, { path: SNAPSHOT_RECORD, data: `${JSON.stringify(record, null, 2)}\n` }, ...shots.files, ...app];
+  return [
+    { path: "index.html", data: viewerHtml(record) },
+    { path: SNAPSHOT_RECORD, data: `${JSON.stringify(record, null, 2)}\n` },
+    ...shots.files,
+    ...app,
+  ];
 }
 
 export interface PublishSnapshotOptions {
@@ -386,21 +514,34 @@ export type PublishSnapshotResult =
       pagesSetup?: { message: string; steps: string[]; url: string | null };
     } & PushSnapshotResult)
   | { ok: false; reason: "public-unacknowledged"; message: string }
-  | { ok: false; reason: "unsupported"; support: Exclude<PagesSupport, { ok: true }>; message: string }
+  | {
+      ok: false;
+      reason: "unsupported";
+      support: Exclude<PagesSupport, { ok: true }>;
+      message: string;
+    }
   | { ok: false; reason: "scan"; findings: ScanFinding[]; message: string };
 
 /** Build, assemble, scan and push one snapshot. Build and push failures throw; a block is a result. */
-export async function publishSnapshot(opts: PublishSnapshotOptions): Promise<PublishSnapshotResult> {
+export async function publishSnapshot(
+  opts: PublishSnapshotOptions,
+): Promise<PublishSnapshotResult> {
   const started = Date.now();
   if (!opts.publicAcknowledged) {
     return {
       ok: false,
       reason: "public-unacknowledged",
-      message: "A snapshot on GitHub Pages is public to anyone with the link. Confirm that once for this project before publishing.",
+      message:
+        "A snapshot on GitHub Pages is public to anyone with the link. Confirm that once for this project before publishing.",
     };
   }
   if (opts.support && !opts.support.ok && !opts.support.canPublish)
-    return { ok: false, reason: "unsupported", support: opts.support, message: opts.support.message };
+    return {
+      ok: false,
+      reason: "unsupported",
+      support: opts.support,
+      message: opts.support.message,
+    };
   // A Next app is exported (checked first: one with a root index.html would otherwise pass for an HTML/CSS project);
   // an HTML/CSS project is its own site, copied as it is, one page per frame.
   // React Router and TanStack Start apps are checked first too: each has a vite.config, and a plain Vite build of
@@ -417,7 +558,8 @@ export async function publishSnapshot(opts: PublishSnapshotOptions): Promise<Pub
             ? "pages"
             : "spa");
   const id = opts.id ?? newSnapshotId();
-  const siteUrl = opts.support?.siteUrl ?? (opts.repo ? pagesSiteUrl(opts.repo) : null);
+  const siteUrl =
+    opts.support?.siteUrl ?? (opts.repo ? pagesSiteUrl(opts.repo) : null);
   if (PINNED_KINDS.has(kind) && !opts.build && !siteUrl)
     throw new SnapshotRefusedError(
       `A ${PINNED_NAMES[kind]} app's snapshot needs its GitHub Pages address, and this project's isn't known. Share a Live or Private link instead.`,
@@ -429,12 +571,28 @@ export async function publishSnapshot(opts: PublishSnapshotOptions): Promise<Pub
     (async (outDir: string) => {
       if (kind === "pages") return copyStaticSite(opts.root, outDir);
       if (kind === "next") {
-        nextEnv = (await buildNextApp({ root: opts.root, outDir, basePath: nextBasePath(siteUrl!, id) })).env;
+        nextEnv = (
+          await buildNextApp({
+            root: opts.root,
+            outDir,
+            basePath: nextBasePath(siteUrl!, id),
+          })
+        ).env;
         return;
       }
-      if (kind === "react-router") return buildReactRouterApp({ root: opts.root, outDir, basePath: nextBasePath(siteUrl!, id) });
+      if (kind === "react-router")
+        return buildReactRouterApp({
+          root: opts.root,
+          outDir,
+          basePath: nextBasePath(siteUrl!, id),
+        });
       if (kind === "tanstack-start")
-        return buildTanStackStartApp({ root: opts.root, outDir, basePath: nextBasePath(siteUrl!, id), routes: opts.frames.map((f) => f.route) });
+        return buildTanStackStartApp({
+          root: opts.root,
+          outDir,
+          basePath: nextBasePath(siteUrl!, id),
+          routes: opts.frames.map((f) => f.route),
+        });
       if (!isViteApp(opts.root))
         throw new SnapshotBuildError(
           "Snapshots build Vite, Next, React Router and TanStack Start apps and HTML/CSS projects for now; this app is none of them. Share a Live or Private link instead.",
@@ -452,15 +610,25 @@ export async function publishSnapshot(opts: PublishSnapshotOptions): Promise<Pub
       frames: opts.frames,
       ...(kind !== "spa" ? { kind } : {}),
     };
-    const files = assembleSnapshot({ record, app: readBuildDir(outDir), fixtures: opts.fixtures, options: opts.options });
-    const builtEnv = opts.env ?? readBuiltEnv(opts.root, process.env, await builtEnvOptions(opts.root));
+    const files = assembleSnapshot({
+      record,
+      app: readBuildDir(outDir),
+      fixtures: opts.fixtures,
+      options: opts.options,
+    });
+    const builtEnv =
+      opts.env ??
+      readBuiltEnv(opts.root, process.env, await builtEnvOptions(opts.root));
     const findings = scanSnapshot(
       files,
       withExtraBuiltEnv(builtEnv, nextEnv, (k) => `${k} (next.config env)`),
     );
     if (findings.length) {
       const lines = findings.slice(0, 20).map(describeScanFinding);
-      const more = findings.length > lines.length ? `\n…and ${findings.length - lines.length} more` : "";
+      const more =
+        findings.length > lines.length
+          ? `\n…and ${findings.length - lines.length} more`
+          : "";
       return {
         ok: false,
         reason: "scan",
@@ -468,8 +636,22 @@ export async function publishSnapshot(opts: PublishSnapshotOptions): Promise<Pub
         message: `Not published: the build contains what looks like a key or a built env value. Remove it from the app's client code or env, then share again.\n${lines.join("\n")}${more}`,
       };
     }
-    const pushed = await pushSnapshot({ repoDir: opts.root, remote: opts.remote, id, files, siteLimitBytes: opts.siteLimitBytes, gitEnv: opts.gitEnv });
-    const bytes = files.reduce((n, f) => n + (typeof f.data === "string" ? Buffer.byteLength(f.data) : f.data.length), 0);
+    const pushed = await pushSnapshot({
+      repoDir: opts.root,
+      remote: opts.remote,
+      id,
+      files,
+      siteLimitBytes: opts.siteLimitBytes,
+      gitEnv: opts.gitEnv,
+    });
+    const bytes = files.reduce(
+      (n, f) =>
+        n +
+        (typeof f.data === "string"
+          ? Buffer.byteLength(f.data)
+          : f.data.length),
+      0,
+    );
     const url = opts.support?.ok ? snapshotUrl(opts.support.siteUrl, id) : null;
     // Pages is off (`canPublish`): the branch exists now, so what's left is the admin's part of the steps.
     const pagesSetup =
@@ -477,10 +659,21 @@ export async function publishSnapshot(opts: PublishSnapshotOptions): Promise<Pub
         ? {
             message: `Published to "${PAGES_BRANCH}". GitHub Pages isn't on yet, so the link works once a repo admin turns it on for "${PAGES_BRANCH}".`,
             steps: (opts.support.steps ?? []).slice(1),
-            url: opts.support.siteUrl ? snapshotUrl(opts.support.siteUrl, id) : null,
+            url: opts.support.siteUrl
+              ? snapshotUrl(opts.support.siteUrl, id)
+              : null,
           }
         : undefined;
-    return { ok: true, id, url, files: files.length, bytes, ms: Date.now() - started, ...pushed, ...(pagesSetup ? { pagesSetup } : {}) };
+    return {
+      ok: true,
+      id,
+      url,
+      files: files.length,
+      bytes,
+      ms: Date.now() - started,
+      ...pushed,
+      ...(pagesSetup ? { pagesSetup } : {}),
+    };
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }
