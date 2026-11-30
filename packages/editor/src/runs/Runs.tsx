@@ -370,7 +370,8 @@ export function FailureCard({ run, commands, you }: { run: Run; commands: RunsCo
         {run.prompt}
         {meta && <span className="ed-approval-meta"> · {meta}</span>}
       </div>
-      {line && (
+      {/* A draft file's card is plain sentences, no error text unless asked (E04 FR-8 Simple): See error shows it. */}
+      {line && !simple && (
         <div className="e" data-testid="run-failure-error">
           {line}
         </div>
@@ -399,7 +400,7 @@ export function FailureCard({ run, commands, you }: { run: Run; commands: RunsCo
             Undo the step
           </button>
         )}
-        {whole !== line && (
+        {(simple ? !!whole : whole !== line) && (
           <button type="button" className="v-act v-act--ghost" data-testid="run-see-error" aria-expanded={shown} onClick={() => setShown(!shown)}>
             {shown ? "Hide error" : "See error"}
           </button>

@@ -108,6 +108,12 @@ test("when the one fix fails too, the card says so in plain words, and nothing t
   await expect(card).toBeVisible();
   await expect(card.getByTestId("run-failure-tried")).toHaveText("It tried one fix by itself, and that didn't work either.");
   expect(await card.innerText()).not.toMatch(GIT_WORDS);
+  // Plain sentences on a draft file (E04 FR-8 Simple): the error text only when asked, with See error.
+  await expect(card.getByTestId("run-failure-error")).toHaveCount(0);
+  await expect(card).not.toContainText("FakeAgent");
+  await card.getByTestId("run-see-error").click();
+  await expect(card.getByTestId("run-failure-whole")).toContainText("FakeAgent");
+  await card.getByTestId("run-see-error").click();
   await page.screenshot({ path: info.outputPath("one-fix-failed.png") });
   await card.screenshot({ path: info.outputPath("one-fix-failed-card.png") });
   expect(prompts).toHaveLength(2);
