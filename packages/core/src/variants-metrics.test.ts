@@ -201,6 +201,16 @@ describe("nextBundleMeasurer", () => {
   }, 90_000);
 });
 
+// The real-browser LCP tests need Playwright's Chromium; skipped where it isn't installed (as in the vitest CI job).
+const chromiumAvailable = await (async () => {
+  try {
+    const { chromium } = await import("playwright");
+    return existsSync(chromium.executablePath());
+  } catch {
+    return false;
+  }
+})();
+
 describe("LCP (lcpDeltaMs)", () => {
   const ledgerly = fileURLToPath(new URL("../../../examples/ledgerly", import.meta.url));
   const launchChromium = async (): Promise<LcpBrowser> => {
@@ -242,7 +252,7 @@ describe("LCP (lcpDeltaMs)", () => {
     }
   });
 
-  it("pageLcp reads a real page's LCP in a browser, the median of the loads", async () => {
+  it.skipIf(!chromiumAvailable)("pageLcp reads a real page's LCP in a browser, the median of the loads", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "inspa-lcp-page-"));
     const browser = await launchChromium();
     const s = await (async () => {
@@ -261,7 +271,7 @@ describe("LCP (lcpDeltaMs)", () => {
     }
   }, 60_000);
 
-  it("viteLcpMeasurer measures the demo app's production build (Ledgerly) in a browser", async () => {
+  it.skipIf(!chromiumAvailable)("viteLcpMeasurer measures the demo app's production build (Ledgerly) in a browser", async () => {
     let launched = 0;
     const lcp = await viteLcpMeasurer({ launch: async () => (launched++, launchChromium()) })(ledgerly);
     expect(launched).toBe(1);
