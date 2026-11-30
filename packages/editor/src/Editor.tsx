@@ -36,6 +36,7 @@ import { can, roleOf } from "./people/roles.js";
 import { useStore } from "zustand";
 import { RunsWash } from "./runs/Wash.js";
 import { LandedToast } from "./history/LandedToast.js";
+import { RunNotifications } from "./surfaces/Overlays.js";
 import { RunsPins } from "./runs/Pins.js";
 import { RunsHold } from "./runs/Hold.js";
 import { Surfaces } from "./surfaces/Surfaces.js";
@@ -119,6 +120,7 @@ export function Editor({
               {runs && <RunsHold host={runs} />}
               {runs && <RunsWash store={runs.store} />}
               {runs && <LandedToast store={runs.store} />}
+              {runs && <RunNotifications store={runs.store} />}
               {runs && <RunsPins host={runs} />}
               <PeopleLayer />
               <ProjectIsland />

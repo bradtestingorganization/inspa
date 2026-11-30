@@ -22,6 +22,12 @@ export interface EditorCommands {
    * lost a pick, which are off the canvas unless it is on.
    */
   showRejected?: (on: boolean) => void;
+  /**
+   * E12 SF-9: a native notification while inspa is in the background (a run landed or needs you). The host shows it
+   * through its shell and calls `onClick` when it is clicked, after bringing the window forward. Without it a browser
+   * host uses the web Notification API.
+   */
+  notify?: (note: { title: string; body: string; tag: string }, onClick: () => void) => void;
   /** The mark's menu: back to your projects (the launcher). */
   home?: () => void;
   /** The mark's menu (SH-8): Connections, Settings, Keyboard shortcuts, What's new, Send feedback, Quit. */

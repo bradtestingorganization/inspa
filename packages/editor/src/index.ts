@@ -294,3 +294,4 @@ export type { OverlayCommands, OverlayFeed, OverlayRect, OverlayRedline, Overlay
 export { sketchOf, takeSketchMarks, useSketchMarks, type SketchMark } from "./overlay/sketch-marks.js";
 export type { SystemApi, SystemFix, SystemFixPlan } from "./system/commands.js";
 export { confirm, type ConfirmOptions } from "./surfaces/Overlays.js";
+export { inBackground, runNotes, type NoteTarget, type NotifyCommand, type SystemNote } from "./surfaces/notify.js";

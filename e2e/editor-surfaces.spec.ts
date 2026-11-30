@@ -5,8 +5,11 @@
 //   2. SF-8 drop: files dragged over the window say where they land (the canvas, a named frame) and what the drop
 //      does, with no git words; leaving the window takes the overlay away; a dropped folder opens as a project
 //      (`openFolder`, which this host sends to the launcher).
+//   3. SF-9 system notifications: a run that lands while inspa is in the background shows one notification, with no
+//      git words, and clicking it opens History and changes on that turn.
 import type { ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
@@ -202,4 +205,59 @@ test("SF-8: a dropped folder opens as a project (openFolder: this host goes to t
   await expect.poll(() => asked, { timeout: 5_000 }).toBe(1);
   // Nothing attached to the prompt for a folder.
   await expect(page.getByTestId("editor-toast")).toHaveCount(0);
+});
+
+type Front = { __front?: boolean; __notes: Array<{ title: string; body?: string; tag?: string; click: () => void }> };
+
+test("SF-9: a run that lands while inspa is in the background notifies once; the click returns to that turn", async ({ page }) => {
+  test.setTimeout(120_000);
+  // A window in the background, and a stand-in for the OS's notifications that records what was shown.
+  await page.addInitScript(() => {
+    const w = window as unknown as Front;
+    w.__notes = [];
+    class FakeNotification {
+      static permission = "granted";
+      static requestPermission = async () => "granted";
+      onclick: (() => void) | null = null;
+      constructor(title: string, opts: { body?: string; tag?: string } = {}) {
+        w.__notes.push({ title, body: opts.body, tag: opts.tag, click: () => this.onclick?.() });
+      }
+      close() {}
+    }
+    Object.defineProperty(window, "Notification", { value: FakeNotification, configurable: true });
+    Object.defineProperty(document, "hidden", { get: () => w.__front !== true, configurable: true });
+    document.hasFocus = () => w.__front === true;
+  });
+  await open(page);
+  const rel = "src/components/StateMessage.tsx";
+  const source = readFileSync(join(app, rel), "utf8");
+  const line = source.split(/\r?\n/).findIndex((l) => l.includes('className="state-message__title"')) + 1;
+  await page.evaluate(
+    ({ src }) =>
+      window.dispatchEvent(
+        new CustomEvent("inspa:prompt", {
+          detail: { prompt: "make the empty title red\n- color: var(--color-danger)", selection: { src, component: "StateMessage", tag: "p" } },
+        }),
+      ),
+    { src: `${rel}:${line}:7` },
+  );
+  const notes = () => page.evaluate(() => (window as unknown as Front).__notes.map(({ title, body, tag }) => ({ title, body, tag })));
+  await expect.poll(async () => (await notes()).length, { timeout: 60_000 }).toBe(1);
+  const [note] = await notes();
+  expect(note?.title).toMatch(/^make the empty title red.* landed$/);
+  expect(note?.body).toBe("See changes");
+  expect(`${note?.title} ${note?.body}`).not.toMatch(GIT_WORDS);
+  // Once per landing: nothing more arrives.
+  await page.waitForTimeout(1500);
+  expect(await notes()).toHaveLength(1);
+
+  // The click brings inspa forward on that turn in History and changes.
+  await page.evaluate(() => {
+    const w = window as unknown as Front;
+    w.__front = true;
+    w.__notes[0]?.click();
+  });
+  const sheet = page.getByTestId("history-sheet");
+  await expect(sheet).toBeVisible();
+  await expect(sheet.locator('[data-testid="history-entry"][aria-selected="true"]')).toContainText("make the empty title red");
 });
