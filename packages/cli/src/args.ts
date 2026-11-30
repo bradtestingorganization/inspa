@@ -213,7 +213,8 @@ export function parseArgs(argv: readonly string[]): CliOptions {
   if (opts.ca !== undefined) {
     if (opts.command) throw new UsageError(`--ca doesn't apply to \`inspa ${opts.command}\``);
     if (opts.proxy === false) throw new UsageError("--ca only applies to the proxy; drop it or --no-proxy");
-    if (!opts.url || !/^https:/i.test(opts.url)) throw new UsageError("--ca only applies to an https: --url, like --url https://staging.example.com --ca company-ca.pem");
+    if (!opts.url || !/^https:/i.test(opts.url))
+      throw new UsageError("--ca only applies to an https: --url, like --url https://staging.example.com --ca company-ca.pem");
   }
   if (opts.app !== undefined && opts.command && opts.command !== "doctor") throw new UsageError(`--app doesn't apply to \`inspa ${opts.command}\``);
   if (opts.timings && opts.command !== "doctor") throw new UsageError("--timings only works with `inspa doctor`");

@@ -114,9 +114,12 @@ export function readCaFile(file: string): CaFile {
   try {
     cert = new X509Certificate(bytes);
   } catch (e) {
-    throw new Error(`The --ca file ${file} is not a certificate. Pass the CA's certificate (the .pem or .crt file your IT team gives out), not a key or a page.`, {
-      cause: e,
-    });
+    throw new Error(
+      `The --ca file ${file} is not a certificate. Pass the CA's certificate (the .pem or .crt file your IT team gives out), not a key or a page.`,
+      {
+        cause: e,
+      },
+    );
   }
   const text = bytes.toString("utf8");
   return { pem: text.includes("-----BEGIN ") ? text : cert.toString(), subject: cert.subject.replace(/\n/g, ", ") };
