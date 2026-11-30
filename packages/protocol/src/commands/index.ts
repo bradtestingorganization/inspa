@@ -12,7 +12,7 @@ import { compareMainCommands } from "./compare-main.js";
 import { componentsCommands } from "./components.js";
 import { directEditCommands } from "./direct-edits.js";
 import { eventsCommands } from "./events.js";
-import { framesCommands, frameStatusCommands } from "./frames.js";
+import { framesCommands, frameStateCommands, frameStatusCommands } from "./frames.js";
 import { inspectorWriteCommands } from "./inspector-writes.js";
 import { inspectorAssetCommands } from "./inspector-assets.js";
 import { intentionalCommands } from "./intentional.js";
@@ -110,6 +110,7 @@ export const COMMANDS: readonly Command[] = [
   ...framesCommands,
   ...appViewportsCommands,
   ...frameStatusCommands,
+  ...frameStateCommands,
   ...shareCommands,
   ...sketchDraftsCommands,
   ...staticExportCommands,

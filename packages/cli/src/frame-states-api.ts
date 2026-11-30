@@ -1,0 +1,197 @@
+/**
+ * Frame states over the local API (FR-3 State chip and menu, FR-10 Pinned state, #440; master doc › Canvas screens ›
+ * E04 Frames): `@inspa/protocol`'s `FRAME_STATE_COMMANDS` (routes in `commands/frames.ts`).
+ *
+ *   GET  /api/frames/states?frameId=                          →  the frame's whole report (FrameStatesSchema)
+ *   POST /api/frames/states/show  { frameId, stateId }        →  the report, `current` = that state
+ *   POST /api/frames/states/pin   { frameId, name, kind, recipe }  →  the report with the new pin; `frames.states.changed`
+ *   POST /api/frames/states/unpin { frameId, stateId }        →  the report without it; `frames.states.changed`
+ *
+ * A report is `frameStatesFromFixtures` (core) over the project's fixtures files (`inspa/fixtures/*.json`, #263) and
+ * the screen's pins (`screens[].pinned` in the canvas workspace, core `frame-pins.ts`). Its `states.length` is the
+ * chip's count ("Data 6"). A pin over a state that is gone stays in it as `reachable: false`, `missing-base`.
+ *
+ * Which state a frame shows is the viewer's, not the project's: it is kept in this process only (a restart shows each
+ * frame's first state again), and `show` sends no event.
+ *
+ * Refusals are `{ ok: false, reason, error }`: 400 `invalid-request`, 404 `unknown-frame` / `unknown-state`, 409 `full`
+ * (a screen keeps at most 8 pins), 413 a body over {@link MAX_BODY}. No reply quotes the body. Writes pass guard.ts
+ * first, like every route.
+ */
+import { readdir, readFile } from "node:fs/promises";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import path from "node:path";
+import {
+  FIXTURES_DIR,
+  frameStatesFromFixtures,
+  isFixturesName,
+  loadWorkspace,
+  MAX_SCREEN_PINS,
+  newPinId,
+  parseFixturesFile,
+  pinToFrameState,
+  saveWorkspace,
+  type WorkspacePin,
+  type WorkspaceScreen,
+} from "@inspa/core";
+import { type DaemonEvent, FRAME_STATE_COMMANDS, type FrameStates } from "@inspa/protocol";
+import { describeIssues } from "./command-check.js";
+import type { EventBus } from "./event-bus.js";
+import { bodyErrorStatus, readJsonBody, sendJson } from "./http.js";
+
+/** The largest request read: a pin's recipe is at most 16 KB of JSON. */
+export const MAX_BODY = 64 * 1024;
+
+const STATES_PATH = "/api/frames/states";
+const SHOW_PATH = "/api/frames/states/show";
+const PIN_PATH = "/api/frames/states/pin";
+const UNPIN_PATH = "/api/frames/states/unpin";
+
+export interface FrameStatesApiOptions {
+  /** The project's folder: its `inspa/fixtures/` and its canvas workspace. */
+  root: string;
+  events: Pick<EventBus, "publish">;
+}
+
+export interface FrameStatesApi {
+  (req: IncomingMessage, res: ServerResponse): Promise<boolean>;
+  /** A pin by its id, across every screen, with its screen (the shot API replays its recipe). */
+  pin(id: string): Promise<{ screen: WorkspaceScreen; pin: WorkspacePin } | undefined>;
+}
+
+/** The project's fixtures files, by name, as `frameStatesFromFixtures` reads them. Unreadable files are skipped. */
+async function readFixturesFiles(root: string) {
+  const dir = path.join(root, FIXTURES_DIR);
+  let names: string[];
+  try {
+    names = (await readdir(dir)).filter((f) => f.endsWith(".json")).sort();
+  } catch {
+    return [];
+  }
+  const out: { name: string; fixtures: NonNullable<ReturnType<typeof parseFixturesFile>> }[] = [];
+  for (const file of names) {
+    const name = file.slice(0, -".json".length);
+    if (!isFixturesName(name)) continue;
+    const fixtures = parseFixturesFile(await readFile(path.join(dir, file), "utf8").catch(() => ""));
+    if (fixtures) out.push({ name, fixtures });
+  }
+  return out;
+}
+
+export function createFrameStatesApi(opts: FrameStatesApiOptions): FrameStatesApi {
+  const current = new Map<string, string>();
+  // Pins and unpins read, change and save the workspace one at a time.
+  let writing: Promise<unknown> = Promise.resolve();
+  const serial = <T>(fn: () => Promise<T>): Promise<T> => {
+    const next = writing.then(fn, fn);
+    writing = next.catch(() => undefined);
+    return next;
+  };
+
+  const report = async (screen: WorkspaceScreen): Promise<FrameStates> =>
+    frameStatesFromFixtures({
+      frameId: screen.id,
+      route: screen.route,
+      files: await readFixturesFiles(opts.root),
+      pinned: (screen.pinned ?? []).map(pinToFrameState),
+      ...(current.has(screen.id) ? { current: current.get(screen.id) } : {}),
+    });
+
+  const screenOf = async (frameId: string) => (await loadWorkspace(opts.root)).workspace.screens.find((s) => s.id === frameId);
+
+  const publish = (frameId: string, r: FrameStates) => {
+    const event: DaemonEvent = { type: "frames.states.changed", frameId, report: r };
+    opts.events.publish(event);
+  };
+
+  const refuse = (res: ServerResponse, status: number, reason: string, error: string) => {
+    sendJson(res, status, { ok: false, reason, error });
+    return true;
+  };
+
+  const api = (async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
+    let url: URL;
+    let p: string;
+    try {
+      url = new URL(req.url ?? "/", "http://x");
+      p = decodeURIComponent(url.pathname);
+    } catch {
+      return false;
+    }
+    if (p !== STATES_PATH && p !== SHOW_PATH && p !== PIN_PATH && p !== UNPIN_PATH) return false;
+    const get = p === STATES_PATH;
+    if (get ? req.method !== "GET" && req.method !== "HEAD" : req.method !== "POST") {
+      res.writeHead(405, { "content-type": "application/json; charset=utf-8", allow: get ? "GET, HEAD" : "POST" });
+      res.end(JSON.stringify({ error: "method not allowed" }));
+      return true;
+    }
+    let body: unknown = Object.fromEntries(url.searchParams);
+    if (!get) {
+      try {
+        body = await readJsonBody(req, { maxBytes: MAX_BODY });
+      } catch (e) {
+        return refuse(res, bodyErrorStatus(e), "invalid-request", (e as Error).message);
+      }
+    }
+    const name = get ? "frames.states" : p === SHOW_PATH ? "frames.state.show" : p === PIN_PATH ? "frames.state.pin" : "frames.state.unpin";
+    const parsed = FRAME_STATE_COMMANDS[name].request.safeParse(body);
+    if (!parsed.success) return refuse(res, 400, "invalid-request", `${name}: ${describeIssues(parsed.error)}`);
+    const { frameId } = parsed.data;
+    const noFrame = () => refuse(res, 404, "unknown-frame", "No screen on the canvas has that id.");
+
+    if (name === "frames.states" || name === "frames.state.show") {
+      const screen = await screenOf(frameId);
+      if (!screen) return noFrame();
+      if (name === "frames.state.show") {
+        const stateId = (parsed.data as { stateId: string }).stateId;
+        const before = await report(screen);
+        if (!before.states.some((s) => s.id === stateId)) return refuse(res, 404, "unknown-state", "The frame has no state with that id.");
+        current.set(frameId, stateId);
+      }
+      sendJson(res, 200, await report(screen));
+      return true;
+    }
+
+    // Pin and unpin change the workspace.
+    const outcome = await serial(async (): Promise<{ status: number; reason?: string; error?: string; report?: FrameStates }> => {
+      const { workspace } = await loadWorkspace(opts.root);
+      const screen = workspace.screens.find((s) => s.id === frameId);
+      if (!screen) return { status: 404, reason: "unknown-frame", error: "No screen on the canvas has that id." };
+      const pins = screen.pinned ?? [];
+      if (name === "frames.state.pin") {
+        const req = parsed.data as { name: string; kind: "modal" | "drawer"; recipe: WorkspacePin["recipe"] };
+        if (pins.length >= MAX_SCREEN_PINS) return { status: 409, reason: "full", error: `A screen keeps at most ${MAX_SCREEN_PINS} pinned states.` };
+        const pin: WorkspacePin = { id: newPinId(req.name), name: req.name, kind: req.kind, route: req.recipe.route.split(/[?#]/)[0] || "/", recipe: req.recipe };
+        screen.pinned = [...pins, pin];
+      } else {
+        const stateId = (parsed.data as { stateId: string }).stateId;
+        if (!pins.some((x) => x.id === stateId)) return { status: 404, reason: "unknown-state", error: "The frame has no pinned state with that id." };
+        const left = pins.filter((x) => x.id !== stateId);
+        if (left.length) screen.pinned = left;
+        else delete screen.pinned;
+        // A frame showing the pin goes back to the state it opened over (the first state when that is gone).
+        if (current.get(frameId) === stateId) {
+          const gone = pins.find((x) => x.id === stateId);
+          current.set(frameId, gone?.recipe.state ?? "live");
+        }
+      }
+      const saved = await saveWorkspace(opts.root, workspace);
+      const savedScreen = saved.screens.find((s) => s.id === frameId) ?? screen;
+      return { status: 200, report: await report(savedScreen) };
+    });
+    if (!outcome.report) return refuse(res, outcome.status, outcome.reason ?? "invalid-request", outcome.error ?? "");
+    publish(frameId, outcome.report);
+    sendJson(res, 200, outcome.report);
+    return true;
+  }) as FrameStatesApi;
+
+  api.pin = async (id: string) => {
+    const { workspace } = await loadWorkspace(opts.root);
+    for (const screen of workspace.screens) {
+      const pin = screen.pinned?.find((x) => x.id === id);
+      if (pin) return { screen, pin };
+    }
+    return undefined;
+  };
+  return api;
+}

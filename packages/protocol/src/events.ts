@@ -20,6 +20,8 @@
  *   `./frame-snapshots.ts`).
  * - `frames.status.changed` / `project.build.changed` (FR-8, ./frame-status.ts): a frame can't show its screen and why
  *   (crashed, sign-in, snapshot), or the project's build broke or was fixed (one event for the project).
+ * - `frames.states.changed` (FR-3, FR-10, #440; ./frame-states.ts): a frame's states changed (a pin or an unpin), with
+ *   its whole report.
  * - `history.entry` (#879, C11): an entry of the History and changes sheet landed or changed ({@link HistoryEntryEventSchema}).
  * - `options.measured` (#456, E15 › RN-13): a ×3 set was made, or an option in it retried, varied or combined, and each
  *   option's metrics from the check pass (on-system, contrast, accessibility, bundle size change) are what the options
@@ -47,6 +49,7 @@ import { SessionStepSchema } from "./commands/session.js";
 import { RunEventSchema } from "./run-events.js";
 import { FrameSnapshotUpdatedEventSchema } from "./frame-snapshots.js";
 import { FrameStatusChangedEventSchema, ProjectBuildChangedEventSchema } from "./frame-status.js";
+import { FrameStatesChangedEventSchema } from "./frame-states.js";
 import { OptionMetricsSchema } from "./explore.js";
 import { HistoryEntrySchema } from "./history-turns.js";
 
@@ -155,6 +158,7 @@ export const KnownDaemonEventSchema = z.discriminatedUnion("type", [
   PresenceLeaveEventSchema,
   FrameSnapshotUpdatedEventSchema,
   FrameStatusChangedEventSchema,
+  FrameStatesChangedEventSchema,
   ProjectBuildChangedEventSchema,
   OptionsMeasuredEventSchema,
   HistoryEntryEventSchema,
