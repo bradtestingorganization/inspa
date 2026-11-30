@@ -1221,8 +1221,7 @@ export function installOverlay(options: OverlayOptions = {}): OverlayHandle {
   }
 
   /** OV-14: a primary-button ⌘/Ctrl-click (no Alt) while in Interact (mode off) inside a frame selects in the editor. */
-  const isInteractSelect = (me: MouseEvent): boolean =>
-    current === "off" && win.parent !== win && me.button === 0 && (me.metaKey || me.ctrlKey) && !me.altKey;
+  const isInteractSelect = (me: MouseEvent): boolean => current === "off" && win.parent !== win && me.button === 0 && (me.metaKey || me.ctrlKey) && !me.altKey;
 
   // Keyboard nudge (#305): with an element selected in a select/design mode, bare and Shift+
   // arrows (and Enter, which applies the nudges) go to the UI instead of scrolling the app.
