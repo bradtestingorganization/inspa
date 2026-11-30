@@ -65,7 +65,7 @@ export function clientCommands(
       try {
         w = await setCurrentWorkspace(id);
       } catch (e) {
-        throw new Error(reason(e));
+        throw new Error(reason(e), { cause: e });
       }
       mirror({ client: clientOf(w) });
       return w ? clientsInfo(w) : null;
