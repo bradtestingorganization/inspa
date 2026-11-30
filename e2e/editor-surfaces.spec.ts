@@ -306,7 +306,10 @@ for (const [width, height] of [
         for (const t of await page.getByTestId("editor-toast").all()) {
           const b = await box(t);
           const apart = b.x + b.width <= c.x || c.x + c.width <= b.x || b.y + b.height <= c.y || c.y + c.height <= b.y;
-          if (!apart) hits.push(`toast ${Math.round(b.x)},${Math.round(b.y)} ${Math.round(b.width)}x${Math.round(b.height)} over ${await part.getAttribute("data-testid")} ${Math.round(c.x)},${Math.round(c.y)} ${Math.round(c.width)}x${Math.round(c.height)}`);
+          if (!apart)
+            hits.push(
+              `toast ${Math.round(b.x)},${Math.round(b.y)} ${Math.round(b.width)}x${Math.round(b.height)} over ${await part.getAttribute("data-testid")} ${Math.round(c.x)},${Math.round(c.y)} ${Math.round(c.width)}x${Math.round(c.height)}`,
+            );
         }
       }
       return hits;
