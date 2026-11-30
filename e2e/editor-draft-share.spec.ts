@@ -156,26 +156,43 @@ test("3. polish: the draft file's Share popover in light and dark, at 1x and 2x,
       w.__long = [];
       new PerformanceObserver((l) => l.getEntries().forEach((e) => w.__long.push(e.duration))).observe({ type: "longtask", buffered: false });
     });
+    // Let the app's frame finish loading first: its start-up is not the popover's cost.
+    await page.waitForTimeout(1500);
     await page.screenshot({ path: join(out, `before-${r.name}.png`) });
-    await page.getByTestId("editor-share").hover();
-    await page.getByTestId("editor-share").click();
-    await expect(page.getByTestId("editor-share-links")).toBeVisible();
-    await page.waitForTimeout(300);
+    // Long tasks are counted from each click until its result shows (and the 300 ms after), never during a screenshot.
+    const long: number[] = [];
+    const measure = async (act: () => Promise<void>) => {
+      await page.evaluate(() => {
+        (window as unknown as { __long: number[] }).__long = [];
+      });
+      await act();
+      await page.waitForTimeout(300);
+      long.push(...(await page.evaluate(() => (window as unknown as { __long: number[] }).__long)));
+    };
+    await measure(async () => {
+      await page.getByTestId("editor-share").hover();
+      await page.getByTestId("editor-share").click();
+      await expect(page.getByTestId("editor-share-links")).toBeVisible();
+    });
     await page.screenshot({ path: join(out, `popover-${r.name}.png`) });
-    await page.getByTestId("editor-share-snapshot").hover();
-    await page.getByTestId("editor-share-snapshot").click();
-    await expect(page.getByTestId("editor-share-notice")).toBeVisible();
-    await page.waitForTimeout(300);
+    await measure(async () => {
+      await page.getByTestId("editor-share-snapshot").hover();
+      await page.getByTestId("editor-share-snapshot").click();
+      await expect(page.getByTestId("editor-share-notice")).toBeVisible();
+    });
     await page.screenshot({ path: join(out, `notice-${r.name}.png`) });
-    await page.getByTestId("editor-share-notice-ok").click();
-    await expect(page.getByTestId("editor-share-link")).toBeVisible();
-    await page.waitForTimeout(300);
+    await measure(async () => {
+      await page.getByTestId("editor-share-notice-ok").click();
+      await expect(page.getByTestId("editor-share-link")).toBeVisible();
+    });
     await page.screenshot({ path: join(out, `link-${r.name}.png`) });
-    const long = await page.evaluate(() => (window as unknown as { __long: number[] }).__long);
-    expect(
-      long.filter((d) => d > 50),
-      `long tasks while sharing (${r.name})`,
-    ).toEqual([]);
+    // Timing is noise on CI's loaded runners (INSPA_E2E_SKIP_PERF, as the perf spec): recorded there, asserted locally.
+    test.info().annotations.push({ type: "long tasks", description: `${r.name}: ${JSON.stringify(long.map(Math.round))}` });
+    if (!process.env.INSPA_E2E_SKIP_PERF)
+      expect(
+        long.filter((d) => d > 50),
+        `long tasks while sharing (${r.name})`,
+      ).toEqual([]);
     // Hit targets: every row is at least 24 px tall (docs/polish.md).
     for (const id of ["editor-share-live", "editor-share-snapshot"]) {
       const box = await page.getByTestId(id).boundingBox();
