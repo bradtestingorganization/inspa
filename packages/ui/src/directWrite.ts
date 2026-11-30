@@ -185,8 +185,34 @@ export interface DirectPlan {
 
 /** Elements whose size is their type size: "bigger" on one of these, with text in it, means the font size. */
 const TEXT_TAGS = new Set([
-  "h1", "h2", "h3", "h4", "h5", "h6", "p", "span", "a", "label", "li", "strong", "em", "b", "i", "small",
-  "blockquote", "figcaption", "caption", "legend", "dt", "dd", "td", "th", "code", "time", "cite", "q",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "p",
+  "span",
+  "a",
+  "label",
+  "li",
+  "strong",
+  "em",
+  "b",
+  "i",
+  "small",
+  "blockquote",
+  "figcaption",
+  "caption",
+  "legend",
+  "dt",
+  "dd",
+  "td",
+  "th",
+  "code",
+  "time",
+  "cite",
+  "q",
 ]);
 
 function isTextElement(ctx: Pick<DirectContext, "tag" | "text">): boolean {
@@ -275,7 +301,9 @@ function show(part: string, kind: FieldKind, prop: string, ctx: DirectContext): 
 
 function showValue(value: string, kind: FieldKind, prop: string, ctx: DirectContext): string {
   if (kind === "color" || kind === "font-family" || kind === "shadow") return show(value, kind, prop, ctx);
-  return valueParts(value).map((p) => show(p, kind, prop, ctx)).join(" ");
+  return valueParts(value)
+    .map((p) => show(p, kind, prop, ctx))
+    .join(" ");
 }
 
 /** The change a reading makes on this element, or null when it can't be made with certainty. */
@@ -315,7 +343,15 @@ export function planDirect(text: string, ctx: DirectContext): DirectPlan | null 
 /** Refusals of the direct write that the agent can still do: the typed request goes to it, with the reason as a note. */
 export function directNeedsAgent(reason: string | undefined): boolean {
   return (
-    reason === "expression" || reason === "no-classname" || reason === "unsupported" || reason === "not-found" || reason === "not-tailwind" ||
-    reason === "no-class" || reason === "no-rule" || reason === "ambiguous" || reason === "shared" || reason === "mismatch"
+    reason === "expression" ||
+    reason === "no-classname" ||
+    reason === "unsupported" ||
+    reason === "not-found" ||
+    reason === "not-tailwind" ||
+    reason === "no-class" ||
+    reason === "no-rule" ||
+    reason === "ambiguous" ||
+    reason === "shared" ||
+    reason === "mismatch"
   );
 }
