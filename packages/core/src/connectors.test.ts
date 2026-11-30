@@ -103,7 +103,7 @@ describe("discoverConnectors", () => {
     const { connectors } = discoverConnectors(root);
     expect(connectors).toEqual([
       {
-        id: "src/layout/Nav.tsx:1:21:link",
+        id: "src/layout/Nav.tsx:link:/invoices#1",
         kind: "link",
         from: [],
         to: "/invoices",
@@ -113,7 +113,7 @@ describe("discoverConnectors", () => {
         found: "code",
       },
       {
-        id: "src/routes/invoices/index.tsx:1:45:link",
+        id: "src/routes/invoices/index.tsx:link:/invoices/7#1",
         kind: "link",
         from: ["/invoices"],
         to: "/invoices/:id",
@@ -135,6 +135,16 @@ describe("discoverConnectors", () => {
       ["/customers", "Customers"],
       ["/settings", "Settings"],
     ]);
+  });
+
+  it("keeps a connector's id when the code above it moves, and counts repeats of one target", () => {
+    const root = project({ "src/Nav.tsx": 'const a = <a href="/x">One</a>;\nconst b = <a href="/x">Two</a>;\n' });
+    const before = discoverConnectors(root).connectors.map((c) => c.id);
+    expect(before).toEqual(["src/Nav.tsx:link:/x#1", "src/Nav.tsx:link:/x#2"]);
+    writeFileSync(path.join(root, "src/Nav.tsx"), '// a new line\n\nconst a = <a href="/x">One</a>;\nconst b = <a href="/x">Two</a>;\n');
+    const after = discoverConnectors(root).connectors;
+    expect(after.map((c) => c.id)).toEqual(before);
+    expect(after.map((c) => c.source.line)).toEqual([3, 4]);
   });
 
   it("is empty for an empty project", () => {

@@ -57,7 +57,7 @@ describe("GET /api/connectors (#314 FR-12)", () => {
     expect(projectConnectorsCommand.response.safeParse(body).success).toBe(true);
     expect(body?.connectors).toEqual([
       {
-        id: "src/InvoiceTable.tsx:1:48:link",
+        id: "src/InvoiceTable.tsx:link:/invoices/:param#1",
         kind: "link",
         from: [],
         to: "/invoices/:id",

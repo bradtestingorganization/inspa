@@ -15,7 +15,7 @@ import { defineCommand, NoRequestSchema } from "./command.js";
 
 /** One connector found in the code. */
 export const CodeConnectorSchema = z.object({
-  /** Stable while the code doesn't move: `<file>:<line>:<col>:<kind>`. */
+  /** `<file>:<kind>:<href>#<n>` (n counts that kind and href in the file): survives edits elsewhere in the file. */
   id: z.string().min(1),
   /** `link`: drawn solid; `redirect`: a navigation in a handler, drawn dashed. */
   kind: z.enum(["link", "redirect"]),

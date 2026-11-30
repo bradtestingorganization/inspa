@@ -28,7 +28,10 @@ import { discoverRoutes, type AppRoute, type RouteDiscovery } from "./routes.js"
 export type ConnectorKind = "link" | "redirect";
 
 export interface CodeConnector {
-  /** Stable while the code doesn't move: `<file>:<line>:<col>:<kind>`. */
+  /**
+   * `<file>:<kind>:<href>#<n>`, n counting that kind and href in the file from 1: it survives edits elsewhere in
+   * the file, so a connector hidden on the canvas stays hidden after an agent edit.
+   */
   id: string;
   kind: ConnectorKind;
   /** Routes whose screen is declared in this file; empty when the file is shared by every screen. */
@@ -280,10 +283,14 @@ export function discoverConnectors(root: string, routes: RouteDiscovery = discov
     } catch {
       continue; // unreadable or unparsable: skip
     }
+    const seen = new Map<string, number>();
     for (const c of found) {
       if (connectors.length >= MAX_CONNECTORS) break;
+      const key = `${c.file}:${c.kind}:${c.href}`;
+      const n = (seen.get(key) ?? 0) + 1;
+      seen.set(key, n);
       connectors.push({
-        id: `${c.file}:${c.line}:${c.col}:${c.kind}`,
+        id: `${key}#${n}`,
         kind: c.kind,
         from: screens.get(c.file) ?? [],
         to: matchRouteTarget(c.href, declared) ?? matchRouteTarget(c.href, routes.routes) ?? c.href,

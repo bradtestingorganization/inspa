@@ -4,7 +4,7 @@ import { findCommand } from "./index.js";
 
 /** Shaped as core `discoverConnectors` builds it (the E05 board's Globex row). */
 const link = {
-  id: "src/billing/InvoiceTable.tsx:31:9:link",
+  id: "src/billing/InvoiceTable.tsx:link:/invoices/:param#1",
   kind: "link",
   from: ["/invoices"],
   to: "/invoices/:id",
@@ -22,7 +22,7 @@ describe("connectors commands", () => {
   });
 
   it("check a link and a redirect from a shared file", () => {
-    const redirect = { ...link, id: "src/New.tsx:3:4:redirect", kind: "redirect", from: [], to: "/invoices", href: "/invoices", text: "after Create" };
+    const redirect = { ...link, id: "src/New.tsx:redirect:/invoices#1", kind: "redirect", from: [], to: "/invoices", href: "/invoices", text: "after Create" };
     const { text: _text, ...noText } = link;
     expect(projectConnectorsCommand.response.safeParse({ connectors: [link, redirect, noText] }).success).toBe(true);
   });
