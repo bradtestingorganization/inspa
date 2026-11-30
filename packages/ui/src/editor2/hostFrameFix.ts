@@ -158,13 +158,7 @@ export function createFrameFixer(deps: FrameFixDeps): FrameFixer {
 }
 
 /** Keeps a draft file's crashed frames on their one fix by themselves (FR-8 Simple). */
-export function useHostFrameFix(
-  frames: FramesStore,
-  runs: RunsStore,
-  fix: ((frameId: string) => void) | undefined,
-  draftFile: boolean,
-  canFix: boolean,
-): void {
+export function useHostFrameFix(frames: FramesStore, runs: RunsStore, fix: ((frameId: string) => void) | undefined, draftFile: boolean, canFix: boolean): void {
   // The latest of everything, read live, so the fixer (and its marks) outlives re-renders and command rebuilds.
   const now = useRef({ draftFile, canFix, fix });
   now.current = { draftFile, canFix, fix };
