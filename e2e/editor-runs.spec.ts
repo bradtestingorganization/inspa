@@ -1109,6 +1109,9 @@ test("RN-3: Edit changes a queued run's prompt before it starts; Follow up on a 
   await expect(follow).toHaveAttribute("placeholder", "tighter");
   await expect(followLine.getByRole("button", { name: "Send" })).toBeDisabled();
   await page.screenshot({ path: test.info().outputPath("run-card-follow-up.png") });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.screenshot({ path: test.info().outputPath("run-card-follow-up-dark.png") });
+  await page.emulateMedia({ colorScheme: "light" });
   hold!.hold();
   try {
     const asked = page.waitForRequest((r) => r.url().includes("/api/edit") && (r.postData() ?? "").includes("tighter"), { timeout: 10_000 });
