@@ -123,10 +123,18 @@ export function useHostStates(frames: FramesProp, api: InspaApi, doc: DocStore):
     };
     window.addEventListener("message", onMessage);
     sync();
-    const off = store.subscribe(sync);
+    repoint();
+    // The declaration can come before the layout feed has given the frame its saved state (or its `src`): point the
+    // frames again whenever either changes. `repoint` writes only when a `src` is wrong, so this settles.
+    const off = store.subscribe(() => {
+      sync();
+      repoint();
+    });
+    const offDoc = doc.subscribe(repoint);
     return () => {
       window.removeEventListener("message", onMessage);
       off();
+      offDoc();
     };
   }, [frames.store, doc]);
 
