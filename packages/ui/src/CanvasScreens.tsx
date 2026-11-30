@@ -54,6 +54,8 @@ export interface CanvasScreensProps {
   /** The focused screen (its frame is the editor's), and the page the editor has it on. */
   hostId: string | null;
   hosting?: { src?: string | null } | null | undefined;
+  /** Reload one screen's frame, and no other (E04 FR-11). */
+  reloadFrame: (id: string) => void;
   /** Shift+C: every connector at full strength (E05 FR-12). */
   showAllConnectors?: boolean;
   /** The screen the camera is flying into. */
@@ -110,7 +112,7 @@ export interface CanvasScreensProps {
 }
 
 export function CanvasScreens({
-  doc, drag, zoom, chrome, showAllConnectors = false, appUrl, mainUrl, mainNote, onNeedMain, hostId, hosting, focusing, lod, started, loadedFrames, settled,
+  doc, drag, zoom, chrome, showAllConnectors = false, reloadFrame, appUrl, mainUrl, mainNote, onNeedMain, hostId, hosting, focusing, lod, started, loadedFrames, settled,
   reloadKey, shotUrl, dataStates, appTheme, fullBox, sel, dimmed, working, renaming, linkFrom, settingsFor, screenChecks,
   changed, beforeShots, options, screenExtra, space, hostBody, frameRef, frameSrcFor, forgetFrameSrc, frameLoaded, markShot,
   finishLink, pickScreen, setSelected, onTitleDown, onOpen, onRename, setRenaming, setLinkFrom, setStates, onPinState, onCritDeck, toggleSettings,
@@ -354,6 +356,34 @@ export function CanvasScreens({
                   onClick={() => onCritDeck(s.id)}
                 >
                   Crit deck…
+                </button>
+              )}
+              {/* E04 FR-11: the frame menu's own items: Reload (⌘R) this frame only, and Copy URL. */}
+              {live && (
+                <button
+                  type="button"
+                  className="ip-link-btn"
+                  data-testid="canvas-reload-frame"
+                  aria-label={`Reload ${screenTitle(s)}`}
+                  title="Reload this frame only (⌘R)"
+                  data-menu-close=""
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={() => reloadFrame(s.id)}
+                >
+                  Reload
+                </button>
+              )}
+              {base && (
+                <button
+                  type="button"
+                  className="ip-link-btn"
+                  data-testid="canvas-copy-url"
+                  aria-label={`Copy the URL of ${screenTitle(s)}`}
+                  data-menu-close=""
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={() => void navigator.clipboard?.writeText(own)}
+                >
+                  Copy URL
                 </button>
               )}
               <button

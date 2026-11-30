@@ -1500,6 +1500,16 @@ export function Canvas({
     frameSrc.current.set(key, src);
     return src;
   };
+  /** Reload this screen's frame only (E04 FR-11, ⌘R on the selected screen). */
+  const reloadFrame = (id: string) => {
+    try {
+      frames.current.get(id)?.contentWindow?.location.reload();
+    } catch {
+      // A frame on another origin: reload by its address.
+      const f = frames.current.get(id);
+      if (f) f.setAttribute("src", f.getAttribute("src") ?? "");
+    }
+  };
   const frameRef = (id: string) => (el: HTMLIFrameElement | null) => {
     if (el) frames.current.set(id, el);
     else if (frames.current.get(id)?.isConnected === false) frames.current.delete(id);
@@ -2750,6 +2760,7 @@ export function Canvas({
                       focusing={focusing}
                       lod={lod}
                       showAllConnectors={showAllConnectors}
+                      reloadFrame={reloadFrame}
                       started={started}
                       loadedFrames={loadedFrames}
                       settled={settled}
