@@ -2,7 +2,7 @@
  * Guest runs on host files (#198, part 1): the host's guest settings and the admission decision.
  */
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,8 +10,22 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeAgent } from "./agent/fake.js";
 import { resolveInsideRoot } from "./context.js";
 import { CONTROLS_FILE, DEFAULT_CONTROLS, DEFAULT_GUEST_SETTINGS, readAgentControls, writeAgentControls, type AgentControls } from "./controls.js";
+import type { FileDiff } from "./edit/diff.js";
+import { editJsxStructure } from "./edit/duplicate.js";
+import { moveJsxElement } from "./edit/move.js";
 import { runEdit } from "./edit/run.js";
-import { admitGuestCommand, cleanGuestPerson, GUEST_DIRECT_EDITS, guestAuthor, guestCommandTargets, guestLocationKey, MAX_GUEST_PERSON, type GuestCommandEnvelope } from "./guests.js";
+import { touchedLocks } from "./guardrails/ask-first.js";
+import {
+  admitGuestCommand,
+  cleanGuestPerson,
+  GUEST_DIRECT_EDITS,
+  guestAuthor,
+  guestCommandTargets,
+  guestEditTouchedLock,
+  guestLocationKey,
+  MAX_GUEST_PERSON,
+  type GuestCommandEnvelope,
+} from "./guests.js";
 import { checkpoint, createSession, loadSession } from "./session/session.js";
 import { parseSourceLocation } from "./source.js";
 
@@ -32,7 +46,10 @@ const enqueue = (role: "editor" | "reviewer", src = "src/App.tsx:7:7", agent = "
   from: { person: "Maya Guest", role },
   command: { name: "runs.enqueue", agent, input: { prompt: "make it pop", selection: { src, component: "App" } } },
 });
-const env = (name: string, input: Record<string, unknown>, role: "editor" | "reviewer" = "editor"): GuestCommandEnvelope => ({ from: { person: "Maya Guest", role }, command: { name, input } });
+const env = (name: string, input: Record<string, unknown>, role: "editor" | "reviewer" = "editor"): GuestCommandEnvelope => ({
+  from: { person: "Maya Guest", role },
+  command: { name, input },
+});
 
 describe("guest settings in the controls (#198)", () => {
   it("default to runs allowed, each run approved by the host (Decisions › Guest agents)", () => {
@@ -62,11 +79,20 @@ describe("guest settings in the controls (#198)", () => {
 
 describe("admitGuestCommand (#198)", () => {
   it("admits an editor's run on an unlocked element, waiting for the host by default, credited to the guest", () => {
-    expect(admitGuestCommand(root, controls(), enqueue("editor"))).toEqual({ ok: true, author: { person: "Maya Guest", agent: "fake" }, sandbox: "guest", needsApproval: "host" });
+    expect(admitGuestCommand(root, controls(), enqueue("editor"))).toEqual({
+      ok: true,
+      author: { person: "Maya Guest", agent: "fake" },
+      sandbox: "guest",
+      needsApproval: "host",
+    });
   });
 
   it("lets the run start at once when the host turned approval per run off", () => {
-    expect(admitGuestCommand(root, controls({ guests: { allowRuns: true, approveEachRun: false } }), enqueue("editor"))).toEqual({ ok: true, author: { person: "Maya Guest", agent: "fake" }, sandbox: "guest" });
+    expect(admitGuestCommand(root, controls({ guests: { allowRuns: true, approveEachRun: false } }), enqueue("editor"))).toEqual({
+      ok: true,
+      author: { person: "Maya Guest", agent: "fake" },
+      sandbox: "guest",
+    });
   });
 
   it("refuses a run on a locked element and names the lock", () => {
@@ -75,13 +101,19 @@ describe("admitGuestCommand (#198)", () => {
     if (got.ok) return;
     expect(got.reason).toContain("src/App.tsx:7");
     // a lock on one of several selected elements counts too
-    const also: GuestCommandEnvelope = { ...enqueue("editor", "src/App.tsx:3:1"), command: { name: "runs.enqueue", input: { selection: { src: "src/App.tsx:3:1", also: [{ src: "src/App.tsx:7:7" }] } } } };
+    const also: GuestCommandEnvelope = {
+      ...enqueue("editor", "src/App.tsx:3:1"),
+      command: { name: "runs.enqueue", input: { selection: { src: "src/App.tsx:3:1", also: [{ src: "src/App.tsx:7:7" }] } } },
+    };
     expect(admitGuestCommand(root, controls({ locks: ["src/App.tsx:7"] }), also)).toMatchObject({ ok: false, code: "locked", lock: "src/App.tsx:7" });
   });
 
   it("refuses a reviewer's run, and every guest run when the host turned guest runs off", () => {
     expect(admitGuestCommand(root, controls(), enqueue("reviewer"))).toMatchObject({ ok: false, code: "reviewer" });
-    expect(admitGuestCommand(root, controls({ guests: { allowRuns: false, approveEachRun: true } }), enqueue("editor"))).toMatchObject({ ok: false, code: "runs-off" });
+    expect(admitGuestCommand(root, controls({ guests: { allowRuns: false, approveEachRun: true } }), enqueue("editor"))).toMatchObject({
+      ok: false,
+      code: "runs-off",
+    });
   });
 
   it("refuses runs.approve and runs.reject from any guest: approving is the host's", () => {
@@ -104,7 +136,21 @@ describe("admitGuestCommand (#198)", () => {
   });
 
   it("refuses any command not on the allow-list, from editors and reviewers alike", () => {
-    for (const name of ["session.undo", "session.revert", "runs.stop", "runs.cancel", "handoff.open", "edit.Undo", "edit.UNDO", "edit.revert", "edit.textedit", "runs.enqueue ", "", "__proto__", "constructor"]) {
+    for (const name of [
+      "session.undo",
+      "session.revert",
+      "runs.stop",
+      "runs.cancel",
+      "handoff.open",
+      "edit.Undo",
+      "edit.UNDO",
+      "edit.revert",
+      "edit.textedit",
+      "runs.enqueue ",
+      "",
+      "__proto__",
+      "constructor",
+    ]) {
       expect(admitGuestCommand(root, controls(), env(name, {})), name).toMatchObject({ ok: false, code: "unknown-command" });
       expect(admitGuestCommand(root, controls(), env(name, {}, "reviewer")), name).toMatchObject({ ok: false, code: "unknown-command" });
     }
@@ -112,10 +158,23 @@ describe("admitGuestCommand (#198)", () => {
 
   it("finds a locked location in any field: a move's from, edit.structure's srcs[], edit.wrap's items[].src, a run's marks", () => {
     const locked = controls({ locks: ["src/App.tsx:7"] });
-    expect(admitGuestCommand(root, locked, env("edit.move", { from: "src/App.tsx:7:3", to: "src/App.tsx:3:1" }))).toMatchObject({ ok: false, code: "locked", lock: "src/App.tsx:7" });
-    expect(admitGuestCommand(root, locked, env("edit.structure", { op: "delete", srcs: ["src/App.tsx:3:1", "src/App.tsx:7:7"] }))).toMatchObject({ ok: false, code: "locked" });
-    expect(admitGuestCommand(root, locked, env("edit.wrap", { items: [{ src: "src/App.tsx:3:1" }, { src: "src/App.tsx:7" }] }))).toMatchObject({ ok: false, code: "locked" });
-    expect(admitGuestCommand(root, locked, env("runs.enqueue", { prompt: "x", targets: [{ marks: [{ src: "src/App.tsx:7:1" }] }] }))).toMatchObject({ ok: false, code: "locked" });
+    expect(admitGuestCommand(root, locked, env("edit.move", { from: "src/App.tsx:7:3", to: "src/App.tsx:3:1" }))).toMatchObject({
+      ok: false,
+      code: "locked",
+      lock: "src/App.tsx:7",
+    });
+    expect(admitGuestCommand(root, locked, env("edit.structure", { op: "delete", srcs: ["src/App.tsx:3:1", "src/App.tsx:7:7"] }))).toMatchObject({
+      ok: false,
+      code: "locked",
+    });
+    expect(admitGuestCommand(root, locked, env("edit.wrap", { items: [{ src: "src/App.tsx:3:1" }, { src: "src/App.tsx:7" }] }))).toMatchObject({
+      ok: false,
+      code: "locked",
+    });
+    expect(admitGuestCommand(root, locked, env("runs.enqueue", { prompt: "x", targets: [{ marks: [{ src: "src/App.tsx:7:1" }] }] }))).toMatchObject({
+      ok: false,
+      code: "locked",
+    });
     expect(admitGuestCommand(root, locked, env("edit.move", { from: "src/App.tsx:3:1", to: "src/App.tsx:4:1" }))).toMatchObject({ ok: true });
   });
 
@@ -124,7 +183,10 @@ describe("admitGuestCommand (#198)", () => {
   });
 
   it("reads targets and keeps a guest's name to one bounded line", () => {
-    expect(guestCommandTargets(root, { input: { selection: { src: "a.tsx:1:4", also: [{ src: "b.tsx:2" }, {}, null] }, prompt: "make it pop" } })).toEqual({ targets: ["a.tsx:1", "b.tsx:2"], unresolved: [] });
+    expect(guestCommandTargets(root, { input: { selection: { src: "a.tsx:1:4", also: [{ src: "b.tsx:2" }, {}, null] }, prompt: "make it pop" } })).toEqual({
+      targets: ["a.tsx:1", "b.tsx:2"],
+      unresolved: [],
+    });
     expect(guestCommandTargets(root, { input: {} })).toEqual({ targets: [], unresolved: [] });
     let deep: Record<string, unknown> = { src: "a.tsx:1" };
     for (let i = 0; i < 20; i++) deep = { x: deep };
@@ -133,6 +195,148 @@ describe("admitGuestCommand (#198)", () => {
     expect(cleanGuestPerson("x".repeat(500))).toHaveLength(MAX_GUEST_PERSON);
     expect(cleanGuestPerson("   ")).toBeNull();
     expect(() => guestAuthor({ person: "\n" })).toThrow(/name the person/);
+  });
+});
+
+describe("a guest's direct edit can't change a locked element it doesn't name (#198, QA on PR #341)", () => {
+  // fixture basic: src/App.tsx:12 is <p>3 invoices due</p>, inside <section> (7-16), inside <main> (5-17).
+  const LOCK = "src/App.tsx:12";
+  const locked = () => controls({ locks: [LOCK] });
+  const before = () => readFileSync(join(root, "src/App.tsx"), "utf8");
+  beforeEach(() => {
+    cpSync(FIXTURE, root, { recursive: true });
+  });
+
+  it("refuses deleting or duplicating the locked element's parent, naming the lock, and writes nothing", () => {
+    const text = before();
+    for (const op of ["delete", "duplicate"]) {
+      const got = admitGuestCommand(root, locked(), env("edit.structure", { op, srcs: ["src/App.tsx:7:7"] }));
+      expect(got, op).toMatchObject({ ok: false, code: "locked", lock: LOCK });
+      if (!got.ok) expect(got.reason).toContain(LOCK);
+    }
+    expect(before()).toBe(text);
+  });
+
+  it("refuses moving the locked element's parent (QA's src / target repro)", () => {
+    expect(admitGuestCommand(root, locked(), env("edit.move", { src: "src/App.tsx:7:7", target: "src/App.tsx:6:7", where: "before" }))).toMatchObject({
+      ok: false,
+      code: "locked",
+      lock: LOCK,
+    });
+  });
+
+  it("refuses wrapping or unwrapping a parent, inserting into the locked element, and editing inside it", () => {
+    expect(admitGuestCommand(root, locked(), env("edit.wrap", { items: [{ src: "src/App.tsx:6:7" }, { src: "src/App.tsx:7:7" }] }))).toMatchObject({
+      ok: false,
+      code: "locked",
+      lock: LOCK,
+    });
+    expect(admitGuestCommand(root, locked(), env("edit.unwrap", { src: "src/App.tsx:5:5" }))).toMatchObject({ ok: false, code: "locked", lock: LOCK });
+    // a lock on the section: an edit of its child changes it
+    const section = controls({ locks: ["src/App.tsx:7"] });
+    expect(admitGuestCommand(root, section, env("edit.textEdit", { src: "src/App.tsx:12:9", text: "Hi" }))).toMatchObject({
+      ok: false,
+      code: "locked",
+      lock: "src/App.tsx:7",
+    });
+    expect(
+      admitGuestCommand(
+        root,
+        section,
+        env("edit.insert", { target: "src/App.tsx:13:9", where: "inside", component: { name: "Button", file: "src/Button.tsx" } }),
+      ),
+    ).toMatchObject({
+      ok: false,
+      code: "locked",
+      lock: "src/App.tsx:7",
+    });
+  });
+
+  it("still admits an edit beside the locked element, and one in another file", () => {
+    expect(admitGuestCommand(root, locked(), env("edit.textEdit", { src: "src/App.tsx:6:7", text: "Bills" }))).toEqual({
+      ok: true,
+      author: { person: "Maya Guest" },
+    });
+    expect(admitGuestCommand(root, locked(), env("edit.structure", { op: "delete", srcs: ["src/App.tsx:13:9"] }))).toMatchObject({ ok: true });
+    expect(admitGuestCommand(root, locked(), env("edit.link", { src: "src/App.tsx:6:7", href: "/bills" }))).toMatchObject({ ok: true });
+    expect(guestEditTouchedLock(root, [LOCK], { input: { src: "src/Button.tsx:3:10" } })).toBeNull();
+  });
+
+  it("meets the lock however the parent's file is spelled", () => {
+    for (const src of ["./src/App.tsx:7:7", "src/x/../App.tsx:7:7", join(root, "src/App.tsx:7:7")]) {
+      expect(admitGuestCommand(root, locked(), env("edit.structure", { op: "delete", srcs: [src] })), src).toMatchObject({
+        ok: false,
+        code: "locked",
+        lock: LOCK,
+      });
+    }
+  });
+
+  it("matches the real edits: what it admits leaves the lock untouched, QA's repro does touch it", async () => {
+    const touched = (r: { diffs: FileDiff[] }, text: string) => touchedLocks([LOCK], new Map(r.diffs.map((d) => [d.file, { before: text, hunks: d.diff }])));
+    const fresh = () => {
+      rmSync(root, { recursive: true, force: true });
+      cpSync(FIXTURE, root, { recursive: true });
+      return before();
+    };
+    const deletes = ["src/App.tsx:5:5", "src/App.tsx:6:7", "src/App.tsx:7:7", "src/App.tsx:12:9", "src/App.tsx:13:9"];
+    for (const src of deletes) {
+      const text = fresh();
+      const admitted = admitGuestCommand(root, locked(), env("edit.structure", { op: "delete", srcs: [src] })).ok;
+      const r = await editJsxStructure(root, { op: "delete", srcs: [src] }).catch(() => null);
+      if (admitted) expect(r && touched(r, text), src).toEqual([]);
+    }
+    {
+      const text = fresh();
+      const r = await editJsxStructure(root, { op: "delete", srcs: ["src/App.tsx:7:7"] });
+      expect(touched(r, text)).toEqual([LOCK]);
+    }
+    const moves = [
+      { src: "src/App.tsx:6:7", target: "src/App.tsx:7:7", where: "after" as const },
+      { src: "src/App.tsx:7:7", target: "src/App.tsx:6:7", where: "before" as const },
+      { src: "src/App.tsx:13:9", target: "src/App.tsx:12:9", where: "before" as const },
+    ];
+    for (const m of moves) {
+      const text = fresh();
+      const admitted = admitGuestCommand(root, locked(), env("edit.move", m)).ok;
+      const r = await moveJsxElement(root, m).catch(() => null);
+      if (admitted) expect(r && touched({ diffs: [r.diff] }, text), m.src).toEqual([]);
+      // QA's move of the parent is refused (above) although git's diff of it may show the sibling moving instead:
+      // the locked lines still shift, which is what refusing on the span catches.
+    }
+  });
+
+  it("reads every element starting on the named line, not just the first: a column picks the second", async () => {
+    mkdirSync(join(root, "src"), { recursive: true });
+    const lines = [
+      "export function Col() {",
+      "  return (",
+      "    <main>",
+      "      <span /><div>",
+      "        <p>locked</p>",
+      "      </div>",
+      "    </main>",
+      "  );",
+      "}",
+      "",
+    ];
+    const file = lines.join("\n");
+    writeFileSync(join(root, "src/Col.tsx"), file);
+    const div = `src/Col.tsx:4:${lines[3]!.indexOf("<div>") + 1}`;
+    const lock = controls({ locks: ["src/Col.tsx:5"] });
+    expect(admitGuestCommand(root, lock, env("edit.structure", { op: "delete", srcs: [div] }))).toMatchObject({
+      ok: false,
+      code: "locked",
+      lock: "src/Col.tsx:5",
+    });
+    // the real edit at that column does delete the locked <p>
+    const r = await editJsxStructure(root, { op: "delete", srcs: [div] });
+    expect(readFileSync(join(root, "src/Col.tsx"), "utf8")).not.toContain("locked");
+    expect(touchedLocks(["src/Col.tsx:5"], new Map(r.diffs.map((d) => [d.file, { before: file, hunks: d.diff }])))).toEqual(["src/Col.tsx:5"]);
+  });
+
+  it("a guest run on the parent is not refused here: Ask first holds a run's step that touches a lock", () => {
+    expect(admitGuestCommand(root, locked(), enqueue("editor", "src/App.tsx:7:7"))).toMatchObject({ ok: true });
   });
 });
 
@@ -188,7 +392,10 @@ describe("a lock can't be stepped around by spelling the file another way (#198,
         const got = admitGuestCommand(root, controls(), textEdit(s));
         expect(got, JSON.stringify(s)).toMatchObject({ ok: false, code: "bad-location", location: s });
         // also when it hides in a field admission does not know, or next to an unlocked target
-        expect(admitGuestCommand(root, controls(), env("edit.wrap", { items: [{ src: "src/App.tsx:7:7" }], extra: { deep: [s] } })), JSON.stringify(s)).toMatchObject({ ok: false, code: "bad-location" });
+        expect(
+          admitGuestCommand(root, controls(), env("edit.wrap", { items: [{ src: "src/App.tsx:7:7" }], extra: { deep: [s] } })),
+          JSON.stringify(s),
+        ).toMatchObject({ ok: false, code: "bad-location" });
       }
     } finally {
       rmSync(outside, { recursive: true, force: true });
@@ -199,7 +406,12 @@ describe("a lock can't be stepped around by spelling the file another way (#198,
     for (const s of ["src/App.tsx:7:7", "./src/Button.tsx:6", "src/Missing.tsx:6"]) {
       expect(admitGuestCommand(root, locked(), textEdit(s)), s).toMatchObject({ ok: true });
     }
-    expect(admitGuestCommand(root, locked(), { ...enqueue("editor", "src/App.tsx:7:7"), command: { name: "runs.enqueue", input: { prompt: "make it pop at 12:30", selection: { src: "src/App.tsx:7:7" } } } })).toMatchObject({ ok: true });
+    expect(
+      admitGuestCommand(root, locked(), {
+        ...enqueue("editor", "src/App.tsx:7:7"),
+        command: { name: "runs.enqueue", input: { prompt: "make it pop at 12:30", selection: { src: "src/App.tsx:7:7" } } },
+      }),
+    ).toMatchObject({ ok: true });
   });
 });
 

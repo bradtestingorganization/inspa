@@ -33,9 +33,11 @@ function base(f: string): string {
  * Where the session is after the failure. Nothing changed: still on the last good step. Files the agent changed
  * before it stopped are named, so the designer knows the session is not back yet (Undo the step puts them back).
  */
-export function failureWhere(r: Pick<Run, "left">): string {
+export function failureWhere(r: Pick<Run, "left">, simple = false): string {
   const left = r.left ?? [];
   if (!left.length) return "Nothing changed. You're still on the last good step.";
+  // A draft file's cards name no file (SY-3).
+  if (simple) return "It changed part of the page before it stopped.";
   const names = left.slice(0, 2).map(base).join(", ");
   const more = left.length > 2 ? ` and ${left.length - 2} more` : "";
   return `It changed ${names}${more} before it stopped.`;

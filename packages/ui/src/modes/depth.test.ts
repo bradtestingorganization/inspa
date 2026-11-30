@@ -12,9 +12,9 @@ function memory(init: Record<string, string> = {}) {
 }
 
 describe("depthFlags", () => {
-  it("Simple hides layers, terminal, diff, file paths and token names, asks for one result (P1-9), and leaves by Make it real", () => {
+  it("Simple shows layers (every file, 29 Nov), hides terminal, diff, file paths and token names, asks for one result (P1-9), and leaves by Make it real", () => {
     expect(depthFlags("simple")).toEqual({
-      layers: false,
+      layers: true,
       terminal: false,
       diff: false,
       filePaths: false,

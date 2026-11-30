@@ -59,5 +59,9 @@ describe("chipText and announceText", () => {
   it("announces the selection", () => {
     expect(announceText([el("s2")], "Invoices")).toBe("StatusPill, component, on Invoices");
     expect(announceText([], "Invoices")).toBe("Selection cleared");
+    // SY-2: "3 like this", said only when there are others written at the same place.
+    expect(announceText([el("s2")], "Invoices", 3)).toBe("StatusPill, component, on Invoices. 3 like this.");
+    expect(announceText([el("s2")], "Invoices", 1)).toBe("StatusPill, component, on Invoices");
+    expect(announceText([el("s2"), el("s2", 1)], "Invoices", 3)).toBe("2 selected: StatusPill, component, on Invoices. 3 like this.");
   });
 });

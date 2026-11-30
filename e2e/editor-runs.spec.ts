@@ -476,3 +476,39 @@ test("RN-5: a behaviour change waits on the approval card; Skip drops it, Allow 
   await expect(landed).toHaveAttribute("data-state", "landed");
   expect(await tray.innerText()).not.toMatch(GIT_WORDS);
 });
+
+// SY-3 (E11's Simple column): a draft file's runs. The pill says "Working…" and "Needs you"; the tray is one list,
+// newest first, with no queue controls; cards name no file, step or cost. Simple is how the editor marks a draft today.
+test("SY-3: a draft file's pill says Working…, its tray is one list newest first with no queue controls", async ({ page }) => {
+  test.setTimeout(150_000);
+  hold!.hold();
+  await open(page);
+  await page.getByTestId("editor-depth-simple").click();
+  const pill = page.getByTestId("runs-pill");
+  await send(page, "Calmer stat cards");
+  await expect(pill).toHaveText("Working…", { timeout: 1000 });
+  await send(page, "Softer table header");
+  await expect(pill).toHaveText("Working…");
+  await page.keyboard.press("ControlOrMeta+j");
+  const tray = page.getByTestId("runs-tray");
+  await expect(tray).toBeVisible();
+  await expect(page.getByTestId("runs-pause")).toHaveCount(0);
+  for (const g of ["needs", "running", "queued", "ended"]) await expect(page.getByTestId(`runs-group-${g}`)).toHaveCount(0);
+  const cards = page.getByTestId("runs-list").getByTestId("run-card");
+  await expect(cards).toHaveText([/Softer table header/, /Calmer stat cards/]);
+  await expect(cards.nth(0)).not.toContainText("#1");
+  expect(await cards.nth(0).getAttribute("draggable")).not.toBe("true");
+  expect(await tray.innerText()).not.toMatch(GIT_WORDS);
+  expect(await tray.innerText()).not.toMatch(/\.tsx|\$\d|step \d/);
+  if (process.env.INSPA_SHOTS) {
+    await page.screenshot({ path: `${process.env.INSPA_SHOTS}/sy3-tray-light.png` });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.screenshot({ path: `${process.env.INSPA_SHOTS}/sy3-tray-dark.png` });
+    await page.emulateMedia({ colorScheme: "light" });
+  }
+  await tray.press("Escape");
+  hold!.release();
+  await expect(pill).toHaveText("✓ Landed", { timeout: 90_000 });
+  await page.getByTestId("editor-depth-pro").click();
+  await expect(pill).toHaveText("✓ 2 landed");
+});

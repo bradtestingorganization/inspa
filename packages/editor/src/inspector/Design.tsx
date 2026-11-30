@@ -5,7 +5,7 @@
  * write that fails springs the field back. Several things selected (IN-15): a value they share, "Mixed" for the rest,
  * and an edit writes to every one. Part 2 adds IN-8 Type, IN-10 Border, radius and effects (folded until used), and
  * IN-14 the token picker (./TokenPicker.tsx) on every field that has tokens: ⌥-click the field, or double-click its
- * token. There is no Simple depth here (Decisions 29 Nov, Files, not modes): every section shows in full.
+ * token. An off-token value names its nearest token under the field, and Match writes it (IN-9). There is no Simple depth here (Decisions 29 Nov, Files, not modes): every section shows in full.
  *
  * IN-4 Applies to sits above these sections, in Inspector.tsx. Writes go to the scope chip's size and theme
  * (./writeScope.ts): in a Tailwind project the class gets `md:` / `md:max-lg:` / `dark:`. Still to come (#547): IN-5
@@ -182,6 +182,7 @@ export function DesignSections({ frame, els }: { frame: Frame | null; els: reado
           onRevert={() => target.preview([])}
           onCommit={commands.writeStyle ? (v) => write(spec, v) : () => false}
           {...(pickable ? { onPick: () => setPicking(spec.id) } : {})}
+          {...(list.length ? { onMatch: (t: Token) => picked(spec, { token: t }) } : {})}
         />
         {notes[spec.id] && (
           <p className="ed-f-note" role="status" data-testid={`editor-field-${spec.id}-note`}>

@@ -21,6 +21,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { InspaApi } from "../api.js";
 import type { Screen, WorkspaceDoc } from "../canvasModel.js";
 import { SCREEN_VIEWPORTS } from "../canvasModel.js";
+import { notesFollow } from "./hostNotes.js";
 
 /** The frames' facts as the layout says them: a route frame per screen, a draft per scratch draft. */
 export function factsOf(ws: WorkspaceDoc): Record<string, FrameFacts> {
@@ -52,12 +53,13 @@ export function withFrame(ws: WorkspaceDoc, id: string, c: Change): WorkspaceDoc
     const { name, ...box } = c;
     const next: Screen = { ...s, ...box, ...(name !== undefined ? { label: name } : {}) };
     if (c.w !== undefined || c.h !== undefined) next.viewport = viewportFor(next.w, next.h);
-    return { ...ws, screens: ws.screens.map((x, j) => (j === i ? next : x)) };
+    // A frame's canvas notes (FR-16) move with it, in the same save.
+    return notesFollow(ws, { ...ws, screens: ws.screens.map((x, j) => (j === i ? next : x)) }, id);
   }
   const scratch = ws.scratch ?? [];
   const j = scratch.findIndex((d) => d.id === id && d.kind === "draft");
   if (j < 0) return null;
-  return { ...ws, scratch: scratch.map((d, k) => (k === j ? { ...d, ...c } : d)) };
+  return notesFollow(ws, { ...ws, scratch: scratch.map((d, k) => (k === j ? { ...d, ...c } : d)) }, id);
 }
 
 /** The doc store's frames with one frame changed, as the editor draws it at once (before the save answers). */

@@ -20,8 +20,9 @@
  *  - {@link GuestHost.approve} admits the held command again first: a lock the host set while it waited still wins.
  *
  * Not here yet (the rest of #198): the daemon route Cloud's relay calls, wiring `work` to the daemon's edit path, and
- * guest direct edits. A direct edit is refused (`unknown-command`) until the daemon checks the locks the edit's own
- * diff touches: admission alone can't see a parent delete that removes a locked child.
+ * guest direct edits. A direct edit is refused (`unknown-command`) until the daemon hands it to its edit route with
+ * the guest's credit; admission already refuses one that would change a locked element it doesn't name
+ * (guests.ts `guestEditTouchedLock`).
  */
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";

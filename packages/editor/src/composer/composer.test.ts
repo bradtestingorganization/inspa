@@ -8,6 +8,8 @@ import { activeIndex, GIT_WORDS, MAX_ROWS, suggestions } from "./suggest.js";
 import { inputKey } from "./useComposerKeys.js";
 import { AGENTS, agentName, dropQuery, MAX_MENTIONS, mentionables, mentionQuery, mentionRows } from "./mentions.js";
 import { composerRect, setComposerRect } from "./anchor.js";
+import { chipLabel, placeholderFor, targetsFor } from "./Composer.js";
+import type { ElementRef } from "../overlay/selection.js";
 
 const frame = (id: string, name: string, route = `/${id}`): Frame => ({ id, name, route, x: 0, y: 0, w: 100, h: 100, src: null });
 const FRAMES = [frame("inv", "Invoices"), frame("ovd", "Invoices · Overdue"), frame("set", "Settings")];
@@ -201,5 +203,41 @@ describe("the composer anchor (CM-1, for RN-1)", () => {
     expect(composerRect()).toEqual({ left: 10, top: 20, width: 440, height: 48 });
     setComposerRect(null);
     expect(composerRect()).toBeNull();
+  });
+});
+
+describe("the target chip (CM-4)", () => {
+  const el = (frameId: string, name: string, src: string, usage?: string): ElementRef => ({
+    frameId,
+    src,
+    nth: 0,
+    box: { x: 1, y: 2, width: 30, height: 10 },
+    name,
+    isComponent: /^[A-Z]/.test(name),
+    ...(usage ? { usage } : {}),
+  });
+
+  it("a selected element replaces its frame and reads its name", () => {
+    const t = targetsFor(["inv"], FRAMES, [el("inv", "StatusPill", "src/StatusPill.tsx:4:3", "src/App.tsx:20:9")]);
+    expect(t).toHaveLength(1);
+    expect(t[0]).toMatchObject({ frameId: "inv", name: "StatusPill", element: { src: "src/StatusPill.tsx:4:3", usage: "src/App.tsx:20:9" } });
+    expect(chipLabel(t)).toBe("StatusPill");
+    expect(placeholderFor(t, true)).toBe("Describe a change to StatusPill");
+  });
+
+  it("several elements read the count, one target each; several frames read screens", () => {
+    const t = targetsFor(["inv"], FRAMES, [el("inv", "StatusPill", "a.tsx:1:1"), el("inv", "td", "a.tsx:2:1"), el("inv", "td", "a.tsx:3:1")]);
+    expect(t).toHaveLength(3);
+    expect(chipLabel(t)).toBe("3 elements");
+    expect(chipLabel(targetsFor(["inv", "set"], FRAMES))).toBe("2 screens");
+  });
+
+  it("with the element chip taken off, the prompt goes to the element's screen", () => {
+    const t = targetsFor(["inv"], FRAMES, [el("inv", "StatusPill", "a.tsx:1:1"), el("inv", "td", "a.tsx:2:1")], true);
+    expect(t).toEqual([{ frameId: "inv", name: "Invoices" }]);
+  });
+
+  it("an element on a frame that is gone is not a target", () => {
+    expect(targetsFor([], FRAMES, [el("gone", "td", "a.tsx:1:1")])).toEqual([]);
   });
 });

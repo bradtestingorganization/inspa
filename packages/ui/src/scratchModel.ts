@@ -132,7 +132,10 @@ export function pruneProposals(items: readonly ScratchItem[], names: ReadonlySet
   return items.filter((i) => i.kind !== "proposal" || names.has(i.name ?? ""));
 }
 
-/** "Not included: 1 proposal and 2 notes in Scratch", for the handoff; null when Scratch holds neither. */
+/**
+ * "Not included: 1 proposal and 2 notes from your drafts", for Send to dev; null when the drafts hold neither. Says
+ * "drafts", not "Scratch" (master doc › Terms retires Scratch for Draft).
+ */
 export function scratchLeftOut(items: readonly Pick<ScratchItem, "kind">[]): string | null {
   const proposals = items.filter((i) => i.kind === "proposal").length;
   const notes = items.filter((i) => i.kind === "note").length;
@@ -140,7 +143,7 @@ export function scratchLeftOut(items: readonly Pick<ScratchItem, "kind">[]): str
     proposals ? `${proposals} ${proposals === 1 ? "proposal" : "proposals"}` : "",
     notes ? `${notes} ${notes === 1 ? "note" : "notes"}` : "",
   ].filter(Boolean);
-  return parts.length ? `Not included: ${parts.join(" and ")} in Scratch` : null;
+  return parts.length ? `Not included: ${parts.join(" and ")} from your drafts` : null;
 }
 
 export function addNote(items: readonly ScratchItem[], at: { x: number; y: number }): { items: ScratchItem[]; id: string } {

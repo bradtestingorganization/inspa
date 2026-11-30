@@ -11,7 +11,7 @@
  *   it, MODE-Drafts). ↑ ↓ move through the enabled rows; ↵ applies the highlighted one.
  */
 import { normColour } from "./designModel.js";
-import { isMixed, nearestToken, parseLength, pxOf, scaleOf, type FieldValue, type Token } from "./fieldModel.js";
+import { isMixed, isOffToken, nearestToken, parseLength, pxOf, scaleOf, type FieldValue, type Token } from "./fieldModel.js";
 
 export interface PickerGroup {
   name: string;
@@ -69,8 +69,8 @@ export function searchTokens(tokens: readonly Token[], query: string): Token[] {
 
 /** The nearest token to a raw value: by size for lengths, by colour for colours. */
 export function suggestFor(v: FieldValue, tokens: readonly Token[]): Token | null {
-  if (isMixed(v) || !("raw" in v) || !tokens.length) return null;
-  if (tokens.some((t) => t.value === v.raw)) return null;
+  // Only an off-token value gets one (zero, transparent and keywords don't: the field doesn't warn on them either).
+  if (isMixed(v) || !("raw" in v) || !isOffToken(v, tokens)) return null;
   const px = pxOf(v);
   if (px !== null) {
     const n = nearestToken(px, scaleOf(tokens));

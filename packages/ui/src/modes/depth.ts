@@ -9,7 +9,11 @@ export const DEPTHS: readonly Depth[] = ["simple", "pro"];
 
 /** What each depth shows. `true` = shown. */
 export interface DepthFlags {
-  /** The layers tree. */
+  /**
+   * The layers tree: shown at both depths (#722; master doc › MODE-Drafts, "What each depth shows": Layers "Shown:
+   * designers expect layers in every file", 29 Nov; Decisions › "Files, not modes": a draft shows frames, layers and
+   * the Library). Kept as a flag so a panel still asks, as the new shell's `shellDepth().layers` does.
+   */
   layers: boolean;
   /** The agent's terminal (the activity pane and its button). */
   terminal: boolean;
@@ -29,7 +33,7 @@ export interface DepthFlags {
 }
 
 const FLAGS: Readonly<Record<Depth, Readonly<DepthFlags>>> = {
-  simple: { layers: false, terminal: false, diff: false, filePaths: false, tokenNames: false, defaultOptions: 1, leaving: "make-it-real" },
+  simple: { layers: true, terminal: false, diff: false, filePaths: false, tokenNames: false, defaultOptions: 1, leaving: "make-it-real" },
   pro: { layers: true, terminal: true, diff: true, filePaths: true, tokenNames: true, defaultOptions: 1, leaving: "hand-off" },
 };
 
