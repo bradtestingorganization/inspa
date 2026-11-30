@@ -141,6 +141,20 @@ describe("the Decisions panel (PN-10)", () => {
     expect(open).toHaveBeenLastCalledWith({ kind: "step", step: 3, session: "s1" }, PICK);
   });
 
+  it("names the row's controls as its menu names their items (E12 SF-3)", async () => {
+    const panel = await mount({ loadDecisions: fakeLoad([PICK]), openDecision: vi.fn() });
+    const row = (await within(panel).findAllByTestId("decision-row"))[0]!;
+    const names = [
+      within(row).getByTestId("decision-open-draft").getAttribute("aria-label"),
+      within(row).getByTestId("decision-open-step").getAttribute("aria-label"),
+      ...within(row)
+        .getAllByTestId("decision-loser")
+        .map((b) => b.getAttribute("data-tip")),
+    ];
+    expect(names).toEqual(["Open the draft", "Open step 3", "Open option B", "Open option C"]);
+    expect(within(row).getByTestId("decision-open-draft").getAttribute("data-tip")).toBe("Open the draft");
+  });
+
   it("shows the empty state, and the route's refusal with Try again", async () => {
     let fail = true;
     const load = vi.fn(async () => {
