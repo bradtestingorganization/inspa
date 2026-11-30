@@ -30,6 +30,8 @@
 /* The menu holds focus for its keys; blue means selected only, so the menu itself never shows a ring (its rows do). */
 .ed-ctx:is(:focus, :focus-visible) { outline: none; box-shadow: var(--sh-3); }
 .ed-ctx-q { font-family: var(--mono); }
+/* A row with no key keeps its name on the left (an editor button rule centres flex buttons). */
+.ed-ctx .v-li { justify-content: flex-start; }
 
 @media (prefers-reduced-motion: no-preference) {
   .ed-toast { animation: ed-toast-in var(--dur-3) var(--ease-out); }
