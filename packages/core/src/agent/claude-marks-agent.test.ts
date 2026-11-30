@@ -1,74 +1,19 @@
 /**
- * The marks of a Claude run's start (#1701), with no real AI: `StartMarks` on its own, and through
- * `ClaudeAgent` on the cold path (an injected `query`) and the warm path (an injected `startup`).
+ * The marks of a Claude run's start (#1701) through `ClaudeAgent`, with no real AI: the cold path (an injected
+ * `query`) and the warm path (an injected `startup`). `StartMarks` on its own is tested in @inspa/agents
+ * (src/claude-marks.test.ts); these stay in core with ClaudeAgent until the adapters move (#200, part 2).
  */
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ClaudeAgent, type QueryFn, type SdkMessage } from "./claude.js";
-import { contextOf, shortSession, StartMarks } from "./claude-marks.js";
 import { WarmPool, type StartupFn } from "./claude-warm.js";
 import type { AgentMark, EditTask } from "./types.js";
 
 const init = (session: string): SdkMessage => ({ type: "system", subtype: "init", session_id: session });
 const said = (usage?: unknown): SdkMessage => ({ type: "assistant", message: { content: [{ type: "text", text: "Looking." }], ...(usage ? { usage } : {}) } });
 const done = (extra: Record<string, unknown> = {}): SdkMessage => ({ type: "result", subtype: "success", result: "Headline: Done\nDone.", ...extra });
-
-describe("StartMarks (#1701)", () => {
-  it("turns init, the first assistant message and the result into ready, first-output and report, once each", () => {
-    const marks: AgentMark[] = [];
-    const m = new StartMarks({ onMark: (x) => marks.push(x), turn: 3, warm: true });
-    m.prompt(1200, 1, undefined);
-    m.see(init("0f3a9c2e-first-session"));
-    m.see(init("ffffffff-second-session")); // a second init of the same run changes nothing
-    m.see(said({ input_tokens: 12, cache_creation_input_tokens: 300, cache_read_input_tokens: 18_000, output_tokens: 40 }));
-    m.see(said({ input_tokens: 99_999 }));
-    m.see(done({ time_to_request_ms: 410, ttft_ms: 2300, duration_api_ms: 5100, num_turns: 3 }));
-    m.see(done({ ttft_ms: 1 }));
-    expect(marks).toEqual([
-      { type: "prompt", chars: 1200, files: 1 },
-      { type: "ready", session: "0f3a9c2e", turn: 3, warm: true },
-      { type: "first-output", contextTokens: 18_312, cacheReadTokens: 18_000 },
-      { type: "report", requestMs: 410, ttftMs: 2300, apiMs: 5100, turns: 3 },
-    ]);
-  });
-
-  it("passes on only what was reported: no session, no usage and no timings give marks without numbers, never zeros", () => {
-    const marks: AgentMark[] = [];
-    const m = new StartMarks({ onMark: (x) => marks.push(x), turn: 1, warm: false });
-    m.see({ type: "system", subtype: "init" });
-    m.see(said());
-    m.see(done({ ttft_ms: "soon", time_to_request_ms: -4, duration_api_ms: Number.NaN }));
-    expect(marks).toEqual([{ type: "ready", turn: 1 }, { type: "first-output" }]);
-  });
-
-  it("does nothing without a listener, and a listener that throws never fails the run", () => {
-    expect(() => new StartMarks({ onMark: undefined, turn: 1, warm: false }).see(init("abc"))).not.toThrow();
-    const m = new StartMarks({
-      onMark: () => {
-        throw new Error("listener broke");
-      },
-      turn: 1,
-      warm: false,
-    });
-    expect(() => {
-      m.prompt(10, undefined, undefined);
-      m.see(init("abc"));
-      m.see(said());
-      m.see(done({ ttft_ms: 5 }));
-    }).not.toThrow();
-  });
-
-  it("shortSession keeps 8 letters or digits; contextOf sums what the call was sent", () => {
-    expect(shortSession("0f3a9c2e-first")).toBe("0f3a9c2e");
-    expect(shortSession("--")).toBeUndefined();
-    expect(shortSession(42)).toBeUndefined();
-    expect(contextOf({ input_tokens: 5, cache_read_input_tokens: 0 })).toEqual({ contextTokens: 5, cacheReadTokens: 0 });
-    expect(contextOf({ output_tokens: 9 })).toEqual({});
-    expect(contextOf(undefined)).toEqual({});
-  });
-});
 
 describe("ClaudeAgent sends the marks of an edit's start (#1701)", () => {
   let dir: string;
@@ -80,7 +25,10 @@ describe("ClaudeAgent sends the marks of an edit's start (#1701)", () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  const task = (): EditTask => ({ prompt: "slightly larger", context: { target: { file: "App.tsx", line: 1, column: 26, component: "App" }, surroundingSource: "<h1>Hello</h1>", surroundingStartLine: 1 } });
+  const task = (): EditTask => ({
+    prompt: "slightly larger",
+    context: { target: { file: "App.tsx", line: 1, column: 26, component: "App" }, surroundingSource: "<h1>Hello</h1>", surroundingStartLine: 1 },
+  });
   const edit = (n: number) => writeFile(join(dir, "App.tsx"), `export const App = () => <h1 data-n="${n}">Hello</h1>;\n`);
 
   it("cold: every edit is a new session at turn 1, and is never marked warm", async () => {

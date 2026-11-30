@@ -14,6 +14,11 @@ import { isInside, resolveInside } from "@inspa/agents";
 import { buildEditPrompt, type EditPromptOptions } from "./prompt.js";
 import type { AgentEvent, EditTask, WriteExpectation } from "./types.js";
 import { expectedWrite } from "@inspa/agents";
+import type { ClaudeContentBlock, SdkMessage, SdkUserMessage } from "@inspa/agents";
+
+// moved to @inspa/agents (#200, part 2): the SDK message shapes (src/claude-sdk.ts). claude.ts, claude-warm.ts and
+// the tests keep importing them from here; part 3 drops this re-export once they import @inspa/agents themselves.
+export type { ClaudeContentBlock, QueryFn, SdkMessage, SdkUserMessage } from "@inspa/agents";
 
 /** File tools the agent may use, all confined to `cwd`. */
 export const ALLOWED_TOOLS = ["Read", "Edit", "MultiEdit", "Write", "Glob", "Grep", "LS"] as const;
@@ -237,15 +242,6 @@ export function preToolUseHooks(decide: (toolName: string, input: Record<string,
   return { PreToolUse: [{ hooks: [hook] }] };
 }
 
-/** One user message for the SDK's streaming input (an Anthropic Messages API user message). */
-export interface SdkUserMessage {
-  type: "user";
-  message: { role: "user"; content: ClaudeContentBlock[] };
-  parent_tool_use_id: null;
-}
-
-export type ClaudeContentBlock = { type: "text"; text: string } | { type: "image"; source: { type: "base64"; media_type: string; data: string } };
-
 /**
  * Reference images (#269): the content blocks Claude receives, the images first (as image
  * content blocks) and then the text prompt. Pure, so it is unit-tested without the SDK.
@@ -262,33 +258,6 @@ export function buildClaudeContent(task: EditTask, prompt: EditPromptOptions = {
 export function claudeUserMessage(task: EditTask, prompt: EditPromptOptions = {}): SdkUserMessage {
   return { type: "user", message: { role: "user", content: buildClaudeContent(task, prompt) }, parent_tool_use_id: null };
 }
-
-/** The subset of SDK messages ClaudeAgent reads. */
-export interface SdkMessage {
-  type: string;
-  subtype?: string;
-  result?: string;
-  errors?: string[];
-  /** On `result` (#995): token usage, cost and per-model usage. */
-  usage?: unknown;
-  total_cost_usd?: unknown;
-  modelUsage?: unknown;
-  /** The Claude Code session the message belongs to (#1701): one per process, kept by a warm session. */
-  session_id?: unknown;
-  /** On `result` (#1701): what Claude Code measured of the turn itself. Read by claude-marks.ts. */
-  ttft_ms?: unknown;
-  time_to_request_ms?: unknown;
-  duration_api_ms?: unknown;
-  num_turns?: unknown;
-  /** On `assistant`, `usage` is what that model call was sent and returned (#1701). */
-  message?: {
-    content?: Array<{ type: string; text?: string; name?: string; input?: Record<string, unknown>; id?: string; tool_use_id?: string }>;
-    usage?: unknown;
-  };
-}
-
-/** The subset of the SDK's `query()` that ClaudeAgent uses. */
-export type QueryFn = (params: { prompt: string | AsyncIterable<SdkUserMessage>; options: Record<string, unknown> }) => AsyncIterable<SdkMessage>;
 
 /** `Read src/App.tsx` for a progress line. */
 export function describeTool(name: string, input: Record<string, unknown> | undefined, cwd: string): string {
