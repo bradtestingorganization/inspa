@@ -32,6 +32,7 @@ describe("@inspa/protocol/overlay/constants", () => {
       "ARIA_STATES",
       "AUDIT_PROPERTIES",
       "FORCED_STATES",
+      "FRAME_STATE_PARAM",
       "HOT_UPDATE_MESSAGE",
       "INSPECTED_PROPERTIES",
       "INTERACTION_STATES",
