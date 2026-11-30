@@ -7,7 +7,7 @@
  * No git words unless "I ship code" is on (Terms). Keys stay on this computer.
  */
 import { useEffect, useState, type ReactNode } from "react";
-import { SHORTCUTS } from "../keys.js";
+import { ShortcutList } from "../sheets/ShortcutsSheet.js";
 import { Sheet } from "../sheets/Sheet.js";
 import { useCommands, useView, useViewApi, type ConnectionsInfo } from "../stores.js";
 import type { SettingsSection } from "../view.js";
@@ -449,16 +449,7 @@ function Shortcuts() {
   return (
     <section className="ed-set-sec" data-testid="editor-shortcuts">
       <h3 className="ed-set-h">Keyboard shortcuts</h3>
-      <dl className="ed-set-keys">
-        {SHORTCUTS.map((k) => (
-          <div key={k.keys} className="ed-set-row">
-            <dt className="ed-set-n">{k.label}</dt>
-            <dd>
-              <kbd className="ed-kbd">{k.keys}</kbd>
-            </dd>
-          </div>
-        ))}
-      </dl>
+      <ShortcutList />
     </section>
   );
 }

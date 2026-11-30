@@ -1,0 +1,40 @@
+/* Present (FR-14 › Play): the bar under the app, the progress dots, the lock shield and the presenter's notes. Tokens only. */
+.ed-play-bar { order: 2; box-shadow: inset 0 1px 0 var(--line); }
+.ed-play-stage { order: 1; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.ed-play-box { position: relative; flex: none; background: var(--white); box-shadow: var(--sh-1); }
+.ed-play-stage .ed-play-frame { position: absolute; inset: auto; left: 0; top: 0; transform-origin: 0 0; max-width: none; }
+.ed-play-shield { position: absolute; inset: 0; z-index: 1; cursor: not-allowed; }
+.ed-play-dots { display: flex; align-items: center; gap: 6px; }
+.ed-play-dot { flex: none; box-sizing: border-box; width: 8px; min-width: 8px; height: 8px; min-height: 8px; padding: 0; border: 0; border-radius: 50%; background: var(--line-strong); cursor: pointer; transition: background var(--dur-1, 80ms) var(--ease-out), transform var(--dur-1, 80ms) var(--ease-out); }
+.ed-play-dot[data-done] { background: var(--ink-2); }
+.ed-play-dot[aria-current="step"] { background: var(--ink); transform: scale(1.35); }
+.ed-play-dot:focus-visible { outline: 2px solid var(--sel); outline-offset: 2px; }
+.ed-play-notes { position: absolute; right: 12px; bottom: 12px; width: 300px; max-height: 50%; overflow: auto; padding: 12px 14px; border-radius: 12px; background: var(--paper); box-shadow: var(--sh-3); font-size: 12.5px; line-height: 18px; color: var(--ink-2); }
+.ed-play-notes h2 { margin: 0 0 6px; font-size: 12px; font-weight: var(--fw-semibold); color: var(--ink); }
+.ed-play-notes ol { margin: 0; padding-left: 18px; }
+@media (prefers-reduced-motion: reduce) { .ed-play-dot { transition: none; } }
+
+/* Changed chip and Peek before */
+.ed-changed-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--sel); flex: none; }
+.ed-peek { position: absolute; inset: 0; z-index: 2; overflow: hidden; border-radius: 4px; background: var(--white); pointer-events: none; animation: ed-peek-in var(--dur-1, 80ms) var(--ease-out) both; }
+.ed-peek-img { display: block; width: 100%; height: auto; max-width: none; user-select: none; -webkit-user-drag: none; }
+.ed-peek-tag { position: absolute; left: 8px; top: 8px; transform: scale(var(--ed-chrome, 1)); transform-origin: 0 0; padding: 4px 8px; border-radius: 6px; background: var(--ink); color: var(--on-ink, var(--white)); font: var(--fw-semibold) 11px / 1 var(--sans); }
+@keyframes ed-peek-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .ed-peek { animation: none; } }
+
+/* Tool sheets: Crit deck, Export, Flow report */
+.ed-tool { gap: 12px; margin: 0; }
+.ed-tool-label { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-small); font-weight: var(--fw-semibold); color: var(--ink-2); }
+.ed-tool-label > :is(input, textarea) { font-weight: var(--fw-regular, 400); }
+.ed-tool-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.ed-tool-slide { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 8px; background: var(--fill); }
+.ed-tool-slide[data-off] { opacity: 0.6; }
+.ed-tool-grow { flex: 1 1 auto; min-width: 0; }
+.ed-report { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.ed-report th, .ed-report td { padding: 8px 10px; text-align: left; border-top: 1px solid var(--line); white-space: nowrap; }
+.ed-report thead th { border-top: 0; color: var(--muted); font-size: 11px; font-weight: var(--fw-semibold); }
+.ed-report tbody th { font-weight: var(--fw-semibold); white-space: normal; }
+.ed-report-cell { padding: 3px 8px; border: 0; border-radius: 6px; background: var(--fill); color: var(--ink); font: inherit; cursor: pointer; }
+.ed-report-cell:hover { background: var(--fill-hover); }
+.ed-report-cell:focus-visible { outline: 2px solid var(--sel); outline-offset: 1px; }
+span.ed-report-cell { background: none; color: var(--muted); cursor: default; }

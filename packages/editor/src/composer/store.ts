@@ -15,7 +15,7 @@ import type { ComposerPrompt } from "./Composer.js";
 export type QueuedPrompt = ComposerPrompt;
 
 /** Which composer menu is open above it (CM-3a +, CM-3c @, CM-8 agent); one at a time. */
-export type ComposerMenu = "plus" | "mention" | "agent" | null;
+export type ComposerMenu = "plus" | "mention" | "agent" | "mode" | null;
 
 /** CM-3e: the run's leash. Visual only is the default (P0-3). */
 export type PermissionMode = "ask" | "visual" | "auto";
@@ -28,7 +28,37 @@ export const PERMISSION_LABEL: Readonly<Record<PermissionMode, string>> = Object
   auto: "Auto",
 });
 
+/** CM-6: a reference image attached to the prompt: uploading, attached, or failed with why. */
+export interface Attachment {
+  id: string;
+  name: string;
+  status: "uploading" | "attached" | "failed";
+  /** The thumbnail (a data URL) and the request payload, once read. */
+  src?: string;
+  mediaType?: string;
+  data?: string;
+  error?: string;
+}
+
+export const MAX_ATTACHMENTS = 4;
+export const MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024;
+export const ATTACHMENT_TYPES = ["image/png", "image/jpeg", "image/webp"];
+
+/** Why `file` can't be attached (words for the designer), or null. */
+export function attachmentProblem(file: { name?: string; type: string; size: number }, attached: number): string | null {
+  if (attached >= MAX_ATTACHMENTS) return `You can attach up to ${MAX_ATTACHMENTS} images to one prompt.`;
+  if (!ATTACHMENT_TYPES.includes(file.type)) return "Only PNG, JPEG or WebP images can be attached.";
+  if (file.size > MAX_ATTACHMENT_BYTES) return `That image is ${(file.size / 1048576).toFixed(1)} MB; the most is ${MAX_ATTACHMENT_BYTES / 1048576} MB.`;
+  return null;
+}
+
 export interface ComposerData {
+  /** CM-6: images attached to the next prompt. */
+  attachments: Attachment[];
+  /** CM-3b: the skill picked at the start of the input, a chip; the rest of the line is its input. */
+  skill: string | null;
+  /** Plan first (#736): the agent proposes a plan and asks before it edits; off by default. */
+  plan: boolean;
   text: string;
   open: boolean;
   /** ⌘P: a "Go to" chip, and only places are offered. */
@@ -62,6 +92,8 @@ export interface ComposerState extends ComposerData {
   cycleMode: () => void;
   setMode: (mode: PermissionMode) => void;
   toggleX3: () => void;
+  togglePlan: () => void;
+  setSkill: (name: string | null) => void;
   setTargetCleared: (on: boolean) => void;
   setActive: (i: number) => void;
   /** Sending clears the input and remembers the prompt. */
@@ -70,6 +102,9 @@ export interface ComposerState extends ComposerData {
   afterRun: () => void;
   /** After a pick: the text goes, or in Go to mode the query goes and the draft comes back. */
   clear: () => void;
+  addAttachment: (a: Attachment) => void;
+  patchAttachment: (id: string, p: Partial<Attachment>) => void;
+  removeAttachment: (id: string) => void;
   addMention: (m: Mention) => void;
   removeMention: (m: Mention) => void;
   setAgent: (agent: string) => void;
@@ -106,6 +141,9 @@ export function createComposerStore(init: Partial<ComposerData> = {}): ComposerS
     lastPrompt: "",
     stash: "",
     mentions: [],
+    attachments: [],
+    plan: false,
+    skill: null,
     agent: "claude",
     menu: null,
     dropping: false,
@@ -118,13 +156,36 @@ export function createComposerStore(init: Partial<ComposerData> = {}): ComposerS
     cycleMode: () => set((s) => ({ mode: nextMode(s.mode) })),
     setMode: (mode) => set({ mode }),
     toggleX3: () => set((s) => ({ x3: !s.x3 })),
+    setSkill: (skill) => set((s) => (s.skill === skill ? s : { skill, text: "", active: -1 })),
+    togglePlan: () => set((s) => ({ plan: !s.plan })),
     setTargetCleared: (targetCleared) => set({ targetCleared }),
     setActive: (active) => set({ active }),
-    sent: (prompt) => set({ text: "", lastPrompt: prompt, goTo: false, stash: "", active: -1, targetCleared: false, mentions: [], menu: null }),
+    sent: (prompt) =>
+      set({
+        text: "",
+        lastPrompt: prompt,
+        goTo: false,
+        stash: "",
+        active: -1,
+        targetCleared: false,
+        mentions: [],
+        attachments: [],
+        skill: null,
+        menu: null,
+      }),
     afterRun: () => set((s) => (s.mode === "auto" ? { mode: "visual" } : s)),
     clear: () => set((s) => (s.goTo ? { goTo: false, text: s.stash, stash: "", active: -1 } : { text: "", active: -1 })),
+    addAttachment: (a) => set((s) => ({ attachments: [...s.attachments, a] })),
+    patchAttachment: (id, p) =>
+      set((s) => ({
+        attachments: s.attachments.map((a) => (a.id === id ? { ...a, ...p } : a)),
+      })),
+    removeAttachment: (id) => set((s) => ({ attachments: s.attachments.filter((a) => a.id !== id) })),
     addMention: (m) => set((s) => (s.mentions.some((x) => x.kind === m.kind && x.id === m.id) ? s : { mentions: [...s.mentions, m] })),
-    removeMention: (m) => set((s) => ({ mentions: s.mentions.filter((x) => !(x.kind === m.kind && x.id === m.id)) })),
+    removeMention: (m) =>
+      set((s) => ({
+        mentions: s.mentions.filter((x) => !(x.kind === m.kind && x.id === m.id)),
+      })),
     setAgent: (agent) => set({ agent }),
     setMenu: (menu) => set((s) => (s.menu === menu ? s : { menu, active: -1 })),
     setDropping: (dropping) => set((s) => (s.dropping === dropping ? s : { dropping })),

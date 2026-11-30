@@ -19,12 +19,22 @@ describe("isLoopbackName", () => {
   it.each(["localhost", "LOCALHOST", "app.localhost", "127.0.0.1", "127.8.9.10", "::1", "[::1]"])("%s is this machine", (name) => {
     expect(isLoopbackName(name)).toBe(true);
   });
-  it.each(["", "localhost.", "localhost.example.com", "notlocalhost", "128.0.0.1", "127.0.0.256", "127.0.0", "0.0.0.0", "192.168.1.2", "example.com", "::2", "127.0.0.1.example.com"])(
-    "%j is not",
-    (name) => {
-      expect(isLoopbackName(name)).toBe(false);
-    },
-  );
+  it.each([
+    "",
+    "localhost.",
+    "localhost.example.com",
+    "notlocalhost",
+    "128.0.0.1",
+    "127.0.0.256",
+    "127.0.0",
+    "0.0.0.0",
+    "192.168.1.2",
+    "example.com",
+    "::2",
+    "127.0.0.1.example.com",
+  ])("%j is not", (name) => {
+    expect(isLoopbackName(name)).toBe(false);
+  });
 });
 
 describe("browserHost: a Host header is checked before it is used", () => {
@@ -170,9 +180,14 @@ describe("rewriteLocation: redirects to the dev server stay in the proxy", () =>
     expect(new URL(rewriteLocation(`${T}//evil.example/x`, hop(T))).pathname).toBe("//evil.example/x");
   });
 
-  it("returns the input when the target itself is not an http URL", () => {
-    expect(rewriteLocation("https://localhost:5173/x", hop("https://localhost:5173"))).toBe("https://localhost:5173/x");
+  it("returns the input when the target itself is not an http or https URL", () => {
+    expect(rewriteLocation("ftp://localhost:5173/x", hop("ftp://localhost:5173"))).toBe("ftp://localhost:5173/x");
     expect(rewriteLocation("http://localhost:5173/x", hop("not a url"))).toBe("http://localhost:5173/x");
+  });
+
+  it("keeps a redirect on an https target (a deployed preview, #851) in the proxy", () => {
+    expect(rewriteLocation("https://preview.example/x?y=1", hop("https://preview.example"))).toBe(`http://127.0.0.1:${PORT}/x?y=1`);
+    expect(rewriteLocation("https://elsewhere.example/x", hop("https://preview.example"))).toBe("https://elsewhere.example/x");
   });
 });
 
@@ -208,7 +223,10 @@ describe("adjustSetCookie: only a Domain that no longer matches is removed", () 
     [`sid=${value}; Domain=localhost; Path=/; HttpOnly; SameSite=Lax`, `sid=${value}; Path=/; HttpOnly; SameSite=Lax`],
     [`sid=${value}; Path=/; Domain=localhost`, `sid=${value}; Path=/`],
     [`sid=${value};domain=.localhost;Secure;HttpOnly;SameSite=None;Partitioned`, `sid=${value};Secure;HttpOnly;SameSite=None;Partitioned`],
-    [`sid=${value}; DOMAIN = LocalHost ; Max-Age=3600; Expires=Wed, 21 Oct 2026 07:28:00 GMT`, `sid=${value}; Max-Age=3600; Expires=Wed, 21 Oct 2026 07:28:00 GMT`],
+    [
+      `sid=${value}; DOMAIN = LocalHost ; Max-Age=3600; Expires=Wed, 21 Oct 2026 07:28:00 GMT`,
+      `sid=${value}; Max-Age=3600; Expires=Wed, 21 Oct 2026 07:28:00 GMT`,
+    ],
     [`__Secure-sid=${value}; Domain=localhost; Secure; Path=/`, `__Secure-sid=${value}; Secure; Path=/`],
     // Two Domain attributes: the last one decides, and both go.
     [`sid=${value}; Domain=example.com; Path=/app; Domain=localhost`, `sid=${value}; Path=/app`],
@@ -319,7 +337,9 @@ function ask(port: number, host: string, pathname: string, init: { method?: stri
       (res) => {
         const chunks: Buffer[] = [];
         res.on("data", (c: Buffer) => chunks.push(c));
-        res.on("end", () => resolve({ status: res.statusCode ?? 0, headers: res.headers, rawHeaders: res.rawHeaders, body: Buffer.concat(chunks).toString("utf8") }));
+        res.on("end", () =>
+          resolve({ status: res.statusCode ?? 0, headers: res.headers, rawHeaders: res.rawHeaders, body: Buffer.concat(chunks).toString("utf8") }),
+        );
         res.on("error", reject);
       },
     );
@@ -345,7 +365,11 @@ describe("a cookie login through the proxy (test/fixtures/compat/login-cookie)",
   const open: { close: () => Promise<void> }[] = [];
 
   /** The fixture app with `options`, and a proxy in front of it at `devHost` (the name the dev server is known by). */
-  async function setup(options: Record<string, unknown> = {}, devHost = "127.0.0.1", proxyOptions: { keepHeaders?: boolean } = {}): Promise<{ app: LoginApp; proxy: ProxyHandle; target: string }> {
+  async function setup(
+    options: Record<string, unknown> = {},
+    devHost = "127.0.0.1",
+    proxyOptions: { keepHeaders?: boolean } = {},
+  ): Promise<{ app: LoginApp; proxy: ProxyHandle; target: string }> {
     const app = await startLoginApp({ user, secret, hostname: "127.0.0.1", ...options });
     const target = `http://${devHost}:${app.port}`;
     const proxy = await startProxy({ target, root: "/work/login-app", overlayDir, ...proxyOptions });
@@ -512,12 +536,21 @@ describe("a cookie login through the proxy (test/fixtures/compat/login-cookie)",
     const writes: string[] = [];
     const out = process.stdout.write.bind(process.stdout);
     const err = process.stderr.write.bind(process.stderr);
-    process.stdout.write = ((chunk: string | Uint8Array, ...rest: unknown[]) => (writes.push(String(chunk)), (out as (...a: unknown[]) => boolean)(chunk, ...rest))) as typeof process.stdout.write;
-    process.stderr.write = ((chunk: string | Uint8Array, ...rest: unknown[]) => (writes.push(String(chunk)), (err as (...a: unknown[]) => boolean)(chunk, ...rest))) as typeof process.stderr.write;
+    process.stdout.write = ((chunk: string | Uint8Array, ...rest: unknown[]) => (
+      writes.push(String(chunk)), (out as (...a: unknown[]) => boolean)(chunk, ...rest)
+    )) as typeof process.stdout.write;
+    process.stderr.write = ((chunk: string | Uint8Array, ...rest: unknown[]) => (
+      writes.push(String(chunk)), (err as (...a: unknown[]) => boolean)(chunk, ...rest)
+    )) as typeof process.stderr.write;
     try {
       const adjusted: string[][] = [];
       const app = await startLoginApp({ user, secret, hostname: "127.0.0.1", cookieDomain: "localhost", absoluteRedirects: true, baseHost: "localhost" });
-      const proxy = await startProxy({ target: `http://localhost:${app.port}`, root: "/work/login-app", overlayDir, onHeadersAdjusted: (c) => adjusted.push(c) });
+      const proxy = await startProxy({
+        target: `http://localhost:${app.port}`,
+        root: "/work/login-app",
+        overlayDir,
+        onHeadersAdjusted: (c) => adjusted.push(c),
+      });
       open.push(proxy, app);
       const host = `127.0.0.1:${proxy.port}`;
       const signIn = await ask(proxy.port, host, "/login", form({ user, secret, next: "/" }));

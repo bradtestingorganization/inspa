@@ -6,18 +6,25 @@
  * Flows are slice 6 (E05): until the canvas document has them, "flow order" is the order the doc's flow arrows walk
  * the screens, and the Flows group is not shown. "No manual order: the canvas is the order."
  *
- * TODO(#446): the Explore filter (FR-19, PF-Explore) lists explore drafts once #446's explore drafts reach main.
+ * Explore (FR-19, PF-Explore) lists the explore drafts: frames whose facts say `kind: "explore"`.
  */
 import type { Arrow, Frame } from "../doc.js";
 
-export type ScreenFilter = "all" | "states" | "drafts" | "problems";
+export type ScreenFilter = "all" | "states" | "drafts" | "explore" | "problems" | "changed";
 
 export const SCREEN_FILTERS: readonly { id: ScreenFilter; label: string }[] = Object.freeze([
   { id: "all", label: "All" },
   { id: "states", label: "States" },
   { id: "drafts", label: "Drafts" },
+  { id: "explore", label: "Explore" },
   { id: "problems", label: "Problems" },
 ]);
+
+/**
+ * "Only changed" (PN-3, #1378): the screens whose page the session changed. It is not one of the pills until something
+ * has changed (the panel adds it then), so the row of filters stays the board's.
+ */
+export const CHANGED_FILTER: { id: ScreenFilter; label: string } = { id: "changed", label: "Changed" };
 
 export interface ScreenRow {
   frame: Frame;
@@ -28,6 +35,10 @@ export interface ScreenRow {
   problem: boolean;
   /** How many states the screen has (0 until frames carry their states, slice 2's FR-3). */
   states: number;
+  /** An explore draft (FR-19): kept outside the files until Make it real. */
+  explore: boolean;
+  /** The session changed this screen's page (present/changed.ts); set only when it did. */
+  changed?: boolean;
 }
 
 /**
@@ -80,9 +91,15 @@ function detailOf(f: Frame, simple: boolean): { detail: string; problem: boolean
   return { detail: simple ? "" : f.route || "/", problem: false };
 }
 
-export function screenRows(frames: readonly Frame[], arrows: readonly Arrow[], simple = false): ScreenRow[] {
+/** What the host's frame facts say of a frame, for the rows: how many states it has, and whether it is an explore draft. */
+export type RowFacts = (id: string) => { states: number; explore: boolean; changed?: boolean } | null;
+
+export function screenRows(frames: readonly Frame[], arrows: readonly Arrow[], simple = false, facts?: RowFacts): ScreenRow[] {
   const { screens, drafts } = screenOrder(frames, arrows);
-  const row = (frame: Frame, group: ScreenRow["group"]): ScreenRow => ({ frame, group, states: 0, ...detailOf(frame, simple) });
+  const row = (frame: Frame, group: ScreenRow["group"]): ScreenRow => {
+    const f = facts?.(frame.id);
+    return { frame, group, states: f?.states ?? 0, explore: f?.explore ?? false, ...(f?.changed ? { changed: true } : {}), ...detailOf(frame, simple) };
+  };
   return [...screens.map((f) => row(f, "screens")), ...drafts.map((f) => row(f, "drafts"))];
 }
 
@@ -92,8 +109,12 @@ export function matchesFilter(r: ScreenRow, filter: ScreenFilter): boolean {
       return r.states > 1;
     case "drafts":
       return r.group === "drafts";
+    case "explore":
+      return r.explore;
     case "problems":
       return r.problem;
+    case "changed":
+      return !!r.changed;
     default:
       return true;
   }
@@ -113,11 +134,12 @@ export function visibleRows(rows: readonly ScreenRow[], filter: ScreenFilter, qu
 }
 
 /** How many rows each filter keeps (the pills' counts: "Drafts 3", "Problems 1"). */
-export function filterCounts(rows: readonly ScreenRow[]): Record<ScreenFilter, number> {
-  const c: Record<ScreenFilter, number> = { all: rows.length, states: 0, drafts: 0, problems: 0 };
+export function filterCounts(rows: readonly ScreenRow[]): Record<Exclude<ScreenFilter, "changed">, number> {
+  const c: Record<Exclude<ScreenFilter, "changed">, number> = { all: rows.length, states: 0, drafts: 0, explore: 0, problems: 0 };
   for (const r of rows) {
     if (matchesFilter(r, "states")) c.states++;
     if (matchesFilter(r, "drafts")) c.drafts++;
+    if (r.explore) c.explore++;
     if (matchesFilter(r, "problems")) c.problems++;
   }
   return c;
@@ -153,8 +175,12 @@ export function noRowsText(filter: ScreenFilter, query: string, simple = false):
       return { title: `No ${what} with states yet`, body: "Screens with more than one state show here." };
     case "drafts":
       return { title: "No drafts", body: "Drafts you start show here." };
+    case "explore":
+      return { title: "No explore drafts", body: "Takes you explore show here." };
     case "problems":
       return { title: "No problems", body: `Every ${simple ? "page" : "screen"} loads.` };
+    case "changed":
+      return { title: `No ${what} changed`, body: "Screens this session changed show here." };
     default:
       return { title: `No ${what} yet`, body: "" };
   }

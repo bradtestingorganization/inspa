@@ -1,7 +1,0 @@
-/* Token edits per mode (competitor audit #5): the Light | Dark columns of a token editor (ip-toggle buttons), and the mode swatches beside a token. */
-.ip-token-modes { display: flex; gap: var(--ip-space-4); flex-wrap: wrap; margin-bottom: var(--ip-space-8); }
-.ip-token-mode { display: inline-flex; align-items: center; gap: var(--ip-space-4); min-width: 0; max-width: 100%; }
-.ip-token-mode-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--ip-mono); color: var(--ip-muted); /* allow-mono: value */ }
-.ip-token-mode-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: currentColor; }
-.ip-swatch--mode { margin-left: calc(-1 * var(--ip-space-8)); }
-.ip-colour-chip--mode { margin-left: calc(-1 * var(--ip-space-8)); }

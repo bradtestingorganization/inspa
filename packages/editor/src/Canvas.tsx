@@ -24,9 +24,14 @@
  *
  * The camera is this person's, saved per project in this browser (canvasCamera.ts), never in the canvas document.
  */
+import { targetsNow } from "./present/targets.js";
 import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { chromeScale, fitCamera, frameBounds, zoomAt, type Camera, type Frame } from "./doc.js";
+import { ChromeNotice } from "./frames/ChromeNotice.js";
+import { PinDialog, usePinKey } from "./frames/PinDialog.js";
+import { PagesBar } from "./flow/PagesBar.js";
 import { EmptyCanvas, useCanvasArrival } from "./EmptyCanvas.js";
+import { CompareSlider } from "./surfaces/compare.js";
 import { FrameBody, LodProvider, useLevelOfDetail } from "./FrameBody.js";
 import { BuildBanner } from "./frames/BuildBanner.js";
 import { Navigator } from "./Navigator.js";
@@ -38,20 +43,25 @@ import { emptyCanvasItems, registerMenu } from "./surfaces/menu.js";
 import { openMenu as openSurfaceMenu } from "./surfaces/Surfaces.js";
 import type { ViewStore } from "./view.js";
 import { boxesInMarquee, gridSpacing, stepCamera, toCanvas, zoomCameraTo } from "./camera.js";
-import { createCameraMotion, listenPinch, useCameraMemory, type CameraMotion } from "./canvasCamera.js";
+import { createCameraMotion, listenPinch, useCameraMemory, WHEEL_IDLE_MS, type CameraMotion } from "./canvasCamera.js";
 import { isTextField } from "./keys.js";
-import { DraftEmpty, FrameEdges } from "./frames/FrameEdges.js";
+import { PeerCursors } from "./PeerCursors.js";
+import { BlankDraft } from "./drafts/BlankDraft.js";
+import { FrameEdges } from "./frames/FrameEdges.js";
 import { FrameHeader } from "./frames/FrameHeader.js";
 import { Guides } from "./frames/Guides.js";
-import { StateStack } from "./frames/StateStack.js";
 import { ConnectorLayer } from "./flow/ConnectorLayer.js";
+import { createConnectorZoom, type ConnectorZoom } from "./flow/connectorZoom.js";
 import { addNote, stepNumbers } from "./flow/flows.js";
 import { focusNoteWhenDrawn, NotesLayer } from "./flow/NotesLayer.js";
 import { useArrange } from "./flow/useArrange.js";
+import { registerCommand } from "./composer/commands.js";
 import { useFrameCommands } from "./frames/facts.js";
 
 /** A press that moves less than this is a click (select), not a pan or a marquee. */
 const CLICK_SLOP = 4;
+/** Zooms this close (relative) draw the connectors the same: a settled zoom that moved less is not written again. */
+const SAME_ZOOM = 1e-3;
 
 export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   const view = useViewApi();
@@ -75,7 +85,8 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   const touched = useRef(false);
   const wasTouched = useCallback(() => touched.current, []);
 
-  useCameraWriter(view, root, world);
+  const connectorZoom = useMemo(() => createConnectorZoom(view.getState().camera.zoom), [view]);
+  useCameraWriter(view, root, world, connectorZoom);
   useCameraMemory(view, project, wasTouched);
   const motion = useMemo(
     () =>
@@ -137,6 +148,12 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
     fit();
   }, [loaded, frames, fit, view]);
 
+  usePinKey();
+  const fitKey = useDoc((s) => s.pages.fit ?? 0);
+  useEffect(() => {
+    if (fitKey && !touched.current) fit();
+  }, [fitKey, fit]);
+
   // The empty canvas's menu (E12 SF-3): only what the canvas can do so far; the rest arrives with its slice. Fit all
   // from the menu is the person's input, like the navigator's (SH-2).
   // Show all connectors is ⇧C; Show hidden connectors brings back the ones hidden from a connector's popover (E05).
@@ -150,13 +167,16 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
           addNote: placeNote,
           arrange,
           rearrange,
+          critDeck: () => view.getState().openTool({ kind: "crit", ids: targetsNow(view, docApi) }),
           showConnectors: () => view.getState().toggleConnectors(),
           showHidden: () => view.getState().showHiddenConnectors(),
           fitAll: personFit,
         }),
       ),
-    [arrange, rearrange, personFit, placeNote, view],
+    [arrange, rearrange, personFit, placeNote, view, docApi],
   );
+  // /arrange in the composer (FR-15) does what the canvas menu's Arrange by flow does.
+  useEffect(() => (arrange ? registerCommand({ name: "arrange", description: "the screens by flow, left to right", run: arrange }) : undefined), [arrange]);
   useCanvasInput({ view, root, marquee, frames: framesRef, fit, motion, touched, openMenu: openCanvasMenu, pointer, placeNote });
   useCanvasArrival(root);
 
@@ -170,13 +190,17 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
           ))}
         </LodProvider>
         {/* Above the frames, so the source dot sits on the edge; routes stay 16 px clear of every frame. */}
-        <ConnectorLayer frames={frames} arrows={arrows} />
+        <ConnectorLayer frames={frames} arrows={arrows} zoom={connectorZoom} />
         <NotesLayer frames={frames} />
         <Guides />
+        <PeerCursors />
       </div>
       <OverlayLayer />
       <BuildBanner />
       <EmptyCanvas />
+      <PagesBar />
+      <PinDialog />
+      <ChromeNotice />
       <Navigator onFit={personFit} onInput={personInput} onSettle={settle} canvas={root} />
     </div>
   );
@@ -204,9 +228,9 @@ const FrameView = memo(function FrameView({ frame: f, step, dim }: { frame: Fram
       }}
     >
       <FrameHeader frame={f} />
-      <StateStack frame={f} />
       <FrameBody frame={f} />
-      {f.draft && <DraftEmpty />}
+      {f.draft && <BlankDraft frame={f} />}
+      <CompareSlider frameId={f.id} />
       <FrameEdges frame={f} />
       {step !== undefined && (
         <span className="ed-stepn" aria-label={`Step ${step}`} data-testid="editor-step">
@@ -217,10 +241,50 @@ const FrameView = memo(function FrameView({ frame: f, step, dim }: { frame: Fram
   );
 });
 
-/** Writes the camera to the world layer and the canvas grid, outside React, once per animation frame at most. */
-function useCameraWriter(view: ViewStore, root: React.RefObject<HTMLDivElement | null>, world: React.RefObject<HTMLDivElement | null>) {
+/**
+ * Writes the camera to the world layer and the canvas grid, outside React, once per animation frame at most.
+ *
+ * The connectors (flow/ConnectorLayer.tsx) are drawn for the settled zoom (`connectors`, flow/connectorZoom.ts)
+ * and read their own copy of the zoom variables (`--ed-conn-*`, editor.css), both written once the wheel or pinch has
+ * been still for WHEEL_IDLE_MS, not on every frame of a zoom: a zoom variable changing on the canvas restyles
+ * everything under it, and a canvas of 40 screens has 1560 connectors found in code, each a group, line, dot, hit
+ * stroke and arrowhead (about 80 ms a frame, SY-6), routed again for each step of the headers' size. Mid-zoom they
+ * scale with the world; when the zoom settles they re-route and are back to their size on screen. The wait restarts
+ * on input, not on a written frame, so a slow frame never ends a zoom early.
+ */
+function useCameraWriter(
+  view: ViewStore,
+  root: React.RefObject<HTMLDivElement | null>,
+  world: React.RefObject<HTMLDivElement | null>,
+  connectors: ConnectorZoom,
+) {
   useEffect(() => {
     let raf = 0;
+    let connectorZoom = Number.NaN;
+    let connectorTimer: ReturnType<typeof setTimeout> | null = null;
+    const writeConnectors = () => {
+      connectorTimer = null;
+      const r = root.current;
+      const { zoom } = view.getState().camera;
+      // Back where it was to a part in a thousand (a zoom out and in again): nothing on screen would change.
+      if (!r || Math.abs(zoom / connectorZoom - 1) < SAME_ZOOM) return;
+      connectorZoom = zoom;
+      r.style.setProperty("--ed-conn-zoom", String(zoom));
+      r.style.setProperty("--ed-conn-px", `${1 / zoom}px`);
+      r.style.setProperty("--ed-conn-chrome", String(chromeScale(zoom)));
+      connectors.set(zoom);
+    };
+    const waitForStill = () => {
+      if (connectorTimer) clearTimeout(connectorTimer);
+      connectorTimer = setTimeout(writeConnectors, WHEEL_IDLE_MS);
+    };
+    // A wheel or a pinch still going: the settled zoom waits on (only while one is pending).
+    const onInput = () => {
+      if (connectorTimer) waitForStill();
+    };
+    const el = root.current;
+    el?.addEventListener("wheel", onInput, { passive: true });
+    el?.addEventListener("gesturechange", onInput);
     const write = () => {
       raf = 0;
       const r = root.current;
@@ -231,6 +295,8 @@ function useCameraWriter(view: ViewStore, root: React.RefObject<HTMLDivElement |
       r.style.setProperty("--k-zoom", String(zoom));
       r.style.setProperty("--ed-px", `${1 / zoom}px`);
       r.style.setProperty("--ed-chrome", String(chromeScale(zoom)));
+      if (Number.isNaN(connectorZoom)) writeConnectors();
+      else if (Math.abs(zoom / connectorZoom - 1) >= SAME_ZOOM) waitForStill();
       // The grid (SH-1): every 20 canvas px from 50%, every 40 from 25% to 50%, none below 25%.
       const g = gridSpacing(zoom);
       r.dataset.grid = g ? String(g) : "none";
@@ -249,8 +315,11 @@ function useCameraWriter(view: ViewStore, root: React.RefObject<HTMLDivElement |
     return () => {
       off();
       if (raf) cancelAnimationFrame(raf);
+      if (connectorTimer) clearTimeout(connectorTimer);
+      el?.removeEventListener("wheel", onInput);
+      el?.removeEventListener("gesturechange", onInput);
     };
-  }, [view, root, world]);
+  }, [view, root, world, connectors]);
 }
 
 /**

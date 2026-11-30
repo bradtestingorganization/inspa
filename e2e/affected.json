@@ -1,8 +1,8 @@
 {
-  "_readme": "Hand-written (#526, #680): `always`, `shared`, `unitAll` and `manual`, plus the PR tier's `smoke` and `trainOnly` (read by the CI runner's PR tier): a PR that changes a `shared` file runs the `smoke` projects instead of every project, and `trainOnly` projects (perf budgets, axe scans) run on the merge train's full suite, not on PRs, unless the PR edits that spec. `perfPaths` (#674) are the paths ci.yml's `perf` job measures: a PR that changes none of them (and no shared, unmapped or .github/ file) skips perf (`perfPlan` in e2e/affected.mjs); they are not e2e shard projects, so the shards' plan ignores them. The project -> globs map is computed by e2e/affected.mjs at selection time from the e2e/*.spec.ts files (e2e/projects.mjs) and the source file names, so a new spec needs no edit here. A `manual` key may be a project glob (`editor-*`: every editor spec, #514). @inspa/kit (#514): the kit sheets the old shell and the overlay import (tokens, fonts, canvas) and kit's package.json are `shared` here; the kit sheets that reach the old shell's bundle through the @inspa/editor root (packages/ui imports it, e.g. BlastRadiusStrip.tsx) are added to `shared` at selection time from the editor's imports (editorKitSheets in e2e/affected.mjs), so a new kit import in the editor needs no edit here; any other kit file runs every `editor-*` spec and the fidelity spec (it reads kit sheets from disk). See the testing docs (Affected-only CI). Inspa Cloud and the website (cloud/) have their own specs and are not selected here.",
-  "always": ["full-loop", "edit-loop"],
-  "smoke": ["full-loop", "edit-loop", "dev", "prod", "text-edit", "session-handoff"],
-  "trainOnly": ["perf", "canvas-perf", "startup-perf", "ui-a11y"],
+  "_readme": "Hand-written (#526, #680): `always`, `shared`, `unitAll` and `manual`, plus the PR tier's `smoke` and `trainOnly` (read by the CI runner's PR tier): a PR that changes a `shared` file runs the `smoke` projects instead of every project, and `trainOnly` projects (perf budgets, axe scans) run on the merge train's full suite, not on PRs, unless the PR edits that spec. `perfPaths` (#674) are the paths ci.yml's `perf` job measures: a PR that changes none of them (and no shared, unmapped or .github/ file) skips perf (`perfPlan` in e2e/affected.mjs); they are not e2e shard projects, so the shards' plan ignores them. The project -> globs map is computed by e2e/affected.mjs at selection time from the e2e/*.spec.ts files (e2e/projects.mjs) and the source file names, so a new spec needs no edit here. A `manual` key may be a project glob (`editor-*`: every editor spec, #514). `always` is `check-pass`: a real `inspa` on a copy of Ledgerly taking a fake-agent prompt through to a landed edit (full-loop and edit-loop went with the classic editor, #312). Editor 2 is the only editor, hosted by packages/ui (editor2/EditorHost.tsx): any packages/editor, packages/kit or packages/ui/src file runs every `editor-*` spec, and the launcher's files every `launcher-*` spec. @inspa/kit (#514): the kit sheets the overlay imports (tokens, fonts, canvas) and kit's package.json are `shared` here; the kit sheets the editor imports reach every spec's bundle through the @inspa/editor root, so they are added to `shared` at selection time from the editor's imports (editorKitSheets in e2e/affected.mjs), and a new kit import in the editor needs no edit here. See the testing docs (Affected-only CI). Inspa Cloud and the website (cloud/) have their own specs and are not selected here.",
+  "always": ["check-pass"],
+  "smoke": ["check-pass", "dev", "prod"],
+  "trainOnly": ["perf", "startup-perf"],
   "perfPaths": [
     "packages/ui/**",
     "packages/editor/**",
@@ -32,7 +32,6 @@
     "tsconfig.base.json"
   ],
   "shared": [
-    "packages/ui/src/App.tsx",
     "packages/ui/src/app/**",
     "packages/ui/src/main.tsx",
     "packages/ui/index.html",
@@ -68,38 +67,8 @@
     "tsconfig.base.json"
   ],
   "manual": {
-    "editor-shell": ["packages/editor/**"],
-    "editor-islands": ["packages/editor/**"],
-    "editor-*": ["packages/kit/**"],
-    "fidelity": ["packages/kit/**"],
-    "box-model": ["packages/ui/src/boxSpacing.ts"],
-    "a11y": ["packages/ui/src/Accessibility.tsx"],
-    "add-label": ["packages/ui/src/Accessibility.tsx", "packages/ui/src/AddLabel.tsx", "packages/ui/src/api/labels.ts"],
-    "canvas": ["packages/ui/src/Workspace.tsx", "packages/ui/src/Home.tsx", "packages/ui/src/*.css"],
-    "theme": ["packages/ui/src/*.css"],
-    "canvas-perf": ["packages/ui/src/*.css"],
-    "design": ["packages/ui/src/*.css"],
-    "present": ["packages/ui/src/*.css"],
-    "command-palette": ["packages/ui/src/commands.ts"],
-    "token-usage": ["packages/ui/src/TokensPanel.tsx"],
-    "token-rename": ["packages/ui/src/TokensPanel.tsx"],
-    "make-token": ["packages/ui/src/TokensPanel.tsx"],
-    "states": ["packages/ui/src/Inspector.tsx"],
-    "aria-states": ["packages/ui/src/Inspector.tsx"],
-    "inspector-handoff": ["packages/ui/src/Inspector.tsx", "packages/ui/src/HandoffCheck.tsx"],
-    "typography": ["packages/ui/src/Inspector.tsx", "packages/ui/src/FontLibrary.tsx"],
-    "appearance": ["packages/ui/src/Inspector.tsx"],
-    "grid-controls": ["packages/ui/src/Inspector.tsx"],
-    "props": ["packages/ui/src/InstanceProps.tsx"],
-    "thread": ["packages/ui/src/History.tsx"],
-    "pages": ["packages/ui/src/History.tsx"],
-    "continue": ["packages/ui/src/Board.tsx", "packages/ui/src/VariantCompare.tsx", "packages/ui/src/VariantFullscreen.tsx"],
-    "original-tile": ["packages/ui/src/Board.tsx"],
-    "variant-retry": ["packages/ui/src/Board.tsx"],
-    "variant-combine": ["packages/ui/src/Board.tsx", "packages/ui/src/CombineSheet.tsx", "packages/ui/src/combine.ts"],
-    "swap": ["packages/ui/src/components.ts"],
-    "new-screen": ["packages/ui/src/PrototypeLink.tsx"],
-    "perf": ["packages/ui/**", "packages/vite-plugin/**", "e2e/perf-budgets.json", "e2e/perf-stats.mjs", "e2e/canvas-screens.mjs"],
-    "edit-queue": ["packages/ui/src/Thread.tsx"]
+    "editor-*": ["packages/editor/**", "packages/kit/**", "packages/ui/src/**"],
+    "launcher-*": ["packages/ui/src/launcher/**", "packages/ui/launcher.html"],
+    "perf": ["packages/ui/**", "packages/vite-plugin/**", "e2e/perf-budgets.json", "e2e/perf-stats.mjs", "e2e/canvas-screens.mjs"]
   }
 }

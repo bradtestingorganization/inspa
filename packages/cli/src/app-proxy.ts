@@ -80,8 +80,10 @@ export interface AppProxyChoice {
 }
 
 /** Rules 1 to 3 above. `flag` is `--proxy` (true), `--no-proxy` (false) or undefined. */
-export function chooseAppProxy(cwd: string, flag: boolean | undefined): AppProxyChoice {
+export function chooseAppProxy(cwd: string, flag: boolean | undefined, devUrl?: string): AppProxyChoice {
   if (flag !== undefined) return { proxy: flag, because: "flag" };
+  // #851: a deployed preview has no plugin of ours in it, so the proxy is the only way the overlay gets in.
+  if (devUrl && /^https:/i.test(devUrl)) return { proxy: true, because: "default" };
   return pluginConfigured(cwd) ? { proxy: false, because: "plugin" } : { proxy: true, because: "default" };
 }
 
@@ -93,7 +95,7 @@ export function proxyObstacle(devUrl: string, overlayDir: string = defaultOverla
   } catch {
     return `"${devUrl}" is not a URL`;
   }
-  if (protocol !== "http:") return `the proxy only supports http: dev servers (got ${devUrl})`;
+  if (protocol !== "http:" && protocol !== "https:") return `the proxy only supports http: and https: URLs (got ${devUrl})`;
   for (const file of ["client.js", OVERLAY_BUNDLE_FILE]) {
     if (!existsSync(join(overlayDir, file))) return `the overlay modules are not built (no ${join(overlayDir, file)})`;
   }
@@ -143,7 +145,7 @@ export interface OpenedApp {
 /** Decide how the app is opened and, when it goes through the proxy, start that proxy. */
 export async function openApp(options: OpenAppOptions): Promise<OpenedApp> {
   const { cwd, devUrl, out } = options;
-  const choice = chooseAppProxy(cwd, options.proxy);
+  const choice = chooseAppProxy(cwd, options.proxy, devUrl);
   const direct: OpenedApp = { url: devUrl, proxied: false, close: async () => undefined, frameUi: () => undefined, fixtures: null };
   if (!choice.proxy) return direct;
 

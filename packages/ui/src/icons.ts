@@ -11,6 +11,7 @@
  * only these icons, not the whole set.
  */
 import {
+  Map,
   ChevronDown,
   ChevronRight,
   Search,
@@ -127,6 +128,8 @@ export const ICONS = {
   "zoom-in": { lucide: "zoom-in", icon: ZoomIn },
   "zoom-out": { lucide: "zoom-out", icon: ZoomOut },
   "zoom-fit": { lucide: "maximize", icon: Maximize },
+  /** The minimap toggle in the navigator island (E03 SH-5). */
+  minimap: { lucide: "map", icon: Map },
   // Full screen for the focused screen (focusFull.ts): in and out.
   maximize: { lucide: "maximize", icon: Maximize },
   minimize: { lucide: "minimize", icon: Minimize },

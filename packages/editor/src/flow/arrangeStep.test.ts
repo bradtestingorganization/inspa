@@ -32,6 +32,18 @@ describe("arrangeStep (FR-15 as one canvas step)", () => {
     ]);
   });
 
+  it("orders by the flow's steps, not by the links found in the code (a nav from every screen)", () => {
+    const frames = [frame("a", "/a", 0, 0), frame("b", "/b", 0, 2000), frame("c", "/c", 0, 4000)];
+    const nav = (["a", "b", "c"] as const).flatMap((from) =>
+      (["a", "b", "c"] as const).filter((to) => to !== from).map((to) => ({ from, to, kind: "link" as const })),
+    );
+    const step = arrangeStep(frames, [...nav, { from: "a", to: "b" }, { from: "b", to: "c" }]);
+    expect(step.moves).toEqual([
+      { id: "b", x: 1280 + COL_GAP, y: 0 },
+      { id: "c", x: 2 * (1280 + COL_GAP), y: 0 },
+    ]);
+  });
+
   it("leaves out frames already in place, so a second arrange is no step at all", () => {
     const frames = [frame("a", "/", 0, 0), frame("b", "/b", 1280 + COL_GAP, 0)];
     expect(arrangeStep(frames, [{ from: "a", to: "b" }])).toEqual({

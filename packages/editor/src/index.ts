@@ -3,6 +3,7 @@
  * host mounts `<Editor session={store} commands={...} />` and feeds `store` from the daemon.
  */
 export { Editor, type EditorProps } from "./Editor.js";
+export type { BeforeShot, ExportImageRequest, ToolsHost } from "./present/host.js";
 export type {
   AgentConnection,
   ConnectionsInfo,
@@ -10,10 +11,20 @@ export type {
   DecisionLink,
   DecisionQuery,
   EditorCommands,
+  HandoffCheck,
+  HandoffInfo,
+  HandoffPr,
+  HandoffRequest,
+  HandoffResult,
+  HandoffStep,
   HomeDraft,
   HomeFolder,
   HomeFolderListing,
   HomeInfo,
+  ContextItem,
+  FigmaFileFrames,
+  FigmaImported,
+  TokenProposalRow,
   HomeItem,
   HomeProject,
   SettingsPatch,
@@ -37,6 +48,9 @@ export {
   runGroups,
   SOLO,
   type Run,
+  type ApprovedRunPlan,
+  type RunOption,
+  type RunPlan,
   type RunsCommands,
   type RunsStore,
   type RunState,
@@ -84,6 +98,23 @@ export {
   type Frame,
 } from "./doc.js";
 export { addNote, anchoredNote, frameUnder, NOTE_H, NOTE_W, notePosition, readFlows, writeFlow, type CanvasNote, type Flow } from "./flow/flows.js";
+export {
+  AUTO_LAYOUT_CAP,
+  chainsFromLinks,
+  examplesFromLinks,
+  gridAt,
+  matchRoute,
+  missingPages,
+  nameForRoute,
+  pagesOf,
+  routePath,
+  routesNeedingExample,
+  type PageLinks,
+  type PageLinkSet,
+  type RouteRef,
+} from "./flow/routes.js";
+export { PagesBar } from "./flow/PagesBar.js";
+export { chromeCheckFor } from "./frames/chromeCheck.js";
 export { createDetailStore, type DetailClock, type DetailStore } from "./detail.js";
 export {
   BLOCK_BELOW,
@@ -131,8 +162,27 @@ export {
   type FramesStore,
 } from "./frames/facts.js";
 export { ExploreBadge, isExplore } from "./frames/ExploreBadge.js";
+export { TakeChip } from "./drafts/TakeChip.js";
+export { FidelityDial } from "./drafts/FidelityDial.js";
+export { ProposalChip } from "./drafts/ProposalChip.js";
+export { MakeThisChip } from "./drafts/MakeThisChip.js";
+export { isWireframe, wireframeLibrary, WIREFRAME_FILE } from "./drafts/wireframe.js";
+export { ExplorePickChip } from "./drafts/ExplorePickChip.js";
+export { ExploreProjectCard } from "./drafts/ExploreProjectCard.js";
+export { MakeCodeChip } from "./drafts/MakeCodeChip.js";
+export {
+  BLANK_DRAFT_SIZE,
+  COMPONENT_DRAG_TYPE,
+  deleteItem as deleteBlankItem,
+  dropItem as dropBlankItem,
+  type BlankCommands,
+  type BlankDraftFact,
+  type BlankItem,
+  type BlankProps,
+} from "./drafts/blank.js";
 export { FrameMenuChip, frameMenuItems, type FrameMenuItem } from "./frames/FrameMenu.js";
 export { SizeChip, ThemeChip } from "./frames/ThemeChip.js";
+export { setSampleData, SampleChip } from "./frames/SampleChip.js";
 export { StateChip, fixtureStates } from "./frames/StateChip.js";
 export { matchingComponent, matchingCount, matchingText, plainName, type MatchingCount } from "./layers/matchingCount.js";
 export {
@@ -188,6 +238,7 @@ export {
 } from "./inspector/fieldModel.js";
 export { cssScope, flattens, scopedClasses, sizePrefix, type CssScope } from "./inspector/write.js";
 export type { DesignChange, DesignWrite } from "./inspector/commands.js";
+export type { PanelsApi, LibComponent, LibToken, LibAsset, PinNote, SystemAuditLite, CheckRow } from "./panels/commands.js";
 export type { InstanceProps, PropInput, PropRow, PropRowKind, PropWrite, SlotRow } from "./inspector/propsCommands.js";
 export { PropsPanel, type PropsPanelProps } from "./inspector/Props.js";
 export { applied, readOnly, shownValue, slotText, stepNumber, toggleShown } from "./inspector/propsModel.js";
@@ -196,6 +247,7 @@ export { BANNER_ORDER, banners, pickBanner, type Banner, type BannerKind, type B
 export { emptyCanvasItems, filterItems, menuItems, registerMenu, type MenuItem, type MenuItems, type MenuTarget } from "./surfaces/menu.js";
 export { createSurfaceStack, type OpenSurface, type SurfaceKind, type SurfaceStack } from "./surfaces/stack.js";
 export { openMenu, surfaces } from "./surfaces/Surfaces.js";
+export { closeCompare, openCompare, type CompareTarget } from "./surfaces/compare.js";
 export { boundaryOf, type BoundaryState, type BoundaryStore, type Inside } from "./overlay/boundary-geometry.js";
 export {
   addMark,
@@ -225,3 +277,5 @@ export {
 } from "./overlay/drawModel.js";
 export type { OverlayCommands, OverlayFeed, OverlayRect, OverlayRedline, OverlayTarget } from "./overlay/commands.js";
 export { sketchOf, takeSketchMarks, useSketchMarks, type SketchMark } from "./overlay/sketch-marks.js";
+export type { SystemApi, SystemFix, SystemFixPlan } from "./system/commands.js";
+export { confirm, type ConfirmOptions } from "./surfaces/Overlays.js";

@@ -82,6 +82,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { EditStreamItem } from "@inspa/protocol";
 import type { EventBus } from "./event-bus.js";
+import { pageRenderer } from "./check-render.js";
+import { RunDesk, type DeskItem } from "./runs-desk.js";
 import type { SessionState } from "./session-state.js";
 import { progressLine, Thread } from "./thread.js";
 import {
@@ -228,6 +230,8 @@ export interface EditApiOptions {
    * The CLI turns it on with `INSPA_CHECK_PASS=1` until the default flips (see #444).
    */
   checkPass?: CheckPassOptions | true;
+  /** RN-6, RN-7: what runs ask the designer (`ask_designer`) and the merge cards; made from `root` and `events` when unset. */
+  desk?: RunDesk;
 }
 
 export const NDJSON = "application/x-ndjson";
@@ -291,6 +295,9 @@ export function createEditApi(opts: EditApiOptions) {
   const st = editState(opts);
   const { history } = st;
   let current: EditJob | undefined;
+  /** The jobs going, parked ones too (a run waiting on a question lets another start): Stop reaches the newest. */
+  const live = new Set<EditJob>();
+  const desk = opts.desk ?? new RunDesk(opts.root, opts.events);
   /** Cancels an edit that is still being set up (before `current` exists). */
   let setup: AbortController | undefined;
   /** Prompt thread (#256): this server run's prompt edits. */
@@ -353,10 +360,17 @@ export function createEditApi(opts: EditApiOptions) {
       }
     }
     if (st.busy || isEditRunning(opts.root) || opts.session?.isBusy()) {
+      // RN-7: one edit per project at a time (the landing check, undo point and chain history are per project; lifting that
+      // is not safe yet). A run waiting on a question lets another start (see `ask` in core's runEdit); a second run on an
+      // element a run that is working holds is refused as a clash, naming the holder, so it is not mistaken for plain busy.
+      const holder = desk.holder(input.selection.src);
       return sendJson(res, 409, {
         ok: false,
-        error: "Another edit is still running. Wait for it to finish or cancel it.",
-        reason: "busy",
+        error: holder
+          ? "Another run is changing this element right now. Ask again when it lands."
+          : "Another edit is still running. Wait for it to finish or cancel it.",
+        reason: holder ? "clash" : "busy",
+        ...(holder ? { holder } : {}),
       });
     }
     try {
@@ -574,6 +588,11 @@ export function createEditApi(opts: EditApiOptions) {
     agentStarted = true;
     /** #1595: set when someone else saved files while the agent ran; their change is recorded as its own step. */
     let split: EditSplit | undefined;
+    // RN-11: the check pass, with the page the run was made on rendered when a screenshot browser is ready.
+    const render = opts.checkPass && opts.shots?.url ? pageRenderer(opts.root, shotUrl(opts.shots.url, input.route), input.route ?? "Page") : undefined;
+    const checkPass: CheckPassOptions | undefined = opts.checkPass
+      ? { ...(opts.checkPass === true ? {} : opts.checkPass), ...(render && !(opts.checkPass !== true && opts.checkPass.render) ? { render } : {}) }
+      : undefined;
     const job = runEdit({
       root: opts.root,
       selection: input.selection,
@@ -597,7 +616,7 @@ export function createEditApi(opts: EditApiOptions) {
       queuedAt,
       ...(input.sandbox ? { sandbox: input.sandbox } : {}),
       onSplit: (x) => (split = x),
-      ...(opts.checkPass ? { checkPass: opts.checkPass } : {}),
+      ...(checkPass ? { checkPass } : {}),
       // Ask first (#142): what the session step records if the run is held and then approved.
       askFirst: {
         step: {
@@ -613,13 +632,19 @@ export function createEditApi(opts: EditApiOptions) {
           ...(input.author ? { author: { ...input.author, agent: agent.name } } : {}),
         },
       },
+      // RN-6: the agent's ask_designer; the run waits on the designer's answer (and may clash, RN-7).
+      ask: (q) => desk.ask(job.id, q),
       signal: controller.signal, // a cancel during setup cancels the job at once
       ...(opts.timeoutMs === undefined ? {} : { timeoutMs: opts.timeoutMs }),
     });
     current = job;
+    live.add(job);
+    const held = desk.begin(job.id, input.selection.src, (reason) => job.cancel(reason));
     input.onJob?.(job);
     void job.result.finally(() => {
       if (current === job) current = undefined;
+      live.delete(job);
+      held.end();
     });
     // No step came of it (an error, a cancel, no file changed): its before shot goes too.
     const dropUnusedShots = () => {
@@ -757,6 +782,8 @@ export function createEditApi(opts: EditApiOptions) {
         if (!gone && !res.destroyed) res.write(JSON.stringify(o) + "\n");
       };
       send({ type: "thread", id: threadId });
+      const unlisten = held.listen((item: DeskItem) => send(item));
+      res.on("close", unlisten);
       if (input.prototype) send({ type: "prototype", ...input.prototype });
       for await (const event of job) {
         await remember(event);
@@ -880,6 +907,64 @@ export function createEditApi(opts: EditApiOptions) {
     }
   }
 
+  /** RN-6, RN-7: `/api/runs/answer`, `/resolve`, `/ask` (the MCP tool `ask_designer`, held until answered) and `/questions`. */
+  function runsRoute(req: IncomingMessage, res: ServerResponse, path: string): void {
+    if (path === "/api/runs/questions") return sendJson(res, 200, { questions: desk.open() });
+    if (req.method !== "POST") {
+      res.writeHead(405, { allow: "POST", "content-type": "application/json" });
+      return void res.end(JSON.stringify({ error: "Use POST" }));
+    }
+    const fail = (e: unknown) => sendJson(res, 400, { ok: false, error: e instanceof BadRequest ? e.message : "Body must be JSON", reason: "invalid-request" });
+    const str = (v: unknown, what: string, max = 2000) => {
+      if (typeof v !== "string" || !v.trim() || v.length > max) throw new BadRequest(`${what} is required`);
+      return v;
+    };
+    readBody(req, MAX_EDIT_BODY).then(async (raw) => {
+      let b: Record<string, unknown>;
+      try {
+        b = JSON.parse(raw || "{}") as Record<string, unknown>;
+        if (!b || typeof b !== "object") throw new BadRequest("Body must be a JSON object");
+        if (path === "/api/runs/ask") {
+          const runId = typeof b.runId === "string" ? b.runId : desk.find(typeof b.target === "string" ? b.target : undefined);
+          if (!runId) return sendJson(res, 409, { ok: false, error: "No Inspa run is going to ask for.", reason: "no-run" });
+          const quick = Array.isArray(b.quickAnswers) ? b.quickAnswers.filter((x): x is string => typeof x === "string" && !!x.trim()).slice(0, 6) : [];
+          const answer = await desk.ask(runId, {
+            text: str(b.text, "text", 1000),
+            ...(quick.length ? { quickAnswers: quick } : {}),
+            ...(typeof b.target === "string" ? { target: b.target } : {}),
+          });
+          return sendJson(res, 200, { ok: true, runId, answer });
+        }
+        const runId = str(b.runId, "runId", 64);
+        if (path === "/api/runs/answer") {
+          const questionId = str(b.questionId, "questionId", 64);
+          const r = desk.answer(runId, questionId, str(b.answer, "answer"));
+          return r === "ok"
+            ? sendJson(res, 200, { ok: true, runId, questionId })
+            : sendJson(res, r === "not-found" ? 404 : 409, {
+                ok: false,
+                error: r === "not-found" ? "No such run." : "That run isn't waiting on that question.",
+                reason: r,
+              });
+        }
+        if (b.kind !== "merge") return sendJson(res, 409, { ok: false, error: "Only merge cards are answered here.", reason: "not-failed" });
+        const choice = str(b.choice, "choice", 20);
+        if (!["keep-ours", "keep-theirs", "combine", "send-back"].includes(choice)) throw new BadRequest("choice is not one the merge card offers");
+        const r = desk.resolve(runId, choice as "combine");
+        return r === "ok"
+          ? sendJson(res, 200, { ok: true, runId })
+          : sendJson(res, r === "not-found" ? 404 : 409, {
+              ok: false,
+              error: r === "not-found" ? "No such run." : "That run has no clash to resolve.",
+              reason: r === "not-found" ? r : "not-conflict",
+            });
+      } catch (e) {
+        if (e instanceof BadRequest || e instanceof SyntaxError) return fail(e);
+        return sendJson(res, 500, { ok: false, error: (e as Error).message });
+      }
+    }, fail);
+  }
+
   const handle = function handle(req: IncomingMessage, res: ServerResponse, path: string): boolean {
     if (guests.handle(req, res, path)) return true;
     if (path === "/api/runs/held") {
@@ -892,6 +977,10 @@ export function createEditApi(opts: EditApiOptions) {
         (runs) => sendJson(res, 200, { runs: runs.map(({ step: _step, ...run }) => run) }),
         (e: unknown) => sendJson(res, 500, { error: (e as Error).message }),
       );
+      return true;
+    }
+    if (path === "/api/runs/answer" || path === "/api/runs/resolve" || path === "/api/runs/ask" || path === "/api/runs/questions") {
+      runsRoute(req, res, path);
       return true;
     }
     if (path === "/api/runs/approve" || path === "/api/runs/reject") {
@@ -1009,10 +1098,25 @@ export function createEditApi(opts: EditApiOptions) {
         return true;
       }
       if (path === "/api/edit/cancel") {
-        const job = current;
-        job?.cancel("Cancelled from the Inspa UI");
-        if (!job) setup?.abort(new Error("Cancelled from the Inspa UI"));
-        sendJson(res, 200, { ok: true, cancelled: job ? job.id : null });
+        // `{ runId }` (the job id, from the stream's `started`) stops that run; without it, the newest one.
+        readBody(req, MAX_EDIT_BODY).then(
+          (raw) => {
+            let want: unknown;
+            try {
+              want = (JSON.parse(raw || "{}") as { runId?: unknown }).runId;
+            } catch {
+              want = undefined;
+            }
+            const job =
+              (typeof want === "string" ? [...live].find((j) => j.id === want) : undefined) ??
+              (typeof want === "string" ? undefined : (current ?? [...live].at(-1)));
+            if (typeof want === "string" && !job) return sendJson(res, 404, { ok: false, error: "That run isn't going.", reason: "not-found" });
+            job?.cancel("Cancelled from the Inspa UI");
+            if (!job) setup?.abort(new Error("Cancelled from the Inspa UI"));
+            sendJson(res, 200, { ok: true, cancelled: job ? job.id : null });
+          },
+          (e: unknown) => sendJson(res, 400, { ok: false, error: (e as Error).message }),
+        );
         return true;
       }
       handleEdit(req, res).catch((e: unknown) => {

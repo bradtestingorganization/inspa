@@ -31,7 +31,16 @@ import { resolve } from "node:path";
 import { formatSourceLabel } from "../source.js";
 import { StartMarks } from "./claude-marks.js";
 import { followUpContext } from "./follow-up.js";
-import { DISALLOWED_TOOLS, EditGuard, claudeUserMessage, describeTool, preToolUseHooks, type SdkMessage, type SdkUserMessage, type ToolDecision } from "./claude-tools.js";
+import {
+  DISALLOWED_TOOLS,
+  EditGuard,
+  claudeUserMessage,
+  describeTool,
+  preToolUseHooks,
+  type SdkMessage,
+  type SdkUserMessage,
+  type ToolDecision,
+} from "./claude-tools.js";
 import { splitHeadline } from "@inspa/agents";
 import { SCOPED_TOOLS, ScopedRunIncomplete, WIDER_MARKER, type ModeAttempt } from "./mode.js";
 import type { EditPromptOptions } from "./prompt.js";
@@ -120,6 +129,8 @@ export interface WarmSessionOptions {
   /** Which provider `env` is for (provider.ts `providerKey`); a session is only reused for the same one. */
   provider?: string | undefined;
   startup: StartupFn;
+  /** RN-6: builds the in-process `ask_designer` MCP server, asking through the run that is going (claude-ask.ts). */
+  askServer?: ((current: () => RunOptions["ask"] | undefined) => unknown) | undefined;
   /** Called once, when the session starts, for the shared components it is primed with. */
   primer?: (() => SessionPrimer) | undefined;
   idleMs?: number | undefined;
@@ -143,6 +154,8 @@ export class WarmClaudeSession {
   private messages: AsyncIterator<SdkMessage> | undefined;
   private readonly input = new PushStream<SdkUserMessage>();
   private guard: EditGuard | undefined;
+  /** The `ask` of the run that is going (RN-6). */
+  private ask: RunOptions["ask"] | undefined;
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
   private startError: unknown;
   private edits = 0;
@@ -170,6 +183,7 @@ export class WarmClaudeSession {
     };
     if (o.model) options.model = o.model;
     if (o.env) options.env = o.env;
+    if (o.askServer) options.mcpServers = { inspa: o.askServer(() => this.ask) };
     let starting: Promise<WarmQueryLike>;
     try {
       starting = o.startup({ options });
@@ -293,8 +307,16 @@ export class WarmClaudeSession {
     const emit = opts.onEvent ?? (() => {});
     const scope = attempt.mode === "scoped" && attempt.files ? { tools: SCOPED_TOOLS, files: attempt.files } : undefined;
     let over = false;
-    const guard = new EditGuard({ cwd: opts.cwd, emit, stopped: () => over || !!opts.signal?.aborted, scope, beforeWrite: opts.beforeWrite, afterWrite: opts.afterWrite });
+    const guard = new EditGuard({
+      cwd: opts.cwd,
+      emit,
+      stopped: () => over || !!opts.signal?.aborted,
+      scope,
+      beforeWrite: opts.beforeWrite,
+      afterWrite: opts.afterWrite,
+    });
     this.guard = guard;
+    this.ask = opts.ask;
     const onAbort = () => this.close();
     opts.signal?.addEventListener("abort", onAbort, { once: true });
     let keep = false;
@@ -383,6 +405,7 @@ export class WarmClaudeSession {
     } finally {
       over = true;
       this.guard = undefined;
+      this.ask = undefined;
       opts.signal?.removeEventListener("abort", onAbort);
       if (keep && this.state === "busy" && this.edits < MAX_WARM_EDITS) {
         this.state = "ready";

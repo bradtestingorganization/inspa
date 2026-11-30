@@ -704,7 +704,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       // Visual only (#239): an option that changes behaviour is held for approval, not applied (approve lands it).
       // Only when the client says it can show the held answer: otherwise it lands flagged, as before (#415).
       const controls = core.readAgentControls(opts.root);
-      if (hold && core.holdsForBehaviour(controls.visualOnly, picked.behaviourChange)) {
+      if (hold && (core.holdsForBehaviour(controls.visualOnly, picked.behaviourChange) || core.holdsForFiles(controls.approval, picked.changedFiles))) {
         const needsApproval = await core.holdOption({
           session,
           variant: picked,
@@ -1149,7 +1149,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       // Visual only (#239): a preview whose edit changes behaviour is held for approval, not kept (approve lands it).
       // Only when the client says it can show the held answer: otherwise it is kept flagged, as before.
       const controls = core.readAgentControls(opts.root);
-      if (hold && core.holdsForBehaviour(controls.visualOnly, p.variant.behaviourChange)) {
+      if (hold && (core.holdsForBehaviour(controls.visualOnly, p.variant.behaviourChange) || core.holdsForFiles(controls.approval, p.variant.changedFiles))) {
         const needsApproval = await core.holdComponentPreview({ session, preview: p, rules: controls.approval });
         preview = undefined;
         return { ok: true, needsApproval, session: publicSession(session) };

@@ -194,6 +194,8 @@ export interface EditTask {
    * capped. Every edit prompt carries it. Omitted when the project has none.
    */
   rules?: string;
+  /** Saved project context (`inspa/context/`, root-relative): named in the prompt so the run reads what is relevant. */
+  contextFiles?: string[];
   /**
    * Visual only (#239): false leaves inspa's built-in Visual only rule out of the prompt (the project turned it off
    * in `.inspa/controls.json`). Omitted or true: every edit prompt carries it (`describeHouseRules`).
@@ -330,6 +332,11 @@ export interface RunOptions {
    * served and a later follow-up to one of them (`EditTask.followsRun`) continues the same conversation.
    */
   runId?: string;
+  /**
+   * RN-6, the agent's `ask_designer` tool: ask the designer and wait for the answer. The run is `waiting` meanwhile and
+   * never guesses past the question. Absent when nobody can answer (a run outside the editor): the agent decides itself.
+   */
+  ask?: (question: { text: string; quickAnswers?: string[]; target?: string }) => Promise<string>;
 }
 
 /** Result of an agent run. */

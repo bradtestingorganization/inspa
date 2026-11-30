@@ -1,7 +1,7 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { DEPTH_KEY, createDepthStore, projectDepth } from "./depth.js";
-import { DEPTH_SWITCH_TITLE, DepthGate, DepthSwitch, useDepthFlags, useFileDepth } from "./DepthSwitch.js";
+import { createDepthStore, projectDepth } from "./depth.js";
+import { DepthGate, useDepthFlags, useFileDepth } from "./DepthSwitch.js";
 import { createShipsCodeStore } from "./fileDepth.js";
 
 function memory() {
@@ -18,15 +18,13 @@ function Options({ store }: { store: ReturnType<typeof createDepthStore> }) {
   return <span data-testid="options">×{useDepthFlags(store).defaultOptions}</span>;
 }
 
-describe("DepthSwitch", () => {
+describe("the depth flags (no Simple/Pro switch: Decisions › Files, not modes)", () => {
   afterEach(cleanup);
 
-  it("shows the current depth pressed and switches on click, remembering it", () => {
-    const storage = memory();
-    const store = createDepthStore(storage);
+  it("gates panels by the depth the file has: Pro shows the terminal and layers, Simple keeps layers and hides the terminal", () => {
+    const store = createDepthStore(memory());
     render(
       <>
-        <DepthSwitch store={store} />
         <DepthGate flag="terminal" store={store}>
           <div data-testid="terminal">Terminal</div>
         </DepthGate>
@@ -36,42 +34,16 @@ describe("DepthSwitch", () => {
         <Options store={store} />
       </>,
     );
-    const pro = screen.getByRole("button", { name: "Pro" });
-    const simple = screen.getByRole("button", { name: "Simple" });
-    expect(screen.getByRole("group", { name: "Depth" })).toBeTruthy();
-    expect(pro.getAttribute("aria-pressed")).toBe("true");
-    expect(simple.getAttribute("aria-pressed")).toBe("false");
+    expect(screen.queryByRole("group", { name: "Depth" })).toBeNull();
     expect(screen.queryByTestId("terminal")).not.toBeNull();
-    expect(screen.queryByTestId("layers")).not.toBeNull();
     expect(screen.getByTestId("options").textContent).toBe("×1");
-
-    fireEvent.click(simple);
-    expect(simple.getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByTestId("depth-switch").getAttribute("data-depth")).toBe("simple");
+    act(() => store.setProjectDefault("simple"));
+    // The project's default is a fact of the file; there is no switch to change it.
     expect(screen.queryByTestId("terminal")).toBeNull();
     // Layers stay: designers expect layers in every file (master doc › MODE-Drafts, 29 Nov; #722).
     expect(screen.queryByTestId("layers")).not.toBeNull();
     // One result by default at every depth (Decisions › Defaults, P1-9; #565).
     expect(screen.getByTestId("options").textContent).toBe("×1");
-    expect(storage.map.get(DEPTH_KEY)).toBe("simple");
-
-    // Pressing the pressed one keeps it: the switch never goes empty.
-    fireEvent.click(simple);
-    expect(simple.getAttribute("aria-pressed")).toBe("true");
-  });
-
-  it("has a neutral tooltip: it claims nothing is hidden while no panel reads the flags", () => {
-    render(<DepthSwitch store={createDepthStore(memory())} />);
-    const title = screen.getByTestId("depth-switch").getAttribute("title");
-    expect(title).toBe(DEPTH_SWITCH_TITLE);
-    expect(title).not.toMatch(/hide|layers|terminal|diff|file path|token/i);
-  });
-
-  it("follows a change made elsewhere (the project default, another window)", () => {
-    const store = createDepthStore(memory());
-    render(<DepthSwitch store={store} />);
-    act(() => store.setProjectDefault("simple"));
-    expect(screen.getByRole("button", { name: "Simple" }).getAttribute("aria-pressed")).toBe("true");
   });
 });
 

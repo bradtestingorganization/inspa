@@ -184,7 +184,9 @@ export function simplify(pts: readonly Point[]): Point[] {
     if (last && Math.abs(last.x - p.x) < 0.01 && Math.abs(last.y - p.y) < 0.01) continue;
     out.push(p);
     while (out.length >= 3) {
-      const [a, b, c] = out.slice(-3) as [Point, Point, Point];
+      const a = pt(out, out.length - 3);
+      const b = pt(out, out.length - 2);
+      const c = pt(out, out.length - 1);
       const col = (Math.abs(a.x - b.x) < 0.01 && Math.abs(b.x - c.x) < 0.01) || (Math.abs(a.y - b.y) < 0.01 && Math.abs(b.y - c.y) < 0.01);
       if (!col) break;
       out.splice(out.length - 2, 1);
@@ -204,27 +206,45 @@ export const bends = (pts: readonly Point[]) => Math.max(0, simplify(pts).length
  */
 export function route(src: Box, dst: Box, frames: readonly Box[], opts: { at?: Connector["at"]; zoom?: number; headerRoom?: number } = {}): Point[] {
   if ((opts.zoom ?? 1) < STRAIGHT_BELOW_ZOOM) return straight(src, dst);
-  const s = sourceDot(src, dst, opts.at);
   const room = opts.headerRoom ?? HEADER_ROOM;
+  return routeRound(src, dst, obstaclesOf(frames, room), room, opts.at);
+}
+
+/** Every frame as a route must go round it: CLEARANCE to spare, its header included. The same for every connector. */
+function obstaclesOf(frames: readonly Box[], headerRoom: number): Box[] {
+  return frames.map((f) => inflate(f, CLEARANCE - 0.5, headerRoom));
+}
+
+/** `route` round `obstacles` (obstaclesOf the frames, computed once for all the connectors of a layout). */
+function routeRound(src: Box, dst: Box, obstacles: readonly Box[], room: number, at: Connector["at"]): Point[] {
+  const s = sourceDot(src, dst, at);
   const e = targetEntry(dst, s.p, room);
   const s1 = step(s.p, s.side, CLEARANCE);
   const e1 = step(e.p, e.side, CLEARANCE);
-  // The source and target count too, except the stubs that leave and enter them.
-  const obstacles = frames.map((f) => inflate(f, CLEARANCE - 0.5, room));
-  const inner = (pts: Point[]) => clear(pts.slice(1, -1), obstacles);
+  // The source and target count too (in `obstacles`), except the stubs that leave and enter them.
   const candidates: Point[][] = [];
-  const xs = channelsX(s1, e1, obstacles);
-  const ys = channelsY(s1, e1, obstacles);
+  // Frames in rows and columns share their sides: each channel once (a repeat could never beat the first).
+  const xs = new Set(channelsX(s1, e1, obstacles));
+  const ys = new Set(channelsY(s1, e1, obstacles));
   // One bend.
   candidates.push([s1, { x: e1.x, y: s1.y }, e1], [s1, { x: s1.x, y: e1.y }, e1]);
   // Two bends: a vertical run at some x, or a horizontal run at some y.
   for (const x of xs) candidates.push([s1, { x, y: s1.y }, { x, y: e1.y }, e1]);
   for (const y of ys) candidates.push([s1, { x: s1.x, y }, { x: e1.x, y }, e1]);
+  // The clear candidate with the fewest bends, then the shortest; the first of equals. Whether a candidate is clear is
+  // the costly part, so it is asked only of one that would beat the best so far.
   let best: Point[] | null = null;
+  let bestBends = 0;
+  let bestLength = 0;
   for (const c of candidates) {
     const full = simplify([s.p, ...c, e.p]);
-    if (!inner([s.p, ...c, e.p])) continue;
-    if (!best || bends(full) < bends(best) || (bends(full) === bends(best) && length(full) < length(best))) best = full;
+    const b = bends(full);
+    const l = length(full);
+    if (best && !(b < bestBends || (b === bestBends && l < bestLength))) continue;
+    if (!clear(c, obstacles)) continue;
+    best = full;
+    bestBends = b;
+    bestLength = l;
   }
   if (best) return best;
   // Round the outside: up over everything (or down under it), then across and in.
@@ -298,10 +318,24 @@ export function bundle(routes: readonly (readonly Point[])[]): Point[][] {
       );
     }
   });
+  // Segments on the same line are within half a pixel of each other: bucketed by direction and whole pixel, a
+  // segment's neighbours are in its bucket or the two beside it (in segment order, which sets each one's offset).
+  const buckets = new Map<string, number[]>();
+  const bucketKey = (vertical: boolean, px: number) => `${vertical ? "v" : "h"}${px}`;
+  segs.forEach((g, k) => {
+    const key = bucketKey(g.vertical, Math.floor(g.at));
+    const list = buckets.get(key);
+    if (list) list.push(k);
+    else buckets.set(key, [k]);
+  });
   const done = new Set<Seg>();
   for (const s of segs) {
     if (done.has(s)) continue;
-    const group = segs.filter((t) => !done.has(t) && t.vertical === s.vertical && Math.abs(t.at - s.at) < 0.5 && t.r !== s.r && t.lo < s.hi && t.hi > s.lo);
+    const px = Math.floor(s.at);
+    const near = [px - 1, px, px + 1].flatMap((n) => buckets.get(bucketKey(s.vertical, n)) ?? []).sort((a, b) => a - b);
+    const group = near
+      .map((k) => segs[k] as Seg)
+      .filter((t) => !done.has(t) && t.vertical === s.vertical && Math.abs(t.at - s.at) < 0.5 && t.r !== s.r && t.lo < s.hi && t.hi > s.lo);
     if (!group.length) continue;
     const all = [s, ...group];
     all.forEach((g, k) => {
@@ -391,18 +425,20 @@ export function layoutConnectors(
   headerRoom: number = HEADER_ROOM,
 ): ConnectorLayout[] {
   const byId = new Map(frames.map((f) => [f.id, f]));
+  const obstacles = straightLines ? [] : obstaclesOf(frames, headerRoom);
   const kept: { a: ConnectorInput; pts: Point[] }[] = [];
   for (const a of arrows) {
     const src = byId.get(a.from);
     const dst = byId.get(a.to);
     if (!src || !dst || src === dst) continue;
-    kept.push({ a, pts: straightLines ? straight(src, dst) : route(src, dst, frames, { at: a.at, headerRoom }) });
+    kept.push({ a, pts: straightLines ? straight(src, dst) : routeRound(src, dst, obstacles, headerRoom, a.at) });
   }
   const routes = straightLines ? kept.map((k) => k.pts) : bundle(kept.map((k) => k.pts));
   return kept.map(({ a }, i) => {
     const points = routes[i] ?? [];
     return {
-      id: `${a.from}>${a.to}${a.text ? `:${a.text}` : ""}`,
+      // The kind keeps a found link apart from the flow step between the same two frames (both can be drawn).
+      id: `${a.from}>${a.to}${a.kind ? `~${a.kind}` : ""}${a.text ? `:${a.text}` : ""}`,
       from: a.from,
       to: a.to,
       kind: a.kind ?? null,
@@ -412,4 +448,32 @@ export function layoutConnectors(
       label: labelAt(points),
     };
   });
+}
+
+/** The distance from `p` to the segment from `a` to `b`. */
+function toSegment(p: Point, a: Point, b: Point): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2)) : 0;
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
+/**
+ * The connector whose line is nearest `p` (canvas px): bundled connectors run BUNDLE_GAP apart, much closer than a hit stroke is wide, so the pointer picks the line
+ * it is nearest rather than whichever was drawn last. A tie goes to the first in `layouts`.
+ */
+export function nearestConnector(layouts: readonly Pick<ConnectorLayout, "id" | "points">[], p: Point): string | null {
+  let best: string | null = null;
+  let bestD = Number.POSITIVE_INFINITY;
+  for (const c of layouts) {
+    for (let i = 1; i < c.points.length; i++) {
+      const d = toSegment(p, pt(c.points, i - 1), pt(c.points, i));
+      if (d < bestD) {
+        bestD = d;
+        best = c.id;
+      }
+    }
+  }
+  return best;
 }

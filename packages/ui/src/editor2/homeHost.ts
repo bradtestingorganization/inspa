@@ -58,6 +58,10 @@ export function homeCommands(store: SessionStore, f: Fetch = (...a) => fetch(...
     renameFolder: async (id, name) => listing(await call(f, "/api/home/folders", { method: "PATCH", body: JSON.stringify({ id, name }) })),
     fileItem: async (item: HomeItem, folder) => listing(await call(f, "/api/home/folders", { method: "PATCH", body: JSON.stringify({ item, folder }) })),
     // The route takes the open project's context; another project's needs a project field on it (#314).
-    addContext: async (_project, input: ContextInput) => call<{ count: number }>(f, "/api/context", { method: "POST", body: JSON.stringify(input) }),
+    addContext: async (_project, input: ContextInput) => {
+      const r = await call<{ count: number }>(f, "/api/context", { method: "POST", body: JSON.stringify(input) });
+      window.dispatchEvent(new Event("inspa:context-changed"));
+      return r;
+    },
   };
 }

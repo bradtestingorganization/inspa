@@ -18,17 +18,22 @@ import "@inspa/kit/surfaces.css";
 import "./editor.css";
 import { Canvas } from "./Canvas.js";
 import { Composer } from "./composer/Composer.js";
-import { readDepth } from "./depth.js";
 import { createDocStore, type DocStore } from "./doc.js";
 import { Inspector } from "./inspector/Inspector.js";
 import { InspectorProvider } from "./inspector/InspectorProvider.js";
 import { type OverlayCommands, OverlayCommandsContext } from "./overlay/commands.js";
 import { useEditorKeys } from "./keys.js";
+import { useFirstRun, useShellCommands } from "./shellCommands.js";
+import { useWindowSize } from "./windowSize.js";
 import { Rail } from "./panels/Rail.js";
 import { PeopleIsland } from "./PeopleIsland.js";
 import { Popovers } from "./popovers.js";
 import { ProjectIsland } from "./ProjectIsland.js";
 import { Runs, type RunsHost } from "./runs/Runs.js";
+import { PeopleLayer } from "./people/PeopleLayer.js";
+import { restrictCommands, restrictOverlay } from "./people/enforce.js";
+import { can, roleOf } from "./people/roles.js";
+import { useStore } from "zustand";
 import { RunsWash } from "./runs/Wash.js";
 import { RunsPins } from "./runs/Pins.js";
 import { RunsHold } from "./runs/Hold.js";
@@ -37,6 +42,7 @@ import type { Depth, SessionStore } from "./session.js";
 import { readShipCode } from "./settings/shipCode.js";
 import type { ExtraSettingsSection } from "./settings/SettingsSheet.js";
 import { Sheets } from "./sheets/Sheets.js";
+import { Tools } from "./present/Tools.js";
 import type { SnapshotSource } from "./snapshots.js";
 import { EditorContext, type EditorCommands } from "./stores.js";
 import { FramesProvider, type FramesProp } from "./frames/facts.js";
@@ -50,7 +56,7 @@ export interface EditorProps {
   /** The view store; by default a new one per mount (tests pass their own). */
   view?: ViewStore;
   commands?: EditorCommands;
-  /** The depth for a project with none remembered (SY-3: Simple for HTML/CSS and new projects, Pro for repos). */
+  /** The depth, which follows the file (SY-3): Simple for a draft (HTML/CSS, new), Pro for a repo. The host says which. */
   depth?: Depth;
   /** The frame facts the host feeds and the frame commands it offers (#486); by default none. */
   frames?: FramesProp;
@@ -73,21 +79,33 @@ export function Editor({
   session,
   doc: docProp,
   view: viewProp,
-  commands = NO_COMMANDS,
+  commands: hostCommands = NO_COMMANDS,
   depth = "pro",
   frames,
   snapshots,
   settingsSections,
   breakpoints,
   runs,
-  overlay,
+  overlay: hostOverlay,
 }: EditorProps) {
+  // PP-10: what your role can do. Cloud feeds it (`you.role`); a local session is the host's. A command a role can't use is left out.
+  const role = useStore(session, (s) => roleOf(s.you?.role));
+  const commands = useMemo(() => restrictCommands(role, hostCommands), [role, hostCommands]);
+  const overlay = useMemo(() => restrictOverlay(role, hostOverlay), [role, hostOverlay]);
   const [ownView] = useState(() => viewProp ?? createViewStore({ depth, shipCode: readShipCode() }));
   const [ownDoc] = useState(() => docProp ?? createDocStore());
   const view = viewProp ?? ownView;
   const doc = docProp ?? ownDoc;
-  const value = useMemo(() => ({ session, doc, view, commands }), [session, doc, view, commands]);
+  // The empty canvas's "Point at a route" and "Add a preview URL" open their own small sheets unless the host brings its own.
+  const withStarts = useMemo<EditorCommands>(
+    () => ({ pointAtRoute: () => view.getState().openSheet("route"), addPreviewUrl: () => view.getState().openSheet("preview"), ...commands }),
+    [view, commands],
+  );
+  const value = useMemo(() => ({ session, doc, view, commands: withStarts }), [session, doc, view, withStarts]);
   useEditorKeys(view, session, commands);
+  useShellCommands(view, session, commands);
+  useWindowSize(view);
+  useFirstRun();
   useDepthMemory(session, view, depth);
   return (
     <EditorContext.Provider value={value}>
@@ -100,14 +118,16 @@ export function Editor({
               {runs && <RunsHold host={runs} />}
               {runs && <RunsWash store={runs.store} />}
               {runs && <RunsPins host={runs} />}
+              <PeopleLayer />
               <ProjectIsland />
               <PeopleIsland />
               <Rail />
               <Inspector breakpoints={breakpoints} />
-              <Composer />
+              {can(role, "prompt") && <Composer />}
               <Popovers />
               <Sheets settingsSections={settingsSections} />
               <Surfaces />
+              <Tools />
               <FlowPlay />
               {runs && <Runs host={runs} />}
             </div>
@@ -122,7 +142,7 @@ export function Editor({
 function useDepthMemory(session: SessionStore, view: ViewStore, fallback: Depth) {
   useEffect(() => {
     let project = session.getState().project;
-    const apply = () => view.getState().setDepth(readDepth(project) ?? fallback);
+    const apply = () => view.getState().setDepth(fallback);
     if (project) apply();
     return session.subscribe((s) => {
       if (s.project === project) return;

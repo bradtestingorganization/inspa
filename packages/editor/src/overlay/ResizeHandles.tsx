@@ -1,0 +1,225 @@
+/**
+ * OV-7 resize handles (master doc › E06 Overlay, "Direct edits you can feel"; the math in resize.ts): drag a corner
+ * or an edge of the one selected element for a fixed W or H, with a live label ("W Hug → 160"; "Width 160" in
+ * Simple); ⌥ resizes from the centre; Esc cancels; double-click an edge for Hug. Only size styles are written.
+ *
+ * Mid-drag the frame previews the size (`inspa:style-preview`, the inspector's preview); on release the size is
+ * written through the same direct style write the inspector's Design tab uses (`EditorCommands.writeStyle`:
+ * `/api/style-edit`, or `/api/tailwind-edit` in a Tailwind project), one step. Without that command the handles are
+ * not drawn. The handles are placed on the screen outside React, on every camera move (docs/polish.md).
+ */
+import "./handles.css";
+import { PROTOCOL_VERSION, type UiToOverlayMessage } from "@inspa/protocol";
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
+import { createBridge, frameOrigin, type Bridge } from "./bridge.js";
+import {
+  handleRects,
+  hugChanges,
+  isHug,
+  RESIZE_EDGES,
+  cursorOf,
+  resizeChanges,
+  resizeLabel,
+  resizeSize,
+  type ResizeEdge,
+  type SizeChange,
+  type SizeProp,
+} from "./resize.js";
+import { markHandled, useOverlay, type ElementRef } from "./selection.js";
+
+interface Drag {
+  edge: ResizeEdge;
+  x: number;
+  y: number;
+  zoom: number;
+  start: { width: number; height: number };
+  next: Partial<Record<SizeProp, number>>;
+  pointer: number;
+}
+
+const targetOf = (e: ElementRef) => ({
+  src: e.src,
+  component: e.isComponent ? e.name : "",
+  tag: e.isComponent ? "" : e.name,
+  ...(e.usage ? { usage: e.usage } : {}),
+});
+
+export function ResizeHandles() {
+  const view = useViewApi();
+  const commands = useCommands();
+  const write = commands.writeStyle;
+  const simple = useView((s) => s.depth === "simple");
+  const selection = useOverlay((s) => s.selection);
+  const interact = useOverlay((s) => s.interact);
+  const frames = useDoc((s) => s.frames);
+  const sel = selection.length === 1 && !interact ? selection[0] : undefined;
+  const frame = sel ? frames.find((f) => f.id === sel.frameId) : undefined;
+  const layer = useRef<HTMLDivElement>(null);
+  const drag = useRef<Drag | null>(null);
+  const [label, setLabel] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  /** Which axes are Hug in the source (the overlay's `authored-width`), asked when the selection changes. */
+  const hug = useRef<Partial<Record<SizeProp, boolean>>>({});
+  const bridge = useRef<Bridge | null>(null);
+
+  // One bridge to the selection's frame: the authored size (for "Hug" in the label) and the mid-drag preview.
+  const key = sel ? `${sel.frameId}|${sel.src}|${sel.nth}` : "";
+  useEffect(() => {
+    hug.current = {};
+    if (!sel || !frame?.src) return;
+    const origin = frameOrigin(frame.src, location.href);
+    if (!origin) return;
+    const iframe = () => {
+      // Other chrome carries data-frame too (headers, rows): the frame is the one with the app's iframe in it.
+      for (const f of document.querySelectorAll<HTMLElement>("[data-frame]")) {
+        const win = f.dataset.frame === frame.id ? f.querySelector("iframe")?.contentWindow : null;
+        if (win) return win;
+      }
+      return null;
+    };
+    const b = createBridge(window, iframe, origin);
+    bridge.current = b;
+    let live = true;
+    // The whole target, not the src alone: an element stamped with a call site (`usage`) is only found with it.
+    void b.request({ type: "inspa:inspect", ...targetOf(sel) } as never, "inspa:styles", 4000).then((m) => {
+      const styles = (m as { found?: boolean; styles?: Record<string, string> } | null)?.styles;
+      if (!live || !styles) return;
+      hug.current = { width: isHug(styles["authored-width"]), height: isHug(styles["authored-height"]) };
+    });
+    return () => {
+      live = false;
+      b.close();
+      if (bridge.current === b) bridge.current = null;
+    };
+  }, [key, frame?.src]);
+
+  // Placement: the handles around the selection's box on the screen, again on every camera move.
+  useLayoutEffect(() => {
+    const el = layer.current;
+    if (!el || !sel || !frame) return;
+    let raf = 0;
+    const draw = () => {
+      raf = 0;
+      const { x, y, zoom } = view.getState().camera;
+      const r = { x: x + (frame.x + sel.box.x) * zoom, y: y + (frame.y + sel.box.y) * zoom, width: sel.box.width * zoom, height: sel.box.height * zoom };
+      for (const h of handleRects(r)) {
+        const n = el.querySelector<HTMLElement>(`[data-edge="${h.edge}"]`);
+        if (!n) continue;
+        n.style.transform = `translate(${h.x}px, ${h.y}px)`;
+        n.style.width = `${h.width}px`;
+        n.style.height = `${h.height}px`;
+      }
+      const lab = el.querySelector<HTMLElement>("[data-testid=editor-resize-label]");
+      if (lab) lab.style.transform = `translate(${r.x + r.width / 2}px, ${r.y + r.height + 8}px) translateX(-50%)`;
+    };
+    draw();
+    const off = view.subscribe((v, prev) => {
+      if (v.camera !== prev.camera && !raf) raf = requestAnimationFrame(draw);
+    });
+    return () => {
+      off();
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [sel, frame, view, label]);
+
+  const post = (msg: UiToOverlayMessage) => bridge.current?.post(msg);
+  const preview = (changes: SizeChange[]) => {
+    if (!sel) return;
+    post({ type: "inspa:style-preview", version: PROTOCOL_VERSION, ...targetOf(sel), changes: changes.map(({ prop, value }) => ({ prop, value })) });
+  };
+  const discard = () => post({ type: "inspa:discard-preview", version: PROTOCOL_VERSION });
+  const commit = async (changes: SizeChange[]) => {
+    if (!sel || !write || !changes.length) return;
+    setBusy(true);
+    try {
+      const ok = await write({
+        src: sel.src,
+        changes: changes.map((c) => ({ prop: c.prop, value: c.value, from: c.from })),
+        ...(frame?.route ? { route: frame.route } : {}),
+      });
+      if (ok === false) discard();
+    } catch {
+      // A refusal (a computed className, a shared rule: `/api/style-edit`'s 422) springs the preview back.
+      discard();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Esc while dragging cancels: the preview is dropped and nothing is written.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || !drag.current) return;
+      e.preventDefault();
+      e.stopPropagation();
+      drag.current = null;
+      setLabel(null);
+      discard();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  });
+
+  if (!sel || !frame || !write) return null;
+
+  const down = (edge: ResizeEdge) => (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || busy) return;
+    markHandled(e.nativeEvent);
+    e.stopPropagation();
+    e.preventDefault();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    const start = { width: sel.box.width, height: sel.box.height };
+    drag.current = { edge, x: e.clientX, y: e.clientY, zoom: view.getState().camera.zoom, start, next: {}, pointer: e.pointerId };
+    setLabel(resizeLabel(resizeSize(edge, start, 0, 0), start, hug.current, simple));
+  };
+  const move = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d || e.pointerId !== d.pointer) return;
+    const next = resizeSize(d.edge, d.start, (e.clientX - d.x) / d.zoom, (e.clientY - d.y) / d.zoom, e.altKey);
+    d.next = next;
+    preview(resizeChanges(next, d.start));
+    setLabel(resizeLabel(next, d.start, hug.current, simple));
+  };
+  const up = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d || e.pointerId !== d.pointer) return;
+    drag.current = null;
+    setLabel(null);
+    const changes = resizeChanges(d.next, d.start);
+    if (changes.length) void commit(changes);
+    else discard();
+  };
+  const double = (edge: ResizeEdge) => (e: ReactMouseEvent<HTMLDivElement>) => {
+    markHandled(e.nativeEvent);
+    e.stopPropagation();
+    e.preventDefault();
+    const changes = hugChanges(edge, { width: sel.box.width, height: sel.box.height });
+    preview(changes);
+    void commit(changes);
+  };
+
+  return (
+    <div ref={layer} className="ed-resize" data-testid="editor-resize" data-busy={busy ? "" : undefined}>
+      {RESIZE_EDGES.map((edge) => (
+        <div
+          key={edge}
+          className="ed-resize-h ed-ov-at"
+          data-testid="editor-resize-handle"
+          data-edge={edge}
+          style={{ cursor: cursorOf(edge) }}
+          onPointerDown={down(edge)}
+          onPointerMove={move}
+          onPointerUp={up}
+          onPointerCancel={up}
+          onDoubleClick={double(edge)}
+        />
+      ))}
+      {label && (
+        <span className="k-measure k-readout ed-resize-label ed-ov-at" data-testid="editor-resize-label">
+          {label}
+        </span>
+      )}
+    </div>
+  );
+}

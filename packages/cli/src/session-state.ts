@@ -81,8 +81,9 @@
  * Designer notes (#290), pinned to elements, kept with the session under `.inspa/`:
  *
  *   GET  /api/session/notes                                   → { notes: DesignerNote[] }
- *   POST /api/session/notes        { src, text, component?, route? } → { ok, note, notes }
+ *   POST /api/session/notes        { src, text, component?, route?, author?, mentions? } → { ok, note, notes }
  *   POST /api/session/notes/update { id, text?, src?, resolved? } → { ok, note, notes }
+ *   POST /api/session/notes/reply  { id, text, author?, mentions? } → { ok, note, notes }  (E13 PP-6: a thread under the pin)
  *   POST /api/session/notes/delete { id }                     → { ok, notes }
  *   POST /api/session/notes/sync   { present: src[], route? } → { ok, notes }  (detached state)
  *
@@ -921,14 +922,14 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
       }
       if (path === NOTES_PATH || path.startsWith(`${NOTES_PATH}/`)) {
         const op = path === NOTES_PATH ? (req.method === "GET" ? "list" : "add") : path.slice(NOTES_PATH.length + 1);
-        if (!["list", "add", "update", "delete", "sync"].includes(op)) return false;
+        if (!["list", "add", "update", "delete", "sync", "reply"].includes(op)) return false;
         if (op === "list" ? req.method !== "GET" : req.method !== "POST") {
           sendJson(res, 405, { error: op === "list" ? "Use GET or POST" : "Use POST" });
           return true;
         }
         const work = async (): Promise<ActionResult> => {
           await loading;
-          if (op === "list") return { status: 200, body: { notes: session ? await core.listNotes(session) : [] } };
+          if (op === "list") return { status: 200, body: { notes: session ? await core.listNotes(session) : [], you: core.gitUserName(root) ?? null } };
           const body = await readJson(req);
           if (op === "add") {
             const s = await ensure();
@@ -937,6 +938,8 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
               text: body.text as string,
               ...(typeof body.component === "string" ? { component: body.component } : {}),
               ...(typeof body.route === "string" ? { route: body.route } : {}),
+              ...(typeof body.author === "string" ? { author: body.author } : core.gitUserName(root) ? { author: core.gitUserName(root)! } : {}),
+              ...(Array.isArray(body.mentions) ? { mentions: body.mentions as string[] } : {}),
             });
             return { status: 200, body: { ok: true, note, notes: await core.listNotes(s) } };
           }
@@ -954,7 +957,16 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
             if (!(await core.deleteNote(s, body.id))) throw new ActionError(404, "no-note", `No note ${body.id} in this session.`);
             return { status: 200, body: { ok: true, notes: await core.listNotes(s) } };
           }
+          if (op === "reply") {
+            const note = await core.replyNote(s, body.id, {
+              text: body.text as string,
+              ...(typeof body.author === "string" ? { author: body.author } : core.gitUserName(root) ? { author: core.gitUserName(root)! } : {}),
+              ...(Array.isArray(body.mentions) ? { mentions: body.mentions as string[] } : {}),
+            });
+            return { status: 200, body: { ok: true, note, notes: await core.listNotes(s) } };
+          }
           const note = await core.updateNote(s, body.id, {
+            ...(typeof body.resolvedBy === "string" ? { resolvedBy: body.resolvedBy } : {}),
             ...(body.text !== undefined ? { text: body.text as string } : {}),
             ...(body.src !== undefined ? { src: body.src as string } : {}),
             ...(body.resolved !== undefined ? { resolved: body.resolved as boolean } : {}),

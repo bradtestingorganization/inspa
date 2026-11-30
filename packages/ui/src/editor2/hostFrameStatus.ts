@@ -10,6 +10,7 @@
  */
 import type { FrameFacts, FramesData, FramesStore } from "@inspa/editor";
 import { useEffect } from "react";
+import { frameIframe } from "./hostFrameMenu.js";
 
 type Status = FrameFacts["status"];
 type Build = FramesData["build"];
@@ -83,12 +84,16 @@ export function readStatus(body: unknown): StatusRead {
   return { statuses, build };
 }
 
+/** Frames the user chose to sign in on: their sign-in card stays away until the daemon says something else (FR-8). */
+export const unshielded = new Set<string>();
+
 /** The facts with each frame's status set from `statuses` (live when not listed). The same object when nothing changes. */
 export function withStatuses(frames: Readonly<Record<string, FrameFacts>>, statuses: Record<string, Status>): Readonly<Record<string, FrameFacts>> {
   let changed = false;
   const out: Record<string, FrameFacts> = {};
   for (const [id, f] of Object.entries(frames)) {
-    const want = statuses[id] ?? { kind: "live" };
+    const raw = statuses[id];
+    const want: Status = raw?.kind === "sign-in" && unshielded.has(id) ? { kind: "live" } : (raw ?? { kind: "live" });
     if (JSON.stringify(want) === JSON.stringify(f.status)) out[id] = f;
     else {
       out[id] = { ...f, status: want };
@@ -114,6 +119,41 @@ export function useHostFrameStatus(store: FramesStore, read: () => Promise<unkno
       const frames = withStatuses(s.frames, last.statuses);
       s.mirror({ ...(frames !== s.frames ? { frames } : {}), build: last.build });
     };
+    // The overlay's `inspa:frame-error` (a crash) and `inspa:ready` (loaded again) are relayed to the daemon (FR-8, #442).
+    const post = (frameId: string, status: unknown) =>
+      void fetch("/api/frames/status", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ frameId, status }) }).then(
+        () => undefined,
+        () => undefined,
+      );
+    const frameOf = (w: MessageEventSource | null) => {
+      if (!w) return null;
+      for (const id of Object.keys(store.getState().frames)) {
+        const el = frameIframe(document, id);
+        if (el && el.contentWindow === w) return id;
+      }
+      return null;
+    };
+    const onMessage = (e: MessageEvent) => {
+      const m = e.data as { type?: unknown; message?: unknown; stack?: unknown; source?: unknown } | null;
+      if (!m || (m.type !== "inspa:frame-error" && m.type !== "inspa:ready")) return;
+      const id = frameOf(e.source);
+      if (!id) return;
+      if (m.type === "inspa:ready") {
+        // The overlay posts a page's errors only to a parent that said hello.
+        (e.source as Window).postMessage({ type: "inspa:hello", version: 1 }, "*");
+        if (last.statuses[id]?.kind !== "crashed") return;
+        delete last.statuses[id];
+        apply();
+        post(id, { kind: "live" });
+        return;
+      }
+      const st = statusFact({ kind: "crashed", message: m.message, stack: m.stack, source: m.source });
+      if (!st || st.kind !== "crashed") return;
+      last.statuses[id] = st;
+      apply();
+      post(id, { kind: "crashed", message: st.message, ...(st.stack ? { stack: st.stack } : {}), ...(st.source ? { source: st.source } : {}) });
+    };
+    window.addEventListener("message", onMessage);
     // The layout feed rewrites every frame as live: put the statuses back (mirror ignores a write that changes nothing).
     const unsub = store.subscribe((s, prev) => {
       if (s.frames !== prev.frames && withStatuses(s.frames, last.statuses) !== s.frames) apply();
@@ -139,6 +179,7 @@ export function useHostFrameStatus(store: FramesStore, read: () => Promise<unkno
     tick();
     return () => {
       live = false;
+      window.removeEventListener("message", onMessage);
       unsub();
       if (timer) clearTimeout(timer);
     };

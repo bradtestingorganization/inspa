@@ -14,9 +14,10 @@
  * (./writeScope.ts): in a Tailwind project the class gets `md:` / `md:max-lg:` / `dark:`. Still to come (#547): IN-5
  * Props, and CSS media queries (the direct CSS write can only change the element's own rule today).
  */
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import type { Frame } from "../doc.js";
-import type { ElementRef } from "../overlay/selection.js";
+import { pickColourFromFrame } from "../overlay/eyedrop.js";
+import { OverlayContext, type ElementRef } from "../overlay/selection.js";
 import { useCommands } from "../stores.js";
 import type { DesignChange } from "./commands.js";
 import {
@@ -36,17 +37,22 @@ import {
   type Box,
   type Side,
 } from "./designModel.js";
+import type { AppliesTo } from "./appliesToModel.js";
+import { ImageSection, SwapSection, TextSection } from "./Structure.js";
+import { AccessibilitySection, ElementActions } from "./Actions.js";
 import { Field } from "./Field.js";
 import { isMixed, parseLength, type FieldValue, type Token } from "./fieldModel.js";
 import { TokenPicker } from "./TokenPicker.js";
+import { useInspector, useInspectorApi } from "./store.js";
 import { useWriteScope } from "./writeScope.js";
 
 const NO_TOKENS: readonly Token[] = [];
 
 /** The project's tokens, once per inspector (the host reads `/api/tokens`). */
-function useTokens(): readonly Token[] {
+function useTokens(): [readonly Token[], () => void] {
   const commands = useCommands();
   const [tokens, setTokens] = useState<readonly Token[]>(NO_TOKENS);
+  const [rev, setRev] = useState(0);
   useEffect(() => {
     let live = true;
     commands.getTokens?.().then(
@@ -56,8 +62,8 @@ function useTokens(): readonly Token[] {
     return () => {
       live = false;
     };
-  }, [commands]);
-  return tokens;
+  }, [commands, rev]);
+  return [tokens, () => setRev((n) => n + 1)];
 }
 
 type Styles = Record<string, string>;
@@ -82,9 +88,11 @@ const named = (tokens: readonly Token[], re: RegExp, sized: boolean) => tokens.f
 
 const NOTE = "Couldn't save that. It's back as it was.";
 
-export function DesignSections({ frame, els }: { frame: Frame | null; els: readonly ElementRef[] }) {
+export function DesignSections({ frame, els, appliesTo }: { frame: Frame | null; els: readonly ElementRef[]; appliesTo?: AppliesTo }) {
   const commands = useCommands();
-  const tokens = useTokens();
+  const [tokens, reloadTokens] = useTokens();
+  const clip = useInspector((s) => s.clip);
+  const inspector = useInspectorApi();
   const target = useDesignTarget(frame, els);
   // IN-3: the scope chip's size and theme; the plain class (all sizes, light) sends no variants.
   const scope = useWriteScope(frame);
@@ -164,16 +172,22 @@ export function DesignSections({ frame, els }: { frame: Frame | null; els: reado
       };
   const write = async (spec: FieldSpec, v: FieldValue) => {
     if (!commands.writeStyle) return false;
-    const bySrc = new Map<string, { change: DesignChange }>();
+    const bySrc = new Map<string, { change: DesignChange; el: ElementRef }>();
     els.forEach((e, i) => {
-      if (bySrc.has(e.src)) return;
+      // An instance's edit is at its call site, so two instances of one component are two writes.
+      const key = appliesTo === "component" || !appliesTo ? e.src : `${e.src}|${e.usage ?? ""}`;
+      if (bySrc.has(key)) return;
       const c = spec.change(v, all[i] ?? {});
-      bySrc.set(e.src, { change: { prop: c.prop, value: c.value, from: c.from, ...(!isMixed(v) && "token" in v ? { token: v.token.name } : {}) } });
+      bySrc.set(key, { el: e, change: { prop: c.prop, value: c.value, from: c.from, ...(!isMixed(v) && "token" in v ? { token: v.token.name } : {}) } });
     });
-    for (const [src, { change }] of bySrc) {
+    for (const { change, el } of bySrc.values()) {
       const ok = await commands.writeStyle({
-        src,
+        src: el.src,
         changes: [change],
+        name: el.name,
+        isComponent: el.isComponent,
+        ...(el.usage ? { usage: el.usage } : {}),
+        ...(appliesTo ? { appliesTo } : {}),
         ...(frame?.route ? { route: frame.route } : {}),
         ...(plain ? {} : { states: scope.states }),
         ...cssFields,
@@ -266,6 +280,16 @@ export function DesignSections({ frame, els }: { frame: Frame | null; els: reado
           target.preview([{ prop: c.prop, value: c.preview }]);
         }}
         onPick={(v) => picked(open.spec, v)}
+        {...(commands.panels?.addToken
+          ? {
+              onMake: async (name: string, value: string) => {
+                const t = name.startsWith("--") ? name : `--${name}`;
+                await commands.panels!.addToken!({ name: t, value });
+                reloadTokens();
+                picked(open.spec, { token: { name: t, value } });
+              },
+            }
+          : {})}
         onClose={() => {
           const id = open.spec.id;
           setPicking(null);
@@ -276,10 +300,95 @@ export function DesignSections({ frame, els }: { frame: Frame | null; els: reado
     );
   };
 
+  const fillSpec = simpleProp("fill", "Fill", "Fill", "background-color", "colour", colour, true);
+  // The browser's EyeDropper (Chromium): a colour from anywhere on screen, written raw (the picker can then make it a token).
+  // Without it, the frame's own overlay picks (overlay/eyedrop.ts): the colour of the element you click in the page.
+  const overlayStore = useContext(OverlayContext);
+  const eyedropper = typeof window !== "undefined" && ("EyeDropper" in window || !!frame?.src);
+  const eyedrop = async (spec: FieldSpec) => {
+    try {
+      if ("EyeDropper" in window) {
+        const Dropper = (window as unknown as { EyeDropper: new () => { open: () => Promise<{ sRGBHex: string }> } }).EyeDropper;
+        const { sRGBHex } = await new Dropper().open();
+        picked(spec, { raw: sRGBHex });
+      } else if (frame) {
+        const hex = await pickColourFromFrame(frame, overlayStore, "background");
+        if (hex) picked(spec, { raw: hex });
+      }
+    } catch {
+      /* Esc: nothing picked */
+    }
+  };
+  // Copy style / Paste style: every field's value to the inspector's clipboard, then onto the selection as one write.
+  const copyStyle = () => {
+    const values: Record<string, FieldValue> = {};
+    for (const [id, { spec }] of specs) {
+      const v = sharedStyles(all, spec.read);
+      if (!isMixed(v) && (cssOf(v) ?? "") !== "") values[id] = v;
+    }
+    inspector.getState().setClip({ source: els[0]?.name ?? "element", values });
+  };
+  const pasteStyle = async () => {
+    if (!clip || !commands.writeStyle) return;
+    const px = clip.values["pad-x"];
+    const py = clip.values["pad-y"];
+    const pad = px && py && !isMixed(px) && !isMixed(py) ? `${cssOf(py)} ${cssOf(px)}` : null;
+    const seen = new Set<string>();
+    for (const [i, e] of els.entries()) {
+      if (seen.has(e.src)) continue;
+      seen.add(e.src);
+      const style = all[i] ?? {};
+      // Each field's own change against this element (its `from` is the computed value the daemon checks it against).
+      const byProp = new Map<string, DesignChange>();
+      for (const [id, v] of Object.entries(clip.values)) {
+        const hit = specs.get(id);
+        if (!hit || id === "pad-x" || id === "pad-y") continue;
+        const c = hit.spec.change(v, style);
+        if (c.from !== "" && c.value !== c.from) byProp.set(c.prop, { prop: c.prop, value: c.value, from: c.from });
+      }
+      if (pad !== null && paddingFrom(style) !== "" && pad !== paddingFrom(style))
+        byProp.set("padding", { prop: "padding", value: pad, from: paddingFrom(style) });
+      const changes = [...byProp.values()];
+      if (!changes.length) continue;
+      const ok = await commands
+        .writeStyle({
+          src: e.src,
+          changes,
+          name: e.name,
+          isComponent: e.isComponent,
+          ...(e.usage ? { usage: e.usage } : {}),
+          ...(appliesTo ? { appliesTo } : {}),
+          ...(frame?.route ? { route: frame.route } : {}),
+          ...(plain ? {} : { states: scope.states }),
+          ...cssFields,
+        })
+        .catch(() => false);
+      if (ok === false) return fail("pad-x");
+    }
+    target.refresh();
+  };
+  const styleClipRow = () => (
+    <div className="v-sec ed-insp-actions" data-testid="editor-design-clip">
+      <button type="button" className="ip-kit-btn ip-kit-btn--sm" data-testid="editor-style-copy" onClick={copyStyle}>
+        Copy style
+      </button>
+      <button
+        type="button"
+        className="ip-kit-btn ip-kit-btn--sm"
+        aria-disabled={clip ? undefined : true}
+        title={clip ? `Paste the style of ${clip.source}` : "Copy a style first"}
+        data-testid="editor-style-paste"
+        onClick={() => void pasteStyle()}
+      >
+        Paste style
+      </button>
+    </div>
+  );
   const sizes = [simpleProp("w", "W", "Width", "width", "raw", NO_TOKENS), simpleProp("h", "H", "Height", "height", "raw", NO_TOKENS)];
   const flex = /flex|grid/.test(first.display ?? "");
   return (
     <>
+      {els.length === 1 && <TextSection el={els[0]!} frame={frame} onDone={target.refresh} />}
       <div className="v-sec" data-testid="editor-design-layout">
         <span className="v-sh">Layout</span>
         <div className="v-g2">{sizes.map((s) => field(s, NO_TOKENS))}</div>
@@ -328,12 +437,26 @@ export function DesignSections({ frame, els }: { frame: Frame | null; els: reado
           {field(simpleProp("lh", "LH", "Line height", "line-height", "raw", NO_TOKENS), NO_TOKENS)}
           {field(simpleProp("weight", "Wt", "Weight", "font-weight", "raw", NO_TOKENS), NO_TOKENS)}
           {field(simpleProp("case", "Case", "Case", "text-transform", "raw", NO_TOKENS), NO_TOKENS)}
+          {field(simpleProp("align", "Align", "Text align", "text-align", "raw", NO_TOKENS), NO_TOKENS)}
         </div>
       </div>
       <div className="v-sec" data-testid="editor-design-colour">
-        <span className="v-sh">Colour</span>
+        <span className="v-sh">
+          Colour
+          {eyedropper && (
+            <button
+              type="button"
+              className="n"
+              title="Pick a colour from the screen into Fill"
+              data-testid="editor-design-eyedropper"
+              onClick={() => void eyedrop(fillSpec)}
+            >
+              Pick
+            </button>
+          )}
+        </span>
         <div className="v-g2">
-          {field(simpleProp("fill", "Fill", "Fill", "background-color", "colour", colour, true), colour)}
+          {field(fillSpec, colour)}
           {field(simpleProp("text", "Text", "Text colour", "color", "colour", colour, true), colour)}
         </div>
       </div>
@@ -345,12 +468,19 @@ export function DesignSections({ frame, els }: { frame: Frame | null; els: reado
           <div className="v-g2">
             {field({ ...simpleProp("radius", "R", "Radius", "border-radius", "space", radius, false, "border-top-left-radius"), group: "Radius" }, radius)}
             {field({ ...simpleProp("shadow", "Sh", "Shadow", "box-shadow", "raw", NO_TOKENS), pick: shadow, group: "Shadow" }, NO_TOKENS)}
+            {field(simpleProp("opacity", "Op", "Opacity", "opacity", "raw", NO_TOKENS), NO_TOKENS)}
+            {field(simpleProp("blur", "Blur", "Blur", "filter", "raw", NO_TOKENS), NO_TOKENS)}
             {field(simpleProp("bw", "B", "Border width", "border-width", "raw", NO_TOKENS, false, "border-top-width"), NO_TOKENS)}
             {field(simpleProp("bs", "Style", "Border style", "border-style", "raw", NO_TOKENS, false, "border-top-style"), NO_TOKENS)}
             {field({ ...simpleProp("bc", "Col", "Border colour", "border-color", "colour", colour, true, "border-top-color"), group: "Colour" }, colour)}
           </div>
         )}
       </div>
+      {els.length === 1 && <AccessibilitySection el={els[0]!} frame={frame} a11y={target.a11y} onDone={target.refresh} />}
+      {els.length === 1 && <ImageSection el={els[0]!} onDone={target.refresh} />}
+      {els.length === 1 && <SwapSection el={els[0]!} frame={frame} onDone={target.refresh} />}
+      {styleClipRow()}
+      {els.length === 1 && <ElementActions el={els[0]!} frame={frame} onDone={target.refresh} />}
       {picker()}
     </>
   );

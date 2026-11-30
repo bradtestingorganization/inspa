@@ -1,9 +1,0 @@
-/* Asset drop (split from styles.css, #1310): the drop zone over the canvas and the asset sheet (#296). Imported by styles.css. */
-/* allow-accent: 1 -- var(--ip-accent) uses in this file (ink.test.ts: blue means selected). Lower it when you remove one; never raise it. */
-/* Asset drop (#296) */
-.ip-asset-host { position: relative; }
-.ip-asset-dropzone { position: absolute; inset: 0; z-index: var(--ip-z-raised); display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--ip-canvas) 70%, transparent); border: 2px dashed var(--ip-accent); border-radius: var(--ip-radius-lg); font-size: var(--ip-fs-md); }
-.ip-asset-dropzone > span { pointer-events: none; background: var(--ip-bg-raised); padding: 8px 12px; border-radius: var(--ip-radius-md); border: 1px solid var(--ip-border); }
-.ip-asset-sheet { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--ip-border); background: var(--ip-bg-raised); font-size: var(--ip-fs-md); }
-.ip-asset-preview { width: 40px; height: 40px; object-fit: contain; border: 1px solid var(--ip-border); border-radius: var(--ip-radius-md); background: #fff; /* allow-literal: #fff -- frame standing in for the user's app keeps a literal #fff ground (#457 AC1, design-system.md principle 1) */ }
-.ip-asset-info { display: flex; flex-direction: column; min-width: 0; margin-right: auto; }

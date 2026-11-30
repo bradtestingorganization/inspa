@@ -12,7 +12,12 @@
  * SY-2: the rows are a `role="tree"`, one tab stop; ↑ ↓ Home End move, ← folds (or goes to the parent), → opens (or
  * goes to the first child), ↵ selects.
  *
- * TODO(#503): drag a row to reorder, through OV-8's reorder, once #503 is on main.
+ * Each row's eye hides or shows it (the Inspector's Hide, `display: none`, written through `writeStyle`); "Hidden"
+ * lists only the hidden ones with their ancestors. Drag a row onto a sibling to reorder (OV-8; `POST /api/move`, one
+ * step), or Alt+Shift+↑ ↓ on it; a row of a list (`.map`) doesn't move, a note says why. The selected component's row
+ * says how far Select matching reaches ("3 here, 11 across the app"), and clicking it selects them (again: every
+ * instance of the component).
+ *
  * TODO(#504): lock on hover, through OV-11's lock, once #504 is on main.
  */
 import "./layers.css";
@@ -20,13 +25,27 @@ import type { LayerNode } from "@inspa/protocol";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { createBridge, frameOrigin, type Bridge } from "../overlay/bridge.js";
 import { sameElement, type ElementRef } from "../overlay/selection.js";
-import { useDoc, useView, useViewApi } from "../stores.js";
+import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
+import "../panels/commands.js";
 import { SearchGlyph } from "../panels/icons.js";
 import { PanelHeader } from "../panels/PanelHeader.js";
 import { PROTOCOL_VERSION } from "@inspa/protocol";
 import { matchingCount } from "./matchingCount.js";
 import { onOverlayLink, overlayLink, type OverlayLink } from "./overlayLink.js";
-import { flatten, markParts, nodeOfRef, pathTo, refOfNode, rowName, rowText, searchTree, type LayerRow } from "./tree.js";
+import {
+  flatten,
+  markParts,
+  moveRequest,
+  nodeOfRef,
+  pathTo,
+  refOfNode,
+  rowName,
+  rowText,
+  searchTree,
+  stepRequest,
+  type LayerRow,
+  type MoveRequest,
+} from "./tree.js";
 
 /** How long the frame has to answer `inspa:get-tree` before the panel says it didn't. */
 export const TREE_TIMEOUT_MS = 4000;
@@ -59,7 +78,7 @@ function useSelection(link: OverlayLink | null): readonly ElementRef[] {
 }
 
 /** The frame element's iframe, matched on the dataset (no selector escaping). */
-function iframeOf(id: string): HTMLIFrameElement | null {
+export function iframeOf(id: string): HTMLIFrameElement | null {
   for (const f of document.querySelectorAll<HTMLElement>("[data-frame]")) if (f.dataset.frame === id) return f.querySelector("iframe");
   return null;
 }
@@ -138,6 +157,15 @@ function FrameLayers({ frameId, src, title }: { frameId: string; src: string; ti
   const [active, setActive] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const uid = useId();
+  const { writeStyle, getUses, panels } = useCommands();
+  const moveElement = panels?.moveElement;
+  const [hiddenOnly, setHiddenOnly] = useState(false);
+  // A hide or show the page hasn't drawn yet (the tree comes back after the hot update), by node id.
+  const [override, setOverride] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  const [note, setNote] = useState<string | null>(null);
+  const [drag, setDrag] = useState<string | null>(null);
+  const [drop, setDrop] = useState<{ id: string; where: "before" | "after" } | null>(null);
+  const [matchScope, setMatchScope] = useState<"line" | "component">("line");
 
   const nodes = tree.status === "ready" ? tree.nodes : null;
   const truncated = tree.status === "ready" && tree.truncated;
@@ -174,12 +202,36 @@ function FrameLayers({ frameId, src, title }: { frameId: string; src: string; ti
     setOpen((o) => (o.size ? o : new Set(nodes.flatMap((n) => [n.id, ...n.children.map((c) => c.id)]))));
   }, [nodes]);
 
-  const search = useMemo(() => (nodes ? searchTree(nodes, query) : null), [nodes, query]);
+  useEffect(() => setOverride((o) => (o.size ? new Map() : o)), [nodes]);
+  const isHidden = useCallback((n: LayerNode) => override.get(n.id) ?? !!n.hidden, [override]);
+  const search = useMemo(() => {
+    if (!nodes) return null;
+    if (hiddenOnly) return searchTree(nodes, query, isHidden);
+    return searchTree(nodes, query);
+  }, [nodes, query, hiddenOnly, isHidden]);
   const rows = useMemo(() => (nodes ? flatten(nodes, open, search ?? undefined) : []), [nodes, open, search]);
-  const likeThis = useMemo(() => {
-    const c = nodes && primary ? matchingCount(nodes, primary, { truncated }) : null;
-    return c && c.isComponent && c.onScreen > 1 ? c.onScreen : null;
-  }, [nodes, primary, truncated]);
+  const reach = useMemo(() => (nodes && primary ? matchingCount(nodes, primary, { truncated }) : null), [nodes, primary, truncated]);
+  const likeThis = reach && reach.isComponent && reach.onScreen > 1 ? reach.onScreen : null;
+  // "M across the app": the component's uses (`GET /api/usages`), asked once per component.
+  const [across, setAcross] = useState<{ name: string; n: number } | null>(null);
+  const reachName = reach?.isComponent ? reach.name : null;
+  useEffect(() => {
+    if (!reachName || !getUses) return setAcross(null);
+    let live = true;
+    getUses(reachName).then(
+      (n) => live && setAcross({ name: reachName, n }),
+      () => live && setAcross(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [reachName, getUses]);
+  const acrossApp = across && across.name === reachName && across.n > (reach?.onScreen ?? 0) ? across.n : null;
+  const selectMatching = () => {
+    // Pressed again on its own result, it reaches every instance of the component.
+    bridge?.post({ type: "inspa:select-matching", version: PROTOCOL_VERSION, scope: matchScope });
+    setMatchScope((m) => (m === "line" ? "component" : "line"));
+  };
 
   const stop = rows.find((r) => r.node.id === active)?.node.id ?? rows.find((r) => r.node.id === primary)?.node.id ?? rows[0]?.node.id;
 
@@ -212,6 +264,45 @@ function FrameLayers({ frameId, src, title }: { frameId: string; src: string; ti
       link.store.getState().setHover(el);
     });
   };
+  const toggleHidden = (n: LayerNode) => {
+    if (!writeStyle) return;
+    const hide = !isHidden(n);
+    const undo = () =>
+      setOverride((o) => {
+        const m = new Map(o);
+        m.delete(n.id);
+        return m;
+      });
+    setOverride((o) => new Map(o).set(n.id, hide));
+    writeStyle({ src: n.src, changes: [{ prop: "display", value: hide ? "none" : "revert", from: hide ? "block" : "none" }] }).then(
+      (ok) => {
+        if (ok === false) {
+          undo();
+          setNote("This element's style can't be changed from here.");
+        }
+      },
+      (e: unknown) => {
+        undo();
+        setNote(e instanceof Error ? e.message : "Couldn't change it");
+      },
+    );
+  };
+  const move = (req: MoveRequest | null) => {
+    setNote(null);
+    if (!req || !moveElement) return;
+    if (req.list) {
+      setNote("This row comes from a list (.map), so moving it would move every item. Reorder the data instead.");
+      return;
+    }
+    moveElement({ src: req.src, target: req.target, where: req.where }).then(
+      () => bridge?.post({ type: "inspa:get-tree", version: PROTOCOL_VERSION }),
+      (e: unknown) => setNote(e instanceof Error ? e.message : "Couldn't move it"),
+    );
+  };
+  const endDrag = () => {
+    setDrag(null);
+    setDrop(null);
+  };
   const toggle = (id: string) =>
     setOpen((o) => {
       const next = new Set(o);
@@ -228,6 +319,11 @@ function FrameLayers({ frameId, src, title }: { frameId: string; src: string; ti
   const onTreeKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const at = rows.findIndex((r) => r.node.id === stop);
     const row = rows[at];
+    if (nodes && moveElement && !search && e.altKey && e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && row) {
+      e.preventDefault();
+      move(stepRequest(nodes, row.node.id, e.key === "ArrowUp" ? -1 : 1));
+      return;
+    }
     switch (e.key) {
       case "ArrowDown":
         focusRow(at + 1);
@@ -287,6 +383,16 @@ function FrameLayers({ frameId, src, title }: { frameId: string; src: string; ti
           onKeyDown={onSearchKey}
         />
       </label>
+      <div className="v-filters" role="group" aria-label="Show">
+        <button type="button" className="v-filter" aria-pressed={hiddenOnly} data-testid="layers-hidden-only" onClick={() => setHiddenOnly((v) => !v)}>
+          Hidden only
+        </button>
+      </div>
+      {note && (
+        <div className="v-pstate" role="status" data-testid="layers-note">
+          <span>{note}</span>
+        </div>
+      )}
       {tree.status === "loading" ? (
         <div className="v-list" aria-busy="true" aria-label={title} id={`${uid}-tree`} data-testid="layers-loading">
           {SKELETON.map((w, i) => (
@@ -308,7 +414,7 @@ function FrameLayers({ frameId, src, title }: { frameId: string; src: string; ti
       ) : !rows.length ? (
         <div className="v-list" id={`${uid}-tree`}>
           <div className="v-pstate" data-testid="layers-none">
-            <b>{query.trim() ? `No layers match "${query.trim()}"` : "Nothing on this screen yet"}</b>
+            <b>{query.trim() ? `No layers match "${query.trim()}"` : hiddenOnly ? "No hidden layers on this screen" : "Nothing on this screen yet"}</b>
           </div>
         </div>
       ) : (
@@ -330,6 +436,27 @@ function FrameLayers({ frameId, src, title }: { frameId: string; src: string; ti
               query={query}
               selected={selectedIds.includes(r.node.id)}
               likeThis={r.node.id === primary ? likeThis : null}
+              acrossApp={r.node.id === primary ? acrossApp : null}
+              hidden={isHidden(r.node)}
+              canHide={!!writeStyle}
+              onToggleHidden={() => toggleHidden(r.node)}
+              onMatching={selectMatching}
+              drop={drop?.id === r.node.id ? drop.where : null}
+              draggable={!!moveElement && !search}
+              onDragStart={() => setDrag(r.node.id)}
+              onDragOver={(where) => {
+                if (!nodes || !drag) return false;
+                const ok = !!moveRequest(nodes, drag, r.node.id, where);
+                setDrop(ok ? { id: r.node.id, where } : null);
+                return ok;
+              }}
+              onDrop={() => {
+                const at = drop;
+                const from = drag;
+                endDrag();
+                if (nodes && from && at && at.id === r.node.id) move(moveRequest(nodes, from, r.node.id, at.where));
+              }}
+              onDragEnd={endDrag}
               tabStop={r.node.id === stop}
               onFocus={() => setActive(r.node.id)}
               onHover={() => hover(r.node.id)}
@@ -354,6 +481,17 @@ function LayerItem({
   query,
   selected,
   likeThis,
+  acrossApp,
+  hidden,
+  canHide,
+  onToggleHidden,
+  onMatching,
+  drop,
+  draggable,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  onDragEnd,
   tabStop,
   searching,
   onFocus,
@@ -365,6 +503,18 @@ function LayerItem({
   query: string;
   selected: boolean;
   likeThis: number | null;
+  acrossApp: number | null;
+  hidden: boolean;
+  canHide: boolean;
+  onToggleHidden: () => void;
+  onMatching: () => void;
+  drop: "before" | "after" | null;
+  draggable: boolean;
+  onDragStart: () => void;
+  /** Over this row, on its upper (before) or lower (after) half: whether a drop lands here. */
+  onDragOver: (where: "before" | "after") => boolean;
+  onDrop: () => void;
+  onDragEnd: () => void;
   tabStop: boolean;
   searching: boolean;
   onFocus: () => void;
@@ -379,7 +529,26 @@ function LayerItem({
   return (
     <div
       role="treeitem"
-      className={`v-li${selected ? " v-li--sel" : ""}${n.hidden ? " ed-layer--hidden" : ""}`}
+      className={`v-li${selected ? " v-li--sel" : ""}${hidden ? " ed-layer--hidden" : ""}`}
+      draggable={draggable}
+      data-drop={drop ?? undefined}
+      onDragStart={(e) => {
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", n.label);
+        onDragStart();
+      }}
+      onDragOver={(e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        if (onDragOver(e.clientY < r.top + r.height / 2 ? "before" : "after")) {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+        } else e.dataTransfer.dropEffect = "none";
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        onDrop();
+      }}
+      onDragEnd={onDragEnd}
       aria-level={row.depth + 1}
       aria-expanded={row.parent ? row.open : undefined}
       aria-selected={selected}
@@ -429,9 +598,41 @@ function LayerItem({
         </>
       )}
       {likeThis !== null && (
-        <span className="r ed-layer-like" data-testid="layers-like-this">
-          {likeThis} like this
-        </span>
+        <button
+          type="button"
+          className="r ed-layer-like"
+          data-testid="layers-like-this"
+          tabIndex={-1}
+          title="Select them all"
+          onClick={(e) => {
+            e.stopPropagation();
+            onMatching();
+          }}
+        >
+          {acrossApp !== null ? `${likeThis} here, ${acrossApp} across the app` : `${likeThis} like this`}
+        </button>
+      )}
+      {canHide && (
+        <button
+          type="button"
+          className={`ed-layer-eye${hidden ? " ed-layer-eye--on" : ""}`}
+          aria-label={`${hidden ? "Show" : "Hide"} ${name}`}
+          aria-pressed={hidden}
+          title={hidden ? "Show this element again" : "Hide this element (display: none)"}
+          tabIndex={-1}
+          draggable={false}
+          data-testid="layers-eye"
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleHidden();
+          }}
+        >
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z" />
+            <circle cx="8" cy="8" r="1.8" />
+            {hidden && <path d="M2.5 13.5l11-11" />}
+          </svg>
+        </button>
       )}
     </div>
   );

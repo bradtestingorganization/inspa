@@ -21,7 +21,16 @@ import { publishStepEvents } from "./session-events.js";
 import { createEventBus } from "./event-bus.js";
 import { createFrameStatus, probeTcp } from "./frame-status.js";
 import { createFrameStatusApi } from "./frame-status-api.js";
+import { createAppControlApi } from "./app-control-api.js";
+import { closeCheckRenderBrowser } from "./check-render.js";
+import { createSkillsApi } from "./skills-api.js";
+import { createAgentAsksApi } from "./agent-asks-api.js";
+import { createBranchApi } from "./branch-api.js";
 import { createFixturesApi } from "./fixtures-api.js";
+import { handleHomeApi } from "./home-api.js";
+import { createFigmaApi } from "./figma-api.js";
+import { createImportProjectApi } from "./import-project-api.js";
+import { createSampleDataApi } from "./sample-data-api.js";
 import { createHmrEvents } from "./hmr-events.js";
 import { createShareSnapshotApi } from "./share-snapshot-api.js";
 import { startInspaServer, type InspaServer } from "./server.js";
@@ -382,7 +391,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     throw new CliError((e as Error).message);
   }
   // Only a server Inspa started is ever stopped: `dev` stays undefined for one it attached to.
-  const dev: DevServer | undefined = connected.started;
+  let dev: DevServer | undefined = connected.started;
   let appUrl = connected.url;
   // The event socket (#12): History's steps and moves, and frame status (FR-8), are published on the bus the server
   // sends from.
@@ -448,6 +457,23 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   });
   // Frame status (FR-8): the state the events left, and the editor's crash reports (./frame-status-api.ts).
   const frameStatusApi = createFrameStatusApi(frameStatus);
+  // The project's skills for the composer's / list (./skills-api.ts).
+  const skillsApi = createSkillsApi(opts.cwd);
+  // @agent asks, the Comments panel's "proposed runs" (E13 PP-7, ./agent-asks-api.ts).
+  const agentAsksApi = createAgentAsksApi(opts.cwd, async () => session.current());
+  const branchApi = createBranchApi(opts.cwd);
+  // Start / Restart app (SH-10): only a dev server Inspa started itself (./app-control-api.ts).
+  const appControlApi = createAppControlApi({
+    managed: () => connected.how === "started",
+    running: () => !!dev && dev.child.exitCode === null && dev.child.signalCode === null,
+    start: async (restart) => {
+      if (restart || !dev || dev.child.exitCode !== null) await dev?.stop();
+      else return dev.url;
+      const again = await plan.connect();
+      dev = again.started;
+      return again.url;
+    },
+  });
   // Fixtures (#242): record, replay or fall back to inspa/fixtures/ through the app's proxy (./fixtures-api.ts).
   const fixturesApi = createFixturesApi({ root: opts.cwd, control: () => app.fixtures });
   // Share-link snapshots (FR-17, #445): build, scan and push to the repo's inspa-pages branch (./share-snapshot-api.ts).
@@ -466,6 +492,9 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
       return Buffer.from(await res.arrayBuffer());
     },
   });
+  const figmaApi = createFigmaApi({ root: opts.cwd, session });
+  const importProjectApi = createImportProjectApi();
+  const sampleDataApi = createSampleDataApi({ root: opts.cwd, control: () => app.fixtures, appUrl: () => app.url });
   let inspa: InspaServer;
   try {
     inspa = await startInspaServer({
@@ -478,12 +507,23 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
         history,
         shots,
         events,
-        // #444: the check pass, opt-in until the default flips (the fake's default edit has a raw fallback).
-        ...(process.env.INSPA_CHECK_PASS === "1" ? { checkPass: true as const } : {}),
+        // #444: the check pass runs after every run; INSPA_CHECK_PASS=0 turns it off.
+        ...(process.env.INSPA_CHECK_PASS !== "0" ? { checkPass: true as const } : {}),
         ...opts.edit,
       },
       api: async (req, res) =>
-        (await frameStatusApi(req, res)) || (await fixturesApi(req, res)) || (await shareSnapshotApi(req, res)) || variantsApi.handle(req, res),
+        (await frameStatusApi(req, res)) ||
+        (await appControlApi(req, res)) ||
+        (await skillsApi(req, res)) ||
+        (await agentAsksApi(req, res)) ||
+        (await branchApi(req, res)) ||
+        (await sampleDataApi(req, res)) ||
+        (await fixturesApi(req, res)) ||
+        (await shareSnapshotApi(req, res)) ||
+        (await handleHomeApi(req, res, { root: opts.cwd })) ||
+        (await figmaApi(req, res)) ||
+        (await importProjectApi(req, res)) ||
+        variantsApi.handle(req, res),
       setup: setup.info,
       mainUrl: () => variantsApi.compareBase()?.url,
       // Option screenshots (#331): `GET /api/canvas/shot?option=<id>` shoots that option's own dev server.
@@ -519,7 +559,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   let stopping: Promise<void> | undefined;
   // Stopping (incl. Ctrl+C) also stops variant dev servers and removes unpicked worktrees/branches.
   const stop = () =>
-    (stopping ??= Promise.all([inspa.close(), dev?.stop(), variantsApi.close(), app.close()]).then(() => {
+    (stopping ??= Promise.all([inspa.close(), dev?.stop(), variantsApi.close(), app.close(), closeCheckRenderBrowser()]).then(() => {
       stopStepEvents();
       frameStatus.close();
       process.off("exit", dropServerInfo);

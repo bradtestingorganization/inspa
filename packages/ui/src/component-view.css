@@ -1,4 +1,0 @@
-/* Isolated component view (split from styles.css, #1310): the bar above a component shown on its own (#211). Imported by styles.css. */
-/* Isolated component view (#211) */
-.ip-compview-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px; font-size: var(--ip-fs-sm); border-bottom: 1px solid var(--ip-border); background: var(--ip-bg); /* allow-off-grid: 1 */ }
-.ip-compview-bar code { font-family: var(--ip-mono); /* allow-mono: code */ }

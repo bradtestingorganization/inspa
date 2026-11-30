@@ -1,6 +1,8 @@
 /**
  * Arrange by flow (master doc › E05 Flow, FR-15), testable without a DOM: left to right in navigation order from the
- * entry route (/), one column per depth, 80 px between frames and 120 px between rows. Pinned states sit right of
+ * entry route (/), one column per depth, 80 px between frames and 120 px between rows. The flows' steps set the order;
+ * links found in the code (a nav that links every screen to every other) only place the screens no step reaches, so
+ * a global nav never folds a flow into one column. Pinned states sit right of
  * their screen, drafts park in a row below everything, unlinked screens go last. Frames moved by hand stay put unless
  * the person chooses Rearrange everything. The glide (320 ms) and the single undo step are the canvas's.
  */
@@ -29,9 +31,14 @@ export interface ArrangeFrame {
 export interface ArrangeLink {
   from: string;
   to: string;
+  /** Found in the code (a link or redirect), not a step of a flow: followed only to reach screens no step reaches. */
+  found?: boolean;
 }
 
-/** The navigation order and depth of each reachable screen: breadth first from `/` (or the first screen), links in order. */
+/**
+ * The navigation order and depth of each reachable screen: breadth first from `/` (or the first screen), links in
+ * order. The flows' steps go first; then the found links carry on from every screen reached so far, in that order.
+ */
 export function flowOrder(frames: readonly ArrangeFrame[], links: readonly ArrangeLink[]): { order: string[]; depth: Map<string, number> } {
   const screens = frames.filter((f) => !f.draft && !f.pinnedOf);
   const ids = new Set(screens.map((f) => f.id));
@@ -39,19 +46,28 @@ export function flowOrder(frames: readonly ArrangeFrame[], links: readonly Arran
   const depth = new Map<string, number>();
   const order: string[] = [];
   if (!entry) return { order, depth };
-  const out = new Map<string, string[]>();
-  for (const l of links) if (ids.has(l.from) && ids.has(l.to)) out.set(l.from, [...(out.get(l.from) ?? []), l.to]);
-  depth.set(entry.id, 0);
-  const queue = [entry.id];
-  while (queue.length) {
-    const id = queue.shift() as string;
-    order.push(id);
-    for (const n of out.get(id) ?? []) {
-      if (depth.has(n)) continue;
-      depth.set(n, (depth.get(id) as number) + 1);
-      queue.push(n);
-    }
+  const steps = new Map<string, string[]>();
+  const found = new Map<string, string[]>();
+  for (const l of links) {
+    if (!ids.has(l.from) || !ids.has(l.to)) continue;
+    const out = l.found ? found : steps;
+    out.set(l.from, [...(out.get(l.from) ?? []), l.to]);
   }
+  // Breadth first over `order` as it grows: each screen's outgoing links in turn (its steps before its found links).
+  const walk = (outs: Map<string, string[]>[]) => {
+    for (let i = 0; i < order.length; i++) {
+      const id = order[i] as string;
+      for (const n of outs.flatMap((out) => out.get(id) ?? [])) {
+        if (depth.has(n)) continue;
+        depth.set(n, (depth.get(id) as number) + 1);
+        order.push(n);
+      }
+    }
+  };
+  depth.set(entry.id, 0);
+  order.push(entry.id);
+  walk([steps]);
+  if (found.size) walk([steps, found]);
   return { order, depth };
 }
 

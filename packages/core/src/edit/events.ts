@@ -119,6 +119,8 @@ export type EditEvent =
       /** One-line human summary, e.g. `<InvoiceTable> src/billing/InvoiceTable.tsx:42 · 12 tokens`. */
       summary: string;
       context: EditContext;
+      /** The saved project context (`inspa/context/`) the run was told about, root-relative. */
+      used?: string[];
     }
   | {
       type: "agent-output";

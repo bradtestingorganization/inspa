@@ -6,6 +6,7 @@
 import { describeDirection, describeElementContext } from "../plan.js";
 import { describeApprovedPlan } from "../edit-plan.js";
 import { describeHouseRules } from "../rules.js";
+import { describeContextFiles } from "../context-files.js";
 import { formatSourceLabel } from "../source.js";
 import { scopedInstructions, widerInstructions, type WiderRetry } from "./mode.js";
 import type { EditContext, EditTask, SessionPrimer } from "./types.js";
@@ -137,7 +138,9 @@ export function describeMarks(marks: EditTask["context"]["marks"]): string[] {
   ];
   for (const m of marks) {
     const what = MARK_WORDS[m.kind] ?? "Mark";
-    const on = m.src ? ` ${m.kind === "arrow" ? "" : "on "}${m.component ? `<${m.component}> ` : m.tag ? `<${m.tag}> ` : ""}${m.src}` : " (not on a source element)";
+    const on = m.src
+      ? ` ${m.kind === "arrow" ? "" : "on "}${m.component ? `<${m.component}> ` : m.tag ? `<${m.tag}> ` : ""}${m.src}`
+      : " (not on a source element)";
     const text = m.text ? `: "${m.text}"` : "";
     lines.push(`${m.n}. ${what}${on}${text}`);
   }
@@ -280,6 +283,7 @@ export function buildEditPrompt(task: EditTask, opts: EditPromptOptions = {}): s
     );
   }
   parts.push(...describeDesignReference(task));
+  parts.push(...describeContextFiles(task.contextFiles));
   // House rules (#1380): the Visual only rule (#239, unless the project turned it off), then the team's `.inspa/rules.md`.
   parts.push(...describeHouseRules(task.rules, task.visualOnly !== false));
   if (task.asset) {
@@ -294,7 +298,7 @@ export function buildEditPrompt(task: EditTask, opts: EditPromptOptions = {}): s
   parts.push(
     "",
     "When done, reply in this shape:",
-    "Headline: <one plain-language line for the designer, at most 90 characters, no file names, code or CSS, e.g. \"Larger, bolder header with more spacing\">",
+    'Headline: <one plain-language line for the designer, at most 90 characters, no file names, code or CSS, e.g. "Larger, bolder header with more spacing">',
     "<then one or two sentences summarising what you changed, technical details welcome>",
   );
   return parts.join("\n");

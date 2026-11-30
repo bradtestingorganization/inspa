@@ -5,7 +5,11 @@
 //   dev      → "Dev server running at" (the app's `npm run dev`)
 //   listen   → "Inspa is running at" (the Inspa server is listening)
 //   ui       → the browser has the UI's HTML (page.goto, waitUntil "commit")
-//   overlay  → the app iframe's overlay posted `inspa:ready` to the UI (the editor can select)
+//   overlay  → a canvas frame's app overlay posted `inspa:ready` to the UI (the editor can select)
+// The copy has a saved canvas of one `/` screen (seedWorkspace), so every run opens the same project: one frame,
+// fitted at a zoom where it is the live app (master doc › SH-3). Without one, the first run lays the canvas out from
+// the app's routes (four pages, #1374) and the later runs open at a fit zoom below 40% where the frames are
+// snapshots, so no app loads and nothing is ready to time. Only a message from a canvas frame's iframe counts.
 // Budgets (e2e/startup-budget.json) = the median measured when this spec landed + 25% (1000 ms floor). A failure names the slow
 // phase. When a phase legitimately gets slower, re-measure (the spec prints the numbers) and raise its budget in
 // the same PR, with why.
@@ -16,7 +20,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "@playwright/test";
-import { cliBin, isWindows, killTree, makeDemoCopy, removeDir } from "./helpers";
+import { cliBin, isWindows, killTree, makeDemoCopy, removeDir, seedWorkspace } from "./helpers";
 import { conclude, config as rules, judge, type MachineReading, readMachine } from "./perf-fitness";
 import { roundsVerdict } from "./perf-stats.mjs";
 
@@ -94,6 +98,7 @@ const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.len
 test("cold start stays within its per-phase budget (median of 3)", async ({ browser }, testInfo) => {
   test.setTimeout(RUNS * 120_000 * rules.rounds);
   tmp = makeDemoCopy(".e2e-startup-perf-");
+  seedWorkspace(tmp);
   const rounds = Object.fromEntries(PHASES.map((p) => [p, [] as number[]])) as Record<Phase, number[]>;
   const undecided = () => PHASES.some((p) => roundsVerdict(rounds[p], budgetFile.budgetMs[p], rules.rounds) === "again");
   const machine: MachineReading[] = [await readMachine()];
@@ -111,7 +116,9 @@ test("cold start stays within its per-phase budget (median of 3)", async ({ brow
       await page.addInitScript(() => {
         window.addEventListener("message", (e: MessageEvent) => {
           const w = window as unknown as { __readyAt?: number };
-          if (w.__readyAt === undefined && (e.data as { type?: string })?.type === "inspa:ready") w.__readyAt = Date.now();
+          if (w.__readyAt !== undefined || (e.data as { type?: string })?.type !== "inspa:ready") return;
+          const frames = Array.from(document.querySelectorAll<HTMLIFrameElement>("[data-frame] iframe"));
+          if (frames.some((f) => f.contentWindow === e.source)) w.__readyAt = Date.now();
         });
       });
       await page.goto(started.url, { waitUntil: "commit" });
@@ -143,8 +150,7 @@ test("cold start stays within its per-phase budget (median of 3)", async ({ brow
     table = [
       `phase    median   budget   runs (ms)`,
       ...PHASES.map(
-        (p) =>
-          `${p.padEnd(8)} ${String(med[p]).padStart(6)}   ${String(budgetFile.budgetMs[p]).padStart(6)}   ${runs.map((r) => r[p]).join(", ")}`,
+        (p) => `${p.padEnd(8)} ${String(med[p]).padStart(6)}   ${String(budgetFile.budgetMs[p]).padStart(6)}   ${runs.map((r) => r[p]).join(", ")}`,
       ),
       `total    ${String(total).padStart(6)}`,
     ].join("\n");

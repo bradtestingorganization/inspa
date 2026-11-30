@@ -15,12 +15,11 @@
  * - `offline` (CM-1, CM-10): the browser's own online state (`navigator.onLine` and its `online` / `offline` events).
  *   While offline the composer queues prompts locally and sends them, in order, when the connection is back.
  *
- * Not yet carried (said on the ticket): the permission mode (`.inspa/controls.json` has scope and askFirst, not
- * ask / visual / auto, and is read when an edit starts, not when it is queued), so the server's own controls apply;
- * ×3 (the variants route), which fails as a card saying so rather than quietly sending one result.
+ * The permission mode and ×3 ride with each prompt: hostRuns sets `.inspa/controls.json` for the run (visualOnly,
+ * approval.maxFiles) and puts the project's own back after; ×3 goes to `/api/variants` and draws the options as frames.
  */
 import { SOLO, type ComposerCommands, type ComposerPrompt, type DocStore, type Mention, type RunsHost } from "@inspa/editor";
-import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { AppRoute, InspaApi } from "../api.js";
 import { editTarget } from "../protocol.js";
 import { PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
@@ -62,7 +61,16 @@ export function promptContext(screen: { name: string; route: string }, mentions:
 
 /** A whole screen as the edit's selection: its route's source location, no element (the server reads only `src`). */
 export function screenSelection(src: string, screen: { name: string; w: number; h: number }): PromptDetail["selection"] {
-  return { src, source: null, component: "", tag: "", props: {}, rect: { x: 0, y: 0, width: screen.w, height: screen.h }, label: screen.name, text: "" };
+  return {
+    src,
+    source: null,
+    component: "",
+    tag: "",
+    props: {},
+    rect: { x: 0, y: 0, width: screen.w, height: screen.h },
+    label: screen.name,
+    text: "",
+  };
 }
 
 /**
@@ -77,7 +85,12 @@ export function elementSelection(el: NonNullable<ComposerPrompt["target"]["eleme
       component: el.isComponent ? el.name : "",
       tag: el.isComponent ? "" : el.name,
       props: {},
-      rect: { x: el.box.x, y: el.box.y, width: el.box.width, height: el.box.height },
+      rect: {
+        x: el.box.x,
+        y: el.box.y,
+        width: el.box.width,
+        height: el.box.height,
+      },
       label: el.name,
       text: "",
       ...(el.usage ? { usage: el.usage } : {}),
@@ -86,7 +99,20 @@ export function elementSelection(el: NonNullable<ComposerPrompt["target"]["eleme
   );
 }
 
+/** What rides with a prompt beside its target: the leash, the reference images, ×3 and Plan first. */
+function promptExtras(p: ComposerPrompt): Partial<PromptDetail> {
+  return {
+    mode: p.mode,
+    ...(p.images?.length ? { images: p.images as NonNullable<PromptDetail["images"]> } : {}),
+    ...(p.x3 ? { x3: true } : {}),
+    ...(p.plan ? { plan: true } : {}),
+  };
+}
+
 let failSeq = 0;
+/** The prompts the composer itself refused, by their failed card's id, so Retry can send them again (the host's retry event). */
+const composerFailed = new Map<string, ComposerPrompt>();
+export const RETRY_EVENT = "inspa:retry-prompt";
 
 export interface ComposerHostDeps {
   api: Pick<InspaApi, "getRoutes" | "getTokens" | "getComponents">;
@@ -107,9 +133,11 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
         return [];
       },
     ));
-  const fail = (prompt: string, error: string) =>
+  const fail = (prompt: string, error: string, from?: ComposerPrompt) => {
+    const id = `run-fail-${Date.now().toString(36)}-${++failSeq}`;
+    if (from) composerFailed.set(id, from);
     runs.store.getState().add({
-      id: `run-fail-${Date.now().toString(36)}-${++failSeq}`,
+      id,
       prompt,
       state: "failed",
       by: SOLO,
@@ -117,23 +145,72 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
       endedAt: Date.now(),
       error,
     });
+  };
 
-  return async (p: ComposerPrompt) => {
-    if (p.x3) return fail(p.text, "Three options aren't available from the composer yet. Turn ×3 off to send one.");
+  const send = async (p: ComposerPrompt): Promise<void> => {
     const frame = p.target.frameId ? doc.getState().frames.find((f) => f.id === p.target.frameId) : undefined;
-    if (!frame) return fail(p.text, "Select a screen to change first.");
-    if (frame.draft || !frame.route) return fail(p.text, `${frame.name} isn't in the app yet, so there's no code to change.`);
+    if (!frame) return fail(p.text, "Select a screen to change first.", p);
+    if (frame.draft || !frame.route) return fail(p.text, `${frame.name} isn't in the app yet, so there's no code to change.`, p);
     // CM-4: an element is edited where it is written; no route lookup.
     const el = p.target.element;
-    if (el) return dispatch({ prompt: p.text, selection: elementSelection(el), context: promptContext(frame, p.mentions), route: frame.route });
+    if (el)
+      return dispatch({
+        prompt: p.text,
+        selection: elementSelection(el),
+        context: promptContext(frame, p.mentions),
+        route: frame.route,
+        ...promptExtras(p),
+      });
     const src = routeSrc(await routeList(), frame.route);
-    if (!src) return fail(p.text, `Couldn't tell which file draws ${frame.name} (${frame.route}), so nothing was changed.`);
-    dispatch({ prompt: p.text, selection: screenSelection(src, frame), context: promptContext(frame, p.mentions), route: frame.route });
+    if (!src) return fail(p.text, `Couldn't tell which file draws ${frame.name} (${frame.route}), so nothing was changed.`, p);
+    dispatch({
+      prompt: p.text,
+      selection: screenSelection(src, frame),
+      context: promptContext(frame, p.mentions),
+      route: frame.route,
+      ...promptExtras(p),
+    });
   };
+  return send;
 }
 
 function sendEvent(detail: PromptDetail): void {
   window.dispatchEvent(new CustomEvent(PROMPT_EVENT, { detail }));
+}
+
+/** CM-8: today's agent spend, the dollars the session's steps recorded today (`usage.costUsd`); null when the agent reports none. */
+export function spendToday(steps: ReadonlyArray<{ at?: string; usage?: { costUsd?: number } }>, now = new Date()): number | null {
+  const day = now.toDateString();
+  let sum = 0;
+  let any = false;
+  for (const s of steps) {
+    const c = s.usage?.costUsd;
+    if (typeof c === "number" && s.at && new Date(s.at).toDateString() === day) {
+      sum += c;
+      any = true;
+    }
+  }
+  return any ? sum : null;
+}
+
+/** CM-11 / CM-3b: the project's skills (`GET /api/skills`), listed after the commands when / is typed. */
+export async function hostSkills(
+  fetchImpl: typeof fetch = (...a) => fetch(...a),
+): Promise<Array<{ name: string; description: string; source: "project" | "team" }>> {
+  try {
+    const res = await fetchImpl("/api/skills");
+    if (!res.ok) return [];
+    const body = (await res.json()) as {
+      skills?: Array<{
+        name: string;
+        description: string;
+        source: "project" | "team";
+      }>;
+    };
+    return Array.isArray(body.skills) ? body.skills : [];
+  } catch {
+    return [];
+  }
 }
 
 /** CM-3c: the project's tokens and components, for the @ list. */
@@ -148,8 +225,20 @@ export async function hostMentionables(api: ComposerHostDeps["api"]): Promise<Me
     api.getComponents ? api.getComponents().catch(() => []) : Promise.resolve([]),
   ]);
   return [
-    ...tokens.map((t): Mention => ({ kind: "token", id: t.name, label: t.name })),
-    ...components.map((c): Mention => ({ kind: "component", id: c.name, label: c.name })),
+    ...tokens.map(
+      (t): Mention => ({
+        kind: "token",
+        id: t.name,
+        label: t.name,
+      }),
+    ),
+    ...components.map(
+      (c): Mention => ({
+        kind: "component",
+        id: c.name,
+        label: c.name,
+      }),
+    ),
   ];
 }
 
@@ -179,7 +268,7 @@ export function useOffline(): boolean {
 /** What the composer needs from `GET /api/setup`: which agent, and whether it is signed in. */
 export interface AgentSetup {
   agent: string;
-  signIn: { signedIn: boolean } | null;
+  signIn: { signedIn: boolean; fix?: string } | null;
 }
 
 /**
@@ -187,7 +276,7 @@ export interface AgentSetup {
  * (null until it arrives): the hook never asks a second time, so the composer flips to connected in the render that
  * learns the agent, not in a later one of its own.
  */
-export function useHostComposer(api: InspaApi, doc: DocStore, runs: RunsHost, setup: AgentSetup | null): ComposerCommands {
+export function useHostComposer(api: InspaApi, doc: DocStore, runs: RunsHost, setup: AgentSetup | null, recheck?: () => void): ComposerCommands {
   // Kept in a ref, read when the @ list opens: their arrival re-renders nothing (the editor's commands stay the same
   // object, so nothing under them churns while the canvas loads).
   const mentions = useRef<readonly Mention[]>([]);
@@ -204,13 +293,76 @@ export function useHostComposer(api: InspaApi, doc: DocStore, runs: RunsHost, se
   const agent = setup ? composerAgentOf(setup.agent) : undefined;
   const prompt = useMemo(() => (connected ? createPrompt({ api, doc, runs }) : undefined), [connected, api, doc, runs]);
   const offline = useOffline();
+  const [skills, setSkills] = useState<Awaited<ReturnType<typeof hostSkills>>>([]);
+  const [spend, setSpend] = useState<number | null>(null);
+  useEffect(() => {
+    let live = true;
+    void hostSkills().then((l) => live && setSkills(l));
+    return () => {
+      live = false;
+    };
+  }, []);
+  // Today's spend: read on open and again each time a run lands (its step carries the cost).
+  const landed = useSyncExternalStore(
+    runs.store.subscribe,
+    () => runs.store.getState().runs.filter((r) => r.state === "landed").length,
+    () => 0,
+  );
+  useEffect(() => {
+    let live = true;
+    void fetch("/api/session")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((b: { session?: { steps?: Parameters<typeof spendToday>[0] } } | null) => live && setSpend(spendToday(b?.session?.steps ?? [])))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [landed]);
+  // Retry on a card for a prompt the composer itself refused (no screen, no source): send that prompt again.
+  useEffect(() => {
+    if (!prompt) return;
+    const on = (e: Event) => {
+      const id = (e as CustomEvent<{ id?: string }>).detail?.id ?? "";
+      const p = composerFailed.get(id);
+      if (!p) return;
+      composerFailed.delete(id);
+      runs.store.getState().remove(id);
+      void prompt(p);
+    };
+    window.addEventListener(RETRY_EVENT, on);
+    return () => window.removeEventListener(RETRY_EVENT, on);
+  }, [prompt, runs]);
+  const signInFix = setup?.signIn && !setup.signIn.signedIn ? setup.signIn.fix : undefined;
   return useMemo<ComposerCommands>(
     () => ({
       ...(prompt ? { prompt } : {}),
       ...(prompt && agent ? { connectedAgents: [agent] } : {}),
       ...(offline ? { offline } : {}),
+      ...(signInFix ? { signInFix } : {}),
+      ...(skills.length ? { skills } : {}),
+      ...(spend !== null ? { agentSpend: { today: spend } } : {}),
+      ...(signInFix && recheck ? { recheckAgent: recheck } : {}),
       mentionables: () => mentions.current,
+      // CM-3a: the selection as rendered, shot by the daemon's screenshot browser (`POST /api/export-image`).
+      ...(api.exportImage
+        ? {
+            screenshot: (t: { frameId: string | null; element?: { src: string; usage?: string } }) => {
+              const f = t.frameId ? doc.getState().frames.find((x) => x.id === t.frameId) : undefined;
+              return api.exportImage!({
+                scale: 1,
+                ...(f?.route ? { route: f.route } : {}),
+                ...(t.element
+                  ? {
+                      src: t.element.src,
+                      ...(t.element.usage ? { usage: t.element.usage } : {}),
+                    }
+                  : {}),
+                ...(f ? { width: f.w, height: f.h } : {}),
+              });
+            },
+          }
+        : {}),
     }),
-    [prompt, agent, offline],
+    [prompt, agent, offline, signInFix, recheck, skills, spend, api, doc],
   );
 }

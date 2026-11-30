@@ -25,7 +25,7 @@ import { checkDiff, type Finding } from "./guardrails/offSystem.js";
 import type { BehaviourChange } from "./guardrails/visual-only.js";
 import { behaviourChangeOf } from "./edit/behaviour.js";
 import type { NeedsApproval } from "./edit/events.js";
-import { holdBehaviourStep } from "./edit/hold-step.js";
+import { holdBehaviourStep, holdsForFiles } from "./edit/hold-step.js";
 import type { AskFirstRules } from "./controls.js";
 import { applyRules, checkRulesFor } from "./guardrails/rules.js";
 import { slugify, variantCommitMessage } from "./naming.js";
@@ -853,7 +853,8 @@ export interface HoldOptionOptions extends Pick<ContinueOptions, "session" | "va
  */
 export async function holdOption(opts: HoldOptionOptions): Promise<NeedsApproval> {
   const { session, variant } = opts;
-  if (!variant.behaviourChange) throw new Error("Only an option that changes behaviour is held.");
+  if (!variant.behaviourChange && !holdsForFiles(opts.rules, variant.changedFiles))
+    throw new Error("Only an option that changes behaviour or more files than the ask-first rules allow is held.");
   const patch = await variantPatch(session.root, variant);
   const held = await holdBehaviourStep({
     root: session.root,

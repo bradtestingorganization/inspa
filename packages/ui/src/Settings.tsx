@@ -8,9 +8,8 @@
  *   the common pick) and one for "Review directions first" (planning). Each is a list with a one-line
  *   hint plus a free-text custom id; options and planning can follow the single-edit model.
  *   `INSPA_MODEL` / `INSPA_OPTIONS_MODEL` / `INSPA_PLAN_MODEL` override them.
- * - **Editor** (#312): New editor, the E00 shell (@inspa/editor), kept in this browser (editor2/flag.ts).
  * - **Appearance** (#249): Theme System / Light / Dark (appearance/ThemeControl.tsx; master doc > DS-Dark > 'System by
- *   default') and Canvas Warm / Neutral (appearance/CanvasToneControl.tsx), both stored by kit/appearance.ts. It needs no
+ *   default') stored by kit/appearance.ts. It needs no
  *   server, so it shows while the agent settings load; it is saved per viewer in the browser, not in settings.json.
  *
  * Every change is saved at once to `.inspa/settings.json` (git-ignored), which the server reads
@@ -22,9 +21,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { AgentSettingsInfo, AgentSettingsPatch, InspaApi } from "./api.js";
 import type { Command } from "./commands.js";
-import { CanvasToneControl } from "./appearance/CanvasToneControl.js";
 import { ThemeControl } from "./appearance/ThemeControl.js";
-import { NewEditorSetting } from "./editor2/NewEditorSetting.js";
 
 /** `48s`, `2m 05s`; under a second rounds up to `1s` (0 = `0s`). */
 export function formatElapsed(ms: number): string {
@@ -42,7 +39,12 @@ export function runLabel(letter: string | undefined, model: string | undefined, 
 type Field = "model" | "optionsModel" | "planModel";
 const FIELDS: Array<{ field: Field; label: string; help: string; env: string }> = [
   { field: "model", label: "Single-edit model", help: "Runs each prompt you send on the selection.", env: "INSPA_MODEL" },
-  { field: "optionsModel", label: "Options model", help: "Runs every option of “Give me N options” in parallel: a smaller model is quicker.", env: "INSPA_OPTIONS_MODEL" },
+  {
+    field: "optionsModel",
+    label: "Options model",
+    help: "Runs every option of “Give me N options” in parallel: a smaller model is quicker.",
+    env: "INSPA_OPTIONS_MODEL",
+  },
   { field: "planModel", label: "Plan model", help: "Plans the directions for “Review directions first”.", env: "INSPA_PLAN_MODEL" },
 ];
 const CUSTOM = "__custom";
@@ -66,7 +68,14 @@ export function useSettingsSheet(api: Pick<InspaApi, "getSettings" | "saveSettin
     run: () => setOpen(true),
   };
   const gear = available ? (
-    <button type="button" className="ip-toggle ip-settings-gear" aria-label="Settings" title="Settings: agent provider and models" data-testid="settings-open" onClick={() => setOpen(true)}>
+    <button
+      type="button"
+      className="ip-toggle ip-settings-gear"
+      aria-label="Settings"
+      title="Settings: agent provider and models"
+      data-testid="settings-open"
+      onClick={() => setOpen(true)}
+    >
       ⚙
     </button>
   ) : null;
@@ -132,13 +141,6 @@ export function SettingsSheet({ api, onClose }: { api: Pick<InspaApi, "getSettin
               <ThemeControl />
             </div>
             <p className="ip-note">Inspa's own panels and bars. System follows your computer. Your app keeps its own theme. Saved on this computer.</p>
-          </div>
-          <div className="ip-settings-row">
-            <span className="ip-settings-label">Canvas</span>
-            <div>
-              <CanvasToneControl />
-            </div>
-            <p className="ip-note">The ground behind your frames. Neutral grey keeps it from tinting how colours read. Saved on this computer.</p>
           </div>
         </fieldset>
         {!info && !error && <p className="ip-note">Loading…</p>}
@@ -240,7 +242,6 @@ export function SettingsSheet({ api, onClose }: { api: Pick<InspaApi, "getSettin
             </p>
           </>
         )}
-        <NewEditorSetting />
         {error && (
           <p className="ip-tile-error" role="alert" data-testid="settings-error">
             {error}

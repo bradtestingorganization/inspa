@@ -21,6 +21,7 @@ import { pickBanner } from "./banners.js";
 import { filterItems, menuItems, stepIndex, withSeparators, type MenuItem, type MenuTarget } from "./menu.js";
 import { createSurfaceStack } from "./stack.js";
 import { toasts } from "./toasts.js";
+import { ConfirmDialog, DropOverlay, SystemNotifications } from "./Overlays.js";
 
 /** The open surfaces of this page (one of each kind; Esc closes the top one). */
 export const surfaces = createSurfaceStack();
@@ -51,13 +52,17 @@ export function Surfaces() {
       <BannerSlot />
       <Toasts />
       <ContextMenu />
+      <ConfirmDialog />
+      <DropOverlay />
+      <SystemNotifications />
     </>
   );
 }
 
 function BannerSlot() {
   const signals = useSession((s) => s.banners);
-  const banner = signals ? pickBanner(signals) : null;
+  const following = useSession((s) => s.people.find((p) => p.id === s.following)?.name ?? null);
+  const banner = signals || following ? pickBanner({ ...signals, ...(following ? { following } : {}) }) : null;
   if (!banner) return null;
   return (
     <div className="ed-banner-slot">

@@ -84,7 +84,8 @@ export function createDetailStore({ view, doc, snapshots, clock = BROWSER_CLOCK,
       camera: view.getState().camera,
       vw: size.vw,
       vh: size.vh,
-      focused,
+      // The selected screen is live at any zoom (the panels ask its page for layers, checks and tokens), as F's is.
+      focused: focused ?? view.getState().selected,
       seen,
       now,
     });
@@ -140,7 +141,12 @@ export function createDetailStore({ view, doc, snapshots, clock = BROWSER_CLOCK,
     connect() {
       connected = true;
       let lastCamera = view.getState().camera;
+      let lastSelected = view.getState().selected;
       const offView = view.subscribe((s) => {
+        if (s.selected !== lastSelected) {
+          lastSelected = s.selected;
+          schedule();
+        }
         if (s.camera === lastCamera) return;
         lastCamera = s.camera;
         schedule();

@@ -121,7 +121,7 @@ export function rewriteLocation(location: string, hop: Hop): string {
   }
   // A path, a query or a fragment on its own: the browser resolves it against the proxy already.
   if (url.origin === NO_HOST) return location;
-  if (url.protocol !== "http:" || target.protocol !== "http:" || url.origin !== target.origin) return location;
+  if ((url.protocol !== "http:" && url.protocol !== "https:") || url.origin !== target.origin) return location;
   if (url.username || url.password) return location;
   // Written the plain way, the rest of the URL is kept byte for byte. An unusual spelling (a backslash,
   // a tab or a control character somewhere) is written back the way the URL parser read it, which is

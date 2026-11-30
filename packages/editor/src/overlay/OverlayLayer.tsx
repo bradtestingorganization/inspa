@@ -24,14 +24,20 @@ import { buildTree, chipPlacement, EMPTY_TREE, hitTest, isInstance, nameOf, type
 import { announceText, chipText, createOverlayStore, markHandled, OverlayContext, useOverlay, type ElementRef, type OverlayStore } from "./selection.js";
 import { HoverLockChip, LockGlyph } from "./LockMark.js";
 import { Measure } from "./Measure.js";
+import { ElementMarquee } from "./ElementMarquee.js";
+import { ReorderDrag } from "./ReorderDrag.js";
+import { ResizeHandles } from "./ResizeHandles.js";
+import { SpacingHandles } from "./SpacingHandles.js";
 import { Sketch } from "./Sketch.js";
 import { SelectionChip } from "./SelectionChip.js";
 import { panelLink } from "../panels/panelLink.js";
-import { isLocked, lockChip } from "./locks.js";
+import { ElementBar } from "./ElementBar.js";
+import { isLocked, lockAnnounce, lockChip } from "./locks.js";
 import { useBoundaryKeys } from "./useBoundaryKeys.js";
 import { INTERACT_BANNER, useInteractAttr } from "./interact.js";
 import { useOverlayKeys } from "./useOverlayKeys.js";
 import { useLockKeys, useLocks } from "./useLockKeys.js";
+import { useDirectEdit } from "./useDirectEdit.js";
 import { useStore } from "zustand";
 import { selectFrame, useFramesStore } from "../frames/facts.js";
 import { frameWords } from "./announce.js";
@@ -115,6 +121,33 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     if (live.current) live.current.textContent = text;
   });
   useLockKeys(store, commands, locks, announceLock);
+  // Direct edits (↵ / double-click text, ⌘D, Delete, ⌘↑ ⌘↓): written to the code with no agent; the notice says how it went.
+  const [notice, setNotice] = useState<{ text: string; failed: boolean } | null>(null);
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const notify = useCallback(
+    (text: string, failed = false) => {
+      announceLock(text);
+      setNotice({ text, failed });
+      clearTimeout(noticeTimer.current);
+      noticeTimer.current = setTimeout(() => setNotice(null), failed ? 6000 : 2500);
+    },
+    [announceLock],
+  );
+  const directEdit = useDirectEdit({
+    store,
+    commands,
+    bridge: (id) => bridges.current.get(id)?.bridge,
+    tree: (id) => trees.current.get(id)?.tree,
+    iframe: (id) => {
+      for (const f of layer.current?.parentElement?.querySelectorAll<HTMLElement>("[data-frame]") ?? [])
+        if (f.dataset.frame === id) return f.querySelector("iframe");
+      return null;
+    },
+    inside: () => boundary.getState().inside,
+    notify,
+  });
+  const directRef = useRef(directEdit);
+  directRef.current = directEdit;
   const framesRef = useRef<readonly Frame[]>(frames);
   framesRef.current = frames;
   const trees = useRef(new Map<string, FrameBoxes>());
@@ -123,6 +156,26 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   const schedule = useRef<() => void>(() => {});
   /** The selection was cleared because its element is gone after a reload (the live region says so). */
   const lost = useRef(false);
+  // A reload finds the last selection again by source location, once its frame's boxes arrive (kept in localStorage).
+  const restore = useRef<{ frameId: string; src: string; nth: number } | null>(null);
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("inspa:last-selection");
+      if (raw) restore.current = JSON.parse(raw) as { frameId: string; src: string; nth: number };
+    } catch {
+      // No storage: nothing to restore.
+    }
+    return store.subscribe((s) => {
+      try {
+        const e = s.selection[0];
+        if (e) restore.current = null;
+        if (e) localStorage.setItem("inspa:last-selection", JSON.stringify({ frameId: e.frameId, src: e.src, nth: e.nth }));
+        else if (!restore.current) localStorage.removeItem("inspa:last-selection");
+      } catch {
+        // Private window: the selection just isn't remembered.
+      }
+    });
+  }, [store]);
   // OV-2 ↵ ⇧↵ Tab ⇧Tab, OV-4 ⌘⇧A, OV-14 I and V (useOverlayKeys.ts), on the cached box trees.
   const keyDeps = useMemo(
     () => ({
@@ -194,6 +247,16 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         place(node, r);
         if (i === 0) first = r;
       });
+      // OV-4: the selection's shared bounds, one quiet box round all of it.
+      const bounds = el.querySelector<HTMLElement>("[data-testid=editor-sel-bounds]");
+      if (bounds && s.selection.length > 1) {
+        const rs = s.selection.map((e) => toScreen(e.frameId, e.box)).filter((r): r is NonNullable<typeof r> => !!r);
+        if (rs.length) {
+          const x1 = Math.min(...rs.map((r) => r.x));
+          const y1 = Math.min(...rs.map((r) => r.y));
+          place(bounds, { x: x1, y: y1, width: Math.max(...rs.map((r) => r.x + r.width)) - x1, height: Math.max(...rs.map((r) => r.y + r.height)) - y1 });
+        }
+      }
       const chip = el.querySelector<HTMLElement>("[data-testid=editor-selchip]");
       if (chip && first) {
         const r = first as { x: number; y: number; width: number; height: number };
@@ -234,7 +297,9 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       schedule.current = () => {};
     };
   }, [view, store, boundary]);
-  useEffect(() => schedule.current(), [locks]);
+  useEffect(() => {
+    schedule.current();
+  }, [locks]);
 
   // A selection that follows another glides there (data-glide, --dur-2); from nothing it appears at once.
   const prevSel = useRef<readonly ElementRef[]>([]);
@@ -301,6 +366,14 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         el.dataset.boxes = String([...trees.current.values()].reduce((n, t) => n + t.tree.nodes.length, 0));
         // OV-2: the selection survives a hot reload by source location; if the element is gone, it clears.
         const s = store.getState();
+        const want = restore.current;
+        if (want && want.frameId === id && !s.selection.length) {
+          const found = findAgain(tree, { ...want, box: { x: 0, y: 0, width: 0, height: 0 }, name: "", isComponent: false });
+          if (found) {
+            restore.current = null;
+            s.setSelection([found]);
+          }
+        }
         if (s.selection.length && s.selection[0]!.frameId === id) {
           const again = s.selection.map((e) => findAgain(tree, e)).filter((e): e is ElementRef => !!e);
           if (!again.length) lost.current = true;
@@ -323,6 +396,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       // Used on (IN-11): the page's srcs, which the overlay posts from an `inspa:note-markers` on (none to draw here).
       const askSrcs = () => bridge.post({ type: "inspa:note-markers", version: PROTOCOL_VERSION, notes: [] });
       bridge.onMessage((m) => {
+        directRef.current.onFrameMessage(f.id, m);
         if (m.type === "inspa:page-srcs") store.setState((s) => ({ srcs: { ...s.srcs, [f.id]: m.srcs } }));
         if (m.type === "inspa:ready") askSrcs();
         if (m.type === "inspa:ready" || m.type === "inspa:source" || m.type === "inspa:hot-update") refresh(f.id);
@@ -480,12 +554,22 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     root.addEventListener("pointerdown", onDown, true);
     // OV-10: double-click on a selected component instance enters it (not in Simple, not on a header: that renames).
     const onDouble = (e: MouseEvent) => {
-      if (store.getState().interact || viewSimple.current) return;
+      if (store.getState().interact) return;
       const sel = store.getState().selection;
       const t = e.target as Element | null;
-      if (!t?.closest?.(".ed-frame") || sel.length !== 1 || !canEnter(sel[0])) return;
+      if (!t?.closest?.(".ed-frame") || sel.length !== 1) return;
       const hit = at(e, false);
       if (!hit || hit.frameId !== sel[0]!.frameId || hit.src !== sel[0]!.src || hit.nth !== sel[0]!.nth) return;
+      // A leaf that is not a component is text: edit it in place.
+      const node = trees.current
+        .get(hit.frameId)
+        ?.tree.nodes.find((n) => n.box.src === hit.src && n.box.x === hit.box.x && n.box.y === hit.box.y && n.box.width === hit.box.width);
+      if (node && !node.children.length && directRef.current.isText(sel[0]!)) {
+        markHandled(e);
+        directRef.current.editText(hit.frameId, hit.src, hit.usage);
+        return;
+      }
+      if (viewSimple.current || !canEnter(sel[0])) return;
       markHandled(e);
       boundary.getState().enter(sel[0]!);
     };
@@ -529,9 +613,14 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
             )}
           </div>
         ))}
+        {multi && <div className="k-sel k-sel--multi ed-ov-at ed-sel-bounds" data-testid="editor-sel-bounds" />}
         <BoundaryMark inside={simple ? null : inside} />
         <HoverLockChip />
         <Measure treeOf={treeOf} />
+        <SpacingHandles treeOf={treeOf} />
+        <ResizeHandles />
+        <ReorderDrag store={store} treeOf={treeOf} notify={notify} />
+        <ElementMarquee store={store} treeOf={treeOf} refOf={refOf} />
         <Sketch store={store} treeOf={treeOf} />
         {selection.length > 0 &&
           (chipLocked && !chipInside ? (
@@ -561,6 +650,28 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
           <button type="button" onClick={() => store.getState().setInteract(false)} data-testid="editor-interact-exit">
             Select · V
           </button>
+        </div>
+      )}
+      <ElementBar
+        store={store}
+        commands={commands}
+        edit={directEdit}
+        locked={chipLocked}
+        onLock={() =>
+          first &&
+          void commands.setLock?.(first.src, !chipLocked).then(
+            () => announceLock(lockAnnounce(first.name, !chipLocked)),
+            () => announceLock("Couldn't change the lock"),
+          )
+        }
+      />
+      {notice && (
+        <div
+          className={`v-banner v-banner--quiet ed-edit-notice${notice.failed ? " ed-edit-notice--failed" : ""}`}
+          role={notice.failed ? "alert" : "status"}
+          data-testid="editor-edit-notice"
+        >
+          {notice.text}
         </div>
       )}
       <div ref={live} className="ed-ov-live" role="status" aria-live="polite" data-testid="editor-overlay-live" />

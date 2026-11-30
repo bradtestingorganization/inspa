@@ -186,6 +186,33 @@ describe("arrange by flow (FR-15)", () => {
     expect(arrangeByFlow(moved, links).has("inv")).toBe(false);
     expect(arrangeByFlow(moved, links, { everything: true }).has("inv")).toBe(true);
   });
+  it("follows the flow's steps first: a nav found in the code (every screen to every other) folds no step into one column", () => {
+    const screens = [f("a", "/dashboard"), f("b", "/invoices"), f("c", "/customers")];
+    const nav = screens.flatMap((s) => screens.filter((t) => t.id !== s.id).map((t) => ({ from: s.id, to: t.id, found: true })));
+    const { order, depth } = flowOrder(screens, [...nav, { from: "a", to: "b" }, { from: "b", to: "c" }]);
+    expect(order).toEqual(["a", "b", "c"]);
+    expect([depth.get("b"), depth.get("c")]).toEqual([1, 2]);
+    const p = arrangeByFlow(screens, [...nav, { from: "a", to: "b" }, { from: "b", to: "c" }]);
+    expect([p.get("b"), p.get("c")]).toEqual([
+      { x: 400 + COL_GAP, y: 0 },
+      { x: 2 * (400 + COL_GAP), y: 0 },
+    ]);
+  });
+  it("places a screen only a found link reaches after the steps, before the unlinked ones", () => {
+    const screens = [f("a", "/"), f("b", "/invoices"), f("s", "/settings"), f("x", "/about")];
+    const { order, depth } = flowOrder(screens, [
+      { from: "a", to: "b" },
+      { from: "b", to: "s", found: true },
+    ]);
+    expect(order).toEqual(["a", "b", "s"]);
+    expect(depth.get("s")).toBe(2);
+    const p = arrangeByFlow(screens, [
+      { from: "a", to: "b" },
+      { from: "b", to: "s", found: true },
+    ]);
+    expect(p.get("s")).toEqual({ x: 2 * (400 + COL_GAP), y: 0 });
+    expect(p.get("x")).toEqual({ x: 3 * (400 + COL_GAP), y: 0 });
+  });
 });
 
 describe("flows and notes (FR-14, FR-16)", () => {

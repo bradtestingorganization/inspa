@@ -63,6 +63,17 @@ export const STYLE_PROPERTIES = [
   "line-height",
   "letter-spacing",
   "text-transform",
+  "text-align",
+  "opacity",
+  "filter",
+  "backdrop-filter",
+  "display",
+  "flex-direction",
+  "align-items",
+  "justify-content",
+  "flex-wrap",
+  "grid-template-columns",
+  "grid-template-rows",
   "border-top-left-radius",
   "border-top-right-radius",
   "border-bottom-right-radius",
@@ -86,7 +97,11 @@ export function parseUsageOf(v: unknown): InspaUsageOf | undefined {
     ...(o.from === "outside" && short(o.definedIn) ? { definedIn: o.definedIn } : {}),
     ...(o.from === "package" && short(o.package) ? { package: o.package } : {}),
     ...(o.from === "unknown" && o.reason === "unread-stack" ? { reason: "unread-stack" as const } : {}),
-    ...(o.from === "unknown" && o.reason === "unread-stack" && (o.engine === "chromium" || o.engine === "firefox" || o.engine === "webkit" || o.engine === "unknown") ? { engine: o.engine } : {}),
+    ...(o.from === "unknown" &&
+    o.reason === "unread-stack" &&
+    (o.engine === "chromium" || o.engine === "firefox" || o.engine === "webkit" || o.engine === "unknown")
+      ? { engine: o.engine }
+      : {}),
   };
 }
 
@@ -146,6 +161,8 @@ export function forwardsKey(
   if ((e.metaKey || e.ctrlKey) && e.shiftKey && key === "g") return true;
   if (e.metaKey || e.ctrlKey) return ["k", "z", "y", "d", "Enter", "0", "=", "+", "-", "_", "`"].includes(key);
   if (overlayActive && e.shiftKey && key === "a") return true;
+  // A bare Esc nothing in the overlay used (no selection) goes to the UI, so a pane's compare view closes (#630).
+  if (key === "Escape" && !e.shiftKey) return !hasSelection;
   // Tree navigation (#504): Enter / Shift+Enter / \\ / Tab / Shift+Tab move the selection.
   // Tab only with a selection, or focus could never leave the canvas (#1037).
   if (overlayActive && key === "Tab") return hasSelection;

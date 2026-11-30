@@ -15,7 +15,7 @@
  * header is narrow.
  */
 import type { Frame } from "../doc.js";
-import { useView } from "../stores.js";
+import { useDoc, useView } from "../stores.js";
 import { COMING_SOON } from "./commands.js";
 import { useFrameCommands, useFrameFacts, type FrameStateFact } from "./facts.js";
 import { registerFrameChip, type FrameChip } from "./FrameHeader.js";
@@ -65,7 +65,10 @@ export function StateChip({ frame }: { frame: Frame }) {
   const commands = useFrameCommands();
   const simple = useView((s) => s.depth === "simple");
   const { chip, at, toggle, close } = useChipMenu();
-  useStateKeys(frame.id, facts, simple, commands.switchState);
+  const spreadOut = useDoc((d) => d.frames.some((f) => f.stateOf === frame.id && f.id.startsWith(`${frame.id}~state-`)));
+  const toggleSpread =
+    (spreadOut ? commands.collapseStates : commands.spreadStates) && (() => (spreadOut ? commands.collapseStates : commands.spreadStates)!(frame.id));
+  useStateKeys(frame.id, facts, simple, commands.switchState, toggleSpread);
   if (frame.draft || !facts) return null;
   const text = chipText(facts, simple);
   if (!text) return null;
@@ -154,9 +157,9 @@ export function StateChip({ frame }: { frame: Frame }) {
             />
             <ActionRow
               id="spread"
-              label={simple ? "Show all looks" : "Spread states"}
+              label={spreadOut ? (simple ? "Fold the looks back" : "Collapse states") : simple ? "Show all looks" : "Spread states"}
               keys="⇧S"
-              run={commands.spreadStates && (() => (close(true), commands.spreadStates!(frame.id)))}
+              run={toggleSpread && (() => (close(true), toggleSpread()))}
             />
           </div>
         </ChipMenu>

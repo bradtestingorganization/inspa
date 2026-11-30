@@ -18,7 +18,14 @@ describe("session store", () => {
 
   it("mirror sets what the daemon says and keeps the fields it leaves out", () => {
     const store = createSessionStore({ project: "Ledgerly" });
-    store.getState().mirror({ cur: 3, steps: [{ n: 1, label: "a" }, { n: 2, label: "b" }, { n: 3, label: "c" }] });
+    store.getState().mirror({
+      cur: 3,
+      steps: [
+        { n: 1, label: "a" },
+        { n: 2, label: "b" },
+        { n: 3, label: "c" },
+      ],
+    });
     const s = store.getState();
     expect(s.project).toBe("Ledgerly");
     expect(s.cur).toBe(3);
@@ -78,7 +85,7 @@ describe("session words", () => {
     expect(initials("Ben Howard Jr")).toBe("BJ");
     expect(initials("dev")).toBe("DE");
     expect(initials("  ")).toBe("");
-    expect([0, 1, 2, 3, 4].map((i) => personColor({ id: "x", name: "x" }, i))).toEqual([1, 2, 3, 4, 1]);
+    expect([0, 1, 2, 3, 4].map((i) => personColor({ id: "x", name: "x" }, i))).toEqual([1, 2, 3, 4, 5]);
     expect(personColor({ id: "x", name: "x", color: 3 }, 0)).toBe(3);
   });
 });

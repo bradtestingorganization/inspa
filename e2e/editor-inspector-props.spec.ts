@@ -1,9 +1,9 @@
 // Playwright project `editor-inspector-props` (derived from this file, see e2e/projects.mjs): the new editor's IN-5
-// Props (#547, master doc › E09 Inspector) on examples/ledgerly, behind `?editor=2`:
-//   1. StatusPill: its one call site writes `status={inv.status}`, so the row reads "set in code"; "+ variant" is
-//      disabled until the composer; Props come before the Design sections.
+// Props (#547, master doc › E09 Inspector) on examples/ledgerly:
+//   1. StatusPill: its one call site writes `status={inv.status}`, so the row reads "set in code"; with no variant prop
+//      there is no "+ variant"; Props come before the Design sections.
 //   2. Button ("Export"): `variant` is a menu of the type's options; picking one writes the call site's attribute in
-//      InvoicesPage.tsx, and the row shows it. Its children read "1 child".
+//      InvoicesPage.tsx, and the row shows it. Its children are a Slots row reading "1 item"; "+ variant" opens its form.
 //   3. Several things selected show no Props (IN-15).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -43,7 +43,7 @@ const inspector = (page: Page) => page.getByTestId("editor-inspector");
 
 async function open(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(new URL("/?editor=2", baseUrl).toString());
+  await page.goto(new URL("/", baseUrl).toString());
   await expect(page.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
   const frame = page.locator(`[data-frame="s1"] iframe.ed-app`);
   await expect(frame).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
@@ -83,14 +83,17 @@ const props = (page: Page) => page.getByTestId("editor-props");
 const row = (page: Page, name: string) => props(page).locator(`[data-prop="${name}"]`);
 const pageSource = () => readFileSync(join(app, "src/billing/InvoicesPage.tsx"), "utf8");
 
-test("IN-5: a prop computed in code is read-only and says so; + variant is disabled", async ({ page }) => {
+test("IN-5: a prop computed in code is read-only and says so; no + variant without a variant prop", async ({ page }) => {
   await open(page);
   await pick(page, "s1", ".pill", "StatusPill");
   await expect(row(page, "status")).toBeVisible({ timeout: 15_000 });
   await expect(row(page, "status")).toHaveAttribute("aria-readonly", "true");
   await expect(row(page, "status")).toContainText("inv.status");
   await expect(row(page, "status")).toContainText("set in code");
-  await expect(page.getByTestId("editor-props-variant")).toBeDisabled();
+  // + variant (#455) is offered only for a variant prop the call site can pick (a menu of the type's values): StatusPill's
+  // one prop is code, so it has none (Button's, below, does).
+  await expect(row(page, "status")).toHaveAttribute("data-kind", "code");
+  await expect(page.getByTestId("editor-props-variant")).toHaveCount(0);
   // Props come before the Design sections.
   const order = await inspector(page).evaluate((el) =>
     Array.from(el.querySelectorAll("[data-testid=editor-props], [data-testid=editor-design-layout]")).map((n) => n.getAttribute("data-testid")),
@@ -106,7 +109,18 @@ test("IN-5: an enum is a menu; picking an option writes the call site's attribut
   const menu = variant.getByRole("combobox", { name: "variant" });
   await expect(menu).toHaveValue("secondary");
   expect(await menu.locator("option").allTextContents()).toEqual(["primary (default)", "primary", "secondary"]);
-  await expect(row(page, "children")).toContainText("1 child");
+  // Children moved out of Props into the Slots section (IN-5 Slots): Button's one child, editable in place.
+  const children = page.getByTestId("editor-design-slots").locator(`[data-testid="editor-slot"][data-slot="children"]`);
+  await expect(children).toContainText("1 item");
+  await expect(row(page, "children")).toHaveCount(0);
+  // + variant opens the new-value form for the variant prop (sending it is an agent run; not done here).
+  const addVariant = page.getByTestId("editor-props-variant");
+  await expect(addVariant).toBeEnabled();
+  await addVariant.click();
+  await expect(addVariant).toHaveAttribute("aria-expanded", "true");
+  await expect(props(page).getByTestId("editor-variant-form")).toBeVisible();
+  await addVariant.click();
+  await expect(props(page).getByTestId("editor-variant-form")).toHaveCount(0);
   expect(pageSource()).toContain('<Button variant="secondary">Export</Button>');
 
   const wrote = page.waitForResponse((r) => r.url().includes("/api/prop-edit"));

@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Frame } from "../doc.js";
 import { createBridge, frameOrigin, type Bridge } from "../overlay/bridge.js";
 import type { ElementRef } from "../overlay/selection.js";
+import type { A11yLite } from "./contrast.js";
 import { cssValue, isMixed, parseLength, sharedValue, type FieldValue, type Token } from "./fieldModel.js";
 
 /** A token as the project declares it (`--space-3: 12px`), and what a write puts in CSS for it. */
@@ -141,7 +142,7 @@ export function sharedStyles(all: readonly Record<string, string>[], read: (s: R
 /** The CSS value the frame previews for a field value (the declared value, so the preview needs no variables). */
 export const previewOf = (v: FieldValue) => cssValue(v) ?? "";
 
-function iframeOf(id: string): HTMLIFrameElement | null {
+export function iframeOf(id: string): HTMLIFrameElement | null {
   for (const f of document.querySelectorAll<HTMLElement>("[data-frame]")) if (f.dataset.frame === id) return f.querySelector("iframe");
   return null;
 }
@@ -149,6 +150,8 @@ function iframeOf(id: string): HTMLIFrameElement | null {
 export interface DesignTarget {
   /** The selected elements' computed styles, in selection order; null while they are asked. */
   styles: Record<string, string>[] | null;
+  /** The primary element's accessibility facts (`inspa:styles`' a11y), once read; null when the frame has none. */
+  a11y: A11yLite | null;
   /** Shows `changes` on the frame at once (`[]` drops the preview). */
   preview: (changes: Array<{ prop: string; value: string }>) => void;
   /** Asks the styles again (after a write lands). */
@@ -158,6 +161,7 @@ export interface DesignTarget {
 /** The selected elements' frame: a bridge to it, their styles, and the preview. */
 export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[]): DesignTarget {
   const [styles, setStyles] = useState<Record<string, string>[] | null>(null);
+  const [a11y, setA11y] = useState<A11yLite | null>(null);
   const bridge = useRef<Bridge | null>(null);
   const [tick, setTick] = useState(0);
   const key = els.map((e) => `${e.src}#${e.nth}`).join("|");
@@ -174,16 +178,20 @@ export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[])
       if (bridge.current === b) bridge.current = null;
     };
   }, [id, src]);
-  const targets = useMemo(() => els.map((e) => ({ src: e.src, component: e.isComponent ? e.name : "", tag: e.isComponent ? "" : e.name })), [key]);
+  const targets = useMemo(
+    () => els.map((e) => ({ src: e.src, ...(e.usage ? { usage: e.usage } : {}), component: e.isComponent ? e.name : "", tag: e.isComponent ? "" : e.name })),
+    [key],
+  );
   useEffect(() => {
     const b = bridge.current;
     if (!b || !targets.length) return;
     let live = true;
-    const uniq = [...new Map(targets.map((t) => [t.src, t])).values()];
-    void Promise.all(uniq.map((t) => b.request({ type: "inspa:inspect", src: t.src } as never, "inspa:styles", 4000))).then((answers) => {
+    const uniq = [...new Map(targets.map((t) => [`${t.src}|${t.usage ?? ""}`, t])).values()];
+    void Promise.all(uniq.map((t) => b.request({ type: "inspa:inspect", ...t } as never, "inspa:styles", 4000))).then((answers) => {
       if (!live) return;
-      const bySrc = new Map(uniq.map((t, i) => [t.src, answers[i]?.found ? (answers[i]?.styles ?? {}) : {}]));
-      setStyles(targets.map((t) => bySrc.get(t.src) ?? {}));
+      const bySrc = new Map(uniq.map((t, i) => [`${t.src}|${t.usage ?? ""}`, answers[i]?.found ? (answers[i]?.styles ?? {}) : {}]));
+      setStyles(targets.map((t) => bySrc.get(`${t.src}|${t.usage ?? ""}`) ?? {}));
+      setA11y((answers[0]?.a11y as A11yLite | undefined) ?? null);
     });
     return () => {
       live = false;
@@ -193,14 +201,15 @@ export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[])
   return useMemo(
     () => ({
       styles,
+      a11y,
       preview: (changes) => {
         const b = bridge.current;
         if (!b) return;
-        const uniq = [...new Map(targets.map((t) => [t.src, t])).values()];
+        const uniq = [...new Map(targets.map((t) => [`${t.src}|${t.usage ?? ""}`, t])).values()];
         for (const t of uniq) b.post({ type: "inspa:style-preview", version: PROTOCOL_VERSION, ...t, changes });
       },
       refresh: () => setTick((n) => n + 1),
     }),
-    [styles, targets],
+    [styles, a11y, targets],
   );
 }

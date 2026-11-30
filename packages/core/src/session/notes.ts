@@ -32,8 +32,25 @@ export interface DesignerNote {
   detached?: boolean;
   /** Resolved in Review (Ink v8): kept, greyed, and left out of the handoff's notes. */
   resolved?: boolean;
+  /** Who pinned it (E13 PP-5): a person's name; none on a note made before authors. */
+  author?: string;
+  /** The people the text @mentions (PP-6), by name. */
+  mentions?: string[];
+  /** The thread under the pin (PP-6), oldest first. */
+  replies?: NoteReply[];
+  /** Who resolved it, and when. */
+  resolvedBy?: string;
   at: string;
   updatedAt?: string;
+}
+
+/** One reply in a pin's thread. */
+export interface NoteReply {
+  id: string;
+  author: string;
+  text: string;
+  mentions?: string[];
+  at: string;
 }
 
 export interface NoteInput {
@@ -41,12 +58,21 @@ export interface NoteInput {
   component?: string;
   route?: string;
   text: string;
+  author?: string;
+  mentions?: string[];
 }
 
 export class NoteError extends Error {}
 
 const MAX_TEXT = 2000;
 const MAX_NOTES = 200;
+const MAX_REPLIES = 200;
+
+const cleanName = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim().slice(0, 80) : undefined);
+const cleanMentions = (v: unknown): string[] | undefined => {
+  const list = Array.isArray(v) ? [...new Set(v.map(cleanName).filter((x): x is string => !!x))].slice(0, 20) : [];
+  return list.length ? list : undefined;
+};
 
 function notesFile(s: Pick<Session, "root" | "id">): string {
   return join(resolve(s.root), ".inspa", "session-notes", `${s.id}.json`);
@@ -93,9 +119,37 @@ export async function addNote(s: Pick<Session, "root" | "id">, input: NoteInput)
     ...(typeof input.component === "string" && input.component.trim() ? { component: input.component.trim().slice(0, 120) } : {}),
     ...(typeof input.route === "string" && input.route ? { route: input.route.slice(0, 500) } : {}),
     text: cleanText(input.text),
+    ...(cleanName(input.author) ? { author: cleanName(input.author)! } : {}),
+    ...(cleanMentions(input.mentions) ? { mentions: cleanMentions(input.mentions)! } : {}),
     at: new Date().toISOString(),
   };
   await saveNotes(s, [...notes, note]);
+  return note;
+}
+
+/** Add a reply to a pin's thread (PP-6). */
+export async function replyNote(
+  s: Pick<Session, "root" | "id">,
+  id: string,
+  input: { text: string; author?: string; mentions?: string[] },
+): Promise<DesignerNote> {
+  const notes = await listNotes(s);
+  const note = notes.find((x) => x.id === id);
+  if (!note) throw new NoteError(`No note ${id} in this session.`);
+  if ((note.replies?.length ?? 0) >= MAX_REPLIES) throw new NoteError(`A thread holds at most ${MAX_REPLIES} replies.`);
+  const mentions = cleanMentions(input.mentions);
+  note.replies = [
+    ...(note.replies ?? []),
+    {
+      id: randomBytes(6).toString("hex"),
+      author: cleanName(input.author) ?? "Someone",
+      text: cleanText(input.text),
+      ...(mentions ? { mentions } : {}),
+      at: new Date().toISOString(),
+    },
+  ];
+  note.updatedAt = new Date().toISOString();
+  await saveNotes(s, notes);
   return note;
 }
 
@@ -103,7 +157,7 @@ export async function addNote(s: Pick<Session, "root" | "id">, input: NoteInput)
 export async function updateNote(
   s: Pick<Session, "root" | "id">,
   id: string,
-  patch: { text?: string; src?: string; component?: string; resolved?: boolean },
+  patch: { text?: string; src?: string; component?: string; resolved?: boolean; resolvedBy?: string },
 ): Promise<DesignerNote> {
   const notes = await listNotes(s);
   const note = notes.find((x) => x.id === id);
@@ -116,8 +170,13 @@ export async function updateNote(
   if (patch.component !== undefined) note.component = patch.component.trim().slice(0, 120) || undefined;
   if (patch.resolved !== undefined) {
     if (typeof patch.resolved !== "boolean") throw new NoteError("resolved must be true or false.");
-    if (patch.resolved) note.resolved = true;
-    else delete note.resolved;
+    if (patch.resolved) {
+      note.resolved = true;
+      if (cleanName(patch.resolvedBy)) note.resolvedBy = cleanName(patch.resolvedBy)!;
+    } else {
+      delete note.resolved;
+      delete note.resolvedBy;
+    }
   }
   note.updatedAt = new Date().toISOString();
   await saveNotes(s, notes);

@@ -8,7 +8,18 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { CLIENT_PATH, clientSource, EARLY_PATH, INJECTED_SELECTOR, narrowAcceptEncoding, OVERLAY_BUNDLE_FILE, OVERLAY_PREFIX, SCRIPT_TAG, startProxy, type ProxyHandle } from "./index.js";
+import {
+  CLIENT_PATH,
+  clientSource,
+  EARLY_PATH,
+  INJECTED_SELECTOR,
+  narrowAcceptEncoding,
+  OVERLAY_BUNDLE_FILE,
+  OVERLAY_PREFIX,
+  SCRIPT_TAG,
+  startProxy,
+  type ProxyHandle,
+} from "./index.js";
 import { createHtmlInjector, injectionOffset, MAX_HOLD_BYTES } from "./inject.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -225,8 +236,8 @@ describe("startProxy", () => {
     }
   });
 
-  it("refuses a target that is not an http: URL", async () => {
-    await expect(startProxy({ target: "https://localhost:3000", root: "/r" })).rejects.toThrow(/only http:/);
+  it("refuses a target that is not an http: or https: URL", async () => {
+    await expect(startProxy({ target: "ftp://localhost:3000", root: "/r" })).rejects.toThrow(/only http: and https:/);
     await expect(startProxy({ target: "localhost", root: "/r" })).rejects.toThrow(/not a URL/);
   });
 
@@ -236,7 +247,13 @@ describe("startProxy", () => {
       const r = await call(proxy.url, "/echo?a=1&b=%20two", {
         method,
         // Content-Length is explicit: Node's client sends a DELETE body unframed otherwise.
-        headers: { "Content-Type": "application/octet-stream", "Content-Length": String(body.length), "X-Custom-Thing": "yes", Cookie: "sid=1", Authorization: "Bearer t" },
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "Content-Length": String(body.length),
+          "X-Custom-Thing": "yes",
+          Cookie: "sid=1",
+          Authorization: "Bearer t",
+        },
         body,
       });
       expect(r.status).toBe(200);
@@ -301,7 +318,9 @@ describe("startProxy", () => {
     });
     expect(unnonced(seen[0]!)).toBe(`<!DOCTYPE html><html><head>${SCRIPT_TAG}<meta charset="utf-8">`);
     expect(seen.length).toBeGreaterThan(1);
-    expect(unnonced(whole)).toBe(`<!DOCTYPE html><html><head>${SCRIPT_TAG}<meta charset="utf-8"><title>Streamed</title></head><body><p>shell</p><p>late</p></body></html>`);
+    expect(unnonced(whole)).toBe(
+      `<!DOCTYPE html><html><head>${SCRIPT_TAG}<meta charset="utf-8"><title>Streamed</title></head><body><p>shell</p><p>late</p></body></html>`,
+    );
   });
 
   it("injects into gzip and brotli HTML, and sends it uncompressed", async () => {
@@ -584,7 +603,7 @@ describe("createHtmlInjector", () => {
   });
 
   it("keeps multi-byte characters split across chunks intact", async () => {
-    const bytes = Buffer.from("<html lang=\"日本語\"><head><title>✓ é 日本</title></head>");
+    const bytes = Buffer.from('<html lang="日本語"><head><title>✓ é 日本</title></head>');
     const cut = bytes.indexOf(Buffer.from("本語")) + 1; // inside a 3-byte character, before <head>
     const out = await text([bytes.subarray(0, cut), bytes.subarray(cut)]);
     expect(out).toBe(`<html lang="日本語"><head>${SCRIPT_TAG}<title>✓ é 日本</title></head>`);
@@ -680,7 +699,9 @@ describe("the overlay build copy", () => {
         else if (entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts")) {
           const code = readFileSync(file, "utf8");
           // Type-only imports are erased by tsc; every other specifier must be relative (and end in .js) or allowed.
-          for (const m of code.matchAll(/^\s*(?:import|export)\s+(?!type\b)[^;]*?\bfrom\s+["']([^"']+)["']|^\s*import\s+["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)/gm)) {
+          for (const m of code.matchAll(
+            /^\s*(?:import|export)\s+(?!type\b)[^;]*?\bfrom\s+["']([^"']+)["']|^\s*import\s+["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)/gm,
+          )) {
             const spec = m[1] ?? m[2] ?? m[3]!;
             if (!/^\.{1,2}\/.*\.js$/.test(spec) && !allowed.has(spec)) bare.push(`${path.relative(overlaySrc, file)}: ${spec}`);
           }

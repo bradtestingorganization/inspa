@@ -6,7 +6,7 @@
  * The job starts as soon as `runEdit` is called (events are buffered), so a
  * server can start it and stream it later. Only one job runs per root.
  */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -39,6 +39,7 @@ import { checkNextClientBoundary } from "../guardrails/nextClientBoundary.js";
 import { CHECKED_EXTENSIONS, checkDiff, type Finding } from "../guardrails/offSystem.js";
 import { checkRebuilt, componentsWithSource, sortFindings, type RebuiltComponent } from "../guardrails/rebuilt.js";
 import { applyHouseRules, readHouseRules } from "../rules.js";
+import { listContextFiles } from "../context-files.js";
 import { describeControls, lockedAmong, readAgentControls } from "../controls.js";
 import { applyRules, checkRulesFor } from "../guardrails/rules.js";
 import type { BehaviourChange } from "../guardrails/visual-only.js";
@@ -172,6 +173,12 @@ export interface RunEditOptions {
    * starts. Unset: the host's own run, unsandboxed.
    */
   sandbox?: RunSandbox;
+  /**
+   * RN-6: how the agent's `ask_designer` reaches the designer. While a question waits the run is parked: it does not
+   * hold the root, so another edit may start, and it takes the root again when the answer comes (RN-7 is what
+   * the caller makes of an element that changed meanwhile).
+   */
+  ask?: (question: { text: string; quickAnswers?: string[]; target?: string }) => Promise<string>;
 }
 
 /**
@@ -208,6 +215,19 @@ export interface EditJob extends AsyncIterable<EditEvent> {
 }
 
 const running = new Map<string, string>();
+
+/** Wraps a question so the run lets go of the root while it waits (a second edit may run) and takes it back after. */
+function parked(root: string, jobId: string, ask: NonNullable<RunEditOptions["ask"]>): NonNullable<RunEditOptions["ask"]> {
+  return async (q) => {
+    if (running.get(root) === jobId) running.delete(root);
+    try {
+      return await ask(q);
+    } finally {
+      // shortcut: a run that wakes while another holds the root takes it over (two writers); the landing check still guards the files.
+      running.set(root, jobId);
+    }
+  };
+}
 
 /** True if an edit job is running for `root`. */
 export function isEditRunning(root: string): boolean {
@@ -583,6 +603,8 @@ async function execute(
       !Object.keys(design).length;
     const groups: EditGroup[] = splittable ? planGroups(root, opts.selection, prompt) : [];
     const parts: PartRun[] = [];
+    // Saved project context (Decisions > Context): named in the prompt and listed on the run.
+    const contextFiles = listContextFiles(root);
     let context: EditContext;
     try {
       const build = opts.buildContext ?? projectContext;
@@ -599,7 +621,13 @@ async function execute(
       throw new EditFailure("context-failed", `Could not build context: ${errMessage(err)}`);
     }
     if (opts.marks?.length) context.marks = opts.marks;
-    emit({ type: "context", jobId, summary: parts.length ? summarizeParts(parts, context) : summarize(context), context });
+    emit({
+      type: "context",
+      jobId,
+      summary: parts.length ? summarizeParts(parts, context) : summarize(context),
+      context,
+      ...(contextFiles.length ? { used: contextFiles } : {}),
+    });
     throwIfCancelled(signal);
 
     if (opts.asset) {
@@ -665,10 +693,33 @@ async function execute(
       components: found.components,
       signal,
     });
+    /**
+     * One look (`checkStep`), kept off the edit's critical path where it cannot change the outcome (#885: a render is
+     * 0.4-1.2 s, and the look before the step lands is Inspa's own time):
+     * - The same look twice is looked at once: a step that passed its first look and lands as it was is the same
+     *   attempt, files, contents and findings, so its frames are not rendered (nor its critics asked) again.
+     * - After a retry, a step whose diff still has a blocking finding lands marked whatever the page does, so its
+     *   frames are not rendered again (the first look's screenshots stay on the step's check).
+     */
+    let lastLook: { key: string; result: CheckResult } | undefined;
+    const look = async (input: CheckStepInput): Promise<CheckResult> => {
+      const key = createHash("sha1")
+        .update(JSON.stringify([input.attempt, input.files, input.before, input.after, input.findings]))
+        .digest("hex");
+      if (lastLook?.key === key) return lastLook.result;
+      let options = input.options ?? {};
+      if (input.attempt > 1 && options.render && !(await checkStep({ ...input, options: {} })).passed) {
+        const { render: _render, ...rest } = options;
+        options = rest;
+      }
+      const result = await checkStep({ ...input, options });
+      lastLook = { key, result };
+      return result;
+    };
     /** One look at the step as it is now: undefined when its files could not be read (the check is advice). */
     const lookAt = async (attempt: number, files: string[], base: DiffBaseline): Promise<CheckResult | undefined> => {
       const found = await designFindings(root, files, base, context.tokens, houseRules);
-      return found ? checkStep({ ...lookInput(attempt, files, found), options: checkPass ?? {} }) : undefined;
+      return found ? look({ ...lookInput(attempt, files, found), options: checkPass ?? {} }) : undefined;
     };
     const controlLines = describeControls(controls);
     const rulesText = [houseRules?.text ?? "", ...controlLines].join("\n").trim();
@@ -732,6 +783,7 @@ async function execute(
             prompt: scope ? `${own}\n\n${scopeInstructions(scope)}` : own,
             context: part.context,
             ...(rulesText ? { rules: rulesText } : {}),
+            ...(contextFiles.length ? { contextFiles } : {}),
             visualOnly: controls.visualOnly,
             ...(opts.sandbox ? { sandbox: opts.sandbox } : {}),
             ...(opts.history?.length ? { history: opts.history } : {}),
@@ -806,6 +858,7 @@ async function execute(
         prompt: agentPrompt,
         context,
         ...(rulesText ? { rules: rulesText } : {}),
+        ...(contextFiles.length ? { contextFiles } : {}),
         visualOnly: controls.visualOnly,
         ...(opts.sandbox ? { sandbox: opts.sandbox } : {}),
         ...(opts.variant === undefined ? {} : { variant: opts.variant }),
@@ -824,6 +877,7 @@ async function execute(
         cwd: root,
         signal,
         runId: jobId,
+        ...(opts.ask ? { ask: parked(root, jobId, opts.ask) } : {}),
         beforeWrite: guard.beforeWrite,
         afterWrite: guard.afterWrite,
         onMark,
@@ -1056,7 +1110,7 @@ async function execute(
       findings = found?.findings; // undefined: the guardrail is advice; never fail the edit over it
       // The check pass (#444): what the step lands with, from the same findings the step shows.
       if (checkPass && found) {
-        const last = await checkStep({ ...lookInput(firstCheck ? 2 : 1, files, found), options: checkPass });
+        const last = await look({ ...lookInput(firstCheck ? 2 : 1, files, found), options: checkPass });
         check = stepCheck(firstCheck ?? last, firstCheck ? last : undefined);
         if (check.retried || check.marked) checkNotes.unshift(`Check: ${checkLine(check.result)}${check.marked ? ". Landed marked: needs a look." : "."}`);
       }

@@ -110,36 +110,16 @@ describe("<SettingsSheet> (#524)", () => {
   });
 });
 
-describe("<SettingsSheet> Appearance > Canvas (#249)", () => {
-  const html = document.documentElement;
-
-  // #596 (two themes): the kit's canvas tone is an alias that does nothing new until the editor lane removes this
-  // control (#312). It shows Neutral, and neither button changes <html> or the stored theme.
-  it("shows Neutral, and neither button touches <html> or the stored theme any more (#596)", async () => {
-    const { api } = fakeApi();
-    render(<SettingsSheet api={api} onClose={() => {}} />);
-    const canvas = within(screen.getByTestId("settings-appearance")).getByRole("group", { name: "Canvas" });
-    const warm = within(canvas).getByRole("button", { name: "Warm" });
-    const neutral = within(canvas).getByRole("button", { name: "Neutral" });
-    expect(neutral.getAttribute("aria-pressed")).toBe("true");
-    expect(html.hasAttribute("data-canvas")).toBe(false);
-
-    fireEvent.click(warm);
-    fireEvent.click(neutral);
-    expect(html.hasAttribute("data-canvas")).toBe(false);
-    expect(html.hasAttribute("data-theme")).toBe(false);
-    await waitFor(() => expect(neutral.getAttribute("aria-pressed")).toBe("true"));
-    vi.resetModules();
-    const fresh = await import("./kit/appearance.js");
-    expect(fresh.applyStoredAppearance()).toBe("system");
-    expect(html.hasAttribute("data-canvas")).toBe(false);
-  });
-
-  it("shows the Canvas control before the agent settings load", () => {
+describe("<SettingsSheet> Appearance > no Canvas tone (#249, #312)", () => {
+  // #596, #312 (two themes): there is no canvas tone to choose; the Appearance section holds the theme only.
+  it("has no Canvas control: Light is the neutral theme, and the section shows before the agent settings load", () => {
     const pending = { getSettings: () => new Promise<never>(() => {}), saveSettings: () => new Promise<never>(() => {}) };
     render(<SettingsSheet api={pending} onClose={() => {}} />);
     expect(screen.getByText("Loading…")).toBeTruthy();
-    expect(within(screen.getByTestId("settings-appearance")).getByRole("button", { name: "Neutral" })).toBeTruthy();
+    const appearance = within(screen.getByTestId("settings-appearance"));
+    expect(appearance.queryByRole("group", { name: "Canvas" })).toBeNull();
+    expect(appearance.queryByRole("button", { name: "Warm" })).toBeNull();
+    expect(appearance.getByRole("group", { name: "Theme" })).toBeTruthy();
   });
 });
 
@@ -181,7 +161,7 @@ describe("<SettingsSheet> Appearance > Theme (#249, master doc > DS-Dark > 'Syst
     expect(html.hasAttribute("data-theme")).toBe(false);
   });
 
-  it("opens on the stored theme, above Canvas, before the agent settings load", () => {
+  it("opens on the stored theme, with no Canvas control, before the agent settings load", () => {
     setTheme("dark");
     const pending = { getSettings: () => new Promise<never>(() => {}), saveSettings: () => new Promise<never>(() => {}) };
     render(<SettingsSheet api={pending} onClose={() => {}} />);
@@ -190,6 +170,6 @@ describe("<SettingsSheet> Appearance > Theme (#249, master doc > DS-Dark > 'Syst
     const groups = within(appearance)
       .getAllByRole("group")
       .map((g) => g.getAttribute("aria-label"));
-    expect(groups).toEqual(["Theme", "Canvas"]);
+    expect(groups).toEqual(["Theme"]);
   });
 });

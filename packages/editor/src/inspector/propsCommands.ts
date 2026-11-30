@@ -56,8 +56,51 @@ export interface PropWrite {
   route?: string;
 }
 
+/** One thing in a slot, as the Slots rows show it: a component (`<Badge>`), text, or code. */
+export interface SlotItemLite {
+  kind: "element" | "text" | "expression";
+  label: string;
+  /** For text: the text, to edit. */
+  text?: string;
+}
+
+/** One slot of the instance in full (`GET /api/slots`): what it holds, and whether it can be edited in place. */
+export interface SlotDetail {
+  name: string;
+  /** Written in place; false: it is code (a render function, a `.map`), which the agent changes. */
+  editable: boolean;
+  required: boolean;
+  items: SlotItemLite[];
+}
+
+/** One slot edit: fill, add, replace with a Library component; text; clear; move an item. */
+export type SlotOpLite =
+  | { op: "fill" | "insert"; slot: string; component: { name: string; file: string } }
+  | { op: "replace"; slot: string; index: number; component: { name: string; file: string } }
+  | { op: "text"; slot: string; text: string; index?: number }
+  | { op: "clear"; slot: string; index?: number }
+  | { op: "move"; slot: string; index: number; to: number };
+
 declare module "../stores.js" {
   interface EditorCommands {
+    /** IN-5 Slots: what the instance's slots hold (`/api/slots`) at its call site. */
+    getSlots?: (site: string) => Promise<SlotDetail[]>;
+    /** IN-5 Slots: one edit of a slot at the call site, one History step (`/api/slot-edit`). Rejects with the reason. */
+    editSlot?: (req: { site: string; op: SlotOpLite; route?: string }) => Promise<void>;
+    /** IN-5 + variant: add a value to a variant prop of `component`; an agent run on its definition (`/api/add-variant`). */
+    addVariant?: (req: { component: string; prop: string; value: string; base: string; description: string; route?: string }) => Promise<void>;
+    /** Swap component: what swapping the instance at `target` to `component` keeps and drops, nothing written (`/api/swap`). */
+    planSwap?: (
+      target: string,
+      component: { name: string; file: string },
+    ) => Promise<{ kept: string[]; dropped: string[]; missing: string[]; childrenHidden: boolean }>;
+    /** Swap component: do it as one step (`POST /api/swap`). Rejects with the reason. */
+    swapComponent?: (req: { target: string; component: { name: string; file: string }; route?: string }) => Promise<{ message: string }>;
+    /** Replace text: the element's static text and where it lives (`/api/text`); `editable: false` says why. */
+    readText?: (req: { src: string; usage?: string }) => Promise<{ editable: boolean; text?: string; at?: string; via?: string; reason?: string }>;
+    /** Replace text: rewrite it as one step (`/api/text-edit`). Rejects with the reason. */
+    editText?: (req: { src: string; usage?: string; text: string; expect?: string; at?: string; route?: string }) => Promise<{ message: string }>;
+
     /**
      * IN-5: the props of the component instance `component`, used at `usage` (its `data-inspa-usage`) when the page
      * stamps one. Left out, the Props section isn't shown.

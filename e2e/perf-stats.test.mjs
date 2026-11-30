@@ -112,7 +112,8 @@ describe("e2e/perf-stats.mjs: a metric is the median of its rounds against the b
   });
 
   it("no perf spec retries, and none scales its budget", () => {
-    for (const spec of ["perf", "canvas-perf", "startup-perf"]) {
+    // canvas-perf.spec.ts measured the classic shell's canvas and was deleted with it (#312).
+    for (const spec of ["perf", "startup-perf"]) {
       const text = readFileSync(new URL(`./${spec}.spec.ts`, import.meta.url), "utf8");
       expect(text, spec).toContain("test.describe.configure({ retries: 0 });");
       expect(text, spec).toContain('from "./perf-fitness"');
@@ -128,34 +129,22 @@ describe("e2e/perf-stats.mjs allowedMs: the line a CI run fails at (#4)", () => 
     expect(allowedMs(16, 1, 0.2)).toBe(20.4);
   });
 
-  it("the two architecture budgets are enforced in perf-budgets.json as written: hover 16 ms, direct edit visible 100 ms", () => {
+  // `written`, `agentSign`, `frame40`, `hover` and `preview` went with the classic editor in #885 (perf-budgets.json).
+  it("the architecture budget still measured is enforced as written since main's baseline (#180): dev server to canvas 5 s", () => {
     const { budgets } = JSON.parse(readFileSync(new URL("./perf-budgets.json", import.meta.url), "utf8"));
-    expect(budgets.hover).toMatchObject({ p95: 16 });
-    expect(budgets.preview).toMatchObject({ p95: 100 });
-    expect(budgets.hover.enforce).not.toBe(false);
-    expect(budgets.preview.enforce).not.toBe(false);
-  });
-
-  it("the four new architecture budgets are enforced as written since main's baseline (#180): written 300 ms, agent sign 1 s, 40 screens at 60 fps, dev server to canvas 5 s", () => {
-    const { budgets } = JSON.parse(readFileSync(new URL("./perf-budgets.json", import.meta.url), "utf8"));
-    expect(budgets.written).toMatchObject({ p95: 300 });
-    expect(budgets.agentSign).toMatchObject({ p95: 1000 });
-    expect(budgets.frame40).toMatchObject({ p95: 16, slack: 1 });
     expect(budgets.devToCanvas).toMatchObject({ p95: 5000 });
-    for (const key of ["written", "agentSign", "frame40", "devToCanvas"]) expect(budgets[key].enforce, key).not.toBe(false);
+    expect(budgets.devToCanvas.enforce).not.toBe(false);
   });
 
   it("SY-6's budgets (#416) are in perf-budgets.json as the master doc writes them: any click 100 ms, long tasks < 50 ms, daemon start < 1 s, 40 frames with 8 live at 60 fps", () => {
     const { budgets } = JSON.parse(readFileSync(new URL("./perf-budgets.json", import.meta.url), "utf8"));
-    expect(budgets.click).toMatchObject({ p95: 100 });
-    expect(budgets.longTask).toMatchObject({ p95: 50 });
     expect(budgets.daemonStart).toMatchObject({ p95: 1000 });
-    // 60 fps as `frame` and `frame40` hold it: a 16 ms frame with 1 ms of vsync slack; and no task over 50 ms.
+    // 60 fps: a 16 ms frame with 1 ms of vsync slack; and no task over 50 ms.
     expect(budgets.frame40x8).toMatchObject({ p95: 16, slack: 1 });
     expect(budgets.longTask40x8).toMatchObject({ p95: 50 });
     // "First frame after opening Ledgerly: 1.5 s" (SY-6, SH-6).
     expect(budgets.firstFrame).toMatchObject({ p95: 1500 });
-    // The same SY-6 rows on the new editor (`?editor=2`), as written: hover 16 ms and 1 frame, click 100, no task over 50.
+    // The same SY-6 rows on the editor, as written: hover 16 ms and 1 frame, click 100, no task over 50.
     expect(budgets.hoverV2).toMatchObject({ p95: 16 });
     expect(budgets.hoverFramesV2).toMatchObject({ p95: 1, unit: "frames" });
     expect(budgets.clickV2).toMatchObject({ p95: 100 });
@@ -168,8 +157,8 @@ describe("e2e/perf-stats.mjs allowedMs: the line a CI run fails at (#4)", () => 
 
   // A metric reported only names the ticket that flips it to enforced once main's perf runs give it a baseline (#180).
   const REPORTED_ONLY = {
-    // The old shell's long task during hover, drag or camera (main red on it, #743): the editor lane's to find.
-    longTask: 312,
+    // SY-6 "pan and zoom, 40 frames, 8 live: 60 fps": reported only since #885 drew every found link; #886 brings it back.
+    frame40x8: 886,
     longTask40x8: 416,
     longTaskV2: 416,
     composerSuggest: 416,

@@ -13,7 +13,7 @@
  * changes tier (detail.ts plans from the camera subscription).
  */
 import "@inspa/kit/canvas.css";
-import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createDetailStore, type DetailStore } from "./detail.js";
 import type { Frame } from "./doc.js";
 import { CROSSFADE_MS, showSkeleton, SKELETON_MS, zoomTier, type Detail } from "./lod.js";
@@ -104,7 +104,18 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
           {f.name}
         </span>
       )}
-      {snap && <img className="ed-snap" src={snap} alt="" draggable={false} decoding="async" data-testid="editor-snapshot" />}
+      {snap && (
+        <img
+          className="ed-snap"
+          src={snap}
+          alt=""
+          draggable={false}
+          decoding="async"
+          data-testid="editor-snapshot"
+          onError={(e) => (e.currentTarget.style.display = "none")}
+          onLoad={(e) => (e.currentTarget.style.display = "")}
+        />
+      )}
       {detail === "live" && f.src && !stopped && <LiveApp key={f.src} frame={f} src={f.src} snapshot={!!snap} />}
       {detail !== "block" && <FrameStatus frame={f} />}
     </div>
@@ -122,6 +133,23 @@ function LiveApp({ frame: f, src, snapshot }: { frame: Frame; src: string; snaps
     return () => clearTimeout(t);
   }, [loaded]);
   // From 300 ms while it loads (`late` is only set before the load), and kept under the app while it fades in.
+  const ref = useRef<HTMLIFrameElement>(null);
+  // FR-10: the replay failed ("unreachable"): say so, with Re-record.
+  const [lost, setLost] = useState(false);
+  // A pinned state (FR-10): once the app says it is ready, ask it to open what the recipe says (inspa:restore-state).
+  useEffect(() => {
+    if (f.recipe === undefined) return;
+    const on = (e: MessageEvent) => {
+      const m = e.data as { type?: unknown } | null;
+      if (e.source !== ref.current?.contentWindow) return;
+      if (m?.type === "inspa:ready") {
+        setLost(false);
+        ref.current?.contentWindow?.postMessage({ type: "inspa:restore-state", version: 1, id: `restore-${f.id}`, recipe: f.recipe }, "*");
+      } else if (m?.type === "inspa:state-restored" && (m as { ok?: unknown }).ok === false) setLost(true);
+    };
+    window.addEventListener("message", on);
+    return () => window.removeEventListener("message", on);
+  }, [f.id, f.recipe]);
   const skeleton = !shown && showSkeleton(late ? SKELETON_MS : 0, false, snapshot);
   return (
     <>
@@ -133,6 +161,7 @@ function LiveApp({ frame: f, src, snapshot }: { frame: Frame; src: string; snaps
         </div>
       )}
       <iframe
+        ref={ref}
         className="ed-app"
         src={src}
         title={`Screen ${f.name}`}
@@ -142,6 +171,17 @@ function LiveApp({ frame: f, src, snapshot }: { frame: Frame; src: string; snaps
         data-loaded={loaded ? "" : undefined}
         onLoad={() => setLoaded(true)}
       />
+      {lost && (
+        <div className="v-fstat" role="alert" data-testid="editor-frame-unreachable">
+          <b>Couldn't reach this state</b>
+          <span>The screen changed since it was pinned. Open the state again in this frame, then pin it.</span>
+          <div className="a">
+            <button type="button" className="p" onPointerDown={(e) => e.stopPropagation()} onClick={() => setLost(false)}>
+              Re-record
+            </button>
+          </div>
+        </div>
+      )}
     </>
   );
 }

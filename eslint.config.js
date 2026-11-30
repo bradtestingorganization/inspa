@@ -8,13 +8,10 @@ import inspa from "./scripts/eslint-boundaries.mjs";
 // exactly as written. Only remove entries: a new crossing import fails lint, and scripts/eslint-boundaries.test.mjs
 // fails on an entry whose import is gone. Owners: e2e specs belong to their feature's lane, the rest to engine.
 const BOUNDARY_ALLOW = [
-  // e2e specs drive the CLI's proxy and MCP selection tool directly; `inspa` exports neither.
+  // e2e specs drive the CLI's proxy directly; `inspa` does not export it.
   { file: "e2e/proxy-hmr.spec.ts", import: "../packages/cli/src/proxy/index" },
   { file: "e2e/proxy-webpack-hmr.spec.ts", import: "../packages/cli/src/proxy/index" },
   { file: "e2e/runtime-source.spec.ts", import: "../packages/cli/src/proxy/index" },
-  { file: "e2e/selection-agent-loop.spec.ts", import: "../packages/cli/src/mcp/tools/selection" },
-  { file: "e2e/selection-stale-page.spec.ts", import: "../packages/cli/src/mcp/tools/selection" },
-  { file: "e2e/selection-sync.spec.ts", import: "../packages/cli/src/mcp/tools/selection" },
   // The demo app's unit tests stamp JSX from source so they run without a build (`@inspa/vite-plugin/transform`
   // resolves to dist/).
   { file: "examples/ledgerly/vitest.config.ts", import: "../../packages/vite-plugin/src/transform.js" },
@@ -36,15 +33,7 @@ const BOUNDARY_ALLOW = [
 
 export default tseslint.config(
   {
-    ignores: [
-      "**/node_modules/**",
-      "**/dist/**",
-      "**/.inspa/**",
-      "**/.worktrees/**",
-      "**/test-results/**",
-      "**/playwright-report/**",
-      "**/test/fixtures/**",
-    ],
+    ignores: ["**/node_modules/**", "**/dist/**", "**/.inspa/**", "**/.worktrees/**", "**/test-results/**", "**/playwright-report/**", "**/test/fixtures/**"],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
@@ -55,10 +44,7 @@ export default tseslint.config(
       globals: { ...globals.node, ...globals.browser },
     },
     rules: {
-      "@typescript-eslint/no-unused-vars": [
-        "error",
-        { argsIgnorePattern: "^_", varsIgnorePattern: "^_", caughtErrorsIgnorePattern: "^_" },
-      ],
+      "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_", caughtErrorsIgnorePattern: "^_" }],
     },
   },
   // Packages import only each other's public entry points (#5, scripts/eslint-boundaries.mjs).

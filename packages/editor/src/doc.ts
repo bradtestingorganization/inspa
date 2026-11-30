@@ -31,6 +31,10 @@ export interface Frame {
   src: string | null;
   /** A draft (a screen that is not in the app yet): no live frame, a Draft badge in its header. */
   draft?: boolean;
+  /** A spread state or a pinned state of this screen (FR-7, FR-10): it sits in the row right of it, and moves with it. */
+  stateOf?: string;
+  /** A pinned state's recipe: after the app says ready, the host puts the frame back in this state (opaque JSON). */
+  recipe?: unknown;
   /** The screen crashed on its last load (the minimap outlines it in danger; the frame status is FR-8). */
   crashed?: boolean;
 }
@@ -46,6 +50,8 @@ export interface Arrow {
   kind?: "link" | "redirect" | "opens" | "seen";
   text?: string;
   at?: { x: number; y: number; w: number; h: number };
+  /** Where the link is in the code, for Go to source. */
+  source?: { file: string; line: number };
 }
 
 export interface DocData {
@@ -58,6 +64,14 @@ export interface DocData {
   flows: readonly Flow[];
   /** False until the host has read the document once: the canvas fits the frames when they first arrive. */
   loaded: boolean;
+  /** "Pin this state" (FR-10): asking the app what is open in a frame, then for a name. Null when no dialog is open. */
+  pin: null | { frameId: string; status: "capturing" | "ready" | "failed"; name: string; reason?: string };
+  /** Pages of the app with no frame yet ("Add N more"), and routes with parameters that need an example URL. */
+  pages: {
+    missing: readonly string[];
+    needExample: readonly string[] /** Bumped when the first run lays the frames out: the camera fits them again unless the person moved it. */;
+    fit?: number;
+  };
 }
 
 export interface DocState extends DocData {
@@ -65,7 +79,7 @@ export interface DocState extends DocData {
   mirror: (next: Partial<DocData>) => void;
 }
 
-export const DOC_EMPTY: DocData = { frames: [], arrows: [], notes: [], flows: [], loaded: false };
+export const DOC_EMPTY: DocData = { frames: [], arrows: [], notes: [], flows: [], loaded: false, pin: null, pages: { missing: [], needExample: [] } };
 
 export type DocStore = StoreApi<DocState>;
 

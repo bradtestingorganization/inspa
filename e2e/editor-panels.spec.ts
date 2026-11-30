@@ -1,11 +1,11 @@
 // Playwright project `editor-panels` (derived from this file, see e2e/projects.mjs): the new editor's rail and the
-// Screens panel (#546; master doc › E08 Panels, PN-1 to PN-3; E14 SY-1) on examples/ledgerly, behind `?editor=2`:
+// Screens panel (#546; master doc › E08 Panels, PN-1 to PN-3; E14 SY-1) on examples/ledgerly:
 //   1. The rail shows six buttons 12 px from the left and 64 px from the top. ⌘1 opens Screens and lists every frame
 //      (screens in flow order, then the draft); ⌘1 again closes it, and so does `\` (but not while typing in the
 //      search, where `\` and M are just typing).
 //   2. A click on a row flies the camera to that frame and selects it; Find a screen filters the rows and marks the
 //      hit.
-//   3. Dragging the panel's edge stops at 400 px, and a reload keeps the width.
+//   3. Dragging the panel's edge stops at 400 px, and a reload keeps the width and the open panel.
 // Screenshots of the open panel in light and dark go to the test's output folder (the polish pass); INSPA_E2E_VIDEO=1
 // also records a video of the run.
 import type { ChildProcess } from "node:child_process";
@@ -54,7 +54,7 @@ async function box(target: Locator) {
 
 async function open(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(new URL("/?editor=2", baseUrl).toString());
+  await page.goto(new URL("/", baseUrl).toString());
   await expect(page.getByTestId("editor-frame")).toHaveCount(4, { timeout: 30_000 });
   return page.getByRole("navigation", { name: "Panels" });
 }
@@ -104,9 +104,12 @@ test("the rail: six buttons at 12 / 64; ⌘1 opens Screens with every frame, ⌘
   await page.keyboard.press("Backslash");
   await expect(panel(page)).toHaveCount(0);
 
-  // ⌘3: Library has no body yet.
+  // ⌘3 opens Library on its Components tab, with the app's components (ledgerly's Button among them).
   await page.keyboard.press("ControlOrMeta+3");
-  await expect(panel(page).getByText("Coming in the new editor")).toBeVisible();
+  await expect(panel(page)).toHaveAttribute("data-panel", "library");
+  await expect(page.getByRole("button", { name: "Library", exact: true })).toHaveAttribute("aria-expanded", "true");
+  await expect(panel(page).getByTestId("library-tab-components")).toHaveAttribute("aria-pressed", "true");
+  await expect(panel(page).locator(`[data-testid="library-card"][data-name="Button"]`)).toBeVisible({ timeout: 15_000 });
 });
 
 test("a row's click flies to its frame and selects it; Find a screen filters and marks the hit", async ({ page }) => {
@@ -151,9 +154,15 @@ test("the edge drags the panel to 400 at most, and a reload keeps the width", as
 
   await page.reload();
   await expect(page.getByTestId("editor-frame")).toHaveCount(4, { timeout: 30_000 });
-  await page.keyboard.press("ControlOrMeta+1");
+  // The open panel survives the reload too (Rail.tsx, `inspa:open-panel`): Screens comes back open at 400, no ⌘1 needed
+  // (a ⌘1 here would race the restore and close it).
+  await expect(page.getByRole("button", { name: "Screens", exact: true })).toHaveAttribute("aria-expanded", "true");
+  await expect(panel(page)).toBeVisible();
   await expect(edge).toHaveAttribute("aria-valuenow", "400");
   expect((await box(panel(page))).width).toBe(400);
+  // ⌘1 still closes the restored panel.
+  await page.keyboard.press("ControlOrMeta+1");
+  await expect(panel(page)).toHaveCount(0);
 });
 
 for (const scheme of ["light", "dark"] as const) {
@@ -169,7 +178,7 @@ for (const scheme of ["light", "dark"] as const) {
     await page.getByRole("textbox", { name: "Find a screen" }).fill("");
     await page.keyboard.press("ControlOrMeta+3");
     await page.waitForTimeout(300);
-    await page.screenshot({ path: info.outputPath(`library-coming-${scheme}.png`) });
+    await page.screenshot({ path: info.outputPath(`library-panel-${scheme}.png`) });
   });
 }
 

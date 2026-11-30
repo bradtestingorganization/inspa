@@ -20,7 +20,9 @@ import {
   parseApproval,
   SOLO,
   type Approval,
+  type DocStore,
   type Run,
+  type RunOption,
   type RunsCommands,
   type RunsHost,
   type RunsStore,
@@ -29,6 +31,8 @@ import {
 import { StepCheckSchema } from "@inspa/protocol";
 import { useEffect, useMemo, useState } from "react";
 import type { EditRequest, EditStreamEvent, InspaApi } from "../api.js";
+import { optionHunks } from "../combine.js";
+import { createVariantsClient, type VariantInfo, type VariantsClient } from "../variantsApi.js";
 
 /** The window event a prompt arrives on until the composer sends it (#609). */
 export const PROMPT_EVENT = "inspa:prompt";
@@ -40,6 +44,58 @@ export interface PromptDetail {
   context?: string;
   /** The app route the prompt was made on (#264): the step records it and is shot there. */
   route?: string;
+  /** CM-3e: the run's leash. Left out, the project's own controls apply. */
+  mode?: "ask" | "visual" | "auto";
+  /** CM-6: the reference images attached to the prompt. */
+  images?: EditRequest["images"];
+  /** Plan first: ask the agent for a plan and wait for the designer's Run plan before anything is edited. */
+  plan?: boolean;
+  /** The plan the designer approved; the agent carries it out. */
+  approved?: {
+    steps: string[];
+    answers?: Array<{ question: string; answer: string }>;
+  };
+  /** CM-7: ask for three options (`/api/variants`) instead of one edit. */
+  x3?: boolean;
+}
+
+/** CM-3e: the controls a permission mode sets for one run (`PUT /api/controls`); the project's own come back after. */
+export function modeControls(mode: NonNullable<PromptDetail["mode"]>): {
+  visualOnly: boolean;
+  approval: { maxFiles: number };
+} {
+  // Ask: every run that changes a file waits for Allow. Visual only: the house rules. Auto: no behaviour hold.
+  return {
+    visualOnly: mode !== "auto",
+    approval: { maxFiles: mode === "ask" ? 0 : 5 },
+  };
+}
+
+/** Sets the controls for a run and gives back the way to restore them. A server without `/api/controls` changes nothing. */
+async function leash(mode: PromptDetail["mode"], fetchImpl: typeof fetch = (...a) => fetch(...a)): Promise<() => Promise<void>> {
+  const none = async () => undefined;
+  if (!mode) return none;
+  try {
+    const cur = (await (await fetchImpl("/api/controls")).json()) as {
+      visualOnly?: boolean;
+      approval?: { maxFiles?: number };
+    };
+    const put = (b: unknown) =>
+      fetchImpl("/api/controls", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(b),
+      });
+    const res = await put(modeControls(mode));
+    if (!res.ok) return none;
+    const back = {
+      visualOnly: cur.visualOnly ?? true,
+      approval: { maxFiles: cur.approval?.maxFiles ?? 5 },
+    };
+    return async () => void (await put(back).catch(() => undefined));
+  } catch {
+    return none;
+  }
 }
 
 /** What the queue needs to send a run again (Resume, Retry). */
@@ -66,9 +122,16 @@ class HeldRunError extends Error {
 /** The held-run calls over `fetch`, same origin as the rest of the editor's API. */
 export function fetchHeldRuns(base = "", fetchImpl: typeof fetch = (...a) => fetch(...a)): HeldRunsApi {
   const post = async (path: string, id: string) => {
-    const res = await fetchImpl(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id }) });
+    const res = await fetchImpl(`${base}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id }),
+    });
     if (res.ok) return;
-    const body = (await res.json().catch(() => ({}))) as { error?: unknown; reason?: unknown };
+    const body = (await res.json().catch(() => ({}))) as {
+      error?: unknown;
+      reason?: unknown;
+    };
     throw new HeldRunError(typeof body.error === "string" ? body.error : `${res.status}`, typeof body.reason === "string" ? body.reason : undefined);
   };
   const list = async () => {
@@ -77,7 +140,11 @@ export function fetchHeldRuns(base = "", fetchImpl: typeof fetch = (...a) => fet
     const body = (await res.json().catch(() => ({}))) as { runs?: unknown };
     return Array.isArray(body.runs) ? body.runs : [];
   };
-  return { approve: (id) => post("/api/runs/approve", id), reject: (id) => post("/api/runs/reject", id), list };
+  return {
+    approve: (id) => post("/api/runs/approve", id),
+    reject: (id) => post("/api/runs/reject", id),
+    list,
+  };
 }
 
 /** A refused Allow or Skip in the card's words; no git words. */
@@ -87,6 +154,43 @@ function heldErrorText(err: unknown): string {
   if (reason === "conflict") return "Its files changed since. Skip it and ask again.";
   if (reason === "not-found") return "This step is no longer held.";
   return (err as Error).message || "That didn't go through.";
+}
+
+/** The newest History step number the session has now (0 when none or unknown). */
+async function lastStep(api: InspaApi): Promise<number> {
+  try {
+    const s = await api.getSession?.();
+    return s ? Math.max(0, ...s.steps.map((x) => x.n)) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+async function postJson(path: string, body: unknown): Promise<void> {
+  const res = await fetch(path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (res.ok) return;
+  const b = (await res.json().catch(() => ({}))) as { error?: string };
+  throw new Error(b.error || `${res.status}`);
+}
+
+/** An option's check-pass numbers (protocol OptionMetrics) for its card; what the engine didn't measure is left out. */
+function metricsOf(raw: unknown): {
+  metrics?: NonNullable<RunOption["metrics"]>;
+} {
+  if (!raw || typeof raw !== "object") return {};
+  const o = raw as Record<string, unknown>;
+  const n = (k: string) => (typeof o[k] === "number" ? { [k]: o[k] as number } : {});
+  const metrics = {
+    ...n("onSystem"),
+    ...n("contrastIssues"),
+    ...n("a11yFindings"),
+    ...n("bundleDeltaBytes"),
+  };
+  return Object.keys(metrics).length ? { metrics } : {};
 }
 
 export interface RunsController extends RunsHost {
@@ -109,17 +213,25 @@ export function createRunsController(
   session: SessionStore,
   store: RunsStore = createRunsStore(),
   held: HeldRunsApi = fetchHeldRuns(),
+  doc?: Pick<DocStore, "getState">,
+  variants: VariantsClient = createVariantsClient(),
 ): RunsController {
   const pending = new Map<string, Pending>();
-  let current: string | null = null;
+  /** The runs going. One at a time, except that a run waiting on the designer (RN-6, RN-7) lets the next one start. */
+  const going = new Set<string>();
+  const idle = () => [...going].every((id) => ["waiting", "conflict"].includes(store.getState().runs.find((r) => r.id === id)?.state ?? ""));
   let disposed = false;
   const stopping = new Set<string>();
+  /** The daemon's id for each run that is going (it names the run in `/api/runs/answer` and `/resolve`). */
+  const serverIds = new Map<string, string>();
+  /** Runs whose clash was answered with Combine or Send back: they start again once the daemon stops them. */
+  const again = new Set<string>();
 
   const you = () => session.getState().you;
   const patch = (id: string, p: Partial<Run>) => store.getState().patch(id, p);
 
   const pump = () => {
-    if (disposed || current || store.getState().paused) return;
+    if (disposed || !idle() || store.getState().paused) return;
     const next = store.getState().runs.find((r) => r.state === "queued");
     if (next) void start(next);
   };
@@ -127,18 +239,97 @@ export function createRunsController(
   const start = async (run: Run) => {
     const p = pending.get(run.id);
     if (!p) return;
-    current = run.id;
-    patch(run.id, { state: "running", error: undefined, activity: undefined, check: undefined, at: Date.now(), endedAt: undefined });
+    going.add(run.id);
+    patch(run.id, {
+      state: "running",
+      error: undefined,
+      activity: undefined,
+      log: undefined,
+      changed: undefined,
+      check: undefined,
+      at: Date.now(),
+      endedAt: undefined,
+    });
     const agent = session.getState().facts.agent ?? undefined;
     if (agent) patch(run.id, { agent });
+    if (p.plan && !p.approved) {
+      // Plan first (#736): the agent proposes, nothing is edited. The card waits for Run plan (or Cancel).
+      patch(run.id, { activity: "Planning the change…" });
+      try {
+        const plan = await variants.planEdit!({
+          prompt: p.context ? `${run.prompt}\n\n${p.context}` : run.prompt,
+          selection: p.selection,
+        });
+        patch(run.id, { plan, activity: undefined });
+        store.getState().say(`${run.prompt} needs you`);
+      } catch (err) {
+        patch(run.id, {
+          state: "failed",
+          endedAt: Date.now(),
+          activity: undefined,
+          error: `Couldn't plan the change: ${(err as Error).message}`,
+        });
+      } finally {
+        going.delete(run.id);
+        pump();
+      }
+      return;
+    }
     let approval = null as Approval | null;
+    const restore = await leash(p.mode);
+    const stepsBefore = await lastStep(api);
+    if (p.mode)
+      patch(run.id, {
+        leash: { ask: "Ask before edits", visual: "Visual only", auto: "Auto" }[p.mode],
+      });
     try {
+      if (p.x3) {
+        await makeOptions(run, p);
+        return;
+      }
       await api.edit(
-        { prompt: p.context ? `${run.prompt}\n\n${p.context}` : run.prompt, selection: p.selection, ...(p.route ? { route: p.route } : {}) },
+        {
+          prompt: p.context ? `${run.prompt}\n\n${p.context}` : run.prompt,
+          selection: p.selection,
+          ...(p.route ? { route: p.route } : {}),
+          ...(p.images?.length ? { images: p.images } : {}),
+          ...(p.approved ? { plan: p.approved } : {}),
+        },
         {
           onEvent: (e) => {
             const a = activityOf(e);
-            if (a) patch(run.id, { activity: a });
+            if (a) {
+              const log = store.getState().runs.find((x) => x.id === run.id)?.log ?? [];
+              patch(run.id, { activity: a, log: [...log, a].slice(-200) });
+            }
+            // Decisions > Context: the context files the run was told about, listed on its card.
+            const used = e.type === "context" ? (e as { used?: unknown }).used : undefined;
+            if (Array.isArray(used)) patch(run.id, { context: used.map((f) => String(f).split("/").pop() ?? String(f)) });
+            if (e.type === "started" && e.jobId) serverIds.set(run.id, e.jobId);
+            // RN-6 / RN-7: the engine's runs desk asks the designer, and says when two changes clashed on the element.
+            if (e.type === "question" && e.runId && e.questionId && e.text) {
+              serverIds.set(run.id, e.runId);
+              patch(run.id, {
+                state: "waiting",
+                activity: undefined,
+                question: {
+                  id: e.questionId,
+                  text: e.text,
+                  ...(e.quickAnswers?.length ? { quickAnswers: e.quickAnswers } : {}),
+                  ...(e.target ? { target: e.target } : {}),
+                },
+              });
+              store.getState().say(`${run.prompt} needs you`);
+            }
+            if (e.type === "merge" && e.runId && e.merge) {
+              serverIds.set(run.id, e.runId);
+              patch(run.id, { state: "conflict", merge: e.merge });
+              store.getState().say(`${run.prompt} needs you`);
+            }
+            if (e.type === "files-changed" && e.files?.length)
+              patch(run.id, {
+                changed: e.files.filter((f) => typeof f === "string"),
+              });
             if (e.type === "files-changed" && e.files?.length === 1) patch(run.id, { file: e.files[0]!.split("/").pop()! });
             // RN-11 / RN-12: the check pass the step lands with, when the server ran it (#444); a malformed one is dropped.
             if (e.type === "done") {
@@ -154,16 +345,39 @@ export function createRunsController(
       );
       if (approval) {
         // RN-5: held by the house rules; the files are as they were until it is allowed. The queue goes on meanwhile.
-        patch(run.id, { needs: approval, needsError: undefined, activity: undefined });
+        patch(run.id, {
+          needs: approval,
+          needsError: undefined,
+          activity: undefined,
+        });
         store.getState().say(`${run.prompt} needs you`);
       } else {
-        patch(run.id, { state: "landed", endedAt: Date.now(), activity: undefined });
+        patch(run.id, {
+          state: "landed",
+          endedAt: Date.now(),
+          activity: undefined,
+        });
         store.getState().say(`${run.prompt} landed`);
+        // The run's History step: the first step the session has beyond what it had when the run began (runs go one at a time).
+        void api.getSession?.().then(
+          (s) => {
+            const n = s?.steps
+              .map((x) => x.n)
+              .filter((x) => x > stepsBefore)
+              .sort((a, b) => a - b)[0];
+            if (n) patch(run.id, { stepN: n });
+          },
+          () => undefined,
+        );
       }
     } catch (err) {
       const reason = (err as { reason?: string }).reason;
       if (reason === "cancelled" || stopping.has(run.id)) {
-        patch(run.id, { state: "stopped", endedAt: Date.now(), activity: undefined });
+        patch(run.id, {
+          state: "stopped",
+          endedAt: Date.now(),
+          activity: undefined,
+        });
       } else {
         // RN-10: the error, the agent's one-line fix when it couldn't run, and what it changed before it stopped.
         const { hint, files } = err as { hint?: unknown; files?: unknown };
@@ -179,10 +393,83 @@ export function createRunsController(
         store.getState().say(`${run.prompt} failed`);
       }
     } finally {
+      await restore();
       stopping.delete(run.id);
-      current = null;
+      serverIds.delete(run.id);
+      going.delete(run.id);
+      if (again.delete(run.id)) requeue(run.id);
       pump();
     }
+  };
+
+  /** RN-8: three options from `/api/variants`, drawn as frames right of the original; the card waits for a pick. */
+  /** The sets of options by run, for Combine. */
+  const sets = new Map<string, VariantInfo[]>();
+  /** Draws a run's options as frames right of the original (replacing the ones drawn before) and returns the card's items. */
+  const showOptions = (runId: string, set: VariantInfo[], route: string | undefined): RunOption[] => {
+    sets.set(runId, set);
+    const items: RunOption[] = set.map((v, i) => ({
+      id: v.id,
+      letter: (v.letter ?? String.fromCharCode(97 + i)).toUpperCase(),
+      frameId: `option-${v.id}`,
+      ...(v.headline || v.summary ? { headline: v.headline ?? v.summary } : {}),
+      ...(v.findings?.length ? { findings: v.findings.length } : {}),
+      ...(v.changedFiles?.length ? { files: v.changedFiles.length } : {}),
+      ...(v.state === "failed" ? { failed: v.error ?? "it failed" } : {}),
+      ...metricsOf((v as { metrics?: unknown }).metrics),
+    }));
+    const orig = doc?.getState().frames.find((f) => f.route && f.route === route);
+    if (orig && doc) {
+      const mine = new Set(items.map((it) => it.frameId));
+      const frames = items
+        .map((it, i) => ({ it, v: set[i]! }))
+        .filter(({ it }) => !it.failed)
+        .map(({ it, v }, k) => ({
+          id: it.frameId,
+          name: `Option ${it.letter}`,
+          route: orig.route,
+          x: orig.x + (orig.w + 80) * (k + 1),
+          y: orig.y,
+          w: orig.w,
+          h: orig.h,
+          src: new URL(orig.route, v.url.endsWith("/") ? v.url : `${v.url}/`).toString(),
+        }));
+      doc.getState().mirror({
+        frames: [...doc.getState().frames.filter((f) => !mine.has(f.id)), ...frames],
+      });
+    }
+    return items;
+  };
+
+  const makeOptions = async (run: Run, p: Pending) => {
+    // RN-13: "pick for: scannability, fewer clicks" at the end of the prompt names the criteria the options are judged on.
+    const crit = /\bpick for:\s*(.+)$/i.exec(run.prompt)?.[1];
+    const criteria = crit
+      ? crit
+          .split(/[,;]/)
+          .map((c) => c.trim())
+          .filter(Boolean)
+          .slice(0, 8)
+      : [];
+    const set = await variants.create({
+      ...(criteria.length ? { criteria } : {}),
+      prompt: p.context
+        ? `${run.prompt}
+
+${p.context}`
+        : run.prompt,
+      selection: p.selection,
+      n: 3,
+      ...(p.approved ? { plan: p.approved } : {}),
+    });
+    const items = showOptions(run.id, set, p.route);
+    patch(run.id, {
+      options: { items, ...(criteria.length ? { criteria } : {}) },
+      activity: undefined,
+      state: "running",
+      endedAt: undefined,
+    });
+    store.getState().say(`${run.prompt}: ${items.length} options ready`);
   };
 
   const queue = ({ prompt, ...rest }: PromptDetail): string => {
@@ -190,7 +477,15 @@ export function createRunsController(
     const id = `run-${Date.now().toString(36)}-${++seq}`;
     const me = you();
     pending.set(id, rest);
-    store.getState().add({ id, prompt, state: "queued", by: me?.id ?? SOLO, ...(me?.name ? { byName: me.name } : {}), src: selection.src, at: Date.now() });
+    store.getState().add({
+      id,
+      prompt,
+      state: "queued",
+      by: me?.id ?? SOLO,
+      ...(me?.name ? { byName: me.name } : {}),
+      src: selection.src,
+      at: Date.now(),
+    });
     pump();
     return id;
   };
@@ -200,26 +495,73 @@ export function createRunsController(
     if (!r || !pending.has(id)) return;
     // Back of the queue, as a fresh card in the same place in the list.
     store.getState().remove(id);
-    store.getState().add({ ...r, state: "queued", error: undefined, hint: undefined, left: undefined, endedAt: undefined, at: Date.now() });
+    store.getState().add({
+      ...r,
+      state: "queued",
+      error: undefined,
+      hint: undefined,
+      left: undefined,
+      endedAt: undefined,
+      at: Date.now(),
+    });
     pump();
   };
 
   const commands: RunsCommands = {
     stop: (ids) => {
       for (const id of ids) {
-        if (id !== current) continue;
+        // Stop my runs (⌘.) also drops the ones still waiting in the queue.
+        if (!going.has(id)) {
+          if (store.getState().runs.find((x) => x.id === id)?.state === "queued") commands.cancel?.(id);
+          continue;
+        }
         stopping.add(id);
-        void api.cancelEdit?.().catch(() => undefined);
+        void api.cancelEdit?.(serverIds.get(id)).catch(() => undefined);
       }
+    },
+    // RN-6 / RN-7: the answers go to the documented routes (protocol runs.answer, runs.resolve) for a run the scheduler
+    // holds; the cards appear only when a run event carries a question or a clash.
+    answer: (id, questionId, text) => {
+      void postJson("/api/runs/answer", {
+        runId: serverIds.get(id) ?? id,
+        questionId,
+        answer: text,
+      }).then(
+        () => patch(id, { question: undefined, state: "running" }),
+        (err) => patch(id, { needsError: (err as Error).message }),
+      );
+    },
+    resolve: (id, choice) => {
+      if (choice === "combine" || choice === "send-back") again.add(id);
+      void postJson("/api/runs/resolve", {
+        kind: "merge",
+        runId: serverIds.get(id) ?? id,
+        choice,
+      }).then(
+        () => patch(id, { merge: undefined, ...(choice === "keep-theirs" ? { state: "running" as const } : {}) }),
+        (err) => {
+          again.delete(id);
+          patch(id, { needsError: (err as Error).message });
+        },
+      );
+    },
+    runPlan: (id, approved) => {
+      const r = store.getState().runs.find((x) => x.id === id);
+      const p = pending.get(id);
+      if (!r?.plan || !p) return;
+      pending.set(id, { ...p, approved });
+      patch(id, { plan: undefined });
+      requeue(id);
     },
     cancel: (id) => {
       const r = store.getState().runs.find((x) => x.id === id);
-      if (r?.state !== "queued") return;
+      if (r?.state !== "queued" && !r?.plan) return;
       store.getState().remove(id);
       pending.delete(id);
     },
     resume: requeue,
-    retry: requeue,
+    // A card for a prompt the composer refused has no pending entry: the composer sends that prompt again.
+    retry: (id) => (pending.has(id) ? requeue(id) : void window.dispatchEvent(new CustomEvent("inspa:retry-prompt", { detail: { id } }))),
     // RN-10 Fix it: a new run on the same element, its prompt carrying the error; the failed card stays as it was.
     fix: (id) => {
       const r = store.getState().runs.find((x) => x.id === id);
@@ -227,13 +569,132 @@ export function createRunsController(
       if (r?.state !== "failed" || !p) return;
       queue({ ...p, prompt: fixPrompt(r) });
     },
+    // RN-8 Combine (#472): the chosen options' changes as one more option. Whole options for now, every change of each.
+    combine: (id, optionIds) => {
+      const r = store.getState().runs.find((x) => x.id === id);
+      const o = r?.options;
+      const set = sets.get(id);
+      if (!r || !o || o.picked || o.busy || !set || optionIds.length < 2) return;
+      patch(id, { options: { ...o, busy: true, error: undefined } });
+      const picks = optionIds.map((oid) => ({
+        id: oid,
+        hunks: optionHunks(set.find((v) => v.id === oid) ?? {}).map((h) => h.key),
+      }));
+      variants.combine!(picks).then(
+        (res) => {
+          const items = showOptions(id, res.variants, pending.get(id)?.route);
+          patch(id, {
+            options: {
+              items,
+              busy: false,
+              ...(o.criteria ? { criteria: o.criteria } : {}),
+            },
+          });
+          store.getState().say(`${r.prompt}: combined option ready`);
+        },
+        (err) =>
+          patch(id, {
+            options: {
+              ...o,
+              busy: false,
+              error: (err as Error).message || "Couldn't combine them.",
+            },
+          }),
+      );
+    },
+    // RN-8: Pick makes the option the session's step; the other frames stay as drafts, marked Rejected.
+    pick: (id, optionId, reason) => {
+      const r = store.getState().runs.find((x) => x.id === id);
+      const o = r?.options;
+      const p = pending.get(id);
+      if (!r || !o || o.picked || o.busy) return;
+      patch(id, { options: { ...o, busy: true, error: undefined } });
+      const winner = o.items.find((i) => i.id === optionId);
+      // RN-8 / RN-13: the pick keeps the losing options as Rejected explore drafts, with the vote and its reason.
+      void fetch("/api/variants/continue", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          id: optionId,
+          holdForApproval: true, // #848: a pick over the ask-first rules waits for Allow, as an edit does
+          ...(p?.route ? { route: p.route } : {}),
+          keepRejected: true,
+          ...(o.criteria?.length ? { criteria: o.criteria } : {}),
+          ...(winner
+            ? {
+                votes: [
+                  {
+                    letter: winner.letter,
+                    ...(reason?.trim() ? { reason: reason.trim() } : {}),
+                  },
+                ],
+              }
+            : {}),
+        }),
+      })
+        .then(async (res) => {
+          const b = (await res.json().catch(() => ({}))) as {
+            error?: string;
+            needsApproval?: unknown;
+          };
+          if (!res.ok) throw new Error(b.error || `${res.status}`);
+          return parseApproval(b.needsApproval);
+        })
+        .then(
+          (held) => {
+            // The option frames go: the winner is in the files now, the losers are explore drafts (the drafts reload).
+            const fs = doc?.getState();
+            fs?.mirror({
+              frames: fs.frames.filter((f) => !o.items.some((i) => i.frameId === f.id)),
+            });
+            window.dispatchEvent(new Event("inspa:drafts-changed"));
+            if (held) {
+              // #848: held by the house rules; the files are as they were until Allow.
+              patch(id, {
+                needs: held,
+                needsError: undefined,
+                options: { ...o, picked: optionId, busy: false },
+              });
+              store.getState().say(`${r.prompt} needs you`);
+              return;
+            }
+            patch(id, {
+              state: "landed",
+              endedAt: Date.now(),
+              options: { ...o, picked: optionId, busy: false },
+            });
+            store.getState().say(`${r.prompt} landed`);
+          },
+          (err) =>
+            patch(id, {
+              options: {
+                ...o,
+                busy: false,
+                error: (err as Error).message || "That didn't go through.",
+              },
+            }),
+        );
+    },
     approve: (id) => {
       const r = store.getState().runs.find((x) => x.id === id);
       if (!r?.needs) return;
       const prompt = r.prompt;
       held.approve(r.needs.id).then(
         () => {
-          patch(id, { state: "landed", needs: undefined, needsError: undefined, endedAt: Date.now() });
+          patch(id, {
+            state: "landed",
+            needs: undefined,
+            needsError: undefined,
+            endedAt: Date.now(),
+          });
+          void api.getSession?.().then(
+            (ss) =>
+              ss &&
+              patch(id, {
+                stepN: Math.max(0, ...ss.steps.map((x) => x.n)) || undefined,
+              }),
+            () => undefined,
+          );
           store.getState().say(`${prompt} landed`);
         },
         (err) => patch(id, { needsError: heldErrorText(err) }),
@@ -253,9 +714,50 @@ export function createRunsController(
       );
     },
     // Only runs this host sent can go again: the composer's refusals and steps held before this tab have no pending entry.
-    canRetry: (id) => pending.has(id),
-    // No `undo` yet: `/api/undo` takes back the session's last change, not this run's, so a landed card's Undo is
-    // drawn disabled until RN-10's "Undo the step" can name the step (#610, part 2).
+    canRetry: (id) => pending.has(id) || id.startsWith("run-fail-"),
+    // `/api/undo` takes back the session's last landed change and the edit's `done` names no step, so a card can undo
+    // only the newest landed run (shortcut: any older run, or a failed step's leftovers, needs the engine's step number, #443).
+    undo: (id) => {
+      const runs = store.getState().runs;
+      const r = runs.find((x) => x.id === id);
+      // Any landed run: revert its own History step (later steps stay). `conflict` when a later step touched the same lines.
+      if (r?.state === "landed" && r.stepN && api.sessionAction) {
+        api.sessionAction("revert", { steps: [r.stepN] }).then(
+          () => {
+            store.getState().remove(id);
+            pending.delete(id);
+            store.getState().say(`${r.prompt} undone`);
+          },
+          (err) =>
+            patch(id, {
+              needsError:
+                (err as { reason?: string }).reason === "conflict"
+                  ? "A later change touched the same lines. Undo that one first."
+                  : (err as Error).message || "Couldn't undo it.",
+            }),
+        );
+        return;
+      }
+      const newest = runs.filter((x) => x.state === "landed" && !x.options).sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))[0];
+      if (!r || r.state !== "landed" || newest?.id !== id) {
+        patch(id, {
+          needsError: "This change has no step to undo. It may not have changed any file.",
+        });
+        return;
+      }
+      if (!api.undo) return;
+      api.undo().then(
+        () => {
+          store.getState().remove(id);
+          pending.delete(id);
+          store.getState().say(`${r.prompt} undone`);
+        },
+        (err) =>
+          patch(id, {
+            needsError: (err as Error).message || "Couldn't undo it.",
+          }),
+      );
+    },
   };
 
   // Un-pausing the queue starts the next run.
@@ -275,9 +777,14 @@ export function createRunsController(
         if (!approval || typeof o.prompt !== "string") continue;
         if (store.getState().runs.some((r) => r.needs?.id === approval.id)) continue;
         const at = typeof o.at === "string" ? Date.parse(o.at) : NaN;
-        store
-          .getState()
-          .add({ id: `held-${approval.id}`, prompt: o.prompt, state: "running", by: SOLO, needs: approval, at: Number.isFinite(at) ? at : Date.now() });
+        store.getState().add({
+          id: `held-${approval.id}`,
+          prompt: o.prompt,
+          state: "running",
+          by: SOLO,
+          needs: approval,
+          at: Number.isFinite(at) ? at : Date.now(),
+        });
       }
     })
     .catch(() => undefined);
@@ -294,8 +801,8 @@ export function createRunsController(
 }
 
 /** The host's runs for `<Editor runs>`: one controller per mount, fed by {@link PROMPT_EVENT}. */
-export function useHostRuns(api: InspaApi, session: SessionStore): RunsHost {
-  const [controller] = useState(() => createRunsController(api, session));
+export function useHostRuns(api: InspaApi, session: SessionStore, doc?: Pick<DocStore, "getState">): RunsHost {
+  const [controller] = useState(() => createRunsController(api, session, undefined, undefined, doc));
   useEffect(() => {
     const on = (e: Event) => {
       const d = (e as CustomEvent<unknown>).detail as Partial<PromptDetail> | null;
@@ -305,6 +812,10 @@ export function useHostRuns(api: InspaApi, session: SessionStore): RunsHost {
         selection: d.selection,
         ...(typeof d.context === "string" && d.context ? { context: d.context } : {}),
         ...(typeof d.route === "string" && d.route.startsWith("/") ? { route: d.route } : {}),
+        ...(d.mode === "ask" || d.mode === "visual" || d.mode === "auto" ? { mode: d.mode } : {}),
+        ...(d.x3 ? { x3: true } : {}),
+        ...(d.plan ? { plan: true } : {}),
+        ...(Array.isArray(d.images) && d.images.length ? { images: d.images } : {}),
       });
     };
     window.addEventListener(PROMPT_EVENT, on);

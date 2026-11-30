@@ -43,7 +43,7 @@ export function withStates(frames: Readonly<Record<string, FrameFacts>>, decl: D
   const key = JSON.stringify(states);
   const out: Record<string, FrameFacts> = {};
   for (const [id, f] of Object.entries(frames)) {
-    out[id] = f.kind === "route" && JSON.stringify(f.states) !== key ? { ...f, states } : f;
+    out[id] = f.kind === "route" && !id.includes("~") && JSON.stringify(f.states) !== key ? { ...f, states } : f;
   }
   return out;
 }

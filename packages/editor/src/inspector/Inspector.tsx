@@ -24,6 +24,11 @@ import "@inspa/kit/inspector.css";
 import "@inspa/kit/menu.css";
 import "./inspector.css";
 import "./commands.js";
+import { CodeTab } from "./CodeTab.js";
+import { StressSection } from "./Stress.js";
+import { FrameRows } from "./FrameRows.js";
+import { SlotsSection } from "./Structure.js";
+import { Summary } from "./Summary.js";
 import {
   useEffect,
   useId,
@@ -35,11 +40,12 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import type { Frame } from "../doc.js";
+import { useFrameCommands } from "../frames/facts.js";
 import { checkInChrome, chromeTargets, openFailureText, openInDefaultBrowser, type OpenResult } from "../frames/checkInChrome.js";
 import { useOverlay, type ElementRef } from "../overlay/selection.js";
 import { useCommands, useDoc, useSession, useView, useViewApi } from "../stores.js";
 import { parseSrcLocation, usedOn, type BlastTarget } from "../usedOn.js";
-import { frameOf, inspected, isOpen, multiSummary, multiTitle, plainName, sourceLabel, type Inspected } from "./context.js";
+import { frameOf, inspected, isOpen, multiSummary, multiTitle, sourceLabel, type Inspected } from "./context.js";
 import { AppliesTo } from "./AppliesTo.js";
 import { useFrameTree } from "../layers/LayersPanel.js";
 import { appliesCounts, appliesOptions, appliesTarget, validAppliesTo, type AppliesFacts, type AppliesTo as AppliesChoice } from "./appliesToModel.js";
@@ -47,6 +53,7 @@ import { DesignSections } from "./Design.js";
 import { PropsSection } from "./Props.js";
 import { clearShift, elementRect, flyTo, frameRect, glide, panelRect } from "./glide.js";
 import { scopeText, sizeOptions, themeOptions, type Scope, type SizeAt, type Theme } from "./scope.js";
+import { useShortFold } from "../surfaces/shortFold.js";
 import { INSPECTOR_MAX, INSPECTOR_MIN, useInspector, useInspectorApi } from "./store.js";
 import { BreakpointsContext, useWriteScope } from "./writeScope.js";
 
@@ -107,6 +114,7 @@ export function Inspector({ breakpoints }: InspectorProps) {
     if (dx) glide(view, { ...cam, x: cam.x + dx });
   }, [open, what, view, store]);
 
+  useShortFold(root);
   return (
     <section
       ref={root}
@@ -205,10 +213,15 @@ function PinButton() {
 /** IN-15 Nothing, pinned: one line, and the pin to let it close. */
 function Empty() {
   return (
-    <div className="ed-insp-empty" data-testid="editor-inspector-empty">
-      <p>Select anything in your app</p>
-      <PinButton />
-    </div>
+    <>
+      <div className="ed-insp-empty" data-testid="editor-inspector-empty">
+        <p>Select anything in your app</p>
+        <PinButton />
+      </div>
+      <div className="ed-insp-body">
+        <Summary />
+      </div>
+    </>
   );
 }
 
@@ -235,20 +248,11 @@ function KindIcon({ kind }: { kind: "component" | "element" | "frame" }) {
 }
 
 function Body({ what, canvas }: { what: Exclude<Inspected, { kind: "none" }>; canvas: () => HTMLElement | null }) {
-  const simple = useView((s) => s.depth === "simple");
-  if (what.kind === "frame") return <FrameContext frame={what.frame} simple={simple} />;
-  return <SelectionContext what={what} simple={simple} canvas={canvas} />;
+  if (what.kind === "frame") return <FrameContext frame={what.frame} />;
+  return <SelectionContext what={what} canvas={canvas} />;
 }
 
-function SelectionContext({
-  what,
-  simple,
-  canvas,
-}: {
-  what: Exclude<Inspected, { kind: "none" | "frame" }>;
-  simple: boolean;
-  canvas: () => HTMLElement | null;
-}) {
+function SelectionContext({ what, canvas }: { what: Exclude<Inspected, { kind: "none" | "frame" }>; canvas: () => HTMLElement | null }) {
   const commands = useCommands();
   const tab = useInspector((s) => s.tab);
   const store = useInspectorApi();
@@ -256,9 +260,9 @@ function SelectionContext({
   const frame = frameOf(what);
   const multi = what.kind === "multi";
   const el = multi ? what.els[0]! : what.el;
-  const name = multi ? multiTitle(what.els.length) : simple ? plainName(el.name, el.isComponent) : el.name;
+  const name = multi ? multiTitle(what.els.length) : el.name;
   const kind = multi ? null : what.kind === "component" ? "component" : "element";
-  const current = simple ? "design" : tab;
+  const current = tab;
   const tabs: Array<{ id: "design" | "code"; label: string }> = [
     { id: "design", label: "Design" },
     { id: "code", label: "Code" },
@@ -278,18 +282,18 @@ function SelectionContext({
           <span className="n" data-testid="editor-inspector-name">
             {name}
           </span>
-          {!simple && frame && <ScopeChip frame={frame} />}
+          {frame && <ScopeChip frame={frame} />}
           <PinButton />
         </div>
         {multi ? (
           <span className="src" data-testid="editor-inspector-src">
-            {multiSummary(what.els, simple)}
+            {multiSummary(what.els)}
           </span>
         ) : (
-          !simple && <SourceLine src={el.src} frame={frame} open={commands.openSource} />
+          <SourceLine src={el.src} frame={frame} open={commands.openSource} />
         )}
       </div>
-      {!simple && (
+      {
         <div className="v-tabs" role="tablist" aria-label="Inspector tabs" onKeyDown={onTabKey}>
           {tabs.map((t) => (
             <button
@@ -308,17 +312,18 @@ function SelectionContext({
             </button>
           ))}
         </div>
-      )}
-      <div className="ed-insp-body" role={simple ? undefined : "tabpanel"} id={`${ids}-panel`} aria-labelledby={simple ? undefined : `${ids}-${current}`}>
+      }
+      <div className="ed-insp-body" role="tabpanel" id={`${ids}-panel`} aria-labelledby={`${ids}-${current}`}>
         {current === "code" ? (
-          <p className="ed-insp-note" data-testid="editor-inspector-code">
-            Coming in the new editor
-          </p>
+          <CodeTab els={multi ? what.els : [what.el]} />
         ) : // IN-4 Applies to, then the Design sections (#547), then IN-11 Used on; IN-5 Props comes with the rest of #547.
         what.kind === "component" ? (
-          <ComponentDesign el={what.el} frame={frame} simple={simple} canvas={canvas} />
+          <ComponentDesign el={what.el} frame={frame} canvas={canvas} />
         ) : (
-          <DesignSections frame={frame} els={multi ? what.els : [what.el]} />
+          <>
+            <DesignSections frame={frame} els={multi ? what.els : [what.el]} />
+            {multi && <UsedOnSection el={what.els[0]!} els={what.els} edit={null} canvas={canvas} />}
+          </>
         )}
       </div>
     </>
@@ -497,18 +502,21 @@ function ScopeMenu({
  * line, inside the component's file, so it is a Component edit (appliesToModel.ts). The counts come from the frame's
  * layers tree (asked the way the Layers panel asks it) and the component's uses (`getUses`), each left out until known.
  */
-function ComponentDesign({ el, frame, simple, canvas }: { el: ElementRef; frame: Frame | null; simple: boolean; canvas: () => HTMLElement | null }) {
+function ComponentDesign({ el, frame, canvas }: { el: ElementRef; frame: Frame | null; canvas: () => HTMLElement | null }) {
   const [chosen, setChosen] = useState<{ src: string; choice: AppliesChoice } | null>(null);
   const counts = useAppliesCounts(el, frame);
-  const facts: AppliesFacts = { canCarry: false, ...counts };
-  const choice = validAppliesTo(chosen?.src === el.src ? chosen.choice : null, facts);
+  const commands = useCommands();
+  // The host sends an instance's edit to the agent at its call site, so This one and Like this can be picked; Component stays the default (a direct write).
+  const facts: AppliesFacts = { canCarry: !!commands.writeStyle, ...counts };
+  const choice = validAppliesTo(chosen?.src === el.src ? chosen.choice : "component", facts);
   const edit = useMemo(() => appliesTarget(choice, el.src), [choice, el.src]);
   return (
     <>
       <AppliesTo options={appliesOptions(facts)} value={choice} onChange={(next) => setChosen({ src: el.src, choice: next })} />
       <PropsSection el={el} {...(frame?.route ? { route: frame.route } : {})} />
-      <DesignSections frame={frame} els={[el]} />
-      <UsedOnSection el={el} edit={edit} simple={simple} canvas={canvas} />
+      {el.usage && <SlotsSection site={el.usage} {...(frame?.route ? { route: frame.route } : {})} version={0} onDone={() => undefined} />}
+      <DesignSections frame={frame} els={[el]} appliesTo={choice} />
+      <UsedOnSection el={el} edit={edit} canvas={canvas} />
     </>
   );
 }
@@ -536,18 +544,26 @@ function useAppliesCounts(el: ElementRef, frame: Frame | null): Pick<AppliesFact
 }
 
 /** IN-11 Used on: the blast radius of an edit at the Applies to choice, before it lands (P0-8). */
-function UsedOnSection({ el, edit, simple, canvas }: { el: ElementRef; edit: BlastTarget | null; simple: boolean; canvas: () => HTMLElement | null }) {
+function UsedOnSection({ el, els, edit, canvas }: { el: ElementRef; els?: readonly ElementRef[]; edit: BlastTarget | null; canvas: () => HTMLElement | null }) {
   const view = useViewApi();
   const store = useInspectorApi();
   const frames = useDoc((s) => s.frames);
   const srcs = useOverlay((s) => s.srcs);
-  const used = useMemo(() => {
-    const loc = parseSrcLocation(el.src);
-    return loc ? { file: loc.file } : null;
-  }, [el.src]);
-  // A Component edit writes the component's file, so what it changes is every screen that renders it; an instance
-  // edit (This one, Like this) changes the screens that render its line.
-  const u = useMemo(() => usedOn(frames, srcs, used, edit, el.frameId), [frames, srcs, used, edit, el.frameId]);
+  // Several things selected: the screens any of them is on, and those an edit to any of them changes.
+  const all = useMemo(() => els ?? [el], [els, el]);
+  const u = useMemo(() => {
+    const screens: Frame[] = [];
+    const changes: string[] = [];
+    for (const e of all) {
+      const loc = parseSrcLocation(e.src);
+      // A Component edit writes the component's file, so what it changes is every screen that renders it; an instance
+      // edit (This one, Like this) changes the screens that render its line. With none chosen (several things): the line.
+      const one = usedOn(frames, srcs, loc ? { file: loc.file } : null, edit ?? (loc ? { file: loc.file, line: loc.line } : null), e.frameId);
+      for (const f of one.screens) if (!screens.includes(f)) screens.push(f);
+      for (const id of one.changes) if (!changes.includes(id)) changes.push(id);
+    }
+    return { screens: [...screens.filter((f) => changes.includes(f.id)), ...screens.filter((f) => !changes.includes(f.id))], changes };
+  }, [frames, srcs, edit, all]);
   if (!u.screens.length) return null;
   const go = (f: Frame) => {
     const c = canvas();
@@ -560,11 +576,9 @@ function UsedOnSection({ el, edit, simple, canvas }: { el: ElementRef; edit: Bla
     <div className="v-sec" data-testid="editor-inspector-usedon">
       <span className="v-sh">
         Used on
-        {!simple && <span className="n">{u.screens.length === 1 ? "1 screen" : `${u.screens.length} screens`}</span>}
+        <span className="n">{u.screens.length === 1 ? "1 screen" : `${u.screens.length} screens`}</span>
       </span>
-      {simple ? (
-        <p className="ed-insp-note">{u.changes.length === 1 ? "Changes 1 page" : `Changes ${u.changes.length} pages`}</p>
-      ) : (
+      {
         <div className="v-blast">
           {shown.map((f) => {
             const hit = u.changes.includes(f.id);
@@ -587,14 +601,18 @@ function UsedOnSection({ el, edit, simple, canvas }: { el: ElementRef; edit: Bla
             </span>
           )}
         </div>
-      )}
+      }
     </div>
   );
 }
 
 /** IN-15 Frame: its name, route and source; Check in Chrome; Compare with main (not yet). */
-function FrameContext({ frame, simple }: { frame: Frame; simple: boolean }) {
+function FrameContext({ frame }: { frame: Frame }) {
   const appUrl = useSession((s) => s.app.url);
+  const simple = useView((s) => s.depth === "simple");
+  const shipCode = useView((s) => s.shipCode);
+  const frameCommands = useFrameCommands();
+  const compare = frame.src ? frameCommands.compareWithMain : undefined;
   const [failed, setFailed] = useState<OpenResult | null>(null);
   useEffect(() => setFailed(null), [frame.id]);
   const targets = chromeTargets([frame], [frame.id], appUrl);
@@ -620,7 +638,8 @@ function FrameContext({ frame, simple }: { frame: Frame; simple: boolean }) {
         )}
       </div>
       <div className="ed-insp-body">
-        {/* TODO(#486, #488, #489): the State, Size, Theme and Height rows, from the doc store's frame facts. */}
+        <FrameRows frame={frame} />
+        <StressSection frame={frame} />
         <div className="v-sec ed-insp-actions">
           <button
             type="button"
@@ -636,11 +655,12 @@ function FrameContext({ frame, simple }: { frame: Frame; simple: boolean }) {
             <button
               type="button"
               className="ip-kit-btn ip-kit-btn--sm"
-              aria-disabled
-              title="Compare with main comes with its slice (#312)"
+              aria-disabled={compare ? undefined : true}
+              title={compare ? undefined : "Nothing to compare: no app is running for this screen"}
               data-testid="editor-inspector-compare"
+              onClick={compare ? () => compare(frame.id) : undefined}
             >
-              Compare with main
+              {shipCode ? "Compare with main" : "Compare with the original"}
             </button>
           )}
           {note && (

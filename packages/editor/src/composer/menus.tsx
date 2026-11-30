@@ -4,7 +4,8 @@
  * picker (CM-8). Kit classes only (.v-menu.v-cmenu, .v-li, .v-gh, .v-sep, .v-kind, .v-mi); presentational: the
  * composer owns which is open and what a pick does.
  */
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { PERMISSION_LABEL, PERMISSION_MODES, type PermissionMode } from "./store.js";
 import { AGENTS, KIND_LABEL, type Mention, type MentionKind } from "./mentions.js";
 
 const noBlur = (e: React.MouseEvent) => e.preventDefault();
@@ -91,7 +92,7 @@ export function AgentMenu({
 }: {
   agent: string;
   connected: readonly string[] | null;
-  spend?: { today: number; cap: number };
+  spend?: { today: number; cap?: number };
   onPick: (id: string) => void;
   onConnect?: () => void;
 }) {
@@ -117,7 +118,7 @@ export function AgentMenu({
       ))}
       {spend && (
         <div className="v-mnote v-spend" data-testid="composer-spend">
-          {money(spend.today)} of {money(spend.cap)} today
+          {spend.cap ? `${money(spend.today)} of ${money(spend.cap)} today` : `${money(spend.today)} today`}
         </div>
       )}
       {onConnect && (
@@ -142,5 +143,70 @@ export function MentionChip({ m, children }: { m: Mention; children?: ReactNode 
       @{m.label}
       {children}
     </span>
+  );
+}
+
+const MODE_HINT: Record<PermissionMode, string> = {
+  ask: "Shows each change and waits for you",
+  visual: "Looks and layout only, never logic",
+  auto: "Edits without asking",
+};
+const AUTO_KEY = "inspa.editor.autoOk";
+const autoAllowed = () => {
+  try {
+    return localStorage.getItem(AUTO_KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+
+/** CM-3e: the permission mode as a menu. Auto asks once (amber), then remembers on this computer. */
+export function ModeMenu({ mode, onPick }: { mode: PermissionMode; onPick: (m: PermissionMode) => void }) {
+  const [asking, setAsking] = useState(false);
+  return (
+    <div className="v-menu v-cmenu ed-cmenu ed-cmenu--mode" role="menu" aria-label="Permission mode" data-testid="composer-mode-menu">
+      {PERMISSION_MODES.map((m) => (
+        <button
+          key={m}
+          type="button"
+          role="menuitemradio"
+          aria-checked={m === mode}
+          className={`v-li${m === mode ? " v-li--sel" : ""}`}
+          data-testid={`composer-mode-${m}`}
+          onMouseDown={noBlur}
+          onClick={() => (m === "auto" && !autoAllowed() ? setAsking(true) : onPick(m))}
+        >
+          <span>{PERMISSION_LABEL[m]}</span>
+          <span className="v-kind">{MODE_HINT[m]}</span>
+        </button>
+      ))}
+      {asking && (
+        <div
+          className="v-mnote"
+          style={{ background: "var(--warn-soft)", color: "var(--warn-text)" }}
+          role="alertdialog"
+          aria-label="Allow Auto?"
+          data-testid="composer-auto-ask"
+        >
+          Auto lets the agent change files without asking. It asks only this once.
+          <button
+            type="button"
+            className="v-li"
+            data-testid="composer-auto-ok"
+            onMouseDown={noBlur}
+            onClick={() => {
+              try {
+                localStorage.setItem(AUTO_KEY, "1");
+              } catch {
+                // Blocked storage: it asks again next time.
+              }
+              onPick("auto");
+            }}
+          >
+            Allow Auto
+          </button>
+        </div>
+      )}
+    </div>
   );
 }

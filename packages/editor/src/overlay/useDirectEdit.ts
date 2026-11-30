@@ -1,0 +1,171 @@
+/**
+ * Direct edits on the selection, no agent (master doc › E06 Overlay; classic useTextEditing.ts, useStructureEdits.tsx):
+ *
+ * - ↵ on a text element, or a double-click on it: edit its text in place. The host says whether the text is a literal
+ *   in the source (`readText`); if so the frame's overlay makes the element editable (`inspa:text-begin`) and the
+ *   frame takes the keyboard. Enter or blur sends `inspa:text-commit`, which `editText` writes to the code.
+ * - ⌘D duplicates and Delete removes the selected elements (`structure`).
+ * - ⌘↑ / ⌘↓ move the element before its previous sibling or after its next one (`reorder`).
+ *
+ * Each says what happened in `notify` (the live region and the notice). A failure leaves the code as it was.
+ */
+import { PROTOCOL_VERSION, type LayerNode } from "@inspa/protocol";
+import { useEffect, useRef } from "react";
+import { isTextField } from "../keys.js";
+import type { Bridge, FrameMessage } from "./bridge.js";
+import type { OverlayCommands } from "./commands.js";
+import type { BoxTree } from "./hit.js";
+import type { ElementRef, OverlayStore } from "./selection.js";
+
+export interface DirectEditDeps {
+  store: OverlayStore;
+  commands: OverlayCommands;
+  bridge: (frameId: string) => Bridge | undefined;
+  tree: (frameId: string) => BoxTree | undefined;
+  iframe: (frameId: string) => HTMLIFrameElement | null;
+  /** The component instance entered (OV-10), if any: its text can be edited, where on its outside ↵ enters it. */
+  inside: () => { frameId: string; src: string; nth: number } | null;
+  notify: (text: string, failed?: boolean) => void;
+}
+
+const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+export interface DirectEdit {
+  onFrameMessage: (frameId: string, m: FrameMessage) => void;
+  editText: (frameId: string, src: string, usage?: string) => void;
+  structure: (op: "duplicate" | "delete") => void;
+  reorder: (up: boolean) => void;
+  isText: (first: ElementRef) => boolean;
+}
+
+/** The messages a frame's overlay sends back while its text is being edited. Call from the bridge's listener. */
+export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
+  const d = useRef(deps);
+  d.current = deps;
+  /** Where the text being edited lives (`at`), by src, for the commit. */
+  const editing = useRef(new Map<string, string | undefined>());
+
+  const editText = (frameId: string, src: string, usage?: string) => {
+    const { commands, bridge, iframe, notify } = d.current;
+    const b = bridge(frameId);
+    if (!commands.readText || !commands.editText || !b) return notify("This Inspa server can't edit text in place; use the prompt.", true);
+    void commands.readText(frameId, src, usage).then(
+      (info) => {
+        if (!info.editable) return notify(info.message ?? "This text isn't written in one place in the code; ask in the prompt.", true);
+        editing.current.set(src, info.at);
+        // The frame's own overlay does the typing, on its own selection: select the element there (by its layers-tree
+        // row), ask for the text edit (`text-ask` makes it expect our `text-begin`), then begin.
+        const off = b.onMessage((m) => {
+          if (m.type === "inspa:tree") {
+            const find = (nodes: readonly LayerNode[]): LayerNode | undefined => {
+              for (const n of nodes) {
+                if (n.src === src && (usage === undefined || n.usage === usage || n.usage === undefined)) return n;
+                const k = find(n.children);
+                if (k) return k;
+              }
+              return undefined;
+            };
+            const node = find(m.nodes);
+            if (!node) return (off(), notify("Couldn't find that element in the page to edit its text.", true));
+            b.post({ type: "inspa:select-node", version: PROTOCOL_VERSION, id: node.id });
+            // The overlay selects on its next frame; ask once it has.
+            setTimeout(() => b.post({ type: "inspa:text-ask", version: PROTOCOL_VERSION, src }), 120);
+          } else if (m.type === "inspa:text-request" && m.src === src) {
+            off();
+            b.post({ type: "inspa:text-begin", version: PROTOCOL_VERSION, src });
+            iframe(frameId)?.focus();
+          }
+        });
+        setTimeout(off, 4000);
+        // Page text goes only to a window that said hello.
+        b.post({ type: "inspa:hello", version: PROTOCOL_VERSION });
+        b.post({ type: "inspa:get-tree", version: PROTOCOL_VERSION });
+      },
+      (e) => notify(`Couldn't read the text's source: ${reason(e)}`, true),
+    );
+  };
+
+  const onFrameMessage = (frameId: string, m: FrameMessage) => {
+    const { commands, bridge, notify } = d.current;
+    if (m.type === "inspa:text-cancel") editing.current.delete(m.src);
+    if (m.type !== "inspa:text-commit") return;
+    const at = editing.current.get(m.src);
+    editing.current.delete(m.src);
+    void commands.editText?.(frameId, { src: m.src, ...(m.usage ? { usage: m.usage } : {}), text: m.text, before: m.before, ...(at ? { at } : {}) }).then(
+      (msg) => notify(msg || "Text changed"),
+      (e) => {
+        bridge(frameId)?.post({ type: "inspa:text-revert", version: PROTOCOL_VERSION, src: m.src });
+        notify(`Couldn't change the text: ${reason(e)}`, true);
+      },
+    );
+  };
+
+  const srcOf = (el: { usage?: string; src: string }) => el.usage ?? el.src;
+  const nodeOf = (t: BoxTree | undefined, first: ElementRef) =>
+    t?.nodes.find((n) => n.box.src === first.src && n.box.x === first.box.x && n.box.y === first.box.y && n.box.width === first.box.width);
+  /** Duplicate or delete the selection. */
+  const structure = (op: "duplicate" | "delete") => {
+    const { store, commands, notify } = d.current;
+    const sel = store.getState().selection;
+    if (!sel.length || !commands.structure) return;
+    const done = op === "delete" ? "Deleted" : "Duplicated";
+    void commands.structure(sel[0]!.frameId, op, sel.map(srcOf)).then(
+      (m) => notify(m || done),
+      (x) => notify(`Couldn't ${op}: ${reason(x)}`, true),
+    );
+  };
+  /** Move the selected element before its previous sibling (`up`) or after its next one. */
+  const reorder = (up: boolean) => {
+    const { store, commands, tree, notify } = d.current;
+    const first = store.getState().selection[0];
+    if (!first || !commands.reorder) return;
+    const t = tree(first.frameId);
+    const node = nodeOf(t, first);
+    if (!t || !node) return;
+    const level = node.parent === null ? t.roots : t.nodes[node.parent]!.children;
+    const sib = t.nodes[level[level.indexOf(node.i) + (up ? -1 : 1)] ?? -1];
+    if (!sib) return notify(up ? "Already first" : "Already last");
+    // Items rendered from a list share one source: the order is the data's, not the JSX's.
+    if (srcOf(sib.box) === srcOf(node.box)) return notify("These are the same item repeated from a list: reorder the data, or ask in the prompt.", true);
+    void commands.reorder(first.frameId, srcOf(node.box), srcOf(sib.box), up ? "before" : "after").then(
+      (m) => notify(m || "Moved"),
+      (x) => notify(`Couldn't move: ${reason(x)}`, true),
+    );
+  };
+  /** Whether the selection is text: a leaf that is not a component. */
+  const isText = (first: ElementRef) => {
+    const node = nodeOf(d.current.tree(first.frameId), first);
+    const inside = d.current.inside();
+    const entered = !!inside && inside.frameId === first.frameId && inside.src === first.src && inside.nth === first.nth;
+    return !!node && !node.children.length && (!first.isComponent || entered);
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const { store } = d.current;
+      const s = store.getState();
+      if (e.defaultPrevented || isTextField(e.target) || s.interact || !s.selection.length || document.activeElement instanceof HTMLIFrameElement) return;
+      const first = s.selection[0]!;
+      const mod = e.metaKey || e.ctrlKey;
+      if (!mod && !e.shiftKey && !e.altKey && (e.key === "Delete" || e.key === "Backspace")) {
+        e.preventDefault();
+        structure("delete");
+      } else if (mod && !e.shiftKey && e.key.toLowerCase() === "d") {
+        e.preventDefault();
+        structure("duplicate");
+      } else if (mod && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+        e.preventDefault();
+        reorder(e.key === "ArrowUp");
+      } else if (e.key === "Enter" && !mod && !e.shiftKey && !e.altKey && isText(first)) {
+        // A leaf (nothing inside it to step into) is text: ↵ edits it, where ↵ on a container enters it (OV-2).
+        e.preventDefault();
+        editText(first.frameId, first.src, first.usage);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // The handlers read the latest deps through the ref.
+  }, []);
+
+  return { onFrameMessage, editText, structure, reorder, isText };
+}

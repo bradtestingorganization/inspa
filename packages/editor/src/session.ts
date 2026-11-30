@@ -30,11 +30,11 @@ export interface Step {
   route?: string;
 }
 
-/** A person (or an agent) in the room. `color` is their place in the kit's fixed set (--person-1..4). */
+/** A person (or an agent) in the room. `color` is their place in the kit's fixed set (--person-1..8, in the order they join). */
 export interface Person {
   id: string;
   name: string;
-  color?: 1 | 2 | 3 | 4;
+  color?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
   /** Their role here ("Editor", "Reviewer"), for the hover line. */
   role?: string;
   /** What they're on ("Invoices"), for the hover line. */
@@ -44,6 +44,11 @@ export interface Person {
   working?: boolean;
   /** When they last did something (ms since the epoch): idle, at 60%, after five minutes. */
   lastActive?: number;
+  /** Their pointer on the canvas, in canvas px, and whether they are on the canvas (not inside one screen). */
+  cursor?: { x: number; y: number } | null;
+  /** The screen (app route) they are on, and the element they have selected there (PP-3). */
+  route?: string | null;
+  focus?: { src: string; label?: string } | null;
 }
 
 /** The project popover's facts (SH-9). A fact the session doesn't have is null and reads "not found". */
@@ -113,6 +118,8 @@ export interface SessionData {
   agent: "idle" | "working";
   /** What the top-centre banner says is true now (E12 SF-6): build broken, relay lost, following, update ready. */
   banners?: BannerSignals;
+  /** The id of the person you follow (PP-4): the camera goes where their pointer goes. Esc stops. */
+  following?: string | null;
 }
 
 export interface SessionState extends SessionData {
@@ -254,6 +261,6 @@ export function initials(name: string): string {
 }
 
 /** A person's colour in the kit's fixed set: their own, else the next in order. */
-export function personColor(p: Person, index: number): 1 | 2 | 3 | 4 {
-  return p.color ?? (((index % 4) + 1) as 1 | 2 | 3 | 4);
+export function personColor(p: Person, index: number): 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 {
+  return p.color ?? (((index % 8) + 1) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8);
 }

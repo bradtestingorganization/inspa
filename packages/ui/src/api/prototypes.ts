@@ -7,6 +7,9 @@ export interface PrototypeInfo {
   route: string;
   /** Handoff (#437): where the page goes by default when it's promoted, and its route in the app. */
   promote?: { file: string; route: string };
+  /** Its takes' letters, A first (#138); `picked` is the one `intent.md` says was picked (#838). */
+  takes?: string[];
+  picked?: string;
 }
 
 /** Handoff (#437): a prototype screen to promote to a real page file in the branch. */
@@ -42,6 +45,8 @@ export interface PrototypesApi {
   newPrototype?(req: NewPrototypeRequest): Promise<PrototypeInfo>;
   /** Prototype screens in the project (#436). */
   listPrototypes?(): Promise<PrototypeInfo[]>;
+  /** Pick a take of a screen draft (`POST /api/prototypes/pick`, #838); never removes the others. */
+  pickPrototypeTake?(req: { slug: string; take: string }): Promise<void>;
 }
 
 export function prototypesApi({ base, fetchImpl, call }: Http): PrototypesApi {
@@ -61,6 +66,9 @@ export function prototypesApi({ base, fetchImpl, call }: Http): PrototypesApi {
     async listPrototypes() {
       const body = await call<{ prototypes?: PrototypeInfo[] }>("/api/prototypes");
       return Array.isArray(body.prototypes) ? body.prototypes : [];
+    },
+    async pickPrototypeTake(req) {
+      await call("/api/prototypes/pick", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(req) });
     },
   };
 }

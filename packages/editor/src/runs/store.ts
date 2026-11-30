@@ -42,11 +42,82 @@ export interface Run {
   needs?: Approval;
   /** Why the last answer to what it needs didn't go through ("Another run is going"). */
   needsError?: string;
+  /** RN-6: what the agent asked (`ask_designer`); the run waits, it never guesses past the question. */
+  question?: {
+    id: string;
+    text: string;
+    quickAnswers?: string[];
+    target?: string;
+  };
+  /** RN-7: two changes clashed on one element, both versions side by side. */
+  merge?: {
+    element: string;
+    ours: { who: string; source: string };
+    theirs: { who: string; source: string };
+  };
+  /** The agent's steps as they streamed (progress lines, newest last) and the files it changed: the run's Activity feed. */
+  log?: string[];
+  changed?: string[];
+  /** The saved project context the run was told about (names from inspa/context/): "Used context" on its card. */
+  context?: string[];
+  /** The leash the run was sent with, in words ("Visual only"). */
+  leash?: string;
+  /** The History step this run landed as (its `n`), read from the session when it landed: what Undo reverts. */
+  stepN?: number;
   /** The check pass the step landed with (RN-11) and its on-system score (RN-12), only when the engine ran it (#444). */
   check?: StepCheck;
+  /** Plan first (#736): the plan the agent proposed, waiting for Run plan; nothing is edited until then. */
+  plan?: RunPlan;
+  /** RN-8: the options a ×3 run made, waiting for a pick. */
+  options?: RunOptions;
   /** When it was sent and when it ended (ms). */
   at: number;
   endedAt?: number;
+}
+
+/** The agent's plan for a prompt: steps to edit, what it would touch, and what it wants to know first. */
+export interface RunPlan {
+  steps: string[];
+  files: string[];
+  components: string[];
+  tokens: string[];
+  questions: string[];
+}
+
+/** What the designer approved: edited steps and the answers given. */
+export interface ApprovedRunPlan {
+  steps: string[];
+  answers?: Array<{ question: string; answer: string }>;
+}
+
+/** RN-8 one option of a ×3 run: its letter, and the frame beside the original that shows it. */
+export interface RunOption {
+  id: string;
+  letter: string;
+  frameId: string;
+  headline?: string;
+  /** Off-system values it added (RN-13), when the server checked. */
+  findings?: number;
+  files?: number;
+  failed?: string;
+  /** RN-13: what the check pass measured for it; a number the engine couldn't measure is absent. */
+  metrics?: {
+    onSystem?: number;
+    contrastIssues?: number;
+    a11yFindings?: number;
+    bundleDeltaBytes?: number;
+  };
+}
+
+export interface RunOptions {
+  items: RunOption[];
+  /** RN-13: what the options are judged on ("scannability"), shown on every option. */
+  criteria?: string[];
+  /** The id picked, once the vote is done. */
+  picked?: string;
+  /** Why a pick didn't go through. */
+  error?: string;
+  busy?: boolean;
 }
 
 /** Who sent a run when presence names nobody (solo): this tab's person. */
@@ -64,6 +135,16 @@ export interface RunsCommands {
   undo?: (id: string) => void;
   /** RN-10 Fix it: a new run on the same element with the failed run's error attached. */
   fix?: (id: string) => void;
+  /** RN-6: answer run `id`'s question. */
+  answer?: (id: string, questionId: string, answer: string) => void;
+  /** RN-7: pick on run `id`'s clash card. */
+  resolve?: (id: string, choice: "keep-ours" | "keep-theirs" | "combine" | "send-back") => void;
+  /** Plan first: run the approved plan of run `id`. */
+  runPlan?: (id: string, plan: ApprovedRunPlan) => void;
+  /** RN-8 Combine: one more option made from options `optionIds` of run `id`. */
+  combine?: (id: string, optionIds: readonly string[]) => void;
+  /** RN-8: pick option `optionId` of run `id`; the others stay as rejected drafts. */
+  pick?: (id: string, optionId: string, reason?: string) => void;
   /** RN-5: land the held step (`/api/runs/approve`) or drop it (`/api/runs/reject`). */
   approve?: (id: string) => void;
   skip?: (id: string) => void;
@@ -106,14 +187,23 @@ export interface RunsState extends RunsData {
 
 export type RunsStore = StoreApi<RunsState>;
 
-export const RUNS_EMPTY: RunsData = { runs: [], paused: false, filter: "everyone", trayOpen: false, said: { text: "", n: 0 } };
+export const RUNS_EMPTY: RunsData = {
+  runs: [],
+  paused: false,
+  filter: "everyone",
+  trayOpen: false,
+  said: { text: "", n: 0 },
+};
 
 export function createRunsStore(init: Partial<RunsData> = {}): RunsStore {
   return createStore<RunsState>()((set) => ({
     ...RUNS_EMPTY,
     ...init,
     add: (run) => set((s) => ({ runs: [...s.runs, run] })),
-    patch: (id, patch) => set((s) => ({ runs: s.runs.map((r) => (r.id === id ? { ...r, ...patch } : r)) })),
+    patch: (id, patch) =>
+      set((s) => ({
+        runs: s.runs.map((r) => (r.id === id ? { ...r, ...patch } : r)),
+      })),
     remove: (id) => set((s) => ({ runs: s.runs.filter((r) => r.id !== id) })),
     reorder: (id, before) =>
       set((s) => {
@@ -148,7 +238,7 @@ export function isLive(r: Run): boolean {
 }
 
 export function needsYou(r: Run): boolean {
-  return !!r.needs || r.state === "conflict";
+  return !!r.needs || r.state === "conflict" || (!!r.options && !r.options.picked) || !!r.plan || !!r.question;
 }
 
 export interface PillCounts {
@@ -162,7 +252,14 @@ export interface PillCounts {
 
 /** The pill's counts at `now` (RN-1): landings within the last 10 s; failures until the pill goes idle. */
 export function pillCounts(data: Pick<RunsData, "runs" | "paused">, now: number): PillCounts {
-  const c: PillCounts = { running: 0, needs: 0, queued: 0, landed: 0, failed: 0, paused: data.paused };
+  const c: PillCounts = {
+    running: 0,
+    needs: 0,
+    queued: 0,
+    landed: 0,
+    failed: 0,
+    paused: data.paused,
+  };
   for (const r of data.runs) {
     if (needsYou(r)) c.needs++;
     else if (isLive(r)) c.running++;
@@ -192,7 +289,11 @@ export function pillParts(c: PillCounts, simple = false): { key: string; text: s
     return parts;
   }
   if (c.running) parts.push({ key: "running", text: `${c.running} running` });
-  if (c.queued) parts.push({ key: "queued", text: `${c.queued} queued${c.paused ? ", paused" : ""}` });
+  if (c.queued)
+    parts.push({
+      key: "queued",
+      text: `${c.queued} queued${c.paused ? ", paused" : ""}`,
+    });
   if (c.failed) parts.push({ key: "failed", text: `! ${c.failed} failed` });
   if (c.landed && !c.running && !c.queued && !c.needs) parts.push({ key: "landed", text: `✓ ${c.landed} landed` });
   if (c.needs) parts.push({ key: "needs", text: `${c.needs} needs you` });
@@ -203,7 +304,9 @@ export interface RunGroups {
   needs: Run[];
   running: Run[];
   queued: Run[];
-  /** Landed, failed and stopped today, newest first. */
+  /** Failed today, newest first: their own group, never under Landed. */
+  failed: Run[];
+  /** Landed and stopped today, newest first. */
   ended: Run[];
 }
 
@@ -214,14 +317,15 @@ function sameDay(a: number, b: number): boolean {
 /** The tray's groups (RN-2) for the filter: Needs you, Running, Queued (queue order), and today's ended runs. */
 export function runGroups(runs: readonly Run[], filter: RunsFilter, you: string | null, now: number): RunGroups {
   const shown = filter === "mine" ? runs.filter((r) => r.by === you) : runs;
-  const g: RunGroups = { needs: [], running: [], queued: [], ended: [] };
+  const g: RunGroups = { needs: [], running: [], queued: [], failed: [], ended: [] };
   for (const r of shown) {
     if (needsYou(r)) g.needs.push(r);
     else if (isLive(r)) g.running.push(r);
     else if (r.state === "queued") g.queued.push(r);
-    else if (sameDay(r.endedAt ?? r.at, now)) g.ended.push(r);
+    else if (sameDay(r.endedAt ?? r.at, now)) (r.state === "failed" ? g.failed : g.ended).push(r);
   }
   g.ended.reverse();
+  g.failed.reverse();
   return g;
 }
 

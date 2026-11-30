@@ -174,6 +174,8 @@
 /* Popovers under the islands (the kit panel's placement), over the canvas: v-menu and v-pop. */
 .ed-pop { z-index: 2; max-height: calc(100% - 64px - 12px); box-shadow: var(--sh-3); }
 .ed-pop:focus { outline: none; }
+/* A popover takes focus so Esc reaches it; blue means selected, so it draws no ring (the rows inside do). */
+.ed .ed-pop:focus-visible { box-shadow: var(--sh-3); }
 .ed-menu { width: 248px; padding: 4px; border-radius: var(--r-3); font-size: 12.5px; }
 .ed-pop-w { width: 288px; padding: 14px; gap: 10px; font-size: 12.5px; line-height: 18px; color: var(--ink-2); }
 .ed-li {
@@ -208,6 +210,7 @@
 .ed-thumb { width: 26px; height: 18px; flex: none; border-radius: 3px; background: var(--white); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .ed-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .ed-col { display: flex; flex-direction: column; gap: 2px; margin: 0 -8px; }
+[data-testid="editor-session-list"].ed-col { margin: 0; }
 .ed-grow { flex: 1; min-width: 0; }
 .ed-self-start { align-self: flex-start; }
 .ed-log { margin: 0; padding: 8px 10px; border-radius: 6px; background: var(--fill); font: 11px / 16px var(--mono); color: var(--muted); white-space: pre-wrap; }
@@ -216,6 +219,8 @@
 .ed-li--static { cursor: default; }
 
 .ed-history { width: 288px; }
+/* Beside the rail, not over its first icons. */
+.e-panel.ed-history { left: 64px; }
 .ed-small { font-size: var(--fs-label); color: var(--muted); font-variant-numeric: tabular-nums; }
 .ed-steps-list { list-style: none; margin: 0; padding: 0 0 6px; overflow-y: auto; min-height: 0; }
 .ed-step { min-width: 0; }
@@ -350,6 +355,11 @@
 /* Connectors (E05, FR-12, flow/ConnectorLayer.tsx): one SVG under the frames, its routes in canvas px. Strokes, dashes
    and the dot are sized in --ed-px, so they stay 1.5 px on screen at any zoom without a render. */
 .ed-conn {
+  /* The connectors' own copy of the zoom, written by the camera once a zoom settles (Canvas.tsx useCameraWriter): the
+     canvas's per-frame values stop here, so a zoom frame does not restyle every connector. */
+  --k-zoom: var(--ed-conn-zoom, 1);
+  --ed-px: var(--ed-conn-px, 1px);
+  --ed-chrome: var(--ed-conn-chrome, 1);
   position: absolute;
   left: 0;
   top: 0;
@@ -358,14 +368,20 @@
   overflow: visible;
   pointer-events: none;
 }
-.ed-conn-c { transition: opacity var(--dur-2, 160ms) var(--ease-out, ease-out); }
+/* A connector's strength (--ed-s, ConnectorLayer.tsx) is the stroke and fill opacity of its line, dot and head, never
+   the group's `opacity`: an opacity group over the live frames' layers is a composited layer of its own, and a canvas
+   with a hundred links found in code then drew a hundred canvas-sized layers on every camera frame (SY-6). */
+.ed-conn-c > :is(.ed-conn-line, .ed-conn-dot), .ed-conn-c .ed-conn-head {
+  stroke-opacity: var(--ed-s, 1);
+  fill-opacity: var(--ed-s, 1);
+  transition: stroke-opacity var(--dur-2, 160ms) var(--ease-out, ease-out), fill-opacity var(--dur-2, 160ms) var(--ease-out, ease-out);
+}
 .ed-conn-line {
   fill: none;
   stroke: var(--muted);
   stroke-width: calc(1.5 * var(--ed-px, 1px));
   stroke-linecap: round;
   stroke-linejoin: round;
-  marker-end: url(#ed-conn-head);
 }
 .ed-conn-head { fill: var(--muted); }
 .ed-conn-c[data-kind="redirect"] .ed-conn-line { stroke-dasharray: calc(6 * var(--ed-px, 1px)) calc(4 * var(--ed-px, 1px)); }
@@ -397,9 +413,9 @@
 }
 [data-panning] .ed-conn-hit, [data-space] .ed-conn-hit, [data-moving] ~ .ed-conn .ed-conn-hit { pointer-events: none; }
 /* The selected connector is the selection: blue, its dot and head too. */
-.ed-conn-c[data-selected] .ed-conn-line { stroke: var(--sel); marker-end: url(#ed-conn-head-sel); }
+.ed-conn-c[data-selected] .ed-conn-line { stroke: var(--sel); }
 .ed-conn-c[data-selected] .ed-conn-dot { stroke: var(--sel); }
-.ed-conn-head--sel { fill: var(--sel); }
+.ed-conn-c[data-selected] .ed-conn-head { fill: var(--sel); }
 .ed-conn-label[data-selected] { box-shadow: var(--sh-1), inset 0 0 0 1px var(--sel); color: var(--sel-text); }
 /* Its popover, below the label, the same size on screen at any zoom. */
 .ed-conn-pop {
@@ -642,6 +658,7 @@
 .ed-home-nav { display: flex; flex-direction: column; gap: 2px; flex: none; width: 232px; padding: 12px 8px; border-right: 1px solid var(--line); overflow: auto; }
 .ed-home-search:focus-within { box-shadow: inset 0 0 0 1px var(--sel); }
 .ed-home-search { flex: none; display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px; margin-bottom: 8px; border-radius: var(--r-3); background: var(--fill); }
+.ed .ed-home-search input:focus-visible { box-shadow: none; }
 .ed-home-search input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 13px; outline: none; }
 .ed-home-h { flex: none; margin: 12px 10px 4px; font-size: var(--fs-small); font-weight: var(--fw-semibold); color: var(--muted); display: flex; gap: 6px; align-items: baseline; }
 .ed-home-hd { font-weight: var(--fw-regular); font-size: var(--fs-small); color: var(--muted); }
@@ -726,3 +743,45 @@
 .ed-play-empty b { color: var(--ink); }
 @keyframes ed-play-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .ed-play { animation: none; } .ed-fr { transition: none; } }
+
+.ed-pages-bar {
+  position: absolute;
+  left: 50%;
+  top: 72px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: var(--sh-2);
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+.ed-pages-ex label { display: flex; align-items: center; gap: 6px; }
+
+.ed-pin-dialog {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: var(--sh-3);
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+.ed-share-group { display: flex; flex-direction: column; }
+
+/* The shortcuts sheet (SY-1): compact rows, grouped; two keys of one row sit apart. */
+.ed-keys { display: flex; flex-direction: column; gap: 16px; }
+.ed-keys .ed-set-keys { gap: 0; }
+.ed-keys .ed-set-row { min-height: 28px; padding-block: 2px; background: none; }
+.ed-keys dd { display: flex; gap: 4px; align-items: center; }

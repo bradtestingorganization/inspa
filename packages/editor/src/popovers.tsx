@@ -22,7 +22,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ShareLinks } from "./share/ShareLinks.js";
 import { appStatus, historyLabel, initials, personColor, type ProjectFacts } from "./session.js";
-import { useCommands, useSession, useView, useViewApi } from "./stores.js";
+import { toolTargets } from "./present/targets.js";
+import { useCommands, useDoc, useSession, useView, useViewApi } from "./stores.js";
 import type { Popover } from "./view.js";
 
 /** Which island button opens each popover, to give focus back to it. */
@@ -206,11 +207,15 @@ function MainMenu({ animate }: { animate: boolean }) {
   const c = useCommands();
   const view = useViewApi();
   // Connections live in Settings (Decisions, 29 Nov): the editor opens its own sheet, on the right section.
-  const sheet = (section: "general" | "connections" | "shortcuts") => () => view.getState().openSheet("settings", section);
+  const sheet = (section: "general" | "connections" | "shortcuts") => () =>
+    section === "shortcuts" ? view.getState().openSheet("shortcuts") : view.getState().openSheet("settings", section);
   return (
     <Pop label="inspa menu" role="menu" animate={animate} testId="editor-menu" className="ed-menu">
       <Item cmd={() => view.getState().openSheet("home")} kbd="⌘⇧H" testId="editor-menu-home">
         Home
+      </Item>
+      <Item cmd={() => view.getState().openSheet("system")} testId="editor-menu-system">
+        Design system
       </Item>
       <Item cmd={sheet("connections")} testId="editor-menu-connections">
         Connections
@@ -224,13 +229,14 @@ function MainMenu({ animate }: { animate: boolean }) {
       </Item>
       <Item cmd={c.whatsNew}>What's new</Item>
       <Item cmd={c.feedback}>Send feedback</Item>
-      <span className="ed-sep" role="separator" />
-      <Item cmd={c.classic} testId="editor-menu-classic">
-        Use the classic editor
-      </Item>
-      <Item cmd={c.quit} kbd="⌘Q">
-        Quit inspa
-      </Item>
+      {c.quit ? (
+        <>
+          <span className="ed-sep" role="separator" />
+          <Item cmd={c.quit} kbd="⌘Q">
+            Quit inspa
+          </Item>
+        </>
+      ) : null}
     </Pop>
   );
 }
@@ -379,12 +385,19 @@ function SessionPop({ animate }: { animate: boolean }) {
   const cur = useSession((s) => s.cur);
   const ready = useSession((s) => s.handoff.ready);
   const c = useCommands();
+  const view = useViewApi();
+  const ship = useView((s) => s.shipCode);
+  const orig = ship ? "main" : "the original";
   const [confirming, setConfirming] = useState(false);
   const facts = [
     branch.from ? `Started from ${branch.from}.` : null,
     `${cur === 1 ? "1 step" : `${Math.max(0, cur)} steps`}, ${ready} ready to hand off.`,
-    branch.behind > 0 ? `main is ${branch.behind === 1 ? "1 commit" : `${branch.behind} commits`} ahead.` : "Up to date with main.",
-    branch.conflict ? "It conflicts with main." : null,
+    branch.behind > 0
+      ? ship
+        ? `main is ${branch.behind === 1 ? "1 commit" : `${branch.behind} commits`} ahead.`
+        : `The original has ${branch.behind === 1 ? "1 change" : `${branch.behind} changes`} since.`
+      : `Up to date with ${orig}.`,
+    branch.conflict ? `It conflicts with ${orig}.` : null,
   ].filter(Boolean);
   return (
     <Pop label="Session" role="dialog" animate={animate} testId="editor-session-pop" className="ed-pop-w">
@@ -392,7 +405,7 @@ function SessionPop({ animate }: { animate: boolean }) {
       <span data-testid="editor-session-facts">{facts.join(" ")}</span>
       <div className="ed-col">
         <Item role={undefined} cmd={c.catchUp}>
-          Catch up with main
+          {ship ? "Catch up with main" : "Catch up with the latest"}
         </Item>
         <Item role={undefined} cmd={c.forkSession}>
           Fork this session
@@ -400,12 +413,19 @@ function SessionPop({ animate }: { animate: boolean }) {
         <Item role={undefined} cmd={c.renameSession}>
           Rename
         </Item>
-        <Item role={undefined} cmd={c.switchSession}>
-          Switch session
+        <Item role={undefined} cmd={c.sessionCards ? () => view.getState().openSheet("sessions") : undefined} testId="editor-session-all">
+          All sessions…
         </Item>
+        {c.listSessions && c.switchSessionTo ? (
+          <SessionList />
+        ) : (
+          <Item role={undefined} cmd={c.switchSession}>
+            Switch session
+          </Item>
+        )}
         {confirming ? (
-          <div className="ed-confirm" role="group" aria-label="Reset to main?">
-            <span>Reset this session to main? Its steps stay in History.</span>
+          <div className="ed-confirm" role="group" aria-label={ship ? "Reset to main?" : "Start over?"}>
+            <span>{ship ? "Reset this session to main?" : "Start this session over from the original?"} Its steps stay in History.</span>
             <div className="ed-row">
               <Btn cmd={c.resetToMain}>Reset</Btn>
               <button type="button" className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm" data-autofocus onClick={() => setConfirming(false)}>
@@ -415,7 +435,7 @@ function SessionPop({ animate }: { animate: boolean }) {
           </div>
         ) : (
           <Item role={undefined} danger keepOpen cmd={c.resetToMain ? () => setConfirming(true) : undefined} testId="editor-session-reset">
-            Reset to main…
+            {ship ? "Reset to main…" : "Start over from the original…"}
           </Item>
         )}
       </div>
@@ -423,7 +443,67 @@ function SessionPop({ animate }: { animate: boolean }) {
   );
 }
 
+function SessionList() {
+  const c = useCommands();
+  const view = useViewApi();
+  const [list, setList] = useState<Awaited<ReturnType<NonNullable<typeof c.listSessions>>> | null>(null);
+  return (
+    <div className="ed-col" data-testid="editor-session-list">
+      {list === null ? (
+        <button type="button" className="ed-li" onClick={() => void c.listSessions!().then(setList, () => setList([]))}>
+          Switch session
+        </button>
+      ) : list.length === 0 ? (
+        <span className="ed-quiet">No other sessions</span>
+      ) : (
+        list.map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            className="ed-li"
+            aria-current={s.current ? "true" : undefined}
+            onClick={() => {
+              if (s.current) return;
+              view.getState().open(null);
+              c.switchSessionTo!(s.id);
+            }}
+          >
+            <span className="ed-grow">{s.name}</span>
+            <span className="ed-small">{s.steps === 1 ? "1 step" : `${s.steps} steps`}</span>
+          </button>
+        ))
+      )}
+    </div>
+  );
+}
+
+/** A step's before and after (History › compare, SF-10). */
+function StepCompare({ n }: { n: number }) {
+  const { loadStepShots } = useCommands();
+  const [shots, setShots] = useState<{ before?: string; after?: string; why?: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    loadStepShots?.(n).then(
+      (r) => live && setShots(r),
+      () => live && setShots({ why: "No picture for this change" }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [n, loadStepShots]);
+  if (!shots) return <span className="ed-quiet">Loading…</span>;
+  if (!shots.before && !shots.after) return <span className="ed-quiet">{shots.why ?? "No picture for this change"}</span>;
+  return (
+    <div className="ed-row" data-testid="editor-step-compare">
+      {shots.before && <img src={shots.before} alt={`Before change ${n}`} style={{ maxWidth: "48%", borderRadius: "var(--r-3)" }} />}
+      {shots.after && <img src={shots.after} alt={`After change ${n}`} style={{ maxWidth: "48%", borderRadius: "var(--r-3)" }} />}
+    </div>
+  );
+}
+
 function History({ animate }: { animate: boolean }) {
+  const { gotoStep, undo, redo, loadStepShots } = useCommands();
+  const [cmp, setCmp] = useState<number | null>(null);
   const steps = useSession((s) => s.steps);
   const cur = useSession((s) => s.cur);
   const newestFirst = [...steps].reverse();
@@ -434,6 +514,22 @@ function History({ animate }: { animate: boolean }) {
         <span className="ed-small" data-testid="editor-history-count">
           {historyLabel(cur, steps.length)}
         </span>
+        <button
+          type="button"
+          className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm"
+          aria-disabled={!undo || cur <= 0 || undefined}
+          onClick={() => cur > 0 && undo?.()}
+        >
+          Undo
+        </button>
+        <button
+          type="button"
+          className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm"
+          aria-disabled={!redo || cur >= steps.length || undefined}
+          onClick={() => cur < steps.length && redo?.()}
+        >
+          Redo
+        </button>
       </div>
       {newestFirst.length === 0 ? (
         <p className="ed-empty" data-testid="editor-history-empty">
@@ -450,10 +546,27 @@ function History({ animate }: { animate: boolean }) {
                 data-undone={undone ? "" : undefined}
                 aria-current={s.n === cur ? "step" : undefined}
                 data-testid="editor-step"
+                tabIndex={gotoStep ? 0 : undefined}
+                onClick={() => s.n !== cur && gotoStep?.(s.n)}
+                onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && s.n !== cur && gotoStep && (e.preventDefault(), gotoStep(s.n))}
                 title={[s.label, s.author, s.route].filter(Boolean).join(" · ")}
               >
                 <span className="ed-step-label">{s.label}</span>
                 <span className="r">{undone ? "undone" : (s.author ?? `#${s.n}`)}</span>
+                {loadStepShots && (
+                  <button
+                    type="button"
+                    className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm"
+                    aria-pressed={cmp === s.n}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCmp(cmp === s.n ? null : s.n);
+                    }}
+                  >
+                    Compare
+                  </button>
+                )}
+                {cmp === s.n && <StepCompare n={s.n} />}
               </li>
             );
           })}
@@ -468,6 +581,8 @@ function SharePop({ animate }: { animate: boolean }) {
   const you = useSession((s) => s.you);
   const people = useSession((s) => s.people);
   const c = useCommands();
+  const view = useViewApi();
+  const frames = useDoc((d) => d.frames);
   const [email, setEmail] = useState("");
   const everyone = [...(you ? [you] : []), ...people.filter((p) => !p.agent)];
   const invite = c.invite && email.includes("@") ? () => c.invite!(email) : undefined;
@@ -510,12 +625,32 @@ function SharePop({ animate }: { animate: boolean }) {
       <span className="ed-hr" />
       <ShareLinks />
       <span className="ed-hr" />
-      <Item role={undefined} cmd={c.sessionRules} title={CLOUD} right={<span className="ed-cloud">Cloud</span>}>
-        Session rules
-      </Item>
-      <Item role={undefined} cmd={c.copyPreviewUrl} testId="editor-share-copy">
-        Copy local preview URL
-      </Item>
+      <div className="ed-share-group">
+        <Item
+          role={undefined}
+          cmd={() => view.getState().openTool({ kind: "crit", ids: toolTargets(view.getState().selection, frames) })}
+          testId="editor-share-crit"
+        >
+          Crit deck…
+        </Item>
+        <Item
+          role={undefined}
+          cmd={c.tools?.exportImage ? () => view.getState().openTool({ kind: "export", ids: toolTargets(view.getState().selection, frames) }) : undefined}
+          testId="editor-share-export"
+          title="Needs the inspa CLI"
+        >
+          Export as PNG…
+        </Item>
+      </div>
+      <span className="ed-hr" />
+      <div className="ed-share-group">
+        <Item role={undefined} cmd={c.sessionRules} title={CLOUD} right={<span className="ed-cloud">Cloud</span>}>
+          Session rules
+        </Item>
+        <Item role={undefined} cmd={c.copyPreviewUrl} testId="editor-share-copy">
+          Copy local preview URL
+        </Item>
+      </div>
     </Pop>
   );
 }

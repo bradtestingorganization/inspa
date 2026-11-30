@@ -9,8 +9,9 @@
 //      between two of them): no sample may be mostly #fff.
 //   5. With reduced motion the crossfade stays (opacity only; master doc › E14, SY-2: "crossfades only"), still with
 //      no white.
-//   6. Without a snapshot source (the host's default until the engine's, #314): from 15% a frame off the live budget
-//      is plain white under its header, which stays; only below 15% does the name move into the block.
+//   6. Without `?snapshots=fake` the host's default source is the daemon's shots (`/api/canvas/shot`): from 15% a frame
+//      off the live budget shows its shot (plain white while none has loaded) under its header, which stays; only
+//      below 15% does the name move into the block. Whether a real shot loads is not checked here.
 // The zoom is read from the world layer's transform and reached by ⌘/Ctrl + wheel about the window's centre, so the
 // spec does not depend on the zoom readout or the zoom steps.
 import type { ChildProcess } from "node:child_process";
@@ -58,7 +59,7 @@ test.afterAll(async () => {
   expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
-async function open(page: Page, search = "?editor=2&snapshots=fake") {
+async function open(page: Page, search = "?snapshots=fake") {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL(`/${search}`, baseUrl).toString());
   await expect(page.getByTestId("editor-frame")).toHaveCount(COLS * ROWS, { timeout: 30_000 });
@@ -246,12 +247,15 @@ test("reduced motion keeps the crossfade (opacity only), still with no white", a
   await checkCrossfade(page);
 });
 
-test("with no snapshot source: from 15% a frame off the budget is plain white under its header", async ({ page }) => {
-  await open(page, "?editor=2");
+test("with the daemon's shots (the default source): from 15% a frame off the budget is its shot under its header", async ({ page }) => {
+  await open(page, "");
   await zoomInto(page, 0.2, 0.3);
-  await expect.poll(async () => (await details(page)).every((d) => d === "block")).toBe(true);
+  await expect.poll(async () => (await details(page)).every((d) => d === "snapshot")).toBe(true);
+  // Every frame asks the daemon for its shot (the tile itself may or may not have loaded yet).
+  const srcs = await page.getByTestId("editor-snapshot").evaluateAll((els) => els.map((el) => new URL((el as HTMLImageElement).src).pathname));
+  expect(srcs).toEqual(Array(COLS * ROWS).fill("/api/canvas/shot"));
   await expect(page.getByTestId("editor-frame-header").first()).toBeVisible();
-  await expect(page.getByTestId("editor-frame-block").first()).toBeHidden();
+  await expect(page.getByTestId("editor-frame-block")).toHaveCount(0);
   await zoomInto(page, 0.45, 0.6);
   await expect.poll(() => page.locator("iframe").count()).toBe(8);
   // The frames off the budget keep their headers too.

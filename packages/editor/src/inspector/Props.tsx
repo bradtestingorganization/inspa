@@ -11,7 +11,8 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import type { ElementRef } from "../overlay/selection.js";
 import { useCommands, type EditorCommands } from "../stores.js";
 import type { InstanceProps, PropInput, PropRow } from "./propsCommands.js";
-import { applied, readOnly, shownValue, slotText, stepNumber, toggleShown } from "./propsModel.js";
+import { VariantForm } from "./VariantForm.js";
+import { applied, readOnly, shownValue, stepNumber, toggleShown } from "./propsModel.js";
 
 const NOTE = "Couldn't save that. It's back as it was.";
 
@@ -36,6 +37,7 @@ export function PropsPanel({ el, route, getProps, setProp }: PropsPanelProps) {
   // Optimistic rows by name, until the next read.
   const [pending, setPending] = useState<Record<string, PropRow>>({});
   const [note, setNote] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
 
   useEffect(() => {
     if (!getProps) return;
@@ -69,8 +71,9 @@ export function PropsPanel({ el, route, getProps, setProp }: PropsPanelProps) {
       </div>
     );
   }
-  const { site, props, slots } = load.data;
-  if (!props.length && !slots.length) return null;
+  const { site, props } = load.data;
+  if (!props.length) return null;
+  const variantProps = props.filter((p) => p.kind === "select" && (p.values?.length ?? 0) > 0 && !p.extra);
 
   const set = async (row: PropRow, input: PropInput) => {
     if (!site || !setProp) return;
@@ -95,19 +98,18 @@ export function PropsPanel({ el, route, getProps, setProp }: PropsPanelProps) {
     <div className="v-sec" data-testid="editor-props" data-site={site ?? undefined}>
       <span className="v-sh">
         Props
-        <button type="button" className="n" disabled title="Adding a variant comes with the composer" data-testid="editor-props-variant">
-          + variant
-        </button>
+        {variantProps.length > 0 && (
+          <button type="button" className="n" aria-expanded={adding} data-testid="editor-props-variant" onClick={() => setAdding((a) => !a)}>
+            + variant
+          </button>
+        )}
       </span>
       {props.map((p) => (
         <PropField key={`${p.name}:${version}`} row={pending[p.name] ?? p} ro={readOnly(p, site) || !setProp} onSet={(input) => void set(p, input)} />
       ))}
-      {slots.map((s) => (
-        <div key={`slot:${s.name}`} className="v-f v-f--ro" aria-readonly="true" data-testid="editor-prop" data-prop={s.name} data-kind="slot">
-          <span className="k">{s.name}</span>
-          <span className="val">{slotText(s.count)}</span>
-        </div>
-      ))}
+      {adding && variantProps.length > 0 && (
+        <VariantForm component={el.name} rows={variantProps} {...(route ? { route } : {})} onDone={() => setAdding(false)} />
+      )}
       {note && (
         <p className="v-note" role="status" data-testid="editor-props-note">
           {note}

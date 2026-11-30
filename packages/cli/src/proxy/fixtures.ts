@@ -47,6 +47,8 @@ export interface ProxyFixturesOptions {
 /** What the proxy exposes for the fixtures commands (`fixtures.mode`, `fixtures.list`, `fixtures.record.*`). */
 export interface FixtureControl {
   readonly file: string;
+  /** Answer from another fixtures file from now on (Fill with sample data). */
+  useFile?(file: string): void;
   mode(): FixtureMode;
   setMode(mode: FixtureMode): void;
   list(): Fixture[];
@@ -76,7 +78,7 @@ function writeAtomically(file: string, text: string): void {
 }
 
 export function createFixtureStore(options: ProxyFixturesOptions, log: (line: string) => void = () => {}): FixtureStore {
-  const file = options.file;
+  let file = options.file;
   let mode: FixtureMode = options.mode ?? "off";
   let cache: Fixture[] = [];
   let stamp = "";
@@ -101,7 +103,15 @@ export function createFixtureStore(options: ProxyFixturesOptions, log: (line: st
   };
 
   return {
-    file,
+    get file() {
+      return file;
+    },
+    useFile: (next) => {
+      file = next;
+      stamp = "";
+      cache = [];
+      foreign = false;
+    },
     mode: () => mode,
     setMode: (next) => {
       mode = next;

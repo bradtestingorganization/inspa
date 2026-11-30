@@ -183,6 +183,11 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
           Draft
         </span>
       )}
+      {f.recipe !== undefined && (
+        <span className="v-chip v-chip--pin" data-testid="editor-frame-pinned">
+          Pinned
+        </span>
+      )}
       {shown.map(({ id, Chip }) => (
         <Chip key={id} frame={f} />
       ))}

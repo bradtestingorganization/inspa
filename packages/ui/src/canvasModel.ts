@@ -4,6 +4,7 @@
  * `Workspace` (`.inspa/workspace.json`).
  */
 
+import { CAMERA_MAX_ZOOM, CAMERA_MIN_ZOOM } from "@inspa/editor/pure";
 import { type BlankDraft, parseBlankDrafts } from "./blankDraftModel.js";
 import { parseScratch, type ScratchItem } from "./scratchModel.js";
 import { type DataStates, PRESENT_QUERY, withDataState, withRequestHold } from "./protocol.js";
@@ -142,7 +143,10 @@ export const rotateSettings = (s: Pick<Screen, "viewport" | "w" | "h">): ScreenS
 /** A new screen's size choices, for a plain list: the three classes at their default size, then every preset. */
 export const SIZE_OPTIONS: ReadonlyArray<{ value: ScreenSizeId; label: string }> = [
   ...SCREEN_VIEWPORTS.map((v) => ({ value: v.id, label: v.label })),
-  ...RESOLUTION_PRESETS.filter((p) => presetSizeId(p) === p.id).map((p) => ({ value: p.id, label: `${deviceGroup(p.group).label} · ${p.label} (${p.w}×${p.h})` })),
+  ...RESOLUTION_PRESETS.filter((p) => presetSizeId(p) === p.id).map((p) => ({
+    value: p.id,
+    label: `${deviceGroup(p.group).label} · ${p.label} (${p.w}×${p.h})`,
+  })),
 ];
 
 /** The desktop size a screen has, if it is one of DESKTOP_SIZES. */
@@ -285,8 +289,9 @@ export interface WorkspaceDoc {
 /** The camera and a box in canvas px live with the view store (#15), which stands alone. */
 export type { Bounds, Camera } from "./stores/viewTypes.js";
 
-export const MIN_CANVAS_ZOOM = 0.05;
-export const MAX_CANVAS_ZOOM = 2;
+/** The camera's range, 4% to 400% (E03 SH-2). */
+export const MIN_CANVAS_ZOOM = CAMERA_MIN_ZOOM;
+export const MAX_CANVAS_ZOOM = CAMERA_MAX_ZOOM;
 export const SCREEN_GAP = 120;
 /** Room above a screen for its title, in canvas px: what placement, bounds and sections reserve. */
 export const TITLE_BAR = 40;
@@ -441,14 +446,24 @@ function parseSections(v: unknown, screens: Screen[], components: ComponentNode[
     members.forEach((m) => taken.add(m));
     seen.add(o.id);
     // Component nodes (#1377): known ones, each in one section only.
-    const nodes = [...new Set((Array.isArray(o.components) ? o.components : []).filter((m): m is string => typeof m === "string" && nodeIds.has(m) && !taken.has(`c:${m}`)))];
+    const nodes = [
+      ...new Set((Array.isArray(o.components) ? o.components : []).filter((m): m is string => typeof m === "string" && nodeIds.has(m) && !taken.has(`c:${m}`))),
+    ];
     nodes.forEach((m) => taken.add(`c:${m}`));
     // Scratch items: known ones, each in one section only. A Scratch group saved before they were listed held the
     // items whose centre was in its box: those are its members now.
     const listed = Array.isArray(o.scratch)
       ? o.scratch.filter((m): m is string => typeof m === "string")
       : o.kind === "scratch"
-        ? scratch.filter((i) => i.x + i.w / 2 >= (o.x as number) && i.x + i.w / 2 <= (o.x as number) + (o.w as number) && i.y + i.h / 2 >= (o.y as number) && i.y + i.h / 2 <= (o.y as number) + (o.h as number)).map((i) => i.id)
+        ? scratch
+            .filter(
+              (i) =>
+                i.x + i.w / 2 >= (o.x as number) &&
+                i.x + i.w / 2 <= (o.x as number) + (o.w as number) &&
+                i.y + i.h / 2 >= (o.y as number) &&
+                i.y + i.h / 2 <= (o.y as number) + (o.h as number),
+            )
+            .map((i) => i.id)
         : [];
     const notes = [...new Set(listed.filter((m) => itemIds.has(m) && !taken.has(`n:${m}`)))];
     notes.forEach((m) => taken.add(`n:${m}`));
@@ -498,8 +513,30 @@ export function fitCamera(screens: Screen[], vw: number, vh: number, margin = 48
     return { x: x0, y: y0, w: Math.max(acc.x + acc.w, x.x + x.w) - x0, h: Math.max(acc.y + acc.h, x.y + x.h) - y0 };
   }, null);
   if (!b || vw <= 0 || vh <= 0) return { x: margin, y: margin, zoom: 1 };
-  const zoom = clampZoom(Math.min((vw - margin * 2) / b.w, (vh - margin * 2) / b.h, 1));
-  return { zoom, x: (vw - b.w * zoom) / 2 - b.x * zoom, y: (vh - b.h * zoom) / 2 - b.y * zoom };
+  // The canvas is the whole window and the panels and islands float over it (E00): fit into what they leave free.
+  const c = chromeInsets(vw);
+  const aw = vw - c.left - c.right;
+  const ah = vh - c.top - c.bottom;
+  const zoom = clampZoom(Math.min((aw - margin * 2) / b.w, (ah - margin * 2) / b.h, 1));
+  return { zoom, x: c.left + (aw - b.w * zoom) / 2 - b.x * zoom, y: c.top + (ah - b.h * zoom) / 2 - b.y * zoom };
+}
+
+/**
+ * How much of the window the floating chrome covers: the side panels (or their rails) and the islands' row above and the
+ * dock below. Read from the page at the moment of a fit; 0 where there is no page (tests, a server) or no panel.
+ */
+export function chromeInsets(vw: number): { left: number; right: number; top: number; bottom: number } {
+  const none = { left: 0, right: 0, top: 0, bottom: 0 };
+  if (typeof document === "undefined" || document.documentElement.hasAttribute("data-chrome-hidden")) return none;
+  const edge = (sel: string) => document.querySelector<HTMLElement>(sel)?.getBoundingClientRect();
+  const l = edge(".ip-panel--left") ?? edge(".ip-rail--left");
+  const r = edge(".ip-panel--right") ?? edge(".ip-rail--right");
+  const left = l && l.width > 0 ? l.right + 12 : 0;
+  const right = r && r.width > 0 ? vw - r.left + 12 : 0;
+  // 12 px off the edge, a 40 px island, 12 px of air; the dock at the bottom is about the same.
+  const island = edge(".ip-islands > .v-isl");
+  const islands = island && island.width > 0 ? 64 : 0;
+  return { left, right, top: islands, bottom: islands ? 76 : 0 };
 }
 
 /** Is any part of the screen (with its title bar) inside the `vw` × `vh` view? */
@@ -570,7 +607,10 @@ export const renameScreen = (doc: WorkspaceDoc, id: string, label: string): Work
 
 export const removeScreen = (doc: WorkspaceDoc, id: string): WorkspaceDoc =>
   withFlows(
-    withSections({ ...doc, screens: doc.screens.filter((s) => s.id !== id) }, (doc.sections ?? []).map((sec) => (sec.screens.includes(id) ? { ...sec, screens: sec.screens.filter((m) => m !== id) } : sec))),
+    withSections(
+      { ...doc, screens: doc.screens.filter((s) => s.id !== id) },
+      (doc.sections ?? []).map((sec) => (sec.screens.includes(id) ? { ...sec, screens: sec.screens.filter((m) => m !== id) } : sec)),
+    ),
     flowsOf(doc).map((f) => (f.screens.includes(id) ? { ...f, screens: f.screens.filter((m) => m !== id) } : f)),
   );
 
@@ -603,7 +643,8 @@ export function setScreenSettings(doc: WorkspaceDoc, id: string, patch: ScreenSe
     screens: doc.screens.map((s0) => {
       if (s0.id !== id) return s0;
       let s: Screen = { ...s0 };
-      if (patch.viewport && patch.viewport !== "custom" && patch.w !== undefined && patch.h !== undefined && finite(patch.w) && finite(patch.h)) s = { ...s, viewport: patch.viewport, w: side(patch.w), h: side(patch.h) };
+      if (patch.viewport && patch.viewport !== "custom" && patch.w !== undefined && patch.h !== undefined && finite(patch.w) && finite(patch.h))
+        s = { ...s, viewport: patch.viewport, w: side(patch.w), h: side(patch.h) };
       else if (patch.viewport && patch.viewport !== "custom") s = { ...s, viewport: patch.viewport, w: sizeOf(patch.viewport).w, h: sizeOf(patch.viewport).h };
       else if (patch.viewport === "custom" || patch.w !== undefined || patch.h !== undefined) {
         s = { ...s, viewport: "custom" };
@@ -643,12 +684,22 @@ export const isFree = (box: Bounds, obstacles: Bounds[], gap = SCREEN_GAP) =>
  * free spot nearest the anchor among the edges of the obstacles. The result never overlaps an
  * obstacle and keeps `SCREEN_GAP` from each. With no anchor the search starts at (0, 0).
  */
-export function placeBox(obstacles: Bounds[], size: { w: number; h: number }, anchor: Bounds | null, prefer?: { x: number; y: number }): { x: number; y: number } {
+export function placeBox(
+  obstacles: Bounds[],
+  size: { w: number; h: number },
+  anchor: Bounds | null,
+  prefer?: { x: number; y: number },
+): { x: number; y: number } {
   const a = anchor ?? { x: 0, y: 0, w: 0, h: 0 };
   const at = (x: number, y: number): Bounds => ({ x, y, w: size.w, h: size.h });
   const first = [
     ...(prefer ? [prefer] : []),
-    ...(anchor ? [{ x: a.x + a.w + SCREEN_GAP, y: a.y }, { x: a.x, y: a.y + a.h + SCREEN_GAP }] : [{ x: 0, y: 0 }]),
+    ...(anchor
+      ? [
+          { x: a.x + a.w + SCREEN_GAP, y: a.y },
+          { x: a.x, y: a.y + a.h + SCREEN_GAP },
+        ]
+      : [{ x: 0, y: 0 }]),
   ];
   for (const p of first) if (isFree(at(p.x, p.y), obstacles)) return { x: Math.round(p.x), y: Math.round(p.y) };
   // Scan: every combination of the anchor's edges and just past each obstacle's far edges. The
@@ -670,13 +721,24 @@ export function placeBox(obstacles: Bounds[], size: { w: number; h: number }, an
 }
 
 /** What a new box must stay clear of: every screen (title bar and row of states included), section and component node, plus `extra`. */
-export const obstaclesOf = (doc: WorkspaceDoc, extra: Bounds[] = []): Bounds[] => [...doc.screens.map(boxOf), ...sectionsOf(doc), ...componentsOf(doc).map(componentBox), ...extra];
+export const obstaclesOf = (doc: WorkspaceDoc, extra: Bounds[] = []): Bounds[] => [
+  ...doc.screens.map(boxOf),
+  ...sectionsOf(doc),
+  ...componentsOf(doc).map(componentBox),
+  ...extra,
+];
 
 /**
  * Where a new `w` × `h` screen goes (#522): its body's top-left, with room for its title bar.
  * `anchor` and `prefer` are in screen coordinates (body top-left, as `Screen.x` / `.y`).
  */
-export function placeScreen(doc: WorkspaceDoc, size: { w: number; h: number }, anchor: Bounds | null, extra: Bounds[] = [], prefer?: { x: number; y: number }): { x: number; y: number } {
+export function placeScreen(
+  doc: WorkspaceDoc,
+  size: { w: number; h: number },
+  anchor: Bounds | null,
+  extra: Bounds[] = [],
+  prefer?: { x: number; y: number },
+): { x: number; y: number } {
   const box = (b: Bounds): Bounds => ({ x: b.x, y: b.y - TITLE_BAR, w: b.w, h: b.h + TITLE_BAR });
   const p = placeBox(obstaclesOf(doc, extra), { w: size.w, h: size.h + TITLE_BAR }, anchor && box(anchor), prefer && { x: prefer.x, y: prefer.y - TITLE_BAR });
   return { x: p.x, y: p.y + TITLE_BAR };
@@ -691,7 +753,12 @@ export function placeScreens(doc: WorkspaceDoc, original: Screen, n: number): Ar
   const out: Array<{ x: number; y: number; w: number; h: number }> = [];
   let anchor: Bounds = original;
   for (let i = 0; i < n; i++) {
-    const p = placeScreen(doc, original, anchor, out.map((s) => boxOf(s as Screen)));
+    const p = placeScreen(
+      doc,
+      original,
+      anchor,
+      out.map((s) => boxOf(s as Screen)),
+    );
     const slot = { ...p, w: original.w, h: original.h };
     out.push(slot);
     anchor = slot;
@@ -716,7 +783,10 @@ export function duplicateScreen(doc: WorkspaceDoc, id: string): { doc: Workspace
 /** The data states a screen can show (#328): live data, the app's declared ones (#291), then Loading / Request error (#307). */
 export function dataStateOptions(decl: DataStates | null): Array<{ id: string; label: string }> {
   const declared = decl?.values ?? [];
-  const out = [{ id: "", label: "Default (live data)" }, ...declared.map((v) => ({ id: v, label: v.charAt(0).toUpperCase() + v.slice(1).replace(/[-_]/g, " ") }))];
+  const out = [
+    { id: "", label: "Default (live data)" },
+    ...declared.map((v) => ({ id: v, label: v.charAt(0).toUpperCase() + v.slice(1).replace(/[-_]/g, " ") })),
+  ];
   if (!declared.includes("loading")) out.push({ id: "loading", label: "Loading" });
   if (!declared.includes("request-error")) out.push({ id: "request-error", label: "Request error" });
   return out;
@@ -754,7 +824,15 @@ export const MAX_LOADING = 5;
  * beside the `loading` ones, nearest the middle of the view first (measured in canvas units, so the order is the same at
  * every zoom).
  */
-export function framesToStart(want: readonly Screen[], started: ReadonlySet<string>, loading: number, cam: Camera, vw: number, vh: number, max = MAX_LOADING): string[] {
+export function framesToStart(
+  want: readonly Screen[],
+  started: ReadonlySet<string>,
+  loading: number,
+  cam: Camera,
+  vw: number,
+  vh: number,
+  max = MAX_LOADING,
+): string[] {
   const free = max - loading;
   if (free <= 0) return [];
   const cx = (Math.max(0, vw) / 2 - cam.x) / cam.zoom;
@@ -789,7 +867,11 @@ export const WHEEL_STREAM_MS = 300;
  * steps, often with some sideways; its inertia can end in a big step, so an event keeps the kind of the stream it is in
  * (`prev`, the kind of the last event, if it came less than WHEEL_STREAM_MS before).
  */
-export function wheelIntent(e: WheelLike, prev: { kind: "mouse" | "trackpad"; at: number } | null, now: number): { kind: "mouse" | "trackpad"; act: "zoom" | "pan" } {
+export function wheelIntent(
+  e: WheelLike,
+  prev: { kind: "mouse" | "trackpad"; at: number } | null,
+  now: number,
+): { kind: "mouse" | "trackpad"; act: "zoom" | "pan" } {
   const ax = Math.abs(e.deltaX);
   const ay = Math.abs(e.deltaY);
   let kind: "mouse" | "trackpad";
@@ -892,7 +974,8 @@ export interface Moved {
 }
 
 /** A Scratch item's box: a draft's or sketch's header sits above it, like a screen's title. */
-export const scratchItemBox = (i: ScratchItem): Bounds => (i.kind === "draft" || i.kind === "sketch" ? { x: i.x, y: i.y - TITLE_BAR, w: i.w, h: i.h + TITLE_BAR } : { x: i.x, y: i.y, w: i.w, h: i.h });
+export const scratchItemBox = (i: ScratchItem): Bounds =>
+  i.kind === "draft" || i.kind === "sketch" ? { x: i.x, y: i.y - TITLE_BAR, w: i.w, h: i.h + TITLE_BAR } : { x: i.x, y: i.y, w: i.w, h: i.h };
 
 const unionAll = (list: Bounds[]): Bounds | null => {
   if (!list.length) return null;
@@ -906,7 +989,9 @@ const boxEq = (a: Bounds, b: Bounds) => a.x === b.x && a.y === b.y && a.w === b.
 function memberBoxes(doc: WorkspaceDoc, sec: Section, skip: Moved = {}): Bounds[] {
   return [
     ...doc.screens.filter((s) => sec.screens.includes(s.id) && !skip.screens?.includes(s.id)).map(boxOf),
-    ...componentsOf(doc).filter((c) => sec.components?.includes(c.id) && !skip.components?.includes(c.id)).map(componentBox),
+    ...componentsOf(doc)
+      .filter((c) => sec.components?.includes(c.id) && !skip.components?.includes(c.id))
+      .map(componentBox),
     ...(doc.scratch ?? []).filter((i) => sec.scratch?.includes(i.id) && !skip.scratch?.includes(i.id)).map(scratchItemBox),
   ];
 }
@@ -946,13 +1031,23 @@ function without(sec: Section, gone: Moved): Section {
   const { components, scratch, ...rest } = sec;
   const comps = (components ?? []).filter((m) => !gone.components?.includes(m));
   const notes = (scratch ?? []).filter((m) => !gone.scratch?.includes(m));
-  return { ...rest, screens: sec.screens.filter((m) => !gone.screens?.includes(m)), ...(comps.length ? { components: comps } : {}), ...(notes.length ? { scratch: notes } : {}) };
+  return {
+    ...rest,
+    screens: sec.screens.filter((m) => !gone.screens?.includes(m)),
+    ...(comps.length ? { components: comps } : {}),
+    ...(notes.length ? { scratch: notes } : {}),
+  };
 }
 /** Add ids to a section's lists. */
 function adding(sec: Section, add: Moved): Section {
   const comps = [...(sec.components ?? []), ...(add.components ?? [])];
   const notes = [...(sec.scratch ?? []), ...(add.scratch ?? [])];
-  return { ...sec, screens: [...sec.screens, ...(add.screens ?? [])], ...(comps.length ? { components: comps } : {}), ...(notes.length ? { scratch: notes } : {}) };
+  return {
+    ...sec,
+    screens: [...sec.screens, ...(add.screens ?? [])],
+    ...(comps.length ? { components: comps } : {}),
+    ...(notes.length ? { scratch: notes } : {}),
+  };
 }
 
 /**
@@ -980,7 +1075,12 @@ export function dropItems(doc: WorkspaceDoc, moved: Moved): WorkspaceDoc {
   for (const s of doc.screens) if (moved.screens?.includes(s.id)) put(home({ x: s.x, y: s.y, w: s.w, h: s.h }), "screens", s.id);
   for (const c of componentsOf(doc)) if (moved.components?.includes(c.id)) put(home(c), "components", c.id);
   for (const i of doc.scratch ?? []) if (moved.scratch?.includes(i.id)) put(home(i), "scratch", i.id);
-  return layoutSections(withSections(doc, secs.map((sec) => adding(without(sec, moved), to.get(sec.id) ?? {}))));
+  return layoutSections(
+    withSections(
+      doc,
+      secs.map((sec) => adding(without(sec, moved), to.get(sec.id) ?? {})),
+    ),
+  );
 }
 
 /** Move these items by (dx, dy) (rounded), then apply the drop rule. */
@@ -988,7 +1088,10 @@ export function moveItems(doc: WorkspaceDoc, moved: Moved, dx: number, dy: numbe
   const ddx = Math.round(dx);
   const ddy = Math.round(dy);
   if (!ddx && !ddy) return doc;
-  const by = <T extends { id: string; x: number; y: number }>(list: readonly string[] | undefined) => (i: T): T => (list?.includes(i.id) ? { ...i, x: i.x + ddx, y: i.y + ddy } : i);
+  const by =
+    <T extends { id: string; x: number; y: number }>(list: readonly string[] | undefined) =>
+    (i: T): T =>
+      list?.includes(i.id) ? { ...i, x: i.x + ddx, y: i.y + ddy } : i;
   let next: WorkspaceDoc = { ...doc, screens: doc.screens.map(by(moved.screens)) };
   if (moved.components?.length && doc.components) next = { ...next, components: doc.components.map(by(moved.components)) };
   if (moved.scratch?.length && doc.scratch) next = { ...next, scratch: doc.scratch.map(by(moved.scratch)) };
@@ -998,7 +1101,12 @@ export function moveItems(doc: WorkspaceDoc, moved: Moved, dx: number, dy: numbe
 /** Which section each moved item would be in after `dropItems`: the drop target to highlight while dragging. */
 export function dropTargets(doc: WorkspaceDoc, moved: Moved): string[] {
   return sectionsOf(doc)
-    .filter((s) => s.screens.some((m) => moved.screens?.includes(m)) || !!s.components?.some((m) => moved.components?.includes(m)) || !!s.scratch?.some((m) => moved.scratch?.includes(m)))
+    .filter(
+      (s) =>
+        s.screens.some((m) => moved.screens?.includes(m)) ||
+        !!s.components?.some((m) => moved.components?.includes(m)) ||
+        !!s.scratch?.some((m) => moved.scratch?.includes(m)),
+    )
     .map((s) => s.id);
 }
 
@@ -1015,8 +1123,12 @@ function looseIn(doc: WorkspaceDoc, box: Bounds, except: Moved = {}): Moved {
   const inAny = (kind: "screens" | "components" | "scratch", id: string) => secs.some((s) => (s[kind] ?? []).includes(id));
   const inside = (b: Bounds) => contains(box, centre(b).x, centre(b).y);
   return {
-    screens: doc.screens.filter((s) => !inAny("screens", s.id) && !except.screens?.includes(s.id) && inside({ x: s.x, y: s.y, w: s.w, h: s.h })).map((s) => s.id),
-    components: componentsOf(doc).filter((c) => !inAny("components", c.id) && inside(c)).map((c) => c.id),
+    screens: doc.screens
+      .filter((s) => !inAny("screens", s.id) && !except.screens?.includes(s.id) && inside({ x: s.x, y: s.y, w: s.w, h: s.h }))
+      .map((s) => s.id),
+    components: componentsOf(doc)
+      .filter((c) => !inAny("components", c.id) && inside(c))
+      .map((c) => c.id),
     scratch: (doc.scratch ?? []).filter((i) => !inAny("scratch", i.id) && inside(i)).map((i) => i.id),
   };
 }
@@ -1026,7 +1138,12 @@ function looseIn(doc: WorkspaceDoc, box: Bounds, except: Moved = {}): Moved {
  * no section holds and sits inside it joins too, so nothing is left inside a section without being in it. With no
  * screens, an empty section of `EMPTY_SECTION` size centred on `at` (in free space). Returns the new section's id.
  */
-export function createSection(doc: WorkspaceDoc, screenIds: string[], name = "Section", at: { x: number; y: number } = { x: 0, y: 0 }): { doc: WorkspaceDoc; id: string } {
+export function createSection(
+  doc: WorkspaceDoc,
+  screenIds: string[],
+  name = "Section",
+  at: { x: number; y: number } = { x: 0, y: 0 },
+): { doc: WorkspaceDoc; id: string } {
   const members = doc.screens.filter((s) => screenIds.includes(s.id));
   const id = newSectionId(doc);
   if (!members.length) {
@@ -1090,20 +1207,46 @@ export function resizeSection(doc: WorkspaceDoc, id: string, box: Bounds): Works
   }
   const { hug: _hug, ...rest } = sec;
   const next: Section = { ...rest, x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
-  const grown = adding(next, looseIn(withSections(doc, sectionsOf(doc).map((s) => (s.id === id ? next : s))), next));
-  return layoutSections(withSections(doc, sectionsOf(doc).map((s) => (s.id === id ? grown : s))));
+  const grown = adding(
+    next,
+    looseIn(
+      withSections(
+        doc,
+        sectionsOf(doc).map((s) => (s.id === id ? next : s)),
+      ),
+      next,
+    ),
+  );
+  return layoutSections(
+    withSections(
+      doc,
+      sectionsOf(doc).map((s) => (s.id === id ? grown : s)),
+    ),
+  );
 }
 
 /** **Fit to content**: the section hugs what it holds again (an empty one keeps its box). */
 export function fitSection(doc: WorkspaceDoc, id: string): WorkspaceDoc {
-  return layoutSections(withSections(doc, sectionsOf(doc).map((s) => (s.id === id ? { ...s, hug: true } : s))));
+  return layoutSections(
+    withSections(
+      doc,
+      sectionsOf(doc).map((s) => (s.id === id ? { ...s, hug: true } : s)),
+    ),
+  );
 }
 
 export const renameSection = (doc: WorkspaceDoc, id: string, name: string): WorkspaceDoc =>
-  withSections(doc, sectionsOf(doc).map((s) => (s.id === id && name.trim() ? { ...s, name: name.trim().slice(0, 200) } : s)));
+  withSections(
+    doc,
+    sectionsOf(doc).map((s) => (s.id === id && name.trim() ? { ...s, name: name.trim().slice(0, 200) } : s)),
+  );
 
 /** Remove a section (Ungroup); what it held stays where it is, in no section. */
-export const removeSection = (doc: WorkspaceDoc, id: string): WorkspaceDoc => withSections(doc, sectionsOf(doc).filter((s) => s.id !== id));
+export const removeSection = (doc: WorkspaceDoc, id: string): WorkspaceDoc =>
+  withSections(
+    doc,
+    sectionsOf(doc).filter((s) => s.id !== id),
+  );
 
 /** Drag a section: it and everything it holds (screens, nodes, Scratch items) move by (dx, dy). */
 export function moveSection(doc: WorkspaceDoc, id: string, dx: number, dy: number): WorkspaceDoc {
@@ -1112,11 +1255,17 @@ export function moveSection(doc: WorkspaceDoc, id: string, dx: number, dy: numbe
   const ddx = Math.round(dx);
   const ddy = Math.round(dy);
   if (!ddx && !ddy) return doc;
-  const by = <T extends { id: string; x: number; y: number }>(list: readonly string[] | undefined) => (i: T): T => (list?.includes(i.id) ? { ...i, x: i.x + ddx, y: i.y + ddy } : i);
+  const by =
+    <T extends { id: string; x: number; y: number }>(list: readonly string[] | undefined) =>
+    (i: T): T =>
+      list?.includes(i.id) ? { ...i, x: i.x + ddx, y: i.y + ddy } : i;
   let next: WorkspaceDoc = { ...doc, screens: doc.screens.map(by(sec.screens)) };
   if (sec.components?.length && doc.components) next = { ...next, components: doc.components.map(by(sec.components)) };
   if (sec.scratch?.length && doc.scratch) next = { ...next, scratch: doc.scratch.map(by(sec.scratch)) };
-  return withSections(next, sectionsOf(doc).map((s) => (s.id === id ? { ...s, x: s.x + ddx, y: s.y + ddy } : s)));
+  return withSections(
+    next,
+    sectionsOf(doc).map((s) => (s.id === id ? { ...s, x: s.x + ddx, y: s.y + ddy } : s)),
+  );
 }
 
 /**
@@ -1140,10 +1289,20 @@ export function putInSection(doc: WorkspaceDoc, screenIds: string[], sectionId: 
       x += extentWidth(s) + SCREEN_GAP;
     }
     const screens = doc.screens.map((s) => (at.has(s.id) ? { ...s, ...at.get(s.id)! } : s));
-    return layoutSections(withSections({ ...doc, screens }, sectionsOf(doc).map((s) => (s.id === sectionId ? adding(without(s, gone), gone) : without(s, gone)))));
+    return layoutSections(
+      withSections(
+        { ...doc, screens },
+        sectionsOf(doc).map((s) => (s.id === sectionId ? adding(without(s, gone), gone) : without(s, gone))),
+      ),
+    );
   }
   // Out: each screen to the nearest free spot beside the section it was in.
-  let cur = layoutSections(withSections(doc, sectionsOf(doc).map((s) => without(s, gone))));
+  let cur = layoutSections(
+    withSections(
+      doc,
+      sectionsOf(doc).map((s) => without(s, gone)),
+    ),
+  );
   for (const id of ids) {
     const s = cur.screens.find((x) => x.id === id)!;
     const from = sectionOf(doc, id);
@@ -1252,20 +1411,33 @@ export function createFlow(doc: WorkspaceDoc, name: string, screenIds: string[] 
 }
 
 export const renameFlow = (doc: WorkspaceDoc, id: string, name: string): WorkspaceDoc =>
-  withFlows(doc, flowsOf(doc).map((f) => (f.id === id && name.trim() ? { ...f, name: name.trim().slice(0, 200) } : f)));
+  withFlows(
+    doc,
+    flowsOf(doc).map((f) => (f.id === id && name.trim() ? { ...f, name: name.trim().slice(0, 200) } : f)),
+  );
 
-export const removeFlow = (doc: WorkspaceDoc, id: string): WorkspaceDoc => withFlows(doc, flowsOf(doc).filter((f) => f.id !== id));
+export const removeFlow = (doc: WorkspaceDoc, id: string): WorkspaceDoc =>
+  withFlows(
+    doc,
+    flowsOf(doc).filter((f) => f.id !== id),
+  );
 
 /** Add a screen at the end of a flow (no-op when it's already in it). */
 export function addToFlow(doc: WorkspaceDoc, id: string, screenId: string): WorkspaceDoc {
   if (!doc.screens.some((s) => s.id === screenId)) return doc;
   const f = flowsOf(doc).find((x) => x.id === id);
   if (!f || f.screens.includes(screenId)) return doc;
-  return withFlows(doc, flowsOf(doc).map((x) => (x.id === id ? { ...x, screens: [...x.screens, screenId] } : x)));
+  return withFlows(
+    doc,
+    flowsOf(doc).map((x) => (x.id === id ? { ...x, screens: [...x.screens, screenId] } : x)),
+  );
 }
 
 export const removeFromFlow = (doc: WorkspaceDoc, id: string, screenId: string): WorkspaceDoc =>
-  withFlows(doc, flowsOf(doc).map((f) => (f.id === id ? { ...f, screens: f.screens.filter((m) => m !== screenId) } : f)));
+  withFlows(
+    doc,
+    flowsOf(doc).map((f) => (f.id === id ? { ...f, screens: f.screens.filter((m) => m !== screenId) } : f)),
+  );
 
 /** Move a flow's screen one step earlier (-1) or later (+1) in its order. */
 export function moveInFlow(doc: WorkspaceDoc, id: string, screenId: string, dir: -1 | 1): WorkspaceDoc {
@@ -1276,7 +1448,10 @@ export function moveInFlow(doc: WorkspaceDoc, id: string, screenId: string, dir:
   if (i < 0 || j < 0 || j >= f.screens.length) return doc;
   const screens = [...f.screens];
   [screens[i], screens[j]] = [screens[j]!, screens[i]!];
-  return withFlows(doc, flowsOf(doc).map((x) => (x.id === id ? { ...x, screens } : x)));
+  return withFlows(
+    doc,
+    flowsOf(doc).map((x) => (x.id === id ? { ...x, screens } : x)),
+  );
 }
 
 /**
@@ -1499,7 +1674,10 @@ export function renamePinnedState(doc: WorkspaceDoc, id: string, pinId: string, 
   const s = doc.screens.find((x) => x.id === id);
   const pin = s?.pinned?.find((p) => p.id === pinId);
   if (!label || !pin || pin.name === label) return doc;
-  return { ...doc, screens: doc.screens.map((x) => (x.id === id ? { ...x, pinned: (x.pinned ?? []).map((p) => (p.id === pinId ? { ...p, name: label } : p)) } : x)) };
+  return {
+    ...doc,
+    screens: doc.screens.map((x) => (x.id === id ? { ...x, pinned: (x.pinned ?? []).map((p) => (p.id === pinId ? { ...p, name: label } : p)) } : x)),
+  };
 }
 
 /** Remove a pinned state (#234). */
@@ -1586,7 +1764,12 @@ export const componentNodeFor = (doc: WorkspaceDoc, c: { name: string; file: str
  * of everything. A component that is already there is not added twice: its node's id comes back.
  * A node dropped inside a section joins it.
  */
-export function addComponent(doc: WorkspaceDoc, c: { name: string; file: string }, size: { w: number; h: number }, at?: { x: number; y: number }): { doc: WorkspaceDoc; id: string } {
+export function addComponent(
+  doc: WorkspaceDoc,
+  c: { name: string; file: string },
+  size: { w: number; h: number },
+  at?: { x: number; y: number },
+): { doc: WorkspaceDoc; id: string } {
   const have = componentNodeFor(doc, c);
   if (have) return { doc, id: have.id };
   const box = { w: size.w, h: size.h + TITLE_BAR };
@@ -1611,12 +1794,18 @@ export const componentSectionOf = (doc: WorkspaceDoc, id: string): Section | und
 /** Drag a node by (dx, dy), then update which section it is in. */
 export function moveComponent(doc: WorkspaceDoc, id: string, dx: number, dy: number): WorkspaceDoc {
   if (!componentsOf(doc).some((c) => c.id === id)) return doc;
-  const moved = withComponents(doc, componentsOf(doc).map((c) => (c.id === id ? { ...c, x: c.x + Math.round(dx), y: c.y + Math.round(dy) } : c)));
+  const moved = withComponents(
+    doc,
+    componentsOf(doc).map((c) => (c.id === id ? { ...c, x: c.x + Math.round(dx), y: c.y + Math.round(dy) } : c)),
+  );
   return assignComponentSection(moved, id);
 }
 
 export function removeComponent(doc: WorkspaceDoc, id: string): WorkspaceDoc {
-  const next = withComponents(doc, componentsOf(doc).filter((c) => c.id !== id));
+  const next = withComponents(
+    doc,
+    componentsOf(doc).filter((c) => c.id !== id),
+  );
   return withSections(
     next,
     sectionsOf(next).map((sec): Section => {
@@ -1631,7 +1820,10 @@ export function removeComponent(doc: WorkspaceDoc, id: string): WorkspaceDoc {
 /** The designer confirmed or edited a node's rows (#1377): they are saved, and the card takes the grid's size. */
 export function setComponentRows(doc: WorkspaceDoc, id: string, rows: ComponentRow[], size: { w: number; h: number }): WorkspaceDoc {
   const clean = rows.filter((r) => r.prop && r.values.length).map((r) => ({ prop: r.prop, values: [...new Set(r.values)] }));
-  const next = withComponents(doc, componentsOf(doc).map((c) => (c.id === id ? { ...c, rows: clean, w: size.w, h: size.h } : c)));
+  const next = withComponents(
+    doc,
+    componentsOf(doc).map((c) => (c.id === id ? { ...c, rows: clean, w: size.w, h: size.h } : c)),
+  );
   return assignComponentSection(next, id);
 }
 
@@ -1639,8 +1831,19 @@ export function setComponentRows(doc: WorkspaceDoc, id: string, rows: ComponentR
 export function resizeComponent(doc: WorkspaceDoc, id: string, size: { w: number; h: number }): WorkspaceDoc {
   const c = componentsOf(doc).find((x) => x.id === id);
   if (!c || (c.w === size.w && c.h === size.h)) return doc;
-  return assignComponentSection(withComponents(doc, componentsOf(doc).map((x) => (x.id === id ? { ...x, w: size.w, h: size.h } : x))), id);
+  return assignComponentSection(
+    withComponents(
+      doc,
+      componentsOf(doc).map((x) => (x.id === id ? { ...x, w: size.w, h: size.h } : x)),
+    ),
+    id,
+  );
 }
 
 /** Sections and component nodes: what Zoom to fit shows besides the screens. */
-export const extraBounds = (doc: WorkspaceDoc): Bounds[] => [...sectionsOf(doc), ...componentsOf(doc).map(componentBox), ...(doc.scratch ?? []).map(({ x, y, w, h }) => ({ x, y, w, h })), ...(doc.blankDrafts ?? []).map(({ x, y, w, h }) => ({ x, y, w, h }))];
+export const extraBounds = (doc: WorkspaceDoc): Bounds[] => [
+  ...sectionsOf(doc),
+  ...componentsOf(doc).map(componentBox),
+  ...(doc.scratch ?? []).map(({ x, y, w, h }) => ({ x, y, w, h })),
+  ...(doc.blankDrafts ?? []).map(({ x, y, w, h }) => ({ x, y, w, h })),
+];

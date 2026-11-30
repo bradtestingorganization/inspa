@@ -15,13 +15,13 @@
 // `--write` / `--check` are no-ops since #680: nothing is generated or committed any more.
 //
 // The hand-written map (`e2e/affected.json`) has:
-//   always   projects that run on every PR that changes product/ (the whole loop)
-//   shared   globs that make every project run (App.tsx, helpers.ts, core, cli, the config, the lockfile ...)
+//   always   projects that run on every PR that changes product/ (check-pass: a real `inspa` lands a fake-agent edit)
+//   shared   globs that make every project run (main.tsx, helpers.ts, core, cli, the config, the lockfile ...)
 //   unitAll  globs that make the whole unit suite run instead of `vitest related`
 //   manual   project -> globs for what the name rule can't see (e.g. a spec that exercises a file whose name
 //            doesn't match the project); a key may be a project glob (`editor-*`: every editor spec, #514)
 // `loadMap` adds to `shared` the @inspa/kit sheets the editor's sources import (`editorKitSheets`, #514): they reach
-// the classic shell through the @inspa/editor root.
+// every spec's bundle through the @inspa/editor root.
 // The project -> globs map is computed at selection time (#680), never stored: each project (one per
 // e2e/*.spec.ts, from e2e/projects.mjs, the same list playwright.config.ts uses; #544) gets its spec, plus every
 // non-test source file in packages/ui/src and apps/ whose kebab-cased name is the project name or starts with it
@@ -39,9 +39,8 @@ const product = join(dirname(fileURLToPath(import.meta.url)), "..");
 const mapPath = join(product, "e2e", "affected.json");
 
 const DEFAULTS = {
-  always: ["full-loop", "edit-loop"],
+  always: ["check-pass"],
   shared: [
-    "packages/ui/src/App.tsx",
     "packages/ui/src/main.tsx",
     "packages/ui/index.html",
     "packages/ui/vite.config.*",
@@ -71,34 +70,9 @@ const DEFAULTS = {
     "tsconfig.base.json",
   ],
   manual: {
-    "box-model": ["packages/ui/src/boxSpacing.ts"],
-    a11y: ["packages/ui/src/Accessibility.tsx"],
-    // The UI's global CSS runs a fixed visual set, not everything (#867); see the testing docs (Affected-only CI).
-    canvas: ["packages/ui/src/Workspace.tsx", "packages/ui/src/Home.tsx", "packages/ui/src/*.css"],
-    theme: ["packages/ui/src/*.css"],
-    "canvas-perf": ["packages/ui/src/*.css"],
-    "startup-perf": ["e2e/startup-budget.json"],
-    design: ["packages/ui/src/*.css"],
-    present: ["packages/ui/src/*.css"],
-    "command-palette": ["packages/ui/src/commands.ts"],
-    "token-usage": ["packages/ui/src/TokensPanel.tsx"],
-    "token-rename": ["packages/ui/src/TokensPanel.tsx"],
-    "make-token": ["packages/ui/src/TokensPanel.tsx"],
-    states: ["packages/ui/src/Inspector.tsx"],
-    "aria-states": ["packages/ui/src/Inspector.tsx"],
-    "inspector-handoff": ["packages/ui/src/Inspector.tsx", "packages/ui/src/HandoffCheck.tsx"],
-    typography: ["packages/ui/src/Inspector.tsx", "packages/ui/src/FontLibrary.tsx"],
-    appearance: ["packages/ui/src/Inspector.tsx"],
-    "grid-controls": ["packages/ui/src/Inspector.tsx"],
-    props: ["packages/ui/src/InstanceProps.tsx"],
-    thread: ["packages/ui/src/History.tsx"],
-    pages: ["packages/ui/src/History.tsx"],
-    continue: ["packages/ui/src/Board.tsx", "packages/ui/src/VariantCompare.tsx", "packages/ui/src/VariantFullscreen.tsx"],
-    "original-tile": ["packages/ui/src/Board.tsx"],
-    "variant-retry": ["packages/ui/src/Board.tsx"],
-    "variant-combine": ["packages/ui/src/Board.tsx", "packages/ui/src/CombineSheet.tsx", "packages/ui/src/combine.ts"],
-    swap: ["packages/ui/src/components.ts"],
-    "new-screen": ["packages/ui/src/PrototypeLink.tsx"],
+    // Editor 2 is the only editor (#312), hosted by packages/ui: its sources run every editor spec.
+    "editor-*": ["packages/editor/**", "packages/kit/**", "packages/ui/src/**"],
+    "launcher-*": ["packages/ui/src/launcher/**", "packages/ui/launcher.html"],
     perf: ["packages/ui/**", "packages/vite-plugin/**", "e2e/perf-budgets.json"],
   },
   perfPaths: [
@@ -222,9 +196,9 @@ const KIT_IMPORT = [
 const KIT_SHEET_IMPORT = /^\s*@import\s+(?:url\(\s*)?["'](?:\.\/|@inspa\/kit\/)([\w.-]+\.css)["']/gm;
 
 /**
- * The @inspa/kit sheets that reach the classic shell through the @inspa/editor root (#514): packages/ui imports it
- * (BlastRadiusStrip.tsx, editor2/EditorHost.tsx), so every kit sheet a non-test editor source imports, and each sheet
- * those @import in turn, lands in the classic shell's built CSS that every classic-shell spec loads. Derived at
+ * The @inspa/kit sheets that reach every spec through the @inspa/editor root (#514): packages/ui imports it
+ * (editor2/EditorHost.tsx), so every kit sheet a non-test editor source imports, and each sheet
+ * those @import in turn, lands in packages/ui's built CSS that every spec loads. Derived at
  * selection time by scanning the editor's sources, so a new import needs no edit to affected.json. Product-relative,
  * sorted. `editorSrc` and `kitDir` are for tests.
  */

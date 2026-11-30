@@ -235,3 +235,21 @@ function oneLine(s: string): string {
 function cut(s: string): string {
   return s.length > MAX_MERGE_SNIPPET ? `${s.slice(0, MAX_MERGE_SNIPPET - 1)}…` : s;
 }
+
+/**
+ * One element's source out of `text`, found by `target` (`file:line[:col]`): what the merge card shows for a version
+ * a run has not made yet (a run that comes back from a question to an element someone else changed, RN-7).
+ * Where the element can't be found (not JSX, or it moved) it is the few lines around `target`.
+ */
+export function elementSnippet(file: string, text: string, target: string): { element: string; source: string; location: string } {
+  const at = targetIn(file, target) ?? { line: 1 };
+  const sf = parse(file, text);
+  const el = sf && findJsxElement(sf, at.line, at.column ?? 1);
+  if (sf && el) {
+    const p = sf.getLineAndCharacterOfPosition(el.getStart(sf));
+    return { element: oneLine(nameOf(sf, el) || stem(file)), source: cut(el.getText(sf)), location: `${file}:${p.line + 1}:${p.character + 1}` };
+  }
+  const all = lines(text);
+  const from = Math.max(0, at.line - 1);
+  return { element: oneLine(stem(file)) || "this file", source: cut(all.slice(from, from + 6).join("\n")), location: `${file}:${from + 1}` };
+}

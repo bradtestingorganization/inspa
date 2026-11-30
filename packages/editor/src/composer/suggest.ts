@@ -48,6 +48,11 @@ export function suggestions({ text, goTo, commands, frames }: SuggestInput): Sug
 export function activeIndex(rows: readonly Suggestion[], active: number, goTo: boolean): number {
   if (!rows.length) return -1;
   if (active >= 0 && active < rows.length) return active;
+  // "/arrange" typed in full is the command, not a prompt to the agent.
+  const last = rows[rows.length - 1];
+  const word = last?.kind === "prompt" && last.text.startsWith("/") ? last.text.slice(1).split(/\s+/)[0] : undefined;
+  const exact = word ? rows.findIndex((r) => r.kind === "command" && r.command.name === word) : -1;
+  if (exact >= 0) return exact;
   return goTo ? 0 : rows.length - 1;
 }
 
