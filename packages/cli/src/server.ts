@@ -5,6 +5,7 @@ import { extname, join, normalize, resolve, sep } from "node:path";
 import { closeWarmAgents } from "@inspa/core";
 import { prepareEditAgent, type EditApiOptions } from "./edit-api.js";
 import { createEditRoutes } from "./edit-routes.js";
+import { editState } from "./edit-routes/shared.js";
 import { createRoutes } from "./routes/index.js";
 import { checkRequest, newSessionToken } from "./guard.js";
 import { createDaemonListener } from "./router.js";
@@ -18,6 +19,9 @@ import { createFrameSnapshots, type FrameSnapshotsApi } from "./frame-snapshots.
 import { openDraftsLocation, type DraftsSync } from "./drafts-sync.js";
 
 export { readTokens } from "./routes/index.js";
+
+/** #198: how long closing waits for stopped guest runs to keep their work on their refs. */
+const GUESTS_LEAVE_MS = 5000;
 
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -258,6 +262,14 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     }
   }
   const close = async () => {
+    // #198 Host leaves: the host quitting inspa stops every guest run, which keeps its work on its ref. Capped, so a
+    // stuck run never holds up the close.
+    const guestsLeave = editOpts ? editState(editOpts).guestsLeave : undefined;
+    if (guestsLeave) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([guestsLeave().catch(() => undefined), new Promise((ok) => (timer = setTimeout(ok, GUESTS_LEAVE_MS)))]);
+      clearTimeout(timer);
+    }
     closeWarmAgents(); // #1371: the agent kept warm for the design session goes with the server
     // Upgraded sockets are not the server's connections any more (closeAllConnections misses them), so the event
     // socket drops its clients first; server.close() would otherwise wait on them.

@@ -317,6 +317,7 @@ export function createEditApi(opts: EditApiOptions) {
     busy: () => st.busy || isEditRunning(opts.root) || !!opts.session?.isBusy(),
     start: (req, res, g) => handleEdit(req, res, g),
   });
+  st.guestsLeave = guests.hostLeaves;
 
   const resolveAgent = (): AgentAdapter => (typeof opts.agent === "function" ? opts.agent() : (opts.agent ?? getAgentFor(opts.root, "edit"))); // #524: settings, read per edit
 
