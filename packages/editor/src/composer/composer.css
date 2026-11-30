@@ -8,33 +8,163 @@
   right: 0;
   bottom: 12px;
   z-index: 3;
+  box-sizing: border-box;
   display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 12px;
+  pointer-events: none;
+}
+/* Two islands (CM-1, CM-2; #883): the tools, then 8 px right of them a column of the composer with its suggestions and
+   menus above it, so they stay over the composer. The pair is centred on the canvas area; the column shrinks first. */
+.ed-ccol {
+  display: flex;
+  flex: 0 1 auto;
   flex-direction: column;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   pointer-events: none;
 }
-.ed-compwrap > * { pointer-events: auto; }
-.ed-comp { max-width: calc(100% - 24px); }
-.ed-comp .v-in { width: 440px; max-width: 100%; }
-.ed-cline { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; }
-.ed-cline textarea { height: 19px; padding: 0; overflow: hidden; white-space: nowrap; line-height: 19px; }
-.ed-sugg { width: 720px; max-width: calc(100% - 24px); box-sizing: border-box; }
-.ed-sugg .ed-sdesc { color: var(--muted); }
-.ed-sugg .ed-sprompt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-compwrap > .ed-tisl,
+.ed-ccol > * {
+  pointer-events: auto;
+}
+.ed-comp {
+  max-width: 100%;
+}
+.ed-comp .v-in {
+  width: 440px;
+  max-width: 100%;
+}
+.ed-cline {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.ed-cline textarea {
+  height: 19px;
+  padding: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  line-height: 19px;
+}
+.ed-sugg {
+  width: 720px;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.ed-sugg .ed-sdesc {
+  color: var(--muted);
+}
+.ed-sugg .ed-sprompt {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* The classic sheet (loaded beside the new editor) rings a focused textarea; the composer's field is ringed by its box. */
-.ed-comp :is(.v-ctext, .ed-cline) textarea:is(:focus, :focus-visible) { outline: none; box-shadow: none; border: 0; }
-/* CM-3 menus rise from the composer's left edge, above it (kit .v-cmenu: 320 px, origin bottom left). */
-.ed-cmenu { align-self: center; margin-right: min(400px, calc(100% - 344px)); }
+.ed-comp :is(.v-ctext, .ed-cline) textarea:is(:focus, :focus-visible) {
+  outline: none;
+  box-shadow: none;
+  border: 0;
+}
+/* CM-3 menus rise from the composer's left edge, above it (kit .v-cmenu: 320 px, origin bottom left): the column is
+   the composer's width, so its start is the composer's left edge. */
+.ed-cmenu {
+  align-self: flex-start;
+}
 /* rail.css (Layers) also defines .v-kind as a 9 px glyph box; in the @ list it is the kind tag (composer.css), so undo the box. */
-.ed-cmenu .v-kind { width: auto; height: auto; border: 0; border-radius: 0; }
-/* CM-2 the tools: the kit's .v-comp .v-ib buttons in a radio group, 2 px apart like the capsule's own gap; on the
-   focused capsule they stay on its bottom row, as the kit puts its direct .v-ib children. */
-.ed-ctools { display: flex; flex: none; gap: 2px; }
-.v-comp--open > .ed-ctools { margin-bottom: 6px; }
+.ed-cmenu .v-kind {
+  width: auto;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+}
+/* CM-2 the tools island (#883): 48 px, 14 px radius, paper and sh-2 like the composer; 34 px buttons 2 px apart. */
+.ed-tisl {
+  position: relative;
+  flex: none;
+  height: 48px;
+}
+.ed-tbar {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 48px;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: var(--sh-2);
+  color: var(--ink);
+}
+.ed-tbar .v-ib {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+}
+/* Folded (composer expanded): the island keeps a 46 px place, the active tool with a grip line under it. Open (hover
+   or focus), the bar floats over the canvas from that place, right edge fixed, so the composer never moves. */
+.ed-tisl--fold {
+  width: 46px;
+}
+.ed-tisl--fold > .ed-tbar {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+}
+.ed-tisl--fold:not([data-open]) > .ed-tbar::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 3px;
+  width: 12px;
+  height: 2px;
+  margin-left: -6px;
+  border-radius: 1px;
+  background: var(--line-strong);
+}
+.ed-tisl[data-open] > .ed-tbar {
+  z-index: 1;
+  box-shadow: var(--sh-3);
+}
+/* Opening: the other tools slide in from the folded one and fade (140 ms, transform and opacity only). */
+.ed-tisl[data-open] .v-ib:not([aria-checked="true"]) {
+  animation: ed-tools-in var(--dur-2) var(--ease-out) both;
+}
+@keyframes ed-tools-in {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+}
+/* Reduced motion: no slide, an instant swap. */
+@media (prefers-reduced-motion: reduce) {
+  .ed-tisl[data-open] .v-ib:not([aria-checked="true"]) {
+    animation: none;
+  }
+}
 /* Rows are <button>s: left-aligned, with a detail or shortcut pushed to the right edge (E10 CM-3). */
-.ed-cmenu .v-li { justify-content: flex-start; width: 100%; text-align: left; }
-.ed-cmenu .v-li > :last-child:not(:first-child) { margin-left: auto; }
+.ed-cmenu .v-li {
+  justify-content: flex-start;
+  width: 100%;
+  text-align: left;
+}
+.ed-cmenu .v-li > :last-child:not(:first-child) {
+  margin-left: auto;
+}
 
 /* CM-3d: words still being heard, grey until they settle into the input. */
-.ed-heard { color: var(--ink-3); font-size: 12px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-heard {
+  color: var(--ink-3);
+  font-size: 12px;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
