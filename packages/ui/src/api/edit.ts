@@ -27,6 +27,10 @@ export interface EditRequest {
   marks?: DrawnMark[];
   /** Plan first (#736): the plan the designer approved; the agent carries it out in this edit. */
   plan?: { steps: string[]; answers?: Array<{ question: string; answer: string }> };
+  /** RN-10 (#443): when the agent's step fails, the server sends it back once with the error before the failure card. */
+  oneFix?: boolean;
+  /** RN-10 Fix it (#443): start from the step this failed run held back, after `runs.resolve { kind: "failure", choice: "fix" }`. */
+  fromHeldStep?: string;
 }
 
 /** Before / after (#1369): the size of the designer's frame and the theme forced in it. */
@@ -244,7 +248,9 @@ export function editApi({ base, fetchImpl, call }: Http): EditApi {
         const body = (await readJson(res)) as Record<string, unknown>;
         if (!res.ok || body.ok === false) {
           const msg = typeof body.error === "string" ? body.error : `${res.status} ${res.statusText}`.trim();
-          throw new ApiError(msg, res.ok ? 500 : res.status, body.reason === STALE_SOURCE ? STALE_SOURCE : undefined);
+          // RN-10 (#443): a fix refused its held step says why (`not-fixed`, `invalid-request`).
+          const reason = body.reason === STALE_SOURCE || body.reason === "not-fixed" || body.reason === "invalid-request" ? body.reason : undefined;
+          throw new ApiError(msg, res.ok ? 500 : res.status, reason);
         }
         // #1754: the selection's tokens for the files it changed are of the text before it until the page's hot update.
         if (Array.isArray(body.files)) noteOwnEdit(body.files.filter((f): f is string => typeof f === "string"));
