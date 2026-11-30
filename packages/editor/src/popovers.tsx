@@ -25,6 +25,8 @@ import { appStatus, initials, personColor, type ProjectFacts } from "./session.j
 import { toolTargets } from "./present/targets.js";
 import { useCommands, useDoc, useSession, useView, useViewApi } from "./stores.js";
 import type { Popover as PopoverName } from "./view.js";
+import { exportMenuStore, exportTarget } from "./export/ExportMenu.js";
+import { useStore } from "zustand";
 
 /** Which island button opens each popover, to give focus back to it. */
 const TRIGGER: Record<PopoverName, string> = {
@@ -33,6 +35,7 @@ const TRIGGER: Record<PopoverName, string> = {
   status: "editor-app-state",
   session: "editor-session",
   share: "editor-share",
+  export: "editor-export",
   zoom: "editor-zoom-pct",
 };
 
@@ -61,6 +64,8 @@ export function Popovers() {
       return <SessionPop animate={animate} />;
     case "share":
       return <SharePop animate={animate} />;
+    case "export":
+      return <ExportPop animate={animate} />;
     default:
       return null;
   }
@@ -424,6 +429,31 @@ function SessionList() {
   );
 }
 
+/** Export ▾ (C07): one row per target the server serves, then the Cloud line (with Cloud) and the no-CMS note. */
+function ExportPop({ animate }: { animate: boolean }) {
+  const menu = useStore(exportMenuStore, (s) => s.menu);
+  const run = useCommands().runExport;
+  if (!menu) return null;
+  return (
+    <Pop label="Export" role="menu" animate={animate} testId="editor-export-pop" className="ed-menu" side="r">
+      {menu.items.map((it) => (
+        <Item key={it.target} cmd={run ? () => void exportTarget(run, it.target) : undefined} title={it.detail} testId={`editor-export-${it.target}`}>
+          {it.label}
+        </Item>
+      ))}
+      <span className="ed-sep" role="separator" />
+      {menu.cloud ? (
+        <span className="ed-li ed-li--static">
+          <span className="ed-small">{menu.cloud}</span>
+        </span>
+      ) : null}
+      <span className="ed-li ed-li--static" data-testid="editor-export-note">
+        <span className="ed-small">{menu.note}</span>
+      </span>
+    </Pop>
+  );
+}
+
 function SharePop({ animate }: { animate: boolean }) {
   const project = useSession((s) => s.project);
   const you = useSession((s) => s.you);
@@ -478,14 +508,27 @@ function SharePop({ animate }: { animate: boolean }) {
       <div className="ed-share-group">
         <Item
           role={undefined}
-          cmd={() => view.getState().openTool({ kind: "crit", ids: toolTargets(view.getState().selection, frames) })}
+          cmd={() =>
+            view.getState().openTool({
+              kind: "crit",
+              ids: toolTargets(view.getState().selection, frames),
+            })
+          }
           testId="editor-share-crit"
         >
           Crit deck…
         </Item>
         <Item
           role={undefined}
-          cmd={c.tools?.exportImage ? () => view.getState().openTool({ kind: "export", ids: toolTargets(view.getState().selection, frames) }) : undefined}
+          cmd={
+            c.tools?.exportImage
+              ? () =>
+                  view.getState().openTool({
+                    kind: "export",
+                    ids: toolTargets(view.getState().selection, frames),
+                  })
+              : undefined
+          }
           testId="editor-share-export"
           title="Needs the inspa CLI"
         >
