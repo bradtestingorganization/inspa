@@ -14,7 +14,18 @@ import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./
 
 const WORKSPACE = {
   schemaVersion: 2,
-  screens: [{ id: "s2", route: "/invoices", label: "Invoices", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 }],
+  screens: [
+    {
+      id: "s2",
+      route: "/invoices",
+      label: "Invoices",
+      viewport: "desktop",
+      x: 0,
+      y: 0,
+      w: 1280,
+      h: 800,
+    },
+  ],
   sections: [],
   flows: [],
 };
@@ -23,7 +34,9 @@ let app = "";
 let inspa: ChildProcess | undefined;
 let baseUrl = "";
 
-test.use({ video: process.env.INSPA_E2E_VIDEO ? { mode: "on", size: { width: 1440, height: 900 } } : "off" });
+test.use({
+  video: process.env.INSPA_E2E_VIDEO ? { mode: "on", size: { width: 1440, height: 900 } } : "off",
+});
 
 test.beforeAll(async () => {
   test.setTimeout(120_000);
@@ -59,7 +72,19 @@ async function withRouter(page: Page) {
   expect(line).toBeGreaterThan(0);
   await page.route("**/api/routes", (r) =>
     r.fulfill({
-      json: { router: "react-router", routes: [{ path: "/invoices", label: "Invoices", dynamic: false, source: "router", file: "src/App.tsx", line }] },
+      json: {
+        router: "react-router",
+        routes: [
+          {
+            path: "/invoices",
+            label: "Invoices",
+            dynamic: false,
+            source: "router",
+            file: "src/App.tsx",
+            line,
+          },
+        ],
+      },
     }),
   );
 }
@@ -95,7 +120,9 @@ test("CM-2 Sketch: the button turns OV-12's Sketch on in ink, Select turns it of
     expect(ids[0]).toBe("composer-tool-select");
     expect(ids[1]).toBe("composer-tool-interact");
     expect(ids.at(-1)).toBe("composer-tool-sketch");
-    await page.screenshot({ path: info.outputPath(`composer-sketch-rest-${theme}.png`) });
+    await page.screenshot({
+      path: info.outputPath(`composer-sketch-rest-${theme}.png`),
+    });
 
     await sketch.click();
     await expect(page.getByTestId("editor-sketch")).toHaveAttribute("data-on", "");
@@ -111,7 +138,9 @@ test("CM-2 Sketch: the button turns OV-12's Sketch on in ink, Select turns it of
       return c;
     });
     expect(await sketch.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(ink);
-    await page.screenshot({ path: info.outputPath(`composer-sketch-on-${theme}.png`) });
+    await page.screenshot({
+      path: info.outputPath(`composer-sketch-on-${theme}.png`),
+    });
 
     await select.click();
     await expect(page.getByTestId("editor-sketch")).not.toHaveAttribute("data-on", "");
@@ -125,6 +154,146 @@ test("CM-2 Sketch: the button turns OV-12's Sketch on in ink, Select turns it of
   }
 });
 
+/** The tools island and the composer capsule, on screen. */
+async function islands(page: Page) {
+  const tools = await page.getByTestId("composer-tools-island").boundingBox();
+  const comp = await page.getByTestId("composer").boundingBox();
+  if (!tools || !comp) throw new Error("no islands");
+  return { tools, comp };
+}
+
+test("#883 two islands: full at rest and with a selection, 8 px apart, bottom-aligned, centred on the canvas", async ({ page }, info) => {
+  for (const theme of ["light", "dark"] as const) {
+    await open(page, theme);
+    const island = page.getByTestId("composer-tools-island");
+    await expect(island).not.toHaveAttribute("data-folded", "");
+    expect(await page.getByTestId("composer-tools").locator("button").count()).toBeGreaterThanOrEqual(3);
+    // The tools are their own island, not inside the composer capsule.
+    await expect(page.getByTestId("composer").getByTestId("composer-tools")).toHaveCount(0);
+    const { tools, comp } = await islands(page);
+    expect(tools.height).toBe(48);
+    expect(comp.height).toBe(48);
+    expect(Math.round(comp.x - (tools.x + tools.width))).toBe(8);
+    expect(Math.round(tools.y + tools.height)).toBe(Math.round(comp.y + comp.height));
+    const canvas = (await page.getByTestId("editor-canvas").boundingBox())!;
+    const wrap = (await page.getByTestId("composer-wrap").boundingBox())!;
+    const mid = (tools.x + comp.x + comp.width) / 2;
+    expect(Math.abs(mid - (wrap.x + wrap.width / 2))).toBeLessThanOrEqual(1);
+    expect(canvas.width).toBeGreaterThan(0);
+    await page.screenshot({
+      path: info.outputPath(`islands-idle-${theme}.png`),
+    });
+
+    // With a selection: a click on the frame selects; both islands stay full and 48 px.
+    const b = (await page.locator("iframe.ed-app").boundingBox())!;
+    await page.mouse.click(b.x + b.width / 2, b.y + 120);
+    await expect(page.getByTestId("composer-target")).toBeVisible();
+    await expect(island).not.toHaveAttribute("data-folded", "");
+    expect((await islands(page)).comp.height).toBe(48);
+    await page.screenshot({
+      path: info.outputPath(`islands-selected-${theme}.png`),
+    });
+  }
+});
+
+test("#883 focus folds the tools to the active one; hover opens them leftward, leaving folds them; the composer never moves", async ({ page }, info) => {
+  await open(page);
+  const island = page.getByTestId("composer-tools-island");
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(page.getByTestId("composer-input")).toBeFocused();
+  await expect(island).toHaveAttribute("data-folded", "");
+  await expect(page.getByTestId("composer-tools").locator("button")).toHaveCount(1);
+  await expect(page.getByTestId("composer-tool-select")).toHaveAttribute("aria-checked", "true");
+  const folded = await islands(page);
+  expect(Math.round(folded.tools.width)).toBe(46);
+  expect(Math.round(folded.tools.y + folded.tools.height)).toBe(Math.round(folded.comp.y + folded.comp.height));
+  await page.keyboard.type("Make the overdue rows louder");
+  await page.screenshot({ path: info.outputPath("islands-folded.png") });
+
+  // Hover: opens after 120 ms (not at once), all tools, leftward, right edge fixed; the composer stays put.
+  await page.mouse.move(folded.tools.x + 23, folded.tools.y + 24);
+  await expect(island).not.toHaveAttribute("data-open", "");
+  await expect(island).toHaveAttribute("data-open", "", { timeout: 1000 });
+  await expect(page.getByTestId("composer-tools").locator("button").first()).toBeVisible();
+  expect(await page.getByTestId("composer-tools").locator("button").count()).toBeGreaterThanOrEqual(3);
+  const bar = (await page.getByTestId("composer-tools").boundingBox())!;
+  expect(Math.round(bar.x + bar.width)).toBe(Math.round(folded.tools.x + folded.tools.width));
+  expect(bar.x).toBeLessThan(folded.tools.x);
+  const opened = await islands(page);
+  expect(opened.comp).toEqual(folded.comp);
+  await expect(page.getByTestId("composer-input")).toBeFocused();
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: info.outputPath("islands-open-on-hover.png") });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.screenshot({
+    path: info.outputPath("islands-open-on-hover-dark.png"),
+  });
+  await page.emulateMedia({ colorScheme: "light" });
+
+  // Leaving: folds again (300 ms later), the text kept.
+  await page.mouse.move(folded.comp.x + folded.comp.width / 2, folded.comp.y - 200);
+  await expect(island).toHaveAttribute("data-open", "");
+  await expect(island).not.toHaveAttribute("data-open", "", { timeout: 1000 });
+  await expect(page.getByTestId("composer-tools").locator("button")).toHaveCount(1);
+  await expect(page.getByTestId("composer-input")).toHaveValue("Make the overdue rows louder");
+});
+
+test("#883 picking a tool while expanded keeps the draft and gives the keys back to the canvas; tool keys work folded", async ({ page }) => {
+  await open(page);
+  const island = page.getByTestId("composer-tools-island");
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("Tighten the table");
+  await expect(island).toHaveAttribute("data-folded", "");
+  const { tools } = await islands(page);
+  await page.mouse.move(tools.x + 23, tools.y + 24);
+  await expect(island).toHaveAttribute("data-open", "");
+  await page.getByTestId("composer-tool-interact").click();
+  await expect(page.getByTestId("composer-tool-interact")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("composer-input")).not.toBeFocused();
+  await expect(page.getByTestId("composer")).not.toHaveAttribute("data-open", "");
+  await expect(island).not.toHaveAttribute("data-folded", "");
+  // The draft is kept: ⌘K brings it back.
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(page.getByTestId("composer-input")).toHaveValue("Tighten the table");
+  await expect(island).toHaveAttribute("data-folded", "");
+  await expect(page.getByTestId("composer-tool-interact")).toHaveAttribute("aria-checked", "true");
+
+  // Tool keys belong to the canvas: with the composer folded-but-left (text kept), V and P still switch tools.
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("composer-input")).not.toBeFocused();
+  await page.keyboard.press("v");
+  await expect(page.getByTestId("composer-tool-select")).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("p");
+  await expect(page.getByTestId("composer-tool-sketch")).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("Escape");
+
+  // Keyboard focus on the folded tools opens them too (Shift+Tab from the input), and the composer stays open.
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(island).toHaveAttribute("data-folded", "");
+  await page.getByTestId("composer-tool-select").focus();
+  await expect(island).toHaveAttribute("data-open", "");
+  await expect(page.getByTestId("composer")).toHaveAttribute("data-open", "");
+});
+
+test("#883 reduced motion: the tools open with no slide, an instant swap", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const island = page.getByTestId("composer-tools-island");
+  await page.keyboard.press("ControlOrMeta+k");
+  const { tools } = await islands(page);
+  await page.mouse.move(tools.x + 23, tools.y + 24);
+  await expect(island).toHaveAttribute("data-open", "");
+  const anim = await page.getByTestId("composer-tool-interact").evaluate((el) => getComputedStyle(el).animationName);
+  expect(anim).toBe("none");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.mouse.move(0, 0);
+  await expect(island).not.toHaveAttribute("data-open", "");
+  await page.mouse.move(tools.x + 23, tools.y + 24);
+  await expect(island).toHaveAttribute("data-open", "");
+  expect(await page.getByTestId("composer-tool-interact").evaluate((el) => getComputedStyle(el).animationName)).toBe("ed-tools-in");
+});
+
 test("CM-6: a sketch mark reads '1 mark', goes with the prompt as a context line and leaves the canvas", async ({ page }, info) => {
   test.setTimeout(120_000);
   await withRouter(page);
@@ -135,6 +304,8 @@ test("CM-6: a sketch mark reads '1 mark', goes with the prompt as a context line
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("composer-target")).toHaveText("Invoices");
 
+  // The composer is still expanded, so the tools are folded (#883): hover opens them, and the pick leaves the input.
+  await page.getByTestId("composer-tools-island").hover();
   await page.getByTestId("composer-tool-sketch").click();
   await drawRing(page);
   await expect(page.getByTestId("editor-sketch-mark")).toHaveCount(1);
@@ -149,7 +320,9 @@ test("CM-6: a sketch mark reads '1 mark', goes with the prompt as a context line
   await page.screenshot({ path: info.outputPath("composer-marks-chip.png") });
   await page.getByTestId("composer").screenshot({ path: info.outputPath("composer-marks-chip-close.png") });
   await page.emulateMedia({ colorScheme: "dark" });
-  await page.getByTestId("composer").screenshot({ path: info.outputPath("composer-marks-chip-close-dark.png") });
+  await page.getByTestId("composer").screenshot({
+    path: info.outputPath("composer-marks-chip-close-dark.png"),
+  });
   await page.emulateMedia({ colorScheme: "light" });
   const edit = page.waitForRequest((r) => r.url().endsWith("/api/edit") && r.method() === "POST");
   await page.keyboard.press("Enter");
@@ -158,5 +331,7 @@ test("CM-6: a sketch mark reads '1 mark', goes with the prompt as a context line
   // The run took the mark: the chip and the mark are gone.
   await expect(page.getByTestId("composer-marks")).toHaveCount(0);
   await expect(page.getByTestId("editor-sketch-mark")).toHaveCount(0);
-  await expect(page.getByTestId("runs-pill")).toHaveText(/1 landed/, { timeout: 60_000 });
+  await expect(page.getByTestId("runs-pill")).toHaveText(/1 landed/, {
+    timeout: 60_000,
+  });
 });

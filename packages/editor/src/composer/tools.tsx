@@ -8,15 +8,7 @@
  * and the Space hand are left out until a handler the composer can call lands (a tool whose handler hasn't landed is
  * never shown disabled). Without an overlay store above (no live frames), there are no tools at all.
  */
-import {
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type MouseEvent,
-  type ReactElement,
-} from "react";
+import { useContext, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactElement } from "react";
 import { toCanvas } from "../camera.js";
 import { useFrameCommands } from "../frames/facts.js";
 import { useFidelityKey } from "../drafts/FidelityDial.js";
@@ -46,11 +38,7 @@ export function activeTool(interact: boolean, sketching: boolean): ToolId {
 }
 
 /** CM-2: every tool at rest or open; folded (the composer expanded, not hovered), only the active one. */
-export function visibleTools(
-  tools: readonly ComposerTool[],
-  active: ToolId,
-  folded: boolean,
-): readonly ComposerTool[] {
+export function visibleTools(tools: readonly ComposerTool[], active: ToolId, folded: boolean): readonly ComposerTool[] {
   return folded ? tools.filter((t) => t.id === active) : tools;
 }
 
@@ -58,12 +46,7 @@ const noSubscribe = () => () => {};
 
 const GLYPH: Record<ToolId, ReactElement> = {
   // An arrow pointer.
-  select: (
-    <path
-      d="M4 2.5l8 5.2-3.6.8 2 3.9-1.6.8-2-3.9L4 11.6z"
-      fill="currentColor"
-    />
-  ),
+  select: <path d="M4 2.5l8 5.2-3.6.8 2 3.9-1.6.8-2-3.9L4 11.6z" fill="currentColor" />,
   // A pointing hand pressing: clicks go to the app.
   interact: (
     <path
@@ -97,31 +80,16 @@ function useDraftFrame(): (() => void) | null {
   const view = useViewApi();
   const make = create
     ? () => {
-        const el = document.querySelector<HTMLElement>(
-          '[data-testid="editor-canvas"]',
-        );
+        const el = document.querySelector<HTMLElement>('[data-testid="editor-canvas"]');
         const cam = view.getState().camera;
-        const at = toCanvas(
-          cam,
-          (el?.clientWidth ?? 0) / 2,
-          (el?.clientHeight ?? 0) / 2,
-        );
+        const at = toCanvas(cam, (el?.clientWidth ?? 0) / 2, (el?.clientHeight ?? 0) / 2);
         void create(at).then((id) => id && view.getState().select(id));
       }
     : null;
   useEffect(() => {
     if (!make) return;
     const onKey = (e: KeyboardEvent) => {
-      if (
-        e.code !== "KeyD" ||
-        e.metaKey ||
-        e.ctrlKey ||
-        e.altKey ||
-        e.shiftKey ||
-        e.repeat ||
-        isTextField(e.target)
-      )
-        return;
+      if (e.code !== "KeyD" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat || isTextField(e.target)) return;
       e.preventDefault();
       make();
     };
@@ -147,15 +115,9 @@ export function ComposerTools({ folded }: { folded: boolean }) {
   const overlay = useContext(OverlayContext);
   const draftFrame = useDraftFrame();
   useFidelityKey();
-  const interact = useSyncExternalStore(
-    overlay ? overlay.subscribe : noSubscribe,
-    () => overlay?.getState().interact ?? false,
-  );
+  const interact = useSyncExternalStore(overlay ? overlay.subscribe : noSubscribe, () => overlay?.getState().interact ?? false);
   const sketch = overlay ? sketchOf(overlay) : null;
-  const sketching = useSyncExternalStore(
-    sketch ? sketch.subscribe : noSubscribe,
-    () => sketch?.getState().on ?? false,
-  );
+  const sketching = useSyncExternalStore(sketch ? sketch.subscribe : noSubscribe, () => sketch?.getState().on ?? false);
   const [opened, setOpened] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clear = () => {
@@ -235,16 +197,10 @@ export function ComposerTools({ folded }: { folded: boolean }) {
         setOpened(true);
       }}
       onBlur={(e) => {
-        if (folded && !e.currentTarget.contains(e.relatedTarget as Node | null))
-          later(0, false);
+        if (folded && !e.currentTarget.contains(e.relatedTarget as Node | null)) later(0, false);
       }}
     >
-      <div
-        className="ed-tbar"
-        role="radiogroup"
-        aria-label="Tools"
-        data-testid="composer-tools"
-      >
+      <div className="ed-tbar" role="radiogroup" aria-label="Tools" data-testid="composer-tools">
         {tools.filter((t) => t.id !== "sketch").map(toolButton)}
         {showDraft && (
           <button
@@ -261,17 +217,7 @@ export function ComposerTools({ folded }: { folded: boolean }) {
             }}
           >
             <svg viewBox="0 0 16 16" aria-hidden="true">
-              <rect
-                x="2.5"
-                y="3.5"
-                width="11"
-                height="9"
-                rx="1"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.3"
-                strokeDasharray="2 1.6"
-              />
+              <rect x="2.5" y="3.5" width="11" height="9" rx="1" fill="none" stroke="currentColor" strokeWidth="1.3" strokeDasharray="2 1.6" />
             </svg>
           </button>
         )}
