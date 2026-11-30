@@ -15,7 +15,20 @@ import {
   groupByDay,
   hereIndex,
   historySummary,
+  withoutFiles,
 } from "./turns.js";
+
+describe("History and changes: drafts read in plain words (Decisions › Files, not modes)", () => {
+  it("takes file paths, with their line and the word leading in, out of a reply or a label", () => {
+    expect(withoutFiles("FakeAgent set style fontWeight 700 on <p> at src/components/StateMessage.tsx:16 (with 1 earlier step)")).toBe(
+      "FakeAgent set style fontWeight 700 on <p> (with 1 earlier step)",
+    );
+    expect(withoutFiles("Tinted overdue rows in InvoiceTable.tsx:42:7.")).toBe("Tinted overdue rows.");
+    expect(withoutFiles("Bolder title (src/App.tsx:3)")).toBe("Bolder title");
+    expect(withoutFiles("Letter spacing on the empty state's title")).toBe("Letter spacing on the empty state's title");
+    expect(withoutFiles("Padding 1.5 → 2, v0.2 kept")).toBe("Padding 1.5 → 2, v0.2 kept");
+  });
+});
 
 const result = { attempt: 1, passed: true, findings: [], rendered: true, score: { tokens: 3, components: 0, raw: 0, share: 1 }, durationMs: 400 };
 const passedCheck: NonNullable<Step["check"]> = { result, retried: false, marked: false };

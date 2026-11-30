@@ -38,7 +38,11 @@ import {
   type ChangeView,
   type HistoryEntry,
   type HistoryFilter,
+  withoutFiles,
 } from "./turns.js";
+
+/** A line as the sheet shows it: repo files keep their file names; a draft reads in plain words. */
+const said = (line: string, repo: boolean) => (repo ? line : withoutFiles(line));
 import "./history.css";
 
 export function HistorySheet({ onClose, closing }: { onClose: () => void; closing?: boolean }) {
@@ -183,7 +187,7 @@ export function HistorySheet({ onClose, closing }: { onClose: () => void; closin
               ))
             )}
           </div>
-          {sel && <FollowUp entry={sel} onSent={() => setFollowing(all[0]?.id ?? 0)} />}
+          {sel && <FollowUp entry={sel} repo={repo} onSent={() => setFollowing(all[0]?.id ?? 0)} />}
         </div>
         <div className="ed-hist-det" key={`${sel?.id ?? "none"}-${opened ?? "list"}`}>
           {sel && openStep ? (
@@ -267,13 +271,13 @@ function Entry({
               ) : null}
               {cost ? ` · ${cost}` : ""}
             </span>
-            {e.line !== e.prompt && <span>{e.line}</span>}
+            {e.line !== e.prompt && <span>{said(e.line, !simple)}</span>}
           </span>
         </>
       ) : (
         <span className="ed-hist-direct">
           {e.target && <span className="i-chip">◇ {e.target}</span>}
-          {e.line}
+          {said(e.line, !simple)}
         </span>
       )}
       <span className="ed-hist-meta">
@@ -292,14 +296,14 @@ function Entry({
  * The follow-up box under the conversation (C11): it continues the selected turn with the same target and the composer's
  * defaults, and the run lands as the next entry. ↵ sends, ⇧↵ is a new line, Esc clears what is typed first.
  */
-function FollowUp({ entry: e, onSent }: { entry: HistoryEntry; onSent: () => void }) {
+function FollowUp({ entry: e, repo, onSent }: { entry: HistoryEntry; repo: boolean; onSent: () => void }) {
   const { prompt } = useCommands() as ReturnType<typeof useCommands> & ComposerCommands;
   const frames = useDoc((d) => d.frames);
   const selected = useView((s) => s.selected);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const target = followUpTarget(e, frames, selected);
-  const title = shortTitle(e.prompt ?? e.line);
+  const title = shortTitle(e.prompt ?? said(e.line, repo));
   const send = () => {
     const typed = text.trim();
     if (!typed || !prompt || sending) return;
@@ -389,7 +393,7 @@ function Changes({ entry: e, repo, onOpen, onClose }: { entry: HistoryEntry; rep
       <div className="ed-hist-dh">
         <div>
           <div className="t" data-testid="history-turn-title">
-            {e.prompt ?? e.line}
+            {e.prompt ?? said(e.line, repo)}
           </div>
           <div className="s">
             {[timeOf(e.at), e.agent ?? e.who, e.steps.length === 1 ? "1 change" : `${e.steps.length} changes`].filter(Boolean).join(" · ")}
@@ -421,7 +425,7 @@ function Changes({ entry: e, repo, onOpen, onClose }: { entry: HistoryEntry; rep
           <div key={s.n} className="ed-hist-ch" role="listitem" data-testid="history-change">
             <Shots n={s.n} small />
             <span className="ed-hist-tx">
-              <span className="n">{s.label}</span>
+              <span className="n">{said(s.label, repo)}</span>
               {s.component && (
                 <span className="d">
                   <span className="i-chip">◇ {s.component}</span>
@@ -511,9 +515,9 @@ function ChangeOpened({
       <div className="ed-hist-dh">
         <div>
           <button type="button" className="ed-hist-back" onClick={onBack} data-testid="history-back">
-            ‹ All {e.steps.length === 1 ? "changes" : `${e.steps.length} changes`} in {e.prompt ?? e.line}
+            ‹ All {e.steps.length === 1 ? "changes" : `${e.steps.length} changes`} in {e.prompt ?? said(e.line, repo)}
           </button>
-          <div className="t">{s.label}</div>
+          <div className="t">{said(s.label, repo)}</div>
           <div className="s">
             Step {i + 1} of {e.steps.length}
             {e.agent ? ` · ${e.agent}` : ""}
