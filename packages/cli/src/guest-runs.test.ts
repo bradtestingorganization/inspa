@@ -10,12 +10,15 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeAgent, writeAgentControls, type AgentAdapter, type EditTask } from "@inspa/core";
 import { createEditApi, type EditApiOptions } from "./edit-api.js";
 import { createEditRoutes, EDIT_ROUTES } from "./edit-routes.js";
+import { editState } from "./edit-routes/shared.js";
 import { guestRunRef } from "./guest-runs.js";
 import { createSessionState, type SessionState } from "./session-state.js";
+import { startInspaServer } from "./server.js";
 
 const CARD = `export function Card() {
   return (
@@ -38,17 +41,26 @@ let server: Server;
 let base: string;
 let state: SessionState;
 let api: ReturnType<typeof createEditApi>;
+let editOpts: EditApiOptions;
 /** Every task the agent was given. */
 let tasks: EditTask[];
 /** Set: the agent waits on it before it edits (to stop a run mid-flight). */
 let gate: Promise<void> | undefined;
 let started: (() => void) | undefined;
+/** Set: the agent edits first, then waits on `gate` (a run stopped with partial work). */
+let writeFirst = false;
 
 const fake = new FakeAgent();
 const agent: AgentAdapter = {
   name: "fake",
   run: async (task, o) => {
     tasks.push(task);
+    if (gate && writeFirst) {
+      const done = await fake.run(task, o);
+      started?.();
+      await Promise.race([gate, new Promise((r) => o.signal?.addEventListener("abort", r))]);
+      return done;
+    }
     if (gate) {
       started?.();
       await Promise.race([gate, new Promise((r) => o.signal?.addEventListener("abort", r))]);
@@ -76,6 +88,7 @@ const steps = () => {
 beforeEach(async () => {
   tasks = [];
   gate = undefined;
+  writeFirst = false;
   dir = await mkdtemp(path.join(tmpdir(), "inspa-guest-runs-"));
   repo = path.join(dir, "repo");
   await mkdir(path.join(repo, "src"), { recursive: true });
@@ -87,11 +100,11 @@ beforeEach(async () => {
   git(repo, "add", "-A");
   git(repo, "commit", "-q", "-m", "init");
   state = createSessionState(repo, { resume: false });
-  const opts: EditApiOptions = { root: repo, agent: () => agent, session: state };
-  api = createEditApi(opts);
+  editOpts = { root: repo, agent: () => agent, session: state };
+  api = createEditApi(editOpts);
   // The daemon's composed edit routes (as server.ts builds them), with this `api` as their `/api/edit`: a guest's
   // direct edit goes to them.
-  const routes = createEditRoutes(opts, [() => api, ...EDIT_ROUTES.filter((f) => f !== createEditApi)]);
+  const routes = createEditRoutes(editOpts, [() => api, ...EDIT_ROUTES.filter((f) => f !== createEditApi)]);
   server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://x");
     if (!routes(req, res, url.pathname) && !state.handle(req, res)) res.writeHead(404).end();
@@ -216,6 +229,48 @@ describe("guest runs on host files (#198) through POST /api/guest/command", () =
     expect(((await (await fetch(`${base}/api/guest/runs`)).json()) as { runs: unknown[] }).runs).toEqual([]);
   });
 
+  /** Start a guest run whose agent has written its change and then waits: returns its id and the pending answer. */
+  const runWithPartialWork = async () => {
+    writeAgentControls(repo, { guests: { approveEachRun: false } });
+    writeFirst = true;
+    gate = new Promise(() => undefined); // never opens: only the stop ends it
+    const running = new Promise<void>((r) => (started = r));
+    const pending = guest();
+    await running;
+    const runs = ((await (await fetch(`${base}/api/guest/runs`)).json()) as { runs: Array<{ id: string }> }).runs;
+    expect(await readFile(path.join(repo, REL), "utf8")).not.toBe(CARD);
+    return { id: runs[0]!.id, pending };
+  };
+  /** The run's ref holds the guest's change on top of the step it started from, as Inspa, never as the host. */
+  const expectWorkOnRef = (id: string) => {
+    const ref = guestRunRef(id);
+    expect(git(repo, "show", `${ref}:${REL}`)).toContain("data-inspa-edit");
+    expect(git(repo, "rev-parse", `${ref}^`)).toBe(state.current()!.checkpoints[0]!.sha);
+    expect(git(repo, "log", "-1", "--format=%an <%ae>|%cn", ref)).toBe("Inspa <inspa@localhost>|Inspa");
+    expect(git(repo, "log", "-1", "--format=%B", ref)).toContain(`Guest: ${GUEST}`);
+  };
+
+  it("the host leaving keeps a stopped run's partial work on its ref and puts the host's files back", async () => {
+    const { id, pending } = await runWithPartialWork();
+    const left = await post("/api/guest/host-left", {});
+    expect(left).toMatchObject({ status: 200, body: { ok: true, stopped: [id] } });
+    expect((await pending).body).toMatchObject({ ok: false, reason: "cancelled" });
+    expectWorkOnRef(id);
+    // Nothing of the guest's half-done change stays in the host's tree or lands as a step.
+    expect(await readFile(path.join(repo, REL), "utf8")).toBe(CARD);
+    expect(git(repo, "status", "--short")).toBe("");
+    expect(steps()).toHaveLength(0);
+    expect(git(repo, "log", "-1", "--format=%an", "HEAD")).toBe("Host Person");
+  });
+
+  it("the daemon closing (the host quits) stops a running guest run, which keeps its work on its ref", async () => {
+    const { id, pending } = await runWithPartialWork();
+    expect(await editState(editOpts).guestsLeave!()).toEqual([id]);
+    expect((await pending).body).toMatchObject({ ok: false, reason: "cancelled" });
+    expectWorkOnRef(id);
+    expect(await readFile(path.join(repo, REL), "utf8")).toBe(CARD);
+  });
+
   it("an editor's direct edit goes to its own route, lands one step credited to the guest, and is never held", async () => {
     // approveEachRun is on (the default): it is about agent runs, not direct edits.
     const res = await guest("editor", "edit.structure", { op: "delete", srcs: [LEDE.src] });
@@ -334,5 +389,44 @@ describe("guest runs on host files (#198) through POST /api/guest/command", () =
     const res = await guest();
     expect(api.hostLeftGuests()).toEqual([res.body["id"]]);
     expect(await post("/api/runs/approve", { id: res.body["id"] })).toMatchObject({ status: 404 });
+  });
+});
+
+describe("host leaves (#198): the daemon closing", () => {
+  it("stops a running guest run before the server goes, and the run keeps its work on its ref", async () => {
+    writeAgentControls(repo, { guests: { approveEachRun: false } });
+    writeFirst = true;
+    gate = new Promise(() => undefined);
+    const running = new Promise<void>((r) => (started = r));
+    const daemon = await startInspaServer({
+      uiDir: fileURLToPath(new URL("../test/fixtures/fake-ui/", import.meta.url)),
+      appUrl: "http://127.0.0.1:9/",
+      port: 0,
+      edit: { root: repo, agent: () => agent, session: state },
+    });
+    let closed = false;
+    try {
+      const pending = fetch(new URL("/api/guest/command", daemon.url), {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: new URL(daemon.url).origin },
+        body: JSON.stringify(envelope("editor")),
+      }).catch(() => undefined);
+      await running;
+      const ref = (id: string) => guestRunRef(id);
+      const before = git(repo, "for-each-ref", "--format=%(refname)", "refs/inspa/runs/");
+      expect(before).toMatch(/guest-/);
+      await daemon.close();
+      closed = true;
+      await pending;
+      const name = git(repo, "for-each-ref", "--format=%(refname)", "refs/inspa/runs/")
+        .split("\n")
+        .find((r) => r.includes("guest-"))!;
+      const id = name.slice(ref("").length);
+      expect(git(repo, "show", `${ref(id)}:${REL}`)).toContain("data-inspa-edit");
+      expect(git(repo, "log", "-1", "--format=%an", ref(id))).toBe("Inspa");
+      expect(await readFile(path.join(repo, REL), "utf8")).toBe(CARD);
+    } finally {
+      if (!closed) await daemon.close();
+    }
   });
 });

@@ -18,7 +18,8 @@
  *        starts it (approve; admission runs again, so a lock set meanwhile still wins) or drops it (reject). A guest
  *        can't reach them: through `/api/guest/command` they are refused as `host-only`.
  *   POST /api/guest/host-left: the host left the shared session. Every guest run stops (a waiting one is dropped) and
- *        keeps its ref `refs/inspa/runs/guest-<id>` (see below).
+ *        keeps its ref `refs/inspa/runs/guest-<id>` (see below). It answers once the stopped runs' work is on their
+ *        refs. The daemon closing (the host quits inspa) does the same (`EditState.guestsLeave`, server.ts).
  *
  * A guest's direct edit (`edit.insert`, `edit.move`, `edit.structure`, `edit.textEdit`, `edit.wrap`, `edit.unwrap`,
  * `edit.link`) goes to its own route, the one protocol names for it (`POST /api/structure`, ...), exactly as the host's
@@ -32,8 +33,10 @@
  * `createEditApi`) direct edits are refused (`unknown-command`), failing closed.
  *
  * Refs: every guest run that starts gets `refs/inspa/runs/guest-<id>` at the commit it started from (the session's
- * current step, else HEAD), so a stopped run's ref still exists. A stopped edit puts its files back (core `runEdit`),
- * so the ref holds no partial work yet; a run's own commits on its ref come with the run scheduler.
+ * current step, else HEAD), so a stopped run's ref still exists. A run the host's leaving stopped keeps the work it
+ * had done: the files it changed are committed on its ref on top of that commit (guest-run-ref.ts, Inspa's identity,
+ * never the host's), and put back in the host's tree, so half a guest's change never lands unasked. Without a session
+ * the files stay as they are (putting them back to HEAD could take the host's own unsaved work with them).
  */
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -54,6 +57,7 @@ import {
   type GuestCommandEnvelope,
 } from "@inspa/core";
 import { BadRequest, MAX_EDIT_BODY, readBody, sendJson } from "./edit-routes/shared.js";
+import { keepStoppedWork } from "./guest-run-ref.js";
 import type { SessionState } from "./session-state.js";
 
 const run = promisify(execFile);
@@ -82,6 +86,12 @@ interface GuestRun {
   at: string;
   job?: EditJob;
   stopped?: boolean;
+  /** The session step the run started from (set once its job exists), when there is a session. */
+  base?: string;
+  /** Resolves once the job ended and, when the host's leaving stopped it, its work is on its ref. */
+  settled?: Promise<void>;
+  /** Resolves once the run is over: answered, and its work on its ref (set when it starts). */
+  over?: Promise<void>;
 }
 
 export interface GuestRunsOptions {
@@ -221,22 +231,45 @@ export function createGuestRuns(opts: GuestRunsOptions) {
     }
   };
 
+  /** A run the host's leaving stopped: its files go on its ref, and back in the tree when there is a session. */
+  const keepWork = async (g: GuestRun, files: string[]) => {
+    const base = g.base ?? (await run("git", ["rev-parse", "HEAD"], { cwd: opts.root })).stdout.trim();
+    await keepStoppedWork(opts.root, {
+      ref: guestRunRef(g.id),
+      base,
+      files,
+      person: g.author.person,
+      ...(g.author.agent ? { agent: g.author.agent } : {}),
+      restore: !!g.base,
+    });
+  };
+
   const startRun = async (req: IncomingMessage, res: ServerResponse, g: GuestRun, admitted: Extract<GuestAdmission, { ok: true }>) => {
     g.state = "running";
     runs.set(g.id, g);
-    await keepRef(g.id);
+    let over = () => {};
+    g.over = new Promise<void>((r) => (over = r));
     try {
+      await keepRef(g.id);
       await opts.start(req, res, {
         body: JSON.stringify(g.envelope.command.input ?? {}),
         author: admitted.author,
         sandbox: admitted.sandbox ?? "guest",
         onJob: (job) => {
           g.job = job;
+          // The edit has checkpointed the host's own edits by now: this step is the tree the run starts on.
+          const s = opts.session?.current();
+          const base = s?.checkpoints[s.cur]?.sha;
+          if (base) g.base = base;
+          g.settled = job.result.then((last) => (g.stopped && last.type === "error" ? keepWork(g, last.files) : undefined)).catch(() => undefined);
           if (g.stopped) job.cancel("The host left the shared session");
         },
       });
     } finally {
+      // A run stopped before its job existed is cancelled by `onJob`; either way its work is kept before it is over.
+      await g.settled;
       runs.delete(g.id);
+      over();
     }
   };
 
@@ -311,6 +344,9 @@ export function createGuestRuns(opts: GuestRunsOptions) {
     return true;
   }
 
+  /** Guest runs the host's leaving stopped, until their work is on their refs. */
+  const stopping = new Set<GuestRun>();
+
   /** The host left: stop every guest run; a waiting one is dropped. Their refs stay. Returns the ids. */
   function hostLeft(): string[] {
     const ids: string[] = [];
@@ -318,8 +354,20 @@ export function createGuestRuns(opts: GuestRunsOptions) {
       ids.push(g.id);
       g.stopped = true;
       if (g.state === "waiting") runs.delete(g.id);
-      else g.job?.cancel("The host left the shared session");
+      else {
+        stopping.add(g);
+        g.job?.cancel("The host left the shared session");
+      }
     }
+    return ids;
+  }
+
+  /** {@link hostLeft}, resolving once every stopped run's work is on its ref. */
+  async function hostLeaves(): Promise<string[]> {
+    const ids = hostLeft();
+    const going = [...stopping];
+    await Promise.all(going.map((g) => g.over));
+    for (const g of going) stopping.delete(g);
     return ids;
   }
 
@@ -348,11 +396,16 @@ export function createGuestRuns(opts: GuestRunsOptions) {
       return true;
     }
     if (path === "/api/guest/host-left") {
-      if (only("POST")) sendJson(res, 200, { ok: true, stopped: hostLeft() });
+      if (only("POST")) {
+        hostLeaves().then(
+          (stopped) => sendJson(res, 200, { ok: true, stopped }),
+          (e: unknown) => sendJson(res, 500, { ok: false, error: (e as Error).message }),
+        );
+      }
       return true;
     }
     return false;
   }
 
-  return { handle, hostDecides, hostLeft, list };
+  return { handle, hostDecides, hostLeft, hostLeaves, list };
 }
