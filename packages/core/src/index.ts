@@ -128,6 +128,7 @@ export * from "./session/handoff.js";
 export * from "./session/notes.js";
 export * from "./session/revert-element.js";
 export * from "./session/session.js";
+export * from "./session/turns.js";
 export * from "./session/shots.js";
 export * from "./session/status.js";
 export * from "./session/step-shooter.js";
