@@ -114,4 +114,23 @@ describe("Home folder writes are checked by the router, in the route's words (#1
   it("still answers a rename of a folder that isn't there with the route's 404", async () => {
     expect(await send("PATCH", JSON.stringify({ id: "gone", name: "x" }))).toMatchObject({ status: 404, json: { ok: false, error: "not-found" } });
   });
+
+  it("refuses before any handler runs: with no Home route mounted, the router itself gives the route's 400", async () => {
+    const bare = await startInspaServer({ uiDir: fakeUi, appUrl: "http://127.0.0.1:9/", port: 0, projectRoot: join(dir, "project") });
+    try {
+      const call = (method: string, body: string) =>
+        fetch(`http://127.0.0.1:${bare.port}${HOME_FOLDERS_PATH}`, { method, body, headers: { "content-type": "application/json", "x-inspa-token": bare.token } });
+      const refused = await call("POST", JSON.stringify({ name: "" }));
+      expect(refused.status).toBe(400);
+      expect(await refused.json()).toEqual(refusedAs(FOLDER_NAME_REFUSAL).json);
+      const patched = await call("PATCH", "{}");
+      expect(patched.status).toBe(400);
+      expect(await patched.json()).toEqual(refusedAs(FOLDER_UPDATE_REFUSAL).json);
+      // A valid body, and one with context, go on to the (missing) route.
+      expect((await call("POST", JSON.stringify({ name: "Launch" }))).status).toBe(404);
+      expect((await call("POST", JSON.stringify({ name: "", context: [] }))).status).toBe(404);
+    } finally {
+      await bare.close();
+    }
+  });
 });
