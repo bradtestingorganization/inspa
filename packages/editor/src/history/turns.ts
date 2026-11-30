@@ -180,3 +180,37 @@ export function hereIndex(entries: readonly HistoryEntry[]): number {
   const i = entries.findIndex((e) => !e.undone);
   return i < 0 ? entries.length : i;
 }
+
+/** The frame fields a follow-up's target needs. */
+export interface TargetFrame {
+  id: string;
+  name: string;
+  route?: string | null;
+  draft?: boolean;
+}
+
+/** Where a follow-up from History goes: the composer's target shape (CM-4), without importing the composer. */
+export interface FollowUpTarget {
+  frameId: string | null;
+  name: string;
+  element?: { src: string; name: string; isComponent: boolean; box: { x: number; y: number; width: number; height: number } };
+}
+
+/**
+ * A follow-up continues a turn (C11): the same screen and the same element. The screen is the one the turn was made on
+ * (its route), else the selected frame, else the first frame in the app. The element is where the turn's change is
+ * written, when it was made on one; without one the follow-up is about the whole screen.
+ */
+export function followUpTarget(e: HistoryEntry, frames: readonly TargetFrame[], selected: string | null = null): FollowUpTarget {
+  const step = e.steps.find((s) => s.src) ?? e.steps[0];
+  const inApp = (f: TargetFrame) => !f.draft && !!f.route;
+  const frame =
+    (step?.route ? frames.find((f) => f.route === step.route && inApp(f)) : undefined) ?? frames.find((f) => f.id === selected) ?? frames.find(inApp) ?? null;
+  const name = step?.component ?? e.target ?? frame?.name ?? "";
+  const src = step?.src;
+  return {
+    frameId: frame?.id ?? null,
+    name,
+    ...(src ? { element: { src, name, isComponent: !!step?.component, box: { x: 0, y: 0, width: 0, height: 0 } } } : {}),
+  };
+}

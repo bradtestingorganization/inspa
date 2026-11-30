@@ -20,6 +20,8 @@ export function LandedToast({ store }: { store: RunsStore }) {
     () =>
       store.subscribe((s, prev) => {
         if (s.runs === prev.runs) return;
+        // With History open the landing is already there, the next entry (a follow-up from the sheet, C11): no toast.
+        if (view.getState().sheet === "history") return;
         for (const r of newlyLanded(s.runs, prev.runs)) {
           toast(landedText(r.prompt), {
             action: {
