@@ -9,15 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listHeldRuns } from "../edit/held-runs.js";
 import { checkpoint, createSession, type Session } from "../session/session.js";
 import { FakeAgent } from "./fake.js";
-import {
-  heldStepRef,
-  RunScheduler,
-  runRef,
-  type RunFixAttempt,
-  type RunRecord,
-  type RunSchedulerOptions,
-  type RunWork,
-} from "./scheduler.js";
+import { heldStepRef, RunScheduler, runRef, type RunFixAttempt, type RunRecord, type RunSchedulerOptions, type RunWork } from "./scheduler.js";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const NAMES = ["A", "B", "C", "D"] as const;
