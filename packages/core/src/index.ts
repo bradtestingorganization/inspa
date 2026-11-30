@@ -30,6 +30,7 @@ export * from "./compare-base.js";
 export * from "./component-preview.js";
 export * from "./components.js";
 export * from "./context.js";
+export * from "./connectors.js";
 export * from "./controls.js";
 export * from "./critics/index.js";
 export * from "./design-workspace.js";
