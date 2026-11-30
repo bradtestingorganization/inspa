@@ -71,6 +71,8 @@ export interface FrameSnapshotsApi {
   handle(req: IncomingMessage, res: ServerResponse, path: string): boolean;
   /** A hot reload happened: re-shoot the stale frames (debounced). The bus's reload events call it too. */
   reloaded(): void;
+  /** What the canvas's frames show now (each known frame's last snapshot query), the most recently asked first. */
+  frames(): FrameShotSpec[];
   /** Resolves once no shot is waiting or running (tests). */
   idle(): Promise<void>;
   close(): Promise<void>;
@@ -293,6 +295,7 @@ export function createFrameSnapshots(opts: FrameSnapshotsOptions): FrameSnapshot
   };
 
   return {
+    frames: () => [...frames.values()].reverse().map((f) => f.spec),
     handle(req, res, path) {
       if (!path.startsWith(FRAMES_PREFIX)) return false;
       if (path === ACQUIRE_PATH || path === RENEW_PATH || path === RELEASE_PATH) {
