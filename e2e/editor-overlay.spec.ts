@@ -491,6 +491,13 @@ test("OV-9: double-click the page title and type: the source string changes, ⌘
   await expect(app2.locator("h1[contenteditable]")).toHaveCount(1, { timeout: 10_000 });
   // No handles while typing, and the chip says so (E06 OV-9).
   await expect(page.getByTestId("editor-selchip")).toHaveText("Editing text · ↵ keeps");
+  // The chip sits on the title's box (its left edge, just above it), not at the window's corner.
+  await expect
+    .poll(async () => {
+      const [c, s] = [await rectOf(page, "editor-selchip"), await rectOf(page, "editor-sel")];
+      return Math.abs(c.x - s.x) <= 2 && Math.abs(c.y + c.height - s.y) <= 8;
+    })
+    .toBe(true);
   await expect(page.getByTestId("editor-resize-handle")).toHaveCount(0);
   await expect(page.getByTestId("editor-spacing-handle")).toHaveCount(0);
   await expect(page.locator("[data-testid=editor-sel] > i")).toHaveCount(0);
