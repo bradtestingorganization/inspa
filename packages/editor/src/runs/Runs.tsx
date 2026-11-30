@@ -30,7 +30,7 @@ import {
   type RunsCommands,
   type RunsStore,
 } from "./store.js";
-import { checkRows, checkWord, scoreMiss, scoreText } from "./check.js";
+import { checkRows, checkWord, scoreMiss, scoreText, type CheckRow } from "./check.js";
 import { allowLabel, approvalRule, approvalSummary, approvalTitle } from "./approval.js";
 import { closeCompare, openCompare } from "../surfaces/compare.js";
 import { errorLine, failureTitle, failureWhere, triedFixLine } from "./failure.js";
@@ -246,7 +246,7 @@ function Group({ id, title, runs, host, you }: { id: string; title: string; runs
 }
 
 /** The mark at the head of a card: the spark ring while it works, else a state disc whose glyph carries the state. */
-function Mark({ run }: { run: Run }) {
+export function Mark({ run }: { run: Run }) {
   if (run.needs)
     return (
       <span className="v-ic v-ic--need" aria-hidden="true">
@@ -288,6 +288,12 @@ function Mark({ run }: { run: Run }) {
 }
 
 const DRAG_TYPE = "application/x-inspa-run";
+
+/** Open run `id`: in the host's own place when it has one, else in the editor's run inspector (RN-3, C05). */
+export function openRun(host: RunsHost, id: string): void {
+  if (host.commands.open) host.commands.open(id);
+  else host.store.getState().inspect(id);
+}
 
 /**
  * RN-5 the approval card: "Step 3 changes behaviour", the held change in a sentence, the rule that held it, and Allow
@@ -732,7 +738,12 @@ function PlainRunCard({ run, host, you }: { run: Run; host: RunsHost; you: strin
     >
       <div className="h">
         <Mark run={run} />
-        <b title={run.prompt}>{run.prompt}</b>
+        {/* RN-3: click opens the run inspector on the run (C05). */}
+        <b title={run.prompt}>
+          <button type="button" className="ed-run-open" data-testid="run-open" aria-label={`Open the run: ${run.prompt}`} onClick={() => openRun(host, run.id)}>
+            {run.prompt}
+          </button>
+        </b>
         {queued && !simple && <span className="tag">#{position}</span>}
         {run.state === "waiting" && <span className="tag">Waiting</span>}
         {!queued && run.state !== "waiting" && cost && <span className="v-cost">{cost}</span>}
@@ -825,20 +836,25 @@ function CheckPass({ run }: { run: Run }) {
       <button type="button" className="v-act v-act--ghost ed-run-checks" aria-expanded={open} data-testid="run-checks-toggle" onClick={() => setOpen(!open)}>
         Check pass{check.retried ? " · 1 retry" : ""} {open ? "▾" : "▸"}
       </button>
-      {open && (
-        <ol className="v-steps ed-run-steps" data-testid="run-checks" aria-label="Check pass">
-          {rows.map((r) => (
-            <li key={r.n} className={r.retry ? "retry" : undefined}>
-              <span className="r">{r.n}</span>
-              <span>
-                <b>{r.verb}</b> {r.text}
-              </span>
-              {r.result ? <span className={r.result.ok ? "ok" : "no"}>{r.result.text}</span> : <span />}
-            </li>
-          ))}
-        </ol>
-      )}
+      {open && <CheckRows rows={rows} />}
     </>
+  );
+}
+
+/** RN-11's rows (Edited → Check → Retry 1 → Check), on the card and in the run inspector. */
+export function CheckRows({ rows }: { rows: CheckRow[] }) {
+  return (
+    <ol className="v-steps ed-run-steps" data-testid="run-checks" aria-label="Check pass">
+      {rows.map((r) => (
+        <li key={r.n} className={r.retry ? "retry" : undefined}>
+          <span className="r">{r.n}</span>
+          <span>
+            <b>{r.verb}</b> {r.text}
+          </span>
+          {r.result ? <span className={r.result.ok ? "ok" : "no"}>{r.result.text}</span> : <span />}
+        </li>
+      ))}
+    </ol>
   );
 }
 

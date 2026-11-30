@@ -153,7 +153,7 @@ export interface RunsCommands {
   /** RN-5: land the held step (`/api/runs/approve`) or drop it (`/api/runs/reject`). */
   approve?: (id: string) => void;
   skip?: (id: string) => void;
-  /** Open the run in the inspector (RN-3 click); the run inspector is a later part of #610. */
+  /** Open run `id` somewhere of the host's own; left out, the editor's run inspector opens on it (RN-3, C05). */
   open?: (id: string) => void;
   /**
    * Whether the host can send run `id` again (Fix it, Retry, Resume). False for runs it never sent, such as the
@@ -174,6 +174,8 @@ export interface RunsData {
   paused: boolean;
   filter: RunsFilter;
   trayOpen: boolean;
+  /** The run the run inspector is open on (RN-3 click, C05), or null when it is closed. */
+  inspecting: string | null;
   /** The last thing said to screen readers (SY-2), with a counter so the same words are said again. */
   said: { text: string; n: number };
 }
@@ -187,6 +189,8 @@ export interface RunsState extends RunsData {
   setPaused(paused: boolean): void;
   setFilter(filter: RunsFilter): void;
   setTray(open: boolean): void;
+  /** Open the run inspector on run `id`, or close it (null). */
+  inspect(id: string | null): void;
   say(text: string): void;
 }
 
@@ -197,6 +201,7 @@ export const RUNS_EMPTY: RunsData = {
   paused: false,
   filter: "everyone",
   trayOpen: false,
+  inspecting: null,
   said: { text: "", n: 0 },
 };
 
@@ -209,7 +214,12 @@ export function createRunsStore(init: Partial<RunsData> = {}): RunsStore {
       set((s) => ({
         runs: s.runs.map((r) => (r.id === id ? { ...r, ...patch } : r)),
       })),
-    remove: (id) => set((s) => ({ runs: s.runs.filter((r) => r.id !== id) })),
+    // A run that goes takes the run inspector open on it with it.
+    remove: (id) =>
+      set((s) => ({
+        runs: s.runs.filter((r) => r.id !== id),
+        inspecting: s.inspecting === id ? null : s.inspecting,
+      })),
     reorder: (id, before) =>
       set((s) => {
         if (id === before) return s;
@@ -227,6 +237,7 @@ export function createRunsStore(init: Partial<RunsData> = {}): RunsStore {
     setPaused: (paused) => set({ paused }),
     setFilter: (filter) => set({ filter }),
     setTray: (trayOpen) => set({ trayOpen }),
+    inspect: (inspecting) => set({ inspecting }),
     say: (text) => set((s) => ({ said: { text, n: s.said.n + 1 } })),
   }));
 }
