@@ -15,9 +15,9 @@
 .ed-bd-x { right: 0; top: 0; width: calc(18 * var(--ed-px, 1px)); height: calc(18 * var(--ed-px, 1px)); transform: translateY(-100%); font-size: calc(14 * var(--ed-px, 1px)); line-height: 1; border-radius: 4px; cursor: pointer; }
 .ed-bd-grip { right: calc(-5 * var(--ed-px, 1px)); bottom: calc(-5 * var(--ed-px, 1px)); width: calc(10 * var(--ed-px, 1px)); height: calc(10 * var(--ed-px, 1px)); cursor: nwse-resize; touch-action: none; }
 .ed-empty-explore { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
-/* Make it real on a blank draft's header (drafts/MakeRealChip.tsx): its status beside the chip; the repo picker is a
-   chip menu (.ed-chipmenu) under it. */
-.ed-mr { display: inline-flex; align-items: center; gap: 6px; }
-.ed-mr-row { justify-content: flex-start; width: 100%; min-width: 200px; text-align: left; }
-.ed-mr-row > :last-child:not(:first-child) { margin-left: auto; }
-.ed-mr-row .v-kind { width: auto; height: auto; border: 0; border-radius: 0; }
+/* Make it real on a blank draft's header (drafts/MakeRealChip.tsx): the repo picker is a chip menu (.ed-chipmenu)
+   under the chip. */
+.ed-mr { display: inline-flex; flex: none; }
+.ed-mr-row { justify-content: flex-start; gap: 12px; width: 100%; text-align: left; }
+.ed-mr-row > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-mr-row .v-kind { flex: none; width: auto; height: auto; margin-left: auto; border: 0; border-radius: 0; }

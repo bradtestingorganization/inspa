@@ -5,7 +5,7 @@
 //      computer has opened (a throwaway recents.json under INSPA_CONFIG_DIR, never the real one).
 //   2. Picking the other project links the draft to it: the draft is written there with the wireframe Button swapped
 //      for the project's own Button, and the draft's context moves into that project's inspa/context/.
-//   3. The chip says so with no git words, and the canvas is not moved.
+//   3. A toast says so with no git words, and the canvas is not moved.
 import type { ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -92,7 +92,7 @@ test("Make it real links a blank draft to a repo: its components, its context, n
   expect(await picker.innerText()).not.toMatch(GIT_WORDS);
 
   await targets.nth(1).click();
-  const status = frame.getByTestId("editor-frame-make-real-status");
+  const status = page.getByTestId("editor-toast").filter({ hasText: "Linked to" });
   await expect(status).toHaveText(/^Linked to .+: 1 part uses its components, 1 context file moved$/, { timeout: 30_000 });
   expect(await status.innerText()).not.toMatch(GIT_WORDS);
   await info.attach("make-real-linked.png", { body: await page.screenshot(), contentType: "image/png" });

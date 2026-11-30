@@ -3,19 +3,17 @@
  * Terms › Make it real: "link it to a repo and choose where it lands"). Opens the repo picker (this project first,
  * then the projects this computer has opened); picking one links the draft to it: its wireframe parts become that
  * project's components and its context moves into the project. The canvas never moves. No git words.
- * Joins every header through `registerFrameChip` (order 8, after Make code).
+ * What happened is a toast (SF-4). Joins every header through `registerFrameChip` (order 8, after Make code).
  */
 import { useRef, useState } from "react";
 import type { Frame } from "../doc.js";
 import { useFrameCommands, useFrameFacts } from "../frames/facts.js";
 import { registerFrameChip, type FrameChip } from "../frames/FrameHeader.js";
 import { ChipMenu } from "../frames/SizeChip.js";
+import { toast } from "../surfaces/toasts.js";
 
 type Target = { path: string; name: string; here: boolean };
-type Status =
-  | { kind: "busy" }
-  | { kind: "pick"; targets: readonly Target[]; at: { x: number; y: number } }
-  | { kind: "done" | "error"; text: string };
+type Status = { kind: "busy" } | { kind: "pick"; targets: readonly Target[]; at: { x: number; y: number } };
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -44,18 +42,22 @@ export function MakeRealChip({ frame }: { frame: Frame }) {
       const targets = await linkTargets(frame.id);
       const r = opener.current?.getBoundingClientRect();
       const at = { x: r?.left ?? 0, y: (r?.bottom ?? 0) + 4 };
-      setStatus(targets.length ? { kind: "pick", targets, at } : { kind: "error", text: "No project to link it to yet: open one in inspa first" });
+      if (targets.length) return setStatus({ kind: "pick", targets, at });
+      setStatus(null);
+      toast("No project to link it to yet: open one in inspa first");
     } catch (e) {
-      setStatus({ kind: "error", text: `Couldn't make it real: ${reason(e)}` });
+      setStatus(null);
+      toast(`Couldn't make it real: ${reason(e)}`);
     }
   };
   const pick = async (t: Target) => {
     setStatus({ kind: "busy" });
     try {
-      setStatus({ kind: "done", text: linkedText(await makeReal(frame.id, t.path)) });
+      toast(linkedText(await makeReal(frame.id, t.path)));
     } catch (e) {
-      setStatus({ kind: "error", text: `Couldn't make it real: ${reason(e)}` });
+      toast(`Couldn't make it real: ${reason(e)}`);
     }
+    setStatus(null);
   };
   return (
     <span className="ed-mr">
@@ -92,11 +94,6 @@ export function MakeRealChip({ frame }: { frame: Frame }) {
             </button>
           ))}
         </ChipMenu>
-      )}
-      {(status?.kind === "done" || status?.kind === "error") && (
-        <span className="m" role={status.kind === "error" ? "alert" : "status"} data-testid="editor-frame-make-real-status">
-          {status.text}
-        </span>
       )}
     </span>
   );
