@@ -20,3 +20,19 @@ describe("frame menu: Share link (FR-17)", () => {
     expect(reload?.title).toBeTruthy();
   });
 });
+
+describe("frame menu: Check in Chrome (#235)", () => {
+  const open = () => undefined;
+  it("is live on a live frame when the host offers it, in Pro and in Simple, in plain words", () => {
+    for (const simple of [false, true]) {
+      const row = frameMenuItems({ openInChrome: open }, { simple, explore: false, live: true }).find((i) => i.id === "openInChrome");
+      expect(row).toMatchObject({ label: "Check in Chrome", disabled: false });
+      expect(row?.label).not.toMatch(/https?:|\//);
+    }
+  });
+
+  it("is disabled on a frame with no page, saying why", () => {
+    const row = frameMenuItems({ openInChrome: open }, { simple: true, explore: false, live: false }).find((i) => i.id === "openInChrome");
+    expect(row).toMatchObject({ disabled: true, title: "This frame has no page yet" });
+  });
+});
