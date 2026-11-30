@@ -28,6 +28,7 @@ import { z } from "zod";
 import { defineCommand, NoRequestSchema } from "./command.js";
 import { SessionStepTimingSchema } from "./session.js";
 import { BehaviourChangeSchema } from "../history.js";
+import { FrameStateIdSchema } from "../frame-state-id.js";
 import {
   DesignFindingSchema,
   DraftImportWarningSchema,
@@ -105,7 +106,18 @@ export const DrawnMarkSchema = z.object({
   rect: z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() }).optional(),
 });
 
-/** The designer's frame (the step's shots are taken at it): its size in CSS px and the theme forced in it. */
+/**
+ * The most other states of the run's frame an edit names for the check pass to render (RN-11 › Render; the daemon
+ * renders at most 4 views in all, so more would never be looked at).
+ */
+const MAX_EDIT_VIEW_STATES = 4;
+
+/**
+ * The designer's frame (the step's shots are taken at it): its size in CSS px and the theme forced in it. `state`:
+ * the frame state it shows (`empty`; none for the app's own data), and `states`: the frame's other states on the
+ * canvas. The check pass (RN-11 › Render, #444) renders the step in each of them; a pinned state (`pin-…`) is not
+ * rendered yet.
+ */
 const EditViewSchema = z.object({
   width: z.number().min(100).max(4000),
   height: z.number().min(100).max(4000),
@@ -113,6 +125,8 @@ const EditViewSchema = z.object({
     .string()
     .regex(/^[A-Za-z0-9_-]{1,64}$/)
     .optional(),
+  state: FrameStateIdSchema.optional(),
+  states: z.array(FrameStateIdSchema).max(MAX_EDIT_VIEW_STATES).optional(),
 });
 
 /**

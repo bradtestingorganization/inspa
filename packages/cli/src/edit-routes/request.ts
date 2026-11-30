@@ -117,6 +117,32 @@ export function parseShotView(v: unknown): ShotView | undefined {
   return { width, height, ...(theme ? { theme } : {}) };
 }
 
+/**
+ * The frame states a request's `view` names (#444, RN-11 › Render): `state`, the one the frame shows, and `states`, its
+ * other states on the canvas. Kept apart from {@link ShotView}, so the step's before/after shots don't change. A pinned
+ * state (`pin-…`) needs its recipe replayed, which the check pass doesn't do yet, so it is dropped here, as is any id
+ * that isn't a state id; at most {@link MAX_VIEW_STATES} others.
+ */
+export interface ViewStates {
+  state?: string;
+  states?: string[];
+}
+
+/** The most other states of the frame the check pass is told about. */
+export const MAX_VIEW_STATES = 4;
+const FIXTURE_STATE_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const fixtureState = (s: unknown): s is string => typeof s === "string" && FIXTURE_STATE_RE.test(s) && !s.startsWith("pin-");
+
+/** {@link ViewStates} from the request's raw `view`; undefined when it names none. */
+export function parseViewStates(v: unknown): ViewStates | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const o = v as Record<string, unknown>;
+  const state = fixtureState(o.state) ? o.state : undefined;
+  const states = Array.isArray(o.states) ? [...new Set(o.states.filter(fixtureState))].filter((s) => s !== state).slice(0, MAX_VIEW_STATES) : [];
+  if (!state && !states.length) return undefined;
+  return { ...(state ? { state } : {}), ...(states.length ? { states } : {}) };
+}
+
 /** A step's shot conditions (#1369): the view, plus the route it was made on. */
 export function shotConditions(view: ShotView | undefined, route: string | undefined): (ShotView & { route?: string }) | undefined {
   return view ? { ...view, ...(route ? { route } : {}) } : undefined;
@@ -168,6 +194,8 @@ export function parseEditRequest(raw: string): {
   marks?: DrawnMark[];
   plan?: ApprovedPlan;
   view?: ShotView;
+  /** The frame's state and its other states on the canvas, from `view` (RN-11 › Render, #444): the check pass's alone. */
+  viewStates?: ViewStates;
   /** RN-10 `fix` (#443): the failed run whose held step this edit starts from. */
   fromHeldStep?: string;
 } {
@@ -209,6 +237,7 @@ export function parseEditRequest(raw: string): {
   };
   const route = parseRoute(rawRoute);
   const view = parseShotView(rawView);
+  const viewStates = view ? parseViewStates(rawView) : undefined;
   if (!sel || typeof sel !== "object") throw new BadRequest("selection is required");
   const s = sel as Record<string, unknown>;
   if (typeof s.src !== "string" || !s.src.trim()) throw new BadRequest("selection.src is required");
@@ -303,6 +332,7 @@ export function parseEditRequest(raw: string): {
     ...(typeof replaces === "string" && replaces ? { replaces: replaces.slice(0, 64) } : {}),
     ...(route ? { route } : {}),
     ...(view ? { view } : {}),
+    ...(viewStates ? { viewStates } : {}),
     ...(typeof held === "string" ? { fromHeldStep: held } : {}),
   };
 }

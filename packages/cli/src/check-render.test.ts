@@ -1,7 +1,8 @@
 // The sizes the check pass renders a step at (#444, master doc › E15 › RN-11 › Render: "the frames the step touched,
 // in the states and sizes on the canvas"). The render itself, on a real browser and app, is in e2e/check-pass.spec.ts.
 import { describe, expect, it } from "vitest";
-import { checkViews, MAX_CHECK_VIEWS } from "./check-render.js";
+import { checkViews, MAX_CHECK_VIEWS, stateUrl } from "./check-render.js";
+import { parseViewStates } from "./edit-routes/request.js";
 
 describe("checkViews", () => {
   it("is the run's own frame first, then the canvas's other sizes of the same route, once each", () => {
@@ -32,5 +33,57 @@ describe("checkViews", () => {
     const views = checkViews({ width: 1280, height: 800, theme: "dark" }, "/", canvas);
     expect(views).toHaveLength(MAX_CHECK_VIEWS);
     expect(views[0]).toEqual({ width: 1280, height: 800, theme: "dark" });
+  });
+
+  it("renders the frame in its own state first, then its other states on the canvas at the same size (#444, RN-11 › Render: states)", () => {
+    const views = checkViews({ width: 1280, height: 800 }, "/invoices", [], { state: "empty", states: ["error", "empty", "loading"] });
+    expect(views).toEqual([
+      { width: 1280, height: 800, state: "empty" },
+      { width: 1280, height: 800, state: "error" },
+      { width: 1280, height: 800, state: "loading" },
+    ]);
+  });
+
+  it("matches a canvas frame on the run's route in another state, and takes the state from the route's parameter", () => {
+    const canvas = [
+      { route: "/invoices?__inspa_state=error", width: 1280, height: 800, theme: null, scheme: null },
+      { route: "/invoices", width: 1280, height: 800, theme: null, scheme: null },
+      { route: "/clients?__inspa_state=empty", width: 1280, height: 800, theme: null, scheme: null },
+    ];
+    // The run's own route carries its state; the same size in the app's own data and in `error` stay views of their own.
+    expect(checkViews({ width: 1280, height: 800 }, "/invoices?__inspa_state=empty", canvas)).toEqual([
+      { width: 1280, height: 800, state: "empty" },
+      { width: 1280, height: 800, state: "error" },
+      { width: 1280, height: 800 },
+    ]);
+  });
+
+  it("leaves pinned states out (their recipe isn't replayed yet), and keeps states to the budget", () => {
+    expect(checkViews({ width: 1280, height: 800 }, "/", [], { state: "pin-new-invoice", states: ["pin-wizard-2"] })).toEqual([{ width: 1280, height: 800 }]);
+    expect(checkViews(undefined, "/?__inspa_state=pin-x")).toEqual([{ width: 1280, height: 800 }]);
+    const many = checkViews({ width: 1280, height: 800 }, "/", [{ route: "/", width: 390, height: 844, theme: null, scheme: null }], {
+      states: ["a", "b", "c", "d"],
+    });
+    expect(many).toHaveLength(MAX_CHECK_VIEWS);
+    expect(many.map((v) => v.state ?? null)).toEqual([null, "a", "b", "c"]);
+  });
+
+  it("puts the state on the page's URL, or takes it off for the app's own data", () => {
+    expect(stateUrl("http://127.0.0.1:5173/invoices?x=1", "empty")).toBe("http://127.0.0.1:5173/invoices?x=1&__inspa_state=empty");
+    expect(stateUrl("http://127.0.0.1:5173/invoices?__inspa_state=empty", "error")).toBe("http://127.0.0.1:5173/invoices?__inspa_state=error");
+    expect(stateUrl("http://127.0.0.1:5173/invoices?__inspa_state=empty", null)).toBe("http://127.0.0.1:5173/invoices");
+    expect(stateUrl("http://127.0.0.1:5173/invoices", undefined)).toBe("http://127.0.0.1:5173/invoices");
+  });
+});
+
+describe("parseViewStates", () => {
+  it("keeps fixture states from the request's view, drops pins, bad ids, repeats and the frame's own state", () => {
+    expect(parseViewStates({ width: 1280, height: 800 })).toBeUndefined();
+    expect(parseViewStates({ state: "empty", states: ["error", "empty", "pin-x", "Bad!", 3, "error", "loading"] })).toEqual({
+      state: "empty",
+      states: ["error", "loading"],
+    });
+    expect(parseViewStates({ state: "pin-x", states: "error" })).toBeUndefined();
+    expect(parseViewStates({ states: ["a", "b", "c", "d", "e", "f"] })).toEqual({ states: ["a", "b", "c", "d"] });
   });
 });
