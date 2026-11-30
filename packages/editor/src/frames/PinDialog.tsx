@@ -58,7 +58,27 @@ export function usePinKey() {
       e.preventDefault();
       commands.pinState(id);
     };
+    // In Interact the app's frame has the keyboard: its overlay forwards ⌘⇧S as `inspa:key`, and the frame it came
+    // from is the one to pin.
+    const onMessage = (e: MessageEvent) => {
+      const id = pinKeyFrame(e.data, e.source, document);
+      if (id && commands.pinState) commands.pinState(id);
+    };
     window.addEventListener("keydown", on);
-    return () => window.removeEventListener("keydown", on);
+    window.addEventListener("message", onMessage);
+    return () => {
+      window.removeEventListener("keydown", on);
+      window.removeEventListener("message", onMessage);
+    };
   }, [selected, commands]);
+}
+
+/** The frame a forwarded ⌘⇧S (`inspa:key` from a frame's overlay) asks to pin, or null for any other message or sender. */
+export function pinKeyFrame(data: unknown, source: MessageEventSource | null, doc: Document): string | null {
+  const m = data as { type?: unknown; key?: unknown; meta?: unknown; ctrl?: unknown; shift?: unknown; up?: unknown } | null;
+  if (m?.type !== "inspa:key" || m.up || !(m.meta || m.ctrl) || !m.shift || typeof m.key !== "string" || m.key.toLowerCase() !== "s") return null;
+  if (!source) return null;
+  for (const f of doc.querySelectorAll<HTMLIFrameElement>("[data-frame] iframe"))
+    if (f.contentWindow === source) return f.closest("[data-frame]")?.getAttribute("data-frame") ?? null;
+  return null;
 }
