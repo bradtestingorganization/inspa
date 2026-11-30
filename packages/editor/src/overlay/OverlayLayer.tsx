@@ -264,7 +264,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       const likeThis = first && tree ? tree.nodes.reduce((n, x) => (x.box.src === first.src ? n + 1 : n), 0) : 0;
       // "md, light": the frame's size and theme, in the words its header chips use (announce.ts).
       const facts = framesStore.getState();
-      const words = frame ? frameWords(selectFrame(facts, frame.id), facts.viewports, { simple: viewSimple.current, draft: frame.draft }) : [];
+      const words = frame ? frameWords(frame, selectFrame(facts, frame.id), facts.viewports, viewSimple.current) : [];
       node.textContent = gone ? "The selected element is gone after a reload. Selection cleared." : announceText(s.selection, frame?.name, likeThis, words);
       lost.current = false;
     });

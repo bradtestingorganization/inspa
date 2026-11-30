@@ -143,9 +143,10 @@ describe("selection announcement (SY-2)", () => {
     await answerBoxes(win);
     const live = screen.getByTestId("editor-overlay-live");
     press(310, 48);
-    expect(live.textContent).toBe("StatusPill, component, on Invoices. 2 like this.");
+    // No facts from the host: the size is the frame's width on the canvas, as its size chip reads it; no dark mode, no theme.
+    expect(live.textContent).toBe("StatusPill, component, on Invoices, 640 px. 2 like this.");
     press(20, 15);
-    expect(live.textContent).toBe("InvoiceTable, component, on Invoices");
+    expect(live.textContent).toBe("InvoiceTable, component, on Invoices, 640 px");
   });
 
   it("says the frame's size and theme as its header chips do, and follows a change to them", async () => {
