@@ -46,6 +46,7 @@ import { LayersPanel } from "../layers/LayersPanel.js";
 import { linkPanels } from "./panelLink.js";
 import { checksTotal, railCounts } from "./counts.js";
 import { useBackgroundChecks } from "./backgroundChecks.js";
+import { useDismissed } from "./dismissed.js";
 import { ScreensPanel } from "./ScreensPanel.js";
 import { DecisionsPanel } from "./DecisionsPanel.js";
 import { ChecksPanel } from "./ChecksPanel.js";
@@ -129,6 +130,7 @@ export function Rail() {
     [store],
   );
   const counts = useStore(railCounts, (s) => s);
+  const dismissed = useDismissed();
   // The comments badge is known before the panel is first opened.
   useEffect(() => {
     commands.panels?.loadNotes?.().then(
@@ -179,7 +181,7 @@ export function Rail() {
         {panelsFor(depth).map((p) => {
           const label = panelLabel(p, depth);
           const on = open === p.id;
-          const n = p.id === "checks" ? checksTotal(counts.checksBy) : p.id === "comments" ? counts.comments : null;
+          const n = p.id === "checks" ? checksTotal(counts.checksBy, dismissed) : p.id === "comments" ? counts.comments : null;
           return (
             <button
               key={p.id}
