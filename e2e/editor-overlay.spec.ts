@@ -352,10 +352,13 @@ test("OV-14: with the app's frame holding the keyboard, ⌘-click selects there 
   await page.mouse.click(t.x + t.width / 2, t.y + t.height / 2);
   await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe("IFRAME");
   // The app counts the presses it gets on the pill: a ⌘-click must not reach it.
-  await app.locator(".pill").first().evaluate((el) => {
-    (window as unknown as { pillPresses: number }).pillPresses = 0;
-    el.addEventListener("click", () => (window as unknown as { pillPresses: number }).pillPresses++);
-  });
+  await app
+    .locator(".pill")
+    .first()
+    .evaluate((el) => {
+      (window as unknown as { pillPresses: number }).pillPresses = 0;
+      el.addEventListener("click", () => (window as unknown as { pillPresses: number }).pillPresses++);
+    });
   const a = await pillRect(page, 0);
   await page.keyboard.down("ControlOrMeta");
   await page.mouse.click(a.x + a.width / 2, a.y + a.height / 2);
@@ -365,7 +368,12 @@ test("OV-14: with the app's frame holding the keyboard, ⌘-click selects there 
   await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-name", "StatusPill");
   near(await rectOf(page, "editor-sel"), await pillRect(page, 0));
   await expect(banner).toBeVisible();
-  expect(await app.locator(".pill").first().evaluate(() => (window as unknown as { pillPresses: number }).pillPresses)).toBe(0);
+  expect(
+    await app
+      .locator(".pill")
+      .first()
+      .evaluate(() => (window as unknown as { pillPresses: number }).pillPresses),
+  ).toBe(0);
   // The keyboard is still the app's: V, forwarded as inspa:key, goes back to Select.
   await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe("IFRAME");
   await page.keyboard.press("v");

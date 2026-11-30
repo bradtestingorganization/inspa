@@ -21,7 +21,17 @@ import { boundaryAnnounce, boundaryOf, canEnter, confine, insideChip } from "./b
 import { createBridge, frameOrigin, type Bridge } from "./bridge.js";
 import { useOverlayCommands } from "./commands.js";
 import { buildTree, chipPlacement, EMPTY_TREE, hitTest, isInstance, nameOf, type BoxTree } from "./hit.js";
-import { announceText, chipText, createOverlayStore, elementKey, markHandled, OverlayContext, useOverlay, type ElementRef, type OverlayStore } from "./selection.js";
+import {
+  announceText,
+  chipText,
+  createOverlayStore,
+  elementKey,
+  markHandled,
+  OverlayContext,
+  useOverlay,
+  type ElementRef,
+  type OverlayStore,
+} from "./selection.js";
 import { HoverLockChip, LockGlyph } from "./LockMark.js";
 import { Measure } from "./Measure.js";
 import { ElementMarquee } from "./ElementMarquee.js";
