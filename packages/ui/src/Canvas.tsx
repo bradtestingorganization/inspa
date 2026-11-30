@@ -2743,6 +2743,24 @@ export function Canvas({
                       </button>
                     );
                   })()}
+                  {doc.screens.length === 0 && !(doc.scratch?.length) && page !== "system" && (
+                    <div className="ip-canvas-empty" role="status" data-testid="canvas-empty">
+                      <span className="t">No screens on the canvas</span>
+                      <span>
+                        {missing.length ? "Your app has pages that are not on the canvas yet. Add them, or start a draft." : "Start a draft, or ask for a new screen."}
+                      </span>
+                      <div className="a">
+                        {missing.length > 0 && (
+                          <button type="button" className="ip-btn" data-testid="canvas-empty-add" onClick={addMissing}>
+                            Add {missing.length} {missing.length === 1 ? "page" : "pages"}
+                          </button>
+                        )}
+                        <button type="button" className="ip-btn" data-testid="canvas-empty-draft" onClick={() => addScratch(addDraft(doc.scratch ?? [], besideContent(DRAFT_SIZE.w, DRAFT_SIZE.h)).items)}>
+                          Start a draft
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   <div
                     ref={layer}
                     className="ip-canvas-layer"

@@ -99,3 +99,16 @@ describe("the canvas surface (E03 SH-1)", () => {
     expect(screen.queryByTestId("canvas-menu")).toBeNull();
   });
 });
+
+describe("the empty canvas (E03 SH-6)", () => {
+  it("says so, with a way in, instead of a blank window", () => {
+    render(
+      <ViewScope init={{ camera: { x: 0, y: 0, zoom: 0.5 } }}>
+        <Canvas appUrl="http://localhost:5173/" doc={{ schemaVersion: 2, screens: [] }} onChange={() => undefined} routes={[{ path: "/a", label: "A", dynamic: false, source: "router", file: "a.tsx", line: 1 }]} onOpen={() => undefined} />
+      </ViewScope>,
+    );
+    expect(screen.getByTestId("canvas-empty").textContent).toContain("No screens on the canvas");
+    expect(screen.getByTestId("canvas-empty-add").textContent).toBe("Add 1 page");
+    expect(screen.getByTestId("canvas-empty-draft")).toBeTruthy();
+  });
+});

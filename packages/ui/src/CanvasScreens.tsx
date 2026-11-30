@@ -193,6 +193,7 @@ export function CanvasScreens({
             data-focused={focusing === s.id || undefined}
             data-full={fit ? "" : undefined}
             data-working={working?.[s.id] !== undefined || undefined}
+            data-status={!base && appUrl === null ? "snapshot" : undefined}
             // Focused on another screen, this one is only the dimmed canvas around the editor.
             aria-hidden={(hostId && hostId !== s.id) || undefined}
             inert={(hostId && hostId !== s.id) || undefined}
@@ -244,6 +245,12 @@ export function CanvasScreens({
                 {s.branch ? ` · ${s.branch}` : ""}
               </span>
               <span className="ip-frame-chips" onPointerDown={(e) => e.stopPropagation()}>
+                {/* E04 FR-8: the app is stopped, so this is the last picture, at 60%, and says so. */}
+                {!base && appUrl === null && (
+                  <span className="v-chip" data-testid="frame-snapshot-chip">
+                    Snapshot
+                  </span>
+                )}
                 <button
                   type="button"
                   className="v-chip"

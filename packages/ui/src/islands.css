@@ -87,3 +87,15 @@ html[data-chrome-hidden] .ip-panel--right, html[data-chrome-hidden] .ip-rail--ri
 
 /* A screen's header chips (E04 FR-3, FR-5, FR-6): drawn at the header's own size, so they keep 22 px at any zoom. */
 .ip-frame-chips { display: inline-flex; align-items: center; gap: 6px; flex: none; margin-left: 6px; /* allow-off-grid: 2 */ }
+
+/* Frame status (E04 FR-8): the app is stopped, so a screen is its last picture at 60%. */
+.ip-screen[data-status="snapshot"] .ip-screen-body { opacity: 0.6; }
+
+/* The empty canvas (E03 SH-6): never a blank window. */
+.ip-canvas-empty {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: var(--ip-z-raised); width: 380px; box-sizing: border-box;
+  display: flex; flex-direction: column; gap: var(--space-8); padding: var(--space-16); border-radius: var(--r-4); background: var(--paper);
+  box-shadow: var(--sh-2); font-size: var(--ip-fs-md); color: var(--ink-2);
+}
+.ip-canvas-empty .t { color: var(--ink); font-weight: var(--fw-semibold); }
+.ip-canvas-empty .a { display: flex; flex-wrap: wrap; gap: var(--space-8); }
