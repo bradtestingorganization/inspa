@@ -19,6 +19,7 @@ import { isTextField } from "../keys.js";
 import { toast } from "../surfaces/toasts.js";
 import { ARRANGE_MS } from "./arrange.js";
 import { type ArrangeStep, arrangeStep, type FrameMove, movedByHand, placesAfter } from "./arrangeStep.js";
+import { flowLinks } from "./flows.js";
 
 type Places = Map<string, { x: number; y: number }>;
 
@@ -81,8 +82,7 @@ export function useArrange(doc: DocStore, commands: FrameCommands, root: React.R
       const { frames, arrows, flows } = doc.getState();
       const moved = movedByHand(frames, placed.current);
       // The flows' steps set the order first (they draw no connector of their own), then the links found in the code.
-      const steps = flows.flatMap((f) => f.steps.slice(1).map((to, i) => ({ from: f.steps[i]!, to })));
-      const step = arrangeStep(frames, [...steps, ...arrows], { moved, everything });
+      const step = arrangeStep(frames, [...flowLinks(flows), ...arrows], { moved, everything });
       const stays = !everything && moved.size ? ` · ${moved.size === 1 ? "1 frame you moved stays" : `${moved.size} frames you moved stay`}` : "";
       if (!step.moves.length) {
         toast(`Already arranged by flow${stays}`);
