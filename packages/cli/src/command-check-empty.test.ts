@@ -1,8 +1,9 @@
 /**
  * Empty bodies on the checked writes (#12 item 2), through the real server: the check judges an empty body as what
- * its handler reads it as. The handlers on EMPTY_AS_OBJECT read it as `{}`, so the check judges `{}`; every other
- * checked write's handler refuses an empty body with its own 400, which this test also pins, so the list cannot drift
- * from the handlers without a failure here.
+ * its handler reads it as. The handlers on EMPTY_AS_OBJECT read it as `{}`, so the check judges `{}`; the ones on
+ * HANDLER_DEFAULT below read it as a default request themselves and answer it; every other checked write's handler
+ * refuses an empty body with its own 400, which this test also pins, so the lists cannot drift from the handlers
+ * without a failure here.
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
@@ -22,7 +23,13 @@ let server: InspaServer;
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "inspa-empty-body-"));
   writeFileSync(join(dir, "tokens.css"), ":root { --brand: #123456; }\n");
-  server = await startInspaServer({ uiDir: fakeUi, appUrl: "http://127.0.0.1:9/", port: 0, projectRoot: dir, edit: { root: dir } });
+  server = await startInspaServer({
+    uiDir: fakeUi,
+    appUrl: "http://127.0.0.1:9/",
+    port: 0,
+    projectRoot: dir,
+    edit: { root: dir },
+  });
 });
 
 afterAll(async () => {
@@ -32,7 +39,11 @@ afterAll(async () => {
 
 function send(method: string, path: string, body: string): Promise<{ status: number; body: string }> {
   return new Promise((ok, fail) => {
-    const headers = { host: `127.0.0.1:${server.port}`, "content-type": "application/json", "x-inspa-token": server.token };
+    const headers = {
+      host: `127.0.0.1:${server.port}`,
+      "content-type": "application/json",
+      "x-inspa-token": server.token,
+    };
     const req = request({ host: "127.0.0.1", port: server.port, method, path, headers }, (res) => {
       let text = "";
       res.setEncoding("utf8");
@@ -54,6 +65,13 @@ const HANDLER_BAD_JSON = [BAD_JSON_MESSAGE, "Body must be a JSON object"];
  */
 const NOT_MOUNTED: ReadonlySet<string> = new Set(["canvas.frame-status.report"]);
 
+/**
+ * Checked writes whose handler reads an empty body as a request of its own (explore-drafts-api.ts
+ * `parseMakeRealRequest`: `{ to: "draft" }`), so the check leaves it alone and the handler answers it: here 404, as
+ * this server has no explore draft of that name.
+ */
+const HANDLER_DEFAULT: ReadonlySet<string> = new Set(["canvas.makeExploreDraftReal"]);
+
 describe("an empty body on a checked write is judged as what its handler reads it as (#12 item 2)", () => {
   const writes = COMMANDS.filter((c) => CHECKED_WRITES.has(c.name));
 
@@ -72,6 +90,12 @@ describe("an empty body on a checked write is judged as what its handler reads i
       else expect(r.status).toBe(200);
     } else if (NOT_MOUNTED.has(name)) {
       expect(r.status).toBe(404);
+    } else if (HANDLER_DEFAULT.has(name)) {
+      expect(r.status).toBe(404);
+      expect(JSON.parse(r.body)).toMatchObject({
+        ok: false,
+        reason: "not-found",
+      });
     } else {
       // The handler refuses an empty body itself (in its own words), so the check leaves it alone.
       expect(r.status).toBe(400);
@@ -93,6 +117,9 @@ describe("an empty body on a checked write is judged as what its handler reads i
     expect(JSON.parse(settings.body)).toHaveProperty("settings");
     const controls = await send("PUT", "/api/controls", "");
     expect(controls.status).toBe(200);
-    expect(JSON.parse(controls.body)).toMatchObject({ scope: "component", locks: [] });
+    expect(JSON.parse(controls.body)).toMatchObject({
+      scope: "component",
+      locks: [],
+    });
   });
 });
