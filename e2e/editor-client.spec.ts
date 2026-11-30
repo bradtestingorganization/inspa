@@ -74,7 +74,7 @@ test("under a client: its name in front of the project, and its agent and rules 
   const name = page.getByTestId("editor-project");
   await expect(page.getByTestId("editor-client")).toHaveText("Acme");
   const project = (await name.locator("b").textContent()) ?? "";
-  await expect(name).toHaveAttribute("title", `Acme · ${project}`);
+  await expect(name).toHaveAttribute("data-tip", `Acme · ${project}`);
   await name.click();
   const client = page.getByTestId("editor-project-client");
   await expect(client).toContainText("Acme");

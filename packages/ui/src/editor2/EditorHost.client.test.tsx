@@ -85,7 +85,7 @@ describe("client in the new editor (#278)", () => {
     mount(fakeApi(async () => ACME));
     await waitFor(() => expect(screen.getByTestId("editor-client").textContent).toBe("Acme"));
     expect(screen.getByTestId("editor-project").textContent).toBe("Acme·Ledgerly");
-    expect(screen.getByTestId("editor-project").getAttribute("title")).toBe("Acme · Ledgerly");
+    expect(screen.getByTestId("editor-project").getAttribute("data-tip")).toBe("Acme · Ledgerly");
     fireEvent.click(screen.getByTestId("editor-project"));
     const client = within(screen.getByTestId("editor-project-pop")).getByTestId("editor-project-client");
     expect(client.textContent).toContain("ClientAcme");
