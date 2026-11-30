@@ -10,7 +10,16 @@ const at = (d: number, h: number, m = 0) => new Date(2026, 10, 30 - d, h, m).get
 const STEPS: Step[] = [
   { n: 1, label: "Option B for Empty states", kind: "pick", at: at(1, 17, 40) },
   { n: 2, label: "Padding on StatusPill", kind: "inspector", component: "StatusPill", src: "src/StatusPill.tsx:12:5", at: at(0, 13, 30) },
-  { n: 3, label: "Denser stat cards", kind: "prompt", prompt: "Denser stat cards, keep the numbers big", author: "Maya", component: "StatCard", agent: "Codex", at: at(0, 13, 48) },
+  {
+    n: 3,
+    label: "Denser stat cards",
+    kind: "prompt",
+    prompt: "Denser stat cards, keep the numbers big",
+    author: "Maya",
+    component: "StatCard",
+    agent: "Codex",
+    at: at(0, 13, 48),
+  },
   {
     n: 4,
     label: "Overdue rows tinted",
@@ -34,7 +43,15 @@ describe("History and changes: the conversation (C11)", () => {
       [2, "edit"],
       [1, "pick"],
     ]);
-    expect(e[0]).toMatchObject({ who: "You", mine: true, agent: "Claude Code", prompt: "Make overdue rows impossible to miss", target: "InvoiceTable", line: "Tinted overdue rows and bolded their amount", cost: 0.05 });
+    expect(e[0]).toMatchObject({
+      who: "You",
+      mine: true,
+      agent: "Claude Code",
+      prompt: "Make overdue rows impossible to miss",
+      target: "InvoiceTable",
+      line: "Tinted overdue rows and bolded their amount",
+      cost: 0.05,
+    });
     expect(e[1]).toMatchObject({ who: "Maya", mine: false, agent: "Codex" });
   });
 

@@ -147,7 +147,11 @@ export function HistorySheet({ onClose, closing }: { onClose: () => void; closin
                     const at = idx++;
                     return (
                       <div key={e.id} className="ed-hist-slot">
-                        {at === here && <span className="ed-hist-here" data-testid="history-here">You are here</span>}
+                        {at === here && (
+                          <span className="ed-hist-here" data-testid="history-here">
+                            You are here
+                          </span>
+                        )}
                         <Entry entry={e} selected={sel?.id === e.id} onSelect={() => select(e.id)} />
                       </div>
                     );
@@ -242,7 +246,9 @@ function Changes({ entry: e, repo, onOpen }: { entry: HistoryEntry; repo: boolea
           <div className="t" data-testid="history-turn-title">
             {e.prompt ?? e.line}
           </div>
-          <div className="s">{[timeOf(e.at), e.agent ?? e.who, e.steps.length === 1 ? "1 change" : `${e.steps.length} changes`].filter(Boolean).join(" · ")}</div>
+          <div className="s">
+            {[timeOf(e.at), e.agent ?? e.who, e.steps.length === 1 ? "1 change" : `${e.steps.length} changes`].filter(Boolean).join(" · ")}
+          </div>
         </div>
         <div className="ed-hist-acts">
           <button type="button" className="ip-kit-btn ip-kit-btn--sm" disabled={!revert || busy} onClick={revert} data-testid="history-revert-turn">
@@ -264,7 +270,11 @@ function Changes({ entry: e, repo, onOpen }: { entry: HistoryEntry; repo: boolea
                   <span className="i-chip">◇ {s.component}</span>
                 </span>
               )}
-              {repo && fileLine(s.src ?? s.files?.[0]) && <span className="f" data-testid="history-file">{fileLine(s.src ?? s.files?.[0])}</span>}
+              {repo && fileLine(s.src ?? s.files?.[0]) && (
+                <span className="f" data-testid="history-file">
+                  {fileLine(s.src ?? s.files?.[0])}
+                </span>
+              )}
             </span>
             <button type="button" className="ip-kit-btn ip-kit-btn--sm" onClick={() => onOpen(s.n)} data-testid="history-open-change">
               Open ›
@@ -276,7 +286,19 @@ function Changes({ entry: e, repo, onOpen }: { entry: HistoryEntry; repo: boolea
   );
 }
 
-function ChangeOpened({ entry: e, step: s, repo, onBack, onClose }: { entry: HistoryEntry; step: Step; repo: boolean; onBack: () => void; onClose: () => void }) {
+function ChangeOpened({
+  entry: e,
+  step: s,
+  repo,
+  onBack,
+  onClose,
+}: {
+  entry: HistoryEntry;
+  step: Step;
+  repo: boolean;
+  onBack: () => void;
+  onClose: () => void;
+}) {
   const { revertSteps } = useCommands();
   const view = useViewApi();
   const frames = useDoc((d) => d.frames);
@@ -355,7 +377,13 @@ function ChangeOpened({ entry: e, step: s, repo, onBack, onClose }: { entry: His
           Ask about this change
         </button>
         <span className="ed-grow" />
-        <button type="button" className="ip-kit-btn ip-kit-btn--sm ip-kit-btn--danger" disabled={!revert || busy} onClick={revert} data-testid="history-revert-change">
+        <button
+          type="button"
+          className="ip-kit-btn ip-kit-btn--sm ip-kit-btn--danger"
+          disabled={!revert || busy}
+          onClick={revert}
+          data-testid="history-revert-change"
+        >
           Revert this change
         </button>
       </div>
