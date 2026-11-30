@@ -608,6 +608,9 @@ test("OV-6: ⇧ while dragging the gap stripe writes a free px value", async ({ 
   await dragGap(page, stripe, 5, "13", true);
   await expect.poll(headerCss, { timeout: 15_000 }).toMatch(/\.page-header__actions \{[^}]*gap: 13px;/);
   expect(headerCss().replace("gap: 13px;", "gap: var(--space-2);")).toBe(before);
+  await expect
+    .poll(() => page.frameLocator("iframe.ed-app").locator(".page-header__actions").evaluate((el) => getComputedStyle(el).columnGap), { timeout: 15_000 })
+    .toBe("13px");
   await focusCanvas(page);
   await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(headerCss, { timeout: 15_000 }).toBe(before);
@@ -807,10 +810,11 @@ test("OV-10: double-click on a selected instance (not its text) enters; ↵ on a
   await zoomTo(page, 0.75);
   await selectHeader(page);
   await expect(page.getByTestId("editor-selchip")).toHaveText("◇ PageHeader");
-  // The empty middle of the header (space-between) is the instance itself, not text: a double-click there enters it
-  // (on its title it would edit the text, OV-9).
-  const [title, actions] = [(await inApp(page, ".page-header > :first-child")).screen, (await inApp(page, ".page-header__actions")).screen];
-  const at = { x: (title.x + title.width + actions.x) / 2, y: actions.y + actions.height / 2 };
+  // The empty space above the actions (the row aligns to the bottom of the taller title) is the instance itself, not
+  // text and not its gap stripe: a double-click there enters it (on its title it would edit the text, OV-9).
+  const [head, actions] = [(await inApp(page, ".page-header")).screen, (await inApp(page, ".page-header__actions")).screen];
+  expect(actions.y - head.y, "room above the actions").toBeGreaterThan(6);
+  const at = { x: actions.x + actions.width / 2, y: (head.y + actions.y) / 2 };
   await page.mouse.move(at.x, at.y);
   await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "PageHeader");
   await page.mouse.dblclick(at.x, at.y);
