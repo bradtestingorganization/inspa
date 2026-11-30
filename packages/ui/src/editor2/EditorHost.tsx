@@ -48,8 +48,10 @@ import { requestLauncher } from "../shell/InspaHome.js";
 import { designTokens } from "./designTokens.js";
 import { withoutEditorParam, writeNewEditorSetting } from "./flag.js";
 import { useHostFrameMenu } from "./hostFrameMenu.js";
+import { useHostMeasure } from "./hostMeasure.js";
 import { useHostFrames } from "./hostFrames.js";
 import { useHostFrameStatus } from "./hostFrameStatus.js";
+import { useHostStates } from "./hostStates.js";
 import { useHostViewports } from "./hostViewports.js";
 import { useHostLocks } from "./hostLocks.js";
 import { useHostRuns } from "./hostRuns.js";
@@ -312,11 +314,11 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
     [go, store, api, composer],
   );
 
-  const frames = useHostViewports(useHostFrameMenu(useHostFrames(api, doc), doc), api, doc);
+  const frames = useHostStates(useHostViewports(useHostFrameMenu(useHostFrames(api, doc), doc), api, doc), api, doc);
   useHostFrameStatus(frames.store);
   const snapshots = useMemo(() => snapshotsFor(query), [query]);
   const breakpoints = useBreakpoints(api);
-  const overlay = useHostLocks(api);
+  const overlay = useHostMeasure(api, useHostLocks(api));
 
   return <Editor session={store} doc={doc} commands={commands} frames={frames} snapshots={snapshots} breakpoints={breakpoints} runs={runs} overlay={overlay} />;
 }

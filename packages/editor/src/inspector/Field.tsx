@@ -9,7 +9,9 @@
  * - Optimistic: every step, scrub and completion calls `onPreview` in the same task as the input (the host posts
  *   `inspa:style-preview` to the frame), and ↵ or blur calls `onCommit`. A commit that fails (false, or a rejection)
  *   springs back to the value it had and shows the note.
- * - ⌥-click, or a click on the token, calls `onPick` (the token picker, IN-14).
+ * - ⌥-click, or a click on the token, calls `onPick` (the token picker, IN-14). The token is a pill: a plain click on
+ *   it while the field isn't focused opens the picker instead of a caret (Tab, a drag or a double-click still edit
+ *   the text in place).
  *
  * Layout only in ./field.css; the look is the kit's.
  */
@@ -65,6 +67,8 @@ export function Field({ label, name, value, tokens = [], unit, onPreview, onComm
   const scrub = useRef<{ id: number; x: number; px: number } | null>(null);
   // A write in flight: a blur while it is out doesn't write it again.
   const pending = useRef(false);
+  // A primary press on the token pill while the field wasn't focused: where it began, so a click opens the picker.
+  const pillPress = useRef<{ x: number; y: number } | null>(null);
   const shown = draft ?? value;
   const mixed = isMixed(shown);
   const off = isOffToken(shown, tokens);
@@ -247,6 +251,20 @@ export function Field({ label, name, value, tokens = [], unit, onPreview, onComm
           onFocus={begin}
           onBlur={() => (text !== null || draft !== null ? commit(text !== null ? parseTyped(text, tokens) : draft) : undefined)}
           onDoubleClick={isToken && onPick ? onPick : undefined}
+          onPointerDown={(e) => {
+            pillPress.current = null;
+            if (!isToken || !onPick || e.altKey || e.button !== 0 || document.activeElement === e.currentTarget) return;
+            // Keep the caret out until we know it's a click on the pill and not a drag.
+            e.preventDefault();
+            pillPress.current = { x: e.clientX, y: e.clientY };
+          }}
+          onPointerUp={(e) => {
+            const press = pillPress.current;
+            pillPress.current = null;
+            if (!press) return;
+            if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < 4) onPick?.();
+            else input.current?.focus();
+          }}
         />
         {(off || unit) && <span className="u">{off ? "off-token" : unit}</span>}
       </label>

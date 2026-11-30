@@ -132,6 +132,7 @@ export {
 export { ExploreBadge, isExplore } from "./frames/ExploreBadge.js";
 export { FrameMenuChip, frameMenuItems, type FrameMenuItem } from "./frames/FrameMenu.js";
 export { SizeChip, ThemeChip } from "./frames/ThemeChip.js";
+export { StateChip, fixtureStates } from "./frames/StateChip.js";
 export { matchingComponent, matchingCount, matchingText, plainName, type MatchingCount } from "./layers/matchingCount.js";
 export {
   Composer,
@@ -221,4 +222,4 @@ export {
   type Point,
   type Rect,
 } from "./overlay/drawModel.js";
-export type { OverlayCommands, OverlayFeed, OverlayTarget } from "./overlay/commands.js";
+export type { OverlayCommands, OverlayFeed, OverlayRect, OverlayRedline, OverlayTarget } from "./overlay/commands.js";

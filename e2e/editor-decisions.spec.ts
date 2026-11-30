@@ -92,16 +92,23 @@ test("⌘6 shows the pick with its take, why, losers, criteria and votes; search
   await expect(panel.getByTestId("decisions-empty")).toContainText("No picks match");
   await search.fill("");
   await expect(row).toHaveCount(1);
-  // SY-6: under 50 ms per key once the index is warm.
+  // SY-6: under 50 ms per key once the index is warm. Each key's best of 3 round trips (#322): one sample read
+  // 51 ms on a loaded CI runner (run 46311586820: 17, 20, 51, 23) and 10 to 17 ms on its retry, so a single
+  // round trip measures the runner's scheduler. A slow search is slow on all three and still fails.
   const times: number[] = [];
   for (const q of ["t", "ti", "tin", "tint"]) {
-    const t0 = Date.now();
-    const r = await page.request.get(new URL(`/api/decisions?q=${q}`, baseUrl).toString());
-    times.push(Date.now() - t0);
-    expect(r.status()).toBe(200);
+    let fastest = Infinity;
+    for (let i = 0; i < 3; i++) {
+      const t0 = performance.now();
+      const r = await page.request.get(new URL(`/api/decisions?q=${q}`, baseUrl).toString());
+      fastest = Math.min(fastest, performance.now() - t0);
+      expect(r.status()).toBe(200);
+    }
+    times.push(fastest);
   }
-  info.annotations.push({ type: "per-key ms", description: times.join(", ") });
-  console.log(`decisions per-key ms: ${times.join(", ")}`);
+  const shown = times.map((t) => t.toFixed(1)).join(", ");
+  info.annotations.push({ type: "per-key ms", description: shown });
+  console.log(`decisions per-key ms (best of 3): ${shown}`);
   expect(Math.max(...times)).toBeLessThan(50);
   expect(await panel.textContent()).not.toMatch(/\b(PR|MR|branch|commit|pull|push|merge|rebase|diff)\b/i);
 });

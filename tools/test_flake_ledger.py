@@ -329,5 +329,63 @@ class Part3(unittest.TestCase):
         self.assertEqual(fl.drop_broken_attempts(kept), kept)
 
 
+def session_rewrite(body: str) -> str:
+    """What a cloud session's outbound write did to a comment (probe on #749, read back from GitHub's body_html): each
+    URL and the text after it up to the next whitespace, when that holds another URL, goes into a code span whose fence
+    is one longer than the longest backtick run in the comment so far."""
+    import re
+    out, at = [], 0
+    for m in re.finditer(r"https?://\S+", body):
+        if m.group(0).count("://") < 2:
+            continue
+        n = max((len(r) for r in re.findall(r"`+", "".join(out) + body[at:])), default=0) + 1
+        out += [body[at:m.start()], f"{'`' * n} {m.group(0)} {'`' * n}"]
+        at = m.end()
+    return "".join(out) + body[at:]
+
+
+class Corruption(unittest.TestCase):
+    """The ledger blob came back with backtick runs in titles and run urls, splitting repeat flakes into new rows."""
+
+    def two_runs(self):
+        return fl.merge(fl.merge({}, [TONE], RUN1, TABLE), [TONE], RUN2, TABLE)
+
+    def test_the_rendered_blob_has_no_token_with_two_urls(self):
+        body = fl.render(self.two_runs())
+        self.assertFalse([t for t in body.split() if t.count("://") > 1])
+        self.assertEqual(session_rewrite(body), body)
+        self.assertEqual(fl.parse(session_rewrite(body)), self.two_runs())
+
+    def test_a_compact_blob_the_rewrite_wrapped_heals_and_its_repeat_bumps_the_same_row(self):
+        import json
+        rows = self.two_runs()
+        compact = fl.MARK + " `x`\n<!-- flake-ledger-data " + json.dumps(rows, sort_keys=True, separators=(",", ":")) + " -->"
+        hurt = session_rewrite(compact)
+        self.assertIn("`` https://", hurt)  # the old writer's damage, as seen on #322
+        self.assertEqual(fl.parse(hurt), rows)
+        twice = session_rewrite(fl.MARK + " `x`\n<!-- flake-ledger-data " +
+                                json.dumps(json.loads(fl.DATA.search(hurt).group(1)), sort_keys=True,
+                                           separators=(",", ":")) + " -->")
+        self.assertIn("`` ``` https://", twice)  # nested by a second write
+        self.assertEqual(fl.parse(twice), rows)
+        again = fl.merge(fl.normalize(fl.parse(twice), TABLE), [TONE], dict(RUN2, id=3, at="2026-11-29T16:00:00Z"), TABLE)
+        self.assertEqual(len(again), 1)
+        self.assertEqual(next(iter(again.values()))["count"], 3)
+
+    def test_a_row_as_it_was_stored_on_322(self):
+        blob = ('{"e2e/wheel.spec.ts \\u203a the wheel on the canvas home and in the editor":{"count":2,"error":"",'
+                '"file":"e2e/wheel.spec.ts","ids":["46241564654","46250000019"],"lane":"editor","line":60,"runs":['
+                '{"at":"2026-11-29T08:13:21Z","id":"46241564654","url":"````` https://github.com/o/r/actions/runs/'
+                '46241564654"},{"at":"2026-11-29T09:58:37Z","id":"46250000019","url":"https://github.com/o/r/'
+                'actions/runs/46250000019"}],"title":"the ````` wheel on the canvas home and in the editor"}}')
+        row = next(iter(fl.parse(f"<!-- flake-ledger-data {blob} -->").values()))
+        self.assertEqual(row["title"], "the wheel on the canvas home and in the editor")
+        self.assertEqual(row["runs"][0]["url"], "https://github.com/o/r/actions/runs/46241564654")
+
+    def test_a_titles_own_code_span_is_kept(self):
+        rows = fl.merge({}, [dict(TONE, title="renders `` a`b `` and ``x`` as code")], RUN1, TABLE)
+        self.assertEqual(fl.parse(fl.render(rows)), rows)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,170 @@
+/**
+ * The state chip and its menu (FR-3; master doc › E04 Frames, anatomy callout 2 and the "Every part, specified" row):
+ * "Data 5", the state showing and then how many states there are in mono, then a chevron. Its menu lists the states
+ * "From fixtures", then "Pinned", each row with a thumbnail, and after them "Add a state from a fixture", "Pin the
+ * app's current state ⌘⇧S" and "Spread states ⇧S". Picking switches this frame only (`FrameCommands.switchState`);
+ * ⌥-pick asks for that state as its own frame (`FrameCommands.openState`). ← → cycle the states while the frame is
+ * selected and nothing else has the keyboard (`useStateKeys`). Simple (SY-3) calls it "Looks like": Normal, Empty,
+ * Loading, Problem.
+ *
+ * Thumbnails come from the engine (#440). Until a state has one its row shows the kit's `.v-tn--loading` fill, never a
+ * made-up picture. A command the host doesn't offer yet shows `aria-disabled` with the "Coming in the new editor"
+ * tooltip. Drafts (FR-9) have no app data, so they have no state chip.
+ *
+ * It joins every header through `registerFrameChip` at order 10, kind "state", so it is the chip that stays when the
+ * header is narrow.
+ */
+import type { Frame } from "../doc.js";
+import { useView } from "../stores.js";
+import { COMING_SOON } from "./commands.js";
+import { useFrameCommands, useFrameFacts, type FrameStateFact } from "./facts.js";
+import { registerFrameChip, type FrameChip } from "./FrameHeader.js";
+import { ChipMenu, Chevron, useChipMenu } from "./SizeChip.js";
+import { chipText, currentState, menuStates, stateHint, stateLabelOf } from "./states.js";
+import { useStateKeys } from "./useStateKeys.js";
+import "./frame-states.css";
+
+export { fixtureStates } from "./states.js";
+
+function Thumb({ state }: { state: FrameStateFact }) {
+  if (state.thumbnail) return <img className="v-tn" src={state.thumbnail} alt="" />;
+  const err = state.id === "request-error" || state.id.includes("error");
+  return <span className={`v-tn v-tn--loading${err ? " v-tn--err" : ""}`} aria-hidden="true" />;
+}
+
+/** A command row after the states: disabled with the tooltip when the host has no command for it. */
+function ActionRow({ id, label, keys, run }: { id: string; label: string; keys?: string; run: (() => void) | undefined }) {
+  return (
+    <div
+      role="menuitem"
+      tabIndex={-1}
+      className={`v-li${run ? "" : " v-li--dim"}`}
+      aria-disabled={run ? undefined : true}
+      title={run ? undefined : COMING_SOON}
+      data-item={id}
+      onClick={() => run?.()}
+      onKeyDown={(e) => {
+        if (run && (e.key === "Enter" || e.key === " ")) {
+          e.preventDefault();
+          run();
+        }
+      }}
+    >
+      <span>{label}</span>
+      {keys && (
+        <span className="k2">
+          <kbd>{keys}</kbd>
+        </span>
+      )}
+    </div>
+  );
+}
+
+export function StateChip({ frame }: { frame: Frame }) {
+  const facts = useFrameFacts(frame.id);
+  const commands = useFrameCommands();
+  const simple = useView((s) => s.depth === "simple");
+  const { chip, at, toggle, close } = useChipMenu();
+  useStateKeys(frame.id, facts, simple, commands.switchState);
+  if (frame.draft || !facts) return null;
+  const text = chipText(facts, simple);
+  if (!text) return null;
+  const cur = currentState(facts);
+  const list = menuStates(facts.states, simple);
+  const groups: Array<{ id: string; head: string; rows: FrameStateFact[] }> = [
+    { id: "fixtures", head: simple ? "Looks like" : "From fixtures", rows: list.filter((s) => s.kind === "fixture") },
+    { id: "pinned", head: simple ? "Saved views" : "Pinned", rows: list.filter((s) => s.kind === "pinned") },
+  ];
+  const pick = (s: FrameStateFact, alt: boolean) => {
+    close(true);
+    if (alt) return commands.openState?.(frame.id, s.id);
+    if (s.id !== cur) commands.switchState?.(frame.id, s.id);
+  };
+  const pin = commands.pinState;
+  return (
+    <>
+      <button
+        ref={chip}
+        type="button"
+        className="v-chip ed-chipbtn ed-statechip"
+        aria-label={`${simple ? "Looks like" : "State"}: ${text.label}, ${text.count} ${simple ? "looks" : "states"}`}
+        aria-haspopup="menu"
+        aria-expanded={at ? true : undefined}
+        data-open={at ? "" : undefined}
+        data-state={cur}
+        data-testid="editor-frame-state"
+        onPointerDown={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => e.stopPropagation()}
+        onClick={toggle}
+      >
+        {text.label}
+        <span className="c">{text.count}</span>
+        <Chevron />
+      </button>
+      {at && (
+        <ChipMenu label={`${frame.name} ${simple ? "looks" : "states"}`} at={at} opener={chip.current} onClose={close} testId="editor-frame-state-menu">
+          <div className="ed-statemenu" role="none">
+            {groups.map(
+              (g) =>
+                g.rows.length > 0 && (
+                  <div key={g.id} role="group" aria-label={g.head} data-group={g.id} className="ed-chipmenu-group">
+                    <span className="v-gh">{g.head}</span>
+                    {g.rows.map((s) => {
+                      const on = s.id === cur;
+                      return (
+                        <div
+                          key={`${s.kind}:${s.id}`}
+                          role="menuitemradio"
+                          aria-checked={on}
+                          tabIndex={-1}
+                          className={`v-li${on ? " v-li--on" : ""}`}
+                          data-item={s.id}
+                          title={commands.switchState ? undefined : COMING_SOON}
+                          aria-disabled={commands.switchState ? undefined : true}
+                          onClick={(e) => commands.switchState && pick(s, e.altKey)}
+                          onKeyDown={(e) => {
+                            if (commands.switchState && (e.key === "Enter" || e.key === " ")) {
+                              e.preventDefault();
+                              pick(s, e.altKey);
+                            }
+                          }}
+                        >
+                          <Thumb state={s} />
+                          <span>{stateLabelOf(s, simple)}</span>
+                          {!simple && <span className="r">{stateHint(s)}</span>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ),
+            )}
+            <div className="v-sep" role="separator" />
+            {!simple && (
+              <ActionRow
+                id="add-fixture"
+                label="Add a state from a fixture"
+                run={commands.addFixtureState && (() => (close(true), commands.addFixtureState!(frame.id)))}
+              />
+            )}
+            <ActionRow
+              id="pin"
+              label={simple ? "Save this view" : "Pin the app's current state"}
+              keys="⌘⇧S"
+              run={pin && (() => (close(true), pin(frame.id)))}
+            />
+            <ActionRow
+              id="spread"
+              label={simple ? "Show all looks" : "Spread states"}
+              keys="⇧S"
+              run={commands.spreadStates && (() => (close(true), commands.spreadStates!(frame.id)))}
+            />
+          </div>
+        </ChipMenu>
+      )}
+    </>
+  );
+}
+
+export const STATE_CHIP: FrameChip = { id: "state", order: 10, kind: "state", Chip: StateChip };
+
+registerFrameChip(STATE_CHIP);

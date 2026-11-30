@@ -23,6 +23,7 @@ import { useOverlayCommands } from "./commands.js";
 import { buildTree, chipPlacement, EMPTY_TREE, hitTest, isInstance, nameOf, type BoxTree } from "./hit.js";
 import { announceText, chipText, createOverlayStore, markHandled, OverlayContext, useOverlay, type ElementRef, type OverlayStore } from "./selection.js";
 import { HoverLockChip, LockGlyph } from "./LockMark.js";
+import { Measure } from "./Measure.js";
 import { SelectionChip } from "./SelectionChip.js";
 import { panelLink } from "../panels/panelLink.js";
 import { isLocked, lockChip } from "./locks.js";
@@ -113,6 +114,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   const framesRef = useRef<readonly Frame[]>(frames);
   framesRef.current = frames;
   const trees = useRef(new Map<string, FrameBoxes>());
+  const [treeOf] = useState(() => (id: string) => trees.current.get(id)?.tree);
   const bridges = useRef(new Map<string, { src: string; bridge: Bridge }>());
   const schedule = useRef<() => void>(() => {});
   /** The selection was cleared because its element is gone after a reload (the live region says so). */
@@ -522,6 +524,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         ))}
         <BoundaryMark inside={simple ? null : inside} />
         <HoverLockChip />
+        <Measure treeOf={treeOf} />
         {selection.length > 0 &&
           (chipLocked && !chipInside ? (
             <SelectionChip

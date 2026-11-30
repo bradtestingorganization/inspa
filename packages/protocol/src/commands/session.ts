@@ -13,6 +13,7 @@ import { z } from "zod";
 import { defineCommand, NoRequestSchema } from "./command.js";
 import { FileDiffSchema } from "./shapes.js";
 import { BehaviourChangeSchema, StepAuthorSchema, StepVoteSchema } from "../history.js";
+import { StepCheckSchema } from "../check.js";
 
 /** An image body (`image/png`, or a thread image's own type), not JSON. */
 const ImageBytes = z.instanceof(Uint8Array);
@@ -79,6 +80,8 @@ export const SessionStepSchema = z.object({
   /** Visual only (#239): the step changed logic; the hand-off flags it "Behaviour change". */
   behaviourChange: BehaviourChangeSchema.optional(),
   timing: SessionStepTimingSchema.optional(),
+  /** The check pass (#444, RN-11/RN-12): what the step landed with (findings, on-system score, retried, marked). */
+  check: StepCheckSchema.optional(),
   /** What the step changed on disk, when it could be read. */
   files: z.array(z.string()).optional(),
   /** ISO time. */
@@ -136,11 +139,7 @@ export const revertSessionCommand = sessionPost(
   z.union([z.object({ n: StepNumber.min(1) }), z.object({ steps: z.array(StepNumber.min(1)).min(1) })]),
   historyReply.extend({ reverted: z.array(z.number()), step: StepNumber }),
 );
-export const newSessionCommand = sessionPost(
-  "new",
-  "Start a new session from the files as they are now.",
-  z.object({ name: z.string().optional() }),
-);
+export const newSessionCommand = sessionPost("new", "Start a new session from the files as they are now.", z.object({ name: z.string().optional() }));
 export const renameSessionCommand = sessionPost(
   "rename",
   "Rename the session on the canvas, or the one with `id` (then `session` is the canvas's, maybe null).",

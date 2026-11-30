@@ -306,6 +306,8 @@ export const EditReplySchema = z.object({
   partial: z.literal(true).optional(),
   /** Ask first: the step did not land; it is held for approval (`runs.approve` / `runs.reject`). */
   needsApproval: NeedsApprovalSchema.optional(),
+  /** As on the stream's `done` line: the check pass (#444), when it ran. */
+  check: StepCheckSchema.optional(),
   durationMs: z.number(),
   /** How many earlier steps the agent was given. */
   history: z.number(),

@@ -1,12 +1,13 @@
 // Option metrics (#456, E15 › RN-13): the check pass's numbers for one option's diff, and the bundle size measurer.
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { OptionMetricsSchema } from "@inspa/protocol";
 import { checkDiff } from "./guardrails/offSystem.js";
-import { bundleDelta, dirBytes, optionMetrics, viteBundleMeasurer } from "./variants-metrics.js";
+import { appBundleMeasurer, bundleDelta, dirBytes, nextBundleMeasurer, optionMetrics, viteBundleMeasurer } from "./variants-metrics.js";
 
 const tokens = [
   { name: "--color-ink", value: "#1c1b18" },
@@ -84,5 +85,105 @@ describe("bundle size", () => {
     const bytes = await viteBundleMeasurer()(app);
     expect(typeof bytes).toBe("number");
     expect(bytes).toBeGreaterThan(10_000);
+  }, 90_000);
+});
+
+/**
+ * A Next app with a stand-in `next` CLI (the repo doesn't install Next): `next build` writes `.next/static` chunks the
+ * size of `app/page.tsx`, plus a source map and a server file that must not count, and logs its cwd and arguments.
+ */
+async function fakeNextApp(dir: string, version: string, opts: { fail?: boolean } = {}): Promise<{ app: string; log: string }> {
+  const app = path.join(dir, "web");
+  const log = path.join(dir, "next-calls.log");
+  const bin = path.join(app, "node_modules", "next", "dist", "bin");
+  await mkdir(bin, { recursive: true });
+  await mkdir(path.join(app, "app"), { recursive: true });
+  await mkdir(path.join(app, ".next", "dev"), { recursive: true });
+  await writeFile(path.join(app, ".next", "dev", "stale.js"), "dev server output, never measured");
+  await writeFile(path.join(app, "package.json"), JSON.stringify({ name: "web", dependencies: { next: version, react: "19" } }));
+  await writeFile(path.join(app, "node_modules", "next", "package.json"), JSON.stringify({ name: "next", version }));
+  await writeFile(path.join(app, "app", "page.tsx"), "export default () => <main>12345</main>;\n");
+  await writeFile(
+    path.join(bin, "next"),
+    `const fs = require("node:fs"), path = require("node:path");
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ cwd: process.cwd(), args: process.argv.slice(2), sawDev: fs.existsSync(".next/dev"), nm: fs.lstatSync("node_modules").isSymbolicLink() }) + "\\n");
+${opts.fail ? "process.exit(1);" : ""}
+const page = fs.readFileSync("app/page.tsx", "utf8");
+fs.mkdirSync(".next/static/chunks", { recursive: true });
+fs.mkdirSync(".next/server", { recursive: true });
+fs.writeFileSync(".next/static/chunks/page.js", page);
+fs.writeFileSync(".next/static/chunks/page.js.map", "x".repeat(500));
+fs.writeFileSync(".next/server/page.js", "x".repeat(900));
+`,
+  );
+  return { app, log };
+}
+
+async function calls(log: string): Promise<{ cwd: string; args: string[]; sawDev: boolean; nm: boolean }[]> {
+  return (await readFile(log, "utf8"))
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l) as { cwd: string; args: string[]; sawDev: boolean; nm: boolean });
+}
+
+describe("nextBundleMeasurer", () => {
+  let dir: string;
+  beforeEach(async () => {
+    dir = await realpath(await mkdtemp(path.join(tmpdir(), "inspa-bundle-next-test-")));
+  });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("builds a copy of the app outside it, with node_modules linked in, and returns the bytes of .next/static", async () => {
+    const { app, log } = await fakeNextApp(dir, "15.3.0");
+    const page = await readFile(path.join(app, "app", "page.tsx"), "utf8");
+    expect(await nextBundleMeasurer()(app)).toBe(Buffer.byteLength(page));
+    const [call] = await calls(log);
+    expect(call?.args).toEqual(["build"]);
+    expect(call?.cwd.startsWith(app)).toBe(false);
+    expect(call?.sawDev).toBe(false); // the running dev server's .next is never copied
+    expect(call?.nm).toBe(true);
+    // the app (the option's worktree) is untouched: its dev output is still there, no build output was added
+    expect(existsSync(path.join(app, ".next", "dev", "stale.js"))).toBe(true);
+    expect(existsSync(path.join(app, ".next", "static"))).toBe(false);
+    // the temp copy is gone
+    expect(existsSync(call?.cwd ?? "")).toBe(false);
+  });
+
+  it("measures a changed option bigger than its base", async () => {
+    const { app } = await fakeNextApp(dir, "15.3.0");
+    const base = await nextBundleMeasurer()(app);
+    await writeFile(path.join(app, "app", "page.tsx"), "export default () => <main>12345, and a longer page</main>;\n");
+    const option = await nextBundleMeasurer()(app);
+    expect(bundleDelta(option, base)).toBe(", and a longer page".length);
+  });
+
+  it("builds Next 16 and later with --webpack", async () => {
+    const { app, log } = await fakeNextApp(dir, "16.0.1");
+    expect(typeof (await nextBundleMeasurer()(app))).toBe("number");
+    expect((await calls(log))[0]?.args).toEqual(["build", "--webpack"]);
+  });
+
+  it("leaves the size out when the build fails, Next isn't installed, or the app isn't Next", async () => {
+    const { app } = await fakeNextApp(dir, "15.3.0", { fail: true });
+    expect(await nextBundleMeasurer()(app)).toBeUndefined();
+    await rm(path.join(app, "node_modules"), { recursive: true, force: true });
+    expect(await nextBundleMeasurer()(app)).toBeUndefined();
+    await writeFile(path.join(app, "package.json"), JSON.stringify({ name: "web", dependencies: { vite: "7" } }));
+    expect(await nextBundleMeasurer()(app)).toBeUndefined();
+  });
+
+  it("appBundleMeasurer measures a Next app with Next, and an app that is neither Next nor Vite not at all", async () => {
+    const { app, log } = await fakeNextApp(dir, "15.3.0");
+    expect(typeof (await appBundleMeasurer()(app))).toBe("number");
+    expect(await calls(log)).toHaveLength(1);
+    await writeFile(path.join(app, "package.json"), JSON.stringify({ name: "web", dependencies: { react: "19" } }));
+    expect(await appBundleMeasurer()(app)).toBeUndefined();
+  });
+
+  it("appBundleMeasurer measures the demo app (Ledgerly, Vite)", async () => {
+    const ledgerly = fileURLToPath(new URL("../../../examples/ledgerly", import.meta.url));
+    expect(await appBundleMeasurer()(ledgerly)).toBeGreaterThan(10_000);
   }, 90_000);
 });
