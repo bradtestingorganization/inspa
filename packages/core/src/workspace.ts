@@ -31,6 +31,7 @@ import { readFile, rename } from "node:fs/promises";
 import path from "node:path";
 import { writeFileAtomic } from "./atomic-write.js";
 import { isDraftName } from "./design-workspace.js";
+import { parsePins, type WorkspacePin } from "./frame-pins.js";
 import { SCRATCH_IMAGE_NAME } from "./scratch-images.js";
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
 
@@ -67,6 +68,8 @@ export interface WorkspaceScreen {
   branch?: "main";
   /** States beside the screen (#1375): state names shown as sibling frames; absent = none. */
   states?: string[];
+  /** Pinned states (FR-10, #440; `frame-pins.ts`): modals and drawers reopened by replaying a recipe; absent = none. */
+  pinned?: WorkspacePin[];
 }
 
 /** One row group of a component node's grid (#1377): a variant prop and the values shown. */
@@ -226,7 +229,7 @@ export const workspacePath = (root: string) => path.join(path.resolve(root), SCR
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
 /** One screen from untrusted JSON, or null when it isn't one. */
-function parseScreen(v: unknown): WorkspaceScreen | null {
+function parseScreen(v: unknown, pinIds?: Set<string>): WorkspaceScreen | null {
   if (!v || typeof v !== "object") return null;
   const s = v as Record<string, unknown>;
   if (typeof s.id !== "string" || !s.id || typeof s.route !== "string" || !s.route.startsWith("/")) return null;
@@ -241,6 +244,8 @@ function parseScreen(v: unknown): WorkspaceScreen | null {
     const states = [...new Set(s.states.filter((x): x is string => typeof x === "string" && NAME.test(x)))].slice(0, MAX_SCREEN_STATES);
     if (states.length) out.states = states;
   }
+  const pinned = parsePins(s.pinned, pinIds);
+  if (pinned) out.pinned = pinned;
   return out;
 }
 
@@ -289,11 +294,12 @@ export function parseWorkspace(v: unknown): Workspace {
   if (version !== 1 && version !== 2) throw new Error(`unsupported workspace schemaVersion ${JSON.stringify(version)}`);
   if (!Array.isArray(o.screens)) throw new Error(`workspace "screens" must be an array`);
   const seen = new Set<string>();
+  const pinIds = new Set<string>();
   const screens: WorkspaceScreen[] = [];
   for (const raw of o.screens) {
     const r = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
     const size = VIEWPORT_SIZES[r.viewport as WorkspacePreset];
-    const s = parseScreen(size && (r.w === undefined || r.h === undefined) ? { ...size, ...r } : raw);
+    const s = parseScreen(size && (r.w === undefined || r.h === undefined) ? { ...size, ...r } : raw, pinIds);
     if (!s || seen.has(s.id)) continue;
     seen.add(s.id);
     screens.push(s);

@@ -90,6 +90,7 @@ export * from "./figma-tokens.js";
 export * from "./figma.js";
 export * from "./fixtures.js";
 export * from "./fonts.js";
+export * from "./frame-pins.js";
 export * from "./frame-states.js";
 export * from "./guardrails/ask-first.js";
 export * from "./guardrails/contrast.js";
