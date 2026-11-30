@@ -862,7 +862,16 @@ async function execute(
         afterWrite: (k, file) => retries[k]?.guard.afterWrite(file),
         onGroup: (k, state, message) => {
           const g = groups[retries[k]!.index]!;
-          emit({ type: "group", jobId, index: retries[k]!.index, of: groups.length, file: g.file, elements: g.elements, state, ...(message ? { message } : {}) });
+          emit({
+            type: "group",
+            jobId,
+            index: retries[k]!.index,
+            of: groups.length,
+            file: g.file,
+            elements: g.elements,
+            state,
+            ...(message ? { message } : {}),
+          });
         },
         onEvent: (k, event) => {
           const r = retries[k]!;

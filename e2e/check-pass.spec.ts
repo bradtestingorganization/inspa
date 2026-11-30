@@ -146,7 +146,12 @@ test("a raw hex is checked, sent back once, and lands on-system; a step that sti
   // One call per file (#1367), each sent back once.
   expect(multi.message).toContain("Changed 2 files with 2 agent runs at the same time, one per file.");
   expect(multi.message.match(/After the check:/g)).toHaveLength(2);
-  expect(multi.check).toMatchObject({ retried: true, marked: false, first: { passed: false, score: { share: 0 } }, result: { passed: true, score: { share: 1 } } });
+  expect(multi.check).toMatchObject({
+    retried: true,
+    marked: false,
+    first: { passed: false, score: { share: 0 } },
+    result: { passed: true, score: { share: 1 } },
+  });
   expect(read()).not.toContain(BLUE);
   expect(readFileSync(join(app, PILL), "utf8")).not.toContain(BLUE);
   expect(readFileSync(join(app, PILL), "utf8")).toContain("var(--");
