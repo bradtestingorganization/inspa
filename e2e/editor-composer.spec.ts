@@ -2,7 +2,9 @@
 // master doc › E10 Composer) on examples/ledgerly's Invoices, with the fake agent:
 //   1. CM-2 Sketch: the Sketch button (P's tooltip) turns OV-12's Sketch tool on, in ink; Select turns it off; P on the
 //      canvas stays the overlay's key and the button follows it.
-//   2. CM-6 sketch marks: a ring drawn on the frame reads "1 mark" in the composer; a prompt on the screen sends it as
+//   2. CM-2 Comment C: the Comment button (C's tooltip) opens Comments with its field focused, like C; Space held over
+//      the canvas shows the hand in the active tool's slot until it is let go.
+//   3. CM-6 sketch marks: a ring drawn on the frame reads "1 mark" in the composer; a prompt on the screen sends it as
 //      a context line ("Sketch: a ring ...") with the edit, and the mark leaves the canvas.
 // Screenshots (the tools at rest and sketching, the marks chip, both themes) go to the test's output folder (the
 // polish pass); INSPA_E2E_VIDEO=1 also records a video.
@@ -112,14 +114,14 @@ test("CM-2 Sketch: the button turns OV-12's Sketch on in ink, Select turns it of
     const sketch = page.getByTestId("composer-tool-sketch");
     await expect(sketch).toHaveAttribute("title", "Sketch (P)");
     await expect(sketch).toHaveAttribute("aria-checked", "false");
-    // E10's order: Select, Interact, Draft frame (when the host can make one), Sketch.
+    // E10's order: Select, Interact, Draft frame (when the host can make one), Sketch, Comment (when it can comment).
     const ids = await page
       .getByTestId("composer-tools")
       .locator("button")
       .evaluateAll((bs) => bs.map((b) => b.getAttribute("data-testid")));
     expect(ids[0]).toBe("composer-tool-select");
     expect(ids[1]).toBe("composer-tool-interact");
-    expect(ids.at(-1)).toBe("composer-tool-sketch");
+    expect(ids.slice(-2)).toEqual(["composer-tool-sketch", "composer-tool-comment"]);
     await page.screenshot({
       path: info.outputPath(`composer-sketch-rest-${theme}.png`),
     });
@@ -334,4 +336,80 @@ test("CM-6: a sketch mark reads '1 mark', goes with the prompt as a context line
   await expect(page.getByTestId("runs-pill")).toHaveText(/1 landed/, {
     timeout: 60_000,
   });
+});
+
+test("CM-2 Comment C opens Comments with the field focused, like C; Space held shows the hand", async ({ page }, info) => {
+  for (const theme of ["light", "dark"] as const) {
+    await open(page, theme);
+    const comment = page.getByTestId("composer-tool-comment");
+    await expect(comment).toHaveAttribute("title", "Comment (C)");
+    await expect(comment).toHaveAttribute("aria-label", "Comment");
+    await comment.click();
+    await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-panel", "comments");
+    await expect(page.getByTestId("comments-compose").locator("textarea, input, [contenteditable]").first()).toBeFocused();
+    await page.screenshot({
+      path: info.outputPath(`composer-comment-${theme}.png`),
+    });
+    // Out of the field: the canvas has the keys again.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+
+    // Space held: the active tool's slot (Select) is the hand, in ink; let go, Select again. No slot moves.
+    const select = page.getByTestId("composer-tool-select");
+    const before = await select.boundingBox();
+    await page.keyboard.down("Space");
+    await expect(select).toHaveAttribute("data-hand", "");
+    await expect(select).toHaveAttribute("aria-label", "Hand");
+    await expect(select).toHaveAttribute("title", "Hand (hold Space)");
+    expect(await select.boundingBox()).toEqual(before);
+    await page.screenshot({
+      path: info.outputPath(`composer-hand-${theme}.png`),
+    });
+    await page.keyboard.up("Space");
+    await expect(select).not.toHaveAttribute("data-hand", "");
+    await expect(select).toHaveAttribute("aria-label", "Select");
+  }
+});
+
+test("CM-2 Comment folds with the island while the composer is expanded and opens with it", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(page.getByTestId("composer-tools-island")).toHaveAttribute("data-folded", "");
+  await expect(page.getByTestId("composer-tool-comment")).toHaveCount(0);
+  await page.getByTestId("composer-tools-island").hover();
+  await expect(page.getByTestId("composer-tool-comment")).toBeVisible();
+  await page.getByTestId("composer-tool-comment").click();
+  await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-panel", "comments");
+  await expect(page.getByTestId("comments-compose").locator("textarea, input, [contenteditable]").first()).toBeFocused();
+});
+
+test("CM-11 places with thumbnails: a Go to row shows its screen's snapshot tile, 44 x 30 in a 38 px row", async ({ page }, info) => {
+  for (const theme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript(() => localStorage.setItem("inspa.editor.welcomed", "1"));
+    // `?snapshots=fake` is the host's stand-in for the engine's tiles (EditorHost `snapshotsFor`).
+    await page.goto(new URL("/?snapshots=fake", baseUrl).toString());
+    await expect(page.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("composer")).toBeVisible();
+    await page.getByTestId("composer-input").click();
+    await page.getByTestId("composer-input").fill("Invoices");
+    const row = page.locator('[data-testid^="composer-row-place-"]').first();
+    await expect(row).toBeVisible();
+    await expect(row).toContainText("Go to Invoices");
+    const thumb = row.getByTestId("composer-place-thumb");
+    await expect(thumb).toHaveJSProperty("tagName", "IMG");
+    await expect.poll(() => thumb.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
+    const box = await thumb.boundingBox();
+    expect(box && Math.round(box.width)).toBe(44);
+    expect(box && Math.round(box.height)).toBe(30);
+    expect(Math.round((await row.boundingBox())?.height ?? 0)).toBe(38);
+    // The prompt is still the last row, so ↵ always sends.
+    await expect(page.getByTestId("composer-sugg").locator('[role="option"]').last()).toHaveAttribute("data-testid", "composer-row-prompt");
+    await page.screenshot({
+      path: info.outputPath(`composer-places-${theme}.png`),
+    });
+    await page.getByTestId("composer-sugg").screenshot({
+      path: info.outputPath(`composer-places-sugg-${theme}.png`),
+    });
+  }
 });

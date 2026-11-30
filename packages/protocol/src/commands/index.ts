@@ -20,6 +20,7 @@ import { launcherCommands } from "./launcher.js";
 import { presenceCommands } from "./presence.js";
 import { projectCommands } from "./project.js";
 import { runsCommands } from "./runs.js";
+import { runQuestionsCommands } from "./run-questions.js";
 import { guestCommands } from "./guests.js";
 import { proposalsCommands } from "./proposals.js";
 import { exploreCommands } from "./explore.js";
@@ -63,6 +64,7 @@ export * from "./agent-edit.js";
 export * from "./inspector-assets.js";
 export * from "./intentional.js";
 export * from "./runs.js";
+export * from "./run-questions.js";
 export * from "./guests.js";
 export * from "./run-follow-up.js";
 export * from "./run-queue.js";
@@ -102,6 +104,7 @@ export const COMMANDS: readonly Command[] = [
   ...inspectorAssetCommands,
   ...intentionalCommands,
   ...runsCommands,
+  ...runQuestionsCommands,
   ...guestCommands,
   ...proposalsCommands,
   ...exploreCommands,

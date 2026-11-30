@@ -34,6 +34,10 @@
 .ed-cline textarea { height: 19px; padding: 0; overflow: hidden; white-space: nowrap; line-height: 19px; }
 .ed-sugg { width: 720px; max-width: 100%; box-sizing: border-box; }
 .ed-sugg .ed-sdesc { color: var(--muted); }
+/* CM-11 places with thumbnails: the kit's 44 x 30 .v-tn, so the row is the menu's 38 px thumbnail row (kit menu.css),
+   not the suggestions' 32; the tile is cropped to the thumbnail, never stretched. */
+.ed-sugg .v-li:has(> .v-tn) { height: 38px; }
+.ed-sugg img.v-tn { object-fit: cover; object-position: top left; }
 .ed-sugg .ed-sprompt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The classic sheet (loaded beside the new editor) rings a focused textarea; the composer's field is ringed by its box. */
 .ed-comp :is(.v-ctext, .ed-cline) textarea:is(:focus, :focus-visible) { outline: none; box-shadow: none; border: 0; }

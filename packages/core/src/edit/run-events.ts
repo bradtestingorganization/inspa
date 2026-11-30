@@ -8,7 +8,16 @@
  * cards work with the one run inspa makes today, before the run scheduler (#13) emits these itself.
  */
 
-import { ENDED_RUN_STATES, type EditStreamItem, MAX_RUN_LINE, MAX_RUN_PLAN_STEPS, MAX_RUN_TARGETS, type RunCard, type RunEvent } from "@inspa/protocol";
+import {
+  ENDED_RUN_STATES,
+  type EditStreamItem,
+  MAX_RUN_LINE,
+  MAX_RUN_PLAN_STEPS,
+  MAX_RUN_TARGETS,
+  type RunCard,
+  type RunEvent,
+  type RunGuest,
+} from "@inspa/protocol";
 import { sumOnSystem } from "./check-pass.js";
 
 /**
@@ -137,6 +146,8 @@ export interface EditRunOptions {
   plan?: readonly string[];
   /** A follow-up's parent run. */
   parentRunId?: string;
+  /** A guest's run (RN-5, PP-8, #198): who asked and the sandbox it ran in, shown on its approval card. */
+  guest?: RunGuest;
 }
 
 /**
@@ -150,7 +161,7 @@ export interface EditRunOptions {
  *   and failed. Parts are not steps: today's stream says nothing of plan steps, so `step` stays where it started.
  * - `done` → `run.check` for each look of the check pass when it ran (the failed first one `retrying`, the one it
  *   lands with `marked` when it still fails), `run.cost` when the agent reported usage, then `run.state`: `landed`, or
- *   `waiting` with `needsApproval` when ask first held it.
+ *   `waiting` with `needsApproval` when ask first held it (and, for a guest's run, `guest`: RN-5's guest and sandbox).
  * - `error` → `run.state` `stopped` (cancelled) or `failed`, with its message.
  */
 export function editRunEvents(options: EditRunOptions = {}): (item: EditStreamItem, at: string) => RunEvent[] {
@@ -209,6 +220,7 @@ export function editRunEvents(options: EditRunOptions = {}): (item: EditStreamIt
             ...base(item.jobId, at),
             state: item.needsApproval ? ("waiting" as const) : ("landed" as const),
             needsApproval: item.needsApproval,
+            guest: item.needsApproval ? options.guest : undefined,
             headline: oneLine(item.headline),
           }),
         );

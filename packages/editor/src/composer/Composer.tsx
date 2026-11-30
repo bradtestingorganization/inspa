@@ -32,6 +32,8 @@ import { flyTarget } from "../panels/geometry.js";
 import { OverlayContext, type ElementRef } from "../overlay/selection.js";
 import { takeSketchMarks, useSketchMarks, type SketchMark } from "../overlay/sketch-marks.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
+import { ThumbsContext, useThumb } from "../inspector/thumbs.js";
+import { NO_SNAPSHOTS, type SnapshotSource } from "../snapshots.js";
 import type { EditorCommands } from "../stores.js";
 import { commandList, onCommandsChange, type ComposerCommand } from "./commands.js";
 import { attachmentProblem, createComposerStore, PERMISSION_LABEL, promptAgent, type ComposerStore, type PermissionMode } from "./store.js";
@@ -196,7 +198,11 @@ function useElementSelection(): readonly ElementRef[] {
   return useSyncExternalStore(overlay ? overlay.subscribe : noSubscribe, () => overlay?.getState().selection ?? NO_ELEMENTS);
 }
 
-export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
+/**
+ * `snapshots` is where the Go to rows' thumbnails come from (CM-11, "places with thumbnails"): the same snapshot tiles
+ * the canvas draws its frames with (SH-3). None, the rows show the kit's loading fill.
+ */
+export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store?: ComposerStore; snapshots?: SnapshotSource } = {}) {
   const [own] = useState(() => storeProp ?? createComposerStore());
   const store = storeProp ?? own;
   const s = useStore(store);
@@ -760,24 +766,26 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
         )}
         {open && rows.length > 0 && (
           <div className="v-sugg ed-sugg" role="listbox" id="composer-sugg" aria-label="Suggestions" data-testid="composer-sugg">
-            {rows.map((row, i) => (
-              <Fragment key={rowKey(row)}>
-                {groupOf(row) && groupOf(row) !== groupOf(rows[i - 1]) && (
-                  <div className="v-gh" role="presentation" data-testid="composer-group">
-                    {groupOf(row)}
-                  </div>
-                )}
-                <SuggestionRow
-                  id={`composer-row-${i}`}
-                  row={row}
-                  on={i === active}
-                  canPrompt={canPrompt}
-                  reviewer={reviewer ? reviewerSendLabel(s.text, s.mentions) : null}
-                  agent={agent}
-                  onPick={() => pick(row)}
-                />
-              </Fragment>
-            ))}
+            <ThumbsContext.Provider value={snapshots}>
+              {rows.map((row, i) => (
+                <Fragment key={rowKey(row)}>
+                  {groupOf(row) && groupOf(row) !== groupOf(rows[i - 1]) && (
+                    <div className="v-gh" role="presentation" data-testid="composer-group">
+                      {groupOf(row)}
+                    </div>
+                  )}
+                  <SuggestionRow
+                    id={`composer-row-${i}`}
+                    row={row}
+                    on={i === active}
+                    canPrompt={canPrompt}
+                    reviewer={reviewer ? reviewerSendLabel(s.text, s.mentions) : null}
+                    agent={agent}
+                    onPick={() => pick(row)}
+                  />
+                </Fragment>
+              ))}
+            </ThumbsContext.Provider>
           </div>
         )}
         <div
@@ -1072,6 +1080,7 @@ function SuggestionRow({
   if (row.kind === "place") {
     return (
       <div {...props} data-testid={`composer-row-place-${row.frame.id}`}>
+        <PlaceThumb frame={row.frame} />
         <span>Go to {row.frame.name}</span>
         <span className="r">{row.frame.route || "draft"}</span>
       </div>
@@ -1091,6 +1100,17 @@ function SuggestionRow({
       <span className="r">{canPrompt ? `Ask ${agent} ↵` : "Settings › Connections"}</span>
     </div>
   );
+}
+
+/**
+ * CM-11: a place's thumbnail, the kit's 44 x 30 `.v-tn`. A screen's is its latest snapshot tile, so it re-shoots after a
+ * hot reload; a draft has no tile (the canvas never shoots one), and a screen not shot yet shows the loading fill.
+ */
+function PlaceThumb({ frame }: { frame: Frame }) {
+  const tile = useThumb(frame.id);
+  const src = frame.draft ? null : tile;
+  if (src) return <img className="v-tn" src={src} alt="" data-testid="composer-place-thumb" />;
+  return <span className="v-tn v-tn--loading" aria-hidden="true" data-testid="composer-place-thumb" />;
 }
 
 /** CM-1: centred on the canvas area right of the open panel, so it never sits under it. */

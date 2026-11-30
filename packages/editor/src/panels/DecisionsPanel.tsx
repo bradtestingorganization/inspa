@@ -1,5 +1,5 @@
 /**
- * The Decisions panel (master doc › E15 Trust › PN-10, behind INSPA_EDITOR=2; the sixth rail panel, ⌘6): every pick,
+ * The Decisions panel (master doc › E15 Trust › PN-10, behind INSPA_EDITOR=2; the seventh rail panel, ⌘7): every pick,
  * the takes it beat (kept as drafts or explore drafts, each with a Rejected chip and its reasons), the criteria, the
  * votes with their reasons, and who and when. Searchable, and filtered by screen or component.
  *

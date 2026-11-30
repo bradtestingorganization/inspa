@@ -9,15 +9,14 @@ import { useEffect, useRef } from "react";
 import { createFollower, type Follower } from "@inspa/kit/follow";
 import { toCanvas } from "./camera.js";
 import { personColor, type Person } from "./session.js";
-import { useCommands, useSession, useSessionApi, useView, useViewApi } from "./stores.js";
+import { useCommands, useSession, useView, useViewApi } from "./stores.js";
 
 const SEND_MS = 50;
 
 export function PeerCursors() {
   const people = useSession((s) => s.people);
   const view = useViewApi();
-  const session = useSessionApi();
-  const { pointer } = useCommands();
+  const { pointer, unfollow } = useCommands();
   const following = useSession((s) => s.following);
   const els = useRef(new Map<string, HTMLElement>());
   const followers = useRef(new Map<string, Follower>());
@@ -68,8 +67,8 @@ export function PeerCursors() {
     view.getState().setCamera({ ...cam, x: canvas.clientWidth / 2 - who.cursor.x * cam.zoom, y: canvas.clientHeight / 2 - who.cursor.y * cam.zoom });
   }, [following, people, view]);
   useEffect(() => {
-    if (!following) return;
-    const stop = () => session.getState().mirror({ following: null });
+    if (!following || !unfollow) return;
+    const stop = () => unfollow();
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && stop();
     const canvas = document.querySelector<HTMLElement>('[data-testid="editor-canvas"]');
     document.addEventListener("keydown", onKey);
@@ -80,7 +79,7 @@ export function PeerCursors() {
       canvas?.removeEventListener("wheel", stop);
       canvas?.removeEventListener("pointerdown", stop);
     };
-  }, [following, session]);
+  }, [following, unfollow]);
 
   const zoom = useView((s) => s.camera.zoom);
   return (

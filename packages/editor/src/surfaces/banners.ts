@@ -4,8 +4,8 @@
  * signals come from the session store (and, for viewing history, the History panel when it lands).
  */
 export interface BannerSignals {
-  /** The app's build is broken: the error's one line ("TypeError in useInvoices.ts:18"), or null. */
-  build?: string | null;
+  /** The app's build is broken: the error's one line ("TypeError in useInvoices.ts:18"), true with no line, or null. */
+  build?: string | true | null;
   /** The relay to the room is lost (edits stay saved here). */
   relayLost?: boolean;
   /** Who you are following, by name, or null. */
@@ -33,13 +33,27 @@ export const BANNER_ORDER: readonly BannerKind[] = ["build", "relay", "following
 /** Every banner that is true, highest priority first; the editor shows only the first. */
 export function banners(s: BannerSignals): Banner[] {
   const out: Banner[] = [];
-  if (s.build) out.push({ kind: "build", text: `Build broken · ${s.build}`, tone: "err" });
+  if (s.build) out.push({ kind: "build", text: s.build === true ? "Build broken" : `Build broken · ${s.build}`, tone: "err" });
   if (s.relayLost) out.push({ kind: "relay", text: "Reconnecting to the session · your edits are saved here", tone: "quiet" });
   if (s.following) out.push({ kind: "following", text: `Following ${s.following}`, tone: "live" });
   if (s.viewing) out.push({ kind: "viewing", text: `Viewing ${s.viewing}`, tone: "quiet" });
   if (s.updateReady) out.push({ kind: "update", text: "An update is ready", tone: "quiet" });
   if (s.setup) out.push({ kind: "setup", text: s.setup, tone: "quiet" });
   return out;
+}
+
+/**
+ * The signals as the session says them: the host's `banners`, plus what the app's state already tells (a broken build,
+ * a lost relay) when the host gave no line of its own, plus who you follow.
+ */
+export function sessionSignals(s: { banners?: BannerSignals | undefined; app: { state: string } }, following: string | null): BannerSignals {
+  const b = s.banners ?? {};
+  return {
+    ...b,
+    build: b.build || (s.app.state === "broken" ? true : null),
+    relayLost: b.relayLost || s.app.state === "relay-lost",
+    ...(following ? { following } : {}),
+  };
 }
 
 /** The one banner to show, or null. */

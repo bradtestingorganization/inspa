@@ -1,8 +1,8 @@
 /**
  * The rail and the panel it opens (master doc › E08 Panels, PN-1 and PN-2; E14 System, SY-1 and SY-2), behind
- * INSPA_EDITOR=2. One island on the left edge, 12 px from the left and 64 px from the top: six 32 px buttons
- * (Screens, Layers, Library, Checks, Comments, Decisions; Simple shows Pages, Library and Comments), and beside them
- * the open panel, one at a time. ⌘1 to ⌘6 toggle each one and `\` closes it (panelKeys.ts). It is the "Panels"
+ * INSPA_EDITOR=2. One island on the left edge, 12 px from the left and 64 px from the top: seven 32 px buttons
+ * (Screens, Flows, Layers, Library, Checks, Comments, Decisions; Simple shows Pages, Flows, Library and Comments), and
+ * beside them the open panel, one at a time. ⌘1 to ⌘7 toggle each one and `\` closes it (panelKeys.ts). It is the "Panels"
  * landmark, after the islands in the document (SY-2's F6 order: islands, rail panel, canvas, inspector, composer).
  *
  * The panel frame (PN-2) is 264 px wide, 220 to 400 by dragging its edge or with the arrow keys on it, remembered per
@@ -10,7 +10,7 @@
  * the island popovers do); switching from one panel to another swaps its body in place. Each panel has an empty, a
  * loading and an error state: the error state is a boundary round the panel's body, with Try again.
  *
- * Screens (PN-3, ScreensPanel.tsx), Layers (PN-4, ../layers/LayersPanel.tsx), Library (PN-5 to PN-7), Checks (PN-8),
+ * Screens (PN-3, ScreensPanel.tsx), Flows (FR-14, FlowsPanel.tsx), Layers (PN-4, ../layers/LayersPanel.tsx), Library (PN-5 to PN-7), Checks (PN-8),
  * Comments (PN-9) and Decisions (PN-10) are each a body of their own file. When a panel opens over the selected frame,
  * the camera eases the frame clear (E02 Geometry).
  *
@@ -35,6 +35,7 @@ import "@inspa/kit/menu.css";
 import "@inspa/kit/rail.css";
 import "./rail.css";
 import { EditorContext, useView, useViewApi } from "../stores.js";
+import { tip } from "../surfaces/tips.js";
 import type { Depth } from "../session.js";
 import { createPanelCamera, type PanelCamera } from "./flights.js";
 import { clearOfPanel } from "./geometry.js";
@@ -48,6 +49,7 @@ import { checksTotal, railCounts } from "./counts.js";
 import { useBackgroundChecks } from "./backgroundChecks.js";
 import { useDismissed } from "./dismissed.js";
 import { ScreensPanel } from "./ScreensPanel.js";
+import { FlowsPanel } from "./FlowsPanel.js";
 import { DecisionsPanel } from "./DecisionsPanel.js";
 import { ChecksPanel } from "./ChecksPanel.js";
 import { CommentsPanel } from "./CommentsPanel.js";
@@ -89,25 +91,33 @@ export function Rail() {
     return () => offPanel();
   }, [store, view]);
   usePanelKeys(store, view);
+  const commands = useContext(EditorContext)!.commands;
+  const commandsRef = useRef(commands);
+  commandsRef.current = commands;
   // C: a comment on the selected element (E08 PN-9: "No comments. Press C and click anything."): opens Comments, field focused.
+  // The composer's Comment tool (E10 CM-2) calls the same action through railCounts.startComment.
   useEffect(() => {
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || e.code !== "KeyC" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || isTextField(e.target)) return;
-      if (!commandsRef.current.panels?.addNote) return;
-      e.preventDefault();
+    const start = () => {
       if (view.getState().chromeHidden) view.getState().toggleChrome();
       store.getState().setOpen("comments");
       railCounts.getState().requestCompose();
     };
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.code !== "KeyC" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || isTextField(e.target)) return;
+      if (!commandsRef.current.panels?.addNote) return;
+      e.preventDefault();
+      start();
+    };
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [store, view]);
+    railCounts.getState().setStartComment(commands.panels?.addNote ? start : null);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      if (railCounts.getState().startComment === start) railCounts.getState().setStartComment(null);
+    };
+  }, [store, view, commands]);
   // The selection chip (OV-3) opens Layers through this link.
   useEffect(() => linkPanels(view, store), [view, store]);
 
-  const commands = useContext(EditorContext)!.commands;
-  const commandsRef = useRef(commands);
-  commandsRef.current = commands;
   // RN-8: the Screens filter decides whether the options that lost a pick are on the canvas; the host draws them.
   useEffect(
     () =>
@@ -175,7 +185,7 @@ export function Rail() {
               type="button"
               className="v-ib"
               aria-label={n ? `${label}, ${n}` : label}
-              title={`${label} (⌘${p.key})`}
+              {...tip(label, `⌘${p.key}`, "right")}
               aria-keyshortcuts={`Meta+${p.key} Control+${p.key}`}
               aria-expanded={on}
               aria-controls={on ? PANEL_ELEMENT_ID : undefined}
@@ -197,7 +207,10 @@ export function Rail() {
  * The panel that is shown: the open one, or the one closing for EXIT_MS after it closed (so its exit can play).
  * Reopening while it closes keeps the same panel element, so nothing slides in again.
  */
-function usePanelPresence(open: PanelId | null): { shown: PanelId | null; closing: boolean } {
+function usePanelPresence(open: PanelId | null): {
+  shown: PanelId | null;
+  closing: boolean;
+} {
   const [shown, setShown] = useState(open);
   if (open && open !== shown) setShown(open);
   useEffect(() => {
@@ -256,6 +269,8 @@ function PanelFrame({
       <PanelBoundary key={id} title={title} onClose={close}>
         {id === "screens" ? (
           <ScreensPanel title={title} simple={depth === "simple"} width={width} camera={camera} onClose={close} panels={store} />
+        ) : id === "flows" ? (
+          <FlowsPanel title={title} simple={depth === "simple"} width={width} camera={camera} onClose={close} />
         ) : id === "layers" ? (
           <LayersPanel title={title} onClose={close} />
         ) : id === "decisions" ? (

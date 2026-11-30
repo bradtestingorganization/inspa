@@ -9,6 +9,19 @@
  * Explore (FR-19, PF-Explore) lists the explore drafts: frames whose facts say `kind: "explore"`.
  */
 import type { Arrow, Frame } from "../doc.js";
+import type { MenuItem } from "../surfaces/menu.js";
+
+/**
+ * A Screens row's own menu (E12 SF-3): the same verbs as the row, with the same keys. Click or ↵ goes to the screen,
+ * a double-click or the canvas's F focuses it, and ⇧-click adds it to (or takes it from) the selection.
+ */
+export function screenRowItems(h: { go?: () => void; focus?: () => void; toggleSelect?: () => void; inSelection: boolean }): MenuItem[] {
+  return [
+    { id: "go", label: "Go to", keys: "↵", run: h.go },
+    { id: "focus", label: "Focus", keys: "F", run: h.focus },
+    { id: "select", label: h.inSelection ? "Remove from selection" : "Add to selection", keys: "⇧ Click", group: true, run: h.toggleSelect },
+  ];
+}
 
 export type ScreenFilter = "all" | "states" | "drafts" | "explore" | "problems" | "changed";
 

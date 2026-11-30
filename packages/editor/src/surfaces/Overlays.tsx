@@ -1,13 +1,15 @@
 /**
  * Three more surfaces (master doc › E12 Surfaces): the confirm dialog (SF-7, `confirm()` resolves true or false), the
  * drop overlay (SF-8: files dragged over the window say where they land and what the drop does; dropped, they attach
- * to the composer, and a folder opens as a project) and system notifications (SF-9: when the agent finishes while this
- * window is hidden, the OS says so, once permission is given; it is asked for the first time an agent starts working).
+ * to the composer, and a folder opens as a project) and system notifications (SF-9: when a run lands or needs you while
+ * inspa is in the background, the host's `notify` says so; clicking it returns to the place, notify.ts).
  */
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { attachFilesToComposer } from "../composer/attach.js";
-import { useCommands, useSession } from "../stores.js";
+import type { RunsStore } from "../runs/store.js";
+import { useCommands, useSession, useViewApi } from "../stores.js";
 import { dropTarget, dropText, droppedFolder, type DropTarget } from "./drop.js";
+import { browserNotify, inBackground, runNotes, type NotifyCommand } from "./notify.js";
 import { toast } from "./toasts.js";
 
 export interface ConfirmOptions {
@@ -198,22 +200,42 @@ export function DropOverlay() {
   );
 }
 
-/** SF-9: a system notification when the agent finishes in a window nobody is looking at. */
+/**
+ * SF-9, permission: a browser host (no `notify` command) asks for the web permission the first time an agent starts
+ * working, so a later landing can say so. A host with `notify` owns its own permission.
+ */
 export function SystemNotifications() {
   const agent = useSession((s) => s.agent);
-  const [was, setWas] = useState(agent);
+  const { notify } = useCommands() as { notify?: NotifyCommand };
   useEffect(() => {
-    if (agent === was) return;
-    setWas(agent);
-    if (typeof Notification === "undefined") return;
-    if (agent === "working" && Notification.permission === "default") void Notification.requestPermission();
-    if (agent === "idle" && was === "working" && document.hidden && Notification.permission === "granted") {
-      try {
-        new Notification("inspa", { body: "Your agent finished", silent: false });
-      } catch {
-        // A browser that can't notify: the window's own surfaces still say it.
-      }
-    }
-  }, [agent, was]);
+    if (notify || agent !== "working" || typeof Notification === "undefined") return;
+    if (Notification.permission === "default") void Notification.requestPermission();
+  }, [agent, notify]);
+  return null;
+}
+
+/**
+ * SF-9: a native notification when a run lands or needs you while inspa is in the background, through the host's
+ * `notify` command (the web Notification API without one). Clicking it returns to the exact place: the landed turn in
+ * History and changes, or the tray with the run's card.
+ */
+export function RunNotifications({ store }: { store: RunsStore }) {
+  const view = useViewApi();
+  const { notify } = useCommands() as { notify?: NotifyCommand };
+  useEffect(
+    () =>
+      store.subscribe((s, prev) => {
+        if (s.runs === prev.runs || !inBackground()) return;
+        const send = notify ?? browserNotify;
+        for (const note of runNotes(s.runs, prev.runs)) {
+          const { to } = note;
+          send({ title: note.title, body: note.body, tag: note.tag }, () => {
+            if (to.kind === "landed") view.getState().openHistory(store.getState().runs.find((r) => r.id === to.runId)?.stepN ?? null);
+            else store.getState().setTray(true);
+          });
+        }
+      }),
+    [store, view, notify],
+  );
   return null;
 }

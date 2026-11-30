@@ -739,10 +739,26 @@ test("RN-8 + RN-13: ×3 lines three options up right of the original with their 
 }, info) => {
   test.setTimeout(240_000);
   hold!.release();
+  // The motion is checked with full motion (the config asks for reduced); reduced motion is in optionMotion.test.ts.
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await open(page);
   await selectHeader(page);
   const before = readFileSync(join(app, REL), "utf8");
   const prompt = "Louder header pick for: scannability, fewer clicks";
+  // RN-8 motion: record every animation played on a frame (its id, timing and last keyframe).
+  await page.evaluate(() => {
+    const w = window as unknown as { __frameAnims: unknown[] };
+    w.__frameAnims = [];
+    const orig = Element.prototype.animate;
+    Element.prototype.animate = function (this: Element, kf: Keyframe[] | PropertyIndexedKeyframes | null, opts?: number | KeyframeAnimationOptions) {
+      const frame = (this as HTMLElement).dataset?.frame;
+      if (frame && (this as HTMLElement).dataset.testid === "editor-frame" && typeof opts === "object" && Array.isArray(kf))
+        w.__frameAnims.push({ frame, at: performance.now(), duration: opts.duration, delay: opts.delay ?? 0, first: kf[0], last: kf[kf.length - 1] });
+      return orig.call(this, kf, opts);
+    };
+  });
+  type Anim = { frame: string; at: number; duration: number; delay: number; first: Record<string, unknown>; last: Record<string, unknown> };
+  const anims = () => page.evaluate(() => (window as unknown as { __frameAnims: Anim[] }).__frameAnims);
   await page.evaluate(
     ([prompt, selection]) =>
       window.dispatchEvent(
@@ -780,6 +796,19 @@ test("RN-8 + RN-13: ×3 lines three options up right of the original with their 
     expect(Math.abs(b.y - ob.y), `option ${k} level with the original`).toBeLessThanOrEqual(2);
     if (k) expect(b.x).toBeGreaterThan(boxes[k - 1]!.x + boxes[k - 1]!.width);
   });
+  // RN-8 motion: each option rose and faded in, 220 ms, 40 ms apart, in order (docs/polish.md, Options arrive).
+  const arrived = (await anims()).filter((x) => x.frame.startsWith("option-"));
+  expect(arrived.map((x) => x.frame)).toEqual(ids.map((id) => `option-${id}`));
+  // Options that finish together are staggered 40 ms apart; one that finishes on its own rises at once.
+  arrived.forEach((x, k) => {
+    const inBatch = arrived.slice(0, k).filter((y) => x.at - y.at < 20).length;
+    expect(x.delay, `option ${k} delay`).toBe(inBatch * 40);
+  });
+  for (const x of arrived) {
+    expect(x.duration).toBe(220);
+    expect(x.first).toMatchObject({ opacity: 0, translate: "0 12px" });
+    expect(x.last).toMatchObject({ opacity: 1, translate: "0 0" });
+  }
   // No files change until the pick.
   expect(readFileSync(join(app, REL), "utf8")).toBe(before);
   expect(await card.innerText()).not.toMatch(GIT_WORDS);
@@ -792,6 +821,25 @@ test("RN-8 + RN-13: ×3 lines three options up right of the original with their 
     timeout: 60_000,
   });
   await expect(page.getByTestId("runs-group-needs").getByTestId("run-options")).toHaveCount(0);
+  // RN-8 motion: Pick moved B onto the original (320 ms FLIP, by exactly the distance between them) and A and C folded
+  // and faded (220 ms) before the option frames left the canvas.
+  const picks = (await anims()).filter((x) => x.first.translate !== "0 12px");
+  const move = picks.find((x) => x.frame === `option-${ids[1]}`)!;
+  expect(move, "the winner moved").toBeTruthy();
+  expect(move.duration).toBe(320);
+  const [dx, dy] = String(move.last.translate)
+    .split(" ")
+    .map((v) => parseFloat(v));
+  // In canvas px: options sit 80 canvas px apart, so the camera's zoom is the screen gap over 80.
+  const zoom = (boxes[0]!.x - (ob.x + ob.width)) / 80;
+  expect(dy).toBe(0);
+  expect(Math.abs(dx! * zoom + (boxes[1]!.x - ob.x)), "it lands on the original").toBeLessThanOrEqual(2);
+  for (const id of [ids[0], ids[2]]) {
+    const fold = picks.find((x) => x.frame === `option-${id}`)!;
+    expect(fold, `option ${id} folded`).toBeTruthy();
+    expect(fold.duration).toBe(220);
+    expect(fold.last).toMatchObject({ opacity: 0 });
+  }
   await page.getByTestId("runs-group-ended").click();
   const picked = page.getByTestId("runs-tray").getByTestId("run-options");
   await expect(picked.locator(".t")).toHaveText("Picked B");
@@ -857,4 +905,67 @@ test("RN-8 + RN-13: ×3 lines three options up right of the original with their 
     description: decisions.slice(0, 2000),
   });
   expect(decisions).toContain("scans fastest");
+});
+
+// RN-3 / RN-4 / RN-11: clicking a run opens the run inspector on it (C05): from the hold chip while it runs, and from
+// its card's title once it landed. It shows only what the run carried, never git words; Esc closes it and gives focus
+// back to whatever opened it.
+test("RN-3: the hold chip and a card's title open the run inspector; Esc closes it", async ({ page }) => {
+  test.setTimeout(150_000);
+  await open(page);
+  hold!.hold();
+  try {
+    await selectHeader(page);
+    await send(page, "Inspect this run");
+    const chip = page.getByTestId("runs-hold-chip");
+    await expect(chip).toBeVisible({ timeout: 5000 });
+    await chip.click();
+    const insp = page.getByTestId("run-inspector");
+    await expect(insp).toBeVisible();
+    await expect(insp).toHaveAttribute("data-state", "running");
+    // It slid in from the kit's starting pose and settled fully opaque (IN-1 motion).
+    await expect(insp).not.toHaveAttribute("data-starting-style");
+    await expect.poll(() => insp.evaluate((n) => getComputedStyle(n).opacity)).toBe("1");
+    await expect(page.getByTestId("run-inspector-title")).toHaveText("Inspect this run");
+    await expect(page.getByTestId("run-inspector-src")).toHaveText(/^Run · fake · Running$/);
+    await expect(page.getByTestId("run-inspector-stop")).toBeVisible();
+    await expect(page.getByTestId("run-inspector-agent")).toContainText("fake");
+    // It sits in the inspector's place on the right, clear of the composer.
+    const [ib, cb] = await Promise.all([insp.boundingBox(), page.getByTestId("composer-wrap").boundingBox()]);
+    expect(ib!.x + ib!.width).toBeLessThanOrEqual(1440 - 11);
+    if (cb) expect(ib!.x >= cb.x + cb.width || ib!.y + ib!.height <= cb.y).toBe(true);
+    await page.screenshot({ path: test.info().outputPath("run-inspector-running.png") });
+    await page.keyboard.press("Escape");
+    await expect(insp).toHaveCount(0);
+  } finally {
+    hold!.release();
+  }
+
+  // Landed: the card's title opens it again, now saying Landed, with the steps the agent streamed.
+  const pill = page.getByTestId("runs-pill");
+  await expect(pill).toHaveText(/1 landed/, { timeout: 60_000 });
+  await pill.click();
+  await page.getByTestId("runs-group-ended").click();
+  const title = page.getByTestId("runs-tray").getByTestId("run-card").filter({ hasText: "Inspect this run" }).getByTestId("run-open");
+  await title.click();
+  const insp = page.getByTestId("run-inspector");
+  await expect(insp).toHaveAttribute("data-state", "landed");
+  await expect(page.getByTestId("run-inspector-src")).toHaveText(/· Landed$/);
+  await expect(page.getByTestId("run-inspector-stop")).toHaveCount(0);
+  await expect(page.getByTestId("run-inspector-plan")).toContainText("Steps");
+  // RN-11 in the run inspector: the check pass the step landed with, its rows and its on-system score.
+  const check = page.getByTestId("run-inspector-check");
+  await expect(check).toBeVisible();
+  await expect(check.locator(".v-sh")).toHaveText(/On-system \d+%/);
+  expect(await check.getByTestId("run-checks").locator("li").count()).toBeGreaterThanOrEqual(2);
+  expect(await insp.innerText()).not.toMatch(GIT_WORDS);
+  // No "I ship code": no terminal.
+  await expect(page.getByTestId("run-inspector-terminal-toggle")).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath("run-inspector-landed.png") });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.screenshot({ path: test.info().outputPath("run-inspector-landed-dark.png") });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.keyboard.press("Escape");
+  await expect(insp).toHaveCount(0);
+  await expect(title).toBeFocused();
 });

@@ -205,6 +205,21 @@ describe("today's edit stream as run events (#314)", () => {
     for (const e of [...heldEvents, ...toRun({ ...error, reason: "timeout", message: "x" })]) expect(RunEventSchema.safeParse(e).success).toBe(true);
   });
 
+  it("names the guest and the sandbox on a guest run's approval card (RN-5), and only there", () => {
+    const guest = { person: "Sam", sandbox: "guest" as const };
+    const toGuest = editRunEvents({ person: "Sam", guest });
+    const [waiting] = toGuest({ ...done, needsApproval: { ...held, id: "job-1" } }, "t");
+    expect(waiting).toEqual({ type: "run.state", runId: "job-1", at: "t", state: "waiting", needsApproval: { ...held, id: "job-1" }, guest });
+    expect(RunEventSchema.safeParse(waiting).success).toBe(true);
+    // A guest run that lands needs nobody: no approval card, no guest on it.
+    expect(toGuest(done, "t").at(-1)).not.toHaveProperty("guest");
+    // The host's own run never carries a guest.
+    expect(editRunEvents()({ ...done, needsApproval: { ...held, id: "job-1" } }, "t")[0]).not.toHaveProperty("guest");
+    // The card keeps who it was for while it waits.
+    const card = fold([created("job-1", { author: { person: "Sam", agent: "claude" } }), waiting!])[0];
+    expect(card?.guest).toEqual(guest);
+  });
+
   it("cuts a long activity line to one card line", () => {
     const toRun = editRunEvents();
     const [e] = toRun({ type: "agent-output", jobId: "job-1", event: { type: "status", message: `  ${"x".repeat(500)}\nsecond line` } }, "t");

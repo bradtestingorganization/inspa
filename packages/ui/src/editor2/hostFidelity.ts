@@ -1,7 +1,8 @@
 /**
  * The fidelity dial, host side (#447, FR-18; master doc › E15): `setFidelity` keeps the level in the frame's facts and
  * tells the frame's overlay to draw it (`inspa:fidelity`, with @inspa/kit/fidelity.css as the message's text), and again
- * whenever that frame's page loads. A view only: no file is written, and a reload of the editor is back at Real.
+ * whenever that frame's page loads. `setCanvasFidelity` is the whole-canvas dial: every frame without a level of its own
+ * is drawn at it. A view only: no file is written, and a reload of the editor is back at Real.
  */
 import type { FrameCommands, FramesStore } from "@inspa/editor";
 import fidelityCss from "@inspa/kit/fidelity.css?raw";
@@ -22,8 +23,9 @@ export function postFidelity(root: ParentNode, id: string, level: Level): boolea
 }
 
 /** The command, and the re-post when a frame's page (re)loads. */
-export function useHostFidelity(store: FramesStore): Pick<FrameCommands, "setFidelity"> {
+export function useHostFidelity(store: FramesStore): Pick<FrameCommands, "setFidelity" | "setCanvasFidelity"> {
   const levels = useRef(new Map<string, Level>());
+  const canvas = useRef<Level>("real");
   useEffect(() => {
     // The layout's own facts replace the store's frames after a move or a save: put the levels back.
     const off = store.subscribe((s) => {
@@ -40,7 +42,8 @@ export function useHostFidelity(store: FramesStore): Pick<FrameCommands, "setFid
       const el = e.target as HTMLElement | null;
       if (!el || el.tagName !== "IFRAME") return;
       const id = el.closest<HTMLElement>("[data-frame]")?.dataset.frame;
-      const level = id ? store.getState().frames[id]?.fidelity : undefined;
+      const f = id ? store.getState().frames[id] : undefined;
+      const level = f ? (f.fidelity ?? canvas.current) : undefined;
       if (id && level && level !== "real") postFidelity(document, id, level);
     };
     document.addEventListener("load", onLoad, true);
@@ -52,6 +55,10 @@ export function useHostFidelity(store: FramesStore): Pick<FrameCommands, "setFid
       const f = store.getState().frames[id];
       if (f) store.getState().mirror({ frames: { ...store.getState().frames, [id]: { ...f, fidelity: level } } });
       postFidelity(document, id, level);
+    },
+    setCanvasFidelity: (level) => {
+      canvas.current = level;
+      for (const [id, f] of Object.entries(store.getState().frames)) if (!f.fidelity) postFidelity(document, id, level);
     },
   };
 }

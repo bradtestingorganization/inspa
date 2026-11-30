@@ -4,7 +4,24 @@
 import { describe, expect, it } from "vitest";
 import type { Arrow, Frame } from "../doc.js";
 import { flowLinks } from "../flow/flows.js";
-import { filterCounts, markSegments, noRowsText, screenOrder, screenRows, visibleRows } from "./screens.js";
+import { filterCounts, markSegments, noRowsText, screenOrder, screenRowItems, screenRows, visibleRows } from "./screens.js";
+
+describe("a Screens row's menu (E12 SF-3)", () => {
+  it("has the row's verbs with the row's keys, and leaves out what has no handler", () => {
+    const run = () => {};
+    const items = screenRowItems({ go: run, focus: run, toggleSelect: run, inSelection: false });
+    expect(items.map((i) => [i.label, i.keys])).toEqual([
+      ["Go to", "↵"],
+      ["Focus", "F"],
+      ["Add to selection", "⇧ Click"],
+    ]);
+    expect(
+      screenRowItems({ toggleSelect: run, inSelection: true })
+        .filter((i) => i.run)
+        .map((i) => i.label),
+    ).toEqual(["Remove from selection"]);
+  });
+});
 
 const frame = (id: string, extra: Partial<Frame> = {}): Frame => ({
   id,
@@ -91,6 +108,20 @@ describe("rows", () => {
     );
     expect(ids(visibleRows(withExplore, "drafts", "").map((r) => r.frame))).toEqual(["explore:plans-a", "idea"]);
     expect(filterCounts(withExplore)).toMatchObject({ drafts: 2, explore: 1 });
+  });
+
+  it("Explore lists only the frames whose facts say kind explore, and drops one once it is made real", () => {
+    const all = [...frames, frame("explore:plans-a", { route: "inspa/drafts/plans-a/A.tsx" })];
+    let explore = new Set(["explore:plans-a"]);
+    const facts = (id: string) => ({ states: 0, explore: explore.has(id) });
+    expect(ids(visibleRows(screenRows(all, [], false, facts), "explore", "").map((r) => r.frame))).toEqual(["explore:plans-a"]);
+    // A plain draft ("idea") is not an explore draft, so Explore leaves it out.
+    expect(ids(visibleRows(screenRows(all, [], false, facts), "explore", "").map((r) => r.frame))).not.toContain("idea");
+    // Make it real turns it into a draft frame: its facts no longer say explore, and the filter is empty.
+    explore = new Set();
+    const after = screenRows(all, [], false, facts);
+    expect(visibleRows(after, "explore", "")).toEqual([]);
+    expect(filterCounts(after).explore).toBe(0);
   });
 
   it("search finds the name or the route, any case, and combines with the filter", () => {
