@@ -26,6 +26,7 @@
  * is never touched, and an element that has a `data-inspa-src` from elsewhere is left alone
  * entirely. Nothing inside `[data-inspa-overlay]` is stamped.
  */
+import { sourceRoot } from "./build-root.js";
 import {
   COMPONENT_ATTRIBUTE,
   NO_SOURCE_ATTRIBUTE,
@@ -149,7 +150,7 @@ function createHook(): DevToolsHook {
 }
 
 export function installRuntimeStamper(doc: Document = document, options: RuntimeStamperOptions = {}): RuntimeStamper {
-  const win = doc.defaultView as (Window & { [HOOK]?: DevToolsHook; __INSPA__?: { root?: unknown } }) | null;
+  const win = doc.defaultView as (Window & { [HOOK]?: DevToolsHook; __INSPA__?: { root?: unknown; buildRoot?: unknown } }) | null;
   const readers = options.readers ?? DEFAULT_READERS;
   /** What this stamper wrote on each element: an attribute still holding that value is ours to update. */
   const written = new WeakMap<Element, Stamps>();
@@ -160,8 +161,8 @@ export function installRuntimeStamper(doc: Document = document, options: Runtime
 
   function projectRoot(): string | undefined {
     if (options.root) return options.root;
-    const root = win?.__INSPA__?.root;
-    return typeof root === "string" && root ? root : undefined;
+    // A deployed preview (#851): its locations are read against the folder it was built in (./build-root.ts).
+    return sourceRoot(win?.__INSPA__);
   }
 
   /** The number of the last commit whose tree held each fiber: tells a fiber's copy in the page from its other one. */

@@ -460,7 +460,9 @@ describe("startProxy", () => {
     expect(r.headers["content-type"]).toBe("text/javascript; charset=utf-8");
     const src = r.body.toString();
     expect(src).toBe(clientSource("/work/my-app"));
-    expect(src).toContain(`const meta = {"version":1,"root":"/work/my-app","runtimeSource":true,"sourceRev":"/__inspa/rev"};`);
+    expect(src).toContain(
+      `const meta = {"version":1,"root":"/work/my-app","runtimeSource":true,"sourceRev":"/__inspa/rev","buildRootPath":"/__inspa/build-root"};`,
+    );
     expect(src).toContain("window.__INSPA__ = meta;");
     expect(src).toContain(`await import("${OVERLAY_PREFIX}client.js")`);
     expect(src).toContain("installOverlay();");
@@ -485,7 +487,13 @@ describe("startProxy", () => {
       return { win, imported, installs };
     };
     const fresh = await run(false);
-    expect(fresh.win.__INSPA__).toEqual({ version: 1, root: "/work/my-app", runtimeSource: true, sourceRev: "/__inspa/rev" });
+    expect(fresh.win.__INSPA__).toEqual({
+      version: 1,
+      root: "/work/my-app",
+      runtimeSource: true,
+      sourceRev: "/__inspa/rev",
+      buildRootPath: "/__inspa/build-root",
+    });
     expect(fresh.imported).toEqual(["/__inspa/overlay/client.js", "/__inspa/overlay/hydration.js"]);
     expect(fresh.installs).toBe(1);
     const withVite = await run(true);

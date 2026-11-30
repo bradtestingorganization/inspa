@@ -38,7 +38,7 @@
  *   plugin's `/@inspa/client`, and HTML fetched by a script (`Sec-Fetch-Dest` present and not a
  *   document or frame), which is a fragment for the app, not a page.
  * - `GET /__inspa/client.js` is the client module: it sets
- *   `window.__INSPA__ = { version: 1, root, runtimeSource: true, sourceRev }` and installs the overlay.
+ *   `window.__INSPA__ = { version: 1, root, runtimeSource: true, sourceRev, buildRootPath }` and installs the overlay.
  *   `GET /__inspa/rev?f=<file>` is the identity of a project file's text on disk (`sourceRev` is
  *   that URL; see `SOURCE_REV_PATH`).
  *   `GET /__inspa/overlay/*` serves the built overlay modules from `overlayDir` (default: the
@@ -102,6 +102,7 @@ import https from "node:https";
 import http, { type IncomingMessage, type OutgoingHttpHeaders, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
+import tls from "node:tls";
 import { pipeline, Transform, type Duplex } from "node:stream";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
@@ -111,6 +112,7 @@ import { hashSource } from "@inspa/core";
 import { createUsesPool, type UsesPool } from "./react19/runtime-uses-pool.js";
 import { viteRuntimeRequest, wrapperModule } from "./react19/vite-runtime.js";
 import { fileRev } from "../source-rev.js";
+import { BUILD_ROOT_PATH, buildRootOf } from "./build-root.js";
 import { socketRewriteSource } from "./socket.js";
 import { forwardUpgrades, isEventStream } from "./upgrade.js";
 import { createIntegrityWatch, createWebpackRuntimeTransform, warmUpRuntimeParser } from "./webpack-runtime.js";
@@ -158,7 +160,7 @@ export const REQUEST_TIMEOUT_MS = 60_000;
 const TIMEOUT_CHECK_MS = 5_000;
 
 export interface ProxyOptions {
-  /** Origin of the dev server, e.g. `http://localhost:5173`. Only `http:`; a path or query is ignored. */
+  /** Origin of the dev server, e.g. `http://localhost:5173`, or of a deployed preview (`https:`, #851); a path or query is ignored. */
   target: string;
   /** Absolute path of the customer's project, published to the overlay as `window.__INSPA__.root`. */
   root: string;
@@ -194,6 +196,12 @@ export interface ProxyOptions {
   stateLoadingDelayMs?: number;
   /** Hears what the proxy sees of the app, for frame status (FR-8, ./app-signals.ts). Never changes a response. */
   onAppSignal?: AppSignalListener;
+  /**
+   * One more CA certificate (PEM) to trust for an `https:` target (#851), beside Node's bundled CAs: a staging server
+   * with its own CA. Given, it replaces `NODE_EXTRA_CA_CERTS` for this proxy (the CLI itself relies on that variable).
+   * The upstream's certificate is always checked; there is no switch to skip that.
+   */
+  ca?: string | Buffer;
 }
 
 export interface ProxyHandle {
@@ -241,7 +249,7 @@ export const INJECTED_SELECTOR = `script[src^="${CLIENT_PATH}"], script[src^="${
  * module scripts (document order), so the head React hydrates is the one the server rendered.
  */
 export function clientSource(root: string): string {
-  const meta = JSON.stringify({ version: 1, root: root.replace(/\\/g, "/"), runtimeSource: true, sourceRev: SOURCE_REV_PATH });
+  const meta = JSON.stringify({ version: 1, root: root.replace(/\\/g, "/"), runtimeSource: true, sourceRev: SOURCE_REV_PATH, buildRootPath: BUILD_ROOT_PATH });
   return [
     `const meta = ${meta};`,
     `const injected = typeof document !== "undefined" ? [...document.querySelectorAll(${JSON.stringify(INJECTED_SELECTOR)})] : [];`,
@@ -448,6 +456,13 @@ function serveReserved(req: IncomingMessage, res: ServerResponse, root: string, 
     sendText(res, 200, JSON.stringify({ revs }), "application/json; charset=utf-8");
     return;
   }
+  if (pathname === BUILD_ROOT_PATH) {
+    // #851: the folder a deployed preview was built in, from one file name its build recorded (./build-root.ts).
+    const query = new URLSearchParams((req.url ?? "").split("?")[1]?.split("#")[0] ?? "");
+    const file = query.get("f");
+    sendText(res, 200, JSON.stringify({ buildRoot: file ? buildRootOf(root, file) : null }), "application/json; charset=utf-8");
+    return;
+  }
   if (pathname === EARLY_PATH && early !== null) {
     const bytes = Buffer.from(early);
     res.writeHead(200, { "Content-Type": js, "Content-Length": bytes.length, "Cache-Control": "no-store" });
@@ -476,7 +491,7 @@ function serveReserved(req: IncomingMessage, res: ServerResponse, root: string, 
   sendText(res, 404, "Inspa proxy: not found.\n");
 }
 
-/** Start the proxy. Rejects when `target` is not an `http:` URL or the port cannot be bound. */
+/** Start the proxy. Rejects when `target` is not an `http:` or `https:` URL or the port cannot be bound. */
 export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
   let targetUrl: URL;
   try {
@@ -491,7 +506,8 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
   const secure = targetUrl.protocol === "https:";
   const target = targetUrl.origin;
   const overlayDir = options.overlayDir ?? defaultOverlayDir();
-  const agent: http.Agent = secure ? new https.Agent({ keepAlive: true }) : new http.Agent({ keepAlive: true });
+  const ca = secure && options.ca ? { ca: [...tls.rootCertificates, options.ca] } : {};
+  const agent: http.Agent = secure ? new https.Agent({ keepAlive: true, ...ca }) : new http.Agent({ keepAlive: true });
   /** #1704: the parses of `GET /__inspa/jsx-uses`, off this event loop. */
   const uses = createUsesPool();
   /** The early script (#1422), read once before the proxy listens; null when this overlay build has none. */
@@ -512,7 +528,7 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
         }
       : null;
 
-  const sourceText = createSourceTextService(options.root, fetchFromTarget(targetUrl));
+  const sourceText = createSourceTextService(options.root, fetchFromTarget(targetUrl, undefined, undefined, secure ? agent : undefined));
   // Webpack runtime edits (#1614), off for the rest of the session once a page uses Subresource Integrity.
   let integrity = false;
   const runtimeEditing: RuntimeEditing = {
@@ -736,7 +752,7 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
   };
 
   // Hot reload over WebSocket (#1425): upgrades go to the dev server as raw sockets.
-  const upgrades = forwardUpgrades(server, targetUrl, log, options.onAppSignal);
+  const upgrades = forwardUpgrades(server, targetUrl, log, options.onAppSignal, secure ? options.ca : undefined);
 
   const close = (): Promise<void> =>
     new Promise((resolve) => {

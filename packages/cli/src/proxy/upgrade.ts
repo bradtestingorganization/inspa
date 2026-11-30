@@ -27,6 +27,8 @@
  *   reads as "server down" and retries. The dev server goes away later: the browser's socket is
  *   closed too (and the other way round), so the app's own client reconnects through the proxy
  *   when the server is back.
+ * - An `https:` target (a deployed preview, #851) is reached over TLS (`wss:` to it), checked against Node's
+ *   own CAs plus `ca`, with the target's name as SNI; the page still talks plain `ws:` to the proxy.
  * - `close()` on the returned handle drops every proxied socket: `server.closeAllConnections()`
  *   no longer knows them once they are upgraded.
  * - Frame status (FR-8, #442, ./app-signals.ts): with `onSignal`, the dev server refusing the connection is
@@ -43,6 +45,7 @@
  */
 import type { IncomingMessage, Server } from "node:http";
 import net, { type Socket } from "node:net";
+import tls from "node:tls";
 import type { Duplex } from "node:stream";
 import { connectionRefused, failureLine, requestProblem } from "./request-check.js";
 import { type AppSignalListener, createWsTextTap, hmrKind, isWebpackDevServerHello, safeSignal } from "./app-signals.js";
@@ -108,7 +111,9 @@ export function forwardUpgrades(
   target: URL,
   onError: (line: string) => void = (line) => console.error(line),
   onSignal?: AppSignalListener,
+  ca?: string | Buffer,
 ): UpgradeHandle {
+  const secure = target.protocol === "https:";
   const sockets = new Set<Duplex>();
   let closing = false;
   const track = (socket: Duplex): void => {
@@ -153,7 +158,15 @@ export function forwardUpgrades(
       return;
     }
 
-    const upstream: Socket = net.connect({ host: target.hostname.replace(/^\[|\]$/g, ""), port: Number(target.port) || 80 });
+    const host = target.hostname.replace(/^\[|\]$/g, "");
+    const upstream: Socket = secure
+      ? tls.connect({
+          host,
+          port: Number(target.port) || 443,
+          ...(net.isIP(host) ? {} : { servername: host }),
+          ...(ca ? { ca: [...tls.rootCertificates, ca] } : {}),
+        })
+      : net.connect({ host, port: Number(target.port) || 80 });
     track(upstream);
     let connected = false;
     // Frame status (FR-8): the dev server accepted the socket, and whether the page went first (left, or asked to close).
@@ -188,7 +201,7 @@ export function forwardUpgrades(
       upstream.destroy();
     });
 
-    upstream.on("connect", () => {
+    upstream.on(secure ? "secureConnect" : "connect", () => {
       try {
         connect();
       } catch (err) {
