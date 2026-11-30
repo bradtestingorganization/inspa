@@ -65,7 +65,10 @@ test("record a flow in Interact: walk Dashboard → Invoices → Customers, Stop
   // Not in Interact: no record bar.
   await expect(page.getByTestId("flow-record")).toHaveCount(0);
   // Select Dashboard and focus it (F), so its frame is live and big enough to click in.
-  await page.locator('[data-frame="s1"]').getByTestId("editor-frame-header").click({ position: { x: 30, y: 8 } });
+  await page
+    .locator('[data-frame="s1"]')
+    .getByTestId("editor-frame-header")
+    .click({ position: { x: 30, y: 8 } });
   await page.keyboard.press("f");
   await expect(page.locator('[data-frame="s1"] iframe')).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   const dash = page.frameLocator('[data-frame="s1"] iframe');
