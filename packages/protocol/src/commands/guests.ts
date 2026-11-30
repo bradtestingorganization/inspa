@@ -7,7 +7,9 @@
  * - The envelope ({@link GuestCommandEnvelopeSchema}) says who sent it (`from`) and what (`command`). `from` comes
  *   from Cloud's room membership, not from the guest's own words, and still counts as untrusted text: `person` is
  *   bounded and single-line because it ends up in commit metadata.
- * - Only editors prompt (Decisions › Guest agents): a reviewer's `runs.enqueue` is refused (reviewers will ask
+ * - Roles (Decisions › Guest agents, › Cloud price; E13 People › PP-10): editors prompt and edit directly; contributors
+ *   prompt but make no direct edits (`contributor`), and the host approves each of their runs whatever
+ *   `approveEachRun` says; a reviewer's `runs.enqueue` and direct edits are refused (`reviewer`; reviewers will ask
  *   through `@agent` proposals later). `runs.approve` / `runs.reject` are the host's alone: from a guest they are
  *   refused whatever the role.
  * - The host's settings ({@link GuestSettingsSchema}) are `guests` in `.inspa/controls.json` (core `GuestSettings`):
@@ -21,8 +23,8 @@ import { EditReplySchema } from "./agent-edit.js";
 import { defineCommand, NoRequestSchema } from "./command.js";
 import { directEditCommands } from "./direct-edits.js";
 
-/** A guest's role in the session. Only editors prompt. */
-export const GuestRoleSchema = z.enum(["editor", "reviewer"]);
+/** A guest's role in the session (see the header): editors and contributors prompt; only editors edit directly. */
+export const GuestRoleSchema = z.enum(["editor", "contributor", "reviewer"]);
 
 /** At most this many characters in a guest's name (core `MAX_GUEST_PERSON`). */
 const MAX_GUEST_PERSON = 120;
@@ -69,8 +71,22 @@ export const GuestCommandEnvelopeSchema = z.object({
   command: GuestCommandSchema,
 });
 
-/** Why a guest command was refused (core `GuestRefusal`). */
-export const GuestRefusalCodeSchema = z.enum(["reviewer", "runs-off", "host-only", "locked", "unknown-command", "bad-location"]);
+/**
+ * Why a guest command was refused: core `GuestRefusal` (admission) plus core `GuestHostRefusal`'s two. `contributor`:
+ * a contributor's direct edit. `bad-envelope`: not a command the host can read, or check against its locks (an input
+ * too large or too deep). `host-left`: the host has left the shared session.
+ */
+export const GuestRefusalCodeSchema = z.enum([
+  "reviewer",
+  "contributor",
+  "runs-off",
+  "host-only",
+  "locked",
+  "unknown-command",
+  "bad-location",
+  "bad-envelope",
+  "host-left",
+]);
 
 /** The host's settings for guests (core `GuestSettings`), `guests` in `.inspa/controls.json`. */
 export const GuestSettingsSchema = z.object({
@@ -92,12 +108,27 @@ export const GuestRefusalSchema = z.object({
   location: z.string().optional(),
 });
 
-/** A guest run the host's daemon holds (`waiting` for the host) or is running. */
+/**
+ * A guest run the host's daemon holds (`waiting` for the host) or is running: the held-run record the host's approval
+ * card reads (E13 People › PP-8, "Maya's Codex wants to edit StatusPill.tsx"). A guest run is not a scheduler run, so
+ * this is not `RunRecordSchema`, and its `needsApproval` is `"host"`, not Ask first's object.
+ */
 export const GuestRunSchema = z.object({
   id: z.string().min(1),
   state: z.enum(["waiting", "running"]),
+  /** Who asked: the guest, as Cloud's room names them. */
   person: z.string(),
+  role: GuestRoleSchema,
+  /** The agent the guest chose (`command.agent`); absent: the host's. */
+  agent: z.string().optional(),
   prompt: z.string(),
+  /** The elements the run is asked about (`file:line[:col]`, as sent): the selection, then the rest of it. */
+  targets: z.array(z.string()),
+  /** The root-relative files those targets are in, once each: what the run may write. */
+  files: z.array(z.string()),
+  /** Set while `waiting`: the host approves (`runs.approve`) or rejects (`runs.reject`) it before it starts. */
+  needsApproval: z.literal("host").optional(),
+  /** When the guest sent it (ISO 8601). */
   at: z.string(),
 });
 
@@ -113,7 +144,10 @@ export const guestCommandCommand = defineCommand({
   path: "/api/guest/command",
   summary: "Apply a guest's command (relayed by Cloud) inside the host's scope and locks, credited to the guest. 403 refused, 202 waiting for the host.",
   request: GuestCommandEnvelopeSchema,
-  response: z.union([z.object({ ok: z.literal(true), id: z.string().min(1), state: z.literal("waiting"), needsApproval: z.literal("host") }), EditReplySchema]),
+  response: z.union([
+    z.object({ ok: z.literal(true), id: z.string().min(1), state: z.literal("waiting"), needsApproval: z.literal("host"), run: GuestRunSchema }),
+    EditReplySchema,
+  ]),
 });
 
 export const listGuestRunsCommand = defineCommand({
