@@ -332,9 +332,11 @@ test("OV-5: in Simple, ⌥ shows nothing", async ({ page }) => {
   await page.keyboard.up("Alt");
 });
 
-// OV-7 resize handles (#561), on the Invoices page's "New invoice" button:
+// OV-7 resize handles (#561), on the Invoices page header's actions row (the Export / New invoice buttons' box; the
+// Button component's own className is computed, which the direct style write refuses, so its rule isn't the target):
 //   8. dragging its right edge shows the live label "W Hug → N", previews the width in the frame, and on release
-//      writes a fixed px width to the source; double-clicking the edge writes Hug (`width: fit-content`) back;
+//      writes a fixed px width to the source as one step (undo takes it back); double-clicking the edge writes Hug
+//      (`width: fit-content`);
 //   9. in Simple the label is plain words ("Width N"), and Esc cancels the drag.
 /** Every source file in the demo copy whose text matches `re`. */
 function sourcesMatching(re: RegExp): string[] {
@@ -350,30 +352,36 @@ function sourcesMatching(re: RegExp): string[] {
   return out;
 }
 
-const NEW_INVOICE = "button:has-text('New invoice')";
+const ACTIONS = ".page-header__actions";
 
-async function selectNewInvoice(page: Page) {
-  const b = mid((await inApp(page, "s2", NEW_INVOICE)).screen);
-  await page.mouse.move(b.x, b.y);
-  await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", /Button|button/);
+/** Select the actions row: a ⌘-click (the element, not PageHeader) in the gap between its two buttons. */
+async function selectActions(page: Page) {
+  const exp = (await inApp(page, "s2", "button:has-text('Export')")).screen;
+  const neu = (await inApp(page, "s2", "button:has-text('New invoice')")).screen;
+  const at = { x: (exp.x + exp.width + neu.x) / 2, y: neu.y + neu.height / 2 };
+  await page.keyboard.down("ControlOrMeta");
+  await page.mouse.move(at.x, at.y);
+  await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", /^div/);
   await page.mouse.down();
   await page.mouse.up();
-  await expect(page.getByTestId("editor-selchip")).toHaveText(/Button|button/);
+  await page.keyboard.up("ControlOrMeta");
+  await expect(page.getByTestId("editor-selchip")).toHaveText(/div/);
   await expect
     .poll(async () => {
-      const x = (await inApp(page, "s2", NEW_INVOICE)).screen.x;
+      const x = (await inApp(page, "s2", ACTIONS)).screen.x;
       await page.waitForTimeout(150);
-      return Math.abs((await inApp(page, "s2", NEW_INVOICE)).screen.x - x);
+      return Math.abs((await inApp(page, "s2", ACTIONS)).screen.x - x);
     })
     .toBeLessThan(0.5);
 }
 
-const widthOf = async (page: Page) => Math.round((await inApp(page, "s2", NEW_INVOICE)).css.width);
+const widthOf = async (page: Page) => Math.round((await inApp(page, "s2", ACTIONS)).css.width);
 
-test("OV-7: drag the New invoice button's right edge: the label reads W Hug → N, the file gets a fixed width, and double-clicking the edge restores Hug", async ({ page }) => {
+test("OV-7: drag the header actions' right edge: the label reads W Hug → N, the file gets a fixed width as one undoable step, and double-clicking the edge writes Hug", async ({ page }) => {
+  test.setTimeout(120_000);
   await openInvoices(page);
-  await selectNewInvoice(page);
-  const before = await inApp(page, "s2", NEW_INVOICE);
+  await selectActions(page);
+  const before = await inApp(page, "s2", ACTIONS);
   const east = page.locator("[data-testid=editor-resize-handle][data-edge=e]");
   const h = await box(east);
   // The handle sits on the button's right edge on the screen.
@@ -385,7 +393,7 @@ test("OV-7: drag the New invoice button's right edge: the label reads W Hug → 
   await page.mouse.move(at.x + 20, at.y, { steps: 4 });
   await page.mouse.move(at.x + 40, at.y, { steps: 4 });
   const want = Math.round(before.css.width + 40 / zoom);
-  await expect(page.getByTestId("editor-resize-label")).toHaveText(new RegExp(`^W (Hug|\\d+) → ${want}$`));
+  await expect(page.getByTestId("editor-resize-label")).toHaveText(`W Hug → ${want}`);
   // Mid-drag the frame previews the new width.
   await expect.poll(() => widthOf(page)).toBe(want);
   await page.screenshot({ path: test.info().outputPath("resize-mid-drag.png") });
@@ -394,18 +402,22 @@ test("OV-7: drag the New invoice button's right edge: the label reads W Hug → 
   await expect.poll(() => sourcesMatching(new RegExp(`width:\\s*${want}px`)).length, { timeout: 30_000 }).toBeGreaterThan(0);
   // The app re-renders at that width from the source.
   await expect.poll(() => widthOf(page), { timeout: 30_000 }).toBe(want);
-  // Double-click the edge: back to Hug.
+  // One step: undo takes the width back out of the file (the editor has no ⌘Z yet; History's undo is /api/undo).
+  const undone = await page.request.post(`${baseUrl}/api/undo`, { data: {} });
+  expect(undone.ok(), await undone.text()).toBeTruthy();
+  await expect.poll(() => sourcesMatching(new RegExp(`width:\\s*${want}px`)).length, { timeout: 30_000 }).toBe(0);
+  await expect.poll(() => widthOf(page), { timeout: 30_000 }).toBe(Math.round(before.css.width));
+  // Double-click the edge: Hug is written.
   const h2 = await box(east);
   await page.mouse.dblclick(h2.x + h2.width / 2, h2.y + h2.height / 2);
   await expect.poll(() => sourcesMatching(/width:\s*fit-content/).length, { timeout: 30_000 }).toBeGreaterThan(0);
-  await expect.poll(() => sourcesMatching(new RegExp(`width:\\s*${want}px`)).length, { timeout: 30_000 }).toBe(0);
   await expect.poll(() => widthOf(page), { timeout: 30_000 }).toBe(Math.round(before.css.width));
 });
 
 test("OV-7: in Simple the resize label is plain words, and Esc cancels the drag", async ({ page }) => {
   await openInvoices(page);
   await page.getByTestId("editor-depth-simple").click();
-  await selectNewInvoice(page);
+  await selectActions(page);
   const w0 = await widthOf(page);
   const h = await box(page.locator("[data-testid=editor-resize-handle][data-edge=e]"));
   await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);

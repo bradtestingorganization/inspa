@@ -64,7 +64,8 @@ export function ResizeHandles() {
     const b = createBridge(window, iframe, origin);
     bridge.current = b;
     let live = true;
-    void b.request({ type: "inspa:inspect", src: sel.src } as never, "inspa:styles", 4000).then((m) => {
+    // The whole target, not the src alone: an element stamped with a call site (`usage`) is only found with it.
+    void b.request({ type: "inspa:inspect", ...targetOf(sel) } as never, "inspa:styles", 4000).then((m) => {
       const styles = (m as { found?: boolean; styles?: Record<string, string> } | null)?.styles;
       if (!live || !styles) return;
       hug.current = { width: isHug(styles["authored-width"]), height: isHug(styles["authored-height"]) };
@@ -115,9 +116,14 @@ export function ResizeHandles() {
     if (!sel || !write || !changes.length) return;
     setBusy(true);
     try {
-      const ok = await write({ src: sel.src, changes: changes.map((c) => ({ prop: c.prop, value: c.value, from: c.from })) });
+      const ok = await write({
+        src: sel.src,
+        changes: changes.map((c) => ({ prop: c.prop, value: c.value, from: c.from })),
+        ...(frame?.route ? { route: frame.route } : {}),
+      });
       if (ok === false) discard();
     } catch {
+      // A refusal (a computed className, a shared rule: `/api/style-edit`'s 422) springs the preview back.
       discard();
     } finally {
       setBusy(false);
