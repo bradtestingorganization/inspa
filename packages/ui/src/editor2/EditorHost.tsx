@@ -419,6 +419,7 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
       // Presence: your pointer on the canvas goes to the room (E13 PP-2); following a person toggles (PP-4).
       pointer: (at) => (room ?? presenceRoom()).pointer(at ? { x: at.x, y: at.y } : null),
       follow: (id) => store.getState().mirror({ following: store.getState().following === id ? null : id }),
+      unfollow: () => store.getState().mirror({ following: null }),
       // Presence: the screen you are on and the element you picked, for their selection outline on your screen (PP-3).
       where: (route, focus) => (room ?? presenceRoom()).where(route, focus ? { src: focus.src, label: focus.label ?? "" } : null),
       copyPreviewUrl: () => {

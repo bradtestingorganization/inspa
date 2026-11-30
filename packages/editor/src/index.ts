@@ -75,6 +75,7 @@ export {
   type ProjectFacts,
   type RecentProject,
   type SessionData,
+  type SessionReader,
   type SessionState,
   type SessionStore,
   type Step,
