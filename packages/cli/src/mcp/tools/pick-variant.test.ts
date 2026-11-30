@@ -3,10 +3,10 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { cleanupVariants, landHeldRun, listHeldRuns, listSessions, SCRATCH_DIR } from "@inspa/core";
+import { cleanupVariants, landHeldRun, listHeldRuns, listSessions, SCRATCH_DIR, writeAgentControls } from "@inspa/core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { tool } from "./pick-variant.js";
-import { tool as variantsTool, type McpVariant } from "./variants.js";
+import { lockedRefusal, tool as variantsTool, type McpVariant } from "./variants.js";
 
 const FIXTURE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../core/test/fixtures/basic");
 
@@ -145,5 +145,26 @@ describe("pick_option MCP tool (was pick_variant)", () => {
     expect((await tool.run({}, { root: repo })).isError).toBe(true);
     expect((await tool.run({ branch: made[0]!.branch, keepOthers: "yes" }, { root: repo })).isError).toBe(true);
     expect(branches(repo)).toEqual([made[0]!.branch]);
+  });
+
+  it("guardrails: refuses an option that changes a locked element, applies nothing and keeps every option (#143)", async () => {
+    const [, b] = await makeOptions(2);
+    // Locked after the options were made (the designer locked it while comparing them).
+    writeAgentControls(repo, { lock: "src/App.tsx:7" });
+    const before = readFileSync(path.join(repo, "src/App.tsx"), "utf8");
+    const r = await tool.run({ branch: b!.branch }, { root: repo });
+    expect(r.isError).toBe(true);
+    expect(text(r)).toBe(
+      `Option B (${b!.branch}) changes a locked element (src/App.tsx:7). ${lockedRefusal("src/App.tsx:7")} Nothing was applied; pick another option.`,
+    );
+    expect(readFileSync(path.join(repo, "src/App.tsx"), "utf8")).toBe(before);
+    expect(branches(repo).sort()).toEqual(made.map((v) => v.branch).sort());
+    expect(await listSessions(repo)).toEqual([]);
+
+    // A lock on an element the option doesn't change doesn't stop it.
+    writeAgentControls(repo, { unlock: "src/App.tsx:7" });
+    writeAgentControls(repo, { lock: "src/Button.tsx:1" });
+    const ok = await tool.run({ branch: b!.branch }, { root: repo });
+    expect(ok.isError, text(ok)).toBeFalsy();
   });
 });
