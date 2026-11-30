@@ -15,7 +15,18 @@
  * Kept out of edit-api.ts: `server.ts` registers it with one line.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { checkpoint, detectIcons, handEditedFiles, historyStep, iconAtOnDisk, iconPreviewSvg, IconSwapError, iconSwapStepPrompt, isEditRunning, swapIconOnDisk } from "@inspa/core";
+import {
+  checkpoint,
+  detectIcons,
+  handEditedFiles,
+  historyStep,
+  iconAtOnDisk,
+  iconPreviewSvg,
+  IconSwapError,
+  iconSwapStepPrompt,
+  isEditRunning,
+  swapIconOnDisk,
+} from "@inspa/core";
 import { parseRoute, type EditApiOptions } from "./edit-api.js";
 import { parseJsonText, readBody, sendJson } from "./http.js";
 
@@ -43,7 +54,8 @@ export function createIconsApi(opts: EditApiOptions) {
       if (typeof raw.target !== "string" || !raw.target.trim()) throw new Error("target is required");
       target = raw.target;
       const i = raw.icon as Record<string, unknown> | undefined;
-      if (!i || typeof i !== "object" || typeof i.name !== "string" || typeof i.from !== "string" || !i.name || !i.from) throw new Error("icon must be { name, from }");
+      if (!i || typeof i !== "object" || typeof i.name !== "string" || typeof i.from !== "string" || !i.name || !i.from)
+        throw new Error("icon must be { name, from }");
       icon = { name: i.name, from: i.from };
       route = parseRoute(raw.route);
     } catch (e) {

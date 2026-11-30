@@ -79,7 +79,12 @@ export function createTailwindApi(opts: EditApiOptions) {
       } catch (e) {
         if (e instanceof TailwindEditError) {
           const status = e.reason === "invalid" ? 400 : 422;
-          return sendJson(res, status, { ok: false, error: e.message, reason: e.reason, ...(e.reason !== "unchanged" && e.reason !== "invalid" ? { agent: true } : {}) });
+          return sendJson(res, status, {
+            ok: false,
+            error: e.message,
+            reason: e.reason,
+            ...(e.reason !== "unchanged" && e.reason !== "invalid" ? { agent: true } : {}),
+          });
         }
         throw e;
       }
@@ -97,7 +102,15 @@ export function createTailwindApi(opts: EditApiOptions) {
         }
       }
       const offSystem = result.items.flatMap((i) => i.offSystem);
-      return sendJson(res, 200, { ok: true, files: result.files, diffs: result.diffs, items: result.items, message, offSystem, ...(step !== undefined ? { step } : {}) });
+      return sendJson(res, 200, {
+        ok: true,
+        files: result.files,
+        diffs: result.diffs,
+        items: result.items,
+        message,
+        offSystem,
+        ...(step !== undefined ? { step } : {}),
+      });
     } finally {
       busy = false;
     }
