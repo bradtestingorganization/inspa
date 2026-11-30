@@ -734,6 +734,10 @@
 .ed-flow .ed-flow-pick:focus-visible { outline: 1.5px solid var(--sel); outline-offset: -1.5px; }
 .ed-flow--on .ed-flow-pick, .ed-flow--on .ed-flow-pick:hover { background: var(--sel-soft); color: var(--sel-text); }
 .ed-step-num { flex: none; }
+/* Record a flow (FR-14): a quiet bar under the Interact banner (overlay.css, 12 px from the top). */
+.ed-record { position: absolute; top: 52px; left: 50%; translate: -50% 0; z-index: 30; display: flex; align-items: center; gap: 8px; }
+.ed-record .ed-flows-name { margin: 0; min-width: 180px; }
+.ed-record-dot { flex: none; width: 8px; height: 8px; border-radius: 999px; background: var(--danger); }
 /* Play (FR-14): the flow full-window, the step's screen live under a thin bar. */
 .ed-play { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; background: var(--paper); animation: ed-play-in var(--dur-2, 160ms) var(--ease-out) both; }
 .ed-play-bar { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 8px 0 16px; box-shadow: inset 0 -1px 0 var(--line); font-size: 13px; color: var(--ink); }
