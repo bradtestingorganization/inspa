@@ -15,7 +15,9 @@
  * cost come with the engine's run events (#443, #556); until then a card shows none of them rather than made-up data.
  */
 import {
+  arriveOptions,
   createRunsStore,
+  flipPick,
   fixPrompt,
   TRYING_FIX,
   parseApproval,
@@ -484,9 +486,12 @@ export function createRunsController(
           h: orig.h,
           src: new URL(orig.route, v.url.endsWith("/") ? v.url : `${v.url}/`).toString(),
         }));
+      const had = new Set(doc.getState().frames.map((f) => f.id));
       doc.getState().mirror({
         frames: [...doc.getState().frames.filter((f) => !mine.has(f.id)), ...frames],
       });
+      // RN-8: the options that are new on the canvas rise and fade in, 40 ms apart.
+      arriveOptions(frames.filter((f) => !had.has(f.id)).map((f) => f.id));
     }
     return items;
   };
@@ -695,6 +700,20 @@ ${p.context}`
           };
           if (!res.ok) throw new Error(b.error || `${res.status}`);
           return parseApproval(b.needsApproval);
+        })
+        .then(async (held) => {
+          // RN-8: the winner moves onto the original (320 ms FLIP), the others fold and fade; then the frames go.
+          // Held by the house rules, nothing landed yet, so nothing moves.
+          if (!held && winner) {
+            const orig = doc?.getState().frames.find((f) => f.route && f.route === p?.route && !f.id.startsWith("option-"));
+            // The step has landed: motion that can't play never turns that into an error.
+            await flipPick(
+              winner.frameId,
+              orig?.id,
+              o.items.filter((i) => i.id !== optionId).map((i) => i.frameId),
+            ).catch(() => undefined);
+          }
+          return held;
         })
         .then(
           (held) => {

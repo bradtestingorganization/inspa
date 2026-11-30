@@ -57,6 +57,7 @@ export {
 } from "./runs/store.js";
 export { parseApproval, type Approval } from "./runs/approval.js";
 export { fixPrompt, TRYING_FIX } from "./runs/failure.js";
+export { arriveOptions, flipPick } from "./runs/optionMotion.js";
 export {
   appStateLabel,
   appStatus,
