@@ -10,10 +10,11 @@
  */
 import "./handles.css";
 import { PROTOCOL_VERSION, type UiToOverlayMessage } from "@inspa/protocol";
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import { createBridge, frameOrigin, type Bridge } from "./bridge.js";
 import {
+  canResize,
   handleRects,
   hugChanges,
   isHug,
@@ -26,7 +27,7 @@ import {
   type SizeChange,
   type SizeProp,
 } from "./resize.js";
-import { markHandled, useOverlay, type ElementRef } from "./selection.js";
+import { elementKey, markHandled, OverlayContext, useOverlay, type ElementRef } from "./selection.js";
 
 interface Drag {
   edge: ResizeEdge;
@@ -52,6 +53,8 @@ export function ResizeHandles() {
   const simple = useView((s) => s.depth === "simple");
   const selection = useOverlay((s) => s.selection);
   const interact = useOverlay((s) => s.interact);
+  const unsized = useOverlay((s) => s.unsized);
+  const overlay = useContext(OverlayContext);
   const frames = useDoc((s) => s.frames);
   const sel = selection.length === 1 && !interact ? selection[0] : undefined;
   const frame = sel ? frames.find((f) => f.id === sel.frameId) : undefined;
@@ -64,7 +67,7 @@ export function ResizeHandles() {
   const bridge = useRef<Bridge | null>(null);
 
   // One bridge to the selection's frame: the authored size (for "Hug" in the label) and the mid-drag preview.
-  const key = sel ? `${sel.frameId}|${sel.src}|${sel.nth}` : "";
+  const key = sel ? elementKey(sel) : "";
   useEffect(() => {
     hug.current = {};
     if (!sel || !frame?.src) return;
@@ -86,6 +89,9 @@ export function ResizeHandles() {
       const styles = (m as { found?: boolean; styles?: Record<string, string> } | null)?.styles;
       if (!live || !styles) return;
       hug.current = { width: isHug(styles["authored-width"]), height: isHug(styles["authored-height"]) };
+      // OV-2: an element whose size can't be set (inline text, contents, none) gets no handles: the box alone.
+      const fixed = canResize(styles, sel.isComponent ? "" : sel.name) ? null : key;
+      if (overlay && overlay.getState().unsized !== fixed) overlay.setState({ unsized: fixed });
     });
     return () => {
       live = false;
@@ -161,7 +167,7 @@ export function ResizeHandles() {
     return () => window.removeEventListener("keydown", onKey, true);
   });
 
-  if (!sel || !frame || !write) return null;
+  if (!sel || !frame || !write || unsized === key) return null;
 
   const down = (edge: ResizeEdge) => (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || busy) return;
