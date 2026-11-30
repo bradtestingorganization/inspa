@@ -237,6 +237,8 @@ test("a follow-up from the sheet sends with the turn's target and lands as the n
   await expect(top.locator(".i-chip")).toHaveText("◇ StateMessage");
   await expect(top).toHaveAttribute("aria-selected", "true");
   await expect.poll(() => readFileSync(join(app, REL), "utf8"), { timeout: 10_000 }).not.toBe(original);
+  // The landing is already here as the next entry: no landed toast over the box.
   await page.waitForTimeout(250);
+  await expect(page.getByTestId("editor-toast-action")).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("follow-up-landed.png") });
 });
