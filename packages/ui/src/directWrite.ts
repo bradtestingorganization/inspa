@@ -316,6 +316,6 @@ export function planDirect(text: string, ctx: DirectContext): DirectPlan | null 
 export function directNeedsAgent(reason: string | undefined): boolean {
   return (
     reason === "expression" || reason === "no-classname" || reason === "unsupported" || reason === "not-found" || reason === "not-tailwind" ||
-    reason === "no-class" || reason === "no-rule" || reason === "ambiguous" || reason === "shared" || reason === "mismatch" || reason === "unchanged"
+    reason === "no-class" || reason === "no-rule" || reason === "ambiguous" || reason === "shared" || reason === "mismatch"
   );
 }

@@ -8,10 +8,11 @@
  * - "Use a raw value…" (flagged by Checks) and "Propose a new token…" (disabled until drafts carry it, MODE-Drafts).
  * - Fully keyboard-driven: focus starts in the search; ↑ ↓ move, ↵ applies, Esc closes, and focus goes back to the
  *   field. Hovering a row previews it on the frame, as the field does.
+ * - Applying the value the field already has (the checked token, or the same raw value) only closes: no write, no run.
  */
 import "./tokenPicker.css";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { isMixed, type FieldValue, type Token } from "./fieldModel.js";
+import { isMixed, sameValue, type FieldValue, type Token } from "./fieldModel.js";
 import { canLand, moveRow, pickerModel, rowValue, startRow, type PickerRow } from "./tokenPickerModel.js";
 
 export interface TokenPickerProps {
@@ -81,7 +82,9 @@ export function TokenPicker({ anchor, name, value, tokens, kind, swatches, onPre
   const row = model.rows[at];
   const apply = (r: PickerRow | undefined) => {
     const v = r && canLand(r) ? rowValue(r) : null;
-    if (v) onPick(v);
+    // The value the field already has (the checked row, highlighted on open): nothing to write, so no run; just close.
+    if (v && !isMixed(value) && sameValue(v, value)) onClose();
+    else if (v) onPick(v);
   };
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
