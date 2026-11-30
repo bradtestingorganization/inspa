@@ -2,7 +2,7 @@
  * Agent settings (#524): which provider and model run the designer's edits, kept per user in
  * `<project>/.inspa/settings.json` (git-ignored scratch state, like the workspace file).
  *
- * `{ schemaVersion: 1, provider?, model?, optionsModel?, planModel? }`:
+ * `{ schemaVersion: 1, provider?, model?, optionsModel?, planModel?, costCaps? }`:
  * - `provider`: `claude` (Claude Code, your login), `openai` (OpenAI Codex, #530) or `fake` (tests).
  * - `model`: the single-edit model; `optionsModel`: every option worktree of "give me N options";
  *   `planModel`: "Review directions first" (planning). Missing = `default` (the provider's own default;
@@ -12,6 +12,10 @@
  * over the file: `INSPA_AGENT` picks the provider, `INSPA_MODEL` the edit model (and the
  * fallback for the others), `INSPA_OPTIONS_MODEL` the options model, `INSPA_PLAN_MODEL` the
  * plan model. The fake agent ignores the model (it only records it, for tests).
+ *
+ * `costCaps` (#314, C10 Settings › Connections): a daily cost cap per agent, in dollars (`{ claude: 5 }`). Each cap
+ * is more than 0 and at most `MAX_COST_CAP`. A patch merges per agent: `{ costCaps: { claude: null } }` removes that
+ * one cap and `{ costCaps: null }` removes them all. Stored and reported only: no run reads it yet.
  */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -80,7 +84,12 @@ export interface AgentSettings {
   model?: string;
   optionsModel?: string;
   planModel?: string;
+  /** Daily cost cap per agent, in dollars (#314, C10). Left out when no agent has one. */
+  costCaps?: Partial<Record<Provider, number>>;
 }
+
+/** The highest daily cap accepted, in dollars: a typo guard, not a policy. */
+export const MAX_COST_CAP = 10_000;
 
 /** What runs each kind of agent call, after the file, the env and the defaults. */
 export interface ResolvedAgentSettings {
@@ -124,7 +133,25 @@ export function parseSettings(v: unknown): AgentSettings {
     const m = cleanModel(o[k], k);
     if (m) out[k] = m;
   }
+  const caps = cleanCostCaps(o.costCaps);
+  if (caps) out.costCaps = caps;
   return out;
+}
+
+/** `costCaps` from the file or a merged patch: agent → dollars a day, to the cent. `null` entries are dropped. */
+function cleanCostCaps(v: unknown): AgentSettings["costCaps"] {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== "object" || Array.isArray(v)) throw new Error('"costCaps" must be an object of agent → dollars a day');
+  const out: Partial<Record<Provider, number>> = {};
+  for (const [agent, dollars] of Object.entries(v as Record<string, unknown>)) {
+    if (!PROVIDERS.includes(agent as Provider)) throw new Error(`"costCaps" agents must be one of: ${PROVIDERS.join(", ")}`);
+    if (dollars === null || dollars === "") continue;
+    if (typeof dollars !== "number" || !Number.isFinite(dollars) || dollars <= 0 || dollars > MAX_COST_CAP) {
+      throw new Error(`The daily cost cap for ${agent} must be more than $0 and at most $${MAX_COST_CAP}`);
+    }
+    out[agent as Provider] = Math.round(dollars * 100) / 100;
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 /** Read `.inspa/settings.json`; `{ schemaVersion }` (all defaults) when missing or unreadable. */
@@ -147,6 +174,10 @@ export async function writeSettings(root: string, patch: unknown): Promise<Agent
   const merged: Record<string, unknown> = { ...readSettings(root) };
   for (const [k, v] of Object.entries(patch as Record<string, unknown>)) {
     if (k === "schemaVersion") continue;
+    if (k === "costCaps" && v && typeof v === "object" && !Array.isArray(v)) {
+      merged.costCaps = { ...(merged.costCaps as Record<string, unknown> | undefined), ...(v as Record<string, unknown>) };
+      continue;
+    }
     if (v === null || v === "") delete merged[k];
     else merged[k] = v;
   }

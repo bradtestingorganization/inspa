@@ -54,6 +54,32 @@ describe("project commands", () => {
     expect(put.request.safeParse({ model: null }).success).toBe(true);
     expect(put.request.safeParse({ model: "has space" }).success).toBe(false);
     expect(put.request.safeParse({ provider: "gemini" }).success).toBe(false);
+
+    // #314 (C10): a daily cost cap per agent.
+    expect(get.response.safeParse({ ...reply, settings: { schemaVersion: 1, costCaps: { claude: 5, openai: 2.5 } } }).success).toBe(true);
+    expect(get.response.safeParse({ ...reply, settings: { schemaVersion: 1, costCaps: { gemini: 5 } } }).success).toBe(false);
+    expect(get.response.safeParse({ ...reply, settings: { schemaVersion: 1, costCaps: { claude: 0 } } }).success).toBe(false);
+    expect(put.request.safeParse({ costCaps: { claude: 5 } }).success).toBe(true);
+    expect(put.request.safeParse({ costCaps: { claude: null } }).success).toBe(true);
+    expect(put.request.safeParse({ costCaps: null }).success).toBe(true);
+    expect(put.request.safeParse({ costCaps: { claude: -1 } }).success).toBe(false);
+    expect(put.request.safeParse({ costCaps: { claude: "5" } }).success).toBe(false);
+  });
+
+  it("check inspa's MCP server status (#314, C10)", () => {
+    const status = cmd("GET", "/api/mcp/status");
+    expect(status.name).toBe("project.mcpStatus");
+    const running = {
+      state: "running",
+      clients: ["claude-code"],
+      processes: [{ pid: 4242, client: "claude-code", startedAt: "2026-11-30T12:00:00.000Z" }],
+      configured: [".mcp.json"],
+      command: "npx inspa mcp",
+    };
+    expect(status.response.safeParse(running).success).toBe(true);
+    expect(status.response.safeParse({ state: "stopped", clients: [], processes: [], configured: [], command: "npx inspa mcp" }).success).toBe(true);
+    expect(status.response.safeParse({ ...running, state: "connected" }).success).toBe(false);
+    expect(status.response.safeParse({ ...running, processes: [{ pid: 0, startedAt: "x" }] }).success).toBe(false);
   });
 
   it("check the House rules and the designer controls", () => {
