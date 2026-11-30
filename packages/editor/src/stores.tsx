@@ -57,6 +57,8 @@ export interface EditorCommands {
   switchSessionTo?: (id: string) => void;
   /** History › compare: a step's picture before and after it. */
   loadStepShots?: (n: number) => Promise<{ before?: string; after?: string; why?: string }>;
+  /** History › one change opened, Code view (repo files only): what step `n` changed, as unified hunks per file (`# file` then the hunks). */
+  stepDiff?: (n: number) => Promise<string>;
   resetToMain?: () => void;
   /** Sessions overview (E12 SF-10): every session of the repo as a card, and Open / Rename / Fork / Discard on one. */
   sessionCards?: () => Promise<SessionCardView[]>;

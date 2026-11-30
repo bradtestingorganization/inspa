@@ -266,6 +266,8 @@
   box-shadow: var(--sh-1);
 }
 .ed-fr[data-selected] > .ed-frame { box-shadow: 0 0 0 calc(1.5 * var(--ed-px, 1px)) var(--sel), var(--sh-1); }
+/* C11: the frames the hovered History entry changed, outlined through the sheet's scrim. */
+.ed-fr[data-hist-hover] > .ed-frame { box-shadow: 0 0 0 calc(2 * var(--ed-px, 1px)) var(--sel), var(--sh-1); }
 /*
  * Level of detail (SH-3, lod.ts; FrameBody.tsx sets data-detail on .ed-frame). Shielded in this slice: the pointer
  * and the wheel are the canvas's, never the app's.

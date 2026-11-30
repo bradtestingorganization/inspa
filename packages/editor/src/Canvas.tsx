@@ -214,6 +214,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
 /** One screen: its header above it, and under it the frame at its level of detail. Renders only when it or its selection changes. */
 const FrameView = memo(function FrameView({ frame: f, step, dim }: { frame: Frame; step?: number; dim?: boolean }) {
   const selected = useView((s) => s.selected === f.id || s.selection.includes(f.id));
+  const histHover = useView((s) => s.historyHover.includes(f.id));
   const view = useViewApi();
   return (
     <div
@@ -223,6 +224,7 @@ const FrameView = memo(function FrameView({ frame: f, step, dim }: { frame: Fram
       data-frame={f.id}
       data-frame-name={f.name}
       data-selected={selected ? "" : undefined}
+      data-hist-hover={histHover ? "" : undefined}
       data-dim={dim ? "" : undefined}
       data-step={step}
       data-testid="editor-frame"
