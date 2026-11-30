@@ -21,7 +21,15 @@
  * empty value counts as no value. The check only refuses; the handlers still read the query and body themselves.
  */
 import type { IncomingMessage } from "node:http";
-import { findCommand, type Command, type HttpMethod } from "@inspa/protocol";
+import {
+  AnswerRunRequestSchema,
+  approveRunCommand,
+  findCommand,
+  rejectRunCommand,
+  ResolveRunRequestSchema,
+  type Command,
+  type HttpMethod,
+} from "@inspa/protocol";
 import type { MiddlewareHandler } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { JSON_HEADERS, type NodeEnv } from "./guard.js";
@@ -142,6 +150,53 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   // refusal is the route's own, through ROUTE_REFUSALS (`SELECTION_REFUSALS`): the same bodies get the same 400
   // `{ ok: false, error }` in one of the route's fixed sentences, and no sent file name. POST, the route's alias, is no command.
   "presence.select",
+  // The run cards' verbs (#12): approve or reject a held run, answer a run's question, pick on a merge or failure card
+  // (edit-api.ts reads all four with edit-routes/shared.ts `readBody`, which takes the stash; an empty body as `{}`).
+  // A refusal is the route's own, through ROUTE_REFUSALS (RUN_REFUSALS below), so the bodies the routes' tests send get
+  // the same replies. Only one kind of body gets other words: an approve or reject `id` that is a string but no run id
+  // (RunIdSchema, the same rule as core held-runs.ts `ID_RE`). It is still 400 `invalid-request`, but in the check's
+  // words, which name the rule, not core's `Not a run id: "<id>"`, which quoted the id sent (#1572).
+  "runs.approve",
+  "runs.reject",
+  "runs.answer",
+  "runs.resolve",
+]);
+
+/** The route's refusal of an approve or reject body without an `id` (edit-api.ts `handleHeld`). */
+export const HELD_ID_REQUIRED = "id is required";
+/** The route's refusal of an answer or resolve body that is not an object (edit-api.ts `runsRoute`). */
+export const RUN_BODY_NOT_OBJECT = "Body must be a JSON object";
+
+const invalid = (error: string) => ({ status: 400 as const, body: { ok: false, error, reason: "invalid-request" } });
+
+/** Approve or reject: no `id` string is the route's "id is required"; a string that is no run id names the rule. */
+function heldRefusal(command: Command): RouteRefusal {
+  return (body) => {
+    const id = body && typeof body === "object" ? (body as { id?: unknown }).id : undefined;
+    if (typeof id !== "string" || !id) return invalid(HELD_ID_REQUIRED);
+    const parsed = command.request.safeParse(body);
+    return parsed.success ? undefined : invalid(`${command.name}: invalid request: ${describeIssues(parsed.error)}`);
+  };
+}
+
+/** Answer or resolve: the route parses with the same schema and refuses in describeIssues' words. */
+function runsRouteRefusal(schema: typeof AnswerRunRequestSchema | typeof ResolveRunRequestSchema): RouteRefusal {
+  return (body) => {
+    if (!body || typeof body !== "object") return invalid(RUN_BODY_NOT_OBJECT);
+    const parsed = schema.safeParse(body);
+    return parsed.success ? undefined : invalid(describeIssues(parsed.error));
+  };
+}
+
+/**
+ * The run cards' refusals, in edit-api.ts's words: 400 `{ ok: false, error, reason: "invalid-request" }`. Kept here,
+ * not in edit-api.ts, because edit-api.ts imports this module (describeIssues) and ROUTE_REFUSALS is built on load.
+ */
+export const RUN_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
+  [approveRunCommand.name, heldRefusal(approveRunCommand)],
+  [rejectRunCommand.name, heldRefusal(rejectRunCommand)],
+  ["runs.answer", runsRouteRefusal(AnswerRunRequestSchema)],
+  ["runs.resolve", runsRouteRefusal(ResolveRunRequestSchema)],
 ]);
 
 /**
@@ -158,13 +213,15 @@ export type RouteRefusal = (body: unknown) => { status: ContentfulStatusCode; bo
  * `context-on-folder`), recipes (routes/recipes.ts `RECIPE_REFUSALS`: 400 `{ error: '"name" is required' }` or the
  * prompt's, and a bad `scope` or `checks` left to core's words) and where drafts live (routes/drafts-location.ts
  * `DRAFTS_LOCATION_REFUSALS`: 400 `{ error: "Pick where drafts live: …" }`) and sharing a selection (selection-api.ts
- * `SELECTION_REFUSALS`: 400 `{ ok: false, error: <the route's sentence> }`).
+ * `SELECTION_REFUSALS`: 400 `{ ok: false, error: <the route's sentence> }`) and the run cards' verbs ({@link RUN_REFUSALS}:
+ * 400 `{ ok: false, error, reason: "invalid-request" }` in edit-api.ts's words).
  */
 export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
   ...HOME_FOLDER_REFUSALS,
   ...RECIPE_REFUSALS,
   ...DRAFTS_LOCATION_REFUSALS,
   ...SELECTION_REFUSALS,
+  ...RUN_REFUSALS,
 ]);
 
 /**
@@ -187,6 +244,11 @@ export const EMPTY_AS_OBJECT: ReadonlySet<string> = new Set([
   "project.saveDraftsLocation",
   ...SESSION_WRITES,
   "presence.update",
+  // edit-api.ts reads the run cards' bodies as `JSON.parse(raw || "{}")`.
+  "runs.approve",
+  "runs.reject",
+  "runs.answer",
+  "runs.resolve",
 ]);
 
 /**
