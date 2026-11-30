@@ -21,7 +21,8 @@ export interface HoldStepOptions {
   files: readonly string[];
   /** The step it becomes once approved. Approve keeps its `kind` (`variant` or `prompt`). */
   step: CheckpointInput & { kind: "variant" | "prompt" };
-  behaviourChange: BehaviourChange;
+  /** What changes behaviour (Visual only); absent for a hold over the file count alone (#848). */
+  behaviourChange?: BehaviourChange | undefined;
   /** The designer's ask-first rules (`approval` in the controls): `maxFiles` is reported with the hold. */
   rules: AskFirstRules;
   /** Start of the held run's id: `pick` → `pick-<uuid>`. */
@@ -33,14 +34,21 @@ export function holdsForBehaviour(visualOnly: boolean, behaviourChange: Behaviou
   return visualOnly && (behaviourChange?.reasons.length ?? 0) > 0;
 }
 
+/** #848: whether a change to this many files is held: more than the ask-first rules' `maxFiles` (as `askFirst` decides a run). */
+export function holdsForFiles(rules: AskFirstRules, files: readonly string[]): boolean {
+  return files.length > rules.maxFiles;
+}
+
 /**
- * Hold the change for approval with reason `"behaviour"`; the files are not touched. Throws
+ * Hold the change for approval with reason `"behaviour"` and/or `"files"`; the files are not touched. Throws
  * `SessionConflictError` (nothing held) when the change no longer applies to the files.
  */
 export async function holdBehaviourStep(opts: HoldStepOptions): Promise<NeedsApproval> {
   const id = `${opts.idPrefix}-${randomUUID()}`;
-  const reasons: AskFirstReason[] = ["behaviour"];
-  const behaviour = [...opts.behaviourChange.reasons];
+  const reasons: AskFirstReason[] = [];
+  if (holdsForFiles(opts.rules, opts.files)) reasons.push("files");
+  const behaviour = [...(opts.behaviourChange?.reasons ?? [])];
+  if (behaviour.length) reasons.push("behaviour");
   const note = askFirstNote({ needsApproval: true, reasons }, { files: opts.files, behaviour }, opts.rules);
   try {
     const { ref } = await holdPatch(
@@ -52,7 +60,7 @@ export async function holdBehaviourStep(opts: HoldStepOptions): Promise<NeedsApp
         reasons,
         summary: [opts.step.summary, note].filter(Boolean).join("\n\n"),
         // Approved, it lands with its flag, so the hand-off still names it (as a held edit-runner step does).
-        step: { ...opts.step, behaviourChange: { reasons: behaviour } },
+        step: { ...opts.step, ...(behaviour.length ? { behaviourChange: { reasons: behaviour } } : {}) },
       },
       opts.patch,
     );

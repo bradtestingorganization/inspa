@@ -60,6 +60,8 @@ const SLOT: Partial<Record<FrameMenuItemId, keyof FrameCommands>> = {
 
 export interface MenuContext {
   simple: boolean;
+  /** "I ship code": git words show (Compare with main). */
+  ship?: boolean;
   /** The frame is an explore draft (facts kind `explore`). */
   explore: boolean;
   /** The frame has a live page to copy, open or reload (a draft frame has none). */
@@ -118,7 +120,7 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
     else if (r.id === "exportImage") live = ctx.live && !!ctx.exportImage;
     else if (!SLOT[r.id]) live = false;
     else live = !!commands[SLOT[r.id]!] && (!r.page || ctx.live);
-    const label = ctx.simple && r.simpleLabel ? r.simpleLabel : r.label;
+    const label = ctx.simple && r.simpleLabel ? r.simpleLabel : r.id === "compareWithMain" && !ctx.ship ? "Compare with the original" : r.label;
     out.push({
       id: r.id,
       label,

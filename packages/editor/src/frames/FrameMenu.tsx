@@ -107,10 +107,11 @@ function FrameMenu({
   const commands = useFrameCommands();
   const facts = useFrameFacts(frame.id);
   const simple = useView((s) => s.depth === "simple");
+  const shipCode = useView((s) => s.shipCode);
   const view = useViewApi();
   const menu = useRef<HTMLDivElement>(null);
   const hostCommands = useCommands();
-  const items = frameMenuItems(commands, { simple, explore: facts?.kind === "explore" || !!facts?.proposal, live: !!frame.src, exportImage: !!hostCommands.tools?.exportImage });
+  const items = frameMenuItems(commands, { simple, ship: shipCode, explore: facts?.kind === "explore" || !!facts?.proposal, live: !!frame.src, exportImage: !!hostCommands.tools?.exportImage });
 
   // Keep the menu on screen: flip it left or up when it would run off the window.
   const [pos, setPos] = useState(at);

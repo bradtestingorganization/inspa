@@ -25,7 +25,7 @@ import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
 import { shortError } from "./screenshot-browser.js";
 import type { AskFirstRules } from "./controls.js";
 import type { NeedsApproval } from "./edit/events.js";
-import { holdBehaviourStep } from "./edit/hold-step.js";
+import { holdBehaviourStep, holdsForFiles } from "./edit/hold-step.js";
 import { applyStep, type Checkpoint, type CheckpointInput, type Session } from "./session/session.js";
 import { cleanupVariants, createVariants, variantPatch, type Variant } from "./variants.js";
 
@@ -253,7 +253,7 @@ function previewStep(preview: ComponentPreview): CheckpointInput & { kind: "prom
 export async function holdComponentPreview(opts: KeepPreviewOptions & { rules: AskFirstRules }): Promise<NeedsApproval> {
   const { session, preview } = opts;
   const behaviourChange = preview.variant.behaviourChange;
-  if (!behaviourChange) throw new Error("Only a preview that changes behaviour is held.");
+  if (!behaviourChange && !holdsForFiles(opts.rules, preview.variant.changedFiles)) throw new Error("Only a preview that changes behaviour or more files than the ask-first rules allow is held.");
   const held = await holdBehaviourStep({
     root: session.root,
     patch: await variantPatch(session.root, preview.variant),

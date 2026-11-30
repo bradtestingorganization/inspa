@@ -668,6 +668,7 @@ ${p.context}`
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           id: optionId,
+          holdForApproval: true, // #848: a pick over the ask-first rules waits for Allow, as an edit does
           ...(p?.route ? { route: p.route } : {}),
           keepRejected: true,
           ...(o.criteria?.length ? { criteria: o.criteria } : {}),
@@ -684,15 +685,15 @@ ${p.context}`
         }),
       })
         .then(async (res) => {
-          if (!res.ok) {
-            const b = (await res.json().catch(() => ({}))) as {
-              error?: string;
-            };
-            throw new Error(b.error || `${res.status}`);
-          }
+          const b = (await res.json().catch(() => ({}))) as {
+            error?: string;
+            needsApproval?: unknown;
+          };
+          if (!res.ok) throw new Error(b.error || `${res.status}`);
+          return parseApproval(b.needsApproval);
         })
         .then(
-          () => {
+          (held) => {
             // The option frames go: the winner is in the files now, the losers are explore drafts (the drafts reload).
             const fs = doc?.getState();
             fs?.mirror({
@@ -701,6 +702,16 @@ ${p.context}`
               ),
             });
             window.dispatchEvent(new Event("inspa:drafts-changed"));
+            if (held) {
+              // #848: held by the house rules; the files are as they were until Allow.
+              patch(id, {
+                needs: held,
+                needsError: undefined,
+                options: { ...o, picked: optionId, busy: false },
+              });
+              store.getState().say(`${r.prompt} needs you`);
+              return;
+            }
             patch(id, {
               state: "landed",
               endedAt: Date.now(),

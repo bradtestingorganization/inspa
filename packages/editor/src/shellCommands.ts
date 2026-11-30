@@ -25,7 +25,7 @@ export function useShellCommands(view: ViewStore, session: SessionStore, command
       { name: "connectors", description: "show or hide every connector", key: "⇧C", run: () => v().toggleConnectors() },
       { name: "minimap", description: "the map of the canvas", key: "M", run: () => v().toggleMinimap() },
       ...(commands.sessionCards ? [{ name: "sessions", description: "every design session of this project", run: () => v().openSheet("sessions") }] : []),
-      ...(commands.catchUp ? [{ name: "catch-up", description: "bring this session up to date with main", run: () => commands.catchUp!() }] : []),
+      ...(commands.catchUp ? [{ name: "catch-up", description: "bring this session up to date with the latest", run: () => commands.catchUp!() }] : []),
       ...(commands.forkSession ? [{ name: "fork", description: "a new session from here", run: () => commands.forkSession!() }] : []),
       ...(commands.renameSession ? [{ name: "rename-session", description: "give this session a name", run: () => commands.renameSession!() }] : []),
       ...(commands.whatsNew ? [{ name: "whats-new", description: "what changed in inspa", run: () => commands.whatsNew!() }] : []),

@@ -26,6 +26,7 @@ import "./inspector.css";
 import "./commands.js";
 import { CodeTab } from "./CodeTab.js";
 import { StressSection } from "./Stress.js";
+import { FrameRows } from "./FrameRows.js";
 import { SlotsSection } from "./Structure.js";
 import { Summary } from "./Summary.js";
 import {
@@ -39,6 +40,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import type { Frame } from "../doc.js";
+import { useFrameCommands } from "../frames/facts.js";
 import { checkInChrome, chromeTargets, openFailureText, openInDefaultBrowser, type OpenResult } from "../frames/checkInChrome.js";
 import { useOverlay, type ElementRef } from "../overlay/selection.js";
 import { useCommands, useDoc, useSession, useView, useViewApi } from "../stores.js";
@@ -511,7 +513,7 @@ function ComponentDesign({ el, frame, canvas }: { el: ElementRef; frame: Frame |
   const counts = useAppliesCounts(el, frame);
   const commands = useCommands();
   // The host sends an instance's edit to the agent at its call site, so This one and Like this can be picked; Component stays the default (a direct write).
-  const facts: AppliesFacts = { canCarry: !!commands.writeStyle && !!el.usage, ...counts };
+  const facts: AppliesFacts = { canCarry: !!commands.writeStyle, ...counts };
   const choice = validAppliesTo(chosen?.src === el.src ? chosen.choice : "component", facts);
   const edit = useMemo(() => appliesTarget(choice, el.src), [choice, el.src]);
   return (
@@ -613,6 +615,10 @@ function UsedOnSection({ el, els, edit, canvas }: { el: ElementRef; els?: readon
 /** IN-15 Frame: its name, route and source; Check in Chrome; Compare with main (not yet). */
 function FrameContext({ frame }: { frame: Frame }) {
   const appUrl = useSession((s) => s.app.url);
+  const simple = useView((s) => s.depth === "simple");
+  const shipCode = useView((s) => s.shipCode);
+  const frameCommands = useFrameCommands();
+  const compare = frame.src ? frameCommands.compareWithMain : undefined;
   const [failed, setFailed] = useState<OpenResult | null>(null);
   useEffect(() => setFailed(null), [frame.id]);
   const targets = chromeTargets([frame], [frame.id], appUrl);
@@ -638,7 +644,7 @@ function FrameContext({ frame }: { frame: Frame }) {
         )}
       </div>
       <div className="ed-insp-body">
-        {/* TODO(#486, #488, #489): the State, Size, Theme and Height rows, from the doc store's frame facts. */}
+        <FrameRows frame={frame} />
         <StressSection frame={frame} />
         <div className="v-sec ed-insp-actions">
           <button
@@ -651,15 +657,16 @@ function FrameContext({ frame }: { frame: Frame }) {
           >
             Check in Chrome
           </button>
-          {(
+          {!simple && (
             <button
               type="button"
               className="ip-kit-btn ip-kit-btn--sm"
-              aria-disabled
-              title="Compare with main comes with its slice (#312)"
+              aria-disabled={compare ? undefined : true}
+              title={compare ? undefined : "Nothing to compare: no app is running for this screen"}
               data-testid="editor-inspector-compare"
+              onClick={compare ? () => compare(frame.id) : undefined}
             >
-              Compare with main
+              {shipCode ? "Compare with main" : "Compare with the original"}
             </button>
           )}
           {note && (

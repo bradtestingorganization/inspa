@@ -110,6 +110,7 @@ function SessionChip() {
   const session = useSession((s) => s.session);
   const behind = useSession((s) => s.branch.behind);
   const conflict = useSession((s) => s.branch.conflict);
+  const orig = useView((s) => (s.shipCode ? "main" : "the original"));
   const pop = usePopoverButton("session");
   const name = session ?? "No session";
   return (
@@ -117,8 +118,8 @@ function SessionChip() {
       type="button"
       className="ed-tb ed-press ed-session"
       aria-haspopup="dialog"
-      aria-label={`Session ${name}${behind ? `, ${behind} behind main` : ""}${conflict ? ", conflicts with main" : ""}`}
-      title={conflict ? "This session conflicts with main" : `Session ${name}`}
+      aria-label={`Session ${name}${behind ? `, ${behind} behind ${orig}` : ""}${conflict ? ", conflicts with ${orig}" : ""}`}
+      title={conflict ? `This session conflicts with ${orig}` : `Session ${name}`}
       data-conflict={conflict ? "" : undefined}
       data-testid="editor-session"
       {...pop}

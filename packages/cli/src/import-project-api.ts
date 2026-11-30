@@ -116,13 +116,21 @@ export function createImportProjectApi(opts: ImportProjectOptions = {}) {
     }
     try {
       const raw = await readBody(req);
-      const b = (raw ? JSON.parse(raw) : {}) as Record<string, unknown>;
+      let b: Record<string, unknown>;
+      try {
+        b = (raw ? JSON.parse(raw) : {}) as Record<string, unknown>;
+      } catch {
+        throw new ImportError(400, "That request wasn't valid.");
+      }
       const preview = typeof b.url === "string" && b.url.trim() ? b.url.trim() : undefined;
       if (preview && !/^https?:\/\/[^\s/]+/i.test(preview)) throw new ImportError(400, "A preview URL starts with https://");
       sendJson(res, 200, await bringIn(String(b.source ?? ""), String(b.location ?? "").trim(), typeof b.name === "string" ? b.name : undefined, preview));
     } catch (e) {
       if (e instanceof ImportError) sendJson(res, e.status, { ok: false, reason: "import-failed", error: e.message });
-      else sendJson(res, 500, { ok: false, reason: "import-failed", error: "Couldn't bring that in. Try again." });
+      else {
+        if (process.env.INSPA_PROXY_DEBUG) console.error(e);
+        sendJson(res, 500, { ok: false, reason: "import-failed", error: "Couldn't bring that in. Try again." });
+      }
     }
     return true;
   };

@@ -385,12 +385,14 @@ function SessionPop({ animate }: { animate: boolean }) {
   const ready = useSession((s) => s.handoff.ready);
   const c = useCommands();
   const view = useViewApi();
+  const ship = useView((s) => s.shipCode);
+  const orig = ship ? "main" : "the original";
   const [confirming, setConfirming] = useState(false);
   const facts = [
     branch.from ? `Started from ${branch.from}.` : null,
     `${cur === 1 ? "1 step" : `${Math.max(0, cur)} steps`}, ${ready} ready to hand off.`,
-    branch.behind > 0 ? `main is ${branch.behind === 1 ? "1 commit" : `${branch.behind} commits`} ahead.` : "Up to date with main.",
-    branch.conflict ? "It conflicts with main." : null,
+    branch.behind > 0 ? (ship ? `main is ${branch.behind === 1 ? "1 commit" : `${branch.behind} commits`} ahead.` : `The original has ${branch.behind === 1 ? "1 change" : `${branch.behind} changes`} since.`) : `Up to date with ${orig}.`,
+    branch.conflict ? `It conflicts with ${orig}.` : null,
   ].filter(Boolean);
   return (
     <Pop label="Session" role="dialog" animate={animate} testId="editor-session-pop" className="ed-pop-w">
@@ -398,7 +400,7 @@ function SessionPop({ animate }: { animate: boolean }) {
       <span data-testid="editor-session-facts">{facts.join(" ")}</span>
       <div className="ed-col">
         <Item role={undefined} cmd={c.catchUp}>
-          Catch up with main
+          {ship ? "Catch up with main" : "Catch up with the latest"}
         </Item>
         <Item role={undefined} cmd={c.forkSession}>
           Fork this session
@@ -417,8 +419,8 @@ function SessionPop({ animate }: { animate: boolean }) {
           </Item>
         )}
         {confirming ? (
-          <div className="ed-confirm" role="group" aria-label="Reset to main?">
-            <span>Reset this session to main? Its steps stay in History.</span>
+          <div className="ed-confirm" role="group" aria-label={ship ? "Reset to main?" : "Start over?"}>
+            <span>{ship ? "Reset this session to main?" : "Start this session over from the original?"} Its steps stay in History.</span>
             <div className="ed-row">
               <Btn cmd={c.resetToMain}>Reset</Btn>
               <button type="button" className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm" data-autofocus onClick={() => setConfirming(false)}>
@@ -428,7 +430,7 @@ function SessionPop({ animate }: { animate: boolean }) {
           </div>
         ) : (
           <Item role={undefined} danger keepOpen cmd={c.resetToMain ? () => setConfirming(true) : undefined} testId="editor-session-reset">
-            Reset to main…
+            {ship ? "Reset to main…" : "Start over from the original…"}
           </Item>
         )}
       </div>
