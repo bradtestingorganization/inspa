@@ -36,6 +36,7 @@ import { attachmentProblem, createComposerStore, PERMISSION_LABEL, promptAgent, 
 import { activeIndex, suggestions, type Suggestion } from "./suggest.js";
 import { inputKey, useComposerKeys } from "./useComposerKeys.js";
 import { setComposerRect } from "./anchor.js";
+import { onComposerAttach, withAttached } from "./attach.js";
 import { agentName, dropQuery, mentionables, mentionQuery, mentionRows, type Mention } from "./mentions.js";
 import { AgentMenu, MentionChip, MentionMenu, ModeMenu, PlusMenu, type PlusItem } from "./menus.js";
 import { ComposerTools } from "./tools.js";
@@ -239,6 +240,17 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
   // ⌘K and ⌘P leave a modal sheet (SF-1) alone: focus never goes to the composer under it.
   const isHidden = useCallback(() => view.getState().chromeHidden || view.getState().sheet !== null, [view]);
   useComposerKeys(store, focus, isHidden);
+  // Text attached from the canvas (a note's Turn into a prompt, FR-16) lands after what is typed, caret at its end.
+  useEffect(
+    () =>
+      onComposerAttach((text) => {
+        const next = withAttached(store.getState().text, text);
+        store.getState().setText(next);
+        focus();
+        requestAnimationFrame(() => inputRef.current?.setSelectionRange(next.length, next.length));
+      }),
+    [store, focus],
+  );
   usePlacement(wrapRef, setLeft, setRight);
   useAnchor(wrapRef, hidden, left, right);
   useSecondEscape(store, inputRef, leftAt);

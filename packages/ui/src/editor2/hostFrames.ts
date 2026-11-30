@@ -52,8 +52,11 @@ function viewportFor(w: number, h: number): Screen["viewport"] {
 
 type Change = { x?: number; y?: number; w?: number; h?: number; name?: string };
 
-/** The layout with one frame changed: a screen's place, size or label, or a scratch draft's place, size or name. */
-export function withFrame(ws: WorkspaceDoc, id: string, c: Change): WorkspaceDoc | null {
+/**
+ * The layout with one frame changed: a screen's place, size or label, or a scratch draft's place, size or name.
+ * `notes`: the canvas notes anchored to this frame in the doc store, which move with it (`notesFollow`).
+ */
+export function withFrame(ws: WorkspaceDoc, id: string, c: Change, notes?: readonly string[]): WorkspaceDoc | null {
   const i = ws.screens.findIndex((s) => s.id === id);
   if (i >= 0) {
     const s = ws.screens[i]!;
@@ -61,7 +64,7 @@ export function withFrame(ws: WorkspaceDoc, id: string, c: Change): WorkspaceDoc
     const next: Screen = { ...s, ...box, ...(name !== undefined ? { label: name } : {}) };
     if (c.w !== undefined || c.h !== undefined) next.viewport = viewportFor(next.w, next.h);
     // A frame's canvas notes (FR-16) move with it, in the same save.
-    return notesFollow(ws, { ...ws, screens: ws.screens.map((x, j) => (j === i ? next : x)) }, id);
+    return notesFollow(ws, { ...ws, screens: ws.screens.map((x, j) => (j === i ? next : x)) }, id, notes);
   }
   // A blank draft (#236): `bd:<id>`; its label is its folder name.
   if (id.startsWith("bd:")) {
@@ -87,7 +90,7 @@ export function withFrame(ws: WorkspaceDoc, id: string, c: Change): WorkspaceDoc
   const scratch = ws.scratch ?? [];
   const j = scratch.findIndex((d) => d.id === id && d.kind === "draft");
   if (j < 0) return null;
-  return notesFollow(ws, { ...ws, scratch: scratch.map((d, k) => (k === j ? { ...d, ...c } : d)) }, id);
+  return notesFollow(ws, { ...ws, scratch: scratch.map((d, k) => (k === j ? { ...d, ...c } : d)) }, id, notes);
 }
 
 /** The doc store's frames with one frame changed, as the editor draws it at once (before the save answers). */
@@ -177,10 +180,13 @@ export function useHostFrames(api: InspaApi, doc: DocStore, viewports: () => Pro
       const back = was ? undo(was, c) : null;
       doc.getState().mirror({ frames: framesWith(doc.getState().frames, id, c) });
       const facts = store.getState().frames[id];
+      // The notes this frame carries are the ones the editor anchored to it (FR-16), not whatever the layout has under
+      // its old place: read now, while the doc store still says which they are.
+      const notes = doc.getState().notes.flatMap((n) => (n.anchor?.frame === id ? [n.id] : []));
       const run = queue.then(async () => {
         try {
           const { workspace } = await api.getWorkspace!();
-          const next = withFrame(workspace, id, c);
+          const next = withFrame(workspace, id, c, notes);
           if (!next && isLoose(id)) return setBox(id, c);
           if (!next) throw new Error(`no frame ${id} in the layout`);
           store.getState().mirror({ frames: factsOf(next) });

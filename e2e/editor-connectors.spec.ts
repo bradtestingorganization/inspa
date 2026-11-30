@@ -11,6 +11,8 @@
 //   2. ⌘Z takes the whole arrange back in one step; so does the toast's Undo.
 //   3. Reduced motion: no glide, the frames are just there.
 //   4. Its own group: frames moved by hand stay put; Rearrange everything moves them (FR-15 "Respect").
+//
+// Canvas notes (FR-16), in their own group: N, an anchor that survives overlapping frames, Turn into a prompt.
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
@@ -622,5 +624,114 @@ test.describe("Flows (FR-14)", () => {
     await expect(page.locator("[data-testid=editor-frame][data-dim]")).toHaveCount(0);
     await expect(page.getByTestId("editor-step")).toHaveCount(0);
     await expect(rows).toHaveCount(4);
+  });
+});
+
+// Canvas notes (E05 FR-16, #742), with their own server and layout:
+//   1. N puts a note under the pointer, anchored to the frame there; it takes the keyboard.
+//   2. A frame dropped over the note doesn't take it: moving the note's own frame carries it, live and in the saved
+//      layout, so after a reload it is still on that frame at the same place.
+//   3. Right-click › Turn into a prompt: its text goes to the composer (nothing is sent) and the note goes.
+test.describe("Canvas notes (FR-16)", () => {
+  // Invoices sits below and to the left of Dashboard: dragged straight up, it covers Dashboard's top-left corner but
+  // not its header.
+  const WORKSPACE = {
+    schemaVersion: 2,
+    screens: [
+      { id: "s1", route: "/dashboard", label: "Dashboard", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 },
+      { id: "s2", route: "/invoices", label: "Invoices", viewport: "desktop", x: -1100, y: 900, w: 1280, h: 800 },
+    ],
+    sections: [],
+  };
+
+  let app = "";
+  let inspa: ChildProcess | undefined;
+  let baseUrl = "";
+
+  test.beforeAll(async () => {
+    test.setTimeout(120_000);
+    app = makeDemoCopy(".e2e-editor-notes-");
+    seedWorkspace(app, WORKSPACE);
+    const started = await startInspa(app);
+    inspa = started.child;
+    baseUrl = started.url;
+  });
+
+  test.afterAll(async () => {
+    if (inspa) await killTree(inspa);
+    if (app) await removeDir(app);
+    expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
+  });
+
+  // Grabbed `from` px into the header, by its name (its chips on the right are buttons).
+  const dragHeader = async (page: Page, id: string, from: number, dx: number, dy: number) => {
+    const head = (await page.locator(`[data-frame="${id}"]`).getByTestId("editor-frame-header").boundingBox())!;
+    const x = head.x + from;
+    const y = head.y + head.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx / 2, y + dy / 2, { steps: 6 });
+    await page.mouse.move(x + dx, y + dy, { steps: 6 });
+    await page.mouse.up();
+    await expect(page.locator(`[data-frame="${id}"]`)).not.toHaveAttribute("data-moving", "");
+  };
+
+  test("canvas notes: N anchors to the frame, a frame dropped over it doesn't take it, Turn into a prompt", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(new URL("/", baseUrl).toString());
+    await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });
+    const dash = page.locator('[data-frame="s1"]');
+    const fb = (await dash.boundingBox())!;
+    await page.mouse.move(fb.x + 30, fb.y + 30);
+    await page.keyboard.press("n");
+    const note = page.getByTestId("editor-note");
+    await expect(note).toHaveCount(1);
+    await expect(note).toHaveAttribute("data-anchor", "s1");
+    const text = note.getByRole("textbox", { name: "Note" });
+    await expect(text).toBeFocused();
+    await page.keyboard.type("Check the totals on narrow screens");
+    await page.keyboard.press("Escape");
+    await expect(text).not.toBeFocused();
+    const nb = (await note.boundingBox())!;
+
+    // Invoices dragged up over the note's corner: the note stays where it is, on Dashboard.
+    const inv = (await page.locator('[data-frame="s2"]').boundingBox())!;
+    await dragHeader(page, "s2", 20, 0, fb.y + 12 - inv.y);
+    const over = (await page.locator('[data-frame="s2"]').boundingBox())!;
+    expect(
+      over.x <= nb.x && over.x + over.width >= nb.x && over.y <= nb.y && over.y + over.height >= nb.y,
+      `Invoices ${JSON.stringify(over)} covers the note's corner ${JSON.stringify(nb)} (was ${JSON.stringify(inv)})`,
+    ).toBe(true);
+    await expect.poll(async () => Math.round((await note.boundingBox())!.y)).toBe(Math.round(nb.y));
+
+    // Dashboard dragged right: its note goes with it, and the saved layout agrees after a reload.
+    // Grabbed clear of Invoices, which now covers the left end of Dashboard's header.
+    const cover = (await page.locator('[data-frame="s2"]').boundingBox())!;
+    await dragHeader(page, "s1", cover.x + cover.width - fb.x + 30, 300, 0);
+    const fb2 = (await dash.boundingBox())!;
+    expect(fb2.x - fb.x).toBeGreaterThan(200);
+    await expect.poll(async () => Math.round((await note.boundingBox())!.x - fb2.x)).toBe(Math.round(nb.x - fb.x));
+    await page.waitForTimeout(500);
+    await page.reload();
+    await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });
+    const again = page.getByTestId("editor-note");
+    await expect(again).toHaveCount(1, { timeout: 30_000 });
+    await expect(again).toHaveAttribute("data-anchor", "s1");
+    await expect(again.getByRole("textbox", { name: "Note" })).toHaveValue("Check the totals on narrow screens");
+
+    // Right-click › Turn into a prompt: the composer has the text, not sent; the note is gone, also after a reload.
+    await again.click({ button: "right" });
+    const menu = page.getByTestId("editor-context-menu");
+    await expect(menu.getByRole("menuitem")).toHaveText(["Turn into a prompt"]);
+    await menu.getByRole("menuitem", { name: "Turn into a prompt" }).click();
+    const composer = page.getByRole("textbox", { name: "Composer" });
+    await expect(composer).toHaveValue("Check the totals on narrow screens");
+    await expect(composer).toBeFocused();
+    await expect(page.getByTestId("editor-note")).toHaveCount(0);
+    await page.waitForTimeout(500);
+    await page.reload();
+    await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });
+    await page.waitForTimeout(1000);
+    await expect(page.getByTestId("editor-note")).toHaveCount(0);
   });
 });

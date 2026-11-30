@@ -3,16 +3,51 @@
  * world layer at `notePosition`, so a note anchored to a frame moves with it (a drag included: the frame's place is
  * the doc store's). Text only, 240 px wide by default. A note left empty goes when it loses focus, so N never leaves
  * an accidental blank on the canvas.
+ *
+ * Right-click a note for its menu: Turn into a prompt puts its text in the composer (nothing is sent) and the note goes.
+ * Turn into a comment is left out until a comment can pin to what is under a note: the comments endpoint takes an
+ * element's source line, and the canvas can't yet ask a frame which element sits under a point (#742).
  */
-import { memo } from "react";
+import { memo, useEffect } from "react";
+import { attachToComposer, composerListening } from "../composer/attach.js";
 import type { Frame } from "../doc.js";
-import { useCommands, useDoc, useView } from "../stores.js";
-import { notePosition, type CanvasNote } from "./flows.js";
+import { useCommands, useDoc, useDocApi, useView } from "../stores.js";
+import { registerMenu } from "../surfaces/menu.js";
+import { openMenu } from "../surfaces/Surfaces.js";
+import { notePosition, noteToPrompt, type CanvasNote } from "./flows.js";
+
+/** A note's text as it reads now: its field's, which can be ahead of the doc store while it is being typed in. */
+function liveText(id: string, stored: string): string {
+  const el = document.querySelector<HTMLTextAreaElement>(`textarea[data-note-id="${CSS.escape(id)}"]`);
+  return el ? el.value : stored;
+}
 
 export function NotesLayer({ frames }: { frames: readonly Frame[] }) {
   const notes = useDoc((s) => s.notes);
   // While a frame is dragged its notes follow it live (the view store's `dragging`), as the connectors do.
   const dragging = useView((s) => s.dragging);
+  const doc = useDocApi();
+  const { removeNote } = useCommands();
+  // A note's menu (E12 SF-3's one menu); its context is the note's id.
+  useEffect(
+    () =>
+      registerMenu("note", (id) => {
+        const note = doc.getState().notes.find((n) => n.id === id);
+        return [
+          {
+            id: "toPrompt",
+            label: "Turn into a prompt",
+            run:
+              note && removeNote && composerListening()
+                ? () => {
+                    if (attachToComposer(noteToPrompt({ ...note, text: liveText(note.id, note.text) }))) removeNote(note.id);
+                  }
+                : undefined,
+          },
+        ];
+      }),
+    [doc, removeNote],
+  );
   if (!notes.length) return null;
   const frameOf = (id: string): Frame | undefined => {
     const f = frames.find((fr) => fr.id === id);
@@ -48,7 +83,16 @@ const NoteView = memo(function NoteView({ note, frame }: { note: CanvasNote; fra
   const commands = useCommands();
   const at = notePosition(note, frame ? [frame] : []);
   return (
-    <div className="ed-note" data-note={note.id} data-anchor={note.anchor?.frame} data-testid="editor-note" style={{ left: at.x, top: at.y, width: note.w }}>
+    <div
+      className="ed-note"
+      data-note={note.id}
+      data-anchor={note.anchor?.frame}
+      data-testid="editor-note"
+      style={{ left: at.x, top: at.y, width: note.w }}
+      onContextMenu={(e) => {
+        if (openMenu("note", e.clientX, e.clientY, note.id)) e.preventDefault();
+      }}
+    >
       <textarea
         className="ed-note-text"
         aria-label="Note"
@@ -62,6 +106,8 @@ const NoteView = memo(function NoteView({ note, frame }: { note: CanvasNote; fra
         onInput={(e) => fitHeight(e.currentTarget)}
         onBlur={(e) => {
           const text = e.currentTarget.value;
+          // Gone already (turned into a prompt while it had focus): nothing left to save.
+          if (!e.currentTarget.isConnected) return;
           if (!text.trim() && commands.removeNote) commands.removeNote(note.id);
           else if (text !== note.text) commands.editNote?.(note.id, text);
         }}
