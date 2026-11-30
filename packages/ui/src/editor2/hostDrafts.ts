@@ -26,15 +26,19 @@ import type { ExploreDraftRecord } from "@inspa/protocol";
 import type { ProposalInfo } from "../api/proposals.js";
 import type { PrototypeInfo } from "../api/prototypes.js";
 import { addBlankDraft, blankDraftsOf, draftLayout, removeDraft, withBlankDrafts, type BlankDraft } from "../blankDraftModel.js";
-import type { WorkspaceDoc } from "../canvasModel.js";
+import { newId, type Screen, type WorkspaceDoc } from "../canvasModel.js";
 import { takeRoute } from "../CanvasProposals.js";
+import { docOf } from "./EditorHost.js";
 import { initialProps, libraryUrl } from "../library.js";
 import { httpDraftCodegen } from "../modes/draftCodegen.js";
 import { draftLinkApi } from "../modes/draftLink-api.js";
 import { exploreDraftFrame, shownDraftFrames } from "../modes/draftFrames.js";
 import { exploreApi } from "../modes/explore-api.js";
-import { withBoxes } from "./hostFrames.js";
+import { factsOf, withBoxes } from "./hostFrames.js";
 import { prototypeSlugOf } from "../PrototypeLink.js";
+
+/** The hidden dev route prototypes (one-take screen drafts) are served at (core's `PROTO_ROUTE`). */
+const PROTO_ROUTE = "/__inspa/proto";
 
 /** The gap between sibling takes and below the screens, in canvas px. */
 export const TAKE_GAP = 80;
@@ -84,6 +88,8 @@ export function withDrafts(
   proposals: readonly ProposalInfo[] = [],
   /** Screens › Drafts is on: the options that lost a pick join the explore row, at 60% with their Rejected chip (RN-8). */
   showRejected = false,
+  /** The frames' facts so far (the layout's: theme, data state): a one-take screen draft keeps them as a Draft frame. */
+  known: Readonly<Record<string, FrameFacts>> = {},
 ): DraftsDoc {
   const facts: Record<string, FrameFacts> = {};
   const frames: Frame[] = [];
@@ -93,6 +99,9 @@ export function withDrafts(
     const letters = (proto?.takes ?? []).filter((l) => /^[A-Z]$/.test(l));
     if (!proto || letters.length < 2) {
       frames.push(f);
+      // A one-take screen draft (`inspa/drafts/<slug>/A.tsx`, served at /__inspa/proto/<slug>) is a Draft frame (FR-9):
+      // its header shows the draft's file. An explore draft made real into Drafts lands as one (FR-19).
+      if (proto) facts[f.id] = { ...blank("draft", proto.file), viewport: f.w, ...known[f.id], kind: "draft", file: proto.file };
       continue;
     }
     const picked = proto.picked && letters.includes(proto.picked) ? proto.picked : undefined;
@@ -179,21 +188,68 @@ export async function readDrafts(
   listPrototypes: (() => Promise<PrototypeInfo[]>) | undefined,
   fetchImpl: typeof fetch = (...a) => fetch(...a),
   listProposals?: () => Promise<ProposalInfo[]>,
-): Promise<{ prototypes: PrototypeInfo[]; explore: ExploreDraftRecord[]; exploreSrc: Record<string, string | null>; proposals: ProposalInfo[] }> {
+): Promise<{
+  prototypes: PrototypeInfo[];
+  /** The prototypes were read: an empty list then means there are none (not that the read failed). */
+  listed: boolean;
+  explore: ExploreDraftRecord[];
+  exploreSrc: Record<string, string | null>;
+  proposals: ProposalInfo[];
+}> {
   const api = exploreApi({ base: "", fetchImpl });
-  const [prototypes, explore] = await Promise.all([listPrototypes?.().catch(() => []) ?? [], api.listExploreDrafts().catch(() => [])]);
+  let listed = false;
+  const [prototypes, explore] = await Promise.all([
+    listPrototypes?.().then(
+      (p) => ((listed = true), p),
+      () => [],
+    ) ?? [],
+    api.listExploreDrafts().catch(() => []),
+  ]);
   const exploreSrc: Record<string, string | null> = {};
   await Promise.all(
     explore.map(async (e) => {
       exploreSrc[e.id] = await api.exploreDraftPage(e.id).catch(() => null);
     }),
   );
-  return { prototypes, explore, exploreSrc, proposals: (await listProposals?.().catch(() => [])) ?? [] };
+  return { prototypes, listed, explore, exploreSrc, proposals: (await listProposals?.().catch(() => [])) ?? [] };
 }
 
-async function post(path: string, body: unknown): Promise<void> {
+/** The frames showing a screen draft (`/__inspa/proto/<slug>`) that is no longer in inspa/drafts/. */
+export function goneDrafts(frames: readonly Frame[], prototypes: readonly PrototypeInfo[]): Frame[] {
+  return frames.filter((f) => {
+    const slug = prototypeSlugOf(f.route);
+    return !!slug && !prototypes.some((p) => p.slug === slug);
+  });
+}
+
+async function post(path: string, body: unknown): Promise<unknown> {
   const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   if (!res.ok) throw new Error(`${path}: ${res.status}`);
+  return res.json().catch(() => null);
+}
+
+/** Where a made-real explore draft now lives (`POST …/make-real`'s `made`): its proto route in Drafts, or its page's route. */
+export function madeRealRoute(reply: unknown): string | null {
+  const made = (reply as { made?: { to?: string; name?: string; page?: { route?: string } } } | null)?.made;
+  if (made?.to === "draft" && typeof made.name === "string" && made.name) return `${PROTO_ROUTE}/${made.name}`;
+  if (made?.to === "route" && typeof made.page?.route === "string" && made.page.route.startsWith("/")) return made.page.route;
+  return null;
+}
+
+/**
+ * The layout with a screen for a made-real explore draft at the explore frame's place, so it stays where it was on the
+ * canvas (FR-19). The same layout when a screen already shows that route.
+ */
+export function withMadeReal(ws: WorkspaceDoc, route: string, at: Pick<Frame, "x" | "y" | "w" | "h" | "name">): { ws: WorkspaceDoc; screen: Screen | null } {
+  if (ws.screens.some((s) => s.route === route && !s.branch)) return { ws, screen: null };
+  const screen: Screen = { id: newId(ws.screens), route, viewport: "custom", x: at.x, y: at.y, w: at.w, h: at.h, ...(at.name ? { label: at.name } : {}) };
+  return { ws: { ...ws, screens: [...ws.screens, screen] }, screen };
+}
+
+/** What Make it real needs to put the result on the canvas: the doc store (the explore frame's place) and the app's URL. */
+export interface MadeRealPlace {
+  doc: DocStore;
+  appUrl: () => Promise<string | null>;
 }
 
 /**
@@ -206,6 +262,7 @@ export function draftCommands(
   refresh: () => void,
   api?: InspaApi,
   prev?: FrameCommands,
+  place?: MadeRealPlace,
 ): Pick<FrameCommands, "pickTake" | "pickExplore" | "makeReal" | "blank" | "remove"> {
   const blank = api?.getWorkspace && api.saveWorkspace ? blankCommands(api, facts, refresh) : undefined;
   return {
@@ -235,9 +292,44 @@ export function draftCommands(
       }
       if (!id.startsWith("explore:")) return;
       // FR-19 (E15): into inspa/drafts/ (with its intent) or onto a page. Both are one step History can undo.
-      void post(`/api/explore-drafts/${encodeURIComponent(id.slice("explore:".length))}/make-real`, { to }).then(refresh, refresh);
+      // The explore frame's place is read now: the refresh after the daemon answers takes the explore frame away.
+      const at = place?.doc.getState().frames.find((f) => f.id === id);
+      void post(`/api/explore-drafts/${encodeURIComponent(id.slice("explore:".length))}/make-real`, { to })
+        .then(async (reply) => {
+          const route = madeRealRoute(reply);
+          // It lands where the explore frame was: a Draft frame (inspa/drafts/<name>) or the page's frame.
+          if (route && at && place && api?.getWorkspace && api.saveWorkspace) await placeMadeReal(api, facts, place, route, at);
+        })
+        .then(refresh, refresh);
     },
   };
+}
+
+/** A frame the drafts add (not one of the layout's screens or their takes). */
+const isDraftsFrame = (id: string) => id.startsWith("explore:") || id.startsWith("bd:") || id.startsWith("proposal:");
+
+/**
+ * `frames` without frame `gone`, with layout frame `next` after the layout's own frames and before the drafts' (the
+ * order `withDrafts` keeps), so no other frame moves in the page.
+ */
+export function withLayoutFrame(frames: readonly Frame[], gone: string, next: Frame): Frame[] {
+  const rest = frames.filter((f) => f.id !== gone && f.id !== next.id);
+  const at = rest.findIndex((f) => isDraftsFrame(f.id));
+  return at < 0 ? [...rest, next] : [...rest.slice(0, at), next, ...rest.slice(at)];
+}
+
+/** Saves a screen for a made-real explore draft at its frame's place, and draws it at once (the doc and its facts). */
+async function placeMadeReal(api: InspaApi, facts: FramesStore, place: MadeRealPlace, route: string, at: Frame): Promise<void> {
+  const [{ workspace }, appUrl] = await Promise.all([api.getWorkspace!(), place.appUrl()]);
+  const made = withMadeReal(workspace, route, at);
+  if (!made.screen) return;
+  const saved = await api.saveWorkspace!(made.ws);
+  // Swap the one frame: the other drafts' frames (takes, explore, blank, proposals) stay mounted, their apps not reloaded.
+  // It goes after the layout's frames, where the refresh's `withDrafts` puts it: an iframe moved in the page reloads.
+  const next = docOf(saved, appUrl).frames.find((f) => f.id === made.screen!.id);
+  if (next) place.doc.getState().mirror({ frames: withLayoutFrame(place.doc.getState().frames, at.id, next) });
+  const mine = factsOf(saved)[made.screen.id];
+  if (mine) facts.getState().mirror({ frames: { ...facts.getState().frames, [made.screen.id]: mine } });
 }
 
 /**
@@ -347,6 +439,21 @@ function blankCommands(api: InspaApi, facts: FramesStore, refresh: () => void): 
 }
 
 /**
+ * The drafts' facts a re-feed of the layout's facts (`factsOf`, after a move or a size change) took away: the ones it
+ * dropped (takes, explore drafts), and the kind and file of a one-take Draft frame it turned back into a route frame,
+ * keeping what the layout says of it (theme, data state). Null when nothing was lost.
+ */
+export function restoredFacts(now: Readonly<Record<string, FrameFacts>>, mine: Readonly<Record<string, FrameFacts>>): Record<string, FrameFacts> | null {
+  const back: Record<string, FrameFacts> = {};
+  for (const [id, f] of Object.entries(mine)) {
+    const cur = now[id];
+    if (!cur) back[id] = f;
+    else if (cur.kind !== f.kind) back[id] = { ...cur, kind: f.kind, ...(f.file !== undefined ? { file: f.file } : {}) };
+  }
+  return Object.keys(back).length ? back : null;
+}
+
+/**
  * Feeds the drafts into the doc and the frame facts once the layout has loaded, and again after `refresh()`. The layout
  * is the host's (`useHostFrames` writes it); this only swaps screen drafts for their takes and adds explore frames, so it
  * keeps the originals it swapped out (`swapped`) to rebuild from. The facts it adds are put back whenever the layout's
@@ -356,6 +463,7 @@ export function useHostDrafts(api: InspaApi, doc: DocStore, facts: FramesStore, 
   const [tick, setTick] = useState(0);
   const mine = useRef<Record<string, FrameFacts>>({});
   const swapped = useRef(new Map<string, Frame>());
+  const hidden = useRef(new Map<string, Frame>());
   useEffect(() => {
     let live = true;
     const run = async () => {
@@ -380,8 +488,22 @@ export function useHostDrafts(api: InspaApi, doc: DocStore, facts: FramesStore, 
           if (was) base.push({ ...was, x: f.x, y: f.y });
         }
       }
+      for (const f of hidden.current.values()) if (!base.some((b) => b.id === f.id)) base.push(f);
       for (const f of base) swapped.current.set(f.id, f);
-      const d = withDrafts(base, read.prototypes, read.explore, url, read.exploreSrc, ws ? blankDraftsOf(ws) : [], read.proposals, showRejected);
+      // A screen draft whose folder is gone (its Make it real undone) waits off the canvas; a redo brings it back.
+      const gone = read.listed ? goneDrafts(base, read.prototypes) : [];
+      hidden.current = new Map(gone.map((f) => [f.id, f]));
+      const d = withDrafts(
+        gone.length ? base.filter((f) => !gone.includes(f)) : base,
+        read.prototypes,
+        read.explore,
+        url,
+        read.exploreSrc,
+        ws ? blankDraftsOf(ws) : [],
+        read.proposals,
+        showRejected,
+        facts.getState().frames,
+      );
       mine.current = d.facts;
       doc.getState().mirror({ frames: withBoxes(d.frames) });
       facts.getState().mirror({ frames: { ...facts.getState().frames, ...d.facts } });
@@ -391,8 +513,8 @@ export function useHostDrafts(api: InspaApi, doc: DocStore, facts: FramesStore, 
       if (s.loaded && !prev.loaded) void run();
     });
     const offFacts = facts.subscribe((s) => {
-      const lost = Object.keys(mine.current).some((id) => !s.frames[id]);
-      if (lost) facts.getState().mirror({ frames: { ...s.frames, ...mine.current } });
+      const back = restoredFacts(s.frames, mine.current);
+      if (back) facts.getState().mirror({ frames: { ...s.frames, ...back } });
     });
     return () => {
       live = false;

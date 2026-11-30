@@ -8,7 +8,9 @@
 //   5. with nothing selected, ⇧F and the navigator's canvas dial set every frame, and `git status` is unchanged.
 //   6. an explore draft (FR-19) shows the Explore badge and is listed by Screens › Explore; `git status` doesn't hold it.
 //      Its frame menu offers Make it real in Drafts and on a page; in Drafts writes inspa/drafts/<name>/, and the
-//      explore frame and its Explore row are gone.
+//      explore frame and its Explore row are gone, and a Draft frame of inspa/drafts/plans/A.tsx is where it was (it
+//      survives a reload), and another explore draft's frame is not reloaded by it. Undo brings the explore draft back
+//      and takes the Draft frame off the canvas.
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -251,6 +253,16 @@ test("an explore draft: Explore badge, Screens › Explore lists it, Make it rea
     },
   });
   expect(made.status(), await made.text()).toBe(200);
+  // A second one stays an explore draft throughout: Make it real on plans must not reload it.
+  const other = await request.post(new URL("/api/explore-drafts", baseUrl).toString(), {
+    headers: { origin: new URL(baseUrl).origin },
+    data: {
+      name: "pricing",
+      intent: { asked: "Pricing page" },
+      files: { "A.tsx": "export default function PricingDraft() { return <main>Pricing</main>; }\n" },
+    },
+  });
+  expect(other.status(), await other.text()).toBe(200);
   // An explore draft lives outside the files until Make it real (E15).
   expect(status(app)).toBe(before);
 
@@ -260,15 +272,15 @@ test("an explore draft: Explore badge, Screens › Explore lists it, Make it rea
   await expect(draft).toHaveCount(1, { timeout: 30_000 });
   await expect(draft.getByTestId("editor-frame-explore")).toHaveText("Explore");
 
-  // Screens › Explore lists it, and only it.
+  // Screens › Explore lists the explore drafts, and only them.
   await page.mouse.click(720, 880);
   await page.keyboard.press("ControlOrMeta+1");
   const panel = page.getByTestId("editor-panel");
   await expect(panel).toHaveAttribute("data-panel", "screens");
   await panel.getByTestId("screens-filter-explore").click();
   await expect(panel.getByTestId("screens-filter-explore")).toHaveAttribute("aria-pressed", "true");
-  await expect(panel.getByTestId("screens-row")).toHaveCount(1);
-  await expect(panel.getByTestId("screens-row")).toContainText("plans");
+  await expect(panel.getByTestId("screens-row")).toHaveCount(2);
+  await expect(panel.getByTestId("screens-row").filter({ hasText: "plans" })).toHaveCount(1);
   await info.attach("explore-filter.png", { body: await page.screenshot(), contentType: "image/png" });
 
   // The frame menu offers both places, with no git words. (The panel closes first: it covers the explore row.)
@@ -281,16 +293,42 @@ test("an explore draft: Explore badge, Screens › Explore lists it, Make it rea
   await expect(real).toHaveText("Make it real in Drafts");
   await expect(menu(page).locator('[data-item="makeRealPage"]')).toHaveText("Make it real on a page");
   await info.attach("explore-menu.png", { body: await page.screenshot(), contentType: "image/png" });
+  await expect(frame(page, "explore:pricing").locator("iframe")).toHaveCount(1, { timeout: 30_000 });
+  await mark(page, "explore:pricing");
   await real.click();
 
   // It lands in inspa/drafts/plans/, leaves the explore row and the Explore filter.
   await expect.poll(() => existsSync(join(app, "inspa", "drafts", "plans")), { timeout: 30_000 }).toBe(true);
   expect(readdirSync(join(app, "inspa", "drafts", "plans"))).toContain("A.tsx");
   await expect(draft).toHaveCount(0, { timeout: 30_000 });
+  // It is a Draft frame now, where the explore frame was: the Draft chip and its file in the header (FR-9).
+  const drafted = page.getByTestId("editor-frame").filter({ has: page.getByTestId("editor-frame-file").filter({ hasText: "inspa/drafts/plans/A.tsx" }) });
+  await expect(drafted).toHaveCount(1, { timeout: 30_000 });
+  await expect(drafted.getByTestId("editor-frame-draft")).toHaveText("Draft");
+  await expect(drafted.getByTestId("editor-frame-explore")).toHaveCount(0);
+  await expect(drafted.locator("iframe")).toHaveAttribute("src", /\/__inspa\/proto\/plans/);
+  await info.attach("explore-draft-frame.png", { body: await page.screenshot(), contentType: "image/png" });
+  // The other explore draft's frame stayed mounted: its app was not reloaded.
+  await page.waitForTimeout(1000);
+  expect(await marked(page, "explore:pricing")).toBe(true);
+  // It stays on the canvas: the layout holds it.
+  await page.reload();
+  await expect(drafted).toHaveCount(1, { timeout: 30_000 });
+  await expect(drafted.getByTestId("editor-frame-draft")).toHaveText("Draft");
   await page.keyboard.press("ControlOrMeta+1");
   await expect(panel).toHaveAttribute("data-panel", "screens");
   await panel.getByTestId("screens-filter-explore").click();
   await expect(panel.getByTestId("screens-filter-explore")).toHaveAttribute("aria-pressed", "true");
-  await expect(panel.getByTestId("screens-row")).toHaveCount(0);
+  await expect(panel.getByTestId("screens-row")).toHaveCount(1);
+  await expect(panel.getByTestId("screens-row").filter({ hasText: "plans" })).toHaveCount(0);
   await info.attach("explore-made-real.png", { body: await page.screenshot(), contentType: "image/png" });
+  // Undo takes the step back: the explore draft returns and the Draft frame leaves the canvas (nothing points at a
+  // folder that is gone). History's Undo is this same call.
+  const undo = await request.post(new URL("/api/session/undo", baseUrl).toString(), { headers: { origin: new URL(baseUrl).origin }, data: {} });
+  expect(undo.status(), await undo.text()).toBe(200);
+  expect(existsSync(join(app, "inspa", "drafts", "plans"))).toBe(false);
+  await page.reload();
+  await expect(draft).toHaveCount(1, { timeout: 30_000 });
+  await expect(page.locator('[data-testid="editor-frame"][aria-label$="/__inspa/proto/plans"]')).toHaveCount(0);
+  await expect(drafted).toHaveCount(0);
 });
