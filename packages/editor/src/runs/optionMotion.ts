@@ -96,6 +96,7 @@ export function flipPick(winnerId: string, originalId: string | undefined, loser
       ).finished,
     );
   }
-  // An interrupted or cancelled animation still lets the pick finish.
-  return Promise.allSettled(runs).then(() => undefined);
+  // An interrupted or cancelled animation still lets the pick finish, and so does a paused timeline (a hidden window).
+  const cap = new Promise<void>((resolve) => setTimeout(resolve, dur[4] + 100));
+  return Promise.race([Promise.allSettled(runs).then(() => undefined), cap]);
 }
