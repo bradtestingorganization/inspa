@@ -122,7 +122,8 @@ const MAX_EDIT_VIEW_USED_ON = 3;
 const EditViewRouteSchema = z
   .string()
   .max(500)
-  .regex(/^\/(?![/\\])[^\u0000-\u001f]*$/);
+  .regex(/^\/(?![/\\])/)
+  .refine((s) => ![...s].some((c) => c.charCodeAt(0) < 0x20), "no control characters");
 
 /**
  * The designer's frame (the step's shots are taken at it): its size in CSS px and the theme forced in it. `state`:

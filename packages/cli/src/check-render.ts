@@ -144,7 +144,13 @@ export function checkViews(
     const at = routeParts(f.route);
     if (at.key !== own.key) continue;
     const st = fixtureState(f.state) ?? at.state;
-    add(frame, { width: f.width, height: f.height, ...(f.theme ? { theme: f.theme } : {}), ...(f.scheme ? { scheme: f.scheme } : {}), ...(st ? { state: st } : {}) });
+    add(frame, {
+      width: f.width,
+      height: f.height,
+      ...(f.theme ? { theme: f.theme } : {}),
+      ...(f.scheme ? { scheme: f.scheme } : {}),
+      ...(st ? { state: st } : {}),
+    });
   }
   // Used on (IN-11): each other screen once, as the canvas shows it (its newest frame on that route), else at the run's size.
   const used: CheckView[] = [];
@@ -155,7 +161,9 @@ export function checkViews(
     usedKeys.add(at.key);
     const f = canvas.find((c) => routeParts(c.route).key === at.key);
     const st = (f && fixtureState(f.state)) ?? at.state;
-    const shown: CheckView = f ? { width: f.width, height: f.height, ...(f.theme ? { theme: f.theme } : {}), ...(f.scheme ? { scheme: f.scheme } : {}) } : { ...size };
+    const shown: CheckView = f
+      ? { width: f.width, height: f.height, ...(f.theme ? { theme: f.theme } : {}), ...(f.scheme ? { scheme: f.scheme } : {}) }
+      : { ...size };
     add(used, { ...shown, route: at.key, ...(st ? { state: st } : {}) });
   }
   // The run's own frame, then up to USED_ON_SLOTS Used on screens (so its states can't crowd them out), then the frame's

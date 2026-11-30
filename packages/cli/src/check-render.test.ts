@@ -108,7 +108,12 @@ describe("checkViews: screens Used on names (#444, RN-11 › Render: 'plus any s
       { width: 1440, height: 900, route: "/clients" },
       { width: 1440, height: 900, route: "/settings?tab=2" },
     ]);
-    expect(checkViews({ width: 1280, height: 800 }, "/invoices", canvas, { usedOn: ["/clients"] })[1]).toEqual({ width: 390, height: 844, scheme: "dark", route: "/clients" });
+    expect(checkViews({ width: 1280, height: 800 }, "/invoices", canvas, { usedOn: ["/clients"] })[1]).toEqual({
+      width: 390,
+      height: 844,
+      scheme: "dark",
+      route: "/clients",
+    });
   });
 
   it("takes a Used on screen's state from its route, and the same size on two routes stays two views", () => {
@@ -120,7 +125,11 @@ describe("checkViews: screens Used on names (#444, RN-11 › Render: 'plus any s
   });
 
   it("keeps two slots for Used on before the frame's other states and sizes, within the budget", () => {
-    const views = checkViews({ width: 1280, height: 800 }, "/invoices", canvas, { state: "empty", states: ["error", "loading"], usedOn: ["/clients", "/team", "/settings"] });
+    const views = checkViews({ width: 1280, height: 800 }, "/invoices", canvas, {
+      state: "empty",
+      states: ["error", "loading"],
+      usedOn: ["/clients", "/team", "/settings"],
+    });
     expect(views).toHaveLength(MAX_CHECK_VIEWS);
     expect(views.map((v) => [v.route ?? "own", v.state ?? null])).toEqual([
       ["own", "empty"],

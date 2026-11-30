@@ -144,9 +144,7 @@ export function parseViewStates(v: unknown): ViewStates | undefined {
   const o = v as Record<string, unknown>;
   const state = fixtureState(o.state) ? o.state : undefined;
   const states = Array.isArray(o.states) ? [...new Set(o.states.filter(fixtureState))].filter((s) => s !== state).slice(0, MAX_VIEW_STATES) : [];
-  const usedOn = Array.isArray(o.usedOn)
-    ? [...new Set(o.usedOn.map(parseRoute).filter((r): r is string => !!r))].slice(0, MAX_VIEW_USED_ON)
-    : [];
+  const usedOn = Array.isArray(o.usedOn) ? [...new Set(o.usedOn.map(parseRoute).filter((r): r is string => !!r))].slice(0, MAX_VIEW_USED_ON) : [];
   if (!state && !states.length && !usedOn.length) return undefined;
   return { ...(state ? { state } : {}), ...(states.length ? { states } : {}), ...(usedOn.length ? { usedOn } : {}) };
 }
