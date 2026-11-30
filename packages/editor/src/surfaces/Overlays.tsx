@@ -160,6 +160,9 @@ function boxOver(over: DropTarget | null, layer: HTMLElement | null): { left: nu
   return width > 0 && height > 0 ? { left, top, width, height } : null;
 }
 
+/** A box smaller than this can't hold its words: they go on one line just below it. */
+const SMALL_BOX = { w: 240, h: 120 };
+
 type DropCommands = {
   attach?: (files?: readonly File[]) => void;
   openFolder?: (folder?: { name: string; path?: string }) => void;
@@ -315,7 +318,14 @@ export function DropOverlay() {
   const text = dropText(over, images);
   return (
     <div ref={layer} className="ed-drop" data-testid="editor-drop" data-target={over.kind}>
-      <div ref={box} className="v-drop ed-drop-box" role="status" style={rect ?? undefined} data-testid="editor-drop-box">
+      <div
+        ref={box}
+        className="v-drop ed-drop-box"
+        role="status"
+        style={rect ?? undefined}
+        data-small={rect && (rect.width < SMALL_BOX.w || rect.height < SMALL_BOX.h) ? "" : undefined}
+        data-testid="editor-drop-box"
+      >
         <span className="ed-drop-label">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
             <path d="M8 3v10M3 8h10" />
