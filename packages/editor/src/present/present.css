@@ -1,0 +1,15 @@
+/* Present (FR-14 › Play): the bar under the app, the progress dots, the lock shield and the presenter's notes. Tokens only. */
+.ed-play-bar { order: 2; box-shadow: inset 0 1px 0 var(--line); }
+.ed-play-stage { order: 1; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.ed-play-box { position: relative; flex: none; background: var(--white); box-shadow: var(--sh-1); }
+.ed-play-stage .ed-play-frame { position: absolute; inset: auto; left: 0; top: 0; transform-origin: 0 0; max-width: none; }
+.ed-play-shield { position: absolute; inset: 0; z-index: 1; cursor: not-allowed; }
+.ed-play-dots { display: flex; align-items: center; gap: 6px; }
+.ed-play-dot { width: 8px; height: 8px; padding: 0; border: 0; border-radius: 50%; background: var(--line-strong); cursor: pointer; transition: background var(--dur-1, 100ms) var(--ease-out), transform var(--dur-1, 100ms) var(--ease-out); }
+.ed-play-dot[data-done] { background: var(--ink-2); }
+.ed-play-dot[aria-current="step"] { background: var(--ink); transform: scale(1.35); }
+.ed-play-dot:focus-visible { outline: 2px solid var(--sel); outline-offset: 2px; }
+.ed-play-notes { position: absolute; right: 12px; bottom: 12px; width: 300px; max-height: 50%; overflow: auto; padding: 12px 14px; border-radius: 12px; background: var(--paper); box-shadow: var(--sh-3); font-size: 12.5px; line-height: 18px; color: var(--ink-2); }
+.ed-play-notes h2 { margin: 0 0 6px; font-size: 12px; font-weight: var(--fw-semibold); color: var(--ink); }
+.ed-play-notes ol { margin: 0; padding-left: 18px; }
+@media (prefers-reduced-motion: reduce) { .ed-play-dot { transition: none; } }

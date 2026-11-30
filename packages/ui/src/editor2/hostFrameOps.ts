@@ -1,0 +1,134 @@
+/**
+ * The frame menu's and state menu's remaining host half (E04 FR-7, FR-10, FR-11; classic canvasModel.ts, PinStateDialog):
+ * Remove from canvas, Duplicate as draft, Check in Chrome, Compare with main, Spread states (and an alt-picked state as
+ * its own frame), Pin the app's current state, and Start a draft on the empty canvas.
+ *
+ * Every write reads the layout fresh and saves it through `api.saveWorkspace`, one after another; the doc store is
+ * then re-fed from the saved layout (the frames, their facts and the flow arrows), so the row of states, the new draft
+ * or the removed frame shows as the file says it. A failed read or save leaves everything as it was.
+ */
+import { chromeCheckFor, type DocStore, type EditorCommands, type FrameCommands, type FramesProp, type SessionStore } from "@inspa/editor";
+import { useMemo, useRef } from "react";
+import type { InspaApi } from "../api.js";
+import { duplicateScreen, MAX_SCREEN_STATES, pinState, removeScreen, setScreenStates, type Screen, type WorkspaceDoc } from "../canvasModel.js";
+import { addDraft, removeItem } from "../scratchModel.js";
+import { captureState } from "../stateRecipe.js";
+import { docOf } from "./EditorHost.js";
+import { factsOf } from "./hostFrames.js";
+import { frameIframe } from "./hostFrameMenu.js";
+
+/** The screen a frame id stands for: a spread or pinned state frame is its screen's (`<screen>~state-x`, `~pin-p1`). */
+export const screenOf = (id: string) => id.split("~")[0]!;
+
+export function useHostFrameOps(
+  frames: FramesProp,
+  api: InspaApi,
+  doc: DocStore,
+  session: SessionStore,
+  appUrl: () => Promise<string | null>,
+  refresh: () => void,
+): { frames: FramesProp; commands: Pick<EditorCommands, "startDraft"> } {
+  const main = useRef<string | null>(null);
+  return useMemo(() => {
+    const store = frames.store;
+    if (!api.getWorkspace || !api.saveWorkspace) return { frames, commands: {} };
+    let queue: Promise<unknown> = Promise.resolve();
+    const save = (change: (ws: WorkspaceDoc) => WorkspaceDoc | null): Promise<boolean> => {
+      const run = queue.then(async () => {
+        try {
+          const { workspace } = await api.getWorkspace!();
+          const next = change(workspace);
+          if (!next) return false;
+          const saved = await api.saveWorkspace!(next);
+          const d = docOf(saved, await appUrl(), main.current);
+          doc.getState().mirror({ frames: d.frames, arrows: d.arrows, flows: d.flows });
+          store.getState().mirror({ frames: { ...store.getState().frames, ...factsOf(saved) } });
+          refresh();
+          return true;
+        } catch {
+          return false;
+        }
+      });
+      queue = run;
+      return run;
+    };
+    const screen = (ws: WorkspaceDoc, id: string): Screen | undefined => ws.screens.find((s) => s.id === screenOf(id));
+    const states = (id: string) => store.getState().frames[id]?.states.map((s) => s.id).filter(Boolean) ?? [];
+
+    let captured: { id: string; recipe: unknown; route: string } | null = null;
+    const commands: FrameCommands = {
+      remove: (id) => void save((ws) => (ws.scratch?.some((d) => d.id === id) ? { ...ws, scratch: removeItem(ws.scratch, id) } : screen(ws, id) ? removeScreen(ws, id) : null)),
+      duplicateAsDraft: (id) =>
+        void save((ws) => {
+          const f = doc.getState().frames.find((x) => x.id === id);
+          if (!f) return null;
+          const { items } = addDraft(ws.scratch ?? [], { x: f.x + f.w + 80 + f.w / 2, y: f.y + f.h / 2 }, `${f.name} copy`);
+          const added = items[items.length - 1]!;
+          return { ...ws, scratch: items.map((d) => (d === added ? { ...d, w: f.w, h: f.h } : d)) };
+        }),
+      openInChrome: (id) => {
+        const chrome = chromeCheckFor(window);
+        const facts = store.getState().frames;
+        const list = doc.getState().frames.map((f) => ({ ...f, theme: facts[f.id]?.theme === "system" ? null : (facts[f.id]?.theme ?? null) }));
+        // No await before this call: Check in Chrome needs the click's own task.
+        void chrome.getState().run(list, [id], session.getState().app.url);
+      },
+      compareWithMain: (id) => {
+        if (!api.compareMain) return;
+        void api.compareMain(true).then(
+          (info) => {
+            main.current = info.url ?? null;
+            return save((ws) => {
+              const s = screen(ws, id);
+              const dup = s && duplicateScreen(ws, s.id);
+              if (!dup) return null;
+              // The copy runs the base branch's app, beside the screen it compares.
+              return { ...dup.doc, screens: dup.doc.screens.map((x) => (x.id === dup.id ? { ...x, branch: "main" as const, label: "main" } : x)) };
+            });
+          },
+          () => undefined,
+        );
+      },
+      spreadStates: (id) => void save((ws) => (screen(ws, id) ? setScreenStates(ws, screenOf(id), states(id).slice(0, MAX_SCREEN_STATES)) : null)),
+      openState: (id, state) =>
+        void save((ws) => {
+          const s = screen(ws, id);
+          return s ? setScreenStates(ws, s.id, [...new Set([...(s.states ?? []), state])]) : null;
+        }),
+      pinState: (id) => {
+        const win = frameIframe(document, id)?.contentWindow;
+        const fail = (reason: string) => doc.getState().mirror({ pin: { frameId: id, status: "failed", name: "", reason } });
+        doc.getState().mirror({ pin: { frameId: id, status: "capturing", name: "" } });
+        if (!win) return fail("This screen isn't live yet: wait for it to load, then pin again.");
+        void captureState(win).then((r) => {
+          if (doc.getState().pin?.frameId !== id) return;
+          if (!r.ok) return fail(r.reason);
+          const f = doc.getState().frames.find((x) => x.id === id);
+          captured = { id, recipe: r.recipe, route: r.url ? new URL(r.url, "http://x").pathname + new URL(r.url, "http://x").search : (f?.route ?? "/") };
+          doc.getState().mirror({ pin: { frameId: id, status: "ready", name: `${f?.name ?? "Screen"} · ${r.title ?? "Pinned state"}`.slice(0, 120) } });
+        });
+      },
+      pinConfirm: (name) => {
+        const c = captured;
+        doc.getState().mirror({ pin: null });
+        captured = null;
+        if (c) void save((ws) => pinState(ws, screenOf(c.id), { name, route: c.route, recipe: c.recipe })?.doc ?? null);
+      },
+      pinCancel: () => {
+        captured = null;
+        doc.getState().mirror({ pin: null });
+      },
+    };
+    return {
+      frames: { ...frames, commands: { ...frames.commands, ...commands } },
+      commands: {
+        // The empty canvas's "Start a draft": a blank draft to the right of everything.
+        startDraft: () =>
+          void save((ws) => {
+            const right = Math.max(0, ...doc.getState().frames.map((f) => f.x + f.w));
+            return { ...ws, scratch: addDraft(ws.scratch ?? [], { x: right + 80 + 640, y: 400 }).items };
+          }),
+      },
+    };
+  }, [frames, api, doc, session, appUrl, refresh]);
+}

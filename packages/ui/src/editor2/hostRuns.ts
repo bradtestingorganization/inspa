@@ -20,7 +20,9 @@ import {
   parseApproval,
   SOLO,
   type Approval,
+  type DocStore,
   type Run,
+  type RunOption,
   type RunsCommands,
   type RunsHost,
   type RunsStore,
@@ -29,6 +31,7 @@ import {
 import { StepCheckSchema } from "@inspa/protocol";
 import { useEffect, useMemo, useState } from "react";
 import type { EditRequest, EditStreamEvent, InspaApi } from "../api.js";
+import { createVariantsClient, type VariantsClient } from "../variantsApi.js";
 
 /** The window event a prompt arrives on until the composer sends it (#609). */
 export const PROMPT_EVENT = "inspa:prompt";
@@ -40,6 +43,34 @@ export interface PromptDetail {
   context?: string;
   /** The app route the prompt was made on (#264): the step records it and is shot there. */
   route?: string;
+  /** CM-3e: the run's leash. Left out, the project's own controls apply. */
+  mode?: "ask" | "visual" | "auto";
+  /** CM-6: the reference images attached to the prompt. */
+  images?: EditRequest["images"];
+  /** CM-7: ask for three options (`/api/variants`) instead of one edit. */
+  x3?: boolean;
+}
+
+/** CM-3e: the controls a permission mode sets for one run (`PUT /api/controls`); the project's own come back after. */
+export function modeControls(mode: NonNullable<PromptDetail["mode"]>): { visualOnly: boolean; approval: { maxFiles: number } } {
+  // Ask: every run that changes a file waits for Allow. Visual only: the house rules. Auto: no behaviour hold.
+  return { visualOnly: mode !== "auto", approval: { maxFiles: mode === "ask" ? 0 : 5 } };
+}
+
+/** Sets the controls for a run and gives back the way to restore them. A server without `/api/controls` changes nothing. */
+async function leash(mode: PromptDetail["mode"], fetchImpl: typeof fetch = (...a) => fetch(...a)): Promise<() => Promise<void>> {
+  const none = async () => undefined;
+  if (!mode) return none;
+  try {
+    const cur = (await (await fetchImpl("/api/controls")).json()) as { visualOnly?: boolean; approval?: { maxFiles?: number } };
+    const put = (b: unknown) => fetchImpl("/api/controls", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(b) });
+    const res = await put(modeControls(mode));
+    if (!res.ok) return none;
+    const back = { visualOnly: cur.visualOnly ?? true, approval: { maxFiles: cur.approval?.maxFiles ?? 5 } };
+    return async () => void (await put(back).catch(() => undefined));
+  } catch {
+    return none;
+  }
 }
 
 /** What the queue needs to send a run again (Resume, Retry). */
@@ -109,6 +140,8 @@ export function createRunsController(
   session: SessionStore,
   store: RunsStore = createRunsStore(),
   held: HeldRunsApi = fetchHeldRuns(),
+  doc?: Pick<DocStore, "getState">,
+  variants: VariantsClient = createVariantsClient(),
 ): RunsController {
   const pending = new Map<string, Pending>();
   let current: string | null = null;
@@ -132,9 +165,14 @@ export function createRunsController(
     const agent = session.getState().facts.agent ?? undefined;
     if (agent) patch(run.id, { agent });
     let approval = null as Approval | null;
+    const restore = await leash(p.mode);
     try {
+      if (p.x3) {
+        await makeOptions(run, p);
+        return;
+      }
       await api.edit(
-        { prompt: p.context ? `${run.prompt}\n\n${p.context}` : run.prompt, selection: p.selection, ...(p.route ? { route: p.route } : {}) },
+        { prompt: p.context ? `${run.prompt}\n\n${p.context}` : run.prompt, selection: p.selection, ...(p.route ? { route: p.route } : {}), ...(p.images?.length ? { images: p.images } : {}) },
         {
           onEvent: (e) => {
             const a = activityOf(e);
@@ -179,10 +217,46 @@ export function createRunsController(
         store.getState().say(`${run.prompt} failed`);
       }
     } finally {
+      await restore();
       stopping.delete(run.id);
       current = null;
       pump();
     }
+  };
+
+  /** RN-8: three options from `/api/variants`, drawn as frames right of the original; the card waits for a pick. */
+  const makeOptions = async (run: Run, p: Pending) => {
+    const set = await variants.create({ prompt: p.context ? `${run.prompt}
+
+${p.context}` : run.prompt, selection: p.selection, n: 3 });
+    const orig = doc?.getState().frames.find((f) => f.route && f.route === p.route);
+    const items: RunOption[] = set.map((v, i) => ({
+      id: v.id,
+      letter: (v.letter ?? String.fromCharCode(97 + i)).toUpperCase(),
+      frameId: `option-${v.id}`,
+      ...(v.headline || v.summary ? { headline: v.headline ?? v.summary } : {}),
+      ...(v.findings?.length ? { findings: v.findings.length } : {}),
+      ...(v.changedFiles?.length ? { files: v.changedFiles.length } : {}),
+      ...(v.state === "failed" ? { failed: v.error ?? "it failed" } : {}),
+    }));
+    if (orig && doc) {
+      const frames = items
+        .map((it, i) => ({ it, v: set[i]! }))
+        .filter(({ it }) => !it.failed)
+        .map(({ it, v }, k) => ({
+          id: it.frameId,
+          name: `Option ${it.letter}`,
+          route: orig.route,
+          x: orig.x + (orig.w + 80) * (k + 1),
+          y: orig.y,
+          w: orig.w,
+          h: orig.h,
+          src: new URL(orig.route, v.url.endsWith("/") ? v.url : `${v.url}/`).toString(),
+        }));
+      (doc as DocStore).getState().mirror({ frames: [...(doc as DocStore).getState().frames, ...frames] });
+    }
+    patch(run.id, { options: { items }, activity: undefined, state: "running", endedAt: undefined });
+    store.getState().say(`${run.prompt}: ${items.length} options ready`);
   };
 
   const queue = ({ prompt, ...rest }: PromptDetail): string => {
@@ -227,6 +301,27 @@ export function createRunsController(
       if (r?.state !== "failed" || !p) return;
       queue({ ...p, prompt: fixPrompt(r) });
     },
+    // RN-8: Pick makes the option the session's step; the other frames stay as drafts, marked Rejected.
+    pick: (id, optionId) => {
+      const r = store.getState().runs.find((x) => x.id === id);
+      const o = r?.options;
+      const p = pending.get(id);
+      if (!r || !o || o.picked || o.busy) return;
+      patch(id, { options: { ...o, busy: true, error: undefined } });
+      variants.continueWith!(optionId, p?.route ? { route: p.route } : undefined).then(
+        () => {
+          const fs = doc?.getState();
+          fs?.mirror({
+            frames: fs.frames
+              .filter((f) => f.id !== o.items.find((i) => i.id === optionId)?.frameId)
+              .map((f) => (o.items.some((i) => i.frameId === f.id) ? { ...f, name: `${f.name} · Rejected`, draft: false } : f)),
+          });
+          patch(id, { state: "landed", endedAt: Date.now(), options: { ...o, picked: optionId, busy: false } });
+          store.getState().say(`${r.prompt} landed`);
+        },
+        (err) => patch(id, { options: { ...o, busy: false, error: (err as Error).message || "That didn't go through." } }),
+      );
+    },
     approve: (id) => {
       const r = store.getState().runs.find((x) => x.id === id);
       if (!r?.needs) return;
@@ -254,8 +349,26 @@ export function createRunsController(
     },
     // Only runs this host sent can go again: the composer's refusals and steps held before this tab have no pending entry.
     canRetry: (id) => pending.has(id),
-    // No `undo` yet: `/api/undo` takes back the session's last change, not this run's, so a landed card's Undo is
-    // drawn disabled until RN-10's "Undo the step" can name the step (#610, part 2).
+    // `/api/undo` takes back the session's last landed change and the edit's `done` names no step, so a card can undo
+    // only the newest landed run (shortcut: any older run, or a failed step's leftovers, needs the engine's step number, #443).
+    undo: (id) => {
+      const runs = store.getState().runs;
+      const r = runs.find((x) => x.id === id);
+      const newest = runs.filter((x) => x.state === "landed" && !x.options).sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))[0];
+      if (!r || r.state !== "landed" || newest?.id !== id) {
+        store.getState().say("Only the latest change can be undone from here.");
+        return;
+      }
+      if (!api.undo) return;
+      api.undo().then(
+        () => {
+          store.getState().remove(id);
+          pending.delete(id);
+          store.getState().say(`${r.prompt} undone`);
+        },
+        (err) => patch(id, { needsError: (err as Error).message || "Couldn't undo it." }),
+      );
+    },
   };
 
   // Un-pausing the queue starts the next run.
@@ -294,8 +407,8 @@ export function createRunsController(
 }
 
 /** The host's runs for `<Editor runs>`: one controller per mount, fed by {@link PROMPT_EVENT}. */
-export function useHostRuns(api: InspaApi, session: SessionStore): RunsHost {
-  const [controller] = useState(() => createRunsController(api, session));
+export function useHostRuns(api: InspaApi, session: SessionStore, doc?: Pick<DocStore, "getState">): RunsHost {
+  const [controller] = useState(() => createRunsController(api, session, undefined, undefined, doc));
   useEffect(() => {
     const on = (e: Event) => {
       const d = (e as CustomEvent<unknown>).detail as Partial<PromptDetail> | null;
@@ -305,6 +418,9 @@ export function useHostRuns(api: InspaApi, session: SessionStore): RunsHost {
         selection: d.selection,
         ...(typeof d.context === "string" && d.context ? { context: d.context } : {}),
         ...(typeof d.route === "string" && d.route.startsWith("/") ? { route: d.route } : {}),
+        ...(d.mode === "ask" || d.mode === "visual" || d.mode === "auto" ? { mode: d.mode } : {}),
+        ...(d.x3 ? { x3: true } : {}),
+        ...(Array.isArray(d.images) && d.images.length ? { images: d.images } : {}),
       });
     };
     window.addEventListener(PROMPT_EVENT, on);

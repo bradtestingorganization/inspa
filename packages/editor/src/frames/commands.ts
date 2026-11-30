@@ -4,6 +4,7 @@
  * slots are filled by the other slice-2 frame tickets. A command the host leaves out shows its control with
  * `aria-disabled` and the "Coming in the new editor" tooltip, as slice 1 does.
  */
+import type { BlankCommands } from "../drafts/blank.js";
 import type { FrameTheme } from "./facts.js";
 
 /** The tooltip on a frame control whose command the host does not offer yet. */
@@ -26,12 +27,19 @@ export interface FrameCommands {
   spreadStates?: (id: string) => void;
   /** FR-10: pin the app's current state as a frame. */
   pinState?: (id: string) => void;
+  /** FR-10: the pin dialog's Pin (with the name) and Cancel. */
+  pinConfirm?: (name: string) => void;
+  pinCancel?: () => void;
   /** FR-5: ⌥-pick in the size menu: a sibling frame of the same screen at this viewport, beside this one. */
   addSized?: (id: string, w: number, h: number) => void;
   /** FR-6: the app's theme in this frame (never inspa's own, SY-4). */
   setTheme?: (id: string, theme: FrameTheme) => void;
   /** FR-11 and FR-19 */
   makeReal?: (id: string) => void;
+  /** #838: pick this take of a screen draft (the frame's id is the take's). Never removes the others. */
+  pickTake?: (id: string) => void;
+  /** #236: a blank draft frame takes Library components, arranges them freely, and makes code from them. */
+  blank?: BlankCommands;
   reload?: (id: string) => void;
   copyUrl?: (id: string) => void;
   openInChrome?: (id: string) => void;

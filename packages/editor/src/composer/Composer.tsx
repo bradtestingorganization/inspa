@@ -30,7 +30,7 @@ import { OverlayContext, type ElementRef } from "../overlay/selection.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import type { EditorCommands } from "../stores.js";
 import { commandList, onCommandsChange, type ComposerCommand } from "./commands.js";
-import { createComposerStore, PERMISSION_LABEL, promptAgent, type ComposerStore, type PermissionMode } from "./store.js";
+import { attachmentProblem, createComposerStore, PERMISSION_LABEL, promptAgent, type ComposerStore, type PermissionMode } from "./store.js";
 import { activeIndex, suggestions, type Suggestion } from "./suggest.js";
 import { inputKey, useComposerKeys } from "./useComposerKeys.js";
 import { setComposerRect } from "./anchor.js";
@@ -62,6 +62,8 @@ export interface ComposerPrompt {
   agent: string;
   /** CM-5: the picked mentions, sent as context. */
   mentions: Mention[];
+  /** CM-6: the attached reference images, base64. */
+  images?: Array<{ mediaType: string; data: string; name?: string }>;
 }
 
 /** The host's composer commands, beside the editor's own (the host passes them in the same `commands`). */
@@ -72,6 +74,8 @@ export interface ComposerCommands {
   agentName?: string;
   /** CM-8: the connected agents' ids; left out, every agent is offered. */
   connectedAgents?: readonly string[];
+  /** The exact fix when the agent is signed out ("claude login"), said in the no-agent row. */
+  signInFix?: string;
   /** CM-8: today's agent spend against the cap, in dollars. */
   agentSpend?: { today: number; cap: number };
   /** CM-3c: what the host can mention (tokens, components, files, MCP resources); screens and agents are the editor's. */
@@ -239,7 +243,10 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
       if (!text || !commands.prompt) return;
       const to: PromptTarget[] = targets.length ? targets : [{ frameId: null, name: "" }];
       // Frozen now, one per target: a queued prompt keeps the selection, mode and agent it was sent with.
-      const ps: ComposerPrompt[] = to.map((target) => ({ text, target, mode: st.mode, x3: x3 || st.x3, agent: promptAgent(st), mentions: st.mentions }));
+      const ps: ComposerPrompt[] = to.map((target) => ({ text, target, mode: st.mode, x3: x3 || st.x3, agent: promptAgent(st),
+        mentions: st.mentions,
+        images: st.attachments.flatMap((a) => (a.status === "attached" && a.data && a.mediaType ? [{ mediaType: a.mediaType, data: a.data, name: a.name }] : [])),
+      }));
       st.sent(text);
       if (commands.offline) {
         // CM-1 / CM-10 offline: prompts queue locally and go, in order, once the connection is back.
@@ -312,13 +319,41 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
     else view.getState().openSheet("settings", "connections");
   }, [commands, view]);
 
+  // CM-6: images from +, ⌘U, paste or drop are read here; a host `attach` (other kinds of file) can still take over.
+  const fileRef = useRef<HTMLInputElement>(null);
+  const attachFiles = useCallback(
+    (files: readonly File[]) => {
+      for (const file of files) {
+        const st = store.getState();
+        const id = `att-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+        const name = file.name || "image";
+        const problem = attachmentProblem(file, st.attachments.filter((a) => a.status !== "failed").length);
+        if (problem) {
+          st.addAttachment({ id, name, status: "failed", error: problem });
+          continue;
+        }
+        st.addAttachment({ id, name, status: "uploading" });
+        const r = new FileReader();
+        r.onerror = () => store.getState().patchAttachment(id, { status: "failed", error: "Couldn't read that image." });
+        r.onload = () => {
+          const src = String(r.result);
+          const data = /^data:[^;,]+;base64,(.*)$/.exec(src)?.[1];
+          store.getState().patchAttachment(id, data ? { status: "attached", src, data, mediaType: file.type } : { status: "failed", error: "Couldn't read that image." });
+        };
+        r.readAsDataURL(file);
+      }
+    },
+    [store],
+  );
+  const pickFiles = useCallback(() => fileRef.current?.click(), []);
+
   const closeThen = (fn: () => void) => () => {
     store.getState().setMenu(null);
     fn();
   };
   // CM-3a: a row whose host command hasn't landed is left out, never shown disabled.
   const plusItems: PlusItem[] = [];
-  if (commands.attach) plusItems.push({ id: "attach", label: "Attach file or image", key: "⌘U", run: closeThen(() => commands.attach!()) });
+  plusItems.push({ id: "attach", label: "Attach file or image", key: "⌘U", run: closeThen(() => (commands.attach ? commands.attach() : pickFiles())) });
   plusItems.push({ id: "context", label: "Add context from the project", key: "@", run: openMention });
   if (commands.pasteReference) plusItems.push({ id: "paste", label: "Paste a reference", key: "⌘⇧V", run: closeThen(() => commands.pasteReference!()) });
   if (commands.screenshot && targets.length)
@@ -328,9 +363,10 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
     if (e.nativeEvent.isComposing) return;
     const el = e.currentTarget;
     const cmd = e.metaKey || e.ctrlKey;
-    if (cmd && !e.altKey && !e.shiftKey && e.code === "KeyU" && commands.attach) {
+    if (cmd && !e.altKey && !e.shiftKey && e.code === "KeyU") {
       e.preventDefault();
-      commands.attach();
+      if (commands.attach) commands.attach();
+      else pickFiles();
       return;
     }
     if (cmd && e.shiftKey && e.code === "KeyV" && commands.pasteReference) {
@@ -430,7 +466,7 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
   };
 
   // CM-1 dropping a file (dashed ring, "Drop to attach"); CM-6 the drop attaches through the host.
-  const dropProps = commands.attach
+  const dropProps = canPrompt
     ? {
         onDragOver: (e: React.DragEvent) => {
           if (!Array.from(e.dataTransfer?.types ?? []).includes("Files")) return;
@@ -445,7 +481,7 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
           e.preventDefault();
           store.getState().setDropping(false);
           const files = Array.from(e.dataTransfer?.files ?? []);
-          if (files.length) commands.attach!(files);
+          if (files.length) (commands.attach ?? attachFiles)(files);
         },
       }
     : {};
@@ -549,6 +585,16 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
               </span>
             )}
             {!s.goTo && s.mentions.map((m) => <MentionChip key={`${m.kind}:${m.id}`} m={m} />)}
+            {!s.goTo &&
+              s.attachments.map((a) => (
+                <span key={a.id} className="v-mention" data-testid="composer-attachment" data-status={a.status} title={a.error ?? a.name}>
+                  {a.src && <img src={a.src} alt="" width={14} height={14} style={{ borderRadius: 3, verticalAlign: "middle", marginRight: 4 }} />}
+                  {a.status === "uploading" ? "Reading…" : a.status === "failed" ? `${a.name}: ${a.error}` : a.name}
+                  <button type="button" className="v-cib" aria-label={`Remove ${a.name}`} onClick={() => store.getState().removeAttachment(a.id)}>
+                    ×
+                  </button>
+                </span>
+              ))}
             <textarea
               ref={inputRef}
               rows={1}
@@ -567,7 +613,25 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
                 store.getState().setText(e.target.value);
               }}
               onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
+              onPaste={(e) => {
+                const imgs = Array.from(e.clipboardData?.files ?? []).filter((f) => f.type.startsWith("image/"));
+                if (!imgs.length || !canPrompt) return;
+                e.preventDefault();
+                attachFiles(imgs);
+              }}
               onKeyDown={onKeyDown}
+            />
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              multiple
+              hidden
+              data-testid="composer-file"
+              onChange={(e) => {
+                attachFiles(Array.from(e.target.files ?? []));
+                e.target.value = "";
+              }}
             />
             {!open && (commands.offline || s.queued.length > 0) && (
               <span className="v-cnote" data-testid="composer-offline-rest">
@@ -580,7 +644,9 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
             <div className="v-cctl ed-noagent" data-testid="composer-noagent">
               {plusButton}
               {agentButton}
-              <span className="v-chint">Commands and search work. To prompt, connect an agent.</span>
+              <span className="v-chint" data-testid="composer-signin-fix">
+                {commands.signInFix ? `Not signed in. Run ${commands.signInFix}, then try again.` : "Commands and search work. To prompt, connect an agent."}
+              </span>
               <span className="v-csp" />
               <button type="button" className="v-mod v-mod--agent" data-testid="composer-signin" onClick={openConnections}>
                 <b>Sign in to Claude</b>

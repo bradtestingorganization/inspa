@@ -28,7 +28,33 @@ export const PERMISSION_LABEL: Readonly<Record<PermissionMode, string>> = Object
   auto: "Auto",
 });
 
+/** CM-6: a reference image attached to the prompt: uploading, attached, or failed with why. */
+export interface Attachment {
+  id: string;
+  name: string;
+  status: "uploading" | "attached" | "failed";
+  /** The thumbnail (a data URL) and the request payload, once read. */
+  src?: string;
+  mediaType?: string;
+  data?: string;
+  error?: string;
+}
+
+export const MAX_ATTACHMENTS = 4;
+export const MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024;
+export const ATTACHMENT_TYPES = ["image/png", "image/jpeg", "image/webp"];
+
+/** Why `file` can't be attached (words for the designer), or null. */
+export function attachmentProblem(file: { name?: string; type: string; size: number }, attached: number): string | null {
+  if (attached >= MAX_ATTACHMENTS) return `You can attach up to ${MAX_ATTACHMENTS} images to one prompt.`;
+  if (!ATTACHMENT_TYPES.includes(file.type)) return "Only PNG, JPEG or WebP images can be attached.";
+  if (file.size > MAX_ATTACHMENT_BYTES) return `That image is ${(file.size / 1048576).toFixed(1)} MB; the most is ${MAX_ATTACHMENT_BYTES / 1048576} MB.`;
+  return null;
+}
+
 export interface ComposerData {
+  /** CM-6: images attached to the next prompt. */
+  attachments: Attachment[];
   text: string;
   open: boolean;
   /** ⌘P: a "Go to" chip, and only places are offered. */
@@ -70,6 +96,9 @@ export interface ComposerState extends ComposerData {
   afterRun: () => void;
   /** After a pick: the text goes, or in Go to mode the query goes and the draft comes back. */
   clear: () => void;
+  addAttachment: (a: Attachment) => void;
+  patchAttachment: (id: string, p: Partial<Attachment>) => void;
+  removeAttachment: (id: string) => void;
   addMention: (m: Mention) => void;
   removeMention: (m: Mention) => void;
   setAgent: (agent: string) => void;
@@ -106,6 +135,7 @@ export function createComposerStore(init: Partial<ComposerData> = {}): ComposerS
     lastPrompt: "",
     stash: "",
     mentions: [],
+    attachments: [],
     agent: "claude",
     menu: null,
     dropping: false,
@@ -120,9 +150,12 @@ export function createComposerStore(init: Partial<ComposerData> = {}): ComposerS
     toggleX3: () => set((s) => ({ x3: !s.x3 })),
     setTargetCleared: (targetCleared) => set({ targetCleared }),
     setActive: (active) => set({ active }),
-    sent: (prompt) => set({ text: "", lastPrompt: prompt, goTo: false, stash: "", active: -1, targetCleared: false, mentions: [], menu: null }),
+    sent: (prompt) => set({ text: "", lastPrompt: prompt, goTo: false, stash: "", active: -1, targetCleared: false, mentions: [], attachments: [], menu: null }),
     afterRun: () => set((s) => (s.mode === "auto" ? { mode: "visual" } : s)),
     clear: () => set((s) => (s.goTo ? { goTo: false, text: s.stash, stash: "", active: -1 } : { text: "", active: -1 })),
+    addAttachment: (a) => set((s) => ({ attachments: [...s.attachments, a] })),
+    patchAttachment: (id, p) => set((s) => ({ attachments: s.attachments.map((a) => (a.id === id ? { ...a, ...p } : a)) })),
+    removeAttachment: (id) => set((s) => ({ attachments: s.attachments.filter((a) => a.id !== id) })),
     addMention: (m) => set((s) => (s.mentions.some((x) => x.kind === m.kind && x.id === m.id) ? s : { mentions: [...s.mentions, m] })),
     removeMention: (m) => set((s) => ({ mentions: s.mentions.filter((x) => !(x.kind === m.kind && x.id === m.id)) })),
     setAgent: (agent) => set({ agent }),

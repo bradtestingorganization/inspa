@@ -10,6 +10,7 @@
 import { createContext, createElement, useContext, type ReactNode } from "react";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
+import type { BlankDraftFact } from "../drafts/blank.js";
 import type { FrameCommands } from "./commands.js";
 
 export type { FrameCommands } from "./commands.js";
@@ -49,6 +50,10 @@ export interface FrameFacts {
   kind: FrameKind;
   /** A draft's file (`inspa/drafts/…`), shown in its header in place of a route (FR-9). */
   file?: string;
+  /** A screen draft's take (#838): which draft, which letter, whether it is the picked one, and whether any is. */
+  take?: { slug: string; letter: string; picked: boolean; decided: boolean };
+  /** A blank-canvas draft (#236): its folder name and the Library components placed on it. */
+  blank?: BlankDraftFact;
 }
 
 /** One of the app's breakpoints: the `AppBreakpointSchema` shape of `app.viewports` (#441). */

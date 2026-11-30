@@ -1,0 +1,33 @@
+/**
+ * The shell's commands in the composer's `/` list (master doc › E14 SY-1, E10 CM-3b): Settings, Home, History, Undo,
+ * Redo, Send to dev, Share, Keyboard shortcuts, Hide chrome. Only the palette registry is touched
+ * (composer/commands.ts `registerCommand`); a command whose host command is missing is left out, so there is never a
+ * row that does nothing.
+ */
+import { useEffect } from "react";
+import { registerCommand } from "./composer/commands.js";
+import { openHandoff } from "./keys.js";
+import type { SessionStore } from "./session.js";
+import type { EditorCommands } from "./stores.js";
+import type { ViewStore } from "./view.js";
+
+export function useShellCommands(view: ViewStore, session: SessionStore, commands: EditorCommands): void {
+  useEffect(() => {
+    const v = () => view.getState();
+    const list = [
+      { name: "settings", description: "preferences and connections", key: "⌘,", run: () => v().openSheet("settings") },
+      { name: "home", description: "your projects and drafts", key: "⌘⇧H", run: () => v().openSheet("home") },
+      { name: "history", description: "the steps of this session", key: "⇧H", run: () => v().toggle("history") },
+      { name: "shortcuts", description: "every key", key: "?", run: () => v().openSheet("settings", "shortcuts") },
+      { name: "hide-chrome", description: "hide or show all panels", key: "⌘\\", run: () => v().toggleChrome() },
+      { name: "share", description: "a link to this project", run: () => (commands.share ? commands.share() : v().toggle("share")) },
+      ...(commands.undo ? [{ name: "undo", description: "the last step", key: "⌘Z", run: () => commands.undo!() }] : []),
+      ...(commands.redo ? [{ name: "redo", description: "the step you undid", key: "⌘⇧Z", run: () => commands.redo!() }] : []),
+      ...(commands.handOff || commands.loadHandoff
+        ? [{ name: "send-to-dev", description: "your changes to the engineers", key: "⌘⇧↵", run: () => session.getState().handoff.ready > 0 && openHandoff(view, commands) }]
+        : []),
+    ];
+    const off = list.map(registerCommand);
+    return () => off.forEach((f) => f());
+  }, [view, session, commands]);
+}

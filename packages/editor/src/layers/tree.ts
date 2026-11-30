@@ -86,14 +86,17 @@ export function matches(n: LayerNode, query: string): boolean {
   return [rowName(n), n.label, n.text ?? ""].some((s) => s.toLowerCase().includes(q));
 }
 
-/** "Find a layer": the hits, and every node to keep (the hits and their ancestors). Null for an empty query. */
-export function searchTree(nodes: readonly LayerNode[], query: string): { keep: Set<string>; hits: Set<string> } | null {
-  if (!query.trim()) return null;
+/**
+ * "Find a layer": the hits, and every node to keep (the hits and their ancestors). Null for an empty query, unless
+ * `only` narrows it ("Hidden": just the nodes it says yes to, whatever the query, which then narrows them further).
+ */
+export function searchTree(nodes: readonly LayerNode[], query: string, only?: (n: LayerNode) => boolean): { keep: Set<string>; hits: Set<string> } | null {
+  if (!query.trim() && !only) return null;
   const keep = new Set<string>();
   const hits = new Set<string>();
   const go = (list: readonly LayerNode[], trail: string[]) => {
     for (const n of list) {
-      if (matches(n, query)) {
+      if ((!only || only(n)) && (!query.trim() ? !!only : matches(n, query))) {
         hits.add(n.id);
         keep.add(n.id);
         for (const a of trail) keep.add(a);
@@ -140,4 +143,55 @@ export function markParts(text: string, query: string): { text: string; hit: boo
     { text: text.slice(at, at + q.length), hit: true },
     { text: text.slice(at + q.length), hit: false },
   ].filter((p) => p.text);
+}
+
+/** The node's parent's children (the top-level list for a root), or null when `id` isn't in the tree. */
+export function siblingsOf(nodes: readonly LayerNode[], id: string): readonly LayerNode[] | null {
+  if (nodes.some((n) => n.id === id)) return nodes;
+  for (const n of nodes) {
+    const sub = siblingsOf(n.children, id);
+    if (sub) return sub;
+  }
+  return null;
+}
+
+const siteOf = (n: LayerNode): string => n.usage ?? n.src;
+
+/** What `POST /api/move` takes to move a row `where` its sibling. */
+export interface MoveRequest {
+  src: string;
+  target: string;
+  where: "before" | "after";
+  /** Rows of a list (`.map`) share a place: moving one would move every item, so the panel says so instead. */
+  list: boolean;
+}
+
+/**
+ * Drag a row to reorder (OV-8; classic #418): move `sourceId` `where` (before or after) its sibling `targetId`. Null
+ * when the rows don't share a parent (cross-parent moves are out of scope), are the same row, or the drop wouldn't
+ * change the order. The places are the ones the page proved in the tree it sent (`tokens`), when it could.
+ */
+export function moveRequest(nodes: readonly LayerNode[], sourceId: string, targetId: string, where: "before" | "after"): MoveRequest | null {
+  if (sourceId === targetId) return null;
+  const sibs = siblingsOf(nodes, sourceId);
+  if (!sibs) return null;
+  const from = sibs.findIndex((n) => n.id === sourceId);
+  const to = sibs.findIndex((n) => n.id === targetId);
+  if (to < 0) return null;
+  if ((where === "before" && to === from + 1) || (where === "after" && to === from - 1)) return null;
+  const source = sibs[from]!;
+  const target = sibs[to]!;
+  const tokens = { ...source.tokens, ...target.tokens };
+  const proven = (place: string) => {
+    const token = tokens[place];
+    return typeof token === "string" && token.startsWith(`${place}#`) ? token : place;
+  };
+  return { src: proven(siteOf(source)), target: proven(siteOf(target)), where, list: siteOf(target) === siteOf(source) };
+}
+
+/** Alt+Shift+↑ or ↓ on a row: one sibling up (-1) or down (1); null at either end. */
+export function stepRequest(nodes: readonly LayerNode[], id: string, dir: -1 | 1): MoveRequest | null {
+  const sibs = siblingsOf(nodes, id);
+  const next = sibs?.[sibs.findIndex((n) => n.id === id) + dir];
+  return next ? moveRequest(nodes, id, next.id, dir < 0 ? "before" : "after") : null;
 }

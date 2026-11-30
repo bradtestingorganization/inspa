@@ -27,6 +27,8 @@ export interface TokenPickerProps {
   swatches?: boolean;
   /** Same frame as the highlight moves: show this value on the frame. */
   onPreview?: (v: FieldValue) => void;
+  /** IN-14 Make a token: adds `name: value` to the project's tokens and applies it. Left out, the row stays disabled. */
+  onMake?: (name: string, value: string) => Promise<void>;
   /** Apply it (the field writes it). */
   onPick: (v: FieldValue) => void;
   /** Esc, or a click outside: close, putting the frame back. */
@@ -36,7 +38,10 @@ export interface TokenPickerProps {
 const WIDTH = 268;
 const GAP = 8;
 
-export function TokenPicker({ anchor, name, value, tokens, kind, swatches, onPreview, onPick, onClose }: TokenPickerProps) {
+export function TokenPicker({ anchor, name, value, tokens, kind, swatches, onPreview, onPick, onMake, onClose }: TokenPickerProps) {
+  const [making, setMaking] = useState(false);
+  const [tokenName, setTokenName] = useState("");
+  const [makeNote, setMakeNote] = useState<string | null>(null);
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -71,6 +76,8 @@ export function TokenPicker({ anchor, name, value, tokens, kind, swatches, onPre
     return () => document.removeEventListener("pointerdown", down, true);
   }, [onClose]);
 
+  // IN-14 Make a token: from the field's own raw value (a stray value, or one just picked from the screen).
+  const makeValue = onMake && !isMixed(value) && "raw" in value && value.raw ? value.raw : null;
   const row = model.rows[at];
   const apply = (r: PickerRow | undefined) => {
     const v = r && canLand(r) ? rowValue(r) : null;
@@ -97,7 +104,7 @@ export function TokenPicker({ anchor, name, value, tokens, kind, swatches, onPre
   const option = (r: PickerRow, label: React.ReactNode, right: React.ReactNode, extra: { swatch?: string; dim?: boolean; testId: string }) => {
     const n = i++;
     const current = r.kind === "token" && !r.suggested && !isMixed(value) && "token" in value && value.token.name === r.token.name;
-    const disabled = !canLand(r);
+    const disabled = !canLand(r) && !(r.kind === "propose" && makeValue !== null);
     return (
       <div
         key={`${r.kind}-${n}`}
@@ -115,7 +122,7 @@ export function TokenPicker({ anchor, name, value, tokens, kind, swatches, onPre
           if (v) onPreview?.(v);
         }}
         onPointerDown={(e) => e.preventDefault()}
-        onClick={() => !disabled && apply(r)}
+        onClick={() => (r.kind === "propose" ? !disabled && setMaking(true) : !disabled && apply(r))}
       >
         {extra.swatch !== undefined && <span className="v-sw" style={{ background: extra.swatch }} aria-hidden="true" />}
         <span className="n">{label}</span>
@@ -171,7 +178,22 @@ export function TokenPicker({ anchor, name, value, tokens, kind, swatches, onPre
         <div className="sep" aria-hidden="true" />
         {model.raw !== null &&
           option({ kind: "raw", value: model.raw }, "Use a raw value…", `${model.raw} · flagged`, { dim: true, testId: "editor-tokpick-raw" })}
-        {option({ kind: "propose" }, "Propose a new token…", "", { dim: true, testId: "editor-tokpick-propose" })}
+        {making && makeValue !== null ? (
+          <form
+            className="ed-tokpick-make"
+            data-testid="editor-tokpick-make"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!tokenName.trim()) return;
+              onMake!(tokenName.trim(), makeValue).catch((err: unknown) => setMakeNote(err instanceof Error ? err.message : String(err)));
+            }}
+          >
+            <input autoFocus aria-label={`Name for the new token (${makeValue})`} placeholder="--color-brand" spellCheck={false} value={tokenName} onChange={(e) => setTokenName(e.target.value)} />
+            {makeNote && <p className="ed-tokpick-none" role="status">{makeNote}</p>}
+          </form>
+        ) : (
+          option({ kind: "propose" }, makeValue !== null ? "Make a token…" : "Propose a new token…", "", { dim: true, testId: "editor-tokpick-propose" })
+        )}
       </div>
       <p className="ed-tokpick-foot" aria-hidden="true">
         ↑ ↓ move · ↵ applies · Esc closes

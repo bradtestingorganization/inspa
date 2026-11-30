@@ -96,3 +96,15 @@
 /* Its rows are <button>s: the label starts at the left whatever a page's button rules say. */
 .ed-insp-menu { position: fixed; z-index: 4; }
 .ed-insp-menu .v-li { justify-content: flex-start; }
+
+/* Inline forms (Add label, Create component): a field and its buttons, in a section. */
+.ed-insp-form { display: flex; flex: 1 1 100%; flex-flow: column; gap: 6px; }
+.ed-insp-form .v-f > input { flex: 1 1 auto; min-width: 0; }
+.ed-insp-form > .ip-kit-btn { align-self: flex-start; }
+
+/* IN-12 Code: the diff's hunks, and the nothing-selected summary's rows. */
+.ed-insp-diff { max-height: 260px; margin: 0 var(--pad-panel); overflow: auto; }
+.ed-insp-grid { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; font-size: var(--fs-small); }
+.ed-insp-grid dt { color: var(--muted); }
+.ed-insp-grid dd { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ed-insp-check { display: flex; flex-flow: column; gap: 6px; align-items: flex-start; }

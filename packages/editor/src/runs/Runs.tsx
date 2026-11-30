@@ -398,7 +398,38 @@ export function FailureCard({ run, commands, you }: { run: Run; commands: RunsCo
   );
 }
 
+/** RN-8 the options card: the options beside the original, a Pick on each. The rest stay as rejected drafts. */
+function OptionsCard({ run, commands }: { run: Run; commands: RunsCommands }) {
+  const o = run.options!;
+  return (
+    <div className="v-card v-card--need ed-approval" data-testid="run-options" data-run={run.id} role="group" aria-label="Options">
+      <div className="t">{o.picked ? `Picked ${o.items.find((i) => i.id === o.picked)?.letter ?? ""}` : `${o.items.length} options beside the original`}</div>
+      <div className="ed-approval-prompt" title={run.prompt}>
+        {run.prompt}
+      </div>
+      {o.items.map((i) => (
+        <div key={i.id} className="e" data-testid="run-option" data-option={i.id}>
+          <b>{i.letter}</b> {i.failed ? `Didn't finish: ${i.failed}` : (i.headline ?? "Ready")}
+          {i.findings ? ` · ${i.findings} off-system` : ""}
+          {o.picked && o.picked !== i.id ? " · Rejected" : ""}
+          {!o.picked && !i.failed && (
+            <button type="button" className="v-act" data-testid="run-pick" disabled={!commands.pick || o.busy} onClick={() => commands.pick?.(run.id, i.id)}>
+              Pick {i.letter}
+            </button>
+          )}
+        </div>
+      ))}
+      {o.error && (
+        <div className="e ed-run-error" role="alert">
+          {o.error}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function RunCard({ run, host, you }: { run: Run; host: RunsHost; you: string | null }) {
+  if (run.options) return <OptionsCard run={run} commands={host.commands} />;
   if (run.needs?.kind === "approval") return <ApprovalCard run={run} commands={host.commands} you={you} />;
   if (run.state === "failed") return <FailureCard run={run} commands={host.commands} you={you} />;
   return <PlainRunCard run={run} host={host} you={you} />;
@@ -457,6 +488,11 @@ function PlainRunCard({ run, host, you }: { run: Run; host: RunsHost; you: strin
       </div>
       {run.state === "stopped" && <div className="s">Its steps are kept.</div>}
       {run.state === "waiting" && <div className="s">Another run holds what it needs.</div>}
+      {run.state === "landed" && run.needsError && (
+        <div className="s ed-run-error" role="alert">
+          {run.needsError}
+        </div>
+      )}
       {errorShown && run.error && <div className="s ed-run-error">{run.error}</div>}
       {run.check && !simple && <CheckPass run={run} />}
       <Actions run={run} commands={commands} onError={() => setErrorShown(!errorShown)} errorShown={errorShown} simple={simple} />

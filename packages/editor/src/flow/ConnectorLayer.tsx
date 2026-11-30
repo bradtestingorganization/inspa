@@ -13,6 +13,7 @@
  * strokes and dashes are sized with --ed-px in CSS; only crossing 15% (straight, unlabelled) or a step of the headers'
  * scale re-renders.
  */
+import { FROM_PREFIX } from "../present/presentSrc.js";
 import { memo, useEffect, useMemo, useState } from "react";
 import { chromeScale, HEADER_ROOM, type Arrow, type Frame } from "../doc.js";
 import { useView, useViewApi } from "../stores.js";
@@ -94,7 +95,7 @@ export const ConnectorLayer = memo(function ConnectorLayer({ frames, arrows }: {
             </span>
           ) : null,
         )}
-      {picked && !straightLines && <ConnectorPopover c={picked} frames={frames} onHide={() => view.getState().hideConnector(picked.id)} />}
+      {picked && !straightLines && <ConnectorPopover c={picked} frames={frames} onHide={() => view.getState().hideConnector(picked.id)} onPlay={() => view.getState().play({ flow: FROM_PREFIX + picked.from, at: 0 })} />}
     </>
   );
 });
@@ -103,10 +104,10 @@ const KIND_NAME = { link: "Link", redirect: "Redirect", opens: "Opens", seen: "S
 
 /**
  * The selected connector's popover (E05 › Select): From (the element, or the frame), To (the route), Found, and Hide.
- * Go to source and Play from here need the engine's source line and Interact mode (#314): they hold their place,
- * disabled, until then.
+ * Play from here walks the arrows on from the connector's source screen (Present). Go to source needs the engine's source
+ * line (#314): it holds its place, disabled, until then.
  */
-function ConnectorPopover({ c, frames, onHide }: { c: ConnectorLayout; frames: readonly Frame[]; onHide: () => void }) {
+function ConnectorPopover({ c, frames, onHide, onPlay }: { c: ConnectorLayout; frames: readonly Frame[]; onHide: () => void; onPlay: () => void }) {
   const from = frames.find((f) => f.id === c.from);
   const to = frames.find((f) => f.id === c.to);
   const found = !c.kind ? "A step of a flow" : c.kind === "seen" ? "Seen in Interact mode" : "In the code";
@@ -129,7 +130,7 @@ function ConnectorPopover({ c, frames, onHide }: { c: ConnectorLayout; frames: r
         <button type="button" className="ed-conn-pop-btn" aria-disabled="true" title={soon}>
           Go to source
         </button>
-        <button type="button" className="ed-conn-pop-btn" aria-disabled="true" title={soon}>
+        <button type="button" className="ed-conn-pop-btn" data-testid="editor-connector-play" title="Walk the flow from this screen" onClick={onPlay}>
           Play from here
         </button>
         <button type="button" className="ed-conn-pop-btn ed-conn-pop-btn--ghost" data-testid="editor-connector-hide" onClick={onHide}>

@@ -212,6 +212,9 @@ function MainMenu({ animate }: { animate: boolean }) {
       <Item cmd={() => view.getState().openSheet("home")} kbd="⌘⇧H" testId="editor-menu-home">
         Home
       </Item>
+      <Item cmd={() => view.getState().openSheet("system")} testId="editor-menu-system">
+        Design system
+      </Item>
       <Item cmd={sheet("connections")} testId="editor-menu-connections">
         Connections
       </Item>
@@ -225,9 +228,6 @@ function MainMenu({ animate }: { animate: boolean }) {
       <Item cmd={c.whatsNew}>What's new</Item>
       <Item cmd={c.feedback}>Send feedback</Item>
       <span className="ed-sep" role="separator" />
-      <Item cmd={c.classic} testId="editor-menu-classic">
-        Use the classic editor
-      </Item>
       <Item cmd={c.quit} kbd="⌘Q">
         Quit inspa
       </Item>
@@ -400,9 +400,13 @@ function SessionPop({ animate }: { animate: boolean }) {
         <Item role={undefined} cmd={c.renameSession}>
           Rename
         </Item>
-        <Item role={undefined} cmd={c.switchSession}>
-          Switch session
-        </Item>
+        {c.listSessions && c.switchSessionTo ? (
+          <SessionList />
+        ) : (
+          <Item role={undefined} cmd={c.switchSession}>
+            Switch session
+          </Item>
+        )}
         {confirming ? (
           <div className="ed-confirm" role="group" aria-label="Reset to main?">
             <span>Reset this session to main? Its steps stay in History.</span>
@@ -423,7 +427,67 @@ function SessionPop({ animate }: { animate: boolean }) {
   );
 }
 
+function SessionList() {
+  const c = useCommands();
+  const view = useViewApi();
+  const [list, setList] = useState<Awaited<ReturnType<NonNullable<typeof c.listSessions>>> | null>(null);
+  return (
+    <div className="ed-col" data-testid="editor-session-list">
+      {list === null ? (
+        <button type="button" className="ed-li" onClick={() => void c.listSessions!().then(setList, () => setList([]))}>
+          Switch session
+        </button>
+      ) : list.length === 0 ? (
+        <span className="ed-quiet">No other sessions</span>
+      ) : (
+        list.map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            className="ed-li"
+            aria-current={s.current ? "true" : undefined}
+            onClick={() => {
+              if (s.current) return;
+              view.getState().open(null);
+              c.switchSessionTo!(s.id);
+            }}
+          >
+            <span className="ed-grow">{s.name}</span>
+            <span className="ed-small">{s.steps === 1 ? "1 step" : `${s.steps} steps`}</span>
+          </button>
+        ))
+      )}
+    </div>
+  );
+}
+
+/** A step's before and after (History › compare, SF-10). */
+function StepCompare({ n }: { n: number }) {
+  const { loadStepShots } = useCommands();
+  const [shots, setShots] = useState<{ before?: string; after?: string; why?: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    loadStepShots?.(n).then(
+      (r) => live && setShots(r),
+      () => live && setShots({ why: "No picture for this change" }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [n, loadStepShots]);
+  if (!shots) return <span className="ed-quiet">Loading…</span>;
+  if (!shots.before && !shots.after) return <span className="ed-quiet">{shots.why ?? "No picture for this change"}</span>;
+  return (
+    <div className="ed-row" data-testid="editor-step-compare">
+      {shots.before && <img src={shots.before} alt={`Before change ${n}`} style={{ maxWidth: "48%", borderRadius: "var(--r-3)" }} />}
+      {shots.after && <img src={shots.after} alt={`After change ${n}`} style={{ maxWidth: "48%", borderRadius: "var(--r-3)" }} />}
+    </div>
+  );
+}
+
 function History({ animate }: { animate: boolean }) {
+  const { gotoStep, undo, redo, loadStepShots } = useCommands();
+  const [cmp, setCmp] = useState<number | null>(null);
   const steps = useSession((s) => s.steps);
   const cur = useSession((s) => s.cur);
   const newestFirst = [...steps].reverse();
@@ -434,6 +498,12 @@ function History({ animate }: { animate: boolean }) {
         <span className="ed-small" data-testid="editor-history-count">
           {historyLabel(cur, steps.length)}
         </span>
+        <button type="button" className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm" aria-disabled={!undo || cur <= 0 || undefined} onClick={() => cur > 0 && undo?.()}>
+          Undo
+        </button>
+        <button type="button" className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm" aria-disabled={!redo || cur >= steps.length || undefined} onClick={() => cur < steps.length && redo?.()}>
+          Redo
+        </button>
       </div>
       {newestFirst.length === 0 ? (
         <p className="ed-empty" data-testid="editor-history-empty">
@@ -450,10 +520,27 @@ function History({ animate }: { animate: boolean }) {
                 data-undone={undone ? "" : undefined}
                 aria-current={s.n === cur ? "step" : undefined}
                 data-testid="editor-step"
+                tabIndex={gotoStep ? 0 : undefined}
+                onClick={() => s.n !== cur && gotoStep?.(s.n)}
+                onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && s.n !== cur && gotoStep && (e.preventDefault(), gotoStep(s.n))}
                 title={[s.label, s.author, s.route].filter(Boolean).join(" · ")}
               >
                 <span className="ed-step-label">{s.label}</span>
                 <span className="r">{undone ? "undone" : (s.author ?? `#${s.n}`)}</span>
+                {loadStepShots && (
+                  <button
+                    type="button"
+                    className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm"
+                    aria-pressed={cmp === s.n}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCmp(cmp === s.n ? null : s.n);
+                    }}
+                  >
+                    Compare
+                  </button>
+                )}
+                {cmp === s.n && <StepCompare n={s.n} />}
               </li>
             );
           })}

@@ -105,21 +105,16 @@ describe("top islands (E07)", () => {
     expect(screen.getByTestId("editor-canvas").hasAttribute("data-space")).toBe(false);
   });
 
-  it("⌘⇧M switches Simple and Pro, remembered per project; Simple hides the session chip and the count", () => {
+  it("depth follows the file, there is no switch; Simple hides the session chip and the count", () => {
     const { view } = mount({ session: "invoices-polish", cur: 3, handoff: { ready: 3, available: true } });
+    expect(screen.queryByTestId("editor-depth")).toBeNull();
     key("KeyM", { ctrlKey: true, shiftKey: true });
-    expect(view.getState().depth).toBe("simple");
-    expect(localStorage.getItem("inspa.editor.depth:Ledgerly")).toBe("simple");
+    expect(view.getState().depth).toBe("pro");
+    act(() => view.getState().setDepth("simple"));
     expect(screen.queryByTestId("editor-session")).toBeNull();
     expect(screen.queryByTestId("editor-steps-count")).toBeNull();
     expect(screen.getByTestId("editor-app-state").textContent).toBe("Ready");
     expect(screen.getByTestId("editor-handoff").textContent).toBe("Make it real3");
-    fireEvent.click(screen.getByTestId("editor-depth-pro"));
-    expect(localStorage.getItem("inspa.editor.depth:Ledgerly")).toBe("pro");
-    cleanup();
-    localStorage.setItem("inspa.editor.depth:Ledgerly", "simple");
-    const again = mount();
-    expect(again.view.getState().depth).toBe("simple");
   });
 
   it("⌘⇧↵ hands off when something is ready; with nothing ready Send to dev is disabled and says why", () => {

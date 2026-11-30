@@ -15,9 +15,8 @@
  * - `offline` (CM-1, CM-10): the browser's own online state (`navigator.onLine` and its `online` / `offline` events).
  *   While offline the composer queues prompts locally and sends them, in order, when the connection is back.
  *
- * Not yet carried (said on the ticket): the permission mode (`.inspa/controls.json` has scope and askFirst, not
- * ask / visual / auto, and is read when an edit starts, not when it is queued), so the server's own controls apply;
- * ×3 (the variants route), which fails as a card saying so rather than quietly sending one result.
+ * The permission mode and ×3 ride with each prompt: hostRuns sets `.inspa/controls.json` for the run (visualOnly,
+ * approval.maxFiles) and puts the project's own back after; ×3 goes to `/api/variants` and draws the options as frames.
  */
 import { SOLO, type ComposerCommands, type ComposerPrompt, type DocStore, type Mention, type RunsHost } from "@inspa/editor";
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
@@ -119,16 +118,15 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
     });
 
   return async (p: ComposerPrompt) => {
-    if (p.x3) return fail(p.text, "Three options aren't available from the composer yet. Turn ×3 off to send one.");
     const frame = p.target.frameId ? doc.getState().frames.find((f) => f.id === p.target.frameId) : undefined;
     if (!frame) return fail(p.text, "Select a screen to change first.");
     if (frame.draft || !frame.route) return fail(p.text, `${frame.name} isn't in the app yet, so there's no code to change.`);
     // CM-4: an element is edited where it is written; no route lookup.
     const el = p.target.element;
-    if (el) return dispatch({ prompt: p.text, selection: elementSelection(el), context: promptContext(frame, p.mentions), route: frame.route });
+    if (el) return dispatch({ prompt: p.text, selection: elementSelection(el), context: promptContext(frame, p.mentions), route: frame.route, mode: p.mode, ...(p.images?.length ? { images: p.images as NonNullable<PromptDetail["images"]> } : {}), ...(p.x3 ? { x3: true } : {}) });
     const src = routeSrc(await routeList(), frame.route);
     if (!src) return fail(p.text, `Couldn't tell which file draws ${frame.name} (${frame.route}), so nothing was changed.`);
-    dispatch({ prompt: p.text, selection: screenSelection(src, frame), context: promptContext(frame, p.mentions), route: frame.route });
+    dispatch({ prompt: p.text, selection: screenSelection(src, frame), context: promptContext(frame, p.mentions), route: frame.route, mode: p.mode, ...(p.x3 ? { x3: true } : {}) });
   };
 }
 
@@ -179,7 +177,7 @@ export function useOffline(): boolean {
 /** What the composer needs from `GET /api/setup`: which agent, and whether it is signed in. */
 export interface AgentSetup {
   agent: string;
-  signIn: { signedIn: boolean } | null;
+  signIn: { signedIn: boolean; fix?: string } | null;
 }
 
 /**
@@ -204,13 +202,15 @@ export function useHostComposer(api: InspaApi, doc: DocStore, runs: RunsHost, se
   const agent = setup ? composerAgentOf(setup.agent) : undefined;
   const prompt = useMemo(() => (connected ? createPrompt({ api, doc, runs }) : undefined), [connected, api, doc, runs]);
   const offline = useOffline();
+  const signInFix = setup?.signIn && !setup.signIn.signedIn ? setup.signIn.fix : undefined;
   return useMemo<ComposerCommands>(
     () => ({
       ...(prompt ? { prompt } : {}),
       ...(prompt && agent ? { connectedAgents: [agent] } : {}),
       ...(offline ? { offline } : {}),
+      ...(signInFix ? { signInFix } : {}),
       mentionables: () => mentions.current,
     }),
-    [prompt, agent, offline],
+    [prompt, agent, offline, signInFix],
   );
 }

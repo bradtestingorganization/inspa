@@ -21,6 +21,7 @@ import { publishStepEvents } from "./session-events.js";
 import { createEventBus } from "./event-bus.js";
 import { createFrameStatus, probeTcp } from "./frame-status.js";
 import { createFrameStatusApi } from "./frame-status-api.js";
+import { createAppControlApi } from "./app-control-api.js";
 import { createFixturesApi } from "./fixtures-api.js";
 import { createHmrEvents } from "./hmr-events.js";
 import { createShareSnapshotApi } from "./share-snapshot-api.js";
@@ -382,7 +383,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     throw new CliError((e as Error).message);
   }
   // Only a server Inspa started is ever stopped: `dev` stays undefined for one it attached to.
-  const dev: DevServer | undefined = connected.started;
+  let dev: DevServer | undefined = connected.started;
   let appUrl = connected.url;
   // The event socket (#12): History's steps and moves, and frame status (FR-8), are published on the bus the server
   // sends from.
@@ -448,6 +449,18 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   });
   // Frame status (FR-8): the state the events left, and the editor's crash reports (./frame-status-api.ts).
   const frameStatusApi = createFrameStatusApi(frameStatus);
+  // Start / Restart app (SH-10): only a dev server Inspa started itself (./app-control-api.ts).
+  const appControlApi = createAppControlApi({
+    managed: () => connected.how === "started",
+    running: () => !!dev && dev.child.exitCode === null && dev.child.signalCode === null,
+    start: async (restart) => {
+      if (restart || !dev || dev.child.exitCode !== null) await dev?.stop();
+      else return dev.url;
+      const again = await plan.connect();
+      dev = again.started;
+      return again.url;
+    },
+  });
   // Fixtures (#242): record, replay or fall back to inspa/fixtures/ through the app's proxy (./fixtures-api.ts).
   const fixturesApi = createFixturesApi({ root: opts.cwd, control: () => app.fixtures });
   // Share-link snapshots (FR-17, #445): build, scan and push to the repo's inspa-pages branch (./share-snapshot-api.ts).
@@ -483,7 +496,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
         ...opts.edit,
       },
       api: async (req, res) =>
-        (await frameStatusApi(req, res)) || (await fixturesApi(req, res)) || (await shareSnapshotApi(req, res)) || variantsApi.handle(req, res),
+        (await frameStatusApi(req, res)) || (await appControlApi(req, res)) || (await fixturesApi(req, res)) || (await shareSnapshotApi(req, res)) || variantsApi.handle(req, res),
       setup: setup.info,
       mainUrl: () => variantsApi.compareBase()?.url,
       // Option screenshots (#331): `GET /api/canvas/shot?option=<id>` shoots that option's own dev server.

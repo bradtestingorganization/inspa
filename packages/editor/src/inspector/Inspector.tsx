@@ -24,6 +24,8 @@ import "@inspa/kit/inspector.css";
 import "@inspa/kit/menu.css";
 import "./inspector.css";
 import "./commands.js";
+import { CodeTab } from "./CodeTab.js";
+import { Summary } from "./Summary.js";
 import {
   useEffect,
   useId,
@@ -205,10 +207,15 @@ function PinButton() {
 /** IN-15 Nothing, pinned: one line, and the pin to let it close. */
 function Empty() {
   return (
-    <div className="ed-insp-empty" data-testid="editor-inspector-empty">
-      <p>Select anything in your app</p>
-      <PinButton />
-    </div>
+    <>
+      <div className="ed-insp-empty" data-testid="editor-inspector-empty">
+        <p>Select anything in your app</p>
+        <PinButton />
+      </div>
+      <div className="ed-insp-body">
+        <Summary />
+      </div>
+    </>
   );
 }
 
@@ -311,9 +318,7 @@ function SelectionContext({
       )}
       <div className="ed-insp-body" role={simple ? undefined : "tabpanel"} id={`${ids}-panel`} aria-labelledby={simple ? undefined : `${ids}-${current}`}>
         {current === "code" ? (
-          <p className="ed-insp-note" data-testid="editor-inspector-code">
-            Coming in the new editor
-          </p>
+          <CodeTab els={multi ? what.els : [what.el]} />
         ) : // IN-4 Applies to, then the Design sections (#547), then IN-11 Used on; IN-5 Props comes with the rest of #547.
         what.kind === "component" ? (
           <ComponentDesign el={what.el} frame={frame} simple={simple} canvas={canvas} />

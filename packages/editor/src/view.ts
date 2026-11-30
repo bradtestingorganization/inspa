@@ -14,10 +14,19 @@ import type { Depth } from "./session.js";
 export type Popover = "menu" | "project" | "status" | "session" | "history" | "share" | "zoom";
 
 /** A sheet (master doc › E12 SF-1): one at a time, over the canvas. */
-export type SheetId = "settings" | "home";
+export type SheetId = "settings" | "home" | "handoff" | "system";
 
 /** The Settings sheet's sections (C10); a host adds its own by id (EditorProps.settingsSections). */
 export type SettingsSection = "general" | "appearance" | "agents" | "connections" | "shortcuts" | (string & {});
+
+/**
+ * A tool sheet over the canvas (E12 SF-1): the Crit deck (P1-6) of these frames, Export as PNG of these frames (or the
+ * selected elements), or a flow's report (E05). One at a time; `Tools` (present/Tools.tsx) draws it.
+ */
+export type ToolRequest =
+  | { kind: "crit"; ids: readonly string[]; title?: string }
+  | { kind: "export"; ids: readonly string[] }
+  | { kind: "report"; flow: string };
 
 export interface ViewData {
   popover: Popover | null;
@@ -60,6 +69,8 @@ export interface ViewData {
   flow: string | null;
   /** A flow being played full-window (FR-14 › Play): which flow and the step on screen. */
   playing: { flow: string; at: number } | null;
+  /** The open tool sheet (crit deck, export, flow report), or null. */
+  tool: ToolRequest | null;
 }
 
 export interface ViewState extends ViewData {
@@ -95,6 +106,8 @@ export interface ViewState extends ViewData {
   pickFlow: (id: string | null) => void;
   /** Plays a flow from step `at`, moves to another step, or (null) stops playing. */
   play: (p: { flow: string; at: number } | null) => void;
+  /** Opens a tool sheet (closing any popover), or closes it with null. */
+  openTool: (t: ToolRequest | null) => void;
 }
 
 export type ViewStore = StoreApi<ViewState>;
@@ -128,6 +141,7 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     hiddenConnectors: [],
     flow: null,
     playing: null,
+    tool: null,
     ...init,
     open: (p) => set((s) => (s.popover === p ? s : { popover: p })),
     toggle: (p) => set((s) => ({ popover: s.popover === p ? null : p })),
@@ -162,6 +176,7 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
       })),
     showHiddenConnectors: () => set((s) => (s.hiddenConnectors.length ? { hiddenConnectors: [] } : s)),
     pickFlow: (id) => set((s) => ({ flow: id === s.flow ? null : id })),
+    openTool: (t) => set((s) => (t ? { tool: t, popover: null } : s.tool ? { tool: null } : s)),
     play: (p) => set((s) => (p === null ? (s.playing ? { playing: null } : s) : { playing: { ...p }, flow: p.flow })),
   }));
 }

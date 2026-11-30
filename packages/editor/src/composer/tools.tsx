@@ -8,8 +8,12 @@
  * their handlers land (a tool whose handler hasn't landed is never shown disabled). Without an overlay store above
  * (no live frames), there are no tools at all.
  */
-import { useContext, useSyncExternalStore, type ReactElement } from "react";
+import { useContext, useEffect, useSyncExternalStore, type ReactElement } from "react";
+import { toCanvas } from "../camera.js";
+import { useFrameCommands } from "../frames/facts.js";
+import { isTextField } from "../keys.js";
 import { OverlayContext } from "../overlay/selection.js";
+import { useViewApi } from "../stores.js";
 
 export type ToolId = "select" | "interact";
 
@@ -48,9 +52,38 @@ const GLYPH: Record<ToolId, ReactElement> = {
   ),
 };
 
+/**
+ * The Draft frame tool (D, E10 CM-2; FR-9): a blank draft centred in the view, selected, ready for components dropped
+ * from the Library. An action, not a mode; shown only when the host can make one.
+ */
+function useDraftFrame(): (() => void) | null {
+  const create = useFrameCommands().blank?.create;
+  const view = useViewApi();
+  const make = create
+    ? () => {
+        const el = document.querySelector<HTMLElement>('[data-testid="editor-canvas"]');
+        const cam = view.getState().camera;
+        const at = toCanvas(cam, (el?.clientWidth ?? 0) / 2, (el?.clientHeight ?? 0) / 2);
+        void create(at).then((id) => id && view.getState().select(id));
+      }
+    : null;
+  useEffect(() => {
+    if (!make) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== "KeyD" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat || isTextField(e.target)) return;
+      e.preventDefault();
+      make();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+  return make;
+}
+
 /** The tool buttons and their divider, as direct children of `.v-comp` (the kit's layout). */
 export function ComposerTools({ typing }: { typing: boolean }) {
   const overlay = useContext(OverlayContext);
+  const draftFrame = useDraftFrame();
   const interact = useSyncExternalStore(overlay ? overlay.subscribe : noSubscribe, () => overlay?.getState().interact ?? false);
   if (!overlay) return null;
   const active: ToolId = interact ? "interact" : "select";
@@ -83,6 +116,24 @@ export function ComposerTools({ typing }: { typing: boolean }) {
             </button>
           );
         })}
+        {draftFrame && !typing && (
+          <button
+            type="button"
+            aria-label="Draft frame"
+            className="v-ib"
+            title="Draft frame (D)"
+            data-testid="composer-tool-draft"
+            onMouseDown={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
+            }}
+            onClick={draftFrame}
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <rect x="2.5" y="3.5" width="11" height="9" rx="1" fill="none" stroke="currentColor" strokeWidth="1.3" strokeDasharray="2 1.6" />
+            </svg>
+          </button>
+        )}
       </div>
       <span className="v-div" aria-hidden="true" />
     </>

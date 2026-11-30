@@ -55,3 +55,36 @@ declare module "../stores.js" {
     writeStyle?: (req: DesignWrite) => Promise<boolean | void>;
   }
 }
+
+/** IN-9, #505: what the element's `alt` / `aria-label` is now, and whether the code lets it be written. */
+export interface AttrInfo {
+  editable: boolean;
+  reason?: string;
+  /** Text to offer: an icon child's meaning, or an image's file name. */
+  suggestion?: string;
+  current?: string;
+}
+
+/** The result of a structure edit: its message and where the element starts now. */
+export interface StructureResult {
+  message: string;
+  src: string;
+}
+
+declare module "../stores.js" {
+  interface EditorCommands {
+    /** IN-9 Accessibility, Add label: read the attribute (`GET /api/set-attr`). */
+    attrInfo?: (target: string, name: "alt" | "aria-label") => Promise<AttrInfo>;
+    /** Add label: write it as one History step (`POST /api/set-attr`). Rejects with the reason in words. */
+    setAttr?: (req: { target: string; name: "alt" | "aria-label"; value: string; expect?: string | null; route?: string }) => Promise<void>;
+    /** Reset element to session start: can it (`changed`, else why not), and do it as one step (`/api/revert-element`). */
+    revertInfo?: (target: string) => Promise<{ changed: boolean; error?: string }>;
+    revertElement?: (target: string, route?: string) => Promise<StructureResult>;
+    /** Create component from the selection (`/api/create-component`); the name is PascalCase. Rejects with the reason. */
+    createComponent?: (req: { src: string; name: string; route?: string }) => Promise<StructureResult>;
+    /** Detach instance: inline the component's JSX at the call site (`/api/detach`). Rejects with the reason. */
+    detachInstance?: (req: { src: string; route?: string }) => Promise<StructureResult>;
+    /** Code tab: the session's diff of one file (`/api/session/diff`), unified hunks; empty when the file is unchanged. */
+    fileDiff?: (file: string) => Promise<string>;
+  }
+}

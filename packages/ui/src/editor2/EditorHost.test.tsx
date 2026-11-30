@@ -10,7 +10,6 @@ import type { InspaApi, SessionInfo } from "../api.js";
 import type { PresenceRoom, PresenceState } from "../app/usePresence.js";
 import type { WorkspaceDoc } from "../canvasModel.js";
 import { docOf, EditorHost, peopleOf, stepsOf } from "./EditorHost.js";
-import { NEW_EDITOR_KEY } from "./flag.js";
 
 afterEach(() => {
   cleanup();
@@ -127,19 +126,6 @@ describe("new editor shell (#312)", () => {
     expect(document.activeElement).toBe(screen.getByTestId("editor-steps"));
     fireEvent.click(screen.getByTestId("editor-mark"));
     fireEvent.pointerDown(screen.getByTestId("editor-canvas"));
-    expect(screen.queryByRole("menu")).toBeNull();
-  });
-
-  it("the main menu goes back to the classic editor: the setting is turned off and the page leaves ?editor=", async () => {
-    const go = vi.fn();
-    mount({ go });
-    fireEvent.click(screen.getByTestId("editor-mark"));
-    const classic = screen.getByRole("menuitem", { name: "Use the classic editor" });
-    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: /^Home/ }));
-    fireEvent.click(classic);
-    expect(localStorage.getItem(NEW_EDITOR_KEY)).toBe("1");
-    expect(go).toHaveBeenCalledTimes(1);
-    expect(String(go.mock.calls[0]![0])).not.toContain("editor=");
     expect(screen.queryByRole("menu")).toBeNull();
   });
 

@@ -10,10 +10,11 @@
  * Its states (PN-2): skeleton rows while the document loads (shown only after 300 ms, the kit's), "No screens yet"
  * with Add a preview URL when there are none, and a line saying so when the filter or search keeps none.
  */
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { Frame } from "../doc.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import { stepNumbers } from "../flow/flows.js";
+import { useFramesStore } from "../frames/facts.js";
 import type { PanelCamera } from "./flights.js";
 import { FlowsSection } from "./FlowsSection.js";
 import { flyTarget, focusTarget } from "./geometry.js";
@@ -51,7 +52,19 @@ export function ScreensPanel({
   const list = useRef<HTMLDivElement>(null);
   const uid = useId();
 
-  const rows = useMemo(() => screenRows(frames, arrows, simple), [frames, arrows, simple]);
+  const facts = useFramesStore();
+  const [factsAt, setFactsAt] = useState(0);
+  useEffect(() => facts.subscribe((s, p) => s.frames !== p.frames && setFactsAt((n) => n + 1)), [facts]);
+  // Each frame's state count and whether it is an explore draft come from the host's frame facts.
+  const rows = useMemo(
+    () =>
+      screenRows(frames, arrows, simple, (id) => {
+        const f = facts.getState().frames[id];
+        return f ? { states: f.states.length, explore: f.kind === "explore" } : null;
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- factsAt re-reads the facts store
+    [frames, arrows, simple, facts, factsAt],
+  );
   const counts = useMemo(() => filterCounts(rows), [rows]);
   // A picked flow (FR-14) narrows the list to its steps, in step order, each with its number.
   const nums = useMemo(() => stepNumbers(picked), [picked]);

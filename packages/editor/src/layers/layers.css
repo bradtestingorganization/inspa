@@ -9,3 +9,30 @@
 .v-tree > .v-li.ed-layer--hidden { opacity: 0.5; }
 .v-list[aria-busy="true"] > .v-li--skel { padding-left: calc(8px + var(--v-depth, 0) * 12px); }
 .v-tree > .v-li > .r.ed-layer-like { flex: none; }
+
+/* Hide: the row's eye shows on hover or focus, and always on a hidden row. */
+.v-tree > .v-li > .ed-layer-eye {
+  appearance: none;
+  display: none;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0 -4px 0 auto;
+  padding: 3px;
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.v-tree > .v-li > .ed-layer-eye svg { width: 100%; height: 100%; }
+.v-tree > .v-li:is(:hover, :focus-visible, :focus-within) > .ed-layer-eye,
+.v-tree > .v-li > .ed-layer-eye--on { display: inline-flex; }
+.v-tree > .v-li > .ed-layer-eye:hover { background: var(--fill-hover); color: var(--ink); }
+.v-tree > .v-li > .ed-layer-eye--on { color: var(--ink-2); }
+/* The reach reads as a button without changing the row's look. */
+.v-tree > .v-li > button.ed-layer-like { appearance: none; border: 0; background: none; padding: 0; color: inherit; font: inherit; cursor: pointer; }
+.v-tree > .v-li > button.ed-layer-like:hover { color: var(--ink); text-decoration: underline; }
+/* Drag to reorder: a line where the row would land. */
+.v-tree > .v-li[data-drop="before"] { box-shadow: inset 0 2px 0 var(--sel); }
+.v-tree > .v-li[data-drop="after"] { box-shadow: inset 0 -2px 0 var(--sel); }

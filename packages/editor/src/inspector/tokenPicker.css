@@ -13,3 +13,5 @@
 .ed-tokpick-foot { margin: 4px 0 0; padding: 4px 8px 0; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--fs-label); }
 /* The kit rings .q around the search (.v-tokpick .q:has(> :focus-visible)); the editor's own ring on the input would double it. */
 .ed .ed-tokpick .q > input:focus-visible { outline: none; box-shadow: none; }
+.ed-tokpick-make { padding: 4px 8px 8px; }
+.ed-tokpick-make input { width: 100%; box-sizing: border-box; }

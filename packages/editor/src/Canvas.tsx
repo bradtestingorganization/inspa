@@ -26,6 +26,9 @@
  */
 import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { chromeScale, fitCamera, frameBounds, zoomAt, type Camera, type Frame } from "./doc.js";
+import { ChromeNotice } from "./frames/ChromeNotice.js";
+import { PinDialog, usePinKey } from "./frames/PinDialog.js";
+import { PagesBar } from "./flow/PagesBar.js";
 import { EmptyCanvas, useCanvasArrival } from "./EmptyCanvas.js";
 import { FrameBody, LodProvider, useLevelOfDetail } from "./FrameBody.js";
 import { BuildBanner } from "./frames/BuildBanner.js";
@@ -40,7 +43,8 @@ import type { ViewStore } from "./view.js";
 import { boxesInMarquee, gridSpacing, stepCamera, toCanvas, zoomCameraTo } from "./camera.js";
 import { createCameraMotion, listenPinch, useCameraMemory, type CameraMotion } from "./canvasCamera.js";
 import { isTextField } from "./keys.js";
-import { DraftEmpty, FrameEdges } from "./frames/FrameEdges.js";
+import { BlankDraft } from "./drafts/BlankDraft.js";
+import { FrameEdges } from "./frames/FrameEdges.js";
 import { FrameHeader } from "./frames/FrameHeader.js";
 import { Guides } from "./frames/Guides.js";
 import { StateStack } from "./frames/StateStack.js";
@@ -137,6 +141,12 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
     fit();
   }, [loaded, frames, fit, view]);
 
+  usePinKey();
+  const fitKey = useDoc((s) => s.pages.fit ?? 0);
+  useEffect(() => {
+    if (fitKey && !touched.current) fit();
+  }, [fitKey, fit]);
+
   // The empty canvas's menu (E12 SF-3): only what the canvas can do so far; the rest arrives with its slice. Fit all
   // from the menu is the person's input, like the navigator's (SH-2).
   // Show all connectors is ⇧C; Show hidden connectors brings back the ones hidden from a connector's popover (E05).
@@ -177,6 +187,9 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
       <OverlayLayer />
       <BuildBanner />
       <EmptyCanvas />
+      <PagesBar />
+      <PinDialog />
+      <ChromeNotice />
       <Navigator onFit={personFit} onInput={personInput} onSettle={settle} canvas={root} />
     </div>
   );
@@ -206,7 +219,7 @@ const FrameView = memo(function FrameView({ frame: f, step, dim }: { frame: Fram
       <FrameHeader frame={f} />
       <StateStack frame={f} />
       <FrameBody frame={f} />
-      {f.draft && <DraftEmpty />}
+      {f.draft && <BlankDraft frame={f} />}
       <FrameEdges frame={f} />
       {step !== undefined && (
         <span className="ed-stepn" aria-label={`Step ${step}`} data-testid="editor-step">

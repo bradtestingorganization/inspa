@@ -10,9 +10,9 @@
  * the island popovers do); switching from one panel to another swaps its body in place. Each panel has an empty, a
  * loading and an error state: the error state is a boundary round the panel's body, with Try again.
  *
- * Screens (PN-3) is the first real panel (ScreensPanel.tsx), Layers (PN-4) the second (../layers/LayersPanel.tsx); the others show "Coming in the new editor" until their
- * slices (#312 slice 5's follow-ups). Count badges (.v-count) are wired once their data exists: none does yet, so
- * none show. When a panel opens over the selected frame, the camera eases the frame clear (E02 Geometry).
+ * Screens (PN-3, ScreensPanel.tsx), Layers (PN-4, ../layers/LayersPanel.tsx), Library (PN-5 to PN-7), Checks (PN-8),
+ * Comments (PN-9) and Decisions (PN-10) are each a body of their own file. When a panel opens over the selected frame,
+ * the camera eases the frame clear (E02 Geometry).
  *
  * State is the panel store (store.ts), joined to the view store; ⌘\ (view.chromeHidden) hides the rail with the rest
  * of the chrome.
@@ -43,8 +43,12 @@ import { canvasSize, PanelHeader } from "./PanelHeader.js";
 import { usePanelKeys } from "./panelKeys.js";
 import { LayersPanel } from "../layers/LayersPanel.js";
 import { linkPanels } from "./panelLink.js";
+import { railCounts } from "./counts.js";
 import { ScreensPanel } from "./ScreensPanel.js";
 import { DecisionsPanel } from "./DecisionsPanel.js";
+import { ChecksPanel } from "./ChecksPanel.js";
+import { CommentsPanel } from "./CommentsPanel.js";
+import { LibraryPanel } from "./LibraryPanel.js";
 import { createPanelStore, PANEL_MAX, PANEL_MIN, panelDef, panelLabel, panelsFor, type PanelId, type PanelStore } from "./store.js";
 
 /** The panel's element id, for the rail buttons' aria-controls. */
@@ -65,6 +69,15 @@ export function Rail() {
   // The selection chip (OV-3) opens Layers through this link.
   useEffect(() => linkPanels(view, store), [view, store]);
 
+  const commands = useContext(EditorContext)!.commands;
+  const counts = useStore(railCounts, (s) => s);
+  // The comments badge is known before the panel is first opened.
+  useEffect(() => {
+    commands.panels?.loadNotes?.().then(
+      (notes) => railCounts.getState().set("comments", notes.filter((n) => !n.resolved).length),
+      () => undefined,
+    );
+  }, [commands]);
   const open = useStore(store, (s) => s.open);
   const width = useStore(store, (s) => s.width);
   const depth = useView((s) => s.depth);
@@ -107,12 +120,13 @@ export function Rail() {
         {panelsFor(depth).map((p) => {
           const label = panelLabel(p, depth);
           const on = open === p.id;
+          const n = p.id === "checks" ? counts.checks : p.id === "comments" ? counts.comments : null;
           return (
             <button
               key={p.id}
               type="button"
               className="v-ib"
-              aria-label={label}
+              aria-label={n ? `${label}, ${n}` : label}
               title={`${label} (⌘${p.key})`}
               aria-keyshortcuts={`Meta+${p.key} Control+${p.key}`}
               aria-expanded={on}
@@ -121,6 +135,7 @@ export function Rail() {
               onClick={() => store.getState().toggle(p.id)}
             >
               <PanelGlyph id={p.id} />
+              {n ? <span className={`v-count${p.id === "checks" ? " v-count--ink" : ""}`}>{n}</span> : null}
             </button>
           );
         })}
@@ -197,31 +212,16 @@ function PanelFrame({
           <LayersPanel title={title} onClose={close} />
         ) : id === "decisions" ? (
           <DecisionsPanel title={title} load={commands?.loadDecisions} open={commands?.openDecision} onClose={close} />
+        ) : id === "library" ? (
+          <LibraryPanel title={title} onClose={close} />
+        ) : id === "checks" ? (
+          <ChecksPanel title={title} onClose={close} />
         ) : (
-          <ComingSoon id={id} title={title} onClose={close} />
+          <CommentsPanel title={title} width={width} camera={camera} onClose={close} />
         )}
       </PanelBoundary>
       <PanelEdge store={store} width={width} />
     </section>
-  );
-}
-
-/** What each panel without a body yet will hold, under "Coming in the new editor". */
-const COMING: Record<Exclude<PanelId, "screens" | "layers" | "decisions">, string> = {
-  library: "Your repo's components, tokens and assets, to drag onto a frame.",
-  checks: "Off-token values and contrast, each fixed in one step.",
-  comments: "Every thread on the canvas, and reviewers' requests.",
-};
-
-function ComingSoon({ id, title, onClose }: { id: Exclude<PanelId, "screens" | "layers" | "decisions">; title: string; onClose: () => void }) {
-  return (
-    <>
-      <PanelHeader title={title} onClose={onClose} />
-      <div className="v-pstate" data-testid="editor-panel-coming">
-        <b>Coming in the new editor</b>
-        <span>{COMING[id]}</span>
-      </div>
-    </>
   );
 }
 

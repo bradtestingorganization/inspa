@@ -71,7 +71,7 @@ describe("rows", () => {
     expect(visibleRows(rows, "states", "")).toEqual([]);
     expect(ids(visibleRows(rows, "drafts", "").map((r) => r.frame))).toEqual(["idea"]);
     expect(ids(visibleRows(rows, "problems", "").map((r) => r.frame))).toEqual(["settings"]);
-    expect(filterCounts(rows)).toEqual({ all: 4, states: 0, drafts: 1, problems: 1 });
+    expect(filterCounts(rows)).toEqual({ all: 4, states: 0, drafts: 1, explore: 0, problems: 1 });
   });
 
   it("search finds the name or the route, any case, and combines with the filter", () => {

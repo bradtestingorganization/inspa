@@ -49,3 +49,23 @@ export function shareCommands(base = "", fetchImpl: typeof fetch = (...a) => fet
     },
   };
 }
+
+/**
+ * Share › Live link and Private link over `/api/cloud` (the computer's `inspa login`): the link is the workspace's
+ * review page, where people comment for free. Signed out, it says how to sign in. There is no daemon route for a
+ * Cloud-kept snapshot yet (engine), so Private opens the workspace.
+ */
+export function cloudShareCommands(api: { getCloud?: (fresh?: boolean) => Promise<{ signedIn: boolean; cloud?: string; workspaces?: Array<{ slug: string }> }> }): Pick<EditorCommands, "liveLink" | "privateLink"> {
+  if (!api.getCloud) return {};
+  const link = async () => {
+    const info = await api.getCloud!();
+    const slug = info.workspaces?.[0]?.slug;
+    if (!info.signedIn) throw new Error("Sign in to inspa Cloud first: run npx inspa login on this computer");
+    if (!info.cloud || !slug) throw new Error("Create a workspace in inspa Cloud to share a link");
+    return `${info.cloud}/w/${encodeURIComponent(slug)}`;
+  };
+  return {
+    liveLink: link,
+    privateLink: () => void link().then((u) => window.open(u, "_blank", "noopener"), () => undefined),
+  };
+}

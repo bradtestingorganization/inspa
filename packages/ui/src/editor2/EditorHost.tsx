@@ -28,6 +28,7 @@ import {
   type DocData,
   type DesignWrite,
   type DocStore,
+  type FramesStore,
   type EditorCommands,
   type Frame,
   type Person,
@@ -36,31 +37,41 @@ import {
   type SnapshotSource,
   type Step,
 } from "@inspa/editor";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { tailwindChanges } from "./designWrites.js";
+import { inspectorCommands } from "./hostInspector.js";
 import "../tokens.css";
 import "../kit.css";
 import { createApi, resolveAppUrl, type InspaApi, type SessionInfo, type WorkspacesInfo } from "../api.js";
 import { presenceRoom, usePeople, type PresenceRoom, type PresenceState } from "../app/usePresence.js";
-import { screenRoute, screenTitle, type WorkspaceDoc } from "../canvasModel.js";
+import { harnessUrl } from "../components.js";
+import { pinnedFrames, screenRoute, screenTitle, stateFrames, type WorkspaceDoc } from "../canvasModel.js";
 import { stepTitle } from "../History.js";
 import { requestLauncher } from "../shell/InspaHome.js";
 import { designTokens } from "./designTokens.js";
-import { withoutEditorParam, writeNewEditorSetting } from "./flag.js";
 import { useHostFrameMenu } from "./hostFrameMenu.js";
 import { useHostMeasure } from "./hostMeasure.js";
 import { useHostFrames } from "./hostFrames.js";
+import { createDaemonSnapshots } from "./hostSnapshots.js";
 import { flowsCommands, flowsOf } from "./hostFlows.js";
+import { usePagesHost } from "./hostPages.js";
+import { useHostFrameOps } from "./hostFrameOps.js";
 import { notesCommands, notesOf } from "./hostNotes.js";
 import { useHostFrameStatus } from "./hostFrameStatus.js";
 import { useHostStates } from "./hostStates.js";
+import { draftCommands, useHostDrafts } from "./hostDrafts.js";
 import { useHostViewports } from "./hostViewports.js";
 import { useHostLocks } from "./hostLocks.js";
 import { useHostRuns } from "./hostRuns.js";
 import { type AgentSetup, useHostComposer } from "./hostComposer.js";
 import { decisionsCommands } from "./decisionsHost.js";
+import { panelsCommands } from "./panelsHost.js";
+import { systemCommands } from "./hostSystem.js";
 import { homeCommands } from "./homeHost.js";
-import { shareCommands } from "./shareHost.js";
+import { cloudShareCommands, shareCommands } from "./shareHost.js";
+import { connectionsCommands } from "./connectionsHost.js";
+import { sessionCommands, sessionViewCommands } from "./sessionHost.js";
+import { handoffCommands } from "./handoffHost.js";
 import { propsCommands } from "./hostProps.js";
 
 /** How often the session is read again while the tab is visible, in ms (until session events, #18). */
@@ -94,7 +105,7 @@ function frameSrc(appUrl: string | null, route: string): string | null {
  * in turn, then the screens in no flow, then the drafts. Sections are dropped (no screen groups), and so is
  * everything else that is not a screen, a draft or a note (sketches, component nodes) until the slices that draw them.
  */
-export function docOf(ws: WorkspaceDoc, appUrl: string | null): Pick<DocData, "frames" | "arrows" | "notes" | "flows"> {
+export function docOf(ws: WorkspaceDoc, appUrl: string | null, mainUrl: string | null = null): Pick<DocData, "frames" | "arrows" | "notes" | "flows"> {
   const byId = new Map(ws.screens.map((s) => [s.id, s]));
   const order: string[] = [];
   const seen = new Set<string>();
@@ -105,11 +116,31 @@ export function docOf(ws: WorkspaceDoc, appUrl: string | null): Pick<DocData, "f
   }
   const frames: Frame[] = order.map((id) => {
     const s = byId.get(id)!;
-    return { id: s.id, name: screenTitle(s), route: s.route, x: s.x, y: s.y, w: s.w, h: s.h, src: frameSrc(appUrl, screenRoute(s, null)) };
+    const main = s.branch === "main";
+    return { id: s.id, name: main ? `main · ${screenTitle(s)}` : screenTitle(s), route: s.route, x: s.x, y: s.y, w: s.w, h: s.h, src: frameSrc(main ? mainUrl : appUrl, screenRoute(s, null)) };
   });
+  // Spread states (FR-7) and pinned states (FR-10) sit in a row right of their screen, and move with it.
+  const withRows: Frame[] = [];
+  for (const f of frames) {
+    withRows.push(f);
+    const s = byId.get(f.id);
+    if (!s) continue;
+    for (const r of stateFrames(s)) {
+      withRows.push({ id: `${s.id}~state-${r.state}`, name: r.label, route: s.route, x: r.x, y: r.y, w: r.w, h: r.h, src: frameSrc(appUrl, screenRoute({ ...s, dataState: r.state }, null)), stateOf: s.id });
+    }
+    for (const r of pinnedFrames(s)) {
+      withRows.push({ id: `${s.id}~pin-${r.pin.id}`, name: r.pin.name, route: r.pin.route, x: r.x, y: r.y, w: r.w, h: r.h, src: frameSrc(appUrl, r.pin.route), stateOf: s.id, recipe: r.pin.recipe });
+    }
+  }
+  frames.splice(0, frames.length, ...withRows);
   for (const d of ws.scratch ?? []) {
     if (d.kind !== "draft") continue;
     frames.push({ id: d.id, name: d.name?.trim() || "New screen", route: "", x: d.x, y: d.y, w: d.w, h: d.h, src: null, draft: true });
+  }
+  // Components placed from the Design system sheet: one live render of the component, through the app's harness page.
+  for (const c of ws.components ?? []) {
+    const src = appUrl ? harnessUrl(appUrl, c) : null;
+    frames.push({ id: c.id, name: c.name, route: "", x: c.x, y: c.y, w: c.w, h: c.h, src: src ? `${src}&single=1` : null });
   }
   const arrows: Arrow[] = [];
   const pairs = new Set<string>();
@@ -168,8 +199,9 @@ export function peopleOf(presence: PresenceState): Pick<SessionData, "you" | "pe
  * none, so a frame outside the live budget is a white block with its name. `?snapshots=fake` paints a fake tile for
  * every frame instead (e2e and demos of the level of detail): never the default, so nobody mistakes it for their app.
  */
-export function snapshotsFor(search: string): SnapshotSource {
-  return new URLSearchParams(search).get("snapshots") === "fake" ? createFakeSnapshotSource() : NO_SNAPSHOTS;
+export function snapshotsFor(search: string, doc?: DocStore, frames?: FramesStore): SnapshotSource {
+  if (new URLSearchParams(search).get("snapshots") === "fake") return createFakeSnapshotSource();
+  return doc ? createDaemonSnapshots(doc, frames) : NO_SNAPSHOTS;
 }
 
 export function EditorHost({ api: apiProp, search, go = (url) => window.location.assign(url), room, store: storeProp, doc: docProp }: EditorHostProps) {
@@ -258,21 +290,31 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
     };
   }, [api, store]);
 
+  // Depth follows the file (E14 SY-3): a component library means a repo (Pro), plain HTML/CSS a draft (Simple).
+  const [depth, setDepth] = useState<"simple" | "pro">("pro");
+  useEffect(() => {
+    let live = true;
+    api.getComponents?.().then(
+      (c) => live && setDepth(c.length > 0 ? "pro" : "simple"),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [api]);
+
   const presence = usePeople(room ?? presenceRoom());
   useEffect(() => store.getState().mirror(peopleOf(presence)), [presence, store]);
 
-  const runs = useHostRuns(api, store);
+  const runs = useHostRuns(api, store, doc);
   // The composer (#609, CM-10): prompts into the runs queue while an agent is connected, and the @ list's tokens.
   const composer = useHostComposer(api, doc, runs, agentSetup);
 
+  const pages = usePagesHost(api, doc, query);
   const commands = useMemo<EditorCommands>(
     () => ({
       home: () => {
         requestLauncher().then(go, () => undefined);
-      },
-      classic: () => {
-        writeNewEditorSetting(false);
-        go(withoutEditorParam(window.location.href));
       },
       copyPreviewUrl: () => {
         const url = store.getState().app.url;
@@ -280,18 +322,31 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
       },
       // Share › Snapshot link (FR-17) over /api/share/snapshot.
       ...shareCommands(),
+      ...cloudShareCommands(api),
       // Home (C02): folders and context over #595's routes.
       ...homeCommands(store),
       // The Decisions panel (PN-10, #687): every pick over #657's /api/decisions.
       ...decisionsCommands(),
+      // The Library, Checks and Comments panels, and Layers' reorder (#741, #548).
+      ...panelsCommands(api),
+      // The Design system sheet: live variant grids, Add to canvas, one-click fixes.
+      ...systemCommands(api, doc, store),
       // Canvas notes (FR-16): the layout's Scratch notes.
       ...notesCommands(api, doc),
       ...flowsCommands(api, doc),
+      ...pages,
       ...composer,
+      // Settings › Connections (C10) and History / the session menu (SH-11, SH-12) over the daemon.
+      ...connectionsCommands(api),
+      ...sessionCommands(api, store),
+      ...sessionViewCommands(api, store),
+      ...handoffCommands(api, store),
       // The inspector's Design tab (#547): the project's tokens, and a field's write as a direct style edit.
       ...(api.getTokens ? { getTokens: () => designTokens(api) } : {}),
       // IN-5 Props: the instance's props from its types and its call site, each edit a direct prop edit.
       ...propsCommands(api),
+      // The inspector's actions (Add label, Reset element, Create component, Detach) and the Code tab's diff.
+      ...inspectorCommands(api),
       // IN-4 Applies to: Component's count, the component's uses across the app.
       ...(api.usages ? { getUses: (component: string) => api.usages!(component) } : {}),
       ...(api.styleEdit || api.tailwindEdit
@@ -318,16 +373,23 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
           }
         : {}),
     }),
-    [go, store, api, composer, doc],
+    [go, store, api, composer, doc, pages],
   );
 
-  const frames = useHostStates(useHostViewports(useHostFrameMenu(useHostFrames(api, doc), doc), api, doc), api, doc);
+  const base = useHostStates(useHostViewports(useHostFrameMenu(useHostFrames(api, doc), doc), api, doc), api, doc);
+  // Drafts (#838, #446): screen drafts' takes with Pick, and the explore drafts as frames with Make it real.
+  const appUrl = useCallback(() => resolveAppUrl(api, query), [api, query]);
+  const refreshDrafts = useHostDrafts(api, doc, base.store, appUrl);
+  const drafted = useMemo(() => ({ ...base, commands: { ...base.commands, ...draftCommands(base.store, refreshDrafts, api, base.commands) } }), [base, refreshDrafts, api]);
+  const ops = useHostFrameOps(drafted, api, doc, store, appUrl, refreshDrafts);
+  const frames = ops.frames;
+  const editorCommands = useMemo(() => ({ ...commands, ...ops.commands }), [commands, ops.commands]);
   useHostFrameStatus(frames.store);
-  const snapshots = useMemo(() => snapshotsFor(query), [query]);
+  const snapshots = useMemo(() => snapshotsFor(query, doc, frames.store), [query, doc, frames.store]);
   const breakpoints = useBreakpoints(api);
   const overlay = useHostMeasure(api, useHostLocks(api));
 
-  return <Editor session={store} doc={doc} commands={commands} frames={frames} snapshots={snapshots} breakpoints={breakpoints} runs={runs} overlay={overlay} />;
+  return <Editor depth={depth} session={store} doc={doc} commands={editorCommands} frames={frames} snapshots={snapshots} breakpoints={breakpoints} runs={runs} overlay={overlay} />;
 }
 
 /**

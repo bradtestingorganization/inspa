@@ -7,8 +7,8 @@
  * Controls that can't act yet stay in the Tab order with `aria-disabled` and a tooltip that says why.
  */
 import { useRef, type KeyboardEvent } from "react";
-import { canHandOff, chooseDepth } from "./keys.js";
-import { initials, isIdle, personColor, personLine, presence, type Depth, type Person } from "./session.js";
+import { canHandOff, openHandoff } from "./keys.js";
+import { initials, isIdle, personColor, personLine, presence, type Person } from "./session.js";
 import { useCommands, useSession, useSessionApi, useView, useViewApi } from "./stores.js";
 
 export function PeopleIsland() {
@@ -16,7 +16,6 @@ export function PeopleIsland() {
   return (
     <div className="e-isl e-tr ed-isl" role="group" aria-label="People" data-testid="people-island" data-hidden={hidden ? "" : undefined} inert={hidden}>
       <Presence />
-      <DepthSwitch />
       <ShareButton />
       <HandOff />
     </div>
@@ -72,49 +71,6 @@ function Presence() {
   );
 }
 
-const DEPTHS: Array<{ d: Depth; label: string }> = [
-  { d: "simple", label: "Simple" },
-  { d: "pro", label: "Pro" },
-];
-
-/** Simple | Pro as one radio group: one Tab stop, the arrows move between the two (SH-15, ⌘⇧M). */
-function DepthSwitch() {
-  const depth = useView((s) => s.depth);
-  const view = useViewApi();
-  const session = useSessionApi();
-  const refs = useRef<Array<HTMLButtonElement | null>>([]);
-  const pick = (d: Depth, focus = false) => {
-    chooseDepth(view, session, d);
-    if (focus) refs.current[DEPTHS.findIndex((x) => x.d === d)]?.focus();
-  };
-  const onKey = (e: KeyboardEvent) => {
-    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
-    e.preventDefault();
-    pick(depth === "pro" ? "simple" : "pro", true);
-  };
-  return (
-    <span className="ed-seg" role="radiogroup" aria-label="Depth (⌘⇧M)" data-testid="editor-depth" onKeyDown={onKey}>
-      {DEPTHS.map(({ d, label }, i) => (
-        <button
-          key={d}
-          ref={(el) => {
-            refs.current[i] = el;
-          }}
-          type="button"
-          role="radio"
-          aria-checked={depth === d}
-          tabIndex={depth === d ? 0 : -1}
-          title={`${label} (⌘⇧M)`}
-          data-testid={`editor-depth-${d}`}
-          onClick={() => pick(d)}
-        >
-          {label}
-        </button>
-      ))}
-    </span>
-  );
-}
-
 function ShareButton() {
   const popover = useView((s) => s.popover);
   const view = useViewApi();
@@ -141,13 +97,14 @@ function HandOff() {
   const simple = useView((s) => s.depth === "simple");
   const commands = useCommands();
   const session = useSessionApi();
-  const can = !!commands.handOff && available && ready > 0;
+  const view = useViewApi();
+  const can = (!!commands.handOff || !!commands.loadHandoff) && available && ready > 0;
   // Decisions, 29 Nov: the button says Send to dev (Hand off is a retired term).
   const word = simple ? "Make it real" : "Send to dev";
   const why =
     ready <= 0
       ? "Nothing to send yet: make a change first"
-      : !commands.handOff
+      : !commands.handOff && !commands.loadHandoff
         ? "Send to dev arrives with its sheet (slice 7, #312)"
         : !available
           ? "Send to dev can't start in this session"
@@ -163,7 +120,7 @@ function HandOff() {
       title={why ?? `${word}: ${count} (⌘⇧↵)`}
       data-testid="editor-handoff"
       onClick={() => {
-        if (canHandOff(session, commands)) commands.handOff!();
+        if (canHandOff(session, commands)) openHandoff(view, commands);
       }}
     >
       {word}

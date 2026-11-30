@@ -1,0 +1,259 @@
+/**
+ * Drafts on the new editor's canvas, host side (#838, #315, #446; master doc › MODE-Drafts, PF-Explore): a screen draft
+ * asked for ×3 becomes its takes as sibling frames (Take A, B, C, each with Pick), and the design's explore drafts
+ * (`GET /api/explore-drafts`) join the canvas as frames with the Explore badge. Pure shaping is `modes/draftFrames.ts`;
+ * this adds the layout and the three calls: pick a take, make an explore draft real, and the reads.
+ *
+ * Retired from classic, and why: the Scratch layer's own item kinds and the Home depth switch (depth follows the file,
+ * SY-3), the screen-group "Section draft" and Make it real as a hand-off button (it is a frame menu row now, and means
+ * promoting a draft into the repo only).
+ */
+import { dropBlankItem, type BlankItem, type DocStore, type Frame, type FrameCommands, type FrameFacts, type FramesStore } from "@inspa/editor";
+import { useEffect, useRef, useState } from "react";
+import type { InspaApi } from "../api.js";
+import type { ExploreDraftRecord } from "@inspa/protocol";
+import type { PrototypeInfo } from "../api/prototypes.js";
+import { addBlankDraft, BLANK_DRAFT_SIZE, blankDraftsOf, draftLayout, removeDraft, withBlankDrafts, type BlankDraft } from "../blankDraftModel.js";
+import { takeRoute } from "../CanvasProposals.js";
+import { initialProps, libraryUrl } from "../library.js";
+import { httpDraftCodegen } from "../modes/draftCodegen.js";
+import { exploreDraftFrame, shownDraftFrames } from "../modes/draftFrames.js";
+import { exploreApi } from "../modes/explore-api.js";
+import { prototypeSlugOf } from "../PrototypeLink.js";
+
+/** The gap between sibling takes and below the screens, in canvas px. */
+export const TAKE_GAP = 80;
+const EXPLORE_W = 640;
+const EXPLORE_H = 480;
+
+export const blankFrameId = (id: string) => `bd:${id}`;
+export const takeId = (frameId: string, letter: string) => `${frameId}~take-${letter}`;
+const takeOf = (id: string) => /^(.*)~take-([A-Z])$/.exec(id);
+
+export interface DraftsDoc {
+  frames: Frame[];
+  facts: Record<string, FrameFacts>;
+}
+
+const abs = (appUrl: string | null, route: string): string | null => {
+  if (!appUrl) return null;
+  try {
+    return new URL(route, appUrl).toString();
+  } catch {
+    return null;
+  }
+};
+
+const blank = (kind: FrameFacts["kind"], file: string): FrameFacts => ({
+  states: [],
+  current: null,
+  viewport: 0,
+  theme: "system",
+  status: { kind: "live" },
+  kind,
+  file,
+});
+
+/**
+ * The frames with each screen draft that has more than one take swapped for its takes (side by side from the draft's
+ * corner), and the explore drafts after them in a row under everything. `facts` is only what this adds.
+ */
+export function withDrafts(
+  base: readonly Frame[],
+  prototypes: readonly PrototypeInfo[],
+  explore: readonly ExploreDraftRecord[],
+  appUrl: string | null,
+  exploreSrc: Readonly<Record<string, string | null>> = {},
+  blanks: readonly BlankDraft[] = [],
+): DraftsDoc {
+  const facts: Record<string, FrameFacts> = {};
+  const frames: Frame[] = [];
+  for (const f of base) {
+    const slug = prototypeSlugOf(f.route);
+    const proto = slug ? prototypes.find((p) => p.slug === slug) : undefined;
+    const letters = (proto?.takes ?? []).filter((l) => /^[A-Z]$/.test(l));
+    if (!proto || letters.length < 2) {
+      frames.push(f);
+      continue;
+    }
+    const picked = proto.picked && letters.includes(proto.picked) ? proto.picked : undefined;
+    letters.forEach((letter, i) => {
+      const id = takeId(f.id, letter);
+      frames.push({ ...f, id, name: `${f.name} · ${letter}`, route: proto.file, x: f.x + i * (f.w + TAKE_GAP), src: abs(appUrl, takeRoute(proto.slug, letter)) });
+      facts[id] = { ...blank("draft", proto.file), viewport: f.w, take: { slug: proto.slug, letter, picked: picked === letter, decided: !!picked } };
+    });
+  }
+  // Blank-canvas drafts (#236): `bd:<id>` frames carrying what is placed on them.
+  for (const d of blanks) {
+    const id = blankFrameId(d.id);
+    frames.push({ id, name: d.draft, route: "", x: d.x, y: d.y, w: d.w, h: d.h, src: null, draft: true });
+    facts[id] = {
+      ...blank("draft", `inspa/drafts/${d.draft}/A.tsx`),
+      viewport: d.w,
+      blank: { draft: d.draft, items: d.items.map((i) => ({ ...i, src: libraryUrl(appUrl, { name: i.component, file: i.import }, i.props, null) })) },
+    };
+  }
+  const bottom = frames.reduce((m, f) => Math.max(m, f.y + f.h), 0);
+  const left = frames.reduce((m, f) => Math.min(m, f.x), 0);
+  let x = left;
+  for (const r of shownDraftFrames(explore.map((e) => exploreDraftFrame(e, { showDrafts: false, src: exploreSrc[e.id] ?? null })))) {
+    const id = r.id;
+    frames.push({ id, name: r.name, route: r.facts.file, x, y: bottom + TAKE_GAP + 32, w: EXPLORE_W, h: EXPLORE_H, src: r.src });
+    facts[id] = { ...blank("explore", r.facts.file), viewport: EXPLORE_W };
+    x += EXPLORE_W + TAKE_GAP;
+  }
+  return { frames, facts };
+}
+
+/** Everything the canvas needs from the daemon for drafts. Each read fails to empty: no drafts is a normal project. */
+export async function readDrafts(
+  listPrototypes: (() => Promise<PrototypeInfo[]>) | undefined,
+  fetchImpl: typeof fetch = (...a) => fetch(...a),
+): Promise<{ prototypes: PrototypeInfo[]; explore: ExploreDraftRecord[]; exploreSrc: Record<string, string | null> }> {
+  const api = exploreApi({ base: "", fetchImpl });
+  const [prototypes, explore] = await Promise.all([listPrototypes?.().catch(() => []) ?? [], api.listExploreDrafts().catch(() => [])]);
+  const exploreSrc: Record<string, string | null> = {};
+  await Promise.all(
+    explore.map(async (e) => {
+      exploreSrc[e.id] = await api.exploreDraftPage(e.id).catch(() => null);
+    }),
+  );
+  return { prototypes, explore, exploreSrc };
+}
+
+async function post(path: string, body: unknown): Promise<void> {
+  const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error(`${path}: ${res.status}`);
+}
+
+/**
+ * The frame commands drafts add: Pick on a take (`POST /api/prototypes/pick`, one session step that writes
+ * `status: picked B` and keeps every take) and Make it real on an explore draft (`POST /api/explore-drafts/<id>/make-real`
+ * into the repo's pages). Both reload the canvas through `refresh` after the daemon answers.
+ */
+export function draftCommands(facts: FramesStore, refresh: () => void, api?: InspaApi, prev?: FrameCommands): Pick<FrameCommands, "pickTake" | "makeReal" | "blank" | "remove"> {
+  const blank = api?.getWorkspace && api.saveWorkspace ? blankCommands(api, facts, refresh) : undefined;
+  return {
+    ...(blank ? { blank, remove: (id: string) => (id.startsWith("bd:") ? blank.removeDraft(id) : prev?.remove?.(id)) } : {}),
+    pickTake: (id) => {
+      const take = facts.getState().frames[id]?.take;
+      if (take) void post("/api/prototypes/pick", { slug: take.slug, take: take.letter }).then(refresh, refresh);
+    },
+    makeReal: (id) => {
+      if (!id.startsWith("explore:")) return;
+      void post(`/api/explore-drafts/${encodeURIComponent(id.slice("explore:".length))}/make-real`, { to: "route" }).then(refresh, refresh);
+    },
+  };
+}
+
+
+/**
+ * Blank drafts' commands (#236): each write reads the layout fresh, changes the one draft's `blankDrafts` entry and
+ * saves, one after another (the same queue as the frame writes). The facts are mirrored at once so a move or a delete
+ * is not waited for; a drop, a new draft and Make code reload the canvas through `refresh` once the daemon answers.
+ */
+function blankCommands(api: InspaApi, facts: FramesStore, refresh: () => void): NonNullable<FrameCommands["blank"]> & { removeDraft: (id: string) => void } {
+  let queue: Promise<unknown> = Promise.resolve();
+  const edit = <T,>(f: (drafts: BlankDraft[]) => { drafts: BlankDraft[]; out: T }): Promise<T> => {
+    const run = queue.then(async () => {
+      const { workspace } = await api.getWorkspace!();
+      const r = f(blankDraftsOf(workspace));
+      await api.saveWorkspace!(withBlankDrafts(workspace, r.drafts));
+      return r.out;
+    });
+    queue = run.catch(() => undefined);
+    return run;
+  };
+  const key = (frameId: string) => frameId.slice("bd:".length);
+  let library: Promise<Awaited<ReturnType<NonNullable<InspaApi["getComponentLibrary"]>>> | null> | null = null;
+  const codegen = httpDraftCodegen({ base: "", fetchImpl: (...a) => fetch(...a) });
+  return {
+    drop: async (frameId, c, at) => {
+      library ??= api.getComponentLibrary?.().catch(() => null) ?? Promise.resolve(null);
+      const lib = await library;
+      const e = lib?.harness ? lib.components.find((x) => x.name === c.name && x.file === c.file) : undefined;
+      if (!e) return;
+      await edit((drafts) => {
+        const d = drafts.find((x) => x.id === key(frameId));
+        if (!d) return { drafts, out: null };
+        const r = dropBlankItem(d.items, d, { component: e.name, import: e.file, props: initialProps(e) }, at);
+        return { drafts: drafts.map((x) => (x.id === d.id ? { ...x, items: r.items } : x)), out: null };
+      }).then(refresh, refresh);
+    },
+    setItems: (frameId, items: readonly BlankItem[]) => {
+      const f = facts.getState().frames[frameId];
+      if (f?.blank) facts.getState().mirror({ frames: { ...facts.getState().frames, [frameId]: { ...f, blank: { ...f.blank, items } } } });
+      void edit((drafts) => ({ drafts: drafts.map((d) => (d.id === key(frameId) ? { ...d, items: items.map(({ src: _src, ...i }) => i) } : d)), out: null })).then(refresh, refresh);
+    },
+    create: async (at) => {
+      try {
+        const id = await edit((drafts) => {
+          const r = addBlankDraft(drafts, at);
+          return { drafts: r.drafts, out: r.id };
+        });
+        refresh();
+        return blankFrameId(id);
+      } catch {
+        return null;
+      }
+    },
+    removeDraft: (frameId) => void edit((drafts) => ({ drafts: removeDraft(drafts, key(frameId)), out: null })).then(refresh, refresh),
+    makeCode: async (frameId) => {
+      const { workspace } = await api.getWorkspace!();
+      const d = blankDraftsOf(workspace).find((x) => x.id === key(frameId));
+      if (!d) throw new Error("the draft is no longer on the canvas");
+      const r = await codegen.makeCode(draftLayout(d));
+      return { file: r.file, items: r.items, offToken: (r as { offToken?: unknown[] }).offToken?.length ?? 0 };
+    },
+  };
+}
+
+/**
+ * Feeds the drafts into the doc and the frame facts once the layout has loaded, and again after `refresh()`. The layout
+ * is the host's (`useHostFrames` writes it); this only swaps screen drafts for their takes and adds explore frames, so it
+ * keeps the originals it swapped out (`swapped`) to rebuild from. The facts it adds are put back whenever the layout's
+ * own facts replace the store's frames (a move saves and re-feeds them).
+ */
+export function useHostDrafts(api: InspaApi, doc: DocStore, facts: FramesStore, appUrl: () => Promise<string | null>): () => void {
+  const [tick, setTick] = useState(0);
+  const mine = useRef<Record<string, FrameFacts>>({});
+  const swapped = useRef(new Map<string, Frame>());
+  useEffect(() => {
+    let live = true;
+    const run = async () => {
+      if (!doc.getState().loaded) return;
+      const [url, read, ws] = await Promise.all([appUrl(), readDrafts(api.listPrototypes?.bind(api)), api.getWorkspace?.().then((r) => r.workspace, () => null) ?? null]);
+      if (!live) return;
+      // Back to the layout's own frames: takes become their draft, explore frames go.
+      const base: Frame[] = [];
+      for (const f of doc.getState().frames) {
+        const m = takeOf(f.id);
+        if (f.id.startsWith("explore:") || f.id.startsWith("bd:")) continue;
+        if (!m) base.push(f);
+        else if (!base.some((b) => b.id === m[1])) {
+          const was = swapped.current.get(m[1]!);
+          if (was) base.push({ ...was, x: f.x, y: f.y });
+        }
+      }
+      for (const f of base) swapped.current.set(f.id, f);
+      const d = withDrafts(base, read.prototypes, read.explore, url, read.exploreSrc, ws ? blankDraftsOf(ws) : []);
+      mine.current = d.facts;
+      doc.getState().mirror({ frames: d.frames });
+      facts.getState().mirror({ frames: { ...facts.getState().frames, ...d.facts } });
+    };
+    void run();
+    const off = doc.subscribe((s, prev) => {
+      if (s.loaded && !prev.loaded) void run();
+    });
+    const offFacts = facts.subscribe((s) => {
+      const lost = Object.keys(mine.current).some((id) => !s.frames[id]);
+      if (lost) facts.getState().mirror({ frames: { ...s.frames, ...mine.current } });
+    });
+    return () => {
+      live = false;
+      off();
+      offFacts();
+    };
+  }, [api, doc, facts, appUrl, tick]);
+  return () => setTick((t) => t + 1);
+}

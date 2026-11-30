@@ -1,0 +1,183 @@
+/**
+ * First run and "Add N more", host side (master doc > E03 Canvas SH-6; classic canvasAutoLayout.ts, CanvasFirstRun.tsx).
+ *
+ * A project with no saved layout (`fresh`) gets one desktop frame per page of the app (its routes without parameters,
+ * at most AUTO_LAYOUT_CAP), laid out on a grid, saved to `.inspa/workspace.json` through `/api/workspace`. Then every
+ * screen is asked for its links in one hidden frame: a real URL found for a route with parameters becomes a frame, and
+ * links between screens become flows (arrows). Pages left out are offered as "Add N more" (doc.pages.missing).
+ */
+import {
+  AUTO_LAYOUT_CAP,
+  chainsFromLinks,
+  examplesFromLinks,
+  gridAt,
+  missingPages,
+  nameForRoute,
+  pagesOf,
+  routePath,
+  routesNeedingExample,
+  type DocStore,
+  type EditorCommands,
+  type PageLinks,
+  type RouteRef,
+} from "@inspa/editor";
+import { useEffect, useMemo } from "react";
+import { resolveAppUrl, type InspaApi } from "../api.js";
+import { newId, SCREEN_VIEWPORTS, type Screen, type WorkspaceDoc } from "../canvasModel.js";
+import { parsePageLinks, PROTOCOL_VERSION } from "../protocol.js";
+import { docOf } from "./EditorHost.js";
+
+export const SCAN_PAGE_TIMEOUT_MS = 6000;
+export const SCAN_SETTLE_MS = 300;
+
+/** The layout with a desktop screen per path (skipping paths already shown), on a grid (`reset`: from the origin, else below what is there). */
+export function withPages(ws: WorkspaceDoc, paths: readonly string[], reset = false): WorkspaceDoc {
+  const { w, h } = SCREEN_VIEWPORTS[0]!;
+  const have = new Set(ws.screens.map((s) => routePath(s.route)));
+  let screens = [...ws.screens];
+  const below = screens.length ? Math.max(...screens.map((s) => s.y + s.h)) + 120 : 0;
+  let n = 0;
+  for (const raw of paths) {
+    const path = routePath(raw);
+    if (!path.startsWith("/") || have.has(path)) continue;
+    have.add(path);
+    const at = gridAt(n++, { x: 0, y: reset ? 0 : below });
+    screens = [...screens, { id: newId(screens), route: path, viewport: "desktop", ...at, w, h } as Screen];
+  }
+  return screens.length === ws.screens.length ? ws : { ...ws, screens };
+}
+
+/** The layout with flows added: one per chain of real links, named for the page it starts at. */
+export function withChains(ws: WorkspaceDoc, chains: string[][]): WorkspaceDoc {
+  if (!chains.length) return ws;
+  const flows = [...(ws.flows ?? [])];
+  for (const screens of chains) {
+    const first = ws.screens.find((s) => s.id === screens[0]);
+    const base = first ? nameForRoute(first.route) : "Flow";
+    let name = base;
+    for (let n = 2; flows.some((f) => f.name === name); n++) name = `${base} ${n}`;
+    let n = flows.length + 1;
+    while (flows.some((f) => f.id === `flow${n}`)) n++;
+    flows.push({ id: `flow${n}`, name, screens });
+  }
+  return { ...ws, flows };
+}
+
+/** Asks each page for its links, one at a time, in one hidden frame. A page that does not answer is skipped. */
+export function scanLinks(appUrl: string, paths: string[], follow: (pages: PageLinks) => string[], max = 48): Promise<PageLinks> {
+  return new Promise((done) => {
+    const pages: PageLinks = {};
+    const queue = [...new Set(paths)].slice(0, max);
+    let at = 0;
+    const frame = document.createElement("iframe");
+    frame.setAttribute("aria-hidden", "true");
+    frame.tabIndex = -1;
+    frame.style.cssText = "position:fixed;left:-9999px;top:0;width:1280px;height:800px;border:0;visibility:hidden";
+    const run = () => {
+      const path = queue[at];
+      if (path === undefined) {
+        frame.remove();
+        return done(pages);
+      }
+      let asks = 0;
+      let last: string | null = null;
+      let again: ReturnType<typeof setTimeout> | undefined;
+      const stop = () => {
+        clearTimeout(giveUp);
+        clearTimeout(again);
+        window.removeEventListener("message", onMessage);
+        for (const p of follow(pages)) if (!queue.includes(p) && queue.length < max) queue.push(p);
+        at++;
+        run();
+      };
+      const ask = () => {
+        asks++;
+        frame.contentWindow?.postMessage({ type: "inspa:get-links", version: PROTOCOL_VERSION }, "*");
+      };
+      const giveUp = setTimeout(stop, SCAN_PAGE_TIMEOUT_MS);
+      const onMessage = (e: MessageEvent) => {
+        const msg = e.data as { type?: unknown; version?: unknown; links?: unknown; nav?: unknown } | null;
+        if (!msg || typeof msg !== "object" || msg.version !== PROTOCOL_VERSION || e.source !== frame.contentWindow) return;
+        if (msg.type === "inspa:ready") {
+          if (!asks) ask();
+        } else if (msg.type === "inspa:links") {
+          const found = { links: parsePageLinks(msg.links), nav: parsePageLinks(msg.nav) };
+          pages[path] = found;
+          const key = JSON.stringify(found);
+          if (key === last || asks >= 4) stop();
+          else {
+            last = key;
+            again = setTimeout(ask, SCAN_SETTLE_MS);
+          }
+        }
+      };
+      window.addEventListener("message", onMessage);
+      try {
+        frame.src = new URL(path, appUrl).toString();
+      } catch {
+        stop();
+      }
+    };
+    document.body.appendChild(frame);
+    run();
+  });
+}
+
+export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<EditorCommands, "addPages"> {
+  const save = useMemo(() => {
+    let queue: Promise<unknown> = Promise.resolve();
+    // Each write reads the layout fresh and saves; the doc store follows the saved layout.
+    return (change: (ws: WorkspaceDoc) => WorkspaceDoc, appUrl: string | null, routes: RouteRef[], refit = false) => {
+      queue = queue.then(async () => {
+        const { workspace } = await api.getWorkspace!();
+        const next = change(workspace);
+        const saved = next === workspace ? workspace : await api.saveWorkspace!(next);
+        doc.getState().mirror({ ...docOf(saved, appUrl), pages: { missing: missingPages(saved.screens, routes), needExample: routesNeedingExample(saved.screens, routes), fit: (doc.getState().pages.fit ?? 0) + (refit ? 1 : 0) } });
+      });
+      return queue;
+    };
+  }, [api, doc]);
+
+  useEffect(() => {
+    if (!api.getWorkspace || !api.saveWorkspace || !api.getRoutes) return;
+    let live = true;
+    void (async () => {
+      const [{ fresh }, list, appUrl] = await Promise.all([api.getWorkspace!(), api.getRoutes!(), resolveAppUrl(api, query)]);
+      if (!live) return;
+      const routes = list.routes;
+      const pages = pagesOf(routes);
+      const first = fresh === true && pages.length > 0;
+      const cap = pages.slice(0, AUTO_LAYOUT_CAP);
+      // The default layout's lone screen gives way to the app's pages.
+      await save((ws) => (first ? withPages({ ...ws, screens: [] }, cap, true) : ws), appUrl, routes, first);
+      if (!first || !appUrl || !live) return;
+      const scanned = await scanLinks(appUrl, cap, (p) => examplesFromLinks(doc.getState().frames, routes, p).map((e) => e.path));
+      if (!live) return;
+      await save(
+        (ws) => {
+          const withEx = withPages(ws, examplesFromLinks(ws.screens, routes, scanned).map((e) => e.path));
+          const joined = new Set((withEx.flows ?? []).flatMap((f) => f.screens.slice(1).map((s, i) => `${f.screens[i]}>${s}`)));
+          return withChains(withEx, chainsFromLinks(withEx.screens, scanned, joined));
+        },
+        appUrl,
+        routes,
+        true,
+      );
+    })().catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [api, doc, query, save]);
+
+  return useMemo(
+    () =>
+      api.getRoutes && api.getWorkspace && api.saveWorkspace
+        ? {
+            addPages: (paths: readonly string[]) => {
+              void Promise.all([api.getRoutes!(), resolveAppUrl(api, query)]).then(([list, url]) => save((ws) => withPages(ws, paths), url, list.routes));
+            },
+          }
+        : {},
+    [api, query, save],
+  );
+}

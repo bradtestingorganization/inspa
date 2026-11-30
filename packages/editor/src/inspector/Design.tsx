@@ -36,6 +36,7 @@ import {
   type Box,
   type Side,
 } from "./designModel.js";
+import { AccessibilitySection, ElementActions } from "./Actions.js";
 import { Field } from "./Field.js";
 import { isMixed, parseLength, type FieldValue, type Token } from "./fieldModel.js";
 import { TokenPicker } from "./TokenPicker.js";
@@ -44,9 +45,10 @@ import { useWriteScope } from "./writeScope.js";
 const NO_TOKENS: readonly Token[] = [];
 
 /** The project's tokens, once per inspector (the host reads `/api/tokens`). */
-function useTokens(): readonly Token[] {
+function useTokens(): [readonly Token[], () => void] {
   const commands = useCommands();
   const [tokens, setTokens] = useState<readonly Token[]>(NO_TOKENS);
+  const [rev, setRev] = useState(0);
   useEffect(() => {
     let live = true;
     commands.getTokens?.().then(
@@ -56,8 +58,8 @@ function useTokens(): readonly Token[] {
     return () => {
       live = false;
     };
-  }, [commands]);
-  return tokens;
+  }, [commands, rev]);
+  return [tokens, () => setRev((n) => n + 1)];
 }
 
 type Styles = Record<string, string>;
@@ -84,7 +86,7 @@ const NOTE = "Couldn't save that. It's back as it was.";
 
 export function DesignSections({ frame, els }: { frame: Frame | null; els: readonly ElementRef[] }) {
   const commands = useCommands();
-  const tokens = useTokens();
+  const [tokens, reloadTokens] = useTokens();
   const target = useDesignTarget(frame, els);
   // IN-3: the scope chip's size and theme; the plain class (all sizes, light) sends no variants.
   const scope = useWriteScope(frame);
@@ -266,6 +268,16 @@ export function DesignSections({ frame, els }: { frame: Frame | null; els: reado
           target.preview([{ prop: c.prop, value: c.preview }]);
         }}
         onPick={(v) => picked(open.spec, v)}
+        {...(commands.panels?.addToken
+          ? {
+              onMake: async (name: string, value: string) => {
+                const t = name.startsWith("--") ? name : `--${name}`;
+                await commands.panels!.addToken!({ name: t, value });
+                reloadTokens();
+                picked(open.spec, { token: { name: t, value } });
+              },
+            }
+          : {})}
         onClose={() => {
           const id = open.spec.id;
           setPicking(null);
@@ -276,6 +288,18 @@ export function DesignSections({ frame, els }: { frame: Frame | null; els: reado
     );
   };
 
+  const fillSpec = simpleProp("fill", "Fill", "Fill", "background-color", "colour", colour, true);
+  // The browser's EyeDropper (Chromium): a colour from anywhere on screen, written raw (the picker can then make it a token).
+  const eyedropper = typeof window !== "undefined" && "EyeDropper" in window;
+  const eyedrop = async (spec: FieldSpec) => {
+    try {
+      const Dropper = (window as unknown as { EyeDropper: new () => { open: () => Promise<{ sRGBHex: string }> } }).EyeDropper;
+      const { sRGBHex } = await new Dropper().open();
+      picked(spec, { raw: sRGBHex });
+    } catch {
+      /* Esc: nothing picked */
+    }
+  };
   const sizes = [simpleProp("w", "W", "Width", "width", "raw", NO_TOKENS), simpleProp("h", "H", "Height", "height", "raw", NO_TOKENS)];
   const flex = /flex|grid/.test(first.display ?? "");
   return (
@@ -331,9 +355,16 @@ export function DesignSections({ frame, els }: { frame: Frame | null; els: reado
         </div>
       </div>
       <div className="v-sec" data-testid="editor-design-colour">
-        <span className="v-sh">Colour</span>
+        <span className="v-sh">
+          Colour
+          {eyedropper && (
+            <button type="button" className="n" title="Pick a colour from the screen into Fill" data-testid="editor-design-eyedropper" onClick={() => void eyedrop(fillSpec)}>
+              Pick
+            </button>
+          )}
+        </span>
         <div className="v-g2">
-          {field(simpleProp("fill", "Fill", "Fill", "background-color", "colour", colour, true), colour)}
+          {field(fillSpec, colour)}
           {field(simpleProp("text", "Text", "Text colour", "color", "colour", colour, true), colour)}
         </div>
       </div>
@@ -351,6 +382,8 @@ export function DesignSections({ frame, els }: { frame: Frame | null; els: reado
           </div>
         )}
       </div>
+      {els.length === 1 && <AccessibilitySection el={els[0]!} frame={frame} a11y={target.a11y} onDone={target.refresh} />}
+      {els.length === 1 && <ElementActions el={els[0]!} frame={frame} onDone={target.refresh} />}
       {picker()}
     </>
   );

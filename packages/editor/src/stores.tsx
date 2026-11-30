@@ -8,6 +8,7 @@ import { useStore } from "zustand";
 import type { Decision } from "@inspa/protocol";
 import type { DocState, DocStore } from "./doc.js";
 import type { CanvasNote, Flow } from "./flow/flows.js";
+import type { ToolsHost } from "./present/host.js";
 import type { SessionState, SessionStore } from "./session.js";
 import type { ViewState, ViewStore } from "./view.js";
 
@@ -18,8 +19,6 @@ import type { ViewState, ViewStore } from "./view.js";
 export interface EditorCommands {
   /** The mark's menu: back to your projects (the launcher). */
   home?: () => void;
-  /** The mark's menu: back to the classic editor (Settings › New editor off). */
-  classic?: () => void;
   /** The mark's menu (SH-8): Connections, Settings, Keyboard shortcuts, What's new, Send feedback, Quit. */
   connections?: () => void;
   settings?: () => void;
@@ -39,7 +38,16 @@ export interface EditorCommands {
   forkSession?: () => void;
   renameSession?: () => void;
   switchSession?: () => void;
+  /** The session menu's Switch session list, and the switch (`POST /api/session/switch`). */
+  listSessions?: () => Promise<Array<{ id: string; name: string; steps: number; current: boolean }>>;
+  switchSessionTo?: (id: string) => void;
+  /** History › compare: a step's picture before and after it. */
+  loadStepShots?: (n: number) => Promise<{ before?: string; after?: string; why?: string }>;
   resetToMain?: () => void;
+  /** History (SH-12, SF-10): scrub to a step, Undo and Redo (⌘Z, ⌘⇧Z). Steps after the current one stay and redo brings them back. */
+  gotoStep?: (n: number) => void;
+  undo?: () => void;
+  redo?: () => void;
   /** Presence (SH-14): follow someone (PP-4). */
   follow?: (id: string) => void;
   /** Share (SH-16). */
@@ -56,12 +64,22 @@ export interface EditorCommands {
   copyPreviewUrl?: () => void;
   /** The people island: Share, when the host has its own surface for it (else the Share popover opens). */
   share?: () => void;
-  /** The people island: Send to dev (⌘⇧↵). The sheet is slice 7. */
+  /**
+   * Send to dev (E12 C09, ⌘⇧↵). With `loadHandoff` the button opens the sheet: the session's changes with their files,
+   * the design check, before and after, the PR's state; `sendHandoff` sends the ticked ones; `draftTicket` files one.
+   */
+  loadHandoff?: () => Promise<HandoffInfo>;
+  loadHandoffCheck?: (exclude: number[]) => Promise<HandoffCheck>;
+  sendHandoff?: (req: HandoffRequest) => Promise<HandoffResult>;
+  draftTicket?: (title: string, note: string) => Promise<{ number: number; url: string }>;
+  /** The people island: Send to dev (⌘⇧↵), when there is no sheet. */
   handOff?: () => void;
   /** The empty canvas (SH-6): Add a preview URL, Start a draft, Point at a route. */
   addPreviewUrl?: () => void;
   startDraft?: () => void;
   pointAtRoute?: () => void;
+  /** First run (SH-6): put pages of the app on the canvas ("Add N more"), or a real URL for a route with parameters. */
+  addPages?: (paths: readonly string[]) => void;
   /** Settings › Connections (C10): the agents, the cost caps, inspa's MCP server and the extensions. */
   loadConnections?: () => Promise<ConnectionsInfo>;
   /** Settings: save a change (a cost cap, the default agent). Resolves once it is saved. */
@@ -105,6 +123,57 @@ export interface EditorCommands {
    * + New is held disabled.
    */
   newFlow?: (flow: Flow) => void;
+  /** Export as PNG, and the session's before shots (Changed, hold \): see present/host.ts. */
+  tools?: ToolsHost;
+}
+
+/** Send to dev: one change with the files it touched. */
+export interface HandoffStep {
+  n: number;
+  label: string;
+  files: string[];
+}
+
+/** The state of a session's pull request (PrStatusCard). `checks` is passing, failing or running. */
+export interface HandoffPr {
+  label: string;
+  branch?: string;
+  number?: number;
+  url?: string;
+  checks?: "passing" | "failing" | "running";
+  changesSince?: number;
+}
+
+export interface HandoffInfo {
+  steps: HandoffStep[];
+  /** A draft (HTML/CSS): the way out is a zip, not a branch. */
+  draft: boolean;
+  /** The picture of the whole session, when the daemon has shot it. */
+  shots?: { before?: string; after?: string };
+  pr?: HandoffPr;
+}
+
+/** The design check of the ticked changes, as lines to read. `error` is why it couldn't run. */
+export interface HandoffCheck {
+  lines: string[];
+  error?: string;
+}
+
+export interface HandoffRequest {
+  exclude: number[];
+  notes: string;
+  /** "pr": branch and pull request (or a compare page); "zip": a download. */
+  kind: "pr" | "zip";
+  commitPerStep?: boolean;
+}
+
+export interface HandoffResult {
+  /** One plain sentence for the result. */
+  text: string;
+  url?: string;
+  urlLabel?: string;
+  /** Manual steps when no PR could be opened. */
+  manual?: string;
 }
 
 /** What the Decisions panel sends: a word from a reason, and the screen or component filter. */

@@ -44,9 +44,32 @@ export interface Run {
   needsError?: string;
   /** The check pass the step landed with (RN-11) and its on-system score (RN-12), only when the engine ran it (#444). */
   check?: StepCheck;
+  /** RN-8: the options a ×3 run made, waiting for a pick. */
+  options?: RunOptions;
   /** When it was sent and when it ended (ms). */
   at: number;
   endedAt?: number;
+}
+
+/** RN-8 one option of a ×3 run: its letter, and the frame beside the original that shows it. */
+export interface RunOption {
+  id: string;
+  letter: string;
+  frameId: string;
+  headline?: string;
+  /** Off-system values it added (RN-13), when the server checked. */
+  findings?: number;
+  files?: number;
+  failed?: string;
+}
+
+export interface RunOptions {
+  items: RunOption[];
+  /** The id picked, once the vote is done. */
+  picked?: string;
+  /** Why a pick didn't go through. */
+  error?: string;
+  busy?: boolean;
 }
 
 /** Who sent a run when presence names nobody (solo): this tab's person. */
@@ -64,6 +87,8 @@ export interface RunsCommands {
   undo?: (id: string) => void;
   /** RN-10 Fix it: a new run on the same element with the failed run's error attached. */
   fix?: (id: string) => void;
+  /** RN-8: pick option `optionId` of run `id`; the others stay as rejected drafts. */
+  pick?: (id: string, optionId: string) => void;
   /** RN-5: land the held step (`/api/runs/approve`) or drop it (`/api/runs/reject`). */
   approve?: (id: string) => void;
   skip?: (id: string) => void;
@@ -148,7 +173,7 @@ export function isLive(r: Run): boolean {
 }
 
 export function needsYou(r: Run): boolean {
-  return !!r.needs || r.state === "conflict";
+  return !!r.needs || r.state === "conflict" || (!!r.options && !r.options.picked);
 }
 
 export interface PillCounts {

@@ -18,12 +18,12 @@ import "@inspa/kit/surfaces.css";
 import "./editor.css";
 import { Canvas } from "./Canvas.js";
 import { Composer } from "./composer/Composer.js";
-import { readDepth } from "./depth.js";
 import { createDocStore, type DocStore } from "./doc.js";
 import { Inspector } from "./inspector/Inspector.js";
 import { InspectorProvider } from "./inspector/InspectorProvider.js";
 import { type OverlayCommands, OverlayCommandsContext } from "./overlay/commands.js";
 import { useEditorKeys } from "./keys.js";
+import { useShellCommands } from "./shellCommands.js";
 import { Rail } from "./panels/Rail.js";
 import { PeopleIsland } from "./PeopleIsland.js";
 import { Popovers } from "./popovers.js";
@@ -50,7 +50,7 @@ export interface EditorProps {
   /** The view store; by default a new one per mount (tests pass their own). */
   view?: ViewStore;
   commands?: EditorCommands;
-  /** The depth for a project with none remembered (SY-3: Simple for HTML/CSS and new projects, Pro for repos). */
+  /** The depth, which follows the file (SY-3): Simple for a draft (HTML/CSS, new), Pro for a repo. The host says which. */
   depth?: Depth;
   /** The frame facts the host feeds and the frame commands it offers (#486); by default none. */
   frames?: FramesProp;
@@ -88,6 +88,7 @@ export function Editor({
   const doc = docProp ?? ownDoc;
   const value = useMemo(() => ({ session, doc, view, commands }), [session, doc, view, commands]);
   useEditorKeys(view, session, commands);
+  useShellCommands(view, session, commands);
   useDepthMemory(session, view, depth);
   return (
     <EditorContext.Provider value={value}>
@@ -122,7 +123,7 @@ export function Editor({
 function useDepthMemory(session: SessionStore, view: ViewStore, fallback: Depth) {
   useEffect(() => {
     let project = session.getState().project;
-    const apply = () => view.getState().setDepth(readDepth(project) ?? fallback);
+    const apply = () => view.getState().setDepth(fallback);
     if (project) apply();
     return session.subscribe((s) => {
       if (s.project === project) return;
