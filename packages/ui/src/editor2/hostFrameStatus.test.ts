@@ -94,7 +94,9 @@ describe("useHostFrameStatus", () => {
       expect(fetchSpy).toHaveBeenCalledWith("/api/frames/status", expect.objectContaining({ method: "POST" }));
       // The layout feed arrives: the crash is on the frame.
       store.getState().mirror({ frames: { s1: FACTS, s2: FACTS } });
-      await waitFor(() => expect(store.getState().frames.s2!.status).toMatchObject({ kind: "crashed", message: "TypeError: items is undefined", source: { line: 42 } }));
+      await waitFor(() =>
+        expect(store.getState().frames.s2!.status).toMatchObject({ kind: "crashed", message: "TypeError: items is undefined", source: { line: 42 } }),
+      );
       expect(store.getState().frames.s1!.status.kind).toBe("live");
     } finally {
       unmount();

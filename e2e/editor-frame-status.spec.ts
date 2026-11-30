@@ -10,13 +10,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import {
-  killTree,
-  makeDemoCopy,
-  removeDir,
-  seedWorkspace,
-  startInspa,
-} from "./helpers";
+import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -59,9 +53,7 @@ test.beforeAll(async () => {
   seedWorkspace(app, WORKSPACE);
   // The Invoices table throws as it renders; the Dashboard doesn't use it.
   const lines = readFileSync(join(app, FILE), "utf8").split("\n");
-  const at = lines.findIndex((l) =>
-    l.startsWith("export function InvoiceTable("),
-  );
+  const at = lines.findIndex((l) => l.startsWith("export function InvoiceTable("));
   expect(at).toBeGreaterThanOrEqual(0);
   lines.splice(at + 1, 0, '  throw new TypeError("items is undefined");');
   line = at + 2;
@@ -74,17 +66,12 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   if (inspa) await killTree(inspa);
   if (app) await removeDir(app);
-  expect(
-    app && existsSync(app),
-    `demo copy ${app} should be removed`,
-  ).toBeFalsy();
+  expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
 const frame = (page: Page, id: string) => page.locator(`[data-frame="${id}"]`);
 
-test("a route that throws says 'This screen crashed' in its frame, with the message and the file and line", async ({
-  page,
-}) => {
+test("a route that throws says 'This screen crashed' in its frame, with the message and the file and line", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/?editor=2", baseUrl).toString());
   await expect(page.getByTestId("editor-frame")).toHaveCount(2, {
@@ -105,12 +92,8 @@ test("a route that throws says 'This screen crashed' in its frame, with the mess
   await expect(chip).toBeVisible();
   await expect(chip).toHaveClass(/v-chip--err/);
   // The neighbour is live: no card, no status chip.
-  await expect(
-    frame(page, "s1").getByTestId("editor-frame-status"),
-  ).toHaveCount(0);
-  await expect(
-    frame(page, "s1").getByTestId("editor-frame-status-chip"),
-  ).toHaveCount(0);
+  await expect(frame(page, "s1").getByTestId("editor-frame-status")).toHaveCount(0);
+  await expect(frame(page, "s1").getByTestId("editor-frame-status-chip")).toHaveCount(0);
   if (process.env.INSPA_SHOTS)
     await page.screenshot({
       path: join(process.env.INSPA_SHOTS, "frame-crashed.png"),
@@ -119,9 +102,7 @@ test("a route that throws says 'This screen crashed' in its frame, with the mess
 
 // Last: on a draft file a crash also starts the agent's one fix by itself (E04 FR-8 Simple column), which may write
 // to the demo copy.
-test("in Simple (a draft file) the crashed card is a plain sentence: no file path, no message, no stack", async ({
-  page,
-}) => {
+test("in Simple (a draft file) the crashed card is a plain sentence: no file path, no message, no stack", async ({ page }) => {
   // A project with no components is shown as a draft file: depth follows the file (Simple).
   await page.route("**/api/components", (route) =>
     route.fulfill({
@@ -141,17 +122,13 @@ test("in Simple (a draft file) the crashed card is a plain sentence: no file pat
   await expect(card).toHaveAttribute("data-status", "crashed", {
     timeout: 30_000,
   });
-  await expect(card.locator("b")).toHaveText(
-    "This screen ran into a problem",
-  );
+  await expect(card.locator("b")).toHaveText("This screen ran into a problem");
   await expect(card.getByTestId("editor-frame-status-detail")).toHaveCount(0);
   const text = await card.innerText();
   expect(text).not.toContain("InvoiceTable");
   expect(text).not.toMatch(/\.tsx|:\d+\b/);
   expect(text).not.toContain("items is undefined");
-  await expect(
-    frame(page, "s1").getByTestId("editor-frame-status"),
-  ).toHaveCount(0);
+  await expect(frame(page, "s1").getByTestId("editor-frame-status")).toHaveCount(0);
   if (process.env.INSPA_SHOTS)
     await page.screenshot({
       path: join(process.env.INSPA_SHOTS, "frame-crashed-simple.png"),
