@@ -1,7 +1,7 @@
 // Playwright project `editor-surfaces`: the new editor's transient surfaces (#585, master doc › E12 Surfaces) on
 // examples/ledgerly, behind `?editor=2`:
-//   1. A right-click on the empty canvas opens the menu at the pointer, with only what the canvas can do (Show all connectors ⇧C,
-//      Show hidden connectors, Fit all ⇧1);
+//   1. A right-click on the empty canvas opens the menu at the pointer, with only what the canvas can do (Add a note N,
+//      Show all connectors ⇧C, Show hidden connectors, Fit all ⇧1);
 //      typing filters it, ↵ runs the item, and ⇧1 does the same without the menu (SF-3).
 //   2. Esc closes only the top surface: with an island popover open under the menu, Esc closes the menu and the
 //      popover stays; a second Esc closes the popover and focus goes back to its button (keyboard only).
@@ -47,7 +47,7 @@ async function emptyPoint(page: Page): Promise<{ x: number; y: number }> {
     for (let x = 360; x < window.innerWidth - 320; x += 20) {
       for (let y = 120; y < window.innerHeight - 200; y += 20) {
         const el = document.elementFromPoint(x, y);
-        if (el && el.closest("[data-testid=editor-canvas]") && !el.closest(".ed-fr, .ed-isl, .ed-pop, .ed-rail")) return { x, y };
+        if (el && el.closest("[data-testid=editor-canvas]") && !el.closest(".ed-fr, .ed-note, .ed-isl, .ed-pop, .ed-rail")) return { x, y };
       }
     }
     return null;
@@ -76,7 +76,7 @@ test("right-click on empty canvas: menu at the pointer, type to filter, ↵ runs
   expect(b && Math.abs(b.x - at.x) <= 1 && Math.abs(b.y - at.y) <= 1, `menu at ${JSON.stringify(b)} vs ${JSON.stringify(at)}`).toBeTruthy();
   expect(Math.round(b!.width)).toBe(248);
   // Only items the canvas can do: none shown disabled.
-  await expect(menu.getByRole("menuitem")).toHaveText(["Show all connectors⇧C", "Show hidden connectors", "Fit all⇧1"]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["Add a noteN", "Show all connectors⇧C", "Show hidden connectors", "Fit all⇧1"]);
   await expect(menu.locator("[aria-disabled], :disabled")).toHaveCount(0);
   await expect(menu).not.toContainText(/\b(commit|branch|PR|main|push|pull)\b/i);
   const row = await page.getByTestId("editor-ctx-fit").boundingBox();
@@ -112,6 +112,70 @@ test("right-click on empty canvas: menu at the pointer, type to filter, ↵ runs
   await expect.poll(transform).not.toBe(fitted);
   await page.keyboard.press("Shift+Digit1");
   await expect.poll(transform).toBe(fitted);
+});
+
+// Canvas notes (E05 FR-16, #742): N puts a note under the pointer, anchored to the frame there; it moves with the
+// frame (live while dragged, and in the saved layout), keeps its text and anchor across a reload, and the canvas
+// menu's Add a note does the same. An empty note goes when it loses focus.
+test("canvas notes: N adds one anchored to its frame, it moves with the frame and survives a reload; Add a note from the menu", async ({ page }) => {
+  await open(page);
+  const frame = page.getByTestId("editor-frame").first();
+  const id = await frame.getAttribute("data-frame");
+  const fb = (await frame.boundingBox())!;
+  await page.mouse.move(fb.x + 40, fb.y + 40);
+  await page.keyboard.press("n");
+  const note = page.getByTestId("editor-note");
+  await expect(note).toHaveCount(1);
+  await expect(note).toHaveAttribute("data-anchor", id!);
+  const text = note.getByRole("textbox", { name: "Note" });
+  await expect(text).toBeFocused();
+  // Typing n in the note types it: N does not add another.
+  await page.keyboard.type("Check the totals on narrow screens");
+  await expect(note).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(text).not.toBeFocused();
+  const nb = (await note.boundingBox())!;
+  expect(Math.abs(nb.x - (fb.x + 40)) <= 2 && Math.abs(nb.y - (fb.y + 40)) <= 2, `note at ${JSON.stringify(nb)}`).toBe(true);
+
+  // Drag the frame by its header: the note follows while the pointer is down, and stays with it once dropped.
+  const head = (await frame.getByTestId("editor-frame-header").boundingBox())!;
+  await page.mouse.move(head.x + 20, head.y + head.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(head.x + 20, head.y + head.height / 2 + 60, { steps: 6 });
+  await page.mouse.move(head.x + 20, head.y + head.height / 2 + 120, { steps: 6 });
+  const mid = (await note.boundingBox())!;
+  expect(mid.y - nb.y, "the note follows the drag live").toBeGreaterThan(60);
+  await page.mouse.up();
+  const fb2 = (await frame.boundingBox())!;
+  await expect.poll(async () => Math.round(((await note.boundingBox())!.y - fb2.y) * 10) / 10).toBeCloseTo(nb.y - fb.y, 0);
+
+  // A reload reads the note from the layout: same text, same frame, same place on it.
+  await page.waitForTimeout(500);
+  await open(page);
+  const again = page.getByTestId("editor-note");
+  await expect(again).toHaveCount(1, { timeout: 30_000 });
+  await expect(again).toHaveAttribute("data-anchor", id!);
+  await expect(again.getByRole("textbox", { name: "Note" })).toHaveValue("Check the totals on narrow screens");
+  const f3 = (await page.locator(`[data-frame="${id}"]`).boundingBox())!;
+  const n3 = (await again.boundingBox())!;
+  const zoom = f3.width / fb.width;
+  expect(
+    Math.abs(n3.x - f3.x - 40 * zoom) <= 3 && Math.abs(n3.y - f3.y - 40 * zoom) <= 3,
+    `reloaded note at ${JSON.stringify(n3)} on ${JSON.stringify(f3)}`,
+  ).toBe(true);
+
+  // The canvas menu's Add a note: a free note where it was opened; left empty, it goes when it loses focus.
+  const at = await emptyPoint(page);
+  await page.mouse.click(at.x, at.y, { button: "right" });
+  await page
+    .getByTestId("editor-context-menu")
+    .getByRole("menuitem", { name: /Add a note/ })
+    .click();
+  await expect(page.getByTestId("editor-note")).toHaveCount(2);
+  const fresh = page.locator('[data-testid="editor-note"]:not([data-anchor])');
+  await expect(fresh.getByRole("textbox", { name: "Note" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("editor-note")).toHaveCount(1);
 });
 
 test("Esc closes only the top surface, and focus goes back to its opener", async ({ page }) => {

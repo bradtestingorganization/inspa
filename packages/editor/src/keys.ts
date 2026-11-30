@@ -46,6 +46,7 @@ export const SHORTCUTS: ReadonlyArray<{ keys: string; label: string }> = [
   { keys: "⌘⇧↵", label: "Send to dev" },
   { keys: "M", label: "Minimap" },
   { keys: "⇧C", label: "Show all connectors" },
+  { keys: "N", label: "Add a note" },
   { keys: "Esc", label: "Close a popover or sheet" },
 ];
 

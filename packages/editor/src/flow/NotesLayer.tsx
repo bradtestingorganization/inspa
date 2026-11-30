@@ -31,13 +31,7 @@ const NoteView = memo(function NoteView({ note, frame }: { note: CanvasNote; fra
   const commands = useCommands();
   const at = notePosition(note, frame ? [frame] : []);
   return (
-    <div
-      className="ed-note"
-      data-note={note.id}
-      data-anchor={note.anchor?.frame}
-      data-testid="editor-note"
-      style={{ left: at.x, top: at.y, width: note.w }}
-    >
+    <div className="ed-note" data-note={note.id} data-anchor={note.anchor?.frame} data-testid="editor-note" style={{ left: at.x, top: at.y, width: note.w }}>
       <textarea
         className="ed-note-text"
         aria-label="Note"
