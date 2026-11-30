@@ -251,6 +251,11 @@ export function useSessionApi(): SessionStore {
   return useEditorContext().session;
 }
 
+/** The doc store itself, to read it from handlers without subscribing. */
+export function useDocApi(): DocStore {
+  return useEditorContext().doc;
+}
+
 /** The view store itself, to set it from handlers without subscribing. */
 export function useViewApi(): ViewStore {
   return useEditorContext().view;

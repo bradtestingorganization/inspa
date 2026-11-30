@@ -33,7 +33,7 @@ import { Navigator } from "./Navigator.js";
 import { OverlayLayer } from "./overlay/OverlayLayer.js";
 import { overlayHandled } from "./overlay/selection.js";
 import type { SnapshotSource } from "./snapshots.js";
-import { useDoc, useSession, useView, useViewApi } from "./stores.js";
+import { useDoc, useDocApi, useSession, useView, useViewApi } from "./stores.js";
 import { emptyCanvasItems, registerMenu } from "./surfaces/menu.js";
 import { openMenu as openSurfaceMenu } from "./surfaces/Surfaces.js";
 import type { ViewStore } from "./view.js";
@@ -44,12 +44,16 @@ import { DraftEmpty, FrameEdges } from "./frames/FrameEdges.js";
 import { FrameHeader } from "./frames/FrameHeader.js";
 import { Guides } from "./frames/Guides.js";
 import { ConnectorLayer } from "./flow/ConnectorLayer.js";
+import { useArrange } from "./flow/useArrange.js";
+import { useFrameCommands } from "./frames/facts.js";
 
 /** A press that moves less than this is a click (select), not a pan or a marquee. */
 const CLICK_SLOP = 4;
 
 export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   const view = useViewApi();
+  const docApi = useDocApi();
+  const frameCommands = useFrameCommands();
   const frames = useDoc((s) => s.frames);
   const arrows = useDoc((s) => s.arrows);
   const loaded = useDoc((s) => s.loaded);
@@ -113,17 +117,20 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   // The empty canvas's menu (E12 SF-3): only what the canvas can do so far; the rest arrives with its slice. Fit all
   // from the menu is the person's input, like the navigator's (SH-2).
   // Show all connectors is ⇧C; Show hidden connectors brings back the ones hidden from a connector's popover (E05).
+  // Arrange by flow (FR-15) moves the frames through the host's frame moves; it is one undo step (⌘Z or the toast).
+  const arrange = useArrange(docApi, frameCommands, root);
   useEffect(
     () =>
       registerMenu(
         "canvas",
         emptyCanvasItems({
+          arrange,
           showConnectors: () => view.getState().toggleConnectors(),
           showHidden: () => view.getState().showHiddenConnectors(),
           fitAll: personFit,
         }),
       ),
-    [personFit, view],
+    [arrange, personFit, view],
   );
   useCanvasInput({ view, root, marquee, frames: framesRef, fit, motion, touched, openMenu: openCanvasMenu });
   useCanvasArrival(root);

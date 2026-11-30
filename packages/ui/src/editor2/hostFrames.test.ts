@@ -112,10 +112,28 @@ describe("useHostFrames writes", () => {
     act(() => result.current.commands!.move!("s1", 300, 300));
     await waitFor(() => expect(saveWorkspace).toHaveBeenCalledTimes(1));
     act(() => result.current.commands!.move!("s2", 1500, 40));
-    await waitFor(() => expect(saveWorkspace).toHaveBeenCalledTimes(2));
+    // The second save waits for the first (saves go one after another).
+    expect(saveWorkspace).toHaveBeenCalledTimes(1);
+    expect(at("s2")).toMatchObject({ x: 1500, y: 40 });
     await act(async () => fail(new Error("disk full")));
+    await waitFor(() => expect(saveWorkspace).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(at("s1")).toEqual(before));
     expect(at("s2")).toMatchObject({ x: 1500, y: 40 });
+  });
+
+  it("saves moves made at once one after another, so every one lands (Arrange by flow)", async () => {
+    let saved: WorkspaceDoc = WS;
+    const getWorkspace = vi.fn(async () => ({ workspace: saved }));
+    const saveWorkspace = vi.fn(async (d: WorkspaceDoc) => (saved = d));
+    const { result } = setup({ getWorkspace, saveWorkspace });
+    act(() => {
+      result.current.commands!.move!("s1", 10, 20);
+      result.current.commands!.move!("s2", 30, 40);
+    });
+    await waitFor(() => expect(saveWorkspace).toHaveBeenCalledTimes(2));
+    const byId = Object.fromEntries(saved.screens.map((s) => [s.id, [s.x, s.y]]));
+    expect(byId.s1).toEqual([10, 20]);
+    expect(byId.s2).toEqual([30, 40]);
   });
 
   it("offers no commands when the host can't read and write the layout", () => {
