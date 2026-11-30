@@ -4,6 +4,7 @@
  * command; ⌘\ works everywhere, it changes nothing in the project.
  */
 import { useEffect } from "react";
+import { makeItReal } from "./drafts/makeItReal.js";
 import type { SessionReader } from "./session.js";
 import type { EditorCommands } from "./stores.js";
 import type { ViewStore } from "./view.js";
@@ -205,6 +206,9 @@ export function useEditorKeys(view: ViewStore, session: SessionReader, commands:
       }
       if (cmd && e.shiftKey && !e.altKey && (e.code === "Enter" || e.code === "NumpadEnter")) {
         e.preventDefault();
+        // ⌘⇧↵ is the primary action: in a draft that is Make it real (link it to a repo), never the hand-off
+        // (Decisions › Words). The picker drops from the primary button, so it shows with the draft off-screen.
+        if (view.getState().depth === "simple") return makeItReal(document.querySelector('[data-testid="editor-handoff"]'));
         if (canHandOff(session, commands)) openHandoff(view, commands);
       }
     };

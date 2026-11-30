@@ -11,7 +11,7 @@ import type { Camera } from "./doc.js";
 import type { Depth } from "./session.js";
 
 /** A popover hung off an island (master doc › E07 Islands), or the navigator's zoom menu (E03 SH-4). One at a time. */
-export type Popover = "menu" | "project" | "status" | "session" | "share" | "zoom";
+export type Popover = "menu" | "project" | "status" | "session" | "share" | "export" | "zoom";
 
 /** A sheet (master doc › E12 SF-1): one at a time, over the canvas. */
 export type SheetId = "shortcuts" | "settings" | "home" | "handoff" | "system" | "sessions" | "import" | "route" | "preview" | "history";
