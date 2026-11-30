@@ -252,6 +252,8 @@ export function createRunsController(
         (err) => patch(id, { needsError: heldErrorText(err) }),
       );
     },
+    // Only runs this host sent can go again: the composer's refusals and steps held before this tab have no pending entry.
+    canRetry: (id) => pending.has(id),
     // No `undo` yet: `/api/undo` takes back the session's last change, not this run's, so a landed card's Undo is
     // drawn disabled until RN-10's "Undo the step" can name the step (#610, part 2).
   };

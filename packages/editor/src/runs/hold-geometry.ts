@@ -57,12 +57,15 @@ export interface HoldChip {
   avatar: string | null;
 }
 
-/** The chip's words: "Agent · You · InvoiceTable.tsx · step 2 of 3"; only what is known, no git words. */
-export function holdChip(run: Run, el: Pick<ElementRef, "name">, you: string | null): HoldChip {
+/**
+ * The chip's words: "Agent · You · InvoiceTable.tsx · step 2 of 3"; only what is known, no git words. On a draft file
+ * (`simple`, SY-3) no file or step: "Agent · You · Working on the table" (E11 RN-4, Simple).
+ */
+export function holdChip(run: Run, el: Pick<ElementRef, "name">, you: string | null, simple = false): HoldChip {
   const mine = run.by === you;
   const who = mine ? "You" : (run.byName ?? "");
-  const step = run.step && run.parts ? `step ${run.step} of ${run.parts}` : "";
-  const what = run.file ?? `on ${el.name}`;
+  const step = !simple && run.step && run.parts ? `step ${run.step} of ${run.parts}` : "";
+  const what = simple ? `Working on ${el.name}` : (run.file ?? `on ${el.name}`);
   const avatar = !mine && run.byName ? run.byName.trim().charAt(0).toUpperCase() || null : null;
   return {
     agent: run.agent ?? "Agent",

@@ -17,7 +17,7 @@ import type { Frame } from "../doc.js";
 import { useOverlayCommands } from "../overlay/commands.js";
 import { OverlayContext, sameElement, type ElementRef } from "../overlay/selection.js";
 import { useLocks } from "../overlay/useLockKeys.js";
-import { useDoc, useSession, useViewApi } from "../stores.js";
+import { useDoc, useSession, useView, useViewApi } from "../stores.js";
 import { holdChip, holds } from "./hold-geometry.js";
 import type { RunsHost } from "./Runs.js";
 import { SOLO } from "./store.js";
@@ -34,6 +34,7 @@ export function RunsHold({ host }: { host: RunsHost }) {
   const framesRef = useRef<readonly Frame[]>(frames);
   framesRef.current = frames;
   const you = useSession((s) => s.you?.id ?? SOLO);
+  const simple = useView((s) => s.depth === "simple");
   const runs = useStore(host.store, (s) => s.runs);
   const layer = useRef<HTMLDivElement>(null);
   const [selection, setSelection] = useState<readonly ElementRef[]>(() => overlay?.getState().selection ?? []);
@@ -84,7 +85,7 @@ export function RunsHold({ host }: { host: RunsHost }) {
         <div key={h.key} className="k-agent" data-testid="runs-hold" data-hold={h.key} data-run={h.run.id} data-name={h.el.name} hidden />
       ))}
       {held.map((h) => {
-        const chip = holdChip(h.run, h.el, you);
+        const chip = holdChip(h.run, h.el, you, simple);
         const body = (
           <>
             {chip.avatar && (
