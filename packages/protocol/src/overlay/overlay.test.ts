@@ -484,6 +484,16 @@ describe("every message", () => {
     expect(ok({ id: "u1", name: "Maya", color: "#0e9f6e", src: "src/A.tsx:1:1", n: 0.5 })).toBe(false);
   });
 
+  it("carries an Interact ⌘-click (OV-14): the point, the modifiers and the element under it, or null", () => {
+    const msg = { type: "inspa:click", version, x: 30, y: 40.5, meta: true, ctrl: false, shift: false, src: "src/ui/Button.tsx:2:40", label: "<Button>" };
+    expect(CoreToUiMessageSchema.parse(JSON.parse(JSON.stringify(msg)))).toEqual(msg);
+    expect(OverlayToUiMessageSchema.parse(msg)).toEqual(msg);
+    expect(OverlayToUiMessageSchema.safeParse({ ...msg, src: null, label: null }).success).toBe(true);
+    expect(OverlayToUiMessageSchema.safeParse({ ...msg, x: "30" }).success).toBe(false);
+    expect(OverlayToUiMessageSchema.safeParse({ ...msg, meta: undefined }).success).toBe(false);
+    expect(UiToOverlayMessageSchema.safeParse(msg).success).toBe(false);
+  });
+
   it("names the agent on the comet's chip, optionally (#63)", () => {
     const msg = { type: "inspa:glint", version, src: "src/billing/InvoiceDetail.tsx:12:3", agent: "Claude Code" };
     expect(UiToOverlayMessageSchema.parse(JSON.parse(JSON.stringify(msg)))).toEqual(msg);

@@ -12,6 +12,7 @@ import type { InspaUsageOf, KeyPointer } from "@inspa/protocol";
 
 export type {
   AnnounceMessage,
+  ClickMessage,
   CoreToOverlayMessage,
   CoreToUiMessage,
   HelloMessage,
@@ -68,6 +69,8 @@ export const STYLE_PROPERTIES = [
   "filter",
   "backdrop-filter",
   "display",
+  // OV-2 (#314): with `display`, tells the editor whether an element can be resized (handles only where it can).
+  "position",
   "flex-direction",
   "align-items",
   "justify-content",
@@ -137,7 +140,8 @@ export function isPeekKey(e: { key: string; metaKey: boolean; ctrlKey: boolean; 
  * `q` (the wheel, #1360: held, so its release is forwarded too, see `isWheelKey`) and
  * Delete/Backspace (delete the selection, #381) only while the overlay is in a select/design mode,
  * so the app keeps its own keys in
- * Interact. Never while typing in the app's own fields.
+ * Interact. Bare `v` (the Select tool, OV-14) and ⇧⌘S (pin this state, FR-10) in every mode, Interact included.
+ * Never while typing in the app's own fields.
  *
  * Tab / Shift+Tab (next / previous sibling, #504) only while something is selected
  * (`hasSelection`): with nothing selected they move focus through the app and out of the frame
@@ -159,8 +163,13 @@ export function forwardsKey(
   if (e.altKey) return (e.metaKey || e.ctrlKey) && ["c", "v", "ç", "√", "a", "å"].includes(key);
   // Unwrap (#491): ⇧⌘G / Shift+Ctrl+G (Cmd+Shift+G is "find previous" in the browser otherwise).
   if ((e.metaKey || e.ctrlKey) && e.shiftKey && key === "g") return true;
+  // Pin this state (FR-10, OV-14): ⇧⌘S / Shift+Ctrl+S, mostly pressed in Interact after opening a modal. Plain ⌘S stays the browser's.
+  if ((e.metaKey || e.ctrlKey) && e.shiftKey && key === "s") return true;
   if (e.metaKey || e.ctrlKey) return ["k", "z", "y", "d", "Enter", "0", "=", "+", "-", "_", "`"].includes(key);
   if (overlayActive && e.shiftKey && key === "a") return true;
+  // V, the Select tool (OV-14 "V back"), in any mode: in Interact (mode off) the app's frame has the keyboard, and
+  // this is the key that takes it back. Still never from the app's fields (checked above).
+  if (key === "v" && !e.shiftKey) return true;
   // A bare Esc nothing in the overlay used (no selection) goes to the UI, so a pane's compare view closes (#630).
   if (key === "Escape" && !e.shiftKey) return !hasSelection;
   // Tree navigation (#504): Enter / Shift+Enter / \\ / Tab / Shift+Tab move the selection.

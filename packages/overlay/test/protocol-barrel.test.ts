@@ -29,6 +29,7 @@ type KnownType =
   | "inspa:audit"
   | "inspa:clear"
   | "inspa:clear-order"
+  | "inspa:click"
   | "inspa:computed-style"
   | "inspa:deselect"
   | "inspa:discard-preview"
