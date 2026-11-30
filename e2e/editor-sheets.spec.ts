@@ -58,7 +58,11 @@ test.describe("sheets: Settings, Connections, Home, Add context, Share (#586)", 
   }
 
   async function noGitWords(scope: Locator): Promise<void> {
-    const text = (await scope.innerText()).replace(/claude mcp add inspa -- inspa mcp/g, "");
+    // The MCP command is a command to paste, and the "I ship code" switch's own description names what it turns on
+    // (Terms › I ship code); everything else is checked.
+    const text = (await scope.innerText())
+      .replace(/claude mcp add inspa -- inspa mcp/g, "")
+      .replace(/Shows code words, Open pull request, Push and the terminal\./g, "");
     expect(text, "sheet text").not.toMatch(GIT_WORDS);
   }
 
@@ -149,6 +153,7 @@ test.describe("sheets: Settings, Connections, Home, Add context, Share (#586)", 
     await expect(page.getByRole("dialog", { name: "Home" })).toBeVisible();
     await page.locator('[data-testid^="editor-home-project-"]').first().click();
     await expect(page.getByTestId("editor-home-context-count")).toHaveText("Context · 0");
+    await page.getByRole("button", { name: "Paste a link" }).click();
     await page.getByTestId("editor-home-context-url").fill("https://example.com/brief");
     await page.getByTestId("editor-home-context-add").click();
     await expect(page.getByTestId("editor-home-context-count")).toHaveText("Context · 1");
@@ -186,14 +191,14 @@ test.describe("sheets: Settings, Connections, Home, Add context, Share (#586)", 
     await expect(page.getByTestId("editor-share-notice")).toBeVisible();
     expect(posts).toHaveLength(0);
     await page.getByTestId("editor-share-notice-ok").click();
-    await expect(page.getByTestId("editor-share-link")).toContainText("/s/1/");
+    await expect(page.getByTestId("editor-share-link")).toHaveValue(/\/s\/1\/$/);
     expect(posts[0]).toMatchObject({ publicAcknowledged: true });
     await noGitWords(page.getByTestId("editor-share-links"));
 
     await page.keyboard.press("Escape");
     await page.getByTestId("editor-share").click();
     await page.getByTestId("editor-share-snapshot").click();
-    await expect(page.getByTestId("editor-share-link")).toContainText("/s/2/");
+    await expect(page.getByTestId("editor-share-link")).toHaveValue(/\/s\/2\/$/);
     await expect(page.getByTestId("editor-share-notice")).toHaveCount(0);
     expect(posts[1]?.publicAcknowledged).toBeUndefined();
   });
@@ -202,7 +207,7 @@ test.describe("sheets: Settings, Connections, Home, Add context, Share (#586)", 
     await open(page);
     await page.keyboard.press("ControlOrMeta+Comma");
     const settings = page.getByRole("dialog", { name: "Settings" });
-    await expect(page.getByTestId("editor-settings-shipcode")).toHaveAttribute("aria-checked", "false");
+    await expect(page.getByTestId("editor-settings-shipcode")).not.toBeChecked();
     for (const tab of ["general", "appearance", "agents", "connections", "shortcuts"]) {
       const t = page.getByTestId(`editor-settings-tab-${tab}`);
       if (!(await t.count())) continue;
@@ -213,5 +218,53 @@ test.describe("sheets: Settings, Connections, Home, Add context, Share (#586)", 
     await page.getByTestId("editor-mark").click();
     await expect(page.getByTestId("editor-menu")).not.toContainText(/hand off/i);
     await expect(page.getByTestId("editor-menu")).not.toContainText(GIT_WORDS);
+    await page.getByTestId("editor-menu-shortcuts").click();
+    const shortcuts = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+    await expect(shortcuts).toBeVisible();
+    await noGitWords(shortcuts);
+    await page.keyboard.press("Escape");
+    await expect(shortcuts).toHaveCount(0);
+
+    // A repo project's primary button says Send to dev; "I ship code" turns it into Open pull request.
+    const primary = page.getByTestId("editor-handoff");
+    await expect(primary).toHaveAccessibleName(/^Send to dev/);
+    await expect(primary).not.toHaveAccessibleName(/hand off/i);
+    await page.keyboard.press("ControlOrMeta+Comma");
+    await page.getByTestId("editor-settings-tab-general").click();
+    await page.getByTestId("editor-settings-shipcode").check();
+    await page.keyboard.press("Escape");
+    await expect(primary).toHaveAccessibleName(/^Open pull request/);
+    await page.keyboard.press("ControlOrMeta+Comma");
+    await page.getByTestId("editor-settings-tab-general").click();
+    await page.getByTestId("editor-settings-shipcode").uncheck();
+    await page.keyboard.press("Escape");
+    await expect(primary).toHaveAccessibleName(/^Send to dev/);
+  });
+
+  // Polish evidence (docs/polish.md): each sheet in both themes. Written to test-results/editor-sheets-shots/.
+  test("7. polish: Settings, Connections, Home and Shortcuts in light and dark", async ({ page }) => {
+    await open(page);
+    const out = join("test-results", "editor-sheets-shots");
+    for (const theme of ["light", "dark"] as const) {
+      await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);
+      await page.keyboard.press("ControlOrMeta+Comma");
+      await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: join(out, `settings-general-${theme}.png`) });
+      await page.getByTestId("editor-settings-tab-connections").click();
+      await page.screenshot({ path: join(out, `settings-connections-${theme}.png`) });
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("ControlOrMeta+Shift+KeyH");
+      await expect(page.getByRole("dialog", { name: "Home" })).toBeVisible();
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: join(out, `home-${theme}.png`) });
+      await page.keyboard.press("Escape");
+      await page.getByTestId("editor-mark").click();
+      await page.getByTestId("editor-menu-shortcuts").click();
+      await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeVisible();
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: join(out, `shortcuts-${theme}.png`) });
+      await page.keyboard.press("Escape");
+    }
   });
 });
