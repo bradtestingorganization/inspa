@@ -67,6 +67,38 @@ export function Rail() {
   const [store] = useState(() => createPanelStore(view));
   const [camera] = useState(() => createPanelCamera(view, () => canvasSize(ref.current)));
   useEffect(() => () => camera.stop(), [camera]);
+  // The open panel survives a reload (this browser's localStorage).
+  useEffect(() => {
+    try {
+      const id = localStorage.getItem("inspa:open-panel");
+      if (id) store.getState().setOpen(id as PanelId);
+      if (localStorage.getItem("inspa:open-history")) view.getState().toggle("history");
+    } catch {
+      // No storage: the rail starts closed.
+    }
+    const offView = view.subscribe((v, prev) => {
+      if ((v.popover === "history") === (prev.popover === "history")) return;
+      try {
+        if (v.popover === "history") localStorage.setItem("inspa:open-history", "1");
+        else localStorage.removeItem("inspa:open-history");
+      } catch {
+        // Private window.
+      }
+    });
+    const offPanel = store.subscribe((s, prev) => {
+      if (s.open === prev.open) return;
+      try {
+        if (s.open) localStorage.setItem("inspa:open-panel", s.open);
+        else localStorage.removeItem("inspa:open-panel");
+      } catch {
+        // Private window.
+      }
+    });
+    return () => {
+      offView();
+      offPanel();
+    };
+  }, [store, view]);
   usePanelKeys(store, view);
   // C: a comment on the selected element (E08 PN-9: "No comments. Press C and click anything."): opens Comments, field focused.
   useEffect(() => {

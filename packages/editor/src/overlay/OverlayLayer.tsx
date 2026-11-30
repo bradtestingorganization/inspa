@@ -155,6 +155,26 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   const schedule = useRef<() => void>(() => {});
   /** The selection was cleared because its element is gone after a reload (the live region says so). */
   const lost = useRef(false);
+  // A reload finds the last selection again by source location, once its frame's boxes arrive (kept in localStorage).
+  const restore = useRef<{ frameId: string; src: string; nth: number } | null>(null);
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("inspa:last-selection");
+      if (raw) restore.current = JSON.parse(raw) as { frameId: string; src: string; nth: number };
+    } catch {
+      // No storage: nothing to restore.
+    }
+    return store.subscribe((s) => {
+      try {
+        const e = s.selection[0];
+        if (e) restore.current = null;
+        if (e) localStorage.setItem("inspa:last-selection", JSON.stringify({ frameId: e.frameId, src: e.src, nth: e.nth }));
+        else if (!restore.current) localStorage.removeItem("inspa:last-selection");
+      } catch {
+        // Private window: the selection just isn't remembered.
+      }
+    });
+  }, [store]);
   // OV-2 ↵ ⇧↵ Tab ⇧Tab, OV-4 ⌘⇧A, OV-14 I and V (useOverlayKeys.ts), on the cached box trees.
   const keyDeps = useMemo(
     () => ({
@@ -343,6 +363,14 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         el.dataset.boxes = String([...trees.current.values()].reduce((n, t) => n + t.tree.nodes.length, 0));
         // OV-2: the selection survives a hot reload by source location; if the element is gone, it clears.
         const s = store.getState();
+        const want = restore.current;
+        if (want && want.frameId === id && !s.selection.length) {
+          const found = findAgain(tree, { ...want, box: { x: 0, y: 0, width: 0, height: 0 }, name: "", isComponent: false });
+          if (found) {
+            restore.current = null;
+            s.setSelection([found]);
+          }
+        }
         if (s.selection.length && s.selection[0]!.frameId === id) {
           const again = s.selection.map((e) => findAgain(tree, e)).filter((e): e is ElementRef => !!e);
           if (!again.length) lost.current = true;

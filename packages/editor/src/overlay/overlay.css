@@ -45,7 +45,7 @@
 .ed-edit-notice {
   position: absolute;
   left: 50%;
-  bottom: 84px;
+  bottom: 136px;
   transform: translateX(-50%);
   max-width: min(520px, calc(100% - 24px));
   pointer-events: none;
@@ -54,7 +54,8 @@
 .ed-element-bar {
   position: absolute;
   left: 50%;
-  top: 72px;
+  /* Above the composer, never over the frame headers at the top of the canvas. */
+  bottom: 92px;
   transform: translateX(-50%);
   display: flex;
   gap: 2px;
