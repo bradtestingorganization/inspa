@@ -12,7 +12,7 @@ import { FAKE_STUBBORN_HINT, FakeAgent } from "../agent/fake.js";
 import type { EditResult, EditTask, RunOptions } from "../agent/types.js";
 import type { CheckRenderer } from "./check-pass.js";
 import type { EditEvent } from "./events.js";
-import { makeSelectionToken } from "../source-resolve.js";
+import { editRequests, makeSelectionToken, newEditRequest, resolveSelection } from "../source-resolve.js";
 import { findMoved } from "./landing.js";
 import { movedSelection, runEdit, type RunEditOptions } from "./run.js";
 import { applyRunEvent, editRunEvents } from "./run-events.js";
@@ -470,6 +470,25 @@ describe("runEdit with the check pass", () => {
       expect(StepCheckSchema.parse(done.check)).toMatchObject({ retried: true, marked: false, result: { attempt: 2, passed: true } });
     });
 
+    it("in a multi-select across files, sends the call whose element moved back to where it now is", async () => {
+      /** The App call moves its title and paints it a raw hex (as MovingAgent); the Button call writes a token. */
+      class MovingPartAgent extends MovingAgent {
+        override run(task: EditTask, opts: RunOptions): Promise<EditResult> {
+          if (task.part?.index === 0) return super.run(task, opts);
+          this.tasks.push(task);
+          return FakeAgent.prototype.run.call(this, { ...task, prompt: task.prompt.replace(hex("4f46e6"), "var(--color-accent)") }, opts);
+        }
+      }
+      const both = { ...selection, also: [{ src: "src/Button.tsx:2:10", component: "Button" }] };
+      const { agent, done, app } = await edit(`make these red\n- color: ${hex("4f46e6")}`, { selection: both }, new MovingPartAgent());
+      expect(agent.tasks).toHaveLength(3);
+      const retry = agent.tasks[2]!;
+      expect(retry.part?.index).toBe(0);
+      expect(retry.context.target).toMatchObject({ file: "src/App.tsx", line: 7, column: 7 });
+      expect(app).toContain('<h1 style={{ color: "var(--color-accent)" }}>Invoices</h1>');
+      expect(StepCheckSchema.parse(done.check)).toMatchObject({ retried: true, marked: false, result: { attempt: 2, passed: true } });
+    });
+
     const before = `export const A = () => (\n  <main>\n    <h1>Invoices</h1>\n    <p>Due</p>\n  </main>\n);\n`;
 
     it("finds the element by its source, or by its tag's place when the write changed it too", () => {
@@ -502,6 +521,32 @@ describe("runEdit with the check pass", () => {
       expect(movedSelection(target, same, before, before.replace("Due", "Late")).selection).toBe(same);
       expect(movedSelection(target, same, undefined, now).selection).toBe(same);
       expect(movedSelection(target, same, before, null).selection).toBe(same);
+    });
+
+    it("gives a token-bearing selection a token the strict edit request proves at the new place", async () => {
+      const now = before.replace("<main>\n", "<main>\n    <span>New</span>\n");
+      await writeFile(join(dir, "A.tsx"), now, "utf8");
+      const target = { file: "A.tsx", line: 3, column: 5 };
+      const old = makeSelectionToken("A.tsx:3:5", before, 3, 5)!;
+      // Its own token, inside the location.
+      const own = movedSelection(target, { src: old }, before, now);
+      expect(resolveSelection(dir, own.selection).at).toMatchObject({ file: "A.tsx", line: 4, column: 5, proven: true });
+      // A token the request carries (how the editor sends it): the old one is stale after the first write.
+      const request = newEditRequest(new Map([["A.tsx:3:5", old]]), true);
+      editRequests.run(request, () => {
+        expect(() => resolveSelection(dir, { src: "A.tsx:3:5" })).toThrow();
+        const carried = movedSelection(target, { src: "A.tsx:3:5" }, before, now);
+        expect(carried.selection.src).toBe("A.tsx:4:5");
+        expect(resolveSelection(dir, carried.selection).at).toMatchObject({ line: 4, column: 5, proven: true });
+      });
+      // Not moved but carried: the same place gets a token for the new text.
+      const edited = before.replace("<p>Due</p>", "<p>Late</p>");
+      await writeFile(join(dir, "A.tsx"), edited, "utf8");
+      editRequests.run(newEditRequest(new Map([["A.tsx:3:5", old]]), true), () => {
+        const kept = movedSelection(target, { src: "A.tsx:3:5" }, before, edited);
+        expect(kept.selection.src).toBe("A.tsx:3:5");
+        expect(resolveSelection(dir, kept.selection).at).toMatchObject({ line: 3, proven: true });
+      });
     });
   });
 });

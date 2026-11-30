@@ -77,6 +77,7 @@ import {
 import { sumUsage } from "@inspa/agents";
 import type { EditTiming, StartDetail } from "./timing.js";
 import {
+  editRequests,
   isRuntimeSession,
   makeSelectionToken,
   plainLocation,
@@ -280,8 +281,9 @@ export function scopeContext(selection: Selection): EditContext["scope"] {
 /**
  * The check pass's retry (#444) is built from the selection, so it must point at the selected element as the agent's
  * first write left it. When that write moved it (a line added above it), `target` and the selection's `src` are moved
- * to where it now is ({@link findMoved}); a src that carried a selection token gets one for its new place, as the
- * server makes after its own edit. Unchanged when it did not move or cannot be told apart.
+ * to where it now is ({@link findMoved}). A src that came with a selection token (its own, or carried by the edit
+ * request) gets one for the new text, as the server makes after its own edit: the first write made the old one stale.
+ * Unchanged when the element cannot be told apart, or when it did not move and has no token.
  */
 export function movedSelection<S extends { src: string }>(
   target: SourceLocation,
@@ -291,12 +293,19 @@ export function movedSelection<S extends { src: string }>(
 ): { target: SourceLocation; selection: S } {
   const same = { target, selection };
   if (typeof before !== "string" || typeof now !== "string" || before === now) return same;
+  const own = splitSelectionToken(selection.src);
+  const request = editRequests.getStore();
+  const carried = own ? undefined : request?.tokens.get(selection.src);
   const at = findMoved(before, now, target.file, target.line, target.column);
-  if (!at || (at.line === target.line && at.column === (target.column ?? at.column))) return same;
-  const token = splitSelectionToken(selection.src);
-  const loc = (token ? token.location : selection.src).replace(/:\d+(?::\d+)?$/, `:${at.line}:${at.column}`);
-  const src = token ? makeSelectionToken(loc, now, at.line, at.column) : loc;
-  if (!src) return same;
+  if (!at) return same;
+  const moved = at.line !== target.line || at.column !== target.column;
+  if (!moved && !own && !carried) return same;
+  const loc = (own ? own.location : selection.src).replace(/:\d+(?::\d+)?$/, `:${at.line}:${at.column}`);
+  // A token is bound to the file's text: the first write made the old one stale, so the place gets one for the new text.
+  const token = own || carried ? makeSelectionToken(loc, now, at.line, at.column) : undefined;
+  if (token === null) return same;
+  if (carried && token) request!.tokens.set(loc, token);
+  const src = own && token ? token : loc;
   return { target: { ...target, line: at.line, column: at.column }, selection: { ...selection, src } };
 }
 
