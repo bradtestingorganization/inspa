@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FOCUSED_PAIR, placeComposer } from "./placement.js";
+import { FOCUSED_PAIR, placeComposer, TOASTS_CLEAR } from "./placement.js";
 
 describe("placeComposer (CM-1: centred, never under a panel, the navigator or the minimap)", () => {
   it("with no islands, centres between the open panels", () => {
@@ -29,5 +29,10 @@ describe("placeComposer (CM-1: centred, never under a panel, the navigator or th
 
   it("stays centred when only the minimap's edge is near and the pair clears it", () => {
     expect(placeComposer({ width: 1440, panelLeft: 0, panelRight: 0, islandsLeft: 1196 })).toEqual({ left: 0, right: 0 });
+  });
+
+  it("at 1280 and 1024 the move stops at the toasts' corner and the input shrinks instead", () => {
+    expect(placeComposer({ width: 1280, panelLeft: 0, panelRight: 0, islandsLeft: 914 })).toEqual({ left: TOASTS_CLEAR, right: 366 });
+    expect(placeComposer({ width: 1024, panelLeft: 0, panelRight: 0, islandsLeft: 658 })).toEqual({ left: TOASTS_CLEAR, right: 366 });
   });
 });

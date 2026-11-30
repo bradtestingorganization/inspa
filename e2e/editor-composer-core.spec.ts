@@ -547,3 +547,29 @@ for (const theme of ["light", "dark"] as const) {
     await page.screenshot({ path: info.outputPath(`composer-focused-minimap-${theme}.png`) });
   });
 }
+
+test("at 1280 and 1024 wide, the focused composer stays clear of the navigator and of the toasts' corner", async ({ page }, info) => {
+  await open(page);
+  for (const [w, h] of [
+    [1280, 800],
+    [1024, 640],
+  ] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(page.getByTestId("composer")).toHaveAttribute("data-open", "");
+    const nav = await box(page.getByTestId("editor-navigator"));
+    await expect
+      .poll(async () => {
+        const p = await box(page.getByTestId("composer"));
+        return p.x + p.width <= nav.x - 12 + 0.5;
+      })
+      .toBe(true);
+    const pair = await box(page.getByTestId("composer"));
+    const tools = await box(page.locator(".ed-tisl"));
+    expect(Math.min(pair.x, tools.x)).toBeGreaterThanOrEqual(200);
+    expect(Math.round(h - (pair.y + pair.height))).toBe(12);
+    expect((await box(page.locator(".ed-comp .v-cbox"))).width).toBeGreaterThanOrEqual(280);
+    await page.screenshot({ path: info.outputPath(`composer-focused-${w}.png`) });
+    await page.keyboard.press("Escape");
+  }
+});

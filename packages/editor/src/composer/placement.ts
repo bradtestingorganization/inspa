@@ -4,7 +4,8 @@
  * bottom right, in the composer's band. When the focused pair fits centred beside them, it stays centred on the canvas
  * area; when it would reach under them, the pair moves left just enough to end 12 px short of them (so it moves as
  * little as it can, and the runs pill anchored on it stays clear of the toasts at bottom left). Only when even that
- * doesn't fit does it take the free band left of them, where the input shrinks to 280 px first (CSS). The place doesn't depend on focus, so the input never jumps sideways
+ * doesn't fit, or would reach the toasts' corner at bottom left, does it take the band between that corner (or the
+ * open panel) and them, where the input shrinks to 280 px first (CSS). The place doesn't depend on focus, so the input never jumps sideways
  * when it grows (E10: the input never moves under the pointer).
  *
  * All numbers are in the editor host's CSS pixels; `left` and `right` are the composer wrap's insets from the host's
@@ -20,6 +21,9 @@ export interface Placement {
  * 720 px input box in its 6 px capsule padding, 732) and the wrap's 2 × 12.
  */
 export const FOCUSED_PAIR = 46 + 8 + 732 + 24;
+
+/** How far from the host's left edge the pair stays when it moves: clear of the toasts' column at bottom left (SF-4). */
+export const TOASTS_CLEAR = 200;
 
 export function placeComposer(opts: {
   /** The host's width. */
@@ -39,8 +43,10 @@ export function placeComposer(opts: {
   if (islandsLeft === null || islandsLeft >= areaRight) return { left: panelLeft, right: panelRight };
   const centre = (panelLeft + areaRight) / 2;
   // Moved left just enough for the focused pair to end 12 px short of the islands: the wrap is symmetric about it.
+  // The move stops at the toasts' corner (SF-4, bottom left), where the runs pill (RN-1) on the pair's left would meet them.
+  const floor = Math.max(panelLeft, TOASTS_CLEAR);
   const shifted = Math.min(centre, islandsLeft - pairWidth / 2);
-  if (shifted - panelLeft >= pairWidth / 2) return { left: panelLeft, right: Math.round(width - (2 * shifted - panelLeft)) };
-  // Too narrow even so: the free band left of the islands, still clear of the open panel, where the input shrinks.
-  return { left: panelLeft, right: Math.max(panelRight, Math.round(width - islandsLeft)) };
+  if (shifted - pairWidth / 2 >= floor) return { left: panelLeft, right: Math.round(width - (2 * shifted - panelLeft)) };
+  // Too narrow even so: the band between that corner (or the open panel) and the islands, where the input shrinks.
+  return { left: floor, right: Math.max(panelRight, Math.round(width - islandsLeft)) };
 }
