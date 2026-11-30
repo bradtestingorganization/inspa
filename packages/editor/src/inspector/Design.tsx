@@ -299,7 +299,8 @@ export function DesignSections({ frame, els }: { frame: Frame | null; els: reado
           </button>
         </span>
         {fourOpen ? (
-          <div className="v-g4" data-testid="editor-design-padding-sides">
+          // Two to a row (T R, B L): four to a row cuts a token's name to "--spa".
+          <div className="v-g2" data-testid="editor-design-padding-sides">
             {SIDES.map((k) => field(sideSpec("padding", k), space))}
           </div>
         ) : (
@@ -314,7 +315,7 @@ export function DesignSections({ frame, els }: { frame: Frame | null; els: reado
         <button type="button" className="v-sh" aria-expanded={marginOpen} onClick={() => setMarginFold(!marginOpen)} data-testid="editor-design-margin-toggle">
           Margin
         </button>
-        {marginOpen && <div className="v-g4">{SIDES.map((k) => field(sideSpec("margin", k), space))}</div>}
+        {marginOpen && <div className="v-g2">{SIDES.map((k) => field(sideSpec("margin", k), space))}</div>}
       </div>
       <div className="v-sec" data-testid="editor-design-type">
         <span className="v-sh">Type</span>

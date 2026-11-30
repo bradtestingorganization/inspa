@@ -398,6 +398,14 @@ test("IN-7: '4 sides' shows padding's four sides; a side steps and previews on t
   await expect(page.getByTestId("editor-field-pad-x")).toBeHidden();
   const want = { t: "--space-1", r: "--space-3", b: "--space-1", l: "--space-3" };
   for (const [k, v] of Object.entries(want)) await expect(page.getByTestId(`editor-field-pad-${k}`).getByRole("textbox")).toHaveValue(v);
+  if (process.env.INSPA_POLISH_DIR) {
+    for (const theme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.waitForTimeout(300);
+      await inspector(page).screenshot({ path: `${process.env.INSPA_POLISH_DIR}/inspector-four-sides-${theme}.png` });
+    }
+    await page.emulateMedia({ colorScheme: "light" });
+  }
   const bottom = page.getByTestId("editor-field-pad-b").getByRole("textbox", { name: "Padding bottom" });
   const frame = page.frameLocator(`[data-frame="s1"] iframe.ed-app`).locator(".pill").first();
   const pad = () => frame.evaluate((el) => getComputedStyle(el).padding);
