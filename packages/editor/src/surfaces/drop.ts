@@ -1,0 +1,50 @@
+/**
+ * SF-8 drop (master doc › E12 Surfaces): what a drop on the window does, decided from where it lands (while dragging,
+ * the browser only says "Files"; whether one is a folder is known at the drop). Free of React so it is tested alone.
+ */
+
+export type DropTarget = { kind: "composer" } | { kind: "element"; name: string } | { kind: "canvas" };
+
+/** What is under the pointer: the composer takes files itself; a frame's element gets them as a reference. */
+export function dropTarget(el: Element | null): DropTarget {
+  if (!el?.closest) return { kind: "canvas" };
+  if (el.closest('[data-testid="composer"]')) return { kind: "composer" };
+  const frame = el.closest<HTMLElement>("[data-frame]");
+  if (frame) {
+    const name = frame.getAttribute("data-frame-name") ?? frame.getAttribute("aria-label")?.split(",")[0] ?? "";
+    return { kind: "element", name: name.trim() || "this frame" };
+  }
+  return { kind: "canvas" };
+}
+
+/** The overlay's two lines: where it lands, then what the drop does (a folder always opens as a project). */
+export function dropText(target: DropTarget): { where: string; does: string } {
+  if (target.kind === "composer") return { where: "Drop on the composer", does: "to attach to your prompt" };
+  if (target.kind === "element") return { where: `Drop on ${target.name}`, does: "to attach as a reference" };
+  return { where: "Drop on the canvas", does: "to attach to your prompt · a folder opens as a project" };
+}
+
+interface EntryLike {
+  isDirectory?: boolean;
+}
+interface ItemLike {
+  kind?: string;
+  webkitGetAsEntry?: () => EntryLike | null;
+  getAsFile?: () => (File & { path?: string }) | null;
+}
+
+/**
+ * The first dropped folder, or null. Its path is the host's to resolve (a desktop host's File carries `path`); a
+ * browser gives only the name, so the host is passed what there is and opens its picker when that is not enough.
+ */
+export function droppedFolder(items: ArrayLike<ItemLike> | null | undefined): { name: string; path?: string } | null {
+  for (const item of Array.from(items ?? [])) {
+    if (item.kind && item.kind !== "file") continue;
+    const entry = item.webkitGetAsEntry?.();
+    if (!entry?.isDirectory) continue;
+    const file = item.getAsFile?.() ?? null;
+    const name = (entry as { name?: string }).name ?? file?.name ?? "";
+    return file?.path ? { name, path: file.path } : { name };
+  }
+  return null;
+}

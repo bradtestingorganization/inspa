@@ -12,6 +12,7 @@ import { Mark } from "./Mark.js";
 import { appStatus, stepsLabel } from "./session.js";
 import { useSession, useView, useViewApi } from "./stores.js";
 import type { Popover } from "./view.js";
+import { tip } from "./surfaces/tips.js";
 
 /** The app status chip's clock: "Starting · 4 s" counts, and Reloading shows once a reload passes 400 ms. */
 function useNow(active: boolean): number {
@@ -45,7 +46,7 @@ export function ProjectIsland() {
         type="button"
         className="ed-tb ed-press ed-mark-btn"
         aria-label={working ? "inspa menu: an agent is working" : "inspa menu"}
-        title="inspa menu"
+        {...tip("inspa menu")}
         aria-haspopup="menu"
         data-testid="editor-mark"
         {...menu}
@@ -147,7 +148,7 @@ function HistoryButton({ simple }: { simple: boolean }) {
       className="ed-tb ed-press ed-steps"
       aria-haspopup="dialog"
       aria-label={`History, ${stepsLabel(cur).toLowerCase()}`}
-      title="History (⇧H)"
+      {...tip("History", "⇧H")}
       data-testid="editor-steps"
       {...pop}
     >

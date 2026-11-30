@@ -7,6 +7,7 @@
  * Controls that can't act yet stay in the Tab order with `aria-disabled` and a tooltip that says why.
  */
 import { useSizeClass } from "./windowSize.js";
+import { tip } from "./surfaces/tips.js";
 import { canHandOff, openHandoff } from "./keys.js";
 import { initials, isIdle, personColor, personLine, presence, type Person } from "./session.js";
 import { useAgentMembers } from "./people/guests.js";
@@ -87,7 +88,7 @@ function ShareButton() {
       className="ed-tb ed-press"
       aria-haspopup="dialog"
       aria-expanded={popover === "share"}
-      title="Share this project"
+      {...tip("Share this project")}
       data-testid="editor-share"
       aria-label={tight ? "More: Share this project" : undefined}
       onClick={() => (share ? share() : view.getState().toggle("share"))}

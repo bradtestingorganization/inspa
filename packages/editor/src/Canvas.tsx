@@ -218,6 +218,7 @@ const FrameView = memo(function FrameView({ frame: f, step, dim }: { frame: Fram
       role="group"
       aria-label={f.draft ? `${f.name}, draft` : `${f.name}, ${f.route}`}
       data-frame={f.id}
+      data-frame-name={f.name}
       data-selected={selected ? "" : undefined}
       data-dim={dim ? "" : undefined}
       data-step={step}

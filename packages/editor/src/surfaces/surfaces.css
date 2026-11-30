@@ -43,10 +43,18 @@
 @keyframes ed-banner-in { from { opacity: 0; transform: translateY(-8px); } }
 @keyframes ed-fade-in { from { opacity: 0; } }
 
-/* SF-5: the confirm dialog, centred over a scrim; SF-8: the drop overlay covers the window and takes no input. */
-.ed-confirm-scrim { position: absolute; inset: 0; z-index: 70; display: grid; place-items: center; }
-.ed-confirm-box { width: min(420px, calc(100% - 32px)); }
-.ed-drop { position: absolute; inset: 8px; z-index: 65; display: grid; place-items: center; pointer-events: none; border: 2px dashed var(--sel); border-radius: var(--r-4); background: var(--sel-wash, transparent); }
+/* SF-7: the confirm dialog (the kit's .v-confirm, 420 px), centred over a 20% ink scrim. SF-8: the drop overlay
+   covers the window and takes no input, so the element under the pointer still says where a drop lands. SF-5: the
+   one tooltip, placed by Tooltips.tsx, above everything and never in the way. */
+.ed-confirm-scrim { position: absolute; inset: 0; z-index: 70; display: grid; place-items: center; background: color-mix(in srgb, var(--ink) 20%, transparent); }
+.ed-drop { position: absolute; inset: 0; z-index: 65; display: grid; place-items: center; pointer-events: none; }
+.ed-drop-box { width: 280px; min-height: 140px; }
+.ed-tip { position: fixed; z-index: 90; }
+@media (prefers-reduced-motion: no-preference) {
+  .ed-confirm-scrim { animation: ed-fade-in var(--dur-3) var(--ease-out); }
+  .ed-drop-box { transition: opacity var(--dur-1) var(--ease-out); }
+}
+.ed-drop-box[data-starting-style] { opacity: 0; }
 
 /* E14 SY-5: window sizes. The stores set the widths inline, so the narrower sizes win with !important. */
 .ed { min-width: 1024px; min-height: 640px; }
