@@ -57,7 +57,13 @@ export interface FrameFacts {
   /** An agent proposal sheet (Make component): promoted into the repo with Make it real, or discarded with Remove. */
   proposal?: { name: string };
   /** An explore draft in a pick (FR-19, P1-2): it lost one (Rejected), or `peers` are the options it can be picked over. */
-  pick?: { rejected: boolean; why?: string; peers: readonly string[] };
+  pick?: {
+    rejected: boolean;
+    why?: string;
+    /** What the check pass measured on a rejected option, in plain words ("92% on-system"), for the chip's tooltip. */
+    metrics?: readonly string[];
+    peers: readonly string[];
+  };
   /** The fidelity dial (FR-18): how this frame is drawn; absent is Real. A view only. */
   fidelity?: "lo-fi" | "mid" | "real";
 }

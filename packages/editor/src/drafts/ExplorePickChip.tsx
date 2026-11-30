@@ -7,17 +7,19 @@ import type { Frame } from "../doc.js";
 import { useFrameCommands, useFrameFacts } from "../frames/facts.js";
 import { registerFrameChip, type FrameChip } from "../frames/FrameHeader.js";
 
+/** The Rejected chip's tooltip: why it lost, then what the check pass measured (Decisions › Losing options). */
+export function rejectedTitle(pick: { why?: string; metrics?: readonly string[] }): string {
+  const lost = pick.why ? `Lost the pick: ${pick.why}` : "Lost a pick; kept so you can make it real later";
+  return pick.metrics?.length ? `${lost} · ${pick.metrics.join(", ")}` : lost;
+}
+
 export function ExplorePickChip({ frame }: { frame: Frame }) {
   const pick = useFrameFacts(frame.id)?.pick;
   const commands = useFrameCommands();
   if (!pick) return null;
   if (pick.rejected) {
     return (
-      <span
-        className="v-chip"
-        data-testid="editor-frame-rejected"
-        title={pick.why ? `Lost the pick: ${pick.why}` : "Lost a pick; kept so you can make it real later"}
-      >
+      <span className="v-chip" data-testid="editor-frame-rejected" title={rejectedTitle(pick)}>
         Rejected
       </span>
     );

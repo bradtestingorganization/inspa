@@ -21,12 +21,16 @@ import "./frame-status.css";
 
 const LIVE: FrameStatusFact = { kind: "live" };
 
-/** The frame body's status class: dimmed under a broken build (wins), faded on a snapshot, else none. */
+/**
+ * The frame body's status class: dimmed under a broken build (wins), faded on a snapshot, faded to 60% on an option
+ * that lost a pick (E04 FR-9, E11 RN-8: "a Rejected chip at 60%"), else none.
+ */
 export function useFrameStatusClass(id: string): string {
   const facts = useFrameFacts(id);
   const build = useBuildFact();
   if (!build.ok) return "v-frame--dim";
-  return facts?.status.kind === "snapshot" ? "v-frame--snap" : "";
+  if (facts?.status.kind === "snapshot") return "v-frame--snap";
+  return facts?.pick?.rejected ? "ed-frame--rejected" : "";
 }
 
 /** Whether the frame shows its last picture instead of the live app (the app stopped or the relay is lost). */

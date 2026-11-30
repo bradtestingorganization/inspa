@@ -9,6 +9,7 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { Depth } from "../session.js";
 import type { ViewStore } from "../view.js";
+import type { ScreenFilter } from "./screens.js";
 
 /** The rail's six panels, in rail order (PN-1; Decisions is PN-10, drawn on E15). */
 export type PanelId = "screens" | "layers" | "library" | "checks" | "comments" | "decisions";
@@ -104,6 +105,8 @@ export interface PanelData {
   open: PanelId | null;
   /** The panel frame's width in px, 220 to 400. */
   width: number;
+  /** The Screens panel's filter (PN-3), kept while the panel is closed: Drafts also decides what the canvas shows. */
+  screensFilter: ScreenFilter;
 }
 
 export interface PanelState extends PanelData {
@@ -115,6 +118,7 @@ export interface PanelState extends PanelData {
   close: () => void;
   /** Sets the width (clamped) and remembers it. */
   setWidth: (w: number) => void;
+  setScreensFilter: (f: ScreenFilter) => void;
 }
 
 export type PanelStore = StoreApi<PanelState>;
@@ -130,6 +134,7 @@ export function createPanelStore(view: ViewStore, opts: PanelStoreOptions = {}):
   const store = createStore<PanelState>((set) => ({
     open: null,
     width: loadWidth(opts.storage),
+    screensFilter: "all",
     toggle: (id) => set((s) => (s.open === id ? { open: null } : shownAt(id, depth()) ? { open: id } : s)),
     setOpen: (id) => set((s) => (s.open === id || (id && !shownAt(id, depth())) ? s : { open: id })),
     close: () => set((s) => (s.open === null ? s : { open: null })),
@@ -138,6 +143,7 @@ export function createPanelStore(view: ViewStore, opts: PanelStoreOptions = {}):
       set((s) => (s.width === width ? s : { width }));
       saveWidth(width, opts.storage);
     },
+    setScreensFilter: (f) => set((s) => (s.screensFilter === f ? s : { screensFilter: f })),
   }));
   view.subscribe((v, prev) => {
     if (v.depth === prev.depth) return;

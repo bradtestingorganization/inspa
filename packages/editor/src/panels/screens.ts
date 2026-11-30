@@ -103,6 +103,14 @@ export function screenRows(frames: readonly Frame[], arrows: readonly Arrow[], s
   return [...screens.map((f) => row(f, "screens")), ...drafts.map((f) => row(f, "drafts"))];
 }
 
+/**
+ * Whether the canvas shows the options that lost a pick (E04 FR-9, E11 RN-8: "hidden unless Screens › Drafts is on").
+ * They are explore drafts (FR-19), so the Explore filter, which lists them, shows them too.
+ */
+export function showsRejected(filter: ScreenFilter): boolean {
+  return filter === "drafts" || filter === "explore";
+}
+
 export function matchesFilter(r: ScreenRow, filter: ScreenFilter): boolean {
   switch (filter) {
     case "states":

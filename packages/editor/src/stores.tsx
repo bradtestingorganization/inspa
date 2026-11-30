@@ -17,6 +17,11 @@ import type { ViewState, ViewStore } from "./view.js";
  * a command the host leaves out is shown but disabled (the slice that wires it is named on #312).
  */
 export interface EditorCommands {
+  /**
+   * Screens › Drafts (or Explore) turned on or off (E04 FR-9, E11 RN-8): the host adds or takes away the options that
+   * lost a pick, which are off the canvas unless it is on.
+   */
+  showRejected?: (on: boolean) => void;
   /** The mark's menu: back to your projects (the launcher). */
   home?: () => void;
   /** The mark's menu (SH-8): Connections, Settings, Keyboard shortcuts, What's new, Send feedback, Quit. */
