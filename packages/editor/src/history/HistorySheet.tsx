@@ -322,9 +322,10 @@ function Changes({ entry: e, repo, onOpen, onClose }: { entry: HistoryEntry; rep
   const { compareWithMain } = useFrameCommands();
   const ready = useSession((s) => s.handoff.ready);
   const frames = useDoc((d) => d.frames);
+  const shipCode = useView((s) => s.shipCode);
   const view = useViewApi();
   const [busy, setBusy] = useState(false);
-  // Compare with main (repo files only, Decisions › Files, not modes): the slider in the screen the turn was made on.
+  // Compare with main ("with the original" unless I ship code is on: no git words) — repo files only (Decisions › Files, not modes): the slider in the screen the turn was made on.
   const route = e.steps.find((s) => s.route)?.route;
   const frame = route ? frames.find((f) => f.route === route && !f.draft) : undefined;
   const compare = compareWithMain && frame?.src ? () => (onClose(), compareWithMain(frame.id)) : undefined;
@@ -364,7 +365,7 @@ function Changes({ entry: e, repo, onOpen, onClose }: { entry: HistoryEntry; rep
               onClick={compare}
               data-testid="history-compare"
             >
-              Compare with main
+              {shipCode ? "Compare with main" : "Compare with the original"}
             </button>
           )}
           <button type="button" className="ip-kit-btn ip-kit-btn--sm" disabled={!revert || busy} onClick={revert} data-testid="history-revert-turn">
@@ -398,10 +399,17 @@ function Changes({ entry: e, repo, onOpen, onClose }: { entry: HistoryEntry; rep
           </div>
         ))}
       </div>
+      <div className="ed-grow" />
       <div className="ed-hist-ft">
         <span className="ed-hist-cap">{ready === 1 ? "1 change not sent to dev" : `${ready} changes not sent to dev`}</span>
         <span className="ed-grow" />
-        <button type="button" className="ip-kit-btn ip-kit-btn--sm ip-kit-btn--primary" disabled={ready === 0} onClick={sendToDev} data-testid="history-send-to-dev">
+        <button
+          type="button"
+          className="ip-kit-btn ip-kit-btn--sm ip-kit-btn--primary"
+          disabled={ready === 0}
+          onClick={sendToDev}
+          data-testid="history-send-to-dev"
+        >
           Send to dev · {ready}
         </button>
       </div>

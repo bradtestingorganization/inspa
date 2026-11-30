@@ -190,7 +190,8 @@ export function parseSessionCards(v: unknown): SessionCard[] {
     const starred: SessionCard["starred"] = [];
     for (const x of Array.isArray(r.starred) ? (r.starred as unknown[]) : []) {
       const o = x as Record<string, unknown> | null;
-      if (o && typeof o.n === "number" && typeof o.reason === "string") starred.push({ n: o.n, title: typeof o.title === "string" ? o.title : `Change ${o.n}`, reason: o.reason });
+      if (o && typeof o.n === "number" && typeof o.reason === "string")
+        starred.push({ n: o.n, title: typeof o.title === "string" ? o.title : `Change ${o.n}`, reason: o.reason });
     }
     out.push({
       ...base,
@@ -407,7 +408,10 @@ export interface SessionApi {
    * `busy`, `nothing-to-undo`, `nothing-to-redo`, …) when nothing changed. `revert` ({ n } or { steps }) undoes
    * earlier steps without losing later ones, as one new `revert` step (`conflict` when a later step changed the same lines).
    */
-  sessionAction?(action: SessionAction, body?: { n?: number; steps?: number[]; name?: string; id?: string; reason?: string | null }): Promise<SessionActionResult>;
+  sessionAction?(
+    action: SessionAction,
+    body?: { n?: number; steps?: number[]; name?: string; id?: string; reason?: string | null },
+  ): Promise<SessionActionResult>;
   /** Fork session (#493): the repo's sessions to switch between (`GET /api/session/list`). */
   listSessions?(): Promise<SessionSummary[]>;
   /** Sessions view (#1378): every session with its status read from the handoff and the PR (`GET /api/session/overview`). */

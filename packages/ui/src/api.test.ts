@@ -119,7 +119,9 @@ describe("createApi().edit streaming", () => {
 
   it("throws the error event's message", async () => {
     const f = async () => ndjson([{ type: "started" }, { type: "error", reason: "timeout", message: "too slow", files: [] }]);
-    const err = await createApi("", f as unknown as typeof fetch).edit({ selection: {} as never, prompt: "x" }).catch((e) => e);
+    const err = await createApi("", f as unknown as typeof fetch)
+      .edit({ selection: {} as never, prompt: "x" })
+      .catch((e) => e);
     expect(err).toBeInstanceOf(ApiError);
     expect(err.message).toBe("too slow");
     expect(err.reason).toBe("timeout");
@@ -128,7 +130,9 @@ describe("createApi().edit streaming", () => {
 
   it("throws if the stream ends without a done/error event", async () => {
     const f = async () => ndjson([{ type: "started" }]);
-    const err = await createApi("", f as unknown as typeof fetch).edit({ selection: {} as never, prompt: "x" }).catch((e) => e);
+    const err = await createApi("", f as unknown as typeof fetch)
+      .edit({ selection: {} as never, prompt: "x" })
+      .catch((e) => e);
     expect(err.status).toBe(502);
   });
 
@@ -213,17 +217,20 @@ describe("parseSession also (#509)", () => {
           kind: "prompt",
           src: "src/A.tsx:3:5",
           component: "Button",
-          also: [{ src: "src/A.tsx:9:5", component: "Button" }, { src: "src/B.tsx:1:1" }, { component: "X" }, null, "src/C.tsx:1:1", { src: "src/D.tsx:2:2", component: 7 }],
+          also: [
+            { src: "src/A.tsx:9:5", component: "Button" },
+            { src: "src/B.tsx:1:1" },
+            { component: "X" },
+            null,
+            "src/C.tsx:1:1",
+            { src: "src/D.tsx:2:2", component: 7 },
+          ],
           at: "",
         },
         { n: 2, kind: "prompt", src: "src/A.tsx:3:5", also: "nope", at: "" },
       ],
     });
-    expect(parsed!.steps[0]!.also).toEqual([
-      { src: "src/A.tsx:9:5", component: "Button" },
-      { src: "src/B.tsx:1:1" },
-      { src: "src/D.tsx:2:2" },
-    ]);
+    expect(parsed!.steps[0]!.also).toEqual([{ src: "src/A.tsx:9:5", component: "Button" }, { src: "src/B.tsx:1:1" }, { src: "src/D.tsx:2:2" }]);
     expect(parsed!.steps[1]!).not.toHaveProperty("also");
     expect(stepElements(parsed!.steps[0]!)!.text).toContain("+3 more");
   });
@@ -250,7 +257,7 @@ describe("parseSession runs and checks (#879, #444)", () => {
 describe("parseFindings (#1203)", () => {
   it("keeps a client-boundary finding's message when it is a string, drops it otherwise", () => {
     const base = { file: "app/page.tsx", line: 3, kind: "client-boundary", value: "useState" };
-    expect(parseFindings([{ ...base, message: "add \"use client\"" }])).toEqual([{ ...base, message: "add \"use client\"" }]);
+    expect(parseFindings([{ ...base, message: 'add "use client"' }])).toEqual([{ ...base, message: 'add "use client"' }]);
     const [dropped] = parseFindings([{ ...base, message: 42 }])!;
     expect(dropped).toEqual(base);
     expect(dropped).not.toHaveProperty("message");
