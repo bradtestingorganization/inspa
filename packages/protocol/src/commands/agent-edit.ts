@@ -128,8 +128,8 @@ const EditViewRouteSchema = z
 /**
  * The designer's frame (the step's shots are taken at it): its size in CSS px and the theme forced in it. `state`:
  * the frame state it shows (`empty`; none for the app's own data), and `states`: the frame's other states on the
- * canvas. The check pass (RN-11 › Render, #444) renders the step in each of them; a pinned state (`pin-…`) is not
- * rendered yet. `usedOn`: the routes of the other canvas screens the selection's component is on (Used on, IN-11: the
+ * canvas. The check pass (RN-11 › Render, #444) renders the step in each of them; a pinned state (`pin-…`) by
+ * replaying its recipe from the canvas workspace. `usedOn`: the routes of the other canvas screens the selection's component is on (Used on, IN-11: the
  * editor's `usedOn()`); the check pass renders the step on each of them too.
  */
 const EditViewSchema = z.object({

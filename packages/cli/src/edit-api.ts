@@ -88,6 +88,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { AnswerRunRequestSchema, AskRunRequestSchema, MAX_QUICK_ANSWERS, ResolveRunRequestSchema, type EditStreamItem } from "@inspa/protocol";
 import type { EventBus } from "./event-bus.js";
 import { checkViews, pageRenderer } from "./check-render.js";
+import { pinnedRecipes } from "./pinned-state.js";
 import { describeIssues } from "./command-check.js";
 import { RunDesk, type DeskItem } from "./runs-desk.js";
 import type { SessionState } from "./session-state.js";
@@ -657,14 +658,16 @@ export function createEditApi(opts: EditApiOptions) {
     let split: EditSplit | undefined;
     // RN-11: the check pass, with the page the run was made on rendered when a screenshot browser is ready.
     // RN-11 › Render: at the run's own frame size, in its state and its other states on the canvas, and at every other
-    // size the canvas shows this route in.
+    // size the canvas shows this route in. A pinned state (FR-10) is rendered by replaying its recipe from the workspace.
+    const vs = input.viewStates;
+    const pins = opts.checkPass && opts.shots?.url && vs ? await pinnedRecipes(opts.root, [vs.state ?? "", ...(vs.states ?? [])]) : undefined;
     const render =
       opts.checkPass && opts.shots?.url
         ? pageRenderer(
             opts.root,
             shotUrl(opts.shots.url, input.route),
             input.route ?? "Page",
-            checkViews(input.view, input.route, st.canvasFrames?.(), input.viewStates),
+            checkViews(input.view, input.route, st.canvasFrames?.(), { ...vs, ...(pins?.size ? { pins } : {}) }),
           )
         : undefined;
     const checkPass: CheckPassOptions | undefined = opts.checkPass
