@@ -79,6 +79,7 @@ import { leftoverCommands, useBranchFacts } from "./leftoversHost.js";
 import { handoffCommands } from "./handoffHost.js";
 import { toolsCommands } from "./hostPresent.js";
 import { propsCommands } from "./hostProps.js";
+import { withSpread } from "./hostSpread.js";
 
 /** How often the session is read again while the tab is visible, in ms (until session events, #18). */
 export const SESSION_POLL_MS = 3000;
@@ -111,7 +112,9 @@ export function frameSrc(appUrl: string | null, route: string): string | null {
  * in turn, then the screens in no flow, then the drafts. Sections are dropped (no screen groups), and so is
  * everything else that is not a screen, a draft or a note (sketches, component nodes) until the slices that draw them.
  */
-export function docOf(ws: WorkspaceDoc, appUrl: string | null, mainUrl: string | null = null): Pick<DocData, "frames" | "arrows" | "notes" | "flows"> {
+export function docOf(file: WorkspaceDoc, appUrl: string | null, mainUrl: string | null = null): Pick<DocData, "frames" | "arrows" | "notes" | "flows"> {
+  // Spread is this person's view (FR-7): the rows they spread are composed here, never saved in the layout.
+  const ws = withSpread(file);
   const byId = new Map(ws.screens.map((s) => [s.id, s]));
   const order: string[] = [];
   const seen = new Set<string>();
