@@ -120,8 +120,7 @@ async function lookAt(
       findings.push({ kind: "console", message: `Uncaught error: ${String(e.message).split("\n")[0]}`.slice(0, 200), frame, blocking: true }),
     );
     page.on("console", (m) => {
-      if (m.type() === "error")
-        findings.push({ kind: "console", message: `Console error: ${m.text().split("\n")[0]}`.slice(0, 200), frame, blocking: false });
+      if (m.type() === "error") findings.push({ kind: "console", message: `Console error: ${m.text().split("\n")[0]}`.slice(0, 200), frame, blocking: false });
     });
     if (view.scheme) await page.emulateMedia({ colorScheme: view.scheme });
     await page.goto(at.pageUrl, { waitUntil: "load" });
@@ -149,7 +148,12 @@ async function lookAt(
  * Null when no screenshot browser is ready (nothing is downloaded or started for a check). `views`: the sizes to render
  * the page at ({@link checkViews}); default the one 1280×800.
  */
-export function pageRenderer(root: string, pageUrl: string, frame: string, views: readonly CheckView[] = [{ width: 1280, height: 800 }]): CheckRenderer | undefined {
+export function pageRenderer(
+  root: string,
+  pageUrl: string,
+  frame: string,
+  views: readonly CheckView[] = [{ width: 1280, height: 800 }],
+): CheckRenderer | undefined {
   const browser = sharedScreenshotBrowser();
   if (browser.getStatus().state !== "ready") return undefined;
   return {
