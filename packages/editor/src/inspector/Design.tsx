@@ -6,6 +6,9 @@
  * and an edit writes to every one. Part 2 adds IN-8 Type, IN-10 Border, radius and effects (folded until used), and
  * IN-14 the token picker (./TokenPicker.tsx) on every field that has tokens: ⌥-click the field, or double-click its
  * token. An off-token value names its nearest token under the field, and Match writes it (IN-9). There is no Simple depth here (Decisions 29 Nov, Files, not modes): every section shows in full.
+ * IN-7 Spacing shows padding as X and Y, or its four sides from the header's "4 sides" (the board gives ⌥-click to the
+ * token picker as well; the picker keeps it). Uneven padding always shows its four sides, so X and Y never flatten it.
+ * Margin sits under its own fold (discouraged, the board says), open by itself when a side is set.
  *
  * IN-4 Applies to sits above these sections, in Inspector.tsx. Writes go to the scope chip's size and theme
  * (./writeScope.ts): in a Tailwind project the class gets `md:` / `md:max-lg:` / `dark:`. Still to come (#547): IN-5
@@ -16,7 +19,23 @@ import type { Frame } from "../doc.js";
 import type { ElementRef } from "../overlay/selection.js";
 import { useCommands } from "../stores.js";
 import type { DesignChange } from "./commands.js";
-import { asField, boxSides, cssOf, paddingFrom, previewOf, sharedStyles, tokensOf, useDesignTarget } from "./designModel.js";
+import {
+  asField,
+  boxFour,
+  boxSides,
+  boxUsed,
+  cssOf,
+  paddingFrom,
+  previewOf,
+  sharedStyles,
+  sideChange,
+  SIDES,
+  tokensOf,
+  uneven,
+  useDesignTarget,
+  type Box,
+  type Side,
+} from "./designModel.js";
 import { Field } from "./Field.js";
 import { isMixed, parseLength, type FieldValue, type Token } from "./fieldModel.js";
 import { TokenPicker } from "./TokenPicker.js";
@@ -74,6 +93,10 @@ export function DesignSections({ frame, els }: { frame: Frame | null; els: reado
   const [notes, setNotes] = useState<Record<string, string>>({});
   // IN-10 folded until used: null follows the styles; a click on the header decides.
   const [fold, setFold] = useState<boolean | null>(null);
+  // IN-7: four sides instead of X and Y (null follows the styles: uneven padding shows its four sides, so X and Y never
+  // flatten it), and margin under its own fold (null: open when a side is set).
+  const [four, setFour] = useState<boolean | null>(null);
+  const [marginFold, setMarginFold] = useState<boolean | null>(null);
   const anchors = useRef(new Map<string, HTMLElement>());
   const space = tokensOf("space", tokens);
   const colour = tokensOf("colour", tokens);
@@ -102,6 +125,14 @@ export function DesignSections({ frame, els }: { frame: Frame | null; els: reado
       const px = side === "x" ? previewOf(v) : b.x;
       return { prop: "padding", value: `${y} ${x}`, from: paddingFrom(s), preview: `${py} ${px}` };
     },
+  });
+  const sideSpec = (box: Box, side: Side): FieldSpec => ({
+    id: `${box === "padding" ? "pad" : "mar"}-${side[0]}`,
+    label: side[0]!.toUpperCase(),
+    name: `${box === "padding" ? "Padding" : "Margin"} ${side}`,
+    kind: "space",
+    read: (s) => asField(boxFour(s, box)[side], space, "space"),
+    change: (v, s) => sideChange(s, box, side, v, space),
   });
   const simpleProp = (
     id: string,
@@ -214,6 +245,10 @@ export function DesignSections({ frame, els }: { frame: Frame | null; els: reado
   const used = (s: Styles) =>
     (s["border-top-style"] ?? "none") !== "none" || !/^(0px)?$/.test(s["border-top-left-radius"] ?? "") || !/^(none)?$/.test(s["box-shadow"] ?? "");
   const borderOpen = fold ?? all.some(used);
+  // Uneven padding always shows its four sides (no "X and Y" to go back to): an X or Y write would flatten it.
+  const unevenPad = all.some((s) => uneven(s, "padding"));
+  const fourOpen = unevenPad || (four ?? false);
+  const marginOpen = marginFold ?? all.some((s) => boxUsed(s, "margin"));
   /** IN-14: the picker for the field it opened from (read after the fields above have registered). */
   const picker = () => {
     const open = picking ? specs.get(picking) : undefined;
@@ -259,12 +294,32 @@ export function DesignSections({ frame, els }: { frame: Frame | null; els: reado
         )}
       </div>
       <div className="v-sec" data-testid="editor-design-spacing">
-        <span className="v-sh">Spacing</span>
-        <div className="v-g2">
-          {field(pad("x"), space)}
-          {field(pad("y"), space)}
-          {flex && field(simpleProp("gap", "Gap", "Gap", "gap", "space", space), space)}
-        </div>
+        <span className="v-sh">
+          Spacing
+          {!unevenPad && (
+            <button type="button" className="n" aria-pressed={fourOpen} onClick={() => setFour(!fourOpen)} data-testid="editor-design-sides">
+              {fourOpen ? "X and Y" : "4 sides"}
+            </button>
+          )}
+        </span>
+        {fourOpen ? (
+          // Two to a row (T R, B L): four to a row cuts a token's name to "--spa".
+          <div className="v-g2" data-testid="editor-design-padding-sides">
+            {SIDES.map((k) => field(sideSpec("padding", k), space))}
+          </div>
+        ) : (
+          <div className="v-g2">
+            {field(pad("x"), space)}
+            {field(pad("y"), space)}
+          </div>
+        )}
+        {flex && <div className="v-g2">{field(simpleProp("gap", "Gap", "Gap", "gap", "space", space), space)}</div>}
+      </div>
+      <div className="v-sec" data-testid="editor-design-margin" data-open={marginOpen ? "" : undefined}>
+        <button type="button" className="v-sh" aria-expanded={marginOpen} onClick={() => setMarginFold(!marginOpen)} data-testid="editor-design-margin-toggle">
+          Margin
+        </button>
+        {marginOpen && <div className="v-g2">{SIDES.map((k) => field(sideSpec("margin", k), space))}</div>}
       </div>
       <div className="v-sec" data-testid="editor-design-type">
         <span className="v-sh">Type</span>

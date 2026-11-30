@@ -66,10 +66,65 @@ export function boxSides(s: Record<string, string | undefined>): { y: string; x:
 
 /** The `from` a padding write checks: the shorthand, or the longhands as one. */
 export function paddingFrom(s: Record<string, string | undefined>): string {
-  if (s.padding) return s.padding;
-  const [t, r, b, l] = ["top", "right", "bottom", "left"].map((k) => s[`padding-${k}`] ?? "0px") as [string, string, string, string];
+  return boxFrom(s, "padding");
+}
+
+/** A box shorthand IN-7 edits: padding, or margin (under its fold). */
+export type Box = "padding" | "margin";
+export const SIDES = ["top", "right", "bottom", "left"] as const;
+export type Side = (typeof SIDES)[number];
+
+/** A box's four sides, from its shorthand (CSS's one to four values) or its longhands; a side with none is `0px`. */
+export function boxFour(s: Record<string, string | undefined>, box: Box): Record<Side, string> {
+  const parts = (s[box] ?? "")
+    .trim()
+    .split(/\s+(?![^(]*\))/)
+    .filter(Boolean);
+  if (parts.length) {
+    const [t, r = t, b = t, l = r] = parts as [string, string?, string?, string?];
+    return { top: t, right: r!, bottom: b!, left: l! };
+  }
+  const side = (k: Side) => s[`${box}-${k}`] ?? "0px";
+  return { top: side("top"), right: side("right"), bottom: side("bottom"), left: side("left") };
+}
+
+/** The `from` a box write checks: the shorthand, or the longhands as one (as short as CSS allows). */
+export function boxFrom(s: Record<string, string | undefined>, box: Box): string {
+  const own = s[box];
+  if (own) return own;
+  const { top: t, right: r, bottom: b, left: l } = boxFour(s, box);
   if (t === b && r === l) return t === r ? t : `${t} ${r}`;
   return `${t} ${r} ${b} ${l}`;
+}
+
+/** Top and bottom, or left and right, differ: X and Y can't say it, so the four sides show (no silent flatten). */
+export function uneven(s: Record<string, string | undefined>, box: Box): boolean {
+  const f = boxFour(s, box);
+  const n = (x: string) => parseLength(x) ?? x.trim();
+  return n(f.top) !== n(f.bottom) || n(f.left) !== n(f.right);
+}
+
+/** Any side is not zero: the margin fold opens by itself. */
+export function boxUsed(s: Record<string, string | undefined>, box: Box): boolean {
+  const f = boxFour(s, box);
+  return SIDES.some((k) => (parseLength(f[k]) ?? 0) !== 0);
+}
+
+/**
+ * One side's write: the shorthand with that side's new value and the other three as they are (a side that is a token
+ * stays its token), what it previews (the declared values, no variables), and the `from` it checks.
+ */
+export function sideChange(
+  s: Record<string, string | undefined>,
+  box: Box,
+  side: Side,
+  v: FieldValue,
+  tokens: readonly Token[],
+): { prop: Box; value: string; from: string; preview: string } {
+  const f = boxFour(s, box);
+  const value = SIDES.map((k) => (k === side ? cssOf(v) : cssOf(asField(f[k], tokens, "space")))).join(" ");
+  const preview = SIDES.map((k) => (k === side ? previewOf(v) : f[k])).join(" ");
+  return { prop: box, value, from: boxFrom(s, box), preview };
 }
 
 /** What a field value writes in CSS: `var(--space-3)` for a token, the raw value else. */

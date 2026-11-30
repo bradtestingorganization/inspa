@@ -386,6 +386,98 @@ test("IN-3: in a CSS project the scope chip's 'xl only' writes the rule into a m
   );
 });
 
+test("IN-7: '4 sides' shows padding's four sides; a side steps and previews on the frame, and Esc reverts", async ({ page }) => {
+  await open(page);
+  await clickPill(page, "s1", 0);
+  await expect(page.getByTestId("editor-field-pad-x").getByRole("textbox")).toHaveValue("--space-3", { timeout: 15_000 });
+  const sides = page.getByTestId("editor-design-sides");
+  // StatusPill's padding is even (Y space-1, X space-3), so it opens on X and Y.
+  await expect(sides).toHaveAttribute("aria-pressed", "false");
+  await sides.click();
+  await expect(sides).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("editor-field-pad-x")).toBeHidden();
+  const want = { t: "--space-1", r: "--space-3", b: "--space-1", l: "--space-3" };
+  for (const [k, v] of Object.entries(want)) await expect(page.getByTestId(`editor-field-pad-${k}`).getByRole("textbox")).toHaveValue(v);
+  if (process.env.INSPA_POLISH_DIR) {
+    for (const theme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.waitForTimeout(300);
+      await inspector(page).screenshot({ path: `${process.env.INSPA_POLISH_DIR}/inspector-four-sides-${theme}.png` });
+    }
+    await page.emulateMedia({ colorScheme: "light" });
+  }
+  const bottom = page.getByTestId("editor-field-pad-b").getByRole("textbox", { name: "Padding bottom" });
+  const frame = page.frameLocator(`[data-frame="s1"] iframe.ed-app`).locator(".pill").first();
+  const pad = () => frame.evaluate((el) => getComputedStyle(el).padding);
+  const before = pill();
+  await bottom.focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(bottom).toHaveValue("--space-2");
+  // Only the bottom moves: the other three sides keep their values.
+  await expect.poll(pad).toBe("4px 12px 8px");
+  await page.keyboard.press("Escape");
+  await expect(bottom).toHaveValue("--space-1");
+  await expect.poll(pad).toBe("4px 12px");
+  expect(pill()).toBe(before);
+  await sides.click();
+  await expect(page.getByTestId("editor-field-pad-x")).toBeVisible();
+});
+
+test("IN-7: margin is folded until used; a side writes the margin into the file", async ({ page }) => {
+  // The page title's className is plain and its rule says `margin: 0`, so the fold starts closed and a write lands.
+  await open(page);
+  const title = page.frameLocator(`[data-frame="s1"] iframe.ed-app`).locator(".page-header__title");
+  const f = await page.locator(`[data-frame="s1"] iframe.ed-app`).evaluate((el: HTMLIFrameElement) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+  });
+  const b = await title.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left + Math.min(20, r.width / 2), y: r.top + r.height / 2 };
+  });
+  await page.keyboard.down("Control");
+  await page.mouse.move(f.x + b.x * f.k, f.y + b.y * f.k);
+  await expect(page.getByTestId("editor-hover")).toBeVisible();
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.keyboard.up("Control");
+  await expect(page.getByTestId("editor-inspector-src")).toHaveText(/^src\/layout\/PageHeader\.tsx:14 /);
+
+  const toggle = page.getByTestId("editor-design-margin-toggle");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false", { timeout: 15_000 });
+  await expect(page.getByTestId("editor-field-mar-b")).toBeHidden();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  const bottom = page.getByTestId("editor-field-mar-b").getByRole("textbox", { name: "Margin bottom" });
+  await expect(bottom).toHaveValue("0px");
+  const css = () => readFileSync(join(app, "src/layout/PageHeader.css"), "utf8");
+  const mb = () => title.evaluate((el) => getComputedStyle(el).marginBottom);
+
+  await bottom.focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(bottom).toHaveValue("--space-1");
+  await expect.poll(mb).toBe("4px");
+  const wrote = page.waitForResponse((r) => r.url().includes("/api/style-edit"));
+  await page.keyboard.press("Enter");
+  const res = await wrote;
+  expect(JSON.parse(res.request().postData() ?? "{}")).toMatchObject({
+    changes: [{ prop: "margin", value: "0px 0px var(--space-1) 0px", token: "--space-1", from: "0px" }],
+  });
+  expect(res.ok(), await res.text()).toBeTruthy();
+  await expect.poll(css).toMatch(/\.page-header__title \{\s*margin: 0px 0px var\(--space-1\) 0px;/);
+  await expect(bottom).toHaveValue("--space-1", { timeout: 15_000 });
+  // A set margin keeps its fold open.
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  if (process.env.INSPA_POLISH_DIR) {
+    for (const theme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.waitForTimeout(300);
+      await inspector(page).screenshot({ path: `${process.env.INSPA_POLISH_DIR}/inspector-margin-${theme}.png` });
+    }
+    await page.emulateMedia({ colorScheme: "light" });
+  }
+});
+
 test("polish: the Design tab in light and dark", async ({ page }) => {
   const out = process.env.INSPA_POLISH_DIR;
   test.skip(!out, "set INSPA_POLISH_DIR to save the screenshots");
