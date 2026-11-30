@@ -27,7 +27,7 @@ import { join, resolve } from "node:path";
 import { sharedScreenshotBrowser, type CheckRenderer } from "@inspa/core";
 import { PROTOCOL_VERSION, type CheckFinding, type CheckShot, type StateRecipe } from "@inspa/protocol";
 import { FRAME_STATE_PARAM } from "@inspa/protocol/overlay/constants";
-import { replayRecipe } from "./pinned-state.js";
+import { type ReplayAnswer, replayRecipe } from "./pinned-state.js";
 
 /** The most a look waits, all waits together, for the app to show the write (ms). */
 const SETTLE_MS = 800;
@@ -253,7 +253,10 @@ async function lookAt(
     if (recipe) {
       // The recipe's clicks need the app's data on the page: a short, capped wait for it, then the replay.
       await page.waitForLoadState("networkidle", { timeout: PIN_IDLE_MS }).catch(() => undefined);
-      const answer = await replayRecipe(page, recipe, PIN_REPLAY_MS);
+      // A replay that throws (a step whose click reloads the page, say) is the pin's problem, never the look's.
+      const answer = await replayRecipe(page, recipe, PIN_REPLAY_MS).catch(
+        (e: unknown): ReplayAnswer => ({ ok: false, reason: String(e instanceof Error ? e.message : e).split("\n")[0] }),
+      );
       if (!answer.ok) {
         // The overlay waits up to 4 s for a step's target; the check's budget can't, so a gone target reads as "not in time".
         const why = answer.noAnswer
