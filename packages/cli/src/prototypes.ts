@@ -25,7 +25,7 @@
  * keep them in step. Which draft folders are screens is @inspa/core's `screenDraftSlugs`, the same
  * rule as the plugin's `listPrototypes`.
  */
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -37,6 +37,7 @@ import {
   componentCatalog,
   DRAFT_ARRANGEMENT_FILE,
   DRAFT_FIRST_TAKE,
+  DRAFT_INTENT_FILE,
   draftDir,
   DraftShotQueue,
   DRAFTS_PATH,
@@ -84,6 +85,7 @@ import {
 import { type ContextEntry, moveDraftContextToProject } from "./context-store.js";
 import type { EditApiOptions } from "./edit-api.js";
 import { editState, readBody, sendJson } from "./edit-routes/shared.js";
+import { readRecents, recentsPath } from "./launcher/recents.js";
 import { starterFiles } from "./launcher/starter.js";
 
 /** Where a sketch Build sent is kept, by the prototype's slug (git-ignored: `.inspa/` ignores itself). */
@@ -643,6 +645,9 @@ export function exploreStarterSketchDraft(root: string, marks: readonly SketchMa
  *   PUT  /api/drafts/<name>/arrangement { placements } (or the editor's `{ draft, items }`)
  *                                                    → { ok, name, file, files, layout, offToken, step? }
  *   GET  /api/drafts/<name>/arrangement             → { name, placements }
+ *   POST /api/drafts/<name>/link { to? }            → { ok, name, root, file, files, context, placements, swapped, kept, step? }
+ *     Make it real ({@link makeDraftReal}): `to` is an absolute project folder from {@link draftLinkTargets} (this
+ *     project when left out); any other path is a 403 and nothing is written.
  *
  * A placement is core's `DraftPlacement` (`{ id, component, importPath, x, y, width, height, props? }`) or the
  * editor's item (`{ component, import, props, x, y, w, h }`, `draftLayout` in packages/ui/src/blankDraftModel.ts);
@@ -817,6 +822,72 @@ export function linkDraftToRepo(opts: { from: string; draft: string; toRoot: str
   return { context, ...swap };
 }
 
+/** What Make it real wrote for a blank draft: the link, plus the draft's files in the repo (root-relative to it). */
+export interface DraftMadeReal extends DraftLink {
+  name: string;
+  /** The repo the draft is now linked to. */
+  root: string;
+  /** The draft's take in the repo: `inspa/drafts/<name>/A.tsx`. */
+  file: string;
+  files: string[];
+}
+
+/**
+ * Make it real, written (FR-19): link blank draft `draft`, held in `from`, to the repo at `toRoot`
+ * ({@link linkDraftToRepo}: its context moves into the repo's `inspa/context/`, its kit parts become the repo's
+ * components), then write it into that repo's `inspa/drafts/<draft>/` with the swapped arrangement, so it renders
+ * with the repo's components. The arrangement's positions and sizes never change, and its intent record comes with
+ * it. The copy in `from` is left as it was (apart from the context, which moved): nothing is deleted.
+ * Refuses (BlankDraftError) a draft that isn't a blank draft (404), or a repo that already holds a draft by that
+ * name (409), before anything moves.
+ */
+export async function makeDraftReal(opts: { from: string; draft: string; toRoot: string }): Promise<DraftMadeReal> {
+  const { from, draft, toRoot } = opts;
+  if (!isDraftName(draft)) throw new BlankDraftError(400, "invalid-name", BAD_NAME);
+  const placements = isBlankDraft(from, draft) ? readBlankArrangement(from, draft) : undefined;
+  if (!placements) throw new BlankDraftError(404, "not-found", "There is no blank draft with that name.");
+  const same = path.resolve(from) === path.resolve(toRoot);
+  if (!same && existsSync(draftDir(toRoot, draft))) throw new BlankDraftError(409, "exists", "That project already has a draft with this name.");
+  const link = linkDraftToRepo({ from, draft, toRoot, placements });
+  // The intent record first: the write below makes a fresh one only when the draft has none.
+  const intent = path.join(draftDir(from, draft), DRAFT_INTENT_FILE);
+  const copied = !same && existsSync(intent);
+  if (copied) {
+    mkdirSync(draftDir(toRoot, draft), { recursive: true });
+    copyFileSync(intent, path.join(draftDir(toRoot, draft), DRAFT_INTENT_FILE));
+  }
+  const w = await writeBlankDraft(toRoot, draft, link.placements);
+  const files = copied ? [...w.files, `${DRAFTS_PATH}/${draft}/${DRAFT_INTENT_FILE}`] : w.files;
+  return { ...link, name: draft, root: toRoot, file: screenDraftFile(draft), files };
+}
+
+/**
+ * The repos a draft served from `root` may be linked to: `root` itself and the projects this computer has opened
+ * (the launcher's recents, `recentsPath()`), by real path. Make it real picks one of them (Terms › Make it real:
+ * "link it to a repo and choose where it lands"); a path that is none of them is never written to.
+ */
+export function draftLinkTargets(root: string, recentsFile: string = recentsPath()): string[] {
+  const real = (p: string) => {
+    try {
+      return realpathSync(p);
+    } catch {
+      return path.resolve(p);
+    }
+  };
+  const out = [real(root)];
+  let recents: ReturnType<typeof readRecents> = [];
+  try {
+    recents = readRecents(recentsFile);
+  } catch {
+    /* an unreadable recents file: only this project */
+  }
+  for (const r of recents) {
+    const p = real(r.path);
+    if (!out.includes(p) && existsSync(p)) out.push(p);
+  }
+  return out;
+}
+
 const noExt = (f: string) =>
   f
     .replace(/\\/g, "/")
@@ -979,6 +1050,39 @@ export function createBlankDraftApi(opts: EditApiOptions) {
     }
   }
 
+  /** `POST /api/drafts/<name>/link { to? }`: Make it real for a blank draft ({@link makeDraftReal}). */
+  async function link(req: IncomingMessage, res: ServerResponse, raw: string): Promise<void> {
+    if (req.method !== "POST") return methodNotAllowed(res, "POST");
+    let name: string;
+    try {
+      name = decodeURIComponent(raw);
+    } catch {
+      throw new BlankDraftError(400, "invalid-name", BAD_NAME);
+    }
+    if (!isDraftName(name)) throw new BlankDraftError(400, "invalid-name", BAD_NAME);
+    const o = await body(req, {});
+    if (!o || typeof o !== "object" || Array.isArray(o)) throw new BlankDraftError(400, "invalid-request", "The body must be a JSON object.");
+    const to = (o as Record<string, unknown>).to;
+    if (to !== undefined && (typeof to !== "string" || !to || !path.isAbsolute(to)))
+      throw new BlankDraftError(400, "invalid-request", "Pick the project to link the draft to.");
+    const targets = draftLinkTargets(opts.root);
+    let toRoot = targets[0]!;
+    if (typeof to === "string") {
+      let real: string;
+      try {
+        real = realpathSync(to);
+      } catch {
+        real = path.resolve(to);
+      }
+      if (!targets.includes(real)) throw new BlankDraftError(403, "unknown-project", "That isn't a project inspa has opened on this computer.");
+      toRoot = real;
+    }
+    if (!isBlankDraft(opts.root, name)) throw new BlankDraftError(404, "not-found", "There is no blank draft with that name.");
+    assertInDesignerScope(toRoot, blankDraftFiles(toRoot, name));
+    const meta = { prompt: `Made draft ${name} real`, summary: "Linked to a project; its context moved with it" };
+    return step(res, meta, async () => ({ ok: true as const, ...(await makeDraftReal({ from: opts.root, draft: name, toRoot })) }));
+  }
+
   async function handle(req: IncomingMessage, res: ServerResponse, p: string): Promise<void> {
     if (p === `${BLANK_DRAFTS_PATH}blank`) {
       if (req.method !== "POST") return methodNotAllowed(res, "POST");
@@ -994,6 +1098,8 @@ export function createBlankDraftApi(opts: EditApiOptions) {
         return { ok: true, name, href: prototypeHref(name), file: screenDraftFile(name), files: w.files };
       });
     }
+    const l = /^\/api\/drafts\/([^/]+)\/link$/.exec(p);
+    if (l) return link(req, res, l[1]!);
     const m = /^\/api\/drafts\/([^/]+)\/arrangement$/.exec(p);
     if (!m) throw new BlankDraftError(404, "not-found", "No such route.");
     let name: string;
@@ -1033,7 +1139,7 @@ export function createBlankDraftApi(opts: EditApiOptions) {
   }
 
   return function route(req: IncomingMessage, res: ServerResponse, p: string): boolean {
-    if (p !== `${BLANK_DRAFTS_PATH}blank` && !(p.startsWith(BLANK_DRAFTS_PATH) && p.endsWith("/arrangement"))) return false;
+    if (p !== `${BLANK_DRAFTS_PATH}blank` && !(p.startsWith(BLANK_DRAFTS_PATH) && (p.endsWith("/arrangement") || p.endsWith("/link")))) return false;
     handle(req, res, p).catch((e: unknown) => {
       if (res.headersSent) return;
       if (e instanceof BlankDraftError) return sendJson(res, e.status, { ok: false, error: e.message, reason: e.reason });
