@@ -96,7 +96,7 @@ import * as core from "@inspa/core";
 import type { EditHistory, Session, SideShots } from "@inspa/core";
 import type { DaemonEvent, SessionHistory } from "@inspa/protocol";
 import type { EventBus } from "./event-bus.js";
-import { sendJson } from "./http.js";
+import { BodyTooLargeError, readBody, sendJson } from "./http.js";
 
 export interface SessionState {
   /** The session, if one has started (or was picked up after a restart). */
@@ -455,15 +455,20 @@ function conflictMessage(e: core.SessionConflictError, what: string): string {
   return `Can't ${what}: ${files} ${e.files.length === 1 ? "was" : "were"} edited outside Inspa since this step, and moving would overwrite that work. Nothing was changed. Save those edits as a step (make another edit) or revert them, then try again.`;
 }
 
+/**
+ * The body of a history action or a notes write, as an object (an empty body is `{}`). Read through http.ts
+ * `readBody`, so it takes the copy the router's command check stashed (#12); its replies are the ones this reader
+ * always gave: 400 `Request body too large` over {@link MAX_BODY}, 400 `Send a JSON object` for anything else.
+ */
 async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
-  let size = 0;
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) {
-    size += (chunk as Buffer).length;
-    if (size > MAX_BODY) throw new ActionError(400, "invalid-request", "Request body too large");
-    chunks.push(chunk as Buffer);
+  let raw: string;
+  try {
+    raw = await readBody(req, { maxBytes: MAX_BODY });
+  } catch (e) {
+    if (e instanceof BodyTooLargeError) throw new ActionError(400, "invalid-request", "Request body too large");
+    throw e;
   }
-  const text = Buffer.concat(chunks).toString("utf8").trim();
+  const text = raw.trim();
   if (!text) return {};
   try {
     const v: unknown = JSON.parse(text);

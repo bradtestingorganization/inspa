@@ -19,7 +19,7 @@ import { useDoc, useView, useViewApi } from "../stores.js";
 import { BoundaryMark } from "./Boundary.js";
 import { boundaryAnnounce, boundaryOf, canEnter, confine, insideChip } from "./boundary-geometry.js";
 import { createBridge, frameOrigin, type Bridge } from "./bridge.js";
-import { useOverlayCommands } from "./commands.js";
+import { type NoticeOffer, useOverlayCommands } from "./commands.js";
 import { buildTree, chipPlacement, EMPTY_TREE, hitTest, isInstance, nameOf, type BoxTree } from "./hit.js";
 import {
   announceText,
@@ -138,16 +138,20 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   useLockKeys(store, commands, locks, announceLock);
   useEffect(() => registerLockAnnouncer(store, announceLock), [store, announceLock]);
   // Direct edits (↵ / double-click text, ⌘D, Delete, ⌘↑ ⌘↓): written to the code with no agent; the notice says how it went.
-  const [notice, setNotice] = useState<{ text: string; failed: boolean } | null>(null);
+  const [notice, setNotice] = useState<{ text: string; failed: boolean; offer?: NoticeOffer } | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // A notice with an action stays while the pointer or the keyboard is on it, then goes after its time.
+  const noticeHold = useCallback((ms: number | null) => {
+    clearTimeout(noticeTimer.current);
+    if (ms !== null) noticeTimer.current = setTimeout(() => setNotice(null), ms);
+  }, []);
   const notify = useCallback(
-    (text: string, failed = false) => {
+    (text: string, failed = false, offer?: NoticeOffer) => {
       announceLock(text);
-      setNotice({ text, failed });
-      clearTimeout(noticeTimer.current);
-      noticeTimer.current = setTimeout(() => setNotice(null), failed ? 6000 : 2500);
+      setNotice(offer ? { text, failed, offer } : { text, failed });
+      noticeHold(offer ? 10000 : failed ? 6000 : 2500);
     },
-    [announceLock],
+    [announceLock, noticeHold],
   );
   const directEdit = useDirectEdit({
     store,
@@ -717,8 +721,28 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
           className={`v-banner v-banner--quiet ed-edit-notice${notice.failed ? " ed-edit-notice--failed" : ""}`}
           role={notice.failed ? "alert" : "status"}
           data-testid="editor-edit-notice"
+          onPointerEnter={notice.offer ? () => noticeHold(null) : undefined}
+          onPointerLeave={notice.offer ? () => noticeHold(4000) : undefined}
+          onFocus={notice.offer ? () => noticeHold(null) : undefined}
+          onBlur={notice.offer ? () => noticeHold(4000) : undefined}
         >
-          {notice.text}
+          <span className="ed-edit-notice__text">{notice.text}</span>
+          {notice.offer && (
+            <button
+              type="button"
+              data-testid="editor-edit-notice-offer"
+              onClick={() => {
+                const offer = notice.offer!;
+                noticeHold(null);
+                void offer.run().then(
+                  (text) => notify(text),
+                  (e: unknown) => notify(e instanceof Error ? e.message : String(e), true),
+                );
+              }}
+            >
+              {notice.offer.label}
+            </button>
+          )}
         </div>
       )}
       <div ref={live} className="ed-ov-live" role="status" aria-live="polite" data-testid="editor-overlay-live" />

@@ -37,7 +37,7 @@ import {
   ReadyContextSchema,
   SourceLocationSchema,
 } from "./shapes.js";
-import { NeedsApprovalSchema } from "./runs.js";
+import { NeedsApprovalSchema, RunFailureSchema } from "./runs.js";
 import { StepCheckSchema } from "../check.js";
 import { NewTokenSchema } from "./tokens.js";
 import { ApprovedEditPlanSchema } from "./variants.js";
@@ -272,6 +272,11 @@ const ErrorEventSchema = z.object({
   hint: z.string().optional(),
   /** Files changed before it failed. */
   files: z.array(z.string()),
+  /**
+   * RN-10: the agent's step was held back (on `failure.ref`) and its files put back, so the session never moves onto
+   * broken code. Absent when nothing was held back (it changed nothing, it was cancelled, or a file could not be put back).
+   */
+  failure: RunFailureSchema.optional(),
   durationMs: z.number(),
 });
 

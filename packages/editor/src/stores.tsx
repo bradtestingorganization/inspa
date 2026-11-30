@@ -352,7 +352,8 @@ export interface SnapshotRequest {
 export type SnapshotResult = { ok: true; url: string | null; note?: string } | { ok: false; message: string; needsNotice?: boolean; notice?: string };
 
 export interface SettingsPatch {
-  costCap?: { agent: string; dollars: number };
+  /** One agent's daily cost cap; `dollars: null` removes that agent's cap. */
+  costCap?: { agent: string; dollars: number | null };
   defaultAgent?: string;
 }
 

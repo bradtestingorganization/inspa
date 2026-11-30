@@ -9,6 +9,7 @@ import { editState } from "./edit-routes/shared.js";
 import { createRoutes } from "./routes/index.js";
 import { checkRequest, newSessionToken } from "./guard.js";
 import { createDaemonListener } from "./router.js";
+import { createProjectWrites } from "./command-routes.js";
 import { createCanvasShotApi, type CanvasShooter, type CanvasShotApiOptions } from "./canvas-shot-api.js";
 import { createExportImageApi, type ExportImageApiOptions } from "./export-image-api.js";
 import { createSelectionApi } from "./selection-api.js";
@@ -241,7 +242,9 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     });
     createReadStream(file).pipe(res);
   };
-  const server = createServer(createDaemonListener({ token, port: () => boundPort, handle }));
+  // The commands the router serves as Hono handlers given the body (command-routes.ts, #12): the project writes so far.
+  const commands = createProjectWrites({ ...(projectRoot ? { projectRoot } : {}) });
+  const server = createServer(createDaemonListener({ token, port: () => boundPort, handle, commands }));
 
   // WebSocket upgrades pass the same Host/Origin checks as every request (guard.ts); the event socket (#12) is the
   // one WebSocket route.

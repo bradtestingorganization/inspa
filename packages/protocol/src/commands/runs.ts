@@ -16,11 +16,14 @@
  *   404 `not-found`, 409 `not-asked`.
  * - `POST /api/runs/resolve { kind, runId, choice }`: `merge` (a run in `conflict`: keep ours, keep theirs, combine,
  *   send back) or `failure` (a run that `failed`: fix, undo the step, retry from the last good step). 404
- *   `not-found`, 409 `not-conflict`; `failure` answers 409 `not-failed` until the edit path holds a failed step back.
+ *   `not-found`, 409 `not-conflict` / `not-failed` (no failure card: nothing was held back), or `not-offered` (a choice the card
+ *   does not offer). `undo-step` drops the held step (its files are already back); `fix` and `retry-from-last-good` keep
+ *   it for the run the editor starts next.
  */
 
 import { z } from "zod";
 import { defineCommand, NoRequestSchema } from "./command.js";
+import { SourceLocationSchema } from "./shapes.js";
 
 /** Why a run stopped for approval (core `AskFirstReason`). */
 export const AskFirstReasonSchema = z.enum(["files", "dependency", "locked", "behaviour"]);
@@ -130,6 +133,38 @@ export const answerRunCommand = defineCommand({
 export const RunMergeChoiceSchema = z.enum(["keep-ours", "keep-theirs", "combine", "send-back"]);
 /** What the designer picks on a failure card (RN-10). */
 export const RunFailureChoiceSchema = z.enum(["fix", "undo-step", "retry-from-last-good"]);
+
+/**
+ * A step that failed (RN-10): held back from the session, with the error. On `run.state failed` and on the edit
+ * stream's `error` (core `runEdit` holds the step back on `refs/inspa/held-steps/<id>` and puts the files back).
+ */
+export const RunFailureSchema = z.object({
+  /** The plan step held back, 1-based. */
+  step: z.number().int().positive(),
+  error: z.object({
+    /** "TypeError". */
+    kind: z
+      .string()
+      .max(200)
+      .refine((s) => s.trim() !== "" && !/[\r\n]/.test(s), "one line, not blank")
+      .optional(),
+    message: z
+      .string()
+      .max(2000)
+      .refine((s) => s.trim() !== "", "not blank"),
+    /** Where it broke: `InvoiceTable.tsx:42`. */
+    location: SourceLocationSchema.optional(),
+  }),
+  /** The agent already tried one fix itself (Simple says so). */
+  triedFix: z.boolean(),
+  /** What the card offers; `retry-from-last-good` only when an earlier step landed. */
+  choices: z
+    .array(RunFailureChoiceSchema)
+    .min(1)
+    .refine((c) => new Set(c).size === c.length, "each choice once"),
+  /** Where the held step is kept (`refs/inspa/held-steps/<id>`), when it is. */
+  ref: z.string().min(1).optional(),
+});
 
 /** One pick on a merge card (a run in `conflict`) or a failure card (a run that `failed`). */
 export const ResolveRunRequestSchema = z.discriminatedUnion("kind", [

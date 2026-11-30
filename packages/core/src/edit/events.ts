@@ -227,10 +227,27 @@ export type EditEvent =
       agentErrorKind?: AgentErrorKind;
       /** With `agentErrorKind` (#1222): a one-line fix the UI shows, e.g. how to sign in. */
       hint?: string;
-      /** Files changed before the failure (an agent may have edited some before failing). */
+      /** Files changed before the failure (an agent may have edited some before failing), as they are after any hold-back. */
       files: string[];
+      /**
+       * RN-10 (#443): the agent's step was held back on `failure.ref` (`refs/inspa/held-steps/<jobId>`) and the files it
+       * wrote were put back, so the session never moves onto broken code. Absent when nothing was held back.
+       */
+      failure?: EditFailureCard;
       durationMs: number;
     };
+
+/** RN-10: a failed step held back (protocol `RunFailureSchema`). */
+export interface EditFailureCard {
+  /** The step held back, 1-based: an edit is one step. */
+  step: number;
+  error: { kind?: string; message: string };
+  /** The agent already tried one fix itself (the check pass sent it back once). */
+  triedFix: boolean;
+  choices: Array<"fix" | "undo-step" | "retry-from-last-good">;
+  /** Where the held step is kept: `refs/inspa/held-steps/<jobId>`. */
+  ref: string;
+}
 
 /** What one call of a parallel multi-select did (#1367). */
 export interface EditGroupResult {
