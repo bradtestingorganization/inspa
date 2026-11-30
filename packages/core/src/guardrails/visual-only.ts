@@ -31,7 +31,11 @@
  * Equal on both sides: visual. Otherwise behaviour, with reasons read from what differs: each
  * statement (with nested blocks folded) and each JSX attribute or expression only one side has.
  */
+import { isTokenFile } from "@inspa/agents";
 import ts from "typescript";
+
+// moved to @inspa/agents with the leases that need it (#200); re-exported so callers are unchanged.
+export { isTokenFile };
 
 export type ChangeKind = "visual" | "behaviour";
 
@@ -72,12 +76,6 @@ const ASSET_EXT = /\.(?:svg|png|jpe?g|gif|webp|avif|ico|bmp|woff2?|ttf|otf|eot)$
 const TEXT_EXT = /\.(?:md|markdown|txt)$/i;
 const HTML_EXT = /\.html?$/i;
 const LOCKFILES = new Set(["package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", "bun.lock"]);
-
-/** Design-token files: `tokens.json`, `*.tokens.json`, `design-tokens.ts`, a Tailwind config. */
-export function isTokenFile(file: string): boolean {
-  const base = baseName(file);
-  return /^(?:design-)?tokens?\.(?:json|[cm]?[jt]s)$/i.test(base) || /\.tokens\.json$/i.test(base) || /^tailwind\.config\.[cm]?[jt]s$/i.test(base);
-}
 
 /** Inspa's own scratch and drafts: never imported by the app (docs/architecture.md › drafts). */
 function isScratch(file: string): boolean {
