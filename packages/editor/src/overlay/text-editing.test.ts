@@ -4,7 +4,14 @@ import { createOverlayStore, type ElementRef } from "./selection.js";
 import { EDITING_TEXT_CHIP, textEditingOf } from "./text-editing.js";
 
 const title: ElementRef = { frameId: "s1", src: "src/Page.tsx:5:2", nth: 0, box: { x: 0, y: 0, width: 200, height: 24 }, name: "h1", isComponent: false };
-const cell: ElementRef = { frameId: "s1", src: "src/InvoiceTable.tsx:30:8", nth: 0, box: { x: 0, y: 40, width: 50, height: 20 }, name: "td", isComponent: false };
+const cell: ElementRef = {
+  frameId: "s1",
+  src: "src/InvoiceTable.tsx:30:8",
+  nth: 0,
+  box: { x: 0, y: 40, width: 50, height: 20 },
+  name: "td",
+  isComponent: false,
+};
 
 function setup() {
   const overlay = createOverlayStore(createViewStore());
