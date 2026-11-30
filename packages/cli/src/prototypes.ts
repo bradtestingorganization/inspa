@@ -647,6 +647,7 @@ export function exploreStarterSketchDraft(root: string, marks: readonly SketchMa
  *   GET  /api/drafts/<name>/arrangement             → { name, placements }
  *   GET  /api/drafts/<name>/link                    → { name, targets: [{ path, name, here }] } (the repo picker's list)
  *   POST /api/drafts/<name>/link { to? }            → { ok, name, root, file, files, context, placements, swapped, kept, step? }
+ *   GET  /api/drafts/file                           → { repoLinked } (the canvas's file depth, {@link projectRepoLinked})
  *     Make it real ({@link makeDraftReal}): `to` is an absolute project folder from {@link draftLinkTargets} (this
  *     project when left out); any other path is a 403 and nothing is written.
  *
@@ -889,6 +890,21 @@ export function draftLinkTargets(root: string, recentsFile: string = recentsPath
   return out;
 }
 
+/**
+ * The fact the editor's depth follows (master doc › Decisions › "Files, not modes"; E14 SY-3): is the canvas served
+ * from `root` linked to a repo? A canvas opened from a repo (a git work tree at `root` or above) is a repo file; any
+ * other canvas is a draft. Never a choice a person makes, and never remembered.
+ */
+export function projectRepoLinked(root: string): boolean {
+  let dir = path.resolve(root);
+  for (;;) {
+    if (existsSync(path.join(dir, ".git"))) return true;
+    const up = path.dirname(dir);
+    if (up === dir) return false;
+    dir = up;
+  }
+}
+
 const noExt = (f: string) =>
   f
     .replace(/\\/g, "/")
@@ -1091,6 +1107,10 @@ export function createBlankDraftApi(opts: EditApiOptions) {
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse, p: string): Promise<void> {
+    if (p === `${BLANK_DRAFTS_PATH}file`) {
+      if (req.method !== "GET") return methodNotAllowed(res, "GET");
+      return sendJson(res, 200, { repoLinked: projectRepoLinked(opts.root) });
+    }
     if (p === `${BLANK_DRAFTS_PATH}blank`) {
       if (req.method !== "POST") return methodNotAllowed(res, "POST");
       const o = await body(req, {});
@@ -1146,7 +1166,12 @@ export function createBlankDraftApi(opts: EditApiOptions) {
   }
 
   return function route(req: IncomingMessage, res: ServerResponse, p: string): boolean {
-    if (p !== `${BLANK_DRAFTS_PATH}blank` && !(p.startsWith(BLANK_DRAFTS_PATH) && (p.endsWith("/arrangement") || p.endsWith("/link")))) return false;
+    if (
+      p !== `${BLANK_DRAFTS_PATH}blank` &&
+      p !== `${BLANK_DRAFTS_PATH}file` &&
+      !(p.startsWith(BLANK_DRAFTS_PATH) && (p.endsWith("/arrangement") || p.endsWith("/link")))
+    )
+      return false;
     handle(req, res, p).catch((e: unknown) => {
       if (res.headersSent) return;
       if (e instanceof BlankDraftError) return sendJson(res, e.status, { ok: false, error: e.message, reason: e.reason });

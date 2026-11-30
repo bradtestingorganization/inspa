@@ -2,7 +2,7 @@
 // run tries one fix by itself before the designer sees a failure (#315, #443; master doc › E11 RN-10 and E04 FR-8,
 // Simple column; E14 SY-3 Runs row; Decisions › Reliability, "one automatic retry"). examples/ledgerly with the real
 // daemon and the FakeAgent, made to crash with its fail file (INSPA_FAKE_FAIL_FILE). The project is shown as a draft
-// file by answering `/api/components` with no components (depth follows the file: no library, no repo features).
+// file by answering `/api/drafts/file` with no repo linked (depth follows the file: no repo, no repo features).
 // Since #443 the server sends the broken step back to the agent once (`POST /api/edit { oneFix: true }`), so the host
 // sends one edit only. The fix that works (one edit, the same card lands) is covered where it happens, in core's
 // one-fix.test.ts and cli's edit-one-fix-route.test.ts, and on the host in hostRuns.fix.test.ts: the fake agent can't be
@@ -65,7 +65,9 @@ test.afterAll(async () => {
 async function open(page: Page, onEdit: (n: number) => void): Promise<string[]> {
   const prompts: string[] = [];
   bodies.length = 0;
-  await page.route("**/api/components", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ components: [] }) }));
+  await page.route("**/api/drafts/file", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ repoLinked: false }) }),
+  );
   await page.route("**/api/edit", async (route) => {
     if (route.request().method() !== "POST") return route.continue();
     const body = route.request().postDataJSON() as { prompt: string; oneFix?: boolean };
@@ -77,6 +79,8 @@ async function open(page: Page, onEdit: (n: number) => void): Promise<string[]> 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/", baseUrl).toString());
   await expect(page.getByTestId("editor-rail")).toBeVisible({ timeout: 30_000 });
+  // The depth arrives from GET /api/drafts/file after the first paint: wait until the editor shows a draft.
+  await expect(page.getByTestId("editor-handoff")).toHaveText("Make it real", { timeout: 15_000 });
   return prompts;
 }
 

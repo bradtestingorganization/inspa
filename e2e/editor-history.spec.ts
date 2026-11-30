@@ -392,9 +392,13 @@ const GIT_WORDS = /\b(PRs?|branch(es)?|commits?|pull|push|merge|rebase|diffs?|ma
 
 test("a draft file: no file paths, no Code view and no git words anywhere in the sheet", async ({ page }, info) => {
   test.setTimeout(60_000);
-  // A draft file: no components found (depth follows the file), as in editor-draft-share.spec.ts.
-  await page.route("**/api/components", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ components: [] }) }));
+  // A draft file: no repo linked (depth follows the file), as in editor-draft-share.spec.ts.
+  await page.route("**/api/drafts/file", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ repoLinked: false }) }),
+  );
   await open(page);
+  // The depth arrives from GET /api/drafts/file after the first paint: wait until the editor shows a draft.
+  await expect(page.getByTestId("editor-handoff")).toHaveText("Make it real", { timeout: 15_000 });
   await page.keyboard.press("Shift+H");
   const sheet = page.getByTestId("history-sheet");
   await expect(sheet).toBeVisible();

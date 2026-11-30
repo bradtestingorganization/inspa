@@ -232,6 +232,21 @@ export function stepOf(s: SessionInfo["steps"][number]): Step {
   };
 }
 
+/**
+ * Is this canvas linked to a repo (`GET /api/drafts/file`, #722)? Null when the daemon doesn't say: the depth then
+ * stays a repo file's, so nothing the person had is hidden.
+ */
+export async function readRepoLinked(fetchImpl: typeof fetch = fetch): Promise<boolean | null> {
+  try {
+    const r = await fetchImpl("/api/drafts/file");
+    if (!r.ok) return null;
+    const b = (await r.json()) as { repoLinked?: unknown };
+    return typeof b.repoLinked === "boolean" ? b.repoLinked : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The session's steps as the editor's History shows them (step 0, the session's start, is not a step). */
 export function stepsOf(session: SessionInfo | null): Pick<SessionData, "steps" | "cur" | "session" | "handoff"> {
   if (!session) return { steps: [], cur: 0, session: null, handoff: { ready: 0, available: false } };
@@ -355,18 +370,19 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
     };
   }, [api, store]);
 
-  // Depth follows the file (E14 SY-3): a component library means a repo (Pro), plain HTML/CSS a draft (Simple).
+  // Depth follows the file (Decisions › "Files, not modes"; E14 SY-3): a canvas linked to a repo is a repo file (Pro),
+  // any other a draft (Simple). The daemon reports the fact (GET /api/drafts/file); nobody picks it.
   const [depth, setDepth] = useState<"simple" | "pro">("pro");
   useEffect(() => {
     let live = true;
-    api.getComponents?.().then(
-      (c) => live && setDepth(c.length > 0 ? "pro" : "simple"),
+    readRepoLinked().then(
+      (linked) => live && linked !== null && setDepth(linked ? "pro" : "simple"),
       () => undefined,
     );
     return () => {
       live = false;
     };
-  }, [api]);
+  }, []);
 
   const presence = usePeople(room ?? presenceRoom());
   useEffect(() => store.getState().mirror(peopleOf(presence)), [presence, store]);
