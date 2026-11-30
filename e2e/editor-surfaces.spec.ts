@@ -126,6 +126,40 @@ test("SF-5: a press hides the tooltip and Esc still closes the popover it opened
   await expect(steps).toBeFocused();
 });
 
+test("SF-2: an island popover sits 8 px from its opener, one at a time; Esc gives focus back, a press outside closes it", async ({ page }) => {
+  await open(page);
+  const project = page.getByTestId("editor-project");
+  await project.focus();
+  await page.keyboard.press("Enter");
+  const pop = page.getByTestId("editor-project-pop");
+  await expect(pop).toBeVisible();
+  const a = await box(project);
+  const p = await box(pop);
+  expect(Math.round(p.y - (a.y + a.height))).toBe(8);
+  expect(Math.round(p.x)).toBe(Math.round(a.x));
+  expect(await pop.evaluate((el) => getComputedStyle(el).borderTopLeftRadius)).toBe("12px");
+  // Opening another popover replaces it: one at a time.
+  await page.getByTestId("editor-app-state").click();
+  await expect(pop).toHaveCount(0);
+  await expect(page.getByTestId("editor-status-pop")).toBeVisible();
+  // Esc closes it and gives focus back to its opener.
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("editor-status-pop")).toHaveCount(0);
+  await expect(page.getByTestId("editor-app-state")).toBeFocused();
+  // Share lines up with its opener's right edge; a press on the canvas closes it.
+  const share = page.getByTestId("editor-share");
+  await share.click();
+  const sp = page.getByTestId("editor-share-pop");
+  await expect(sp).toBeVisible();
+  const s = await box(share);
+  const q = await box(sp);
+  expect(Math.round(q.x + q.width)).toBe(Math.round(s.x + s.width));
+  expect(Math.round(q.y - (s.y + s.height))).toBe(8);
+  const vp = page.viewportSize()!;
+  await page.mouse.click(vp.width / 2, vp.height - 200);
+  await expect(sp).toHaveCount(0);
+});
+
 /** Fires a drag event at the element under (x, y), carrying `files` (and a folder entry when `folder` is set). */
 async function drag(page: Page, type: "dragenter" | "dragover" | "dragleave" | "drop", x: number, y: number, folder?: string) {
   await page.evaluate(
