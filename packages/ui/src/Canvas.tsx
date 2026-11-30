@@ -801,6 +801,8 @@ export function Canvas({
   };
   /** The minimap (E03 SH-5): open until closed. M toggles it. */
   const [mapOpen, setMapOpen] = useState(false);
+  /** Shift+C: every connector at full strength (E05 FR-12). */
+  const [showAllConnectors, setShowAllConnectors] = useState(false);
   /** Who hears the camera move (the minimap's view box): told on every wheel, drag and flight frame, outside React. */
   const camListeners = useRef(new Set<(c: Camera) => void>());
   const subscribeCamera = useCallback((fn: (c: Camera) => void) => {
@@ -1653,8 +1655,18 @@ export function Canvas({
       e.preventDefault();
       setMapOpen((o) => !o);
     };
+    const onConnectors = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !e.shiftKey || e.code !== "KeyC") return;
+      if (hostedRef.current || pageRef.current === "system" || isTyping(e.target)) return;
+      e.preventDefault();
+      setShowAllConnectors((o) => !o);
+    };
+    window.addEventListener("keydown", onConnectors);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onConnectors);
+    };
   }, []);
   // Ctrl/⌘ + = / − / 0 anywhere on the canvas home zoom the canvas, never the browser's page (not while focused on a
   // screen: the editor has its own zoom, and not while presenting).
@@ -2737,6 +2749,7 @@ export function Canvas({
                       hosting={hosting}
                       focusing={focusing}
                       lod={lod}
+                      showAllConnectors={showAllConnectors}
                       started={started}
                       loadedFrames={loadedFrames}
                       settled={settled}

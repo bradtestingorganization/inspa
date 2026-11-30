@@ -29,3 +29,5 @@ export {
   type Detail,
 } from "./lod.js";
 export { cameraRect, planDetail, type LodFrame, type LodInput, type LodPlan } from "./lod.js";
+export { FAINT, layoutConnectors, STRAIGHT_BELOW_ZOOM, type ConnectorInput, type ConnectorLayout } from "./flow/connectors.js";
+export { arrangeByFlow, COL_GAP, flowOrder, ROW_GAP, type ArrangeFrame, type ArrangeLink } from "./flow/arrange.js";

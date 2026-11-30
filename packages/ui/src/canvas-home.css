@@ -42,12 +42,12 @@
 
 /* Flows and Present (#331) */
 .ip-flow-arrows { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
-.ip-flow-arrows line { stroke: var(--ip-text-2); }
+.ip-flow-arrows path { stroke: var(--ip-text-2); }
 .ip-flow-arrows marker path { fill: var(--ip-text-2); }
 /* The arrows rest while the camera moves (a pan, a zoom, the focus flight: the layer is marked data-moving), while a
    screen is focused, and when zoomed out too far to read them (data-far); they fade back once it settles. */
 .ip-flow-arrows { transition: opacity var(--dur-base) var(--ease-standard); }
-.ip-canvas-layer:is([data-moving], [data-focusing]) > .ip-flow-arrows, .ip-flow-arrows[data-far] { opacity: 0; visibility: hidden; transition: none; }
+.ip-canvas-layer:is([data-moving], [data-focusing]) > .ip-flow-arrows { opacity: 0; visibility: hidden; transition: none; }
 .ip-canvas-linking { display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: var(--ip-bg-raised); border-bottom: 1px solid var(--ip-accent); color: var(--ip-text); /* allow-off-grid: 1 */ }
 .ip-flows-panel { position: absolute; left: 12px; top: 56px; z-index: var(--ip-z-canvas-overlay); width: 300px; max-height: calc(100vh - 80px); overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: 12px; background: var(--ip-bg-raised); color: var(--ip-text); border: 1px solid var(--ip-border); border-radius: var(--ip-radius-lg); box-shadow: var(--ip-shadow-md); }
 .ip-flows-head { display: flex; align-items: center; gap: 8px; }

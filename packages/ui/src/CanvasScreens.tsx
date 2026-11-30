@@ -4,7 +4,7 @@
  * makes it a preview). Moved as is from ./Canvas.tsx, which still owns the pointer gestures, the camera, the drop
  * logic and the frames' loading: it hands all of that in as props. Rendered inside the canvas's zoomed layer.
  */
-import { type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, useRef } from "react";
+import { type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, useMemo, useRef } from "react";
 import { type BeforeShot, beforeOf, ChangedChip } from "./CanvasChanged.js"; // #1369
 import { StatesMenuItems } from "./CanvasStates.js"; // #1375
 import { CanvasShot, type CanvasShotQuery, SHOT_BOOT } from "./CanvasShot.js";
@@ -14,8 +14,9 @@ import { Icon } from "./Icon.js";
 import type { DataStates } from "./protocol.js";
 import { Menu as ShellMenu } from "./shell/Menu.js";
 import type { Setter } from "./stores/viewStore.js";
+import { FAINT, layoutConnectors, STRAIGHT_BELOW_ZOOM } from "@inspa/editor/pure";
 import type { CanvasLod } from "./canvasLod.js";
-import { flowArrows, MIN_LIVE_ZOOM, type Screen, screenRoute, screenTitle, TITLE_BAR, TITLE_HEIGHT, viewportLabel, type WorkspaceDoc } from "./canvasModel.js";
+import { flowArrows, type Screen, screenRoute, screenTitle, TITLE_BAR, TITLE_HEIGHT, viewportLabel, type WorkspaceDoc } from "./canvasModel.js";
 
 function urlFor(appUrl: string, route: string): string {
   try {
@@ -53,6 +54,8 @@ export interface CanvasScreensProps {
   /** The focused screen (its frame is the editor's), and the page the editor has it on. */
   hostId: string | null;
   hosting?: { src?: string | null } | null | undefined;
+  /** Shift+C: every connector at full strength (E05 FR-12). */
+  showAllConnectors?: boolean;
   /** The screen the camera is flying into. */
   focusing: string | null;
   /** The level of detail (E03 SH-3): which frames run, and whether the screens are blocks. */
@@ -107,7 +110,7 @@ export interface CanvasScreensProps {
 }
 
 export function CanvasScreens({
-  doc, drag, zoom, chrome, appUrl, mainUrl, mainNote, onNeedMain, hostId, hosting, focusing, lod, started, loadedFrames, settled,
+  doc, drag, zoom, chrome, showAllConnectors = false, appUrl, mainUrl, mainNote, onNeedMain, hostId, hosting, focusing, lod, started, loadedFrames, settled,
   reloadKey, shotUrl, dataStates, appTheme, fullBox, sel, dimmed, working, renaming, linkFrom, settingsFor, screenChecks,
   changed, beforeShots, options, screenExtra, space, hostBody, frameRef, frameSrcFor, forgetFrameSrc, frameLoaded, markShot,
   finishLink, pickScreen, setSelected, onTitleDown, onOpen, onRename, setRenaming, setLinkFrom, setStates, onPinState, onCritDeck, toggleSettings,
@@ -115,27 +118,41 @@ export function CanvasScreens({
 }: CanvasScreensProps) {
   /** Esc in the rename field: the blur that follows must not save. */
   const cancelRename = useRef(false);
+  // Connectors (E05 FR-12): orthogonal, 8 px corners, 16 px clear of every frame, bundled 4 px apart; straight and plain below
+  // 15% zoom. Full strength for the selected screens' connectors, 35% for the rest (all at full with Shift+C).
+  const connectors = useMemo(() => {
+    const at = (s: Screen) => (drag?.ids.includes(s.id) ? { ...s, x: s.x + drag.dx, y: s.y + drag.dy } : s);
+    const boxes = doc.screens.map((s) => ({ id: s.id, x: at(s).x, y: at(s).y, w: s.w, h: s.h }));
+    const flows = flowArrows(doc, drag);
+    const laid = layoutConnectors(boxes, flows.map((a) => ({ from: a.from, to: a.to })), zoom < STRAIGHT_BELOW_ZOOM, TITLE_BAR);
+    return flows.flatMap((a) => {
+      const l = laid.find((c) => c.from === a.from && c.to === a.to);
+      if (!l) return [];
+      const picked = sel.includes(a.from) || sel.includes(a.to);
+      return [{ flow: a.flow, from: a.from, to: a.to, d: l.d, dashed: false, opacity: showAllConnectors || picked || !sel.length ? 1 : FAINT }];
+    });
+  }, [doc, drag, zoom, sel, showAllConnectors]);
   return (
     <>
       {/* Hidden by CSS (canvas-home.css) while the camera moves or a screen is focused, and here when zoomed out past reading. */}
-      <svg className="ip-flow-arrows" aria-hidden="true" width="1" height="1" data-testid="flow-arrows" data-far={zoom < MIN_LIVE_ZOOM ? "" : undefined}>
+      <svg className="ip-flow-arrows" aria-hidden="true" width="1" height="1" data-testid="flow-arrows" data-far={zoom < STRAIGHT_BELOW_ZOOM ? "" : undefined}>
         <defs>
           <marker id="ip-flow-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
             <path d="M0,0 L10,5 L0,10 z" />
           </marker>
         </defs>
-        {flowArrows(doc, drag).map((a) => (
-          <line
+        {connectors.map((a) => (
+          <path
             key={`${a.flow}:${a.from}:${a.to}`}
             data-testid="flow-arrow"
             data-flow={a.flow}
             data-from={a.from}
             data-to={a.to}
-            x1={a.x1}
-            y1={a.y1}
-            x2={a.x2}
-            y2={a.y2}
-            strokeWidth={Math.max(2, 2 / zoom)}
+            d={a.d}
+            fill="none"
+            strokeWidth={Math.max(1.5, 1.5 / zoom)}
+            strokeDasharray={a.dashed ? `${6 / Math.max(zoom, 0.2)} ${4 / Math.max(zoom, 0.2)}` : undefined}
+            opacity={a.opacity}
             markerEnd="url(#ip-flow-head)"
           />
         ))}

@@ -556,7 +556,7 @@ describe("Canvas titles keep one size on screen (#1366)", () => {
     expect(layer.hasAttribute("data-far")).toBe(false);
   });
 
-  it("flow arrows rest while the camera moves, while a screen is focused and when zoomed out past reading", async () => {
+  it("flow arrows rest while the camera moves and while a screen is focused, and draw straight below 15% (E05 FR-12)", async () => {
     render(<Board initial={sectioned()} />);
     const layer = screen.getByTestId("canvas-layer");
     const arrows = screen.getByTestId("flow-arrows");
@@ -573,12 +573,14 @@ describe("Canvas titles keep one size on screen (#1366)", () => {
     const rule = /([^{}]*)\{([^}]*)\}/g;
     const hiding = [...css.matchAll(rule)].filter(([, , body]) => /opacity:\s*0/.test(body!) && /visibility:\s*hidden/.test(body!)).map(([, sel]) => sel!);
     expect(hiding.join("\n")).toContain(".ip-canvas-layer:is([data-moving], [data-focusing]) > .ip-flow-arrows");
-    expect(hiding.join("\n")).toContain(".ip-flow-arrows[data-far]");
+    // Below 15% they stay, straight and plain, instead of resting (E03 SH-3, E05 FR-12).
+    expect(hiding.join("\n")).not.toContain(".ip-flow-arrows[data-far]");
     cleanup();
-    // Zoomed out past MIN_LIVE_ZOOM (screens are pictures there): the arrows are marked far and rest.
+    // Zoomed out below 15% (screens are blocks there): the arrows are marked far, and drawn straight.
     render(<Board initial={sectioned()} zoom={0.1} />);
     expect(screen.getByTestId("flow-arrows").hasAttribute("data-far")).toBe(true);
-    // Back in: they come back.
+    expect(screen.getAllByTestId("flow-arrow")).toHaveLength(1);
+    // Back in: they are routed round the screens again.
     for (let i = 0; i < 6 && screen.getByTestId("flow-arrows").hasAttribute("data-far"); i++) fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
     expect(screen.getByTestId("flow-arrows").hasAttribute("data-far")).toBe(false);
   });
