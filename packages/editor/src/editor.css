@@ -833,3 +833,35 @@
 .ed-keys .ed-set-keys { gap: 0; }
 .ed-keys .ed-set-row { min-height: 28px; padding-block: 2px; background: none; }
 .ed-keys dd { display: flex; gap: 4px; align-items: center; }
+
+/* SY-8 Cloud UI slots (#953). Empty slots render nothing; filled ones take no room the editor's own chrome uses. */
+/* The canvas layer: a zero-size box at the world's origin, so the bundle draws in canvas px and catches no pointer
+   unless its own elements ask for it. Above the frames (later in the world), under the selection and overlay. */
+.ed-slot-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.ed-slot-avatar { display: inline-flex; align-items: center; min-width: 0; }
+.ed-slot-icon { display: contents; }
+.ed-slot-pan { overflow: auto; }
+.ed-slot-panbody { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+/* "Update inspa to use Cloud": a quiet line bottom-left, above the canvas, under the sheets. */
+.ed-cloud-update {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 5;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 16px;
+  box-shadow: var(--sh-1);
+  pointer-events: none;
+}

@@ -8,6 +8,7 @@
  */
 import { useEffect, useState, type ReactNode } from "react";
 import { ShortcutList } from "../sheets/ShortcutsSheet.js";
+import { CloudConnection } from "../cloud/Slots.js";
 import { Sheet } from "../sheets/Sheet.js";
 import { useCommands, useSession, useView, useViewApi, type ClientsInfo, type ConnectionsInfo } from "../stores.js";
 import type { SettingsSection } from "../view.js";
@@ -375,6 +376,14 @@ function Connections() {
           </button>
         </div>
         {info ? <CostCaps info={info} /> : null}
+      </section>
+
+      {/* SY-8: whether the signed Cloud bundle is mounted, and why not when it was refused (#953). */}
+      <section className="ed-set-sec" data-testid="editor-conn-cloud">
+        <h3 className="ed-set-h">
+          Cloud <span className="ed-set-hd">Comments, presence and private links, on a paid account</span>
+        </h3>
+        <CloudConnection />
       </section>
 
       <section className="ed-set-sec" data-testid="editor-conn-mcp">

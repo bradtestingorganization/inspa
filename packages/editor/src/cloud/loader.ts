@@ -127,6 +127,8 @@ export interface CloudLoader {
   signIn(): Promise<void>;
   /** Signed out: unmount and empty the slots. */
   signOut(): void;
+  /** The host lost Cloud after a mount: unmount and empty the slots until the next `signIn`. */
+  offline(): void;
   /** Stops retrying and unmounts (the editor unmounted). */
   dispose(): void;
 }
@@ -217,6 +219,12 @@ export function createCloudLoader(slots: SlotStore, opts: CloudLoaderOptions): C
       stopRetry();
       teardown();
       status.setState({ state: "off" }, true);
+    },
+    offline() {
+      token++;
+      stopRetry();
+      teardown();
+      status.setState({ state: "offline" }, true);
     },
     dispose() {
       this.signOut();

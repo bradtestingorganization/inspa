@@ -57,7 +57,13 @@ export interface SlotFills {
 
 export type SlotName = keyof SlotFills;
 
-export const EMPTY_SLOTS: SlotFills = { canvasLayer: null, railPanel: null, avatar: null, shareButton: null, menuItems: [] };
+export const EMPTY_SLOTS: SlotFills = {
+  canvasLayer: null,
+  railPanel: null,
+  avatar: null,
+  shareButton: null,
+  menuItems: [],
+};
 
 export type SlotStore = StoreApi<SlotFills>;
 
@@ -95,8 +101,13 @@ export function slotApi(store: SlotStore): SlotApi {
     fillAvatar: one("avatar"),
     fillShareButton: one("shareButton"),
     addMenuItem(item: MenuItemFill) {
-      store.setState((s) => ({ menuItems: [...s.menuItems.filter((m) => m.id !== item.id), item] }));
-      return () => store.setState((s) => ({ menuItems: s.menuItems.filter((m) => m !== item) }));
+      store.setState((s) => ({
+        menuItems: [...s.menuItems.filter((m) => m.id !== item.id), item],
+      }));
+      return () =>
+        store.setState((s) => ({
+          menuItems: s.menuItems.filter((m) => m !== item),
+        }));
     },
   });
 }

@@ -1,7 +1,5 @@
 // The Cloud bundle loader and the slot API (#953, master doc › E15 SY-8). Every bundle here is signed at run time with
 // a P-256 key generated in the test; no key is committed.
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { cloudStatusText, createCloudLoader, signedBytes, verifyBundle, type BundleMount, type SignedBundle } from "./loader.js";
 import { createSlotStore, SLOT_API_VERSION, slotApi, type SlotApi } from "./slots.js";
@@ -25,7 +23,11 @@ async function sign(b: Omit<SignedBundle, "signature">, key = keys.privateKey): 
   return { ...b, signature: b64(sig) };
 }
 
-const BUNDLE = { apiVersion: SLOT_API_VERSION, version: "1.0.0", code: "export default (api) => {}" };
+const BUNDLE = {
+  apiVersion: SLOT_API_VERSION,
+  version: "1.0.0",
+  code: "export default (api) => {}",
+};
 
 /** A fake bundle that fills every slot; `seen` records what API it was handed. */
 function fakeMount(seen: { api?: SlotApi; unmounted: number }): BundleMount {
@@ -33,9 +35,18 @@ function fakeMount(seen: { api?: SlotApi; unmounted: number }): BundleMount {
     seen.api = api;
     const offs = [
       api.fillCanvasLayer(() => {}),
-      api.fillRailPanel({ id: "comments", label: "Comments", icon: () => {}, panel: () => {} }),
+      api.fillRailPanel({
+        id: "comments",
+        label: "Comments",
+        icon: () => {},
+        panel: () => {},
+      }),
       api.fillAvatar(() => {}),
-      api.fillShareButton({ id: "private", label: "Private link", run: () => {} }),
+      api.fillShareButton({
+        id: "private",
+        label: "Private link",
+        run: () => {},
+      }),
       api.addMenuItem({ id: "account", label: "Account", run: () => {} }),
     ];
     return () => {
@@ -66,11 +77,17 @@ describe("createCloudLoader", () => {
     const loader = createCloudLoader(slots, {
       publicKey: spki,
       fetchBundle: async () => sign(BUNDLE),
-      cache: { read: async () => null, write: async (b) => void written.push(b) },
+      cache: {
+        read: async () => null,
+        write: async (b) => void written.push(b),
+      },
       evaluate,
     });
     await loader.signIn();
-    expect(loader.status.getState()).toEqual({ state: "mounted", version: "1.0.0" });
+    expect(loader.status.getState()).toEqual({
+      state: "mounted",
+      version: "1.0.0",
+    });
     const s = slots.getState();
     expect(s.canvasLayer).toBeTypeOf("function");
     expect(s.railPanel?.label).toBe("Comments");
@@ -87,11 +104,21 @@ describe("createCloudLoader", () => {
   it("sign-out unmounts the bundle and empties every slot", async () => {
     const slots = createSlotStore();
     const seen = { unmounted: 0 } as { api?: SlotApi; unmounted: number };
-    const loader = createCloudLoader(slots, { publicKey: spki, fetchBundle: async () => sign(BUNDLE), evaluate: async () => fakeMount(seen) });
+    const loader = createCloudLoader(slots, {
+      publicKey: spki,
+      fetchBundle: async () => sign(BUNDLE),
+      evaluate: async () => fakeMount(seen),
+    });
     await loader.signIn();
     loader.signOut();
     expect(seen.unmounted).toBe(1);
-    expect(slots.getState()).toEqual({ canvasLayer: null, railPanel: null, avatar: null, shareButton: null, menuItems: [] });
+    expect(slots.getState()).toEqual({
+      canvasLayer: null,
+      railPanel: null,
+      avatar: null,
+      shareButton: null,
+      menuItems: [],
+    });
     expect(loader.status.getState()).toEqual({ state: "off" });
   });
 
@@ -102,7 +129,11 @@ describe("createCloudLoader", () => {
     ] as const) {
       const slots = createSlotStore();
       const evaluate = vi.fn();
-      const loader = createCloudLoader(slots, { publicKey: spki, fetchBundle: async () => bundle, evaluate });
+      const loader = createCloudLoader(slots, {
+        publicKey: spki,
+        fetchBundle: async () => bundle,
+        evaluate,
+      });
       await loader.signIn();
       expect(evaluate).not.toHaveBeenCalled();
       expect(loader.status.getState()).toEqual({ state: "refused", reason });
@@ -120,7 +151,10 @@ describe("createCloudLoader", () => {
     });
     await loader.signIn();
     expect(evaluate).not.toHaveBeenCalled();
-    expect(loader.status.getState()).toEqual({ state: "update", needs: SLOT_API_VERSION + 1 });
+    expect(loader.status.getState()).toEqual({
+      state: "update",
+      needs: SLOT_API_VERSION + 1,
+    });
     expect(cloudStatusText(loader.status.getState())).toBe("Update inspa to use Cloud");
   });
 
@@ -150,7 +184,12 @@ describe("createCloudLoader", () => {
     expect(fetchBundle).toHaveBeenCalledTimes(2);
     online = true;
     await vi.advanceTimersByTimeAsync(1000);
-    await vi.waitFor(() => expect(loader.status.getState()).toEqual({ state: "mounted", version: "1.0.0" }));
+    await vi.waitFor(() =>
+      expect(loader.status.getState()).toEqual({
+        state: "mounted",
+        version: "1.0.0",
+      }),
+    );
     expect(slots.getState().railPanel?.id).toBe("comments");
     // Going offline after a mount (the host signs out on lost connection) unmounts cleanly; no retry after sign-out.
     loader.signOut();
@@ -170,7 +209,10 @@ describe("createCloudLoader", () => {
       },
     });
     await loader.signIn();
-    expect(loader.status.getState()).toEqual({ state: "refused", reason: "broken" });
+    expect(loader.status.getState()).toEqual({
+      state: "refused",
+      reason: "broken",
+    });
     expect(slots.getState().menuItems).toEqual([]);
   });
 
@@ -204,20 +246,19 @@ describe("slotApi", () => {
   });
 });
 
+// Vite reads every source file of the package as text; typed here since the package has no vite/client types.
+declare global {
+  interface ImportMeta {
+    glob(pattern: string | string[], options: { query: "?raw"; import: "default"; eager: true }): Record<string, string>;
+  }
+}
+
 describe("no Cloud code in @inspa/editor", () => {
   it("nothing in packages/editor imports a Cloud package", () => {
-    const root = join(__dirname, "..");
-    const files: string[] = [];
-    const walk = (dir: string) => {
-      for (const name of readdirSync(dir)) {
-        const p = join(dir, name);
-        if (statSync(p).isDirectory()) walk(p);
-        else if (/\.(ts|tsx)$/.test(name)) files.push(p);
-      }
-    };
-    walk(root);
-    const pkg = readFileSync(join(root, "..", "package.json"), "utf8");
-    expect(pkg).not.toMatch(/"@inspa\/cloud/);
-    for (const f of files) expect(readFileSync(f, "utf8"), f).not.toMatch(/from\s+["']@inspa\/cloud|import\(["']@inspa\/cloud/);
+    const files = import.meta.glob(["../**/*.ts", "../**/*.tsx", "../../package.json"], { query: "?raw", import: "default", eager: true });
+    expect(Object.keys(files).length).toBeGreaterThan(50);
+    for (const [name, text] of Object.entries(files)) {
+      expect(text, name).not.toMatch(/["']@inspa\/cloud/);
+    }
   });
 });

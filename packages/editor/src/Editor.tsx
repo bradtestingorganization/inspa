@@ -50,6 +50,8 @@ import type { SnapshotSource } from "./snapshots.js";
 import { EditorContext, type EditorCommands } from "./stores.js";
 import { FramesProvider, type FramesProp } from "./frames/facts.js";
 import { createViewStore, type ViewStore } from "./view.js";
+import { CloudSlotsContext, CloudUpdateNotice } from "./cloud/Slots.js";
+import { useCloud, type CloudHost } from "./cloud/useCloud.js";
 
 export interface EditorProps {
   /** The session mirror the host feeds. */
@@ -73,6 +75,8 @@ export interface EditorProps {
   runs?: RunsHost;
   /** The overlay's direct-edit commands and the host's locks (E06 OV-6 to OV-11); without it those edits are off. */
   overlay?: OverlayCommands;
+  /** Cloud's signed UI bundle (E15 SY-8, #953): the key, the fetcher, the cache and the account; without it the slots stay empty. */
+  cloud?: CloudHost;
 }
 
 const NO_COMMANDS: EditorCommands = {};
@@ -90,7 +94,9 @@ export function Editor({
   breakpoints,
   runs,
   overlay: hostOverlay,
+  cloud,
 }: EditorProps) {
+  const cloudSlots = useCloud(cloud);
   // PP-10: what your role can do. Cloud feeds it (`you.role`); a local session is the host's. A command a role can't use is left out.
   const role = useStore(session, (s) => roleOf(s.you?.role));
   const commands = useMemo(() => restrictCommands(role, hostCommands), [role, hostCommands]);
@@ -112,34 +118,37 @@ export function Editor({
   useFileDepth(session, view, depth);
   return (
     <EditorContext.Provider value={value}>
-      <FramesProvider value={frames}>
-        <OverlayCommandsContext.Provider value={overlay ?? NO_OVERLAY}>
-          <InspectorProvider>
-            <div className="ed" data-testid="editor" data-editor="2">
-              {/* The canvas, edge to edge under the islands: free frames joined by flow arrows. */}
-              <Canvas snapshots={snapshots} />
-              {runs && <RunsHold host={runs} />}
-              {runs && <RunsWash store={runs.store} />}
-              {runs && <LandedToast store={runs.store} />}
-              {runs && <RunNotifications store={runs.store} />}
-              {runs && <RunsPins host={runs} />}
-              <PeopleLayer />
-              <ProjectIsland />
-              <PeopleIsland />
-              <Rail />
-              <Inspector breakpoints={breakpoints} {...(snapshots ? { snapshots } : {})} />
-              {(can(role, "prompt") || can(role, "comment")) && <Composer {...(snapshots ? { snapshots } : {})} />}
-              <Popovers />
-              <Sheets settingsSections={settingsSections} />
-              <Surfaces />
-              <Tools />
-              <FlowPlay />
-              {runs && <Runs host={runs} />}
-              {runs && <RunInspector host={runs} />}
-            </div>
-          </InspectorProvider>
-        </OverlayCommandsContext.Provider>
-      </FramesProvider>
+      <CloudSlotsContext.Provider value={cloudSlots}>
+        <FramesProvider value={frames}>
+          <OverlayCommandsContext.Provider value={overlay ?? NO_OVERLAY}>
+            <InspectorProvider>
+              <div className="ed" data-testid="editor" data-editor="2">
+                {/* The canvas, edge to edge under the islands: free frames joined by flow arrows. */}
+                <Canvas snapshots={snapshots} />
+                {runs && <RunsHold host={runs} />}
+                {runs && <RunsWash store={runs.store} />}
+                {runs && <LandedToast store={runs.store} />}
+                {runs && <RunNotifications store={runs.store} />}
+                {runs && <RunsPins host={runs} />}
+                <PeopleLayer />
+                <ProjectIsland />
+                <PeopleIsland />
+                <Rail />
+                <Inspector breakpoints={breakpoints} {...(snapshots ? { snapshots } : {})} />
+                {(can(role, "prompt") || can(role, "comment")) && <Composer {...(snapshots ? { snapshots } : {})} />}
+                <Popovers />
+                <Sheets settingsSections={settingsSections} />
+                <Surfaces />
+                <Tools />
+                <FlowPlay />
+                {runs && <Runs host={runs} />}
+                {runs && <RunInspector host={runs} />}
+                <CloudUpdateNotice />
+              </div>
+            </InspectorProvider>
+          </OverlayCommandsContext.Provider>
+        </FramesProvider>
+      </CloudSlotsContext.Provider>
     </EditorContext.Provider>
   );
 }
