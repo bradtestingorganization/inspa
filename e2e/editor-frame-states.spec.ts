@@ -65,7 +65,7 @@ const iframeSrc = (page: Page, id: string) => frame(page, id).locator("iframe").
 
 const savedScreen = (id: string) => {
   const doc = JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as {
-    screens: Array<{ id: string; dataState?: string }>;
+    screens: Array<{ id: string; dataState?: string; states?: string[] }>;
   };
   return doc.screens.find((s) => s.id === id)!;
 };
@@ -358,6 +358,24 @@ test("a pin is listed under Pinned in its screen's state menu; picking it restor
     await expect.poll(() => iframeSrc(page, "s2")).toContain("state=empty");
     await expect(frame(page, "s2").frameLocator("iframe").getByText("No invoices yet")).toBeVisible({ timeout: 30_000 });
     await expect.poll(() => savedScreen("s2").dataState).toBe("empty");
+
+    // ⌥-picking the pin asks for no new frame: it already is one, and it never lands in the screen's saved states.
+    await c.click();
+    await page.getByTestId("editor-frame-state-menu").locator(`[data-item="${pinId}"]`).click({ modifiers: ["Alt"] });
+    await page.waitForTimeout(500);
+    expect(savedScreen("s2").states ?? []).not.toContain(pinId);
+    await expect(page.locator('[data-frame^="s2~state-pin"]')).toHaveCount(0);
+
+    // Spread (⇧S) fans out the fixture states only: no spread frame for the pin; ⇧S again collapses.
+    await page.keyboard.press("Escape");
+    await frame(page, "s2").getByTestId("editor-frame-header").locator("b").click();
+    await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
+    await page.keyboard.press("Shift+S");
+    const spread = page.locator('[data-frame^="s2~state-"]');
+    await expect.poll(() => spread.count(), { timeout: 15_000 }).toBeGreaterThan(1);
+    await expect(page.locator('[data-frame^="s2~state-pin"]')).toHaveCount(0);
+    await page.keyboard.press("Shift+S");
+    await expect(spread).toHaveCount(0, { timeout: 15_000 });
   } finally {
     seedWorkspace(app, WORKSPACE);
   }
