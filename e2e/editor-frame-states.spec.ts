@@ -233,10 +233,7 @@ test("⌘⇧S pins the selected frame's current state: a Pinned frame that survi
     await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
     await page.keyboard.press("i");
     await frame(page, "s2").frameLocator("iframe").getByRole("button", { name: "Export" }).click();
-    // The click left the keyboard inside the app, and the overlay doesn't pass ⌘⇧S up to the editor yet (noted on
-    // #560), so the keyboard goes back to the editor first. The frame stays selected.
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
+    // The click left the keyboard inside the app: its overlay forwards ⌘⇧S to the editor, which pins that frame.
     await page.keyboard.press("ControlOrMeta+Shift+S");
     const dialog = page.getByTestId("editor-pin-dialog");
     const name = dialog.getByRole("textbox", { name: "Name" });
@@ -283,7 +280,14 @@ test("⌘⇧S pins the selected frame's current state: a Pinned frame that survi
     await expect(lost).toBeVisible();
     await expect(lost).toContainText("Couldn't reach this state");
     await expect(lost.getByRole("button", { name: "Re-record" })).toBeVisible();
-    if (process.env.INSPA_SHOTS) await page.screenshot({ path: join(process.env.INSPA_SHOTS, "pinned-unreachable.png") });
+    if (process.env.INSPA_SHOTS) {
+      await page.screenshot({ path: join(process.env.INSPA_SHOTS, "pinned-unreachable.png") });
+      // The pinned header at fit zoom (⇧1): its name and its screen's name both still read.
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Shift+!");
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: join(process.env.INSPA_SHOTS, "pinned-fit.png") });
+    }
   } finally {
     // Leave the layout as the other tests expect it: two frames, no pins.
     seedWorkspace(app, WORKSPACE);
