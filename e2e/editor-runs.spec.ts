@@ -360,7 +360,12 @@ test("RN-12: the landed step shows its on-system score in History and in Send to
   await expect(sheet.locator('[data-testid="history-entry"] [data-testid="history-score"]')).toHaveCount(1);
   await newest.click();
   await expect(sheet.locator('[data-testid="history-change"]').first().getByTestId("history-score")).toHaveText("On-system 75%");
-  if (process.env.INSPA_SHOTS) await sheet.screenshot({ path: `${process.env.INSPA_SHOTS}/rn12-history-light.png` });
+  if (process.env.INSPA_SHOTS) {
+    await sheet.screenshot({ path: `${process.env.INSPA_SHOTS}/rn12-history-light.png` });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await sheet.screenshot({ path: `${process.env.INSPA_SHOTS}/rn12-history-dark.png` });
+    await page.emulateMedia({ colorScheme: "light" });
+  }
   await page.keyboard.press("Escape");
   await expect(sheet).toHaveCount(0);
 

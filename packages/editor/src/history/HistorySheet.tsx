@@ -201,7 +201,13 @@ function ScoreChipView({ chip }: { chip: ScoreChip | null | undefined }) {
 function Entry({ entry: e, selected, onSelect, simple }: { entry: HistoryEntry; selected: boolean; onSelect: () => void; simple: boolean }) {
   const n = e.steps.length;
   const cost = costLabel(e.cost);
-  const score = n === 1 ? stepScoreChip(e.steps[0]!.check, simple) : handoffScore(e.steps.map((s) => s.check), simple)?.chip;
+  const score =
+    n === 1
+      ? stepScoreChip(e.steps[0]!.check, simple)
+      : handoffScore(
+          e.steps.map((s) => s.check),
+          simple,
+        )?.chip;
   return (
     <div
       role="option"
