@@ -194,6 +194,8 @@ test("⇧F on a selected frame: Real → Lo-fi → Mid → Real in pixels, the n
   await expect(dial("lo-fi")).toHaveAttribute("aria-checked", "true");
   await expect.poll(async () => chroma(scratch, await pill(page).screenshot()), { message: "Lo-fi: the pill is grey" }).toBeLessThanOrEqual(GREY);
   await expect(appRoot(page, "s1")).not.toHaveAttribute("data-inspa-fidelity", /.*/);
+  // The selection inspa draws over the grey frame keeps its blue: the layer greys the app, never inspa's own marks.
+  expect(await chroma(scratch, await frame(page, "s2").screenshot()), "the selection over the frame is still blue").toBeGreaterThan(30);
   expect(status(app)).toBe(before);
 
   await page.keyboard.press("Shift+F");
