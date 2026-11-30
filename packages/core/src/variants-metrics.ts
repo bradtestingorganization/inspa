@@ -8,17 +8,23 @@
  *   `bundleDeltaBytes` is its worktree's size minus the base commit's, and is left out (never 0) when either side
  *   couldn't be measured. {@link viteBundleMeasurer} measures Vite apps, {@link nextBundleMeasurer} Next apps, and
  *   {@link appBundleMeasurer} (the daemon's default) picks between them per app; other apps are not measured yet.
- * - LCP is not measured yet (it needs a browser run per option), so `lcpDeltaMs` is always absent.
+ * - {@link LcpMeasurer}: the Largest Contentful Paint of an app's production build in ms, or undefined when it can't be
+ *   measured. A variant's `lcpDeltaMs` is its LCP minus the base commit's, left out (never 0) when either side couldn't
+ *   be measured. {@link viteLcpMeasurer} (the daemon's default) builds a Vite app into a temp folder, serves it
+ *   statically on 127.0.0.1 and loads it in the screenshot browser, median of 3 loads; only when that browser can run.
  */
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { createReadStream, existsSync } from "node:fs";
 import { cp, mkdtemp, readdir, readFile, rm, stat, symlink } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { OptionMetrics } from "@inspa/protocol";
 import { accessibilityCritic } from "./critics/accessibility.js";
 import { checkStep, type ScoreComponent } from "./edit/check-pass.js";
 import type { Finding, TokenInput } from "./guardrails/offSystem.js";
+import { sharedScreenshotBrowser } from "./screenshot-browser.js";
 
 export interface OptionMetricsInput {
   /** Absolute app root of the option (its worktree's app folder). */
@@ -203,6 +209,174 @@ export function nextBundleMeasurer(options: NextBundleMeasurerOptions = {}): Bun
       return undefined;
     } finally {
       await rm(tmp, { recursive: true, force: true }).catch(() => undefined);
+    }
+  };
+}
+
+/** The page's Largest Contentful Paint in ms for the app in `appDir`; undefined when it can't be measured. Never throws. */
+export type LcpMeasurer = (appDir: string, signal?: AbortSignal) => Promise<number | undefined>;
+
+/** `with - without` in ms to one decimal, only when both were measured (an unmeasured LCP is absent, never 0). */
+export function lcpDelta(withOption: number | undefined, without: number | undefined): number | undefined {
+  return withOption === undefined || without === undefined ? undefined : Math.round((withOption - without) * 10) / 10;
+}
+
+/** The middle value (the mean of the two middle ones for an even count); undefined for none. */
+export function median(values: readonly number[]): number | undefined {
+  if (values.length === 0) return undefined;
+  const s = [...values].sort((a, b) => a - b);
+  const mid = s.length >> 1;
+  return s.length % 2 ? s[mid] : (s[mid - 1]! + s[mid]!) / 2;
+}
+
+const STATIC_TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".ico": "image/x-icon",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+};
+
+/**
+ * Serves the folder `dir` on 127.0.0.1 (a free port) as a production preview: a path with no file is answered with
+ * `index.html`, as a single-page app's host does. Nothing outside `dir` is ever served.
+ */
+export async function serveStatic(dir: string): Promise<{ url: string; close(): Promise<void> }> {
+  const top = path.resolve(dir);
+  const server: Server = createServer((req, res) => {
+    void (async () => {
+      let rel: string;
+      try {
+        rel = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname);
+      } catch {
+        rel = "/";
+      }
+      let file = path.resolve(top, `.${rel}`);
+      if (file !== top && !file.startsWith(top + path.sep)) file = top;
+      const isFile = await stat(file).then((s) => s.isFile(), () => false);
+      if (!isFile) file = path.join(top, "index.html");
+      if (!existsSync(file)) {
+        res.writeHead(404).end();
+        return;
+      }
+      res.writeHead(200, { "content-type": STATIC_TYPES[path.extname(file).toLowerCase()] ?? "application/octet-stream" });
+      createReadStream(file).on("error", () => res.destroy()).pipe(res);
+    })();
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const { port } = server.address() as AddressInfo;
+  return {
+    url: `http://127.0.0.1:${port}/`,
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
+  };
+}
+
+/** What {@link pageLcp} needs from a browser (a Playwright `Browser` in production). */
+export interface LcpBrowser {
+  newContext(): Promise<{
+    newPage(): Promise<{ goto(url: string, options: { waitUntil: "load"; timeout: number }): Promise<unknown>; evaluate<T>(expression: string): Promise<T> }>;
+    close(): Promise<void>;
+  }>;
+  close(): Promise<void>;
+}
+
+/**
+ * Read in the page after `load`: the last `largest-contentful-paint` entry's start time (buffered, so entries from
+ * before the observer count), after a short settle. Null when the browser reports none.
+ */
+const READ_LCP = `new Promise((resolve) => {
+  let last = null;
+  try {
+    new PerformanceObserver((list) => { for (const e of list.getEntries()) last = e.startTime; })
+      .observe({ type: "largest-contentful-paint", buffered: true });
+  } catch { resolve(null); return; }
+  setTimeout(() => resolve(last), 400);
+})`;
+
+/** Median LCP in ms of `runs` cold loads of `url`, each in a fresh context; undefined when no load reports one. */
+export async function pageLcp(browser: LcpBrowser, url: string, options: { runs?: number; timeoutMs?: number; signal?: AbortSignal } = {}): Promise<number | undefined> {
+  const values: number[] = [];
+  for (let i = 0; i < (options.runs ?? 3); i++) {
+    if (options.signal?.aborted) return undefined;
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      await page.goto(url, { waitUntil: "load", timeout: options.timeoutMs ?? 30_000 });
+      const lcp = await page.evaluate<number | null>(READ_LCP);
+      if (typeof lcp === "number" && Number.isFinite(lcp) && lcp > 0) values.push(lcp);
+    } catch {
+      // a failed load counts nothing
+    } finally {
+      await context.close().catch(() => undefined);
+    }
+  }
+  return median(values);
+}
+
+export interface ViteLcpMeasurerOptions {
+  /**
+   * Opens a browser, or undefined when none can run. Default: the screenshot browser, only when it is ready or the
+   * daemon resolves it on demand (never in a unit test that didn't ask for it).
+   */
+  launch?: () => Promise<LcpBrowser | undefined>;
+  /** Loads per app; the median counts. Default 3. */
+  runs?: number;
+  /** Longest the build may take before the LCP is left out. Default 90 s. */
+  timeoutMs?: number;
+}
+
+async function screenshotBrowserIfReady(): Promise<LcpBrowser | undefined> {
+  const shared = sharedScreenshotBrowser();
+  const state = shared.statusOnDemand().state;
+  if (state !== "ready" && state !== "checking") return undefined;
+  return shared.launch().catch(() => undefined);
+}
+
+/**
+ * Measures a Vite app's LCP on its production build, not the dev server (unminified, with the HMR client: too noisy):
+ * `vite build` into a temp folder, served by {@link serveStatic}, loaded {@link pageLcp}. Undefined for an app that isn't
+ * Vite, fails to build in time, when no browser can run, or when the page reports no LCP. Never throws.
+ */
+export function viteLcpMeasurer(options: ViteLcpMeasurerOptions = {}): LcpMeasurer {
+  const timeout = options.timeoutMs ?? 90_000;
+  const launch = options.launch ?? screenshotBrowserIfReady;
+  return async (appDir, signal) => {
+    if (!(await usesVite(appDir))) return undefined;
+    const modules = findNodeModules(appDir, VITE_BIN);
+    if (!modules) return undefined;
+    const out = await mkdtemp(path.join(tmpdir(), "inspa-lcp-"));
+    let browser: LcpBrowser | undefined;
+    let preview: { url: string; close(): Promise<void> } | undefined;
+    try {
+      const args = ["build", "--outDir", out, "--emptyOutDir", "--logLevel", "error", "--base", "/"];
+      if (!(await runBuild(path.join(modules, VITE_BIN), args, appDir, timeout, signal))) return undefined;
+      if (!existsSync(path.join(out, "index.html"))) return undefined;
+      browser = await launch();
+      if (!browser) return undefined;
+      preview = await serveStatic(out);
+      return await pageLcp(browser, preview.url, { runs: options.runs ?? 3, ...(signal ? { signal } : {}) });
+    } catch {
+      return undefined;
+    } finally {
+      await preview?.close().catch(() => undefined);
+      await browser?.close().catch(() => undefined);
+      await rm(out, { recursive: true, force: true }).catch(() => undefined);
     }
   };
 }

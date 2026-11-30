@@ -7,7 +7,20 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { OptionMetricsSchema } from "@inspa/protocol";
 import { checkDiff } from "./guardrails/offSystem.js";
-import { appBundleMeasurer, bundleDelta, dirBytes, nextBundleMeasurer, optionMetrics, viteBundleMeasurer } from "./variants-metrics.js";
+import {
+  appBundleMeasurer,
+  bundleDelta,
+  dirBytes,
+  lcpDelta,
+  median,
+  nextBundleMeasurer,
+  optionMetrics,
+  pageLcp,
+  serveStatic,
+  viteBundleMeasurer,
+  viteLcpMeasurer,
+  type LcpBrowser,
+} from "./variants-metrics.js";
 
 const tokens = [
   { name: "--color-ink", value: "#1c1b18" },
@@ -186,4 +199,90 @@ describe("nextBundleMeasurer", () => {
     const ledgerly = fileURLToPath(new URL("../../../examples/ledgerly", import.meta.url));
     expect(await appBundleMeasurer()(ledgerly)).toBeGreaterThan(10_000);
   }, 90_000);
+});
+
+describe("LCP (lcpDeltaMs)", () => {
+  const ledgerly = fileURLToPath(new URL("../../../examples/ledgerly", import.meta.url));
+  const launchChromium = async (): Promise<LcpBrowser> => {
+    const { chromium } = await import("playwright");
+    return chromium.launch({ headless: true });
+  };
+
+  it("lcpDelta is with minus without to 0.1 ms, absent (never 0) when either side is unmeasured", () => {
+    expect(lcpDelta(132.46, 100)).toBe(32.5);
+    expect(lcpDelta(90, 100)).toBe(-10);
+    expect(lcpDelta(undefined, 100)).toBeUndefined();
+    expect(lcpDelta(100, undefined)).toBeUndefined();
+  });
+
+  it("median takes the middle load", () => {
+    expect(median([])).toBeUndefined();
+    expect(median([300, 100, 200])).toBe(200);
+    expect(median([100, 400, 200, 300])).toBe(250);
+  });
+
+  it("serveStatic serves the build, answers unknown paths with index.html, and never leaves its folder", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "inspa-static-"));
+    try {
+      await writeFile(path.join(dir, "index.html"), "<p>home</p>");
+      await mkdir(path.join(dir, "assets"));
+      await writeFile(path.join(dir, "assets", "a.js"), "1");
+      const s = await serveStatic(dir);
+      try {
+        const js = await fetch(`${s.url}assets/a.js`);
+        expect(js.headers.get("content-type")).toContain("javascript");
+        expect(await js.text()).toBe("1");
+        expect(await (await fetch(`${s.url}invoices/42`)).text()).toBe("<p>home</p>");
+        expect(await (await fetch(`${s.url}..%2f..%2fetc%2fpasswd`)).text()).toBe("<p>home</p>");
+      } finally {
+        await s.close();
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("pageLcp reads a real page's LCP in a browser, the median of the loads", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "inspa-lcp-page-"));
+    const browser = await launchChromium();
+    const s = await (async () => {
+      await writeFile(path.join(dir, "index.html"), "<!doctype html><h1 style='font-size:64px'>Invoices due this week</h1>");
+      return serveStatic(dir);
+    })();
+    try {
+      const lcp = await pageLcp(browser, s.url, { runs: 3 });
+      expect(typeof lcp).toBe("number");
+      expect(lcp).toBeGreaterThan(0);
+      expect(lcp).toBeLessThan(10_000);
+    } finally {
+      await s.close();
+      await browser.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it("viteLcpMeasurer measures the demo app's production build (Ledgerly) in a browser", async () => {
+    let launched = 0;
+    const lcp = await viteLcpMeasurer({ launch: async () => (launched++, launchChromium()) })(ledgerly);
+    expect(launched).toBe(1);
+    expect(typeof lcp).toBe("number");
+    expect(lcp).toBeGreaterThan(0);
+  }, 120_000);
+
+  it("viteLcpMeasurer leaves the LCP out when no browser can run, or the app isn't Vite", async () => {
+    expect(await viteLcpMeasurer({ launch: async () => undefined })(ledgerly)).toBeUndefined();
+    const dir = await mkdtemp(path.join(tmpdir(), "inspa-lcp-novite-"));
+    try {
+      await writeFile(path.join(dir, "package.json"), JSON.stringify({ name: "x", dependencies: { react: "19" } }));
+      let launched = 0;
+      expect(await viteLcpMeasurer({ launch: async () => (launched++, launchChromium()) })(dir)).toBeUndefined();
+      expect(launched).toBe(0);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it("the default launcher never starts a browser unless the daemon asked for one (a unit test does not)", async () => {
+    expect(await viteLcpMeasurer()(ledgerly)).toBeUndefined();
+  }, 120_000);
 });
