@@ -743,6 +743,8 @@ ${p.context}`
           id: optionId,
           holdForApproval: true, // #848: a pick over the ask-first rules waits for Allow, as an edit does
           ...(p?.route ? { route: p.route } : {}),
+          // RN-11 / RN-8: the step's before / after are shot at the run frame's size (and forced theme), as an edit's are.
+          ...pickView(p?.view),
           keepRejected: true,
           ...(o.criteria?.length ? { criteria: o.criteria } : {}),
           ...(winner
@@ -963,6 +965,15 @@ export function withPromptView(v: unknown): { view?: NonNullable<PromptDetail["v
       ...(usedOn.length ? { usedOn } : {}),
     },
   };
+}
+
+/**
+ * RN-8: a pick's `view` for `POST /api/variants/continue`, which takes only the frame's size and theme (the states and
+ * Used on routes are the edit's check pass, not the pick's shots). No view, or one with no size, sends none.
+ */
+export function pickView(v: PromptDetail["view"] | undefined): { view?: { width: number; height: number; theme?: string } } {
+  if (!v || typeof v.width !== "number" || typeof v.height !== "number") return {};
+  return { view: { width: v.width, height: v.height, ...(typeof v.theme === "string" ? { theme: v.theme } : {}) } };
 }
 
 /** The host's runs for `<Editor runs>`: one controller per mount, fed by {@link PROMPT_EVENT}. */
