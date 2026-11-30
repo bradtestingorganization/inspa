@@ -1,11 +1,17 @@
 // Playwright project `editor-simple-one-fix` (derived from this file, see e2e/projects.mjs): on a draft file, a failed
-// run tries one fix by itself before the designer sees a failure (#315; master doc › E11 RN-10 and E04 FR-8, Simple
-// column; E14 SY-3 Runs row; Decisions › Reliability, "one automatic retry"). examples/ledgerly with the real daemon
-// and the FakeAgent, made to crash with its fail file (INSPA_FAKE_FAIL_FILE). The project is shown as a draft file by
-// answering `/api/components` with no components (depth follows the file: no library, no repo features).
-//   1. The fix works: the first edit crashes, the host sends a second edit carrying the error, the fail file goes
-//      before it runs, and the same card lands. No failure card, no third edit.
-//   2. The fix fails too: the failure card says the agent tried one fix by itself, in plain words; two edits only.
+// run tries one fix by itself before the designer sees a failure (#315, #443; master doc › E11 RN-10 and E04 FR-8,
+// Simple column; E14 SY-3 Runs row; Decisions › Reliability, "one automatic retry"). examples/ledgerly with the real
+// daemon and the FakeAgent, made to crash with its fail file (INSPA_FAKE_FAIL_FILE). The project is shown as a draft
+// file by answering `/api/components` with no components (depth follows the file: no library, no repo features).
+// Since #443 the server sends the broken step back to the agent once (`POST /api/edit { oneFix: true }`), so the host
+// sends one edit only. The fix that works (one edit, the same card lands) is covered where it happens, in core's
+// one-fix.test.ts and cli's edit-one-fix-route.test.ts, and on the host in hostRuns.fix.test.ts: the fake agent can't be
+// made to crash on the first call and not the second inside one server-side edit (the tray shows no activity line to
+// time the fail file's removal on).
+//   1. The fix fails too: one edit with oneFix, and the failure card says the agent tried one fix by itself, in plain
+//      words. The fake agent crashes before it writes anything, so nothing is held back and the stream's `error`
+//      carries no `failure`: the card knows from the server's "The step failed. The agent tries one fix itself." line.
+//      `failure.triedFix` (a step that wrote files) is covered in hostRuns.fix.test.ts.
 // Screenshots go to the test's output folder for the polish pass.
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -26,6 +32,8 @@ let failFile = "";
 let inspa: ChildProcess | undefined;
 let baseUrl = "";
 let src = "";
+/** The `/api/edit` bodies the page sent, for the open test. */
+const bodies: Array<{ prompt: string; oneFix?: boolean }> = [];
 
 test.describe.configure({ mode: "serial" });
 
@@ -56,10 +64,13 @@ test.afterAll(async () => {
 /** Opens the editor as a draft file; counts the edits it sends and hands each to `onEdit` before it goes on. */
 async function open(page: Page, onEdit: (n: number) => void): Promise<string[]> {
   const prompts: string[] = [];
+  bodies.length = 0;
   await page.route("**/api/components", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ components: [] }) }));
   await page.route("**/api/edit", async (route) => {
     if (route.request().method() !== "POST") return route.continue();
-    prompts.push((route.request().postDataJSON() as { prompt: string }).prompt);
+    const body = route.request().postDataJSON() as { prompt: string; oneFix?: boolean };
+    bodies.push(body);
+    prompts.push(body.prompt);
     onEdit(prompts.length);
     await route.continue();
   });
@@ -75,26 +86,6 @@ async function send(page: Page, prompt: string) {
     { prompt, src },
   );
 }
-
-test("the agent's one fix lands on the same card, and the designer never sees a failure", async ({ page }, info) => {
-  test.setTimeout(90_000);
-  writeFileSync(failFile, "crash\n");
-  // The second edit is the fix: the crash is gone by the time it runs.
-  const prompts = await open(page, (n) => n === 2 && rmSync(failFile, { force: true }));
-  await send(page, "Make the header row bolder");
-  const pill = page.getByTestId("runs-pill");
-  await expect(pill).toContainText("Landed", { timeout: 60_000 });
-  expect(prompts).toHaveLength(2);
-  expect(prompts[0]).toContain("Make the header row bolder");
-  expect(prompts[1]).toContain('Fix this error from "Make the header row bolder"');
-  await pill.click();
-  const tray = page.getByTestId("runs-tray");
-  await expect(tray).toBeVisible();
-  await expect(tray.getByTestId("run-failure")).toHaveCount(0);
-  await expect(tray).toContainText("Make the header row bolder");
-  await page.screenshot({ path: info.outputPath("one-fix-landed.png") });
-  expect(prompts).toHaveLength(2);
-});
 
 test("when the one fix fails too, the card says so in plain words, and nothing tries a third time", async ({ page }, info) => {
   test.setTimeout(90_000);
@@ -116,7 +107,9 @@ test("when the one fix fails too, the card says so in plain words, and nothing t
   await card.getByTestId("run-see-error").click();
   await page.screenshot({ path: info.outputPath("one-fix-failed.png") });
   await card.screenshot({ path: info.outputPath("one-fix-failed-card.png") });
-  expect(prompts).toHaveLength(2);
-  expect(prompts[1]).toContain('Fix this error from "Make the totals louder"');
+  // One edit: the server tried the fix inside it (#443); the host never sends a second.
+  expect(prompts).toHaveLength(1);
+  expect(bodies[0]).toMatchObject({ oneFix: true });
+  expect(prompts[0]).toContain("Make the totals louder");
   rmSync(failFile, { force: true });
 });

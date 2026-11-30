@@ -105,24 +105,41 @@ async function leash(mode: PromptDetail["mode"], fetchImpl: typeof fetch = (...a
 
 /** What the queue needs to send a run again (Resume, Retry). */
 type Pending = Omit<PromptDetail, "prompt"> & {
-  /** The agent's own one fix (a draft file, E11 RN-10 Simple): the error it fixes; the edit sends {@link fixPrompt}. */
-  fixing?: string;
-  /** The run is itself a fix (the agent's own, or Fix it): it never tries another by itself. */
+  /** The run is itself a fix (Fix it): it never asks for another by itself. */
   isFix?: boolean;
+  /**
+   * RN-10 Fix it (#443): the daemon's id of the failed run whose held step this fix starts from (`POST /api/edit
+   * { fromHeldStep }`). Sent once: a Retry of the fix starts from the last good step.
+   */
+  fromHeldStep?: string;
 };
 
 /**
- * Whether a failed run tries one fix by itself (E11 RN-10 and E04 FR-8, Simple; Decisions › Reliability, "one
- * automatic retry"): only on a draft file, only once, and only when the agent ran and its step broke. Not when the
- * agent couldn't run at all (a `hint`: sign in, install, another model), when the server refused the edit before it
- * ran (a 4xx: busy, stale), for ×3 options or a plan, or for a run that is already a fix.
+ * A refused start from a held step: 409 `not-fixed` (no fix pick), or `invalid-request` (a 400 before the job, or the
+ * stream's last line when a file changed since or the held step moved the element). Keyed on the reason alone, since a
+ * streamed refusal comes back as a 500.
  */
-export function triesOneFix(draftFile: boolean, p: Pending | undefined, err: unknown): boolean {
-  if (!draftFile || !p || p.isFix || p.x3 || p.plan) return false;
-  const { hint, status } = err as { hint?: unknown; status?: unknown };
-  if (typeof hint === "string" && hint.trim()) return false;
-  return !(typeof status === "number" && status < 500);
+export function heldStepRefused(err: unknown): boolean {
+  const { reason } = err as { reason?: unknown };
+  return reason === "not-fixed" || reason === "invalid-request";
 }
+
+/** What a fix card says when it couldn't start from the step that broke; Retry goes from the last good step. */
+export const HELD_STEP_GONE = "It couldn't start from the step that broke: that step changed or is gone. Retry from the last good step.";
+
+/**
+ * Whether a run's edit asks the server for the agent's one fix (`POST /api/edit { oneFix: true }`, #443; E11 RN-10 and
+ * E04 FR-8, Simple; Decisions › Reliability, "one automatic retry"): only on a draft file, and not for ×3 options, a
+ * plan, or a run that is already a fix. The server sends a broken step back to the agent once, in the same step, and
+ * only when the agent ran (an agent that couldn't run at all gets no fix try); the card shows a failure only after that,
+ * with `failure.triedFix`. The host never sends a second edit itself.
+ */
+export function asksOneFix(draftFile: boolean, p: Pending | undefined): boolean {
+  return draftFile && !!p && !p.isFix && !p.x3 && !p.plan;
+}
+
+/** The status line core sends when the agent's step failed and it tries one fix itself (core `tryOneFix`). */
+const ONE_FIX_STATUS = /^The step failed\. The agent tries one fix itself/;
 
 /** The held-run calls (RN-5): `/api/runs/approve` and `/api/runs/reject` (protocol `runs.approve`, `runs.reject`). */
 export interface HeldRunsApi {
@@ -238,7 +255,7 @@ export function createRunsController(
   held: HeldRunsApi = fetchHeldRuns(),
   doc?: Pick<DocStore, "getState">,
   variants: VariantsClient = createVariantsClient(),
-  /** The open file is a draft (no repo, E14 SY-3): a failed run tries one fix by itself first. */
+  /** The open file is a draft (no repo, E14 SY-3): its edits ask the server for the agent's one fix (`oneFix`). */
   draftFile: () => boolean = () => false,
 ): RunsController {
   const pending = new Map<string, Pending>();
@@ -251,8 +268,8 @@ export function createRunsController(
   const serverIds = new Map<string, string>();
   /** Runs whose clash was answered with Combine or Send back: they start again once the daemon stops them. */
   const again = new Set<string>();
-  /** The files a run's first try changed, while the agent tries its one fix. */
-  const fixLeft = new Map<string, string[]>();
+  /** RN-10: failed runs whose step the server held back, by the daemon's id for the run (`runs.resolve`, `fromHeldStep`). */
+  const heldSteps = new Map<string, string>();
 
   const you = () => session.getState().you;
   const patch = (id: string, p: Partial<Run>) => store.getState().patch(id, p);
@@ -266,6 +283,12 @@ export function createRunsController(
   const start = async (run: Run) => {
     const p = pending.get(run.id);
     if (!p) return;
+    // A held step is started from once: a Retry of this fix goes from the last good step.
+    if (p.fromHeldStep) {
+      const { fromHeldStep: _h, ...rest } = p;
+      pending.set(run.id, rest);
+    }
+    heldSteps.delete(run.id);
     going.add(run.id);
     patch(run.id, {
       state: "running",
@@ -277,7 +300,6 @@ export function createRunsController(
       at: Date.now(),
       endedAt: undefined,
       triedFix: undefined,
-      ...(p.fixing ? { activity: TRYING_FIX } : {}),
     });
     const agent = session.getState().facts.agent ?? undefined;
     if (agent) patch(run.id, { agent });
@@ -305,6 +327,10 @@ export function createRunsController(
       return;
     }
     let approval = null as Approval | null;
+    let triedFix = false;
+    /** The daemon's id for this run when its failed step was held back (RN-10 Fix it starts from it). */
+    let heldJob: string | undefined;
+    const oneFix = asksOneFix(draftFile(), p);
     const restore = await leash(p.mode);
     const stepsBefore = await lastStep(api);
     if (p.mode)
@@ -316,18 +342,34 @@ export function createRunsController(
         await makeOptions(run, p);
         return;
       }
-      // The agent's own fix asks for the fix with the error attached; the card keeps the designer's words.
-      const asked = p.fixing ? fixPrompt({ prompt: run.prompt, error: p.fixing }) : run.prompt;
       await api.edit(
         {
-          prompt: p.context ? `${asked}\n\n${p.context}` : asked,
+          prompt: p.context ? `${run.prompt}\n\n${p.context}` : run.prompt,
           selection: p.selection,
           ...(p.route ? { route: p.route } : {}),
           ...(p.images?.length ? { images: p.images } : {}),
           ...(p.approved ? { plan: p.approved } : {}),
+          // RN-10: on a draft file the server sends a broken step back to the agent once before the failure card.
+          ...(oneFix ? { oneFix: true } : {}),
+          ...(p.fromHeldStep ? { fromHeldStep: p.fromHeldStep } : {}),
         },
         {
           onEvent: (e) => {
+            // RN-10: the failure the step was held back with; `triedFix` says the agent already tried its one fix.
+            if (e.type === "error") {
+              const f = (e as { failure?: { triedFix?: unknown; choices?: unknown } }).failure;
+              if (f && typeof f === "object" && f.triedFix === true) triedFix = true;
+              // The step was held back (its files are back as they were); Fix it can start from it.
+              const job = e.jobId ?? serverIds.get(run.id);
+              if (f && typeof f === "object" && Array.isArray(f.choices) && f.choices.includes("fix") && job) heldJob = job;
+            }
+            // The server's own words for the fix try, in the card's plain words. A step that wrote nothing before it
+            // broke has nothing held back and so no `failure` on its error: this line is then how the card knows.
+            if (e.type === "agent-output" && typeof e.event?.message === "string" && ONE_FIX_STATUS.test(e.event.message)) {
+              triedFix = true;
+              patch(run.id, { activity: TRYING_FIX });
+              return;
+            }
             const a = activityOf(e);
             if (a) {
               const log = store.getState().runs.find((x) => x.id === run.id)?.log ?? [];
@@ -416,35 +458,21 @@ export function createRunsController(
       } else {
         // RN-10: the error, the agent's one-line fix when it couldn't run, and what it changed before it stopped.
         const { hint, files } = err as { hint?: unknown; files?: unknown };
-        const changed = Array.isArray(files) ? files.filter((f): f is string => typeof f === "string") : [];
-        // What the first try left behind stays named after the fix fails too.
-        const left = [...new Set([...(p.fixing ? (fixLeft.get(run.id) ?? []) : []), ...changed])];
-        const error = (err as Error).message || "The edit failed";
-        if (triesOneFix(draftFile(), p, err)) {
-          // A draft file: the agent tries one fix itself before the designer sees a failure. Same card, same place in
-          // the queue (next to go), so nothing queued after it lands on top of the broken step.
-          pending.set(run.id, { ...p, fixing: error, isFix: true });
-          fixLeft.set(run.id, changed);
-          patch(run.id, { state: "queued", activity: TRYING_FIX, endedAt: undefined });
-        } else {
-          const tried = !!p.fixing;
-          // Retry from here sends the designer's own prompt again, not the fix.
-          if (tried) {
-            const { fixing: _f, isFix: _i, ...rest } = p;
-            pending.set(run.id, rest);
-          }
-          fixLeft.delete(run.id);
-          patch(run.id, {
-            state: "failed",
-            endedAt: Date.now(),
-            activity: undefined,
-            error,
-            hint: typeof hint === "string" && hint.trim() ? hint : undefined,
-            left: left.length ? left : undefined,
-            ...(tried ? { triedFix: true } : {}),
-          });
-          store.getState().say(`${run.prompt} failed`);
-        }
+        // A held step's files are already back: the session is on the last good step, nothing is left over.
+        const changed = Array.isArray(files) && !heldJob ? files.filter((f): f is string => typeof f === "string") : [];
+        if (heldJob) heldSteps.set(run.id, heldJob);
+        const refused = !!p.fromHeldStep && heldStepRefused(err);
+        const error = refused ? HELD_STEP_GONE : (err as Error).message || "The edit failed";
+        patch(run.id, {
+          state: "failed",
+          endedAt: Date.now(),
+          activity: undefined,
+          error,
+          hint: typeof hint === "string" && hint.trim() ? hint : undefined,
+          left: changed.length ? changed : undefined,
+          ...(triedFix ? { triedFix: true } : {}),
+        });
+        store.getState().say(`${run.prompt} failed`);
       }
     } finally {
       await restore();
@@ -529,7 +557,7 @@ ${p.context}`
     store.getState().say(`${run.prompt}: ${items.length} options ready`);
   };
 
-  const queue = ({ prompt, ...rest }: PromptDetail & Pick<Pending, "isFix">): string => {
+  const queue = ({ prompt, ...rest }: PromptDetail & Pick<Pending, "isFix" | "fromHeldStep">): string => {
     const { selection } = rest;
     const id = `run-${Date.now().toString(36)}-${++seq}`;
     const me = you();
@@ -629,8 +657,19 @@ ${p.context}`
       const r = store.getState().runs.find((x) => x.id === id);
       const p = pending.get(id);
       if (r?.state !== "failed" || !p) return;
-      const { fixing: _f, ...rest } = p;
-      queue({ ...rest, prompt: fixPrompt(r), isFix: true });
+      const { fromHeldStep: _h, ...rest } = p;
+      const job = heldSteps.get(id);
+      if (!job) {
+        queue({ ...rest, prompt: fixPrompt(r), isFix: true });
+        return;
+      }
+      // #443: pick fix on the server's failure card, then start the fix from the held step. A pick the server refuses
+      // (the card was pushed out) falls back to a fix from the last good step.
+      heldSteps.delete(id);
+      void postJson("/api/runs/resolve", { kind: "failure", runId: job, choice: "fix" }).then(
+        () => void queue({ ...rest, prompt: fixPrompt(r), isFix: true, fromHeldStep: job }),
+        () => void queue({ ...rest, prompt: fixPrompt(r), isFix: true }),
+      );
     },
     // RN-3 Follow up ("tighter"): a new run on the same element and route as the landed run, with the new words only.
     // A plain edit: the landed run's ×3, plan, approved plan and fix don't carry over.
@@ -639,7 +678,7 @@ ${p.context}`
       const p = pending.get(id);
       const text = prompt.trim();
       if (r?.state !== "landed" || !p || !text) return;
-      const { fixing: _f, isFix: _i, x3: _x, plan: _p, approved: _a, ...rest } = p;
+      const { isFix: _i, x3: _x, plan: _p, approved: _a, ...rest } = p;
       queue({ ...rest, prompt: text });
     },
     // RN-8 Combine (#472): the chosen options' changes as one more option. Whole options for now, every change of each.

@@ -390,6 +390,43 @@ describe("runs.answer and runs.resolve routes (#443, RN-6, RN-7)", () => {
     expect(desk.takeFix("r2")).toBeUndefined();
   });
 
+  it("RN-10 fix stopped (setup threw before the stream ended it): the card comes back with what stopped it; a no-op once ended", () => {
+    const events = createEventBus();
+    const heard: DaemonEvent[] = [];
+    events.subscribe((f) => void heard.push(f.event));
+    const desk = new RunDesk(repo, events);
+    const failure = { step: 1, error: { message: "broke" }, triedFix: false, choices: ["fix", "undo-step"] as const, ref: "refs/inspa/held-steps/r1" };
+    desk.failed("r1", failure.choices, "broke", { ...failure, choices: [...failure.choices] });
+    desk.pickOnFailure("r1", "fix");
+    desk.takeFix("r1");
+    desk.fixStopped("r1", "The held step could not be read");
+    expect(heard.at(-1)).toMatchObject({
+      type: "run.state",
+      runId: "r1",
+      state: "failed",
+      message: "The held step could not be read",
+      failure: { choices: ["fix", "undo-step"] },
+    });
+    expect(RunEventSchema.safeParse(heard.at(-1)).success).toBe(true);
+    expect(desk.pickOnFailure("r1", "undo-step")).toBe("ok");
+    expect(desk.hasFailure("r1")).toBe(false);
+
+    // The stream already ended the fix (it landed, or was refused and the card came back): nothing more happens.
+    desk.failed("r2", ["fix"], "broke");
+    desk.pickOnFailure("r2", "fix");
+    desk.takeFix("r2");
+    desk.fixDone("r2");
+    const count = heard.length;
+    desk.fixStopped("r2", "late");
+    expect(heard.length).toBe(count);
+    expect(desk.hasFailure("r2")).toBe(false);
+    expect(desk.takeFix("r2")).toBeUndefined();
+    // Never picked fix at all: nothing to bring back.
+    desk.fixStopped("r3");
+    expect(desk.hasFailure("r3")).toBe(false);
+    expect(heard.length).toBe(count);
+  });
+
   it("RN-10: the desk refuses a choice the failure card does not offer, and keeps the card for one pick", () => {
     const desk = new RunDesk(repo);
     expect(desk.pickOnFailure("r1", "fix")).toBe("not-failed");

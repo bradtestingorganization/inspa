@@ -28,8 +28,19 @@ function stepName(a: Approval, lower = false): string {
   return lower ? "this step" : "This step";
 }
 
-/** The card's title, from the reason that matters most: behaviour, a locked element, a new package, many files. */
-export function approvalTitle(a: Approval): string {
+/**
+ * The card's title, from the reason that matters most: behaviour, a locked element, a new package, many files. A
+ * draft file's card (`simple`, SY-3) asks in plain words with no step: "Is it OK if it also changes how this works?"
+ * (E11 RN-5, Simple). The board's example names the behaviour ("how sorting works"); the hold carries no such word,
+ * so the agent's own sentence under the title says what.
+ */
+export function approvalTitle(a: Approval, simple = false): string {
+  if (simple) {
+    if (a.reasons.includes("behaviour")) return "Is it OK if it also changes how this works?";
+    if (a.reasons.includes("locked")) return "Is it OK if it changes a locked element?";
+    if (a.reasons.includes("dependency")) return "Is it OK if it adds something new to the project?";
+    return "Is it OK if it changes this many places?";
+  }
   const s = stepName(a);
   if (a.reasons.includes("behaviour")) return `${s} changes behaviour`;
   if (a.reasons.includes("locked")) return `${s} changes a locked element`;
@@ -55,9 +66,9 @@ export function approvalRule(a: Approval): string {
   return typeof a.maxFiles === "number" ? `More than ${a.maxFiles} files ask first.` : "Your rules ask first.";
 }
 
-/** The primary button: "Allow step 3", or "Allow it". */
-export function allowLabel(a: Approval): string {
-  return a.step ? `Allow step ${a.step}` : "Allow it";
+/** The primary button: "Allow step 3", or "Allow it" (always on a draft file, which names no step, SY-3). */
+export function allowLabel(a: Approval, simple = false): string {
+  return a.step && !simple ? `Allow step ${a.step}` : "Allow it";
 }
 
 const REASONS: readonly AskFirstReason[] = ["files", "dependency", "locked", "behaviour"];
