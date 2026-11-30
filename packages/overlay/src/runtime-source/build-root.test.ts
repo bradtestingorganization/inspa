@@ -42,7 +42,7 @@ describe("recordedOutside", () => {
 describe("findBuildRoot", () => {
   it("asks the proxy once with that name and sets window.__INSPA__.buildRoot", async () => {
     rendered("/vercel/path0/src/App.tsx");
-    const meta: Record<string, unknown> = { root: "/clone", sourceRev: "/__inspa/rev" };
+    const meta: Record<string, unknown> = { root: "/clone", sourceRev: "/__inspa/rev", buildRootPath: "/__inspa/build-root" };
     setMeta(meta);
     const fetch = vi.spyOn(window, "fetch").mockImplementation(async () => new Response(JSON.stringify({ buildRoot: "/vercel/path0" })));
     expect(await findBuildRoot(window, document)).toBe(true);
@@ -59,7 +59,7 @@ describe("findBuildRoot", () => {
     setMeta({ root: "/clone" });
     expect(await findBuildRoot(window, document)).toBe(false);
     expect(fetch).not.toHaveBeenCalled();
-    const meta: Record<string, unknown> = { root: "/clone", sourceRev: "/__inspa/rev" };
+    const meta: Record<string, unknown> = { root: "/clone", sourceRev: "/__inspa/rev", buildRootPath: "/__inspa/build-root" };
     setMeta(meta);
     expect(await findBuildRoot(window, document)).toBe(false);
     expect(meta.buildRoot).toBeUndefined();

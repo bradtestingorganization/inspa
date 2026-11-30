@@ -10,7 +10,7 @@
 // - A page of the Inspa UI's origin (the only origin the proxy lets frame the app once the UI is up) frames the app
 //   and selects an element: the selection names a file:line in the clone, and that line holds the element.
 import { type ChildProcess, spawn } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import https from "node:https";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -196,4 +196,16 @@ test("inspa --url https://… in a clone: no dev server, the proxy fronts the pr
   });
   // That file:line is in the clone, and it is where the element is written.
   expect(readFileSync(join(clone, "src/ui/Button.tsx"), "utf8").split(/\r?\n/)[button.line - 1]).toContain("<button");
+
+  // The clone moves ahead of what the preview was built from: the build's line numbers are no longer true of the
+  // file in the clone, so the element loses its location and its selection, and a click selects nothing (no edit
+  // can land on the wrong lines). The version check (/__inspa/rev) is what tells.
+  const buttonFile = join(clone, "src/ui/Button.tsx");
+  writeFileSync(buttonFile, `// a line the preview was not built with\n// and another\n${readFileSync(buttonFile, "utf8")}`);
+  await expect(add).not.toHaveAttribute("data-inspa-src");
+  await expect.poll(async () => (await received(page, "inspa:selection-lost")).length).toBeGreaterThan(0);
+  const selects = (await received(page, "inspa:select")).length;
+  await add.click();
+  await page.waitForTimeout(500);
+  expect(await received(page, "inspa:select")).toHaveLength(selects);
 });

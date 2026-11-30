@@ -38,7 +38,7 @@
  *   plugin's `/@inspa/client`, and HTML fetched by a script (`Sec-Fetch-Dest` present and not a
  *   document or frame), which is a fragment for the app, not a page.
  * - `GET /__inspa/client.js` is the client module: it sets
- *   `window.__INSPA__ = { version: 1, root, runtimeSource: true, sourceRev }` and installs the overlay.
+ *   `window.__INSPA__ = { version: 1, root, runtimeSource: true, sourceRev, buildRootPath }` and installs the overlay.
  *   `GET /__inspa/rev?f=<file>` is the identity of a project file's text on disk (`sourceRev` is
  *   that URL; see `SOURCE_REV_PATH`).
  *   `GET /__inspa/overlay/*` serves the built overlay modules from `overlayDir` (default: the
@@ -197,8 +197,9 @@ export interface ProxyOptions {
   /** Hears what the proxy sees of the app, for frame status (FR-8, ./app-signals.ts). Never changes a response. */
   onAppSignal?: AppSignalListener;
   /**
-   * More CA certificates (PEM) to trust for an `https:` target (#851), beside Node's own and `NODE_EXTRA_CA_CERTS`:
-   * a staging server with its own CA. The upstream's certificate is always checked; there is no switch to skip that.
+   * One more CA certificate (PEM) to trust for an `https:` target (#851), beside Node's bundled CAs: a staging server
+   * with its own CA. Given, it replaces `NODE_EXTRA_CA_CERTS` for this proxy (the CLI itself relies on that variable).
+   * The upstream's certificate is always checked; there is no switch to skip that.
    */
   ca?: string | Buffer;
 }
@@ -248,7 +249,7 @@ export const INJECTED_SELECTOR = `script[src^="${CLIENT_PATH}"], script[src^="${
  * module scripts (document order), so the head React hydrates is the one the server rendered.
  */
 export function clientSource(root: string): string {
-  const meta = JSON.stringify({ version: 1, root: root.replace(/\\/g, "/"), runtimeSource: true, sourceRev: SOURCE_REV_PATH });
+  const meta = JSON.stringify({ version: 1, root: root.replace(/\\/g, "/"), runtimeSource: true, sourceRev: SOURCE_REV_PATH, buildRootPath: BUILD_ROOT_PATH });
   return [
     `const meta = ${meta};`,
     `const injected = typeof document !== "undefined" ? [...document.querySelectorAll(${JSON.stringify(INJECTED_SELECTOR)})] : [];`,
