@@ -5,6 +5,8 @@
 @import "@inspa/kit/shell.css";
 
 .ip-shell { position: relative; overflow: hidden; background: var(--canvas); }
+/* Focused, the editor is laid over the canvas, which shows through its clear centre (focus-host.css). */
+.ip-focus-editor .ip-shell { background: transparent; }
 /* The island row holds nothing now: its islands are placed on the window, and it never covers the canvas. */
 .ip-islands { position: absolute; inset: 0 0 auto 0; height: 0; z-index: var(--ip-z-raised); padding: 0; border: 0; background: none; pointer-events: none; }
 .ip-islands > .v-isl, .v-br { pointer-events: auto; z-index: var(--ip-z-raised); }
@@ -15,7 +17,7 @@
 
 /* The canvas runs edge to edge under the islands and panels. */
 .ip-body { position: absolute; inset: 0; display: block; }
-.ip-center { position: absolute; inset: 0; }
+.ip-center, .ip-center[data-focus] { position: absolute; inset: 0; }
 .ip-panel {
   position: absolute; z-index: var(--ip-z-raised); top: 64px; bottom: 76px; border: 0; border-radius: var(--r-4); box-shadow: var(--sh-2); overflow: hidden;
 }

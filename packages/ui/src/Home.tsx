@@ -40,7 +40,7 @@ import { readFullScreen, writeFullScreen } from "./focusFull.js";
 import { layoutFromRoutes } from "./canvasAutoLayout.js";
 import type { FirstRunInfo } from "./CanvasFirstRun.js";
 import type { CanvasShotQuery } from "./CanvasShot.js";
-import { addComponent, addScreen, setScreenSettings, zoomAt, type Camera, componentNodeFor, defaultDoc, flowsOf, type Screen, sizeSettings, viewportLabel, type WorkspaceDoc } from "./canvasModel.js";
+import { addComponent, addScreen, chromeInsets, setScreenSettings, zoomAt, type Camera, componentNodeFor, defaultDoc, flowsOf, type Screen, sizeSettings, viewportLabel, type WorkspaceDoc } from "./canvasModel.js";
 import type { CanvasLibrary } from "./CanvasComponentNode.js";
 import { newNodeSize } from "./canvasComponents.js";
 import type { ComponentView } from "./components.js";
@@ -100,7 +100,13 @@ export function optionCount(board: BoardState | undefined): number {
  * right place.
  */
 const hostAreaElement = (): Element | null => document.querySelector(".ip-focus-editor .ip-canvas-scroll");
-const hostArea = (): DOMRect | null => hostAreaElement()?.getBoundingClientRect() ?? null;
+/** The editor's clear centre: the canvas area less what the floating panels, islands and dock cover (E00). */
+const hostArea = (): DOMRect | null => {
+  const r = hostAreaElement()?.getBoundingClientRect();
+  if (!r) return null;
+  const c = chromeInsets(r.width);
+  return new DOMRect(r.left + c.left, r.top + c.top, Math.max(0, r.width - c.left - c.right), Math.max(0, r.height - c.top - c.bottom));
+};
 
 /** `route` on the app at `base`, as the editor's frame URL. */
 function urlOn(base: string, route: string): string | null {

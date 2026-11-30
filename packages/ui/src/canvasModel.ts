@@ -498,8 +498,29 @@ export function fitCamera(screens: Screen[], vw: number, vh: number, margin = 48
     return { x: x0, y: y0, w: Math.max(acc.x + acc.w, x.x + x.w) - x0, h: Math.max(acc.y + acc.h, x.y + x.h) - y0 };
   }, null);
   if (!b || vw <= 0 || vh <= 0) return { x: margin, y: margin, zoom: 1 };
-  const zoom = clampZoom(Math.min((vw - margin * 2) / b.w, (vh - margin * 2) / b.h, 1));
-  return { zoom, x: (vw - b.w * zoom) / 2 - b.x * zoom, y: (vh - b.h * zoom) / 2 - b.y * zoom };
+  // The canvas is the whole window and the panels and islands float over it (E00): fit into what they leave free.
+  const c = chromeInsets(vw);
+  const aw = vw - c.left - c.right;
+  const ah = vh - c.top - c.bottom;
+  const zoom = clampZoom(Math.min((aw - margin * 2) / b.w, (ah - margin * 2) / b.h, 1));
+  return { zoom, x: c.left + (aw - b.w * zoom) / 2 - b.x * zoom, y: c.top + (ah - b.h * zoom) / 2 - b.y * zoom };
+}
+
+/**
+ * How much of the window the floating chrome covers: the side panels (or their rails) and the islands' row above and the
+ * dock below. Read from the page at the moment of a fit; 0 where there is no page (tests, a server) or no panel.
+ */
+export function chromeInsets(vw: number): { left: number; right: number; top: number; bottom: number } {
+  const none = { left: 0, right: 0, top: 0, bottom: 0 };
+  if (typeof document === "undefined" || document.documentElement.hasAttribute("data-chrome-hidden")) return none;
+  const edge = (sel: string) => document.querySelector<HTMLElement>(sel)?.getBoundingClientRect();
+  const l = edge(".ip-panel--left") ?? edge(".ip-rail--left");
+  const r = edge(".ip-panel--right") ?? edge(".ip-rail--right");
+  const left = l && l.width > 0 ? l.right + 12 : 0;
+  const right = r && r.width > 0 ? vw - r.left + 12 : 0;
+  // 12 px off the edge, a 40 px island, 12 px of air; the dock at the bottom is about the same.
+  const islands = left || right || edge(".ip-islands") ? 64 : 0;
+  return { left, right, top: islands, bottom: islands ? 76 : 0 };
 }
 
 /** Is any part of the screen (with its title bar) inside the `vw` × `vh` view? */
