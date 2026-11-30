@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { axesOf, handleRects, hugChanges, HUG, isHug, resizeChanges, resizeLabel, resizeSize, SIZE_PROPS } from "./resize.js";
+import { axesOf, canResize, handleRects, hugChanges, HUG, isHug, resizeChanges, resizeLabel, resizeSize, SIZE_PROPS } from "./resize.js";
 
 const start = { width: 120, height: 40 };
 
@@ -72,5 +72,24 @@ describe("resize (OV-7)", () => {
     expect(by.e!.y).toBeGreaterThan(50);
     expect(by.e!.y + by.e!.height).toBeLessThan(90);
     expect(by.n!.y + by.n!.height / 2).toBe(50);
+  });
+});
+
+describe("canResize (OV-2: handles only where the element can be resized)", () => {
+  it("a block, flex or inline-block element can be resized; with no styles yet it can too", () => {
+    for (const display of ["block", "flex", "inline-block", "inline-flex", "grid", "table-cell"]) expect(canResize({ display }, "div")).toBe(true);
+    expect(canResize(undefined)).toBe(true);
+    expect(canResize({}, "span")).toBe(true);
+  });
+  it("inline text, contents and none can't", () => {
+    expect(canResize({ display: "inline" }, "span")).toBe(false);
+    expect(canResize({ display: "inline" })).toBe(false);
+    expect(canResize({ display: "contents" }, "div")).toBe(false);
+    expect(canResize({ display: "none" }, "div")).toBe(false);
+  });
+  it("an inline image or field still takes a width", () => {
+    expect(canResize({ display: "inline" }, "img")).toBe(true);
+    expect(canResize({ display: "inline" }, "input")).toBe(true);
+    expect(canResize({ display: "contents" }, "img")).toBe(false);
   });
 });

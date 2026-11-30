@@ -15,10 +15,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { deriveStates, findStateVariant, isFixturesName, stateResponse, type StateVariant } from "@inspa/core";
+import { FRAME_STATE_PARAM } from "@inspa/protocol/overlay/constants";
 import { createFixtureStore, type FixtureStore, sendFixture } from "./fixtures.js";
 
 export const STATE_HEADER = "x-inspa-state";
-export const STATE_PARAM = "__inspa_state";
+/** The frame URL's state parameter; the overlay reads the same one for a pinned state's recipe (#440). */
+export const STATE_PARAM = FRAME_STATE_PARAM;
 const DERIVED = new Set(["empty", "loading", "error"]);
 
 function first(value: string | string[] | undefined): string {

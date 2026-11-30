@@ -74,6 +74,19 @@ export function hugChanges(edge: ResizeEdge, start: Size): SizeChange[] {
 }
 
 /** Whether an authored size (the overlay's `authored-width`) is Hug: none, or a content keyword. */
+/** Elements whose size is set by their content even when they are inline (an image, a field, an embed). */
+const REPLACED = /^(img|svg|video|canvas|iframe|input|textarea|select|picture|object|embed)$/i;
+
+/**
+ * OV-2 "handles only where the element can be resized": not when `display` is inline (unless the element is replaced:
+ * an image or a field takes a width inline), contents or none. With no styles yet, it can (the handles stay).
+ */
+export function canResize(styles: Readonly<Record<string, string>> | undefined, tag = ""): boolean {
+  const display = (styles?.display ?? "").trim();
+  if (display === "contents" || display === "none") return false;
+  return display !== "inline" || REPLACED.test(tag);
+}
+
 export function isHug(authored: string | undefined): boolean {
   const v = (authored ?? "").trim();
   return !v || /^(auto|fit-content|max-content|min-content)$/.test(v);

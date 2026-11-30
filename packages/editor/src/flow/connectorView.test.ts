@@ -11,6 +11,15 @@ const frames = [
 ];
 
 describe("connector view state", () => {
+  it("a found link keeps its file and line for the popover's From and Go to source; a seen one has none", () => {
+    const [found, seen] = layoutConnectors(frames, [
+      { from: "a", to: "b", kind: "link", text: "Globex row", source: { file: "src/InvoiceTable.tsx", line: 31 } },
+      { from: "b", to: "c", kind: "seen", text: "Back" },
+    ]);
+    expect(found?.source).toEqual({ file: "src/InvoiceTable.tsx", line: 31 });
+    expect(seen?.source).toBeNull();
+  });
+
   it("a hovered frame's connectors are at full strength, the rest at 35%", () => {
     const view = createViewStore();
     view.getState().setHoveredFrame("a");

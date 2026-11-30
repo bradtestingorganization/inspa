@@ -1,6 +1,6 @@
 // The top islands' logic (#404, master doc › E07 Islands): the app status chip's seven states and their Simple words
-// (SH-10), presence folding to three then +n (SH-14), and the view store's ⌘\ chrome switch and depth. The depth
-// follows the file (Decisions › "Files, not modes"): the host says which, and nothing remembers a choice (SH-15 went).
+// (SH-10), presence folding to three then +n (SH-14), and the view store's ⌘\ chrome switch and the open file's depth
+// (SY-3).
 import { describe, expect, it, vi } from "vitest";
 import { isTextField } from "./keys.js";
 import { appStatus, IDLE_MS, isIdle, MAX_AVATARS, personLine, presence, RELOAD_SHOW_MS, type AppState } from "./session.js";

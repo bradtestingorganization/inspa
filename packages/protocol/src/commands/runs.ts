@@ -10,10 +10,13 @@
  *   while an edit or a history action runs.
  * - `POST /api/runs/reject { id }`: drop it; the files are not touched. 404 `not-found`.
  *
- * The cards that need the designer (#443, master doc › Canvas screens › E11 Runs › RN-6, RN-7, RN-10), not yet routed:
+ * The cards that need the designer (#443, master doc › Canvas screens › E11 Runs › RN-6, RN-7, RN-10), served by the
+ * CLI's run desk (`packages/cli/src/runs-desk.ts`):
  * - `POST /api/runs/answer { runId, questionId, answer }`: answer a run's `run.question`; the run waits until then.
+ *   404 `not-found`, 409 `not-asked`.
  * - `POST /api/runs/resolve { kind, runId, choice }`: `merge` (a run in `conflict`: keep ours, keep theirs, combine,
- *   send back) or `failure` (a run that `failed`: fix, undo the step, retry from the last good step).
+ *   send back) or `failure` (a run that `failed`: fix, undo the step, retry from the last good step). 404
+ *   `not-found`, 409 `not-conflict`; `failure` answers 409 `not-failed` until the edit path holds a failed step back.
  */
 
 import { z } from "zod";
@@ -149,9 +152,5 @@ export const resolveRunCommand = defineCommand({
   }),
 });
 
-/**
- * `runs.answer` and `runs.resolve` join this list (and `COMMANDS`) with their routes, once the scheduler holds a run
- * on a question and the landing path sends merge and failure details; `commands.test.ts` holds every listed command
- * to a route the CLI serves.
- */
-export const runsCommands = [listHeldRunsCommand, approveRunCommand, rejectRunCommand] as const;
+/** Every runs command; `commands.test.ts` holds each to a route the CLI serves. */
+export const runsCommands = [listHeldRunsCommand, approveRunCommand, rejectRunCommand, answerRunCommand, resolveRunCommand] as const;

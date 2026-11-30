@@ -35,7 +35,7 @@ import { assertSourceAtCommit } from "./source-resolve.js";
 import type { KeepRejectedOptionsResult } from "./draft-options.js";
 import { keepRejectedVariants, type KeepInput } from "./variants-keep.js";
 import type { OptionMetrics } from "@inspa/protocol";
-import { bundleDelta, optionMetrics, type BundleMeasurer } from "./variants-metrics.js";
+import { bundleDelta, lcpDelta, optionMetrics, type BundleMeasurer, type LcpMeasurer } from "./variants-metrics.js";
 
 export interface Variant {
   /** Stable id, e.g. `blue-header-a`. */
@@ -129,6 +129,8 @@ export interface CreateVariantsOptions {
   startDevServer?: DevServerStarter;
   /** Option metrics (#456): measures the built app, for each option's `bundleDeltaBytes`. Unset: not measured. */
   measureBundle?: BundleMeasurer;
+  /** Option metrics (#456): the production build's LCP, for each option's `lcpDeltaMs`. Unset: not measured. */
+  measureLcp?: LcpMeasurer;
   /** Progress events, tagged with the variant id. */
   onEvent?: (variantId: string, event: AgentEvent) => void;
   signal?: AbortSignal;
@@ -278,6 +280,7 @@ export async function createVariants(opts: CreateVariantsOptions): Promise<Varia
     agent: opts.agent,
     ...(opts.startDevServer ? { startDevServer: opts.startDevServer } : {}),
     ...(opts.measureBundle ? { measureBundle: opts.measureBundle } : {}),
+    ...(opts.measureLcp ? { measureLcp: opts.measureLcp } : {}),
     ...(opts.onEvent ? { onEvent: opts.onEvent } : {}),
     ...(opts.signal ? { signal: opts.signal } : {}),
   });
@@ -316,6 +319,8 @@ interface BuildOptions {
   startDevServer?: DevServerStarter;
   /** Option metrics (#456): measures the built app, for each option's `bundleDeltaBytes`. Unset: not measured. */
   measureBundle?: BundleMeasurer;
+  /** Option metrics (#456): the production build's LCP, for each option's `lcpDeltaMs`. Unset: not measured. */
+  measureLcp?: LcpMeasurer;
   onEvent?: (variantId: string, event: AgentEvent) => void;
   signal?: AbortSignal;
 }
@@ -373,7 +378,21 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
     throw e;
   }
   // Option metrics (#456): the app's built size at the set's base commit, measured once while the agents run.
-  const baseBytes = opts.measureBundle ? (await measureBase(root, worktreesDir, slug, relRoot, head, opts.measureBundle, opts.signal)).bytes : undefined;
+  // LCP (#456) is measured one app at a time: loads that share the machine with another build would skew each other.
+  let lcpQueue: Promise<unknown> = Promise.resolve();
+  const measureLcp = opts.measureLcp
+    ? (appDir: string): Promise<number | undefined> => {
+        const run = lcpQueue.then(() => opts.measureLcp!(appDir, opts.signal)).catch(() => undefined);
+        lcpQueue = run;
+        return run;
+      }
+    : undefined;
+  const baseMeasure =
+    opts.measureBundle || measureLcp
+      ? await measureBase(root, worktreesDir, slug, relRoot, head, { bundle: opts.measureBundle, lcp: measureLcp }, opts.signal)
+      : undefined;
+  const baseBytes = opts.measureBundle ? baseMeasure?.bytes : undefined;
+  const baseLcp = measureLcp ? baseMeasure?.lcpMs : undefined;
 
   // House rules (#1380): every option's prompt carries the project's `.inspa/rules.md`.
   const houseRules = readHouseRules(root);
@@ -405,12 +424,16 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
       if (opts.signal?.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
       // The option's built size is measured while its dev server starts (it builds into a temp folder, not the worktree).
       const optionBytes = opts.measureBundle && baseBytes ? opts.measureBundle(m.appDir, opts.signal).catch(() => undefined) : undefined;
+      const optionLcp = measureLcp && baseLcp ? measureLcp(m.appDir) : undefined;
       const port = await getFreePort();
       onEvent({ type: "status", message: `Starting dev server on port ${port}` });
       const server = await start({ cwd: m.appDir, port });
       live.set(m.id, { root, branch: m.branch, worktree: m.worktree, server });
       const bundleDeltaBytes = optionBytes ? bundleDelta(await optionBytes, await baseBytes) : undefined;
-      const metrics = report.metrics ? { ...report.metrics, ...(bundleDeltaBytes !== undefined ? { bundleDeltaBytes } : {}) } : undefined;
+      const lcpDeltaMs = optionLcp ? lcpDelta(await optionLcp, await baseLcp) : undefined;
+      const metrics = report.metrics
+        ? { ...report.metrics, ...(bundleDeltaBytes !== undefined ? { bundleDeltaBytes } : {}), ...(lcpDeltaMs !== undefined ? { lcpDeltaMs } : {}) }
+        : undefined;
       return {
         id: m.id,
         letter: m.letter,
@@ -457,14 +480,15 @@ async function buildVariants(opts: BuildOptions): Promise<{ ok: Variant[]; failu
   }
   await cleanupVariants({ root, variants: failed });
   // The base build removes its own worktree when it is done: never leave it behind.
-  await baseBytes;
+  await baseMeasure?.done;
   return { ok, failures };
 }
 
 /**
  * Option metrics (#456): a detached worktree at the set's base commit (`<slug>-base`, next to the options'), whose app
- * is measured with `measure` and then removed. The worktree is added before this returns (git locks the repo while
- * adding); `bytes` settles once the build is done and the worktree is gone. Never rejects: undefined when unmeasured.
+ * is measured (built size and LCP) and then removed. The worktree is added before this returns (git locks the repo
+ * while adding); `bytes` and `lcpMs` settle once both are measured and the worktree is gone (`done`). Never rejects:
+ * undefined when unmeasured.
  */
 async function measureBase(
   root: string,
@@ -472,21 +496,22 @@ async function measureBase(
   slug: string,
   relRoot: string,
   head: string,
-  measure: BundleMeasurer,
+  measure: { bundle?: BundleMeasurer | undefined; lcp?: ((appDir: string) => Promise<number | undefined>) | undefined },
   signal?: AbortSignal,
-): Promise<{ bytes: Promise<number | undefined> }> {
+): Promise<{ bytes: Promise<number | undefined>; lcpMs: Promise<number | undefined>; done: Promise<unknown> }> {
+  const none = Promise.resolve(undefined);
   const worktree = path.join(worktreesDir, `${slug}-base`);
   try {
     if (existsSync(worktree)) await removeWorktree(root, worktree, undefined);
     await git(root, "worktree", "add", "--detach", worktree, head);
   } catch {
-    return { bytes: Promise.resolve(undefined) };
+    return { bytes: none, lcpMs: none, done: none };
   }
   const appDir = relRoot ? path.join(worktree, relRoot) : worktree;
-  const bytes = measure(appDir, signal)
-    .catch(() => undefined)
-    .finally(() => removeWorktree(root, worktree, undefined).catch(() => undefined));
-  return { bytes };
+  const bytes = measure.bundle ? measure.bundle(appDir, signal).catch(() => undefined) : none;
+  const lcpMs = measure.lcp ? measure.lcp(appDir).catch(() => undefined) : none;
+  const done = Promise.all([bytes, lcpMs]).finally(() => removeWorktree(root, worktree, undefined).catch(() => undefined));
+  return { bytes: done.then(() => bytes), lcpMs: done.then(() => lcpMs), done };
 }
 
 /**
@@ -882,6 +907,8 @@ export interface RegenerateOptions {
   startDevServer?: DevServerStarter;
   /** Option metrics (#456): measures the built app, for each option's `bundleDeltaBytes`. Unset: not measured. */
   measureBundle?: BundleMeasurer;
+  /** Option metrics (#456): the production build's LCP, for each option's `lcpDeltaMs`. Unset: not measured. */
+  measureLcp?: LcpMeasurer;
   onEvent?: (variantId: string, event: AgentEvent) => void;
   signal?: AbortSignal;
 }
@@ -937,6 +964,7 @@ export async function regenerateVariant(opts: RegenerateOptions): Promise<Regene
     ...(old.seed ? { seed: old.seed.patch } : {}),
     ...(opts.startDevServer ? { startDevServer: opts.startDevServer } : {}),
     ...(opts.measureBundle ? { measureBundle: opts.measureBundle } : {}),
+    ...(opts.measureLcp ? { measureLcp: opts.measureLcp } : {}),
     ...(opts.onEvent ? { onEvent: opts.onEvent } : {}),
     ...(opts.signal ? { signal: opts.signal } : {}),
   });
@@ -989,6 +1017,7 @@ export async function moreLikeVariant(opts: RegenerateOptions): Promise<Regenera
     seed,
     ...(opts.startDevServer ? { startDevServer: opts.startDevServer } : {}),
     ...(opts.measureBundle ? { measureBundle: opts.measureBundle } : {}),
+    ...(opts.measureLcp ? { measureLcp: opts.measureLcp } : {}),
     ...(opts.onEvent ? { onEvent: opts.onEvent } : {}),
     ...(opts.signal ? { signal: opts.signal } : {}),
   });
@@ -1060,6 +1089,7 @@ export async function combineVariants(opts: CombineOptions): Promise<CombineResu
     agent: opts.agent,
     ...(opts.startDevServer ? { startDevServer: opts.startDevServer } : {}),
     ...(opts.measureBundle ? { measureBundle: opts.measureBundle } : {}),
+    ...(opts.measureLcp ? { measureLcp: opts.measureLcp } : {}),
     ...(opts.onEvent ? { onEvent: opts.onEvent } : {}),
     ...(opts.signal ? { signal: opts.signal } : {}),
   });

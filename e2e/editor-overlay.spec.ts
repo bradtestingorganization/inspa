@@ -9,6 +9,9 @@
 //   5. OV-8 (#561): ⌘↓ and a drag (2 px insertion line, no long task) reorder the header's buttons in the JSX; ⌘Z.
 //   6. OV-9 (#561): a double-click on the page title types into the live app and writes the `title` prop at its call
 //      site; ⌘Z reverts. Text from data says so and nothing becomes editable.
+//   7. OV-14 (#487, #912): with the app's frame holding the keyboard, a ⌘-click selects (forwarded as inspa:click, the
+//      app sees none of it) and V (forwarded as inspa:key) goes back to Select.
+//   8. OV-2 (#487): the selection box has handles only where the element can be resized (not on inline text).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -337,6 +340,73 @@ test("OV-14: I enters Interact (the app takes clicks, a banner says so), ⌘-cli
   await expect(banner).toBeHidden();
 });
 
+test("OV-14: with the app's frame holding the keyboard, ⌘-click selects there (the app sees none of it) and V returns", async ({ page }) => {
+  await open(page);
+  await zoomTo(page, 0.75);
+  await page.keyboard.press("i");
+  const banner = page.getByTestId("editor-interact-banner");
+  await expect(banner).toBeVisible();
+  // A plain click on the app gives its frame the keyboard: the editor's own window no longer hears ⌘ or V.
+  const app = page.frameLocator("iframe.ed-app");
+  const t = await appRect(page, "h1");
+  await page.mouse.click(t.x + t.width / 2, t.y + t.height / 2);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe("IFRAME");
+  // The app counts the presses it gets on the pill: a ⌘-click must not reach it.
+  await app
+    .locator(".pill")
+    .first()
+    .evaluate((el) => {
+      (window as unknown as { pillPresses: number }).pillPresses = 0;
+      el.addEventListener("click", () => (window as unknown as { pillPresses: number }).pillPresses++);
+    });
+  const a = await pillRect(page, 0);
+  await page.keyboard.down("ControlOrMeta");
+  await page.mouse.click(a.x + a.width / 2, a.y + a.height / 2);
+  await page.keyboard.up("ControlOrMeta");
+  // The in-frame overlay forwards it as inspa:click; the editor selects the deepest element at that point.
+  await expect(page.getByTestId("editor-sel")).toHaveCount(1);
+  await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-name", "StatusPill");
+  near(await rectOf(page, "editor-sel"), await pillRect(page, 0));
+  await expect(banner).toBeVisible();
+  expect(
+    await app
+      .locator(".pill")
+      .first()
+      .evaluate(() => (window as unknown as { pillPresses: number }).pillPresses),
+  ).toBe(0);
+  // The keyboard is still the app's: V, forwarded as inspa:key, goes back to Select.
+  await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe("IFRAME");
+  await page.keyboard.press("v");
+  await expect(banner).toBeHidden();
+  await expect(page.getByTestId("editor-sel")).toHaveCount(1);
+});
+
+test("OV-2: the selection box has handles only where the element can be resized", async ({ page }) => {
+  await open(page);
+  await zoomTo(page, 0.75);
+  // A block element (the page title) takes a size: four handles.
+  await clickAt(page, "h1");
+  await expect(page.locator("[data-testid=editor-sel] > i")).toHaveCount(4);
+  await focusCanvas(page);
+  // Inline text doesn't: the pills made inline in the live app (computed display: inline) get the box alone.
+  const app = page.frameLocator("iframe.ed-app");
+  await app.locator("body").evaluate((body) => {
+    const s = document.createElement("style");
+    s.id = "e2e-inline-pills";
+    s.textContent = ".pill { display: inline !important; }";
+    body.append(s);
+  });
+  await clickAt(page, ".pill");
+  await expect(page.getByTestId("editor-selchip")).toHaveText("◇ StatusPill");
+  await expect(page.locator("[data-testid=editor-sel] > i")).toHaveCount(0);
+  await expect(page.getByTestId("editor-resize-handle")).toHaveCount(0);
+  await focusCanvas(page);
+  // Back to inline-block: its handles come back.
+  await app.locator("#e2e-inline-pills").evaluate((s) => s.remove());
+  await clickAt(page, ".pill");
+  await expect(page.locator("[data-testid=editor-sel] > i")).toHaveCount(4);
+});
+
 // Direct edits on the live app (#561, master doc › E06 Overlay). These change the demo copy's code, so each puts it
 // back with ⌘Z before it ends (the other tests read the same copy).
 const source = () => readFileSync(join(app, "src", "billing", "InvoicesPage.tsx"), "utf8");
@@ -528,4 +598,530 @@ test("OV-9: double-click text that comes from data says so, and nothing becomes 
   await expect(page.getByTestId("editor-selchip")).not.toContainText("Editing text");
   await expect(page.frameLocator("iframe.ed-app").locator("[contenteditable]")).toHaveCount(0);
   expect(source()).toBe(before);
+});
+
+// OV-6 spacing handles: the header's actions row is a flex row with `gap: var(--space-2)` (8 px) in its own rule.
+const headerCss = () => readFileSync(join(app, "src", "layout", "PageHeader.css"), "utf8");
+
+/** ⌘-clicks (Ctrl) the gap between the header's two buttons, selecting the actions row; returns its gap stripe. */
+async function selectActionsGap(page: Page) {
+  const [a, b] = [await middle(page, ".page-header__actions > :nth-child(1)"), await middle(page, ".page-header__actions > :nth-child(2)")];
+  const p = { x: (a.r.x + a.r.width + b.r.x) / 2, y: a.y };
+  await page.mouse.move(p.x, p.y);
+  await page.keyboard.down("Control");
+  await page.mouse.move(p.x, p.y + 1);
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.keyboard.up("Control");
+  await expect(page.getByTestId("editor-sel")).toHaveCount(1);
+  const stripe = page.locator("[data-testid=editor-spacing-handle][data-kind=gap]");
+  await expect(stripe).toHaveCount(1);
+  // The inspector may ease the camera: wait for the stripe to stop moving.
+  await expect
+    .poll(async () => {
+      const x = (await stripe.boundingBox())!.x;
+      await page.waitForTimeout(100);
+      return Math.abs((await stripe.boundingBox())!.x - x);
+    })
+    .toBeLessThan(0.5);
+  return stripe;
+}
+
+/** Drags the gap stripe right by `canvasPx` of the app's CSS px (⇧ held when `free`), and checks the mid-drag label. */
+async function dragGap(page: Page, stripe: ReturnType<Page["locator"]>, canvasPx: number, label: string, free = false) {
+  const s = (await stripe.boundingBox())!;
+  const zoom = Number((await page.getByTestId("editor-zoom-pct").textContent())!.replace("%", "")) / 100;
+  const from = { x: s.x + s.width / 2, y: s.y + s.height / 2 };
+  await watchLongTasks(page);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  if (free) await page.keyboard.down("Shift");
+  await page.mouse.move(from.x + canvasPx * zoom, from.y, { steps: 8 });
+  await expect(page.getByTestId("editor-spacing-label")).toHaveText(label);
+  await page.screenshot({ path: test.info().outputPath(`spacing-gap-mid-drag${free ? "-free" : ""}.png`) });
+  await page.mouse.up();
+  if (free) await page.keyboard.up("Shift");
+  // A short drag is the handle's, not a canvas marquee: the selection stays.
+  await expect(page.getByTestId("editor-sel")).toHaveCount(1);
+  await expect(page.getByTestId("editor-marquee")).toBeHidden();
+  expect(await longTasks(page)).toEqual([]);
+}
+
+test("OV-6: the actions row's gap stripe drags token to token, writes the token in its rule, and ⌘Z restores it", async ({ page }) => {
+  await open(page);
+  await zoomTo(page, 0.75);
+  await bringToMiddle(page, "h1");
+  const before = headerCss();
+  expect(before).toMatch(/\.page-header__actions \{[^}]*gap: var\(--space-2\);/);
+  const stripe = await selectActionsGap(page);
+  // 8 px + 5 px lands nearest the next step on the scale: 12 · space-3.
+  await dragGap(page, stripe, 5, "12 · space-3");
+  await expect.poll(headerCss, { timeout: 15_000 }).toMatch(/\.page-header__actions \{[^}]*gap: var\(--space-3\);/);
+  // Only that one value changed in the file.
+  const after = headerCss();
+  expect(after.replace("gap: var(--space-3);", "gap: var(--space-2);")).toBe(before);
+  // The app re-renders with the new gap.
+  await expect
+    .poll(
+      () =>
+        page
+          .frameLocator("iframe.ed-app")
+          .locator(".page-header__actions")
+          .evaluate((el) => getComputedStyle(el).columnGap),
+      { timeout: 15_000 },
+    )
+    .toBe("12px");
+  await focusCanvas(page);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(headerCss, { timeout: 15_000 }).toBe(before);
+});
+
+test("OV-6: ⇧ while dragging the gap stripe writes a free px value", async ({ page }) => {
+  await open(page);
+  await zoomTo(page, 0.75);
+  await bringToMiddle(page, "h1");
+  const before = headerCss();
+  const stripe = await selectActionsGap(page);
+  await dragGap(page, stripe, 5, "13", true);
+  await expect.poll(headerCss, { timeout: 15_000 }).toMatch(/\.page-header__actions \{[^}]*gap: 13px;/);
+  expect(headerCss().replace("gap: 13px;", "gap: var(--space-2);")).toBe(before);
+  await expect
+    .poll(
+      () =>
+        page
+          .frameLocator("iframe.ed-app")
+          .locator(".page-header__actions")
+          .evaluate((el) => getComputedStyle(el).columnGap),
+      { timeout: 15_000 },
+    )
+    .toBe("13px");
+  await focusCanvas(page);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(headerCss, { timeout: 15_000 }).toBe(before);
+});
+
+// OV-5, OV-10, OV-11, OV-12 (#561), restored from the specs #885 folded away (editor-measure-guides,
+// editor-boundary-lock), as cases here rather than new editor-* specs (a kit change's CI plan, e2e/affected.test.mjs).
+type Rect = { x: number; y: number; width: number; height: number };
+const center = (r: Rect) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
+
+/** The rect of `selector`'s `n`th match in the app: in the app's CSS px (`css`) and on the screen. */
+async function inApp(page: Page, selector: string, n = 0): Promise<{ css: Rect; screen: Rect }> {
+  const f = await page.locator("iframe.ed-app").evaluate((el: HTMLIFrameElement) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+  });
+  const css = await page
+    .frameLocator("iframe.ed-app")
+    .locator(selector)
+    .nth(n)
+    .evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      return { x: b.left, y: b.top, width: b.width, height: b.height };
+    });
+  return { css, screen: { x: f.x + css.x * f.k, y: f.y + css.y * f.k, width: css.width * f.k, height: css.height * f.k } };
+}
+
+/** Watches for main-thread tasks from now on (SY-6); `longTasks` reads those over 50 ms. */
+async function watchLongTasks(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { __long: number[] };
+    w.__long = [];
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) w.__long.push(e.duration);
+    }).observe({ type: "longtask" });
+  });
+}
+const longTasks = async (page: Page) => (await page.evaluate(() => (window as unknown as { __long: number[] }).__long)).filter((d) => d > 50);
+
+test("OV-5: hold ⌥ with a StatusPill selected and hover the next row's pill: a pink line at the real distance; releasing ⌥ clears it", async ({ page }) => {
+  await open(page);
+  await zoomTo(page, 0.75);
+  await selectPill(page);
+  await page.keyboard.down("Alt");
+  const next = await inApp(page, ".pill", 1);
+  await page.mouse.move(center(next.screen).x, center(next.screen).y, { steps: 4 });
+  await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill");
+  const line = page.getByTestId("editor-measure-line");
+  await expect(line).toHaveCount(1);
+  await expect(line).toHaveAttribute("data-side", "bottom");
+  const first = await inApp(page, ".pill", 0);
+  const real = next.css.y - (first.css.y + first.css.height);
+  const text = (await page.getByTestId("editor-measure-label").textContent())!;
+  const px = Number(text.split(" · ")[0]);
+  expect(Math.abs(px - real), `label "${text}" vs real ${real}`).toBeLessThanOrEqual(1);
+  // On screen the line spans the gap between the two pills, one device pixel wide.
+  const l = (await line.boundingBox())!;
+  expect(Math.abs(l.y - (first.screen.y + first.screen.height))).toBeLessThanOrEqual(1);
+  expect(Math.abs(l.y + l.height - next.screen.y)).toBeLessThanOrEqual(1);
+  expect(l.width).toBeLessThan(1.5);
+  await page.screenshot({ path: test.info().outputPath("measure-gap.png") });
+  await page.keyboard.up("Alt");
+  await expect(page.getByTestId("editor-measure")).toHaveCount(0);
+});
+
+test("OV-5: with nothing else hovered, the lines run to the parent's edges in px and token, the same at a second zoom", async ({ page }) => {
+  await open(page);
+  await zoomTo(page, 0.75);
+  await selectPill(page);
+  await page.mouse.move(5, 450);
+  await page.keyboard.down("Alt");
+  await expect.poll(() => page.getByTestId("editor-measure-line").count()).toBeGreaterThan(0);
+  const labels = await page.getByTestId("editor-measure-label").allTextContents();
+  for (const t of labels) expect(t).toMatch(/^\d+(\.\d+)?( · space-[\w-]+)?$/);
+  // The pill sits on the spacing scale in its cell: at least one inset is named with its token, from /api/tokens.
+  expect(
+    labels.some((t) => t.includes(" · space-")),
+    `labels: ${labels.join(", ")}`,
+  ).toBe(true);
+  await page.screenshot({ path: test.info().outputPath("measure-insets.png") });
+  await page.keyboard.up("Alt");
+  await expect(page.getByTestId("editor-measure")).toHaveCount(0);
+  // A second zoom: the same labels, as they are the app's CSS px.
+  await page.keyboard.press("Control+=");
+  await expect(page.getByTestId("editor-zoom-pct")).toHaveText("100%");
+  await page.waitForTimeout(400);
+  await page.keyboard.down("Alt");
+  await expect.poll(async () => (await page.getByTestId("editor-measure-label").allTextContents()).join("|")).toBe(labels.join("|"));
+  await page.screenshot({ path: test.info().outputPath("measure-insets-zoom2.png") });
+  await page.keyboard.up("Alt");
+});
+
+/** The spread (max − min) of the grey levels of the window's pixels in `r`: a 35% dim leaves about 35% of it. */
+async function spread(page: Page, r: Rect): Promise<number> {
+  const png = await page.screenshot({ clip: { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) } });
+  return page.evaluate(async (b64) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${b64}`;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.width;
+    c.height = img.height;
+    const g = c.getContext("2d")!;
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, c.width, c.height).data;
+    let lo = 255;
+    let hi = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      const v = 0.299 * d[i]! + 0.587 * d[i + 1]! + 0.114 * d[i + 2]!;
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+    return hi - lo;
+  }, png.toString("base64"));
+}
+
+test("OV-10: ↵ enters a StatusPill: purple edge, the frame outside dims to ~35%, chip 'inside', hover stays in; Esc leaves", async ({ page }) => {
+  await open(page);
+  await zoomTo(page, 0.75);
+  await selectPill(page);
+  // Another pill, outside the one we enter, to read the hover on; the dim is read on the second row's customer cell,
+  // which sits wholly in the frame (the Status column runs under the inspector, which is never dimmed).
+  const other = (await inApp(page, ".pill", 1)).screen;
+  const cell = "tbody tr:nth-child(2) td:first-child";
+  const dimAt = (await inApp(page, cell)).screen;
+  const before = await spread(page, dimAt);
+  expect(before, "the cell has some contrast to dim").toBeGreaterThan(40);
+
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("editor-boundary")).toBeVisible();
+  await expect(page.getByTestId("editor-selchip")).toHaveText("◇ StatusPill · inside");
+  await expect(page.getByTestId("editor-overlay-live")).toHaveText(/Inside StatusPill/);
+  near(await rectOf(page, "editor-boundary"), (await inApp(page, ".pill", 0)).screen);
+  // The clip is the frame's rect, so the dim never leaves the frame.
+  const frame = await page.locator("iframe.ed-app").boundingBox();
+  if (!frame) throw new Error("no frame");
+  near(await rectOf(page, "editor-boundary-clip"), frame);
+  const edge = await page.getByTestId("editor-boundary").evaluate((el) => getComputedStyle(el).borderTopWidth);
+  expect(edge).toBe("1px");
+  // Outside the instance the frame reads at about 35%: its contrast shrinks to about a third (same region: the camera
+  // stayed put).
+  const now = (await inApp(page, cell)).screen;
+  expect(Math.abs(now.x - dimAt.x) + Math.abs(now.y - dimAt.y), "the camera stayed put").toBeLessThan(1);
+  const ratio = (await spread(page, now)) / before;
+  expect(ratio, `contrast ratio ${ratio}`).toBeGreaterThan(0.25);
+  expect(ratio, `contrast ratio ${ratio}`).toBeLessThan(0.45);
+  await page.screenshot({ path: test.info().outputPath("boundary-inside.png") });
+
+  // Hover is confined inside: the other pill doesn't outline, and a press there keeps the selection inside.
+  await page.mouse.move(center(other).x, center(other).y);
+  await page.waitForTimeout(150);
+  await expect(page.getByTestId("editor-hover")).toBeHidden();
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(page.getByTestId("editor-selchip")).toHaveText("◇ StatusPill · inside");
+
+  // Esc leaves the boundary only: the selection stays, and the whole frame hovers again.
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("editor-boundary")).toHaveCount(0);
+  await expect(page.getByTestId("editor-selchip")).toHaveText("◇ StatusPill");
+  await expect(page.getByTestId("editor-overlay-live")).toHaveText("Left StatusPill");
+  await page.mouse.move(center(other).x, center(other).y + 1);
+  await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill");
+});
+
+/** Selects the PageHeader instance by its own padding, left of the title; returns that point once the camera settles. */
+async function selectHeader(page: Page) {
+  const r = (await inApp(page, ".page-header")).screen;
+  await page.mouse.move(r.x + 4, r.y + r.height / 2);
+  await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "PageHeader");
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(page.getByTestId("editor-selchip")).toContainText("PageHeader");
+  // The inspector may ease the camera: wait for the header to stop moving.
+  await expect
+    .poll(async () => {
+      const x = (await inApp(page, ".page-header")).screen.x;
+      await page.waitForTimeout(100);
+      return Math.abs((await inApp(page, ".page-header")).screen.x - x);
+    })
+    .toBeLessThan(0.5);
+  const r2 = (await inApp(page, ".page-header")).screen;
+  return { x: r2.x + 4, y: r2.y + r2.height / 2 };
+}
+
+/** ⌘-click (Ctrl) the first table header cell, the deepest element there: literal text, not an instance. */
+async function selectTh(page: Page) {
+  const th = center((await inApp(page, "th")).screen);
+  await page.mouse.move(th.x, th.y);
+  await page.keyboard.down("Control");
+  await page.mouse.move(th.x + 1, th.y);
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.keyboard.up("Control");
+  await expect(page.getByTestId("editor-selchip")).toHaveText("th");
+}
+
+test("OV-10: double-click on a selected instance (not its text) enters; ↵ on an element that isn't an instance doesn't", async ({ page }) => {
+  await open(page);
+  await zoomTo(page, 0.75);
+  await selectHeader(page);
+  await expect(page.getByTestId("editor-selchip")).toHaveText("◇ PageHeader");
+  // The empty space above the actions (the row aligns to the bottom of the taller title) is the instance itself, not
+  // text and not its gap stripe: a double-click there enters it (on its title it would edit the text, OV-9).
+  const [head, actions] = [(await inApp(page, ".page-header")).screen, (await inApp(page, ".page-header__actions")).screen];
+  expect(actions.y - head.y, "room above the actions").toBeGreaterThan(6);
+  const at = { x: actions.x + actions.width / 2, y: (head.y + actions.y) / 2 };
+  await page.mouse.move(at.x, at.y);
+  await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "PageHeader");
+  await page.mouse.dblclick(at.x, at.y);
+  await expect(page.getByTestId("editor-boundary")).toBeVisible();
+  await expect(page.getByTestId("editor-selchip")).toHaveText("◇ PageHeader · inside");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("editor-boundary")).toHaveCount(0);
+
+  await selectTh(page);
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(150);
+  await expect(page.getByTestId("editor-boundary")).toHaveCount(0);
+  await expect(page.getByTestId("editor-selchip")).not.toHaveText(/inside/);
+});
+
+async function controls(page: Page): Promise<string[]> {
+  const res = await page.request.get(new URL("/api/controls", baseUrl).toString());
+  expect(res.ok()).toBeTruthy();
+  return ((await res.json()) as { locks: string[] }).locks;
+}
+
+test("OV-11: L locks the PageHeader from agents: grey chip on selection and hover, the agent is refused; L unlocks", async ({ page }) => {
+  await open(page);
+  await zoomTo(page, 0.75);
+  expect(await controls(page)).toEqual([]);
+  await selectHeader(page);
+  await expect(page.getByTestId("editor-selchip")).toHaveText("◇ PageHeader");
+
+  await page.keyboard.press("l");
+  await expect(page.getByTestId("editor-selchip")).toHaveText("PageHeader · locked");
+  await expect(page.getByTestId("editor-selchip")).toHaveClass(/k-selchip--lock/);
+  await expect(page.getByTestId("editor-overlay-live")).toHaveText("PageHeader locked from agents");
+  await expect.poll(() => controls(page)).toHaveLength(1);
+  const [key] = await controls(page);
+  expect(key).toMatch(/\.tsx:\d+$/);
+  // The selection box stays blue: a locked element is still yours to edit.
+  await expect(page.getByTestId("editor-sel")).not.toHaveClass(/lock/);
+  // The editor draws the mark itself; the in-frame overlay draws no second one.
+  await expect(page.frameLocator("iframe.ed-app").locator('[data-inspa-overlay="lock-marker"]')).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath("lock-selected.png") });
+
+  // An agent edit on it is refused before the agent runs (core's check, not re-implemented). Posted from the editor's
+  // page: the server takes edits only from the Inspa UI's origin.
+  const refused = await page.evaluate(async (src) => {
+    const res = await fetch("/api/edit", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ selection: { src }, prompt: "make it bold" }),
+    });
+    return res.text();
+  }, `${key}:1`);
+  expect(refused).toContain("locked from the agent");
+
+  // Hover on it with something else selected: the grey outline and the lock chip.
+  await selectPill(page);
+  const head = (await inApp(page, ".page-header")).screen;
+  await page.mouse.move(head.x + 4, head.y + head.height / 2);
+  await expect(page.getByTestId("editor-hover")).toHaveClass(/k-hover--lock/);
+  await expect(page.getByTestId("editor-lockchip-hover")).toBeVisible();
+  await expect(page.getByTestId("editor-lockchip-hover")).toHaveText("PageHeader · locked");
+  await page.screenshot({ path: test.info().outputPath("lock-hover.png") });
+  // An unlocked element's hover stays blue, with no lock chip.
+  const pill = center((await inApp(page, ".pill", 1)).screen);
+  await page.mouse.move(pill.x, pill.y);
+  await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill");
+  await expect(page.getByTestId("editor-hover")).not.toHaveClass(/k-hover--lock/);
+  await expect(page.getByTestId("editor-lockchip-hover")).toBeHidden();
+
+  // L again unlocks.
+  await selectHeader(page);
+  await expect(page.getByTestId("editor-selchip")).toHaveText("PageHeader · locked");
+  await page.keyboard.press("l");
+  await expect(page.getByTestId("editor-selchip")).toHaveText("◇ PageHeader");
+  await expect(page.getByTestId("editor-overlay-live")).toHaveText("PageHeader unlocked for agents");
+  await expect.poll(() => controls(page)).toEqual([]);
+});
+
+test("OV-11: a locked element is still yours: its text is edited by hand", async ({ page }) => {
+  await open(page);
+  await zoomTo(page, 0.75);
+  await selectTh(page);
+  await page.keyboard.press("l");
+  await expect(page.getByTestId("editor-selchip")).toHaveText("th · locked");
+  await expect.poll(() => controls(page)).toHaveLength(1);
+
+  const src = await page.frameLocator("iframe.ed-app").locator("th").first().getAttribute("data-inspa-src");
+  expect(src).toBeTruthy();
+  const file = join(app, "src", "billing", "InvoiceTable.tsx");
+  const before = readFileSync(file, "utf8");
+  const edit = (text: string, was: string) =>
+    page.evaluate(
+      async (b) => {
+        const r = await fetch("/api/text-edit", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ src: b.src, text: b.text, expect: b.was }),
+        });
+        return { status: r.status, body: await r.text() };
+      },
+      { src: src!, text, was },
+    );
+  const res = await edit("Client", "Customer");
+  expect(res.body, "a hand edit is never refused for the lock").not.toMatch(/lock/i);
+  expect(res.status).toBe(200);
+  await expect.poll(() => readFileSync(file, "utf8")).toContain(">Client</th>");
+
+  // Put the copy back for the other tests, and unlock.
+  expect((await edit("Customer", "Client")).status).toBe(200);
+  await expect.poll(() => readFileSync(file, "utf8")).toBe(before);
+  await page.keyboard.press("l");
+  await expect.poll(() => controls(page)).toEqual([]);
+});
+
+/** What the hover outlines at a point (the element a mark there attaches to). */
+async function hoverName(page: Page, p: { x: number; y: number }): Promise<string> {
+  await page.mouse.move(p.x, p.y);
+  await expect(page.getByTestId("editor-hover")).toBeVisible();
+  return (await page.getByTestId("editor-hover").getAttribute("data-name")) ?? "";
+}
+
+async function drawLoop(page: Page, c: { x: number; y: number }, rx: number, ry: number) {
+  const n = 32;
+  await page.mouse.move(c.x + rx, c.y);
+  await page.mouse.down();
+  for (let i = 1; i <= n; i++) {
+    const t = (2 * Math.PI * i) / n;
+    await page.mouse.move(c.x + rx * Math.cos(t), c.y + ry * Math.sin(t));
+  }
+  await page.mouse.up();
+}
+
+test("OV-12: P draws a ring, an arrow and a word attached to the elements under them; Esc fades them to 40%", async ({ page }) => {
+  await open(page);
+  await zoomTo(page, 0.75);
+  const pill = (await inApp(page, ".pill", 0)).screen;
+  await page.mouse.move(center(pill).x, center(pill).y);
+  await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill", { timeout: 15_000 });
+  const title = (await inApp(page, "h1", 0)).screen;
+  const titleName = await hoverName(page, center(title));
+
+  await page.mouse.move(5, 450);
+  await page.keyboard.press("p");
+  await expect(page.getByTestId("editor-sketch")).toHaveAttribute("data-on", "");
+  await expect(page.getByTestId("editor-sketch-cover")).toBeVisible();
+  await watchLongTasks(page);
+
+  // A loop round the first pill: a ring, attached to the StatusPill, where the loop was drawn.
+  const c = center(pill);
+  const rx = pill.width / 2 + 14;
+  const ry = pill.height / 2 + 10;
+  await drawLoop(page, c, rx, ry);
+  const ring = page.locator("[data-testid=editor-sketch-mark][data-kind=ring]");
+  await expect(ring).toHaveCount(1);
+  await expect(ring).toHaveAttribute("data-target", "StatusPill");
+  const rr = (await ring.boundingBox())!;
+  expect(Math.abs(rr.x - (c.x - rx)), `ring x ${rr.x} vs ${c.x - rx}`).toBeLessThanOrEqual(2);
+  expect(Math.abs(rr.y - (c.y - ry)), `ring y ${rr.y} vs ${c.y - ry}`).toBeLessThanOrEqual(2);
+  expect(Math.abs(rr.width - 2 * rx)).toBeLessThanOrEqual(3);
+  // Note orange, at full strength while Sketch is on.
+  const style = await ring.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { color: s.borderTopColor, opacity: s.opacity };
+  });
+  expect(style.opacity).toBe("1");
+  const note = await page.evaluate(() => {
+    const probe = document.createElement("span");
+    probe.style.color = "var(--note)";
+    document.querySelector(".ed-sketch")!.appendChild(probe);
+    const v = getComputedStyle(probe).color;
+    probe.remove();
+    return v;
+  });
+  expect(style.color).toBe(note);
+
+  // A straight stroke ending on the page title: an arrow attached to it.
+  const from = { x: title.x + title.width + 160, y: title.y + 120 };
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(center(title).x, center(title).y, { steps: 16 });
+  await page.mouse.up();
+  const arrow = page.locator("[data-testid=editor-sketch-mark][data-kind=arrow]");
+  await expect(arrow).toHaveCount(1);
+  await expect(arrow).toHaveAttribute("data-target", titleName);
+
+  // Drawing selected nothing, and stayed under 50 ms per task.
+  await expect(page.getByTestId("editor-sel")).toHaveCount(0);
+  expect(await longTasks(page)).toEqual([]);
+
+  // A click types a word there: P stays a letter while typing, ↵ keeps it, attached to the element under the click.
+  const pill2 = (await inApp(page, ".pill", 1)).screen;
+  const at = { x: pill2.x + pill2.width + 12, y: pill2.y + pill2.height / 2 };
+  await page.keyboard.press("Escape");
+  const wordTarget = await hoverName(page, at);
+  await page.keyboard.press("p");
+  await page.mouse.click(at.x, at.y);
+  await expect(page.getByTestId("editor-sketch-input")).toBeFocused();
+  await page.keyboard.type("pop");
+  await page.keyboard.press("Enter");
+  const word = page.locator("[data-testid=editor-sketch-mark][data-kind=word]");
+  await expect(word).toHaveText("pop");
+  await expect(word).toHaveAttribute("data-target", wordTarget);
+  await expect(page.getByTestId("editor-sketch")).toHaveAttribute("data-on", "");
+  // The composer's count ("3 marks", useSketchMarks).
+  await expect(page.getByTestId("editor-sketch")).toHaveAttribute("data-marks", "3");
+  await page.screenshot({ path: test.info().outputPath("sketch-marks.png") });
+
+  // Esc: Sketch ends, the marks stay at 40%, and a press selects again.
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("editor-sketch")).not.toHaveAttribute("data-on", "");
+  await expect(page.getByTestId("editor-sketch-cover")).toHaveCount(0);
+  await expect(page.getByTestId("editor-sketch-mark")).toHaveCount(3);
+  for (const m of await page.getByTestId("editor-sketch-mark").all()) {
+    await expect(m).toHaveClass(/k-sketch--faded/);
+    expect(await m.evaluate((el) => getComputedStyle(el).opacity)).toBe("0.4");
+  }
+  await page.screenshot({ path: test.info().outputPath("sketch-faded.png") });
+  await page.mouse.move(c.x, c.y);
+  await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill");
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(page.getByTestId("editor-sel")).toHaveCount(1);
+  await expect(page.getByTestId("editor-sketch")).toHaveAttribute("data-marks", "3");
 });

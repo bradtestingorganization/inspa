@@ -26,7 +26,7 @@ let server: Server | undefined;
 let base: string;
 let api: VariantsApi | undefined;
 
-async function start(measureBundle: core.BundleMeasurer | false, events?: EventBus) {
+async function start(measureBundle: core.BundleMeasurer | false, events?: EventBus, measureLcp?: core.LcpMeasurer | false) {
   const startDevServer: DevServerStarter = async ({ port }) => ({ url: `http://localhost:${port}/`, stop: async () => undefined });
   api = createVariantsApi({
     root: repo,
@@ -36,6 +36,7 @@ async function start(measureBundle: core.BundleMeasurer | false, events?: EventB
     },
     startDevServer,
     measureBundle,
+    ...(measureLcp !== undefined ? { measureLcp } : {}),
     ...(events ? { events } : {}),
   });
   const handler = api;
@@ -120,6 +121,47 @@ it("bundleDeltaBytes is the option's built size minus the base commit's, measure
   expect(measured.filter((d) => d.endsWith("-base"))).toHaveLength(1);
   expect(measured.filter((d) => !d.endsWith("-base")).sort()).toEqual(body.variants.map((v) => v.id).sort());
   expect(git(repo, "worktree", "list")).not.toMatch(/-base\b/);
+});
+
+it("lcpDeltaMs is the option's LCP minus the base commit's, measured one app at a time, and served with the option", async () => {
+  const order: string[] = [];
+  let running = 0;
+  let overlapped = false;
+  // A stand-in for the browser load: the base page paints at 100 ms, each option later by its letter (a +10, b +20, c +30).
+  const measureLcp: core.LcpMeasurer = async (appDir) => {
+    if (running++ > 0) overlapped = true;
+    order.push(path.basename(appDir));
+    await new Promise((r) => setTimeout(r, 20));
+    running--;
+    const name = path.basename(appDir);
+    return name.endsWith("-base") ? 100 : 100 + 10 * (name.charCodeAt(name.length - 1) - 96);
+  };
+  await start(false, undefined, measureLcp);
+  const made = await post("/api/variants", { prompt: "Make the summary pop", context, n: 3 });
+  expect(made.status).toBe(200);
+  const body = createOptionsCommand.response.parse(await made.json());
+  expect(body.variants.map((v) => [v.letter, v.metrics?.lcpDeltaMs])).toEqual([
+    ["a", 10],
+    ["b", 20],
+    ["c", 30],
+  ]);
+  for (const v of body.variants) OptionMetricsSchema.parse(v.metrics);
+  expect(order[0]).toMatch(/-base$/);
+  expect(order.filter((d) => d.endsWith("-base"))).toHaveLength(1);
+  expect(overlapped).toBe(false);
+  const listed = listOptionsCommand.response.parse(await (await fetch(`${base}/api/variants`)).json());
+  expect(listed.variants.map((v) => v.metrics?.lcpDeltaMs)).toEqual([10, 20, 30]);
+  expect(git(repo, "worktree", "list")).not.toMatch(/-base\b/);
+});
+
+it("lcpDeltaMs is left out (never 0) when the base or the option can't be measured", async () => {
+  const measureLcp: core.LcpMeasurer = async (appDir) => (path.basename(appDir).endsWith("-b") ? undefined : 120);
+  await start(false, undefined, measureLcp);
+  const made = await post("/api/variants", { prompt: "Make the summary pop", context, n: 2 });
+  const body = createOptionsCommand.response.parse(await made.json());
+  const byLetter = Object.fromEntries(body.variants.map((v) => [v.letter, v.metrics!]));
+  expect(byLetter["a"]!.lcpDeltaMs).toBe(0);
+  expect("lcpDeltaMs" in byLetter["b"]!).toBe(false);
 });
 
 it("measureBundle false: nothing is built, and the other metrics are still there", async () => {

@@ -21,6 +21,22 @@ describe("runs commands (#142, Ask first)", () => {
     expect(cmd("GET", "/api/runs/held").response.safeParse({ runs: [held] }).success).toBe(true);
   });
 
+  it("describe the question and card answers (#443, RN-6, RN-7, RN-10)", () => {
+    expect(cmd("POST", "/api/runs/answer").name).toBe("runs.answer");
+    expect(cmd("POST", "/api/runs/resolve").name).toBe("runs.resolve");
+    const answer = cmd("POST", "/api/runs/answer").request;
+    expect(answer.safeParse({ runId: id, questionId: "q1", answer: "Every tab" }).success).toBe(true);
+    expect(answer.safeParse({ runId: id, questionId: "q1", answer: "  " }).success).toBe(false);
+    expect(answer.safeParse({ runId: id, questionId: "q1" }).success).toBe(false);
+    const resolve = cmd("POST", "/api/runs/resolve").request;
+    for (const choice of ["keep-ours", "keep-theirs", "combine", "send-back"])
+      expect(resolve.safeParse({ kind: "merge", runId: id, choice }).success).toBe(true);
+    for (const choice of ["fix", "undo-step", "retry-from-last-good"]) expect(resolve.safeParse({ kind: "failure", runId: id, choice }).success).toBe(true);
+    expect(resolve.safeParse({ kind: "merge", runId: id, choice: "fix" }).success).toBe(false);
+    expect(resolve.safeParse({ kind: "failure", runId: id, choice: "keep-ours" }).success).toBe(false);
+    expect(cmd("POST", "/api/runs/resolve").response.safeParse({ ok: true, runId: id }).success).toBe(true);
+  });
+
   it("the done event carries needsApproval with its reasons", () => {
     const needsApproval = { id, ref: `refs/inspa/runs/${id}`, reasons: ["files", "locked"], maxFiles: 5, locked: ["src/App.tsx:7"] };
     expect(NeedsApprovalSchema.safeParse(needsApproval).success).toBe(true);

@@ -32,6 +32,8 @@ export interface OverlayData {
   interact: boolean;
   /** Each live frame's last `inspa:page-srcs` (every `data-inspa-src` on its page), by frame id: Used on reads it (IN-11). */
   srcs: Readonly<Record<string, readonly string[]>>;
+  /** OV-2: the selected element whose size can't be set (inline, contents, none), as `elementKey`: no handles on it. */
+  unsized: string | null;
 }
 
 export interface OverlayState extends OverlayData {
@@ -44,6 +46,9 @@ export interface OverlayState extends OverlayData {
 }
 
 export type OverlayStore = StoreApi<OverlayState>;
+
+/** One element's key: its frame, its source and which of the elements written there it is. */
+export const elementKey = (e: Pick<ElementRef, "frameId" | "src" | "nth">): string => `${e.frameId}|${e.src}|${e.nth}`;
 
 export function sameElement(a: ElementRef, b: ElementRef): boolean {
   return a.frameId === b.frameId && a.src === b.src && a.nth === b.nth;
@@ -60,6 +65,7 @@ export function createOverlayStore(view: ViewStore): OverlayStore {
     selection: [],
     interact: false,
     srcs: {},
+    unsized: null,
     setHover: (e) => set((s) => (s.hover === e || (s.hover && e && sameElement(s.hover, e) && s.hover.box === e.box) ? s : { hover: e })),
     select: (e, add = false) => {
       if (!e) {

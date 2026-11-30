@@ -81,6 +81,7 @@ test("×3 on Ledgerly: every option carries onSystem, contrastIssues, a11yFindin
     expect(typeof m!.a11yFindings).toBe("number");
     // Ledgerly is a Vite app: its build is measured, so the size change is a number (an integer of bytes).
     expect(Number.isInteger(m!.bundleDeltaBytes), `option ${v.letter} bundleDeltaBytes ${m!.bundleDeltaBytes}`).toBe(true);
+    // This inspa runs without its screenshot browser (the e2e default), so no LCP is measured: absent, never 0.
     expect("lcpDeltaMs" in m!).toBe(false);
   }
 
@@ -104,4 +105,31 @@ test("×3 on Ledgerly: every option carries onSystem, contrastIssues, a11yFindin
     expect(measured.reason).toBe("made");
     expect(measured.options).toEqual(made.variants.map((v) => ({ id: v.id, letter: v.letter, metrics: v.metrics })));
   });
+});
+
+test("×3 on Ledgerly with the screenshot browser on: every option carries lcpDeltaMs from its production build", async ({ page }) => {
+  test.setTimeout(300_000);
+  const dir = makeDemoCopy(".e2e-option-lcp-");
+  const started = await startInspa(dir, {}, { screenshots: true });
+  try {
+    await page.goto(started.url);
+    const context = { target: { file: "src/billing/InvoiceTable.tsx", line: 14, component: "InvoiceTable" } };
+    const r = await call(page, "POST", "/api/variants", { prompt: "Bolder header", context, n: 3 });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const made = (r.body as { variants: Option[] }).variants;
+    test.info().annotations.push({ type: "lcp", description: JSON.stringify(made.map((v) => ({ [v.letter]: v.metrics?.lcpDeltaMs }))) });
+    expect(made.map((v) => v.letter)).toEqual(["a", "b", "c"]);
+    for (const v of made) {
+      const lcp = v.metrics?.lcpDeltaMs;
+      expect(typeof lcp, `option ${v.letter} lcpDeltaMs ${lcp}`).toBe("number");
+      expect(Number.isFinite(lcp)).toBe(true);
+      // A header made bolder moves first paint by tens of ms at most, never seconds.
+      expect(Math.abs(lcp!)).toBeLessThan(5_000);
+    }
+    const listed = (await call(page, "GET", "/api/variants")).body as { variants: Option[] };
+    expect(listed.variants.map((v) => v.metrics?.lcpDeltaMs)).toEqual(made.map((v) => v.metrics?.lcpDeltaMs));
+  } finally {
+    await killTree(started.child);
+    await removeDir(dir);
+  }
 });

@@ -107,7 +107,7 @@ export function Editor({
   useShellCommands(view, session, commands);
   useWindowSize(view);
   useFirstRun();
-  useFileDepth(view, depth);
+  useFileDepth(session, view, depth);
   return (
     <EditorContext.Provider value={value}>
       <FramesProvider value={frames}>
@@ -125,7 +125,7 @@ export function Editor({
               <PeopleIsland />
               <Rail />
               <Inspector breakpoints={breakpoints} {...(snapshots ? { snapshots } : {})} />
-              {can(role, "prompt") && <Composer />}
+              {(can(role, "prompt") || can(role, "comment")) && <Composer />}
               <Popovers />
               <Sheets settingsSections={settingsSections} />
               <Surfaces />
@@ -141,9 +141,19 @@ export function Editor({
 }
 
 /**
- * The depth follows the file (Decisions › "Files, not modes"; E14 SY-3): the host reads whether the canvas is linked
- * to a repo and passes it down. Nothing a person picks and nothing remembered (SH-15, the switch, went).
+ * SY-3: the view takes the depth the host says the open file has, once the host says which project it is, and again
+ * whenever the project changes. Nothing is remembered: there is no Simple/Pro switch (Decisions › "Files, not modes",
+ * 29 Nov: SH-15 goes).
  */
-function useFileDepth(view: ViewStore, depth: Depth) {
-  useEffect(() => view.getState().setDepth(depth), [view, depth]);
+function useFileDepth(session: SessionStore, view: ViewStore, depth: Depth) {
+  useEffect(() => {
+    let project = session.getState().project;
+    const apply = () => view.getState().setDepth(depth);
+    if (project) apply();
+    return session.subscribe((s) => {
+      if (s.project === project) return;
+      project = s.project;
+      apply();
+    });
+  }, [session, view, depth]);
 }
