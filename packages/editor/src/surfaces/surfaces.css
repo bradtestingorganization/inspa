@@ -16,7 +16,8 @@
 .ed-toasts {
   position: absolute;
   left: 12px;
-  bottom: 72px; /* above the composer capsule, never over it */
+  /* Above the composer capsule; Surfaces.tsx lifts it above the composer's box when that expands under it. */
+  bottom: var(--ed-toasts-bottom, 72px);
   z-index: 45;
 }
 
@@ -34,6 +35,7 @@
 .ed-ctx .v-li { justify-content: flex-start; }
 
 @media (prefers-reduced-motion: no-preference) {
+  .ed-toasts { transition: bottom var(--dur-2) var(--ease-out); }
   .ed-toast { animation: ed-toast-in var(--dur-3) var(--ease-out); }
   .ed-banner-slot > .v-banner { animation: ed-banner-in var(--dur-3) var(--ease-out); }
 }
