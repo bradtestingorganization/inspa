@@ -131,6 +131,7 @@ import { type Command, isMac } from "./commands.js";
 import { type OmnibarAsk, type OmnibarChip, type OmnibarLevel, type OmnibarTicket, targetChips } from "./palette/omnibar.js";
 import { boundCamera, gridSpacing, readoutStep, ZOOM_PRESETS } from "@inspa/editor/pure";
 import { planCanvasLod } from "./canvasLod.js";
+import { CanvasMenu } from "./CanvasMenu.js";
 import { CanvasMinimap } from "./CanvasMinimap.js";
 import { useCanvasVerbs } from "./CanvasVerbs.js"; // #1359, #1360: T and the wheel on the canvas home
 import { Select } from "./kit/index.js";
@@ -617,6 +618,8 @@ export function Canvas({
   const space = useRef(false);
   const gesture = useRef<{
     kind: "pan" | "move" | "marquee" | "section";
+    /** A marquee with Shift held adds to the selection instead of replacing it. */
+    add?: boolean;
     ids?: string[];
     section?: string;
     /** A click (no drag) on a screen of a multi-selection selects just that screen. */
@@ -801,6 +804,8 @@ export function Canvas({
   };
   /** The minimap (E03 SH-5): open until closed. M toggles it. */
   const [mapOpen, setMapOpen] = useState(false);
+  /** The canvas menu (E12 SF-3): right-click on empty canvas. `at` is where, on screen; `canvas` is the same point on the canvas. */
+  const [canvasMenu, setCanvasMenu] = useState<{ at: { x: number; y: number }; canvas: { x: number; y: number } } | null>(null);
   /** Shift+C: every connector at full strength (E05 FR-12). */
   const [showAllConnectors, setShowAllConnectors] = useState(false);
   /** Who hears the camera move (the minimap's view box): told on every wheel, drag and flight frame, outside React. */
@@ -1745,15 +1750,21 @@ export function Canvas({
       host.current?.setPointerCapture?.(e.pointerId);
       return;
     }
-    // Shift+drag on empty canvas: marquee selection (#330).
-    if (!space.current && e.button === 0 && e.shiftKey) {
+    // A drag on empty canvas with the Select tool marquee-selects the screens it touches (E03 SH-1, #330); Space-drag and a
+    // middle-button drag pan instead.
+    if (!space.current && e.button === 0 && !hostId) {
       const p = toCanvas(e.clientX, e.clientY);
-      gesture.current = { kind: "marquee", sx: e.clientX, sy: e.clientY, ox: p.x, oy: p.y };
+      gesture.current = { kind: "marquee", sx: e.clientX, sy: e.clientY, ox: p.x, oy: p.y, add: e.shiftKey };
+      // A click on empty canvas clears the selection; a drag then selects what it touches (Shift adds to it).
+      if (!e.shiftKey) {
+        setSelected(null);
+        setSelSection(null);
+      }
       setMarquee({ x: p.x, y: p.y, w: 0, h: 0 });
       host.current?.setPointerCapture?.(e.pointerId);
       return;
     }
-    // Not focused, a drag pans the layer directly (panBy, from the last pointer position: sx/sy move with it).
+    // Space-drag, a middle-button drag, or (focused) any drag: pans the layer directly (panBy, from the last pointer position: sx/sy move with it).
     const c = hostId ? stopFlight() : shownCam();
     gesture.current = { kind: "pan", sx: e.clientX, sy: e.clientY, ox: c.x, oy: c.y };
     if (!t.closest("[data-screen]")) {
@@ -1846,7 +1857,7 @@ export function Canvas({
       const marquee = viewApi.getState().marquee;
       if (marquee && (Math.abs(marquee.w) > 2 || Math.abs(marquee.h) > 2)) {
         const hit = screensInRect(doc, marquee);
-        setSel((cur) => [...cur.filter((x) => !hit.includes(x)), ...hit]);
+        setSel((cur) => (g.add ? [...cur.filter((x) => !hit.includes(x)), ...hit] : hit));
         setSelSection(null);
       }
       setMarquee(null);
@@ -2502,6 +2513,19 @@ export function Canvas({
             <Icon name="minimap" />
           </button>
         </div>
+        {canvasMenu && !hostId && (
+          <CanvasMenu
+            at={canvasMenu.at}
+            onClose={() => setCanvasMenu(null)}
+            items={[
+              { label: "Add a note", keys: "N", run: () => addScratch(addScratchNote(doc.scratch ?? [], canvasMenu.canvas).items) },
+              ...(canNewScreen ? [{ label: "Add a draft", keys: "", run: () => addScratch(addDraft(doc.scratch ?? [], canvasMenu.canvas).items) }] : []),
+              { label: "Arrange by flow", keys: "", run: () => tidy(true), disabled: !doc.screens.length },
+              { label: "Fit all", keys: "⇧1", run: zoomToFit, disabled: !doc.screens.length },
+              { label: showAllConnectors ? "Hide extra connectors" : "Show all connectors", keys: "⇧C", run: () => setShowAllConnectors((o) => !o) },
+            ]}
+          />
+        )}
         {mapOpen && page !== "system" && (
           <CanvasMinimap
             boxes={doc.screens.map((s) => ({ id: s.id, x: s.x, y: s.y - TITLE_BAR, w: s.w, h: s.h + TITLE_BAR }))}
@@ -2645,7 +2669,7 @@ export function Canvas({
           data-testid="canvas-space"
           data-focusing={focusing ? "" : undefined}
           tabIndex={0}
-          aria-label="Canvas. Drag to pan, Ctrl or Command + scroll to zoom, Shift + drag to select screens."
+          aria-label="Canvas. Drag to select screens, Space + drag to pan, Ctrl or Command + scroll to zoom."
           data-sketching={sketch.tool ?? undefined}
           data-section-tool={sectionTool || undefined}
           onPointerDownCapture={sketch.onPointerDownCapture}
@@ -2654,6 +2678,12 @@ export function Canvas({
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerUp}
           onWheel={onWheel}
+          onContextMenu={(e) => {
+            // Right-click on empty canvas opens the canvas menu; on a screen or a control the browser's own menu stays out of it.
+            if (hostId || (e.target as HTMLElement).closest("[data-screen], button, input, textarea")) return;
+            e.preventDefault();
+            setCanvasMenu({ at: { x: e.clientX, y: e.clientY }, canvas: toCanvas(e.clientX, e.clientY) });
+          }}
           // The canvas never scrolls (the camera moves it): a focused frame, or an element the app scrolls into view,
           // must not shift the whole layer and leave empty canvas under the app (the prototype's rule).
           onScroll={(e) => {

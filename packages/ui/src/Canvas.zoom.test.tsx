@@ -231,9 +231,9 @@ describe("canvas zoom and pan", () => {
     expect(callerRenders).toBe(before);
   });
 
-  it("drag pans the layer directly and hands the camera over when the drag rests", () => {
+  it("a middle-button drag pans the layer directly and hands the camera over when the drag rests (a plain drag marquee-selects: E03 SH-1)", () => {
     render(<Harness start={{ x: 0, y: 0, zoom: 0.5 }} />);
-    fireEvent.pointerDown(space(), { button: 0, clientX: 100, clientY: 100, pointerId: 1 });
+    fireEvent.pointerDown(space(), { button: 1, clientX: 100, clientY: 100, pointerId: 1 });
     fireEvent.pointerMove(space(), { clientX: 150, clientY: 130, pointerId: 1 });
     fireEvent.pointerMove(space(), { clientX: 200, clientY: 160, pointerId: 1 });
     expect(cameraSets).toBe(0);
