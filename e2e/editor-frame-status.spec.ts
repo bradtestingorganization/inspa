@@ -3,8 +3,9 @@
 //   1. a route whose component really throws (`TypeError: items is undefined`, written into the demo copy's
 //      InvoiceTable.tsx before inspa starts) shows "This screen crashed" in the frame, with the message and the file and
 //      line, and the header chip in danger; its neighbour stays live.
+//   2. in Simple (a draft file), the crashed card is a plain sentence with no file path, message or stack.
 // Not here yet (#560 is landing in parts): the sign-in card (302 → /login), snapshots when the app stops, the one build
-// banner on a compile error, Simple's crashed card without a file path, and the no-white-frame pixel check at 100 ms.
+// banner on a compile error, and the no-white-frame pixel check at 100 ms.
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -48,6 +49,9 @@ let app = "";
 let inspa: ChildProcess | undefined;
 let baseUrl = "";
 let line = 0;
+
+// One inspa for the file; the Simple case runs last (see it).
+test.describe.configure({ mode: "serial" });
 
 test.beforeAll(async () => {
   test.setTimeout(120_000);
@@ -110,5 +114,46 @@ test("a route that throws says 'This screen crashed' in its frame, with the mess
   if (process.env.INSPA_SHOTS)
     await page.screenshot({
       path: join(process.env.INSPA_SHOTS, "frame-crashed.png"),
+    });
+});
+
+// Last: on a draft file a crash also starts the agent's one fix by itself (E04 FR-8 Simple column), which may write
+// to the demo copy.
+test("in Simple (a draft file) the crashed card is a plain sentence: no file path, no message, no stack", async ({
+  page,
+}) => {
+  // A project with no components is shown as a draft file: depth follows the file (Simple).
+  await page.route("**/api/components", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ components: [] }),
+    }),
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(new URL("/?editor=2", baseUrl).toString());
+  await expect(page.getByTestId("editor-frame")).toHaveCount(2, {
+    timeout: 30_000,
+  });
+  await page.keyboard.press("Shift+!");
+
+  const card = frame(page, "s2").getByTestId("editor-frame-status");
+  await expect(card).toHaveAttribute("data-status", "crashed", {
+    timeout: 30_000,
+  });
+  await expect(card.locator("b")).toHaveText(
+    "This screen ran into a problem",
+  );
+  await expect(card.getByTestId("editor-frame-status-detail")).toHaveCount(0);
+  const text = await card.innerText();
+  expect(text).not.toContain("InvoiceTable");
+  expect(text).not.toMatch(/\.tsx|:\d+\b/);
+  expect(text).not.toContain("items is undefined");
+  await expect(
+    frame(page, "s1").getByTestId("editor-frame-status"),
+  ).toHaveCount(0);
+  if (process.env.INSPA_SHOTS)
+    await page.screenshot({
+      path: join(process.env.INSPA_SHOTS, "frame-crashed-simple.png"),
     });
 });
