@@ -1,7 +1,7 @@
 // E12 Surfaces (#585): SF-5 tooltip timing and placement, SF-8 drop targets, words and folders, and the surfaces rule
 // (one of each kind, Esc closes only the top one, focus goes back to its opener).
 import { describe, expect, it, vi } from "vitest";
-import { dropTarget, dropText, droppedFolder } from "./drop.js";
+import { dropTarget, dropText, droppedFolder, sameTarget } from "./drop.js";
 import { createSurfaceStack } from "./stack.js";
 import { parseSide, placeTip, tip, TIP_DELAY, TIP_WARM, tipDelay } from "./tips.js";
 
@@ -70,6 +70,17 @@ describe("SF-8 drop target and words", () => {
     const t = dropTarget(el({ "[data-frame]": { "data-frame-name": "Invoices" } }));
     expect(t).toEqual({ kind: "element", name: "Invoices" });
     expect(dropText(t)).toEqual({ where: "Drop on Invoices", does: "to attach as a reference" });
+  });
+  it("over a frame: carries its id, so the box covers it and the drop targets it", () => {
+    const t = dropTarget(el({ "[data-frame]": { "data-frame": "f1", "data-frame-name": "Invoices" } }));
+    expect(t).toEqual({ kind: "element", name: "Invoices", frame: "f1" });
+  });
+  it("the same frame is the same target; another frame, or the canvas, is not", () => {
+    const a = { kind: "element", name: "Invoices", frame: "f1" } as const;
+    expect(sameTarget(a, { ...a })).toBe(true);
+    expect(sameTarget(a, { ...a, frame: "f2" })).toBe(false);
+    expect(sameTarget(a, { kind: "canvas" })).toBe(false);
+    expect(sameTarget({ kind: "canvas" }, { kind: "canvas" })).toBe(true);
   });
   it("over a frame with no name attribute: its label's name", () => {
     expect(dropTarget(el({ "[data-frame]": { "aria-label": "Invoices, /invoices" } }))).toEqual({ kind: "element", name: "Invoices" });

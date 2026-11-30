@@ -3,9 +3,12 @@
  * the browser only says "Files"; whether one is a folder is known at the drop). Free of React so it is tested alone.
  */
 
-export type DropTarget = { kind: "composer" } | { kind: "element"; name: string } | { kind: "canvas" };
+export type DropTarget = { kind: "composer" } | { kind: "element"; name: string; frame?: string } | { kind: "canvas" };
 
-/** What is under the pointer: the composer takes files itself; a frame's element gets them as a reference. */
+/**
+ * What is under the pointer: the composer takes files itself; a frame's element gets them as a reference. `frame` is
+ * the frame's id, so the overlay's box can sit over it and the drop can make it the prompt's target.
+ */
 export function dropTarget(el: Element | null): DropTarget {
   if (!el?.closest) return { kind: "canvas" };
   if (el.closest('[data-testid="composer"]')) return { kind: "composer" };
@@ -14,10 +17,15 @@ export function dropTarget(el: Element | null): DropTarget {
     const name = frame.getAttribute("data-frame-name") ?? frame.getAttribute("aria-label")?.split(",")[0] ?? "";
     // A frame named only by its route ("/") reads as a screen, not a slash.
     const named = name.trim().replace(/^\/+$/, "");
-    return { kind: "element", name: named || "this screen" };
+    const id = frame.getAttribute("data-frame");
+    return id ? { kind: "element", name: named || "this screen", frame: id } : { kind: "element", name: named || "this screen" };
   }
   return { kind: "canvas" };
 }
+
+/** Two aims at the same target (the overlay keeps the same object, so moving within one frame re-renders nothing). */
+export const sameTarget = (a: DropTarget, b: DropTarget): boolean =>
+  a.kind === b.kind && (a.kind !== "element" || (b.kind === "element" && a.name === b.name && a.frame === b.frame));
 
 /** The overlay's two lines: where it lands, then what the drop does (a folder always opens as a project). */
 export function dropText(target: DropTarget): { where: string; does: string } {

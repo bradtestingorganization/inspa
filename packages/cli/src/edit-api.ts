@@ -88,6 +88,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { AnswerRunRequestSchema, AskRunRequestSchema, MAX_QUICK_ANSWERS, ResolveRunRequestSchema, type EditStreamItem } from "@inspa/protocol";
 import type { EventBus } from "./event-bus.js";
 import { checkViews, pageRenderer } from "./check-render.js";
+import { pinnedRecipes } from "./pinned-state.js";
 import { describeIssues } from "./command-check.js";
 import { RunDesk, type DeskItem } from "./runs-desk.js";
 import type { SessionState } from "./session-state.js";
@@ -437,14 +438,17 @@ export function createEditApi(opts: EditApiOptions) {
     // Hand edits since the last step become their own step, so this edit's step (and its
     // undo) holds only what the agent changed.
     const session = await opts.session?.ensure().catch(() => undefined);
-    const entry = thread.start({
-      prompt: input.prompt,
-      selection: input.selection,
-      ...(session ? { session: session.id } : {}),
-      ...(input.replaces ? { replaces: input.replaces } : {}),
-      ...(images.length ? { images } : {}),
-    });
+    let entry: ReturnType<typeof thread.start> | undefined;
+    /** RN-10 `fix`: what stopped this edit before its stream ended the fix, for the card that comes back. */
+    let stopped: string | undefined;
     try {
+      entry = thread.start({
+        prompt: input.prompt,
+        selection: input.selection,
+        ...(session ? { session: session.id } : {}),
+        ...(input.replaces ? { replaces: input.replaces } : {}),
+        ...(images.length ? { images } : {}),
+      });
       const { asset: _upload, fromHeldStep: _held, ...rest } = input;
       const as = guest ? { author: guest.author, sandbox: guest.sandbox, onJob: guest.onJob } : {};
       const landed = await runJob(
@@ -460,10 +464,16 @@ export function createEditApi(opts: EditApiOptions) {
       // #361 (#305): an edit to a screen's take (A, or a more-takes letter #138) refreshes that take's shot, once the run's files are on disk.
       const screen = selectionScreenTake(opts.root, input.selection.src);
       if (screen && landed) shootTake(screen.slug, screen.take, thread.get(entry.id)?.status);
+    } catch (e) {
+      stopped = e instanceof Error && e.message ? e.message : "The edit stopped unexpectedly";
+      throw e;
     } finally {
-      if (thread.get(entry.id)?.status === "running") {
+      if (entry && thread.get(entry.id)?.status === "running") {
         thread.finish(entry.id, { type: "error", message: "The edit stopped unexpectedly", reason: "agent-failed" });
       }
+      // RN-10 `fix`: an edit from a held step that threw before its stream ended the fix (setup failed) brings the
+      // failure card back, so it is not left parked with no pick possible. Nothing happens if the stream ended it.
+      if (fix) desk.fixStopped(fix.runId, stopped ?? "The fix stopped before it started");
     }
   }
 
@@ -647,10 +657,18 @@ export function createEditApi(opts: EditApiOptions) {
     /** #1595: set when someone else saved files while the agent ran; their change is recorded as its own step. */
     let split: EditSplit | undefined;
     // RN-11: the check pass, with the page the run was made on rendered when a screenshot browser is ready.
-    // RN-11 › Render: at the run's own frame size, and at every other size the canvas shows this route in.
+    // RN-11 › Render: at the run's own frame size, in its state and its other states on the canvas, and at every other
+    // size the canvas shows this route in. A pinned state (FR-10) is rendered by replaying its recipe from the workspace.
+    const vs = input.viewStates;
+    const pins = opts.checkPass && opts.shots?.url && vs ? await pinnedRecipes(opts.root, [vs.state ?? "", ...(vs.states ?? [])]) : undefined;
     const render =
       opts.checkPass && opts.shots?.url
-        ? pageRenderer(opts.root, shotUrl(opts.shots.url, input.route), input.route ?? "Page", checkViews(input.view, input.route, st.canvasFrames?.()))
+        ? pageRenderer(
+            opts.root,
+            shotUrl(opts.shots.url, input.route),
+            input.route ?? "Page",
+            checkViews(input.view, input.route, st.canvasFrames?.(), { ...vs, ...(pins?.size ? { pins } : {}) }),
+          )
         : undefined;
     const checkPass: CheckPassOptions | undefined = opts.checkPass
       ? { ...(opts.checkPass === true ? {} : opts.checkPass), ...(render && !(opts.checkPass !== true && opts.checkPass.render) ? { render } : {}) }
@@ -741,13 +759,16 @@ export function createEditApi(opts: EditApiOptions) {
       // RN-10: a step held back has a failure card; the designer picks on it with runs.resolve.
       // A card pushed out by newer ones can't be picked on any more: its held step goes (RN-10 cleanup).
       if (last.type === "error" && last.failure)
-        for (const gone of desk.failed(job.id, last.failure.choices, last.failure.error.message)) void dropHeldEditStep(opts.root, gone).catch(() => false);
+        for (const gone of desk.failed(job.id, last.failure.choices, last.failure.error.message, last.failure))
+          void dropHeldEditStep(opts.root, gone).catch(() => false);
       // RN-10 `fix`: a run from a held step that landed (or was held for approval, or held back again as its own step)
       // takes the place of that held step, so it goes. One that stopped with nothing held (refused, cancelled) leaves
-      // it, and the fix pick stands for the next try.
+      // it: the fix pick stands for the next try, and its failure card comes back for undo-step or retry.
       if (input.fix && (last.type === "done" || last.type === "error")) {
-        if (last.type === "done" || last.failure) void dropHeldEditStep(opts.root, input.fix.runId).catch(() => false);
-        else desk.keepFix(input.fix.runId, input.fix.error ? { error: input.fix.error } : {});
+        if (last.type === "done" || last.failure) {
+          desk.fixDone(input.fix.runId);
+          void dropHeldEditStep(opts.root, input.fix.runId).catch(() => false);
+        } else desk.keepFix(input.fix.runId, last.message);
       }
       if (last.type === "done" || last.type === "error") {
         thread.finish(threadId, last);

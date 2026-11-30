@@ -40,6 +40,7 @@ import { attachmentProblem, createComposerStore, PERMISSION_LABEL, promptAgent, 
 import { activeIndex, suggestions, type Suggestion } from "./suggest.js";
 import { inputKey, useComposerKeys } from "./useComposerKeys.js";
 import { setComposerRect } from "./anchor.js";
+import { placeComposer } from "./placement.js";
 import { onComposerAttach, onComposerFiles, withAttached } from "./attach.js";
 import { agentName, dropQuery, mentionables, mentionQuery, mentionRows, type Mention } from "./mentions.js";
 import { AgentMenu, MentionChip, MentionMenu, ModeMenu, PlusMenu, type PlusItem } from "./menus.js";
@@ -306,7 +307,8 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
       }),
     [store, focus],
   );
-  usePlacement(wrapRef, setLeft, setRight);
+  const minimap = useView((s) => s.minimap);
+  usePlacement(wrapRef, setLeft, setRight, minimap);
   useAnchor(wrapRef, hidden, left, right);
   useSecondEscape(store, inputRef, leftAt);
 
@@ -1114,8 +1116,8 @@ function PlaceThumb({ frame }: { frame: Frame }) {
   return <span className="v-tn v-tn--loading" aria-hidden="true" data-testid="composer-place-thumb" />;
 }
 
-/** CM-1: centred on the canvas area right of the open panel, so it never sits under it. */
-function usePlacement(ref: React.RefObject<HTMLDivElement | null>, setLeft: (n: number) => void, setRight: (n: number) => void) {
+/** CM-1: centred on the canvas area between the open panels, never under them, the navigator or the minimap. */
+function usePlacement(ref: React.RefObject<HTMLDivElement | null>, setLeft: (n: number) => void, setRight: (n: number) => void, minimap: boolean) {
   useLayoutEffect(() => {
     const wrap = ref.current;
     const host = wrap?.parentElement;
@@ -1124,11 +1126,15 @@ function usePlacement(ref: React.RefObject<HTMLDivElement | null>, setLeft: (n: 
       const hr = host.getBoundingClientRect();
       // The inspector (E09) on the right: the composer centres between the two panels and never sits under either.
       const insp = host.querySelector<HTMLElement>(".ed-insp:not([data-hidden])");
-      setRight(insp ? Math.max(0, Math.round(hr.right - insp.getBoundingClientRect().left)) : 0);
+      const panelRight = insp ? Math.max(0, Math.round(hr.right - insp.getBoundingClientRect().left)) : 0;
       const rail = host.querySelector<HTMLElement>(".ed-rail[data-open]");
-      if (!rail) return setLeft(0);
-      const r = rail.getBoundingClientRect();
-      setLeft(Math.max(0, Math.round(r.right - hr.left)));
+      const panelLeft = rail ? Math.max(0, Math.round(rail.getBoundingClientRect().right - hr.left)) : 0;
+      // The navigator and the minimap (SH-4, SH-5) share the composer's band at the bottom right.
+      const islands = [...host.querySelectorAll<HTMLElement>(":is(.ed-nav, .ed-minimap):not([data-hidden])")];
+      const islandsLeft = islands.length ? Math.min(...islands.map((el) => el.getBoundingClientRect().left - hr.left)) : null;
+      const place = placeComposer({ width: hr.width, panelLeft, panelRight, islandsLeft });
+      setLeft(place.left);
+      setRight(place.right);
     };
     measure();
     // Only the rail's open state and the window's size move it: the camera's per-frame style writes don't.
@@ -1144,6 +1150,8 @@ function usePlacement(ref: React.RefObject<HTMLDivElement | null>, setLeft: (n: 
     const ro = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
     const rail = host.querySelector(".ed-rail");
     if (ro && rail) ro.observe(rail);
+    // The navigator's width follows its zoom figure; the minimap mounts inside the canvas, so `minimap` re-runs this.
+    for (const el of host.querySelectorAll(".ed-nav, .ed-minimap")) ro?.observe(el);
     window.addEventListener("resize", measure);
     return () => {
       mo.disconnect();
@@ -1151,7 +1159,7 @@ function usePlacement(ref: React.RefObject<HTMLDivElement | null>, setLeft: (n: 
       ro?.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [ref, setLeft, setRight]);
+  }, [ref, setLeft, setRight, minimap]);
 }
 
 /** CM-1: publishes the capsule's rect for the runs pill (RN-1, `useComposerAnchor()`). */

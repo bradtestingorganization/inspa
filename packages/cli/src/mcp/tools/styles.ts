@@ -71,8 +71,7 @@ export const DEFAULT_PROPERTIES = [
 
 export const MAX_PROPERTIES = 60;
 
-export const NOT_RUNNING =
-  "Inspa isn't running here and no `url` was given: run `npx inspa`, or pass the dev server `url` (localhost only).";
+export const NOT_RUNNING = "Inspa isn't running here and no `url` was given: run `npx inspa`, or pass the dev server `url` (localhost only).";
 export const notFoundMessage = (src: string) =>
   `No element with data-inspa-src=${quote(src)} on that page; is the Inspa plugin enabled, and is it on this page?`;
 
@@ -132,7 +131,9 @@ export function normalizeColor(raw: string): string | null {
       if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
       return p;
     };
-    let r = l, g = l, b = l;
+    let r = l,
+      g = l,
+      b = l;
     if (s !== 0) {
       const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
       const p = 2 * l - q;
@@ -155,7 +156,13 @@ export function lengthPx(raw: string): number | null {
   return round(m[2] === "px" ? n : n * 16, 2);
 }
 
-const plain = (raw: string) => raw.trim().toLowerCase().replace(/["']/g, "").replace(/\s*,\s*/g, ",").replace(/\s+/g, " ");
+const plain = (raw: string) =>
+  raw
+    .trim()
+    .toLowerCase()
+    .replace(/["']/g, "")
+    .replace(/\s*,\s*/g, ",")
+    .replace(/\s+/g, " ");
 
 type Kind = "color" | "length" | "other";
 function keyOf(raw: string): { kind: Kind; key: string } {
@@ -181,7 +188,10 @@ function hintFor(prop: string): RegExp | null {
   return null;
 }
 
-export interface TokenRef { name: string; value: string }
+export interface TokenRef {
+  name: string;
+  value: string;
+}
 
 /** Index the project's tokens by normalised (resolved) value. `var(--x)` references are followed. */
 export function indexTokens(tokens: TokenRef[]): Map<string, string[]> {
@@ -204,7 +214,11 @@ export function indexTokens(tokens: TokenRef[]): Map<string, string[]> {
   return index;
 }
 
-export interface StyleValue { value: string; token?: string; alsoTokens?: string[] }
+export interface StyleValue {
+  value: string;
+  token?: string;
+  alsoTokens?: string[];
+}
 
 /** Map each computed value to the matching token, if any. */
 export function matchTokens(computed: Record<string, string>, index: Map<string, string[]>): Record<string, StyleValue> {
@@ -241,9 +255,53 @@ function propertyList(v: unknown): string[] | string {
 
 class ElementMissing extends Error {}
 
-export function createStylesTool(deps: StylesToolDeps): McpTool {
+/**
+ * Open `url` in a browser from `deps` and read the computed value of each of `props` on `[data-inspa-src=<src>]`
+ * (shared by `get_styles` and `edit_styles`). A refusal comes back as an error result.
+ */
+export async function readComputedStyles(
+  deps: StylesToolDeps,
+  url: URL,
+  src: string,
+  props: string[],
+): Promise<{ computed: Record<string, string> } | { error: McpToolResult }> {
   const elementTimeoutMs = deps.elementTimeoutMs ?? 5_000;
   const navigationTimeoutMs = deps.navigationTimeoutMs ?? 30_000;
+  let browser: StyleBrowser;
+  try {
+    browser = await deps.launch();
+  } catch (e) {
+    return { error: error(`No browser available to render the page (${clip(shortError(e))}). ${SCREENSHOT_BROWSER_FIX}`) };
+  }
+  try {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
+    await page.goto(url.href, { waitUntil: "load", timeout: navigationTimeoutMs });
+    await page.waitForLoadState("networkidle", { timeout: 3_000 }).catch(() => undefined);
+    const el = page.locator(srcSelector(src)).first();
+    try {
+      await el.waitFor({ state: "attached", timeout: elementTimeoutMs });
+    } catch {
+      throw new ElementMissing(notFoundMessage(src));
+    }
+    const computed = await el.evaluate((node, names: string[]) => {
+      // Runs in the page; the CLI's tsconfig has no DOM lib.
+      const g = globalThis as unknown as { getComputedStyle(el: unknown): { getPropertyValue(n: string): string } };
+      const cs = g.getComputedStyle(node);
+      const res: Record<string, string> = {};
+      for (const n of names) res[n] = cs.getPropertyValue(n).trim();
+      return res;
+    }, props);
+    return { computed };
+  } catch (e) {
+    if (e instanceof ElementMissing) return { error: error(e.message) };
+    return { error: error(`Couldn't load ${clip(url.href, QUOTE_MAX)}: ${clip(shortError(e))}. Is the dev server running?`) };
+  } finally {
+    await browser.close().catch(() => undefined);
+  }
+}
+
+export function createStylesTool(deps: StylesToolDeps): McpTool {
   return {
     name: "get_styles",
     description:
@@ -265,7 +323,7 @@ export function createStylesTool(deps: StylesToolDeps): McpTool {
           items: { type: "string" },
           minItems: 1,
           maxItems: MAX_PROPERTIES,
-          description: "CSS properties to read instead of the default set, e.g. [\"padding-top\", \"gap\", \"color\"].",
+          description: 'CSS properties to read instead of the default set, e.g. ["padding-top", "gap", "color"].',
         },
       },
       required: ["src"],
@@ -296,40 +354,10 @@ export function createStylesTool(deps: StylesToolDeps): McpTool {
         tokenNote = `Couldn't read the project's tokens: ${clip(shortError(e))}`;
       }
 
-      let browser: StyleBrowser;
-      try {
-        browser = await deps.launch();
-      } catch (e) {
-        return error(`No browser available to render the page (${clip(shortError(e))}). ${SCREENSHOT_BROWSER_FIX}`);
-      }
-      let computed: Record<string, string>;
-      try {
-        const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-        const page = await context.newPage();
-        await page.goto(url.href, { waitUntil: "load", timeout: navigationTimeoutMs });
-        await page.waitForLoadState("networkidle", { timeout: 3_000 }).catch(() => undefined);
-        const el = page.locator(srcSelector(srcValue)).first();
-        try {
-          await el.waitFor({ state: "attached", timeout: elementTimeoutMs });
-        } catch {
-          throw new ElementMissing(notFoundMessage(srcValue));
-        }
-        computed = await el.evaluate((node, names: string[]) => {
-          // Runs in the page; the CLI's tsconfig has no DOM lib.
-          const g = globalThis as unknown as { getComputedStyle(el: unknown): { getPropertyValue(n: string): string } };
-          const cs = g.getComputedStyle(node);
-          const res: Record<string, string> = {};
-          for (const n of names) res[n] = cs.getPropertyValue(n).trim();
-          return res;
-        }, props);
-      } catch (e) {
-        if (e instanceof ElementMissing) return error(e.message);
-        return error(`Couldn't load ${clip(url.href, QUOTE_MAX)}: ${clip(shortError(e))}. Is the dev server running?`);
-      } finally {
-        await browser.close().catch(() => undefined);
-      }
+      const read = await readComputedStyles(deps, url, srcValue, props);
+      if ("error" in read) return read.error;
 
-      const styles = matchTokens(computed, indexTokens(tokens));
+      const styles = matchTokens(read.computed, indexTokens(tokens));
       const result = { src: clip(srcValue, QUOTE_MAX), url: clip(url.href, QUOTE_MAX), styles, ...(tokenNote ? { note: tokenNote } : {}) };
       return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
     },

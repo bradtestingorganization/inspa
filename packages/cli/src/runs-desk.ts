@@ -15,18 +15,29 @@
  *   newer ones, or left by an earlier daemon, can't be picked on: the edit API drops its held step (#443 cleanup).
  *   A `fix` pick is remembered ({@link RunDesk.takeFix}) until one `POST /api/edit { fromHeldStep: runId }` starts
  *   from the held step (core `RunEditOptions.fromHeldStep`); without the pick that edit is refused 409 `not-fixed`.
+ *   If that edit stops with nothing held (refused because a file changed or the element moved, or cancelled), the card
+ *   comes back ({@link RunDesk.keepFix}: `run.state failed` with its detail again), so undo-step or retry can still be
+ *   picked; the fix pick stands too, until another pick on the card ends it.
  *
  * The edit runner lets go of the project while a run waits (core `RunEditOptions.ask`), so a second run on the same
  * element can start and land during the wait: that is what makes the clash.
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { elementSnippet } from "@inspa/core";
+import { type EditEvent, elementSnippet } from "@inspa/core";
 import type { RunFailureChoiceSchema, RunMergeChoiceSchema } from "@inspa/protocol";
 import type { EventBus } from "./event-bus.js";
 
 type MergeChoice = (typeof RunMergeChoiceSchema)["options"][number];
 type FailureChoice = (typeof RunFailureChoiceSchema)["options"][number];
+/** The failure card's detail as the edit stream's `error` carries it (RN-10, `RunFailure` in `@inspa/protocol`). */
+type RunFailure = NonNullable<Extract<EditEvent, { type: "error" }>["failure"]>;
+/** One failure card: what it offers, what broke, and the whole detail (to show it again after a refused fix). */
+interface FailureCard {
+  choices: readonly FailureChoice[];
+  error?: string;
+  failure?: RunFailure;
+}
 export interface DeskQuestion {
   questionId: string;
   text: string;
@@ -59,9 +70,11 @@ const MAX_FAILED = 50;
 export class RunDesk {
   private readonly runs = new Map<string, Held>();
   /** RN-10: runs whose step was held back, what their failure card offers, and what broke. */
-  private readonly failures = new Map<string, { choices: readonly FailureChoice[]; error?: string }>();
-  /** RN-10 `fix`: runs the designer picked fix on, waiting for the edit that starts from their held step (and what broke). */
-  private readonly fixes = new Map<string, { error?: string }>();
+  private readonly failures = new Map<string, FailureCard>();
+  /** RN-10 `fix`: runs the designer picked fix on, waiting for the edit that starts from their held step (and their card). */
+  private readonly fixes = new Map<string, FailureCard>();
+  /** RN-10 `fix`: the edit from the held step is going; its card comes back if that edit stops with nothing held. */
+  private readonly fixing = new Map<string, FailureCard>();
   private n = 0;
   constructor(
     private readonly root: string,
@@ -162,9 +175,9 @@ export class RunDesk {
    * A run ended failed with its step held back: its failure card offers `choices`. Returns the runs whose cards it
    * pushed out (more than {@link MAX_FAILED}): no one can pick on them now, so the caller drops their held steps.
    */
-  failed(runId: string, choices: readonly FailureChoice[], error?: string): string[] {
+  failed(runId: string, choices: readonly FailureChoice[], error?: string, failure?: RunFailure): string[] {
     this.failures.delete(runId);
-    this.failures.set(runId, { choices, ...(error ? { error } : {}) });
+    this.failures.set(runId, { choices, ...(error ? { error } : {}), ...(failure ? { failure } : {}) });
     const gone: string[] = [];
     while (this.failures.size > MAX_FAILED) {
       const oldest = this.failures.keys().next().value!;
@@ -182,7 +195,7 @@ export class RunDesk {
 
   /** The run has a failure card still waiting for a pick, or a fix pick waiting for its edit: its held step is in use. */
   hasFailure(runId: string): boolean {
-    return this.failures.has(runId) || this.fixes.has(runId);
+    return this.failures.has(runId) || this.fixes.has(runId) || this.fixing.has(runId);
   }
 
   /**
@@ -194,20 +207,60 @@ export class RunDesk {
     if (!card) return "not-failed";
     if (!card.choices.includes(choice)) return "not-offered";
     this.failures.delete(runId);
-    if (choice === "fix") this.fixes.set(runId, card.error ? { error: card.error } : {});
+    // A card shown again after a refused fix still has that fix pick waiting: any other pick ends it.
+    if (choice === "fix") this.fixes.set(runId, card);
+    else this.fixes.delete(runId);
     return "ok";
   }
 
-  /** The edit that starts from run `runId`'s held step: undefined unless fix was picked on its card. Taken once. */
+  /**
+   * The edit that starts from run `runId`'s held step: undefined unless fix was picked on its card. Taken once; the
+   * card is kept until that edit ends ({@link fixDone} or {@link keepFix}).
+   */
   takeFix(runId: string): { error?: string } | undefined {
     const fix = this.fixes.get(runId);
+    if (!fix) return undefined;
     this.fixes.delete(runId);
-    return fix;
+    this.fixing.set(runId, fix);
+    return fix.error ? { error: fix.error } : {};
   }
 
-  /** That edit stopped before it could start from the held step (refused, nothing written): the fix pick stands. */
-  keepFix(runId: string, fix: { error?: string }): void {
-    this.fixes.set(runId, fix);
+  /** That edit landed, or was held for approval or held back as its own step: it took the held step's place. */
+  fixDone(runId: string): void {
+    this.fixing.delete(runId);
+  }
+
+  /**
+   * That edit stopped with nothing held (refused: a file changed or the element moved; or cancelled): the fix pick
+   * stands for another try, and the failure card comes back (`run.state failed` with its detail again), so the
+   * designer can still undo the step or retry from the last good one (RN-10).
+   */
+  keepFix(runId: string, error?: string): void {
+    const card = this.fixing.get(runId) ?? {};
+    const back: FailureCard = { choices: [], ...card };
+    this.fixing.delete(runId);
+    this.fixes.set(runId, back);
+    if (!back.choices.length) return;
+    this.failures.delete(runId);
+    this.failures.set(runId, back);
+    const message = error ?? back.error;
+    this.publish({
+      type: "run.state",
+      runId,
+      at: new Date().toISOString(),
+      state: "failed",
+      ...(message ? { message } : {}),
+      ...(back.failure ? { failure: back.failure } : {}),
+    });
+  }
+
+  /**
+   * The edit from the held step is over, whatever happened to it. If nothing ended its fix ({@link fixDone} or
+   * {@link keepFix}: its setup threw before the job's stream ran, or the stream stopped with no last event), that is
+   * {@link keepFix} with what stopped it, so the card does not stay parked; otherwise nothing.
+   */
+  fixStopped(runId: string, error?: string): void {
+    if (this.fixing.has(runId)) this.keepFix(runId, error);
   }
 
   /** The run that holds `src` (same file and line) and is going, not waiting on the designer: a second run on it would clash. */

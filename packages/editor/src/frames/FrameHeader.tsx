@@ -13,7 +13,7 @@
  */
 import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType, type KeyboardEvent, type PointerEvent } from "react";
 import type { Frame } from "../doc.js";
-import { useView, useViewApi } from "../stores.js";
+import { useDoc, useView, useViewApi } from "../stores.js";
 import { useFrameCommands, useFrameFacts } from "./facts.js";
 import { useFrameSnap } from "./Guides.js";
 import { headerMode, headerSub, modeKey, modeOf, type ChipsShown } from "./header.js";
@@ -63,7 +63,13 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
   const beginSnap = useFrameSnap();
   const mode = modeOf(useView((s) => modeKey(headerMode(f.w * s.camera.zoom, s.camera.zoom, s.depth === "simple"))));
   const shown = useChips(mode.chips);
-  const sub = headerSub(f, facts?.file, mode);
+  // A Draft frame (FR-9): a blank draft, or one that renders an inspa/drafts/ file (a take, a made-real explore draft).
+  // Its header shows the file; the Draft chip is left to the chips a take or a proposal already carries (Take A, Pick).
+  const draft = !!f.draft || facts?.kind === "draft";
+  const draftChip = !!f.draft || (draft && !facts?.take && !facts?.proposal);
+  // A pinned state's header names the screen it was pinned from (FR-10).
+  const parent = useDoc((s) => (f.recipe !== undefined && f.stateOf ? s.frames.find((x) => x.id === f.stateOf)?.name : undefined));
+  const sub = headerSub({ route: f.route, draft, parent }, facts?.file, mode);
   const [editing, setEditing] = useState(false);
 
   // The drag in progress (its `end`), so a second press or an unmount never leaves its listeners behind.
@@ -174,11 +180,11 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
         <b title={commands.rename ? "Double-click to rename" : undefined}>{f.name}</b>
       )}
       {sub && (
-        <span className="m" data-testid={f.draft ? "editor-frame-file" : undefined}>
+        <span className="m" data-testid={draft ? "editor-frame-file" : undefined}>
           {sub}
         </span>
       )}
-      {f.draft && (
+      {draftChip && (
         <span className="v-chip v-chip--draft" data-testid="editor-frame-draft">
           Draft
         </span>

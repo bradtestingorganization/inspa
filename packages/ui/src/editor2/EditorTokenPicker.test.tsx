@@ -57,6 +57,20 @@ describe("TokenPicker", () => {
     expect(onPick).toHaveBeenCalledWith({ token: COLOUR[0] });
   });
 
+  it("applying the current token only closes: no write, so no agent run (#312)", () => {
+    const { search, onPick, onClose } = mount({ token: COLOUR[1]! });
+    // The current token is highlighted on open, so ↵ straight away is the likeliest way to hit it.
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(onPick).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getAllByTestId("editor-tokpick-token")[1]!);
+    expect(onPick).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(2);
+    // Another token still applies.
+    fireEvent.click(screen.getAllByTestId("editor-tokpick-token")[0]!);
+    expect(onPick).toHaveBeenCalledWith({ token: COLOUR[0] });
+  });
+
   it("Esc closes; Propose never applies", () => {
     const { search, onClose, onPick } = mount({ token: COLOUR[0]! });
     fireEvent.click(screen.getByTestId("editor-tokpick-propose"));

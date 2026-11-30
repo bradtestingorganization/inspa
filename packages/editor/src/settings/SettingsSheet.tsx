@@ -1,7 +1,7 @@
 /**
  * Settings (master doc › v2 screens › C10 Settings, connections): a Medium sheet (SF-1) opened by ⌘, or the mark's
  * menu, with a left nav: General ("I ship code"), Appearance, Agents, Connections, Keyboard shortcuts, then any
- * section the host adds (EditorProps.settingsSections: #278's Client goes there). Connections live here (Decisions,
+ * section the host adds (EditorProps.settingsSections). Agents starts with Client (#278) when the host lists clients. Connections live here (Decisions,
  * 29 Nov): the mark menu's Connections and the composer's "Manage agents" open that section.
  *
  * No git words unless "I ship code" is on (Terms). Keys stay on this computer.
@@ -9,7 +9,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ShortcutList } from "../sheets/ShortcutsSheet.js";
 import { Sheet } from "../sheets/Sheet.js";
-import { useCommands, useView, useViewApi, type ConnectionsInfo } from "../stores.js";
+import { useCommands, useSession, useView, useViewApi, type ClientsInfo, type ConnectionsInfo } from "../stores.js";
 import type { SettingsSection } from "../view.js";
 import { writeShipCode } from "./shipCode.js";
 import { THEMES, readTheme, writeTheme, type Theme } from "./theme.js";
@@ -193,36 +193,147 @@ function useConnections(): { info: ConnectionsInfo | null; failed: boolean; relo
 
 function Agents() {
   const c = useCommands();
-  const { info } = useConnections();
+  // A client's agent takes the place of the project's (#278): when it sets one, the default agent is theirs and the rows lock.
+  const client = useSession((s) => (s.client?.agent ? s.client : null));
+  const { info, reload } = useConnections();
   const [chosen, setChosen] = useState<string | undefined>(undefined);
   const current = chosen ?? info?.defaultAgent;
+  const locked = !c.saveSettings || Boolean(client);
   return (
-    <section className="ed-set-sec">
-      <h3 className="ed-set-h">Agents</h3>
-      <p className="ed-set-d">Which agent runs your prompts by default. You can pick another per prompt.</p>
-      <div role="radiogroup" aria-label="Default agent" className="ed-set-list">
-        {(info?.agents ?? []).map((a) => (
+    <>
+      <ClientSection
+        onPicked={() => {
+          // What runs will use changed with the client: read it again.
+          setChosen(undefined);
+          reload();
+        }}
+      />
+      <section className="ed-set-sec">
+        <h3 className="ed-set-h">Agents</h3>
+        <p className="ed-set-d" data-testid="editor-settings-agents-note">
+          {client
+            ? `Set by ${client.name}. Pick None under Client to choose your own.`
+            : "Which agent runs your prompts by default. You can pick another per prompt."}
+        </p>
+        <div role="radiogroup" aria-label="Default agent" className="ed-set-list">
+          {(info?.agents ?? []).map((a) => (
+            <button
+              key={a.id}
+              type="button"
+              role="radio"
+              aria-checked={a.id === current}
+              className="ed-set-row ed-press"
+              data-testid={`editor-settings-agent-${a.id}`}
+              aria-disabled={locked || !a.connected || undefined}
+              title={client ? `Set by ${client.name}` : c.saveSettings ? undefined : NOT_YET}
+              onClick={() => {
+                if (locked || !c.saveSettings || !a.connected) return;
+                setChosen(a.id);
+                void c.saveSettings({ defaultAgent: a.id });
+              }}
+            >
+              <span className="ed-set-n">
+                <b>{a.name}</b>
+              </span>
+              {a.id === current ? <span className="ed-set-tag">Default</span> : null}
+            </button>
+          ))}
+        </div>
+      </section>
+    </>
+  );
+}
+
+/** "None" in the client picker: the project's own agent and house rules. */
+export const NO_CLIENT = "None (this project's own settings)";
+
+/**
+ * Client (#278, master doc › PANEL-Actions P2-4): which client this project runs under. A client's agent and house rules
+ * take the place of the project's, so one client's key or rules never run on another's repo. Drawn only when the host
+ * lists clients (the daemon answers 404 without them). Keys never show here: they stay with the daemon.
+ */
+function ClientSection({ onPicked }: { onPicked: () => void }) {
+  const c = useCommands();
+  const [info, setInfo] = useState<ClientsInfo | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!c.loadClients) return;
+    let live = true;
+    c.loadClients().then(
+      (i) => live && setInfo(i),
+      () => live && setInfo(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [c]);
+  if (!info) return null;
+  const current = info.clients.find((x) => x.id === info.current);
+  const pick = (id: string | null) => {
+    if (!c.pickClient || busy || id === info.current) return;
+    setBusy(true);
+    setError("");
+    c.pickClient(id).then(
+      (next) => {
+        setBusy(false);
+        if (next) setInfo(next);
+        onPicked();
+      },
+      (e: unknown) => {
+        setBusy(false);
+        setError(e instanceof Error && e.message ? e.message : "Couldn't change the client");
+      },
+    );
+  };
+  const choices: Array<{ id: string | null; name: string }> = [...info.clients, { id: null, name: NO_CLIENT }];
+  return (
+    <section className="ed-set-sec" data-testid="editor-settings-client">
+      <h3 className="ed-set-h">
+        Client <span className="ed-set-hd">Its agent and house rules replace this project's</span>
+      </h3>
+      <div role="radiogroup" aria-label="Client" className="ed-set-list" aria-busy={busy || undefined}>
+        {choices.map((x) => (
           <button
-            key={a.id}
+            key={x.id ?? "none"}
             type="button"
             role="radio"
-            aria-checked={a.id === current}
+            aria-checked={x.id === info.current}
             className="ed-set-row ed-press"
-            aria-disabled={!c.saveSettings || !a.connected || undefined}
-            title={c.saveSettings ? undefined : NOT_YET}
-            onClick={() => {
-              if (!c.saveSettings || !a.connected) return;
-              setChosen(a.id);
-              void c.saveSettings({ defaultAgent: a.id });
-            }}
+            data-testid={`editor-settings-client-${x.id ?? "none"}`}
+            aria-disabled={!c.pickClient || busy || undefined}
+            onClick={() => pick(x.id)}
           >
             <span className="ed-set-n">
-              <b>{a.name}</b>
+              <b>{x.name}</b>
             </span>
-            {a.id === current ? <span className="ed-set-tag">Default</span> : null}
+            {x.id === info.current ? <span className="ed-set-tag ed-set-tag--on">In use</span> : null}
           </button>
         ))}
       </div>
+      {error ? (
+        <p className="ed-set-d" role="alert" data-testid="editor-settings-client-error">
+          {error}
+        </p>
+      ) : null}
+      {current ? (
+        <div data-testid="editor-settings-client-set">
+          <div className="ed-set-row ed-set-row--sub">
+            <span className="ed-set-n">
+              <b>Agent</b>
+              <span className="ed-set-d">{current.agent ?? "This project's agent"}</span>
+            </span>
+            <span className="ed-set-tag">Set by {current.name}</span>
+          </div>
+          <div className="ed-set-row ed-set-row--sub">
+            <span className="ed-set-n">
+              <b>House rules</b>
+              <span className="ed-set-d">{current.rules ?? "This project's house rules"}</span>
+            </span>
+            <span className="ed-set-tag">Set by {current.name}</span>
+          </div>
+        </div>
+      ) : null}
     </section>
   );
 }

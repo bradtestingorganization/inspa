@@ -15,7 +15,6 @@ export * from "./agent/claude.js";
 export * from "./agent/cursor.js";
 export * from "./agent/fake.js";
 export * from "./agent/index.js";
-export * from "./agent/leases.js";
 export * from "./agent/merge-card.js";
 export * from "./agent/mode.js";
 export * from "./agent/openai.js";

@@ -38,8 +38,18 @@ import type { OverlayContext } from "../context.js";
 import type { OverlayFeature } from "../features.js";
 import { PROTOCOL_VERSION, type ReadyMessage, type SourceMessage, type StampSource } from "../protocol.js";
 import { whyNotStamped } from "../element.js";
+import { findBuildRoot, sourceRoot } from "../runtime-source/build-root.js";
 import { browserName, isStackReadingBrowser, pageUserAgent, PLUGIN_READS_NO_STACK } from "../runtime-source/browser.js";
-import { findReactFiber, installRuntimeStamper, MISS_REASONS, pluginUsageReader, reactMajor, type MissReason, type RuntimeStamper, type UnstampedCounts } from "../runtime-source/index.js";
+import {
+  findReactFiber,
+  installRuntimeStamper,
+  MISS_REASONS,
+  pluginUsageReader,
+  reactMajor,
+  type MissReason,
+  type RuntimeStamper,
+  type UnstampedCounts,
+} from "../runtime-source/index.js";
 
 /** How long after the page's `load` a page that asked for the runtime lookup may stay without React before it is `none`. */
 export const NO_REACT_AFTER_MS = 1500;
@@ -54,7 +64,8 @@ const LARGE_PAGE_CHECK_MS = 5000;
 /** What pointing at an element with an out-of-date location says. One plain sentence and the action. */
 export const STALE_NOTICE = {
   src: "This element was drawn before its file last changed, so Inspa cannot tell which line it is on now and it cannot be selected. Reload the preview to select it.",
-  usage: "This component was drawn before the file that uses it last changed, so Inspa cannot tell which line it is used on now. Its own props cannot be edited until you reload the preview.",
+  usage:
+    "This component was drawn before the file that uses it last changed, so Inspa cannot tell which line it is used on now. Its own props cannot be edited until you reload the preview.",
   /** #1530: an element a Server Component made. Not out of date: there is nothing to reload. */
   server:
     "This element is rendered by a React Server Component, and without the Inspa build plugin Inspa can only select elements of Client Components. Add the build plugin (npx inspa init) to select it.",
@@ -93,13 +104,19 @@ const WHY_REACT_19: Record<MissReason, (react: number, userAgent: string) => str
     `React ${react} recorded no stack for the elements on this page, which is how Inspa finds where they are written without the build plugin. React 19.0 records none (React 19.1 and later do): update React, or add the Inspa build plugin (npx inspa init), to select elements here.`,
   "unread-stack": (react, userAgent) =>
     `${browserName(userAgent)} does not give Inspa a stack it can read for this page's React ${react} elements, so Inspa cannot tell where they are written. ` +
-    (isStackReadingBrowser(userAgent) ? PLUGIN_READS_NO_STACK : "Open this session in Chrome or Firefox, or add the Inspa build plugin (npx inspa init), to select elements here."),
-  placeholder: (react) => `React ${react} stopped recording where elements are written on this page, so Inspa cannot tell which source file they come from. ${ADD_PLUGIN}`,
-  server: (react) => `The elements on this page were made by React ${react} Server Components, which Inspa cannot trace to a source file without the build plugin yet. ${ADD_PLUGIN}`,
-  "no-map": (react) => `The development server sent no source maps for this page's modules, so Inspa cannot tell which source file a React ${react} element comes from. ${ADD_PLUGIN}`,
+    (isStackReadingBrowser(userAgent)
+      ? PLUGIN_READS_NO_STACK
+      : "Open this session in Chrome or Firefox, or add the Inspa build plugin (npx inspa init), to select elements here."),
+  placeholder: (react) =>
+    `React ${react} stopped recording where elements are written on this page, so Inspa cannot tell which source file they come from. ${ADD_PLUGIN}`,
+  server: (react) =>
+    `The elements on this page were made by React ${react} Server Components, which Inspa cannot trace to a source file without the build plugin yet. ${ADD_PLUGIN}`,
+  "no-map": (react) =>
+    `The development server sent no source maps for this page's modules, so Inspa cannot tell which source file a React ${react} element comes from. ${ADD_PLUGIN}`,
   "no-argument": (react) =>
     `This page's JSX compiler does not pass React ${react} the place each element is written, which is how Inspa finds source files on Next.js without the build plugin. ${ADD_PLUGIN}`,
-  stale: (react) => `The elements on this React ${react} page were drawn before their files last changed, so Inspa cannot tell which lines they are on now. Reload the preview to select elements; with the Inspa build plugin this does not happen.`,
+  stale: (react) =>
+    `The elements on this React ${react} page were drawn before their files last changed, so Inspa cannot tell which lines they are on now. Reload the preview to select elements; with the Inspa build plugin this does not happen.`,
 };
 
 /**
@@ -112,14 +129,16 @@ export function whyNoSource(react: number | undefined, root: string | undefined,
     for (const reason of MISS_REASONS) if (unstamped && unstamped[reason] > (unstamped[most] ?? 0)) most = reason;
     return WHY_REACT_19[most](react, userAgent);
   }
-  if (!root) return "Inspa was not told the project folder of this page, so it cannot tell which source file an element comes from. Nothing can be selected here.";
+  if (!root)
+    return "Inspa was not told the project folder of this page, so it cannot tell which source file an element comes from. Nothing can be selected here.";
   if (react === undefined) {
     return "This page runs a production build of React, which does not record where elements come from. Open the app's development server to select elements.";
   }
   return `React recorded no source file inside ${root} for the elements on this page, so nothing can be selected here. Inspa reads the locations the JSX development transform adds; check that the app runs its development build from that folder.`;
 }
 
-const NO_REACT = "Inspa found no React development build on this page, so it cannot tell which source file an element comes from. Nothing can be selected here.";
+const NO_REACT =
+  "Inspa found no React development build on this page, so it cannot tell which source file an element comes from. Nothing can be selected here.";
 
 export function installSourceLookup(ctx: OverlayContext): SourceLookup {
   const { win, doc, layer, post } = ctx;
@@ -149,10 +168,10 @@ export function installSourceLookup(ctx: OverlayContext): SourceLookup {
   let largeTimer: ReturnType<typeof setInterval> | undefined;
   let largeWarned = false;
 
-  const projectRoot = (): string | undefined => {
-    const root = meta().root;
-    return typeof root === "string" && root ? root : undefined;
-  };
+  // A deployed preview (#851): the folder its build ran in, once the proxy has said (../runtime-source/build-root.ts).
+  const projectRoot = (): string | undefined => sourceRoot(meta() as { root?: unknown; buildRoot?: unknown });
+  /** Asked the proxy where the page was built (once per page). */
+  let askedBuildRoot = false;
   let seenRoot = projectRoot();
 
   const keyOf = (a: Answer | null) => (a ? `${a.source}|${a.react ?? ""}|${a.detail ?? ""}` : "");
@@ -216,6 +235,13 @@ export function installSourceLookup(ctx: OverlayContext): SourceLookup {
         }, PENDING_RECHECK_MS);
         return;
       }
+      // No element is inside the project: a deployed preview built elsewhere may be (#851). Ask once, then look again.
+      if (!askedBuildRoot && stamper) {
+        askedBuildRoot = true;
+        void findBuildRoot(win, doc).then((found) => {
+          if (found && !disposed) look(last);
+        });
+      }
       return settle(withReact("none", whyNoSource(reactMajor(win, fiber), root, unstamped)));
     }
     if (last) settle({ source: "none", detail: NO_REACT });
@@ -274,7 +300,8 @@ export function installSourceLookup(ctx: OverlayContext): SourceLookup {
     // A Server Component's element: only when it is the nearest element with or without a source (a Client Component
     // inside it is selectable, and an out-of-date one inside it is out of date, not the server's).
     const nearest = target.closest(`[${SRC_ATTRIBUTE}],[${NO_SOURCE_ATTRIBUTE}],[${STALE_ATTRIBUTE}]`);
-    const server = nearest && !nearest.hasAttribute(SRC_ATTRIBUTE) && !nearest.hasAttribute(STALE_ATTRIBUTE) && nearest.getAttribute(NO_SOURCE_ATTRIBUTE) === "server";
+    const server =
+      nearest && !nearest.hasAttribute(SRC_ATTRIBUTE) && !nearest.hasAttribute(STALE_ATTRIBUTE) && nearest.getAttribute(NO_SOURCE_ATTRIBUTE) === "server";
     // Only its call site is out of date: say so on the element itself, not on everything inside it.
     const kind = server ? "server" : !el ? null : el.getAttribute(STALE_ATTRIBUTE) === "usage" ? (el === target || el === ctx.hovered ? "usage" : null) : "src";
     // An out-of-date element stays the notice's subject until another one; the Server Component notice is about the element pointed at only.

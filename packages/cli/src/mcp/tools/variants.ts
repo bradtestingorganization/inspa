@@ -18,8 +18,8 @@
  * server is closed before the measurer returns, so nothing is left running.
  *
  * Guardrails: a locked element (`.inspa/controls.json`) is refused before any agent starts, with the edit runner's
- * sentence. House rules reach each option's run through core `createVariants`; the scope and locks lines of the
- * edit prompt (`describeControls`) do not yet (#143 follow-up).
+ * sentence. Each option's run is told what an edit run is (core `edit/run.ts`): the house rules, then the designer's
+ * controls, scope and locks (`describeControls`), through `task.rules` ({@link optionRules}).
  */
 import {
   appBundleMeasurer,
@@ -27,9 +27,11 @@ import {
   buildContext,
   createVariants,
   DEFAULT_EDIT_TIMEOUT_MS,
+  describeControls,
   getAgent,
   lockedAmong,
   readAgentControls,
+  readHouseRules,
   slugify,
   toEditContext,
   type BundleMeasurer,
@@ -39,6 +41,7 @@ import {
   type Variant,
 } from "@inspa/core";
 import { MAKE_OPTIONS_DEFAULT, MAKE_OPTIONS_MAX, MAKE_OPTIONS_MIN, type OptionMetrics } from "@inspa/protocol";
+import { lockedRefusal } from "../locks.js";
 import { protocolTool } from "../protocol-tool.js";
 import { clip, quote } from "../quote.js";
 import type { McpTool, McpToolResult } from "../types.js";
@@ -95,9 +98,15 @@ function oneLine(v: Variant): string {
   return first.trim() || "(no summary)";
 }
 
-/** The refusal for a locked element: the edit runner's sentence (core `edit/run.ts`). */
-export function lockedRefusal(locked: string): string {
-  return `${locked} is locked from the agent. Unlock it in Inspa (L, or the agent menu in the dock) to change it.`;
+export { lockedRefusal };
+
+/**
+ * The rules each option's run is told besides the prompt, as the edit runner tells an edit: the project's house
+ * rules, then the designer's controls (scope, locked elements). Undefined when there are none.
+ */
+export function optionRules(root: string): string | undefined {
+  const text = [readHouseRules(root)?.text ?? "", ...describeControls(readAgentControls(root))].join("\n").trim();
+  return text || undefined;
 }
 
 export interface MakeOptionsDeps {
@@ -138,6 +147,7 @@ export function makeOptionsTool(deps: MakeOptionsDeps = {}): McpTool {
         return error(clip((e as Error).message));
       }
 
+      const rules = optionRules(ctx.root);
       const signal = AbortSignal.timeout(DEFAULT_EDIT_TIMEOUT_MS);
       let made: Variant[];
       try {
@@ -145,7 +155,7 @@ export function makeOptionsTool(deps: MakeOptionsDeps = {}): McpTool {
           root: ctx.root,
           n: count,
           slug: slugify(prompt),
-          task: { prompt, context },
+          task: { prompt, context, ...(rules ? { rules } : {}) },
           agent,
           startDevServer: noDevServer,
           ...(measureBundle ? { measureBundle } : {}),

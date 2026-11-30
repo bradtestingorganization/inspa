@@ -1,6 +1,7 @@
 // SY-3: a draft file's runs (master doc › E11 Runs, the Simple column; E14 SY-3 Runs row): the pill says "Working…"
 // and "Needs you", the tray is one list newest first, cards and the hold chip name no file, step or cost.
 import { describe, expect, it } from "vitest";
+import { allowLabel, approvalTitle, type Approval } from "./approval.js";
 import { failureWhere, TRIED_FIX_LINE, triedFixLine, TRYING_FIX } from "./failure.js";
 import { holdChip } from "./hold-geometry.js";
 import { canResend, pillCounts, pillParts, runMeta, simpleList, type Run } from "./store.js";
@@ -59,6 +60,21 @@ describe("draft file runs (SY-3)", () => {
     const c = pillCounts({ runs: [run("a", "running"), run("b", "failed", { endedAt: 1500 })], paused: false }, 2000);
     const words = [...pillParts(c, true).map((p) => p.text), failureWhere({ left: ["a.tsx"] }, true)].join(" ");
     expect(words).not.toMatch(GIT_WORDS);
+  });
+  it("the approval card asks in plain words, with no step (E11 RN-5 Simple)", () => {
+    const a = (reasons: Approval["reasons"]): Approval => ({ kind: "approval", id: "h", reasons, step: 3, files: ["a.tsx", "b.tsx"] });
+    expect(approvalTitle(a(["behaviour"]), true)).toBe("Is it OK if it also changes how this works?");
+    expect(approvalTitle(a(["locked"]), true)).toBe("Is it OK if it changes a locked element?");
+    expect(approvalTitle(a(["dependency"]), true)).toBe("Is it OK if it adds something new to the project?");
+    expect(approvalTitle(a(["files"]), true)).toBe("Is it OK if it changes this many places?");
+    expect(allowLabel(a(["behaviour"]), true)).toBe("Allow it");
+    // Repo files keep their wording.
+    expect(approvalTitle(a(["behaviour"]))).toBe("Step 3 changes behaviour");
+    expect(allowLabel(a(["behaviour"]))).toBe("Allow step 3");
+    for (const r of ["behaviour", "locked", "dependency", "files"] as const) {
+      expect(approvalTitle(a([r]), true)).not.toMatch(/step|\.tsx|\b\d+\b/i);
+      expect(approvalTitle(a([r]), true)).not.toMatch(GIT_WORDS);
+    }
   });
 });
 

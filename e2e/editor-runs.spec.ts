@@ -1202,3 +1202,127 @@ test("RN-3: Edit changes a queued run's prompt before it starts; Follow up on a 
   await expect(cards.filter({ hasText: "tighter" })).toHaveAttribute("data-state", "landed", { timeout: 60_000 });
   expect(await tray.innerText()).not.toMatch(GIT_WORDS);
 });
+
+// SY-3 (E14; E11's Simple column, which follows the file since Decisions 29 Nov retired Simple/Pro): on a draft file
+// (`/api/drafts/file` answers no repo linked, as in editor-simple-one-fix) the pill says "Working…", the tray is one
+// list with no queue controls, cards and the hold chip name no file, step or cost, a landing says "Checked" or "Needs a
+// look" with no score, and a held step asks in plain words.
+test("SY-3: a draft file's runs say Working…, list newest first, name no file, step or cost, and ask in plain words", async ({ page }, info) => {
+  test.setTimeout(240_000);
+  await page.route("**/api/drafts/file", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ repoLinked: false }) }));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(new URL("/", baseUrl).toString());
+  await expect(page.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
+  // The depth arrives from GET /api/drafts/file after the first paint: wait until the editor shows a draft.
+  await expect(page.getByTestId("editor-handoff")).toHaveText("Make it real", { timeout: 15_000 });
+  // A draft file's app state reads "Ready" where a repo's reads "Running".
+  await expect(page.getByTestId("editor-app-state")).toHaveText(/^(Running|Ready)$/, { timeout: 30_000 });
+  const pill = page.getByTestId("runs-pill");
+  const tray = page.getByTestId("runs-tray");
+  const FILE_STEP_COST = /\.tsx\b|\bstep \d|\$\d|\d+(\.\d+)?\s*¢/i;
+  hold!.hold();
+  try {
+    await selectHeader(page);
+    await send(page, "Draft rows louder");
+    await expect(pill).toHaveText("Working…", { timeout: 1000 });
+    // The hold chip: "Working on …", no file or step (E11 RN-4 Simple).
+    const chip = page.getByTestId("runs-hold-chip");
+    await expect(chip).toBeVisible({ timeout: 5000 });
+    await expect(chip).toContainText("Working on");
+    expect(await chip.innerText()).not.toMatch(FILE_STEP_COST);
+    await send(page, "Draft stat cards denser");
+    await expect(pill).toHaveText("Working…");
+
+    // The tray: one list, newest first, no groups and no queue controls.
+    await page.keyboard.press("ControlOrMeta+j");
+    await expect(tray).toBeVisible();
+    const list = page.getByTestId("runs-list");
+    await expect(list.getByTestId("run-card")).toHaveText([/^Draft stat cards denser/, /^Draft rows louder/]);
+    await expect(tray.locator("[data-testid^='runs-group-']")).toHaveCount(0);
+    await expect(page.getByTestId("runs-pause")).toHaveCount(0);
+    // Stopping is not a queue control: Stop mine stays (⌘. works on every file).
+    await expect(page.getByTestId("runs-stop-mine")).toBeVisible();
+    const queued = list.getByTestId("run-card").filter({ hasText: "Draft stat cards denser" });
+    await expect(queued).toHaveAttribute("data-state", "queued");
+    expect(await queued.innerText()).not.toMatch(/#\d/);
+    await expect(queued).not.toHaveAttribute("draggable", "true");
+    await expect(queued.getByTestId("run-edit")).toHaveCount(0);
+    const text = await tray.innerText();
+    expect(text).not.toMatch(FILE_STEP_COST);
+    expect(text).not.toMatch(GIT_WORDS);
+    await page.screenshot({ path: info.outputPath("draft-tray-working.png") });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.screenshot({ path: info.outputPath("draft-tray-working-dark.png") });
+    await page.emulateMedia({ colorScheme: "light" });
+    await tray.press("Escape");
+    await expect(tray).toHaveCount(0);
+  } finally {
+    hold!.release();
+  }
+
+  // Both land: "✓ Landed", announced; the cards say "Checked" or "Needs a look", never a score.
+  await expect(pill).toHaveText("✓ Landed", { timeout: 90_000 });
+  await expect(page.getByTestId("runs-live")).toHaveText(/landed$/);
+  await page.keyboard.press("ControlOrMeta+j");
+  const landed = page.getByTestId("runs-list").getByTestId("run-card");
+  await expect(landed).toHaveCount(2, { timeout: 60_000 });
+  await expect(landed.nth(0)).toHaveAttribute("data-state", "landed", { timeout: 60_000 });
+  await expect(landed.nth(1)).toHaveAttribute("data-state", "landed");
+  for (const score of await landed.getByTestId("run-score").all()) await expect(score).toHaveText(/^(Checked|Needs a look)$/);
+  const landedText = await tray.innerText();
+  expect(landedText).not.toMatch(/\d+\s*%/);
+  expect(landedText).not.toMatch(FILE_STEP_COST);
+  expect(landedText).not.toMatch(GIT_WORDS);
+  await page.screenshot({ path: info.outputPath("draft-tray-landed.png") });
+  await tray.press("Escape");
+
+  // A behaviour change on a draft file asks in plain words, with no step and no file (E11 RN-5 Simple). The fake adds
+  // its sort line once: take out any earlier one (RN-5, CM-9) so this run's sort is new logic again.
+  const sortLine = "const fakeOverdueFirst = ";
+  const src = readFileSync(join(app, REL), "utf8");
+  writeFileSync(
+    join(app, REL),
+    src
+      .split("\n")
+      .filter((l) => !l.startsWith(sortLine))
+      .join("\n"),
+  );
+  await send(page, "Draft sort overdue first fake:sort");
+  await expect(pill).toHaveText(/Needs you/, { timeout: 60_000 });
+  await page.keyboard.press("ControlOrMeta+j");
+  const card = tray.getByTestId("run-approval");
+  await expect(card).toContainText("Is it OK if it also changes how this works?");
+  await expect(card.getByTestId("run-behaviour-flag")).toHaveText("Behaviour change");
+  await expect(card.getByTestId("run-allow")).toHaveText("Allow it");
+  const asked = await card.innerText();
+  expect(asked).not.toMatch(FILE_STEP_COST);
+  expect(asked).not.toMatch(GIT_WORDS);
+  // See the change shows the agent's own sentence about what changes (its words, which may name a file).
+  await card.getByTestId("run-see-change").click();
+  await expect(card.getByTestId("run-approval-files")).toContainText("sorted overdue rows first");
+  await page.screenshot({ path: info.outputPath("draft-approval.png") });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.screenshot({ path: info.outputPath("draft-approval-dark.png") });
+  await page.emulateMedia({ colorScheme: "light" });
+  // Skip it, so the session is left as it was.
+  await card.getByTestId("run-skip").click();
+  await expect(tray.getByTestId("run-approval")).toHaveCount(0, { timeout: 30_000 });
+  await tray.press("Escape");
+
+  // ×3 when asked: each option says "Pick this one" (E11 RN-8 Simple); its name for a screen reader keeps the letter.
+  const prompt = "Draft header three ways";
+  await page.evaluate(([prompt, selection]) => window.dispatchEvent(new CustomEvent("inspa:prompt", { detail: { prompt, selection, route: "/", x3: true } })), [
+    prompt,
+    selection,
+  ] as const);
+  await expect(page.getByTestId("runs-live")).toHaveText(`${prompt}: 3 options ready`, { timeout: 180_000 });
+  await page.keyboard.press("ControlOrMeta+j");
+  const options = tray.getByTestId("run-options");
+  const picks = options.getByTestId("run-pick");
+  await expect(picks).toHaveText(["Pick this one", "Pick this one", "Pick this one"]);
+  await expect(options.getByRole("button", { name: "Pick this one, option B" })).toBeVisible();
+  expect(await options.innerText()).not.toMatch(GIT_WORDS);
+  await page.screenshot({ path: info.outputPath("draft-options.png") });
+  await options.getByRole("button", { name: "Pick this one, option B" }).click();
+  await expect(options.locator(".t")).toHaveText("Picked B", { timeout: 90_000 });
+});
