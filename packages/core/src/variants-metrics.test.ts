@@ -252,32 +252,40 @@ describe("LCP (lcpDeltaMs)", () => {
     }
   });
 
-  it.skipIf(!chromiumAvailable)("pageLcp reads a real page's LCP in a browser, the median of the loads", async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), "inspa-lcp-page-"));
-    const browser = await launchChromium();
-    const s = await (async () => {
-      await writeFile(path.join(dir, "index.html"), "<!doctype html><h1 style='font-size:64px'>Invoices due this week</h1>");
-      return serveStatic(dir);
-    })();
-    try {
-      const lcp = await pageLcp(browser, s.url, { runs: 3 });
+  it.skipIf(!chromiumAvailable)(
+    "pageLcp reads a real page's LCP in a browser, the median of the loads",
+    async () => {
+      const dir = await mkdtemp(path.join(tmpdir(), "inspa-lcp-page-"));
+      const browser = await launchChromium();
+      const s = await (async () => {
+        await writeFile(path.join(dir, "index.html"), "<!doctype html><h1 style='font-size:64px'>Invoices due this week</h1>");
+        return serveStatic(dir);
+      })();
+      try {
+        const lcp = await pageLcp(browser, s.url, { runs: 3 });
+        expect(typeof lcp).toBe("number");
+        expect(lcp).toBeGreaterThan(0);
+        expect(lcp).toBeLessThan(10_000);
+      } finally {
+        await s.close();
+        await browser.close();
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+    60_000,
+  );
+
+  it.skipIf(!chromiumAvailable)(
+    "viteLcpMeasurer measures the demo app's production build (Ledgerly) in a browser",
+    async () => {
+      let launched = 0;
+      const lcp = await viteLcpMeasurer({ launch: async () => (launched++, launchChromium()) })(ledgerly);
+      expect(launched).toBe(1);
       expect(typeof lcp).toBe("number");
       expect(lcp).toBeGreaterThan(0);
-      expect(lcp).toBeLessThan(10_000);
-    } finally {
-      await s.close();
-      await browser.close();
-      await rm(dir, { recursive: true, force: true });
-    }
-  }, 60_000);
-
-  it.skipIf(!chromiumAvailable)("viteLcpMeasurer measures the demo app's production build (Ledgerly) in a browser", async () => {
-    let launched = 0;
-    const lcp = await viteLcpMeasurer({ launch: async () => (launched++, launchChromium()) })(ledgerly);
-    expect(launched).toBe(1);
-    expect(typeof lcp).toBe("number");
-    expect(lcp).toBeGreaterThan(0);
-  }, 120_000);
+    },
+    120_000,
+  );
 
   it("viteLcpMeasurer leaves the LCP out when no browser can run, or the app isn't Vite", async () => {
     expect(await viteLcpMeasurer({ launch: async () => undefined })(ledgerly)).toBeUndefined();
