@@ -420,4 +420,60 @@ test.describe("FR-3: the state chip", () => {
     await expect(chip(page, "s2")).toHaveText(/^Data\s*5$/);
     await expect.poll(() => saved().screens.find((s) => s.id === "s2")?.dataState).toBeUndefined();
   });
+
+  test("FR-4: two sheets and +N sit behind the frame; clicking a sheet brings that state forward", async ({ page }) => {
+    test.setTimeout(120_000);
+    await open(page);
+    // s2 shows Data (the cycle test leaves it there); s1 is whatever an earlier test in this worker left, and must not change.
+    await expect(chip(page, "s2")).toHaveText(/^Data\s*5$/, { timeout: 30_000 });
+    await expect(chip(page, "s1")).toHaveText(/\s*5$/, { timeout: 30_000 });
+    const neighbour = (await chip(page, "s1").textContent())!;
+    const sheets = (id: string) => frame(page, id).getByTestId("editor-frame-sheet");
+    // Deepest first in the DOM, so the nearer sheet covers the farther one: Data's next two are Empty, then Error.
+    await expect(sheets("s2")).toHaveCount(2);
+    await expect
+      .poll(() => sheets("s2").evaluateAll((els) => els.map((e) => [e.getAttribute("data-state"), e.getAttribute("data-depth")])))
+      .toEqual([
+        ["error", "2"],
+        ["empty", "1"],
+      ]);
+    await expect(frame(page, "s2").getByTestId("editor-frame-stackn")).toHaveText("+2");
+    await expect(sheets("s1")).toHaveCount(2);
+    // The sheets come before the frame's body, which covers them; each sits 6 px further right and down.
+    const geo = await frame(page, "s2").evaluate((fr) => {
+      const body = fr.querySelector(":scope > .ed-frame")!;
+      const b = body.getBoundingClientRect();
+      return Array.from(fr.querySelectorAll(":scope > .ed-sheet"), (s) => {
+        const r = s.getBoundingClientRect();
+        return { before: !!(s.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING), dx: r.x - b.x, dy: r.y - b.y };
+      });
+    });
+    expect(geo.map((g) => g.before)).toEqual([true, true]);
+    expect(geo[0]!.dx).toBeCloseTo(12, 0);
+    expect(geo[0]!.dy).toBeCloseTo(12, 0);
+    expect(geo[1]!.dx).toBeCloseTo(6, 0);
+    await page.screenshot({ path: test.info().outputPath("state-stack.png") });
+
+    // Click the far sheet's visible edge: Error comes forward on s2 only, sliding in, and Data tucks in at the back.
+    const far = await sheets("s2").first().boundingBox();
+    await page.mouse.click(far!.x + far!.width - 3, far!.y + far!.height / 2);
+    await expect(chip(page, "s2")).toHaveText(/^Error\s*5$/);
+    await expect(chip(page, "s1")).toHaveText(neighbour);
+    await expect(frame(page, "s2").locator("iframe.ed-app")).toHaveAttribute("src", /[?&]state=error/);
+    await expect.poll(() => sheets("s2").evaluateAll((els) => els.map((e) => e.getAttribute("data-state")))).toEqual(["request-error", "loading"]);
+    await expect(frame(page, "s2").getByTestId("editor-frame-stackn")).toHaveText("+2");
+    await expect.poll(() => saved().screens.find((s) => s.id === "s2")?.dataState).toBe("error");
+
+    // The slide: none with reduced motion (the e2e default), and a 140 ms animation on the frame's body without it.
+    const slides = () =>
+      frame(page, "s2").evaluate((fr) => {
+        (fr.querySelector(":scope > .ed-sheet[data-depth='1']") as HTMLButtonElement).click();
+        return (fr.querySelector(":scope > .ed-frame") as HTMLElement).getAnimations().map((a) => (a.effect as KeyframeEffect).getTiming().duration);
+      });
+    expect(await slides()).toEqual([]);
+    await expect(chip(page, "s2")).toHaveText(/^Loading\s*5$/);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    expect(await slides()).toEqual([140]);
+    await expect(chip(page, "s2")).toHaveText(/^Request error\s*5$/);
+  });
 });

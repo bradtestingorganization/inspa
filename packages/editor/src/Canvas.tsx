@@ -43,6 +43,7 @@ import { isTextField } from "./keys.js";
 import { DraftEmpty, FrameEdges } from "./frames/FrameEdges.js";
 import { FrameHeader } from "./frames/FrameHeader.js";
 import { Guides } from "./frames/Guides.js";
+import { StateStack } from "./frames/StateStack.js";
 import { ConnectorLayer } from "./flow/ConnectorLayer.js";
 import { addNote, stepNumbers } from "./flow/flows.js";
 import { focusNoteWhenDrawn, NotesLayer } from "./flow/NotesLayer.js";
@@ -202,6 +203,7 @@ const FrameView = memo(function FrameView({ frame: f, step, dim }: { frame: Fram
       }}
     >
       <FrameHeader frame={f} />
+      <StateStack frame={f} />
       <FrameBody frame={f} />
       {f.draft && <DraftEmpty />}
       <FrameEdges frame={f} />
