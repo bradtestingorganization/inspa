@@ -481,6 +481,25 @@ export function CanvasScreens({
                 <span>{working[s.id]}</span>
               </div>
             )}
+            {/* E04 FR-4: the screen's other states stacked behind it, 6 px apart, with a count for the rest; a click brings one forward. */}
+            {!s0.states?.length && (dataStates?.values.length ?? 0) > 0 && !hosted && (
+              <span className="ip-state-stack" aria-hidden="true" style={{ top: TITLE_BAR, width: fw, height: fh }}>
+                {dataStates!.values.slice(0, 2).map((v, n) => (
+                  <i
+                    key={v}
+                    className="ip-state-sheet"
+                    data-testid="state-sheet"
+                    data-state={v}
+                    style={{ transform: `translate(${(n + 1) * 6}px, ${(n + 1) * 6}px)` }}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      setDataState(s.id, v);
+                    }}
+                  />
+                ))}
+                {dataStates!.values.length > 2 && <b className="v-stackn" style={{ right: -18, bottom: -18, position: "absolute" }}>+{dataStates!.values.length - 2}</b>}
+              </span>
+            )}
             <div className="ip-screen-body" style={{ height: fh }} ref={hosted ? hostBody : undefined} data-testid={hosted ? "frame-box" : undefined}>
               {live ? (
                 <>

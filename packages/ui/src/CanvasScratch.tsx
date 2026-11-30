@@ -139,7 +139,8 @@ export function CanvasScratch({ items, zoom, onChange, onBuild, onDrag, onDragEn
                   onPointerDown={stop}
                   onBlur={(e) => e.target.value !== (i.name ?? "") && onChange(updateItem(items, i.id, { name: e.target.value }))}
                 />
-                <span className="ip-scratch-meta">Draft · {(i.blocks ?? []).length} blocks · not code yet</span>
+                <span className="v-chip v-chip--draft" data-testid="draft-chip">Draft</span>
+                <span className="ip-scratch-meta">{(i.blocks ?? []).length} blocks · not code yet</span>
                 <button type="button" className="ip-toggle" onPointerDown={stop} onClick={() => onChange(addBlock(items, i.id))}>
                   <Icon name="plus" />
                   Block

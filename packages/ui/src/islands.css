@@ -101,3 +101,9 @@ html[data-chrome-hidden] .ip-panel--right, html[data-chrome-hidden] .ip-rail--ri
 }
 .ip-canvas-nothing .t { color: var(--ink); font-weight: var(--fw-semibold); }
 .ip-canvas-nothing .a { display: flex; flex-wrap: wrap; gap: var(--space-8); }
+
+/* The state stack (E04 FR-4): two white sheets behind the screen, 6 px right and down each. */
+.ip-screen { position: absolute; }
+.ip-state-stack { position: absolute; left: 0; pointer-events: none; }
+.ip-state-sheet { position: absolute; inset: 0; background: var(--white); border-radius: var(--ip-radius-sm); box-shadow: var(--sh-1); pointer-events: auto; cursor: pointer; }
+.ip-screen-body { position: relative; z-index: 1; }

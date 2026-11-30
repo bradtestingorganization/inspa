@@ -243,6 +243,7 @@ function PinnedFrameView({
           {name}
         </span>
         <span className="ip-screen-meta">{` · ${f.pin.route}`}</span>
+        <span className="v-chip v-chip--pin" data-testid="pinned-chip">Pinned</span>
         {(onRemove || onRename) && (
           <span className="ip-title-actions" onPointerDown={stop} onDoubleClick={stop}>
             <ShellMenu label={`More for ${name}`} testId={`pinned-more-${f.screen}-${f.pin.id}`} triggerClass="ip-hbtn ip-screen-more" value={<Icon name="more" />} plain align="end" closeOnSelect>
