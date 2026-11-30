@@ -12,6 +12,8 @@
 //   7. RN-4: a running run's element wears the agent's aura and chip; RN-9: its landing washes it once in the frame.
 //   8. RN-5: a behaviour change waits on the approval card under Needs you; Skip drops it, Allow lands it.
 //   9. RN-6: a question waits on the card pinned by the element and under Needs you; a quick answer lets it go on.
+//  10. RN-8 + RN-13 (AC7): ×3 draws three option frames right of the original, each with its metrics and the criteria;
+//      Pick B with a reason lands it, and A and C stay as rejected explore drafts with the criteria and metrics.
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -582,4 +584,84 @@ test("RN-6: a question waits on the card by the element and in the tray; a quick
   // Not asserted: the landing. With the check pass on (#444, the default) the fake edit is sent back with the same
   // prompt and the agent asks again on every try, so the run asks a second and a third time instead of landing.
   // Reported on #610 for the engine lane.
+});
+
+test("RN-8 + RN-13: ×3 lines three options up right of the original with their metrics and criteria; Pick B lands it and A and C stay as rejected drafts", async ({
+  page,
+}, info) => {
+  test.setTimeout(240_000);
+  hold!.release();
+  await open(page);
+  await selectHeader(page);
+  const before = readFileSync(join(app, REL), "utf8");
+  const prompt = "Louder header pick for: scannability, fewer clicks";
+  await page.evaluate(
+    ([prompt, selection]) => window.dispatchEvent(new CustomEvent("inspa:prompt", { detail: { prompt, selection, route: "/", x3: true } })),
+    [prompt, selection] as const,
+  );
+  // The options wait for a pick: the run needs you, and its card is under Needs you in the tray.
+  const pill = page.getByTestId("runs-pill");
+  await expect(page.getByTestId("runs-live")).toHaveText(`${prompt}: 3 options ready`, { timeout: 180_000 });
+  await expect(pill).toHaveText(/1 needs you/);
+  await pill.click();
+  const card = page.getByTestId("runs-group-needs").getByTestId("run-options");
+  await expect(card).toBeVisible();
+  await expect(card.locator(".t")).toHaveText("3 options beside the original");
+  // RN-13: the criteria named in the prompt are on the card, and every option carries the check pass's metrics.
+  await expect(card).toContainText("Judged on: scannability, fewer clicks");
+  const options = card.getByTestId("run-option");
+  await expect(options).toHaveCount(3);
+  await expect(card.getByTestId("run-pick")).toHaveText(["Pick A", "Pick B", "Pick C"]);
+  await expect(card.getByTestId("run-option-metrics")).toHaveCount(3);
+  for (const m of await card.getByTestId("run-option-metrics").allInnerTexts()) expect(m).toMatch(/\d+% on-system/);
+  // Option frames line up right of the original, one frame width and 80 px apart, at its top.
+  const ids = await options.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.option!));
+  const frames = ids.map((id) => page.locator(`[data-frame="option-${id}"]`));
+  for (const f of frames) await expect(f).toBeVisible({ timeout: 30_000 });
+  const ob = (await page.locator("[data-frame]:not([data-frame^='option-'])").first().boundingBox())!;
+  const boxes = await Promise.all(frames.map(async (f) => (await f.boundingBox())!));
+  boxes.forEach((b, k) => {
+    expect(b.x, `option ${k} right of the original`).toBeGreaterThan(ob.x + ob.width);
+    expect(Math.abs(b.y - ob.y), `option ${k} level with the original`).toBeLessThanOrEqual(2);
+    if (k) expect(b.x).toBeGreaterThan(boxes[k - 1]!.x + boxes[k - 1]!.width);
+  });
+  // No files change until the pick.
+  expect(readFileSync(join(app, REL), "utf8")).toBe(before);
+  expect(await card.innerText()).not.toMatch(GIT_WORDS);
+  await page.screenshot({ path: info.outputPath("options-set.png") });
+  // Pick B, with a reason for the vote.
+  await card.getByLabel("Why (optional)").fill("scans fastest");
+  await card.getByTestId("run-pick").filter({ hasText: "Pick B" }).click();
+  // It lands: the card leaves Needs you for Landed today, where it says what was picked and what was rejected.
+  await expect(page.getByTestId("runs-live")).toHaveText(`${prompt} landed`, { timeout: 60_000 });
+  await expect(page.getByTestId("runs-group-needs").getByTestId("run-options")).toHaveCount(0);
+  await page.getByTestId("runs-group-ended").click();
+  const picked = page.getByTestId("runs-tray").getByTestId("run-options");
+  await expect(picked.locator(".t")).toHaveText("Picked B");
+  const rows = await picked.getByTestId("run-option").allInnerTexts();
+  expect(rows[0]).toContain("Rejected");
+  expect(rows[1]).not.toContain("Rejected");
+  expect(rows[2]).toContain("Rejected");
+  expect(await picked.innerText()).not.toMatch(GIT_WORDS);
+  // The winner is in the files; the option frames leave the canvas.
+  await expect.poll(() => readFileSync(join(app, REL), "utf8") !== before, { timeout: 60_000 }).toBe(true);
+  for (const f of frames) await expect(f).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("options-picked.png") });
+  // A and C stay as explore drafts marked rejected, with the vote's reason (their canvas chip: editor-rejected-options).
+  type Draft = { rejected?: { option: string; won: string; criteria?: string[]; metrics?: { onSystem?: number } } };
+  const drafts = await page.evaluate(async () => (await (await fetch("/api/explore-drafts")).json()) as { drafts: Draft[] });
+  info.annotations.push({ type: "explore-drafts", description: JSON.stringify(drafts).slice(0, 2000) });
+  const rejected = drafts.drafts.filter((d) => d.rejected).map((d) => d.rejected!);
+  expect(rejected.map((r) => [r.option, r.won])).toEqual([
+    ["A", "B"],
+    ["C", "B"],
+  ]);
+  for (const r of rejected) {
+    expect(r.criteria).toEqual(["scannability", "fewer clicks"]);
+    expect(typeof r.metrics?.onSystem).toBe("number");
+  }
+  // RN-13: the vote keeps its reason in the decision.
+  const decisions = await page.evaluate(async () => JSON.stringify(await (await fetch("/api/decisions")).json()));
+  info.annotations.push({ type: "decisions", description: decisions.slice(0, 2000) });
+  expect(decisions).toContain("scans fastest");
 });
