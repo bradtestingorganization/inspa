@@ -519,7 +519,8 @@ export function chromeInsets(vw: number): { left: number; right: number; top: nu
   const left = l && l.width > 0 ? l.right + 12 : 0;
   const right = r && r.width > 0 ? vw - r.left + 12 : 0;
   // 12 px off the edge, a 40 px island, 12 px of air; the dock at the bottom is about the same.
-  const islands = left || right || edge(".ip-islands") ? 64 : 0;
+  const island = edge(".ip-islands > .v-isl");
+  const islands = island && island.width > 0 ? 64 : 0;
   return { left, right, top: islands, bottom: islands ? 76 : 0 };
 }
 
