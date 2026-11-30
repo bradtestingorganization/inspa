@@ -698,7 +698,10 @@ test.describe("Canvas notes (FR-16)", () => {
     const inv = (await page.locator('[data-frame="s2"]').boundingBox())!;
     await dragHeader(page, "s2", 20, 0, fb.y + 12 - inv.y);
     const over = (await page.locator('[data-frame="s2"]').boundingBox())!;
-    expect(over.x <= nb.x && over.x + over.width >= nb.x && over.y <= nb.y && over.y + over.height >= nb.y, `Invoices ${JSON.stringify(over)} covers the note's corner ${JSON.stringify(nb)} (was ${JSON.stringify(inv)})`).toBe(true);
+    expect(
+      over.x <= nb.x && over.x + over.width >= nb.x && over.y <= nb.y && over.y + over.height >= nb.y,
+      `Invoices ${JSON.stringify(over)} covers the note's corner ${JSON.stringify(nb)} (was ${JSON.stringify(inv)})`,
+    ).toBe(true);
     await expect.poll(async () => Math.round((await note.boundingBox())!.y)).toBe(Math.round(nb.y));
 
     // Dashboard dragged right: its note goes with it, and the saved layout agrees after a reload.
