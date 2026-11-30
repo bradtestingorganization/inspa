@@ -44,7 +44,6 @@ describe("text from data offers the fixture (OV-9)", () => {
   it("opens the sample the frame answers from", async () => {
     const { open } = routes({
       "GET /api/fixtures/sample": { active: true, exists: true },
-      "GET /api/fixtures": { name: "default", fixtures: [{}] },
       "GET /api/config": { root: "/p" },
     });
     const offer = await fixtureOffer("s1", document);
@@ -53,27 +52,39 @@ describe("text from data offers the fixture (OV-9)", () => {
     expect(open).toHaveBeenCalledWith("vscode://file//p/inspa/fixtures/sample.json", "_self");
   });
 
-  it("opens this run's recorded fixtures when the frame isn't on the sample", async () => {
-    const { open } = routes({
-      "GET /api/fixtures/sample": { active: false, exists: true },
-      "GET /api/fixtures": { name: "default", fixtures: [{}] },
-      "GET /api/config": { root: "/p" },
-    });
-    const offer = await fixtureOffer("s1", document);
-    await offer!.run();
-    expect(open).toHaveBeenCalledWith("vscode://file//p/inspa/fixtures/default.json", "_self");
+  it("never offers to open a file the frame isn't answered from", async () => {
+    routes({ "GET /api/fixtures/sample": { active: false, exists: true }, "GET /api/fixtures": { name: "default", fixtures: [{}] } });
+    expect((await fixtureOffer("s1", document))?.label).toBe("Fill with sample data");
   });
 
-  it("with no fixture yet, offers Fill with sample data, which makes one", async () => {
+  it("Fill with sample data makes the sample and the frame shows it, through the proxy", async () => {
     const { calls } = routes({
       "GET /api/fixtures/sample": { active: false, exists: false },
-      "GET /api/fixtures": { name: "default", fixtures: [] },
-      "POST /api/fixtures/sample": { ok: true, active: false },
+      "POST /api/fixtures/sample": { ok: true, active: true },
     });
     const offer = await fixtureOffer("s1", document);
     expect(offer?.label).toBe("Fill with sample data");
-    expect(await offer!.run()).toBe("Sample data saved in inspa/fixtures/sample.json");
+    expect(await offer!.run()).toBe("This frame now shows sample data from inspa/fixtures/sample.json");
     expect(calls).toContain("POST /api/fixtures/sample");
+  });
+
+  it("without the proxy, Fill says plainly that the frame still shows the app's own data", async () => {
+    routes({ "GET /api/fixtures/sample": { active: false, exists: false }, "POST /api/fixtures/sample": { ok: true, active: false } });
+    const offer = await fixtureOffer("s1", document);
+    expect(await offer!.run()).toMatch(/^Sample data saved in inspa\/fixtures\/sample\.json, but this frame still shows your app's own data/);
+  });
+
+  it("Fill's refusal is the daemon's words", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) =>
+        init?.method === "POST"
+          ? new Response(JSON.stringify({ ok: false, error: "Nothing recorded" }), { status: 422 })
+          : new Response(JSON.stringify({ active: false }), { status: 200 }),
+      ),
+    );
+    const offer = await fixtureOffer("s1", document);
+    await expect(offer!.run()).rejects.toThrow("Nothing recorded");
   });
 
   it("offers nothing when the daemon has no fixtures routes", async () => {

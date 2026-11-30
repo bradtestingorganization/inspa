@@ -600,16 +600,11 @@ test("OV-9: double-click text that comes from data says so, and nothing becomes 
   expect(source()).toBe(before);
 });
 
-test("OV-9: text from data offers the fixture: Fill with sample data makes one, then Open the fixture opens it", async ({ page }) => {
+test("OV-9: text from data offers the fixture; without the proxy, Fill with sample data says the frame keeps the app's data", async ({ page }) => {
+  // Ledgerly's Vite plugin opens the app directly (no Inspa proxy), so nothing can answer it from a fixture: the notice
+  // offers to make one and says plainly that this frame still shows the app's own data. Opening the fixture a proxied
+  // frame answers from is covered in packages/ui/src/editor2/hostEdits.test.ts.
   const sample = join(app, "inspa", "fixtures", "sample.json");
-  // The code-editor link is recorded, not followed.
-  await page.addInitScript(() => {
-    (window as unknown as { __opened: string[] }).__opened = [];
-    window.open = (url?: string | URL) => {
-      (window as unknown as { __opened: string[] }).__opened.push(String(url));
-      return null;
-    };
-  });
   try {
     await open(page);
     await zoomTo(page, 0.75);
@@ -617,7 +612,7 @@ test("OV-9: text from data offers the fixture: Fill with sample data makes one, 
     const cell = "tbody tr td.invoice-table__num";
     const notice = page.getByTestId("editor-edit-notice");
     const offer = page.getByTestId("editor-edit-notice-offer");
-    // No fixture yet: the notice offers to make one.
+    const amount = (await page.frameLocator("iframe.ed-app").locator(cell).first().textContent()) ?? "";
     expect(existsSync(sample)).toBe(false);
     await doubleClickText(page, "InvoiceTable", cell);
     await expect(notice).toContainText("This comes from data", { timeout: 10_000 });
@@ -626,14 +621,12 @@ test("OV-9: text from data offers the fixture: Fill with sample data makes one, 
     await offer.hover();
     await page.waitForTimeout(500);
     await offer.click();
-    await expect(notice).toContainText("inspa/fixtures/sample.json", { timeout: 15_000 });
-    expect(existsSync(sample)).toBe(true);
+    await expect(notice).toContainText("Sample data saved in inspa/fixtures/sample.json, but this frame still shows your app's own data", {
+      timeout: 15_000,
+    });
     expect(JSON.parse(readFileSync(sample, "utf8"))).toBeTruthy();
-    // Now there is a fixture: the same double-click offers to open it in the code editor.
-    // When the app answers from the sample, the frame reloads on it (labelled Sample): wait for its table again.
-    await expect(page.frameLocator("iframe.ed-app").locator(cell).first()).toBeVisible({ timeout: 60_000 });
-    await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
-    // The overlay's box tree follows the reloaded page a moment later.
+    await expect(page.frameLocator("iframe.ed-app").locator(cell).first()).toHaveText(amount, { timeout: 30_000 });
+    // The sample isn't what this frame is answered from, so it is never offered as "the fixture".
     let at = { x: 0, y: 0 };
     await expect(async () => {
       await focusCanvas(page);
@@ -641,14 +634,10 @@ test("OV-9: text from data offers the fixture: Fill with sample data makes one, 
       await expect(page.getByTestId("editor-selchip")).toHaveText("◇ InvoiceTable", { timeout: 1500 });
     }).toPass({ timeout: 30_000 });
     await page.mouse.dblclick(at.x, at.y);
-    await expect(offer).toHaveText("Open the fixture", { timeout: 10_000 });
-    await offer.click();
-    await expect(notice).toContainText("Opened inspa/fixtures/sample.json", { timeout: 10_000 });
-    const opened = await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened);
-    expect(opened.at(-1)).toMatch(/^vscode:\/\/file\/.*\/inspa\/fixtures\/sample\.json$/);
+    await expect(notice).toContainText("This comes from data", { timeout: 10_000 });
+    await expect(offer).toHaveText("Fill with sample data");
   } finally {
-    // Leave the shared demo as it was for the other cases: no sample answering, no sample file.
-    await page.request.post(new URL("/api/fixtures/mode", baseUrl).toString(), { data: { mode: "off" } }).catch(() => undefined);
+    // Leave the shared demo as it was for the other cases: no sample file.
     rmSync(sample, { force: true });
   }
 });

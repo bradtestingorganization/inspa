@@ -38,33 +38,32 @@ async function getJson<T>(url: string): Promise<T | null> {
 }
 
 /**
- * OV-9: text that comes from data "offers the fixture" (master doc › E06). The fixture is the file a frame's data is
- * answered from: the sample data when the proxy answers from it, else this run's recorded fixtures
- * (`inspa/fixtures/<name>.json`), else an earlier sample, offered as "Open the fixture" in the person's code editor.
- * With no fixture yet it offers "Fill with sample data" (Decisions > Sample data), which makes one and shows this frame
- * with it, labelled Sample. Null when the daemon has no fixtures routes.
+ * OV-9: text that comes from data "offers the fixture" (master doc › E06). Only a file the frame's data is answered from
+ * counts as the fixture, so editing it changes the words the person double-clicked: that is the sample data while the
+ * app's proxy answers from it (`active`), offered as "Open the fixture" in the person's code editor. Otherwise it offers
+ * "Fill with sample data" (Decisions > Sample data), which makes the sample and shows this frame with it (labelled
+ * Sample), and says so plainly when the app isn't opened through the proxy and so still shows its own data. Recorded
+ * fixtures aren't offered: `/api/fixtures` doesn't say whether the proxy is replaying them. Null when the daemon has no
+ * sample-data route.
  */
 export async function fixtureOffer(frameId: string, root: ParentNode): Promise<NoticeOffer | null> {
-  const [sample, recorded] = await Promise.all([
-    getJson<{ active?: boolean; exists?: boolean }>("/api/fixtures/sample"),
-    getJson<{ name?: string; fixtures?: unknown[] }>("/api/fixtures"),
-  ]);
-  const open = (file: string): NoticeOffer => ({
-    label: "Open the fixture",
-    run: async () => {
-      await openInCodeEditor(file);
-      return `Opened ${file} in your code editor`;
-    },
-  });
-  if (sample?.active) return open(SAMPLE_FILE);
-  if (recorded?.name && recorded.fixtures?.length) return open(`inspa/fixtures/${recorded.name}.json`);
-  if (sample?.exists) return open(SAMPLE_FILE);
+  const sample = await getJson<{ active?: boolean }>("/api/fixtures/sample");
   if (!sample) return null;
+  if (sample.active)
+    return {
+      label: "Open the fixture",
+      run: async () => {
+        await openInCodeEditor(SAMPLE_FILE);
+        return `Opened ${SAMPLE_FILE} in your code editor`;
+      },
+    };
   return {
     label: "Fill with sample data",
     run: async () => {
       const { active } = await fillSampleData(root, frameId);
-      return active ? `This frame now shows sample data from ${SAMPLE_FILE}` : `Sample data saved in ${SAMPLE_FILE}`;
+      return active
+        ? `This frame now shows sample data from ${SAMPLE_FILE}`
+        : `Sample data saved in ${SAMPLE_FILE}, but this frame still shows your app's own data: the app isn't opened through the Inspa proxy.`;
     },
   };
 }
