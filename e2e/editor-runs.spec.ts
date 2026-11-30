@@ -628,7 +628,47 @@ test("RN-5: a behaviour change waits on the approval card; Skip drops it, Allow 
   await page.getByTestId("runs-group-ended").click();
   const landed = tray.getByTestId("run-card").filter({ hasText: "Sort overdue first again" });
   await expect(landed).toHaveAttribute("data-state", "landed");
+  // CM-9: allowed, it keeps its Behaviour change flag.
+  await expect(landed.getByTestId("run-behaviour-flag")).toHaveText("Behaviour change");
   expect(await tray.innerText()).not.toMatch(GIT_WORDS);
+});
+
+// CM-9 (E10): the rule holds in every mode. In Auto (this prompt only) a behaviour change lands without stopping, and
+// its card is still flagged "Behaviour change"; the project's Visual only comes back after the run.
+test("CM-9: in Auto a behaviour change lands without waiting, still flagged", async ({ page }) => {
+  test.setTimeout(180_000);
+  hold!.release();
+  await open(page);
+  // The fake adds its sort line once: take the earlier one out so this run's sort is new logic again.
+  const sortLine = "const fakeOverdueFirst = ";
+  const src = readFileSync(join(app, REL), "utf8");
+  writeFileSync(
+    join(app, REL),
+    src
+      .split("\n")
+      .filter((l) => !l.startsWith(sortLine))
+      .join("\n"),
+  );
+  const visualOnly = () => page.evaluate(async () => ((await (await fetch("/api/controls")).json()) as { visualOnly?: boolean }).visualOnly);
+  expect(await visualOnly()).toBe(true);
+  const prompt = "Sort overdue first in Auto fake:sort";
+  await page.evaluate(([prompt, selection]) => window.dispatchEvent(new CustomEvent("inspa:prompt", { detail: { prompt, selection, mode: "auto" } })), [
+    prompt,
+    selection,
+  ] as const);
+  const pill = page.getByTestId("runs-pill");
+  await expect(page.getByTestId("runs-live")).toHaveText(`${prompt} landed`, { timeout: 90_000 });
+  await expect(pill).not.toHaveText(/needs you/);
+  expect(readFileSync(join(app, REL), "utf8")).toContain(sortLine);
+  await pill.click();
+  const tray = page.getByTestId("runs-tray");
+  await page.getByTestId("runs-group-ended").click();
+  const landed = tray.getByTestId("run-card").filter({ hasText: "Sort overdue first in Auto" });
+  await expect(landed).toHaveAttribute("data-state", "landed");
+  await expect(landed.getByTestId("run-behaviour-flag")).toHaveText("Behaviour change");
+  expect(await tray.innerText()).not.toMatch(GIT_WORDS);
+  // Visual only is back for the next prompt.
+  await expect.poll(visualOnly).toBe(true);
 });
 
 // RN-6: the agent's ask_designer (the fake agent asks on "ask: <question>") parks the run on the question card, pinned

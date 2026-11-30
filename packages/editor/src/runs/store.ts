@@ -47,6 +47,12 @@ export interface Run {
   needs?: Approval;
   /** Why the last answer to what it needs didn't go through ("Another run is going"). */
   needsError?: string;
+  /**
+   * CM-9 (E10): a step of the run changes behaviour (logic, data, routing), from the edit's `done.behaviourChange`.
+   * Flagged "Behaviour change" on its card in every mode: held in Ask and Visual only, landed flagged in Auto, and
+   * still flagged once allowed.
+   */
+  behaviour?: boolean;
   /** RN-6: what the agent asked (`ask_designer`); the run waits, it never guesses past the question. */
   question?: {
     id: string;
