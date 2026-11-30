@@ -10,13 +10,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import {
-  killTree,
-  makeDemoCopy,
-  removeDir,
-  seedWorkspace,
-  startInspa,
-} from "./helpers";
+import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -60,22 +54,15 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   if (inspa) await killTree(inspa);
   if (app) await removeDir(app);
-  expect(
-    app && existsSync(app),
-    `demo copy ${app} should be removed`,
-  ).toBeFalsy();
+  expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
 const frame = (page: Page, id: string) => page.locator(`[data-frame="${id}"]`);
-const chip = (page: Page, id: string) =>
-  frame(page, id).getByTestId("editor-frame-state");
-const iframeSrc = (page: Page, id: string) =>
-  frame(page, id).locator("iframe").getAttribute("src");
+const chip = (page: Page, id: string) => frame(page, id).getByTestId("editor-frame-state");
+const iframeSrc = (page: Page, id: string) => frame(page, id).locator("iframe").getAttribute("src");
 
 const savedScreen = (id: string) => {
-  const doc = JSON.parse(
-    readFileSync(join(app, ".inspa", "workspace.json"), "utf8"),
-  ) as {
+  const doc = JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as {
     screens: Array<{ id: string; dataState?: string }>;
   };
   return doc.screens.find((s) => s.id === id)!;
@@ -108,9 +95,7 @@ async function menuRows(page: Page) {
   );
 }
 
-test("the chip shows the state and the count; the menu lists fixtures first and marks the current one", async ({
-  page,
-}) => {
+test("the chip shows the state and the count; the menu lists fixtures first and marks the current one", async ({ page }) => {
   await open(page);
   const c = chip(page, "s2");
   await expect(c).toHaveAttribute("data-state", "");
@@ -121,26 +106,12 @@ test("the chip shows the state and the count; the menu lists fixtures first and 
   await c.click();
   const rows = await menuRows(page);
   // Ledgerly declares empty and error; the held request states follow. No pinned states are fed yet (FR-10).
-  expect(rows.map((r) => r.id)).toEqual([
-    "",
-    "empty",
-    "error",
-    "loading",
-    "request-error",
-  ]);
-  expect(rows.map((r) => r.text)).toEqual([
-    "Data",
-    "Empty",
-    "Error",
-    "Loading",
-    "Request error",
-  ]);
+  expect(rows.map((r) => r.id)).toEqual(["", "empty", "error", "loading", "request-error"]);
+  expect(rows.map((r) => r.text)).toEqual(["Data", "Empty", "Error", "Loading", "Request error"]);
   // Fixtures come before pinned: every fixture row sits in the fixtures group, and no fixture follows a pinned row.
   const groups = rows.map((r) => r.group);
   expect(groups.every((g) => g === "fixtures" || g === "pinned")).toBe(true);
-  expect(groups.lastIndexOf("fixtures")).toBeLessThan(
-    groups.includes("pinned") ? groups.indexOf("pinned") : Infinity,
-  );
+  expect(groups.lastIndexOf("fixtures")).toBeLessThan(groups.includes("pinned") ? groups.indexOf("pinned") : Infinity);
   expect(rows.filter((r) => r.on).map((r) => r.id)).toEqual([""]);
   // The count on the chip is the number of rows.
   expect(rows.length).toBe(5);
@@ -154,27 +125,20 @@ test("the chip shows the state and the count; the menu lists fixtures first and 
   await expect(c).toBeFocused();
 });
 
-test("picking Empty changes only that frame, and it is saved", async ({
-  page,
-}) => {
+test("picking Empty changes only that frame, and it is saved", async ({ page }) => {
   await open(page);
   const s1Before = await iframeSrc(page, "s1");
   const s2Before = await iframeSrc(page, "s2");
   expect(s2Before).not.toContain("state=");
 
   await chip(page, "s2").click();
-  await page
-    .getByTestId("editor-frame-state-menu")
-    .locator('[data-item="empty"]')
-    .click();
+  await page.getByTestId("editor-frame-state-menu").locator('[data-item="empty"]').click();
   await expect(page.getByTestId("editor-frame-state-menu")).toHaveCount(0);
   await expect(chip(page, "s2")).toHaveAttribute("data-state", "empty");
   await expect(chip(page, "s2")).toContainText("Empty");
   await expect.poll(() => iframeSrc(page, "s2")).toContain("state=empty");
   // The app inside the frame renders its empty state.
-  await expect(
-    frame(page, "s2").frameLocator("iframe").getByText("No invoices yet"),
-  ).toBeVisible({ timeout: 30_000 });
+  await expect(frame(page, "s2").frameLocator("iframe").getByText("No invoices yet")).toBeVisible({ timeout: 30_000 });
   // The neighbour is unchanged: same src, same state.
   expect(await iframeSrc(page, "s1")).toBe(s1Before);
   await expect(chip(page, "s1")).toHaveAttribute("data-state", "");
@@ -189,24 +153,17 @@ test("picking Empty changes only that frame, and it is saved", async ({
   await expect(chip(page, "s2")).toHaveAttribute("data-state", "empty", {
     timeout: 30_000,
   });
-  await expect
-    .poll(() => iframeSrc(page, "s2"), { timeout: 30_000 })
-    .toContain("state=empty");
+  await expect.poll(() => iframeSrc(page, "s2"), { timeout: 30_000 }).toContain("state=empty");
   await expect(chip(page, "s1")).toHaveAttribute("data-state", "");
 
   // Back to the live data, so the next test starts where it expects.
   await chip(page, "s2").click();
-  await page
-    .getByTestId("editor-frame-state-menu")
-    .locator('[data-item=""]')
-    .click();
+  await page.getByTestId("editor-frame-state-menu").locator('[data-item=""]').click();
   await expect(chip(page, "s2")).toHaveAttribute("data-state", "");
   await expect.poll(() => savedScreen("s2").dataState).toBeUndefined();
 });
 
-test("→ then ← cycle the selected frame's states; the neighbour stays put", async ({
-  page,
-}) => {
+test("→ then ← cycle the selected frame's states; the neighbour stays put", async ({ page }) => {
   await open(page);
   // Select Invoices by its body (any zoom) with nothing else holding the keyboard.
   await frame(page, "s2").locator(".ed-frame").click();

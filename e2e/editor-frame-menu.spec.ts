@@ -9,13 +9,7 @@
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import {
-  killTree,
-  makeDemoCopy,
-  removeDir,
-  seedWorkspace,
-  startInspa,
-} from "./helpers";
+import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -59,17 +53,12 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   if (inspa) await killTree(inspa);
   if (app) await removeDir(app);
-  expect(
-    app && existsSync(app),
-    `demo copy ${app} should be removed`,
-  ).toBeFalsy();
+  expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
 const frame = (page: Page, id: string) => page.locator(`[data-frame="${id}"]`);
-const header = (page: Page, id: string) =>
-  frame(page, id).getByTestId("editor-frame-header");
-const more = (page: Page, id: string) =>
-  frame(page, id).getByTestId("editor-frame-menu-chip");
+const header = (page: Page, id: string) => frame(page, id).getByTestId("editor-frame-header");
+const more = (page: Page, id: string) => frame(page, id).getByTestId("editor-frame-menu-chip");
 const menu = (page: Page) => page.getByTestId("editor-frame-menu");
 const items = (page: Page) =>
   menu(page)
@@ -83,38 +72,27 @@ async function open(page: Page) {
     timeout: 30_000,
   });
   await page.keyboard.press("Shift+!");
-  await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute(
-    "data-flying",
-    "",
-  );
+  await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
 }
 
 /** Marks the app's window inside frame `id`, so a reload (a fresh window) shows as the mark being gone. */
 async function mark(page: Page, id: string) {
   const f = await frame(page, id).locator("iframe").elementHandle();
   const win = await f!.contentFrame();
-  await expect
-    .poll(() => win!.evaluate(() => document.readyState), { timeout: 30_000 })
-    .toBe("complete");
-  await win!.evaluate(
-    () => ((window as unknown as { __mark: number }).__mark = 1),
-  );
+  await expect.poll(() => win!.evaluate(() => document.readyState), { timeout: 30_000 }).toBe("complete");
+  await win!.evaluate(() => ((window as unknown as { __mark: number }).__mark = 1));
 }
 async function marked(page: Page, id: string) {
   const f = await frame(page, id).locator("iframe").elementHandle();
   const win = await f!.contentFrame();
   try {
-    return await win!.evaluate(
-      () => (window as unknown as { __mark?: number }).__mark === 1,
-    );
+    return await win!.evaluate(() => (window as unknown as { __mark?: number }).__mark === 1);
   } catch {
     return false; // mid-navigation
   }
 }
 
-test("hovering a header shows ⋯; right-click opens the same menu; Esc closes it and focus goes back to ⋯", async ({
-  page,
-}) => {
+test("hovering a header shows ⋯; right-click opens the same menu; Esc closes it and focus goes back to ⋯", async ({ page }) => {
   await open(page);
   // ⋯ is there but invisible until the header is hovered.
   await page.mouse.move(5, 895);
@@ -126,9 +104,7 @@ test("hovering a header shows ⋯; right-click opens the same menu; Esc closes i
   await expect(menu(page)).toBeVisible();
   await expect(menu(page)).toHaveAttribute("aria-label", "Invoices menu");
   const fromChip = await items(page);
-  expect(fromChip).toEqual(
-    expect.arrayContaining(["copyUrl", "reload", "remove"]),
-  );
+  expect(fromChip).toEqual(expect.arrayContaining(["copyUrl", "reload", "remove"]));
   await page.keyboard.press("Escape");
   await expect(menu(page)).toHaveCount(0);
   await expect(more(page, "s2")).toBeFocused();
@@ -148,10 +124,7 @@ test("hovering a header shows ⋯; right-click opens the same menu; Esc closes i
   await expect(more(page, "s2")).toBeFocused();
 });
 
-test("Copy URL puts the frame's URL on the clipboard", async ({
-  page,
-  context,
-}) => {
+test("Copy URL puts the frame's URL on the clipboard", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await open(page);
   const src = await frame(page, "s2").locator("iframe").getAttribute("src");
@@ -160,9 +133,7 @@ test("Copy URL puts the frame's URL on the clipboard", async ({
   await more(page, "s2").click();
   await menu(page).locator('[data-item="copyUrl"]').click();
   await expect(menu(page)).toHaveCount(0);
-  await expect
-    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-    .toBe(src);
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(src);
 });
 
 test("Reload reloads only that frame", async ({ page }) => {
@@ -177,12 +148,7 @@ test("Reload reloads only that frame", async ({ page }) => {
   await expect(menu(page)).toHaveCount(0);
   // Invoices is a fresh window (the mark is gone, and the app is back); Dashboard kept its window.
   await expect.poll(() => marked(page, "s2"), { timeout: 30_000 }).toBe(false);
-  await expect(
-    frame(page, "s2")
-      .frameLocator("iframe")
-      .getByRole("heading", { name: "Invoices" })
-      .first(),
-  ).toBeVisible({ timeout: 30_000 });
+  await expect(frame(page, "s2").frameLocator("iframe").getByRole("heading", { name: "Invoices" }).first()).toBeVisible({ timeout: 30_000 });
   expect(await marked(page, "s1")).toBe(true);
   await expect(page.getByTestId("editor-frame")).toHaveCount(2);
 });
