@@ -16,7 +16,7 @@ import { Menu as ShellMenu } from "./shell/Menu.js";
 import type { Setter } from "./stores/viewStore.js";
 import { FAINT, layoutConnectors, STRAIGHT_BELOW_ZOOM } from "@inspa/editor/pure";
 import type { CanvasLod } from "./canvasLod.js";
-import { flowArrows, type Screen, screenRoute, screenTitle, TITLE_BAR, TITLE_HEIGHT, viewportLabel, type WorkspaceDoc } from "./canvasModel.js";
+import { flowArrows, statesFor, type Screen, screenRoute, screenTitle, TITLE_BAR, TITLE_HEIGHT, viewportLabel, type WorkspaceDoc } from "./canvasModel.js";
 
 function urlFor(appUrl: string, route: string): string {
   try {
@@ -54,6 +54,8 @@ export interface CanvasScreensProps {
   /** The focused screen (its frame is the editor's), and the page the editor has it on. */
   hostId: string | null;
   hosting?: { src?: string | null } | null | undefined;
+  /** Set a screen's data state (E04 FR-3); null is the live data. */
+  setDataState: (id: string, state: string | null) => void;
   /** Reload one screen's frame, and no other (E04 FR-11). */
   reloadFrame: (id: string) => void;
   /** Shift+C: every connector at full strength (E05 FR-12). */
@@ -112,7 +114,7 @@ export interface CanvasScreensProps {
 }
 
 export function CanvasScreens({
-  doc, drag, zoom, chrome, showAllConnectors = false, reloadFrame, appUrl, mainUrl, mainNote, onNeedMain, hostId, hosting, focusing, lod, started, loadedFrames, settled,
+  doc, drag, zoom, chrome, showAllConnectors = false, setDataState, reloadFrame, appUrl, mainUrl, mainNote, onNeedMain, hostId, hosting, focusing, lod, started, loadedFrames, settled,
   reloadKey, shotUrl, dataStates, appTheme, fullBox, sel, dimmed, working, renaming, linkFrom, settingsFor, screenChecks,
   changed, beforeShots, options, screenExtra, space, hostBody, frameRef, frameSrcFor, forgetFrameSrc, frameLoaded, markShot,
   finishLink, pickScreen, setSelected, onTitleDown, onOpen, onRename, setRenaming, setLinkFrom, setStates, onPinState, onCritDeck, toggleSettings,
@@ -254,20 +256,44 @@ export function CanvasScreens({
                   </span>
                 )}
                 {s.w * zoom >= 160 && (
-                <button
-                  type="button"
-                  className="v-chip"
-                  data-testid="frame-state-chip"
-                  aria-label={`State of ${screenTitle(s)}: ${s.dataState ? s.dataState : "Data"}`}
-                  aria-expanded={settingsFor === s.id}
-                  onClick={() => toggleSettings(s.id)}
-                >
-                  {s.dataState ? s.dataState[0]!.toUpperCase() + s.dataState.slice(1) : "Data"}
-                  <span className="c">{1 + (s0.states?.length ?? 0)}</span>
-                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M4.5 6.5L8 10l3.5-3.5" />
-                  </svg>
-                </button>
+                  <ShellMenu
+                    label={`State of ${screenTitle(s)}`}
+                    testId={`frame-state-menu-${s.id}`}
+                    triggerClass="v-chip"
+                    plain
+                    closeOnSelect
+                    value={
+                      <span data-testid="frame-state-chip">
+                        {s.dataState ? s.dataState[0]!.toUpperCase() + s.dataState.slice(1) : "Data"}
+                        <span className="c">{1 + (s0.states?.length ?? 0)}</span>
+                        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M4.5 6.5L8 10l3.5-3.5" />
+                        </svg>
+                      </span>
+                    }
+                  >
+                    <span className="v-menu ip-state-menu" role="group" aria-label="State" onPointerDown={(e) => e.stopPropagation()}>
+                      <span className="v-gh">From fixtures</span>
+                      {[null, ...(dataStates?.values ?? [])].map((v) => (
+                        <button key={v ?? "live"} type="button" className={(s.dataState ?? null) === v ? "v-li v-li--on" : "v-li"} onClick={() => setDataState(s.id, v)}>
+                          {v ? v[0]!.toUpperCase() + v.slice(1) : "Data"}
+                          <span className="r">{v ? "" : "live"}</span>
+                        </button>
+                      ))}
+                      <span className="v-sep" />
+                      {onPinState && (
+                        <button type="button" className="v-li" onClick={() => onPinState(s.id)}>
+                          Pin the app&apos;s current state
+                        </button>
+                      )}
+                      <button type="button" className="v-li" data-testid="frame-spread" onClick={() => setStates(s.id, s0.states?.length ? null : statesFor(s0, dataStates))}>
+                        {s0.states?.length ? "Collapse states" : "Spread states"}
+                        <span className="k2">
+                          <kbd className="ip-kbd">⇧S</kbd>
+                        </span>
+                      </button>
+                    </span>
+                  </ShellMenu>
                 )}
                 {wide && (
                 <button

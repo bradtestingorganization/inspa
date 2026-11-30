@@ -112,3 +112,17 @@ describe("the empty canvas (E03 SH-6)", () => {
     expect(screen.getByTestId("canvas-empty-draft")).toBeTruthy();
   });
 });
+
+describe("the state chip's menu (E04 FR-3)", () => {
+  it("opens from the chip, lists the data states, and Spread states puts a frame per state beside the screen", () => {
+    const onSave = vi.fn();
+    render(<Harness onSave={onSave} />);
+    const chip = screen.getAllByTestId("frame-state-chip")[0]!;
+    fireEvent.click(chip);
+    expect(screen.getAllByRole("group", { name: "State" }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: /^Data/ }).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getAllByTestId("frame-spread")[0]!);
+    const saved = onSave.mock.lastCall![0] as WorkspaceDoc;
+    expect(saved.screens.find((s) => s.id === "a")?.states?.length).toBeGreaterThan(0);
+  });
+});

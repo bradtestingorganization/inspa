@@ -1660,8 +1660,13 @@ export function Canvas({
     else return false;
     return true;
   };
+  const spreadRef = useRef<() => void>(() => undefined);
   const zoomKeyRef = useRef(zoomKey);
   zoomKeyRef.current = zoomKey;
+  spreadRef.current = () => {
+    const one = doc.screens.find((x) => x.id === (sel.length === 1 ? sel[0] : selected));
+    if (one) setStates(one.id, one.states?.length ? null : statesFor(one, dataStates));
+  };
   // M opens and closes the minimap (E03 SH-5), from anywhere on the canvas home but a text field.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1671,10 +1676,12 @@ export function Canvas({
       setMapOpen((o) => !o);
     };
     const onConnectors = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !e.shiftKey || e.code !== "KeyC") return;
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !e.shiftKey || (e.code !== "KeyC" && e.code !== "KeyS")) return;
       if (hostedRef.current || pageRef.current === "system" || isTyping(e.target)) return;
       e.preventDefault();
-      setShowAllConnectors((o) => !o);
+      // Shift+C shows every connector at full strength (E05); Shift+S spreads the selected screen's states (E04 FR-7).
+      if (e.code === "KeyC") setShowAllConnectors((o) => !o);
+      else spreadRef.current();
     };
     window.addEventListener("keydown", onConnectors);
     window.addEventListener("keydown", onKey);
@@ -2809,6 +2816,7 @@ export function Canvas({
                       lod={lod}
                       showAllConnectors={showAllConnectors}
                       reloadFrame={reloadFrame}
+                      setDataState={(id, state) => applySettings(id, { dataState: state })}
                       started={started}
                       loadedFrames={loadedFrames}
                       settled={settled}
