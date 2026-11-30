@@ -76,7 +76,10 @@ export type Side = (typeof SIDES)[number];
 
 /** A box's four sides, from its shorthand (CSS's one to four values) or its longhands; a side with none is `0px`. */
 export function boxFour(s: Record<string, string | undefined>, box: Box): Record<Side, string> {
-  const parts = (s[box] ?? "").trim().split(/\s+(?![^(]*\))/).filter(Boolean);
+  const parts = (s[box] ?? "")
+    .trim()
+    .split(/\s+(?![^(]*\))/)
+    .filter(Boolean);
   if (parts.length) {
     const [t, r = t, b = t, l = r] = parts as [string, string?, string?, string?];
     return { top: t, right: r!, bottom: b!, left: l! };

@@ -34,7 +34,11 @@ describe("IN-7 four sides and margin", () => {
       from: "4px 12px",
       preview: "4px 12px 12px 12px",
     });
-    expect(sideChange(longhands, "margin", "top", { raw: "8px" }, TOKENS)).toMatchObject({ prop: "margin", value: "8px var(--space-1) var(--space-3) var(--space-1)", from: "0px 4px 12px 4px" });
+    expect(sideChange(longhands, "margin", "top", { raw: "8px" }, TOKENS)).toMatchObject({
+      prop: "margin",
+      value: "8px var(--space-1) var(--space-3) var(--space-1)",
+      from: "0px 4px 12px 4px",
+    });
   });
 });
 
