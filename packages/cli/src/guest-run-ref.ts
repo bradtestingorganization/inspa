@@ -63,6 +63,11 @@ export interface StoppedWork {
 
 /** Commit a stopped run's files on its ref (see the header). Returns the commit, and which files went back. */
 export async function keepStoppedWork(root: string, w: StoppedWork): Promise<{ sha: string; restored: string[]; kept: string[] }> {
+  if (!w.files.length) {
+    // Stopped before it wrote anything: the ref is the commit it started from.
+    await git(root, ["update-ref", w.ref, w.base]);
+    return { sha: w.base, restored: [], kept: [] };
+  }
   const dir = await mkdtemp(join(tmpdir(), "inspa-guest-stop-"));
   const env = { ...process.env, ...IDENTITY, GIT_INDEX_FILE: join(dir, "index") };
   let sha: string;

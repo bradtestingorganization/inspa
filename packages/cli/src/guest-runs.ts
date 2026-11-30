@@ -71,6 +71,8 @@ interface GuestRun {
   base?: string;
   /** Resolves once the job ended and, when the host's leaving stopped it, its work is on its ref. */
   settled?: Promise<void>;
+  /** Resolves once the run is over: answered, and its work on its ref (set when it starts). */
+  over?: Promise<void>;
 }
 
 export interface GuestRunsOptions {
@@ -131,8 +133,10 @@ export function createGuestRuns(opts: GuestRunsOptions) {
   const startRun = async (req: IncomingMessage, res: ServerResponse, g: GuestRun, admitted: Extract<GuestAdmission, { ok: true }>) => {
     g.state = "running";
     runs.set(g.id, g);
-    await keepRef(g.id);
+    let over = () => {};
+    g.over = new Promise<void>((r) => (over = r));
     try {
+      await keepRef(g.id);
       await opts.start(req, res, {
         body: JSON.stringify(g.envelope.command.input ?? {}),
         author: admitted.author,
@@ -148,7 +152,10 @@ export function createGuestRuns(opts: GuestRunsOptions) {
         },
       });
     } finally {
+      // A run stopped before its job existed is cancelled by `onJob`; either way its work is kept before it is over.
+      await g.settled;
       runs.delete(g.id);
+      over();
     }
   };
 
@@ -220,7 +227,7 @@ export function createGuestRuns(opts: GuestRunsOptions) {
   async function hostLeaves(): Promise<string[]> {
     const ids = hostLeft();
     const going = [...stopping];
-    await Promise.all(going.map((g) => g.settled));
+    await Promise.all(going.map((g) => g.over));
     for (const g of going) stopping.delete(g);
     return ids;
   }
