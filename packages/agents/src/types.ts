@@ -1,6 +1,5 @@
 /**
- * The agent types `@inspa/agents` holds so far (#200, part 1). The rest of the adapter interface is still in
- * `@inspa/core` (src/agent/types.ts) until the adapters move (part 2).
+ * The agent types that moved first (#200, part 1). The rest of the adapter interface is in adapter.ts (part 2).
  */
 /**
  * What an agent's write will leave in a file (#1780, `RunOptions.beforeWrite`). Compared with line
