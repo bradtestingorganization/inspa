@@ -7,12 +7,15 @@
 //   3. through inspa's proxy (a demo copy without the Vite plugin): a route answering 302 → /login shows the sign-in
 //      card and says so in the polite live region (SY-2), and Sign in in this frame lets the app through;
 //   4. through the proxy: a compile error dims every frame and shows exactly one banner; fixing it brings them back.
-// Not here yet (#560 is landing in parts): snapshots when the app stops, and the no-white-frame pixel check at 100 ms.
-import type { ChildProcess } from "node:child_process";
+//   5. through the proxy, with a dev server inspa attached to: stopping it turns a live frame into a snapshot ("Snapshot"
+//      chip, said in the live region), and a frame waiting for a sign-in keeps its sign-in card.
+// Not here yet (#560 is landing in parts): the no-white-frame pixel check at 100 ms.
+import { type ChildProcess, spawn } from "node:child_process";
+import { type AddressInfo, createServer } from "node:net";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -161,7 +164,17 @@ test.describe("through the proxy", () => {
 `;
   let papp = "";
   let pinspa: ChildProcess | undefined;
+  let pvite: ChildProcess | undefined;
   let pbase = "";
+  const freePort = () =>
+    new Promise<number>((resolve, reject) => {
+      const s = createServer();
+      s.once("error", reject);
+      s.listen(0, "127.0.0.1", () => {
+        const { port } = s.address() as AddressInfo;
+        s.close(() => resolve(port));
+      });
+    });
 
   test.beforeAll(async () => {
     test.setTimeout(120_000);
@@ -176,6 +189,30 @@ test.describe("through the proxy", () => {
     expect(config).not.toContain("@inspa/vite-plugin");
     expect(config).toContain("plugins: [react(), signInWall(), invoicesApi()]");
     writeFileSync(configFile, config);
+    // The dev server runs before inspa, so inspa attaches to it and leaves it running (a dev server inspa started
+    // itself takes inspa down with it): stopping it is then the app stopping, which the last test does.
+    pvite = spawn(
+      process.execPath,
+      [join(product, "node_modules", "vite", "bin", "vite.js"), "--host", "127.0.0.1", "--port", String(await freePort()), "--strictPort"],
+      {
+        cwd: papp,
+        env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    await new Promise<void>((resolve, reject) => {
+      let out = "";
+      const timer = setTimeout(() => reject(new Error(`vite did not start in 60s:\n${out}`)), 60_000);
+      const on = (b: Buffer) => {
+        out += b.toString();
+        if (/Local:\s+http/.test(out)) {
+          clearTimeout(timer);
+          resolve();
+        }
+      };
+      pvite!.stdout!.on("data", on);
+      pvite!.stderr!.on("data", on);
+    });
     const started = await startInspa(papp);
     pinspa = started.child;
     pbase = started.url;
@@ -184,6 +221,7 @@ test.describe("through the proxy", () => {
 
   test.afterAll(async () => {
     if (pinspa) await killTree(pinspa);
+    if (pvite && pvite.exitCode === null) await killTree(pvite);
     if (papp) await removeDir(papp);
   });
 
@@ -238,5 +276,20 @@ test.describe("through the proxy", () => {
     }
     await expect(page.getByTestId("editor-build-banner")).toHaveCount(0, { timeout: 30_000 });
     for (const id of ["p1", "p2"]) await expect(frame(page, id).getByTestId("editor-frame-body")).not.toHaveClass(/v-frame--dim/);
+  });
+
+  // Last: it stops the app's dev server.
+  test("stopping the app turns a live frame into a snapshot, said in the header and the live region", async ({ page }) => {
+    await open(page);
+    await expect(frame(page, "p1").getByTestId("editor-frame-body")).not.toHaveClass(/v-frame--snap/);
+    await expect(frame(page, "p2").getByTestId("editor-frame-status")).toHaveAttribute("data-status", "sign-in", { timeout: 30_000 });
+    await killTree(pvite!);
+    await expect(frame(page, "p1").getByTestId("editor-frame-body")).toHaveClass(/v-frame--snap/, { timeout: 30_000 });
+    // "Snapshot", with its age when the frame has a canvas shot ("Snapshot · 2 min").
+    await expect(frame(page, "p1").getByTestId("editor-frame-status-chip")).toHaveText(/^Snapshot( · .+)?$/);
+    await expect(frame(page, "p1").getByTestId("editor-frame-status-live")).toHaveText("Dashboard shows a snapshot");
+    // A frame waiting for a sign-in keeps it (packages/cli/src/frame-status.ts): it still needs one when the app is back.
+    await expect(frame(page, "p2").getByTestId("editor-frame-status")).toHaveAttribute("data-status", "sign-in");
+    if (process.env.INSPA_SHOTS) await page.screenshot({ path: join(process.env.INSPA_SHOTS, "frame-snapshot.png") });
   });
 });
