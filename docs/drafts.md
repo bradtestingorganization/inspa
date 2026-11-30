@@ -66,7 +66,8 @@ A draft is real code in `inspa/drafts/<name>/`, rendered by inspa's harness with
   - `suggestedName` follows the project's naming: past a t-shirt scale's largest step the next one up (`20px` beside `--radius-lg: 16px` is `--radius-xl`), below its smallest the next one down, past a numbered scale's last step the next number (`--space-5` after `--space-4`); otherwise the family's prefix, or `--<property>-`, and the first free number (`--color-1`). A name is never one the project or an earlier proposal has.
   - The matcher only checks font sizes and radii against a scale the project has, so the check passes it probe tokens (`--inspa-probe-*`, value `-1px`): a project with no tokens still gets radius and font-size proposals. They also make a raw fallback (`var(--brand, #ff0000)`) count in a project with no tokens, as it does once a project has any token.
 - Hand-offs leave unpromoted drafts out. A promoted draft's folder is marked handed-off, not deleted.
-  - Drafts are committed with the project, so a hand-off branch keeps the base's `inspa/drafts/` exactly as it was: only the session's own draft changes (new, edited or deleted drafts) are left out, and a session that only changed drafts has nothing to hand off (`promotePrototypesInTree` in `packages/core/src/prototypes.ts`). Marking a promoted folder handed-off is not built yet.
+  - Drafts are committed with the project, so a hand-off branch keeps the base's `inspa/drafts/` exactly as it was: only the session's own draft changes (new, edited or deleted drafts) are left out, and a session that only changed drafts has nothing to hand off (`promotePrototypesInTree` in `packages/core/src/prototypes.ts`).
+  - The PR body carries each promoted draft's intent record (`handoffIntentSection(root, names)`: what was asked, by whom, the pick and why, the other takes and their verdicts, what the pick was judged on, references, proposed tokens; designer text made safe and clipped), and once the hand-off is delivered the draft's `intent.md` says `status: handed-off` (`recordDraftsHandedOff(root, names)`); the folder stays. Both are in `prototypes.ts`; the session hand-off calling them is engine's (#854).
 - Teams that don't want the folder on `main` keep it on a side branch (`inspa/workspace`) or on this computer only (a Settings choice). Below.
 
 ## Folders (#595)
@@ -193,14 +194,14 @@ Who calls it (#564):
 
 | Action | Caller | Records |
 | --- | --- | --- |
-| + New screen | `recordPrototypeAsk(root, slug, { prompt, agent?, sketch?, by? })` in `packages/cli/src/prototypes.ts`, also run by `afterPrototypeRun(..., ask)` when the draft folder exists. The one-line call from `POST /api/prototypes` (`handleNewPrototype` in engine's `edit-api.ts`) is engine's to add. | `recordDraftAsked`: `## Asked` = the typed description, `by` = git's `user.name` with the agent, take A, the kept sketch (`.inspa/sketches/<slug>.png`) in `references`. |
+| + New screen | `recordPrototypeAsk(root, slug, { prompt, agent?, sketch?, by? })` in `packages/cli/src/prototypes.ts`, also run by `afterPrototypeRun(..., ask)` when the draft folder exists. `POST /api/prototypes` (`handleNewPrototype` in engine's `edit-api.ts`, #361) calls it inside the run, so the record is part of the new screen's step (`e2e/new-screen.spec.ts` checks it). | `recordDraftAsked`: `## Asked` = the typed description, `by` = git's `user.name` with the agent, take A, the kept sketch (`.inspa/sketches/<slug>.png`) in `references`. |
 | Make component | `recordProposalAsk(root, name, src)` in `packages/cli/src/proposals-api.ts`, after `createProposal` on `POST /api/proposals` | `recordDraftAsked`: `## Asked` = `Make component <Name> from <src>`, `by`. No take: a proposal has no `A.tsx`. |
 | Rename a proposal | `renameProposal` (`packages/core/src/proposals.ts`) | The record moves to the new folder with `draft:` renamed. |
 | Discard a proposal | `discardProposal` | The record is removed with the draft, so the folder (and the name) is free again. |
 | Promote a component | `promoteProposal` | `recordDraftStage(..., "proposal")` when the draft has a record; the proposal's files go and the folder stays, holding only `intent.md` (marked, not deleted). |
 | Promote a screen in a hand-off | `promotePrototypesInTree` (`packages/core/src/prototypes.ts`) | `recordDraftStage(..., "proposal")` in the working tree for each screen it promoted. |
 | Takes and a pick | `pickTake` and friends (`draft-takes.ts`, #138) | `recordDraftTakes`, `recordDraftPick`. |
-| A hand-off carries it | engine's `handoff.ts` (#564's hand-off part) | `recordDraftStage(..., "handed-off")`, not wired yet. |
+| A hand-off carries it | `recordDraftsHandedOff(root, names)` in `packages/core/src/prototypes.ts`, called by engine's `handoffSession` (`session/handoff.ts`) after the hand-off is delivered (#854) | `recordDraftStage(..., "handed-off")` for each promoted screen; never throws. `handoffIntentSection` puts the record in the PR body. |
 
 Every caller catches and logs (`inspa: could not write …/intent.md`): the action's files and answer are the same when the record can't be written.
 
