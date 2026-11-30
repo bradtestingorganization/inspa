@@ -57,7 +57,8 @@ export function stepIndex(at: number, count: number, dir: 1 | -1): number {
 }
 
 /**
- * The empty canvas's menu, in the board's order: Paste, Add a draft frame, Add a note, then Arrange by flow, Show all
+ * The empty canvas's menu, in the board's order: Paste, Add a draft frame, Add a note, then Arrange by flow (and
+ * Rearrange everything, once a frame was moved by hand since the last arrange), Show all
  * connectors, Show hidden connectors, Fit all. Only the ones given a handler show.
  */
 export function emptyCanvasItems(h: {
@@ -65,6 +66,7 @@ export function emptyCanvasItems(h: {
   addDraft?: () => void;
   addNote?: () => void;
   arrange?: () => void;
+  rearrange?: () => void;
   showConnectors?: () => void;
   showHidden?: () => void;
   fitAll?: () => void;
@@ -74,6 +76,7 @@ export function emptyCanvasItems(h: {
     { id: "draft", label: "Add a draft frame", keys: "D", run: h.addDraft },
     { id: "note", label: "Add a note", keys: "N", run: h.addNote },
     { id: "arrange", label: "Arrange by flow", group: true, run: h.arrange },
+    { id: "rearrange", label: "Rearrange everything", run: h.rearrange },
     { id: "connectors", label: "Show all connectors", keys: "⇧C", run: h.showConnectors },
     { id: "hidden", label: "Show hidden connectors", run: h.showHidden },
     { id: "fit", label: "Fit all", keys: "⇧1", run: h.fitAll },

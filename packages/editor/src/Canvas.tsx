@@ -136,7 +136,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   // from the menu is the person's input, like the navigator's (SH-2).
   // Show all connectors is ⇧C; Show hidden connectors brings back the ones hidden from a connector's popover (E05).
   // Arrange by flow (FR-15) moves the frames through the host's frame moves; it is one undo step (⌘Z or the toast).
-  const arrange = useArrange(docApi, frameCommands, root);
+  const { arrange, rearrange } = useArrange(docApi, frameCommands, root);
   useEffect(
     () =>
       registerMenu(
@@ -144,12 +144,13 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
         emptyCanvasItems({
           addNote: placeNote,
           arrange,
+          rearrange,
           showConnectors: () => view.getState().toggleConnectors(),
           showHidden: () => view.getState().showHiddenConnectors(),
           fitAll: personFit,
         }),
       ),
-    [arrange, personFit, placeNote, view],
+    [arrange, rearrange, personFit, placeNote, view],
   );
   useCanvasInput({ view, root, marquee, frames: framesRef, fit, motion, touched, openMenu: openCanvasMenu, pointer, placeNote });
   useCanvasArrival(root);
