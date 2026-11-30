@@ -129,6 +129,10 @@ describe("onSystemScore with Tailwind classes (RN-12, #444)", () => {
     });
     const cvaSrc = "const c = cva(\n  'p-4',\n  { variants: { size: { sm: 'text-sm' } } },\n);\nconst t = 'text-lg';\n";
     expect(Object.fromEntries(classesByLine(cvaSrc))).toEqual({ 2: ["p-4"], 3: ["text-sm"] });
+    // A comment's apostrophe doesn't swallow the list, and a `cn(` in a comment opens none.
+    const commented = "const c = cn(\n  // don't use 'p-8'\n  'p-4',\n);\n// cn(\nconst t = 'text-lg';\n";
+    expect(Object.fromEntries(classesByLine(commented))).toEqual({ 3: ["p-4"] });
+    expect(classesOnLine('cn("bg-[url(//x.png)] p-4")')).toEqual(["bg-[url(//x.png)]", "p-4"]);
   });
 
   it("scores a multi-line class list on the lines the step added", () => {

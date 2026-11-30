@@ -175,6 +175,8 @@ function scoreOf(tokens: number, components: number, raw: number): OnSystemScore
 /** Where a class list starts: a `className=`/`class=` attribute or a class helper call. */
 const CLASS_CONTEXT = /\bclass(?:Name)?\s*=|\b(?:cn|clsx|cx|cva|tv|twMerge|twJoin|classNames|classnames)\s*\(/g;
 const STRING_LITERAL = /(["'`])((?:(?!\1)[^\\]|\\.)*)\1/g;
+/** A comment inside a class list (a `//` after a space, so a URL's `//` in a string is kept). */
+const COMMENT = /(?<=^|\s)\/\/[^\n]*|\/\*[\s\S]*?\*\//g;
 /** The longest class list read; an unbalanced one stops here instead of running to the end of the file. */
 const MAX_CLASS_LIST = 4000;
 
@@ -204,9 +206,12 @@ export function classesByLine(text: string): Map<number, string[]> {
   };
   const re = new RegExp(CLASS_CONTEXT.source, "g");
   for (let m = re.exec(text); m; m = re.exec(text)) {
+    // A `cn(` in a comment opens no list.
+    if (/^\s*(\/\/|\/?\*)/.test(text.slice(text.lastIndexOf("\n", m.index) + 1, m.index))) continue;
     const span = classListSpan(text, m.index + m[0].length);
     if (!span) continue;
-    for (const s of text.slice(span.start, span.end).matchAll(STRING_LITERAL)) {
+    const code = text.slice(span.start, span.end).replace(COMMENT, (x) => " ".repeat(x.length));
+    for (const s of code.matchAll(STRING_LITERAL)) {
       const bodyAt = span.start + s.index! + 1;
       const body = s[2]!.replace(/\$\{[^}]*\}/g, (x) => " ".repeat(x.length));
       for (const cls of body.matchAll(/\S+/g)) {
@@ -248,6 +253,13 @@ function classListSpan(text: string, from: number): { start: number; end: number
     if (c === '"' || c === "'" || c === "`") {
       i++;
       while (i < limit && text[i] !== c) i += text[i] === "\\" ? 2 : 1;
+    } else if (c === "/" && text[i + 1] === "/") {
+      // A comment's apostrophe (`// don't`) must not open a string that swallows the rest of the list.
+      const nl = text.indexOf("\n", i);
+      i = nl === -1 ? limit : nl;
+    } else if (c === "/" && text[i + 1] === "*") {
+      const endComment = text.indexOf("*/", i + 2);
+      i = endComment === -1 ? limit : endComment + 1;
     } else if (c === open) depth++;
     else if (c === close && --depth === 0) return { start, end: i };
     i++;
