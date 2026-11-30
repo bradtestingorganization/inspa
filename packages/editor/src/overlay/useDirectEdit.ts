@@ -13,7 +13,7 @@ import { PROTOCOL_VERSION, type LayerNode } from "@inspa/protocol";
 import { useEffect, useRef } from "react";
 import { isTextField } from "../keys.js";
 import type { Bridge, FrameMessage } from "./bridge.js";
-import type { OverlayCommands } from "./commands.js";
+import type { NoticeOffer, OverlayCommands } from "./commands.js";
 import type { BoxTree } from "./hit.js";
 import type { ElementRef, OverlayStore } from "./selection.js";
 import { textEditingOf } from "./text-editing.js";
@@ -26,7 +26,8 @@ export interface DirectEditDeps {
   iframe: (frameId: string) => HTMLIFrameElement | null;
   /** The component instance entered (OV-10), if any: its text can be edited, where on its outside ↵ enters it. */
   inside: () => { frameId: string; src: string; nth: number } | null;
-  notify: (text: string, failed?: boolean) => void;
+  /** `offer`: the notice's one action (OV-9: text from data offers the fixture). */
+  notify: (text: string, failed?: boolean, offer?: NoticeOffer) => void;
 }
 
 const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -77,7 +78,7 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
         off();
         void read(frameId, src, usage ?? m.usage, m.text).then(
           (info) => {
-            if (!info.editable) return notify(info.message ?? "This text isn't written in one place in the code; ask in the prompt.", true);
+            if (!info.editable) return notify(info.message ?? "This text isn't written in one place in the code; ask in the prompt.", true, info.offer);
             editing.current.set(src, info.at);
             b.post({ type: "inspa:text-begin", version: PROTOCOL_VERSION, src });
             // OV-9: no handles while typing, and the chip says so (the layer reads this).
@@ -99,6 +100,7 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
               ? "This text can't be typed in place here; use the prompt."
               : (info.message ?? "This text isn't written in one place in the code; ask in the prompt."),
             true,
+            info.editable ? undefined : info.offer,
           ),
         (e) => notify(`Couldn't read the text's source: ${reason(e)}`, true),
       );

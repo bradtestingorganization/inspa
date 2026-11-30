@@ -50,6 +50,8 @@
   max-width: min(520px, calc(100% - 24px));
   pointer-events: none;
 }
+/* OV-9: a notice with an action (text from data offers the fixture) takes the pointer for its button. */
+.ed-edit-notice:has(> button) { pointer-events: auto; }
 
 .ed-element-bar {
   position: absolute;

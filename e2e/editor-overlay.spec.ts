@@ -13,7 +13,7 @@
 //      app sees none of it) and V (forwarded as inspa:key) goes back to Select.
 //   8. OV-2 (#487): the selection box has handles only where the element can be resized (not on inline text).
 import type { ChildProcess } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
@@ -598,6 +598,56 @@ test("OV-9: double-click text that comes from data says so, and nothing becomes 
   await expect(page.getByTestId("editor-selchip")).not.toContainText("Editing text");
   await expect(page.frameLocator("iframe.ed-app").locator("[contenteditable]")).toHaveCount(0);
   expect(source()).toBe(before);
+});
+
+test("OV-9: text from data offers the fixture: Fill with sample data makes one, then Open the fixture opens it", async ({ page }) => {
+  const sample = join(app, "inspa", "fixtures", "sample.json");
+  // The code-editor link is recorded, not followed.
+  await page.addInitScript(() => {
+    (window as unknown as { __opened: string[] }).__opened = [];
+    window.open = ((url: string) => void (window as unknown as { __opened: string[] }).__opened.push(String(url))) as typeof window.open;
+  });
+  try {
+    await open(page);
+    await zoomTo(page, 0.75);
+    await bringToMiddle(page, "h1");
+    const cell = "tbody tr td.invoice-table__num";
+    const notice = page.getByTestId("editor-edit-notice");
+    const offer = page.getByTestId("editor-edit-notice-offer");
+    // No fixture yet: the notice offers to make one.
+    expect(existsSync(sample)).toBe(false);
+    await doubleClickText(page, "InvoiceTable", cell);
+    await expect(notice).toContainText("This comes from data", { timeout: 10_000 });
+    await expect(offer).toHaveText("Fill with sample data");
+    // The notice stays while the pointer is on it (it would otherwise go after its time).
+    await offer.hover();
+    await page.waitForTimeout(500);
+    await offer.click();
+    await expect(notice).toContainText("inspa/fixtures/sample.json", { timeout: 15_000 });
+    expect(existsSync(sample)).toBe(true);
+    expect(JSON.parse(readFileSync(sample, "utf8"))).toBeTruthy();
+    // Now there is a fixture: the same double-click offers to open it in the code editor.
+    // When the app answers from the sample, the frame reloads on it (labelled Sample): wait for its table again.
+    await expect(page.frameLocator("iframe.ed-app").locator(cell).first()).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
+    // The overlay's box tree follows the reloaded page a moment later.
+    let at = { x: 0, y: 0 };
+    await expect(async () => {
+      await focusCanvas(page);
+      at = await clickAt(page, cell);
+      await expect(page.getByTestId("editor-selchip")).toHaveText("◇ InvoiceTable", { timeout: 1500 });
+    }).toPass({ timeout: 30_000 });
+    await page.mouse.dblclick(at.x, at.y);
+    await expect(offer).toHaveText("Open the fixture", { timeout: 10_000 });
+    await offer.click();
+    await expect(notice).toContainText("Opened inspa/fixtures/sample.json", { timeout: 10_000 });
+    const opened = await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened);
+    expect(opened.at(-1)).toMatch(/^vscode:\/\/file\/.*\/inspa\/fixtures\/sample\.json$/);
+  } finally {
+    // Leave the shared demo as it was for the other cases: no sample answering, no sample file.
+    await page.request.post(new URL("/api/fixtures/mode", baseUrl).toString(), { data: { mode: "off" } }).catch(() => undefined);
+    rmSync(sample, { force: true });
+  }
 });
 
 // OV-6 spacing handles: the header's actions row is a flex row with `gap: var(--space-2)` (8 px) in its own rule.
