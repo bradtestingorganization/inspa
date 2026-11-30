@@ -116,6 +116,15 @@ describe("agent edit commands", () => {
     expect(run.request.safeParse({ selection, prompt: "x", view: { ...view, states: ["a", "b", "c", "d", "e"] } }).success).toBe(false);
   });
 
+  it("take the routes Used on names in an edit's view: same-origin paths, at most 3 (#444, RN-11 › Render, IN-11)", () => {
+    const run = cmd("POST", "/api/edit");
+    const view = { width: 1280, height: 800, usedOn: ["/clients", "/invoices/42?tab=items"] };
+    expect(run.request.safeParse({ selection, prompt: "x", view }).success).toBe(true);
+    for (const bad of ["clients", "//evil.example/x", "/\\evil", "https://evil.example/", "/a\nb"])
+      expect(run.request.safeParse({ selection, prompt: "x", view: { ...view, usedOn: [bad] } }).success, bad).toBe(false);
+    expect(run.request.safeParse({ selection, prompt: "x", view: { ...view, usedOn: ["/a", "/b", "/c", "/d"] } }).success).toBe(false);
+  });
+
   it("check an edit's JSON answer and its failures", () => {
     const run = cmd("POST", "/api/edit");
     const { type: _t, timing: _ti, usage: _u, summary, ...rest } = done;

@@ -1,7 +1,7 @@
 // The sizes the check pass renders a step at (#444, master doc › E15 › RN-11 › Render: "the frames the step touched,
 // in the states and sizes on the canvas"). The render itself, on a real browser and app, is in e2e/check-pass.spec.ts.
 import { describe, expect, it } from "vitest";
-import { checkViews, MAX_CHECK_VIEWS, stateUrl } from "./check-render.js";
+import { checkViews, MAX_CHECK_VIEWS, screenUrl, stateUrl } from "./check-render.js";
 import { parseViewStates } from "./edit-routes/request.js";
 
 describe("checkViews", () => {
@@ -85,5 +85,69 @@ describe("parseViewStates", () => {
     });
     expect(parseViewStates({ state: "pin-x", states: "error" })).toBeUndefined();
     expect(parseViewStates({ states: ["a", "b", "c", "d", "e", "f"] })).toEqual({ states: ["a", "b", "c", "d"] });
+  });
+
+  it("keeps the routes Used on names: same-origin paths only, once each, at most 3 (IN-11)", () => {
+    expect(parseViewStates({ usedOn: ["/clients", "//evil.example/x", "https://evil.example/", "/\\evil", "clients", 3, "/clients", "/a", "/b"] })).toEqual({
+      usedOn: ["/clients", "/a", "/b"],
+    });
+    expect(parseViewStates({ usedOn: ["//evil.example"] })).toBeUndefined();
+  });
+});
+
+describe("checkViews: screens Used on names (#444, RN-11 › Render: 'plus any screen Used on (IN-11) names')", () => {
+  const canvas = [
+    { route: "/clients", width: 390, height: 844, theme: null, scheme: "dark" as const },
+    { route: "/invoices", width: 390, height: 844, theme: null, scheme: null },
+    { route: "/clients", width: 1280, height: 800, theme: null, scheme: null },
+  ];
+
+  it("renders each other screen once, as its newest canvas frame shows it, else at the run's frame size; never the run's own route", () => {
+    expect(checkViews({ width: 1440, height: 900 }, "/invoices", [], { usedOn: ["/clients", "/invoices/", "/settings?tab=2", "/clients/"] })).toEqual([
+      { width: 1440, height: 900 },
+      { width: 1440, height: 900, route: "/clients" },
+      { width: 1440, height: 900, route: "/settings?tab=2" },
+    ]);
+    expect(checkViews({ width: 1280, height: 800 }, "/invoices", canvas, { usedOn: ["/clients"] })[1]).toEqual({
+      width: 390,
+      height: 844,
+      scheme: "dark",
+      route: "/clients",
+    });
+  });
+
+  it("takes a Used on screen's state from its route, and the same size on two routes stays two views", () => {
+    expect(checkViews({ width: 1280, height: 800 }, "/", [], { usedOn: ["/clients?__inspa_state=empty", "/team"] })).toEqual([
+      { width: 1280, height: 800 },
+      { width: 1280, height: 800, route: "/clients", state: "empty" },
+      { width: 1280, height: 800, route: "/team" },
+    ]);
+  });
+
+  it("keeps two slots for Used on before the frame's other states and sizes, within the budget", () => {
+    const views = checkViews({ width: 1280, height: 800 }, "/invoices", canvas, {
+      state: "empty",
+      states: ["error", "loading"],
+      usedOn: ["/clients", "/team", "/settings"],
+    });
+    expect(views).toHaveLength(MAX_CHECK_VIEWS);
+    expect(views.map((v) => [v.route ?? "own", v.state ?? null])).toEqual([
+      ["own", "empty"],
+      ["/clients", null],
+      ["/team", null],
+      ["own", "error"],
+    ]);
+    // With no other states or sizes, the third Used on screen gets the last slot.
+    expect(checkViews({ width: 1280, height: 800 }, "/invoices", [], { usedOn: ["/clients", "/team", "/settings"] }).map((v) => v.route ?? "own")).toEqual([
+      "own",
+      "/clients",
+      "/team",
+      "/settings",
+    ]);
+  });
+
+  it("opens a Used on screen on the app's own origin only", () => {
+    expect(screenUrl("http://127.0.0.1:5173/invoices?x=1", "/clients?tab=2")).toBe("http://127.0.0.1:5173/clients?tab=2");
+    expect(screenUrl("http://127.0.0.1:5173/invoices", "//evil.example/x")).toBe("http://127.0.0.1:5173/invoices");
   });
 });

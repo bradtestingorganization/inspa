@@ -8,6 +8,7 @@
 //     Its frame has a second state on the canvas (`broken`): the check renders the step in both (RN-11 › Render: states).
 //     The step is rendered at every size the canvas shows its route in (RN-11 › Render): the run's own frame (1280×800)
 //     and a phone frame the canvas asked a snapshot of (390×844, dark), one screenshot each under .inspa/check/.
+//     A screen Used on (IN-11) names (`view.usedOn`, /customers) is rendered too, as its own page named by its route.
 //  3. Send to dev's summary sums the on-system score over the hand-off's steps (RN-12) and names the marked step.
 //  4. A multi-select across two files (one call per file, #1367): each call is sent back once with its own finding.
 //  5. States on a proxied app (`--proxy`, which answers a frame state from its fixtures): the step rendered in `broken`,
@@ -112,16 +113,28 @@ test("a raw hex is checked, sent back once, and lands on-system; a step that sti
   expect(read()).not.toContain(RED);
 
   // RN-11 › Render, states: the request names the frame's other states on the canvas (a pin is left out for now).
-  const stubborn = await edit(`make the title red again fake:stubborn\n- color: ${RED}`, { width: 1280, height: 800, states: ["broken", "pin-x"] });
+  // RN-11 › Render, Used on (IN-11): the request names another screen the component is on (`/customers`); the run's own
+  // route (`/`) named again is not rendered twice.
+  const stubborn = await edit(`make the title red again fake:stubborn\n- color: ${RED}`, {
+    width: 1280,
+    height: 800,
+    states: ["broken", "pin-x"],
+    usedOn: ["/customers", "/"],
+  });
   expect(stubborn.check).toMatchObject({ retried: true, marked: true, result: { attempt: 2, passed: false, score: { share: 0 } } });
-  // The first look (the retry wrote nothing new, so it isn't rendered again): the frame in its own data first, then in
-  // `broken` at the same size (the pin is left out), then the phone frame.
+  // The first look (the retry wrote nothing new, so it isn't rendered again): the frame in its own data first, then the
+  // Used on screen at the run's size, then the frame in `broken` at the same size (the pin is left out), then the phone
+  // frame: the budget's 4 views.
   const stateShots = stubborn.check!.first?.shots ?? [];
-  expect(stateShots.map((s) => [s.size, s.state ?? null])).toEqual([
-    ["1280×800", null],
-    ["1280×800", "broken"],
-    ["390×844 · dark", null],
+  expect(stateShots.map((s) => [s.frame, s.size, s.state ?? null])).toEqual([
+    ["Page", "1280×800", null],
+    ["/customers", "1280×800", null],
+    ["Page", "1280×800", "broken"],
+    ["Page", "390×844 · dark", null],
   ]);
+  // The Used on screen was really rendered: its own page (Customers), not the run's (Invoices).
+  const [ownShot, customersShot] = stateShots.map((s) => readFileSync(join(app, s.path)));
+  expect(ownShot!.equals(customersShot!), "the Used on screen's shot should be its own page").toBe(false);
   expect(stubborn.check!.result.findings).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "off-token", value: RED })]));
   expect(stubborn.message).toContain("Landed marked: needs a look.");
   expect(read()).toContain(RED);
