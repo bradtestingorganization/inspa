@@ -9,9 +9,10 @@
  * touches a lock is refused before it reaches the disk ({@link GuestLockedError}, naming the lock as the host saved
  * it), and any earlier write of the same edit (a multi-file `edit.structure`) is put back, so the edit writes nothing.
  *
- * Covered: every direct edit that writes through `commitSource`, which is all of protocol's guest direct edits
- * (`edit.insert`, `edit.move`, `edit.structure`, `edit.text`, `edit.textEdit`, `edit.wrap`, `edit.unwrap`,
- * `edit.link`).
+ * Covered: every write that goes through `commitSource`. Each core function behind protocol's guest direct edits
+ * (insert, move, structure, text, wrap, unwrap, link) writes only through it; the tests prove it for `edit.structure`
+ * and `edit.move`, the others by that construction. Admission's own static check (PR #850, `guests.ts`) refuses these
+ * before anything is computed; this is the second layer, on the edit's real diff.
  *
  * The diff is one hunk from the first changed line to the last ({@link changedHunk}): exact for an insert or a
  * delete, wider than the edit for a move (a locked element between a moved element's old and new places counts as
@@ -93,15 +94,24 @@ export async function runGuestDirectEdit<T>(root: string, locks: readonly string
   const context: EditRequestContext = outer ?? newEditRequest();
   const from = context.commits.length;
   const previous = context.beforeCommit;
+  // Set once a write was refused: whatever the edit then does with the refusal (rethrows its own error, or catches
+  // it and carries on), its writes are put back and the guest gets the lock.
+  let refused: GuestLockedError | undefined;
   context.beforeCommit = (commit) => {
     previous?.(commit);
+    if (refused) throw refused;
     const lock = guestTouchedLocks(root, locks, commit)[0];
-    if (lock !== undefined) throw new GuestLockedError(lock);
+    if (lock !== undefined) throw (refused = new GuestLockedError(lock));
   };
   try {
-    return await (outer ? edit() : editRequests.run(context, edit));
+    const result = await (outer ? edit() : editRequests.run(context, edit));
+    if (refused) throw refused;
+    return result;
   } catch (e) {
-    if (e instanceof GuestLockedError) undoCommits(context.commits.slice(from));
+    if (refused) {
+      undoCommits(context.commits.slice(from));
+      throw refused;
+    }
     throw e;
   } finally {
     context.beforeCommit = previous;

@@ -107,6 +107,21 @@ describe("runGuestDirectEdit", () => {
     expect(await side()).toBe(OTHER);
   });
 
+  it("still refuses, and puts back, when the edit catches the refusal and carries on", async () => {
+    const edit = runGuestDirectEdit(root, ["src/Side.tsx:5"], async () => {
+      await editJsxStructure(root, { op: "delete", srcs: ["src/Page.tsx:13:7"] });
+      try {
+        await editJsxStructure(root, { op: "delete", srcs: ["src/Side.tsx:4:7"] });
+      } catch {
+        /* a route that swallows the error */
+      }
+      return "ok";
+    });
+    await expect(edit).rejects.toMatchObject({ code: "locked", lock: "src/Side.tsx:5" });
+    expect(await page()).toBe(PAGE);
+    expect(await side()).toBe(OTHER);
+  });
+
   it("lets an edit that touches no lock land", async () => {
     const res = await runGuestDirectEdit(root, ["src/Page.tsx:5", "src/Side.tsx:5"], () =>
       editJsxStructure(root, { op: "delete", srcs: ["src/Page.tsx:13:7"] }),
