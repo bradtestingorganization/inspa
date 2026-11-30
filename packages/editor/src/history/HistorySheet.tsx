@@ -14,6 +14,7 @@ import type { ComposerCommands } from "../composer/Composer.js";
 import { compose } from "../composer/compose.js";
 import { Sheet } from "../sheets/Sheet.js";
 import { useCommands, useDoc, useSession, useView, useViewApi } from "../stores.js";
+import { handoffScore, stepScoreChip, type ScoreChip } from "../runs/check.js";
 import type { Step } from "../session.js";
 import { toast } from "../surfaces/toasts.js";
 import {
@@ -160,7 +161,7 @@ export function HistorySheet({ onClose, closing }: { onClose: () => void; closin
                     const mark = at === here || (here === shown.length && at === shown.length - 1);
                     return (
                       <div key={e.id} className="ed-hist-slot">
-                        <Entry entry={e} selected={sel?.id === e.id} onSelect={() => select(e.id)} />
+                        <Entry entry={e} selected={sel?.id === e.id} onSelect={() => select(e.id)} simple={!repo} />
                         {mark && (
                           <span className="ed-hist-here" data-testid="history-here">
                             You are here
@@ -187,9 +188,20 @@ export function HistorySheet({ onClose, closing }: { onClose: () => void; closin
   );
 }
 
-function Entry({ entry: e, selected, onSelect }: { entry: HistoryEntry; selected: boolean; onSelect: () => void }) {
+/** RN-12: a step's (or a turn's, summed) on-system score in the kit's score chip; nothing when it wasn't checked. */
+function ScoreChipView({ chip }: { chip: ScoreChip | null | undefined }) {
+  if (!chip) return null;
+  return (
+    <span className={`v-score${chip.miss ? " v-score--miss" : ""}`} data-testid="history-score" title={chip.title}>
+      {chip.text}
+    </span>
+  );
+}
+
+function Entry({ entry: e, selected, onSelect, simple }: { entry: HistoryEntry; selected: boolean; onSelect: () => void; simple: boolean }) {
   const n = e.steps.length;
   const cost = costLabel(e.cost);
+  const score = n === 1 ? stepScoreChip(e.steps[0]!.check, simple) : handoffScore(e.steps.map((s) => s.check), simple)?.chip;
   return (
     <div
       role="option"
@@ -232,6 +244,7 @@ function Entry({ entry: e, selected, onSelect }: { entry: HistoryEntry; selected
         </span>
         {e.kind === "edit" && <span className="ed-hist-pill ed-hist-pill--dim">Direct edit</span>}
         {e.undone && <span className="ed-hist-pill ed-hist-pill--dim">Undone</span>}
+        <ScoreChipView chip={score} />
       </span>
     </div>
   );
@@ -358,6 +371,7 @@ function Changes({ entry: e, repo, onOpen }: { entry: HistoryEntry; repo: boolea
                   {fileLine(s.src ?? s.files?.[0])}
                 </span>
               )}
+              <ScoreChipView chip={stepScoreChip(s.check, !repo)} />
             </span>
             <button type="button" className="ip-kit-btn ip-kit-btn--sm" onClick={() => onOpen(s.n)} data-testid="history-open-change">
               Open ›
