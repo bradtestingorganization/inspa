@@ -117,7 +117,8 @@ export function HistorySheet({ onClose, closing }: { onClose: () => void; closin
       e.preventDefault();
       const next = shown[Math.min(shown.length - 1, Math.max(0, i + (e.key === "ArrowDown" ? 1 : -1)))];
       if (next) select(next.id);
-    } else if (e.key === "Enter" && sel.steps.length) {
+    } else if (e.key === "Enter" && sel.steps.length && !(e.target instanceof HTMLButtonElement)) {
+      // ↵ on the entry opens its first change; on a button in it (the step's time) it presses that button.
       e.preventDefault();
       setOpened(sel.steps[0]!.n);
     }
@@ -277,7 +278,8 @@ function Entry({
     >
       <span className="ed-hist-who">
         <span className="v-av" data-person={colorOfName(person)} aria-hidden="true">
-          {initials(person) || "?"}
+          {/* Solo with no name: "Y" for You, not "YO". */}
+          {e.mine && !you ? "Y" : initials(person) || "?"}
         </span>
         <b>{e.who}</b> {entryVerb(e.kind)}
         {viewAt ? (

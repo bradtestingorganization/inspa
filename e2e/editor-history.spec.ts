@@ -215,7 +215,10 @@ test("a step's time shows the app as it was, read-only, with Viewing HH:MM and B
   // never the app as it is now.
   await page.keyboard.press("Shift+H");
   await expect(entries).toHaveCount(2);
-  await entries.nth(1).getByTestId("history-view-at").click();
+  // From the keyboard: ↵ on the time presses it (it doesn't open the entry's change).
+  await entries.nth(1).getByTestId("history-view-at").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("history-sheet")).toHaveCount(0);
   await expect(page.getByTestId("editor-banner")).toHaveAttribute("data-kind", "viewing");
   await expect(cover).toHaveAttribute("data-view", /shot|none|missing/);
   await expect(cover.getByTestId("history-viewing-shot").or(cover.getByText(/No picture of this screen at|History doesn't keep pictures/))).toBeVisible({
