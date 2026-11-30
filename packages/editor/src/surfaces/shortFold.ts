@@ -9,7 +9,8 @@ export function useShortFold(root: RefObject<HTMLElement | null>): void {
     const el = root.current;
     if (!el) return;
     const onClick = (e: MouseEvent) => {
-      if (!window.matchMedia("(max-height: 759px)").matches || !(e.target instanceof Element)) return;
+      const short = typeof window.matchMedia === "function" && window.matchMedia("(max-height: 759px)").matches;
+      if (!short || !(e.target instanceof Element)) return;
       const head = e.target.closest(".v-sec > .v-sh:not(button)");
       const sec = head?.parentElement;
       if (!sec || head?.closest("button, a, input")) return;
