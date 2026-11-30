@@ -67,6 +67,7 @@ beforeEach(async () => {
     projectRoot: root,
     events: bus,
     canvasShooter,
+    shotReplay: (id, outcome) => void api.replayed(id, outcome),
     api: (req, res) => api(req, res),
   });
 });
@@ -158,6 +159,21 @@ describe("frame states over the local API (FR-3, FR-10, #440)", () => {
     const failed = await shot(`state=${gone.id}`);
     expect(failed.status).toBe(409);
     expect(await failed.json()).toMatchObject({ reason: "unreachable", step: 1 });
+
+    // ...and the frame's report now says "Couldn't reach this state" for that pin, with the step, and says so on the socket.
+    await expect.poll(async () => FrameStatesSchema.parse(await (await get("frameId=invoices")).json()).states.at(-1)).toMatchObject({
+      id: gone.id,
+      reachable: false,
+      reason: "unreachable",
+      step: 1,
+    });
+    const last = events.at(-1);
+    expect(last).toMatchObject({ type: "frames.states.changed", frameId: "invoices" });
+    expect(DaemonEventSchema.safeParse(last).success).toBe(true);
+    // A replay that works again clears it.
+    await api.replayed(gone.id, { ok: true });
+    const cleared = FrameStatesSchema.parse(await (await get("frameId=invoices")).json()).states.at(-1)!;
+    expect(cleared.reachable).toBeUndefined();
 
     expect((await shot("state=Not%20an%20id")).status).toBe(400);
   });

@@ -541,6 +541,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
       setup: setup.info,
       mainUrl: () => variantsApi.compareBase()?.url,
       // Option screenshots (#331): `GET /api/canvas/shot?option=<id>` shoots that option's own dev server.
+      shotReplay: (id, outcome) => void frameStatesApi.replayed(id, outcome),
       shotOption: (id) => {
         const v = variantsApi.current().find((x) => x.id === id);
         return v ? { url: v.url, root: v.appDir } : undefined;

@@ -87,6 +87,8 @@ export interface CanvasShotApiOptions {
    * pinned state (the id goes on the URL as a fixture state).
    */
   pinnedState?: (id: string) => Promise<StateRecipe | undefined>;
+  /** A pinned state's replay in a shot worked (`ok`) or failed (the frame-states API reports it unreachable). */
+  onReplay?: (id: string, outcome: { ok: true } | { ok: false; reason: RestoreFailure; step?: number }) => void;
   /** Injected in tests; default {@link playwrightCanvasShooter}. */
   shoot?: CanvasShooter;
   /** How many shots to keep in memory (default 64). */
@@ -532,7 +534,18 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
             touch();
             return send(res, 404, { error: "not shot yet" });
           }
-        } else png = await get(key, kept, shot);
+        } else
+          png = await get(key, kept, shot).then(
+            (p) => {
+              if (recipe && q.state) opts.onReplay?.(q.state, { ok: true });
+              return p;
+            },
+            (e: unknown) => {
+              if (e instanceof StateReplayError && q.state)
+                opts.onReplay?.(q.state, { ok: false, reason: e.reason, ...(e.step !== undefined ? { step: e.step } : {}) });
+              throw e;
+            },
+          );
         // Frame status (FR-8) is about this session's app: an option's or main's shots don't count.
         const at = q.branch === "main" || option ? undefined : shotAt.get(key);
         if (at !== undefined) {
