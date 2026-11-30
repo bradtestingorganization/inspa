@@ -48,6 +48,8 @@ export interface FrameCommands {
   pickExplore?: (id: string) => void;
   /** FR-18: draw this frame at Lo-fi, Mid or Real. A view only: the code never changes. */
   setFidelity?: (id: string, level: "lo-fi" | "mid" | "real") => void;
+  /** FR-18: draw every frame without a level of its own at this level (the whole-canvas dial). A view only. */
+  setCanvasFidelity?: (level: "lo-fi" | "mid" | "real") => void;
   reload?: (id: string) => void;
   copyUrl?: (id: string) => void;
   openInChrome?: (id: string) => void;

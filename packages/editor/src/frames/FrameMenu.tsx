@@ -12,6 +12,7 @@
  * It joins every header through `registerFrameChip` when this module loads, at order 90 (the last chip).
  */
 import { fidelityOf, nextFidelity } from "@inspa/kit/fidelity";
+import { canvasFidelity } from "./fidelity.js";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import type { Frame } from "../doc.js";
@@ -181,7 +182,7 @@ function FrameMenu({
       duplicateAsDraft: () => commands.duplicateAsDraft?.(id),
       reload: () => commands.reload?.(id),
       makeReal: () => commands.makeReal?.(id),
-      fidelity: () => commands.setFidelity?.(id, nextFidelity(fidelityOf(facts?.fidelity))),
+      fidelity: () => commands.setFidelity?.(id, nextFidelity(fidelityOf(facts?.fidelity, canvasFidelity.getState().level))),
       lockFromAgents: () => commands.lockFromAgents?.(id),
       remove: () => commands.remove?.(id),
     };
