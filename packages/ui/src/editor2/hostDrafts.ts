@@ -127,7 +127,8 @@ export function withDrafts(
   let x = left;
   for (const r of shownDraftFrames(explore.map((e) => exploreDraftFrame(e, { showDrafts: false, src: exploreSrc[e.id] ?? null })))) {
     const id = r.id;
-    frames.push({ id, name: r.name, route: r.facts.file, x, y: bottom + TAKE_GAP + 32, w: EXPLORE_W, h: EXPLORE_H, src: r.src });
+    // The render's page is root-relative to the app (the harness), not to inspa: resolve it like the take frames do.
+    frames.push({ id, name: r.name, route: r.facts.file, x, y: bottom + TAKE_GAP + 32, w: EXPLORE_W, h: EXPLORE_H, src: r.src && abs(appUrl, r.src) });
     const rec = explore.find((e) => `explore:${e.id}` === id);
     const peers =
       rec && !rec.rejected
