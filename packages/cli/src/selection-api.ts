@@ -38,8 +38,7 @@ const MAX_ALSO = 50;
 const SRC_RE = /^.+:\d+(?::\d+)?$/;
 
 /** What GET answers about a selection whose location could not be found where it was selected. */
-export const SELECTION_NOT_FOUND =
-  "The selected element's location can't be found in the project as it is now. Select the element again in Inspa.";
+export const SELECTION_NOT_FOUND = "The selected element's location can't be found in the project as it is now. Select the element again in Inspa.";
 
 /** The element the designer has selected in the Inspa UI. */
 export interface SharedSelection {
