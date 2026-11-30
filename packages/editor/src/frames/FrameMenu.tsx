@@ -24,7 +24,8 @@ import { OverlayContext } from "../overlay/selection.js";
 import { useCommands, useView, useViewApi } from "../stores.js";
 import { useFrameCommands, useFrameFacts } from "./facts.js";
 import { registerFrameChip, type FrameChip } from "./FrameHeader.js";
-import { FRAME_MENU_LABEL, frameMenuItems, type FrameMenuItem, type FrameMenuItemId } from "./menuItems.js";
+import { isTextField } from "../keys.js";
+import { FRAME_MENU_LABEL, frameMenuItems, isReloadKey, type FrameMenuItem, type FrameMenuItemId } from "./menuItems.js";
 
 export { frameMenuItems, type FrameMenuItem };
 import "@inspa/kit/menu.css";
@@ -98,6 +99,24 @@ export function FrameMenuHost({ frame }: { frame: Frame }) {
     head.addEventListener("contextmenu", onContext);
     return () => head.removeEventListener("contextmenu", onContext);
   }, [id]);
+  // ⌘R (the menu's Reload) reloads this frame alone when it is the one selected frame and the keyboard is free (not
+  // a text field, not another menu). Otherwise the key stays the browser's.
+  const view = useViewApi();
+  const reload = useFrameCommands().reload;
+  const live = !!frame.src;
+  useEffect(() => {
+    if (!reload || !live) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || !isReloadKey(e) || isTextField(e.target)) return;
+      if ((e.target as Element | null)?.closest?.('[role="menu"], [role="dialog"]')) return;
+      const v = view.getState();
+      if (v.selected !== id || v.selection.length !== 1) return;
+      e.preventDefault();
+      reload(id);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [id, live, reload, view]);
   // A header that goes away takes its open menu with it.
   useEffect(
     () => () => {

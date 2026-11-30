@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { frameMenuItems } from "./menuItems.js";
+import { frameMenuItems, isReloadKey } from "./menuItems.js";
 
 describe("frame menu: Share link (FR-17)", () => {
   it("is live with no host slot, on a live frame and on a draft, in Simple too", () => {
@@ -33,6 +33,26 @@ describe("frame menu: Interact (FR-11, OV-14)", () => {
   it("stays disabled with the tooltip where there is no Interact (a canvas mounted alone)", () => {
     const row = frameMenuItems({}, { simple: false, explore: false, live: true }).find((i) => i.id === "interact");
     expect(row).toMatchObject({ disabled: true, title: "Coming in the new editor" });
+  });
+});
+
+describe("frame menu: Reload ⌘R (FR-11)", () => {
+  const key = (over: Partial<KeyboardEvent>) =>
+    ({ key: "r", code: "KeyR", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false, ...over }) as KeyboardEvent;
+
+  it("shows ⌘R on the Reload row", () => {
+    const row = frameMenuItems({ reload: () => {} }, { simple: false, explore: false, live: true }).find((i) => i.id === "reload");
+    expect(row).toMatchObject({ keys: "⌘R", disabled: false });
+  });
+
+  it("is ⌘R or Ctrl+R alone: not bare R, not with ⇧ or ⌥, not a repeat", () => {
+    expect(isReloadKey(key({ metaKey: true }))).toBe(true);
+    expect(isReloadKey(key({ ctrlKey: true, key: "R" }))).toBe(true);
+    expect(isReloadKey(key({}))).toBe(false);
+    expect(isReloadKey(key({ metaKey: true, shiftKey: true }))).toBe(false);
+    expect(isReloadKey(key({ metaKey: true, altKey: true }))).toBe(false);
+    expect(isReloadKey(key({ metaKey: true, repeat: true }))).toBe(false);
+    expect(isReloadKey(key({ metaKey: true, key: "t", code: "KeyT" }))).toBe(false);
   });
 });
 

@@ -187,6 +187,25 @@ test("Reload reloads only that frame", async ({ page }) => {
   await expect(page.getByTestId("editor-frame")).toHaveCount(2);
 });
 
+test("⌘R reloads only the selected frame, not its neighbour or the editor", async ({ page }) => {
+  await open(page);
+  await mark(page, "s1");
+  await mark(page, "s2");
+  await page.evaluate(() => ((window as unknown as { __editor: number }).__editor = 1));
+  await header(page, "s2").hover();
+  await more(page, "s2").click();
+  await expect(menu(page).locator('[data-item="reload"]')).toContainText("⌘R");
+  await page.keyboard.press("Escape");
+  await header(page, "s2").click();
+  await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
+  await page.locator("body").focus();
+  await page.keyboard.press("ControlOrMeta+r");
+  await expect.poll(() => marked(page, "s2"), { timeout: 30_000 }).toBe(false);
+  await expect(frame(page, "s2").frameLocator("iframe").getByRole("heading", { name: "Invoices" }).first()).toBeVisible({ timeout: 30_000 });
+  expect(await marked(page, "s1")).toBe(true);
+  expect(await page.evaluate(() => (window as unknown as { __editor?: number }).__editor)).toBe(1);
+});
+
 test("Interact in the frame menu selects that frame and turns Interact on; V turns it off", async ({ page }) => {
   await open(page);
   await expect(page.getByTestId("editor-interact-banner")).toHaveCount(0);
