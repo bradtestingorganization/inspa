@@ -647,10 +647,16 @@ export function createEditApi(opts: EditApiOptions) {
     /** #1595: set when someone else saved files while the agent ran; their change is recorded as its own step. */
     let split: EditSplit | undefined;
     // RN-11: the check pass, with the page the run was made on rendered when a screenshot browser is ready.
-    // RN-11 › Render: at the run's own frame size, and at every other size the canvas shows this route in.
+    // RN-11 › Render: at the run's own frame size, in its state and its other states on the canvas, and at every other
+    // size the canvas shows this route in.
     const render =
       opts.checkPass && opts.shots?.url
-        ? pageRenderer(opts.root, shotUrl(opts.shots.url, input.route), input.route ?? "Page", checkViews(input.view, input.route, st.canvasFrames?.()))
+        ? pageRenderer(
+            opts.root,
+            shotUrl(opts.shots.url, input.route),
+            input.route ?? "Page",
+            checkViews(input.view, input.route, st.canvasFrames?.(), input.viewStates),
+          )
         : undefined;
     const checkPass: CheckPassOptions | undefined = opts.checkPass
       ? { ...(opts.checkPass === true ? {} : opts.checkPass), ...(render && !(opts.checkPass !== true && opts.checkPass.render) ? { render } : {}) }

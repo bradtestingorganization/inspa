@@ -108,6 +108,14 @@ describe("agent edit commands", () => {
     expect(run.request.safeParse({ selection, prompt: "x", view: { width: 50, height: 800 } }).success).toBe(false);
   });
 
+  it("take the frame's state and its other states on the canvas in an edit's view (#444, RN-11 › Render)", () => {
+    const run = cmd("POST", "/api/edit");
+    const view = { width: 1280, height: 800, state: "empty", states: ["error", "pin-new-invoice"] };
+    expect(run.request.safeParse({ selection, prompt: "x", view }).success).toBe(true);
+    expect(run.request.safeParse({ selection, prompt: "x", view: { ...view, state: "Empty!" } }).success).toBe(false);
+    expect(run.request.safeParse({ selection, prompt: "x", view: { ...view, states: ["a", "b", "c", "d", "e"] } }).success).toBe(false);
+  });
+
   it("check an edit's JSON answer and its failures", () => {
     const run = cmd("POST", "/api/edit");
     const { type: _t, timing: _ti, usage: _u, summary, ...rest } = done;

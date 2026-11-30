@@ -7,8 +7,11 @@
  *
  * The page is rendered at every size the canvas shows it in (RN-11 › Render; {@link checkViews}): the run's own frame
  * first, then the other canvas frames on the same route (their size, theme and scheme), at most {@link MAX_CHECK_VIEWS},
- * all at once in their own pages of the one browser. Each size is one screenshot on the step. Not yet: the frames'
- * states (the frame snapshot table has no state), and screens Used on (IN-11) names.
+ * all at once in their own pages of the one browser. Each size is one screenshot on the step. The frame's states too
+ * (RN-11 › Render: "in the states … on the canvas"): the one the run's frame shows and its other states on the canvas,
+ * which the edit request names (`view.state`, `view.states`), and a canvas frame's state from its route's
+ * `__inspa_state`; each is the page with that parameter, which the proxy answers from the state's fixtures. Not yet:
+ * pinned states (their recipe replay), and screens Used on (IN-11) names.
  *
  * It is on every edit's critical path (a look before the step lands, and again after a retry), so it is kept cheap
  * (#885's editOverhead regression: two looks of ~1.25 s each, 800 ms of it a fixed wait): one browser stays open
@@ -20,6 +23,7 @@ import { mkdir, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { sharedScreenshotBrowser, type CheckRenderer } from "@inspa/core";
 import { PROTOCOL_VERSION, type CheckFinding, type CheckShot } from "@inspa/protocol";
+import { FRAME_STATE_PARAM } from "@inspa/protocol/overlay/constants";
 
 /** The most a look waits, all waits together, for the app to show the write (ms). */
 const SETTLE_MS = 800;
@@ -33,46 +37,92 @@ const IDLE_MS = 60_000;
 /** The most frame sizes one look renders (the budget: RN-11 says under 4 s a step; the views render in parallel). */
 export const MAX_CHECK_VIEWS = 4;
 
-/** One way the canvas shows the frame: its size in CSS px, and the theme and colour scheme forced in it. */
+/**
+ * One way the canvas shows the frame: its size in CSS px, the theme and colour scheme forced in it, and the frame state
+ * it shows (a fixture state id, `empty`; none for the app's own data).
+ */
 export interface CheckView {
   width: number;
   height: number;
   theme?: string | null;
   scheme?: "light" | "dark" | null;
+  state?: string | null;
 }
 
-/** A canvas frame's route, compared without its origin, trailing slash or hash. */
-function routeKey(route: string | undefined): string {
+/** A fixture state id (as the proxy serves them); a pinned state (`pin-…`) needs its recipe replayed, not done here. */
+const FIXTURE_STATE_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const fixtureState = (s: string | null | undefined): string | undefined => (s && FIXTURE_STATE_RE.test(s) && !s.startsWith("pin-") ? s : undefined);
+
+/**
+ * A canvas frame's route, compared without its origin, trailing slash, hash or state parameter, and the state that
+ * parameter names (`/invoices?__inspa_state=empty` is `/invoices` in `empty`).
+ */
+function routeParts(route: string | undefined): { key: string; state?: string } {
   try {
     const u = new URL(route || "/", "http://x");
-    return (u.pathname.replace(/\/+$/, "") || "/") + u.search;
+    const state = fixtureState(u.searchParams.get(FRAME_STATE_PARAM));
+    u.searchParams.delete(FRAME_STATE_PARAM);
+    return { key: (u.pathname.replace(/\/+$/, "") || "/") + u.search, ...(state ? { state } : {}) };
   } catch {
-    return route ?? "/";
+    return { key: route ?? "/" };
+  }
+}
+
+/** `pageUrl` showing `state` (the `__inspa_state` parameter set), or the app's own data (the parameter removed). */
+export function stateUrl(pageUrl: string, state: string | null | undefined): string {
+  try {
+    const u = new URL(pageUrl);
+    if (!state && !u.searchParams.has(FRAME_STATE_PARAM)) return pageUrl;
+    u.searchParams.delete(FRAME_STATE_PARAM);
+    if (state) u.searchParams.set(FRAME_STATE_PARAM, state);
+    return u.toString();
+  } catch {
+    return pageUrl;
   }
 }
 
 /**
- * The sizes a look renders the touched frame at (RN-11: "the frames the step touched, in the sizes on the canvas"):
- * the frame the run was made on first (`view`, else 1280×800), then every other canvas frame showing the same route at
- * a different size, theme or scheme (`canvas`: the frame snapshots' table, newest first), at most {@link MAX_CHECK_VIEWS}.
+ * The views a look renders the touched frame in (RN-11: "the frames the step touched, in the states and sizes on the
+ * canvas"): the frame the run was made on first (`view`, else 1280×800), in the state it shows (`states.state`, else
+ * its route's state parameter); then that frame in each of its other states on the canvas (`states.states`); then
+ * every other canvas frame showing the same route in a different size, theme, scheme or state (`canvas`: the frame
+ * snapshots' table, newest first). Each once, at most {@link MAX_CHECK_VIEWS}. Pinned states are left out.
  */
-export function checkViews(view: CheckView | undefined, route: string | undefined, canvas: readonly (CheckView & { route: string })[] = []): CheckView[] {
-  const out: CheckView[] = [view ?? { width: 1280, height: 800 }];
-  const key = (v: CheckView) => JSON.stringify([v.width, v.height, v.theme ?? null, v.scheme ?? null]);
-  const seen = new Set(out.map(key));
-  const want = routeKey(route);
-  for (const f of canvas) {
-    if (out.length >= MAX_CHECK_VIEWS) break;
-    if (routeKey(f.route) !== want) continue;
-    const v: CheckView = { width: f.width, height: f.height, ...(f.theme ? { theme: f.theme } : {}), ...(f.scheme ? { scheme: f.scheme } : {}) };
-    if (seen.has(key(v))) continue;
+export function checkViews(
+  view: CheckView | undefined,
+  route: string | undefined,
+  canvas: readonly (CheckView & { route: string })[] = [],
+  states: { state?: string; states?: readonly string[] } = {},
+): CheckView[] {
+  const own = routeParts(route);
+  const base: CheckView = view ?? { width: 1280, height: 800 };
+  const ownState = fixtureState(states.state ?? base.state) ?? own.state;
+  const out: CheckView[] = [];
+  const key = (v: CheckView) => JSON.stringify([v.width, v.height, v.theme ?? null, v.scheme ?? null, v.state ?? null]);
+  const seen = new Set<string>();
+  const add = (v: CheckView) => {
+    if (out.length >= MAX_CHECK_VIEWS || seen.has(key(v))) return;
     seen.add(key(v));
     out.push(v);
+  };
+  const size: CheckView = { ...base };
+  delete size.state;
+  add({ ...size, ...(ownState ? { state: ownState } : {}) });
+  for (const s of states.states ?? []) {
+    const st = fixtureState(s);
+    if (st) add({ ...size, state: st });
+  }
+  for (const f of canvas) {
+    if (out.length >= MAX_CHECK_VIEWS) break;
+    const at = routeParts(f.route);
+    if (at.key !== own.key) continue;
+    const st = fixtureState(f.state) ?? at.state;
+    add({ width: f.width, height: f.height, ...(f.theme ? { theme: f.theme } : {}), ...(f.scheme ? { scheme: f.scheme } : {}), ...(st ? { state: st } : {}) });
   }
   return out;
 }
 
-/** `390×844`, `1280×800 · dark`. */
+/** `390×844`, `1280×800 · dark` (the state is the shot's own field). */
 const sizeLabel = (v: CheckView) => [`${v.width}×${v.height}`, v.theme, v.scheme === "dark" ? "dark" : undefined].filter(Boolean).join(" · ");
 
 type Browser = Awaited<ReturnType<ReturnType<typeof sharedScreenshotBrowser>["launch"]>>;
@@ -123,7 +173,7 @@ async function lookAt(
       if (m.type() === "error") findings.push({ kind: "console", message: `Console error: ${m.text().split("\n")[0]}`.slice(0, 200), frame, blocking: false });
     });
     if (view.scheme) await page.emulateMedia({ colorScheme: view.scheme });
-    await page.goto(at.pageUrl, { waitUntil: "load" });
+    await page.goto(stateUrl(at.pageUrl, view.state), { waitUntil: "load" });
     if (view.theme) {
       // The overlay answers its own window when not framed (as the canvas shots force a frame's theme).
       const msg = JSON.stringify({ type: "inspa:force-theme", version: PROTOCOL_VERSION, theme: view.theme });
@@ -138,7 +188,7 @@ async function lookAt(
     }
     const rel = join(".inspa", "check", at.file);
     await page.screenshot({ path: join(at.root, rel), fullPage: false });
-    return { shot: { frame, size: sizeLabel(view), path: rel.split("\\").join("/") }, findings };
+    return { shot: { frame, ...(view.state ? { state: view.state } : {}), size: sizeLabel(view), path: rel.split("\\").join("/") }, findings };
   } finally {
     await page.close().catch(() => undefined);
   }
