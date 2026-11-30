@@ -222,8 +222,7 @@ async function listenForRestores(page: Page) {
       if (m?.type === "inspa:state-restored") w.__restores.push(m);
     });
   });
-  return () =>
-    page.evaluate(() => (window as unknown as { __restores: Array<{ id?: string; ok: boolean; reason?: string; step?: number }> }).__restores);
+  return () => page.evaluate(() => (window as unknown as { __restores: Array<{ id?: string; ok: boolean; reason?: string; step?: number }> }).__restores);
 }
 
 test("⌘⇧S pins the selected frame's current state: a Pinned frame that survives a reload; a broken replay says so", async ({ page }) => {
