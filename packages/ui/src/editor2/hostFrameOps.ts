@@ -107,7 +107,15 @@ export function useHostFrameOps(
         const at = st.source ? `${st.source.file}:${st.source.line}` : "";
         const trace = st.stack ? "\n" + st.stack.split("\n").slice(0, 6).join("\n") : "";
         const prompt = `${f.name} crashed: ${st.message}${trace}\nFix this error.`;
-        const detail: PromptDetail = { prompt, selection: screenSelection(at || f.route, f), context: promptContext(f, []), route: f.route, mode: "visual" };
+        // A fix run never tries another fix by itself (E11 RN-10): on a draft file the frame's own one fix is this run.
+        const detail: PromptDetail = {
+          prompt,
+          selection: screenSelection(at || f.route, f),
+          context: promptContext(f, []),
+          route: f.route,
+          mode: "visual",
+          isFix: true,
+        };
         window.dispatchEvent(new CustomEvent(PROMPT_EVENT, { detail }));
       },
       openFile: (id) => {
