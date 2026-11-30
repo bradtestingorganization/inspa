@@ -72,8 +72,11 @@ test("the rail: seven buttons at 12 / 64; ⌘1 opens Screens with every frame, �
   await expect(buttons).toHaveCount(7);
   for (const [i, name] of ["Screens", "Flows", "Layers", "Library", "Checks", "Comments", "Decisions"].entries()) {
     await expect(buttons.nth(i)).toHaveAttribute("aria-label", name);
+    // SF-5: the name and key show in the kit tooltip (data-tip), not a native title.
     await expect(buttons.nth(i)).toHaveAttribute("data-tip", name);
     await expect(buttons.nth(i)).toHaveAttribute("data-tip-key", `⌘${i + 1}`);
+    await expect(buttons.nth(i)).toHaveAttribute("aria-keyshortcuts", `Meta+${i + 1} Control+${i + 1}`);
+    await expect(buttons.nth(i)).not.toHaveAttribute("title");
     expect((await box(buttons.nth(i))).height).toBe(32);
   }
 
