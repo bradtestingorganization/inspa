@@ -2,8 +2,8 @@
 //   1. A connector is routed round a frame in its way (orthogonal, with rounded corners), from a dot on its source.
 //   2. Strength: 35% until its frame is selected, then full; ⇧C shows every connector at full strength.
 //   3. Below 15% zoom it is straight, frame to frame, with no dot.
-// The canvas also draws the links found in Ledgerly's code (its nav links every screen to every other, each with a
-// kind); these specs follow the document's flow step, the one connector with no kind (`flowLine`).
+// The connectors are the links found in Ledgerly's code (its nav links every screen to every other, each with a
+// kind); a flow draws none of its own. These specs follow the nav link Dashboard → Customers (`flowLine`).
 //
 // Arrange by flow (master doc › E05 Flow, FR-15), in its own group with its own server and layout:
 //   1. The canvas menu's Arrange by flow lays the frames left to right in navigation order, 80 px apart, from the
@@ -18,8 +18,8 @@ import { existsSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
-/** The flow step's connector: the one with no kind (the links found in the code each have one). */
-const FLOW = ".ed-conn-c:not([data-kind])";
+/** The nav link Dashboard → Customers, found in the code: Invoices stands between them. */
+const FLOW = ".ed-conn-c[data-kind=link]:has([data-testid=editor-flow][data-from=s1][data-to=s3])";
 const flowLine = (page: Page) => page.locator(`${FLOW} [data-testid=editor-flow]`);
 
 test.describe("connectors (FR-12, FR-13)", () => {
@@ -31,8 +31,9 @@ test.describe("connectors (FR-12, FR-13)", () => {
       { id: "s3", route: "/customers", label: "Customers", viewport: "desktop", x: 2880, y: 0, w: 1280, h: 800 },
     ],
     sections: [],
-    // Dashboard → Customers skips Invoices, which stands in its way.
-    flows: [{ id: "flow1", name: "Skip ahead", screens: ["s1", "s3"] }],
+    // No flows: a flow draws no connector (#872 finding 1). The nav link Dashboard → Customers skips Invoices, which
+    // stands in its way.
+    flows: [],
   };
 
   let app = "";
@@ -90,7 +91,7 @@ test.describe("connectors (FR-12, FR-13)", () => {
     await page.keyboard.press("Shift+KeyC");
     await expect(page.getByTestId("editor-connectors")).toHaveAttribute("data-all", "");
     await expect(line).toHaveAttribute("data-strength", "1");
-    // Every one: the flow step and each link found in the code.
+    // Every one: each link found in the code.
     const all = page.getByTestId("editor-flow");
     expect(await all.count()).toBeGreaterThan(1);
     await expect.poll(() => all.evaluateAll((els) => els.every((el) => el.getAttribute("data-strength") === "1"))).toBe(true);
@@ -107,14 +108,14 @@ test.describe("connectors (FR-12, FR-13)", () => {
     }
     expect(Number.parseInt((await pct.textContent()) ?? "100", 10)).toBeLessThan(15);
     await expect(line).not.toHaveAttribute("d", /Q/);
-    // Every connector, not only the flow's: straight and with no dot.
+    // Every connector, not only this one: straight and with no dot.
     expect(await page.getByTestId("editor-flow").evaluateAll((els) => els.filter((el) => /Q/.test(el.getAttribute("d") ?? "")).length)).toBe(0);
     await expect(page.locator(".ed-conn-dot")).toHaveCount(0);
   });
 
   /**
-   * A point on the flow connector's line, in window px (the middle of its length). A found link may run bundled right
-   * beside it, its hit stroke over this point: the pointer still picks the line it is nearest.
+   * A point on the followed connector's line, in window px (the middle of its length). Another found link may run
+   * bundled right beside it, its hit stroke over this point: the pointer still picks the line it is nearest.
    */
   async function pointOnConnector(page: Page): Promise<{ x: number; y: number }> {
     return page.locator(`${FLOW} [data-testid=editor-connector-hit]`).evaluate((el) => {
@@ -168,7 +169,9 @@ test.describe("connectors (FR-12, FR-13)", () => {
     await expect(pop).toBeVisible();
     await expect(pop).toContainText("Dashboard");
     await expect(pop).toContainText("/customers");
-    await expect(pop).toContainText("A step of a flow");
+    await expect(pop).toContainText("In the code");
+    await expect(pop).toContainText("Link");
+    await expect(pop.getByRole("button", { name: "Go to source" })).toBeVisible();
     // The connector is the selection: no frame is selected with it.
     await expect(page.locator("[data-frame][data-selected]")).toHaveCount(0);
 

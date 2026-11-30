@@ -8,7 +8,8 @@
  * frame) moves them too. "Moved by hand" is a frame no longer where the last arrange left it, kept for this window: the
  * layout does not record it, so after a reload the first arrange moves every frame.
  *
- * Not yet: automatic on first open and `/arrange` in the composer.
+ * The order comes from the flows' steps first, then the links found in the code. Arranging on first open is the host's
+ * (hostPages); `/arrange` in the composer runs this.
  */
 import { useCallback, useEffect, useRef } from "react";
 import { useStore } from "zustand";
@@ -77,9 +78,11 @@ export function useArrange(doc: DocStore, commands: FrameCommands, root: React.R
 
   const run = useCallback(
     (everything: boolean) => {
-      const { frames, arrows } = doc.getState();
+      const { frames, arrows, flows } = doc.getState();
       const moved = movedByHand(frames, placed.current);
-      const step = arrangeStep(frames, arrows, { moved, everything });
+      // The flows' steps set the order first (they draw no connector of their own), then the links found in the code.
+      const steps = flows.flatMap((f) => f.steps.slice(1).map((to, i) => ({ from: f.steps[i]!, to })));
+      const step = arrangeStep(frames, [...steps, ...arrows], { moved, everything });
       const stays = !everything && moved.size ? ` · ${moved.size === 1 ? "1 frame you moved stays" : `${moved.size} frames you moved stay`}` : "";
       if (!step.moves.length) {
         toast(`Already arranged by flow${stays}`);
