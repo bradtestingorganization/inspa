@@ -13,8 +13,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeAgent, writeAgentControls, type AgentAdapter, type EditTask } from "@inspa/core";
-import { findCommand, GuestRefusalSchema } from "@inspa/protocol";
+import { findCommand, GuestRefusalSchema, RunEventSchema, type DaemonEvent } from "@inspa/protocol";
 import { createEditApi, type EditApiOptions } from "./edit-api.js";
+import { createEventBus } from "./event-bus.js";
 import { createEditRoutes, EDIT_ROUTES } from "./edit-routes.js";
 import { editState } from "./edit-routes/shared.js";
 import { guestRunRef } from "./guest-runs.js";
@@ -42,6 +43,8 @@ let server: Server;
 let base: string;
 let state: SessionState;
 let api: ReturnType<typeof createEditApi>;
+/** What the event socket carried (#12): the run events of every edit. */
+let seen: DaemonEvent[];
 let editOpts: EditApiOptions;
 /** Every task the agent was given. */
 let tasks: EditTask[];
@@ -112,7 +115,11 @@ beforeEach(async () => {
   git(repo, "add", "-A");
   git(repo, "commit", "-q", "-m", "init");
   state = createSessionState(repo, { resume: false });
+  seen = [];
+  const events = createEventBus();
+  events.subscribe((f) => void seen.push(f.event));
   editOpts = {
+    events,
     root: repo,
     agent: () => agent,
     guestAgent: (name) => (picked.push(name), guestAdapter ? guestAdapter(name) : agent),
@@ -159,6 +166,26 @@ describe("guest runs on host files (#198) through POST /api/guest/command", () =
     const approved = await post("/api/runs/approve", { id: held.id });
     expect(approved).toMatchObject({ status: 200, body: { ok: true, files: [REL] } });
     expect(steps()[0]?.author).toMatchObject({ person: GUEST, agent: "fake" });
+  });
+
+  it("a guest run held by Ask first is the guest's on its card, and its approval card names the guest and the sandbox (RN-5)", async () => {
+    writeAgentControls(repo, { approval: { maxFiles: 0 }, guests: { approveEachRun: false } });
+    const res = await guest();
+    const held = res.body["needsApproval"] as { id: string };
+    const created = seen.find((e) => e.type === "run.created" && e.runId === held.id);
+    expect(created).toMatchObject({ author: { person: GUEST } });
+    const waiting = seen.find((e) => e.type === "run.state" && e.runId === held.id && e.state === "waiting");
+    expect(waiting).toMatchObject({ needsApproval: { id: held.id }, guest: { person: GUEST, sandbox: "guest" } });
+    expect(RunEventSchema.safeParse(waiting).success).toBe(true);
+  });
+
+  it("the host's own held run carries no guest", async () => {
+    writeAgentControls(repo, { approval: { maxFiles: 0 } });
+    const res = await post("/api/edit", { selection: LEDE, prompt: "make it pop" });
+    const held = res.body["needsApproval"] as { id: string };
+    const waiting = seen.find((e) => e.type === "run.state" && e.runId === held.id && e.state === "waiting");
+    expect(waiting).toMatchObject({ needsApproval: { id: held.id } });
+    expect(waiting).not.toHaveProperty("guest");
   });
 
   it("a run on a locked element is refused, naming the lock, and nothing runs", async () => {
