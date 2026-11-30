@@ -220,9 +220,5 @@ const none = () => NONE;
 export function useSketchMarks(): readonly SketchMark[] {
   const overlay = useContext(OverlayContext);
   const store = overlay ? sketchOf(overlay) : null;
-  return useSyncExternalStore(
-    store ? store.subscribe : noSub,
-    store ? () => store.getState().marks : none,
-    store ? () => store.getState().marks : none,
-  );
+  return useSyncExternalStore(store ? store.subscribe : noSub, store ? () => store.getState().marks : none, store ? () => store.getState().marks : none);
 }

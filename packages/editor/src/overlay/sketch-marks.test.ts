@@ -88,8 +88,12 @@ describe("the sketch store", () => {
     const { result } = renderHook(() => useSketchMarks(), { wrapper });
     expect(result.current).toHaveLength(0);
     act(() => {
-      sketchOf(overlay).getState().add(makeMark("a", "s1", zigzag, tree)!);
-      sketchOf(overlay).getState().add(makeMark("b", "s1", zigzag, tree)!);
+      sketchOf(overlay)
+        .getState()
+        .add(makeMark("a", "s1", zigzag, tree)!);
+      sketchOf(overlay)
+        .getState()
+        .add(makeMark("b", "s1", zigzag, tree)!);
     });
     expect(result.current).toHaveLength(2);
     let taken: unknown[] = [];
@@ -105,7 +109,18 @@ describe("the sketch store", () => {
 
 describe("the Sketch keys (P, Esc done)", () => {
   const key = (k: string, extra: Partial<KeyboardEvent> = {}) =>
-    ({ key: k, code: k.length === 1 ? `Key${k.toUpperCase()}` : k, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false, defaultPrevented: false, isComposing: false, ...extra }) as KeyboardEvent;
+    ({
+      key: k,
+      code: k.length === 1 ? `Key${k.toUpperCase()}` : k,
+      metaKey: false,
+      ctrlKey: false,
+      altKey: false,
+      shiftKey: false,
+      repeat: false,
+      defaultPrevented: false,
+      isComposing: false,
+      ...extra,
+    }) as KeyboardEvent;
   it("P turns Sketch on, Esc turns it off", () => {
     expect(sketchKey(key("p"), false, false)).toBe("on");
     expect(sketchKey(key("Escape"), true, false)).toBe("off");

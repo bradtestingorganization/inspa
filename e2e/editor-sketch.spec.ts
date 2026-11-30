@@ -153,7 +153,10 @@ test("OV-12: P draws a ring and an arrow attached to the elements under them; Es
   // Drawing selected nothing, and stayed under 50 ms per task.
   await expect(page.getByTestId("editor-sel")).toHaveCount(0);
   const long = await page.evaluate(() => (window as unknown as { __long: number[] }).__long);
-  expect(long.filter((d) => d > 50), `long tasks ${long.join(", ")}`).toEqual([]);
+  expect(
+    long.filter((d) => d > 50),
+    `long tasks ${long.join(", ")}`,
+  ).toEqual([]);
 
   // A click types a word there: P stays a letter while typing, ↵ keeps it, attached to the element under the click.
   const pill2 = await rectIn(page, ".pill", 1);

@@ -35,13 +35,7 @@ function MarkShape({ mark, frame, faded }: { mark: SketchMark; frame: Frame; fad
   }
   if (mark.kind === "ring") {
     const [a, b] = mark.points as [SketchPoint, SketchPoint];
-    return (
-      <span
-        className={`${cls} k-sketch--ring ed-sketch-ring`}
-        style={{ left: a.x, top: a.y, width: b.x - a.x, height: b.y - a.y }}
-        {...data}
-      />
-    );
+    return <span className={`${cls} k-sketch--ring ed-sketch-ring`} style={{ left: a.x, top: a.y, width: b.x - a.x, height: b.y - a.y }} {...data} />;
   }
   return (
     <svg className={`${cls} ed-sketch-svg`} width={frame.w} height={frame.h} viewBox={`0 0 ${frame.w} ${frame.h}`} {...data}>
