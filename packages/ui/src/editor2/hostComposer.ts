@@ -12,13 +12,15 @@
  *   once, with the frame's route. The screen's name and the picked mentions (CM-5) travel as context lines the agent
  *   reads after the prompt (the card shows only the prompt), until the edit request has fields for them.
  * - `mentionables` (CM-3c): the project's tokens and components, fetched once.
+ * - `offline` (CM-1, CM-10): the browser's own online state (`navigator.onLine` and its `online` / `offline` events).
+ *   While offline the composer queues prompts locally and sends them, in order, when the connection is back.
  *
  * Not yet carried (said on the ticket): the permission mode (`.inspa/controls.json` has scope and askFirst, not
  * ask / visual / auto, and is read when an edit starts, not when it is queued), so the server's own controls apply;
  * ×3 (the variants route), which fails as a card saying so rather than quietly sending one result.
  */
 import { SOLO, type ComposerCommands, type ComposerPrompt, type DocStore, type Mention, type RunsHost } from "@inspa/editor";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import type { AppRoute, InspaApi } from "../api.js";
 import { editTarget } from "../protocol.js";
 import { PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
@@ -151,6 +153,29 @@ export async function hostMentionables(api: ComposerHostDeps["api"]): Promise<Me
   ];
 }
 
+/** CM-1 / CM-10: whether the browser says it is offline. A host without `navigator` (tests, SSR) is online. */
+export function isOffline(nav: { onLine?: boolean } | undefined = typeof navigator === "undefined" ? undefined : navigator): boolean {
+  return nav?.onLine === false;
+}
+
+function subscribeOnline(cb: () => void): () => void {
+  window.addEventListener("online", cb);
+  window.addEventListener("offline", cb);
+  return () => {
+    window.removeEventListener("online", cb);
+    window.removeEventListener("offline", cb);
+  };
+}
+
+/** The browser's offline state, re-rendering only when it flips (rare, so the commands object may change then). */
+export function useOffline(): boolean {
+  return useSyncExternalStore(
+    subscribeOnline,
+    () => isOffline(),
+    () => false,
+  );
+}
+
 /** What the composer needs from `GET /api/setup`: which agent, and whether it is signed in. */
 export interface AgentSetup {
   agent: string;
@@ -178,12 +203,14 @@ export function useHostComposer(api: InspaApi, doc: DocStore, runs: RunsHost, se
   const connected = agentConnected(setup);
   const agent = setup ? composerAgentOf(setup.agent) : undefined;
   const prompt = useMemo(() => (connected ? createPrompt({ api, doc, runs }) : undefined), [connected, api, doc, runs]);
+  const offline = useOffline();
   return useMemo<ComposerCommands>(
     () => ({
       ...(prompt ? { prompt } : {}),
       ...(prompt && agent ? { connectedAgents: [agent] } : {}),
+      ...(offline ? { offline } : {}),
       mentionables: () => mentions.current,
     }),
-    [prompt, agent],
+    [prompt, agent, offline],
   );
 }

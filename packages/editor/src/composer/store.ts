@@ -5,6 +5,14 @@
  */
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { Mention } from "./mentions.js";
+import type { ComposerPrompt } from "./Composer.js";
+
+/**
+ * CM-1 / CM-10: a prompt sent while offline, queued locally, one per target. Everything is frozen when it was sent
+ * (text, target, mode, ×3, agent, mentions), so a selection or mode changed before the connection comes back doesn't
+ * change it. Kept in memory for this window only: a reload drops the queue.
+ */
+export type QueuedPrompt = ComposerPrompt;
 
 /** Which composer menu is open above it (CM-3a +, CM-3c @, CM-8 agent); one at a time. */
 export type ComposerMenu = "plus" | "mention" | "agent" | null;
@@ -42,6 +50,8 @@ export interface ComposerData {
   menu: ComposerMenu;
   /** CM-1: the drag over the composer carries files ("Drop to attach"). */
   dropping: boolean;
+  /** CM-10: prompts sent while offline, in the order they were sent. */
+  queued: QueuedPrompt[];
 }
 
 export interface ComposerState extends ComposerData {
@@ -65,6 +75,10 @@ export interface ComposerState extends ComposerData {
   setAgent: (agent: string) => void;
   setMenu: (menu: ComposerMenu) => void;
   setDropping: (on: boolean) => void;
+  /** CM-10 offline: adds prompts to the end of the local queue. */
+  enqueue: (ps: readonly QueuedPrompt[]) => void;
+  /** Empties the queue and returns what it held, so a flush can only ever send each prompt once. */
+  takeQueued: () => QueuedPrompt[];
 }
 
 export type ComposerStore = StoreApi<ComposerState>;
@@ -95,6 +109,7 @@ export function createComposerStore(init: Partial<ComposerData> = {}): ComposerS
     agent: "claude",
     menu: null,
     dropping: false,
+    queued: [],
     ...init,
     setText: (text) => set((s) => (s.text === text ? s : { text, active: -1 })),
     setOpen: (open) => set((s) => (s.open === open ? s : { open })),
@@ -113,5 +128,14 @@ export function createComposerStore(init: Partial<ComposerData> = {}): ComposerS
     setAgent: (agent) => set({ agent }),
     setMenu: (menu) => set((s) => (s.menu === menu ? s : { menu, active: -1 })),
     setDropping: (dropping) => set((s) => (s.dropping === dropping ? s : { dropping })),
+    enqueue: (ps) => set((s) => (ps.length ? { queued: [...s.queued, ...ps] } : s)),
+    takeQueued: () => {
+      let out: QueuedPrompt[] = [];
+      set((s) => {
+        out = s.queued;
+        return out.length ? { queued: [] } : s;
+      });
+      return out;
+    },
   }));
 }

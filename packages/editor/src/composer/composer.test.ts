@@ -8,7 +8,7 @@ import { activeIndex, GIT_WORDS, MAX_ROWS, suggestions } from "./suggest.js";
 import { inputKey } from "./useComposerKeys.js";
 import { AGENTS, agentName, dropQuery, MAX_MENTIONS, mentionables, mentionQuery, mentionRows } from "./mentions.js";
 import { composerRect, setComposerRect } from "./anchor.js";
-import { chipLabel, placeholderFor, targetsFor } from "./Composer.js";
+import { chipLabel, offlineNote, placeholderFor, targetsFor, type ComposerPrompt } from "./Composer.js";
 import type { ElementRef } from "../overlay/selection.js";
 import { TOOLS, visibleTools } from "./tools.js";
 
@@ -240,6 +240,54 @@ describe("the target chip (CM-4)", () => {
 
   it("an element on a frame that is gone is not a target", () => {
     expect(targetsFor([], FRAMES, [el("gone", "td", "a.tsx:1:1")])).toEqual([]);
+  });
+});
+
+describe("offline (CM-1, CM-10)", () => {
+  const prompt = (text: string, frameId: string, mode: ComposerPrompt["mode"] = "visual"): ComposerPrompt => ({
+    text,
+    target: { frameId, name: frameId },
+    mode,
+    x3: false,
+    agent: "claude",
+    mentions: [],
+  });
+
+  it("queues prompts in the order they were sent, each as it was sent", () => {
+    const st = createComposerStore();
+    expect(st.getState().queued).toEqual([]);
+    const a = prompt("Louder", "inv", "auto");
+    st.getState().enqueue([a]);
+    st.getState().enqueue([prompt("Calmer", "dash"), prompt("Calmer", "set")]);
+    // Later changes to the composer don't reach what was queued.
+    st.getState().setMode("ask");
+    st.getState().setAgent("codex");
+    st.getState().sent("Something else");
+    expect(st.getState().queued.map((p) => [p.text, p.target.frameId, p.mode, p.agent])).toEqual([
+      ["Louder", "inv", "auto", "claude"],
+      ["Calmer", "dash", "visual", "claude"],
+      ["Calmer", "set", "visual", "claude"],
+    ]);
+  });
+
+  it("takeQueued empties the queue, so a second flush sends nothing", () => {
+    const st = createComposerStore();
+    st.getState().enqueue([prompt("Louder", "inv"), prompt("Calmer", "dash")]);
+    const first = st.getState().takeQueued();
+    expect(first.map((p) => p.text)).toEqual(["Louder", "Calmer"]);
+    expect(st.getState().queued).toEqual([]);
+    expect(st.getState().takeQueued()).toEqual([]);
+    // Enqueuing nothing changes nothing (no re-render).
+    const before = st.getState();
+    st.getState().enqueue([]);
+    expect(st.getState()).toBe(before);
+  });
+
+  it("says it is offline, and how many prompts wait", () => {
+    expect(offlineNote(true, 0)).toBe("Offline · prompts queue");
+    expect(offlineNote(true, 2)).toBe("Offline · 2 queued");
+    expect(offlineNote(false, 0)).toBe("");
+    for (const n of [0, 1, 3]) expect(offlineNote(true, n)).not.toMatch(GIT_WORDS);
   });
 });
 

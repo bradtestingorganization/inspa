@@ -372,6 +372,67 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
+// Part 6 (#609, CM-1 / CM-10 offline): while the browser says it is offline the composer reads "Offline", prompts
+// queue locally (no edit is sent, the input still clears) and, once it is back online, the queue goes in the order it
+// was sent, each with the screen it was sent for. Playwright's setOffline would also cut the page off from the local
+// server and its run stream, so the test sets navigator.onLine itself and fires the browser's own offline/online events.
+async function setOnline(page: Page, online: boolean) {
+  await page.evaluate((on) => {
+    Object.defineProperty(navigator, "onLine", { configurable: true, get: () => on });
+    window.dispatchEvent(new Event(on ? "online" : "offline"));
+  }, online);
+}
+
+test("offline, prompts queue locally and go in order once the connection is back", async ({ page }, info) => {
+  test.setTimeout(180_000);
+  await withRouter(page);
+  await open(page);
+  const edits: { prompt: string; route?: string }[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/edit") && r.method() === "POST") edits.push(r.postDataJSON() as { prompt: string; route?: string });
+  });
+  await setOnline(page, false);
+  const composer = page.getByTestId("composer");
+  await expect(composer).toHaveAttribute("data-offline", "");
+  await expect(page.getByTestId("composer-offline-rest")).toHaveText("Offline · prompts queue");
+
+  await selectByName(page, "Invoices");
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("Overdue rows louder");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("composer-input")).toHaveValue("");
+  await expect(page.getByTestId("composer-offline")).toHaveText("Offline · 1 queued");
+  await page.keyboard.press("Escape");
+
+  // The second one is for another screen: each queued prompt keeps the target it was sent with.
+  await selectByName(page, "Dashboard");
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("Calmer header");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("composer-offline")).toHaveText("Offline · 2 queued");
+  await page.screenshot({ path: info.outputPath("composer-offline-queued.png") });
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("composer-offline-rest")).toHaveText("Offline · 2 queued");
+  await page.screenshot({ path: info.outputPath("composer-offline-rest.png") });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.screenshot({ path: info.outputPath("composer-offline-rest-dark.png") });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.waitForTimeout(300);
+  expect(edits).toHaveLength(0);
+  await expect(page.getByTestId("runs-pill")).toHaveCount(0);
+
+  await setOnline(page, true);
+  await expect(composer).not.toHaveAttribute("data-offline", "");
+  await expect(page.getByTestId("composer-offline-rest")).toHaveCount(0);
+  await expect(page.getByTestId("runs-pill")).toBeVisible({ timeout: 2000 });
+  await expect.poll(() => edits.length, { timeout: 60_000 }).toBe(2);
+  expect(edits.map((e) => [e.prompt.split("\n")[0], e.route])).toEqual([
+    ["Overdue rows louder", "/invoices"],
+    ["Calmer header", "/dashboard"],
+  ]);
+  await expect(page.getByTestId("runs-pill")).toHaveText(/2 landed/, { timeout: 90_000 });
+});
+
 test("CM-2 tools: Select and Interact, the active one in ink; a click switches without opening the composer", async ({ page }, info) => {
   for (const theme of ["light", "dark"] as const) {
     const composer = await open(page, theme);

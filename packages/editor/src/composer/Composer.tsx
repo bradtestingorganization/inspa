@@ -216,25 +216,47 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
     [view],
   );
 
+  // Several targets: one run each, sent in turn until the server-side queue (#556) lands.
+  const run = useCallback(
+    async (ps: readonly ComposerPrompt[], revert = true) => {
+      if (!ps.length || !commands.prompt) return;
+      setBusy((n) => n + 1);
+      try {
+        for (const p of ps) await commands.prompt(p);
+      } finally {
+        setBusy((n) => n - 1);
+        // Auto is this prompt only; a flushed queue already reverted when it was queued.
+        if (revert) store.getState().afterRun();
+      }
+    },
+    [store, commands],
+  );
+
   const send = useCallback(
     async (x3: boolean) => {
       const st = store.getState();
       const text = st.text.trim();
       if (!text || !commands.prompt) return;
       const to: PromptTarget[] = targets.length ? targets : [{ frameId: null, name: "" }];
+      // Frozen now, one per target: a queued prompt keeps the selection, mode and agent it was sent with.
+      const ps: ComposerPrompt[] = to.map((target) => ({ text, target, mode: st.mode, x3: x3 || st.x3, agent: promptAgent(st), mentions: st.mentions }));
       st.sent(text);
-      setBusy((n) => n + 1);
-      try {
-        // Several targets: one run each, sent in turn until the server-side queue (#556) lands.
-        const mentions = st.mentions;
-        for (const target of to) await commands.prompt({ text, target, mode: st.mode, x3: x3 || st.x3, agent: promptAgent(st), mentions });
-      } finally {
-        setBusy((n) => n - 1);
-        store.getState().afterRun();
+      if (commands.offline) {
+        // CM-1 / CM-10 offline: prompts queue locally and go, in order, once the connection is back.
+        st.enqueue(ps);
+        st.afterRun();
+        return;
       }
+      await run(ps);
     },
-    [store, commands, targets],
+    [store, commands, targets, run],
   );
+
+  // Back online: the queue goes, in the order it was sent. takeQueued empties it first, so a re-render can't send twice.
+  useEffect(() => {
+    if (commands.offline || !commands.prompt || !s.queued.length) return;
+    void run(store.getState().takeQueued(), false);
+  }, [commands.offline, commands.prompt, s.queued.length, store, run]);
 
   const pick = useCallback(
     (row: Suggestion | undefined, x3 = false) => {
@@ -502,6 +524,7 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
         className={`v-comp ed-comp${open ? " v-comp--open" : ""}${s.dropping ? " v-comp--drop" : ""}`}
         data-testid="composer"
         data-open={open ? "" : undefined}
+        data-offline={commands.offline ? "" : undefined}
         onMouseDown={(e) => {
           if (e.target === e.currentTarget) e.preventDefault();
           if (!open) focus();
@@ -546,6 +569,11 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
               onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
               onKeyDown={onKeyDown}
             />
+            {!open && (commands.offline || s.queued.length > 0) && (
+              <span className="v-cnote" data-testid="composer-offline-rest">
+                {offlineNote(!!commands.offline, s.queued.length)}
+              </span>
+            )}
             {!open && <span className="v-chint">⌘K</span>}
           </div>
           {open && !canPrompt && (
@@ -584,9 +612,9 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
                 ×3
               </button>
               <span className="v-csp" />
-              {commands.offline && (
+              {(commands.offline || s.queued.length > 0) && (
                 <span className="v-cnote" data-testid="composer-offline">
-                  Offline · prompts queue
+                  {offlineNote(!!commands.offline, s.queued.length)}
                 </span>
               )}
               <span className="v-chint">{busy > 0 ? "Running" : "↵ send · ⇧↵ new line · ⌘↵ ×3"}</span>
@@ -608,6 +636,12 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
       </div>
     </div>
   );
+}
+
+/** CM-1 / CM-10: what the composer says while offline, and while a queue it took offline is going. */
+export function offlineNote(offline: boolean, queued: number): string {
+  if (!offline) return queued ? `Sending ${queued} queued` : "";
+  return queued ? `Offline · ${queued} queued` : "Offline · prompts queue";
 }
 
 function rowKey(row: Suggestion): string {

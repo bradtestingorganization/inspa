@@ -1,7 +1,7 @@
 import { createDocStore, createRunsStore, type ComposerPrompt } from "@inspa/editor";
 import { describe, expect, it, vi } from "vitest";
 import type { AppRoute } from "../api.js";
-import { agentConnected, composerAgentOf, createPrompt, hostMentionables, promptContext, routeSrc } from "./hostComposer.js";
+import { agentConnected, composerAgentOf, createPrompt, hostMentionables, isOffline, promptContext, routeSrc } from "./hostComposer.js";
 import type { PromptDetail } from "./hostRuns.js";
 
 const ROUTES: AppRoute[] = [
@@ -197,5 +197,13 @@ describe("hostComposer", () => {
       { kind: "token", id: "color.danger", label: "color.danger" },
       { kind: "component", id: "StatusPill", label: "StatusPill" },
     ]);
+  });
+});
+
+describe("offline (CM-1, CM-10)", () => {
+  it("is offline only when the browser says so; no navigator is online", () => {
+    expect(isOffline({ onLine: false })).toBe(true);
+    expect(isOffline({ onLine: true })).toBe(false);
+    expect(isOffline({})).toBe(false);
   });
 });
