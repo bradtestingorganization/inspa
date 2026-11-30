@@ -296,7 +296,9 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       schedule.current = () => {};
     };
   }, [view, store, boundary]);
-  useEffect(() => schedule.current(), [locks]);
+  useEffect(() => {
+    schedule.current();
+  }, [locks]);
 
   // A selection that follows another glides there (data-glide, --dur-2); from nothing it appears at once.
   const prevSel = useRef<readonly ElementRef[]>([]);

@@ -128,7 +128,9 @@ function Thread({ note: n }: { note: PinNote }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => end.current?.scrollIntoView?.({ block: "nearest" }), [n.replies?.length]);
+  useEffect(() => {
+    end.current?.scrollIntoView?.({ block: "nearest" });
+  }, [n.replies?.length]);
 
   const names = useMemo(() => [...new Set([...people.map((p) => p.name), ...authorsOf(notes)])], [people, notes]);
   const frame = frameOfNote(frames, n);
