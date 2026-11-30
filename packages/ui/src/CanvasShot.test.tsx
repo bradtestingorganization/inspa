@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Canvas } from "./Canvas.js";
 import { canvasShotPath, CanvasShot, type CanvasShotQuery } from "./CanvasShot.js";
-import { defaultDoc, MIN_LIVE_ZOOM } from "./canvasModel.js";
+import { defaultDoc } from "./canvasModel.js";
 import { ViewScope } from "./stores/viewStore.js";
 
 afterEach(() => {
@@ -51,7 +51,7 @@ describe("CanvasShot (#415)", () => {
     expect(screen.queryByTestId("canvas-screen-shot")).toBeNull();
   });
 
-  it("zoomed out, a screen still starts its live frame (preload), its screenshot under it until it loads; a reload re-shoots", () => {
+  it("zoomed out to snapshots, a screen shows its screenshot and runs no frame; a reload re-shoots", () => {
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1200);
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
     const doc = defaultDoc();
@@ -69,13 +69,14 @@ describe("CanvasShot (#415)", () => {
       onOpen: vi.fn(),
       shotUrl,
     };
-    const camera = { x: 0, y: 0, zoom: MIN_LIVE_ZOOM / 2 };
+    // 15 to 40% (E03 SH-3): the screenshot stands for the screen; no frame runs.
+    const camera = { x: 0, y: 0, zoom: 0.25 };
     const { rerender } = render(
       <ViewScope init={{ camera }}>
         <Canvas {...props} reloadKey={0} />
       </ViewScope>,
     );
-    expect(screen.getByTitle("Screen /")).toBeTruthy();
+    expect(screen.queryByTitle("Screen /")).toBeNull();
     const src = screen.getByTestId("canvas-screen-shot").getAttribute("src")!;
     expect(src).toContain("/api/canvas/shot?route=%2F&w=1280&h=800&theme=dark");
     expect(asked.at(-1)).toMatchObject({ route: "/", w: 1280, h: 800, theme: "dark", branch: null });

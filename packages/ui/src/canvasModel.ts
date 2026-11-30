@@ -4,6 +4,7 @@
  * `Workspace` (`.inspa/workspace.json`).
  */
 
+import { CAMERA_MAX_ZOOM, CAMERA_MIN_ZOOM } from "@inspa/editor/pure";
 import { type BlankDraft, parseBlankDrafts } from "./blankDraftModel.js";
 import { parseScratch, type ScratchItem } from "./scratchModel.js";
 import { type DataStates, PRESENT_QUERY, withDataState, withRequestHold } from "./protocol.js";
@@ -285,8 +286,9 @@ export interface WorkspaceDoc {
 /** The camera and a box in canvas px live with the view store (#15), which stands alone. */
 export type { Bounds, Camera } from "./stores/viewTypes.js";
 
-export const MIN_CANVAS_ZOOM = 0.05;
-export const MAX_CANVAS_ZOOM = 2;
+/** The camera's range, 4% to 400% (E03 SH-2). */
+export const MIN_CANVAS_ZOOM = CAMERA_MIN_ZOOM;
+export const MAX_CANVAS_ZOOM = CAMERA_MAX_ZOOM;
 export const SCREEN_GAP = 120;
 /** Room above a screen for its title, in canvas px: what placement, bounds and sections reserve. */
 export const TITLE_BAR = 40;

@@ -46,3 +46,15 @@ html[data-chrome-hidden] .ip-panel--right, html[data-chrome-hidden] .ip-rail--ri
 /* Window sizes (E14 SY-5): the panels as drawn from 1440 px; from 1280 to 1439 the inspector is 280 px and the rail panel 248. */
 :root { --ip-panel-left: 240px; --ip-panel-right: 288px; }
 @media (max-width: 1439px) { :root { --ip-panel-left: 248px; --ip-panel-right: 280px; } }
+
+/* The canvas ground (E03 SH-1): one flat colour and a dot grid, nothing else. 1 px dots, 9% ink; Canvas.tsx writes the
+   spacing and position from the camera (20 px from 50%, 40 px from 25%, none below). White at 6% in dark. */
+.ip-canvas-space {
+  --ip-dot: color-mix(in srgb, var(--ink) 9%, transparent);
+  background-color: var(--canvas);
+  background-image: radial-gradient(var(--ip-dot) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+.ip-canvas-space[data-grid="none"] { background-image: none; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ip-canvas-space { --ip-dot: color-mix(in srgb, var(--white) 6%, transparent); } }
+:root[data-theme="dark"] .ip-canvas-space { --ip-dot: color-mix(in srgb, var(--white) 6%, transparent); }

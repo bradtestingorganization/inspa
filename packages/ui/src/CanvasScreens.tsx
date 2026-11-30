@@ -14,6 +14,7 @@ import { Icon } from "./Icon.js";
 import type { DataStates } from "./protocol.js";
 import { Menu as ShellMenu } from "./shell/Menu.js";
 import type { Setter } from "./stores/viewStore.js";
+import type { CanvasLod } from "./canvasLod.js";
 import { flowArrows, MIN_LIVE_ZOOM, type Screen, screenRoute, screenTitle, TITLE_BAR, TITLE_HEIGHT, viewportLabel, type WorkspaceDoc } from "./canvasModel.js";
 
 function urlFor(appUrl: string, route: string): string {
@@ -54,6 +55,8 @@ export interface CanvasScreensProps {
   hosting?: { src?: string | null } | null | undefined;
   /** The screen the camera is flying into. */
   focusing: string | null;
+  /** The level of detail (E03 SH-3): which frames run, and whether the screens are blocks. */
+  lod: CanvasLod;
   /** Screens whose live frame has started (the load budget), loaded, and faded in over their screenshot, by frame key. */
   started: ReadonlySet<string>;
   loadedFrames: ReadonlySet<string>;
@@ -104,7 +107,7 @@ export interface CanvasScreensProps {
 }
 
 export function CanvasScreens({
-  doc, drag, zoom, chrome, appUrl, mainUrl, mainNote, onNeedMain, hostId, hosting, focusing, started, loadedFrames, settled,
+  doc, drag, zoom, chrome, appUrl, mainUrl, mainNote, onNeedMain, hostId, hosting, focusing, lod, started, loadedFrames, settled,
   reloadKey, shotUrl, dataStates, appTheme, fullBox, sel, dimmed, working, renaming, linkFrom, settingsFor, screenChecks,
   changed, beforeShots, options, screenExtra, space, hostBody, frameRef, frameSrcFor, forgetFrameSrc, frameLoaded, markShot,
   finishLink, pickScreen, setSelected, onTitleDown, onOpen, onRename, setRenaming, setLinkFrom, setStates, onPinState, onCritDeck, toggleSettings,
@@ -143,7 +146,7 @@ export function CanvasScreens({
         // Selecting a screen never swaps its picture for a frame (that reloaded it): live is about the camera only.
         const hosted = s.id === hostId;
         // Being focused, it starts its frame as the camera starts to fly (not once the editor is open).
-        const live = !!base && (hosted || focusing === s.id || started.has(s.id));
+        const live = !!base && (hosted || focusing === s.id || (started.has(s.id) && lod.live.has(s.id)));
         const frameKey = `${s.id}:${reloadKey}`;
         // As the canvas opens (no reload yet), only a kept shot (cachedOnly): none rather than the headless browser
         // shooting while the frames load; it is shot in the background for the next start.
@@ -378,7 +381,7 @@ export function CanvasScreens({
               ) : (
                 <div className="ip-screen-placeholder" data-testid="canvas-screen-placeholder">
                   {base && <div className="ip-screen-ghost" aria-hidden="true" />}
-                  {shot && <CanvasShot title={screenTitle(s)} src={shot} onLoaded={() => markShot(frameKey)} />}
+                  {shot && !lod.block && <CanvasShot title={screenTitle(s)} src={shot} onLoaded={() => markShot(frameKey)} />}
                   {screenTitle(s)}
                   {needsMain && (
                     <span className="ip-screen-branch-note" data-testid="canvas-screen-main-note">

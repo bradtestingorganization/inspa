@@ -183,7 +183,8 @@ describe("Canvas (#327)", () => {
     render(<Harness onOpen={vi.fn()} onSave={vi.fn()} />);
     expect(screen.getByTestId("canvas-zoom").textContent).toBe("50%");
     fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
-    expect(screen.getByTestId("canvas-zoom").textContent).toBe("63%");
+    // ⌘+ and + step the presets (E03 SH-2): 50% goes to 75%.
+    expect(screen.getByTestId("canvas-zoom").textContent).toBe("75%");
     fireEvent.click(screen.getByRole("button", { name: "Rename /" }));
     const input = screen.getByLabelText("Screen name");
     fireEvent.change(input, { target: { value: "Home" } });
@@ -547,10 +548,10 @@ describe("Canvas titles keep one size on screen (#1366)", () => {
     expect(layer.hasAttribute("data-moving")).toBe(true);
     await waitFor(() => expect(layer.hasAttribute("data-moving")).toBe(false));
     // Whole-pixel offsets, so text sits on the pixel grid.
-    expect(layer.style.transform).toMatch(/^translate\(-?\d+px, -?\d+px\) scale\(0\.625\)$/);
+    expect(layer.style.transform).toMatch(/^translate\(-?\d+px, -?\d+px\) scale\(0\.75\)$/);
     // Ink v8: at rest it is redrawn sharp at every zoom, also far out.
     for (let i = 0; i < 2; i++) fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
-    expect(screen.getByTestId("canvas-zoom").textContent).toBe("40%");
+    expect(screen.getByTestId("canvas-zoom").textContent).toBe("25%");
     await waitFor(() => expect(layer.hasAttribute("data-moving")).toBe(false));
     expect(layer.hasAttribute("data-far")).toBe(false);
   });

@@ -128,6 +128,8 @@ import type { DesignerNoteInfo } from "./api.js";
 import { CommandPalette, type OmnibarIssues } from "./CommandPalette.js";
 import { type Command, isMac } from "./commands.js";
 import { type OmnibarAsk, type OmnibarChip, type OmnibarLevel, type OmnibarTicket, targetChips } from "./palette/omnibar.js";
+import { gridSpacing, readoutStep, ZOOM_PRESETS } from "@inspa/editor/pure";
+import { planCanvasLod } from "./canvasLod.js";
 import { useCanvasVerbs } from "./CanvasVerbs.js"; // #1359, #1360: T and the wheel on the canvas home
 import { Select } from "./kit/index.js";
 import { InspaHome } from "./shell/InspaHome.js";
@@ -204,6 +206,7 @@ import {
   screenTitle,
   screensInRect,
   sectionsOf,
+  flowArrows,
   setScreenSettings,
   TITLE_BAR,
   titleScale,
@@ -637,6 +640,7 @@ export function Canvas({
   useLayoutEffect(() => {
     const el = layer.current;
     if (!el) return;
+    paintGrid(cam);
     const at = restAt.current;
     restAt.current = null;
     // The titles were held at their size while moving (scaleTitles); React has sized them for this zoom now.
@@ -792,8 +796,20 @@ export function Canvas({
     for (const t of scaled.current) t.style.removeProperty("scale");
     scaled.current = [];
   };
+  /** The dot grid (E03 SH-1): 20 canvas px from 50%, 40 from 25% to 50%, none below 25%; it moves with the camera. */
+  const paintGrid = (c: Camera) => {
+    const el = host.current;
+    if (!el) return;
+    const g = gridSpacing(c.zoom);
+    el.dataset.grid = g ? String(g) : "none";
+    if (g) {
+      el.style.backgroundSize = `${g * c.zoom}px ${g * c.zoom}px`;
+      el.style.backgroundPosition = `${c.x}px ${c.y}px`;
+    }
+  };
   /** Draw `c` on the layer (and in the zoom menu's label) without React. */
   const paint = (c: Camera) => {
+    paintGrid(c);
     const el = layer.current;
     if (el) {
       if (!el.hasAttribute("data-moving")) el.setAttribute("data-moving", "");
@@ -1033,7 +1049,51 @@ export function Canvas({
   /** When the designer last panned or zoomed (a wheel, a drag), by Date.now(). */
   const gestureAt = useRef(0);
   const [loadTick, setLoadTick] = useState(0);
-  const wantLive = doc.screens.filter((s) => !!(s.branch === "main" ? mainUrl : appUrl));
+  // Level of detail (E03 SH-3, ./canvasLod.ts): which screens run now. Judged where the camera is at rest (React's), with
+  // the focused screen and the ones it links to live at any zoom; a frame that left the camera runs on for 10 s.
+  const lodSeen = useRef(new Map<string, number>());
+  const [lodTick, setLodTick] = useState(0);
+  const lod = useMemo(
+    () =>
+      planCanvasLod({
+        screens: doc.screens,
+        arrows: flowArrows(doc).map((a) => ({ from: a.from, to: a.to })),
+        camera: cam,
+        vw: size.w,
+        vh: size.h,
+        focused: hostId ?? focusing,
+        runnable: (s) => !!(s.branch === "main" ? mainUrl : appUrl),
+        seen: lodSeen.current,
+        now: Date.now(),
+      }),
+    [doc.screens, doc.flows, cam.x, cam.y, cam.zoom, size.w, size.h, hostId, focusing, mainUrl, appUrl, lodTick],
+  );
+  useEffect(() => {
+    const now = Date.now();
+    for (const id of lod.wanted) lodSeen.current.set(id, now);
+    if (lod.wakeAt === null) return;
+    const t = setTimeout(() => setLodTick((k) => k + 1), Math.max(0, lod.wakeAt - now) + 20);
+    return () => clearTimeout(t);
+  }, [lod]);
+  const wantLive = doc.screens.filter((s) => !!(s.branch === "main" ? mainUrl : appUrl) && lod.live.has(s.id));
+  // A frame that stopped running (it left the camera for good, or the zoom fell to snapshots) shows its picture again and
+  // fades in over it the next time, so going live never flashes white (E03 SH-3).
+  useEffect(() => {
+    const idle = [...started].filter((id) => !lod.live.has(id) && id !== hostId && id !== focusing);
+    if (!idle.length) return;
+    const drop = (m: ReadonlySet<string>) => {
+      const next = new Set(m);
+      for (const id of idle) next.delete(`${id}:${reloadKey}`);
+      return next.size === m.size ? m : next;
+    };
+    setStarted((m) => {
+      const next = new Set(m);
+      for (const id of idle) next.delete(id);
+      return next;
+    });
+    setLoadedFrames(drop);
+    setSettled(drop);
+  }, [lod]);
   const isLoaded = (id: string) => loadedFrames.has(`${id}:${reloadKey}`);
   /** Screens whose kept screenshot is showing (by id and reload): the canvas is useful before their frames load. */
   const [shotsShown, setShotsShown] = useState<ReadonlySet<string>>(() => new Set());
@@ -1062,7 +1122,7 @@ export function Canvas({
     if (!loading && !next.length && !waiting) return;
     const t = setTimeout(() => setLoadTick((k) => k + 1), waiting ? MOVING_RECHECK_MS : FRAME_LOAD_WAIT_MS);
     return () => clearTimeout(t);
-  }, [doc.screens, appUrl, mainUrl, loadedFrames, started, reloadKey, loadTick]);
+  }, [doc.screens, appUrl, mainUrl, loadedFrames, started, reloadKey, loadTick, lod]);
   // The canvas's loading screen, at the start only: until every screen shows the app (its frame loaded, or its kept
   // screenshot shown while the frame loads under it), or BOOT_WAIT_MS have gone. The frames still loading after it
   // has gone are said by a small note in a corner (`warming`), which never covers the canvas.
@@ -1520,7 +1580,16 @@ export function Canvas({
   const center = () => ({ x: size.w / 2, y: size.h / 2 });
   // The zoom menu and the + / − keys animate (ZOOM_ANIM_MS), as the focus flight does, instead of jumping; pressed again
   // mid-way, the next step builds on where the last one is going.
-  const zoomBy = (factor: number) => flyTo(zoomAt(targetCam(), factor, center().x, center().y), ZOOM_ANIM_MS);
+  /** ⌘+ / ⌘− and the navigator's − and +: the next preset (4, 10, 25, 50, 75, 100, 150, 200, 400%) from the readout (E03 SH-2). */
+  const zoomStep = (dir: 1 | -1) => {
+    const t = targetCam();
+    flyTo(zoomAt(t, readoutStep(t.zoom, dir) / t.zoom, center().x, center().y), ZOOM_ANIM_MS);
+  };
+  /** ⇧2: the selected screens fill the view. */
+  const zoomToSelection = () => {
+    const picked = doc.screens.filter((x) => sel.includes(x.id));
+    if (picked.length && size.w > 0 && size.h > 0) flyTo(fitCamera(picked, size.w, size.h), ZOOM_ANIM_MS);
+  };
   const zoomToFit = () => flyTo(fitCamera(doc.screens, size.w, size.h, 48, extraBounds(doc)), ZOOM_ANIM_MS);
   /** To a zoom (1 = 100%) about the middle of the view, animated. */
   const zoomTo = (zoom: number) => {
@@ -1533,9 +1602,10 @@ export function Canvas({
    */
   const zoomKey = (e: { key: string; code: string; shiftKey: boolean }): boolean => {
     if (e.shiftKey && e.code === "Digit1") zoomToFit();
+    else if (e.shiftKey && e.code === "Digit2") zoomToSelection();
     else if (e.shiftKey && e.code === "Digit0") zoomTo(1);
-    else if (e.key === "+" || e.key === "=") zoomBy(1.25);
-    else if (e.key === "-" || e.key === "_") zoomBy(0.8);
+    else if (e.key === "+" || e.key === "=") zoomStep(1);
+    else if (e.key === "-" || e.key === "_") zoomStep(-1);
     else if (e.key === "0") zoomTo(1);
     else return false;
     return true;
@@ -1568,7 +1638,8 @@ export function Canvas({
       if (act === "zoom") {
         const px = e.clientX - g.left;
         const py = e.clientY - g.top;
-        glideTo(zoomAt(g.target, wheelZoomFactor(e, kind), px, py), px, py, true);
+        // Direct, no easing (E03 SH-2): the layer is at the zoom the wheel says, this frame.
+        glideTo(zoomAt(g.target, wheelZoomFactor(e, kind), px, py), px, py, false);
       } else {
         const line = e.deltaMode === 1 ? 33 : 1;
         // Shift + a mouse wheel: sideways (unless the browser already turned it into deltaX).
@@ -2293,7 +2364,7 @@ export function Canvas({
               data-testid="canvas-zoom-out"
               aria-label="Zoom out one step"
               title="Zoom out (−)"
-              onClick={() => zoomBy(0.8)}
+              onClick={() => zoomStep(-1)}
             >
               −
             </button>
@@ -2309,18 +2380,21 @@ export function Canvas({
               }
             >
               <span className="ip-zoom-menu">
-                <button type="button" className="ip-link-btn" aria-label="Zoom in" onClick={() => zoomBy(1.25)}>
+                <button type="button" className="ip-link-btn" aria-label="Zoom in" onClick={() => zoomStep(1)}>
                   Zoom in <kbd className="ip-kbd">+</kbd>
                 </button>
-                <button type="button" className="ip-link-btn" aria-label="Zoom out" onClick={() => zoomBy(0.8)}>
+                <button type="button" className="ip-link-btn" aria-label="Zoom out" onClick={() => zoomStep(-1)}>
                   Zoom out <kbd className="ip-kbd">−</kbd>
                 </button>
                 <button type="button" className="ip-link-btn" aria-label="Zoom to fit" onClick={zoomToFit}>
                   Zoom to fit <kbd className="ip-kbd">⇧1</kbd>
                 </button>
-                {[0.5, 1, 2].map((z) => (
+                <button type="button" className="ip-link-btn" aria-label="Zoom to selection" disabled={!sel.length} onClick={zoomToSelection}>
+                  Zoom to selection <kbd className="ip-kbd">⇧2</kbd>
+                </button>
+                {ZOOM_PRESETS.map((z) => (
                   <button key={z} type="button" className="ip-link-btn" aria-label={`Zoom to ${z * 100}%`} onClick={() => zoomTo(z)}>
-                    {z * 100}%{z === 1 ? <kbd className="ip-kbd">0</kbd> : null}
+                    {Math.round(z * 100)}%{z === 1 ? <kbd className="ip-kbd">0</kbd> : null}
                   </button>
                 ))}
                 <span className="ip-zoom-help" data-testid="canvas-zoom-help">
@@ -2340,7 +2414,7 @@ export function Canvas({
               data-testid="canvas-zoom-in"
               aria-label="Zoom in one step"
               title="Zoom in (+)"
-              onClick={() => zoomBy(1.25)}
+              onClick={() => zoomStep(1)}
             >
               +
             </button>
@@ -2591,6 +2665,7 @@ export function Canvas({
                       hostId={hostId}
                       hosting={hosting}
                       focusing={focusing}
+                      lod={lod}
                       started={started}
                       loadedFrames={loadedFrames}
                       settled={settled}

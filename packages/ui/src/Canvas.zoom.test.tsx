@@ -4,6 +4,7 @@
 // React and handed to React once, when it rests; a mouse wheel zooms, a trackpad pans and pinches; the zoom keys work
 // with or without Ctrl/⌘ and never zoom the page. The browser side (frame times, reload counts with a real app) is
 // measured by scripts/canvas-zoom-perf.mjs.
+import { readoutStep } from "@inspa/editor/pure";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Profiler, useState } from "react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -93,78 +94,69 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("preload", () => {
-  it("starts every screen's frame, a few at a time, behind one loading screen that goes once they have loaded", () => {
+describe("level of detail (E03 SH-3, ./canvasLod.ts)", () => {
+  // The window is 1600 px wide: at 100% it shows s1 and s2, and the one screen of margin makes s3 live too.
+  const IN_REACH = 3;
+
+  it("from 40% up starts the frames in the camera plus a screen of margin, a few at a time, behind one loading screen that goes once they have loaded", () => {
     render(<Harness start={{ x: 0, y: 0, zoom: 1 }} screens={row(8)} />);
-    // Off screen too (only s1 and s2 are in view at 100%), MAX_LOADING at a time, nearest the view first.
-    expect(frames()).toHaveLength(MAX_LOADING);
+    expect(frames()).toHaveLength(IN_REACH);
     expect(frameOf("s1")).not.toBeNull();
-    expect(screen.getByTestId("canvas-loading").textContent).toContain("Loading 0 of 8 screens");
+    expect(frameOf("s8")).toBeNull();
+    expect(screen.getByTestId("canvas-loading").textContent).toContain(`Loading 0 of ${IN_REACH} screens`);
     // Every screen is at its place from the start: a dither ghost until its frame (or kept shot) is there.
     expect(document.querySelectorAll(".ip-screen-ghost")).toHaveLength(8);
-    // The Progress row: one block per screen, none done yet.
-    expect(document.querySelectorAll(".ip-canvas-loading-blocks > span")).toHaveLength(8);
+    expect(document.querySelectorAll(".ip-canvas-loading-blocks > span")).toHaveLength(IN_REACH);
     expect(document.querySelectorAll(".ip-canvas-loading-blocks > span[data-done]")).toHaveLength(0);
     act(() => loadAll());
-    expect(frames()).toHaveLength(8);
-    expect(screen.getByTestId("canvas-loading").textContent).toContain(`Loading ${MAX_LOADING} of 8`);
-    expect(document.querySelectorAll(".ip-canvas-loading-blocks > span[data-done]")).toHaveLength(MAX_LOADING);
     act(() => loadAll());
-    // It fades out (no longer says it is loading), then goes; the ghosts go once each frame has faded in.
+    // It fades out (no longer says it is loading), then goes; the ghosts of the frames go once each has faded in.
     expect(screen.queryByTestId("canvas-loading")).toBeNull();
     expect(screen.getByTestId("canvas-loading-leaving").dataset.leaving).toBe("true");
     act(() => void vi.advanceTimersByTime(LOADING_FADE_MS));
     expect(screen.queryByTestId("canvas-loading-leaving")).toBeNull();
-    expect(document.querySelectorAll(".ip-screen-ghost")).toHaveLength(0);
+    expect(document.querySelectorAll(".ip-screen-ghost")).toHaveLength(8 - IN_REACH);
   });
 
-  it("goes as soon as every screen shows its kept screenshot; the frames load under them, said in a note that covers nothing", () => {
-    render(<Harness start={{ x: 0, y: 0, zoom: 0.1 }} screens={row(8)} shots />);
-    expect(screen.getByTestId("canvas-loading")).toBeTruthy();
+  it("from 15 to 40% no frame runs: every screen is its kept screenshot, and the canvas is useful once they show", () => {
+    render(<Harness start={{ x: 0, y: 0, zoom: 0.25 }} screens={row(8)} shots />);
     const shots = () => [...document.querySelectorAll<HTMLImageElement>("img.ip-screen-shot")];
-    // As the canvas opens, only kept shots are asked for (the headless browser does not compete with the frames).
+    expect(frames()).toHaveLength(0);
     expect(shots().length).toBe(8);
     expect(shots().every((img) => img.src.includes("cache=only"))).toBe(true);
     act(() => shots().forEach((img) => fireEvent.load(img)));
     expect(screen.queryByTestId("canvas-loading")).toBeNull();
-    expect(screen.getByTestId("canvas-loading-note").textContent).toContain("Live 0 of 8");
-    // The frames under the shots are invisible until they have loaded: no white flash.
-    expect(frames().every((f) => f.dataset.loading === "true")).toBe(true);
-    act(() => loadAll());
-    act(() => loadAll());
-    expect(frames()).toHaveLength(8);
-    expect(screen.queryByTestId("canvas-loading-note")).toBeNull();
+    expect(frames()).toHaveLength(0);
+  });
+
+  it("below 15% a screen is a named block: no frame and no picture", () => {
+    render(<Harness start={{ x: 0, y: 0, zoom: 0.1 }} screens={row(8)} shots />);
+    expect(frames()).toHaveLength(0);
+    expect(document.querySelectorAll("img.ip-screen-shot")).toHaveLength(0);
+    expect(screen.getAllByTestId("canvas-screen-placeholder")).toHaveLength(8);
   });
 
   it("a frame that never loads gives its turn up, and the loading screen never hangs", () => {
     render(<Harness start={{ x: 0, y: 0, zoom: 1 }} screens={row(7)} />);
-    expect(frames()).toHaveLength(MAX_LOADING);
+    expect(frames()).toHaveLength(IN_REACH);
     act(() => void vi.advanceTimersByTime(FRAME_LOAD_WAIT_MS));
-    expect(frames()).toHaveLength(7);
+    expect(frames()).toHaveLength(IN_REACH);
     act(() => void vi.advanceTimersByTime(BOOT_WAIT_MS));
     expect(screen.queryByTestId("canvas-loading")).toBeNull();
   });
 
-  it("keeps every frame (the same element) through a zoom deep into one screen, far out, and back", () => {
-    render(<Harness start={{ x: 40, y: 100, zoom: 0.25 }} />);
+  it("zooming out to snapshots drops the frames; zooming back in starts them again", () => {
+    render(<Harness start={{ x: 40, y: 100, zoom: 0.5 }} />);
     act(() => loadAll());
-    const before = row(4).map((s) => frameOf(s.id));
-    expect(before.every(Boolean)).toBe(true);
-    for (let i = 0; i < 14; i++) fireEvent.wheel(space(), { deltaY: -10, ctrlKey: true, clientX: 200, clientY: 200 });
-    rest();
-    expect(camera!.zoom).toBeGreaterThan(0.9);
+    expect(frames().length).toBeGreaterThan(0);
     for (let i = 0; i < 30; i++) fireEvent.wheel(space(), { deltaY: 10, ctrlKey: true, clientX: 800, clientY: 500 });
     rest();
-    expect(camera!.zoom).toBeLessThan(0.2);
-    // Panned far away, then back.
-    act(() => void vi.advanceTimersByTime(1000));
-    fireEvent.wheel(space(), { deltaX: 40, deltaY: 30000 });
+    expect(camera!.zoom).toBeLessThan(0.4);
+    expect(frames()).toHaveLength(0);
+    for (let i = 0; i < 30; i++) fireEvent.wheel(space(), { deltaY: -10, ctrlKey: true, clientX: 800, clientY: 500 });
     rest();
-    act(() => void vi.advanceTimersByTime(1000));
-    fireEvent.wheel(space(), { deltaX: -40, deltaY: -30000 });
-    rest();
-    expect(row(4).map((s) => frameOf(s.id))).toEqual(before);
-    expect(frames().every((f) => !f.hasAttribute("data-loading"))).toBe(true);
+    expect(camera!.zoom).toBeGreaterThanOrEqual(0.4);
+    expect(frames().length).toBeGreaterThan(0);
   });
 });
 
@@ -234,7 +226,7 @@ describe("canvas zoom and pan", () => {
     // Set by the canvas: a zoom step lands in the store once it has animated there.
     fireEvent.click(screen.getByTestId("canvas-zoom-in"));
     act(() => void vi.advanceTimersByTime(1000));
-    expect(store.getState().camera!.zoom).toBeCloseTo(0.25 * 1.25, 6);
+    expect(store.getState().camera!.zoom).toBeCloseTo(0.5, 6); // the next preset: 25% to 50%
     expect(callerRenders).toBe(before);
   });
 
@@ -256,10 +248,11 @@ describe("canvas zoom and pan", () => {
     fireEvent.keyDown(space(), { key: "+" });
     fireEvent.keyDown(space(), { key: "+" });
     act(() => void vi.advanceTimersByTime(1000));
-    expect(camera!.zoom).toBeCloseTo(0.4 * 1.25 * 1.25, 6);
+    // From 40% the presets are 50%, then 75%.
+    expect(camera!.zoom).toBeCloseTo(0.75, 6);
     fireEvent.keyDown(space(), { key: "-" });
     act(() => void vi.advanceTimersByTime(1000));
-    expect(camera!.zoom).toBeCloseTo(0.4 * 1.25, 6);
+    expect(camera!.zoom).toBeCloseTo(0.5, 6);
     fireEvent.keyDown(space(), { key: "0", code: "Digit0" });
     act(() => void vi.advanceTimersByTime(1000));
     expect(camera!.zoom).toBe(1);
@@ -272,7 +265,7 @@ describe("canvas zoom and pan", () => {
     act(() => void document.body.dispatchEvent(ctrlPlus));
     act(() => void vi.advanceTimersByTime(1000));
     expect(ctrlPlus.defaultPrevented).toBe(true);
-    expect(camera!.zoom).toBeCloseTo(fit * 1.25, 6);
+    expect(camera!.zoom).toBeCloseTo(readoutStep(fit, 1), 6);
     const ctrlZero = new KeyboardEvent("keydown", { key: "0", code: "Digit0", metaKey: true, bubbles: true, cancelable: true });
     act(() => void document.body.dispatchEvent(ctrlZero));
     act(() => void vi.advanceTimersByTime(1000));
@@ -287,7 +280,7 @@ describe("canvas zoom and pan", () => {
     expect(camera!.zoom).toBeCloseTo(0.5, 6);
     fireEvent.click(screen.getByTestId("canvas-zoom-out"));
     act(() => void vi.advanceTimersByTime(1000));
-    expect(camera!.zoom).toBeCloseTo(0.4, 6);
+    expect(camera!.zoom).toBeCloseTo(0.25, 6);
     expect(screen.getByTestId("canvas-zoom-help").textContent).toContain("Mouse wheel: zoom at the pointer");
     fireEvent.click(screen.getByRole("button", { name: "Zoom to 200%", hidden: true }));
     act(() => void vi.advanceTimersByTime(1000));
