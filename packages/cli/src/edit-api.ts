@@ -19,6 +19,8 @@
  *   `asset?: { name, mediaType: "image/svg+xml" | "image/png" | "image/jpeg" | "image/webp", data: <base64> }`
  *   (#296, "Use here"): a dropped icon/image. It is checked (2 MB cap, no scripts in SVGs), written
  *   into the assets folder under a new name as part of this edit, and the agent gets its path.
+ *   `oneFix?: true` (#443, RN-10 "The agent tries one fix itself first"): when the agent's step fails, it is sent
+ *   back once with the error, in the same step, before the failure card; a fix that fails too says `triedFix`.
  *   `plan?: { steps: string[], answers?: [{ question, answer }] }` (#736, Plan first): the plan the
  *   designer approved after `POST /api/edit-plan`; the agent carries it out as this one edit.
  *   `fromHeldStep?: <runId>` (#443, RN-10 `fix`): start from the step that failed run held back, once the designer
@@ -669,6 +671,7 @@ export function createEditApi(opts: EditApiOptions) {
       ...(input.token ? { token: input.token } : {}),
       ...(input.marks?.length ? { marks: input.marks } : {}),
       ...(input.plan ? { plan: input.plan } : {}),
+      ...(input.oneFix ? { oneFix: true } : {}),
       ...(input.asset
         ? {
             asset: {

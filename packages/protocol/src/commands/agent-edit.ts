@@ -391,6 +391,8 @@ export const runEditCommand = defineCommand({
     prompt: PromptSchema,
     /** Forget the earlier steps first ("start fresh"): the agent gets no history. */
     fresh: z.boolean().optional(),
+    /** RN-10 (#443): when the agent's step fails, send it back once with the error before the failure card shows. */
+    oneFix: z.boolean().optional(),
     /** "Edit and rerun": the thread entry this one replaces. */
     replaces: z.string().max(64).optional(),
     images: z.array(EditImageSchema).max(MAX_EDIT_IMAGES).optional(),

@@ -17,6 +17,7 @@ import {
   type FigmaNodesEntry,
 } from "./figma-import.js";
 import { createSession, type Session } from "./session/session.js";
+import { figmaOnSystemScore } from "./figma-import.js";
 
 const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
@@ -209,6 +210,46 @@ describe("Figma frame on-ramp (#557, FR-20, P1-1)", () => {
     expect(figma.calls.filter((c) => c.url.startsWith(FIGMA_API)).every((c) => c.headers["X-Figma-Token"] === TOKEN)).toBe(true);
     // The token is never sent anywhere but Figma's API.
     expect(figma.calls.find((c) => c.url === IMAGE_URL)!.headers).toEqual({});
+  });
+
+  it("scores the import's code the way the check pass scores a step (RN-12): components on-system, raw values raw", () => {
+    const tsx = [
+      'import { Button } from "../../../src/components/Button";',
+      "export default function FigmaFrame() {",
+      "  return (",
+      '    <div data-figma-layer="Row" style={{ display: "flex", flexDirection: "row", gap: 12 }}>',
+      "      <Button />",
+      "      <Button />",
+      '      <div style={{ padding: "var(--space-2)" }} />',
+      "    </div>",
+      "  );",
+      "}",
+    ].join("\n");
+    const tokens = { "--space-2": "8px", "--space-3": "12px" };
+    const score = figmaOnSystemScore(tsx, [{ name: "Button" }], tokens);
+    // The unmapped row's `gap: 12` is the one raw value: 3 of 4 values are on-system.
+    expect(score).toEqual({ tokens: 1, components: 2, raw: 1, share: 0.75 });
+    // A frame that is all components is fully on-system.
+    expect(figmaOnSystemScore("<Button />\n<Button />\n", [{ name: "Button" }])).toEqual({ tokens: 0, components: 2, raw: 0, share: 1 });
+  });
+
+  it("keeps the on-system score in figma.json and returns it", async () => {
+    write("src/tokens.css", ":root {\n  --space-2: 8px;\n  --space-3: 12px;\n}\n");
+    const figma = fakeFigma(invoicesFrame());
+    const { draft, mapping, onSystem } = await importFigmaFrame(root, s.id, LINK, {
+      token: TOKEN,
+      fetch: figma.fetch,
+      codeConnect: { "k-search": "SearchField", "k-link": "TextLink" },
+    });
+    const read = await readExploreDraft(root, s.id, draft.id);
+    const tsx = read!.files.get("A.tsx")!.toString("utf8");
+    const uses = (tsx.match(/<[A-Z]\w*/g) ?? []).length;
+    // Every mapped layer is one component use in the code.
+    expect(onSystem.components).toBe(uses);
+    expect(onSystem.components).toBe(mapping.mapped.length);
+    expect(onSystem.share).toBeGreaterThan(0);
+    expect(onSystem.share).toBeLessThanOrEqual(1);
+    expect(JSON.parse(read!.files.get("figma.json")!.toString("utf8")).onSystem).toEqual(onSystem);
   });
 
   it("refuses links without a frame, a missing token, and frames Figma doesn't have", async () => {

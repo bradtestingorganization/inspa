@@ -209,6 +209,14 @@ export interface RunEditOptions {
    * the caller makes of an element that changed meanwhile).
    */
   ask?: (question: { text: string; quickAnswers?: string[]; target?: string }) => Promise<string>;
+  /**
+   * RN-10 one fix (#443, master doc › E11 › RN-10: "The agent tries one fix itself first"): when the agent's step throws,
+   * send it back once with the error, on the files as it left them, in the same step, before any failure shows. The fix
+   * lands like any step; a fix that fails too holds both back with `failure.triedFix: true` and the fix's error. Not for an
+   * agent that could not run (its error carries a hint) nor a cancelled run; a parallel multi-select is not retried.
+   * After a fix the check pass looks but does not send it back again. Unset: the first failure is the failure.
+   */
+  oneFix?: boolean;
 }
 
 /**
@@ -448,6 +456,15 @@ class EditFailure extends Error {
   }
 }
 
+/** RN-10 one fix (#443): what the agent is told when it is sent back once after its step failed. */
+export function oneFixNote(error: string): string {
+  return [
+    "Your last attempt at this change failed before it finished, with this error:",
+    error.trim().slice(0, 2000) || "(no message)",
+    "The files are as that attempt left them. Fix what broke and finish the change. This is the only retry.",
+  ].join("\n");
+}
+
 /** `agent-failed` for an agent's error, carrying its kind and hint when it is an `AgentError` (#1222). */
 function agentFailure(message: string, err: unknown): EditFailure {
   if (!(err instanceof AgentError)) return new EditFailure("agent-failed", message);
@@ -562,6 +579,8 @@ async function execute(
   };
   /** Every file an agent call said it wrote (`file-changed`), for the hold-back (RN-10). */
   const agentWrote = new Set<string>();
+  /** `oneFix`: the agent's step failed and it was sent back once with the error (RN-10 `triedFix`). */
+  let fixTried = false;
   /** The check pass sent the agent back once: it already tried one fix (RN-10 `triedFix`). */
   let sentBack = false;
   /** RN-10 `fix`: the held step's files this run started from (`opts.fromHeldStep`), as they were written. */
@@ -605,7 +624,9 @@ async function execute(
     const was = new Map<string, string | null>();
     for (const file of changed) was.set(file, await readFile(resolve(root, file), "utf8").catch(() => null));
     const kept: UndoReport[] = [];
-    for (const g of guards) {
+    // Newest guard first: a later guard (a send-back or a fix) started from the first try's text and puts that back,
+    // then the first guard takes it back to how it was before the edit.
+    for (const g of [...guards].reverse()) {
       g.stop();
       const put = await g.restore().catch(() => undefined);
       if (put?.kept.length) kept.push(put);
@@ -636,7 +657,7 @@ async function execute(
       failure: {
         step: 1,
         error: { ...(kind ? { kind } : {}), message: f.message.trim().slice(0, 2000) || "The agent's step failed." },
-        triedFix: sentBack,
+        triedFix: sentBack || fixTried,
         // The last good step is the one the session is on (HEAD, the held step's parent): retry runs the prompt again from it.
         choices: ["fix", "undo-step", "retry-from-last-good"],
         ref,
@@ -1342,8 +1363,50 @@ async function execute(
         const message = [undo.kept.length ? refusedMessage(undo) : "", stuckNote].filter(Boolean).join(" ");
         return { clean: !undo.kept.length && !stuck.length, wrote, message };
       };
+      /**
+       * RN-10 one fix (#443, master doc › E11 › RN-10 "The agent tries one fix itself first"): the first try threw, so the
+       * agent is sent back once with the error, on the files as that try left them, in the same step. Its own guard, from a
+       * fresh context. `undefined`: the fix could not start (the element moved); the first failure stands. A fix that
+       * throws ends the edit with the fix's error, and the hold-back puts both tries back (`triedFix: true`).
+       */
+      const tryOneFix = async (error: string, wrote: Set<string>): Promise<{ result: EditResult; guard: LandingGuard } | undefined> => {
+        let guard: LandingGuard;
+        let fixContext: EditContext;
+        try {
+          const build = opts.buildContext ?? projectContext;
+          fixContext = await withAbort(Promise.resolve(build({ root, target, selection: resolveSelection(root, opts.selection), prompt })), signal);
+          if (opts.marks?.length) fixContext.marks = opts.marks;
+          guard = new LandingGuard(root, [fixContext]);
+        } catch {
+          throwIfCancelled(signal);
+          return undefined;
+        }
+        guards.push(guard);
+        fixTried = true;
+        emit({ type: "agent-output", jobId, event: { type: "status", message: "The step failed. The agent tries one fix itself." } });
+        // The fix starts from what the first try wrote: Inspa's own for this edit, never someone else's save.
+        for (const f of await changedSoFar()) {
+          if (wrote.has(f) || agentWrote.has(f)) ownWrites.set(f, await readFile(resolve(root, f), "utf8").catch(() => null));
+        }
+        const fixTask: EditTask = { ...task, prompt: `${agentPrompt}\n\n${oneFixNote(error)}`, context: fixContext };
+        const fixRun = opts.agent.run(fixTask, runOptions(guard, wrote));
+        try {
+          return { result: await withAbort(fixRun, signal), guard };
+        } catch (err) {
+          guard.stop();
+          if (err instanceof EditFailure) {
+            await Promise.race([fixRun.catch(() => {}), sleep(grace)]);
+            throw err;
+          }
+          const c = getCancelReason();
+          if (c) throw new EditFailure(c.reason, c.message);
+          throw agentFailure(`The ${opts.agent.name} agent's fix failed too: ${errMessage(err)}`, err);
+        }
+      };
       const agentRun = opts.agent.run(task, runOptions(guards[0]!, wrote));
       let ran: EditResult;
+      /** RN-10 one fix (#443): the guard the fix ran under, when the agent's first try failed and the fix worked. */
+      let fixGuard: LandingGuard | undefined;
       try {
         ran = await withAbort(agentRun, signal);
         agentResult = ran;
@@ -1356,16 +1419,24 @@ async function execute(
         }
         const c = getCancelReason();
         if (c) throw new EditFailure(c.reason, c.message);
-        throw agentFailure(`The ${opts.agent.name} agent failed: ${errMessage(err)}`, err);
+        const first = agentFailure(`The ${opts.agent.name} agent failed: ${errMessage(err)}`, err);
+        // An agent that could not run at all (it says how to fix that: a hint) gets no fix try, as on the host.
+        if (!opts.oneFix || first.agent?.hint) throw first;
+        const fixed = await tryOneFix(errMessage(err), wrote);
+        if (!fixed) throw first;
+        ran = fixed.result;
+        fixGuard = fixed.guard;
+        agentResult = ran;
       }
       // The landing check (#1592): the change is on the selected element, or it is undone and the edit fails.
       for (const f of ran.changedFiles ?? []) {
         wrote.add(f); // a hand-written adapter may leave it out
         agentWrote.add(f);
       }
-      const verdict = await guards[0]!.verify(wrote, baseOf, ran.announced === true);
+      const landing = fixGuard ?? guards[0]!;
+      const verdict = await landing.verify(wrote, baseOf, ran.announced === true);
       if (verdict.refusal) {
-        const put = await guards[0]!.restore();
+        const put = await landing.restore();
         // What the agent changed without Inspa knowing what it held goes back to how it was before the edit.
         const rest = (await changedSoFar()).filter((f) => wrote.has(f) && !put.restored.includes(f) && !put.failed.includes(f));
         if (rest.length && before) await revertOutOfScope(root, rest, before, baseline);
@@ -1376,7 +1447,8 @@ async function execute(
       if (verdict.alsoChanged) alsoChanged.push(...verdict.alsoChanged);
       // The check pass (#444): look at the step before it lands. A blocking finding sends the agent back once, with
       // the findings (and screenshots) attached, in the same step: one commit, one Undo. Never a loop.
-      if (checkPass && checkPass.retry !== false && baseline) {
+      // After a fix (RN-10) the agent has had its one extra call: the check looks, but sends nothing back.
+      if (!fixGuard && checkPass && checkPass.retry !== false && baseline) {
         // Only what the step will hold: not files outside the designer scope (put back below), nor someone else's save.
         const notOurs = new Set([...splits.flatMap((x) => x.outside), ...outOfScope(scope, await changedSoFar())]);
         const firstFiles = (await changedSoFar()).filter((f) => !notOurs.has(f));
