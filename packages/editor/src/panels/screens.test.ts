@@ -15,7 +15,11 @@ describe("a Screens row's menu (E12 SF-3)", () => {
       ["Focus", "F"],
       ["Add to selection", "⇧ Click"],
     ]);
-    expect(screenRowItems({ toggleSelect: run, inSelection: true }).filter((i) => i.run).map((i) => i.label)).toEqual(["Remove from selection"]);
+    expect(
+      screenRowItems({ toggleSelect: run, inSelection: true })
+        .filter((i) => i.run)
+        .map((i) => i.label),
+    ).toEqual(["Remove from selection"]);
   });
 });
 

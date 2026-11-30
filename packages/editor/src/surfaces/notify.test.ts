@@ -32,10 +32,7 @@ describe("runNotes (SF-9)", () => {
   });
 
   it("has no git words", () => {
-    const notes = runNotes(
-      [run("a", { state: "landed", endedAt: 2 }), run("b", { plan: { steps: [] } as unknown as Run["plan"] })],
-      [run("a"), run("b")],
-    );
+    const notes = runNotes([run("a", { state: "landed", endedAt: 2 }), run("b", { plan: { steps: [] } as unknown as Run["plan"] })], [run("a"), run("b")]);
     for (const n of notes) expect(`${n.title} ${n.body}`).not.toMatch(/\b(commit|branch|PR|pull|push|main|merge)\b/i);
   });
 });
