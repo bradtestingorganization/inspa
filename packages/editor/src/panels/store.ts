@@ -35,12 +35,14 @@ export const PANELS: readonly PanelDef[] = Object.freeze([
 ]);
 
 /**
- * The panels Simple shows (E08, "Simple: Rail shows Screens (as Pages), Library and Comments"). E14 SY-3 also lists
+ * The panels a draft shows (E08, "Simple: Rail shows Screens (as Pages), Library and Comments"). E14 SY-3 also lists
  * Decisions for Simple; the two boards disagree, and this follows E08 and the ticket (#546) until the master doc
  * settles it. Flows (#881) is in Simple too: before it had its own tab it was a section of Pages, which Simple shows,
- * and E08's Simple line predates the tab. One place to change.
+ * and E08's Simple line predates the tab. Layers too (#722): Decisions › "Files, not modes" (29 Nov) says a draft
+ * shows "frames, layers, the Library and the wireframe kit", and MODE-Drafts says "Layers: shown: designers expect
+ * layers in every file", later than E08's line. One place to change.
  */
-export const SIMPLE_PANELS: ReadonlySet<PanelId> = new Set<PanelId>(["screens", "flows", "library", "comments"]);
+export const SIMPLE_PANELS: ReadonlySet<PanelId> = new Set<PanelId>(["screens", "flows", "layers", "library", "comments"]);
 
 /** The rail's buttons at `depth`, in rail order. */
 export function panelsFor(depth: Depth): readonly PanelDef[] {

@@ -7,7 +7,8 @@
 //      for the project's own Button, and the draft's context moves into that project's inspa/context/.
 //   3. A toast says so with no git words, and the canvas is not moved.
 //   4. On a draft canvas (no repo linked), the people island's Make it real opens the same picker, never the hand-off
-//      (Terms › Make it real: "people island in drafts").
+//      (Terms › Make it real: "people island in drafts"). ⌘⇧↵ does the same in a draft.
+//   5. Depth follows the file: the same canvas as a draft, a repo file and a repo file with "I ship code".
 import type { ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -101,6 +102,60 @@ test("on a draft canvas the people island's Make it real opens the draft's repo 
   expect(await picker.innerText()).not.toMatch(GIT_WORDS);
   await info.attach("people-island-make-real.png", { body: await page.screenshot(), contentType: "image/png" });
 });
+
+test("on a draft canvas ⌘⇧↵ is Make it real: it opens the repo picker, never the hand-off", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.route("**/api/drafts/file", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ repoLinked: false }) }),
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(new URL("/", baseUrl).toString());
+  await expect(page.getByTestId("editor-rail")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-frame="bd:d1"]')).toHaveCount(1, { timeout: 30_000 });
+  await expect(page.getByTestId("editor-handoff")).toHaveText("Make it real");
+
+  await page.keyboard.press("ControlOrMeta+Shift+Enter");
+  await expect(page.getByTestId("editor-make-real-picker")).toBeVisible();
+  await expect(page.getByTestId("handoff-sheet")).toHaveCount(0);
+});
+
+// Acceptance 1, 3 and 4 (#722): one canvas at the three depths, driven by file facts (Decisions › "Files, not
+// modes"), never by a switch. Layers show at every depth. A draft has Make it real and no terminal; a repo file
+// has Send to dev and still no terminal; "I ship code" (Settings › General, per person) adds Open pull request and
+// the terminal.
+for (const at of [
+  { name: "draft", repoLinked: false, ship: false, primary: "Make it real", terminal: false },
+  { name: "repo", repoLinked: true, ship: false, primary: "Send to dev", terminal: false },
+  { name: "repo-ship-code", repoLinked: true, ship: true, primary: "Open pull request", terminal: true },
+] as const) {
+  test(`depth follows the file: ${at.name}`, async ({ page }, info) => {
+    test.setTimeout(120_000);
+    await page.route("**/api/drafts/file", (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ repoLinked: at.repoLinked }) }),
+    );
+    if (at.ship) await page.addInitScript(() => localStorage.setItem("inspa.editor.shipCode", "1"));
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(new URL("/", baseUrl).toString());
+    await expect(page.getByTestId("editor-rail")).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('[data-frame="bd:d1"]')).toHaveCount(1, { timeout: 30_000 });
+    const primary = page.getByTestId("editor-handoff");
+    // The count of changes ready follows the word in a repo file.
+    await expect(primary).toHaveText(new RegExp(`^${at.primary}\\d*$`), { timeout: 15_000 });
+    await expect(page.getByRole("button", { name: /^Depth|^Simple$|^Pro$/ })).toHaveCount(0);
+    // Layers show in every file, a draft too (Decisions › "Files, not modes"; MODE-Drafts).
+    await expect(page.getByTestId("rail-layers")).toBeVisible();
+    if (!at.ship) {
+      for (const island of ["editor-handoff", "editor-rail"]) expect(await page.getByTestId(island).innerText()).not.toMatch(GIT_WORDS);
+    }
+    await info.attach(`depth-${at.name}.png`, { body: await page.screenshot(), contentType: "image/png" });
+
+    await page.getByTestId("editor-app-state").click();
+    const pop = page.getByTestId("editor-status-pop");
+    await expect(pop).toBeVisible();
+    await expect(pop.getByRole("button", { name: "Open in terminal" })).toHaveCount(at.terminal ? 1 : 0);
+    await info.attach(`depth-${at.name}-app-status.png`, { body: await page.screenshot(), contentType: "image/png" });
+  });
+}
 
 test("Make it real links a blank draft to a repo: its components, its context, no git words", async ({ page }, info) => {
   test.setTimeout(120_000);

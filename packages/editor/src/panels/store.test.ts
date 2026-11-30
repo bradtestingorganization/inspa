@@ -24,7 +24,7 @@ describe("the rail's panels (PN-1)", () => {
       ["Decisions", 7],
     ]);
     expect(panelsFor("pro")).toHaveLength(7);
-    expect(panelsFor("simple").map((p) => panelLabel(p, "simple"))).toEqual(["Pages", "Flows", "Library", "Comments"]);
+    expect(panelsFor("simple").map((p) => panelLabel(p, "simple"))).toEqual(["Pages", "Flows", "Layers", "Library", "Comments"]);
   });
 
   it("one open at a time: toggle opens, toggles shut, and switches", () => {
@@ -45,13 +45,17 @@ describe("the rail's panels (PN-1)", () => {
   it("Simple never opens a panel it hides, and turning Simple closes one", () => {
     const view = createViewStore({ depth: "pro" });
     const s = createPanelStore(view, { storage: memory() });
-    s.getState().toggle("layers");
-    expect(s.getState().open).toBe("layers");
+    s.getState().toggle("checks");
+    expect(s.getState().open).toBe("checks");
     view.getState().setDepth("simple");
     expect(s.getState().open).toBeNull();
     s.getState().toggle("checks");
-    s.getState().setOpen("layers");
+    s.getState().setOpen("decisions");
     expect(s.getState().open).toBeNull();
+    // A draft shows Layers (Decisions › "Files, not modes"; MODE-Drafts: layers in every file).
+    s.getState().setOpen("layers");
+    expect(s.getState().open).toBe("layers");
+    s.getState().setOpen(null);
     s.getState().toggle("comments");
     view.getState().setDepth("pro");
     expect(s.getState().open).toBe("comments");
@@ -133,8 +137,8 @@ describe("the rail's keys (SY-1)", () => {
     expect(panelKeyAction(ev("Digit1"), "pro", null)).toBeNull();
   });
 
-  it("Simple ignores ⌘3, ⌘5 and ⌘7 and keeps ⌘2 for Flows", () => {
-    expect(panelKeyAction(ev("Digit3", { metaKey: true }), "simple", null)).toBeNull();
+  it("Simple ignores ⌘5 and ⌘7 and keeps ⌘2 for Flows and ⌘3 for Layers", () => {
+    expect(panelKeyAction(ev("Digit3", { metaKey: true }), "simple", null)).toEqual({ toggle: "layers" });
     expect(panelKeyAction(ev("Digit5", { metaKey: true }), "simple", null)).toBeNull();
     expect(panelKeyAction(ev("Digit7", { metaKey: true }), "simple", null)).toBeNull();
     expect(panelKeyAction(ev("Digit2", { metaKey: true }), "simple", null)).toEqual({ toggle: "flows" });
