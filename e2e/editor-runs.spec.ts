@@ -905,6 +905,11 @@ test("RN-3: the hold chip and a card's title open the run inspector; Esc closes 
   await expect(page.getByTestId("run-inspector-src")).toHaveText(/· Landed$/);
   await expect(page.getByTestId("run-inspector-stop")).toHaveCount(0);
   await expect(page.getByTestId("run-inspector-plan")).toContainText("Steps");
+  // RN-11 in the run inspector: the check pass the step landed with, its rows and its on-system score.
+  const check = page.getByTestId("run-inspector-check");
+  await expect(check).toBeVisible();
+  await expect(check.locator(".v-sh")).toHaveText(/On-system \d+%/);
+  expect(await check.getByTestId("run-checks").locator("li").count()).toBeGreaterThanOrEqual(2);
   expect(await insp.innerText()).not.toMatch(GIT_WORDS);
   // No "I ship code": no terminal.
   await expect(page.getByTestId("run-inspector-terminal-toggle")).toHaveCount(0);
