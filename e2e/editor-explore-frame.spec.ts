@@ -45,7 +45,7 @@ test.afterAll(async () => {
   expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
-test("an explore draft's frame renders the draft from the app's harness, not a nested editor", async ({ page }) => {
+test("an explore draft's frame renders the draft from the app's harness, not a nested editor", async ({ page }, info) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/", baseUrl).toString());
@@ -64,4 +64,6 @@ test("an explore draft's frame renders the draft from the app's harness, not a n
   const inside = frame.frameLocator("iframe.ed-app");
   await expect(inside.locator('[data-draft="plans"]')).toHaveText(MARK, { timeout: 30_000 });
   await expect(inside.getByTestId("editor-rail")).toHaveCount(0);
+  await frame.scrollIntoViewIfNeeded();
+  await frame.screenshot({ path: info.outputPath("explore-frame.png") });
 });
