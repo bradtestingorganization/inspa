@@ -402,7 +402,8 @@ export function layoutConnectors(
   return kept.map(({ a }, i) => {
     const points = routes[i] ?? [];
     return {
-      id: `${a.from}>${a.to}${a.text ? `:${a.text}` : ""}`,
+      // The kind keeps a found link apart from the flow step between the same two frames (both can be drawn).
+      id: `${a.from}>${a.to}${a.kind ? `~${a.kind}` : ""}${a.text ? `:${a.text}` : ""}`,
       from: a.from,
       to: a.to,
       kind: a.kind ?? null,
@@ -412,4 +413,32 @@ export function layoutConnectors(
       label: labelAt(points),
     };
   });
+}
+
+/** The distance from `p` to the segment from `a` to `b`. */
+function toSegment(p: Point, a: Point, b: Point): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2)) : 0;
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
+/**
+ * The connector whose line is nearest `p` (canvas px): bundled connectors run BUNDLE_GAP apart, much closer than a hit stroke is wide, so the pointer picks the line
+ * it is nearest rather than whichever was drawn last. A tie goes to the first in `layouts`.
+ */
+export function nearestConnector(layouts: readonly Pick<ConnectorLayout, "id" | "points">[], p: Point): string | null {
+  let best: string | null = null;
+  let bestD = Number.POSITIVE_INFINITY;
+  for (const c of layouts) {
+    for (let i = 1; i < c.points.length; i++) {
+      const d = toSegment(p, pt(c.points, i - 1), pt(c.points, i));
+      if (d < bestD) {
+        bestD = d;
+        best = c.id;
+      }
+    }
+  }
+  return best;
 }

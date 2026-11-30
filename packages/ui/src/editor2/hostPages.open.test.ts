@@ -1,0 +1,41 @@
+// Opening a project that already has a layout (master doc › E03 Canvas SH-6): the pages host reads the routes for
+// "Add N more" and saves nothing, so it must not mirror the layout it read over the frames: a move or an arrange made
+// while the routes were read (E05 FR-15) would snap back to where the frames were.
+import { renderHook, waitFor } from "@testing-library/react";
+import { createDocStore } from "@inspa/editor";
+import { describe, expect, it, vi } from "vitest";
+import type { InspaApi } from "../api.js";
+import type { WorkspaceDoc } from "../canvasModel.js";
+import { docOf } from "./EditorHost.js";
+import { usePagesHost } from "./hostPages.js";
+
+const WS: WorkspaceDoc = {
+  schemaVersion: 2,
+  screens: [
+    { id: "s1", route: "/dashboard", label: "Dashboard", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 },
+    { id: "s2", route: "/invoices", label: "Invoices", viewport: "desktop", x: 2900, y: 1400, w: 1280, h: 800 },
+  ],
+};
+
+describe("usePagesHost on an open with a saved layout", () => {
+  it("keeps a frame moved while the routes were read, and still offers the missing pages", async () => {
+    const doc = createDocStore();
+    doc.getState().mirror({ ...docOf(WS, "http://localhost:5175"), loaded: true });
+    let routesRead!: (v: { routes: { path: string }[] }) => void;
+    const saveWorkspace = vi.fn(async (ws: WorkspaceDoc) => ws);
+    const api = {
+      getConfig: vi.fn(async () => ({ appUrl: "http://localhost:5175" })),
+      getWorkspace: vi.fn(async () => ({ workspace: WS, fresh: false })),
+      saveWorkspace,
+      getRoutes: vi.fn(() => new Promise((r) => (routesRead = r))),
+    } as unknown as InspaApi;
+    renderHook(() => usePagesHost(api, doc, ""));
+    await waitFor(() => expect(routesRead).toBeTypeOf("function"));
+    // The arrange moves Invoices while the routes are still being read.
+    doc.getState().mirror({ frames: doc.getState().frames.map((f) => (f.id === "s2" ? { ...f, x: 1360, y: 0 } : f)) });
+    routesRead({ routes: [{ path: "/dashboard" }, { path: "/invoices" }, { path: "/customers" }] });
+    await waitFor(() => expect(doc.getState().pages.missing?.length ?? 0).toBeGreaterThan(0));
+    expect(doc.getState().frames.find((f) => f.id === "s2")).toMatchObject({ x: 1360, y: 0 });
+    expect(saveWorkspace).not.toHaveBeenCalled();
+  });
+});

@@ -1,8 +1,39 @@
 import { describe, expect, it } from "vitest";
 import { createViewStore } from "../view.js";
-import { CLEARANCE, layoutConnectors, segmentHits } from "./connectors.js";
+import { CLEARANCE, layoutConnectors, nearestConnector, segmentHits } from "./connectors.js";
 
 const frame = (id: string, x: number, y: number, w = 200, h = 140) => ({ id, x, y, w, h });
+
+describe("nearestConnector (bundled connectors, E05 › Select)", () => {
+  it("picks the line the point is nearest, not the one drawn last", () => {
+    const a = {
+      id: "a",
+      points: [
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+      ],
+    };
+    const b = {
+      id: "b",
+      points: [
+        { x: 0, y: 4 },
+        { x: 100, y: 4 },
+      ],
+    };
+    expect(nearestConnector([a, b], { x: 50, y: 0.5 })).toBe("a");
+    expect(nearestConnector([a, b], { x: 50, y: 3.5 })).toBe("b");
+    expect(nearestConnector([a, b], { x: 50, y: 2 })).toBe("a");
+    expect(nearestConnector([], { x: 0, y: 0 })).toBeNull();
+  });
+  it("keeps a found link apart from the flow step between the same frames", () => {
+    const frames = [frame("a", 0, 0), frame("b", 400, 0)];
+    const ids = layoutConnectors(frames, [
+      { from: "a", to: "b" },
+      { from: "a", to: "b", kind: "link" },
+    ]).map((c) => c.id);
+    expect(new Set(ids).size).toBe(2);
+  });
+});
 
 describe("layoutConnectors (FR-12)", () => {
   it("routes each arrow from the source's right edge into the target's left edge, and keeps its kind and text", () => {

@@ -1,10 +1,9 @@
-// Connectors on the new editor's canvas (master doc › E05 Flow, FR-12; #742), on the Ledgerly demo with
-// INSPA_EDITOR=2 and INSPA_AGENT=fake:
+// Connectors on the editor's canvas (master doc › E05 Flow, FR-12; #742), on the Ledgerly demo with INSPA_AGENT=fake:
 //   1. A connector is routed round a frame in its way (orthogonal, with rounded corners), from a dot on its source.
 //   2. Strength: 35% until its frame is selected, then full; ⇧C shows every connector at full strength.
 //   3. Below 15% zoom it is straight, frame to frame, with no dot.
-// The engine's link data (kind, element, source line; engine #314) is not on main yet: these connectors are the
-// document's flow steps, drawn plain and unlabelled, so labels, kinds and the popover are not demonstrated here.
+// The canvas also draws the links found in Ledgerly's code (its nav links every screen to every other, each with a
+// kind); these specs follow the document's flow step, the one connector with no kind (`flowLine`).
 //
 // Arrange by flow (master doc › E05 Flow, FR-15), in its own group with its own server and layout:
 //   1. The canvas menu's Arrange by flow lays the frames left to right in navigation order, 80 px apart, from the
@@ -16,6 +15,10 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+
+/** The flow step's connector: the one with no kind (the links found in the code each have one). */
+const FLOW = ".ed-conn-c:not([data-kind])";
+const flowLine = (page: Page) => page.locator(`${FLOW} [data-testid=editor-flow]`);
 
 test.describe("connectors (FR-12, FR-13)", () => {
   const WORKSPACE = {
@@ -38,7 +41,7 @@ test.describe("connectors (FR-12, FR-13)", () => {
     test.setTimeout(120_000);
     app = makeDemoCopy(".e2e-editor-connectors-");
     seedWorkspace(app, WORKSPACE);
-    const started = await startInspa(app, { INSPA_EDITOR: "2" });
+    const started = await startInspa(app);
     inspa = started.child;
     baseUrl = started.url;
   });
@@ -51,9 +54,9 @@ test.describe("connectors (FR-12, FR-13)", () => {
 
   test("connectors: routed round frames, strength follows the selection, ⇧C shows all, straight below 15%", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(new URL("/?editor=2", baseUrl).toString());
+    await page.goto(new URL("/", baseUrl).toString());
     await expect(page.getByTestId("editor-frame")).toHaveCount(3, { timeout: 30_000 });
-    const line = page.getByTestId("editor-flow");
+    const line = flowLine(page);
     await expect(line).toHaveCount(1);
     await expect(line).toHaveAttribute("data-from", "s1");
     await expect(line).toHaveAttribute("data-to", "s3");
@@ -66,7 +69,7 @@ test.describe("connectors (FR-12, FR-13)", () => {
     const header = (await page.locator('[data-frame="s2"]').getByTestId("editor-frame-header").boundingBox())!;
     const route = (await line.boundingBox())!;
     expect(route.y < Math.min(inv.y, header.y) || route.y + route.height > inv.y + inv.height).toBe(true);
-    await expect(page.locator(".ed-conn-dot")).toHaveCount(1);
+    await expect(page.locator(`${FLOW} .ed-conn-dot`)).toHaveCount(1);
 
     // Strength: 35% with nothing selected, full once its source frame is selected, back to 35% when cleared.
     // The pointer rests away from the frames (on the composer): Dashboard sat under (0, 0) before the camera fitted them.
@@ -85,6 +88,10 @@ test.describe("connectors (FR-12, FR-13)", () => {
     await page.keyboard.press("Shift+KeyC");
     await expect(page.getByTestId("editor-connectors")).toHaveAttribute("data-all", "");
     await expect(line).toHaveAttribute("data-strength", "1");
+    // Every one: the flow step and each link found in the code.
+    const all = page.getByTestId("editor-flow");
+    expect(await all.count()).toBeGreaterThan(1);
+    await expect.poll(() => all.evaluateAll((els) => els.every((el) => el.getAttribute("data-strength") === "1"))).toBe(true);
     await page.keyboard.press("Shift+KeyC");
     await expect(line).toHaveAttribute("data-strength", "0.35");
 
@@ -98,12 +105,17 @@ test.describe("connectors (FR-12, FR-13)", () => {
     }
     expect(Number.parseInt((await pct.textContent()) ?? "100", 10)).toBeLessThan(15);
     await expect(line).not.toHaveAttribute("d", /Q/);
+    // Every connector, not only the flow's: straight and with no dot.
+    expect(await page.getByTestId("editor-flow").evaluateAll((els) => els.filter((el) => /Q/.test(el.getAttribute("d") ?? "")).length)).toBe(0);
     await expect(page.locator(".ed-conn-dot")).toHaveCount(0);
   });
 
-  /** A point on the connector's line, in window px (the middle of its length). */
+  /**
+   * A point on the flow connector's line, in window px (the middle of its length). A found link may run bundled right
+   * beside it, its hit stroke over this point: the pointer still picks the line it is nearest.
+   */
   async function pointOnConnector(page: Page): Promise<{ x: number; y: number }> {
-    return page.getByTestId("editor-connector-hit").evaluate((el) => {
+    return page.locator(`${FLOW} [data-testid=editor-connector-hit]`).evaluate((el) => {
       const path = el as SVGPathElement;
       const p = path.getPointAtLength(path.getTotalLength() / 2);
       const m = path.getScreenCTM()!;
@@ -113,9 +125,9 @@ test.describe("connectors (FR-12, FR-13)", () => {
 
   test("connectors: hover, live re-route on drag, select with its popover, Hide and Show hidden from the canvas menu", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(new URL("/?editor=2", baseUrl).toString());
+    await page.goto(new URL("/", baseUrl).toString());
     await expect(page.getByTestId("editor-frame")).toHaveCount(3, { timeout: 30_000 });
-    const line = page.getByTestId("editor-flow");
+    const line = flowLine(page);
     // The pointer rests away from the frames first: Dashboard sat under (0, 0) before the camera fitted them, and
     // Chromium sends no pointerleave when a frame moves out from under a still pointer.
     await page.mouse.move(700, 880);
@@ -212,7 +224,7 @@ test.describe("Arrange by flow respects hand-moved frames (FR-15)", () => {
     test.setTimeout(120_000);
     app = makeDemoCopy(".e2e-editor-arrange-respect-");
     seedWorkspace(app, WORKSPACE);
-    const started = await startInspa(app, { INSPA_EDITOR: "2" });
+    const started = await startInspa(app);
     inspa = started.child;
     baseUrl = started.url;
   });
@@ -259,7 +271,7 @@ test.describe("Arrange by flow respects hand-moved frames (FR-15)", () => {
 
   test("a frame moved by hand stays on the next arrange; Rearrange everything moves it, ⌘Z puts it back", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(new URL("/?editor=2", baseUrl).toString());
+    await page.goto(new URL("/", baseUrl).toString());
     await expect(page.getByTestId("editor-frame")).toHaveCount(3, { timeout: 30_000 });
     await page.mouse.move(720, 880);
     expect(await places(page)).toEqual(START);
@@ -295,6 +307,7 @@ test.describe("Arrange by flow respects hand-moved frames (FR-15)", () => {
       "Add a noteN",
       "Arrange by flow",
       "Rearrange everything",
+      "Crit deck…",
       "Show all connectors⇧C",
       "Show hidden connectors",
       "Fit all⇧1",
@@ -372,7 +385,7 @@ test.describe("Arrange by flow (FR-15)", () => {
     test.setTimeout(120_000);
     app = makeDemoCopy(".e2e-editor-arrange-");
     seedWorkspace(app, WORKSPACE);
-    const started = await startInspa(app, { INSPA_EDITOR: "2" });
+    const started = await startInspa(app);
     inspa = started.child;
     baseUrl = started.url;
   });
@@ -424,7 +437,7 @@ test.describe("Arrange by flow (FR-15)", () => {
     test.use({ contextOptions: { reducedMotion: "no-preference" } });
     test("Arrange by flow: navigation order, a transform glide, saved; ⌘Z and Undo take it back in one step", async ({ page }) => {
       await page.setViewportSize({ width: 1440, height: 900 });
-      await page.goto(new URL("/?editor=2", baseUrl).toString());
+      await page.goto(new URL("/", baseUrl).toString());
       await expect(page.getByTestId("editor-frame")).toHaveCount(3, {
         timeout: 30_000,
       });
@@ -472,7 +485,7 @@ test.describe("Arrange by flow (FR-15)", () => {
     test.use({ contextOptions: { reducedMotion: "reduce" } });
     test("Arrange by flow: no glide, the frames are just there", async ({ page }) => {
       await page.setViewportSize({ width: 1440, height: 900 });
-      await page.goto(new URL("/?editor=2", baseUrl).toString());
+      await page.goto(new URL("/", baseUrl).toString());
       await expect(page.getByTestId("editor-frame")).toHaveCount(3, {
         timeout: 30_000,
       });
@@ -523,7 +536,7 @@ test.describe("Flows (FR-14)", () => {
     test.setTimeout(120_000);
     app = makeDemoCopy(".e2e-editor-flows-");
     seedWorkspace(app, WORKSPACE);
-    const started = await startInspa(app, { INSPA_EDITOR: "2" });
+    const started = await startInspa(app);
     inspa = started.child;
     baseUrl = started.url;
   });
@@ -536,7 +549,7 @@ test.describe("Flows (FR-14)", () => {
 
   test("Flows: New flow from frames selected in order, pick it (dimming, numbers, narrowed list), Play with → ←, saved", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(new URL("/?editor=2", baseUrl).toString());
+    await page.goto(new URL("/", baseUrl).toString());
     await expect(page.getByTestId("editor-frame")).toHaveCount(4, { timeout: 30_000 });
     await page.keyboard.press("ControlOrMeta+1");
     await expect(page.getByTestId("screens-flows")).toBeVisible();
@@ -590,7 +603,7 @@ test.describe("Flows (FR-14)", () => {
     await expect(play).toBeVisible();
     const step = page.getByTestId("flow-play-step");
     await expect(step).toHaveText("1 of 3 · Customers");
-    await expect(page.getByTestId("flow-play-frame")).toHaveAttribute("src", /\/customers$/);
+    await expect(page.getByTestId("flow-play-frame")).toHaveAttribute("src", /\/customers\?__inspa_present=1$/);
     await page.keyboard.press("ArrowRight");
     await expect(step).toHaveText("2 of 3 · Dashboard");
     await page.keyboard.press("ArrowRight");

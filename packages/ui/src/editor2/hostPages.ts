@@ -144,9 +144,12 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
       queue = queue.then(async () => {
         const { workspace } = await api.getWorkspace!();
         const next = change(workspace);
-        const saved = next === workspace ? workspace : await api.saveWorkspace!(next);
+        // Nothing to save (any open but the first): only the pages facts. The layout read here may already be stale,
+        // a move or an arrange saving meanwhile, and mirroring its frames would put them back where they were.
+        const changed = next !== workspace;
+        const saved = changed ? await api.saveWorkspace!(next) : workspace;
         doc.getState().mirror({
-          ...docOf(saved, appUrl),
+          ...(changed ? docOf(saved, appUrl) : {}),
           pages: {
             missing: missingPages(saved.screens, routes),
             needExample: routesNeedingExample(saved.screens, routes),

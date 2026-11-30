@@ -44,7 +44,8 @@ export function arrangeStep(frames: readonly Frame[], arrows: readonly Arrow[], 
       ...(f.draft ? { draft: true } : {}),
       ...(!opts.everything && moved.has(f.id) ? { moved: true } : {}),
     })),
-    arrows.map((a) => ({ from: a.from, to: a.to })),
+    // A flow step has no kind; a link or redirect found in the code only places what no step reaches.
+    arrows.map((a) => ({ from: a.from, to: a.to, ...(a.kind ? { found: true } : {}) })),
     { everything: !!opts.everything },
   );
   const arranged = frames.filter((f) => !moved.has(f.id));

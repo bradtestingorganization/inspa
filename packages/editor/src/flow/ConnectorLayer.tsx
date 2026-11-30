@@ -6,7 +6,8 @@
  * and with ⇧C.
  *
  * A press on a connector selects it (Canvas.tsx reads `data-connector`): it turns blue and its popover gives From, To
- * and Found, with Hide; hidden connectors come back from the canvas menu (Show hidden connectors). While a frame is
+ * and Found, with Hide. Bundled connectors run closer than their hit strokes are wide, so the pointer hovers the line it
+ * is nearest (`nearestConnector`) and that connector is drawn last, on top, so the press lands on it too; hidden connectors come back from the canvas menu (Show hidden connectors). While a frame is
  * dragged the routes follow it live (the view store's `dragging`), before the document has the move.
  *
  * Routes are computed from the frames whenever the document moves them, never stored. Zoom never renders this:
@@ -17,7 +18,7 @@ import { FROM_PREFIX } from "../present/presentSrc.js";
 import { memo, useEffect, useMemo, useState } from "react";
 import { chromeScale, HEADER_ROOM, type Arrow, type Frame } from "../doc.js";
 import { useView, useViewApi } from "../stores.js";
-import { labelShown, labelText, layoutConnectors, STRAIGHT_BELOW_ZOOM, strengthOf, type ConnectorLayout } from "./connectors.js";
+import { labelShown, labelText, layoutConnectors, nearestConnector, STRAIGHT_BELOW_ZOOM, strengthOf, type ConnectorLayout } from "./connectors.js";
 
 export const ConnectorLayer = memo(function ConnectorLayer({ frames, arrows }: { frames: readonly Frame[]; arrows: readonly Arrow[] }) {
   const view = useViewApi();
@@ -44,7 +45,19 @@ export const ConnectorLayer = memo(function ConnectorLayer({ frames, arrows }: {
   }, [frames, dragging, view]);
   const all = useMemo(() => layoutConnectors(placed, arrows, straightLines, HEADER_ROOM * headerStep), [placed, arrows, straightLines, headerStep]);
   const layouts = useMemo(() => (hidden.length ? all.filter((c) => !hidden.includes(c.id)) : all), [all, hidden]);
+  // The hovered connector is drawn last: on top, so a press where it is hovered reaches it, not a bundled neighbour.
+  const drawn = useMemo(() => {
+    const at = hoveredConnector ? layouts.findIndex((c) => c.id === hoveredConnector) : -1;
+    return at < 0 ? layouts : [...layouts.slice(0, at), ...layouts.slice(at + 1), layouts[at] as ConnectorLayout];
+  }, [layouts, hoveredConnector]);
   if (!layouts.length) return null;
+  /** The connector the pointer is nearest, from a pointer event over any hit stroke (canvas px from the SVG's CTM). */
+  const nearest = (e: React.PointerEvent<SVGPathElement>, fallback: string) => {
+    const m = e.currentTarget.ownerSVGElement?.getScreenCTM?.();
+    if (!m || typeof DOMPoint !== "function") return fallback;
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
+    return nearestConnector(layouts, { x: p.x, y: p.y }) ?? fallback;
+  };
   const ctx = { selectedFrame: selected, hoveredFrame, showAll, zoom: straightLines ? 0 : 1, hoveredConnector };
   const picked = selectedConnector ? layouts.find((c) => c.id === selectedConnector) : undefined;
   return (
@@ -59,7 +72,7 @@ export const ConnectorLayer = memo(function ConnectorLayer({ frames, arrows }: {
             <path className="ed-conn-head ed-conn-head--sel" d="M0 0 L6 4 L0 8 Z" />
           </marker>
         </defs>
-        {layouts.map((c) => {
+        {drawn.map((c) => {
           const isSel = c.id === selectedConnector;
           // Strength needs only from, to and kind; an arrow without a kind is a flow step, as strong as a link.
           const strength = isSel || c.id === hoveredConnector ? 1 : strengthOf({ ...c, kind: c.kind ?? "link" }, ctx);
@@ -74,8 +87,16 @@ export const ConnectorLayer = memo(function ConnectorLayer({ frames, arrows }: {
                 d={c.d}
                 data-connector={c.id}
                 data-testid="editor-connector-hit"
-                onPointerEnter={() => setHoveredConnector(c.id)}
-                onPointerLeave={() => setHoveredConnector((h) => (h === c.id ? null : h))}
+                onPointerEnter={(e) => setHoveredConnector(nearest(e, c.id))}
+                onPointerMove={(e) => {
+                  const id = nearest(e, c.id);
+                  setHoveredConnector((h) => (h === id ? h : id));
+                }}
+                onPointerLeave={(e) => {
+                  // Onto another connector's hit stroke: its own enter says which is nearest. Off them all: none.
+                  if ((e.relatedTarget as Element | null)?.closest?.("[data-connector]")) return;
+                  setHoveredConnector(null);
+                }}
               />
             </g>
           );
