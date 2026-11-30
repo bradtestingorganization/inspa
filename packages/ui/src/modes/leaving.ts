@@ -8,13 +8,8 @@
  * - **repo**: Send to dev, in plain words: a developer gets a link to the changes ("One branch and a draft PR…" and
  *   "Branch pushed" are gone, Decisions › No git words).
  * - **repo+code** ("I ship code" on): Open pull request and Push, and the git words that go with them.
- *
- * `leavingCopy` takes a `FileDepth`. It still takes the classic shell's `DepthFlags["leaving"]` ("make-it-real" is a
- * draft, "hand-off" a repo file) until the classic sheet passes its file depth (#312). The flag's value keeps its old
- * name; the words it gets do not say "Make it real".
  */
-import type { DepthFlags } from "./depth.js";
-import { isFileDepth, type FileDepth } from "./fileDepth.js";
+import type { FileDepth } from "./fileDepth.js";
 
 /** How a finished hand-off ended: a pull request opened, the branch pushed with the PR one click away, or kept here. */
 export type LeavingOutcome = "pr" | "pushed" | "kept";
@@ -68,10 +63,7 @@ const COPY: Readonly<Record<FileDepth, LeavingCopy>> = {
   },
 };
 
-/** The classic shell's `DepthFlags["leaving"]` as a file depth: "make-it-real" is a draft's, "hand-off" a repo file's. */
-const LEGACY: Readonly<Record<DepthFlags["leaving"], FileDepth>> = { "make-it-real": "draft", "hand-off": "repo" };
-
-/** The sheet's words for a file at `depth` (`fileDepth`), or for the classic shell's leaving flag. */
-export function leavingCopy(depth: FileDepth | DepthFlags["leaving"]): LeavingCopy {
-  return COPY[isFileDepth(depth) ? depth : LEGACY[depth]];
+/** The sheet's words for a file at `depth` (`fileDepth`). */
+export function leavingCopy(depth: FileDepth): LeavingCopy {
+  return COPY[depth];
 }

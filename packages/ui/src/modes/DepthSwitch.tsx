@@ -2,7 +2,7 @@ import { useSyncExternalStore, type ReactNode } from "react";
 import { depthFlags, depthStore, type Depth, type DepthFlags, type DepthStore } from "./depth.js";
 import { fileDepth, shipsCodeStore, type FileDepth, type ShipsCodeStore } from "./fileDepth.js";
 
-/** The depth to show now; re-renders when the person switches. */
+/** The depth the open file shows; re-renders when its facts change (it is linked to a repo). */
 export function useDepth(store: DepthStore = depthStore): Depth {
   return useSyncExternalStore(store.subscribe, store.get, store.get);
 }
@@ -18,11 +18,11 @@ export function useShipsCode(ships: ShipsCodeStore = shipsCodeStore): boolean {
 }
 
 /**
- * The open file's depth from facts (#722; Decisions › "Files, not modes"): linked to a repo (the classic shell's
- * project is a repo file when it has a component library, `useProjectDepth`) plus the person's "I ship code".
+ * The open file's depth from facts (#722; Decisions › "Files, not modes"): linked to a repo (`DepthStore.repoLinked`)
+ * plus the person's "I ship code".
  */
 export function useFileDepth(store: DepthStore = depthStore, ships: ShipsCodeStore = shipsCodeStore): FileDepth {
-  const repoLinked = useDepth(store) === "pro";
+  const repoLinked = useSyncExternalStore(store.subscribe, store.repoLinked, store.repoLinked);
   return fileDepth({ repoLinked, shipsCode: useShipsCode(ships) });
 }
 
