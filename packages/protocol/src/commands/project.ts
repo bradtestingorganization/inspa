@@ -35,6 +35,16 @@ export const AgentNameSchema = z.enum(["claude", "openai", "fake"]);
 /** Core `MODEL_ID`: `default`, `sonnet`, `claude-sonnet-5`. */
 export const ModelIdSchema = z.string().regex(/^[A-Za-z0-9][\w.:@/-]{0,99}$/);
 
+/** A daily cost cap in dollars (#314, C10 Settings › Connections). Core `MAX_COST_CAP` is the ceiling. */
+export const CostCapSchema = z.number().positive().max(10_000);
+
+/**
+ * One cap per agent (core `AgentSettings.costCaps`). A plain object, not a record keyed by `AgentNameSchema`: a record
+ * would answer an unknown agent with "Unrecognized key: <the key>", quoting the request back (#1572). Core refuses an
+ * unknown agent itself, with a sentence that names only the agents it knows.
+ */
+const costCapsOf = <T extends z.ZodType>(cap: T) => z.object({ claude: cap.optional(), openai: cap.optional(), fake: cap.optional() });
+
 /** `.inspa/settings.json` (core `AgentSettings`). A field left out is the provider's default. */
 export const AgentSettingsSchema = z.object({
   schemaVersion: z.literal(1),
@@ -42,6 +52,8 @@ export const AgentSettingsSchema = z.object({
   model: ModelIdSchema.optional(),
   optionsModel: ModelIdSchema.optional(),
   planModel: ModelIdSchema.optional(),
+  /** Daily cost cap per agent in dollars (#314, C10 Settings › Connections). */
+  costCaps: costCapsOf(CostCapSchema).optional(),
 });
 
 /** What each agent call runs on after the environment, the file and the defaults (core `ResolvedAgentSettings`). */
@@ -104,8 +116,44 @@ export const putSettingsCommand = defineCommand({
     model: z.union([ModelIdSchema, reset]).optional(),
     optionsModel: z.union([ModelIdSchema, reset]).optional(),
     planModel: z.union([ModelIdSchema, reset]).optional(),
+    /** Merged per agent: `{ claude: 5 }` sets one cap, `{ claude: null }` removes it, `null` removes them all. */
+    costCaps: z.union([costCapsOf(z.union([CostCapSchema, z.null()])), z.null()]).optional(),
   }),
   response: AgentSettingsReplySchema,
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// inspa's MCP server (#314, C10 Settings › Connections): cli `routes/mcp-status.ts`, `mcp/presence.ts`
+
+/** One `inspa mcp` process serving this project now. */
+export const McpServerProcessSchema = z.object({
+  pid: z.number().int().positive(),
+  /** The MCP client's name from `initialize` (`claude-code`, `cursor`), once it has connected. */
+  client: z.string().optional(),
+  /** ISO time the process started. */
+  startedAt: z.string(),
+});
+
+export const McpStatusReplySchema = z.object({
+  /** `running`: at least one `inspa mcp` process for this project is alive. `stopped`: none is. */
+  state: z.enum(["running", "stopped"]),
+  /** The connected clients' names, deduplicated. */
+  clients: z.array(z.string()),
+  processes: z.array(McpServerProcessSchema),
+  /** Agent config files in the project that start `inspa mcp` (`.mcp.json`, `.cursor/mcp.json`). */
+  configured: z.array(z.string()),
+  /** The command an agent runs to start it, to show and copy. */
+  command: z.string(),
+});
+
+export const getMcpStatusCommand = defineCommand({
+  name: "project.mcpStatus",
+  group: "project",
+  method: "GET",
+  path: "/api/mcp/status",
+  summary: "Whether inspa's MCP server is running for this project: the live `inspa mcp` processes and their clients, and which agent config files start it.",
+  request: NoRequestSchema,
+  response: McpStatusReplySchema,
 });
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -478,6 +526,7 @@ export const appRoutesCommand = defineCommand({
 export const projectCommands = [
   getSettingsCommand,
   putSettingsCommand,
+  getMcpStatusCommand,
   getDraftsLocationCommand,
   putDraftsLocationCommand,
   getAgentProviderCommand,
