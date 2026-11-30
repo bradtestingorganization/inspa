@@ -112,6 +112,15 @@ describe("RN-10: the agent tries one fix itself first (#443)", () => {
     expect(git("rev-parse", `${error.failure!.ref}^`).trim()).toBe(git("rev-parse", "HEAD").trim());
   });
 
+  it("after a fix the check pass still looks at the step (RN-11), and sends nothing back: two calls in all", async () => {
+    const agent = scripted([{ text: "{broken1.}", fails: broken(1) }, { text: "4 invoices due" }]);
+    const done = await runEdit({ root: dir, selection, prompt: "make it pop", agent, oneFix: true, checkPass: true }).result;
+    expect(done.type).toBe("done");
+    if (done.type !== "done") return;
+    expect(done.check).toBeDefined();
+    expect(agent.tasks).toHaveLength(2);
+  });
+
   it("without oneFix the first failure is the failure: one call, triedFix false", async () => {
     const agent = scripted([{ text: "{broken1.}", fails: broken(1) }, { text: "4 invoices due" }]);
     const error = await runEdit({ root: dir, selection, prompt: "make it pop", agent }).result;
