@@ -530,6 +530,89 @@ test("OV-9: double-click text that comes from data says so, and nothing becomes 
   expect(source()).toBe(before);
 });
 
+// OV-6 spacing handles: the header's actions row is a flex row with `gap: var(--space-2)` (8 px) in its own rule.
+const headerCss = () => readFileSync(join(app, "src", "layout", "PageHeader.css"), "utf8");
+
+/** ⌘-clicks (Ctrl) the gap between the header's two buttons, selecting the actions row; returns its gap stripe. */
+async function selectActionsGap(page: Page) {
+  const [a, b] = [await middle(page, ".page-header__actions > :nth-child(1)"), await middle(page, ".page-header__actions > :nth-child(2)")];
+  const p = { x: (a.r.x + a.r.width + b.r.x) / 2, y: a.y };
+  await page.mouse.move(p.x, p.y);
+  await page.keyboard.down("Control");
+  await page.mouse.move(p.x, p.y + 1);
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.keyboard.up("Control");
+  await expect(page.getByTestId("editor-sel")).toHaveCount(1);
+  const stripe = page.locator("[data-testid=editor-spacing-handle][data-kind=gap]");
+  await expect(stripe).toHaveCount(1);
+  // The inspector may ease the camera: wait for the stripe to stop moving.
+  await expect
+    .poll(async () => {
+      const x = (await stripe.boundingBox())!.x;
+      await page.waitForTimeout(100);
+      return Math.abs((await stripe.boundingBox())!.x - x);
+    })
+    .toBeLessThan(0.5);
+  return stripe;
+}
+
+/** Drags the gap stripe right by `canvasPx` of the app's CSS px (⇧ held when `free`), and checks the mid-drag label. */
+async function dragGap(page: Page, stripe: ReturnType<Page["locator"]>, canvasPx: number, label: string, free = false) {
+  const s = (await stripe.boundingBox())!;
+  const zoom = Number((await page.getByTestId("editor-zoom-pct").textContent())!.replace("%", "")) / 100;
+  const from = { x: s.x + s.width / 2, y: s.y + s.height / 2 };
+  await watchLongTasks(page);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  if (free) await page.keyboard.down("Shift");
+  await page.mouse.move(from.x + canvasPx * zoom, from.y, { steps: 8 });
+  await expect(page.getByTestId("editor-spacing-label")).toHaveText(label);
+  await page.screenshot({ path: test.info().outputPath(`spacing-gap-mid-drag${free ? "-free" : ""}.png`) });
+  await page.mouse.up();
+  if (free) await page.keyboard.up("Shift");
+  // A short drag is the handle's, not a canvas marquee: the selection stays.
+  await expect(page.getByTestId("editor-sel")).toHaveCount(1);
+  await expect(page.getByTestId("editor-marquee")).toBeHidden();
+  expect(await longTasks(page)).toEqual([]);
+}
+
+test("OV-6: the actions row's gap stripe drags token to token, writes the token in its rule, and ⌘Z restores it", async ({ page }) => {
+  await open(page);
+  await zoomTo(page, 0.75);
+  await bringToMiddle(page, "h1");
+  const before = headerCss();
+  expect(before).toMatch(/\.page-header__actions \{[^}]*gap: var\(--space-2\);/);
+  const stripe = await selectActionsGap(page);
+  // 8 px + 5 px lands nearest the next step on the scale: 12 · space-3.
+  await dragGap(page, stripe, 5, "12 · space-3");
+  await expect.poll(headerCss, { timeout: 15_000 }).toMatch(/\.page-header__actions \{[^}]*gap: var\(--space-3\);/);
+  // Only that one value changed in the file.
+  const after = headerCss();
+  expect(after.replace("gap: var(--space-3);", "gap: var(--space-2);")).toBe(before);
+  // The app re-renders with the new gap.
+  await expect
+    .poll(() => page.frameLocator("iframe.ed-app").locator(".page-header__actions").evaluate((el) => getComputedStyle(el).columnGap), { timeout: 15_000 })
+    .toBe("12px");
+  await focusCanvas(page);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(headerCss, { timeout: 15_000 }).toBe(before);
+});
+
+test("OV-6: ⇧ while dragging the gap stripe writes a free px value", async ({ page }) => {
+  await open(page);
+  await zoomTo(page, 0.75);
+  await bringToMiddle(page, "h1");
+  const before = headerCss();
+  const stripe = await selectActionsGap(page);
+  await dragGap(page, stripe, 5, "13", true);
+  await expect.poll(headerCss, { timeout: 15_000 }).toMatch(/\.page-header__actions \{[^}]*gap: 13px;/);
+  expect(headerCss().replace("gap: 13px;", "gap: var(--space-2);")).toBe(before);
+  await focusCanvas(page);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(headerCss, { timeout: 15_000 }).toBe(before);
+});
+
 // OV-5, OV-10, OV-11, OV-12 (#561), restored from the specs #885 folded away (editor-measure-guides,
 // editor-boundary-lock), as cases here rather than new editor-* specs (a kit change's CI plan, e2e/affected.test.mjs).
 type Rect = { x: number; y: number; width: number; height: number };
