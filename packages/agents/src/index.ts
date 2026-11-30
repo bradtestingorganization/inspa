@@ -1,14 +1,15 @@
 /**
  * @inspa/agents: the agent layer (docs/architecture.md, Packages: adapter interface, Claude, Codex, Cursor, fake;
  * scheduler, leases, lanes). It moves here from `@inspa/core`'s src/agent in parts (#200). Part 1: the modules that
- * need nothing from core. Part 2: the adapter interface (adapter.ts) and the planner requests it names. `@inspa/core`
- * re-exports all of this, so its callers are unchanged.
+ * need nothing from core. Part 2: the adapter interface (adapter.ts) and the planner requests it names, then scoped
+ * mode (mode.ts). `@inspa/core` re-exports all of this, so its callers are unchanged.
  */
 export * from "./adapter.js";
 export * from "./errors.js";
 export * from "./guest-sandbox.js";
 export * from "./headline.js";
 export * from "./leases.js";
+export * from "./mode.js";
 export * from "./paths.js";
 export * from "./plan-requests.js";
 export * from "./provider.js";
