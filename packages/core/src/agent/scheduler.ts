@@ -219,6 +219,7 @@ export interface RunRequest {
    * runs once, on the same context, with the broken files still on disk. If it resolves, the run goes on as if `work`
    * had (its result is the run's: the step commits and lands). If it throws too, the step is held back and the failure
    * card says `triedFix: true`, with the fix's error. Absent: a throw holds the step back at once (`triedFix: false`).
+   * The `usage` it hands back is the fix's own share: it adds up on the run's `usage` (unlike `work`'s, the total).
    */
   fix?: RunFix;
 }
@@ -724,7 +725,8 @@ export class RunScheduler {
         return;
       }
       if (e.over) return;
-      if (result?.usage) run.usage = result.usage;
+      // `work`'s usage is the run's total; a fix's is only its own share, so it adds up.
+      if (result?.usage) run.usage = triedFix ? addUsage(run.usage, result.usage) : result.usage;
       await this.commitStep(e, result?.summary);
       if (e.over || this.stopAtBudget(e)) return;
       run.state = "landing";

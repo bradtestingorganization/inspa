@@ -840,7 +840,7 @@ describe("RunScheduler: a question, and a failed step held back (RN-6, RN-10, #4
     const r = await s.submit({
       ...ask("A", async (ctx) => {
         await fakeWork("A")(ctx);
-        await ctx.commit("step 1");
+        await ctx.commit("step 1", { provider: "fake", inputTokens: 10 });
         writeFileSync(join(ctx.root, "src/A.tsx"), "export function A( {\n");
         throw new TypeError("Unexpected token (1:20)");
       }),
@@ -848,9 +848,10 @@ describe("RunScheduler: a question, and a failed step held back (RN-6, RN-10, #4
         attempts.push(failed);
         brokenOnDisk = readFileSync(join(ctx.root, "src/A.tsx"), "utf8"); // it fixes the broken files as they are
         writeFileSync(join(ctx.root, "src/A.tsx"), component("A").replace(">A<", ">Fixed<"));
-        return { summary: "fixed the syntax error" };
+        return { summary: "fixed the syntax error", usage: { provider: "fake", inputTokens: 5 } };
       },
     }).done;
+    expect(r.usage?.inputTokens).toBe(15); // the fix's share adds to the run's, never replaces it
     expect(attempts).toEqual([{ step: 2, error: { kind: "TypeError", message: "Unexpected token (1:20)" } }]);
     expect(brokenOnDisk).toBe("export function A( {\n");
     expect(r.state).toBe("landed");
