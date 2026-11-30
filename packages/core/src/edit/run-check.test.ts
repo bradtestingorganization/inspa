@@ -296,6 +296,99 @@ describe("runEdit with the check pass", () => {
     });
   });
 
+  // #1367: a multi-select across files runs one call per file; the check pass looks at their work as one step and sends
+  // back, once and at the same time, each call whose file holds a blocking finding, with only its own findings.
+  describe("a multi-select across files (parallel calls)", () => {
+    const both = { ...selection, also: [{ src: "src/Button.tsx:2:10", component: "Button" }] };
+    const red = `make these red\n- color: ${hex("4f46e6")}`;
+    const button = () => readFile(join(dir, "src/Button.tsx"), "utf8");
+
+    it("sends each call back once with its own file's findings, at the same time, and lands the step on-system", async () => {
+      const { agent, events, done, app } = await edit(red, { selection: both });
+      expect(agent.tasks).toHaveLength(4);
+      const firsts = agent.tasks.slice(0, 2);
+      const retries = agent.tasks.slice(2);
+      expect(firsts.every((t) => t.check === undefined && t.part)).toBe(true);
+      expect(retries.map((t) => t.part?.index).sort()).toEqual([0, 1]);
+      for (const t of retries) {
+        const file = t.part!.index === 0 ? "src/App.tsx" : "src/Button.tsx";
+        const other = file === "src/App.tsx" ? "src/Button.tsx" : "src/App.tsx";
+        expect(t.check).toMatchObject({ attempt: 2 });
+        expect(t.check!.findings.length).toBeGreaterThan(0);
+        expect(t.check!.findings.every((f) => f.file === file)).toBe(true);
+        expect(t.prompt).toContain(`1. ${file} line`);
+        expect(t.prompt).not.toContain(`${other} line`);
+      }
+      expect(app).not.toContain(hex("4f46e6"));
+      expect(await button()).not.toContain(hex("4f46e6"));
+      expect(done.files).toEqual(["src/App.tsx", "src/Button.tsx"]);
+      expect(done.groups?.every((g) => g.ok)).toBe(true);
+      expect(done.findings).toEqual([]);
+      expect(StepCheckSchema.parse(done.check)).toMatchObject({
+        retried: true,
+        marked: false,
+        first: { attempt: 1, passed: false, score: { raw: 2, share: 0 } },
+        result: { attempt: 2, passed: true, score: { tokens: 2, raw: 0, share: 1 } },
+      });
+      expect(done.summary).toContain("After the check:");
+      const status = events
+        .filter((e) => e.type === "agent-output" && e.event.type === "status")
+        .map((e) => (e.type === "agent-output" ? e.event.message : ""));
+      expect(status).toContain("Check: 2 values off-token · on-system 0%. Sending src/App.tsx, src/Button.tsx back once with the findings.");
+      // The retries report per call, as the first calls do.
+      const retryGroups = events.filter((e) => e.type === "group" && e.state === "running");
+      expect(retryGroups).toHaveLength(4);
+    });
+
+    it("sends back only the call whose file has the finding", async () => {
+      /** The App call writes a token, the Button call a raw hex (its retry, the token). */
+      class SplitAgent extends CountingAgent {
+        override run(task: EditTask, opts: RunOptions): Promise<EditResult> {
+          const raw = task.part?.index === 1 && !task.check;
+          return super.run({ ...task, prompt: raw ? task.prompt : task.prompt.replace(hex("4f46e6"), "var(--color-accent)") }, opts);
+        }
+      }
+      const { agent, done } = await edit(red, { selection: both }, new SplitAgent());
+      expect(agent.tasks).toHaveLength(3);
+      expect(agent.tasks[2]!.part?.index).toBe(1);
+      expect(agent.tasks[2]!.check!.findings.map((f) => f.file)).toEqual(["src/Button.tsx"]);
+      expect(await button()).not.toContain(hex("4f46e6"));
+      expect(StepCheckSchema.parse(done.check)).toMatchObject({ retried: true, marked: false, result: { attempt: 2, passed: true } });
+    });
+
+    it("lands the second result marked when it still fails, and never sends a call back twice", async () => {
+      const { agent, done, app } = await edit(`make these red ${FAKE_STUBBORN_HINT}\n- color: ${hex("4f46e6")}`, { selection: both });
+      expect(agent.tasks).toHaveLength(4);
+      expect(app).toContain(hex("4f46e6"));
+      expect(StepCheckSchema.parse(done.check)).toMatchObject({ retried: true, marked: true, result: { attempt: 2, passed: false } });
+      expect(done.summary).toContain("Landed marked: needs a look.");
+    });
+
+    it("puts back a call's retry that fails: that call's first result lands, the other's retry stays", async () => {
+      /** The Button call's retry goes away after writing its fix. */
+      class OneFails extends CountingAgent {
+        override async run(task: EditTask, opts: RunOptions): Promise<EditResult> {
+          const result = await super.run(task, opts);
+          if (task.check && task.part?.index === 1) throw new Error("the model went away");
+          return result;
+        }
+      }
+      const { events, done, app } = await edit(red, { selection: both }, new OneFails());
+      expect(events.some((e) => e.type === "error")).toBe(false);
+      expect(app).not.toContain(hex("4f46e6"));
+      expect(await button()).toContain(hex("4f46e6"));
+      expect(done.files).toEqual(["src/App.tsx", "src/Button.tsx"]);
+      expect(done.summary).toContain("The retry of src/Button.tsx after the check failed (the model went away); its first result lands.");
+      expect(StepCheckSchema.parse(done.check)).toMatchObject({ retried: true, marked: true, result: { attempt: 2, passed: false, score: { raw: 1 } } });
+    });
+
+    it("with retry off, looks at the calls but never sends them back", async () => {
+      const { agent, done } = await edit(red, { selection: both, checkPass: { retry: false } });
+      expect(agent.tasks).toHaveLength(2);
+      expect(done.check).toMatchObject({ retried: false, marked: true });
+    });
+  });
+
   it("is off unless asked for", async () => {
     const { agent, done } = await edit(`red\n- color: ${hex("4f46e6")}`, { checkPass: undefined });
     expect(agent.tasks).toHaveLength(1);

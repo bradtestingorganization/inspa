@@ -25,7 +25,7 @@ import type {
   EditResult,
   EditTask,
 } from "../agent/types.js";
-import type { CheckResult, StepCheck } from "@inspa/protocol";
+import type { CheckFinding, CheckResult, StepCheck } from "@inspa/protocol";
 import { checkLine, checkStep, retryNote, stepCheck, type CheckPassOptions, type CheckStepInput } from "./check-pass.js";
 import { writeAsset } from "../assets.js";
 import type { ApprovedPlan } from "../edit-plan.js";
@@ -47,9 +47,19 @@ import { detectTailwind, tailwindTokens } from "../tailwind/theme.js";
 import type { BehaviourChange } from "../guardrails/visual-only.js";
 import { behaviourChangeOf } from "./behaviour.js";
 import { diffSnapshots, snapshotTree, type TreeSnapshot } from "./git.js";
-import { alsoChangedNote, LandingGuard, LandingStartError, refusedMessage, type LandingSplit } from "./landing.js";
+import { alsoChangedNote, LandingGuard, LandingStartError, refusedMessage, type LandingSplit, type UndoReport } from "./landing.js";
+import { holdEditStep } from "./held-step.js";
 import { assertInDesignerScope, designerScope, outOfScope, revertOutOfScope, scopeInstructions, type ScopeRevert } from "../designer-scope.js";
-import { isTerminalEvent, MAX_SELECTED, type EditErrorReason, type EditEvent, type EditGroupResult, type NeedsApproval, type Selection } from "./events.js";
+import {
+  isTerminalEvent,
+  MAX_SELECTED,
+  type EditErrorReason,
+  type EditEvent,
+  type EditFailureCard,
+  type EditGroupResult,
+  type NeedsApproval,
+  type Selection,
+} from "./events.js";
 import {
   confineParts,
   elementScope,
@@ -166,7 +176,8 @@ export interface RunEditOptions {
    * values, contrast, and the renderer's and critics' findings when given) and score it. On a blocking finding the
    * agent is sent back once with the findings, in the same step; the second result lands either way, marked when it
    * still fails. `done` carries the result as `check`. `true` is the check with no renderer or critics. Unset: off.
-   * A multi-file multi-selection (parallel calls) is looked at and scored but not sent back yet.
+   * A multi-file multi-selection (parallel calls) is looked at as one step; each call whose file holds a blocking
+   * finding is sent back once with its own findings, the calls again at the same time.
    */
   checkPass?: CheckPassOptions | true;
   /**
@@ -501,11 +512,68 @@ async function execute(
       return [];
     }
   };
+  /** Every file an agent call said it wrote (`file-changed`), for the hold-back (RN-10). */
+  const agentWrote = new Set<string>();
+  /** The check pass sent the agent back once: it already tried one fix (RN-10 `triedFix`). */
+  let sentBack = false;
+  /**
+   * RN-10 (#443): hold a failed step back. What the agent wrote is kept on `refs/inspa/held-steps/<jobId>` and put back
+   * through the landing guards (so a person's save made during the run is kept, never wiped), and the files the agent
+   * reported writing outside them go back to how they were before the edit. The card only when it all went back.
+   */
+  const holdBack = async (f: EditFailure): Promise<{ failure?: EditFailureCard; note?: string }> => {
+    if (f.reason === "cancelled" || f.reason === "busy" || !guards.length || !before) return {};
+    const changed = await changedSoFar();
+    if (!changed.length) return {};
+    const was = new Map<string, string | null>();
+    for (const file of changed) was.set(file, await readFile(resolve(root, file), "utf8").catch(() => null));
+    const kept: UndoReport[] = [];
+    for (const g of guards) {
+      g.stop();
+      const put = await g.restore().catch(() => undefined);
+      if (put?.kept.length) kept.push(put);
+    }
+    const covered = new Set(guards.flatMap((g) => g.files));
+    const rest = (await changedSoFar()).filter((file) => agentWrote.has(file) && !covered.has(file) && !guards.some((g) => g.announced(file)));
+    if (rest.length) {
+      const r = await revertOutOfScope(root, rest, before, baseline).catch(() => ({ reverted: [], kept: rest }));
+      if (r.kept.length) kept.push({ restored: [], failed: r.kept, kept: r.kept.map((file) => ({ file })), backups: [], saves: [] });
+    }
+    const held = new Map<string, string | null>();
+    for (const [file, text] of was) {
+      const now = await readFile(resolve(root, file), "utf8").catch(() => null);
+      if (now !== text) held.set(file, text);
+    }
+    if (!held.size) return {};
+    let ref: string;
+    try {
+      ref = await holdEditStep(root, jobId, held);
+    } catch (err) {
+      return { note: `Its change was put back, but Inspa could not keep it to fix later: ${errMessage(err)}` };
+    }
+    if (kept.length) return { note: kept.map((k) => refusedMessage(k)).join(" ") };
+    const kind = f.agent?.kind && f.agent.kind !== "other" ? f.agent.kind : undefined;
+    return {
+      failure: {
+        step: 1,
+        error: { ...(kind ? { kind } : {}), message: f.message.trim().slice(0, 2000) || "The agent's step failed." },
+        triedFix: sentBack,
+        // The last good step is the one the session is on (HEAD, the held step's parent): retry runs the prompt again from it.
+        choices: ["fix", "undo-step", "retry-from-last-good"],
+        ref,
+      },
+    };
+  };
   const fail = async (f: EditFailure) => {
+    const { failure, note } = await holdBack(f).catch((err: unknown) => ({
+      failure: undefined,
+      note: `Inspa could not hold the step back: ${errMessage(err)}`,
+    }));
     const files = await changedSoFar();
     if (files.length) emit({ type: "files-changed", jobId, files });
     const agent = f.agent ? { agentErrorKind: f.agent.kind, ...(f.agent.hint ? { hint: f.agent.hint } : {}) } : {};
-    emit({ type: "error", jobId, reason: f.reason, message: f.message, ...agent, files, durationMs: Date.now() - started });
+    const message = note ? `${f.message} ${note}` : f.message;
+    emit({ type: "error", jobId, reason: f.reason, message, ...agent, files, ...(failure ? { failure } : {}), durationMs: Date.now() - started });
   };
 
   try {
@@ -781,6 +849,161 @@ async function execute(
         if (mark.turns !== undefined) startDetail.turns ??= mark.turns;
       }
     };
+    /**
+     * The check pass for a parallel multi-select (#444, #1367): one look at what the calls that landed wrote; the calls
+     * whose files hold a blocking finding run again, once, at the same time. Mutates `outcomes` with what each retry
+     * landed. Sets `firstCheck` when any call was sent back, so the step's last look is its second.
+     */
+    const retryParts = async (outcomes: PartOutcome[], otherFiles: (g: EditGroup) => string[]): Promise<void> => {
+      if (!baseline) return;
+      // A call that left its own files is failed (and put back) below whatever the check says: never send it back.
+      // confineParts only fails calls, so running it again after the retries gives the same answer.
+      confineParts(outcomes);
+      const now = await changedSoFar();
+      const notOurs = new Set([...splits.flatMap((x) => x.outside), ...outOfScope(scope, now)]);
+      const okFiles = new Set(outcomes.flatMap((o) => (o.ok ? o.group.files : [])));
+      const firstFiles = now.filter((f) => okFiles.has(f) && !notOurs.has(f));
+      if (!firstFiles.length) return;
+      const looked = await lookAt(1, firstFiles, baseline);
+      throwIfCancelled(signal);
+      if (!looked || looked.passed) return;
+      /** A finding every call is given: it names no file, or a file no call that landed owns (a frame, a critic). */
+      const shared = (f: CheckFinding) => !f.file || !okFiles.has(f.file);
+      const blocking = looked.findings.filter((f) => f.blocking);
+      const everyone = blocking.some(shared);
+      const build = opts.buildContext ?? projectContext;
+      const retries: Array<{ index: number; part: PartRun; guard: LandingGuard; own: CheckResult }> = [];
+      for (const [index, o] of outcomes.entries()) {
+        if (!o.ok || !(everyone || blocking.some((f) => f.file && o.group.files.includes(f.file)))) continue;
+        // Each call is shown its own findings (and the shared ones), and its element as its first write left it.
+        const own: CheckResult = { ...looked, findings: looked.findings.filter((f) => shared(f) || o.group.files.includes(f.file!)) };
+        delete own.more;
+        try {
+          const t = plainLocation(resolveSource(root, o.group.selection.src));
+          if (o.group.selection.component) t.component = o.group.selection.component;
+          const context = await withAbort(Promise.resolve(build({ root, target: t, selection: resolveSelection(root, o.group.selection), prompt })), signal);
+          retries.push({ index, part: { group: o.group, context }, guard: new LandingGuard(root, [context]), own });
+        } catch (err) {
+          throwIfCancelled(signal);
+          const why = err instanceof LandingStartError ? "the element moved" : errMessage(err);
+          checkNotes.push(`The check could not send ${o.group.file} back (${why}); its first result lands.`);
+        }
+      }
+      if (!retries.length) return;
+      firstCheck = looked;
+      guards.push(...retries.map((r) => r.guard));
+      const names = retries.map((r) => r.part.group.file).join(", ");
+      emit({ type: "agent-output", jobId, event: { type: "status", message: `Check: ${checkLine(looked)}. Sending ${names} back once with the findings.` } });
+      // The retries start from the calls' first writes: Inspa's own for this edit (as for a single call).
+      const firstTexts = new Map<string, string | null>();
+      for (const f of firstFiles) {
+        const text = await readFile(resolve(root, f), "utf8").catch(() => null);
+        ownWrites.set(f, text);
+        firstTexts.set(f, text);
+      }
+      const again = runParts({
+        agent: opts.agent,
+        root,
+        parts: retries.map((r) => r.part),
+        ...(opts.parallel === undefined ? {} : { limit: opts.parallel }),
+        taskFor: (part, k) => {
+          const r = retries[k]!;
+          const own = partPrompt(prompt, part.group, groups);
+          const shots = r.own.shots;
+          return {
+            prompt: `${scope ? `${own}\n\n${scopeInstructions(scope)}` : own}\n\n${retryNote(r.own)}`,
+            context: part.context,
+            ...(rulesText ? { rules: rulesText } : {}),
+            ...(contextFiles.length ? { contextFiles } : {}),
+            visualOnly: controls.visualOnly,
+            ...(opts.sandbox ? { sandbox: opts.sandbox } : {}),
+            ...(opts.history?.length ? { history: opts.history } : {}),
+            part: { index: r.index, of: groups.length, otherFiles: otherFiles(part.group) },
+            check: { attempt: 2, findings: r.own.findings.filter((f) => f.blocking), ...(shots ? { shots } : {}) },
+          };
+        },
+        signal,
+        since,
+        isWrite: (tool) => WRITE_TOOL.test(tool),
+        beforeWrite: (k, file, expect) => retries[k]?.guard.beforeWrite(file, expect),
+        afterWrite: (k, file) => retries[k]?.guard.afterWrite(file),
+        onGroup: (k, state, message) => {
+          const g = groups[retries[k]!.index]!;
+          emit({
+            type: "group",
+            jobId,
+            index: retries[k]!.index,
+            of: groups.length,
+            file: g.file,
+            elements: g.elements,
+            state,
+            ...(message ? { message } : {}),
+          });
+        },
+        onEvent: (k, event) => {
+          const r = retries[k]!;
+          if (event.type === "file-changed") r.guard.wrote(event.file);
+          emit({ type: "agent-output", jobId, event, group: { index: r.index, file: groups[r.index]!.file } });
+        },
+      });
+      let redo: PartOutcome[];
+      try {
+        redo = await withAbort(again, signal);
+      } catch (err) {
+        for (const r of retries) r.guard.stop();
+        await Promise.race([again.catch(() => {}), sleep(grace)]);
+        throw err;
+      }
+      throwIfCancelled(signal);
+      for (const [k, second] of redo.entries()) {
+        const r = retries[k]!;
+        const o = outcomes[r.index]!;
+        const outside = second.reported.filter((f) => !o.group.files.includes(f));
+        let why: string | undefined;
+        if (!second.ok) why = `failed (${second.message ?? "the agent failed"})`;
+        else if (outside.length) why = `changed ${outside.join(", ")}, outside its own file`;
+        else {
+          const v = await r.guard.verify(second.reported, baseOf, second.result?.announced === true);
+          if (v.refusal) why = "was refused by the landing check";
+          else {
+            if (v.split) splits.push(v.split);
+            if (v.alsoChanged) alsoChanged.push(...v.alsoChanged);
+            const usage = sumUsage([o.result?.usage, second.result?.usage]);
+            o.result = {
+              ...second.result!,
+              summary: [o.result?.summary ?? "", second.result!.summary].filter((t) => t.trim()).join("\n\nAfter the check: "),
+              changedFiles: [...new Set([...(o.result?.changedFiles ?? []), ...second.result!.changedFiles])],
+              ...(usage ? { usage } : {}),
+            };
+            o.reported = [...new Set([...o.reported, ...second.reported])].sort();
+            o.finishedMs = second.finishedMs;
+            continue;
+          }
+        }
+        // The second result lands either way: here that is the call's first one, marked. What the retry wrote is put
+        // back first: its own file by its guard, a file it strayed into to what it held before the retry.
+        await r.guard.verify(second.reported, baseOf, false).catch(() => undefined);
+        const put = await r.guard.restore();
+        const stuck: string[] = put.kept.map((x) => x.file);
+        for (const f of outside) {
+          if (firstTexts.has(f)) {
+            const text = firstTexts.get(f)!;
+            try {
+              if (text === null) await rm(resolve(root, f), { force: true });
+              else await writeFile(resolve(root, f), text, "utf8");
+            } catch {
+              stuck.push(f);
+            }
+          } else if (before) stuck.push(...(await revertOutOfScope(root, [f], before, baseline)).kept);
+          else stuck.push(f);
+        }
+        checkNotes.push(
+          stuck.length
+            ? `The retry of ${o.group.file} after the check ${why}, and not all of it could be put back (${stuck.join(", ")}); undo this step to restore ${stuck.length === 1 ? "it" : "them"}.`
+            : `The retry of ${o.group.file} after the check ${why}; its first result lands.`,
+        );
+      }
+    };
     let agentResult: Pick<EditResult, "summary" | "headline" | "usage" | "mode" | "widened" | "warm">;
     /** Parallel multi-select (#1367): what each call did; undefined for an edit that ran as one call. */
     let outcomes: PartOutcome[] | undefined;
@@ -821,7 +1044,10 @@ async function execute(
           emit({ type: "group", jobId, index, of: groups.length, file: g.file, elements: g.elements, state, ...(message ? { message } : {}) });
         },
         onEvent: (index, event) => {
-          if (event.type === "file-changed") guards[index]?.wrote(event.file);
+          if (event.type === "file-changed") {
+            agentWrote.add(event.file);
+            guards[index]?.wrote(event.file);
+          }
           emit({ type: "agent-output", jobId, event, group: { index, file: groups[index]!.file } });
         },
       });
@@ -856,6 +1082,10 @@ async function execute(
         o.error = new Error(message);
         emit({ type: "group", jobId, index, of: groups.length, file: g.file, elements: g.elements, state: "failed", message });
       }
+      // The check pass (#444): the calls' work is looked at as one step. Each call whose file holds a blocking finding
+      // (every call, for a finding that names no file) is sent back once, the calls again at the same time, each with
+      // its own findings. A retry that fails, is refused or leaves its file is put back: that call's first result lands.
+      if (checkPass && checkPass.retry !== false && baseline) await retryParts(outcomes, otherFiles);
       const results = outcomes.map((o) => o.result);
       const min = (xs: Array<number | undefined>) => {
         const ns = xs.filter((x): x is number => x !== undefined);
@@ -906,6 +1136,7 @@ async function execute(
           if (signal.aborted) return;
           if (event.type === "file-changed") {
             into.add(event.file);
+            agentWrote.add(event.file);
             guard.wrote(event.file);
           }
           if (event.type === "tool" || event.type === "file-changed") stamps.firstToolMs ??= since();
@@ -965,7 +1196,10 @@ async function execute(
         throw agentFailure(`The ${opts.agent.name} agent failed: ${errMessage(err)}`, err);
       }
       // The landing check (#1592): the change is on the selected element, or it is undone and the edit fails.
-      for (const f of ran.changedFiles ?? []) wrote.add(f); // a hand-written adapter may leave it out
+      for (const f of ran.changedFiles ?? []) {
+        wrote.add(f); // a hand-written adapter may leave it out
+        agentWrote.add(f);
+      }
       const verdict = await guards[0]!.verify(wrote, baseOf, ran.announced === true);
       if (verdict.refusal) {
         const put = await guards[0]!.restore();
@@ -1004,6 +1238,7 @@ async function execute(
           if (guard && retryContext) {
             guards.push(guard);
             firstCheck = looked;
+            sentBack = true;
             emit({ type: "agent-output", jobId, event: { type: "status", message: `Check: ${checkLine(looked)}. Sending it back once with the findings.` } });
             // The retry starts from the agent's first write: Inspa's own for this edit, so the landing check never takes
             // it for someone else's save (which would split the step in two).

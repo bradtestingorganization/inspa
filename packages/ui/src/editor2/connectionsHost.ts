@@ -52,8 +52,10 @@ export function connectionsCommands(api: SettingsApi): Pick<EditorCommands, "loa
     saveSettings: async (patch: SettingsPatch) => {
       if (patch.costCap) {
         const { agent, dollars } = patch.costCap;
-        if (!(dollars > 0)) throw new Error(COST_CAP_TOO_LOW);
-        await saveSettings({ costCaps: { [agent]: dollars } });
+        // An emptied field removes that one cap: the daemon merges `null` per agent (#314).
+        if (dollars === null) await saveSettings({ costCaps: { [agent]: null } });
+        else if (!(dollars > 0)) throw new Error(COST_CAP_TOO_LOW);
+        else await saveSettings({ costCaps: { [agent]: dollars } });
       }
       if (patch.defaultAgent) await saveSettings({ provider: patch.defaultAgent });
     },

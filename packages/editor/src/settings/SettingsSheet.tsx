@@ -350,21 +350,28 @@ function CostCap({
   name: string;
   spent?: number;
   cap?: number;
-  save?: (p: { costCap: { agent: string; dollars: number } }) => Promise<void>;
+  save?: (p: { costCap: { agent: string; dollars: number | null } }) => Promise<void>;
 }) {
   const [value, setValue] = useState(cap !== undefined ? cap.toFixed(2) : "");
-  const [state, setState] = useState<"idle" | "saved" | "bad" | "failed">("idle");
+  // The cap as saved now. Emptying the field removes it; emptying it again does nothing.
+  const [saved, setSaved] = useState(cap);
+  const [state, setState] = useState<"idle" | "saved" | "removed" | "bad" | "failed">("idle");
   const [reason, setReason] = useState("");
   const commit = () => {
-    const dollars = Number(value);
-    if (!save || value.trim() === "") return;
-    if (!Number.isFinite(dollars) || dollars < 0) {
+    if (!save) return;
+    const empty = value.trim() === "";
+    if (empty && saved === undefined) return;
+    const dollars = empty ? null : Number(value);
+    if (dollars !== null && (!Number.isFinite(dollars) || dollars < 0)) {
       setState("bad");
       return;
     }
-    if (dollars === cap) return;
+    if (dollars !== null && dollars === saved) return;
     save({ costCap: { agent, dollars } }).then(
-      () => setState("saved"),
+      () => {
+        setSaved(dollars ?? undefined);
+        setState(dollars === null ? "removed" : "saved");
+      },
       (e: unknown) => {
         setReason(e instanceof Error && e.message ? e.message : "Couldn't save it");
         setState("failed");
@@ -381,7 +388,15 @@ function CostCap({
         <span className="ed-set-d">
           {spent !== undefined ? `$${spent.toFixed(2)} today` : "Per agent"}
           <span role={state === "failed" ? "alert" : undefined} data-testid={`editor-conn-cap-state-${agent}`}>
-            {state === "saved" ? " · Saved" : state === "bad" ? " · Enter an amount in dollars" : state === "failed" ? ` · ${reason}` : ""}
+            {state === "saved"
+              ? " · Saved"
+              : state === "removed"
+                ? " · No cap"
+                : state === "bad"
+                  ? " · Enter an amount in dollars"
+                  : state === "failed"
+                    ? ` · ${reason}`
+                    : ""}
           </span>
         </span>
       </span>
@@ -391,6 +406,7 @@ function CostCap({
           id={id}
           className="ed-set-in"
           inputMode="decimal"
+          placeholder="No cap"
           value={value}
           disabled={!save}
           title={save ? undefined : NOT_YET}

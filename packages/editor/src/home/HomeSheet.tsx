@@ -1,7 +1,7 @@
 /**
  * Home (master doc › v2 screens › C02 Home): a Full sheet (SF-1) from the mark menu's Home (⌘⇧H). The islands stay
- * above it. A left nav holds search (⌘P), Folders (create, rename, drop a design or draft on one to file it, and
- * Unfiled), Projects (one per repo, with their designs) and Drafts (not linked to a repo); the body shows Recent
+ * above it. A left nav holds search (⌘P), Folders (the + beside the heading makes one and puts it into rename; rename;
+ * drop a design or draft on one to file it; and Unfiled), Projects (one per repo, with their designs) and Drafts (not linked to a repo); the body shows Recent
  * (Cards or List, last opened first), Start something new and Add context.
  *
  * Folders only group things (Decisions, 29 Nov): they never hold context and never show a context count. Context
@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFrameCommands } from "../frames/facts.js";
 import { Sheet } from "../sheets/Sheet.js";
+import { nextFolderName } from "./folderName.js";
 import {
   useCommands,
   useDocApi,
@@ -40,12 +41,28 @@ interface Entry {
 /** What the nav has picked: everything, a folder, Unfiled, a project or the drafts. */
 type Pick = { kind: "all" } | { kind: "folder"; id: string } | { kind: "unfiled" } | { kind: "project"; id: string } | { kind: "drafts" };
 
-const START: Array<{ kind: StartKind; title: string; detail: string }> = [
+/**
+ * Start something new's cards. "explore" (P0-12; master doc › PF-Explore, flow step 01) is Home's own: it expands in
+ * place and starts an explore project in the open project, never through the host's `startNew`.
+ */
+type StartCard = StartKind | "explore";
+
+const START: Array<{ kind: StartCard; title: string; detail: string }> = [
   { kind: "blank", title: "Blank draft", detail: "An empty frame; drag components in, get on-system code" },
   { kind: "prompt", title: "From a prompt", detail: "Your agent writes the first screens as drafts, not routes" },
   { kind: "import", title: "Import an AI-built app", detail: "v0, Lovable, Bolt, Replit or Figma Make, into a real project" },
   { kind: "open", title: "Open your app", detail: "Running on localhost, a folder, or a preview URL" },
+  { kind: "explore", title: "Explore from your design system", detail: "Loose ideas from your own components, before any screen exists" },
 ];
+
+type ExploreStart = { source: "repo" | "starter"; components: number; tokens: number };
+
+/** What an explore project starts from, in plain words (the same line as the empty canvas's card). */
+function exploreFrom(ds: ExploreStart): string {
+  if (ds.source === "starter") return "The inspa starter kit: a Button, a Card, and its colours and spacing";
+  const n = (k: number, one: string) => `${k} ${k === 1 ? one : `${one}s`}`;
+  return `${n(ds.components, "component")} and ${n(ds.tokens, "token")} from your design system`;
+}
 
 const NOT_YET = "Not wired in this editor yet (#586)";
 
@@ -118,34 +135,58 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
   const [pick, setPick] = useState<Pick>({ kind: "all" });
   const [query, setQuery] = useState("");
   const [layout, setLayout] = useState<"cards" | "list">("cards");
-  const [naming, setNaming] = useState<{ id: string | null; name: string } | null>(null);
+  const [naming, setNaming] = useState<{ id: string; name: string } | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const dragged = useRef<HomeItem | null>(null);
   const search = useRef<HTMLInputElement>(null);
   const view = useViewApi();
-  const create = useFrameCommands().blank?.create;
+  const blank = useFrameCommands().blank;
+  const create = blank?.create;
+  const exploreProject = blank?.exploreProject;
   const docApi = useDocApi();
-  // Start something new: a prompt or "open" expands in place; Import opens its own sheet; a blank draft starts at once.
-  const [start, setStart] = useState<StartKind | null>(null);
+  // Start something new: a prompt, "open" or "explore" expands in place; Import opens its own sheet; a blank draft
+  // starts at once.
+  const [start, setStart] = useState<StartCard | null>(null);
   const [promptText, setPromptText] = useState("");
   const [starting, setStarting] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
-  const begin = (kind: StartKind) => {
+  // Explore: what the open project's explore project starts from (`GET /api/explore` through the host), once asked.
+  const [explore, setExplore] = useState<ExploreStart | null | "loading">(null);
+  useEffect(() => {
+    if (start !== "explore" || !exploreProject) return;
+    let live = true;
+    setExplore("loading");
+    exploreProject().then(
+      (d) => live && setExplore(d),
+      () => live && setExplore(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [start, exploreProject]);
+  /** A new blank draft to the right of every frame, selected and flown to, so it is never off screen or under another. */
+  const newDraft = () => {
+    if (!create) return;
+    const right = Math.max(0, ...docApi.getState().frames.map((f) => f.x + f.w));
+    const at = { x: right + 80 + 640, y: 400 };
+    void create(at).then((id) => {
+      if (!id) return;
+      view.getState().select(id);
+      setTimeout(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "f", code: "KeyF", bubbles: true })), 50);
+    });
+  };
+  const begin = (kind: StartCard) => {
     if (kind === "import") return view.getState().openSheet("import");
     if (kind === "blank" && (create || c.startDraft)) {
       onClose();
-      if (!create) return c.startDraft!();
-      // To the right of every frame, selected and flown to, so it is never made off screen or under another frame.
-      const right = Math.max(0, ...docApi.getState().frames.map((f) => f.x + f.w));
-      const at = { x: right + 80 + 640, y: 400 };
-      return void create(at).then((id) => {
-        if (!id) return;
-        view.getState().select(id);
-        setTimeout(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "f", code: "KeyF", bubbles: true })), 50);
-      });
+      return create ? newDraft() : c.startDraft!();
     }
-    if (kind === "prompt" || kind === "open") return setStart(start === kind ? null : kind);
+    if (kind === "prompt" || kind === "open" || kind === "explore") return setStart(start === kind ? null : kind);
     c.startNew?.(kind);
+  };
+  const startExploring = () => {
+    onClose();
+    newDraft();
   };
   const sendPrompt = async () => {
     const text = promptText.trim();
@@ -228,17 +269,29 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
   const saveName = async () => {
     if (!naming) return;
     const name = naming.name.trim();
+    const { id } = naming;
     setNaming(null);
-    if (!name) return;
-    const { renameFolder, createFolder } = c;
-    if (naming.id) {
-      const id = naming.id;
-      if (renameFolder) await folderCall(() => renameFolder(id, name));
-    } else if (createFolder) {
+    // An empty name, or the name it already has, keeps the folder as it is (Esc does the same).
+    if (!name || name === info?.folders.find((f) => f.id === id)?.name) return;
+    const { renameFolder } = c;
+    if (renameFolder) await folderCall(() => renameFolder(id, name));
+  };
+
+  /** The + beside Folders (C02): makes a folder at once, opens it and puts its name into rename. */
+  const making = useRef(false);
+  const newFolder = async () => {
+    const { createFolder } = c;
+    if (!createFolder || making.current) return;
+    making.current = true;
+    try {
       const before = new Set(info?.folders.map((f) => f.id));
-      const listing = await folderCall(() => createFolder(name));
+      const listing = await folderCall(() => createFolder(nextFolderName(info?.folders.map((f) => f.name) ?? [])));
       const made = listing?.folders.find((f) => !before.has(f.id));
-      if (made) setPick({ kind: "folder", id: made.id });
+      if (!made) return;
+      setPick({ kind: "folder", id: made.id });
+      setNaming({ id: made.id, name: made.name });
+    } finally {
+      making.current = false;
     }
   };
 
@@ -301,7 +354,22 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
             <span className="ed-home-row-t">Recent</span>
           </button>
 
-          <h3 className="ed-home-h">Folders</h3>
+          <div className="ed-home-gh">
+            <h3 className="ed-home-h">Folders</h3>
+            <button
+              type="button"
+              className="v-ib ed-home-add"
+              aria-label="New folder"
+              aria-disabled={!c.createFolder || undefined}
+              title={c.createFolder ? "New folder" : NOT_YET}
+              onClick={() => void newFolder()}
+              data-testid="editor-home-new-folder"
+            >
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+                <path d="M8 3v10M3 8h10" />
+              </svg>
+            </button>
+          </div>
           <div className="ed-home-list" data-testid="editor-home-folders">
             {info?.folders.map((f) =>
               naming?.id === f.id ? (
@@ -349,22 +417,7 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
                 <span className="ed-home-n ed-mono">{unfiled}</span>
               </button>
             </div>
-            {naming && naming.id === null ? (
-              <NameField value={naming.name} onChange={(name) => setNaming({ id: null, name })} onDone={saveName} onCancel={() => setNaming(null)} />
-            ) : (
-              <button
-                type="button"
-                className="ed-home-row ed-home-new ed-press"
-                aria-disabled={!c.createFolder || undefined}
-                title={c.createFolder ? undefined : NOT_YET}
-                onClick={() => c.createFolder && setNaming({ id: null, name: "" })}
-                data-testid="editor-home-new-folder"
-              >
-                New folder
-              </button>
-            )}
           </div>
-          <p className="ed-home-hint">Drag a design or draft onto a folder to file it.</p>
 
           <h3 className="ed-home-h">
             Projects <span className="ed-home-hd">one per repo</span>
@@ -515,6 +568,31 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
                 </button>
               </div>
             ) : null}
+            {start === "explore" ? (
+              <div className="ed-home-modes" data-testid="editor-home-explore" aria-live="polite">
+                <span className="ed-home-card-d ed-home-explore-from" data-testid="editor-home-explore-from">
+                  {explore === "loading"
+                    ? "Reading your design system…"
+                    : explore
+                      ? `${openProject ? `In ${openProject}: ` : ""}${exploreFrom(explore)}. Nothing in your project changes until you choose Make it real.`
+                      : "Open your app first: an explore project starts from its design system."}
+                </span>
+                <button
+                  type="button"
+                  className="ed-home-chip ed-press"
+                  disabled={!explore || explore === "loading" || !create}
+                  onClick={startExploring}
+                  data-testid="editor-home-explore-start"
+                >
+                  Start exploring
+                </button>
+                {!explore ? (
+                  <button type="button" className="ed-home-chip ed-press" onClick={() => setStart("open")} data-testid="editor-home-explore-open">
+                    Open your app
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
             {startError ? (
               <p className="ed-home-err" role="alert">
                 {startError}
@@ -550,6 +628,8 @@ function NameField({ value, onChange, onDone, onCancel }: { value: string; onCha
       autoFocus
       maxLength={80}
       value={value}
+      // The whole name is selected, so typing replaces it (a new folder's "New folder" too).
+      onFocus={(e) => e.currentTarget.select()}
       onChange={(e) => onChange(e.target.value)}
       onBlur={onDone}
       onKeyDown={(e) => {

@@ -8,6 +8,7 @@
 //     The step is rendered at every size the canvas shows its route in (RN-11 › Render): the run's own frame (1280×800)
 //     and a phone frame the canvas asked a snapshot of (390×844, dark), one screenshot each under .inspa/check/.
 //  3. Send to dev's summary sums the on-system score over the hand-off's steps (RN-12) and names the marked step.
+//  4. A multi-select across two files (one call per file, #1367): each call is sent back once with its own finding.
 // The unit-level cases (on-system step not sent back, off by default, the streamed done line, run.check events) are in
 // packages/cli/src/edit-check-pass.test.ts and packages/core/src/edit/run-check.test.ts.
 import { type ChildProcess } from "node:child_process";
@@ -121,4 +122,37 @@ test("a raw hex is checked, sent back once, and lands on-system; a step that sti
   );
   expect(summary).toContain("   - Check: on-system 100%\n");
   expect(summary).toContain("   - Check: needs a look · on-system 0%\n");
+
+  // 4. A multi-select across two files runs one call per file; both write a raw hex, both are sent back once with
+  //    their own file's finding, and the step lands on-system in both files.
+  const PILL = "src/components/StatusPill.tsx";
+  const pillLine =
+    readFileSync(join(app, PILL), "utf8")
+      .split(/\r?\n/)
+      .findIndex((l) => l.includes("<span className={`pill")) + 1;
+  const BLUE = hex("2457d6");
+  const res = await request.post(url("/api/edit"), {
+    headers,
+    data: {
+      prompt: `make these blue\n- color: ${BLUE}`,
+      selection: { ...SELECTION, also: [{ src: `${PILL}:${pillLine}:10`, component: "StatusPill", tag: "span" }] },
+      view: { width: 1280, height: 800 },
+    },
+    timeout: 120_000,
+  });
+  expect(res.status(), await res.text()).toBe(200);
+  const multi = (await res.json()) as Reply;
+  expect([...multi.files].sort()).toEqual([PILL, REL].sort());
+  // One call per file (#1367), each sent back once.
+  expect(multi.message).toContain("Changed 2 files with 2 agent runs at the same time, one per file.");
+  expect(multi.message.match(/After the check:/g)).toHaveLength(2);
+  expect(multi.check).toMatchObject({
+    retried: true,
+    marked: false,
+    first: { passed: false, score: { share: 0 } },
+    result: { passed: true, score: { share: 1 } },
+  });
+  expect(read()).not.toContain(BLUE);
+  expect(readFileSync(join(app, PILL), "utf8")).not.toContain(BLUE);
+  expect(readFileSync(join(app, PILL), "utf8")).toContain("var(--");
 });

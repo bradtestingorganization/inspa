@@ -1,32 +1,47 @@
 /**
- * Check in Chrome in React (#235; master doc › E04 Frames, FR-11): the hook the frame menu's item, the
- * multi-selection menu and the palette call, and the one-sentence notice when something didn't open.
+ * Check in Chrome in React (#235; master doc › E04 Frames, FR-11; E10 Composer, CM-3b): the palette's
+ * `/check-in-chrome` and the one-sentence notice when something didn't open.
  *
- * - `useCheckInChrome()` gives `(ids) => void`. Call it straight from the click handler: it reads the frames and the
- *   app's URL now, synchronously, and opens before any await (a browser tab's pop-up blocker needs the click's task).
- *   Never put an awaited command or RPC in front of it.
- * - `<ChromeNotice />` goes once in the editor, beside the menus (the frame menu's ticket, #490, mounts it with the
- *   item), because the menu closes on the click and the notice outlives it. It is a quiet banner (SF-6, `.v-banner--quiet`), top centre: plain words and no URL, the same
- *   in Simple. When Chrome couldn't be opened it offers "Open in default browser". The kit's toast (SF-4, #525) is
- *   the better home once it lands; the banner is what the kit ships today.
+ * - The frame menu's row calls the host's `openInChrome` slot with the frame, or with the whole selection when the
+ *   frame is in it (FrameMenu.tsx); `useCheckInChromeCommand()` puts the same action in the composer's `/` list for
+ *   the current selection. Both run in the click's (or Enter's) own task: the host reads the frames and the app's URL
+ *   synchronously and opens before any await (a browser tab's pop-up blocker needs the gesture).
+ * - `<ChromeNotice />` goes once in the editor (Canvas.tsx), because the menu closes on the click and the notice
+ *   outlives it. It is a quiet banner (SF-6, `.v-banner--quiet`), top centre: plain words and no URL, the same in
+ *   Simple. When Chrome couldn't be opened it offers "Open in default browser". The kit's toast (SF-4, #525) is the
+ *   better home once it lands; the banner is what the kit ships today.
  */
-import { useCallback } from "react";
+import { useEffect } from "react";
 import { useStore } from "zustand";
 import "@inspa/kit/surfaces.css";
 import "./chrome-notice.css";
-import { useDoc, useSessionApi } from "../stores.js";
+import { registerCommand } from "../composer/commands.js";
+import { useViewApi } from "../stores.js";
 import { chromeCheckFor } from "./chromeCheck.js";
+import { useFrameCommands } from "./facts.js";
 
-/** Opens the frames `ids` (in that order) in Chrome, one window each. */
-export function useCheckInChrome(): (ids: readonly string[]) => void {
-  const frames = useDoc((s) => s.frames);
-  const session = useSessionApi();
-  return useCallback(
-    (ids: readonly string[]) => {
-      void chromeCheckFor(window).getState().run(frames, ids, session.getState().app.url);
-    },
-    [frames, session],
-  );
+/** The palette's name for Check in Chrome (typed after the slash). */
+export const CHROME_COMMAND = "check-in-chrome";
+
+/**
+ * Registers `/check-in-chrome` while the host offers Check in Chrome (never a row that does nothing): it opens the
+ * selected frames, read at run time, one window each; with nothing selected the notice says to select one.
+ */
+export function useCheckInChromeCommand(): void {
+  const open = useFrameCommands().openInChrome;
+  const view = useViewApi();
+  useEffect(() => {
+    if (!open) return;
+    return registerCommand({
+      name: CHROME_COMMAND,
+      description: "open the selected frames in Chrome",
+      run: () => {
+        const ids = view.getState().selection;
+        if (ids.length) open(ids);
+        else void chromeCheckFor(window).getState().run([], [], null);
+      },
+    });
+  }, [open, view]);
 }
 
 export function ChromeNotice() {

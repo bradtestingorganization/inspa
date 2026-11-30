@@ -27,7 +27,7 @@
 import { targetsNow } from "./present/targets.js";
 import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { chromeScale, fitCamera, frameBounds, zoomAt, type Camera, type Frame } from "./doc.js";
-import { ChromeNotice } from "./frames/ChromeNotice.js";
+import { ChromeNotice, useCheckInChromeCommand } from "./frames/ChromeNotice.js";
 import { PinDialog, usePinKey } from "./frames/PinDialog.js";
 import { PagesBar } from "./flow/PagesBar.js";
 import { EmptyCanvas, useCanvasArrival } from "./EmptyCanvas.js";
@@ -55,6 +55,7 @@ import { ConnectorLayer } from "./flow/ConnectorLayer.js";
 import { createConnectorZoom, type ConnectorZoom } from "./flow/connectorZoom.js";
 import { addNote, stepNumbers } from "./flow/flows.js";
 import { focusNoteWhenDrawn, NotesLayer } from "./flow/NotesLayer.js";
+import { FlowRecorder } from "./flow/FlowRecorder.js";
 import { useArrange } from "./flow/useArrange.js";
 import { registerCommand } from "./composer/commands.js";
 import { useFrameCommands } from "./frames/facts.js";
@@ -178,6 +179,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   );
   // /arrange in the composer (FR-15) does what the canvas menu's Arrange by flow does.
   useEffect(() => (arrange ? registerCommand({ name: "arrange", description: "the screens by flow, left to right", run: arrange }) : undefined), [arrange]);
+  useCheckInChromeCommand();
   useCanvasInput({ view, root, marquee, frames: framesRef, fit, motion, touched, openMenu: openCanvasMenu, pointer, placeNote });
   useCanvasArrival(root);
 
@@ -198,6 +200,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
         <PeerCursors />
       </div>
       <OverlayLayer />
+      <FlowRecorder />
       <BuildBanner />
       <EmptyCanvas />
       <PagesBar />

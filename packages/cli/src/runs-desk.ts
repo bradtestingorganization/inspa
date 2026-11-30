@@ -10,16 +10,21 @@
  *   `{ kind: "merge", runId, choice }`. every choice stops the run (the landing check
  *   would refuse to write over the clash); the editor starts it again for all but `keep-theirs`, from the element as it is now.
  *
+ * - RN-10 Failure: a run whose step the edit runner held back (core `runEdit`'s `error.failure`) keeps its card here
+ *   until the designer picks once (`POST /api/runs/resolve { kind: "failure", runId, choice }`). A card pushed out by
+ *   newer ones, or left by an earlier daemon, can't be picked on: the edit API drops its held step (#443 cleanup).
+ *
  * The edit runner lets go of the project while a run waits (core `RunEditOptions.ask`), so a second run on the same
  * element can start and land during the wait: that is what makes the clash.
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { elementSnippet } from "@inspa/core";
-import type { RunMergeChoiceSchema } from "@inspa/protocol";
+import type { RunFailureChoiceSchema, RunMergeChoiceSchema } from "@inspa/protocol";
 import type { EventBus } from "./event-bus.js";
 
 type MergeChoice = (typeof RunMergeChoiceSchema)["options"][number];
+type FailureChoice = (typeof RunFailureChoiceSchema)["options"][number];
 export interface DeskQuestion {
   questionId: string;
   text: string;
@@ -46,8 +51,13 @@ interface Held {
 
 export type DeskResult = "ok" | "not-found" | "not-asked";
 
+/** The most failure cards kept for a pick; the oldest goes first. */
+const MAX_FAILED = 50;
+
 export class RunDesk {
   private readonly runs = new Map<string, Held>();
+  /** RN-10: runs whose step was held back, and what their failure card offers. */
+  private readonly failures = new Map<string, readonly FailureChoice[]>();
   private n = 0;
   constructor(
     private readonly root: string,
@@ -141,6 +151,36 @@ export class RunDesk {
     if (!run) return "not-found";
     if (!run.merge) return "not-asked";
     run.merge.choose(choice);
+    return "ok";
+  }
+
+  /**
+   * A run ended failed with its step held back: its failure card offers `choices`. Returns the runs whose cards it
+   * pushed out (more than {@link MAX_FAILED}): no one can pick on them now, so the caller drops their held steps.
+   */
+  failed(runId: string, choices: readonly FailureChoice[]): string[] {
+    this.failures.delete(runId);
+    this.failures.set(runId, choices);
+    const gone: string[] = [];
+    while (this.failures.size > MAX_FAILED) {
+      const oldest = this.failures.keys().next().value!;
+      this.failures.delete(oldest);
+      gone.push(oldest);
+    }
+    return gone;
+  }
+
+  /** The run has a failure card still waiting for a pick. */
+  hasFailure(runId: string): boolean {
+    return this.failures.has(runId);
+  }
+
+  /** One pick on a failure card; the card is answered once. */
+  pickOnFailure(runId: string, choice: FailureChoice): "ok" | "not-failed" | "not-offered" {
+    const choices = this.failures.get(runId);
+    if (!choices) return "not-failed";
+    if (!choices.includes(choice)) return "not-offered";
+    this.failures.delete(runId);
     return "ok";
   }
 
