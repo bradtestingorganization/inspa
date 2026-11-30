@@ -518,7 +518,11 @@ function OptionsCard({ run, commands }: { run: Run; commands: RunsCommands }) {
             setMix([]);
           }}
         >
-          Mix {o.items.filter((i) => mixed.includes(i.id)).map((i) => i.letter).join(" + ")}
+          Mix{" "}
+          {o.items
+            .filter((i) => mixed.includes(i.id))
+            .map((i) => i.letter)
+            .join(" + ")}
         </button>
       )}
       {!o.picked && commands.pick && (
