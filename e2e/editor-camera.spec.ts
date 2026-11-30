@@ -444,7 +444,8 @@ test("the empty canvas: a click clears, a drag marquee-selects, a double-click a
   await expect(pct(page)).toHaveText(fitted!);
 
   // A right-click on the empty canvas opens the canvas menu (E12 SF-3) at the pointer. Items with no handler yet are
-  // left out, never drawn disabled: Show all connectors, Show hidden connectors (E05, #742) and Fit all.
+  // left out, never drawn disabled: Add a note, Arrange by flow, Show all connectors, Show hidden connectors (E05, #742)
+  // and Fit all.
   await page.keyboard.press("Control+-");
   await expect(pct(page)).toHaveText("25%");
   await page.mouse.click(400, 650, { button: "right" });
@@ -455,7 +456,7 @@ test("the empty canvas: a click clears, a drag marquee-selects, a double-click a
   expect(Math.abs(m.x - 400)).toBeLessThan(2);
   expect(Math.abs(m.y - 650)).toBeLessThan(2);
   const items = menu.getByRole("menuitem");
-  await expect(items).toHaveText(["Show all connectors⇧C", "Show hidden connectors", "Fit all⇧1"]);
+  await expect(items).toHaveText(["Add a noteN", "Arrange by flow", "Show all connectors⇧C", "Show hidden connectors", "Fit all⇧1"]);
   await expect(menu.getByRole("menuitem", { name: /Fit all/ })).toBeEnabled();
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
