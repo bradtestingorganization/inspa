@@ -11,7 +11,7 @@ import { overlayLink } from "../layers/overlayLink.js";
 import { OverlayContext, type ElementRef } from "../overlay/selection.js";
 import { createPanelCamera } from "../panels/flights.js";
 import { initials, personColor, type Person } from "../session.js";
-import { useCommands, useDoc, useSession, useSessionApi, useView, useViewApi } from "../stores.js";
+import { useCommands, useDoc, useSession, useView, useViewApi } from "../stores.js";
 import { useFrameLoop } from "./place.js";
 
 /** Tells the room which screen you are on and what you have selected (PP-3), as the selection changes. */
@@ -79,8 +79,7 @@ const INSET = 28;
 /** PP-2: people whose pointer is out of view, at the edge where they are. */
 export function PeerMarkers() {
   const view = useViewApi();
-  const session = useSessionApi();
-  const { follow } = useCommands();
+  const { follow, unfollow } = useCommands();
   const people = useSession((s) => s.people);
   const layer = useRef<HTMLDivElement>(null);
   const peopleRef = useRef(people);
@@ -116,7 +115,7 @@ export function PeerMarkers() {
     if (!p.cursor) return;
     if (shift && follow) return follow(p.id);
     // A click flies there (spring.camera); following stops when you do anything yourself.
-    session.getState().mirror({ following: null });
+    unfollow?.();
     const root = layer.current;
     const w = root?.clientWidth ?? window.innerWidth;
     const h = root?.clientHeight ?? window.innerHeight;

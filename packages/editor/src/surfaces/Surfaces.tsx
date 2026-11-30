@@ -17,7 +17,7 @@ import "@inspa/kit/menu.css";
 import "./surfaces.css";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { useSession } from "../stores.js";
-import { pickBanner } from "./banners.js";
+import { pickBanner, sessionSignals } from "./banners.js";
 import { filterItems, menuItems, stepIndex, withSeparators, type MenuItem, type MenuTarget } from "./menu.js";
 import { createSurfaceStack } from "./stack.js";
 import { toasts } from "./toasts.js";
@@ -63,8 +63,9 @@ export function Surfaces() {
 
 function BannerSlot() {
   const signals = useSession((s) => s.banners);
+  const appState = useSession((s) => s.app.state);
   const following = useSession((s) => s.people.find((p) => p.id === s.following)?.name ?? null);
-  const banner = signals || following ? pickBanner({ ...signals, ...(following ? { following } : {}) }) : null;
+  const banner = pickBanner(sessionSignals({ banners: signals, app: { state: appState } }, following));
   if (!banner) return null;
   return (
     <div className="ed-banner-slot">
@@ -106,6 +107,7 @@ function Toasts() {
   );
 }
 
+const MENU_LABEL: Record<string, string> = { canvas: "Canvas menu", "rail-row": "Screen menu", note: "Note menu" };
 const MENU_W = 248;
 const MENU_ROW = 28;
 
@@ -217,7 +219,7 @@ function MenuBody({ open, animate }: { open: OpenMenu; animate: boolean }) {
       ref={ref}
       className="v-menu ed-ctx"
       role="menu"
-      aria-label="Canvas menu"
+      aria-label={MENU_LABEL[open.target] ?? "Menu"}
       tabIndex={-1}
       data-testid="editor-context-menu"
       data-target={open.target}

@@ -80,7 +80,7 @@
  * plain 400 JSON response, and a busy root is always 409, in both modes.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { AnswerRunRequestSchema, ResolveRunRequestSchema, type EditStreamItem } from "@inspa/protocol";
+import { AnswerRunRequestSchema, AskRunRequestSchema, MAX_QUICK_ANSWERS, ResolveRunRequestSchema, type EditStreamItem } from "@inspa/protocol";
 import type { EventBus } from "./event-bus.js";
 import { checkViews, pageRenderer } from "./check-render.js";
 import { describeIssues } from "./command-check.js";
@@ -788,7 +788,13 @@ export function createEditApi(opts: EditApiOptions) {
     };
 
     // #12: the run on the event socket. A run event the bus refuses is a daemon bug, but it never fails the edit.
-    const toRunEvents = opts.events ? editRunEvents(input.plan?.steps.length ? { plan: input.plan.steps } : {}) : undefined;
+    // RN-5: a guest's run is the guest's on its card, and its approval card names the guest and the sandbox.
+    const toRunEvents = opts.events
+      ? editRunEvents({
+          ...(input.plan?.steps.length ? { plan: input.plan.steps } : {}),
+          ...(input.author && input.sandbox ? { person: input.author.person, guest: { person: input.author.person, sandbox: input.sandbox } } : {}),
+        })
+      : undefined;
     const publishRun = (event: EditEvent) => {
       if (!opts.events || !toRunEvents) return;
       try {
@@ -969,27 +975,26 @@ export function createEditApi(opts: EditApiOptions) {
       return void res.end(JSON.stringify({ error: "Use POST" }));
     }
     const fail = (e: unknown) => sendJson(res, 400, { ok: false, error: e instanceof BadRequest ? e.message : "Body must be JSON", reason: "invalid-request" });
-    const str = (v: unknown, what: string, max = 2000) => {
-      if (typeof v !== "string" || !v.trim() || v.length > max) throw new BadRequest(`${what} is required`);
-      return v;
-    };
     readBody(req, MAX_EDIT_BODY).then(async (raw) => {
       let b: Record<string, unknown>;
       try {
         b = JSON.parse(raw || "{}") as Record<string, unknown>;
         if (!b || typeof b !== "object") throw new BadRequest("Body must be a JSON object");
+        // The documented commands (protocol `runs.ask`, `runs.answer`, `runs.resolve`): the route refuses what they refuse.
         if (path === "/api/runs/ask") {
-          const runId = typeof b.runId === "string" ? b.runId : desk.find(typeof b.target === "string" ? b.target : undefined);
+          const asking = AskRunRequestSchema.safeParse(b);
+          if (!asking.success) throw new BadRequest(describeIssues(asking.error));
+          const q = asking.data;
+          const runId = q.runId ?? desk.find(q.target);
           if (!runId) return sendJson(res, 409, { ok: false, error: "No Inspa run is going to ask for.", reason: "no-run" });
-          const quick = Array.isArray(b.quickAnswers) ? b.quickAnswers.filter((x): x is string => typeof x === "string" && !!x.trim()).slice(0, 6) : [];
+          const quick = (q.quickAnswers ?? []).filter((x) => !!x.trim()).slice(0, MAX_QUICK_ANSWERS);
           const answer = await desk.ask(runId, {
-            text: str(b.text, "text", 1000),
+            text: q.text,
             ...(quick.length ? { quickAnswers: quick } : {}),
-            ...(typeof b.target === "string" ? { target: b.target } : {}),
+            ...(q.target !== undefined ? { target: q.target } : {}),
           });
           return sendJson(res, 200, { ok: true, runId, answer });
         }
-        // The documented commands (protocol `runs.answer`, `runs.resolve`): the route refuses what they refuse.
         if (path === "/api/runs/answer") {
           const asked = AnswerRunRequestSchema.safeParse(b);
           if (!asked.success) throw new BadRequest(describeIssues(asked.error));

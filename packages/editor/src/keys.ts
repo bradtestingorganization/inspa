@@ -4,7 +4,7 @@
  * command; ⌘\ works everywhere, it changes nothing in the project.
  */
 import { useEffect } from "react";
-import type { SessionStore } from "./session.js";
+import type { SessionReader } from "./session.js";
 import type { EditorCommands } from "./stores.js";
 import type { ViewStore } from "./view.js";
 
@@ -21,7 +21,7 @@ export function isTextField(t: EventTarget | null): boolean {
 }
 
 /** Whether Hand off can fire: wired, available and something ready. */
-export function canHandOff(session: SessionStore, commands: EditorCommands): boolean {
+export function canHandOff(session: SessionReader, commands: EditorCommands): boolean {
   const { handoff } = session.getState();
   return (!!commands.handOff || !!commands.loadHandoff) && handoff.available && handoff.ready > 0;
 }
@@ -145,7 +145,7 @@ export const SHORTCUT_GROUPS: ReadonlyArray<{ title: string; rows: ReadonlyArray
   },
 ];
 
-export function useEditorKeys(view: ViewStore, session: SessionStore, commands: EditorCommands): void {
+export function useEditorKeys(view: ViewStore, session: SessionReader, commands: EditorCommands): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing) return;

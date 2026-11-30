@@ -32,7 +32,9 @@ import { stashBody, type StashedBody } from "./http.js";
  * `guardEditRoutes` takes the stash and feeds it on). Each has a limit at or under {@link MAX_CHECKED_BODY}, and
  * its schema accepts every body its tests send. Not yet here: bodies over the cap (assets, fonts, images, scratch
  * images, the agent edit), areas whose schema is stricter than the route's own reply, which need a decision per
- * area (tickets.ts; recipes and drafts-location, whose routes answer an unknown value with their own sentence; the
+ * area (`handoff.fileTicket`, whose draft schema is stricter than core on purpose: core cuts a long field and keeps the
+ * first 30 findings, so the check would refuse a ticket that files today; recipes and drafts-location, whose routes
+ * answer a bad value in their own words, which drafts-sync.test.ts and recipes-api.integration.test.ts pin; the
  * proposals, whose PascalCase name would turn core's 422 `invalid-name` into this 400; the blank drafts, whose routes
  * answer `invalid-name`, `invalid-placement` and `too-many` themselves), and the writes whose schema has a record
  * keyed by what was sent, where a refusal would name a sent key (#1572): `edit.insert`'s `props`, a blank draft's
@@ -80,15 +82,24 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   // the stash). An empty body is still the handler's `{ to: "draft" }`; a JSON `null`, which the handler read the
   // same way, is now refused. No client sends one (#12).
   "canvas.makeExploreDraftReal",
+  // Starting a session from an issue (#12): its schema holds the same rules as routes/tickets.ts `start`, so the same
+  // bodies are refused with the same 400 `invalid-request`. Only the words change, to the check's
+  // `handoff.startFromTicket: invalid request: …`. The editor sends the issue's own number, title and url.
+  "handoff.startFromTicket",
 ]);
 
 /**
  * The checked writes whose handlers read an empty (or whitespace-only) body as `{}` (http.ts `readJsonBody` with
- * `empty: {}`: routes/settings.ts, routes/controls.ts, routes/workspace.ts). The check judges their empty body as `{}`,
- * so an empty `PUT /api/workspace` is refused like any body without `screens`. A command whose handler starts or
- * stops reading an empty body as `{}` joins or leaves this list in the same change.
+ * `empty: {}`: routes/settings.ts, routes/controls.ts, routes/workspace.ts, routes/tickets.ts). The check judges their
+ * empty body as `{}`, so an empty `PUT /api/workspace` is refused like any body without `screens`. A command whose
+ * handler starts or stops reading an empty body as `{}` joins or leaves this list in the same change.
  */
-export const EMPTY_AS_OBJECT: ReadonlySet<string> = new Set(["project.saveSettings", "project.saveControls", "project.saveWorkspace"]);
+export const EMPTY_AS_OBJECT: ReadonlySet<string> = new Set([
+  "project.saveSettings",
+  "project.saveControls",
+  "project.saveWorkspace",
+  "handoff.startFromTicket",
+]);
 
 /**
  * The most the check reads into memory: the largest limit among {@link CHECKED_WRITES} (the edit routes'

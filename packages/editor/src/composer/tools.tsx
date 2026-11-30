@@ -4,9 +4,11 @@
  * composer is expanded the island folds to the active tool and opens on hover or keyboard focus.
  *
  * The buttons call the existing handlers and never bind the keys again: V and I stay `useOverlayKeys.ts`'s
- * (`setInteract`, OV-14, #487), P and Esc `useSketchKeys.ts`'s (the sketch store's `setOn`, OV-12, #561). Comment C
- * and the Space hand are left out until a handler the composer can call lands (a tool whose handler hasn't landed is
- * never shown disabled). Without an overlay store above (no live frames), there are no tools at all.
+ * (`setInteract`, OV-14, #487), P and Esc `useSketchKeys.ts`'s (the sketch store's `setOn`, OV-12, #561), C the
+ * rail's (E08 PN-9: open Comments with its field focused, through `railCounts.startComment`), Space the canvas's.
+ * Comment is an action like Draft frame, left out while the host can't add a comment (never shown disabled). Space held
+ * is the hand: the canvas marks itself `data-space` and the active tool's slot shows the hand until Space is let go.
+ * Without an overlay store above (no live frames), there are no tools at all.
  */
 import { useContext, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactElement } from "react";
 import { toCanvas } from "../camera.js";
@@ -16,6 +18,8 @@ import { isTextField } from "../keys.js";
 import { OverlayContext } from "../overlay/selection.js";
 import { sketchOf } from "../overlay/sketch-marks.js";
 import { useViewApi } from "../stores.js";
+import { useStore } from "zustand";
+import { railCounts } from "../panels/counts.js";
 import { can } from "../people/roles.js";
 import { useRole } from "../people/useRole.js";
 
@@ -45,6 +49,45 @@ export function visibleTools(tools: readonly ComposerTool[], active: ToolId, fol
 }
 
 const noSubscribe = () => () => {};
+
+/** Space held over the canvas (Canvas.tsx sets `data-space` on the canvas element while it is): the hand. */
+export function useSpaceHand(): boolean {
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    const el = document.querySelector<HTMLElement>('[data-testid="editor-canvas"]');
+    if (!el) return;
+    const read = () => setHeld(el.dataset.space !== undefined);
+    read();
+    const obs = new MutationObserver(read);
+    obs.observe(el, { attributes: true, attributeFilter: ["data-space"] });
+    return () => obs.disconnect();
+  }, []);
+  return held;
+}
+
+// An open hand: Space held pans the canvas.
+const HAND = (
+  <path
+    d="M5.5 8.5V4a1 1 0 0 1 2 0v3.5M7.5 7V3a1 1 0 0 1 2 0v4m0-.5V4a1 1 0 0 1 2 0v5.5a4.5 4.5 0 0 1-4.5 4.5h-.3a4 4 0 0 1-3.3-1.8L2.6 9.8a1 1 0 0 1 1.6-1.2l1.3 1.6"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.3"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  />
+);
+
+// A speech bubble: a comment pinned on what you click.
+const COMMENT = (
+  <path
+    d="M3 4.5A1.5 1.5 0 0 1 4.5 3h7A1.5 1.5 0 0 1 13 4.5v5a1.5 1.5 0 0 1-1.5 1.5H7l-3 2.5V11h.5"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.3"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  />
+);
 
 const GLYPH: Record<ToolId, ReactElement> = {
   // An arrow pointer.
@@ -120,6 +163,8 @@ export function ComposerTools({ folded }: { folded: boolean }) {
   const overlay = useContext(OverlayContext);
   const draftFrame = useDraftFrame();
   const canPrompt = can(useRole(), "prompt");
+  const startComment = useStore(railCounts, (s) => s.startComment);
+  const hand = useSpaceHand();
   useFidelityKey();
   const interact = useSyncExternalStore(overlay ? overlay.subscribe : noSubscribe, () => overlay?.getState().interact ?? false);
   const sketch = overlay ? sketchOf(overlay) : null;
@@ -169,26 +214,30 @@ export function ComposerTools({ folded }: { folded: boolean }) {
   // E10's order: Select, Interact, Draft frame, Sketch.
   const toolButton = (t: ComposerTool) => {
     const on = t.id === active;
+    // Space held: the active tool's slot is the hand until it is let go (no slot moves, so nothing shifts).
+    const asHand = on && hand;
     return (
       <button
         key={t.id}
         type="button"
         role="radio"
         aria-checked={on}
-        aria-label={t.name}
+        aria-label={asHand ? "Hand" : t.name}
         className={`v-ib${on ? " v-ib--ink" : ""}`}
-        title={`${t.name} (${t.key})`}
+        title={asHand ? "Hand (hold Space)" : `${t.name} (${t.key})`}
         data-testid={`composer-tool-${t.id}`}
+        data-hand={asHand ? "" : undefined}
         onMouseDown={keepComposer}
         onClick={() => choose(t.id)}
       >
         <svg viewBox="0 0 16 16" aria-hidden="true">
-          {GLYPH[t.id]}
+          {asHand ? HAND : GLYPH[t.id]}
         </svg>
       </button>
     );
   };
   const showDraft = draftFrame && !(folded && !opened);
+  const showComment = startComment && !(folded && !opened);
   return (
     <div
       className={`ed-tisl${folded ? " ed-tisl--fold" : ""}`}
@@ -229,6 +278,26 @@ export function ComposerTools({ folded }: { folded: boolean }) {
         )}
         {/* Sketch marks only travel with a prompt, so a role that can't prompt (a reviewer) has no Sketch. */}
         {canPrompt && tools.filter((t) => t.id === "sketch").map(toolButton)}
+        {/* Comment C (E10 CM-2, E08 PN-9): an action, like Draft frame; it opens Comments with the field focused. */}
+        {showComment && (
+          <button
+            key="comment"
+            type="button"
+            aria-label="Comment"
+            className="v-ib"
+            title="Comment (C)"
+            data-testid="composer-tool-comment"
+            onMouseDown={keepComposer}
+            onClick={() => {
+              done();
+              startComment();
+            }}
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              {COMMENT}
+            </svg>
+          </button>
+        )}
       </div>
     </div>
   );

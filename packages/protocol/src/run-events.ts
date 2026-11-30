@@ -112,6 +112,7 @@ export const RunGuestSchema = z.object({
   person: LineSchema,
   sandbox: RunSandboxSchema,
 });
+export type RunGuest = z.infer<typeof RunGuestSchema>;
 
 /** What a run asks the designer (RN-6, MCP `ask_designer`): the run waits for the answer. */
 export const RunQuestionSchema = z.object({

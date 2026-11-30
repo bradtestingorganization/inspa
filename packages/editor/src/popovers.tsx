@@ -19,7 +19,7 @@
  * outside close it at once; Escape gives focus back to the button that opened it.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { ShareLinks } from "./share/ShareLinks.js";
+import { ShareLinks, shareWords } from "./share/ShareLinks.js";
 import { appStatus, initials, personColor, type ProjectFacts } from "./session.js";
 import { toolTargets } from "./present/targets.js";
 import { useCommands, useDoc, useSession, useView, useViewApi } from "./stores.js";
@@ -480,6 +480,8 @@ function SharePop({ animate }: { animate: boolean }) {
   const c = useCommands();
   const view = useViewApi();
   const frames = useDoc((d) => d.frames);
+  // A draft file's Share is a link only (SY-3): no Session rules row (shareWords).
+  const words = shareWords(useView((v) => v.depth === "simple"));
   const [email, setEmail] = useState("");
   const everyone = [...(you ? [you] : []), ...people.filter((p) => !p.agent)];
   const invite = c.invite && email.includes("@") ? () => c.invite!(email) : undefined;
@@ -541,9 +543,11 @@ function SharePop({ animate }: { animate: boolean }) {
       </div>
       <span className="ed-hr" />
       <div className="ed-share-group">
-        <Item role={undefined} cmd={c.sessionRules} title={CLOUD} right={<span className="ed-cloud">Cloud</span>}>
-          Session rules
-        </Item>
+        {words.sessionRules && (
+          <Item role={undefined} cmd={c.sessionRules} title={CLOUD} right={<span className="ed-cloud">Cloud</span>} testId="editor-share-rules">
+            Session rules
+          </Item>
+        )}
         <Item role={undefined} cmd={c.copyPreviewUrl} testId="editor-share-copy">
           Copy local preview URL
         </Item>

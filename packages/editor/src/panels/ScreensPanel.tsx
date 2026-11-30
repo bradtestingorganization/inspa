@@ -24,6 +24,9 @@ import { FlowsSection } from "./FlowsSection.js";
 import { flyTarget, focusTarget } from "./geometry.js";
 import { SearchGlyph } from "./icons.js";
 import { canvasSize, PanelHeader } from "./PanelHeader.js";
+import { registerMenu } from "../surfaces/menu.js";
+import { openMenu } from "../surfaces/Surfaces.js";
+import { screenRowItems } from "./screens.js";
 import {
   CHANGED_FILTER,
   filterCounts,
@@ -102,6 +105,27 @@ export function ScreensPanel({
     camera.fly(focus ? focusTarget(f, w, h, width) : flyTarget(view.getState().camera, f, w, h, width));
   };
 
+  // A row's own short menu (E12 SF-3, "rail rows have their own short menus with the same verbs as their buttons"):
+  // its context is the frame's id. `go` reads the latest camera through a ref, so the menu is registered once.
+  const goRef = useRef(go);
+  goRef.current = go;
+  useEffect(
+    () =>
+      registerMenu("rail-row", (id) => {
+        const f = frames.find((x) => x.id === id);
+        if (!f) return [];
+        const sel = view.getState().selection;
+        return screenRowItems({
+          go: () => goRef.current(f, false),
+          focus: () => goRef.current(f, true),
+          toggleSelect: () => view.getState().selectMany(sel.includes(f.id) ? sel.filter((x) => x !== f.id) : [...sel, f.id]),
+          inSelection: sel.includes(f.id),
+        });
+      }),
+    [view, frames],
+  );
+  const rowMenu = (f: Frame, x: number, y: number) => openMenu("rail-row", x, y, f.id);
+
   const focusRow = (i: number) => {
     const opts = list.current?.querySelectorAll<HTMLElement>("[role=option]");
     const el = opts?.[Math.max(0, Math.min(i, opts.length - 1))];
@@ -128,6 +152,21 @@ export function ScreensPanel({
       case " ":
         if (row) go(row.frame, false);
         break;
+      case "f":
+      case "F":
+        // F focuses the row's screen, as the row menu's Focus says (and the canvas's F does for the selection).
+        if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || !row) return;
+        go(row.frame, true);
+        break;
+      case "ContextMenu":
+      case "F10": {
+        // The keyboard's way to the row's menu (the menu key, or Shift+F10), at the row's corner.
+        if (e.key === "F10" && !e.shiftKey) return;
+        const el = list.current?.querySelector<HTMLElement>(`[data-frame-id="${row?.frame.id}"]`);
+        const r = el?.getBoundingClientRect();
+        if (!row || !r || !rowMenu(row.frame, r.left + 16, r.bottom)) return;
+        break;
+      }
       default:
         return;
     }
@@ -248,6 +287,9 @@ export function ScreensPanel({
                         } else go(r.frame, false);
                       }}
                       onDoubleClick={() => go(r.frame, true)}
+                      onContextMenu={(e) => {
+                        if (rowMenu(r.frame, e.clientX, e.clientY)) e.preventDefault();
+                      }}
                     />
                   ))}
                 </div>
@@ -282,6 +324,7 @@ function ScreenOption({
   onFocus,
   onClick,
   onDoubleClick,
+  onContextMenu,
 }: {
   row: ScreenRow;
   query: string;
@@ -292,6 +335,7 @@ function ScreenOption({
   onFocus: () => void;
   onClick: (e?: React.MouseEvent) => void;
   onDoubleClick: () => void;
+  onContextMenu: (e: React.MouseEvent) => void;
 }) {
   const f = row.frame;
   const thumb = `v-thumb${f.draft ? " v-thumb--draft" : ""}${row.problem ? " v-thumb--err" : ""}`;
@@ -307,6 +351,7 @@ function ScreenOption({
       onFocus={onFocus}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
+      onContextMenu={onContextMenu}
     >
       {step !== undefined ? (
         <span className="d-num ed-step-num" data-testid="screens-step">

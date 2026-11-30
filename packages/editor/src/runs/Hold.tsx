@@ -19,7 +19,7 @@ import { OverlayContext, sameElement, type ElementRef } from "../overlay/selecti
 import { useLocks } from "../overlay/useLockKeys.js";
 import { useDoc, useSession, useView, useViewApi } from "../stores.js";
 import { holdChip, holds } from "./hold-geometry.js";
-import type { RunsHost } from "./Runs.js";
+import { openRun, type RunsHost } from "./Runs.js";
 import { SOLO } from "./store.js";
 
 /** The chip sits this far under the box's bottom edge, at its left: the selection's name chip has the top edge. */
@@ -78,7 +78,8 @@ export function RunsHold({ host }: { host: RunsHost }) {
   });
 
   if (!overlay || !held.length) return null;
-  const open = host.commands.open;
+  // RN-4: the chip opens the run, in the run inspector unless the host opens it elsewhere.
+  const open = (id: string) => openRun(host, id);
   return (
     <div ref={layer} className="ed-hold">
       {held.map((h) => (
@@ -98,7 +99,7 @@ export function RunsHold({ host }: { host: RunsHost }) {
           </>
         );
         const label = `${chip.agent} · ${chip.rest}`;
-        return open ? (
+        return (
           <button
             key={h.key}
             type="button"
@@ -112,10 +113,6 @@ export function RunsHold({ host }: { host: RunsHost }) {
           >
             {body}
           </button>
-        ) : (
-          <span key={h.key} className="k-agentchip" data-testid="runs-hold-chip" data-hold={h.key} data-run={h.run.id} title={label} hidden>
-            {body}
-          </span>
         );
       })}
     </div>

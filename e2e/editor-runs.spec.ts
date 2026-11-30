@@ -858,3 +858,66 @@ test("RN-8 + RN-13: ×3 lines three options up right of the original with their 
   });
   expect(decisions).toContain("scans fastest");
 });
+
+// RN-3 / RN-4 / RN-11: clicking a run opens the run inspector on it (C05): from the hold chip while it runs, and from
+// its card's title once it landed. It shows only what the run carried, never git words; Esc closes it and gives focus
+// back to whatever opened it.
+test("RN-3: the hold chip and a card's title open the run inspector; Esc closes it", async ({ page }) => {
+  test.setTimeout(150_000);
+  await open(page);
+  hold!.hold();
+  try {
+    await selectHeader(page);
+    await send(page, "Inspect this run");
+    const chip = page.getByTestId("runs-hold-chip");
+    await expect(chip).toBeVisible({ timeout: 5000 });
+    await chip.click();
+    const insp = page.getByTestId("run-inspector");
+    await expect(insp).toBeVisible();
+    await expect(insp).toHaveAttribute("data-state", "running");
+    // It slid in from the kit's starting pose and settled fully opaque (IN-1 motion).
+    await expect(insp).not.toHaveAttribute("data-starting-style");
+    await expect.poll(() => insp.evaluate((n) => getComputedStyle(n).opacity)).toBe("1");
+    await expect(page.getByTestId("run-inspector-title")).toHaveText("Inspect this run");
+    await expect(page.getByTestId("run-inspector-src")).toHaveText(/^Run · fake · Running$/);
+    await expect(page.getByTestId("run-inspector-stop")).toBeVisible();
+    await expect(page.getByTestId("run-inspector-agent")).toContainText("fake");
+    // It sits in the inspector's place on the right, clear of the composer.
+    const [ib, cb] = await Promise.all([insp.boundingBox(), page.getByTestId("composer-wrap").boundingBox()]);
+    expect(ib!.x + ib!.width).toBeLessThanOrEqual(1440 - 11);
+    if (cb) expect(ib!.x >= cb.x + cb.width || ib!.y + ib!.height <= cb.y).toBe(true);
+    await page.screenshot({ path: test.info().outputPath("run-inspector-running.png") });
+    await page.keyboard.press("Escape");
+    await expect(insp).toHaveCount(0);
+  } finally {
+    hold!.release();
+  }
+
+  // Landed: the card's title opens it again, now saying Landed, with the steps the agent streamed.
+  const pill = page.getByTestId("runs-pill");
+  await expect(pill).toHaveText(/1 landed/, { timeout: 60_000 });
+  await pill.click();
+  await page.getByTestId("runs-group-ended").click();
+  const title = page.getByTestId("runs-tray").getByTestId("run-card").filter({ hasText: "Inspect this run" }).getByTestId("run-open");
+  await title.click();
+  const insp = page.getByTestId("run-inspector");
+  await expect(insp).toHaveAttribute("data-state", "landed");
+  await expect(page.getByTestId("run-inspector-src")).toHaveText(/· Landed$/);
+  await expect(page.getByTestId("run-inspector-stop")).toHaveCount(0);
+  await expect(page.getByTestId("run-inspector-plan")).toContainText("Steps");
+  // RN-11 in the run inspector: the check pass the step landed with, its rows and its on-system score.
+  const check = page.getByTestId("run-inspector-check");
+  await expect(check).toBeVisible();
+  await expect(check.locator(".v-sh")).toHaveText(/On-system \d+%/);
+  expect(await check.getByTestId("run-checks").locator("li").count()).toBeGreaterThanOrEqual(2);
+  expect(await insp.innerText()).not.toMatch(GIT_WORDS);
+  // No "I ship code": no terminal.
+  await expect(page.getByTestId("run-inspector-terminal-toggle")).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath("run-inspector-landed.png") });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.screenshot({ path: test.info().outputPath("run-inspector-landed-dark.png") });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.keyboard.press("Escape");
+  await expect(insp).toHaveCount(0);
+  await expect(title).toBeFocused();
+});

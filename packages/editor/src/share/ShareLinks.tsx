@@ -54,6 +54,11 @@ export interface ShareWords {
   notLiveYet: string;
   /** Whether the Private link (inspa Cloud) is listed. */
   privateLink: boolean;
+  /**
+   * Whether the popover lists Session rules (approve guest runs). A draft file's Share is a link, live or snapshot,
+   * only (SY-3, Trust row); guest approval and roles come with the Cloud extension (Decisions › Cloud code, 30 Nov).
+   */
+  sessionRules: boolean;
 }
 
 /** The first-snapshot warning in plain words: a snapshot is public by link (Decisions › Sharing; E15 FR-17 "Public"). */
@@ -70,6 +75,7 @@ export function shareWords(draft: boolean): ShareWords {
       stillWorks: "Live links still work.",
       notLiveYet: "The link works once sharing is turned on for this project.",
       privateLink: false,
+      sessionRules: false,
     };
   }
   return {
@@ -80,6 +86,7 @@ export function shareWords(draft: boolean): ShareWords {
     stillWorks: "Live and Private links still work.",
     notLiveYet: PAGES_OFF,
     privateLink: true,
+    sessionRules: true,
   };
 }
 

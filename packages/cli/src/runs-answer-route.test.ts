@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeAgent, type AgentAdapter } from "@inspa/core";
-import { answerRunCommand, RunEventSchema, resolveRunCommand, type DaemonEvent } from "@inspa/protocol";
+import { answerRunCommand, askRunCommand, RunEventSchema, resolveRunCommand, runQuestionsCommand, type DaemonEvent } from "@inspa/protocol";
 import { createEditApi } from "./edit-api.js";
 import { createEventBus } from "./event-bus.js";
 import { RunDesk } from "./runs-desk.js";
@@ -43,12 +43,30 @@ function askingAgent(): AgentAdapter & { answers: string[] } {
   };
 }
 
+/** The fake agent, but it asks the way MCP `ask_designer` does: `POST /api/runs/ask`, naming no run. */
+function mcpAskingAgent(body: Record<string, unknown>): AgentAdapter & { answers: string[] } {
+  const fake = new FakeAgent();
+  const answers: string[] = [];
+  return {
+    name: fake.name,
+    answers,
+    async run(task, opts) {
+      const res = await post("/api/runs/ask", body);
+      const got = (await res.json()) as unknown;
+      expect(res.status).toBe(200);
+      expect(askRunCommand.response.safeParse(got).success).toBe(true);
+      answers.push((got as { answer: string }).answer);
+      return fake.run(task, opts);
+    },
+  };
+}
+
 let dir: string;
 let repo: string;
 let server: Server;
 let base: string;
 let seen: DaemonEvent[];
-let agent: ReturnType<typeof askingAgent>;
+let agent: AgentAdapter & { answers: string[] };
 let stop: () => void;
 
 const post = (p: string, body: unknown) =>
@@ -212,5 +230,52 @@ describe("runs.answer and runs.resolve routes (#443, RN-6, RN-7)", () => {
     expect(desk.pickOnFailure("r1", "retry-from-last-good")).toBe("not-offered");
     expect(desk.pickOnFailure("r1", "fix")).toBe("ok");
     expect(desk.pickOnFailure("r1", "fix")).toBe("not-failed");
+  });
+});
+
+describe("runs.ask and runs.questions routes (#443, RN-6, MCP ask_designer)", () => {
+  it("refuses what runs.ask refuses with 400, and an ask with no run going with 409 no-run", async () => {
+    for (const bad of [
+      { text: "   " },
+      {},
+      { text: "Which tab?", runId: "../x" },
+      { text: "Which tab?", quickAnswers: "Every tab" },
+      { text: "x".repeat(1001) },
+    ]) {
+      expect(askRunCommand.request.safeParse(bad).success).toBe(false);
+      const res = await post("/api/runs/ask", bad);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ ok: false, reason: "invalid-request" });
+    }
+    const none = await post("/api/runs/ask", { text: "Which tab?" });
+    expect(none.status).toBe(409);
+    expect(await none.json()).toMatchObject({ ok: false, reason: "no-run" });
+    const open = await (await fetch(`${base}/api/runs/questions`)).json();
+    expect(open).toEqual({ questions: [] });
+    expect(runQuestionsCommand.response.safeParse(open).success).toBe(true);
+  });
+
+  it("an ask_designer call parks the going run on its card until runs.answer, as runs.questions lists it", async () => {
+    const quickAnswers = ["Every tab", "  ", "Only All", "A", "B", "C", "D", "E"];
+    agent = mcpAskingAgent({ text: "Every tab, or only All?", quickAnswers, target: TABLE_EL.src });
+    const edit = post("/api/edit", { selection: TABLE_EL, prompt: "tint the table" });
+    const q = await until(() => seen.find((e) => e.type === "run.question"));
+    expect(RunEventSchema.safeParse(q).success).toBe(true);
+    if (q.type !== "run.question") throw new Error("not a question");
+    // Blank quick answers dropped, six kept, never refused (as lenient as the tool's input).
+    expect(q).toMatchObject({ text: "Every tab, or only All?", quickAnswers: ["Every tab", "Only All", "A", "B", "C", "D"], target: TABLE_EL.src });
+
+    const open = await (await fetch(`${base}/api/runs/questions`)).json();
+    expect(runQuestionsCommand.response.safeParse(open).success).toBe(true);
+    expect(open).toEqual({
+      questions: [{ runId: q.runId, questionId: q.questionId, text: q.text, quickAnswers: q.quickAnswers, target: TABLE_EL.src }],
+    });
+    expect(agent.answers).toEqual([]);
+
+    expect((await post("/api/runs/answer", { runId: q.runId, questionId: q.questionId, answer: "Only All" })).status).toBe(200);
+    const done = await edit;
+    expect(await done.json()).toMatchObject({ ok: true, jobId: q.runId });
+    expect(agent.answers).toEqual(["Only All"]);
+    expect(await (await fetch(`${base}/api/runs/questions`)).json()).toEqual({ questions: [] });
   });
 });
