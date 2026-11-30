@@ -21,7 +21,11 @@ export function heldEditStepRef(id: string): string {
   return `${HELD_STEP_PREFIX}${id}`;
 }
 
-function git(cwd: string, args: string[], opts: { env?: Record<string, string>; input?: string | Buffer; ok?: number[] } = {}): Promise<{ code: number; out: string }> {
+function git(
+  cwd: string,
+  args: string[],
+  opts: { env?: Record<string, string>; input?: string | Buffer; ok?: number[] } = {},
+): Promise<{ code: number; out: string }> {
   return new Promise((done, fail) => {
     const child = spawn("git", ["-c", "core.quotepath=off", "-c", "core.splitIndex=false", ...args], {
       cwd,

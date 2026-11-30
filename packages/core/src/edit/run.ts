@@ -50,7 +50,16 @@ import { diffSnapshots, snapshotTree, type TreeSnapshot } from "./git.js";
 import { alsoChangedNote, LandingGuard, LandingStartError, refusedMessage, type LandingSplit, type UndoReport } from "./landing.js";
 import { holdEditStep } from "./held-step.js";
 import { assertInDesignerScope, designerScope, outOfScope, revertOutOfScope, scopeInstructions, type ScopeRevert } from "../designer-scope.js";
-import { isTerminalEvent, MAX_SELECTED, type EditErrorReason, type EditEvent, type EditFailureCard, type EditGroupResult, type NeedsApproval, type Selection } from "./events.js";
+import {
+  isTerminalEvent,
+  MAX_SELECTED,
+  type EditErrorReason,
+  type EditEvent,
+  type EditFailureCard,
+  type EditGroupResult,
+  type NeedsApproval,
+  type Selection,
+} from "./events.js";
 import {
   confineParts,
   elementScope,
@@ -555,7 +564,10 @@ async function execute(
     };
   };
   const fail = async (f: EditFailure) => {
-    const { failure, note } = await holdBack(f).catch((err: unknown) => ({ failure: undefined, note: `Inspa could not hold the step back: ${errMessage(err)}` }));
+    const { failure, note } = await holdBack(f).catch((err: unknown) => ({
+      failure: undefined,
+      note: `Inspa could not hold the step back: ${errMessage(err)}`,
+    }));
     const files = await changedSoFar();
     if (files.length) emit({ type: "files-changed", jobId, files });
     const agent = f.agent ? { agentErrorKind: f.agent.kind, ...(f.agent.hint ? { hint: f.agent.hint } : {}) } : {};
