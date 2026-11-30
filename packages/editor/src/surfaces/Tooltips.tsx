@@ -8,6 +8,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { parseSide, placeTip, tipDelay } from "./tips.js";
 
+const isOpen = (el: HTMLElement) => el.getAttribute("aria-expanded") === "true";
+
 interface Shown {
   anchor: HTMLElement;
   name: string;
@@ -34,7 +36,9 @@ export function Tooltips() {
     };
     const onOver = (e: PointerEvent) => {
       if (e.pointerType === "touch") return;
-      const el = (e.target as Element | null)?.closest?.<HTMLElement>("[data-tip]") ?? null;
+      const hit = (e.target as Element | null)?.closest?.<HTMLElement>("[data-tip]") ?? null;
+      // A control whose popover or menu is open says nothing: its tooltip would sit on what it opened.
+      const el = hit && isOpen(hit) ? null : hit;
       if (el === current) return;
       if (current) hide();
       if (!el) return;
@@ -43,7 +47,7 @@ export function Tooltips() {
       current = el;
       const delay = tipDelay(performance.now(), lastHidAt);
       const show = () => {
-        if (current !== el || !el.isConnected) return;
+        if (current !== el || !el.isConnected || isOpen(el)) return;
         visible = true;
         setShown({ anchor: el, name, keys: el.getAttribute("data-tip-key"), instant: delay === 0 });
       };
@@ -61,12 +65,16 @@ export function Tooltips() {
       hide();
       lastHidAt = null;
     };
+    // Only a scroll that moves the control hides its tooltip (a list scrolling elsewhere doesn't).
+    const onScroll = (e: Event) => {
+      if (current && e.target instanceof Node && e.target.contains(current)) reset();
+    };
     document.addEventListener("pointerover", onOver);
     document.addEventListener("pointerout", onOut);
     document.addEventListener("pointerdown", reset, true);
     document.addEventListener("keydown", reset, true);
     document.addEventListener("wheel", reset, { capture: true, passive: true });
-    window.addEventListener("scroll", reset, true);
+    window.addEventListener("scroll", onScroll, true);
     window.addEventListener("blur", reset);
     return () => {
       window.clearTimeout(timer);
@@ -75,7 +83,7 @@ export function Tooltips() {
       document.removeEventListener("pointerdown", reset, true);
       document.removeEventListener("keydown", reset, true);
       document.removeEventListener("wheel", reset, true);
-      window.removeEventListener("scroll", reset, true);
+      window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("blur", reset);
     };
   }, []);

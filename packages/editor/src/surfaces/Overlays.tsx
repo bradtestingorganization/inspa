@@ -5,6 +5,7 @@
  * window is hidden, the OS says so, once permission is given; it is asked for the first time an agent starts working).
  */
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { attachFilesToComposer } from "../composer/attach.js";
 import { useCommands, useSession } from "../stores.js";
 import { dropTarget, dropText, droppedFolder, type DropTarget } from "./drop.js";
 import { toast } from "./toasts.js";
@@ -167,7 +168,7 @@ export function DropOverlay() {
       // Over the composer, it takes them itself.
       if ((e.target as Element | null)?.closest?.('[data-testid="composer"]')) return;
       if (attach) attach(files);
-      else toast("Drop files on the composer to attach them");
+      else if (!attachFilesToComposer(files)) toast("Drop files on the composer to attach them");
     };
     document.addEventListener("dragenter", enter);
     document.addEventListener("dragleave", leave);

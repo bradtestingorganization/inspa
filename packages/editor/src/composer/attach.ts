@@ -25,5 +25,22 @@ export function onComposerAttach(l: (text: string) => void): () => void {
   };
 }
 
+const fileListeners = new Set<(files: readonly File[]) => void>();
+
+/** E12 SF-8: files dropped on the window (not on the composer) attach to it. False when no composer is mounted. */
+export function attachFilesToComposer(files: readonly File[]): boolean {
+  if (!files.length || !fileListeners.size) return false;
+  fileListeners.forEach((l) => l(files));
+  return true;
+}
+
+/** The composer's side: called with each batch of dropped files. Returns the unsubscribe. */
+export function onComposerFiles(l: (files: readonly File[]) => void): () => void {
+  fileListeners.add(l);
+  return () => {
+    fileListeners.delete(l);
+  };
+}
+
 /** What the input holds after `text` is attached: on a new line after what was typed, or alone. */
 export const withAttached = (typed: string, text: string): string => (typed.trim() ? `${typed.replace(/\s+$/, "")}\n${text}` : text);

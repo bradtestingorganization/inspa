@@ -53,14 +53,22 @@ test("SF-5: a tooltip waits 500 ms, names the control and its key, then the next
   // No native title alongside it: one tooltip, not two.
   await expect(steps).not.toHaveAttribute("title");
 
+  // Timed in the page: from the pointer arriving on the control to the tooltip appearing.
+  await page.evaluate(() => {
+    const w = window as unknown as { __over?: number; __shown?: number };
+    document.querySelector('[data-testid="editor-steps"]')?.addEventListener("pointerover", () => (w.__over ??= performance.now()));
+    new MutationObserver(() => {
+      if (document.querySelector('[data-testid="editor-tooltip"]')) w.__shown ??= performance.now();
+    }).observe(document.body, { childList: true, subtree: true });
+  });
   const s = await box(steps);
   await page.mouse.move(s.x + s.width / 2, s.y + s.height / 2);
-  const rested = Date.now();
-  await page.waitForTimeout(250);
-  // Checked once, not retried: at 250 ms it hasn't shown yet.
-  expect(await tip.count()).toBe(0);
-  await expect(tip).toBeVisible({ timeout: 1_000 });
-  expect(Date.now() - rested).toBeGreaterThanOrEqual(450);
+  await expect(tip).toBeVisible({ timeout: 1_500 });
+  const waited = await page.evaluate(() => {
+    const w = window as unknown as { __over?: number; __shown?: number };
+    return (w.__shown ?? 0) - (w.__over ?? 0);
+  });
+  expect(waited).toBeGreaterThanOrEqual(490);
   await expect(tip).toHaveText("History⇧H");
   await expect(tip.locator("kbd")).toHaveText("⇧H");
   // Below the island, 8 px off, so it is not where the pointer came from.
@@ -93,6 +101,12 @@ test("SF-5: a press hides the tooltip and Esc still closes the popover it opened
   await expect(page.getByTestId("editor-tooltip")).toHaveCount(0);
   const pop = page.getByRole("dialog").first();
   await expect(pop).toBeVisible();
+  // Moving inside the open control brings no tooltip back over what it opened.
+  const s = await box(steps);
+  await page.mouse.move(s.x + 4, s.y + s.height / 2, { steps: 3 });
+  await page.mouse.move(s.x + s.width - 4, s.y + s.height / 2, { steps: 3 });
+  await page.waitForTimeout(700);
+  expect(await page.getByTestId("editor-tooltip").count()).toBe(0);
   await page.keyboard.press("Escape");
   await expect(pop).toBeHidden();
   await expect(steps).toBeFocused();
@@ -159,6 +173,17 @@ test("SF-8: dragging files says where they land and what happens; leaving takes 
 
   await drag(page, "dragleave", empty.x, empty.y);
   await expect(overlay).toHaveCount(0);
+});
+
+test("SF-8: a file dropped on the canvas attaches to the prompt, as the overlay said", async ({ page }) => {
+  await open(page);
+  const at = await emptyPoint(page);
+  await drag(page, "dragenter", at.x, at.y);
+  await expect(page.getByTestId("editor-drop-does")).toContainText("to attach to your prompt");
+  await drag(page, "drop", at.x, at.y);
+  await expect(page.getByTestId("editor-drop")).toHaveCount(0);
+  await expect(page.getByTestId("composer-attachment")).toHaveCount(1);
+  await expect(page.getByTestId("editor-toast")).toHaveCount(0);
 });
 
 test("SF-8: a dropped folder opens as a project (openFolder: this host goes to the launcher)", async ({ page }) => {
