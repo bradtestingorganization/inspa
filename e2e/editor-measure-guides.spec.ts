@@ -13,7 +13,7 @@
 //      labels are the same CSS px at a second zoom;
 //   7. in Simple, ⌥ shows nothing.
 import type { ChildProcess } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
@@ -330,4 +330,90 @@ test("OV-5: in Simple, ⌥ shows nothing", async ({ page }) => {
   await page.waitForTimeout(300);
   await expect(page.getByTestId("editor-measure")).toHaveCount(0);
   await page.keyboard.up("Alt");
+});
+
+// OV-7 resize handles (#561), on the Invoices page's "New invoice" button:
+//   8. dragging its right edge shows the live label "W Hug → N", previews the width in the frame, and on release
+//      writes a fixed px width to the source; double-clicking the edge writes Hug (`width: fit-content`) back;
+//   9. in Simple the label is plain words ("Width N"), and Esc cancels the drag.
+/** Every source file in the demo copy whose text matches `re`. */
+function sourcesMatching(re: RegExp): string[] {
+  const out: string[] = [];
+  const walk = (dir: string) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (/\.(css|tsx?)$/.test(e.name) && re.test(readFileSync(p, "utf8"))) out.push(p);
+    }
+  };
+  walk(join(app, "src"));
+  return out;
+}
+
+const NEW_INVOICE = "button:has-text('New invoice')";
+
+async function selectNewInvoice(page: Page) {
+  const b = mid((await inApp(page, "s2", NEW_INVOICE)).screen);
+  await page.mouse.move(b.x, b.y);
+  await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", /Button|button/);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(page.getByTestId("editor-selchip")).toHaveText(/Button|button/);
+  await expect
+    .poll(async () => {
+      const x = (await inApp(page, "s2", NEW_INVOICE)).screen.x;
+      await page.waitForTimeout(150);
+      return Math.abs((await inApp(page, "s2", NEW_INVOICE)).screen.x - x);
+    })
+    .toBeLessThan(0.5);
+}
+
+const widthOf = async (page: Page) => Math.round((await inApp(page, "s2", NEW_INVOICE)).css.width);
+
+test("OV-7: drag the New invoice button's right edge: the label reads W Hug → N, the file gets a fixed width, and double-clicking the edge restores Hug", async ({ page }) => {
+  await openInvoices(page);
+  await selectNewInvoice(page);
+  const before = await inApp(page, "s2", NEW_INVOICE);
+  const east = page.locator("[data-testid=editor-resize-handle][data-edge=e]");
+  const h = await box(east);
+  // The handle sits on the button's right edge on the screen.
+  expect(Math.abs(h.x + h.width / 2 - (before.screen.x + before.screen.width))).toBeLessThanOrEqual(1.5);
+  const zoom = await zoomOf(page);
+  const at = { x: h.x + h.width / 2, y: h.y + h.height / 2 };
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(at.x + 20, at.y, { steps: 4 });
+  await page.mouse.move(at.x + 40, at.y, { steps: 4 });
+  const want = Math.round(before.css.width + 40 / zoom);
+  await expect(page.getByTestId("editor-resize-label")).toHaveText(new RegExp(`^W (Hug|\\d+) → ${want}$`));
+  // Mid-drag the frame previews the new width.
+  await expect.poll(() => widthOf(page)).toBe(want);
+  await page.screenshot({ path: test.info().outputPath("resize-mid-drag.png") });
+  await page.mouse.up();
+  await expect(page.getByTestId("editor-resize-label")).toHaveCount(0);
+  await expect.poll(() => sourcesMatching(new RegExp(`width:\\s*${want}px`)).length, { timeout: 30_000 }).toBeGreaterThan(0);
+  // The app re-renders at that width from the source.
+  await expect.poll(() => widthOf(page), { timeout: 30_000 }).toBe(want);
+  // Double-click the edge: back to Hug.
+  const h2 = await box(east);
+  await page.mouse.dblclick(h2.x + h2.width / 2, h2.y + h2.height / 2);
+  await expect.poll(() => sourcesMatching(/width:\s*fit-content/).length, { timeout: 30_000 }).toBeGreaterThan(0);
+  await expect.poll(() => sourcesMatching(new RegExp(`width:\\s*${want}px`)).length, { timeout: 30_000 }).toBe(0);
+  await expect.poll(() => widthOf(page), { timeout: 30_000 }).toBe(Math.round(before.css.width));
+});
+
+test("OV-7: in Simple the resize label is plain words, and Esc cancels the drag", async ({ page }) => {
+  await openInvoices(page);
+  await page.getByTestId("editor-depth-simple").click();
+  await selectNewInvoice(page);
+  const w0 = await widthOf(page);
+  const h = await box(page.locator("[data-testid=editor-resize-handle][data-edge=e]"));
+  await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(h.x + h.width / 2 + 30, h.y + h.height / 2, { steps: 4 });
+  await expect(page.getByTestId("editor-resize-label")).toHaveText(/^Width \d+$/);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("editor-resize-label")).toHaveCount(0);
+  await page.mouse.up();
+  await expect.poll(() => widthOf(page)).toBe(w0);
 });

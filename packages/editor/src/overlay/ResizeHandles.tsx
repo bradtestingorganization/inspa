@@ -54,7 +54,11 @@ export function ResizeHandles() {
     const origin = frameOrigin(frame.src, location.href);
     if (!origin) return;
     const iframe = () => {
-      for (const f of document.querySelectorAll<HTMLElement>("[data-frame]")) if (f.dataset.frame === frame.id) return f.querySelector("iframe")?.contentWindow;
+      // Other chrome carries data-frame too (headers, rows): the frame is the one with the app's iframe in it.
+      for (const f of document.querySelectorAll<HTMLElement>("[data-frame]")) {
+        const win = f.dataset.frame === frame.id ? f.querySelector("iframe")?.contentWindow : null;
+        if (win) return win;
+      }
       return null;
     };
     const b = createBridge(window, iframe, origin);
