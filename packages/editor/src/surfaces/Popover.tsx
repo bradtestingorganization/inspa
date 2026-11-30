@@ -10,7 +10,7 @@
  * Placement is measured and written outside React (no re-render on scroll or resize); the rule is `placePopover`.
  */
 import { useEffect, useLayoutEffect, useRef, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
-import { anchorGone, placePopover, type PopSide } from "./popover.js";
+import { anchorGone, placePopover, type PopSide } from "./placement.js";
 
 export interface PopoverProps {
   /** The element that opened it: where it sits, and where focus goes back on Esc. */

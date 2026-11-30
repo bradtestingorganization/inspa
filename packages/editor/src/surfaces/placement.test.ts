@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { anchorGone, placePopover, POP_GAP } from "./popover.js";
+import { anchorGone, placePopover, POP_GAP } from "./placement.js";
 
 const view = { width: 1280, height: 800 };
 const size = { width: 288, height: 200 };
