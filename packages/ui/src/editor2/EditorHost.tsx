@@ -18,7 +18,6 @@
  * kit's controls (kit.css, the buttons and avatars the islands hold) with the Ink aliases they use.
  */
 import {
-  type ClientInfo,
   createDocStore,
   createFakeSnapshotSource,
   createSessionStore,
@@ -42,7 +41,7 @@ import { inspectorCommands, writeDesign } from "./hostInspector.js";
 import "../tokens.css";
 import "../kit.css";
 import { setupNotices } from "../api/setup.js";
-import { createApi, resolveAppUrl, type InspaApi, type SessionInfo, type WorkspacesInfo } from "../api.js";
+import { createApi, resolveAppUrl, type InspaApi, type SessionInfo } from "../api.js";
 import { presenceRoom, usePeople, type PresenceRoom, type PresenceState } from "../app/usePresence.js";
 import { harnessUrl } from "../components.js";
 import { pinnedFrames, screenRoute, screenTitle, stateFrames, type WorkspaceDoc } from "../canvasModel.js";
@@ -75,6 +74,7 @@ import { systemCommands } from "./hostSystem.js";
 import { homeCommands } from "./homeHost.js";
 import { cloudShareCommands, shareCommands } from "./shareHost.js";
 import { connectionsCommands } from "./connectionsHost.js";
+import { clientCommands, clientOf } from "./clientHost.js";
 import { sourceCommands } from "./hostSource.js";
 import { sessionCommands, sessionViewCommands } from "./sessionHost.js";
 import { leftoverCommands, useBranchFacts } from "./leftoversHost.js";
@@ -191,16 +191,8 @@ export function docOf(file: WorkspaceDoc, appUrl: string | null, mainUrl: string
   return { frames, arrows, notes: notesOf(ws, frames), flows: flowsOf(ws) };
 }
 
-/**
- * The client this project runs under (#278), from `GET /api/workspaces`: its name, the agent it sets and its house rules
- * in one line. Null when the server has no workspaces (404) or the project is under none: nothing is drawn.
- */
-export function clientOf(info: WorkspacesInfo | null): ClientInfo | null {
-  const w = info?.current ? info.workspaces.find((x) => x.id === info.current) : undefined;
-  if (!w) return null;
-  const agent = [w.provider, w.model].filter(Boolean).join(" · ");
-  return { name: w.name, ...(agent ? { agent } : {}), ...(w.rulesSummary ? { rules: w.rulesSummary } : {}) };
-}
+/** The client this project runs under (#278); the mapping lives in clientHost.ts. */
+export { clientOf };
 
 /** The window event that tells the host an agent started or stopped working here (until run events, #18). */
 export const AGENT_EVENT = "inspa:agent";
@@ -445,6 +437,8 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
       ...composer,
       // Settings › Connections (C10) and History / the session menu (SH-11, SH-12) over the daemon.
       ...connectionsCommands(api),
+      // Settings › Agents › Client (#278): the island, its popover and the Agents rows follow the pick.
+      ...clientCommands(api, (patch) => store.getState().mirror(patch)),
       ...sessionCommands(api, store),
       ...sessionViewCommands(api, store),
       ...leftoverCommands(api, store),

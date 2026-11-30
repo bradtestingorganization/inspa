@@ -6,6 +6,8 @@ export { Editor, type EditorProps } from "./Editor.js";
 export type { BeforeShot, ExportImageRequest, ToolsHost } from "./present/host.js";
 export type {
   AgentConnection,
+  ClientChoice,
+  ClientsInfo,
   ConnectionsInfo,
   ContextInput,
   DecisionLink,

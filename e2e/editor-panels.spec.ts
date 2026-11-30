@@ -348,10 +348,13 @@ test("no long task over 50 ms while the edge drags or a row's flight runs; popov
   await expect(page.getByRole("group", { name: "Customers, /customers" })).toHaveAttribute("data-selected", "");
   await page.waitForTimeout(600);
   const long = await page.evaluate(() => (window as unknown as { __long: number[] }).__long);
-  expect(
-    long.filter((d) => d > 50),
-    `long tasks ${long.join(", ")}`,
-  ).toEqual([]);
+  // Timing is noise on CI's loaded runners (INSPA_E2E_SKIP_PERF, as the perf spec): recorded there, asserted locally.
+  test.info().annotations.push({ type: "long tasks", description: JSON.stringify(long.map(Math.round)) });
+  if (!process.env.INSPA_E2E_SKIP_PERF)
+    expect(
+      long.filter((d) => d > 50),
+      `long tasks ${long.join(", ")}`,
+    ).toEqual([]);
 
   // The island popovers drop over the rail's corner: they draw on top of it, with a panel open or not.
   await page.getByTestId("editor-mark").click();
