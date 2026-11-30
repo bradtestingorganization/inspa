@@ -398,6 +398,8 @@ export interface ConnectorLayout {
   /** The kind when the engine found it; null for an arrow the document only orders (a flow step), drawn plain and unlabelled. */
   kind: ConnectorKind | null;
   text: string;
+  /** Where the link is in the code, for the popover's From and Go to source; null for a seen link or a flow step. */
+  source: { file: string; line: number } | null;
   points: Point[];
   d: string;
   label: Point;
@@ -410,6 +412,7 @@ export interface ConnectorInput {
   kind?: ConnectorKind;
   text?: string;
   at?: Connector["at"];
+  source?: Connector["source"];
 }
 
 /**
@@ -443,6 +446,7 @@ export function layoutConnectors(
       to: a.to,
       kind: a.kind ?? null,
       text: a.text ?? "",
+      source: a.source ?? null,
       points,
       d: pathD(points, straightLines ? 0 : CORNER),
       label: labelAt(points),

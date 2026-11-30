@@ -17,7 +17,8 @@
 import { FROM_PREFIX } from "../present/presentSrc.js";
 import { memo, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { chromeScale, HEADER_ROOM, type Arrow, type Frame } from "../doc.js";
-import { useView, useViewApi } from "../stores.js";
+import { sourceLabel } from "../frames/status.js";
+import { useCommands, useView, useViewApi } from "../stores.js";
 import type { ConnectorZoom } from "./connectorZoom.js";
 import { labelShown, labelText, layoutConnectors, nearestConnector, STRAIGHT_BELOW_ZOOM, strengthOf, type ConnectorLayout } from "./connectors.js";
 
@@ -208,15 +209,19 @@ const stepOf = (zoom: number) => Math.ceil(chromeScale(zoom) - 1e-6);
 const KIND_NAME = { link: "Link", redirect: "Redirect", opens: "Opens", seen: "Seen" } as const;
 
 /**
- * The selected connector's popover (E05 › Select): From (the element, or the frame), To (the route), Found, and Hide.
- * Play from here walks the arrows on from the connector's source screen (Present). Go to source needs the engine's source
- * line (#314): it holds its place, disabled, until then.
+ * The selected connector's popover (E05 › Select): From (the element, or the frame, then its file and line), To (the
+ * route), Found, and Hide. Play from here walks the arrows on from the connector's source screen (Present). Go to source
+ * opens the link's file and line in the editor app (`openSource`); a seen link has no line, and a host without
+ * `openSource` keeps the button in place, aria-disabled, saying why.
  */
 function ConnectorPopover({ c, frames, onHide, onPlay }: { c: ConnectorLayout; frames: readonly Frame[]; onHide: () => void; onPlay: () => void }) {
+  const { openSource } = useCommands();
   const from = frames.find((f) => f.id === c.from);
   const to = frames.find((f) => f.id === c.to);
   const found = !c.kind ? "A step of a flow" : c.kind === "seen" ? "Seen in Interact mode" : "In the code";
-  const soon = "Comes with the engine's link data";
+  const at = c.source ? sourceLabel(c.source) : null;
+  const go = c.source && openSource ? `${c.source.file}:${c.source.line}` : null;
+  const why = !c.source ? "Seen in Interact mode: there is no line in the code to open" : "Opening the code isn't wired in this editor yet";
   return (
     <div className="ed-conn-pop" role="dialog" aria-label="Connector" data-testid="editor-connector-popover" style={{ left: c.label.x, top: c.label.y }}>
       <div className="ed-conn-pop-h">
@@ -225,14 +230,28 @@ function ConnectorPopover({ c, frames, onHide, onPlay }: { c: ConnectorLayout; f
       </div>
       <dl className="ed-conn-pop-spec">
         <dt>From</dt>
-        <dd>{c.text ? `${c.text} · ${from?.name ?? c.from}` : (from?.name ?? c.from)}</dd>
+        <dd>
+          {c.text ? `${c.text} · ${from?.name ?? c.from}` : (from?.name ?? c.from)}
+          {at && (
+            <span className="ed-conn-pop-code ed-conn-pop-at" data-testid="editor-connector-at">
+              {at}
+            </span>
+          )}
+        </dd>
         <dt>To</dt>
         <dd className="ed-conn-pop-code">{to?.route || to?.name || c.to}</dd>
         <dt>Found</dt>
         <dd>{found}</dd>
       </dl>
       <div className="ed-conn-pop-actions">
-        <button type="button" className="ed-conn-pop-btn" aria-disabled="true" title={soon}>
+        <button
+          type="button"
+          className="ed-conn-pop-btn"
+          data-testid="editor-connector-go"
+          aria-disabled={go ? undefined : true}
+          title={go && at ? `Open ${at} in your editor` : why}
+          onClick={go ? () => openSource?.(go) : undefined}
+        >
           Go to source
         </button>
         <button type="button" className="ed-conn-pop-btn" data-testid="editor-connector-play" title="Walk the flow from this screen" onClick={onPlay}>
