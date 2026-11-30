@@ -112,7 +112,11 @@ describe("onSystemScore with Tailwind classes (RN-12, #444)", () => {
 
   it("scores as before without Tailwind: class names are not tokens", () => {
     const a = { [file]: 'export const Pill = () => <span className="p-4 text-sm">Due</span>;\n' };
-    expect(onSystemScore({ before: {}, after: a, findings: [], tokens: [{ name: "--spacing-4", value: "16px" }] })).toEqual({ tokens: 0, components: 0, raw: 0 });
+    expect(onSystemScore({ before: {}, after: a, findings: [], tokens: [{ name: "--spacing-4", value: "16px" }] })).toEqual({
+      tokens: 0,
+      components: 0,
+      raw: 0,
+    });
     expect(onSystemScore({ before: {}, after: a, findings: [], tailwind: tw })).toEqual({ tokens: 2, components: 0, raw: 0, share: 1 });
   });
 
