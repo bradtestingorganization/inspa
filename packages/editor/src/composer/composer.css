@@ -28,3 +28,7 @@
 .ed-cmenu { align-self: center; margin-right: min(400px, calc(100% - 344px)); }
 /* rail.css (Layers) also defines .v-kind as a 9 px glyph box; in the @ list it is the kind tag (composer.css), so undo the box. */
 .ed-cmenu .v-kind { width: auto; height: auto; border: 0; border-radius: 0; }
+/* CM-2 the tools: the kit's .v-comp .v-ib buttons in a radio group, 2 px apart like the capsule's own gap; on the
+   focused capsule they stay on its bottom row, as the kit puts its direct .v-ib children. */
+.ed-ctools { display: flex; flex: none; gap: 2px; }
+.v-comp--open > .ed-ctools { margin-bottom: 6px; }
