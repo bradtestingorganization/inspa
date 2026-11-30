@@ -679,8 +679,6 @@ async function execute(
     }
 
     let prompt = opts.prompt;
-    /** RN-10 `fix`: the held step's files, once checked. */
-    let fromHeld: Map<string, HeldFile> | undefined;
     /** The selection the context is built from: with a held step, its proofs are of the held text. */
     let heldSelection: Selection = opts.selection;
     if (opts.fromHeldStep) {
@@ -741,7 +739,6 @@ async function execute(
         src: prove(opts.selection.src),
         ...(opts.selection.also ? { also: opts.selection.also.map((a) => ({ ...a, src: prove(a.src) })) } : {}),
       };
-      fromHeld = files;
       resumed = files;
       for (const [file, { held }] of files) {
         const abs = resolve(root, file);
