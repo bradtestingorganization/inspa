@@ -113,10 +113,23 @@ export const DrawnMarkSchema = z.object({
 const MAX_EDIT_VIEW_STATES = 4;
 
 /**
+ * The most other screens Used on (IN-11) names for the check pass to render (RN-11 › Render: "plus any screen Used on
+ * names"; the daemon renders at most 4 views in all, the run's own frame first).
+ */
+const MAX_EDIT_VIEW_USED_ON = 3;
+
+/** A same-origin path (`/clients?tab=2`): not `//host`, `/\host`, a full URL or a control character. */
+const EditViewRouteSchema = z
+  .string()
+  .max(500)
+  .regex(/^\/(?![/\\])[^\u0000-\u001f]*$/);
+
+/**
  * The designer's frame (the step's shots are taken at it): its size in CSS px and the theme forced in it. `state`:
  * the frame state it shows (`empty`; none for the app's own data), and `states`: the frame's other states on the
  * canvas. The check pass (RN-11 › Render, #444) renders the step in each of them; a pinned state (`pin-…`) is not
- * rendered yet.
+ * rendered yet. `usedOn`: the routes of the other canvas screens the selection's component is on (Used on, IN-11: the
+ * editor's `usedOn()`); the check pass renders the step on each of them too.
  */
 const EditViewSchema = z.object({
   width: z.number().min(100).max(4000),
@@ -127,6 +140,7 @@ const EditViewSchema = z.object({
     .optional(),
   state: FrameStateIdSchema.optional(),
   states: z.array(FrameStateIdSchema).max(MAX_EDIT_VIEW_STATES).optional(),
+  usedOn: z.array(EditViewRouteSchema).max(MAX_EDIT_VIEW_USED_ON).optional(),
 });
 
 /**

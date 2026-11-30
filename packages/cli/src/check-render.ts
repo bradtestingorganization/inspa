@@ -10,8 +10,9 @@
  * all at once in their own pages of the one browser. Each size is one screenshot on the step. The frame's states too
  * (RN-11 › Render: "in the states … on the canvas"): the one the run's frame shows and its other states on the canvas,
  * which the edit request names (`view.state`, `view.states`), and a canvas frame's state from its route's
- * `__inspa_state`; each is the page with that parameter, which the proxy answers from the state's fixtures. Not yet:
- * pinned states (their recipe replay), and screens Used on (IN-11) names.
+ * `__inspa_state`; each is the page with that parameter, which the proxy answers from the state's fixtures. And the
+ * screens Used on (IN-11) names (`view.usedOn`, the other canvas screens the edited component is on): each its own
+ * page, its shot and findings named by its route. Not yet: pinned states (their recipe replay).
  *
  * It is on every edit's critical path (a look before the step lands, and again after a retry), so it is kept cheap
  * (#885's editOverhead regression: two looks of ~1.25 s each, 800 ms of it a fixed wait): one browser stays open
@@ -47,7 +48,15 @@ export interface CheckView {
   theme?: string | null;
   scheme?: "light" | "dark" | null;
   state?: string | null;
+  /**
+   * Another screen to render instead of the run's own page: a route Used on (IN-11) names, a same-origin path. Its shot
+   * and findings carry this route as their frame.
+   */
+  route?: string;
 }
+
+/** The views a look keeps for screens Used on (IN-11) names before the run's frame's other states and sizes. */
+export const USED_ON_SLOTS = 2;
 
 /** A fixture state id (as the proxy serves them); a pinned state (`pin-…`) needs its recipe replayed, not done here. */
 const FIXTURE_STATE_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
@@ -65,6 +74,19 @@ function routeParts(route: string | undefined): { key: string; state?: string } 
     return { key: (u.pathname.replace(/\/+$/, "") || "/") + u.search, ...(state ? { state } : {}) };
   } catch {
     return { key: route ?? "/" };
+  }
+}
+
+/**
+ * The page of another screen (`route`, a same-origin path) on the app `pageUrl` is served from; `pageUrl` itself when
+ * the route would leave its origin.
+ */
+export function screenUrl(pageUrl: string, route: string): string {
+  try {
+    const u = new URL(route, pageUrl);
+    return u.origin === new URL(pageUrl).origin ? u.toString() : pageUrl;
+  } catch {
+    return pageUrl;
   }
 }
 
@@ -87,39 +109,58 @@ export function stateUrl(pageUrl: string, state: string | null | undefined): str
  * its route's state parameter); then that frame in each of its other states on the canvas (`states.states`); then
  * every other canvas frame showing the same route in a different size, theme, scheme or state (`canvas`: the frame
  * snapshots' table, newest first). Each once, at most {@link MAX_CHECK_VIEWS}. Pinned states are left out.
+ *
+ * Plus any screen Used on (IN-11) names (`states.usedOn`, the routes of the other canvas screens the edited component
+ * is on): each other route once, at the size, theme, scheme and state of its newest canvas frame, else at the run's
+ * frame size. Order: the run's own frame, then up to {@link USED_ON_SLOTS} Used on screens, then the frame's other
+ * states and sizes, then the remaining Used on screens.
  */
 export function checkViews(
   view: CheckView | undefined,
   route: string | undefined,
   canvas: readonly (CheckView & { route: string })[] = [],
-  states: { state?: string; states?: readonly string[] } = {},
+  states: { state?: string; states?: readonly string[]; usedOn?: readonly string[] } = {},
 ): CheckView[] {
   const own = routeParts(route);
   const base: CheckView = view ?? { width: 1280, height: 800 };
   const ownState = fixtureState(states.state ?? base.state) ?? own.state;
-  const out: CheckView[] = [];
-  const key = (v: CheckView) => JSON.stringify([v.width, v.height, v.theme ?? null, v.scheme ?? null, v.state ?? null]);
+  const frame: CheckView[] = [];
+  const key = (v: CheckView) => JSON.stringify([v.route ?? null, v.width, v.height, v.theme ?? null, v.scheme ?? null, v.state ?? null]);
   const seen = new Set<string>();
-  const add = (v: CheckView) => {
-    if (out.length >= MAX_CHECK_VIEWS || seen.has(key(v))) return;
+  const add = (list: CheckView[], v: CheckView) => {
+    if (seen.has(key(v))) return;
     seen.add(key(v));
-    out.push(v);
+    list.push(v);
   };
   const size: CheckView = { ...base };
   delete size.state;
-  add({ ...size, ...(ownState ? { state: ownState } : {}) });
+  delete size.route;
+  add(frame, { ...size, ...(ownState ? { state: ownState } : {}) });
   for (const s of states.states ?? []) {
     const st = fixtureState(s);
-    if (st) add({ ...size, state: st });
+    if (st) add(frame, { ...size, state: st });
   }
   for (const f of canvas) {
-    if (out.length >= MAX_CHECK_VIEWS) break;
     const at = routeParts(f.route);
     if (at.key !== own.key) continue;
     const st = fixtureState(f.state) ?? at.state;
-    add({ width: f.width, height: f.height, ...(f.theme ? { theme: f.theme } : {}), ...(f.scheme ? { scheme: f.scheme } : {}), ...(st ? { state: st } : {}) });
+    add(frame, { width: f.width, height: f.height, ...(f.theme ? { theme: f.theme } : {}), ...(f.scheme ? { scheme: f.scheme } : {}), ...(st ? { state: st } : {}) });
   }
-  return out;
+  // Used on (IN-11): each other screen once, as the canvas shows it (its newest frame on that route), else at the run's size.
+  const used: CheckView[] = [];
+  const usedKeys = new Set<string>([own.key]);
+  for (const r of states.usedOn ?? []) {
+    const at = routeParts(r);
+    if (usedKeys.has(at.key)) continue;
+    usedKeys.add(at.key);
+    const f = canvas.find((c) => routeParts(c.route).key === at.key);
+    const st = (f && fixtureState(f.state)) ?? at.state;
+    const shown: CheckView = f ? { width: f.width, height: f.height, ...(f.theme ? { theme: f.theme } : {}), ...(f.scheme ? { scheme: f.scheme } : {}) } : { ...size };
+    add(used, { ...shown, route: at.key, ...(st ? { state: st } : {}) });
+  }
+  // The run's own frame, then up to USED_ON_SLOTS Used on screens (so its states can't crowd them out), then the frame's
+  // other states and sizes, then any Used on screens left; at most MAX_CHECK_VIEWS.
+  return [frame[0]!, ...used.slice(0, USED_ON_SLOTS), ...frame.slice(1), ...used.slice(USED_ON_SLOTS)].slice(0, MAX_CHECK_VIEWS);
 }
 
 /** `390×844`, `1280×800 · dark` (the state is the shot's own field). */
@@ -227,7 +268,12 @@ export function pageRenderer(
         const stamp = `${Date.now().toString(36)}-${input.attempt}`;
         // Every size at once, each in its own page: a look at four sizes costs about what one did.
         const looks = await Promise.allSettled(
-          opening.map(async (opened, i) => lookAt(await opened, { root, pageUrl, frame, view: views[i]!, started, file: `${stamp}${i ? `-${i}` : ""}.png` })),
+          opening.map(async (opened, i) => {
+            const view = views[i]!;
+            // A Used on screen (IN-11) is its own page, and its shot and findings are named by its route.
+            const at = view.route ? { pageUrl: screenUrl(pageUrl, view.route), frame: view.route } : { pageUrl, frame };
+            return lookAt(await opened, { root, ...at, view, started, file: `${stamp}${i ? `-${i}` : ""}.png` });
+          }),
         );
         const shots: CheckShot[] = [];
         const findings: CheckFinding[] = [];

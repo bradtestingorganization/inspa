@@ -121,15 +121,20 @@ export function parseShotView(v: unknown): ShotView | undefined {
  * The frame states a request's `view` names (#444, RN-11 › Render): `state`, the one the frame shows, and `states`, its
  * other states on the canvas. Kept apart from {@link ShotView}, so the step's before/after shots don't change. A pinned
  * state (`pin-…`) needs its recipe replayed, which the check pass doesn't do yet, so it is dropped here, as is any id
- * that isn't a state id; at most {@link MAX_VIEW_STATES} others.
+ * that isn't a state id; at most {@link MAX_VIEW_STATES} others. `usedOn` (IN-11): the routes of the other canvas
+ * screens the selection's component is on, each a same-origin path ({@link parseRoute}; anything else is dropped), at
+ * most {@link MAX_VIEW_USED_ON}; the check pass renders the step on them too.
  */
 export interface ViewStates {
   state?: string;
   states?: string[];
+  usedOn?: string[];
 }
 
 /** The most other states of the frame the check pass is told about. */
 export const MAX_VIEW_STATES = 4;
+/** The most Used on screens the check pass is told about. */
+export const MAX_VIEW_USED_ON = 3;
 const FIXTURE_STATE_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const fixtureState = (s: unknown): s is string => typeof s === "string" && FIXTURE_STATE_RE.test(s) && !s.startsWith("pin-");
 
@@ -139,8 +144,11 @@ export function parseViewStates(v: unknown): ViewStates | undefined {
   const o = v as Record<string, unknown>;
   const state = fixtureState(o.state) ? o.state : undefined;
   const states = Array.isArray(o.states) ? [...new Set(o.states.filter(fixtureState))].filter((s) => s !== state).slice(0, MAX_VIEW_STATES) : [];
-  if (!state && !states.length) return undefined;
-  return { ...(state ? { state } : {}), ...(states.length ? { states } : {}) };
+  const usedOn = Array.isArray(o.usedOn)
+    ? [...new Set(o.usedOn.map(parseRoute).filter((r): r is string => !!r))].slice(0, MAX_VIEW_USED_ON)
+    : [];
+  if (!state && !states.length && !usedOn.length) return undefined;
+  return { ...(state ? { state } : {}), ...(states.length ? { states } : {}), ...(usedOn.length ? { usedOn } : {}) };
 }
 
 /** A step's shot conditions (#1369): the view, plus the route it was made on. */
