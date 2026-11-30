@@ -43,6 +43,8 @@ test.afterAll(async () => {
 async function open(page: Page, theme: "light" | "dark" = "light") {
   await page.emulateMedia({ colorScheme: theme });
   await page.setViewportSize({ width: 1440, height: 900 });
+  // Past the first run: its welcome toast (C01) would sit over the composer's chips in the screenshots.
+  await page.addInitScript(() => localStorage.setItem("inspa.editor.welcomed", "1"));
   await page.goto(new URL("/", baseUrl).toString());
   await expect(page.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
   await expect(page.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
@@ -145,6 +147,7 @@ test("CM-6: a sketch mark reads '1 mark', goes with the prompt as a context line
   await expect(page.getByTestId("composer-marks")).toHaveText("1 mark");
   await page.keyboard.type("Make this louder");
   await page.screenshot({ path: info.outputPath("composer-marks-chip.png") });
+  await page.getByTestId("composer").screenshot({ path: info.outputPath("composer-marks-chip-close.png") });
   const edit = page.waitForRequest((r) => r.url().endsWith("/api/edit") && r.method() === "POST");
   await page.keyboard.press("Enter");
   const body = (await edit).postDataJSON() as { prompt: string };
