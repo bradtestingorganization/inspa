@@ -58,10 +58,11 @@ export function useBackgroundChecks(open: PanelId | null): void {
           const els = await readFrame(f);
           if (!els || !live) continue;
           const rows = await auditPage(els).catch(() => null);
-          if (rows && live) railCounts.getState().setChecks(
-            f.id,
-            rows.map((r) => r.id),
-          );
+          if (rows && live)
+            railCounts.getState().setChecks(
+              f.id,
+              rows.map((r) => r.id),
+            );
         }
       } finally {
         busy = false;
