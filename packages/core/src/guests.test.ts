@@ -132,7 +132,8 @@ describe("admitGuestCommand (#198)", () => {
   });
 
   it("admits a contributor's run, always held for the host, credited to them; refuses their direct edits (PP-10)", () => {
-    const contributor = (patch: Partial<AgentControls> = {}) => admitGuestCommand(root, controls(patch), { ...enqueue("editor"), from: { person: "Pat PM", role: "contributor" } });
+    const contributor = (patch: Partial<AgentControls> = {}) =>
+      admitGuestCommand(root, controls(patch), { ...enqueue("editor"), from: { person: "Pat PM", role: "contributor" } });
     const held = { ok: true, author: { person: "Pat PM", agent: "fake" }, sandbox: "guest", needsApproval: "host" };
     expect(contributor()).toEqual(held);
     // The host turning approval per run off frees editors' runs, never a contributor's.
@@ -140,12 +141,17 @@ describe("admitGuestCommand (#198)", () => {
     expect(contributor({ guests: { allowRuns: false, approveEachRun: false } })).toMatchObject({ ok: false, code: "runs-off" });
     expect(contributor({ locks: ["src/App.tsx:7"] })).toMatchObject({ ok: false, code: "locked", lock: "src/App.tsx:7" });
     for (const name of GUEST_DIRECT_EDITS) {
-      const got = admitGuestCommand(root, controls(), { from: { person: "Pat PM", role: "contributor" }, command: { name, input: { src: "src/App.tsx:7:7" } } });
+      const got = admitGuestCommand(root, controls(), {
+        from: { person: "Pat PM", role: "contributor" },
+        command: { name, input: { src: "src/App.tsx:7:7" } },
+      });
       expect(got, name).toMatchObject({ ok: false, code: "contributor" });
       if (!got.ok) expect(got.reason).toMatch(/can't edit directly/);
     }
     // Host-only verbs stay host-only for contributors too.
-    expect(admitGuestCommand(root, controls(), { from: { person: "Pat PM", role: "contributor" }, command: { name: "runs.approve", input: { id: "r" } } })).toMatchObject({
+    expect(
+      admitGuestCommand(root, controls(), { from: { person: "Pat PM", role: "contributor" }, command: { name: "runs.approve", input: { id: "r" } } }),
+    ).toMatchObject({
       ok: false,
       code: "host-only",
     });
