@@ -19,6 +19,7 @@ import { PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
 import { factsOf } from "./hostFrames.js";
 import { frameIframe } from "./hostFrameMenu.js";
 import { unshielded } from "./hostFrameStatus.js";
+import { type Aside, asideOf, mergeAside, putBack } from "./spreadAside.js";
 
 /** The screen a frame id stands for: a spread or pinned state frame is its screen's (`<screen>~state-x`, `~pin-p1`). */
 export const screenOf = (id: string) => id.split("~")[0]!;
@@ -32,6 +33,8 @@ export function useHostFrameOps(
   refresh: () => void,
 ): { frames: FramesProp; commands: Pick<EditorCommands, "startDraft"> } {
   const main = useRef<string | null>(null);
+  // FR-7: the screens each Spread moved aside, by spread screen, so Collapse brings them back (this person's view only).
+  const aside = useRef(new Map<string, Aside[]>());
   return useMemo(() => {
     const store = frames.store;
     if (!api.getWorkspace || !api.saveWorkspace) return { frames, commands: {} };
@@ -127,8 +130,22 @@ export function useHostFrameOps(
         const f = s.frames[id];
         if (f) s.mirror({ frames: { ...s.frames, [id]: { ...f, status: { kind: "live" } } } });
       },
-      spreadStates: (id) => void save((ws) => (screen(ws, id) ? setScreenStates(ws, screenOf(id), states(id).slice(0, MAX_SCREEN_STATES)) : null)),
-      collapseStates: (id) => void save((ws) => (screen(ws, id) ? setScreenStates(ws, screenOf(id), []) : null)),
+      spreadStates: (id) =>
+        void save((ws) => {
+          if (!screen(ws, id)) return null;
+          const sid = screenOf(id);
+          const next = setScreenStates(ws, sid, states(id).slice(0, MAX_SCREEN_STATES));
+          aside.current.set(sid, mergeAside(aside.current.get(sid) ?? [], asideOf(ws, next, sid)));
+          return next;
+        }),
+      collapseStates: (id) =>
+        void save((ws) => {
+          if (!screen(ws, id)) return null;
+          const sid = screenOf(id);
+          const moved = aside.current.get(sid) ?? [];
+          aside.current.delete(sid);
+          return putBack(setScreenStates(ws, sid, []), moved);
+        }),
       openState: (id, state) =>
         void save((ws) => {
           const s = screen(ws, id);

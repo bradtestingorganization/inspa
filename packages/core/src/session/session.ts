@@ -22,6 +22,7 @@
  * current checkpoint, so it never clobbers the designer's own work. All git calls
  * go through `spawn` with argument arrays (no shell), so paths with spaces are safe.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, readdir, readFile, rename, rm, rmdir, stat, utimes, writeFile, mkdir } from "node:fs/promises";
@@ -522,9 +523,23 @@ export async function hostPerson(root: string): Promise<string | undefined> {
   }
 }
 
-/** `input` with `author.person` filled from the host when the caller did not name one. */
+/** The credit of the steps recorded inside {@link creditStepsTo}. */
+const stepCredit = new AsyncLocalStorage<CheckpointAuthor>();
+
+/**
+ * Run `fn` so that every step it records without naming a person is credited to `author` instead of the host (#198:
+ * a guest's direct edit, applied by the host's daemon, never carries the host's git identity). A `manual` step ("Edits
+ * made outside Inspa", the host's own hand edits recorded first) keeps the host's credit.
+ */
+export function creditStepsTo<T>(author: CheckpointAuthor, fn: () => T): T {
+  return stepCredit.run(author, fn);
+}
+
+/** `input` with `author.person` filled from {@link creditStepsTo}, else the host, when the caller did not name one. */
 async function credited(root: string, input: CheckpointInput): Promise<CheckpointInput> {
   if (input.author?.person) return input;
+  const scoped = input.kind === "manual" ? undefined : stepCredit.getStore();
+  if (scoped?.person) return { ...input, author: { ...scoped, ...input.author, person: scoped.person } };
   const person = await hostPerson(root);
   return person ? { ...input, author: { ...input.author, person } } : input;
 }

@@ -344,4 +344,25 @@ test("⇧S spreads a frame's states under a bracket with its label; Collapse fol
   await expect(spread).toHaveCount(0);
   await expect(bracket).toHaveCount(0);
   await expect(page.getByTestId("editor-frame")).toHaveCount(3);
+
+  // Spreading Dashboard: its row sits 80 px apart, Invoices (in the way) moves aside, and Collapse brings it back.
+  const s2Before = savedScreen("s2");
+  await frame(page, "s1").getByTestId("editor-frame-header").locator("b").click();
+  await page.keyboard.press("Shift+S");
+  const row = page.locator('[data-frame^="s1~state-"]');
+  await expect.poll(() => row.count(), { timeout: 15_000 }).toBeGreaterThan(1);
+  await expect.poll(() => savedScreen("s2").x).toBeGreaterThan(s2Before.x);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Shift+!");
+  await settle(page);
+  const s1 = savedScreen("s1");
+  const s1Box = await box(frame(page, "s1").locator(".ed-frame"));
+  const lefts = (await row.locator(".ed-frame").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().left))).sort((p, q) => p - q);
+  const toCanvas = s1.w / s1Box.width;
+  expect(Math.abs((lefts[0]! - (s1Box.x + s1Box.width)) * toCanvas - 80)).toBeLessThan(2);
+  if (process.env.INSPA_SHOTS) await page.screenshot({ path: join(process.env.INSPA_SHOTS, "spread-aside.png") });
+  await page.getByTestId("editor-spread").getByTestId("editor-spread-collapse").click();
+  await expect(row).toHaveCount(0);
+  await expect.poll(() => savedScreen("s2").x).toBe(s2Before.x);
+  await expect.poll(() => savedScreen("s2").y).toBe(s2Before.y);
 });

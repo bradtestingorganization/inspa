@@ -174,7 +174,7 @@ import {
 } from "./edit-routes/request.js";
 import { BadRequest, editState, MAX_EDIT_BODY, readBody, sendJson } from "./edit-routes/shared.js";
 import { failure } from "./scope-refusal.js";
-import { createGuestRuns, type GuestStart } from "./guest-runs.js";
+import { createGuestRuns, guestDirectEditRoutes, type GuestStart } from "./guest-runs.js";
 
 // Moved in #957; re-exported so existing imports keep working.
 export { BadRequest } from "./edit-routes/shared.js";
@@ -316,6 +316,7 @@ export function createEditApi(opts: EditApiOptions) {
     ...(opts.session ? { session: opts.session } : {}),
     busy: () => st.busy || isEditRunning(opts.root) || !!opts.session?.isBusy(),
     start: (req, res, g) => handleEdit(req, res, g),
+    routes: () => guestDirectEditRoutes(opts),
   });
   st.guestsLeave = guests.hostLeaves;
 

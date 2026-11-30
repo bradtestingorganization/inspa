@@ -10,6 +10,8 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import path from "node:path";
+import { ensureScratchDir } from "@inspa/core";
+import { clearMcpPresence, writeMcpPresence } from "./presence.js";
 import { ALL_TOOLS } from "./tools/index.js";
 import type { McpTool, McpToolResult } from "./types.js";
 
@@ -71,19 +73,39 @@ export function createMcpServer(opts: McpServerOptions): Server {
  * `transport` is injectable for tests.
  */
 export async function runMcpServer(
-  opts: McpServerOptions & { transport?: Transport; stdin?: NodeJS.ReadableStream; log?: (text: string) => void },
+  opts: McpServerOptions & {
+    transport?: Transport;
+    stdin?: NodeJS.ReadableStream;
+    log?: (text: string) => void;
+    /** The pid its presence record is filed under (tests). Defaults to this process's. */
+    pid?: number;
+  },
 ): Promise<number> {
   const log = opts.log ?? ((t: string) => process.stderr.write(t));
   const server = createMcpServer(opts);
   const stdin = opts.stdin ?? process.stdin;
   const transport = opts.transport ?? new StdioServerTransport();
+  // #314: leave a record in .inspa/mcp/ while this process serves, so Settings › Connections can say "Running".
+  const root = path.resolve(opts.root);
+  const pid = opts.pid ?? process.pid;
+  const presence = { pid, startedAt: new Date().toISOString() };
+  await ensureScratchDir(root).catch(() => undefined);
+  writeMcpPresence(root, presence);
+  server.oninitialized = () => {
+    const client = server.getClientVersion()?.name;
+    if (client) writeMcpPresence(root, { ...presence, client });
+  };
+  const clear = () => clearMcpPresence(root, pid);
+  process.once("exit", clear);
   await server.connect(transport);
-  log(`inspa mcp: serving ${path.resolve(opts.root)} over stdio\n`);
+  log(`inspa mcp: serving ${root} over stdio\n`);
   return new Promise<number>((resolve) => {
     let done = false;
     const finish = () => {
       if (done) return;
       done = true;
+      clear();
+      process.off("exit", clear);
       void server.close().finally(() => resolve(0));
     };
     server.onclose = finish;

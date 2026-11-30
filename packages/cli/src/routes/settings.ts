@@ -8,7 +8,10 @@ function settingsBody(projectRoot: string) {
   return { settings: readSettings(projectRoot), resolved: resolveAgentSettings(projectRoot), providers: PROVIDER_CATALOG };
 }
 
-/** `PUT /api/settings { provider?, model?, optionsModel?, planModel? }` (#524): merge and save; `""`/`null` resets a field. */
+/**
+ * `PUT /api/settings { provider?, model?, optionsModel?, planModel?, costCaps? }` (#524): merge and save; `""`/`null`
+ * resets a field. `costCaps` (#314, C10) merges per agent: `{ claude: 5 }` sets one, `{ claude: null }` removes it.
+ */
 async function putSettings(req: IncomingMessage, projectRoot: string): Promise<[number, unknown]> {
   let body: unknown;
   try {
