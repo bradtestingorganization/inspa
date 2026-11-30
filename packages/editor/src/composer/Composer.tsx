@@ -163,9 +163,14 @@ export function marksLabel(n: number): string {
   return n === 1 ? "1 mark" : `${n} marks`;
 }
 
-/** CM-6: the marks a prompt to `target` takes: those on its frame, or every one when it has no frame (the whole canvas). */
-export function marksFor(marks: readonly SketchMark[], target: PromptTarget): SketchMark[] {
-  return target.frameId ? marks.filter((m) => m.frameId === target.frameId) : [...marks];
+/**
+ * CM-6: the marks a prompt to `target` takes: those on its frame, when that frame is in the app (a live route). A
+ * prompt with no screen, or to a draft, is refused by the host, so it takes none: they stay on the canvas (a draft's
+ * marks are its Make this).
+ */
+export function marksFor(marks: readonly SketchMark[], target: PromptTarget, frames: readonly Frame[]): SketchMark[] {
+  const f = target.frameId ? frames.find((x) => x.id === target.frameId) : undefined;
+  return f && !f.draft && f.route ? marks.filter((m) => m.frameId === f.id) : [];
 }
 
 /** State 1 and 2: the placeholder names what will change. */
@@ -228,8 +233,8 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
     () => (s.targetCleared && !elements.length ? [] : targetsFor(selection, frames, elements, s.targetCleared)),
     [selection, frames, elements, s.targetCleared],
   );
-  // CM-6: the marks the next prompt takes (those on the targets' frames; all of them with no target).
-  const markCount = targets.length ? new Set(targets.flatMap((t) => marksFor(marks, t))).size : marks.length;
+  // CM-6: the marks the next prompt takes (those on the targets' live frames).
+  const markCount = new Set(targets.flatMap((t) => marksFor(marks, t, frames))).size;
   const atWord = s.open && !s.goTo ? mentionQuery(s.text, caret) : null;
   const mq = atWord && atWord.start !== dismissed ? atWord : null;
   const hostMentions = commands.mentionables;
@@ -306,9 +311,9 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
       if (!typed || !commands.prompt) return;
       const text = st.skill ? `Use the "${st.skill}" skill: ${typed}` : typed;
       const to: PromptTarget[] = targets.length ? targets : [{ frameId: null, name: "" }];
-      // CM-6: the sketch marks on the targets' frames go with their prompts and leave the canvas (into history).
-      const framed = to.some((t) => !t.frameId) ? undefined : [...new Set(to.map((t) => t.frameId!))];
-      const taken = overlay ? takeSketchMarks(overlay, framed) : [];
+      // CM-6: the sketch marks on the targets' live frames go with their prompts and leave the canvas (into history).
+      const framed = [...new Set(to.flatMap((t) => marksFor(marks, t, frames).map((m) => m.frameId)))];
+      const taken = overlay && framed.length ? takeSketchMarks(overlay, framed) : [];
       // Frozen now, one per target: a queued prompt keeps the selection, mode and agent it was sent with.
       const ps: ComposerPrompt[] = to.map((target) => ({
         text,
@@ -318,7 +323,7 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
         agent: promptAgent(st),
         mentions: st.mentions,
         ...(st.plan ? { plan: true } : {}),
-        ...(marksFor(taken, target).length ? { marks: marksFor(taken, target) } : {}),
+        ...(marksFor(taken, target, frames).length ? { marks: marksFor(taken, target, frames) } : {}),
         images: st.attachments.flatMap((a) =>
           a.status === "attached" && a.data && a.mediaType ? [{ mediaType: a.mediaType, data: a.data, name: a.name }] : [],
         ),
@@ -332,7 +337,7 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
       }
       await run(ps);
     },
-    [store, commands, targets, run, overlay],
+    [store, commands, targets, run, overlay, marks, frames],
   );
 
   // Back online: the queue goes, in the order it was sent. takeQueued empties it first, so a re-render can't send twice.

@@ -148,6 +148,9 @@ test("CM-6: a sketch mark reads '1 mark', goes with the prompt as a context line
   await page.keyboard.type("Make this louder");
   await page.screenshot({ path: info.outputPath("composer-marks-chip.png") });
   await page.getByTestId("composer").screenshot({ path: info.outputPath("composer-marks-chip-close.png") });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.getByTestId("composer").screenshot({ path: info.outputPath("composer-marks-chip-close-dark.png") });
+  await page.emulateMedia({ colorScheme: "light" });
   const edit = page.waitForRequest((r) => r.url().endsWith("/api/edit") && r.method() === "POST");
   await page.keyboard.press("Enter");
   const body = (await edit).postDataJSON() as { prompt: string };

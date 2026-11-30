@@ -320,9 +320,12 @@ describe("sketch marks on a prompt (CM-6)", () => {
     expect(marksLabel(2)).toBe("2 marks");
   });
 
-  it("go with the prompt to their own frame; a prompt with no target takes every mark", () => {
-    expect(marksFor(marks, { frameId: "inv", name: "Invoices" }).map((m) => m.id)).toEqual(["a", "b"]);
-    expect(marksFor(marks, { frameId: "ovd", name: "Invoices · Overdue" })).toEqual([]);
-    expect(marksFor(marks, { frameId: null, name: "" }).map((m) => m.id)).toEqual(["a", "b", "c"]);
+  it("go with the prompt to their own live frame; a prompt with no screen or to a draft takes none", () => {
+    const frames = [...FRAMES, { ...frame("dr", "Sketchpad", ""), draft: true }];
+    const all = [...marks, mark("d", "dr")];
+    expect(marksFor(all, { frameId: "inv", name: "Invoices" }, frames).map((m) => m.id)).toEqual(["a", "b"]);
+    expect(marksFor(all, { frameId: "ovd", name: "Invoices · Overdue" }, frames)).toEqual([]);
+    expect(marksFor(all, { frameId: null, name: "" }, frames)).toEqual([]);
+    expect(marksFor(all, { frameId: "dr", name: "Sketchpad" }, frames)).toEqual([]);
   });
 });
