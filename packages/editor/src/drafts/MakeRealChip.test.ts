@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { linkedText } from "./MakeRealChip.js";
+import { anchorFrom, linkedText } from "./MakeRealChip.js";
 
 // Decisions › No git words: a draft's surfaces never say these.
 const GIT_WORDS = /\b(PR|MR|branch|commit|pull|push|merge|rebase|diff)\b/i;
@@ -19,5 +19,21 @@ describe("Make it real's line once a draft is linked (FR-19, #722)", () => {
       { name: "a", swapped: 2, kept: 2, context: 2 },
     ])
       expect(linkedText(r)).not.toMatch(GIT_WORDS);
+  });
+});
+
+describe("where the picker drops from (#722: the people island's Make it real)", () => {
+  const chip = (anchor?: string) => ({ dataset: anchor === undefined ? {} : { anchor } }) as unknown as HTMLElement;
+
+  it("is the pressing button's point when one is given, read once", () => {
+    const el = chip("1334,52");
+    expect(anchorFrom(el)).toEqual({ x: 1334, y: 52 });
+    expect(anchorFrom(el)).toBeNull();
+  });
+
+  it("is the chip itself otherwise, or when the point is junk", () => {
+    expect(anchorFrom(chip())).toBeNull();
+    expect(anchorFrom(null)).toBeNull();
+    expect(anchorFrom(chip("left,top"))).toBeNull();
   });
 });

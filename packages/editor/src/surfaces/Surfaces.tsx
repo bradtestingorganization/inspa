@@ -17,11 +17,13 @@ import "@inspa/kit/menu.css";
 import "./surfaces.css";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { useSession, useView, useViewApi } from "../stores.js";
+import { escEndsViewing } from "../history/viewingKeys.js";
 import { pickBanner, sessionSignals } from "./banners.js";
 import { filterItems, menuItems, stepIndex, withSeparators, type MenuItem, type MenuTarget } from "./menu.js";
 import { createSurfaceStack } from "./stack.js";
 import { toasts } from "./toasts.js";
 import { TOASTS_BOTTOM, toastsBottom } from "./toastPlace.js";
+import { tip } from "./tips.js";
 import { ConfirmDialog, DropOverlay, SystemNotifications } from "./Overlays.js";
 import { Tooltips } from "./Tooltips.js";
 
@@ -70,13 +72,38 @@ function BannerSlot() {
   const viewing = useView((s) => s.historyViewing?.at ?? null);
   const view = useViewApi();
   const banner = pickBanner({ ...sessionSignals({ banners: signals, app: { state: appState } }, following), ...(viewing ? { viewing } : {}) });
+  // Esc while viewing (SF-6): Back to now, only while the Viewing banner is the one showing (a build broken or Following
+  // banner outranks it and keeps its own Esc), and unless a sheet, popover or menu is above it or you are typing. It is
+  // caught before the canvas, so the same Esc doesn't also clear the selection, and focus goes back to the History button
+  // (the sheet you came from closed when viewing began).
+  const showsViewing = banner?.kind === "viewing";
+  useEffect(() => {
+    if (!showsViewing) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      const s = view.getState();
+      const state = { viewing: s.historyViewing, sheet: s.sheet, popover: s.popover, toolSheet: s.tool, surfaceOpen: surfaces.top() !== null };
+      if (e.defaultPrevented || !escEndsViewing(e.key, state, e.target)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      s.viewStep(null);
+      document.querySelector<HTMLElement>('[data-testid="editor-steps"]')?.focus();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [showsViewing, view]);
   if (!banner) return null;
   return (
     <div className="ed-banner-slot">
       <span className={`v-banner v-banner--${banner.tone}`} role="status" data-testid="editor-banner" data-kind={banner.kind}>
         {banner.text}
         {banner.kind === "viewing" && (
-          <button type="button" onClick={() => view.getState().viewStep(null)} data-testid="history-back-to-now">
+          <button
+            type="button"
+            onClick={() => view.getState().viewStep(null)}
+            aria-keyshortcuts="Escape"
+            {...tip("Back to now", "Esc")}
+            data-testid="history-back-to-now"
+          >
             Back to now
           </button>
         )}

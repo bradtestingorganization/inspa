@@ -53,6 +53,11 @@ async function box(target: Locator) {
 }
 
 async function open(page: Page) {
+  // ledgerly is a repo: answer GET /api/drafts/file (#722) as a repo file, so the editor opens at a repo's depth
+  // whatever the demo copy sits in, and no depth change lands mid-run.
+  await page.route("**/api/drafts/file", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ repoLinked: true }) }),
+  );
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/", baseUrl).toString());
   await expect(page.getByTestId("editor-frame")).toHaveCount(4, { timeout: 30_000 });

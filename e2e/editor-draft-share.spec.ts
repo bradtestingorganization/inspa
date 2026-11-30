@@ -1,7 +1,8 @@
 // Playwright project `editor-draft-share` (derived from this file, see e2e/projects.mjs): Share in a draft file (#315;
 // master doc › E14 SY-3 "Trust and explore (E15)", draft column: "Share a link (live or snapshot, no Pages or branch
 // words)"; E15 FR-17; Decisions › Sharing and No git words). examples/ledgerly with the real daemon and the FakeAgent.
-// The project is shown as a draft file by answering `/api/components` with no components (depth follows the file).
+// Depth follows the file (#722): the demo copy is a git repo, so a draft file is shown by answering `/api/drafts/file`
+// with no repo linked, and a repo file by answering it linked (deterministic whatever the copy sits in).
 // The snapshot route is answered by the test, with the host's real wording (GitHub Pages notice, no-remote reason).
 //   1. Draft file: the popover lists Live and Snapshot only, says "free" with no GitHub or Pages, keeps the public
 //      warning in plain words, publishes, and shows the link.
@@ -67,12 +68,14 @@ async function snapshotRoute(page: Page, support: Support): Promise<Array<Record
 }
 
 async function open(page: Page, draft: boolean): Promise<void> {
-  if (draft) {
-    await page.route("**/api/components", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ components: [] }) }));
-  }
+  await page.route("**/api/drafts/file", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ repoLinked: !draft }) }),
+  );
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/", baseUrl).toString());
   await expect(page.getByTestId("editor-frame")).toHaveCount(1, { timeout: 30_000 });
+  // The depth arrives from GET /api/drafts/file after the first paint: wait until the editor shows it.
+  await expect(page.getByTestId("editor-handoff")).toHaveText(draft ? /Make it real/ : /Send to dev/, { timeout: 15_000 });
 }
 
 /** Everything the popover says, titles included (a tooltip is read too). */

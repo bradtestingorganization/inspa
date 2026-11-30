@@ -16,6 +16,12 @@
  * page on the pin's recipe route over its base state, with the recipe replayed by the overlay before the shot (as the
  * canvas shots do); a replay that fails is advice, never a failed step.
  *
+ * A layout shift outside the selection (RN-11 › Look, {@link layoutShift}): with `baseline`, the run's own frame is
+ * also looked at when the edit starts, off the critical path, and its element boxes are kept if nothing was written
+ * before it finished. The step's look at that frame compares its boxes with them; a shift over 2% of the frame is advice
+ * (non-blocking until it is measured across real apps: async data can make two looks differ). A baseline still running
+ * when the step is looked at is not waited for: that look has no layout check.
+ *
  * It is on every edit's critical path (a look before the step lands, and again after a retry), so it is kept cheap
  * (#885's editOverhead regression: two looks of ~1.25 s each, 800 ms of it a fixed wait): one browser stays open
  * between looks (closed after {@link IDLE_MS} without one, as the canvas shooter does), and the wait is for what it is
@@ -27,6 +33,7 @@ import { join, resolve } from "node:path";
 import { sharedScreenshotBrowser, type CheckRenderer } from "@inspa/core";
 import { PROTOCOL_VERSION, type CheckFinding, type CheckShot, type StateRecipe } from "@inspa/protocol";
 import { FRAME_STATE_PARAM } from "@inspa/protocol/overlay/constants";
+import { LAYOUT_SCRIPT, LAYOUT_SHIFT_SHARE, type LayoutCapture, layoutShift, layoutShiftMessage } from "./layout-shift.js";
 import { type ReplayAnswer, replayRecipe } from "./pinned-state.js";
 
 /** The most a look waits, all waits together, for the app to show the write (ms). */
@@ -40,6 +47,9 @@ const IDLE_MS = 60_000;
 /** A pinned state's page: the most it waits for the app's data before the replay, and for the overlay's answer (ms). */
 const PIN_IDLE_MS = 1_000;
 const PIN_REPLAY_MS = 1_500;
+
+/** The baseline's wait for the app's data before its boxes are read (ms; it is off the critical path). */
+const BASELINE_IDLE_MS = 1_500;
 
 /** The most frame sizes one look renders (the budget: RN-11 says under 4 s a step; the views render in parallel). */
 export const MAX_CHECK_VIEWS = 4;
@@ -227,7 +237,7 @@ async function sinceLastWrite(root: string, files: readonly string[]): Promise<n
 /** One size of one look: load the page in `page` (already at the view's size), screenshot it, report what it did. */
 async function lookAt(
   page: Page,
-  at: { root: string; pageUrl: string; frame: string; view: CheckView; started: number; file: string },
+  at: { root: string; pageUrl: string; frame: string; view: CheckView; started: number; file: string; baseline?: LayoutCapture },
 ): Promise<{ shot: CheckShot; findings: CheckFinding[] }> {
   const { frame, view } = at;
   try {
@@ -273,9 +283,76 @@ async function lookAt(
     }
     const rel = join(".inspa", "check", at.file);
     await page.screenshot({ path: join(at.root, rel), fullPage: false });
+    if (at.baseline) {
+      // RN-11 › Look: a layout shift outside the selection, against the frame as it was before the step (advice).
+      const now = (await page.evaluate(`(${LAYOUT_SCRIPT})([])`).catch(() => undefined)) as LayoutCapture | undefined;
+      const shift = now && layoutShift(at.baseline, now);
+      if (shift && shift.share > LAYOUT_SHIFT_SHARE) findings.push({ kind: "layout-shift", message: layoutShiftMessage(shift), frame, blocking: false });
+    }
     return { shot: { frame, ...(view.state ? { state: view.state } : {}), size: sizeLabel(view), path: rel.split("\\").join("/") }, findings };
   } finally {
     await page.close().catch(() => undefined);
+  }
+}
+
+/** What the baseline of a layout shift needs: the selection's selectors, and whether anything was written meanwhile. */
+export interface LayoutBaselineOptions {
+  /** The selected elements' CSS selectors (the selection and any others selected with it). */
+  selectors: readonly string[];
+  /**
+   * True when the project's files changed since the edit started (the agent wrote, or someone saved): a baseline that
+   * finished then may already show the step, so it is not kept.
+   */
+  dirty: () => Promise<boolean>;
+}
+
+/**
+ * The baseline look ({@link pageRenderer}'s `baseline`): the run's own frame as it is now, its element boxes and the
+ * selection's place among them. Undefined when it can't be trusted (the selection isn't on the page, or the files
+ * changed before it finished) or anything fails: a baseline never fails a look, and never closes the shared browser.
+ */
+async function takeBaseline(
+  launch: () => Promise<Browser>,
+  pageUrl: string,
+  view: CheckView,
+  selectors: readonly string[],
+  dirty: () => Promise<boolean>,
+): Promise<LayoutCapture | undefined> {
+  if (idle) clearTimeout(idle);
+  idle = undefined;
+  busy++;
+  let page: Page | undefined;
+  try {
+    const launching = (warm ??= launch());
+    const b = await launching.catch(() => {
+      if (warm === launching) warm = undefined;
+      return undefined;
+    });
+    if (!b) return undefined;
+    page = await b.newPage({ viewport: { width: view.width, height: view.height } });
+    if (view.scheme) await page.emulateMedia({ colorScheme: view.scheme });
+    await page.goto(stateUrl(pageUrl, view.state), { waitUntil: "load" });
+    if (view.theme) {
+      const msg = JSON.stringify({ type: "inspa:force-theme", version: PROTOCOL_VERSION, theme: view.theme });
+      await page.evaluate(`window.postMessage(${msg}, "*")`);
+    }
+    // Off the critical path, so it can wait for the app's data (capped), then two frames.
+    const frames = "new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))";
+    await page.evaluate(frames);
+    await page.waitForLoadState("networkidle", { timeout: BASELINE_IDLE_MS }).catch(() => undefined);
+    await page.evaluate(frames);
+    const cap = (await page.evaluate(`(${LAYOUT_SCRIPT})(${JSON.stringify(selectors)})`)) as LayoutCapture;
+    if (!cap.selection.length) return undefined;
+    return (await dirty()) ? undefined : cap;
+  } catch {
+    return undefined;
+  } finally {
+    await page?.close().catch(() => undefined);
+    busy--;
+    if (!busy && warm) {
+      idle = setTimeout(() => void closeWarm(), IDLE_MS);
+      idle.unref?.();
+    }
   }
 }
 
@@ -288,9 +365,17 @@ export function pageRenderer(
   pageUrl: string,
   frame: string,
   views: readonly CheckView[] = [{ width: 1280, height: 800 }],
+  options: { baseline?: LayoutBaselineOptions } = {},
 ): CheckRenderer | undefined {
   const browser = sharedScreenshotBrowser();
   if (browser.getStatus().state !== "ready") return undefined;
+  const own = views[0];
+  // The run's own frame before the step (a layout shift is compared on it only); set once it is known to be clean.
+  let baseline: LayoutCapture | undefined;
+  if (options.baseline && own && !own.recipe && !own.route) {
+    const { selectors, dirty } = options.baseline;
+    void takeBaseline(() => browser.launch(), pageUrl, own, selectors, dirty).then((b) => (baseline = b));
+  }
   return {
     async render(input) {
       if (idle) clearTimeout(idle);
@@ -316,7 +401,9 @@ export function pageRenderer(
             const view = views[i]!;
             // A Used on screen (IN-11) is its own page, and its shot and findings are named by its route.
             const at = view.route ? { pageUrl: screenUrl(pageUrl, view.route), frame: view.route } : { pageUrl, frame };
-            return lookAt(await opened, { root, ...at, view, started, file: `${stamp}${i ? `-${i}` : ""}.png` });
+            // The layout shift is looked for on the run's own frame, against a baseline that finished (never waited for).
+            const before = i === 0 && !view.route && !view.recipe ? baseline : undefined;
+            return lookAt(await opened, { root, ...at, view, started, file: `${stamp}${i ? `-${i}` : ""}.png`, ...(before ? { baseline: before } : {}) });
           }),
         );
         const shots: CheckShot[] = [];

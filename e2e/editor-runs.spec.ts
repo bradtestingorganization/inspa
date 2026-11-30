@@ -213,6 +213,37 @@ test("⌘. stops my run and the stopped card offers Resume", async ({ page }) =>
   expect(await page.getByTestId("runs-tray").innerText()).not.toMatch(GIT_WORDS);
 });
 
+// The race #610 reported from #1035's CI: the card goes running while the host still reads /api/session, before the edit
+// is posted. A ⌘. in that window must stop the run, not let it land.
+test("⌘. pressed before the edit is posted stops the run; nothing lands", async ({ page }) => {
+  test.setTimeout(120_000);
+  const before = await sessionSteps();
+  await open(page);
+  const edits: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && new URL(r.url()).pathname === "/api/edit") edits.push(r.url());
+  });
+  await page.route("**/api/session", async (r) => {
+    await new Promise((ok) => setTimeout(ok, 3000));
+    await r.continue();
+  });
+  await send(page, "Quieter table header");
+  const pill = page.getByTestId("runs-pill");
+  await expect(pill).toHaveText(/1 running/);
+  await page.keyboard.press("ControlOrMeta+Period");
+  await page.keyboard.press("ControlOrMeta+j");
+  await page.getByTestId("runs-group-ended").click();
+  const card = page.getByTestId("runs-tray").getByTestId("run-card").filter({ hasText: "Quieter table header" });
+  await expect(card).toHaveAttribute("data-state", "stopped", { timeout: 30_000 });
+  await expect(card.getByTestId("run-resume")).toBeVisible();
+  // It stays stopped: no edit was posted, so the session has no new step.
+  await page.waitForTimeout(1500);
+  await expect(card).toHaveAttribute("data-state", "stopped");
+  expect(await sessionSteps()).toBe(before);
+  expect(edits).toEqual([]);
+  await page.unroute("**/api/session");
+});
+
 /** The step the session's files are at (`GET /api/session`'s `session.cur`); 0 before the first edit. */
 async function sessionSteps(): Promise<number> {
   const res = await fetch(new URL("/api/session", baseUrl));
@@ -1205,15 +1236,19 @@ test("RN-3: Edit changes a queued run's prompt before it starts; Follow up on a 
 });
 
 // SY-3 (E14; E11's Simple column, which follows the file since Decisions 29 Nov retired Simple/Pro): on a draft file
-// (`/api/components` answers no components, as in editor-simple-one-fix) the pill says "Working…", the tray is one
+// (`/api/drafts/file` answers no repo linked, as in editor-simple-one-fix) the pill says "Working…", the tray is one
 // list with no queue controls, cards and the hold chip name no file, step or cost, a landing says "Checked" or "Needs a
 // look" with no score, and a held step asks in plain words.
 test("SY-3: a draft file's runs say Working…, list newest first, name no file, step or cost, and ask in plain words", async ({ page }, info) => {
   test.setTimeout(240_000);
-  await page.route("**/api/components", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ components: [] }) }));
+  await page.route("**/api/drafts/file", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ repoLinked: false }) }),
+  );
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/", baseUrl).toString());
   await expect(page.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
+  // The depth arrives from GET /api/drafts/file after the first paint: wait until the editor shows a draft.
+  await expect(page.getByTestId("editor-handoff")).toHaveText("Make it real", { timeout: 15_000 });
   // A draft file's app state reads "Ready" where a repo's reads "Running".
   await expect(page.getByTestId("editor-app-state")).toHaveText(/^(Running|Ready)$/, { timeout: 30_000 });
   const pill = page.getByTestId("runs-pill");

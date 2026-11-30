@@ -15,6 +15,9 @@
 //     a fixtures file whose invoices request fails, is not the step rendered in the app's own data.
 //  6. Pinned states (FR-10, `view.states` naming `pin-…`): each is rendered by replaying its recipe from the canvas
 //     workspace; a pin the page can't be put back in is a non-blocking finding; an unknown pin is left out.
+//  7. A layout shift outside the selection (RN-11 › Look): against a baseline of the run's frame taken when the edit
+//     starts, wider status pills make the table's other columns give way (advice over 2% of the frame); a colour
+//     change on the same pills is no shift.
 // The unit-level cases (on-system step not sent back, off by default, the streamed done line, run.check events) are in
 // packages/cli/src/edit-check-pass.test.ts and packages/core/src/edit/run-check.test.ts.
 import { type ChildProcess, spawn } from "node:child_process";
@@ -321,6 +324,65 @@ test("the check renders the frame's pinned states by replaying their recipe; a p
     console.log(
       `check pass with pins: first look ${reply.check!.first?.durationMs} ms, retry look ${reply.check!.result.durationMs} ms, 3 views; ${replays[0]?.message}`,
     );
+  } finally {
+    if (inspa) await killTree(inspa);
+    inspa = undefined;
+    await removeDir(copy);
+  }
+});
+
+test("a step that changes the layout outside the selection is advice on the step; one that doesn't is not", async ({ request }) => {
+  test.setTimeout(180_000);
+  if (inspa) await killTree(inspa);
+  inspa = undefined;
+  const copy = makeDemoCopy(".e2e-check-pass-shift-");
+  try {
+    // The fake agent waits before it writes, as a real agent's first answer does: the baseline look of the run's own
+    // frame, taken when the edit starts, finishes before the write (else it is not kept, and there is no layout check).
+    const started = await startInspa(copy, { INSPA_CHECK_PASS: "1", INSPA_FAKE_DELAY_MS: "3000" });
+    inspa = started.child;
+    const headers = { origin: new URL(started.url).origin };
+    const url = (path: string) => new URL(path, started.url).toString();
+    // A frame's first snapshot starts the screenshot browser the check pass renders with.
+    const frame = url("/api/frames/main/snapshot?route=/&w=1280&h=800");
+    await expect.poll(async () => (await request.get(frame)).status(), { timeout: 60_000 }).toBe(200);
+
+    // The status pill, on every row of the Invoices table.
+    const PILL = "src/components/StatusPill.tsx";
+    const pillLine =
+      readFileSync(join(copy, PILL), "utf8")
+        .split(/\r?\n/)
+        .findIndex((l) => l.includes("<span className={`pill")) + 1;
+    const pill = { src: `${PILL}:${pillLine}:10`, component: "StatusPill", tag: "span" };
+    const edit = async (prompt: string): Promise<Reply> => {
+      const res = await request.post(url("/api/edit"), { headers, data: { prompt, selection: pill, view: { width: 1280, height: 800 } }, timeout: 120_000 });
+      expect(res.status(), await res.text()).toBe(200);
+      return (await res.json()) as Reply;
+    };
+    type Finding = { kind: string; message?: string; blocking?: boolean; frame?: string };
+    const shifts = (r: Reply) => (r.check!.result.findings as Finding[]).filter((f) => f.kind === "layout-shift");
+
+    // A colour on a token: nothing outside the pill changes size.
+    const recolour = await edit("make the pill red\n- color: var(--color-danger)");
+    expect(recolour.check).toMatchObject({ retried: false, marked: false, result: { passed: true } });
+    expect(shifts(recolour)).toEqual([]);
+
+    // Wider pills (on tokens, so nothing else is found): the status column grows and the table's other columns give way.
+    const wider = await edit("make the pill roomier\n- padding-left: var(--space-7)\n- padding-right: var(--space-7)");
+    expect(readFileSync(join(copy, PILL), "utf8")).toContain("var(--space-7)");
+    // Advice, not a failed check: never sent back for it, never marked.
+    expect(wider.check).toMatchObject({ retried: false, marked: false, result: { passed: true, score: { share: 1 } } });
+    const found = shifts(wider);
+    expect(found).toEqual([
+      expect.objectContaining({
+        kind: "layout-shift",
+        blocking: false,
+        frame: "Page",
+        message: expect.stringMatching(/^Layout shift outside the selection: \d+ elements? changed size, \d+% of the frame/),
+      }),
+    ]);
+    expect(Number(/(\d+)% of the frame/.exec(found[0]!.message!)![1])).toBeGreaterThan(2);
+    console.log(`layout shift: ${found[0]!.message}; look ${wider.check!.result.durationMs} ms (no-shift look ${recolour.check!.result.durationMs} ms)`);
   } finally {
     if (inspa) await killTree(inspa);
     inspa = undefined;
