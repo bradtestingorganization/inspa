@@ -88,11 +88,7 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
  * so an empty `PUT /api/workspace` is refused like any body without `screens`. A command whose handler starts or
  * stops reading an empty body as `{}` joins or leaves this list in the same change.
  */
-export const EMPTY_AS_OBJECT: ReadonlySet<string> = new Set([
-  "project.saveSettings",
-  "project.saveControls",
-  "project.saveWorkspace",
-]);
+export const EMPTY_AS_OBJECT: ReadonlySet<string> = new Set(["project.saveSettings", "project.saveControls", "project.saveWorkspace"]);
 
 /**
  * The most the check reads into memory: the largest limit among {@link CHECKED_WRITES} (the edit routes'
@@ -123,26 +119,15 @@ function decodedPath(url: URL): string | undefined {
 }
 
 /** One line naming what the schema refused, `"name": Too small: …`. */
-export function describeIssues(error: {
-  issues: ReadonlyArray<{ path: readonly PropertyKey[]; message: string }>;
-}): string {
-  return error.issues
-    .map((issue) =>
-      issue.path.length
-        ? `"${issue.path.map(String).join(".")}": ${issue.message}`
-        : issue.message,
-    )
-    .join("; ");
+export function describeIssues(error: { issues: ReadonlyArray<{ path: readonly PropertyKey[]; message: string }> }): string {
+  return error.issues.map((issue) => (issue.path.length ? `"${issue.path.map(String).join(".")}": ${issue.message}` : issue.message)).join("; ");
 }
 
 /**
  * Check one read against the commands. Returns `undefined` when it may proceed (described and valid, or not
  * described), else the refusal to answer with.
  */
-export function checkQuery(
-  method: string,
-  url: URL,
-): { command: Command; error: string } | undefined {
+export function checkQuery(method: string, url: URL): { command: Command; error: string } | undefined {
   const m = method.toUpperCase();
   if (m !== "GET" && m !== "HEAD") return undefined;
   const path = decodedPath(url);
@@ -155,11 +140,7 @@ export function checkQuery(
   // The handlers read an empty value as no value (`params.get("theme") || null`), so `?theme=` is as good as no
   // theme: the query also passes when it does with its empty values left out.
   const given = Object.entries(query).filter(([, v]) => v !== "");
-  if (
-    given.length < Object.keys(query).length &&
-    command.request.safeParse(Object.fromEntries(given)).success
-  )
-    return undefined;
+  if (given.length < Object.keys(query).length && command.request.safeParse(Object.fromEntries(given)).success) return undefined;
   return {
     command,
     error: `${command.name}: invalid query: ${describeIssues(parsed.error)}`,
@@ -167,11 +148,7 @@ export function checkQuery(
 }
 
 /** The checked write for one request, or undefined when its body is not checked. */
-export function checkedWrite(
-  method: string,
-  url: URL,
-  checked: ReadonlySet<string> = CHECKED_WRITES,
-): Command | undefined {
+export function checkedWrite(method: string, url: URL, checked: ReadonlySet<string> = CHECKED_WRITES): Command | undefined {
   const m = method.toUpperCase();
   if (m === "GET" || m === "HEAD") return undefined;
   const path = decodedPath(url);
@@ -181,18 +158,14 @@ export function checkedWrite(
 }
 
 /** The whole body as bytes, or `{ over: true }` once more than `cap` bytes arrive (the rest is drained). */
-export function collectBody(
-  req: IncomingMessage,
-  cap: number,
-): Promise<StashedBody> {
+export function collectBody(req: IncomingMessage, cap: number): Promise<StashedBody> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
     let over = false;
     req.on("data", (chunk: Buffer | string) => {
       if (over) return;
-      const buf =
-        typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
+      const buf = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
       size += buf.length;
       if (size > cap) {
         over = true;
@@ -201,13 +174,7 @@ export function collectBody(
       }
       chunks.push(buf);
     });
-    req.on("end", () =>
-      resolve(
-        over
-          ? { over: true }
-          : { over: false, bytes: Buffer.concat(chunks, size) },
-      ),
-    );
+    req.on("end", () => resolve(over ? { over: true } : { over: false, bytes: Buffer.concat(chunks, size) }));
     req.on("error", reject);
   });
 }
@@ -217,11 +184,7 @@ export function collectBody(
  * handler gives its own `BAD_JSON_MESSAGE`), over the cap (the handler gives its 413), or empty for a command whose
  * handler refuses an empty body itself. An empty body for a command on `emptyAsObject` is checked as `{}`.
  */
-export function checkBody(
-  command: Command,
-  body: StashedBody,
-  emptyAsObject: ReadonlySet<string> = EMPTY_AS_OBJECT,
-): string | undefined {
+export function checkBody(command: Command, body: StashedBody, emptyAsObject: ReadonlySet<string> = EMPTY_AS_OBJECT): string | undefined {
   if (body.over) return undefined;
   const text = body.bytes.toString("utf8");
   let value: unknown;
@@ -239,12 +202,7 @@ export function checkBody(
   if (parsed.success) return undefined;
   // The routes drop a `route` that isn't a same-origin path rather than refuse the request (edit-routes/request.ts
   // `parseRoute`; protocol's PageRouteSchema says so), so a body that passes without its `route` goes on to the handler.
-  if (
-    value &&
-    typeof value === "object" &&
-    !Array.isArray(value) &&
-    Object.hasOwn(value, "route")
-  ) {
+  if (value && typeof value === "object" && !Array.isArray(value) && Object.hasOwn(value, "route")) {
     const { route: _dropped, ...rest } = value as Record<string, unknown>;
     if (command.request.safeParse(rest).success) return undefined;
   }
@@ -261,13 +219,10 @@ export interface CommandCheckOptions {
   emptyAsObject?: ReadonlySet<string>;
 }
 
-const refusal = (error: string): string =>
-  JSON.stringify({ ok: false, error, reason: "invalid-request" });
+const refusal = (error: string): string => JSON.stringify({ ok: false, error, reason: "invalid-request" });
 
 /** The check as a router middleware: a refused read or write is answered `400 { ok: false, error, reason: "invalid-request" }`. */
-export function commandCheck(
-  opts: CommandCheckOptions = {},
-): MiddlewareHandler<NodeEnv> {
+export function commandCheck(opts: CommandCheckOptions = {}): MiddlewareHandler<NodeEnv> {
   const writes = opts.writes ?? CHECKED_WRITES;
   const maxBody = opts.maxBody ?? MAX_CHECKED_BODY;
   const emptyAsObject = opts.emptyAsObject ?? EMPTY_AS_OBJECT;
