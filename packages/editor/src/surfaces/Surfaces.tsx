@@ -17,7 +17,7 @@ import "@inspa/kit/menu.css";
 import "./surfaces.css";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { useSession } from "../stores.js";
-import { pickBanner } from "./banners.js";
+import { pickBanner, sessionSignals } from "./banners.js";
 import { filterItems, menuItems, stepIndex, withSeparators, type MenuItem, type MenuTarget } from "./menu.js";
 import { createSurfaceStack } from "./stack.js";
 import { toasts } from "./toasts.js";
@@ -63,8 +63,9 @@ export function Surfaces() {
 
 function BannerSlot() {
   const signals = useSession((s) => s.banners);
+  const appState = useSession((s) => s.app.state);
   const following = useSession((s) => s.people.find((p) => p.id === s.following)?.name ?? null);
-  const banner = signals || following ? pickBanner({ ...signals, ...(following ? { following } : {}) }) : null;
+  const banner = pickBanner(sessionSignals({ banners: signals, app: { state: appState } }, following));
   if (!banner) return null;
   return (
     <div className="ed-banner-slot">
