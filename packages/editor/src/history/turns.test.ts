@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Step } from "../session.js";
 import { createViewStore } from "../view.js";
 import { landedText } from "./LandedToast.js";
-import { dayLabel, entriesOf, entryAt, fileLine, filterEntries, groupByDay, hereIndex, historySummary } from "./turns.js";
+import { dayLabel, entriesOf, entryAt, fileLine, filterEntries, followUpTarget, groupByDay, hereIndex, historySummary } from "./turns.js";
 
 const NOW = new Date(2026, 10, 30, 14, 10).getTime();
 const at = (d: number, h: number, m = 0) => new Date(2026, 10, 30 - d, h, m).getTime();
@@ -116,5 +116,32 @@ describe("History and changes: the ways in (SH-12)", () => {
     expect(view.getState().sheet).toBeNull();
     view.getState().toggleHistory();
     expect(view.getState()).toMatchObject({ sheet: "history", historyAt: null });
+  });
+});
+
+describe("followUpTarget", () => {
+  const frames = [
+    { id: "d", name: "Draft", draft: true, route: null },
+    { id: "a", name: "Invoices", route: "/invoices" },
+    { id: "b", name: "Dashboard", route: "/" },
+  ];
+  const entry = (s: Partial<Step>) => entriesOf([{ n: 1, label: "x", kind: "prompt", prompt: "p", ...s }], 1)[0]!;
+
+  it("continues on the turn's screen and element", () => {
+    const t = followUpTarget(entry({ route: "/", component: "StatCard", src: "src/StatCard.tsx:4:3" }), frames);
+    expect(t.frameId).toBe("b");
+    expect(t.name).toBe("StatCard");
+    expect(t.element).toMatchObject({ src: "src/StatCard.tsx:4:3", name: "StatCard", isComponent: true });
+  });
+
+  it("falls back to the selected frame, then the first frame in the app", () => {
+    expect(followUpTarget(entry({ route: "/gone" }), frames, "b").frameId).toBe("b");
+    expect(followUpTarget(entry({}), frames).frameId).toBe("a");
+    expect(followUpTarget(entry({}), []).frameId).toBeNull();
+  });
+
+  it("is the whole screen when the turn was made on no element", () => {
+    const t = followUpTarget(entry({ route: "/invoices" }), frames);
+    expect(t).toEqual({ frameId: "a", name: "Invoices" });
   });
 });

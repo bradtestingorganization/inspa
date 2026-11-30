@@ -10,6 +10,7 @@
  * Drafts read in plain words: no files and no code (Decisions › Files, not modes).
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import type { ComposerCommands } from "../composer/Composer.js";
 import { compose } from "../composer/compose.js";
 import { Sheet } from "../sheets/Sheet.js";
 import { useCommands, useDoc, useSession, useView, useViewApi } from "../stores.js";
@@ -23,6 +24,7 @@ import {
   entryVerb,
   fileLine,
   filterEntries,
+  followUpTarget,
   groupByDay,
   hereIndex,
   historySummary,
@@ -56,6 +58,15 @@ export function HistorySheet({ onClose, closing }: { onClose: () => void; closin
   }, [at]); // only on a new way in, not on every poll of the steps
   // A step that lands while the sheet is open is seen.
   useEffect(() => view.setState({ historySeenAt: Date.now() }), [steps.length, view]);
+  // A follow-up sent from here selects its run when it lands as the next entry (C11).
+  const [following, setFollowing] = useState<number | null>(null);
+  useEffect(() => {
+    const top = all[0];
+    if (following === null || !top || top.id <= following) return;
+    setFollowing(null);
+    setSelId(top.id);
+    setOpened(null);
+  }, [all, following]);
   const sel = shown.find((e) => e.id === selId) ?? shown[0] ?? null;
   const openStep = sel && opened !== null ? (sel.steps.find((s) => s.n === opened) ?? null) : null;
 
@@ -162,6 +173,7 @@ export function HistorySheet({ onClose, closing }: { onClose: () => void; closin
               ))
             )}
           </div>
+          {sel && <FollowUp entry={sel} onSent={() => setFollowing(all[0]?.id ?? 0)} />}
         </div>
         <div className="ed-hist-det" key={`${sel?.id ?? "none"}-${opened ?? "list"}`}>
           {sel && openStep ? (
@@ -223,6 +235,75 @@ function Entry({ entry: e, selected, onSelect }: { entry: HistoryEntry; selected
       </span>
     </div>
   );
+}
+
+/**
+ * The follow-up box under the conversation (C11): it continues the selected turn with the same target and the composer's
+ * defaults, and the run lands as the next entry. ↵ sends, ⇧↵ is a new line, Esc clears what is typed first.
+ */
+function FollowUp({ entry: e, onSent }: { entry: HistoryEntry; onSent: () => void }) {
+  const { prompt } = useCommands() as ReturnType<typeof useCommands> & ComposerCommands;
+  const frames = useDoc((d) => d.frames);
+  const selected = useView((s) => s.selected);
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const target = followUpTarget(e, frames, selected);
+  const title = shortTitle(e.prompt ?? e.line);
+  const send = () => {
+    const typed = text.trim();
+    if (!typed || !prompt || sending) return;
+    setText("");
+    setSending(true);
+    onSent();
+    Promise.resolve(prompt({ text: typed, target, mode: "visual", x3: false, agent: "claude", mentions: [] })).then(
+      () => setSending(false),
+      (err: unknown) => {
+        setSending(false);
+        toast(err instanceof Error && err.message ? err.message : "Couldn't send that");
+      },
+    );
+  };
+  return (
+    <div className="ed-hist-follow" data-testid="history-follow">
+      <div className="ed-hist-fbox">
+        {target.name && <span className="i-chip">◇ {target.name}</span>}
+        <textarea
+          rows={1}
+          value={text}
+          disabled={!prompt}
+          placeholder={prompt ? `Follow up on ${title}` : "Connect an agent to follow up"}
+          aria-label={`Follow up on ${title}`}
+          onChange={(ev) => setText(ev.target.value)}
+          data-keeps-esc={text ? "" : undefined}
+          onKeyDown={(ev) => {
+            if (ev.key === "Escape" && text) setText("");
+            else if (ev.key === "Enter" && !ev.shiftKey && !ev.nativeEvent.isComposing) {
+              ev.preventDefault();
+              send();
+            }
+          }}
+          data-testid="history-follow-input"
+        />
+        <button
+          type="button"
+          className={`v-send${text.trim() && prompt && !sending ? "" : " v-send--off"}`}
+          aria-label="Send"
+          disabled={!text.trim() || !prompt || sending}
+          onClick={send}
+          data-testid="history-follow-send"
+        >
+          ↑
+        </button>
+      </div>
+      <span className="ed-hist-cap">{sending ? "Running…" : "A follow-up runs with this turn's target and lands as the next entry here."}</span>
+    </div>
+  );
+}
+
+/** A turn's first line, cut to fit the follow-up box's one-line placeholder. */
+function shortTitle(s: string): string {
+  const line = s.split("\n")[0]!.trim();
+  return line.length > 36 ? `${line.slice(0, 35).trimEnd()}…` : line;
 }
 
 function Changes({ entry: e, repo, onOpen }: { entry: HistoryEntry; repo: boolean; onOpen: (n: number) => void }) {
