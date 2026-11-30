@@ -2,7 +2,7 @@
 // nothing to open says why, Chrome failing offers the default browser, and late results never overwrite newer ones.
 import { describe, expect, it, vi } from "vitest";
 import { CHROME_FAILED, DEFAULT_FAILED, POPUP_BLOCKED, type ChromeFrame } from "./checkInChrome.js";
-import { chromeCheckFor, createChromeCheck, NO_APP, NO_PAGE, NO_PAGES } from "./chromeCheck.js";
+import { chromeCheckFor, createChromeCheck, NO_APP, NO_PAGE, NO_PAGES, NO_SELECTION } from "./chromeCheck.js";
 
 const APP = "http://127.0.0.1:5173/";
 const frame = (id: string, over: Partial<ChromeFrame> = {}): ChromeFrame => ({ id, w: 1280, h: 800, src: `${APP}${id}`, ...over });
@@ -50,6 +50,11 @@ describe("Check in Chrome action (#235)", () => {
     expect(store.getState().notice?.text).toBe(NO_PAGE);
     expect(await store.getState().run(FRAMES, ["draft", "gone"], APP)).toBe("empty");
     expect(store.getState().notice?.text).toBe(NO_PAGES);
+    // The palette with nothing selected: say to select a frame, whatever the app is doing.
+    expect(await store.getState().run(FRAMES, [], APP)).toBe("empty");
+    expect(store.getState().notice?.text).toBe(NO_SELECTION);
+    expect(await store.getState().run([], [], null)).toBe("empty");
+    expect(store.getState().notice?.text).toBe(NO_SELECTION);
     expect(open).not.toHaveBeenCalled();
   });
 

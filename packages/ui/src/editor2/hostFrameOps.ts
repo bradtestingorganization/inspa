@@ -95,12 +95,12 @@ export function useHostFrameOps(
           const added = items[items.length - 1]!;
           return { ...ws, scratch: items.map((d) => (d === added ? { ...d, w: f.w, h: f.h } : d)) };
         }),
-      openInChrome: (id) => {
+      openInChrome: (ids) => {
         const chrome = chromeCheckFor(window);
         const facts = store.getState().frames;
         const list = doc.getState().frames.map((f) => ({ ...f, theme: facts[f.id]?.theme === "system" ? null : (facts[f.id]?.theme ?? null) }));
         // No await before this call: Check in Chrome needs the click's own task.
-        void chrome.getState().run(list, [id], session.getState().app.url);
+        void chrome.getState().run(list, ids, session.getState().app.url);
       },
       // FR-11: a before and after slider inside the frame; main's copy of the page is the "before" side.
       compareWithMain: (id) => {

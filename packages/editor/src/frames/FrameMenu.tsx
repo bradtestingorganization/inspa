@@ -173,10 +173,11 @@ function FrameMenu({
         if (!view.getState().selection.includes(id)) view.getState().select(id);
         view.getState().open("share");
       },
-      openInChrome: () => commands.openInChrome?.(id),
+      // A frame in the selection takes the whole selection with it (one window each); any other frame goes alone.
+      openInChrome: () => commands.openInChrome?.(inSelection(id)),
       copyUrl: () => commands.copyUrl?.(id),
       compareWithMain: () => commands.compareWithMain?.(id),
-      // A frame in the selection takes the whole selection with it; any other frame goes alone.
+      // The same: a frame in the selection takes the whole selection.
       critDeck: () => view.getState().openTool({ kind: "crit", ids: inSelection(id) }),
       exportImage: () => view.getState().openTool({ kind: "export", ids: inSelection(id) }),
       duplicateAsDraft: () => commands.duplicateAsDraft?.(id),

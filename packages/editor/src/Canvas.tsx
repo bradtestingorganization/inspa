@@ -27,7 +27,7 @@
 import { targetsNow } from "./present/targets.js";
 import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { chromeScale, fitCamera, frameBounds, zoomAt, type Camera, type Frame } from "./doc.js";
-import { ChromeNotice } from "./frames/ChromeNotice.js";
+import { ChromeNotice, useCheckInChromeCommand } from "./frames/ChromeNotice.js";
 import { PinDialog, usePinKey } from "./frames/PinDialog.js";
 import { PagesBar } from "./flow/PagesBar.js";
 import { EmptyCanvas, useCanvasArrival } from "./EmptyCanvas.js";
@@ -178,6 +178,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   );
   // /arrange in the composer (FR-15) does what the canvas menu's Arrange by flow does.
   useEffect(() => (arrange ? registerCommand({ name: "arrange", description: "the screens by flow, left to right", run: arrange }) : undefined), [arrange]);
+  useCheckInChromeCommand();
   useCanvasInput({ view, root, marquee, frames: framesRef, fit, motion, touched, openMenu: openCanvasMenu, pointer, placeNote });
   useCanvasArrival(root);
 

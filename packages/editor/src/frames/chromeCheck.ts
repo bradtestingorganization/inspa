@@ -20,6 +20,8 @@ export const NO_APP = "Start the app first, then open this in Chrome.";
 /** The app runs, but none of the frames is a page of it (a draft, or a frame off the app's address). */
 export const NO_PAGE = "This frame has no page in the app to open yet.";
 export const NO_PAGES = "These frames have no page in the app to open yet.";
+/** The palette's Check in Chrome with nothing selected. */
+export const NO_SELECTION = "Select a frame first, then open it in Chrome.";
 
 export interface ChromeNotice {
   text: string;
@@ -59,7 +61,8 @@ export function createChromeCheck(win: Window): ChromeCheckStore {
         const mine = ++turn;
         const targets = chromeTargets(frames, ids, appUrl);
         if (!targets.length) {
-          set({ targets, notice: { text: !appUrl ? NO_APP : ids.length > 1 ? NO_PAGES : NO_PAGE, offerDefault: false } });
+          const text = !ids.length ? NO_SELECTION : !appUrl ? NO_APP : ids.length > 1 ? NO_PAGES : NO_PAGE;
+          set({ targets, notice: { text, offerDefault: false } });
           return "empty";
         }
         set({ targets, notice: null });
