@@ -152,6 +152,65 @@ test("IN-9: Colour shows the fill and text as tokens with a swatch", async ({ pa
   await expect(page.getByTestId("editor-design-colour").locator(".v-sw")).toHaveCount(2);
 });
 
+test("IN-9: an off-token value warns with the nearest token, and Match writes it", async ({ page }) => {
+  // The page title's className is plain, so a direct write lands in PageHeader.css. A raw 23px is off the type scale;
+  // its nearest token is --font-size-xl (24px), the size the source had, so Match puts the file back as it was.
+  await open(page);
+  const title = page.frameLocator(`[data-frame="s1"] iframe.ed-app`).locator(".page-header__title");
+  const f = await page.locator(`[data-frame="s1"] iframe.ed-app`).evaluate((el: HTMLIFrameElement) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+  });
+  const b = await title.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left + Math.min(20, r.width / 2), y: r.top + r.height / 2 };
+  });
+  await page.keyboard.down("Control");
+  await page.mouse.move(f.x + b.x * f.k, f.y + b.y * f.k);
+  await expect(page.getByTestId("editor-hover")).toBeVisible();
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.keyboard.up("Control");
+  await expect(page.getByTestId("editor-inspector-src")).toHaveText(/^src\/layout\/PageHeader\.tsx:14 /);
+
+  const field = page.getByTestId("editor-field-size");
+  const size = field.getByRole("textbox", { name: "Font size" });
+  await expect(size).toHaveValue("--font-size-xl", { timeout: 15_000 });
+  const match = page.getByTestId("editor-field-size-match");
+  await expect(match).toBeHidden();
+  const css = () => readFileSync(join(app, "src/layout/PageHeader.css"), "utf8");
+  const original = css();
+
+  // A raw value: written as typed, and the field reads it back off-token, in amber, with the nearest token.
+  await size.fill("23px");
+  const raw = page.waitForResponse((r) => r.url().includes("/api/style-edit"));
+  await size.press("Enter");
+  expect(JSON.parse((await raw).request().postData() ?? "{}")).toMatchObject({ changes: [{ prop: "font-size", value: "23px" }] });
+  await expect.poll(css).toContain("font-size: 23px;");
+  await size.blur();
+  await expect(field).toHaveAttribute("data-state", "off-token", { timeout: 15_000 });
+  await expect(field).toHaveClass(/v-f--warn/);
+  await expect(size).toHaveValue("23px");
+  await expect(match).toContainText("Nearest --font-size-xl");
+  if (process.env.INSPA_POLISH_DIR) {
+    await page.waitForTimeout(300);
+    await inspector(page).screenshot({ path: `${process.env.INSPA_POLISH_DIR}/inspector-off-token-match.png` });
+  }
+
+  // Match: the token goes to the frame and the file, and the warning goes away.
+  const tok = page.waitForResponse((r) => r.url().includes("/api/style-edit"));
+  await match.getByRole("button", { name: "Match --font-size-xl" }).click();
+  const res = await tok;
+  expect(JSON.parse(res.request().postData() ?? "{}")).toMatchObject({
+    changes: [{ prop: "font-size", value: "var(--font-size-xl)", token: "--font-size-xl" }],
+  });
+  expect(res.ok(), await res.text()).toBeTruthy();
+  await expect(size).toHaveValue("--font-size-xl", { timeout: 15_000 });
+  await expect(field).toHaveAttribute("data-state", "token");
+  await expect(match).toBeHidden();
+  await expect.poll(css).toBe(original);
+});
+
 test("IN-8, IN-10: Type shows the size, line height, weight and case; Border, radius, effects is folded until used", async ({ page }) => {
   await open(page);
   await clickPill(page, "s1", 0);

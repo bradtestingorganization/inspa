@@ -12,6 +12,7 @@
  * - ⌥-click, or a click on the token, calls `onPick` (the token picker, IN-14). The token is a pill: a plain click on
  *   it while the field isn't focused opens the picker instead of a caret (Tab, a drag or a double-click still edit
  *   the text in place).
+ * - IN-9: an off-token value at rest names the nearest token under the field, with Match (`onMatch`) to use it.
  *
  * Layout only in ./field.css; the look is the kit's.
  */
@@ -31,6 +32,7 @@ import {
   type FieldValue,
   type Token,
 } from "./fieldModel.js";
+import { suggestFor } from "./tokenPickerModel.js";
 
 export interface FieldProps {
   /** The label inside the field: "X", "W", "Gap". */
@@ -50,12 +52,14 @@ export interface FieldProps {
   onRevert?: () => void;
   /** ⌥-click or a click on the token: open the token picker. */
   onPick?: () => void;
+  /** Match (IN-9): use the nearest token for an off-token value. Without it the field only warns. */
+  onMatch?: (t: Token) => void;
   testId?: string;
 }
 
 const NOTE_MS = 2400;
 
-export function Field({ label, name, value, tokens = [], unit, onPreview, onCommit, onRevert, onPick, testId }: FieldProps) {
+export function Field({ label, name, value, tokens = [], unit, onPreview, onCommit, onRevert, onPick, onMatch, testId }: FieldProps) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   // The value being edited: null at rest (the field shows `value`). `base` is the value when the edit began.
@@ -72,6 +76,8 @@ export function Field({ label, name, value, tokens = [], unit, onPreview, onComm
   const shown = draft ?? value;
   const mixed = isMixed(shown);
   const off = isOffToken(shown, tokens);
+  // At rest only: mid-edit the field is still moving, so the suggestion would chase it.
+  const match = off && onMatch && draft === null && text === null ? suggestFor(shown, tokens) : null;
 
   useEffect(() => {
     if (!note) return;
@@ -268,6 +274,16 @@ export function Field({ label, name, value, tokens = [], unit, onPreview, onComm
         />
         {(off || unit) && <span className="u">{off ? "off-token" : unit}</span>}
       </label>
+      {match && onMatch && (
+        <p className="ed-f-match" data-testid={testId ? `${testId}-match` : undefined}>
+          <span className="ed-f-match-n">
+            Nearest <span className="tk">{match.name}</span>
+          </span>
+          <button type="button" className="v-tb v-tb--sm" aria-label={`Match ${match.name}`} onClick={() => onMatch(match)}>
+            Match
+          </button>
+        </p>
+      )}
       {note && (
         <p className="ed-f-note" role="status" data-testid={testId ? `${testId}-note` : undefined}>
           {note}
