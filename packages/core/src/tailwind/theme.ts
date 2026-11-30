@@ -7,7 +7,8 @@
  *   The scale is Tailwind's own `tailwindcss/theme.css` (resolved from the project's
  *   node_modules) overlaid with the project's `@theme { --… }` blocks.
  * - **v3**: a `tailwind.config.{js,cjs,mjs,ts,cts,mts}` file. The scale is Tailwind's
- *   default theme (the config is code we don't run), plus `--…` declarations of any `@theme`.
+ *   default theme, then the config's literal `theme` and `theme.extend` values (parsed, never
+ *   run: `tailwindConfigTheme`), then `--…` declarations of any `@theme`.
  *
  * `tailwindTokens` turns the scale into the `{ name, value }` design tokens the Inspector's
  * pickers, steppers and keyboard nudge already understand: `--spacing-4: 16px`,
@@ -18,6 +19,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { walkProjectFiles } from "../context.js";
+import { tailwindConfigTheme } from "./config.js";
 
 export interface TailwindTheme {
   version: 3 | 4;
@@ -205,11 +207,20 @@ export function detectTailwind(root: string): TailwindInfo | null {
   const version: 3 | 4 = entry ? 4 : 3;
   const installed = installedThemeCss(root);
   const defaults = installed ? themeDeclarations(installed) : declarations(BUILT_IN);
+  // A v3 config's own theme (`extend.colors.brand` → `bg-brand`) sits between the defaults and any `@theme`.
+  let configVars: Array<{ name: string; value: string }> = [];
+  if (version === 3 && config) {
+    try {
+      configVars = tailwindConfigTheme(readFileSync(config, "utf8"), config);
+    } catch {
+      configVars = [];
+    }
+  }
   // theme.css in v4 sets `--spacing` outside the colour list; BUILT_IN has it too.
   return {
     version,
     file: entry ?? rel(config!),
-    theme: themeFrom([...defaults, ...themes], version),
+    theme: themeFrom([...defaults, ...configVars, ...themes], version),
     scaleFrom: installed ? "installed" : "built-in",
   };
 }

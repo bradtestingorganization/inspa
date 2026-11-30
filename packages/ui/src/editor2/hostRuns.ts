@@ -366,6 +366,8 @@ export function createRunsController(
             if (e.type === "done") {
               const check = StepCheckSchema.safeParse((e as { check?: unknown }).check);
               if (check.success) patch(run.id, { check: check.data });
+              // CM-9: a behaviour change is flagged on the run in every mode, held or not.
+              if ((e as { behaviourChange?: unknown }).behaviourChange) patch(run.id, { behaviour: true });
               approval = parseApproval((e as { needsApproval?: unknown }).needsApproval);
               // The held record names no files or summary today; the `done` it rides on does (what would change).
               if (approval && !approval.files && e.files?.length) approval.files = e.files.filter((f) => typeof f === "string");
@@ -754,10 +756,13 @@ ${p.context}`
       const r = store.getState().runs.find((x) => x.id === id);
       if (!r?.needs) return;
       const prompt = r.prompt;
+      // CM-9: an allowed behaviour change keeps its flag (a held run read back after a reload knows it from its reasons).
+      const behaviour = r.behaviour || r.needs.reasons.includes("behaviour");
       held.approve(r.needs.id).then(
         () => {
           patch(id, {
             state: "landed",
+            ...(behaviour ? { behaviour } : {}),
             needs: undefined,
             needsError: undefined,
             endedAt: Date.now(),

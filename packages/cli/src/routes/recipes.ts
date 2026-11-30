@@ -1,7 +1,33 @@
 import type { IncomingMessage } from "node:http";
 import { listRecipes, loadConfig, saveRecipe, type Recipe } from "@inspa/core";
+import { saveRecipeCommand } from "@inspa/protocol";
 import { BodyTooLargeError, bodyErrorStatus, readJsonBody } from "../http.js";
 import { isRead, reply, replyWith, type RouteFactory } from "./types.js";
+
+/** The route's refusal of a recipe without a name (also the router's, through {@link RECIPE_REFUSALS}). */
+export const RECIPE_NAME_REFUSAL = `"name" is required`;
+/** The route's refusal of a recipe without a prompt. */
+export const RECIPE_PROMPT_REFUSAL = `"prompt" is required`;
+
+const blank = (value: unknown): boolean => typeof value !== "string" || !value.trim();
+
+/** The route's 400 for a body without a name or a prompt (a body that is no object has neither), else undefined. */
+function missingField(body: unknown): { status: 400; body: { error: string } } | undefined {
+  const { name, prompt } = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+  if (blank(name)) return { status: 400, body: { error: RECIPE_NAME_REFUSAL } };
+  if (blank(prompt)) return { status: 400, body: { error: RECIPE_PROMPT_REFUSAL } };
+  return undefined;
+}
+
+/**
+ * Saving a recipe refuses in the route's own words, for the router's command check (command-check.ts
+ * `ROUTE_REFUSALS`, #12): a body the schema refuses for a missing name or prompt gets this route's 400 `{ error }`. A
+ * body with both, refused for its `scope` or `checks`, is left to the route, where core refuses it in its own words
+ * before anything is written.
+ */
+export const RECIPE_REFUSALS: ReadonlyMap<string, (body: unknown) => { status: 400; body: unknown } | undefined> = new Map([
+  [saveRecipeCommand.name, missingField],
+]);
 
 /**
  * `POST /api/recipes { name, prompt, scope?, checks? }` (#295, #1381): save a prompt recipe into
@@ -16,9 +42,9 @@ async function postRecipe(req: IncomingMessage, projectRoot: string): Promise<[n
   } catch (e) {
     return [bodyErrorStatus(e), { error: e instanceof BodyTooLargeError ? "Request body too large" : "Body must be a JSON object" }];
   }
+  const missing = missingField(body);
+  if (missing) return [missing.status, missing.body];
   const { name, prompt, scope, checks } = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
-  if (typeof name !== "string" || !name.trim()) return [400, { error: `"name" is required` }];
-  if (typeof prompt !== "string" || !prompt.trim()) return [400, { error: `"prompt" is required` }];
   // Scope and checks (#1381) are validated by saveRecipe; a bad value is the caller's mistake (400).
   const recipe = { name, prompt, ...(scope !== undefined ? { scope } : {}), ...(checks !== undefined ? { checks } : {}) } as Recipe;
   try {

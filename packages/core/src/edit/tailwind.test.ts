@@ -92,7 +92,14 @@ describe("editTailwindClasses", () => {
     const code = `export const A = () => <div className="p-4"><b className={x} /></div>;\n`;
     writeFileSync(file, code);
     await expect(
-      editTailwindClasses(dir, [{ src: "src/A.tsx:1:24", changes: pad }, { src: "src/A.tsx:1:45", changes: pad }], theme),
+      editTailwindClasses(
+        dir,
+        [
+          { src: "src/A.tsx:1:24", changes: pad },
+          { src: "src/A.tsx:1:45", changes: pad },
+        ],
+        theme,
+      ),
     ).rejects.toMatchObject({ reason: "expression" });
     expect(readFileSync(file, "utf8")).toBe(code);
   });
@@ -135,5 +142,20 @@ describe("detectTailwind", () => {
     expect(info.version).toBe(3);
     expect(info.file).toBe("tailwind.config.js");
     expect(info.theme.fontSize.sm).toBe(14);
+  });
+
+  it("reads a v3 config's theme.extend into the scale (#444: bg-brand is a token)", () => {
+    dir = mkdtempSync(join(tmpdir(), "tw-detect-"));
+    const brand = `#${"ff3366"}`;
+    writeFileSync(
+      join(dir, "tailwind.config.js"),
+      `module.exports = { content: [], theme: { extend: { colors: { brand: "${brand}" }, spacing: { gutter: "20px" } } } };\n`,
+    );
+    const info = detectTailwind(dir)!;
+    expect(info.version).toBe(3);
+    expect(info.theme.colors.brand).toBe(brand);
+    expect(info.theme.spacing.gutter).toBe(20);
+    expect(info.theme.radius.md).toBe(6);
+    expect(tailwindTokens(info.theme)).toContainEqual({ name: "--color-brand", value: brand });
   });
 });
