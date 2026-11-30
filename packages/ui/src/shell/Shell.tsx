@@ -45,6 +45,10 @@ export function Shell({ topBar, notices, left, center, right, children }: ShellP
         {center}
         {right}
       </div>
+      {/* E03: the zoom controls (Workspace portals them here) are the navigator island, bottom right. */}
+      <div className="v-isl v-br ip-isl ip-navigator" role="group" aria-label="Navigator">
+        <span id="ip-view-slot" className="ip-view-slot" />
+      </div>
       {children}
     </div>
   );

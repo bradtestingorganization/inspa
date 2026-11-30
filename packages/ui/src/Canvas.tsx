@@ -2246,10 +2246,10 @@ export function Canvas({
       data-full={fullBox ? "" : undefined}
     >
       {/* Focused, the editor's top bar is over this one: keep its height, none of its contents (no doubled names or ids). */}
-      {hostId ? (
-        <header className="ip-topbar ip-canvas-bar" aria-hidden="true" />
-      ) : (
-        <header className="ip-topbar ip-canvas-bar" role="toolbar" aria-label="Canvas">
+      {hostId ? null : (
+        <>
+        <header className="ip-islands ip-canvas-bar" role="toolbar" aria-label="Canvas">
+        <div className="v-isl v-tl ip-isl" role="group" aria-label="Project" data-testid="project-island">
           {/* The logo goes home, to the Inspa launcher (the projects home). */}
           <InspaHome />
           <nav className="ip-crumbs" aria-label="Where you are">
@@ -2297,9 +2297,34 @@ export function Canvas({
               Design system
             </button>
           </span>
-          <span className="ip-topbar-spacer" />
+        </div>
+        <div className="v-isl v-tr ip-isl" role="group" aria-label="People" data-testid="people-island">
           <DepthSwitch />
           {people}
+          {share}
+          {
+            <MakeItReal testId="canvas-make-it-real" changeCount={changeCount} disabled={!changeCount} onHandoff={onHandOff}>
+              <button
+                type="button"
+                className="ip-handoff v-tb v-tb--primary"
+                data-testid="canvas-handoff"
+                disabled={!changeCount || !onHandOff}
+                onClick={onHandOff}
+                title="Review this session's changes and send them to dev"
+              >
+                Send to dev
+                {changeCount ? (
+                  <span className="ip-handoff-count n" aria-label={`${changeCount} ${changeCount === 1 ? "change" : "changes"}`}>
+                    {changeCount}
+                  </span>
+                ) : null}
+              </button>
+            </MakeItReal>
+          }
+        </div>
+        </header>
+        {/* E03: the navigator island, bottom right: zoom out, the level, zoom in. */}
+        <div className="v-isl v-br ip-isl ip-navigator" role="group" aria-label="Navigator">
           {/* Ink v8: the zoom is "− 55% ▾ +": a step either way, and the menu (steps, fit, 50 / 100 / 200%, the gestures). */}
           <span className="ip-zoom-control" data-testid="canvas-zoom-control" hidden={page === "system"}>
             <button
@@ -2360,27 +2385,8 @@ export function Canvas({
               +
             </button>
           </span>
-          {share}
-          {
-            <MakeItReal testId="canvas-make-it-real" changeCount={changeCount} disabled={!changeCount} onHandoff={onHandOff}>
-              <button
-                type="button"
-                className="ip-handoff"
-                data-testid="canvas-handoff"
-                disabled={!changeCount || !onHandOff}
-                onClick={onHandOff}
-                title="Review this session's changes and hand them off as one branch and draft PR"
-              >
-                Hand off
-                {changeCount ? (
-                  <span className="ip-handoff-count" aria-label={`${changeCount} ${changeCount === 1 ? "change" : "changes"}`}>
-                    {changeCount}
-                  </span>
-                ) : null}
-              </button>
-            </MakeItReal>
-          }
-        </header>
+        </div>
+        </>
       )}
       {warning && (
         <div className="ip-canvas-warning" role="alert">

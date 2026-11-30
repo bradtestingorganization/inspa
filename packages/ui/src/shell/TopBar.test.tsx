@@ -80,9 +80,9 @@ describe("the top bar's Edited badge and Hand off count", () => {
     expect(screen.queryByTestId("edited-badge")).toBeNull();
   });
 
-  it("says how many changes Hand off sends", () => {
+  it("says how many changes Send to dev sends", () => {
     render(<TopBar {...props({ changeCount: 1, canHandoffSession: true })} />);
-    expect(screen.getByTestId("topbar-handoff").textContent).toBe("Hand off1");
+    expect(screen.getByTestId("topbar-handoff").textContent).toBe("Send to dev1");
     expect(screen.getByTestId("handoff-count").getAttribute("aria-label")).toBe("1 change");
   });
 });

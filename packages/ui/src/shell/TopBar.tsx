@@ -208,98 +208,101 @@ export function TopBar(p: TopBarProps) {
   const crumb = crumbLabels(p);
   const name = crumb.session;
   return (
-    <header className="ip-topbar">
-      <LiveMark setup={p.setup} busy={history.busy} appUrl={appUrl} failure={p.failure} onPalette={p.onPalette} onShortcuts={p.onShortcuts} />
-      <nav className="ip-crumbs" aria-label="Where you are">
-        {p.project && (
-          <>
-            <span className="ip-crumb ip-crumb--static ip-crumb-project" data-testid="project-name">
-              {p.project}
+    <header className="ip-islands">
+      {/* E07: the project island (top left) and the people island (top right) float over the canvas; the bar is gone. */}
+      <div className="v-isl v-tl ip-isl" role="group" aria-label="Project" data-testid="project-island">
+        <LiveMark setup={p.setup} busy={history.busy} appUrl={appUrl} failure={p.failure} onPalette={p.onPalette} onShortcuts={p.onShortcuts} />
+        <nav className="ip-crumbs" aria-label="Where you are">
+          {p.project && (
+            <>
+              <span className="ip-crumb ip-crumb--static ip-crumb-project" data-testid="project-name">
+                {p.project}
+              </span>
+              <span className="ip-crumb-sep" aria-hidden="true">
+                /
+              </span>
+            </>
+          )}
+          {p.onCanvas ? (
+            <button type="button" className="ip-crumb" onClick={p.onCanvas} title="Back to the canvas (Esc)" aria-label={`${name}, back to the canvas`}>
+              <span data-testid="session-name">{name}</span>
+              <span className="ip-crumb-badge" aria-hidden="true">Draft</span>
+            </button>
+          ) : (
+            <span className="ip-crumb ip-crumb--static" data-testid="session-name">
+              {name}
             </span>
-            <span className="ip-crumb-sep" aria-hidden="true">
-              /
-            </span>
-          </>
-        )}
-        {p.onCanvas ? (
-          <button type="button" className="ip-crumb" onClick={p.onCanvas} title="Back to the canvas (Esc)" aria-label={`${name}, back to the canvas`}>
-            <span data-testid="session-name">{name}</span>
-            <span className="ip-crumb-badge" aria-hidden="true">Draft</span>
-          </button>
-        ) : (
-          <span className="ip-crumb ip-crumb--static" data-testid="session-name">
-            {name}
+          )}
+          {/* Sessions (#1378): the name still goes back to the canvas; this opens every session with its status. */}
+          {p.onSessions && (
+            <button
+              type="button"
+              className="ip-icon-btn ip-crumb-sessions"
+              data-testid="sessions-open"
+              aria-label="Sessions"
+              aria-haspopup="dialog"
+              title="All sessions and their status"
+              onClick={p.onSessions}
+            >
+              <Icon name="chevron-down" />
+            </button>
+          )}
+          <span className="ip-crumb-sep" aria-hidden="true">
+            /
           </span>
-        )}
-        {/* Sessions (#1378): the name still goes back to the canvas; this opens every session with its status. */}
-        {p.onSessions && (
+          {/* Ink v8: where you are, not what is selected; the selection's name heads the Design tab. */}
           <button
             type="button"
-            className="ip-icon-btn ip-crumb-sessions"
-            data-testid="sessions-open"
-            aria-label="Sessions"
-            aria-haspopup="dialog"
-            title="All sessions and their status"
-            onClick={p.onSessions}
+            className="ip-crumb ip-route-path ip-crumb--current"
+            data-testid="current-route"
+            title="The screen in focus. Open Pages to go to another one."
+            onClick={p.onPages}
           >
+            {crumb.screen}
             <Icon name="chevron-down" />
           </button>
-        )}
-        <span className="ip-crumb-sep" aria-hidden="true">
-          /
-        </span>
-        {/* Ink v8: where you are, not what is selected; the selection's name heads the Design tab. */}
-        <button
-          type="button"
-          className="ip-crumb ip-route-path ip-crumb--current"
-          data-testid="current-route"
-          title="The screen in focus. Open Pages to go to another one."
-          onClick={p.onPages}
-        >
-          {crumb.screen}
-          <Icon name="chevron-down" />
-        </button>
-        {/* Master doc › C04 Inspect: the selection's source already has a change in this session (#149). */}
-        {p.edited && (
-          <span
-            className="ip-crumb-badge ip-edited-badge"
-            data-testid="edited-badge"
-            title={`${p.selectionLabel ?? "The selection"} has changes in this session. Undo takes them back.`}
+          {/* Master doc › C04 Inspect: the selection's source already has a change in this session (#149). */}
+          {p.edited && (
+            <span
+              className="ip-crumb-badge ip-edited-badge"
+              data-testid="edited-badge"
+              title={`${p.selectionLabel ?? "The selection"} has changes in this session. Undo takes them back.`}
+            >
+              Edited
+            </span>
+          )}
+        </nav>
+      </div>
+      <div className="v-isl v-tr ip-isl" role="group" aria-label="People" data-testid="people-island">
+        <DepthSwitch />
+        {p.settings}
+        {p.onActivity && <TerminalButton open={!!p.activityOpen} onToggle={p.onActivity} />}
+        {p.share}
+        {/* Simple leaves by Make it real (#136), Pro by Send to dev: the same hand-off flow either way. */}
+        <MakeItReal testId="topbar-make-it-real" changeCount={p.changeCount} disabled={!p.boardReady && !p.canHandoffSession} onHandoff={p.onHandOff}>
+          <button
+            type="button"
+            className="ip-handoff v-tb v-tb--primary"
+            data-testid="topbar-handoff"
+            disabled={!p.boardReady && !p.canHandoffSession}
+            title={
+              p.boardReady
+                ? "Pick an option on the board to send it to dev"
+                : p.canHandoffSession
+                  ? "Review this session's steps and send them to dev"
+                  : "Make an edit (or ask for options), then send it to dev"
+            }
+            onClick={p.onHandOff}
           >
-            Edited
-          </span>
-        )}
-      </nav>
-      <span className="ip-topbar-spacer" />
-      <DepthSwitch />
-      <span id="ip-view-slot" className="ip-view-slot" />
-      {p.settings}
-      {p.onActivity && <TerminalButton open={!!p.activityOpen} onToggle={p.onActivity} />}
-      {p.share}
-      {/* Simple leaves by Make it real (#136), Pro by Hand off: the same hand-off flow either way. */}
-      <MakeItReal testId="topbar-make-it-real" changeCount={p.changeCount} disabled={!p.boardReady && !p.canHandoffSession} onHandoff={p.onHandOff}>
-      <button
-        type="button"
-        className="ip-handoff"
-        data-testid="topbar-handoff"
-        disabled={!p.boardReady && !p.canHandoffSession}
-        title={
-          p.boardReady
-            ? "Pick an option on the board to hand it off as a branch and draft PR"
-            : p.canHandoffSession
-              ? "Review this session's steps and hand them off as one branch and draft PR"
-              : "Make an edit (or ask for options), then hand it off as a branch and draft PR"
-        }
-        onClick={p.onHandOff}
-      >
-        Hand off
-        {p.changeCount ? (
-          <span className="ip-handoff-count" data-testid="handoff-count" aria-label={`${p.changeCount} ${p.changeCount === 1 ? "change" : "changes"}`}>
-            {p.changeCount}
-          </span>
-        ) : null}
-      </button>
-      </MakeItReal>
+            Send to dev
+            {p.changeCount ? (
+              <span className="ip-handoff-count n" data-testid="handoff-count" aria-label={`${p.changeCount} ${p.changeCount === 1 ? "change" : "changes"}`}>
+                {p.changeCount}
+              </span>
+            ) : null}
+          </button>
+        </MakeItReal>
+      </div>
     </header>
   );
 }

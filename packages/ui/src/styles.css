@@ -126,3 +126,5 @@
 @import "./motion-moments.css";
 /* The right panel's Options tab and the Phone option frames (#215, master doc › C06 Options). */
 @import "./options-tab.css";
+/* The shell as islands (#312): the floating project, people and navigator islands, and floating panels. Last, so it wins ties. */
+@import "./islands.css";
