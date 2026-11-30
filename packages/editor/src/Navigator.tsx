@@ -105,7 +105,14 @@ export function Navigator({
         data-hidden={hidden ? "" : undefined}
         inert={hidden}
       >
-        <button type="button" className="ed-press ed-ib" aria-label="Zoom out" {...tip("Zoom out", "⌘−")} data-testid="editor-zoom-out" onClick={() => step(-1)}>
+        <button
+          type="button"
+          className="ed-press ed-ib"
+          aria-label="Zoom out"
+          {...tip("Zoom out", "⌘−")}
+          data-testid="editor-zoom-out"
+          onClick={() => step(-1)}
+        >
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
             <path d="M3 8h10" />
           </svg>

@@ -86,10 +86,7 @@ function Pop({
 }) {
   const popover = useView((s) => s.popover);
   const view = useViewApi();
-  const anchor = useCallback(
-    () => (popover ? document.querySelector<HTMLElement>(`[data-testid="${TRIGGER[popover]}"]`) : null),
-    [popover],
-  );
+  const anchor = useCallback(() => (popover ? document.querySelector<HTMLElement>(`[data-testid="${TRIGGER[popover]}"]`) : null), [popover]);
   const onClose = useCallback(() => view.getState().open(null), [view]);
   return (
     <Popover
