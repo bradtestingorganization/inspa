@@ -160,6 +160,8 @@ export function parseEditRequest(raw: string): {
   selection: Selection;
   prompt: string;
   fresh?: boolean;
+  /** RN-10 (#443): the agent tries one fix itself before the failure card. */
+  oneFix?: boolean;
   replaces?: string;
   images?: RequestImage[];
   asset?: AssetUpload;
@@ -300,6 +302,7 @@ export function parseEditRequest(raw: string): {
     prompt: prompt.trim(),
     ...(images.length ? { images } : {}),
     ...(fresh === true ? { fresh: true } : {}),
+    ...((body as { oneFix?: unknown }).oneFix === true ? { oneFix: true } : {}),
     ...(typeof replaces === "string" && replaces ? { replaces: replaces.slice(0, 64) } : {}),
     ...(route ? { route } : {}),
     ...(view ? { view } : {}),
