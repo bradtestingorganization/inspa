@@ -414,6 +414,26 @@
   cursor: pointer;
 }
 [data-panning] .ed-conn-hit, [data-space] .ed-conn-hit, [data-moving] ~ .ed-conn .ed-conn-hit { pointer-events: none; }
+/* The hover lead (FR-12 › Source): a dashed blue line from the dot to the element that navigates, and its outline. */
+.ed-conn-lead {
+  animation: ed-conn-lead-in var(--dur-1, 120ms) var(--ease-out, ease-out);
+}
+.ed-conn-lead-line, .ed-conn-lead-box {
+  fill: none;
+  stroke: var(--sel);
+  stroke-width: calc(1.5 * var(--ed-px, 1px));
+}
+.ed-conn-lead-line {
+  stroke-dasharray: calc(4 * var(--ed-px, 1px)) calc(3 * var(--ed-px, 1px));
+  stroke-linecap: round;
+}
+.ed-conn-lead-box { rx: calc(2 * var(--ed-px, 1px)); }
+@keyframes ed-conn-lead-in {
+  from { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ed-conn-lead { animation: none; }
+}
 /* The selected connector is the selection: blue, its dot and head too. */
 .ed-conn-c[data-selected] .ed-conn-line { stroke: var(--sel); }
 .ed-conn-c[data-selected] .ed-conn-dot { stroke: var(--sel); }
