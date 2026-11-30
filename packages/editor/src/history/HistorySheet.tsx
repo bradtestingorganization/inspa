@@ -415,17 +415,17 @@ function Changes({
   const sendToDev = () => view.getState().openSheet("handoff");
   const revert =
     revertSteps && e.steps.length
-    ? () => {
-        setBusy(true);
-        revertSteps(e.steps.map((s) => s.n)).then(
-          () => setBusy(false),
-          (err: unknown) => {
-            setBusy(false);
-            toast(err instanceof Error && err.message ? err.message : "Couldn't revert that");
-          },
-        );
-      }
-    : undefined;
+      ? () => {
+          setBusy(true);
+          revertSteps(e.steps.map((s) => s.n)).then(
+            () => setBusy(false),
+            (err: unknown) => {
+              setBusy(false);
+              toast(err instanceof Error && err.message ? err.message : "Couldn't revert that");
+            },
+          );
+        }
+      : undefined;
   const followUp = () => compose({ text: "", mentions: e.target ? [{ kind: "component", id: e.target, label: e.target }] : [] });
   return (
     <>
@@ -546,7 +546,7 @@ function SkippedChange({ entry: e, run: k, repo, onRan }: { entry: HistoryEntry;
         </figure>
       </div>
       <span className="ed-hist-tx">
-        <span className="n">{said(k.title, repo)}</span>
+        <span className="n">{said(k.rerun.prompt.split("\n")[0]!.trim() || k.title, repo)}</span>
         <span className="d">
           <span className="e-flag">Behaviour change</span> · skipped at {timeOf(k.at)}
         </span>

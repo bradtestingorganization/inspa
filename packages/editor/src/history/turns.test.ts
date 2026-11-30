@@ -267,7 +267,8 @@ describe("hovering an entry outlines the frames it changed (C11)", () => {
 });
 
 describe("History and changes: skipped behaviour changes (C11, #879)", () => {
-  const step = (n: number, at: number, extra: Partial<Step> = {}): Step => ({ n, label: `step ${n}`, kind: "prompt", prompt: `ask ${n}`, at, ...extra }) as Step;
+  const step = (n: number, at: number, extra: Partial<Step> = {}): Step =>
+    ({ n, label: `step ${n}`, kind: "prompt", prompt: `ask ${n}`, at, ...extra }) as Step;
   const sort: SkippedRun = {
     id: "kjob-9",
     entry: "rjob-9",
@@ -283,7 +284,15 @@ describe("History and changes: skipped behaviour changes (C11, #879)", () => {
     const entries = withSkipped(entriesOf([step(1, 1_000), step(2, 3_000)], 2), [sort]);
     expect(entries.map((e) => e.id)).toEqual([2, -2_500, 1]);
     const own = entries[1]!;
-    expect(own).toMatchObject({ kind: "prompt", steps: [], who: "You", agent: "FakeAgent", prompt: "overdue rows first", target: "InvoiceTable", undone: false });
+    expect(own).toMatchObject({
+      kind: "prompt",
+      steps: [],
+      who: "You",
+      agent: "FakeAgent",
+      prompt: "overdue rows first",
+      target: "InvoiceTable",
+      undone: false,
+    });
     expect(skippedLabel(own)).toBe("1 skipped");
     expect(skippedLabel(entries[0]!)).toBe("");
     // "You are here" stays above the newest landed entry; a skipped run changed no file.
@@ -304,7 +313,10 @@ describe("History and changes: skipped behaviour changes (C11, #879)", () => {
     expect(filterEntries(entries, "all", "overdue").map((e) => e.id)).toEqual([-2_500]);
     expect(filterEntries(entries, "agents").map((e) => e.id)).toEqual([-2_500, 1]);
     expect(filterEntries(entries, "mine").map((e) => e.id)).toEqual([1]);
-    const frames = [{ id: "home", name: "Home", route: "/" }, { id: "inv", name: "Invoices", route: "/invoices" }];
+    const frames = [
+      { id: "home", name: "Home", route: "/" },
+      { id: "inv", name: "Invoices", route: "/invoices" },
+    ];
     expect(followUpTarget(entries[0]!, frames)).toEqual({
       frameId: "inv",
       name: "InvoiceTable",
