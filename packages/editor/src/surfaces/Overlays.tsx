@@ -8,7 +8,8 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { attachFilesToComposer } from "../composer/attach.js";
 import type { RunsStore } from "../runs/store.js";
 import { useCommands, useSession, useViewApi } from "../stores.js";
-import { dropTarget, dropText, droppedFolder, sameTarget, type DropTarget } from "./drop.js";
+import { toCanvas } from "../camera.js";
+import { allImages, dropTarget, dropText, droppedFolder, imageAt, sameTarget, splitImages, type DropTarget } from "./drop.js";
 import { browserNotify, inBackground, runNotes, type NotifyCommand } from "./notify.js";
 import { toast } from "./toasts.js";
 
@@ -137,13 +138,26 @@ function boxOver(over: DropTarget | null, layer: HTMLElement | null): { left: nu
 type DropCommands = {
   attach?: (files?: readonly File[]) => void;
   openFolder?: (folder?: { name: string; path?: string }) => void;
+  addImageNote?: (file: File, at: { x: number; y: number }) => Promise<void>;
 };
 
+/** Canvas point under client point (x, y), or null when it isn't over the canvas. */
+function canvasPoint(x: number, y: number, camera: { x: number; y: number; zoom: number }): { x: number; y: number } | null {
+  const el = document.querySelector<HTMLElement>('[data-testid="editor-canvas"]');
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  if (x < r.left || x > r.right || y < r.top || y > r.bottom) return null;
+  return toCanvas(camera, x - r.left, y - r.top);
+}
+
 export function DropOverlay() {
-  // The composer's host command (CM-6) and the project popover's (SH-9); the host may leave either out.
-  const { attach, openFolder } = useCommands() as DropCommands;
+  // The composer's host command (CM-6), the project popover's (SH-9) and the canvas notes' (SF-8 image note); the
+  // host may leave any out.
+  const { attach, openFolder, addImageNote } = useCommands() as DropCommands;
   const view = useViewApi();
   const [over, setOver] = useState<DropTarget | null>(null);
+  // Every dragged item is an image the canvas can keep (only said when the host can keep one).
+  const [images, setImages] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
   const [rect, setRect] = useState<ReturnType<typeof boxOver>>(null);
@@ -162,6 +176,7 @@ export function DropOverlay() {
     const aim = (e: DragEvent) => {
       const next = dropTarget(e.target as Element | null);
       setOver((was) => (was && sameTarget(was, next) ? was : next));
+      setImages(!!addImageNote && allImages(e.dataTransfer?.items));
     };
     const enter = (e: DragEvent) => {
       if (!hasFiles(e)) return;
@@ -195,6 +210,18 @@ export function DropOverlay() {
       const target = dropTarget(e.target as Element | null);
       // Over the composer, it takes them itself.
       if (target.kind === "composer") return;
+      // On empty canvas, each image becomes an image note centred where it landed (SF-8); anything else attaches.
+      if (target.kind === "canvas" && addImageNote) {
+        const at = canvasPoint(e.clientX, e.clientY, view.getState().camera);
+        const { images: pictures, others } = splitImages(files);
+        if (at && pictures.length) {
+          pictures.forEach((f, n) => void addImageNote(f, imageAt(at, n)));
+          if (!others.length) return;
+          if (attach) attach(others);
+          else if (!attachFilesToComposer(others)) toast("Drop files on the composer to attach them");
+          return;
+        }
+      }
       // On a frame, a reference for a prompt about it: the frame becomes the prompt's target (CM-4 follows the
       // selection), then the files attach as for any drop.
       if (target.kind === "element" && target.frame) view.getState().select(target.frame);
@@ -220,9 +247,9 @@ export function DropOverlay() {
       document.removeEventListener("dragend", settle);
       document.removeEventListener("pointermove", settle);
     };
-  }, [attach, openFolder, view]);
+  }, [attach, openFolder, addImageNote, view]);
   if (!over) return null;
-  const text = dropText(over);
+  const text = dropText(over, images);
   return (
     <div ref={layer} className="ed-drop" data-testid="editor-drop" data-target={over.kind}>
       <div ref={box} className="v-drop ed-drop-box" role="status" style={rect ?? undefined} data-testid="editor-drop-box">

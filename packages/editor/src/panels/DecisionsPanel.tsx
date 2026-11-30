@@ -15,6 +15,7 @@ import { PanelHeader } from "./PanelHeader.js";
 import { SearchGlyph } from "./icons.js";
 import { registerMenu, type MenuItem } from "../surfaces/menu.js";
 import { openMenu } from "../surfaces/Surfaces.js";
+import { tip } from "../surfaces/tips.js";
 
 /** Loading rows show only after 300 ms (kit .v-pstate). */
 export const SKELETON_DELAY_MS = 300;
@@ -287,7 +288,8 @@ function DecisionRow({ d, open }: { d: Decision; open?: EditorCommands["openDeci
                   type="button"
                   className="ed-dec-chip"
                   data-testid="decision-loser"
-                  title={l.lives.kind === "explore-draft" ? "Open the explore draft" : "Open the draft"}
+                  // Named as the row menu's item is (E12 SF-3: a menu item and its button share a name).
+                  {...tip(`Open option ${l.letter}`)}
                   onClick={() =>
                     go(l.lives.kind === "explore-draft" ? { kind: "explore-draft", id: l.lives.id } : { kind: "draft", draft: l.lives.draft, letter: l.letter })
                   }
@@ -339,6 +341,8 @@ function DecisionRow({ d, open }: { d: Decision; open?: EditorCommands["openDeci
             className="step"
             href="#"
             data-testid="decision-open-draft"
+            aria-label="Open the draft"
+            {...tip("Open the draft")}
             onClick={(e) => {
               e.preventDefault();
               go({ kind: "draft", draft: d.links.draft! });
@@ -352,6 +356,8 @@ function DecisionRow({ d, open }: { d: Decision; open?: EditorCommands["openDeci
             className="step"
             href="#"
             data-testid="decision-open-step"
+            aria-label={`Open step ${d.links.step}`}
+            {...tip(`Open step ${d.links.step}`)}
             onClick={(e) => {
               e.preventDefault();
               go({ kind: "step", step: d.links.step!, session: d.links.session });

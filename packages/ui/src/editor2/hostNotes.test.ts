@@ -3,7 +3,19 @@ import { describe, expect, it, vi } from "vitest";
 import type { InspaApi } from "../api.js";
 import type { WorkspaceDoc } from "../canvasModel.js";
 import { withFrame } from "./hostFrames.js";
-import { frameBoxes, notesCommands, notesFollow, notesOf, withNote, withNoteText, withoutNote } from "./hostNotes.js";
+import {
+  frameBoxes,
+  imageBox,
+  imageNoteCommand,
+  imageSrc,
+  notesCommands,
+  notesFollow,
+  notesOf,
+  withImage,
+  withNote,
+  withNoteText,
+  withoutNote,
+} from "./hostNotes.js";
 
 const WS = {
   schemaVersion: 2,
@@ -88,5 +100,68 @@ describe("canvas notes, host side (FR-16)", () => {
     expect(doc.getState().notes.some((n) => n.id === "n9")).toBe(false);
     await vi.waitFor(() => expect(doc.getState().notes.some((n) => n.id === "n9")).toBe(true));
     expect(notesCommands({} as InspaApi, doc)).toEqual({});
+  });
+});
+
+describe("image notes, host side (E12 SF-8)", () => {
+  const NAME = "0123456789abcdef.png";
+  const IMG = { ...WS, scratch: [...WS.scratch!, { id: "i1", kind: "image", x: -900, y: 0, w: 320, h: 200, image: NAME }] } as unknown as WorkspaceDoc;
+
+  it("reads a layout picture as a note that draws it, served from the image store", () => {
+    const n = notesOf(IMG).find((x) => x.id === "i1")!;
+    expect(n).toMatchObject({ x: -900, y: 0, w: 320, image: { src: imageSrc(NAME), h: 200 } });
+    expect(n.anchor).toBeUndefined();
+    expect(imageSrc(NAME)).toBe(`/api/scratch/images/${NAME}`);
+  });
+
+  it("a picture follows its frame and goes with Remove, like a note", () => {
+    const on = { ...IMG, scratch: [...IMG.scratch!, { id: "i2", kind: "image", x: 20, y: 20, w: 100, h: 100, image: NAME }] } as unknown as WorkspaceDoc;
+    const moved = withFrame(on, "a", { x: 100, y: 0 })!;
+    expect(moved.scratch!.find((d) => d.id === "i2")).toMatchObject({ x: 120, y: 20 });
+    expect(withoutNote(on, "i2").scratch!.some((d) => d.id === "i2")).toBe(false);
+  });
+
+  it("sizes a picture to at most 640 on its longest side, its shape kept", () => {
+    expect(imageBox({ w: 1280, h: 800 })).toEqual({ w: 640, h: 400 });
+    expect(imageBox({ w: 200, h: 100 })).toEqual({ w: 200, h: 100 });
+    expect(withImage(WS, { id: "i9", text: "", x: 1, y: 2, w: 200, image: { src: "x", h: 100 } }, NAME).scratch!.at(-1)).toEqual({
+      id: "i9",
+      kind: "image",
+      x: 1,
+      y: 2,
+      w: 200,
+      h: 100,
+      image: NAME,
+    });
+  });
+
+  it("stores the picture, then adds it centred where it was dropped; a refused picture adds nothing", async () => {
+    let saved: WorkspaceDoc = WS;
+    const upload = vi.fn(async (_data: string) => ({ name: NAME }));
+    const api = {
+      getWorkspace: vi.fn(async () => ({ workspace: saved })),
+      saveWorkspace: vi.fn(async (ws: WorkspaceDoc) => {
+        saved = ws;
+      }),
+      uploadScratchImage: upload,
+    } as unknown as InspaApi;
+    const doc = createDocStore({ notes: notesOf(WS) });
+    const c = imageNoteCommand(
+      api,
+      doc,
+      () => [],
+      async () => ({ w: 400, h: 200 }),
+    );
+    await c.addImageNote!(new File([new Uint8Array([1, 2, 3])], "a.png", { type: "image/png" }), { x: -2000, y: 100 });
+    expect(upload).toHaveBeenCalledWith("AQID");
+    const note = doc.getState().notes.at(-1)!;
+    expect(note).toMatchObject({ x: -2200, y: 0, w: 400, image: { src: imageSrc(NAME), h: 200 } });
+    expect(saved.scratch!.at(-1)).toMatchObject({ kind: "image", x: -2200, y: 0, w: 400, h: 200, image: NAME });
+
+    upload.mockRejectedValueOnce(new Error("Only PNG, JPEG, WebP and GIF images can go on the canvas."));
+    const before = doc.getState().notes.length;
+    await c.addImageNote!(new File([new Uint8Array([0])], "b.png", { type: "image/png" }), { x: 0, y: 0 });
+    expect(doc.getState().notes.length).toBe(before);
+    expect(imageNoteCommand({ getWorkspace: vi.fn(), saveWorkspace: vi.fn() } as unknown as InspaApi, doc, () => [])).toEqual({});
   });
 });

@@ -1,7 +1,7 @@
 // E12 Surfaces (#585): SF-5 tooltip timing and placement, SF-8 drop targets, words and folders, and the surfaces rule
 // (one of each kind, Esc closes only the top one, focus goes back to its opener).
 import { describe, expect, it, vi } from "vitest";
-import { dropTarget, dropText, droppedFolder, sameTarget } from "./drop.js";
+import { allImages, dropTarget, dropText, droppedFolder, IMAGE_STEP, imageAt, sameTarget, splitImages } from "./drop.js";
 import { createSurfaceStack } from "./stack.js";
 import { parseSide, placeTip, tip, TIP_DELAY, TIP_WARM, tipDelay } from "./tips.js";
 
@@ -99,6 +99,44 @@ describe("SF-8 drop target and words", () => {
       .flatMap((t) => [t.where, t.does])
       .join(" ");
     expect(words).not.toMatch(/\b(commit|branch|PR|pull|push|main|merge)\b/i);
+  });
+});
+
+describe("SF-8 image notes", () => {
+  it("says a drop of images on empty canvas makes an image note; elsewhere it says what it always did", () => {
+    expect(dropText({ kind: "canvas" }, true)).toEqual({ where: "Drop on the canvas", does: "to make an image note" });
+    expect(dropText({ kind: "element", name: "Invoices" }, true).does).toBe("to attach as a reference");
+    expect(dropText({ kind: "composer" }, true).does).toBe("to attach to your prompt");
+  });
+  it("counts as images only when every dragged item is a PNG, JPEG, WebP or GIF file", () => {
+    expect(
+      allImages([
+        { kind: "file", type: "image/png" },
+        { kind: "file", type: "image/jpeg" },
+      ]),
+    ).toBe(true);
+    expect(
+      allImages([
+        { kind: "file", type: "image/png" },
+        { kind: "file", type: "application/pdf" },
+      ]),
+    ).toBe(false);
+    expect(allImages([{ kind: "file", type: "image/svg+xml" }])).toBe(false);
+    expect(allImages([{ kind: "string", type: "image/png" }])).toBe(false);
+    expect(allImages([])).toBe(false);
+    expect(allImages(null)).toBe(false);
+  });
+  it("splits a drop into the images and the rest, and steps each image off the last", () => {
+    const png = { type: "image/png", name: "a.png" };
+    const pdf = { type: "application/pdf", name: "b.pdf" };
+    const gif = { type: "image/gif", name: "c.gif" };
+    expect(splitImages([png, pdf, gif])).toEqual({ images: [png, gif], others: [pdf] });
+    expect(imageAt({ x: 10.4, y: 20 }, 0)).toEqual({ x: 10, y: 20 });
+    expect(imageAt({ x: 10, y: 20 }, 2)).toEqual({ x: 10 + 2 * IMAGE_STEP, y: 20 + 2 * IMAGE_STEP });
+  });
+  it("no git words in the image note's line", () => {
+    const t = dropText({ kind: "canvas" }, true);
+    expect(`${t.where} ${t.does}`).not.toMatch(/\b(commit|branch|PR|pull|push|main|merge)\b/i);
   });
 });
 

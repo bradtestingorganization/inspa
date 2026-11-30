@@ -85,6 +85,11 @@ export interface CanvasNote {
   y: number;
   w: number;
   anchor?: { frame: string; dx: number; dy: number };
+  /**
+   * An image note (E12 SF-8: an image dropped on empty canvas): the picture's address and its height at width `w`. It
+   * draws the picture instead of the text field; `text` stays its caption (empty for now).
+   */
+  image?: { src: string; h: number };
 }
 
 /** A note's default width, in canvas px. */

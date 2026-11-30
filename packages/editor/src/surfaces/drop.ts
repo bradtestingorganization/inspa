@@ -27,12 +27,40 @@ export function dropTarget(el: Element | null): DropTarget {
 export const sameTarget = (a: DropTarget, b: DropTarget): boolean =>
   a.kind === b.kind && (a.kind !== "element" || (b.kind === "element" && a.name === b.name && a.frame === b.frame));
 
-/** The overlay's two lines: where it lands, then what the drop does (a folder always opens as a project). */
-export function dropText(target: DropTarget): { where: string; does: string } {
+/**
+ * The overlay's two lines: where it lands, then what the drop does (a folder always opens as a project). `images`:
+ * every dragged item is an image and the host can put one on the canvas, so a drop on empty canvas makes image notes.
+ */
+export function dropText(target: DropTarget, images = false): { where: string; does: string } {
   if (target.kind === "composer") return { where: "Drop on the composer", does: "to attach to your prompt" };
   if (target.kind === "element") return { where: `Drop on ${target.name}`, does: "to attach as a reference" };
+  if (images) return { where: "Drop on the canvas", does: "to make an image note" };
   return { where: "Drop on the canvas", does: "to attach to your prompt · a folder opens as a project" };
 }
+
+/** Image types the canvas keeps as image notes (the layout's stored images: PNG, JPEG, WebP, GIF). */
+export const NOTE_IMAGE_TYPES: readonly string[] = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+
+/** Every dragged item is an image a note can hold (while dragging, the browser gives each item's type, not its bytes). */
+export function allImages(items: ArrayLike<{ kind?: string; type?: string }> | null | undefined): boolean {
+  const list = Array.from(items ?? []);
+  return list.length > 0 && list.every((i) => (!i.kind || i.kind === "file") && NOTE_IMAGE_TYPES.includes(i.type ?? ""));
+}
+
+/** The dropped files split into the images a note can hold and the rest (which attach to the prompt as before). */
+export function splitImages<F extends { type: string }>(files: readonly F[]): { images: F[]; others: F[] } {
+  const images: F[] = [];
+  const others: F[] = [];
+  for (const f of files) (NOTE_IMAGE_TYPES.includes(f.type) ? images : others).push(f);
+  return { images, others };
+}
+
+/** Where the n-th of several dropped images goes: a step down and right of the last, so none hides another. */
+export const IMAGE_STEP = 32;
+export const imageAt = (at: { x: number; y: number }, n: number): { x: number; y: number } => ({
+  x: Math.round(at.x + n * IMAGE_STEP),
+  y: Math.round(at.y + n * IMAGE_STEP),
+});
 
 interface EntryLike {
   isDirectory?: boolean;
