@@ -62,8 +62,11 @@ export function sessionCommands(
   };
 }
 
-/** Switch session and History › compare over `/api/session/list`, `/switch` and `/shots`. */
-export function sessionViewCommands(api: InspaApi, store: SessionStore): Pick<EditorCommands, "listSessions" | "switchSessionTo" | "loadStepShots"> {
+/** Switch session, History › compare and one change's Code view over `/api/session/list`, `/switch`, `/shots` and `/diff?step`. */
+export function sessionViewCommands(
+  api: InspaApi,
+  store: SessionStore,
+): Pick<EditorCommands, "listSessions" | "switchSessionTo" | "loadStepShots" | "stepDiff"> {
   return {
     ...(api.listSessions
       ? {
@@ -88,6 +91,16 @@ export function sessionViewCommands(api: InspaApi, store: SessionStore): Pick<Ed
             const why = step?.pending ? "Still taking the picture" : (step?.after?.skipped ?? step?.before?.skipped ?? r.fix);
             return { ...(before ? { before } : {}), ...(after ? { after } : {}), ...(why ? { why } : {}) };
           },
+        }
+      : {}),
+    ...(api.sessionDiff
+      ? {
+          // History › one change opened › Code: what that one step changed (`GET /api/session/diff?step=n`).
+          stepDiff: async (n: number) =>
+            (await api.sessionDiff!({ step: n }))
+              .filter((d) => d.diff)
+              .map((d) => `# ${d.file}\n${d.diff}`)
+              .join("\n"),
         }
       : {}),
   };

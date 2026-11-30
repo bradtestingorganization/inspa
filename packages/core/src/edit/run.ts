@@ -47,8 +47,8 @@ import { detectTailwind, tailwindTokens } from "../tailwind/theme.js";
 import type { BehaviourChange } from "../guardrails/visual-only.js";
 import { behaviourChangeOf } from "./behaviour.js";
 import { diffSnapshots, snapshotTree, type TreeSnapshot } from "./git.js";
-import { alsoChangedNote, LandingGuard, LandingStartError, refusedMessage, type LandingSplit, type UndoReport } from "./landing.js";
-import { holdEditStep } from "./held-step.js";
+import { alsoChangedNote, findMoved, LandingGuard, LandingStartError, refusedMessage, type LandingSplit, type UndoReport } from "./landing.js";
+import { heldEditStepFiles, holdEditStep, type HeldFile } from "./held-step.js";
 import { assertInDesignerScope, designerScope, outOfScope, revertOutOfScope, scopeInstructions, type ScopeRevert } from "../designer-scope.js";
 import {
   isTerminalEvent,
@@ -76,7 +76,16 @@ import {
 } from "./groups.js";
 import { sumUsage } from "@inspa/agents";
 import type { EditTiming, StartDetail } from "./timing.js";
-import { isRuntimeSession, plainLocation, resolveSelection, resolveSource, type ResolvedSelection } from "../source-resolve.js";
+import {
+  editRequests,
+  isRuntimeSession,
+  makeSelectionToken,
+  plainLocation,
+  resolveSelection,
+  resolveSource,
+  splitSelectionToken,
+  type ResolvedSelection,
+} from "../source-resolve.js";
 
 /** Input to a pluggable context builder (#7's `buildContext` fits behind this). */
 export interface BuildContextInput {
@@ -138,6 +147,14 @@ export interface RunEditOptions {
    */
   seed?: { path: string; content: string };
   /**
+   * RN-10 `fix` (#443): start from the step run `runId` held back (`refs/inspa/held-steps/<runId>`). Its files are
+   * written after the "before" snapshot, as Inspa's own writes (so they are part of this edit's step and Undo), and the
+   * agent is told it is fixing that step (`error`: what broke). Refused (`invalid-request`, nothing written) when no
+   * step is held for the run, or a file is no longer what it was at the held step's parent. If this run fails too, those
+   * files go back with the rest, so the session still never moves onto broken code. The caller drops the old ref.
+   */
+  fromHeldStep?: { runId: string; error?: string };
+  /**
    * Make token (#409): a design token to add to the project's CSS tokens file for this
    * edit (see tokens-write.ts). Written after the "before" snapshot and before the
    * context is built, so the tokens file is part of this edit's changed files (one
@@ -192,6 +209,14 @@ export interface RunEditOptions {
    * the caller makes of an element that changed meanwhile).
    */
   ask?: (question: { text: string; quickAnswers?: string[]; target?: string }) => Promise<string>;
+  /**
+   * RN-10 one fix (#443, master doc › E11 › RN-10: "The agent tries one fix itself first"): when the agent's step throws,
+   * send it back once with the error, on the files as it left them, in the same step, before any failure shows. The fix
+   * lands like any step; a fix that fails too holds both back with `failure.triedFix: true` and the fix's error. Not for an
+   * agent that could not run (its error carries a hint) nor a cancelled run; a parallel multi-select is not retried.
+   * After a fix the check pass looks but does not send it back again. Unset: the first failure is the failure.
+   */
+  oneFix?: boolean;
 }
 
 /**
@@ -267,6 +292,37 @@ export function scopeContext(selection: Selection): EditContext["scope"] {
   }
   if (typeof selection.uses === "number") out.uses = selection.uses;
   return out;
+}
+
+/**
+ * The check pass's retry (#444) is built from the selection, so it must point at the selected element as the agent's
+ * first write left it. When that write moved it (a line added above it), `target` and the selection's `src` are moved
+ * to where it now is ({@link findMoved}). A src that came with a selection token (its own, or carried by the edit
+ * request) gets one for the new text, as the server makes after its own edit: the first write made the old one stale.
+ * Unchanged when the element cannot be told apart, or when it did not move and has no token.
+ */
+export function movedSelection<S extends { src: string }>(
+  target: SourceLocation,
+  selection: S,
+  before: string | null | undefined,
+  now: string | null | undefined,
+): { target: SourceLocation; selection: S } {
+  const same = { target, selection };
+  if (typeof before !== "string" || typeof now !== "string" || before === now) return same;
+  const own = splitSelectionToken(selection.src);
+  const request = editRequests.getStore();
+  const carried = own ? undefined : request?.tokens.get(selection.src);
+  const at = findMoved(before, now, target.file, target.line, target.column);
+  if (!at) return same;
+  const moved = at.line !== target.line || at.column !== target.column;
+  if (!moved && !own && !carried) return same;
+  const loc = (own ? own.location : selection.src).replace(/:\d+(?::\d+)?$/, `:${at.line}:${at.column}`);
+  // A token is bound to the file's text: the first write made the old one stale, so the place gets one for the new text.
+  const token = own || carried ? makeSelectionToken(loc, now, at.line, at.column) : undefined;
+  if (token === null) return same;
+  if (carried && token) request!.tokens.set(loc, token);
+  const src = own && token ? token : loc;
+  return { target: { ...target, line: at.line, column: at.column }, selection: { ...selection, src } };
 }
 
 /** Lines of source around each extra element of a multi-selection (#257). */
@@ -400,6 +456,15 @@ class EditFailure extends Error {
   }
 }
 
+/** RN-10 one fix (#443): what the agent is told when it is sent back once after its step failed. */
+export function oneFixNote(error: string): string {
+  return [
+    "Your last attempt at this change failed before it finished, with this error:",
+    error.trim().slice(0, 2000) || "(no message)",
+    "The files are as that attempt left them. Fix what broke and finish the change. This is the only retry.",
+  ].join("\n");
+}
+
 /** `agent-failed` for an agent's error, carrying its kind and hint when it is an `AgentError` (#1222). */
 function agentFailure(message: string, err: unknown): EditFailure {
   if (!(err instanceof AgentError)) return new EditFailure("agent-failed", message);
@@ -514,21 +579,54 @@ async function execute(
   };
   /** Every file an agent call said it wrote (`file-changed`), for the hold-back (RN-10). */
   const agentWrote = new Set<string>();
+  /** `oneFix`: the agent's step failed and it was sent back once with the error (RN-10 `triedFix`). */
+  let fixTried = false;
   /** The check pass sent the agent back once: it already tried one fix (RN-10 `triedFix`). */
   let sentBack = false;
+  /** RN-10 `fix`: the held step's files this run started from (`opts.fromHeldStep`), as they were written. */
+  let resumed: Map<string, HeldFile> | undefined;
+  /**
+   * The run started from a held step and failed: its files go back to the last good step. The landing guards were set
+   * after they were written, so they would put the held (broken) text back. A file that is neither (someone saved it
+   * meanwhile) is kept, never overwritten. Returns the files kept.
+   */
+  const putBackResumed = async (): Promise<string[]> => {
+    const kept: string[] = [];
+    for (const [file, { held, parent }] of resumed ?? []) {
+      const abs = resolve(root, file);
+      const now = await readFile(abs, "utf8").catch(() => null);
+      if (now === parent) continue;
+      if (now !== held) {
+        kept.push(file);
+        continue;
+      }
+      if (parent === null) await rm(abs, { force: true });
+      else {
+        await mkdir(dirname(abs), { recursive: true });
+        await writeFile(abs, parent);
+      }
+    }
+    return kept;
+  };
   /**
    * RN-10 (#443): hold a failed step back. What the agent wrote is kept on `refs/inspa/held-steps/<jobId>` and put back
    * through the landing guards (so a person's save made during the run is kept, never wiped), and the files the agent
    * reported writing outside them go back to how they were before the edit. The card only when it all went back.
    */
   const holdBack = async (f: EditFailure): Promise<{ failure?: EditFailureCard; note?: string }> => {
-    if (f.reason === "cancelled" || f.reason === "busy" || !guards.length || !before) return {};
+    if (f.reason === "cancelled" || f.reason === "busy" || !guards.length || !before) {
+      // A run from a held step stopped before it could be held again: the held files still go back.
+      const left = await putBackResumed();
+      return left.length ? { note: `${left.join(", ")} changed while it ran, so Inspa kept that change.` } : {};
+    }
     const changed = await changedSoFar();
     if (!changed.length) return {};
     const was = new Map<string, string | null>();
     for (const file of changed) was.set(file, await readFile(resolve(root, file), "utf8").catch(() => null));
     const kept: UndoReport[] = [];
-    for (const g of guards) {
+    // Newest guard first: a later guard (a send-back or a fix) started from the first try's text and puts that back,
+    // then the first guard takes it back to how it was before the edit.
+    for (const g of [...guards].reverse()) {
       g.stop();
       const put = await g.restore().catch(() => undefined);
       if (put?.kept.length) kept.push(put);
@@ -539,6 +637,8 @@ async function execute(
       const r = await revertOutOfScope(root, rest, before, baseline).catch(() => ({ reverted: [], kept: rest }));
       if (r.kept.length) kept.push({ restored: [], failed: r.kept, kept: r.kept.map((file) => ({ file })), backups: [], saves: [] });
     }
+    const left = await putBackResumed();
+    if (left.length) kept.push({ restored: [], failed: left, kept: left.map((file) => ({ file })), backups: [], saves: [] });
     const held = new Map<string, string | null>();
     for (const [file, text] of was) {
       const now = await readFile(resolve(root, file), "utf8").catch(() => null);
@@ -557,7 +657,7 @@ async function execute(
       failure: {
         step: 1,
         error: { ...(kind ? { kind } : {}), message: f.message.trim().slice(0, 2000) || "The agent's step failed." },
-        triedFix: sentBack,
+        triedFix: sentBack || fixTried,
         // The last good step is the one the session is on (HEAD, the held step's parent): retry runs the prompt again from it.
         choices: ["fix", "undo-step", "retry-from-last-good"],
         ref,
@@ -632,6 +732,79 @@ async function execute(
     }
 
     let prompt = opts.prompt;
+    /** The selection the context is built from: with a held step, its proofs are of the held text. */
+    let heldSelection: Selection = opts.selection;
+    if (opts.fromHeldStep) {
+      // RN-10 `fix`: start from the step that run held back, on top of the last good step it was held on.
+      const { runId } = opts.fromHeldStep;
+      let files: Map<string, HeldFile> | undefined;
+      try {
+        files = await heldEditStepFiles(root, runId);
+      } catch (err) {
+        throw new EditFailure("invalid-request", `Could not read the held step of run ${runId}: ${errMessage(err)}`);
+      }
+      if (!files?.size) throw new EditFailure("invalid-request", `Nothing of run ${runId} is held back to fix.`);
+      for (const [file, { parent }] of files) {
+        resolveInside(root, file);
+        const now = await readFile(resolve(root, file), "utf8").catch(() => null);
+        // Never write over a change made since: the held step only applies to the files it was held on.
+        if (now !== parent)
+          throw new EditFailure(
+            "invalid-request",
+            `${file} changed since run ${runId} failed, so its held step no longer applies. Retry from the last good step instead.`,
+          );
+        // The selection was taken on the last good step: it still names the same element in the held step only when no
+        // line above it changed (the element's own lines may). Otherwise the agent would be told about another element.
+        const lines = (text: string) => text.split(/\r?\n/);
+        for (const at of [target, ...(opts.selection.also ?? []).map((a) => resolveSource(root, a.src))]) {
+          if (resolveInside(root, at.file).rel !== file || parent === null) continue;
+          const held = files.get(file)!.held;
+          const above = (text: string) =>
+            lines(text)
+              .slice(0, at.line - 1)
+              .join("\n");
+          if (held === null || above(held) !== above(parent))
+            throw new EditFailure(
+              "invalid-request",
+              `Run ${runId}'s held step moved the selected element in ${file}, so it can't be fixed from here. Retry from the last good step instead.`,
+            );
+        }
+      }
+      // RN-10 `fix`: start from the held step. The selection was resolved (and proven, #1754) on the last good step above;
+      // a proof is of a file's text, so each one in a held file is made again for the held text, at the same place (no
+      // line above it changed). No tag there any more: refused, as the element is not where the selection says.
+      const prove = (src: string): string => {
+        const token = splitSelectionToken(src);
+        if (!token) return src;
+        const at = resolveSource(root, src);
+        const held = files.get(resolveInside(root, at.file).rel);
+        if (!held || held.held === null) return src;
+        const again = makeSelectionToken(token.location, held.held, at.line, at.column ?? 1);
+        if (!again)
+          throw new EditFailure(
+            "invalid-request",
+            `Run ${runId}'s held step changed the selected element, so it can't be fixed from here. Retry from the last good step instead.`,
+          );
+        return again;
+      };
+      heldSelection = {
+        ...opts.selection,
+        src: prove(opts.selection.src),
+        ...(opts.selection.also ? { also: opts.selection.also.map((a) => ({ ...a, src: prove(a.src) })) } : {}),
+      };
+      resumed = files;
+      for (const [file, { held }] of files) {
+        const abs = resolve(root, file);
+        if (held === null) await rm(abs, { force: true });
+        else {
+          await mkdir(dirname(abs), { recursive: true });
+          await writeFile(abs, held);
+        }
+        emit({ type: "agent-output", jobId, event: { type: "file-changed", message: `Picked up the held step: ${file}`, file } });
+      }
+      const why = opts.fromHeldStep.error?.trim();
+      prompt = `${prompt}\n\nThe files already hold the step that failed in the last run (it was held back, not landed). Fix that step so it works; keep what it meant to change.${why ? `\nWhat broke: ${why.slice(0, 2000)}` : ""}`;
+    }
     if (opts.token) {
       try {
         const made = await writeToken(root, opts.token);
@@ -666,6 +839,7 @@ async function execute(
       opts.variant === undefined &&
       opts.mode !== "open" &&
       !opts.seed &&
+      !opts.fromHeldStep &&
       !opts.asset &&
       !opts.token &&
       !opts.plan &&
@@ -680,7 +854,10 @@ async function execute(
     try {
       const build = opts.buildContext ?? projectContext;
       const contextOf = (t: SourceLocation, selection: Selection) =>
-        withAbort(Promise.resolve(build({ root, target: t, selection: resolveSelection(root, selection), prompt })), signal);
+        withAbort(
+          Promise.resolve(build({ root, target: t, selection: resolveSelection(root, selection === opts.selection ? heldSelection : selection), prompt })),
+          signal,
+        );
       for (const group of groups) {
         const t = plainLocation(resolveSource(root, group.selection.src));
         if (group.selection.component) t.component = group.selection.component;
@@ -713,7 +890,7 @@ async function execute(
     // The landing check (#1592): what each selected element's file holds as the agent starts, one guard per agent call.
     // What Inspa itself wrote for this edit so far (a seed, a token, an asset): not a change under the run.
     const ownWrites = new Map<string, string | null>();
-    if (opts.seed || opts.token || opts.asset) {
+    if (opts.seed || opts.token || opts.asset || resumed) {
       for (const f of await changedSoFar()) ownWrites.set(f, await readFile(resolve(root, f), "utf8").catch(() => null));
     }
     /** What files held before the agent ran, for the landing check: undefined when it is not known. */
@@ -881,7 +1058,14 @@ async function execute(
         try {
           const t = plainLocation(resolveSource(root, o.group.selection.src));
           if (o.group.selection.component) t.component = o.group.selection.component;
-          const context = await withAbort(Promise.resolve(build({ root, target: t, selection: resolveSelection(root, o.group.selection), prompt })), signal);
+          // Its first write may have moved its element: the retry is pointed at where it now is.
+          const was = (await baseOf([t.file])).get(t.file);
+          const now = await readFile(resolve(root, t.file), "utf8").catch(() => null);
+          const moved = movedSelection(t, o.group.selection, was, now);
+          const context = await withAbort(
+            Promise.resolve(build({ root, target: moved.target, selection: resolveSelection(root, moved.selection), prompt })),
+            signal,
+          );
           retries.push({ index, part: { group: o.group, context }, guard: new LandingGuard(root, [context]), own });
         } catch (err) {
           throwIfCancelled(signal);
@@ -1179,8 +1363,50 @@ async function execute(
         const message = [undo.kept.length ? refusedMessage(undo) : "", stuckNote].filter(Boolean).join(" ");
         return { clean: !undo.kept.length && !stuck.length, wrote, message };
       };
+      /**
+       * RN-10 one fix (#443, master doc › E11 › RN-10 "The agent tries one fix itself first"): the first try threw, so the
+       * agent is sent back once with the error, on the files as that try left them, in the same step. Its own guard, from a
+       * fresh context. `undefined`: the fix could not start (the element moved); the first failure stands. A fix that
+       * throws ends the edit with the fix's error, and the hold-back puts both tries back (`triedFix: true`).
+       */
+      const tryOneFix = async (error: string, wrote: Set<string>): Promise<{ result: EditResult; guard: LandingGuard } | undefined> => {
+        let guard: LandingGuard;
+        let fixContext: EditContext;
+        try {
+          const build = opts.buildContext ?? projectContext;
+          fixContext = await withAbort(Promise.resolve(build({ root, target, selection: resolveSelection(root, opts.selection), prompt })), signal);
+          if (opts.marks?.length) fixContext.marks = opts.marks;
+          guard = new LandingGuard(root, [fixContext]);
+        } catch {
+          throwIfCancelled(signal);
+          return undefined;
+        }
+        guards.push(guard);
+        fixTried = true;
+        emit({ type: "agent-output", jobId, event: { type: "status", message: "The step failed. The agent tries one fix itself." } });
+        // The fix starts from what the first try wrote: Inspa's own for this edit, never someone else's save.
+        for (const f of await changedSoFar()) {
+          if (wrote.has(f) || agentWrote.has(f)) ownWrites.set(f, await readFile(resolve(root, f), "utf8").catch(() => null));
+        }
+        const fixTask: EditTask = { ...task, prompt: `${agentPrompt}\n\n${oneFixNote(error)}`, context: fixContext };
+        const fixRun = opts.agent.run(fixTask, runOptions(guard, wrote));
+        try {
+          return { result: await withAbort(fixRun, signal), guard };
+        } catch (err) {
+          guard.stop();
+          if (err instanceof EditFailure) {
+            await Promise.race([fixRun.catch(() => {}), sleep(grace)]);
+            throw err;
+          }
+          const c = getCancelReason();
+          if (c) throw new EditFailure(c.reason, c.message);
+          throw agentFailure(`The ${opts.agent.name} agent's fix failed too: ${errMessage(err)}`, err);
+        }
+      };
       const agentRun = opts.agent.run(task, runOptions(guards[0]!, wrote));
       let ran: EditResult;
+      /** RN-10 one fix (#443): the guard the fix ran under, when the agent's first try failed and the fix worked. */
+      let fixGuard: LandingGuard | undefined;
       try {
         ran = await withAbort(agentRun, signal);
         agentResult = ran;
@@ -1193,16 +1419,24 @@ async function execute(
         }
         const c = getCancelReason();
         if (c) throw new EditFailure(c.reason, c.message);
-        throw agentFailure(`The ${opts.agent.name} agent failed: ${errMessage(err)}`, err);
+        const first = agentFailure(`The ${opts.agent.name} agent failed: ${errMessage(err)}`, err);
+        // An agent that could not run at all (it says how to fix that: a hint) gets no fix try, as on the host.
+        if (!opts.oneFix || first.agent?.hint) throw first;
+        const fixed = await tryOneFix(errMessage(err), wrote);
+        if (!fixed) throw first;
+        ran = fixed.result;
+        fixGuard = fixed.guard;
+        agentResult = ran;
       }
       // The landing check (#1592): the change is on the selected element, or it is undone and the edit fails.
       for (const f of ran.changedFiles ?? []) {
         wrote.add(f); // a hand-written adapter may leave it out
         agentWrote.add(f);
       }
-      const verdict = await guards[0]!.verify(wrote, baseOf, ran.announced === true);
+      const landing = fixGuard ?? guards[0]!;
+      const verdict = await landing.verify(wrote, baseOf, ran.announced === true);
       if (verdict.refusal) {
-        const put = await guards[0]!.restore();
+        const put = await landing.restore();
         // What the agent changed without Inspa knowing what it held goes back to how it was before the edit.
         const rest = (await changedSoFar()).filter((f) => wrote.has(f) && !put.restored.includes(f) && !put.failed.includes(f));
         if (rest.length && before) await revertOutOfScope(root, rest, before, baseline);
@@ -1213,7 +1447,8 @@ async function execute(
       if (verdict.alsoChanged) alsoChanged.push(...verdict.alsoChanged);
       // The check pass (#444): look at the step before it lands. A blocking finding sends the agent back once, with
       // the findings (and screenshots) attached, in the same step: one commit, one Undo. Never a loop.
-      if (checkPass && checkPass.retry !== false && baseline) {
+      // After a fix (RN-10) the agent has had its one extra call: the check looks, but sends nothing back.
+      if (!fixGuard && checkPass && checkPass.retry !== false && baseline) {
         // Only what the step will hold: not files outside the designer scope (put back below), nor someone else's save.
         const notOurs = new Set([...splits.flatMap((x) => x.outside), ...outOfScope(scope, await changedSoFar())]);
         const firstFiles = (await changedSoFar()).filter((f) => !notOurs.has(f));
@@ -1225,7 +1460,14 @@ async function execute(
           let retryContext: EditContext | undefined;
           try {
             const build = opts.buildContext ?? projectContext;
-            retryContext = await withAbort(Promise.resolve(build({ root, target, selection: resolveSelection(root, opts.selection), prompt })), signal);
+            // The first write may have moved the element (a line added above it): the retry is pointed at where it now is.
+            const was = (await baseOf([target.file])).get(target.file);
+            const now = await readFile(resolve(root, target.file), "utf8").catch(() => null);
+            const moved = movedSelection(target, opts.selection, was, now);
+            retryContext = await withAbort(
+              Promise.resolve(build({ root, target: moved.target, selection: resolveSelection(root, moved.selection), prompt })),
+              signal,
+            );
             if (opts.marks?.length) retryContext.marks = opts.marks;
             guard = new LandingGuard(root, [retryContext]);
           } catch (err) {

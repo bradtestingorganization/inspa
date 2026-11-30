@@ -10,12 +10,14 @@ import {
   fetchFigmaFrame,
   figmaNameKey,
   importFigmaFrame,
+  discoverCodeConnect,
   mapFigmaFrame,
   type FigmaFetch,
   type FigmaNode,
   type FigmaNodesEntry,
 } from "./figma-import.js";
 import { createSession, type Session } from "./session/session.js";
+import { figmaOnSystemScore } from "./figma-import.js";
 
 const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
@@ -210,6 +212,46 @@ describe("Figma frame on-ramp (#557, FR-20, P1-1)", () => {
     expect(figma.calls.find((c) => c.url === IMAGE_URL)!.headers).toEqual({});
   });
 
+  it("scores the import's code the way the check pass scores a step (RN-12): components on-system, raw values raw", () => {
+    const tsx = [
+      'import { Button } from "../../../src/components/Button";',
+      "export default function FigmaFrame() {",
+      "  return (",
+      '    <div data-figma-layer="Row" style={{ display: "flex", flexDirection: "row", gap: 12 }}>',
+      "      <Button />",
+      "      <Button />",
+      '      <div style={{ padding: "var(--space-2)" }} />',
+      "    </div>",
+      "  );",
+      "}",
+    ].join("\n");
+    const tokens = { "--space-2": "8px", "--space-3": "12px" };
+    const score = figmaOnSystemScore(tsx, [{ name: "Button" }], tokens);
+    // The unmapped row's `gap: 12` is the one raw value: 3 of 4 values are on-system.
+    expect(score).toEqual({ tokens: 1, components: 2, raw: 1, share: 0.75 });
+    // A frame that is all components is fully on-system.
+    expect(figmaOnSystemScore("<Button />\n<Button />\n", [{ name: "Button" }])).toEqual({ tokens: 0, components: 2, raw: 0, share: 1 });
+  });
+
+  it("keeps the on-system score in figma.json and returns it", async () => {
+    write("src/tokens.css", ":root {\n  --space-2: 8px;\n  --space-3: 12px;\n}\n");
+    const figma = fakeFigma(invoicesFrame());
+    const { draft, mapping, onSystem } = await importFigmaFrame(root, s.id, LINK, {
+      token: TOKEN,
+      fetch: figma.fetch,
+      codeConnect: { "k-search": "SearchField", "k-link": "TextLink" },
+    });
+    const read = await readExploreDraft(root, s.id, draft.id);
+    const tsx = read!.files.get("A.tsx")!.toString("utf8");
+    const uses = (tsx.match(/<[A-Z]\w*/g) ?? []).length;
+    // Every mapped layer is one component use in the code.
+    expect(onSystem.components).toBe(uses);
+    expect(onSystem.components).toBe(mapping.mapped.length);
+    expect(onSystem.share).toBeGreaterThan(0);
+    expect(onSystem.share).toBeLessThanOrEqual(1);
+    expect(JSON.parse(read!.files.get("figma.json")!.toString("utf8")).onSystem).toEqual(onSystem);
+  });
+
   it("refuses links without a frame, a missing token, and frames Figma doesn't have", async () => {
     const figma = fakeFigma(invoicesFrame());
     await expect(fetchFigmaFrame("https://example.com/x", { token: TOKEN, fetch: figma.fetch })).rejects.toMatchObject({ code: "bad-link" });
@@ -222,5 +264,41 @@ describe("Figma frame on-ramp (#557, FR-20, P1-1)", () => {
     );
     expect(figma.calls.every((c) => c.method === "GET")).toBe(true);
     expect(await listExploreDrafts(root, s.id)).toEqual([]);
+  });
+});
+
+describe("Code Connect discovery (#557, FR-20)", () => {
+  it("reads figma.connect(Component, url) from *.figma.tsx files, skipping node_modules", () => {
+    write(
+      "src/components/Button.figma.tsx",
+      `import figma from "@figma/code-connect";\nimport { Button } from "./Button";\nfigma.connect(Button, "https://www.figma.com/design/AbC123xyz/Kit?node-id=10-20", { props: {} });\n`,
+    );
+    write("src/components/Card.figma.tsx", `figma.connect(\n  Card,\n  'https://figma.com/design/AbC123xyz/Kit?node-id=30-40',\n)\n`);
+    write("node_modules/x/Fake.figma.tsx", `figma.connect(Fake, "https://www.figma.com/design/AbC123xyz/Kit?node-id=50-60")\n`);
+    expect(discoverCodeConnect(root)).toEqual({ "10:20": "Button", "30:40": "Card" });
+  });
+
+  it("maps an instance whose component set is Code Connected in the repo", () => {
+    write("src/components/Chip.figma.tsx", `figma.connect(Chip, "https://www.figma.com/design/AbC123xyz/Kit?node-id=70-1")\n`);
+    const entry: FigmaNodesEntry = {
+      document: { id: "1:2", name: "Frame", type: "FRAME", children: [{ id: "5:1", name: "Tag", type: "INSTANCE", componentId: "70:2" }] },
+      components: { "70:2": { key: "kv", name: "Size=Small", componentSetId: "70:1" } },
+      componentSets: { "70:1": { key: "ks", name: "Tag" } },
+    };
+    const m = mapFigmaFrame(entry, components(), discoverCodeConnect(root, "AbC123xyz"));
+    expect(m.mapped).toEqual([expect.objectContaining({ id: "5:1", component: "Chip", via: "code-connect" })]);
+    expect(m.unmapped).toEqual([]);
+  });
+
+  it("never maps through a link into another Figma file, even when the node id matches", () => {
+    write("src/components/Chip.figma.tsx", `figma.connect(Chip, "https://www.figma.com/design/OtherLib9/Kit?node-id=5-2")\n`);
+    expect(discoverCodeConnect(root)).toEqual({ "5:2": "Chip" });
+    expect(discoverCodeConnect(root, "AbC123xyz")).toEqual({});
+    const entry: FigmaNodesEntry = {
+      document: { id: "1:2", name: "Frame", type: "FRAME", children: [{ id: "5:2", name: "Divider", type: "RECTANGLE" }] },
+    };
+    const m = mapFigmaFrame(entry, components(), discoverCodeConnect(root, "AbC123xyz"));
+    expect(m.mapped).toEqual([]);
+    expect(m.unmapped.map((l) => l.id)).toEqual(["5:2"]);
   });
 });

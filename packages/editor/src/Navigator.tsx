@@ -21,6 +21,7 @@ import { Minimap } from "./Minimap.js";
 import { isMinimapKey } from "./map-geometry.js";
 import type { ViewStore } from "./view.js";
 import { useDoc, useView, useViewApi } from "./stores.js";
+import { tip } from "./surfaces/tips.js";
 
 /** The zoom menu's fixed zooms, after Fit and Selection. */
 export const MENU_ZOOMS: readonly { zoom: number; keys?: string; aria?: string }[] = [{ zoom: 0.5 }, { zoom: 1, keys: "⌘0", aria: "Meta+0" }, { zoom: 2 }];
@@ -104,7 +105,14 @@ export function Navigator({
         data-hidden={hidden ? "" : undefined}
         inert={hidden}
       >
-        <button type="button" className="ed-press ed-ib" aria-label="Zoom out" title="Zoom out (⌘−)" data-testid="editor-zoom-out" onClick={() => step(-1)}>
+        <button
+          type="button"
+          className="ed-press ed-ib"
+          aria-label="Zoom out"
+          {...tip("Zoom out", "⌘−")}
+          data-testid="editor-zoom-out"
+          onClick={() => step(-1)}
+        >
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
             <path d="M3 8h10" />
           </svg>
@@ -113,7 +121,7 @@ export function Navigator({
           type="button"
           className="ed-press ed-zoom"
           aria-label={`Zoom ${pct}%`}
-          title="Zoom"
+          {...tip("Zoom")}
           aria-haspopup="menu"
           aria-expanded={menu}
           data-testid="editor-zoom-pct"
@@ -121,7 +129,7 @@ export function Navigator({
         >
           {pct}%
         </button>
-        <button type="button" className="ed-press ed-ib" aria-label="Zoom in" title="Zoom in (⌘+)" data-testid="editor-zoom-in" onClick={() => step(1)}>
+        <button type="button" className="ed-press ed-ib" aria-label="Zoom in" {...tip("Zoom in", "⌘+")} data-testid="editor-zoom-in" onClick={() => step(1)}>
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
             <path d="M8 3v10M3 8h10" />
           </svg>
@@ -133,7 +141,7 @@ export function Navigator({
           type="button"
           className="ed-press ed-ib"
           aria-label="Fit all"
-          title="Zoom to fit (⇧1)"
+          {...tip("Fit all", "⇧1")}
           aria-keyshortcuts="Shift+1"
           data-testid="editor-fit"
           onClick={onFit}
@@ -146,7 +154,7 @@ export function Navigator({
           type="button"
           className="ed-press ed-ib"
           aria-label="Minimap"
-          title="Minimap (M)"
+          {...tip("Minimap", "M")}
           aria-keyshortcuts="M"
           aria-pressed={minimap}
           data-testid="editor-minimap-toggle"

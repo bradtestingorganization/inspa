@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createViewStore } from "../view.js";
-import { flowId, flowSteps } from "./FlowsPanel.js";
+import { flowId, flowRowItems, flowSteps } from "./FlowsPanel.js";
 
 describe("Flows panel (FR-14)", () => {
   it("a new flow walks the selected screens in selection order, drafts left out", () => {
@@ -26,5 +26,20 @@ describe("Flows panel (FR-14)", () => {
     v.getState().play(null);
     expect(v.getState().playing).toBeNull();
     expect(v.getState().flow).toBe("g");
+  });
+
+  it("a flow row's menu (SF-3) has the row's verbs: Pick or Put down ↵, then Play and Report only with steps", () => {
+    const run = () => {};
+    const open = flowRowItems({ picked: false, steps: 3, pick: run, play: run, report: run });
+    expect(open.map((i) => [i.label, i.keys ?? null])).toEqual([
+      ["Pick", "↵"],
+      ["Play", null],
+      ["Report", null],
+    ]);
+    expect(open[1]?.group).toBe(true);
+    expect(flowRowItems({ picked: true, steps: 3, pick: run })[0]?.label).toBe("Put down");
+    // No steps: nothing to play or report, so those items have no handler and the menu leaves them out.
+    const empty = flowRowItems({ picked: false, steps: 0, pick: run, play: run, report: run });
+    expect(empty.filter((i) => i.run).map((i) => i.id)).toEqual(["pick"]);
   });
 });

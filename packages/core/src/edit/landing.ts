@@ -185,7 +185,9 @@ export function refusedMessage(undo: Pick<UndoReport, "kept" | "backups" | "save
   // #1787: a refusal means someone else's text was read, and a save in the same instant as the agent's
   // write cannot be told from it: the first line always names the copy of the file as it was before the undo.
   const copies = backups.map((b) => b.copy);
-  const asItWas = !copies.length ? [] : [copies.length === 1 ? `Your file as it was is saved at ${copies[0]}.` : `Your files as they were are saved at ${copies.join(", ")}.`];
+  const asItWas = !copies.length
+    ? []
+    : [copies.length === 1 ? `Your file as it was is saved at ${copies[0]}.` : `Your files as they were are saved at ${copies.join(", ")}.`];
   const head = notBack.length
     ? "The file changed while your agent was working, and Inspa could not undo the agent's change everywhere."
     : "The file changed while your agent was working, so the change was undone.";
@@ -370,6 +372,33 @@ export function relocate(was: ElementPlace, text: string, file: string): Element
   const same = nodes.filter((n) => n.getText(sf) === was.source);
   if (same.length !== was.of) return undefined;
   return placeOf(sf, nodes, same[was.nth]!);
+}
+
+/**
+ * Where the element at `line`:`column` (1-based) of `before` is in `now` (#444: the check pass's retry, after the
+ * agent's first write may have moved it, by a line added above it, and changed it). The element with the same source
+ * ({@link relocate}); else, when the write changed it too, the one with the same tag at the same place among that tag's
+ * elements, if their number did not change. Undefined when it cannot be told: the caller keeps the old place.
+ */
+export function findMoved(before: string, now: string, file: string, line: number, column?: number): { line: number; column: number } | undefined {
+  const was = elementAt(before, file, line, column);
+  if (!was) return undefined;
+  const same = relocate(was, now, file);
+  if (same) return { line: same.line + 1, column: same.column + 1 };
+  const a = jsxElements(before, file);
+  const b = jsxElements(now, file);
+  const tag = (sf: ts.SourceFile, n: JsxNode) => (ts.isJsxElement(n) ? n.openingElement : n).tagName.getText(sf);
+  const node = a.nodes.find((n) => {
+    const at = a.sf.getLineAndCharacterOfPosition(n.getStart(a.sf));
+    return at.line === was.line && at.character === was.column;
+  });
+  if (!node) return undefined;
+  const name = tag(a.sf, node);
+  const olds = a.nodes.filter((n) => tag(a.sf, n) === name);
+  const news = b.nodes.filter((n) => tag(b.sf, n) === name);
+  if (olds.length !== news.length) return undefined;
+  const at = b.sf.getLineAndCharacterOfPosition(news[olds.indexOf(node)]!.getStart(b.sf));
+  return { line: at.line + 1, column: at.character + 1 };
 }
 
 /** One `import` declaration of a text. */
@@ -595,8 +624,10 @@ export function formatShape(text: string, file: string): string | undefined {
     else if (ts.isStringLiteral(node)) item += `:${node.text}`;
     else if (ts.isNumericLiteral(node)) item += `:${Number(node.text)}`;
     else if (ts.isBigIntLiteral(node) || ts.isRegularExpressionLiteral(node)) item += `:${node.text}`;
-    else if (ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) item += `:${node.rawText ?? node.text}`;
-    else if (ts.isVariableDeclarationList(node)) item += `:${node.flags & (ts.NodeFlags.Let | ts.NodeFlags.Const | ts.NodeFlags.Using | ts.NodeFlags.AwaitUsing)}`;
+    else if (ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node))
+      item += `:${node.rawText ?? node.text}`;
+    else if (ts.isVariableDeclarationList(node))
+      item += `:${node.flags & (ts.NodeFlags.Let | ts.NodeFlags.Const | ts.NodeFlags.Using | ts.NodeFlags.AwaitUsing)}`;
     out.push(item);
     ts.forEachChild(node, visit);
   };
@@ -605,7 +636,14 @@ export function formatShape(text: string, file: string): string | undefined {
   const scanner = ts.createScanner(ts.ScriptTarget.Latest, false, sf.languageVariant, text);
   for (let kind = scanner.scan(); kind !== ts.SyntaxKind.EndOfFileToken; kind = scanner.scan()) {
     if (kind === ts.SyntaxKind.SingleLineCommentTrivia || kind === ts.SyntaxKind.MultiLineCommentTrivia) {
-      out.push(`Comment:${scanner.getTokenText().replace(/^\/[/*]|\*\/$/g, "").split(/\s+/).filter(Boolean).join(" ")}`);
+      out.push(
+        `Comment:${scanner
+          .getTokenText()
+          .replace(/^\/[/*]|\*\/$/g, "")
+          .split(/\s+/)
+          .filter(Boolean)
+          .join(" ")}`,
+      );
     }
   }
   return out.join("\u0000");
@@ -663,7 +701,9 @@ async function merge(ours: string, base: string, theirs: string): Promise<string
   try {
     await Promise.all([writeFile(join(dir, "ours"), ours), writeFile(join(dir, "base"), base), writeFile(join(dir, "theirs"), theirs)]);
     return await new Promise<string | undefined>((done) => {
-      execFile("git", ["merge-file", "-p", "ours", "base", "theirs"], { cwd: dir, maxBuffer: 64 * 1024 * 1024 }, (err, stdout) => done(err ? undefined : stdout));
+      execFile("git", ["merge-file", "-p", "ours", "base", "theirs"], { cwd: dir, maxBuffer: 64 * 1024 * 1024 }, (err, stdout) =>
+        done(err ? undefined : stdout),
+      );
     });
   } catch {
     return undefined;
@@ -707,7 +747,10 @@ export class LandingGuard {
     for (const context of contexts) {
       const shown: Array<[SourceLocation, string | undefined]> = [
         [context.target, shownLine(context.surroundingSource, context.surroundingStartLine, context.target.line)],
-        ...(context.also ?? []).map((a): [SourceLocation, string | undefined] => [a.target, shownLine(a.surroundingSource, a.surroundingStartLine, a.target.line)]),
+        ...(context.also ?? []).map((a): [SourceLocation, string | undefined] => [
+          a.target,
+          shownLine(a.surroundingSource, a.surroundingStartLine, a.target.line),
+        ]),
       ];
       for (const [target, line] of shown) {
         let at: { abs: string; rel: string };
@@ -898,9 +941,15 @@ export class LandingGuard {
     w.pending = Date.now();
     // What it will leave in the file, unless that was worked out from a text the file no longer holds.
     const now = w.texts[w.texts.length - 1];
-    const trusted = expect && (expect.text !== undefined || !!expect.hash) && (expect.base === undefined || (typeof now === "string" && exactText(expect.base) === exactText(now)));
+    const trusted =
+      expect &&
+      (expect.text !== undefined || !!expect.hash) &&
+      (expect.base === undefined || (typeof now === "string" && exactText(expect.base) === exactText(now)));
     if (trusted) {
-      w.expect = { ...(expect.text !== undefined ? { text: exactText(expect.text) } : { hash: expect.hash!.toLowerCase() }), ...(expect.hooks ? { hooks: true } : {}) };
+      w.expect = {
+        ...(expect.text !== undefined ? { text: exactText(expect.text) } : { hash: expect.hash!.toLowerCase() }),
+        ...(expect.hooks ? { hooks: true } : {}),
+      };
       w.expectFrom = w.texts.length;
     } else {
       delete w.expect;
@@ -955,7 +1004,11 @@ export class LandingGuard {
    * agent wrote had changed under the run too. `announces`: the run called `beforeWrite` before
    * every write it made (`EditResult.announced`), so a change it did not announce is not its own.
    */
-  async verify(said: Iterable<string> = [], baseOf?: (files: string[]) => Promise<Map<string, string | null | undefined>>, announces = false): Promise<LandingVerdict> {
+  async verify(
+    said: Iterable<string> = [],
+    baseOf?: (files: string[]) => Promise<Map<string, string | null | undefined>>,
+    announces = false,
+  ): Promise<LandingVerdict> {
     this.stop();
     const wrote = new Set([...said].map(norm));
     for (const w of this.watched.values()) {

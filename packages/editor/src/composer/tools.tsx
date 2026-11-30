@@ -22,6 +22,7 @@ import { useStore } from "zustand";
 import { railCounts } from "../panels/counts.js";
 import { can } from "../people/roles.js";
 import { useRole } from "../people/useRole.js";
+import { tip } from "../surfaces/tips.js";
 
 export type ToolId = "select" | "interact" | "sketch";
 
@@ -224,7 +225,7 @@ export function ComposerTools({ folded }: { folded: boolean }) {
         aria-checked={on}
         aria-label={asHand ? "Hand" : t.name}
         className={`v-ib${on ? " v-ib--ink" : ""}`}
-        title={asHand ? "Hand (hold Space)" : `${t.name} (${t.key})`}
+        {...(asHand ? tip("Hand", "Hold Space") : tip(t.name, t.key))}
         data-testid={`composer-tool-${t.id}`}
         data-hand={asHand ? "" : undefined}
         onMouseDown={keepComposer}
@@ -263,7 +264,7 @@ export function ComposerTools({ folded }: { folded: boolean }) {
             type="button"
             aria-label="Draft frame"
             className="v-ib"
-            title="Draft frame (D)"
+            {...tip("Draft frame", "D")}
             data-testid="composer-tool-draft"
             onMouseDown={keepComposer}
             onClick={() => {
@@ -285,7 +286,7 @@ export function ComposerTools({ folded }: { folded: boolean }) {
             type="button"
             aria-label="Comment"
             className="v-ib"
-            title="Comment (C)"
+            {...tip("Comment", "C")}
             data-testid="composer-tool-comment"
             onMouseDown={keepComposer}
             onClick={() => {

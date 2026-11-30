@@ -85,7 +85,7 @@ test("on a draft canvas the people island's Make it real opens the draft's repo 
 
   const button = page.getByTestId("editor-handoff");
   await expect(button).toHaveText("Make it real");
-  await expect(button).toHaveAttribute("title", "Make it real: link this draft to a repo");
+  await expect(button).toHaveAttribute("data-tip", "Make it real: link this draft to a repo");
   await expect(page.getByTestId("editor-handoff-behaviour")).toHaveCount(0);
   // Zoomed in, the draft's header is off-screen: the picker still drops from the button pressed, in view.
   for (let i = 0; i < 4; i++) await page.getByTestId("editor-zoom-in").click();

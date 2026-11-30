@@ -144,7 +144,7 @@ function HandOff() {
       data-on={can ? "" : undefined}
       aria-disabled={!can || undefined}
       aria-label={ready > 0 && !simple ? `${word}, ${count} ready${behaviour ? ", one changes behaviour" : ""}` : word}
-      title={why ?? `${word}: ${count} (⌘⇧↵)`}
+      {...tip(why ?? `${word}: ${count}`, simple ? undefined : "⌘⇧↵")}
       data-testid="editor-handoff"
       onClick={(e) => {
         // Decisions › Words: in a draft, "Make it real" only links the draft to a repo, never the hand-off.

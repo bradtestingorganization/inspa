@@ -43,7 +43,8 @@ describe("the composer's Comment tool and hand (E10 CM-2)", () => {
   it("comes last, reads 'Comment (C)', and opens Comments like C", async () => {
     mount(canComment);
     const comment = screen.getByTestId("composer-tool-comment");
-    expect(comment.getAttribute("title")).toBe("Comment (C)");
+    expect(comment.getAttribute("data-tip")).toBe("Comment");
+    expect(comment.getAttribute("data-tip-key")).toBe("C");
     const ids = [...screen.getByTestId("composer-tools").querySelectorAll("button")].map((b) => b.dataset.testid);
     expect(ids.at(-1)).toBe("composer-tool-comment");
     await act(async () => fireEvent.click(comment));

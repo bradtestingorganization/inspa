@@ -4,7 +4,16 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIGMA_API, type FigmaFetch } from "./figma-import.js";
-import { acceptTokenProposals, fetchFigmaVariables, figmaTokenProposalsFor, figmaVariableToCssName, type FigmaVariablesResponse } from "./figma-tokens.js";
+import {
+  acceptTokenProposals,
+  fetchFigmaTokenCandidates,
+  fetchFigmaVariables,
+  figmaCandidateProposalsFor,
+  figmaStyleCandidates,
+  figmaTokenProposalsFor,
+  figmaVariableToCssName,
+  type FigmaVariablesResponse,
+} from "./figma-tokens.js";
 import { createSession, type Session } from "./session/session.js";
 
 const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -117,5 +126,89 @@ describe("Figma variables as token proposals (#557, P1-1)", () => {
     const proposals = figmaTokenProposalsFor(root, tenVariables());
     await expect(acceptTokenProposals(s, proposals, ["--color-danger", "--color-accent"])).rejects.toThrow(/conflicts/);
     expect(readFileSync(path.join(root, "src/tokens.css"), "utf8")).toBe(TOKENS_CSS);
+  });
+});
+
+/** The file's styles, as `GET /v1/files/:key/styles` and `/nodes` answer them. */
+const STYLE_LIST = {
+  meta: {
+    styles: [
+      { node_id: "1:1", name: "color/ink", style_type: "FILL" },
+      { node_id: "1:2", name: "color/warning", style_type: "FILL" },
+      { node_id: "1:3", name: "Heading", style_type: "TEXT" },
+      { node_id: "1:4", name: "Card shadow", style_type: "EFFECT" },
+      { node_id: "1:5", name: "Hero gradient", style_type: "FILL" },
+    ],
+  },
+};
+const STYLE_NODES = {
+  nodes: {
+    "1:1": { document: { name: "color/ink", fills: [{ type: "SOLID", color: rgb("#111111") }] } },
+    "1:2": { document: { name: "color/warning", fills: [{ type: "SOLID", opacity: 0.5, color: rgb("#ff9900") }] } },
+    "1:3": { document: { name: "Heading", style: { fontFamily: "Inter", fontWeight: 600, fontSize: 24, lineHeightPx: 32, letterSpacing: 0 } } },
+    "1:5": { document: { name: "Hero gradient", fills: [{ type: "GRADIENT_LINEAR" }] } },
+  },
+};
+
+function fakeFigma(opts: { variables: number | (() => unknown) }) {
+  const calls: Array<{ url: string; method: string }> = [];
+  const fetch: FigmaFetch = async (url, init) => {
+    calls.push({ url, method: init.method });
+    const reply = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body, arrayBuffer: async () => new ArrayBuffer(0) });
+    if (url.endsWith("/variables/local")) return typeof opts.variables === "number" ? reply(opts.variables, {}) : reply(200, opts.variables());
+    if (url.endsWith("/styles")) return reply(200, STYLE_LIST);
+    if (url.includes("/nodes?ids=")) return reply(200, STYLE_NODES);
+    return reply(404, {});
+  };
+  return { fetch, calls };
+}
+
+describe("Figma styles as token proposals (#557, P1-1)", () => {
+  it("turns fill and text styles into candidates; effects and gradients are skipped", () => {
+    const nodes = Object.fromEntries(Object.entries(STYLE_NODES.nodes).map(([k, v]) => [k, v.document]));
+    const c = figmaStyleCandidates({ styles: STYLE_LIST.meta.styles, nodes: nodes as never });
+    expect(c.map((x) => [x.name, x.value])).toEqual([
+      ["--color-ink", "#111111"],
+      ["--color-warning", "#ff990080"],
+      ["--heading-font-family", "Inter"],
+      ["--heading-font-size", "24px"],
+      ["--heading-font-weight", "600"],
+      ["--heading-line-height", "32px"],
+    ]);
+  });
+
+  it("without the variables endpoint (not Enterprise: 403), styles still come in, with GETs only", async () => {
+    const { fetch, calls } = fakeFigma({ variables: 403 });
+    const proposals = figmaCandidateProposalsFor(root, await fetchFigmaTokenCandidates("AbC123xyz", { token: TOKEN, fetch }));
+    expect(proposals.find((p) => p.name === "--color-ink")).toMatchObject({ status: "changed", current: "#1c1b18", value: "#111111" });
+    expect(proposals.find((p) => p.name === "--color-warning")).toMatchObject({ status: "new" });
+    expect(proposals.filter((p) => p.name.startsWith("--heading-"))).toHaveLength(4);
+    expect(calls.every((c) => c.method === "GET")).toBe(true);
+    expect(calls.map((c) => c.url.replace(FIGMA_API, ""))).toEqual([
+      "/v1/files/AbC123xyz/variables/local",
+      "/v1/files/AbC123xyz/styles",
+      `/v1/files/AbC123xyz/nodes?ids=${encodeURIComponent("1:1,1:2,1:3,1:5")}`,
+    ]);
+
+    const res = await acceptTokenProposals(s, proposals, ["--color-warning", "--heading-font-size"]);
+    expect(res.accepted.map((p) => p.name)).toEqual(["--color-warning", "--heading-font-size"]);
+    const css = readFileSync(path.join(root, "src/tokens.css"), "utf8");
+    expect(css).toContain("--color-warning: #ff990080;");
+    expect(css).toContain("--heading-font-size: 24px;");
+    expect(css).not.toContain("--heading-line-height");
+  });
+
+  it("variables win over a style of the same name", async () => {
+    const { fetch } = fakeFigma({ variables: tenVariables });
+    const proposals = figmaCandidateProposalsFor(root, await fetchFigmaTokenCandidates("AbC123xyz", { token: TOKEN, fetch }));
+    expect(proposals.filter((p) => p.name === "--color-ink")).toHaveLength(1);
+    expect(proposals.find((p) => p.name === "--color-ink")?.figma).toBe("color/ink");
+    expect(proposals.find((p) => p.name === "--space-8")).toMatchObject({ status: "new" });
+    expect(proposals.find((p) => p.name === "--color-warning")).toMatchObject({ status: "new" });
+  });
+
+  it("a refused token still says so when styles fail too", async () => {
+    const fetch: FigmaFetch = async () => ({ ok: false, status: 403, json: async () => ({}), arrayBuffer: async () => new ArrayBuffer(0) });
+    await expect(fetchFigmaTokenCandidates("AbC123xyz", { token: TOKEN, fetch })).rejects.toThrow(/refused the token reading the file's styles/);
   });
 });

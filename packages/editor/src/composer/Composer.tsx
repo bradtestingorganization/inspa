@@ -49,6 +49,7 @@ import { can } from "../people/roles.js";
 import { peopleApi } from "../people/api.js";
 import { useThreads } from "../people/threads.js";
 import { useRole, useYou } from "../people/useRole.js";
+import { tip } from "../surfaces/tips.js";
 import { proposes, REVIEWER_PLACEHOLDER, reviewerHint, reviewerNotes, reviewerSendLabel } from "./review.js";
 
 export { registerCommand, type ComposerCommand } from "./commands.js";
@@ -711,7 +712,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
       aria-label="Add"
       aria-expanded={menu === "plus"}
       data-testid="composer-plus"
-      title="Attach, add context or a reference"
+      {...tip("Attach, add context or a reference")}
       onClick={() => toggleMenu("plus")}
     >
       <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -727,7 +728,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
       aria-haspopup="menu"
       data-testid="composer-agent"
       data-agent={runsWith}
-      title="Which agent runs it"
+      {...tip("Which agent runs it")}
       onClick={() => toggleMenu("agent")}
     >
       <b>{canPrompt ? agent : "No agent"}</b>
@@ -906,7 +907,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                   type="button"
                   className={`v-send${hasText && !busy ? "" : " v-send--off"}`}
                   aria-label={reviewerSendLabel(s.text, s.mentions)}
-                  title={reviewerSendLabel(s.text, s.mentions)}
+                  {...tip(reviewerSendLabel(s.text, s.mentions))}
                   aria-disabled={!hasText || busy > 0}
                   data-testid="composer-review-send"
                   onMouseDown={(e) => e.preventDefault()}
@@ -947,7 +948,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                     data-mode={s.mode}
                     aria-haspopup="menu"
                     aria-expanded={menu === "mode"}
-                    title="Permission mode (⇧Tab cycles)"
+                    {...tip("Permission mode", "⇧Tab")}
                     onClick={() => store.getState().setMenu(menu === "mode" ? null : "mode")}
                   >
                     {PERMISSION_LABEL[s.mode]}
@@ -959,7 +960,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                   className={`v-mod${s.x3 ? " v-mod--on" : ""}`}
                   aria-pressed={s.x3}
                   data-testid="composer-x3"
-                  title="Three options (⌘↵ sends as ×3)"
+                  {...tip("Three options", "⌘↵")}
                   onClick={() => store.getState().toggleX3()}
                 >
                   ×3
@@ -969,7 +970,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                   className={`v-mod${s.plan ? " v-mod--on" : ""}`}
                   aria-pressed={s.plan}
                   data-testid="composer-plan"
-                  title="Plan first: the agent shows a plan and asks before it edits"
+                  {...tip("Plan first: the agent shows a plan and asks before it edits")}
                   onClick={() => store.getState().togglePlan()}
                 >
                   Plan
@@ -981,7 +982,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                     aria-label={dictation.on ? "Stop dictation" : "Dictate"}
                     aria-pressed={dictation.on}
                     data-testid="composer-mic"
-                    title="Dictate into the input (it never sends)"
+                    {...tip(dictation.on ? "Stop dictation" : "Dictate, it never sends")}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={dictation.toggle}
                   >

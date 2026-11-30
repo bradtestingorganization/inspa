@@ -57,8 +57,9 @@ describe("start-from-issue bodies are checked by the router (#12)", () => {
     expect(EMPTY_AS_OBJECT.has("handoff.startFromTicket")).toBe(true);
   });
 
-  it("leaves filing a ticket, recipes and drafts-location to their routes", () => {
-    for (const name of ["handoff.fileTicket", "project.saveRecipe", "project.saveDraftsLocation"]) expect(CHECKED_WRITES.has(name), name).toBe(false);
+  // Recipes and drafts-location joined through ROUTE_REFUSALS (command-check-recipes.test.ts).
+  it("leaves filing a ticket to its route", () => {
+    expect(CHECKED_WRITES.has("handoff.fileTicket")).toBe(false);
   });
 
   it.each([

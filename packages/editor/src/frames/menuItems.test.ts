@@ -36,3 +36,33 @@ describe("frame menu: Check in Chrome (#235)", () => {
     expect(row).toMatchObject({ disabled: true, title: "This frame has no page yet" });
   });
 });
+
+describe("frame menu: Make it real (FR-19)", () => {
+  const makeReal = () => {};
+  const ids = (ctx: Parameters<typeof frameMenuItems>[1]) => frameMenuItems({ makeReal }, ctx).filter((i) => i.id.startsWith("makeReal"));
+
+  it("is not on a frame that is neither an explore draft nor a proposal", () => {
+    expect(ids({ simple: false, explore: false, live: true })).toEqual([]);
+  });
+
+  it("offers an explore draft both places E15 names: Drafts, then a page, in Pro and Simple", () => {
+    for (const simple of [false, true]) {
+      const rows = ids({ simple, explore: true, exploreDraft: true, live: false });
+      expect(rows.map((r) => [r.id, r.label, r.disabled])).toEqual([
+        ["makeReal", "Make it real in Drafts", false],
+        ["makeRealPage", "Make it real on a page", false],
+      ]);
+      for (const r of rows) expect(r.label).not.toMatch(/\b(PR|branch|commit|push|merge)\b/i);
+    }
+  });
+
+  it("gives a proposal its one Make it real", () => {
+    expect(ids({ simple: false, explore: true, live: false }).map((r) => [r.id, r.label])).toEqual([["makeReal", "Make it real"]]);
+  });
+
+  it("holds both rows disabled with the tooltip when the host has no Make it real yet", () => {
+    const rows = frameMenuItems({}, { simple: false, explore: true, exploreDraft: true, live: false }).filter((i) => i.id.startsWith("makeReal"));
+    expect(rows.map((r) => r.disabled)).toEqual([true, true]);
+    expect(rows.every((r) => r.title === "Coming in the new editor")).toBe(true);
+  });
+});
