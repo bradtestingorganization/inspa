@@ -695,7 +695,8 @@
 .ed-note-text::placeholder { color: var(--muted); }
 
 /* Flows (E05 FR-14). A picked flow dims the frames outside it to 30% and numbers its steps in ink. */
-.ed-fr[data-dim] { opacity: 0.3; }
+/* Later and as specific as a stopped app's 0.6, so a picked flow still dims to 30%. */
+.ed-canvas .ed-fr[data-dim] { opacity: 0.3; }
 .ed-fr { transition: opacity var(--dur-2, 160ms) var(--ease-out); }
 .ed-stepn { position: absolute; left: calc(-10 * var(--ed-px, 1px)); top: calc(-10 * var(--ed-px, 1px)); z-index: 2; min-width: calc(20 * var(--ed-px, 1px)); height: calc(20 * var(--ed-px, 1px)); padding: 0 calc(5 * var(--ed-px, 1px)); box-sizing: border-box; border-radius: 999px; background: var(--ink); color: var(--on-ink); font: var(--fw-semibold) calc(11 * var(--ed-px, 1px)) / calc(20 * var(--ed-px, 1px)) var(--mono); text-align: center; pointer-events: none; }
 .ed-flows { display: flex; flex: none; flex-direction: column; gap: 2px; padding: 0 0 6px; box-shadow: inset 0 -1px 0 var(--line); }
