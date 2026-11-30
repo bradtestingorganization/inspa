@@ -1,8 +1,8 @@
 // Sheets of the editor (#586; master doc › E12 Surfaces SF-1, C10 Settings and Connections, C02 Home, E15 FR-17), on
 // the Ledgerly demo with INSPA_AGENT=fake and a throwaway config dir (Home's folders live "on this computer"):
 //   1. ⌘, opens Settings; Esc closes it and focus goes back to the opener. Mark menu › Connections opens Connections.
-//   2. Connections shows the fake agent as connected; Copy puts the exact MCP command on the clipboard. The cost cap is
-//      refused with a plain reason until `/api/settings` stores it (engine gap, noted on #586): never a fake "Saved".
+//   2. Connections shows the fake agent as connected and the MCP server as Stopped; Copy puts the exact MCP command on
+//      the clipboard. A cost cap saves through `/api/settings` and is still there after a reload; $0 is refused plainly.
 //   3. Home is a Full sheet. A new folder, a design dragged onto it, filed after a reload; folders show no context count.
 //   4. A pasted link as context writes a file under the project's inspa/context/ and the project shows Context · 1.
 //   5. Share › Snapshot (route answered by page.route: nothing calls GitHub) shows the public notice once, then the link.
@@ -87,7 +87,10 @@ test.describe("sheets: Settings, Connections, Home, Add context, Share (#586)", 
     await expect(page.getByTestId("editor-settings-tab-connections")).toHaveAttribute("aria-current", /page|true/);
   });
 
-  test("2. Connections: fake agent connected, cost cap refused plainly, Copy puts the MCP command on the clipboard", async ({ page, context }) => {
+  test("2. Connections: fake agent connected, MCP stopped, cost cap saved after a reload, Copy puts the MCP command on the clipboard", async ({
+    page,
+    context,
+  }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await open(page);
     await page.keyboard.press("ControlOrMeta+Comma");
@@ -95,21 +98,33 @@ test.describe("sheets: Settings, Connections, Home, Add context, Share (#586)", 
     const agents = page.getByTestId("editor-conn-agents");
     await expect(agents.getByTestId("editor-conn-agent-fake")).toContainText("Connected", { timeout: 15_000 });
 
-    // The cost cap: `/api/settings` drops fields it doesn't know, so the host refuses with its reason, never "Saved".
+    // The MCP server's state comes from `/api/mcp/status` (#314): nothing runs `inspa mcp` for this throwaway project.
+    await expect(page.getByTestId("editor-conn-mcp")).toContainText("Stopped");
+
+    // The cost cap saves through `/api/settings` (#314) and is there after a reload.
     const cap = page.getByTestId("editor-conn-cap-fake");
-    if (await cap.count()) {
-      await cap.fill("5");
-      await cap.press("Enter");
-      await expect(page.getByTestId("editor-conn-cap-state-fake")).toHaveAttribute("role", "alert");
-      await expect(page.getByTestId("editor-conn-cap-state-fake")).toContainText("aren't saved");
-    } else {
-      throw new Error("no cost cap field for the fake agent");
-    }
+    await expect(cap).toBeEnabled();
+    await cap.fill("0");
+    await cap.press("Enter");
+    await expect(page.getByTestId("editor-conn-cap-state-fake")).toContainText("more than $0");
+    await cap.fill("5");
+    await cap.press("Enter");
+    await expect(page.getByTestId("editor-conn-cap-state-fake")).toContainText("Saved");
+    const saved = (await (await page.request.get(new URL("/api/settings", baseUrl).toString())).json()) as {
+      settings: { costCaps?: Record<string, number> };
+    };
+    expect(saved.settings.costCaps).toEqual({ fake: 5 });
+    expect(JSON.parse(readFileSync(join(app, ".inspa", "settings.json"), "utf8")).costCaps).toEqual({ fake: 5 });
 
     await expect(page.getByTestId("editor-conn-mcp-cmd")).toHaveValue("claude mcp add inspa -- inspa mcp");
     await page.getByTestId("editor-conn-mcp-copy").click();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("claude mcp add inspa -- inspa mcp");
     await noGitWords(page.getByRole("dialog", { name: "Settings" }));
+
+    await open(page);
+    await page.keyboard.press("ControlOrMeta+Comma");
+    await page.getByTestId("editor-settings-tab-connections").click();
+    await expect(page.getByTestId("editor-conn-cap-fake")).toHaveValue("5.00", { timeout: 15_000 });
   });
 
   test("3. Home is a Full sheet; a design dragged onto a new folder stays filed after a reload", async ({ page }) => {

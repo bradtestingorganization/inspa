@@ -52,12 +52,12 @@ function fakeApi(initial: AgentSettingsInfo["settings"] = {}, env: AgentSettings
       getSettings: async () => info(),
       saveSettings: async (p: AgentSettingsPatch) => {
         patches.push(p);
-        const next: Record<string, string> = { ...settings };
+        const next: Record<string, unknown> = { ...settings };
         for (const [k, v] of Object.entries(p)) {
           if (v === "") delete next[k];
-          else next[k] = v!;
+          else next[k] = v;
         }
-        settings = next;
+        settings = next as AgentSettingsInfo["settings"];
         return info();
       },
     },

@@ -1,27 +1,25 @@
 /**
  * Settings › Connections in the new editor (#586, master doc › v2 screens › C10 Settings, connections): the host side
- * of `commands.loadConnections` and `commands.saveSettings`, over the daemon's `/api/settings` (#524).
+ * of `commands.loadConnections` and `commands.saveSettings`, over the daemon's `/api/settings` (#524) and
+ * `/api/mcp/status` (#314).
  *
  *   Agents        one per provider in the catalog the daemon sends (Claude Code, Codex; the fake agent only while it
  *                 is the one in use, as in tests). The provider every run uses is the default.
  *   Default agent saved as `provider` in `.inspa/settings.json`. When INSPA_AGENT pins it, the row says so.
- *   Cost caps     not stored by `/api/settings` yet (engine gap, #314): saving one rejects with a plain reason instead
- *                 of pretending it was saved.
- *   MCP server    "unknown" until the engine reports its status (#314).
+ *   Cost caps     `costCaps` in `.inspa/settings.json` (#314), dollars a day per agent, merged one agent at a time.
+ *   MCP server    running or stopped, from `GET /api/mcp/status`; "unknown" when the daemon can't say.
  *   Extensions    none listed until the engine lists `inspa/extensions/` (#314).
- *
- * Wired into EditorHost's commands once PR #707 (which rewrites that file) lands: `...connectionsCommands(api)`.
  */
 import type { ConnectionsInfo, EditorCommands, SettingsPatch } from "@inspa/editor";
-import type { AgentSettingsInfo, SettingsApi } from "../api.js";
+import type { AgentSettingsInfo, McpStatusInfo, SettingsApi } from "../api.js";
 
 /** What C10 calls each provider. Unknown ids keep the daemon's label. */
 const NAMES: Readonly<Record<string, string>> = { claude: "Claude Code", openai: "Codex", fake: "Fake agent" };
 
-/** The reason a cost cap can't be saved yet, shown as is. */
-export const COST_CAP_NOT_STORED = "Cost caps aren't saved by this version of inspa yet";
+/** The reason a cap of $0 or less is refused before it reaches the daemon, shown as is. */
+export const COST_CAP_TOO_LOW = "A daily cost cap must be more than $0";
 
-export function connectionsInfo(s: AgentSettingsInfo): ConnectionsInfo {
+export function connectionsInfo(s: AgentSettingsInfo, mcp?: McpStatusInfo | null): ConnectionsInfo {
   const using = s.resolved.provider;
   const pinned = Boolean(s.resolved.env.provider);
   const agents = s.providers
@@ -39,16 +37,24 @@ export function connectionsInfo(s: AgentSettingsInfo): ConnectionsInfo {
             ? "Pick it per prompt"
             : (p.note ?? "Not available yet"),
     }));
-  return { agents, defaultAgent: using, costCaps: {}, mcp: "unknown", extensions: [] };
+  return { agents, defaultAgent: using, costCaps: { ...s.settings.costCaps }, mcp: mcp?.state ?? "unknown", extensions: [] };
 }
 
 export function connectionsCommands(api: SettingsApi): Pick<EditorCommands, "loadConnections" | "saveSettings"> {
-  const { getSettings, saveSettings } = api;
+  const { getSettings, saveSettings, getMcpStatus } = api;
   if (!getSettings || !saveSettings) return {};
   return {
-    loadConnections: async () => connectionsInfo(await getSettings()),
+    loadConnections: async () => {
+      // The MCP status is a nice-to-have: an older daemon without the route still shows Connections.
+      const [settings, mcp] = await Promise.all([getSettings(), getMcpStatus ? getMcpStatus().catch(() => null) : null]);
+      return connectionsInfo(settings, mcp);
+    },
     saveSettings: async (patch: SettingsPatch) => {
-      if (patch.costCap) throw new Error(COST_CAP_NOT_STORED);
+      if (patch.costCap) {
+        const { agent, dollars } = patch.costCap;
+        if (!(dollars > 0)) throw new Error(COST_CAP_TOO_LOW);
+        await saveSettings({ costCaps: { [agent]: dollars } });
+      }
       if (patch.defaultAgent) await saveSettings({ provider: patch.defaultAgent });
     },
   };
