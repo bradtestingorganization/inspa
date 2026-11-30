@@ -5,6 +5,7 @@
 // A rename is atomic, so every read sees either the old file or the whole new one.
 import { chmodSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { chmod, rename, rm, stat, writeFile } from "node:fs/promises";
+import { markInspaWrite } from "./write-marks.js";
 
 let counter = 0;
 
@@ -23,6 +24,7 @@ export async function writeFileAtomic(file: string, data: string | Uint8Array, e
   try {
     await writeFile(tmp, data, encoding);
     if (mode !== undefined) await chmod(tmp, mode);
+    markInspaWrite(file);
     await rename(tmp, file);
   } catch (e) {
     await rm(tmp, { force: true });
@@ -50,6 +52,7 @@ export function writeFileAtomicSync(file: string, data: string | Uint8Array, enc
   try {
     writeFileSync(tmp, data, encoding);
     if (mode !== undefined) chmodSync(tmp, mode);
+    markInspaWrite(file);
     renameSync(tmp, file);
   } catch (e) {
     rmSync(tmp, { force: true });

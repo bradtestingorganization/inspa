@@ -49,6 +49,10 @@ let gate: Promise<void> | undefined;
 let started: (() => void) | undefined;
 /** Set: the agent edits first, then waits on `gate` (a run stopped with partial work). */
 let writeFirst = false;
+/** The agents guests chose, as `EditApiOptions.guestAgent` was asked for them. */
+let picked: string[];
+/** Set: the adapter for a guest's chosen agent (default: the fake `agent` below, which every edit here runs). */
+let guestAdapter: ((name: string) => AgentAdapter) | undefined;
 
 const fake = new FakeAgent();
 const agent: AgentAdapter = {
@@ -77,6 +81,11 @@ const envelope = (role: "editor" | "reviewer", name = "runs.enqueue", input: Rec
   from: { person: GUEST, role },
   command: { name, input, agent: "claude" },
 });
+/** An editor's `runs.enqueue`, with the agent they chose (none: the host's). */
+const enqueue = (input: Record<string, unknown>, agent?: string) => ({
+  from: { person: GUEST, role: "editor" },
+  command: { name: "runs.enqueue", input, ...(agent ? { agent } : {}) },
+});
 const guest = (role: "editor" | "reviewer" = "editor", name?: string, input?: Record<string, unknown>) =>
   post("/api/guest/command", envelope(role, name, input));
 /** The session's steps after step 0, with their credit. */
@@ -89,6 +98,8 @@ beforeEach(async () => {
   tasks = [];
   gate = undefined;
   writeFirst = false;
+  picked = [];
+  guestAdapter = undefined;
   dir = await mkdtemp(path.join(tmpdir(), "inspa-guest-runs-"));
   repo = path.join(dir, "repo");
   await mkdir(path.join(repo, "src"), { recursive: true });
@@ -100,7 +111,12 @@ beforeEach(async () => {
   git(repo, "add", "-A");
   git(repo, "commit", "-q", "-m", "init");
   state = createSessionState(repo, { resume: false });
-  editOpts = { root: repo, agent: () => agent, session: state };
+  editOpts = {
+    root: repo,
+    agent: () => agent,
+    guestAgent: (name) => (picked.push(name), guestAdapter ? guestAdapter(name) : agent),
+    session: state,
+  };
   api = createEditApi(editOpts);
   // The daemon's composed edit routes (as server.ts builds them), with this `api` as their `/api/edit`: a guest's
   // direct edit goes to them.
@@ -186,6 +202,45 @@ describe("guest runs on host files (#198) through POST /api/guest/command", () =
     const approved = await post("/api/runs/approve", { id: second.body["id"] });
     expect(approved).toMatchObject({ status: 403, body: { code: "locked" } });
     expect(tasks).toHaveLength(0);
+  });
+
+  it("runs on the agent the guest chose and credits it", async () => {
+    writeAgentControls(repo, { guests: { approveEachRun: false } });
+    // The guest's pick, as the host's daemon builds it (core getGuestAgent), here a fake that answers to that name.
+    guestAdapter = (name) => ({ name, run: (task, o) => agent.run(task, o) });
+    const res = await post("/api/guest/command", enqueue({ selection: LEDE, prompt: "make it pop" }, "openai"));
+    expect(res.status).toBe(200);
+    expect(picked).toEqual(["openai"]);
+    expect(steps()[0]?.author).toMatchObject({ person: GUEST, agent: "openai" });
+  });
+
+  it("a guest run that names no agent runs the host's", async () => {
+    writeAgentControls(repo, { guests: { approveEachRun: false } });
+    guestAdapter = (name) => ({ name, run: (task, o) => agent.run(task, o) });
+    const res = await post("/api/guest/command", enqueue({ selection: LEDE, prompt: "make it pop" }));
+    expect(res.status).toBe(200);
+    expect(picked).toEqual([]);
+    expect(steps()[0]?.author).toMatchObject({ person: GUEST, agent: "fake" });
+  });
+
+  it("a held run starts on the guest's agent when the host approves it", async () => {
+    guestAdapter = (name) => ({ name, run: (task, o) => agent.run(task, o) });
+    const res = await post("/api/guest/command", enqueue({ selection: LEDE, prompt: "make it pop" }, "cursor"));
+    expect(res.status).toBe(202);
+    expect(picked).toEqual([]);
+    expect(await post("/api/runs/approve", { id: res.body["id"] })).toMatchObject({ status: 200, body: { ok: true } });
+    expect(picked).toEqual(["cursor"]);
+    expect(steps()[0]?.author).toMatchObject({ person: GUEST, agent: "cursor" });
+  });
+
+  it("an agent the host can't run is a bad request: nothing runs and nothing waits for the host", async () => {
+    const res = await post("/api/guest/command", enqueue({ selection: LEDE, prompt: "make it pop" }, "gpt"));
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ ok: false, reason: "invalid-request" });
+    expect(String(res.body["error"])).toContain('"gpt"');
+    expect(tasks).toHaveLength(0);
+    expect(picked).toHaveLength(0);
+    expect(((await (await fetch(`${base}/api/guest/runs`)).json()) as { runs: unknown[] }).runs).toEqual([]);
   });
 
   it("a reviewer's run is refused", async () => {
