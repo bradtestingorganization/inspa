@@ -131,7 +131,7 @@ import { type OmnibarAsk, type OmnibarChip, type OmnibarLevel, type OmnibarTicke
 import { useCanvasVerbs } from "./CanvasVerbs.js"; // #1359, #1360: T and the wheel on the canvas home
 import { Select } from "./kit/index.js";
 import { InspaHome } from "./shell/InspaHome.js";
-import { DepthSwitch, MakeItReal } from "./modes/index.js"; // Simple and Pro (#31): the switch in the canvas bar too; Make it real (#136)
+import { MakeItReal } from "./modes/index.js"; // Make it real (#136)
 import { Menu as ShellMenu } from "./shell/Menu.js";
 import { Present } from "./Present.js";
 import { type ComponentAction, SystemView } from "./SystemView.js"; // the System tab
@@ -2260,7 +2260,6 @@ export function Canvas({
           </span>
         </div>
         <div className="v-isl v-tr ip-isl" role="group" aria-label="People" data-testid="people-island">
-          <DepthSwitch />
           {people}
           {share}
           {

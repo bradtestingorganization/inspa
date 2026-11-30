@@ -7,7 +7,7 @@ import { Icon } from "../Icon.js";
 import { getTheme, setTheme, THEMES, type Theme } from "../kit/index.js";
 import { statusOf } from "../Workspace.js";
 import { AgentFailurePop, failureLabel, type LiveFailure } from "../AgentFailure.js";
-import { DepthGate, DepthSwitch, MakeItReal } from "../modes/index.js";
+import { DepthGate, MakeItReal } from "../modes/index.js";
 
 export interface TopBarProps {
   /** The project's name, the first crumb (Ink v8). */
@@ -274,7 +274,6 @@ export function TopBar(p: TopBarProps) {
         </nav>
       </div>
       <div className="v-isl v-tr ip-isl" role="group" aria-label="People" data-testid="people-island">
-        <DepthSwitch />
         {p.settings}
         {p.onActivity && <TerminalButton open={!!p.activityOpen} onToggle={p.onActivity} />}
         {p.share}
