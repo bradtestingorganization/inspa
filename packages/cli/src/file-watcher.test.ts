@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { markInspaWrite } from "@inspa/core";
 import type { DaemonEvent, EventFrame } from "@inspa/protocol";
 import { EventSocketFrameSchema } from "@inspa/protocol";
 import { afterEach, describe, expect, it } from "vitest";
@@ -65,6 +66,12 @@ async function until<T>(read: () => T | undefined, ms = 3000): Promise<T> {
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 250));
+
+/** A write as the daemon makes it: marked (`@inspa/core`'s atomic writers mark before they rename; write-marks.test.ts), then landed. */
+function daemonWrites(file: string, text: string): void {
+  markInspaWrite(file);
+  writeFileSync(file, text);
+}
 
 describe("project file watcher (file.changed, #12)", () => {
   it("reports an outside edit under src as one batched event, with POSIX paths relative to the root", async () => {
@@ -138,6 +145,40 @@ describe("project file watcher (file.changed, #12)", () => {
     expect(changes()).toEqual([{ type: "file.changed", files: ["src/App.tsx"], by: "outside" }]);
   });
 
+  it("calls a file Inspa wrote `inspa` with no History event, and splits it from an outside save in the same batch", async () => {
+    const root = project();
+    const { bus, changes } = fakeBus();
+    watchers.push(createProjectWatcher({ root, events: bus, debounceMs: 60 }));
+    await settle();
+    // The daemon's own write marks its file (no step.added or run.* on the bus); a plain write beside it does not.
+    daemonWrites(path.join(root, "src", "App.tsx"), "export const a = 6;\n");
+    writeFileSync(path.join(root, "src", "theirs.ts"), "x");
+    await until(() => (changes().length >= 2 ? true : undefined));
+    expect(changes()).toEqual([
+      { type: "file.changed", files: ["src/App.tsx"], by: "inspa" },
+      { type: "file.changed", files: ["src/theirs.ts"], by: "outside" },
+    ]);
+  });
+
+  it("calls the same file `outside` when someone else saves it after Inspa's mark has aged out", async () => {
+    const root = project();
+    const { bus, changes } = fakeBus();
+    const file = path.join(root, "src", "App.tsx");
+    let markedAt: number | undefined;
+    const w = createProjectWatcher({ root, events: bus, debounceMs: 30, attributeMs: 1000, wroteAt: (abs) => (abs === file ? markedAt : undefined) });
+    watchers.push(w);
+    await settle();
+    markedAt = Date.now() - 5000;
+    writeFileSync(file, "export const a = 7;\n");
+    await until(() => (changes().length ? true : undefined));
+    expect(changes()).toEqual([{ type: "file.changed", files: ["src/App.tsx"], by: "outside" }]);
+    await settle();
+    markedAt = Date.now();
+    daemonWrites(file, "export const a = 8;\n");
+    await until(() => (changes().length >= 2 ? true : undefined));
+    expect(changes()[1]).toEqual({ type: "file.changed", files: ["src/App.tsx"], by: "inspa" });
+  });
+
   it("sends nothing after close", async () => {
     const root = project();
     const { bus, changes } = fakeBus();
@@ -167,6 +208,24 @@ describe("the daemon's event socket carries file.changed", () => {
     writeFileSync(path.join(root, "src", "App.tsx"), "export const a = 5;\n");
     const got = await until(() => events.find((e) => e.type === "file.changed"));
     expect(got).toEqual({ type: "file.changed", files: ["src/App.tsx"], by: "outside" });
+    ws.close();
+  });
+
+  it("sends a file the daemon wrote as `inspa`", async () => {
+    const root = project();
+    server = await startInspaServer({ uiDir: fakeUi, appUrl: "http://x/", port: 0, projectRoot: root, fileWatch: { debounceMs: 30 } });
+    const s = server;
+    const ws = new WebSocket(`ws://127.0.0.1:${s.port}/api/events`, { headers: { origin: `http://127.0.0.1:${s.port}` } });
+    const events: DaemonEvent[] = [];
+    ws.on("message", (data) => {
+      const frame = EventSocketFrameSchema.parse(JSON.parse(String(data)));
+      if (frame.kind === "event") events.push(frame.event);
+    });
+    await new Promise((ok) => ws.on("open", ok));
+    await settle();
+    daemonWrites(path.join(root, "src", "App.tsx"), "export const a = 9;\n");
+    const got = await until(() => events.find((e) => e.type === "file.changed"));
+    expect(got).toEqual({ type: "file.changed", files: ["src/App.tsx"], by: "inspa" });
     ws.close();
   });
 });
