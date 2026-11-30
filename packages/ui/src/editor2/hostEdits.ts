@@ -7,6 +7,16 @@ import type { DocStore, OverlayCommands } from "@inspa/editor";
 import { useMemo } from "react";
 import type { InspaApi } from "../api.js";
 
+/**
+ * OV-9's words for text that can't be typed in place. Text the daemon can't trace to one literal (`untraced`: it is
+ * rendered from an expression over the app's data, `{formatAmount(inv.amountCents)}`) "comes from data" (E06).
+ * Every other refusal keeps the daemon's own message.
+ */
+export function textRefusal(info: { reason: string; message: string; expr?: string }): string {
+  if (info.reason === "untraced") return `This comes from data${info.expr ? ` ({${info.expr}})` : ""}: change the data, or ask in the prompt.`;
+  return info.message;
+}
+
 export function useHostEdits<T extends OverlayCommands>(api: InspaApi, doc: DocStore, base: T): T {
   return useMemo(() => withEdits(api, doc, base), [api, doc, base]);
 }
@@ -20,7 +30,7 @@ function withEdits<T extends OverlayCommands>(api: InspaApi, doc: DocStore, base
   if (api.readText && api.editText) {
     out.readText = async (frameId, src, usage, text) => {
       const info = await api.readText!(src, usage, text);
-      return info.editable ? { editable: true, ...(info.at ? { at: info.at } : {}) } : { editable: false, message: info.message };
+      return info.editable ? { editable: true, ...(info.at ? { at: info.at } : {}) } : { editable: false, message: textRefusal(info) };
     };
     out.editText = async (frameId, req) =>
       (

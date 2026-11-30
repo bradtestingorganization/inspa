@@ -489,9 +489,24 @@ test("OV-9: double-click the page title and type: the source string changes, ⌘
   const app2 = page.frameLocator("iframe.ed-app");
   // The frame's own overlay makes the title editable in place, and the frame takes the keyboard.
   await expect(app2.locator("h1[contenteditable]")).toHaveCount(1, { timeout: 10_000 });
+  // No handles while typing, and the chip says so (E06 OV-9).
+  await expect(page.getByTestId("editor-selchip")).toHaveText("Editing text · ↵ keeps");
+  // The chip sits on the title's box (its left edge, just above it), not at the window's corner.
+  await expect
+    .poll(async () => {
+      const [c, s] = [await rectOf(page, "editor-selchip"), await rectOf(page, "editor-sel")];
+      return Math.abs(c.x - s.x) <= 2 && Math.abs(c.y + c.height - s.y) <= 8;
+    })
+    .toBe(true);
+  await expect(page.getByTestId("editor-resize-handle")).toHaveCount(0);
+  await expect(page.getByTestId("editor-spacing-handle")).toHaveCount(0);
+  await expect(page.locator("[data-testid=editor-sel] > i")).toHaveCount(0);
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.type("Bills");
   await page.keyboard.press("Enter");
+  // Typing is over: the chip names the element again and its handles come back.
+  await expect(page.getByTestId("editor-selchip")).not.toContainText("Editing text");
+  await expect(page.locator("[data-testid=editor-sel] > i")).toHaveCount(4);
   await expect.poll(source, { timeout: 15_000 }).toContain('title="Bills"');
   await expect(app2.locator("h1")).toHaveText("Bills", { timeout: 15_000 });
   // Typing is over: the editor has the keyboard back from the frame, so ⌘Z is the editor's.
@@ -509,7 +524,8 @@ test("OV-9: double-click text that comes from data says so, and nothing becomes 
   const before = source();
   // The first row's amount is rendered from the invoices data (`{formatAmount(inv.amountCents)}`), not written in the JSX.
   await doubleClickText(page, "InvoiceTable", "tbody tr td.invoice-table__num");
-  await expect(page.getByTestId("editor-edit-notice")).toContainText("can't find a literal for this text", { timeout: 10_000 });
+  await expect(page.getByTestId("editor-edit-notice")).toContainText("This comes from data", { timeout: 10_000 });
+  await expect(page.getByTestId("editor-selchip")).not.toContainText("Editing text");
   await expect(page.frameLocator("iframe.ed-app").locator("[contenteditable]")).toHaveCount(0);
   expect(source()).toBe(before);
 });

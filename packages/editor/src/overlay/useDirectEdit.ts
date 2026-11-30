@@ -16,6 +16,7 @@ import type { Bridge, FrameMessage } from "./bridge.js";
 import type { OverlayCommands } from "./commands.js";
 import type { BoxTree } from "./hit.js";
 import type { ElementRef, OverlayStore } from "./selection.js";
+import { textEditingOf } from "./text-editing.js";
 
 export interface DirectEditDeps {
   store: OverlayStore;
@@ -79,6 +80,8 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
             if (!info.editable) return notify(info.message ?? "This text isn't written in one place in the code; ask in the prompt.", true);
             editing.current.set(src, info.at);
             b.post({ type: "inspa:text-begin", version: PROTOCOL_VERSION, src });
+            // OV-9: no handles while typing, and the chip says so (the layer reads this).
+            textEditingOf(d.current.store).getState().begin(frameId, src);
             iframe(frameId)?.focus();
           },
           (e) => notify(`Couldn't read the text's source: ${reason(e)}`, true),
@@ -108,6 +111,7 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
   const onFrameMessage = (frameId: string, m: FrameMessage) => {
     const { commands, bridge, iframe, notify } = d.current;
     if (m.type !== "inspa:text-commit" && m.type !== "inspa:text-cancel") return;
+    textEditingOf(d.current.store).getState().end(frameId, m.src);
     // Typing is over: the editor takes the keyboard back from the frame, so ⌘Z (and every canvas key) is its again.
     const f = iframe(frameId);
     if (f && document.activeElement === f) f.blur();

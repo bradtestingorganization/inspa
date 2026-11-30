@@ -38,6 +38,7 @@ import { INTERACT_BANNER, useInteractAttr } from "./interact.js";
 import { useOverlayKeys } from "./useOverlayKeys.js";
 import { useLockKeys, useLocks } from "./useLockKeys.js";
 import { useDirectEdit } from "./useDirectEdit.js";
+import { EDITING_TEXT_CHIP, textEditingOf } from "./text-editing.js";
 import { useStore } from "zustand";
 import { selectFrame, useFramesStore } from "../frames/facts.js";
 import { frameWords } from "./announce.js";
@@ -110,6 +111,8 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   const boundary = boundaryOf(store);
   const inside = useStore(boundary, (s) => s.inside);
   useBoundaryKeys(store, boundary, simple);
+  // OV-9: while text is being typed into, no handles and the chip says "Editing text".
+  const typing = useStore(textEditingOf(store), (s) => s.editing) !== null;
   const layer = useRef<HTMLDivElement>(null);
   const live = useRef<HTMLDivElement>(null);
   // OV-11: the host's locks (from agents), L toggles the selection's, and the live region says so.
@@ -299,7 +302,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   }, [view, store, boundary]);
   useEffect(() => {
     schedule.current();
-  }, [locks]);
+  }, [locks, typing]);
 
   // A selection that follows another glides there (data-glide, --dur-2); from nothing it appears at once.
   const prevSel = useRef<readonly ElementRef[]>([]);
@@ -615,7 +618,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         <div className="k-hover ed-ov-at" data-testid="editor-hover" hidden />
         {selection.map((e, i) => (
           <div key={multi ? `${e.src}#${e.nth}` : "primary"} className="k-sel ed-ov-at" data-testid="editor-sel" data-name={e.name}>
-            {!multi && i === 0 && (
+            {!multi && i === 0 && !typing && (
               <>
                 <i />
                 <i />
@@ -629,13 +632,19 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         <BoundaryMark inside={simple ? null : inside} />
         <HoverLockChip />
         <Measure treeOf={treeOf} />
-        <SpacingHandles treeOf={treeOf} />
-        <ResizeHandles />
-        <ReorderDrag store={store} treeOf={treeOf} notify={notify} />
+        {!typing && (
+          <>
+            <SpacingHandles treeOf={treeOf} />
+            <ResizeHandles />
+            <ReorderDrag store={store} treeOf={treeOf} notify={notify} />
+          </>
+        )}
         <ElementMarquee store={store} treeOf={treeOf} refOf={refOf} />
         <Sketch store={store} treeOf={treeOf} />
         {selection.length > 0 &&
-          (chipLocked && !chipInside ? (
+          (typing ? (
+            <SelectionChip key="typing" className="k-selchip ed-ov-at" text={EDITING_TEXT_CHIP} instant={reducedMotion} onShow={null} />
+          ) : chipLocked && !chipInside ? (
             <SelectionChip
               key="lock"
               className="k-selchip k-selchip--lock ed-ov-at"
