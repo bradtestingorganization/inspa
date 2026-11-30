@@ -322,6 +322,9 @@ export function createRunsController(
                 store.getState().runs.find((x) => x.id === run.id)?.log ?? [];
               patch(run.id, { activity: a, log: [...log, a].slice(-200) });
             }
+            // Decisions > Context: the context files the run was told about, listed on its card.
+            const used = e.type === "context" ? (e as { used?: unknown }).used : undefined;
+            if (Array.isArray(used)) patch(run.id, { context: used.map((f) => String(f).split("/").pop() ?? String(f)) });
             // RN-6 / RN-7: the engine's runs desk asks the designer, and says when two changes clashed on the element.
             if (e.type === "question" && e.runId && e.questionId && e.text) {
               serverIds.set(run.id, e.runId);

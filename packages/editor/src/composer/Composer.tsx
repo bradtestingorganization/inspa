@@ -22,6 +22,7 @@ import {
 } from "react";
 import { useStore } from "zustand";
 import "@inspa/kit/composer.css";
+import { ContextChips, useContextPicker } from "../context/ContextChips.js";
 import "./composer.css";
 import type { Frame } from "../doc.js";
 import { createPanelCamera } from "../panels/flights.js";
@@ -474,6 +475,7 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
   );
   const pickFiles = useCallback(() => fileRef.current?.click(), []);
 
+  const contextPicker = useContextPicker();
   const closeThen = (fn: () => void) => () => {
     store.getState().setMenu(null);
     fn();
@@ -492,6 +494,12 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
     key: "@",
     run: openMention,
   });
+  if (contextPicker.pick)
+    plusItems.push({
+      id: "add-context",
+      label: "Add a file to the project's context",
+      run: closeThen(contextPicker.pick),
+    });
   if (commands.pasteReference)
     plusItems.push({
       id: "paste",
@@ -812,6 +820,8 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
                 {chipLabel(targets)}
               </span>
             )}
+            {!s.goTo && <ContextChips />}
+            {contextPicker.input}
             {!s.goTo && s.skill && (
               <span className="v-chip2" data-testid="composer-skill">
                 /{s.skill}

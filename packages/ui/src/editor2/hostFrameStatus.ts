@@ -139,6 +139,8 @@ export function useHostFrameStatus(store: FramesStore, read: () => Promise<unkno
       const id = frameOf(e.source);
       if (!id) return;
       if (m.type === "inspa:ready") {
+        // The overlay posts a page's errors only to a parent that said hello.
+        (e.source as Window).postMessage({ type: "inspa:hello", version: 1 }, "*");
         if (last.statuses[id]?.kind !== "crashed") return;
         delete last.statuses[id];
         apply();

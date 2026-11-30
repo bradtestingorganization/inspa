@@ -62,6 +62,7 @@ export function ShareLinks() {
   const shipCode = useView((v) => v.shipCode);
   const [snap, setSnap] = useState<Snap>({ at: "idle" });
   const [live, setLive] = useState<string | null>(null);
+  const [liveError, setLiveError] = useState<string | null>(null);
 
   const targets = snapshotFrames(frames, selection);
   const first = targets[0];
@@ -126,18 +127,24 @@ export function ShareLinks() {
         data-testid="editor-share-live"
         onClick={() => {
           if (!c.liveLink) return;
+          setLiveError(null);
           void c.liveLink().then(
             (url) => {
               setLive(url);
               void navigator.clipboard?.writeText(url).catch(() => undefined);
             },
-            () => undefined,
+            (e) => setLiveError(e instanceof Error ? e.message : "Needs inspa Cloud"),
           );
         }}
       >
         <span className="ed-li-t">{live ? "Live link copied" : "Live link"}</span>
         <span className="ed-li-r">free</span>
       </button>
+      {liveError ? (
+        <span role="alert" data-testid="editor-share-live-error" style={BOX}>
+          {liveError}
+        </span>
+      ) : null}
       <button
         type="button"
         className="ed-li ed-press"
@@ -199,7 +206,10 @@ export function ShareLinks() {
         aria-disabled={!c.privateLink || undefined}
         title={CLOUD}
         data-testid="editor-share-private"
-        onClick={() => c.privateLink?.()}
+        onClick={() => {
+          setLiveError(null);
+          void Promise.resolve(c.privateLink?.()).catch((e) => setLiveError(e instanceof Error ? e.message : "Needs inspa Cloud"));
+        }}
       >
         <span className="ed-li-t">Private link</span>
         <span className="ed-li-r">

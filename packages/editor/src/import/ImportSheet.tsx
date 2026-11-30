@@ -170,7 +170,7 @@ export function ImportSheet({ onClose, closing }: { onClose: () => void; closing
                 if (linkOk && c.figmaFrames) void look();
               }}
             >
-              <label className="v-imp-link">
+              <label className="v-imp-link" style={{ flex: 1 }}>
                 <input type="url" aria-label="Figma link" placeholder="Paste a Figma frame or file link" value={link} onChange={(e) => setLink(e.target.value)} data-testid="import-link" />
               </label>
               <button type="submit" className="v-sb" disabled={!linkOk || busy !== null || !c.figmaFrames} data-testid="import-look">

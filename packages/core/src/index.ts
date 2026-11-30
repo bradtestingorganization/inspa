@@ -149,6 +149,7 @@ export * from "./token-themes.js";
 export * from "./tokens-write.js";
 export * from "./try-agent.js";
 export * from "./user-settings.js";
+export * from "./context-files.js";
 export * from "./variants-branch.js";
 export * from "./variants-combine.js";
 export * from "./variants-keep.js";

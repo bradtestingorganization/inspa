@@ -39,6 +39,7 @@ import { checkNextClientBoundary } from "../guardrails/nextClientBoundary.js";
 import { CHECKED_EXTENSIONS, checkDiff, type Finding } from "../guardrails/offSystem.js";
 import { checkRebuilt, componentsWithSource, sortFindings, type RebuiltComponent } from "../guardrails/rebuilt.js";
 import { applyHouseRules, readHouseRules } from "../rules.js";
+import { listContextFiles } from "../context-files.js";
 import { describeControls, lockedAmong, readAgentControls } from "../controls.js";
 import { applyRules, checkRulesFor } from "../guardrails/rules.js";
 import type { BehaviourChange } from "../guardrails/visual-only.js";
@@ -602,6 +603,8 @@ async function execute(
       !Object.keys(design).length;
     const groups: EditGroup[] = splittable ? planGroups(root, opts.selection, prompt) : [];
     const parts: PartRun[] = [];
+    // Saved project context (Decisions > Context): named in the prompt and listed on the run.
+    const contextFiles = listContextFiles(root);
     let context: EditContext;
     try {
       const build = opts.buildContext ?? projectContext;
@@ -618,7 +621,7 @@ async function execute(
       throw new EditFailure("context-failed", `Could not build context: ${errMessage(err)}`);
     }
     if (opts.marks?.length) context.marks = opts.marks;
-    emit({ type: "context", jobId, summary: parts.length ? summarizeParts(parts, context) : summarize(context), context });
+    emit({ type: "context", jobId, summary: parts.length ? summarizeParts(parts, context) : summarize(context), context, ...(contextFiles.length ? { used: contextFiles } : {}) });
     throwIfCancelled(signal);
 
     if (opts.asset) {
@@ -751,6 +754,7 @@ async function execute(
             prompt: scope ? `${own}\n\n${scopeInstructions(scope)}` : own,
             context: part.context,
             ...(rulesText ? { rules: rulesText } : {}),
+            ...(contextFiles.length ? { contextFiles } : {}),
             visualOnly: controls.visualOnly,
             ...(opts.sandbox ? { sandbox: opts.sandbox } : {}),
             ...(opts.history?.length ? { history: opts.history } : {}),
@@ -825,6 +829,7 @@ async function execute(
         prompt: agentPrompt,
         context,
         ...(rulesText ? { rules: rulesText } : {}),
+        ...(contextFiles.length ? { contextFiles } : {}),
         visualOnly: controls.visualOnly,
         ...(opts.sandbox ? { sandbox: opts.sandbox } : {}),
         ...(opts.variant === undefined ? {} : { variant: opts.variant }),

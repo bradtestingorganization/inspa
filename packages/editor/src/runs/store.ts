@@ -66,6 +66,8 @@ export interface Run {
   /** The agent's steps as they streamed (progress lines, newest last) and the files it changed: the run's Activity feed. */
   log?: string[];
   changed?: string[];
+  /** The saved project context the run was told about (names from inspa/context/): "Used context" on its card. */
+  context?: string[];
   /** The leash the run was sent with, in words ("Visual only"). */
   leash?: string;
   /** The History step this run landed as (its `n`), read from the session when it landed: what Undo reverts. */

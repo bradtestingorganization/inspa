@@ -10,6 +10,15 @@ import { createHttp } from "../api/http.js";
 
 const PATH = "/api/share/snapshot";
 
+/** Why a snapshot can't be published, in a designer's words (the route's own messages carry git words). */
+const WHY: Record<string, string> = {
+  "no-remote": "This project isn't on GitHub yet, so there is no Pages site to publish to.",
+  "not-github": "Snapshot links need the project on GitHub.",
+  "private-free": "GitHub Pages needs a paid plan for a private project.",
+  "other-source": "This project's GitHub Pages site is already used for something else.",
+  "lookup-failed": "GitHub couldn't be reached to check this project.",
+};
+
 interface SupportReply {
   support: { ok: true; siteUrl: string } | { ok: false; reason: string; message: string; canPublish?: boolean };
   publicAcknowledged: boolean;
@@ -32,7 +41,7 @@ export function shareCommands(base = "", fetchImpl: typeof fetch = (...a) => fet
       notice = r.publicNotice;
       const s = r.support;
       const snapshot = s.ok || s.canPublish === true;
-      return { snapshot, ...(!s.ok && !snapshot ? { reason: s.message } : {}), noticeAccepted: r.publicAcknowledged, notice: r.publicNotice };
+      return { snapshot, ...(!s.ok && !snapshot ? { reason: WHY[s.reason] ?? s.message } : {}), noticeAccepted: r.publicAcknowledged, notice: r.publicNotice };
     },
     publishSnapshot: async (req: SnapshotRequest): Promise<SnapshotResult> => {
       const r = await http.postJson<PublishReply>(PATH, {
@@ -66,6 +75,6 @@ export function cloudShareCommands(api: { getCloud?: (fresh?: boolean) => Promis
   };
   return {
     liveLink: link,
-    privateLink: () => void link().then((u) => window.open(u, "_blank", "noopener"), () => undefined),
+    privateLink: () => link().then((u) => void window.open(u, "_blank", "noopener")),
   };
 }

@@ -6,6 +6,7 @@
 import { describeDirection, describeElementContext } from "../plan.js";
 import { describeApprovedPlan } from "../edit-plan.js";
 import { describeHouseRules } from "../rules.js";
+import { describeContextFiles } from "../context-files.js";
 import { formatSourceLabel } from "../source.js";
 import { scopedInstructions, widerInstructions, type WiderRetry } from "./mode.js";
 import type { EditContext, EditTask, SessionPrimer } from "./types.js";
@@ -280,6 +281,7 @@ export function buildEditPrompt(task: EditTask, opts: EditPromptOptions = {}): s
     );
   }
   parts.push(...describeDesignReference(task));
+  parts.push(...describeContextFiles(task.contextFiles));
   // House rules (#1380): the Visual only rule (#239, unless the project turned it off), then the team's `.inspa/rules.md`.
   parts.push(...describeHouseRules(task.rules, task.visualOnly !== false));
   if (task.asset) {

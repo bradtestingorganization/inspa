@@ -61,7 +61,7 @@ export interface EditorCommands {
   /** Share › Live link (FR-17): the running frames through the relay, while inspa is open. Resolves to the link. */
   liveLink?: () => Promise<string>;
   /** Share › Private link (FR-17): the snapshot kept by inspa Cloud behind sign-in. Cloud only. */
-  privateLink?: () => void;
+  privateLink?: () => void | Promise<void>;
   /** Share › Snapshot link (FR-17): can this project publish one, and was the one-time public notice accepted. */
   shareSupport?: () => Promise<ShareSupport>;
   /** Share › Snapshot link: build a static copy of the frames and publish it on the project's GitHub Pages. */

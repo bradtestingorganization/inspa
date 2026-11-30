@@ -194,6 +194,8 @@ export interface EditTask {
    * capped. Every edit prompt carries it. Omitted when the project has none.
    */
   rules?: string;
+  /** Saved project context (`inspa/context/`, root-relative): named in the prompt so the run reads what is relevant. */
+  contextFiles?: string[];
   /**
    * Visual only (#239): false leaves inspa's built-in Visual only rule out of the prompt (the project turned it off
    * in `.inspa/controls.json`). Omitted or true: every edit prompt carries it (`describeHouseRules`).

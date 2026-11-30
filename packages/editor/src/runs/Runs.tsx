@@ -1046,6 +1046,12 @@ function PlainRunCard({
       {errorShown && run.error && (
         <div className="s ed-run-error">{run.error}</div>
       )}
+      {run.context?.length ? (
+        <div className="s e" data-testid="run-context" title={run.context.join(", ")}>
+          Used context: {run.context.slice(0, 3).join(", ")}
+          {run.context.length > 3 ? ` +${run.context.length - 3}` : ""}
+        </div>
+      ) : null}
       {run.check && !simple && <CheckPass run={run} />}
       {!simple && (run.log?.length || run.changed?.length) ? (
         <div className="s">
