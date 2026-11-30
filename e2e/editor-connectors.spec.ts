@@ -162,6 +162,33 @@ test.describe("connectors (FR-12, FR-13)", () => {
     const p = await pointOnConnector(page);
     await page.mouse.move(p.x, p.y);
     await expect(line).toHaveAttribute("data-strength", "1");
+    // Hovering it draws a dashed blue lead from its dot to the element that navigates, and outlines that element: the
+    // real Customers link in Dashboard's page (the nav list's item, found by its text since its line is shared).
+    // Dashboard is live: the drag selected Customers, and the screens a selected screen links to are kept warm.
+    const customers = page.locator('[data-frame="s1"] iframe').contentFrame().getByRole("link", { name: "Customers", exact: true });
+    await expect(customers).toBeVisible({ timeout: 30_000 });
+    await page.mouse.move(empty.x, empty.y);
+    await expect(page.getByTestId("editor-connector-lead")).toHaveCount(0);
+    await page.mouse.move(p.x, p.y);
+    const lead = page.getByTestId("editor-connector-lead");
+    await expect(lead).toBeVisible();
+    const outline = (await page.getByTestId("editor-connector-lead-box").boundingBox())!;
+    const link = (await customers.boundingBox())!;
+    for (const k of ["x", "y", "width", "height"] as const) expect(Math.abs(outline[k] - link[k]), `outline ${k}`).toBeLessThan(3);
+    // The lead starts at the connector's dot and ends on the outline.
+    const ends = await lead.locator(".ed-conn-lead-line").evaluate((el) => {
+      const path = el as SVGPathElement;
+      const m = path.getScreenCTM()!;
+      const at = (q: DOMPoint) => ({ x: q.x * m.a + q.y * m.c + m.e, y: q.x * m.b + q.y * m.d + m.f });
+      return { from: at(path.getPointAtLength(0)), to: at(path.getPointAtLength(path.getTotalLength())) };
+    });
+    const dot = (await page.locator(`${FLOW} .ed-conn-dot`).boundingBox())!;
+    expect(Math.abs(ends.from.x - (dot.x + dot.width / 2))).toBeLessThan(2);
+    expect(Math.abs(ends.from.y - (dot.y + dot.height / 2))).toBeLessThan(2);
+    expect(ends.to.x).toBeGreaterThanOrEqual(link.x - 1);
+    expect(ends.to.x).toBeLessThanOrEqual(link.x + link.width + 1);
+    expect(ends.to.y).toBeGreaterThanOrEqual(link.y - 1);
+    expect(ends.to.y).toBeLessThanOrEqual(link.y + link.height + 1);
     await page.mouse.down();
     await page.mouse.up();
     await expect(page.locator(".ed-conn-c[data-selected]")).toHaveCount(1);

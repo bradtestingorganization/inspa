@@ -21,6 +21,10 @@ import type { ExploreDraftRecord, ExploreParent, FigmaReference } from "@inspa/p
 import { discoverComponents, loadConfig, type DesignSystemComponent } from "./context.js";
 import { createExploreDraft } from "./explore-drafts.js";
 import { parseFigmaUrl } from "./figma.js";
+import type { OnSystemScore } from "@inspa/protocol";
+import { discoverTokens } from "./context.js";
+import { onSystemScore, type ScoreComponent } from "./edit/check-pass.js";
+import { checkDiff, type TokenInput } from "./guardrails/offSystem.js";
 
 export const FIGMA_API = "https://api.figma.com";
 
@@ -312,6 +316,21 @@ export interface FigmaImportOptions extends FigmaReadOptions {
 export interface FigmaImportResult {
   draft: ExploreDraftRecord;
   mapping: FigmaMapping;
+  /** The check pass's on-system score of the draft's code (RN-12); also kept in `figma.json` as `onSystem`. */
+  onSystem: OnSystemScore;
+}
+
+/**
+ * How much of a Figma import's code is on-system, scored the way the check pass scores an agent step (RN-12,
+ * {@link onSystemScore}): every use of a repo component and every project token counts as on-system, every raw value
+ * the off-system guardrail flags (an unmapped layer's `gap: 12` when the project has spacing tokens) as raw. The whole
+ * file is new, so every line counts. PF-Explore: "The check pass scores how much is on-system."
+ */
+export function figmaOnSystemScore(tsx: string, components: readonly ScoreComponent[], tokens?: TokenInput): OnSystemScore {
+  const before = {};
+  const after = { "A.tsx": tsx };
+  const findings = checkDiff({ before, after, ...(tokens ? { tokens } : {}) });
+  return onSystemScore({ before, after, findings, components, ...(tokens ? { tokens } : {}) });
 }
 
 /**
@@ -330,8 +349,15 @@ export async function importFigmaFrame(root: string, sessionId: string, link: st
   const mapping = mapFigmaFrame(frame.entry, components, opts.codeConnect ?? discoverCodeConnect(root, frame.ref.fileKey));
   const files: Record<string, string | Uint8Array> = {
     "A.tsx": figmaFrameToTsx(frame.entry, mapping),
-    "figma.json": `${JSON.stringify({ source: frame.ref.url, frame: frame.entry.document.name, ...mapping }, null, 2)}\n`,
   };
+  let tokens: TokenInput | undefined;
+  try {
+    tokens = discoverTokens(root, loadConfig(root)).tokens;
+  } catch {
+    // No token list: any `var(--x)` counts as a token, as in the check pass.
+  }
+  const onSystem = figmaOnSystemScore(files["A.tsx"] as string, components, tokens?.length ? tokens : undefined);
+  files["figma.json"] = `${JSON.stringify({ source: frame.ref.url, frame: frame.entry.document.name, ...mapping, onSystem }, null, 2)}\n`;
   if (frame.image) files["reference.png"] = frame.image;
   const name = frame.entry.document.name;
   const draft = await createExploreDraft(root, sessionId, {
@@ -341,5 +367,5 @@ export async function importFigmaFrame(root: string, sessionId: string, link: st
     fidelity: "lo-fi",
     files,
   });
-  return { draft, mapping };
+  return { draft, mapping, onSystem };
 }

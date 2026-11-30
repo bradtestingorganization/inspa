@@ -14,10 +14,14 @@
  * strokes and dashes are sized with --ed-px in CSS; only crossing 15% (straight, unlabelled) or a step of the headers'
  * scale re-renders.
  */
+import { PROTOCOL_VERSION, type MarkBox, type TreeMessage } from "@inspa/protocol";
 import { FROM_PREFIX } from "../present/presentSrc.js";
 import { memo, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { chromeScale, HEADER_ROOM, type Arrow, type Frame } from "../doc.js";
 import { sourceLabel } from "../frames/status.js";
+import { iframeOf } from "../layers/LayersPanel.js";
+import { createBridge, frameOrigin } from "../overlay/bridge.js";
+import { elementBoxFor, elementOnCanvas, leadOf } from "./lead.js";
 import { useCommands, useView, useViewApi } from "../stores.js";
 import type { ConnectorZoom } from "./connectorZoom.js";
 import { labelShown, labelText, layoutConnectors, nearestConnector, STRAIGHT_BELOW_ZOOM, strengthOf, type ConnectorLayout } from "./connectors.js";
@@ -102,9 +106,14 @@ export const ConnectorLayer = memo(function ConnectorLayer({
       },
     };
   }, [layouts]);
+  const hovered = hoveredConnector && !straightLines ? layouts.find((c) => c.id === hoveredConnector) : undefined;
+  const found = useElementLead(hovered, placed);
   if (!layouts.length) return null;
   const ctx = { selectedFrame: selected, hoveredFrame, showAll, zoom: straightLines ? 0 : 1, hoveredConnector };
   const picked = selectedConnector ? layouts.find((c) => c.id === selectedConnector) : undefined;
+  const leadFrame = hovered && found?.id === hovered.id ? placed.find((f) => f.id === hovered.from) : undefined;
+  const leadBox = leadFrame && found ? elementOnCanvas(leadFrame, found.box) : null;
+  const lead = hovered && leadBox && hovered.points[0] ? leadOf(hovered.points[0], leadBox) : null;
   return (
     <>
       <svg className="ed-conn" aria-hidden="true" data-testid="editor-connectors" data-all={showAll ? "" : undefined}>
@@ -124,6 +133,12 @@ export const ConnectorLayer = memo(function ConnectorLayer({
             />
           );
         })}
+        {lead && leadBox && (
+          <g className="ed-conn-lead" data-testid="editor-connector-lead" data-connector-lead={hovered?.id}>
+            <path className="ed-conn-lead-line" d={`M${lead.from.x} ${lead.from.y} L${lead.to.x} ${lead.to.y}`} />
+            <rect className="ed-conn-lead-box" data-testid="editor-connector-lead-box" x={leadBox.x} y={leadBox.y} width={leadBox.w} height={leadBox.h} />
+          </g>
+        )}
       </svg>
       {!straightLines &&
         layouts.map((c) =>
@@ -201,6 +216,74 @@ const ConnectorPath = memo(function ConnectorPath({
     </g>
   );
 });
+
+/**
+ * The hovered connector's element in its source frame (FR-12's hover lead), asked of the frame's overlay: its visible
+ * boxes, and its layers tree when the line alone can't say which element (lead.ts). Only a live frame can answer. A
+ * frame showing its snapshot tile (15 to 40% zoom, SH-3) is a picture of its last load, so the element found there
+ * while it was live is kept (`seenLeads`) and drawn on the picture. A draft or a frame without a page draws no lead. A
+ * reply for a connector no longer hovered is dropped.
+ */
+function useElementLead(c: ConnectorLayout | undefined, frames: readonly Frame[]): { id: string; box: MarkBox } | null {
+  const [found, setFound] = useState<{ id: string; box: MarkBox } | null>(null);
+  const id = c?.id;
+  const from = c?.from;
+  const file = c?.source?.file;
+  const line = c?.source?.line;
+  const text = c?.text;
+  const frameSrc = frames.find((f) => f.id === from && !f.draft)?.src;
+  useEffect(() => {
+    if (!id || !from || !file || !line || !frameSrc) return;
+    const origin = frameOrigin(frameSrc, location.href);
+    if (!origin) return;
+    const key = `${from}|${frameSrc}|${id}`;
+    if (!iframeOf(from)?.contentWindow) {
+      const seen = seenLeads.get(key);
+      if (seen) setFound({ id, box: seen });
+      return;
+    }
+    const bridge = createBridge(window, () => iframeOf(from)?.contentWindow, origin);
+    let live = true;
+    const source = { file, line };
+    void (async () => {
+      const m = await bridge.request({ type: "inspa:get-boxes" }, "inspa:boxes", 1500);
+      if (!live || !m) return;
+      let box = elementBoxFor(m.boxes, source);
+      if (!box && text) {
+        // The line is shared (a nav list's items) or is not an element's: the tree says which element has the text.
+        const tree = await new Promise<TreeMessage | null>((done) => {
+          const timer = setTimeout(() => (off(), done(null)), 1500);
+          const off = bridge.onMessage((msg) => {
+            if (msg.type !== "inspa:tree") return;
+            clearTimeout(timer);
+            off();
+            done(msg);
+          });
+          if (!bridge.post({ type: "inspa:get-tree", version: PROTOCOL_VERSION })) {
+            clearTimeout(timer);
+            off();
+            done(null);
+          }
+        });
+        if (!live || !tree) return;
+        box = elementBoxFor(m.boxes, source, text, tree.nodes);
+      }
+      if (!live || !box) return;
+      if (seenLeads.size >= MAX_SEEN_LEADS) seenLeads.clear();
+      seenLeads.set(key, box);
+      setFound({ id, box });
+    })();
+    return () => {
+      live = false;
+      bridge.close();
+    };
+  }, [id, from, file, line, text, frameSrc]);
+  return found;
+}
+
+/** The element each connector's lead last found in its live source frame, by frame, page and connector. */
+const seenLeads = new Map<string, MarkBox>();
+const MAX_SEEN_LEADS = 500;
 
 const noSubscribe = () => () => undefined;
 /** The step of the headers' scale at `zoom`: 1 from 100%, 2 from 50%, 3 from 33%... */

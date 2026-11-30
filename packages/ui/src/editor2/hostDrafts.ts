@@ -199,7 +199,7 @@ async function post(path: string, body: unknown): Promise<void> {
 /**
  * The frame commands drafts add: Pick on a take (`POST /api/prototypes/pick`, one session step that writes
  * `status: picked B` and keeps every take) and Make it real on an explore draft (`POST /api/explore-drafts/<id>/make-real`
- * into the repo's pages). Both reload the canvas through `refresh` after the daemon answers.
+ * into inspa/drafts/ or onto a page). Both reload the canvas through `refresh` after the daemon answers.
  */
 export function draftCommands(
   facts: FramesStore,
@@ -227,14 +227,15 @@ export function draftCommands(
       const strip = (x: string) => x.slice("explore:".length);
       if (peers.length) void post(`/api/explore-drafts/${encodeURIComponent(strip(id))}/pick`, { losers: peers.map(strip) }).then(refresh, refresh);
     },
-    makeReal: (id) => {
+    makeReal: (id, to = "route") => {
       if (id.startsWith("proposal:")) {
         // A proposal is promoted into the repo as it is (the "other spots" confirm of classic is left out).
         void api?.promoteProposal?.({ name: id.slice("proposal:".length) }).then(refresh, refresh);
         return;
       }
       if (!id.startsWith("explore:")) return;
-      void post(`/api/explore-drafts/${encodeURIComponent(id.slice("explore:".length))}/make-real`, { to: "route" }).then(refresh, refresh);
+      // FR-19 (E15): into inspa/drafts/ (with its intent) or onto a page. Both are one step History can undo.
+      void post(`/api/explore-drafts/${encodeURIComponent(id.slice("explore:".length))}/make-real`, { to }).then(refresh, refresh);
     },
   };
 }
