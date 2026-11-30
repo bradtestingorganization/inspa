@@ -557,8 +557,8 @@ async function execute(
         step: 1,
         error: { ...(kind ? { kind } : {}), message: f.message.trim().slice(0, 2000) || "The agent's step failed." },
         triedFix: sentBack,
-        // An edit is one step: there is no earlier step of it to retry from (the scheduler's `failureOf` likewise).
-        choices: ["fix", "undo-step"],
+        // The last good step is the one the session is on (HEAD, the held step's parent): retry runs the prompt again from it.
+        choices: ["fix", "undo-step", "retry-from-last-good"],
         ref,
       },
     };

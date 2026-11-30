@@ -73,7 +73,7 @@ describe("RN-10: a failed edit's step is held back (#443)", () => {
       step: 1,
       error: { message: "The breaking agent failed: TypeError: broken is not defined" },
       triedFix: false,
-      choices: ["fix", "undo-step"],
+      choices: ["fix", "undo-step", "retry-from-last-good"],
       ref: `refs/inspa/held-steps/${job.id}`,
     });
     expect(RunFailureSchema.safeParse(error.failure).success).toBe(true);

@@ -13,6 +13,7 @@ import { FakeAgent, type AgentAdapter } from "@inspa/core";
 import { answerRunCommand, RunEventSchema, resolveRunCommand, type DaemonEvent } from "@inspa/protocol";
 import { createEditApi } from "./edit-api.js";
 import { createEventBus } from "./event-bus.js";
+import { RunDesk } from "./runs-desk.js";
 
 const TABLE = `export function InvoiceTable() {
   return (
@@ -183,15 +184,11 @@ describe("runs.answer and runs.resolve routes (#443, RN-6, RN-7)", () => {
     if (failed.type !== "run.state" || !failed.failure) throw new Error("no failure card");
     const runId = failed.runId;
     const ref = `refs/inspa/held-steps/${runId}`;
-    expect(failed.failure).toMatchObject({ step: 1, triedFix: false, choices: ["fix", "undo-step"], ref });
+    expect(failed.failure).toMatchObject({ step: 1, triedFix: false, choices: ["fix", "undo-step", "retry-from-last-good"], ref });
     // The session never moves onto broken code: the file is back, the broken step is kept.
     expect(await readFile(path.join(repo, REL), "utf8")).toBe(TABLE);
     expect(git(repo, "show", `${ref}:${REL}`)).toBe(BROKEN.trim());
 
-    // A choice the card does not offer: 409, the card stands.
-    const notOffered = await post("/api/runs/resolve", { kind: "failure", runId, choice: "retry-from-last-good" });
-    expect(notOffered.status).toBe(409);
-    expect(await notOffered.json()).toMatchObject({ ok: false, reason: "not-offered" });
     // A merge pick on it: it has no clash.
     expect((await post("/api/runs/resolve", { kind: "merge", runId, choice: "keep-ours" })).status).toBe(404);
 
@@ -206,5 +203,14 @@ describe("runs.answer and runs.resolve routes (#443, RN-6, RN-7)", () => {
     const again = await post("/api/runs/resolve", { kind: "failure", runId, choice: "undo-step" });
     expect(again.status).toBe(409);
     expect(await again.json()).toMatchObject({ reason: "not-failed" });
+  });
+
+  it("RN-10: the desk refuses a choice the failure card does not offer, and keeps the card for one pick", () => {
+    const desk = new RunDesk(repo);
+    expect(desk.pickOnFailure("r1", "fix")).toBe("not-failed");
+    desk.failed("r1", ["fix", "undo-step"]);
+    expect(desk.pickOnFailure("r1", "retry-from-last-good")).toBe("not-offered");
+    expect(desk.pickOnFailure("r1", "fix")).toBe("ok");
+    expect(desk.pickOnFailure("r1", "fix")).toBe("not-failed");
   });
 });
