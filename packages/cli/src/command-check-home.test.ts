@@ -104,12 +104,15 @@ describe("Home folder writes are checked by the router, in the route's words (#1
     expect(filed).toMatchObject({ status: 200, json: { ok: true, folders: [{ id, count: 1 }], items: { [id]: [item] } } });
   });
 
-  it.each([[{}], [{ id: "f" }], [{ id: "", name: "x" }], [{ item: { kind: "design", project: "p" }, folder: "f" }], [{ item: { kind: "draft", project: "p", draft: "d" } }]])(
-    "refuses PATCH %j with the route's own 400",
-    async (body) => {
-      expect(await send("PATCH", JSON.stringify(body))).toEqual(refusedAs(FOLDER_UPDATE_REFUSAL));
-    },
-  );
+  it.each([
+    [{}],
+    [{ id: "f" }],
+    [{ id: "", name: "x" }],
+    [{ item: { kind: "design", project: "p" }, folder: "f" }],
+    [{ item: { kind: "draft", project: "p", draft: "d" } }],
+  ])("refuses PATCH %j with the route's own 400", async (body) => {
+    expect(await send("PATCH", JSON.stringify(body))).toEqual(refusedAs(FOLDER_UPDATE_REFUSAL));
+  });
 
   it("still answers a rename of a folder that isn't there with the route's 404", async () => {
     expect(await send("PATCH", JSON.stringify({ id: "gone", name: "x" }))).toMatchObject({ status: 404, json: { ok: false, error: "not-found" } });
@@ -119,7 +122,11 @@ describe("Home folder writes are checked by the router, in the route's words (#1
     const bare = await startInspaServer({ uiDir: fakeUi, appUrl: "http://127.0.0.1:9/", port: 0, projectRoot: join(dir, "project") });
     try {
       const call = (method: string, body: string) =>
-        fetch(`http://127.0.0.1:${bare.port}${HOME_FOLDERS_PATH}`, { method, body, headers: { "content-type": "application/json", "x-inspa-token": bare.token } });
+        fetch(`http://127.0.0.1:${bare.port}${HOME_FOLDERS_PATH}`, {
+          method,
+          body,
+          headers: { "content-type": "application/json", "x-inspa-token": bare.token },
+        });
       const refused = await call("POST", JSON.stringify({ name: "" }));
       expect(refused.status).toBe(400);
       expect(await refused.json()).toEqual(refusedAs(FOLDER_NAME_REFUSAL).json);
