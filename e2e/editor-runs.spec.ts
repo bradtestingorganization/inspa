@@ -84,14 +84,15 @@ async function send(page: Page, prompt: string) {
 }
 
 /** Ctrl-clicks the demo's "Status" table header in the app frame, so the overlay selects it (`editor-sel`). */
-async function selectHeader(page: Page) {
-  await expect(page.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
-  const th = page.frameLocator("iframe.ed-app").locator("th", { hasText: "Status" }).first();
+async function selectHeader(page: Page, frameId?: string) {
+  const app = frameId ? page.locator(`[data-frame="${frameId}"] iframe.ed-app`) : page.locator("iframe.ed-app");
+  await expect(app).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+  const th = app.contentFrame().locator("th", { hasText: "Status" }).first();
   await expect(th).toBeVisible({ timeout: 60_000 });
   // The app can still be swapping its loading table for the real one (CI once selected InvoicesLoadingStatus), so
   // the header's box is measured again and the click repeated until the overlay selects the header itself.
   await expect(async () => {
-    const f = await page.locator("iframe.ed-app").evaluate((el: HTMLIFrameElement) => {
+    const f = await app.evaluate((el: HTMLIFrameElement) => {
       const r = el.getBoundingClientRect();
       return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
     });
@@ -1323,4 +1324,52 @@ test("SY-3: a draft file's runs say Working…, list newest first, name no file,
   await page.screenshot({ path: info.outputPath("draft-options.png") });
   await options.getByRole("button", { name: "Pick this one, option B" }).click();
   await expect(options.locator(".t")).toHaveText("Picked B", { timeout: 90_000 });
+});
+
+// RN-11 (#444, engine #1013 / #1024): an edit sent from the composer names the frame it was made on (`view`): its size,
+// so the step is shot at it, and its states on the canvas, so the check pass renders the step in each of them. Used on
+// (`view.usedOn`) needs a component on two screens; the demo's one screen has none, so it is unit-tested
+// (packages/editor/src/runs/checkView.test.ts).
+test("RN-11: an edit from the composer names its frame's size and its spread states for the check pass", async ({ page }) => {
+  test.setTimeout(180_000);
+  await open(page);
+  const screen = page.locator('[data-frame="s1"]');
+  const header = screen.getByTestId("editor-frame-header").locator("b");
+  await header.click();
+  await expect(screen).toHaveAttribute("data-selected", "");
+  await page.keyboard.press("Shift+S");
+  const spread = page.locator('[data-frame^="s1~state-"]');
+  await expect.poll(() => spread.count(), { timeout: 15_000 }).toBeGreaterThan(0);
+  const ids = (await spread.evaluateAll((els) => els.map((el) => el.getAttribute("data-frame") ?? ""))).map((id) => id.slice("s1~state-".length));
+  const fixtures = ids.filter((s) => s !== "loading" && s !== "request-error").slice(0, 4);
+  try {
+    // The Status header in the screen's own frame (not a state's): an element target, so the composer sends it.
+    await selectHeader(page, "s1");
+    const asked = page.waitForRequest((r) => r.url().includes("/api/edit") && (r.postData() ?? "").includes("Roomier invoice list"), {
+      timeout: 30_000,
+    });
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(page.getByTestId("composer-input")).toBeFocused();
+    await page.keyboard.type("Roomier invoice list");
+    await page.keyboard.press("Enter");
+    const body = JSON.parse((await asked).postData() ?? "{}") as {
+      route?: string;
+      view?: { width?: number; height?: number; state?: string; states?: string[]; usedOn?: string[] };
+    };
+    // ONE_SCREEN_WORKSPACE: `/` at 1280 × 800; the screen shows the app's own data, so it names no state of its own.
+    // The header is on this screen only, so Used on names nothing.
+    expect(body.route).toBe("/");
+    expect(body.view).toMatchObject({ width: 1280, height: 800 });
+    expect(body.view?.state).toBeUndefined();
+    if (fixtures.length) expect(body.view?.states).toEqual(fixtures);
+    else expect(body.view?.states).toBeUndefined();
+    expect(body.view?.usedOn).toBeUndefined();
+    test.info().annotations.push({ type: "view", description: JSON.stringify(body.view) });
+    await expect(page.getByTestId("runs-live")).toHaveText("Roomier invoice list landed", { timeout: 90_000 });
+  } finally {
+    // Fold the states back, so the canvas is one screen again.
+    await header.click();
+    await page.keyboard.press("Shift+S");
+    await expect(spread).toHaveCount(0, { timeout: 15_000 });
+  }
 });

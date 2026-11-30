@@ -30,6 +30,7 @@ import type { Frame } from "../doc.js";
 import { createPanelCamera } from "../panels/flights.js";
 import { flyTarget } from "../panels/geometry.js";
 import { OverlayContext, type ElementRef } from "../overlay/selection.js";
+import { runView, type RunView } from "../runs/checkView.js";
 import { takeSketchMarks, useSketchMarks, type SketchMark } from "../overlay/sketch-marks.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import { ThumbsContext, useThumb } from "../inspector/thumbs.js";
@@ -83,6 +84,8 @@ export interface ComposerPrompt {
   images?: Array<{ mediaType: string; data: string; name?: string }>;
   /** CM-6: the sketch marks (OV-12) on the target's frame, taken by this prompt's run. */
   marks?: SketchMark[];
+  /** RN-11: the target's frame for the check pass (size, its states, the screens Used on names), as sent. */
+  view?: RunView;
 }
 
 /** The host's composer commands, beside the editor's own (the host passes them in the same `commands`). */
@@ -178,6 +181,9 @@ export function marksLabel(n: number): string {
  * prompt with no screen, or to a draft, is refused by the host, so it takes none: they stay on the canvas (a draft's
  * marks are its Make this).
  */
+/** A prompt's `view` field, left out when there is none. */
+const withView = (view: RunView | undefined): { view?: RunView } => (view ? { view } : {});
+
 export function marksFor(marks: readonly SketchMark[], target: PromptTarget, frames: readonly Frame[]): SketchMark[] {
   const f = target.frameId ? frames.find((x) => x.id === target.frameId) : undefined;
   return f && !f.draft && f.route ? marks.filter((m) => m.frameId === f.id) : [];
@@ -387,6 +393,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
         mentions: st.mentions,
         ...(st.plan ? { plan: true } : {}),
         ...(marksFor(taken, target, frames).length ? { marks: marksFor(taken, target, frames) } : {}),
+        ...withView(runView(frames, target.frameId, target.element?.src, overlay?.getState().srcs)),
         images: st.attachments.flatMap((a) =>
           a.status === "attached" && a.data && a.mediaType ? [{ mediaType: a.mediaType, data: a.data, name: a.name }] : [],
         ),
