@@ -13,8 +13,8 @@
  * Repo files (Pro) keep Fix it as the designer's own. The marks live in this tab only.
  */
 import type { FrameFacts, FramesStore, RunsStore } from "@inspa/editor";
-import { useEffect, useRef, useState } from "react";
-import { frameIframe } from "./hostFrameMenu.js";
+import { useEffect, useRef } from "react";
+import { reloadFrame } from "./hostFrameMenu.js";
 
 type Fix = NonNullable<FrameFacts["fix"]>;
 
@@ -157,12 +157,6 @@ export function createFrameFixer(deps: FrameFixDeps): FrameFixer {
   };
 }
 
-/** Loads a frame's page again: its iframe's address set anew (the app may be on another origin). */
-export function reloadFrame(frameId: string, root: Document = document): void {
-  const el = frameIframe(root, frameId);
-  if (el?.src) el.src = el.src;
-}
-
 /** Keeps a draft file's crashed frames on their one fix by themselves (FR-8 Simple). */
 export function useHostFrameFix(
   frames: FramesStore,
@@ -171,22 +165,25 @@ export function useHostFrameFix(
   draftFile: boolean,
   canFix: boolean,
 ): void {
-  const now = useRef({ draftFile, canFix });
-  now.current = { draftFile, canFix };
-  const [fixer, setFixer] = useState<FrameFixer | null>(null);
+  // The latest of everything, read live, so the fixer (and its marks) outlives re-renders and command rebuilds.
+  const now = useRef({ draftFile, canFix, fix });
+  now.current = { draftFile, canFix, fix };
+  const fixer = useRef<FrameFixer | null>(null);
   useEffect(() => {
-    if (!fix) return;
     const f = createFrameFixer({
       frames,
       runs,
       draftFile: () => now.current.draftFile,
-      canFix: () => now.current.canFix,
-      fix,
-      reload: (id) => reloadFrame(id),
+      canFix: () => now.current.canFix && !!now.current.fix,
+      fix: (id) => now.current.fix?.(id),
+      reload: (id) => void reloadFrame(document, id),
     });
-    setFixer(f);
-    return () => f.dispose();
-  }, [frames, runs, fix]);
+    fixer.current = f;
+    return () => {
+      f.dispose();
+      if (fixer.current === f) fixer.current = null;
+    };
+  }, [frames, runs]);
   // The depth or the agent changed: a crash that was waiting on them gets its fix now. The marks so far are kept.
-  useEffect(() => fixer?.check(), [fixer, draftFile, canFix]);
+  useEffect(() => fixer.current?.check(), [draftFile, canFix, fix]);
 }
