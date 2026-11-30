@@ -219,6 +219,23 @@ export function fileLine(src: string | undefined): string | null {
   return m ? `${m[1]}:${m[2]}` : src;
 }
 
+/** A file path in a line of text, with its line and column and the word that leads into it ("at src/App.tsx:12:5"). */
+const PATH_IN_TEXT =
+  /(?:\s+(?:at|in|on|from)\s+)?(?:[\w@.-]+\/)*[\w@-]+(?:\.[\w-]+)*\.(?:tsx?|jsx?|mjs|cjs|css|scss|html?|json|vue|svelte|mdx?)(?::\d+){0,2}\b/g;
+
+/**
+ * A line with its file paths taken out, for a draft (Decisions › Files, not modes): an agent's reply or a step's label
+ * often names the file it wrote ("… on <p> at src/StateMessage.tsx:16"); a draft reads in plain words.
+ */
+export function withoutFiles(line: string): string {
+  return line
+    .replace(PATH_IN_TEXT, "")
+    .replace(/\(\s*\)/g, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s+([.,;:)])/g, "$1")
+    .trim();
+}
+
 /**
  * Where "You are here" goes (C11): right under the newest entry the files are at; undone entries sit above it. The
  * entries' length when every one is undone (the line then goes under the last, the session's start).
