@@ -13,7 +13,19 @@ import { OverlayContext } from "../overlay/selection.js";
 import { boxTreeOf, frameAt } from "../panels/libraryDrag.js";
 import { iframeOf } from "../layers/LayersPanel.js";
 import { toCanvas } from "../camera.js";
-import { allImages, droppedFolder, droppedLinks, dropTarget, dropText, imageAt, isLinkDrag, onElement, sameTarget, splitImages, type DropTarget } from "./drop.js";
+import {
+  allImages,
+  droppedFolder,
+  droppedLinks,
+  dropTarget,
+  dropText,
+  imageAt,
+  isLinkDrag,
+  onElement,
+  sameTarget,
+  splitImages,
+  type DropTarget,
+} from "./drop.js";
 import { browserNotify, inBackground, runNotes, type NotifyCommand } from "./notify.js";
 import { toast } from "./toasts.js";
 

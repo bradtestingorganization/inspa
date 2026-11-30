@@ -178,7 +178,13 @@ describe("SF-8 dragged links", () => {
     expect(droppedLinks(data({ "text/uri-list": "javascript:alert(1)\nfile:///home/me/brief.pdf\nhttp://ok.test/" }))).toEqual(["http://ok.test/"]);
     expect(droppedLinks(data({ "text/plain": "just some words" }))).toEqual([]);
     expect(droppedLinks(null)).toEqual([]);
-    expect(droppedLinks({ getData: () => { throw new Error("protected"); } })).toEqual([]);
+    expect(
+      droppedLinks({
+        getData: () => {
+          throw new Error("protected");
+        },
+      }),
+    ).toEqual([]);
   });
   it("says where a link lands and that it goes to the prompt; never a folder or an image note, and no git words", () => {
     expect(dropText({ kind: "canvas" }, false, true)).toEqual({ where: "Drop on the canvas", does: "to attach the link to your prompt" });
