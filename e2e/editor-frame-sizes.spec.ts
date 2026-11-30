@@ -431,17 +431,19 @@ test.describe("FR-3: the state chip", () => {
     const sheets = (id: string) => frame(page, id).getByTestId("editor-frame-sheet");
     // Deepest first in the DOM, so the nearer sheet covers the farther one: Data's next two are Empty, then Error.
     await expect(sheets("s2")).toHaveCount(2);
-    await expect.poll(() => sheets("s2").evaluateAll((els) => els.map((e) => [e.getAttribute("data-state"), e.getAttribute("data-depth")]))).toEqual([
-      ["error", "2"],
-      ["empty", "1"],
-    ]);
+    await expect
+      .poll(() => sheets("s2").evaluateAll((els) => els.map((e) => [e.getAttribute("data-state"), e.getAttribute("data-depth")])))
+      .toEqual([
+        ["error", "2"],
+        ["empty", "1"],
+      ]);
     await expect(frame(page, "s2").getByTestId("editor-frame-stackn")).toHaveText("+2");
     await expect(sheets("s1")).toHaveCount(2);
     // The sheets come before the frame's body, which covers them; each sits 6 px further right and down.
     const geo = await frame(page, "s2").evaluate((fr) => {
       const body = fr.querySelector(":scope > .ed-frame")!;
       const b = body.getBoundingClientRect();
-      return [...fr.querySelectorAll(":scope > .ed-sheet")].map((s) => {
+      return Array.from(fr.querySelectorAll(":scope > .ed-sheet"), (s) => {
         const r = s.getBoundingClientRect();
         return { before: !!(s.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING), dx: r.x - b.x, dy: r.y - b.y };
       });
