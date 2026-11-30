@@ -720,6 +720,8 @@ function PlainRunCard({ run, host, you }: { run: Run; host: RunsHost; you: strin
   const { store, commands } = host;
   const [errorShown, setErrorShown] = useState(false);
   const [feed, setFeed] = useState(false);
+  // RN-3: Edit (a queued run's prompt) or Follow up (a new run on what this one changed) opens a line on the card.
+  const [line, setLine] = useState<"edit" | "follow" | null>(null);
   const shipCode = useView((s) => s.shipCode);
   // A draft file's card: no file, step, cost or place in the queue, and no drag (SY-3, E11 RN-3 Simple).
   const simple = useView((s) => s.depth === "simple");
@@ -814,8 +816,91 @@ function PlainRunCard({ run, host, you }: { run: Run; host: RunsHost; you: strin
           )}
         </div>
       ) : null}
-      <Actions run={run} commands={commands} onError={() => setErrorShown(!errorShown)} errorShown={errorShown} simple={simple} />
+      {line === "edit" && queued && (
+        <PromptLine
+          label="Edit the prompt"
+          initial={run.prompt}
+          action="Save"
+          testid="run-edit-line"
+          onDone={(text) => {
+            if (text !== null) store.getState().rename(run.id, text);
+            setLine(null);
+          }}
+        />
+      )}
+      {line === "follow" && run.state === "landed" && commands.followUp && (
+        <PromptLine
+          label="Follow up"
+          initial=""
+          placeholder="tighter"
+          action="Send"
+          testid="run-follow-line"
+          onDone={(text) => {
+            if (text !== null) commands.followUp!(run.id, text);
+            setLine(null);
+          }}
+        />
+      )}
+      <Actions
+        run={run}
+        commands={commands}
+        onError={() => setErrorShown(!errorShown)}
+        errorShown={errorShown}
+        simple={simple}
+        line={line}
+        onLine={(l) => setLine(line === l ? null : l)}
+      />
     </div>
+  );
+}
+
+/**
+ * RN-3's one-line prompt on a card: Edit a queued run's prompt, or Follow up a landed one ("tighter"). ↵ sends, Esc
+ * leaves it as it was; an empty line sends nothing.
+ */
+function PromptLine({
+  label,
+  initial,
+  placeholder,
+  action,
+  testid,
+  onDone,
+}: {
+  label: string;
+  initial: string;
+  placeholder?: string;
+  action: string;
+  testid: string;
+  onDone: (text: string | null) => void;
+}) {
+  const [text, setText] = useState(initial);
+  const send = () => onDone(text.trim() ? text.trim() : null);
+  return (
+    <form
+      className="e ed-run-line"
+      data-testid={testid}
+      onSubmit={(e) => {
+        e.preventDefault();
+        send();
+      }}
+    >
+      <input
+        aria-label={label}
+        value={text}
+        placeholder={placeholder}
+        autoFocus
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape") return;
+          e.preventDefault();
+          e.stopPropagation();
+          onDone(null);
+        }}
+      />
+      <button type="submit" className="v-act v-act--primary" disabled={!text.trim()}>
+        {action}
+      </button>
+    </form>
   );
 }
 
@@ -885,12 +970,16 @@ function Actions({
   onError,
   errorShown,
   simple,
+  line,
+  onLine,
 }: {
   run: Run;
   commands: RunsCommands;
   onError: () => void;
   errorShown: boolean;
   simple: boolean;
+  line: "edit" | "follow" | null;
+  onLine: (line: "edit" | "follow") => void;
 }) {
   const view = useViewApi();
   const act = (label: string, fn: (() => void) | undefined, primary = false, testid?: string) => (
@@ -907,6 +996,7 @@ function Actions({
               ⋮⋮
             </span>
           )}
+          {line !== "edit" && act("Edit", () => onLine("edit"), false, "run-edit")}
           {act("Cancel", commands.cancel && (() => commands.cancel!(run.id)), false, "run-cancel")}
         </div>
       );
@@ -920,6 +1010,7 @@ function Actions({
         <div className="a">
           {run.stepN !== undefined && act("See changes", () => view.getState().openHistory(run.stepN), true, "run-see-changes")}
           {act("Undo", commands.undo && (() => commands.undo!(run.id)), false, "run-undo")}
+          {commands.followUp && canResend(commands, run.id) && line !== "follow" && act("Follow up", () => onLine("follow"), false, "run-follow-up")}
         </div>
       );
     case "failed":

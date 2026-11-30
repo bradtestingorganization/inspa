@@ -1050,3 +1050,70 @@ test("RN-3: the hold chip and a card's title open the run inspector; Esc closes 
   await expect(insp).toHaveCount(0);
   await expect(title).toBeFocused();
 });
+
+test("RN-3: Edit changes a queued run's prompt before it starts; Follow up on a landed card sends a new run on the same element", async ({ page }) => {
+  test.setTimeout(180_000);
+  await open(page);
+  hold!.hold();
+  const pill = page.getByTestId("runs-pill");
+  const tray = page.getByTestId("runs-tray");
+  try {
+    await send(page, "Overdue rows louder");
+    await expect(pill).toHaveText(/1 running/, { timeout: 5000 });
+    await send(page, "Denser stat cards");
+    await expect(pill).toHaveText(/1 running.*1 queued/);
+    await page.keyboard.press("ControlOrMeta+j");
+    const queued = page.getByTestId("runs-group-queued").getByTestId("run-card");
+    await expect(queued).toHaveText([/Denser stat cards.*#1/]);
+    // Edit opens a line on the card with the prompt in it; Esc leaves it as it was and keeps the tray open.
+    await queued.getByTestId("run-edit").click();
+    const line = queued.getByTestId("run-edit-line").getByRole("textbox", { name: "Edit the prompt" });
+    await expect(line).toBeFocused();
+    await expect(line).toHaveValue("Denser stat cards");
+    await line.press("Escape");
+    await expect(queued.getByTestId("run-edit-line")).toHaveCount(0);
+    await expect(tray).toBeVisible();
+    await expect(queued.getByTestId("run-open")).toHaveText("Denser stat cards");
+    // ↵ saves the new words; the card keeps its place in the queue.
+    await queued.getByTestId("run-edit").click();
+    await line.fill("Denser stat cards, 8 px gaps");
+    await line.press("Enter");
+    await expect(queued.getByTestId("run-open")).toHaveText("Denser stat cards, 8 px gaps");
+    await expect(queued).toHaveText([/Denser stat cards, 8 px gaps.*#1/]);
+    expect(await tray.innerText()).not.toMatch(GIT_WORDS);
+    await page.screenshot({ path: test.info().outputPath("run-card-edit.png") });
+  } finally {
+    hold!.release();
+  }
+
+  // Both land; the edited run went with its new words.
+  const ended = page.getByTestId("runs-group-ended");
+  await expect(pill).toHaveText(/2 landed/, { timeout: 90_000 });
+  if ((await ended.getAttribute("aria-expanded")) !== "true") await ended.click();
+  const cards = tray.getByTestId("run-card");
+  await expect(cards.filter({ hasText: "Denser stat cards, 8 px gaps" })).toHaveAttribute("data-state", "landed");
+
+  // Follow up on the first landed card: a line ("tighter"); ↵ sends a new run on the same element.
+  const first = cards.filter({ hasText: "Overdue rows louder" });
+  await expect(first).toHaveAttribute("data-state", "landed");
+  await first.getByTestId("run-follow-up").click();
+  const followLine = first.getByTestId("run-follow-line");
+  const follow = followLine.getByRole("textbox", { name: "Follow up" });
+  await expect(follow).toBeFocused();
+  await expect(follow).toHaveAttribute("placeholder", "tighter");
+  await expect(followLine.getByRole("button", { name: "Send" })).toBeDisabled();
+  await page.screenshot({ path: test.info().outputPath("run-card-follow-up.png") });
+  hold!.hold();
+  try {
+    await follow.fill("tighter");
+    await follow.press("Enter");
+    await expect(followLine).toHaveCount(0);
+    await expect(cards.filter({ hasText: "tighter" })).toHaveAttribute("data-state", "running", { timeout: 5000 });
+    // The landed run stays as it was.
+    await expect(first).toHaveAttribute("data-state", "landed");
+  } finally {
+    hold!.release();
+  }
+  await expect(cards.filter({ hasText: "tighter" })).toHaveAttribute("data-state", "landed", { timeout: 60_000 });
+  expect(await tray.innerText()).not.toMatch(GIT_WORDS);
+});

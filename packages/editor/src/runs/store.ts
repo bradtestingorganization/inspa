@@ -153,6 +153,8 @@ export interface RunsCommands {
   /** RN-5: land the held step (`/api/runs/approve`) or drop it (`/api/runs/reject`). */
   approve?: (id: string) => void;
   skip?: (id: string) => void;
+  /** RN-3 Follow up: a new run on what landed run `id` changed, with `prompt` ("tighter"). */
+  followUp?: (id: string, prompt: string) => void;
   /** Open run `id` somewhere of the host's own; left out, the editor's run inspector opens on it (RN-3, C05). */
   open?: (id: string) => void;
   /**
@@ -184,6 +186,8 @@ export interface RunsState extends RunsData {
   add(run: Run): void;
   patch(id: string, patch: Partial<Run>): void;
   remove(id: string): void;
+  /** RN-3 Edit: a queued run's prompt, before it starts. Only queued runs change; an empty prompt is ignored. */
+  rename(id: string, prompt: string): void;
   /** Move queued run `id` to where queued run `before` is (drag to reorder). */
   reorder(id: string, before: string): void;
   setPaused(paused: boolean): void;
@@ -220,6 +224,12 @@ export function createRunsStore(init: Partial<RunsData> = {}): RunsStore {
         runs: s.runs.filter((r) => r.id !== id),
         inspecting: s.inspecting === id ? null : s.inspecting,
       })),
+    rename: (id, prompt) =>
+      set((s) => {
+        const text = prompt.trim();
+        if (!text || !s.runs.some((r) => r.id === id && r.state === "queued")) return s;
+        return { runs: s.runs.map((r) => (r.id === id ? { ...r, prompt: text } : r)) };
+      }),
     reorder: (id, before) =>
       set((s) => {
         if (id === before) return s;
