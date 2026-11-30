@@ -20,7 +20,6 @@ import {
 } from "@inspa/core";
 import { BadRequest } from "./shared.js";
 
-
 /** A reference image as the request sent it (#269): the bytes, or a ref to an earlier entry's. */
 export type RequestImage = EditImage | { ref: string };
 
@@ -178,7 +177,19 @@ export function parseEditRequest(raw: string): {
     throw new BadRequest("Body must be JSON: { selection: { src }, prompt }");
   }
   if (!body || typeof body !== "object") throw new BadRequest("Body must be a JSON object");
-  const { selection: sel, prompt, fresh, replaces, images: rawImages, asset: rawAsset, route: rawRoute, token: rawToken, marks: rawMarks, plan: rawPlan, view: rawView } = body as {
+  const {
+    selection: sel,
+    prompt,
+    fresh,
+    replaces,
+    images: rawImages,
+    asset: rawAsset,
+    route: rawRoute,
+    token: rawToken,
+    marks: rawMarks,
+    plan: rawPlan,
+    view: rawView,
+  } = body as {
     selection?: unknown;
     prompt?: unknown;
     fresh?: unknown;
@@ -205,7 +216,13 @@ export function parseEditRequest(raw: string): {
   if (typeof s.definition === "string" && s.definition) selection.definition = s.definition;
   // #1611: `src` is the usage of a component with no source in the project; the agent is told so.
   const of = s.usageOf as Record<string, unknown> | undefined;
-  if (of && typeof of === "object" && typeof of.component === "string" && of.component && (of.from === "outside" || of.from === "package" || of.from === "unknown")) {
+  if (
+    of &&
+    typeof of === "object" &&
+    typeof of.component === "string" &&
+    of.component &&
+    (of.from === "outside" || of.from === "package" || of.from === "unknown")
+  ) {
     const short = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 1024 && !/[\r\n]/.test(v);
     selection.usageOf = {
       component: of.component.slice(0, 200).replace(/[\r\n]/g, " "),
