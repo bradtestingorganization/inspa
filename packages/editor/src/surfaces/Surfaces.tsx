@@ -113,6 +113,7 @@ const MENU_LABEL: Record<string, string> = {
   "layers-row": "Layer menu",
   "flows-row": "Flow menu",
   "decision-row": "Decision menu",
+  "library-card": "Component menu",
   note: "Note menu",
 };
 const MENU_W = 248;

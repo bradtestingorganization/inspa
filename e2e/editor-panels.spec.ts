@@ -216,6 +216,42 @@ test("SF-3: a Flows row has its own menu with the row's verbs; ↵ picks, ⇧F10
   await expect(page.getByTestId("flow-play")).toHaveCount(0);
 });
 
+test("SF-3: a Library card has its own menu with the card's verbs; ⇧F10 opens it, Esc gives focus back, Props and variants opens the detail", async ({
+  page,
+}) => {
+  await open(page);
+  await page.keyboard.press("ControlOrMeta+4");
+  const card = panel(page).locator(`[data-testid="library-card"][data-name="Button"]`);
+  await expect(card).toBeVisible({ timeout: 15_000 });
+  await card.click({ button: "right" });
+  const menu = page.getByTestId("editor-context-menu");
+  await expect(menu).toHaveAttribute("data-target", "library-card");
+  await expect(menu).toHaveAccessibleName("Component menu");
+  await expect(menu.getByRole("menuitem")).toHaveText(["Insert↵", "Props and variants"]);
+  expect(await menu.innerText()).not.toMatch(/\b(commit|branch|PR|pull|push|main|merge)\b/i);
+  // The card's i button carries the same name as the menu item.
+  await expect(panel(page).getByRole("button", { name: "About Button" })).toHaveAttribute("title", "Props and variants");
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+
+  // Keyboard only: ⇧F10 on the focused card; Esc closes only the menu and focus goes back to the card.
+  await card.focus();
+  await page.keyboard.press("Shift+F10");
+  await expect(menu).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(card).toBeFocused();
+  await expect(panel(page)).toHaveAttribute("data-panel", "library");
+
+  // Typing filters; ↵ runs the item: Props and variants opens the card's detail, as its i button does.
+  await page.keyboard.press("Shift+F10");
+  await page.keyboard.type("props");
+  await expect(menu.getByRole("menuitem")).toHaveText(["Props and variants"]);
+  await page.keyboard.press("Enter");
+  await expect(menu).toHaveCount(0);
+  await expect(panel(page).getByTestId("library-detail")).toBeVisible();
+});
+
 test("a row's click flies to its frame and selects it; Find a screen filters and marks the hit", async ({ page }) => {
   await open(page);
   await page.keyboard.press("ControlOrMeta+1");

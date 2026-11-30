@@ -218,9 +218,52 @@ test("SF-8: dragging files says where they land and what happens; leaving takes 
   expect(await overlay.innerText()).not.toMatch(GIT_WORDS);
   // It takes no input: the frame under it is still what the pointer is on.
   await expect(overlay).toHaveCSS("pointer-events", "none");
+  // The box sits over that frame (clipped to the window), not in the middle of the window.
+  const b = await box(page.getByTestId("editor-drop-box"));
+  expect(Math.abs(b.x - Math.max(0, f.x))).toBeLessThan(2);
+  expect(Math.abs(b.y - Math.max(0, f.y))).toBeLessThan(2);
 
   await drag(page, "dragleave", empty.x, empty.y);
   await expect(overlay).toHaveCount(0);
+});
+
+test("SF-8: the drag shield: in Interact, frames give up the pointer while files are dragged, and take it back", async ({ page }) => {
+  await open(page);
+  const frame = page.getByTestId("editor-frame").first();
+  const f = await box(frame);
+  const iframe = frame.locator("iframe").first();
+  await page.keyboard.press("i");
+  await expect(page.getByTestId("editor-interact-banner")).toBeVisible();
+  // In Interact the app takes the pointer, so a file dragged over it would go to the app, not the editor.
+  await expect(iframe).toHaveCSS("pointer-events", "auto");
+  await drag(page, "dragenter", f.x + f.width / 2, f.y + f.height / 2);
+  await expect(page.getByTestId("editor-drop")).toBeVisible();
+  await expect(iframe).toHaveCSS("pointer-events", "none");
+  // Leaving the window takes the shield away with the overlay.
+  await drag(page, "dragleave", f.x + f.width / 2, f.y + f.height / 2);
+  await expect(page.getByTestId("editor-drop")).toHaveCount(0);
+  await expect(iframe).toHaveCSS("pointer-events", "auto");
+  // And a drop does too.
+  await drag(page, "dragenter", f.x + f.width / 2, f.y + f.height / 2);
+  await expect(iframe).toHaveCSS("pointer-events", "none");
+  await drag(page, "drop", f.x + f.width / 2, f.y + f.height / 2);
+  await expect(iframe).toHaveCSS("pointer-events", "auto");
+});
+
+test("SF-8: a file dropped on a frame attaches as a reference for a prompt about that frame", async ({ page }) => {
+  await open(page);
+  const frame = page.getByTestId("editor-frame").first();
+  const f = await box(frame);
+  const name = await frame.getAttribute("data-frame-name");
+  await drag(page, "dragenter", f.x + f.width / 2, f.y + f.height / 2);
+  await expect(page.getByTestId("editor-drop-does")).toHaveText("to attach as a reference");
+  await drag(page, "drop", f.x + f.width / 2, f.y + f.height / 2);
+  await expect(page.getByTestId("editor-drop")).toHaveCount(0);
+  await expect(page.getByTestId("composer-attachment")).toHaveCount(1);
+  // The prompt is about that frame: its chip names it.
+  await expect(page.getByTestId("composer-target")).toContainText(name ?? "");
+  // The drag shield went with the overlay.
+  expect(await page.evaluate(() => document.documentElement.hasAttribute("data-ed-dropping"))).toBe(false);
 });
 
 test("SF-8: a file dropped on the canvas attaches to the prompt, as the overlay said", async ({ page }) => {
