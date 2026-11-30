@@ -280,6 +280,7 @@ test("a screen the project only links to fails as a card that says why, and send
   // The host never sent it, so there is nothing to send again: no Fix it, no Retry (#610's canRetry).
   await expect(card.getByTestId("run-fix")).toHaveCount(0);
   await expect(card.getByTestId("run-retry")).toHaveCount(0);
+  if (process.env.INSPA_SHOTS) await page.getByTestId("runs-tray").screenshot({ path: `${process.env.INSPA_SHOTS}/refusal-card.png` });
   expect(edits).toBe(0);
 });
 
