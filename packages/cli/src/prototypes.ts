@@ -1166,7 +1166,12 @@ export function createBlankDraftApi(opts: EditApiOptions) {
   }
 
   return function route(req: IncomingMessage, res: ServerResponse, p: string): boolean {
-    if (p !== `${BLANK_DRAFTS_PATH}blank` && p !== `${BLANK_DRAFTS_PATH}file` && !(p.startsWith(BLANK_DRAFTS_PATH) && (p.endsWith("/arrangement") || p.endsWith("/link")))) return false;
+    if (
+      p !== `${BLANK_DRAFTS_PATH}blank` &&
+      p !== `${BLANK_DRAFTS_PATH}file` &&
+      !(p.startsWith(BLANK_DRAFTS_PATH) && (p.endsWith("/arrangement") || p.endsWith("/link")))
+    )
+      return false;
     handle(req, res, p).catch((e: unknown) => {
       if (res.headersSent) return;
       if (e instanceof BlankDraftError) return sendJson(res, e.status, { ok: false, error: e.message, reason: e.reason });

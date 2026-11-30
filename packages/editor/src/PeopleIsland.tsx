@@ -149,7 +149,7 @@ function HandOff() {
     >
       {word}
       {ready > 0 && !simple ? <span className="ed-mono ed-handoff-n">{ready}</span> : null}
-      {behaviour && ready > 0 && !simple ?<span className="ed-amber" aria-hidden="true" data-testid="editor-handoff-behaviour" /> : null}
+      {behaviour && ready > 0 && !simple ? <span className="ed-amber" aria-hidden="true" data-testid="editor-handoff-behaviour" /> : null}
     </button>
   );
 }

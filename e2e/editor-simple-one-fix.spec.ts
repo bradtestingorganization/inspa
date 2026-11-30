@@ -56,7 +56,9 @@ test.afterAll(async () => {
 /** Opens the editor as a draft file; counts the edits it sends and hands each to `onEdit` before it goes on. */
 async function open(page: Page, onEdit: (n: number) => void): Promise<string[]> {
   const prompts: string[] = [];
-  await page.route("**/api/drafts/file", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ repoLinked: false }) }));
+  await page.route("**/api/drafts/file", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ repoLinked: false }) }),
+  );
   await page.route("**/api/edit", async (route) => {
     if (route.request().method() !== "POST") return route.continue();
     prompts.push((route.request().postDataJSON() as { prompt: string }).prompt);
