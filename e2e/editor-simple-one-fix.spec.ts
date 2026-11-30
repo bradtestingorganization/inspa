@@ -68,6 +68,8 @@ async function open(page: Page, onEdit: (n: number) => void): Promise<string[]> 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/", baseUrl).toString());
   await expect(page.getByTestId("editor-rail")).toBeVisible({ timeout: 30_000 });
+  // The depth arrives from GET /api/drafts/file after the first paint: wait until the editor shows a draft.
+  await expect(page.getByTestId("editor-handoff")).toHaveText("Make it real", { timeout: 15_000 });
   return prompts;
 }
 

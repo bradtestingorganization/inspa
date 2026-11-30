@@ -67,6 +67,8 @@ async function open(page: Page): Promise<string[]> {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/", baseUrl).toString());
   await expect(page.getByTestId("editor-rail")).toBeVisible({ timeout: 30_000 });
+  // The depth arrives from GET /api/drafts/file after the first paint: wait until the editor shows a draft.
+  await expect(page.getByTestId("editor-handoff")).toHaveText("Make it real", { timeout: 15_000 });
   await expect(page.locator('[data-frame="s1"] iframe').first()).toBeAttached({ timeout: 30_000 });
   return prompts;
 }
@@ -93,7 +95,8 @@ test("a crashed draft frame tries one fix by itself; it lands and the screen com
   await expect(card).toContainText("Trying one fix by itself…");
   await expect(card.locator("button")).toHaveCount(0);
   await expect(page.getByTestId("editor-frame-status-chip")).toHaveText("Working…");
-  expect(await card.innerText()).not.toMatch(GIT_WORDS);
+  // Retrying, not a one-off read: the fake fix can land and take the card away before a bare innerText runs.
+  await expect(card).not.toContainText(GIT_WORDS);
   // Its toast and run card say it plainly too: no error text, no stack.
   await expect(page.getByText("Invoices crashed")).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("frame-fix-trying.png") });
