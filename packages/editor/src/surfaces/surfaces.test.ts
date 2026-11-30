@@ -1,7 +1,7 @@
 // E12 Surfaces (#585): SF-5 tooltip timing and placement, SF-8 drop targets, words and folders, and the surfaces rule
 // (one of each kind, Esc closes only the top one, focus goes back to its opener).
 import { describe, expect, it, vi } from "vitest";
-import { allImages, dropTarget, dropText, droppedFolder, IMAGE_STEP, imageAt, onElement, sameTarget, splitImages } from "./drop.js";
+import { allImages, droppedFolder, droppedLinks, dropTarget, dropText, IMAGE_STEP, imageAt, isLinkDrag, onElement, sameTarget, splitImages } from "./drop.js";
 import { createSurfaceStack } from "./stack.js";
 import { parseSide, placeTip, tip, TIP_DELAY, TIP_WARM, tipDelay } from "./tips.js";
 
@@ -152,6 +152,41 @@ describe("SF-8 image notes", () => {
   it("no git words in the image note's line", () => {
     const t = dropText({ kind: "canvas" }, true);
     expect(`${t.where} ${t.does}`).not.toMatch(/\b(commit|branch|PR|pull|push|main|merge)\b/i);
+  });
+});
+
+describe("SF-8 dragged links", () => {
+  const data = (d: Record<string, string>) => ({ getData: (t: string) => d[t] ?? "" });
+  it("is a link drag when it carries a uri-list and no files; a browser image drag (files too) stays a file drag", () => {
+    expect(isLinkDrag(["text/uri-list", "text/plain"])).toBe(true);
+    expect(isLinkDrag(["Files", "text/uri-list"])).toBe(false);
+    expect(isLinkDrag(["text/plain"])).toBe(false);
+    expect(isLinkDrag(null)).toBe(false);
+  });
+  it("a drag that began inside the editor (a Library card, a Layers row, a link in the chrome) is never a link drop", () => {
+    expect(isLinkDrag(["text/uri-list"], true)).toBe(false);
+  });
+  it("reads the web links, one per line, skipping the uri-list's comments; plain text when there is no uri-list", () => {
+    expect(droppedLinks(data({ "text/uri-list": "# from a tab\r\nhttps://stripe.com/pricing\r\nhttps://linear.app/" }))).toEqual([
+      "https://stripe.com/pricing",
+      "https://linear.app/",
+    ]);
+    expect(droppedLinks(data({ "text/plain": "https://example.com/a b" }))).toEqual(["https://example.com/a%20b"]);
+    expect(droppedLinks(data({ "text/uri-list": "https://a.dev/\nhttps://a.dev/" }))).toEqual(["https://a.dev/"]);
+  });
+  it("keeps only http and https: never a javascript: or file: address, nor plain words", () => {
+    expect(droppedLinks(data({ "text/uri-list": "javascript:alert(1)\nfile:///home/me/brief.pdf\nhttp://ok.test/" }))).toEqual(["http://ok.test/"]);
+    expect(droppedLinks(data({ "text/plain": "just some words" }))).toEqual([]);
+    expect(droppedLinks(null)).toEqual([]);
+    expect(droppedLinks({ getData: () => { throw new Error("protected"); } })).toEqual([]);
+  });
+  it("says where a link lands and that it goes to the prompt; never a folder or an image note, and no git words", () => {
+    expect(dropText({ kind: "canvas" }, false, true)).toEqual({ where: "Drop on the canvas", does: "to attach the link to your prompt" });
+    expect(dropText({ kind: "canvas" }, true, true).does).toBe("to attach the link to your prompt");
+    expect(dropText({ kind: "composer" }, false, true).does).toBe("to attach the link to your prompt");
+    expect(dropText({ kind: "element", name: "InvoiceTable" }, false, true)).toEqual({ where: "Drop on InvoiceTable", does: "to attach as a reference" });
+    const words = [dropText({ kind: "canvas" }, false, true), dropText({ kind: "composer" }, false, true)].flatMap((t) => [t.where, t.does]).join(" ");
+    expect(words).not.toMatch(/\b(commit|branch|PR|pull|push|main|merge)\b/i);
   });
 });
 

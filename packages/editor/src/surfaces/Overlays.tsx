@@ -5,7 +5,7 @@
  * inspa is in the background, the host's `notify` says so; clicking it returns to the place, notify.ts).
  */
 import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
-import { attachFilesToComposer } from "../composer/attach.js";
+import { attachFilesToComposer, attachToComposer } from "../composer/attach.js";
 import type { RunsStore } from "../runs/store.js";
 import { useCommands, useDocApi, useSession, useViewApi } from "../stores.js";
 import { hitTest, refOf, type BoxTree } from "../overlay/hit.js";
@@ -13,7 +13,7 @@ import { OverlayContext } from "../overlay/selection.js";
 import { boxTreeOf, frameAt } from "../panels/libraryDrag.js";
 import { iframeOf } from "../layers/LayersPanel.js";
 import { toCanvas } from "../camera.js";
-import { allImages, dropTarget, dropText, droppedFolder, imageAt, onElement, sameTarget, splitImages, type DropTarget } from "./drop.js";
+import { allImages, droppedFolder, droppedLinks, dropTarget, dropText, imageAt, isLinkDrag, onElement, sameTarget, splitImages, type DropTarget } from "./drop.js";
 import { browserNotify, inBackground, runNotes, type NotifyCommand } from "./notify.js";
 import { toast } from "./toasts.js";
 
@@ -188,6 +188,8 @@ export function DropOverlay() {
   const [over, setOver] = useState<DropTarget | null>(null);
   // Every dragged item is an image the canvas can keep (only said when the host can keep one).
   const [images, setImages] = useState(false);
+  // The drag carries a link from another app or tab (no files): it goes to the prompt.
+  const [link, setLink] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
   const [rect, setRect] = useState<ReturnType<typeof boxOver>>(null);
@@ -205,6 +207,10 @@ export function DropOverlay() {
     // Each frame's box tree, asked once per drag (the drag shield keeps the page from answering hit tests itself).
     let trees = new Map<string, BoxTree | null>();
     let last: { x: number; y: number } | null = null;
+    // A drag that began in this window (a Library card, a Layers row, a link in the chrome) is the editor's own.
+    let internal = false;
+    // Files, or a link dragged in from elsewhere: what the overlay is for.
+    const ours = (e: DragEvent) => hasFiles(e) || isLinkDrag(e.dataTransfer?.types, internal);
     // The element under a screen point, hit-tested as hover does (the component instance around the deepest box).
     const elementAt = (x: number, y: number, frameId: string) => {
       const canvas = document.querySelector<HTMLElement>('[data-testid="editor-canvas"]');
@@ -243,29 +249,43 @@ export function DropOverlay() {
       last = { x: e.clientX, y: e.clientY };
       target(e.clientX, e.clientY, e.target as Element | null);
       setImages(!!addImageNote && allImages(e.dataTransfer?.items));
+      setLink(!hasFiles(e));
     };
     const enter = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
+      if (!ours(e)) return;
       depth++;
       aim(e);
     };
     const leave = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
+      if (!ours(e)) return;
       depth = Math.max(0, depth - 1);
       if (depth === 0) reset();
     };
     const dragover = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
+      if (!ours(e)) return;
       e.preventDefault();
       aim(e);
     };
     const drop = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
+      if (!ours(e)) {
+        internal = false;
+        return;
+      }
       e.preventDefault();
       // Where it landed, read before the drag's state goes (the element comes from this drag's box trees).
       const at = dropTarget(e.target as Element | null);
       const target = at.kind === "element" && at.frame ? onElement(at, elementAt(e.clientX, e.clientY, at.frame)) : at;
       reset();
+      // A link (no files): it goes into the prompt, wherever it lands; on a frame, the element under it becomes the
+      // prompt's target first, as for a file. The composer takes only files itself, so this puts the link there.
+      if (!hasFiles(e)) {
+        const links = droppedLinks(e.dataTransfer);
+        if (!links.length) return;
+        if (target.kind === "element" && target.el && overlay) overlay.getState().select(target.el);
+        else if (target.kind === "element" && target.frame) view.getState().select(target.frame);
+        if (!attachToComposer(links.join("\n"))) toast("Open the composer to attach a link");
+        return;
+      }
       // A folder opens as a project, wherever it lands.
       const folder = droppedFolder(e.dataTransfer?.items);
       if (folder) {
@@ -299,23 +319,33 @@ export function DropOverlay() {
     };
     // A drag that ends without a drop or a last leave (it went back to another app): the next pointer move clears it.
     const settle = () => reset();
+    const started = () => {
+      internal = true;
+    };
+    const ended = () => {
+      internal = false;
+      reset();
+    };
+    // Capture, so a drag source that stops its own event is still seen.
+    document.addEventListener("dragstart", started, true);
     document.addEventListener("dragenter", enter);
     document.addEventListener("dragleave", leave);
     document.addEventListener("dragover", dragover);
     document.addEventListener("drop", drop);
-    document.addEventListener("dragend", settle);
+    document.addEventListener("dragend", ended);
     document.addEventListener("pointermove", settle);
     return () => {
       document.removeEventListener("dragenter", enter);
       document.removeEventListener("dragleave", leave);
       document.removeEventListener("dragover", dragover);
       document.removeEventListener("drop", drop);
-      document.removeEventListener("dragend", settle);
+      document.removeEventListener("dragstart", started, true);
+      document.removeEventListener("dragend", ended);
       document.removeEventListener("pointermove", settle);
     };
   }, [attach, openFolder, addImageNote, view, doc, overlay]);
   if (!over) return null;
-  const text = dropText(over, images);
+  const text = dropText(over, images, link);
   return (
     <div ref={layer} className="ed-drop" data-testid="editor-drop" data-target={over.kind}>
       <div
