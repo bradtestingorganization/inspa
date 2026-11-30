@@ -24,6 +24,8 @@ import { buildTree, chipPlacement, EMPTY_TREE, hitTest, isInstance, nameOf, type
 import { announceText, chipText, createOverlayStore, markHandled, OverlayContext, useOverlay, type ElementRef, type OverlayStore } from "./selection.js";
 import { HoverLockChip, LockGlyph } from "./LockMark.js";
 import { Measure } from "./Measure.js";
+import { ResizeHandles } from "./ResizeHandles.js";
+import { SpacingHandles } from "./SpacingHandles.js";
 import { Sketch } from "./Sketch.js";
 import { SelectionChip } from "./SelectionChip.js";
 import { panelLink } from "../panels/panelLink.js";
@@ -569,6 +571,8 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         <BoundaryMark inside={simple ? null : inside} />
         <HoverLockChip />
         <Measure treeOf={treeOf} />
+        <SpacingHandles treeOf={treeOf} />
+        <ResizeHandles />
         <Sketch store={store} treeOf={treeOf} />
         {selection.length > 0 &&
           (chipLocked && !chipInside ? (

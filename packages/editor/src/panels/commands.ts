@@ -98,6 +98,21 @@ export interface PinNote {
   text: string;
   detached?: boolean;
   resolved?: boolean;
+  /** Who pinned it, the people the text names, and the thread under the pin (E13 PP-5, PP-6). */
+  author?: string;
+  mentions?: string[];
+  replies?: PinReply[];
+  resolvedBy?: string;
+  at?: string;
+}
+
+/** One reply in a pin's thread. */
+export interface PinReply {
+  id: string;
+  author: string;
+  text: string;
+  mentions?: string[];
+  at: string;
 }
 
 /** A reviewer's @agent request waiting for an editor (PP-7). */
@@ -107,6 +122,11 @@ export interface ProposedRun {
   role?: string;
   at?: string;
   text: string;
+  /** The pin it was asked on, and the element. */
+  noteId?: string;
+  src?: string;
+  component?: string;
+  route?: string;
 }
 
 export interface PanelsApi {

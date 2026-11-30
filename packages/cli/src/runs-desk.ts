@@ -1,0 +1,151 @@
+/**
+ * The runs desk (#443, master doc › E11 Runs › RN-6, RN-7): what a run needs the designer for, while it runs.
+ *
+ * - RN-6 Question: the agent's `ask_designer` ({@link RunDesk.ask}) parks the run until `POST /api/runs/answer`.
+ *   The question goes out as `run.question` on the event socket and as a `question` item on the run's NDJSON stream
+ *   (what the editor host reads); `GET /api/runs/questions` lists the open ones for a tab that opened later.
+ * - RN-7 Merge: a run holds the element it was asked about from its start (its lease). When it comes back from a
+ *   question and the element is not as it was (another run landed on it meanwhile, or someone saved), it does not go on
+ *   over it: `run.state conflict` with both versions (a `merge` item on the stream), and `POST /api/runs/resolve`
+ *   `{ kind: "merge", runId, choice }`. `keep-theirs` lets the run go on; every other choice stops it (the editor
+ *   starts the run again for `combine` and `send-back`, from the element as it is now).
+ *
+ * The edit runner lets go of the project while a run waits (core `RunEditOptions.ask`), so a second run on the same
+ * element can start and land during the wait: that is what makes the clash.
+ */
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { elementSnippet } from "@inspa/core";
+import type { RunMergeChoiceSchema } from "@inspa/protocol";
+import type { EventBus } from "./event-bus.js";
+
+type MergeChoice = (typeof RunMergeChoiceSchema)["options"][number];
+export interface DeskQuestion {
+  questionId: string;
+  text: string;
+  quickAnswers?: string[];
+  target?: string;
+}
+export interface DeskMerge {
+  element: string;
+  ours: { who: string; runId?: string; source: string; location: string };
+  theirs: { who: string; runId?: string; source: string; location: string };
+}
+/** What goes down a run's NDJSON stream besides the edit's own events. */
+export type DeskItem = ({ type: "question"; runId: string } & DeskQuestion) | { type: "merge"; runId: string; merge: DeskMerge };
+
+interface Held {
+  src: string;
+  /** The element's file as it was when the run started. */
+  text: string | undefined;
+  stop: (reason: string) => void;
+  send: Set<(item: DeskItem) => void>;
+  question?: DeskQuestion & { answer: (a: string) => void };
+  merge?: { choose: (c: MergeChoice) => void; choices: MergeChoice[] };
+}
+
+export type DeskResult = "ok" | "not-found" | "not-asked";
+
+export class RunDesk {
+  private readonly runs = new Map<string, Held>();
+  private n = 0;
+  constructor(
+    private readonly root: string,
+    private readonly events?: EventBus,
+  ) {}
+
+  private read(src: string): string | undefined {
+    try {
+      return readFileSync(resolve(this.root, src.replace(/:\d+(:\d+)?$/, "")), "utf8");
+    } catch {
+      return undefined;
+    }
+  }
+
+  private publish(e: Parameters<EventBus["publish"]>[0]) {
+    try {
+      this.events?.publish(e);
+    } catch (err) {
+      console.error("inspa: a run event was not sent:", err instanceof Error ? err.message : err);
+    }
+  }
+
+  /** A run starts: it holds its element until it ends. Returns the way to hear its items, and to end it. */
+  begin(runId: string, src: string, stop: (reason: string) => void) {
+    this.runs.set(runId, { src, text: this.read(src), stop, send: new Set() });
+    return {
+      listen: (fn: (item: DeskItem) => void) => {
+        this.runs.get(runId)?.send.add(fn);
+        return () => this.runs.get(runId)?.send.delete(fn);
+      },
+      end: () => void this.runs.delete(runId),
+    };
+  }
+
+  /** A run waiting on a question (or a merge) hears nothing else: it ends with the run. */
+  private emit(runId: string, item: DeskItem) {
+    for (const f of this.runs.get(runId)?.send ?? []) f(item);
+  }
+
+  /** `ask_designer`: resolves with the designer's answer; throws when the run was stopped for a clash. */
+  async ask(runId: string, q: Omit<DeskQuestion, "questionId"> & { questionId?: string }): Promise<string> {
+    const run = this.runs.get(runId);
+    if (!run) throw new Error("This run is not going.");
+    const at = new Date().toISOString();
+    const question: DeskQuestion = { questionId: q.questionId ?? `q${++this.n}`, text: q.text, ...(q.quickAnswers?.length ? { quickAnswers: q.quickAnswers } : {}), ...(q.target ? { target: q.target } : {}) };
+    const answer = await new Promise<string>((ok) => {
+      run.question = { ...question, answer: ok };
+      this.publish({ type: "run.question", runId, at, ...question });
+      this.emit(runId, { type: "question", runId, ...question });
+    });
+    run.question = undefined;
+    // RN-7: it is back; the element is as it was, or it is a clash.
+    const now = this.read(run.src);
+    if (run.text === undefined || now === undefined || now === run.text) return answer;
+    const file = run.src.replace(/:\d+(:\d+)?$/, "");
+    const ours = elementSnippet(file, run.text, run.src);
+    const theirs = elementSnippet(file, now, run.src);
+    const merge: DeskMerge = { element: theirs.element, ours: { who: "Your run", runId, source: ours.source, location: ours.location }, theirs: { who: "Another change", source: theirs.source, location: theirs.location } };
+    this.publish({ type: "run.state", runId, at: new Date().toISOString(), state: "conflict", merge });
+    this.emit(runId, { type: "merge", runId, merge });
+    const choice = await new Promise<MergeChoice>((ok) => {
+      run.merge = { choose: ok, choices: ["keep-ours", "keep-theirs", "combine", "send-back"] };
+    });
+    run.merge = undefined;
+    if (choice === "keep-theirs") {
+      run.text = now; // it goes on over the element as it is now
+      this.publish({ type: "run.state", runId, at: new Date().toISOString(), state: "running" });
+      return answer;
+    }
+    run.stop(choice === "keep-ours" ? "Kept the other change: nothing of this run landed." : "Stopped: this run starts again from the element as it is now.");
+    throw new Error("The run was stopped at a clash.");
+  }
+
+  answer(runId: string, questionId: string, answer: string): DeskResult {
+    const run = this.runs.get(runId);
+    if (!run) return "not-found";
+    if (run.question?.questionId !== questionId) return "not-asked";
+    run.question.answer(answer);
+    this.publish({ type: "run.state", runId, at: new Date().toISOString(), state: "running" });
+    return "ok";
+  }
+
+  resolve(runId: string, choice: MergeChoice): DeskResult {
+    const run = this.runs.get(runId);
+    if (!run) return "not-found";
+    if (!run.merge) return "not-asked";
+    run.merge.choose(choice);
+    return "ok";
+  }
+
+  /** The open questions, for a tab that opened after they were asked. */
+  open(): Array<{ runId: string } & DeskQuestion> {
+    return [...this.runs].flatMap(([runId, r]) => (r.question ? [{ runId, questionId: r.question.questionId, text: r.question.text, ...(r.question.quickAnswers ? { quickAnswers: r.question.quickAnswers } : {}), ...(r.question.target ? { target: r.question.target } : {}) }] : []));
+  }
+
+  /** The run `ask_designer` speaks for when the agent doesn't say which: the one on `target`'s file, else the only one. */
+  find(target?: string): string | undefined {
+    const ids = [...this.runs].filter(([, r]) => !target || r.src.replace(/:\d+(:\d+)?$/, "") === target.replace(/:\d+(:\d+)?$/, "")).map(([id]) => id);
+    return ids.length === 1 ? ids[0] : this.runs.size === 1 ? [...this.runs.keys()][0] : ids.at(-1);
+  }
+}

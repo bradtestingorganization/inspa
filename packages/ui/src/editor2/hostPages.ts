@@ -21,6 +21,7 @@ import {
   type PageLinks,
   type RouteRef,
 } from "@inspa/editor";
+import { arrangeByFlow } from "@inspa/editor/pure";
 import { useEffect, useMemo } from "react";
 import { resolveAppUrl, type InspaApi } from "../api.js";
 import { newId, SCREEN_VIEWPORTS, type Screen, type WorkspaceDoc } from "../canvasModel.js";
@@ -61,6 +62,14 @@ export function withChains(ws: WorkspaceDoc, chains: string[][]): WorkspaceDoc {
     flows.push({ id: `flow${n}`, name, screens });
   }
   return { ...ws, flows };
+}
+
+/** First open (FR-15): the screens left to right in navigation order, one column per depth, so the arrows read left to right. */
+export function arrangedByChains(ws: WorkspaceDoc, chains: string[][]): WorkspaceDoc {
+  if (!chains.length) return ws;
+  const links = chains.flatMap((c) => c.slice(1).map((to, i) => ({ from: c[i]!, to })));
+  const place = arrangeByFlow(ws.screens.map((s) => ({ id: s.id, route: s.route, x: s.x, y: s.y, w: s.w, h: s.h })), links, { everything: true });
+  return { ...ws, screens: ws.screens.map((s) => ({ ...s, ...(place.get(s.id) ?? {}) })) };
 }
 
 /** Asks each page for its links, one at a time, in one hidden frame. A page that does not answer is skipped. */
@@ -157,7 +166,8 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
         (ws) => {
           const withEx = withPages(ws, examplesFromLinks(ws.screens, routes, scanned).map((e) => e.path));
           const joined = new Set((withEx.flows ?? []).flatMap((f) => f.screens.slice(1).map((s, i) => `${f.screens[i]}>${s}`)));
-          return withChains(withEx, chainsFromLinks(withEx.screens, scanned, joined));
+          const chains = chainsFromLinks(withEx.screens, scanned, joined);
+          return arrangedByChains(withChains(withEx, chains), chains);
         },
         appUrl,
         routes,

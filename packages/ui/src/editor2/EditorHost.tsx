@@ -48,6 +48,7 @@ import { harnessUrl } from "../components.js";
 import { pinnedFrames, screenRoute, screenTitle, stateFrames, type WorkspaceDoc } from "../canvasModel.js";
 import { stepTitle } from "../History.js";
 import { requestLauncher } from "../shell/InspaHome.js";
+import { importCommands } from "./importHost.js";
 import { designTokens } from "./designTokens.js";
 import { useHostFrameMenu } from "./hostFrameMenu.js";
 import { useHostMeasure } from "./hostMeasure.js";
@@ -74,6 +75,7 @@ import { homeCommands } from "./homeHost.js";
 import { cloudShareCommands, shareCommands } from "./shareHost.js";
 import { connectionsCommands } from "./connectionsHost.js";
 import { sessionCommands, sessionViewCommands } from "./sessionHost.js";
+import { leftoverCommands, useBranchFacts } from "./leftoversHost.js";
 import { handoffCommands } from "./handoffHost.js";
 import { toolsCommands } from "./hostPresent.js";
 import { propsCommands } from "./hostProps.js";
@@ -95,7 +97,7 @@ export interface EditorHostProps {
 }
 
 /** A screen's URL in the app (its route resolved against the app's URL), or null when there is no app. */
-function frameSrc(appUrl: string | null, route: string): string | null {
+export function frameSrc(appUrl: string | null, route: string): string | null {
   if (!appUrl) return null;
   try {
     return new URL(route, appUrl).toString();
@@ -334,6 +336,7 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
 
   const pages = usePagesHost(api, doc, query);
   useHostConnectors(doc);
+  useBranchFacts(store);
   const commands = useMemo<EditorCommands>(
     () => ({
       home: () => {
@@ -374,6 +377,7 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
       ...connectionsCommands(api),
       ...sessionCommands(api, store),
       ...sessionViewCommands(api, store),
+      ...leftoverCommands(api, store),
       ...handoffCommands(api, store),
       // Export as PNG and the Changed chip's before shots (E12, E04).
       ...toolsCommands(api, store),
@@ -402,7 +406,8 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   const drafted = useMemo(() => ({ ...base, commands: { ...base.commands, ...fidelity, ...draftCommands(base.store, refreshDrafts, api, base.commands) } }), [base, refreshDrafts, api, fidelity]);
   const ops = useHostFrameOps(drafted, api, doc, store, appUrl, refreshDrafts);
   const frames = ops.frames;
-  const editorCommands = useMemo(() => ({ ...commands, ...ops.commands }), [commands, ops.commands]);
+  const imports = useMemo(() => importCommands(refreshDrafts, go), [refreshDrafts, go]);
+  const editorCommands = useMemo(() => ({ ...commands, ...imports, ...ops.commands }), [commands, imports, ops.commands]);
   useHostFrameStatus(frames.store);
   const snapshots = useMemo(() => snapshotsFor(query, doc, frames.store), [query, doc, frames.store]);
   const breakpoints = useBreakpoints(api);

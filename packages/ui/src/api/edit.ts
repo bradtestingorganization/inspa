@@ -78,6 +78,13 @@ export interface EditStreamEvent {
   /** On `done` (#1367): what each call did, and whether one failed while the others landed. */
   groups?: unknown;
   partial?: boolean;
+  /** On `question` (RN-6) and `merge` (RN-7), from the engine's runs desk: the daemon's id for the run, for `/api/runs/answer` and `/resolve`. */
+  runId?: string;
+  questionId?: string;
+  text?: string;
+  quickAnswers?: string[];
+  target?: string;
+  merge?: { element: string; ours: { who: string; source: string }; theirs: { who: string; source: string } };
 }
 
 /** One changed file's diff, as core computes it (`FileDiff` in edit/diff.ts). */

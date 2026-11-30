@@ -418,6 +418,7 @@ export function DesignSections({ frame, els, appliesTo }: { frame: Frame | null;
           {field(simpleProp("lh", "LH", "Line height", "line-height", "raw", NO_TOKENS), NO_TOKENS)}
           {field(simpleProp("weight", "Wt", "Weight", "font-weight", "raw", NO_TOKENS), NO_TOKENS)}
           {field(simpleProp("case", "Case", "Case", "text-transform", "raw", NO_TOKENS), NO_TOKENS)}
+          {field(simpleProp("align", "Align", "Text align", "text-align", "raw", NO_TOKENS), NO_TOKENS)}
         </div>
       </div>
       <div className="v-sec" data-testid="editor-design-colour">
@@ -442,6 +443,8 @@ export function DesignSections({ frame, els, appliesTo }: { frame: Frame | null;
           <div className="v-g2">
             {field({ ...simpleProp("radius", "R", "Radius", "border-radius", "space", radius, false, "border-top-left-radius"), group: "Radius" }, radius)}
             {field({ ...simpleProp("shadow", "Sh", "Shadow", "box-shadow", "raw", NO_TOKENS), pick: shadow, group: "Shadow" }, NO_TOKENS)}
+            {field(simpleProp("opacity", "Op", "Opacity", "opacity", "raw", NO_TOKENS), NO_TOKENS)}
+            {field(simpleProp("blur", "Blur", "Blur", "filter", "raw", NO_TOKENS), NO_TOKENS)}
             {field(simpleProp("bw", "B", "Border width", "border-width", "raw", NO_TOKENS, false, "border-top-width"), NO_TOKENS)}
             {field(simpleProp("bs", "Style", "Border style", "border-style", "raw", NO_TOKENS, false, "border-top-style"), NO_TOKENS)}
             {field({ ...simpleProp("bc", "Col", "Border colour", "border-color", "colour", colour, true, "border-top-color"), group: "Colour" }, colour)}

@@ -51,6 +51,7 @@ import { DesignSections } from "./Design.js";
 import { PropsSection } from "./Props.js";
 import { clearShift, elementRect, flyTo, frameRect, glide, panelRect } from "./glide.js";
 import { scopeText, sizeOptions, themeOptions, type Scope, type SizeAt, type Theme } from "./scope.js";
+import { useShortFold } from "../surfaces/shortFold.js";
 import { INSPECTOR_MAX, INSPECTOR_MIN, useInspector, useInspectorApi } from "./store.js";
 import { BreakpointsContext, useWriteScope } from "./writeScope.js";
 
@@ -111,6 +112,7 @@ export function Inspector({ breakpoints }: InspectorProps) {
     if (dx) glide(view, { ...cam, x: cam.x + dx });
   }, [open, what, view, store]);
 
+  useShortFold(root);
   return (
     <section
       ref={root}

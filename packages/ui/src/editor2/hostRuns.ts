@@ -234,15 +234,21 @@ export function createRunsController(
   variants: VariantsClient = createVariantsClient(),
 ): RunsController {
   const pending = new Map<string, Pending>();
-  let current: string | null = null;
+  /** The runs going. One at a time, except that a run waiting on the designer (RN-6, RN-7) lets the next one start. */
+  const going = new Set<string>();
+  const idle = () => [...going].every((id) => ['waiting', 'conflict'].includes(store.getState().runs.find((r) => r.id === id)?.state ?? ''));
   let disposed = false;
   const stopping = new Set<string>();
+  /** The daemon's id for each run that is going (it names the run in `/api/runs/answer` and `/resolve`). */
+  const serverIds = new Map<string, string>();
+  /** Runs whose clash was answered with Combine or Send back: they start again once the daemon stops them. */
+  const again = new Set<string>();
 
   const you = () => session.getState().you;
   const patch = (id: string, p: Partial<Run>) => store.getState().patch(id, p);
 
   const pump = () => {
-    if (disposed || current || store.getState().paused) return;
+    if (disposed || !idle() || store.getState().paused) return;
     const next = store.getState().runs.find((r) => r.state === "queued");
     if (next) void start(next);
   };
@@ -250,7 +256,7 @@ export function createRunsController(
   const start = async (run: Run) => {
     const p = pending.get(run.id);
     if (!p) return;
-    current = run.id;
+    going.add(run.id);
     patch(run.id, {
       state: "running",
       error: undefined,
@@ -281,7 +287,7 @@ export function createRunsController(
           error: `Couldn't plan the change: ${(err as Error).message}`,
         });
       } finally {
-        current = null;
+        going.delete(run.id);
         pump();
       }
       return;
@@ -315,6 +321,21 @@ export function createRunsController(
               const log =
                 store.getState().runs.find((x) => x.id === run.id)?.log ?? [];
               patch(run.id, { activity: a, log: [...log, a].slice(-200) });
+            }
+            // RN-6 / RN-7: the engine's runs desk asks the designer, and says when two changes clashed on the element.
+            if (e.type === "question" && e.runId && e.questionId && e.text) {
+              serverIds.set(run.id, e.runId);
+              patch(run.id, {
+                state: "waiting",
+                activity: undefined,
+                question: { id: e.questionId, text: e.text, ...(e.quickAnswers?.length ? { quickAnswers: e.quickAnswers } : {}), ...(e.target ? { target: e.target } : {}) },
+              });
+              store.getState().say(`${run.prompt} needs you`);
+            }
+            if (e.type === "merge" && e.runId && e.merge) {
+              serverIds.set(run.id, e.runId);
+              patch(run.id, { state: "conflict", merge: e.merge });
+              store.getState().say(`${run.prompt} needs you`);
             }
             if (e.type === "files-changed" && e.files?.length)
               patch(run.id, {
@@ -399,7 +420,9 @@ export function createRunsController(
     } finally {
       await restore();
       stopping.delete(run.id);
-      current = null;
+      serverIds.delete(run.id);
+      going.delete(run.id);
+      if (again.delete(run.id)) requeue(run.id);
       pump();
     }
   };
@@ -525,7 +548,7 @@ ${p.context}`
     stop: (ids) => {
       for (const id of ids) {
         // Stop my runs (⌘.) also drops the ones still waiting in the queue.
-        if (id !== current) {
+        if (!going.has(id)) {
           if (
             store.getState().runs.find((x) => x.id === id)?.state === "queued"
           )
@@ -540,22 +563,26 @@ ${p.context}`
     // holds; the cards appear only when a run event carries a question or a clash.
     answer: (id, questionId, text) => {
       void postJson("/api/runs/answer", {
-        runId: id,
+        runId: serverIds.get(id) ?? id,
         questionId,
         answer: text,
       }).then(
-        () => patch(id, { question: undefined }),
+        () => patch(id, { question: undefined, state: "running" }),
         (err) => patch(id, { needsError: (err as Error).message }),
       );
     },
     resolve: (id, choice) => {
+      if (choice === "combine" || choice === "send-back") again.add(id);
       void postJson("/api/runs/resolve", {
         kind: "merge",
-        runId: id,
+        runId: serverIds.get(id) ?? id,
         choice,
       }).then(
-        () => patch(id, { merge: undefined }),
-        (err) => patch(id, { needsError: (err as Error).message }),
+        () => patch(id, { merge: undefined, ...(choice === "keep-theirs" ? { state: "running" as const } : {}) }),
+        (err) => {
+          again.delete(id);
+          patch(id, { needsError: (err as Error).message });
+        },
       );
     },
     runPlan: (id, approved) => {

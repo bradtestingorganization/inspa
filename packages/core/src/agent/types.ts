@@ -330,6 +330,11 @@ export interface RunOptions {
    * served and a later follow-up to one of them (`EditTask.followsRun`) continues the same conversation.
    */
   runId?: string;
+  /**
+   * RN-6, the agent's `ask_designer` tool: ask the designer and wait for the answer. The run is `waiting` meanwhile and
+   * never guesses past the question. Absent when nobody can answer (a run outside the editor): the agent decides itself.
+   */
+  ask?: (question: { text: string; quickAnswers?: string[]; target?: string }) => Promise<string>;
 }
 
 /** Result of an agent run. */

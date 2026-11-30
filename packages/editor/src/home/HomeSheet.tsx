@@ -13,7 +13,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Sheet } from "../sheets/Sheet.js";
-import { useCommands, type ContextInput, type HomeFolderListing, type HomeInfo, type HomeItem, type StartKind } from "../stores.js";
+import { useCommands, useViewApi, type ContextInput, type HomeFolderListing, type HomeInfo, type HomeItem, type StartKind } from "../stores.js";
 
 /** What Home shows of one design or draft. */
 interface Entry {
@@ -111,6 +111,36 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
   const [over, setOver] = useState<string | null>(null);
   const dragged = useRef<HomeItem | null>(null);
   const search = useRef<HTMLInputElement>(null);
+  const view = useViewApi();
+  // Start something new: a prompt or "open" expands in place; Import opens its own sheet; a blank draft starts at once.
+  const [start, setStart] = useState<StartKind | null>(null);
+  const [promptText, setPromptText] = useState("");
+  const [starting, setStarting] = useState<string | null>(null);
+  const [startError, setStartError] = useState<string | null>(null);
+  const begin = (kind: StartKind) => {
+    if (kind === "import") return view.getState().openSheet("import");
+    if (kind === "blank" && c.startDraft) {
+      onClose();
+      return c.startDraft();
+    }
+    if (kind === "prompt" || kind === "open") return setStart(start === kind ? null : kind);
+    c.startNew?.(kind);
+  };
+  const sendPrompt = async () => {
+    const text = promptText.trim();
+    if (!text || !c.startFromPrompt) return;
+    setStarting("prompt");
+    setStartError(null);
+    try {
+      await c.startFromPrompt(text);
+      setPromptText("");
+      onClose();
+    } catch (e) {
+      setStartError(e instanceof Error ? e.message : "That couldn't start");
+    } finally {
+      setStarting(null);
+    }
+  };
 
   useEffect(() => {
     let live = true;
@@ -406,9 +436,8 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
                   key={s.kind}
                   type="button"
                   className="ed-home-card ed-press"
-                  aria-disabled={!c.startNew || undefined}
-                  title={c.startNew ? undefined : NOT_YET}
-                  onClick={() => c.startNew?.(s.kind)}
+                  aria-pressed={start === s.kind || undefined}
+                  onClick={() => begin(s.kind)}
                   data-testid={`editor-home-start-${s.kind}`}
                 >
                   <b>{s.title}</b>
@@ -416,6 +445,38 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
                 </button>
               ))}
             </div>
+            {start === "prompt" ? (
+              <form
+                className="ed-home-form ed-home-form--doc"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void sendPrompt();
+                }}
+              >
+                <textarea aria-label="What to design" rows={3} placeholder="A billing page with a table of invoices and a status filter" value={promptText} onChange={(e) => setPromptText(e.target.value)} data-testid="editor-home-prompt" />
+                <button type="submit" className="ed-home-chip ed-press" disabled={!promptText.trim() || !c.startFromPrompt || starting !== null} title={c.startFromPrompt ? undefined : "Needs an agent"} data-testid="editor-home-prompt-go">
+                  {starting === "prompt" ? "Starting…" : "Draft it"}
+                </button>
+              </form>
+            ) : null}
+            {start === "open" ? (
+              <div className="ed-home-modes" data-testid="editor-home-open">
+                <button type="button" className="ed-home-chip ed-press" onClick={() => c.startNew?.("open")} data-testid="editor-home-open-app">
+                  Open a running app or folder
+                </button>
+                <button type="button" className="ed-home-chip ed-press" onClick={() => view.getState().openSheet("route")} data-testid="editor-home-open-route">
+                  Point at a route
+                </button>
+                <button type="button" className="ed-home-chip ed-press" onClick={() => view.getState().openSheet("preview")} data-testid="editor-home-open-preview">
+                  Add a preview URL
+                </button>
+              </div>
+            ) : null}
+            {startError ? (
+              <p className="ed-home-err" role="alert">
+                {startError}
+              </p>
+            ) : null}
           </section>
 
           {project ? (

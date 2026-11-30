@@ -27,6 +27,7 @@ const EXTRAS = [
   "get_styles",
   "list_components",
   "resolve_element",
+  "ask_designer",
 ];
 
 /** Names the set replaced; none is kept as an alias. */

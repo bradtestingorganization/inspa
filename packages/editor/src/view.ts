@@ -14,7 +14,7 @@ import type { Depth } from "./session.js";
 export type Popover = "menu" | "project" | "status" | "session" | "history" | "share" | "zoom";
 
 /** A sheet (master doc › E12 SF-1): one at a time, over the canvas. */
-export type SheetId = "settings" | "home" | "handoff" | "system";
+export type SheetId = "settings" | "home" | "handoff" | "system" | "sessions" | "import" | "route" | "preview";
 
 /** The Settings sheet's sections (C10); a host adds its own by id (EditorProps.settingsSections). */
 export type SettingsSection = "general" | "appearance" | "agents" | "connections" | "shortcuts" | (string & {});

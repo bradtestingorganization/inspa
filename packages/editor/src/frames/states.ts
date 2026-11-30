@@ -96,25 +96,3 @@ export function stateHint(s: Pick<FrameStateFact, "id" | "kind">): string {
   if (s.id === "request-error") return "failed";
   return "fixture";
 }
-
-/** How many sheets the state stack draws behind a frame (FR-4): two, then a "+N" count for the rest. */
-export const STACK_SHEETS = 2;
-
-/**
- * The state stack behind a frame (FR-4; master doc › E04 Frames, anatomy callout 7): the states not showing, in menu
- * order after the current one and wrapping round, at most two as sheets, and how many more there are for the "+N"
- * pill. It counts the states the chip counts, so Simple folds the same rows.
- */
-export function stackOf(facts: Pick<FrameFacts, "states" | "current">, simple = false): { sheets: FrameStateFact[]; more: number } {
-  const list = menuStates(facts.states, simple);
-  if (list.length < 2) return { sheets: [], more: 0 };
-  const cur = currentState(facts);
-  let i = list.findIndex((s) => s.id === cur);
-  if (i < 0 && simple) {
-    const shown = orderedStates(facts.states).find((s) => s.id === cur);
-    if (shown) i = list.findIndex((s) => simpleLabel(s) === simpleLabel(shown));
-  }
-  const behind = i < 0 ? list : [...list.slice(i + 1), ...list.slice(0, i)];
-  const sheets = behind.slice(0, STACK_SHEETS);
-  return { sheets, more: behind.length - sheets.length };
-}

@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { EditorHost } from "./editor2/EditorHost.js";
+import "./theme-force.css"; // Settings > Appearance: data-theme="dark" pins the editor dark (styles.css, which imported it, went with classic)
 import { applyStoredAppearance } from "./kit/index.js";
 
 const root = document.getElementById("root");

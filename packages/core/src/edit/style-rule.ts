@@ -88,6 +88,9 @@ const SOURCE = /\.(?:[cm]?[jt]sx?|vue|svelte|astro|html|mdx)$/i;
 /** Properties that inherit: an element's rule often doesn't set them, and adding them there is how they are set. */
 const INHERITED = new Set(["color", "font-size", "font-weight", "font-family", "line-height", "letter-spacing", "text-align"]);
 
+/** A Hug element's first size comes from layout, not a rule: its own rule takes the declaration (resize handles, Fixed size; #867). */
+const SIZING = /^(?:min-|max-)?(?:width|height)$/;
+
 /** A computed value that means "nothing sets this property". */
 function isInitial(prop: string, value: string): boolean {
   const v = value.trim().toLowerCase();
@@ -694,7 +697,7 @@ export async function editStyleRule(root: string, req: StyleRuleEditRequest, tok
     if (!setters.length) {
       if (candidates.length > 1 || lists)
         throw new StyleRuleError("ambiguous", `None of the rules of <${tag}> sets ${change.prop}, and it has several: which one should isn't certain.`);
-      if (!INHERITED.has(change.prop) && !isInitial(change.prop, change.from)) {
+      if (!INHERITED.has(change.prop) && !SIZING.test(change.prop) && !isInitial(change.prop, change.from)) {
         throw new StyleRuleError("no-rule", `.${candidates[0]!.cls} doesn't set ${change.prop}; another rule does, so the agent will make this change.`);
       }
       return { target: candidateTarget(candidates[0]!), decl: null };

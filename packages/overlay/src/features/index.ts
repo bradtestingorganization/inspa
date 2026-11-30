@@ -12,6 +12,8 @@ export { installFileDrop } from "./file-drop.js";
 export { installFrameError } from "./frame-error.js";
 export { installGlint } from "./glint.js";
 export { installInspect } from "./inspect.js";
+export { installLanded } from "./landed.js";
 export { installLinks } from "./links.js";
 export { installProposed } from "./proposed.js";
+export { installStateRecipe } from "./state-recipe.js";
 export { installSelectionProof } from "./selection-proof.js";

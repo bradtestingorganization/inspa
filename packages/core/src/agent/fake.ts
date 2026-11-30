@@ -699,6 +699,13 @@ export class FakeAgent implements AgentAdapter {
       }
     }
     emit({ type: "status", message: `FakeAgent: editing ${target.file}:${target.line}` });
+    // RN-6: a prompt with `ask: <question>` makes the agent call ask_designer and wait before it edits anything.
+    const asked = /\bask:\s*([^\n]+)/i.exec(task.prompt)?.[1]?.trim();
+    if (asked && opts.ask) {
+      const answer = await opts.ask({ text: asked, quickAnswers: ["Yes", "No"], target: `${target.file}:${target.line}` });
+      emit({ type: "status", message: `FakeAgent: the designer answered "${answer}"` });
+      throwIfAborted(opts.signal);
+    }
     // #1701: the marks of a run's start, so the timings table and the measurement harness can be tried without a real agent.
     sendMark(opts, { type: "prompt", chars: task.prompt.length });
     sendMark(opts, { type: "ready" }); // no session and no turn: there is no process to keep alive

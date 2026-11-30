@@ -23,7 +23,11 @@ import { createFrameStatus, probeTcp } from "./frame-status.js";
 import { createFrameStatusApi } from "./frame-status-api.js";
 import { createAppControlApi } from "./app-control-api.js";
 import { createSkillsApi } from "./skills-api.js";
+import { createAgentAsksApi } from "./agent-asks-api.js";
+import { createBranchApi } from "./branch-api.js";
 import { createFixturesApi } from "./fixtures-api.js";
+import { handleHomeApi } from "./home-api.js";
+import { createFigmaApi } from "./figma-api.js";
 import { createHmrEvents } from "./hmr-events.js";
 import { createShareSnapshotApi } from "./share-snapshot-api.js";
 import { startInspaServer, type InspaServer } from "./server.js";
@@ -452,6 +456,9 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   const frameStatusApi = createFrameStatusApi(frameStatus);
   // The project's skills for the composer's / list (./skills-api.ts).
   const skillsApi = createSkillsApi(opts.cwd);
+  // @agent asks, the Comments panel's "proposed runs" (E13 PP-7, ./agent-asks-api.ts).
+  const agentAsksApi = createAgentAsksApi(opts.cwd, async () => session.current());
+  const branchApi = createBranchApi(opts.cwd);
   // Start / Restart app (SH-10): only a dev server Inspa started itself (./app-control-api.ts).
   const appControlApi = createAppControlApi({
     managed: () => connected.how === "started",
@@ -482,6 +489,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
       return Buffer.from(await res.arrayBuffer());
     },
   });
+  const figmaApi = createFigmaApi({ root: opts.cwd, session });
   let inspa: InspaServer;
   try {
     inspa = await startInspaServer({
@@ -494,12 +502,12 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
         history,
         shots,
         events,
-        // #444: the check pass, opt-in until the default flips (the fake's default edit has a raw fallback).
-        ...(process.env.INSPA_CHECK_PASS === "1" ? { checkPass: true as const } : {}),
+        // #444: the check pass runs after every run; INSPA_CHECK_PASS=0 turns it off.
+        ...(process.env.INSPA_CHECK_PASS !== "0" ? { checkPass: true as const } : {}),
         ...opts.edit,
       },
       api: async (req, res) =>
-        (await frameStatusApi(req, res)) || (await appControlApi(req, res)) || (await skillsApi(req, res)) || (await fixturesApi(req, res)) || (await shareSnapshotApi(req, res)) || variantsApi.handle(req, res),
+        (await frameStatusApi(req, res)) || (await appControlApi(req, res)) || (await skillsApi(req, res)) || (await agentAsksApi(req, res)) || (await branchApi(req, res)) || (await fixturesApi(req, res)) || (await shareSnapshotApi(req, res)) || (await handleHomeApi(req, res, { root: opts.cwd })) || (await figmaApi(req, res)) || variantsApi.handle(req, res),
       setup: setup.info,
       mainUrl: () => variantsApi.compareBase()?.url,
       // Option screenshots (#331): `GET /api/canvas/shot?option=<id>` shoots that option's own dev server.

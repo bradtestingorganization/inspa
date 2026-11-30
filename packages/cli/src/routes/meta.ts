@@ -45,6 +45,7 @@ export const createMetaRoutes: RouteFactory = (ctx) => {
       return reply(res, {
         appUrl: ctx.appUrl,
         edit: ctx.editEnabled,
+        root: ctx.projectRoot,
         ...(project ? { project } : {}),
         ...projectStack(),
         ...(process.env.INSPA_EDITOR === "2" ? { editor: 2 } : {}),

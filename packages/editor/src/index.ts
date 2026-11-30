@@ -21,6 +21,10 @@ export type {
   HomeFolder,
   HomeFolderListing,
   HomeInfo,
+  ContextItem,
+  FigmaFileFrames,
+  FigmaImported,
+  TokenProposalRow,
   HomeItem,
   HomeProject,
   SettingsPatch,
@@ -219,6 +223,7 @@ export { BANNER_ORDER, banners, pickBanner, type Banner, type BannerKind, type B
 export { emptyCanvasItems, filterItems, menuItems, registerMenu, type MenuItem, type MenuItems, type MenuTarget } from "./surfaces/menu.js";
 export { createSurfaceStack, type OpenSurface, type SurfaceKind, type SurfaceStack } from "./surfaces/stack.js";
 export { openMenu, surfaces } from "./surfaces/Surfaces.js";
+export { closeCompare, openCompare, type CompareTarget } from "./surfaces/compare.js";
 export { boundaryOf, type BoundaryState, type BoundaryStore, type Inside } from "./overlay/boundary-geometry.js";
 export {
   addMark,

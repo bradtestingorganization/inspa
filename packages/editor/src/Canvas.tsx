@@ -31,6 +31,7 @@ import { ChromeNotice } from "./frames/ChromeNotice.js";
 import { PinDialog, usePinKey } from "./frames/PinDialog.js";
 import { PagesBar } from "./flow/PagesBar.js";
 import { EmptyCanvas, useCanvasArrival } from "./EmptyCanvas.js";
+import { CompareSlider } from "./surfaces/compare.js";
 import { FrameBody, LodProvider, useLevelOfDetail } from "./FrameBody.js";
 import { BuildBanner } from "./frames/BuildBanner.js";
 import { Navigator } from "./Navigator.js";
@@ -49,11 +50,11 @@ import { BlankDraft } from "./drafts/BlankDraft.js";
 import { FrameEdges } from "./frames/FrameEdges.js";
 import { FrameHeader } from "./frames/FrameHeader.js";
 import { Guides } from "./frames/Guides.js";
-import { StateStack } from "./frames/StateStack.js";
 import { ConnectorLayer } from "./flow/ConnectorLayer.js";
 import { addNote, stepNumbers } from "./flow/flows.js";
 import { focusNoteWhenDrawn, NotesLayer } from "./flow/NotesLayer.js";
 import { useArrange } from "./flow/useArrange.js";
+import { registerCommand } from "./composer/commands.js";
 import { useFrameCommands } from "./frames/facts.js";
 
 /** A press that moves less than this is a click (select), not a pan or a marquee. */
@@ -170,6 +171,8 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
       ),
     [arrange, rearrange, personFit, placeNote, view, docApi],
   );
+  // /arrange in the composer (FR-15) does what the canvas menu's Arrange by flow does.
+  useEffect(() => (arrange ? registerCommand({ name: "arrange", description: "the screens by flow, left to right", run: arrange }) : undefined), [arrange]);
   useCanvasInput({ view, root, marquee, frames: framesRef, fit, motion, touched, openMenu: openCanvasMenu, pointer, placeNote });
   useCanvasArrival(root);
 
@@ -221,9 +224,9 @@ const FrameView = memo(function FrameView({ frame: f, step, dim }: { frame: Fram
       }}
     >
       <FrameHeader frame={f} />
-      <StateStack frame={f} />
       <FrameBody frame={f} />
       {f.draft && <BlankDraft frame={f} />}
+      <CompareSlider frameId={f.id} />
       <FrameEdges frame={f} />
       {step !== undefined && (
         <span className="ed-stepn" aria-label={`Step ${step}`} data-testid="editor-step">

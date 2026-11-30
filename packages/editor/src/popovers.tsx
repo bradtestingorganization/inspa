@@ -229,9 +229,11 @@ function MainMenu({ animate }: { animate: boolean }) {
       <Item cmd={c.whatsNew}>What's new</Item>
       <Item cmd={c.feedback}>Send feedback</Item>
       <span className="ed-sep" role="separator" />
-      <Item cmd={c.quit} kbd="⌘Q">
-        Quit inspa
-      </Item>
+      {c.quit ? (
+        <Item cmd={c.quit} kbd="⌘Q">
+          Quit inspa
+        </Item>
+      ) : null}
     </Pop>
   );
 }
@@ -380,6 +382,7 @@ function SessionPop({ animate }: { animate: boolean }) {
   const cur = useSession((s) => s.cur);
   const ready = useSession((s) => s.handoff.ready);
   const c = useCommands();
+  const view = useViewApi();
   const [confirming, setConfirming] = useState(false);
   const facts = [
     branch.from ? `Started from ${branch.from}.` : null,
@@ -400,6 +403,9 @@ function SessionPop({ animate }: { animate: boolean }) {
         </Item>
         <Item role={undefined} cmd={c.renameSession}>
           Rename
+        </Item>
+        <Item role={undefined} cmd={c.sessionCards ? () => view.getState().openSheet("sessions") : undefined} testId="editor-session-all">
+          All sessions…
         </Item>
         {c.listSessions && c.switchSessionTo ? (
           <SessionList />

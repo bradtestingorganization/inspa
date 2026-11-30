@@ -44,6 +44,7 @@ import {
   approvalSummary,
   approvalTitle,
 } from "./approval.js";
+import { closeCompare, openCompare } from "../surfaces/compare.js";
 import { errorLine, failureTitle, failureWhere } from "./failure.js";
 import { useRunsKeys } from "./useRunsKeys.js";
 
@@ -591,20 +592,13 @@ function OptionsCard({ run, commands }: { run: Run; commands: RunsCommands }) {
   // Look: fly to the option (full size); Side by side: fly to it and the original together (Compare).
   const look = (frameId: string, withOriginal: boolean) => {
     const frames = doc.getState().frames;
+    // Compare: the original under a slider inside the option's frame (RN-8); Look: just the option.
+    const orig0 = withOriginal ? frames.find((x) => x.route === frames.find((y) => y.id === frameId)?.route && !x.id.startsWith("option-")) : undefined;
+    if (orig0) openCompare({ frameId, other: { frameId: orig0.id } });
+    else closeCompare();
     const f = frames.find((x) => x.id === frameId);
     if (!f) return;
-    const orig = withOriginal
-      ? frames.find((x) => x.route === f.route && !x.id.startsWith("option-"))
-      : undefined;
-    const x = Math.min(f.x, orig?.x ?? f.x);
-    const y = Math.min(f.y, orig?.y ?? f.y);
-    const box = {
-      ...f,
-      x,
-      y,
-      w: Math.max(f.x + f.w, orig ? orig.x + orig.w : 0) - x,
-      h: Math.max(f.h, orig?.h ?? 0),
-    };
+    const box = f;
     const w = window.innerWidth;
     const h = window.innerHeight;
     view.getState().select(f.id);

@@ -18,7 +18,7 @@
 .ed-comp { max-width: calc(100% - 24px); }
 .ed-comp .v-in { width: 440px; max-width: 100%; }
 .ed-cline { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; }
-.ed-cline textarea { height: 19px; padding: 0; overflow: hidden; white-space: nowrap; }
+.ed-cline textarea { height: 19px; padding: 0; overflow: hidden; white-space: nowrap; line-height: 19px; }
 .ed-sugg { width: 720px; max-width: calc(100% - 24px); box-sizing: border-box; }
 .ed-sugg .ed-sdesc { color: var(--muted); }
 .ed-sugg .ed-sprompt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

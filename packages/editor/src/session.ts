@@ -46,6 +46,9 @@ export interface Person {
   lastActive?: number;
   /** Their pointer on the canvas, in canvas px, and whether they are on the canvas (not inside one screen). */
   cursor?: { x: number; y: number } | null;
+  /** The screen (app route) they are on, and the element they have selected there (PP-3). */
+  route?: string | null;
+  focus?: { src: string; label?: string } | null;
 }
 
 /** The project popover's facts (SH-9). A fact the session doesn't have is null and reads "not found". */

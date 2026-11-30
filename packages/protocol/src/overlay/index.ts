@@ -30,6 +30,7 @@ import { PresenceToOverlayMessageSchema, PresenceToUiMessageSchema } from "./pre
 import { RequestsToOverlayMessageSchema, RequestsToUiMessageSchema } from "./requests.js";
 import { RoutesToOverlayMessageSchema, RoutesToUiMessageSchema } from "./routes.js";
 import { SelectionToOverlayMessageSchema, SelectionToUiMessageSchema } from "./selection.js";
+import { LandedToOverlayMessageSchema } from "./landed.js";
 import { StateRecipeToOverlayMessageSchema, StateRecipeToUiMessageSchema } from "./state-recipe.js";
 import { StatesToOverlayMessageSchema } from "./states.js";
 import { StylesToOverlayMessageSchema, StylesToUiMessageSchema } from "./styles.js";
@@ -44,6 +45,7 @@ export * from "./routes.js";
 export * from "./requests.js";
 export * from "./styles.js";
 export * from "./states.js";
+export * from "./landed.js";
 export * from "./state-recipe.js";
 export * from "./fidelity.js";
 export * from "./themes.js";
@@ -100,6 +102,7 @@ export const UiToOverlayMessageSchema = z.discriminatedUnion("type", [
   PresenceToOverlayMessageSchema,
   DrawToOverlayMessageSchema,
   StateRecipeToOverlayMessageSchema,
+  LandedToOverlayMessageSchema,
 ]);
 export type UiToOverlayMessage = z.infer<typeof UiToOverlayMessageSchema>;
 

@@ -172,6 +172,12 @@ export interface RunEditOptions {
    * starts. Unset: the host's own run, unsandboxed.
    */
   sandbox?: RunSandbox;
+  /**
+   * RN-6: how the agent's `ask_designer` reaches the designer. While a question waits the run is parked: it does not
+   * hold the root, so another edit may start, and it takes the root again when the answer comes (RN-7 is what
+   * the caller makes of an element that changed meanwhile).
+   */
+  ask?: (question: { text: string; quickAnswers?: string[]; target?: string }) => Promise<string>;
 }
 
 /**
@@ -208,6 +214,19 @@ export interface EditJob extends AsyncIterable<EditEvent> {
 }
 
 const running = new Map<string, string>();
+
+/** Wraps a question so the run lets go of the root while it waits (a second edit may run) and takes it back after. */
+function parked(root: string, jobId: string, ask: NonNullable<RunEditOptions["ask"]>): NonNullable<RunEditOptions["ask"]> {
+  return async (q) => {
+    if (running.get(root) === jobId) running.delete(root);
+    try {
+      return await ask(q);
+    } finally {
+      // shortcut: a run that wakes while another holds the root takes it over (two writers); the landing check still guards the files.
+      running.set(root, jobId);
+    }
+  };
+}
 
 /** True if an edit job is running for `root`. */
 export function isEditRunning(root: string): boolean {
@@ -824,6 +843,7 @@ async function execute(
         cwd: root,
         signal,
         runId: jobId,
+        ...(opts.ask ? { ask: parked(root, jobId, opts.ask) } : {}),
         beforeWrite: guard.beforeWrite,
         afterWrite: guard.afterWrite,
         onMark,

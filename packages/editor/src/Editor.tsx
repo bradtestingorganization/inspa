@@ -88,7 +88,12 @@ export function Editor({
   const [ownDoc] = useState(() => docProp ?? createDocStore());
   const view = viewProp ?? ownView;
   const doc = docProp ?? ownDoc;
-  const value = useMemo(() => ({ session, doc, view, commands }), [session, doc, view, commands]);
+  // The empty canvas's "Point at a route" and "Add a preview URL" open their own small sheets unless the host brings its own.
+  const withStarts = useMemo<EditorCommands>(
+    () => ({ pointAtRoute: () => view.getState().openSheet("route"), addPreviewUrl: () => view.getState().openSheet("preview"), ...commands }),
+    [view, commands],
+  );
+  const value = useMemo(() => ({ session, doc, view, commands: withStarts }), [session, doc, view, withStarts]);
   useEditorKeys(view, session, commands);
   useShellCommands(view, session, commands);
   useWindowSize(view);

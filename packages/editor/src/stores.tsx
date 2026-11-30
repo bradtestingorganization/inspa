@@ -44,6 +44,9 @@ export interface EditorCommands {
   /** History › compare: a step's picture before and after it. */
   loadStepShots?: (n: number) => Promise<{ before?: string; after?: string; why?: string }>;
   resetToMain?: () => void;
+  /** Sessions overview (E12 SF-10): every session of the repo as a card, and Open / Rename / Fork / Discard on one. */
+  sessionCards?: () => Promise<SessionCardView[]>;
+  sessionAct?: (action: "switch" | "rename" | "fork" | "discard", id: string, name?: string) => Promise<void>;
   /** History (SH-12, SF-10): scrub to a step, Undo and Redo (⌘Z, ⌘⇧Z). Steps after the current one stay and redo brings them back. */
   gotoStep?: (n: number) => void;
   undo?: () => void;
@@ -80,6 +83,22 @@ export interface EditorCommands {
   addPreviewUrl?: () => void;
   startDraft?: () => void;
   pointAtRoute?: () => void;
+  /** Import (PF "Open anything", #557): Figma on-ramp (in only, never out) and AI-builder projects. */
+  figmaStatus?: () => Promise<{ connected: boolean }>;
+  figmaConnect?: (token: string) => Promise<void>;
+  figmaFrames?: (link: string) => Promise<FigmaFileFrames>;
+  /** Frames of a file as lo-fi explore drafts mapped to the repo's components. */
+  figmaImportFrames?: (fileKey: string, ids: readonly string[]) => Promise<FigmaImported[]>;
+  figmaTokens?: (link: string) => Promise<TokenProposalRow[]>;
+  figmaAcceptTokens?: (link: string, names: readonly string[]) => Promise<void>;
+  /** An AI-builder project (v0, Lovable, Bolt, Replit, Figma Make): brought in through inspa home (clone or open a folder). */
+  importProject?: (builder: string) => void;
+  /** Home › From a prompt: the agent writes the first screens as explore drafts. */
+  startFromPrompt?: (prompt: string) => Promise<void>;
+  /** Preview URL attach (#851): resolves to a plain-words note on what it needs. */
+  addPreviewUrlTo?: (url: string) => Promise<string>;
+  /** The composer's context chips: what is saved in inspa/context/ (and the draft's own). */
+  listContext?: () => Promise<ContextItem[]>;
   /** First run (SH-6): put pages of the app on the canvas ("Add N more"), or a real URL for a route with parameters. */
   addPages?: (paths: readonly string[]) => void;
   /** Settings › Connections (C10): the agents, the cost caps, inspa's MCP server and the extensions. */
@@ -134,6 +153,22 @@ export interface HandoffStep {
   n: number;
   label: string;
   files: string[];
+}
+
+/** One card of the Sessions overview (mirrors the daemon's `GET /api/session/overview`). */
+export interface SessionCardView {
+  id: string;
+  name: string;
+  current: boolean;
+  changes: number;
+  screens: string[];
+  /** In words: "Draft", "In review", "Shipped"... */
+  label: string;
+  status: string;
+  openable: boolean;
+  check?: { findings: number; contrast: number } | { error: string };
+  pr?: { number: number; title?: string };
+  changedSinceHandoff: boolean;
 }
 
 /** The state of a session's pull request (PrStatusCard). `checks` is passing, failing or running. */
@@ -347,4 +382,38 @@ export function useViewApi(): ViewStore {
 
 export function useCommands(): EditorCommands {
   return useEditorContext().commands;
+}
+
+/** One saved piece of context (inspa/context/), as the composer's chips name it. */
+export interface ContextItem {
+  name: string;
+  kind: "file" | "link" | "transcript" | "doc";
+  title: string;
+}
+
+/** A frame the Import sheet can pick from a Figma file. */
+export interface FigmaFileFrames {
+  fileKey: string;
+  name: string;
+  frames: Array<{ id: string; name: string; page: string; thumb?: string }>;
+  total: number;
+}
+
+/** One frame brought in: the explore draft and how its layers mapped. */
+export interface FigmaImported {
+  draft: string;
+  name: string;
+  mapped: Array<{ name: string; component: string; via: "code-connect" | "component" | "component-set" | "layer-name" }>;
+  unmapped: Array<{ name: string; type: string }>;
+  score: number;
+}
+
+/** A Figma variable against the repo's tokens (core's TokenProposal). */
+export interface TokenProposalRow {
+  figma: string;
+  name: string;
+  value: string;
+  status: "new" | "changed" | "conflict" | "same";
+  current?: string;
+  reason?: string;
 }
