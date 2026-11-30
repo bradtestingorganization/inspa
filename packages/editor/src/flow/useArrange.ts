@@ -4,19 +4,34 @@
  * transform only (a FLIP; instant under reduced motion). The whole arrange is
  * one canvas undo step: ⌘Z (Ctrl+Z) on the canvas, or the toast's Undo, puts every frame back at once.
  *
- * Not yet: which frames were moved by hand since the last arrange (the document does not record it), so every frame
- * is arranged; automatic on first open and `/arrange` in the composer.
+ * Frames moved by hand since the last arrange stay put; Rearrange everything (in the canvas menu once there is such a
+ * frame) moves them too. "Moved by hand" is a frame no longer where the last arrange left it, kept for this window: the
+ * layout does not record it, so after a reload the first arrange moves every frame.
+ *
+ * Not yet: automatic on first open and `/arrange` in the composer.
  */
 import { useCallback, useEffect, useRef } from "react";
+import { useStore } from "zustand";
 import type { DocStore } from "../doc.js";
 import type { FrameCommands } from "../frames/commands.js";
 import { isTextField } from "../keys.js";
 import { toast } from "../surfaces/toasts.js";
 import { ARRANGE_MS } from "./arrange.js";
-import { type ArrangeStep, arrangeStep, type FrameMove } from "./arrangeStep.js";
+import { type ArrangeStep, arrangeStep, type FrameMove, movedByHand, placesAfter } from "./arrangeStep.js";
 
-export function useArrange(doc: DocStore, commands: FrameCommands, root: React.RefObject<HTMLElement | null>): (() => void) | undefined {
-  const last = useRef<ArrangeStep | null>(null);
+type Places = Map<string, { x: number; y: number }>;
+
+export interface Arrange {
+  arrange?: () => void;
+  /** Only while a frame has been moved by hand since the last arrange. */
+  rearrange?: () => void;
+}
+
+export function useArrange(doc: DocStore, commands: FrameCommands, root: React.RefObject<HTMLElement | null>): Arrange {
+  const last = useRef<(ArrangeStep & { placedBefore: Places | null }) | null>(null);
+  /** Where the last arrange left every frame (null: no arrange in this window yet). */
+  const placed = useRef<Places | null>(null);
+  const anyMoved = useStore(doc, (s) => movedByHand(s.frames, placed.current).size > 0);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const move = commands.move;
 
@@ -53,23 +68,40 @@ export function useArrange(doc: DocStore, commands: FrameCommands, root: React.R
 
   const undo = useCallback(() => {
     if (!pending()) return false;
-    const back = (last.current as ArrangeStep).back;
+    const { back, placedBefore } = last.current as ArrangeStep & { placedBefore: Places | null };
     last.current = null;
+    placed.current = placedBefore;
     apply(back);
     return true;
   }, [apply, pending]);
 
-  const arrange = useCallback(() => {
-    const { frames, arrows } = doc.getState();
-    const step = arrangeStep(frames, arrows);
-    if (!step.moves.length) {
-      toast("Already arranged by flow");
-      return;
-    }
-    last.current = step;
-    apply(step.moves);
-    toast("Arranged by flow", { undo: () => void undo() });
-  }, [apply, doc, undo]);
+  const run = useCallback(
+    (everything: boolean) => {
+      const { frames, arrows } = doc.getState();
+      const moved = movedByHand(frames, placed.current);
+      const step = arrangeStep(frames, arrows, { moved, everything });
+      const stays = !everything && moved.size ? ` · ${moved.size === 1 ? "1 frame you moved stays" : `${moved.size} frames you moved stay`}` : "";
+      if (!step.moves.length) {
+        toast(`Already arranged by flow${stays}`);
+        return;
+      }
+      last.current = { ...step, placedBefore: placed.current };
+      // Frames that stayed (moved by hand) keep their own place as the one the next arrange compares with, so they
+      // stay moved by hand until Rearrange everything.
+      const next = placesAfter(frames, step.moves);
+      if (!everything)
+        for (const id of moved) {
+          const was = placed.current?.get(id);
+          if (was) next.set(id, was);
+        }
+      placed.current = next;
+      apply(step.moves);
+      toast(`${everything ? "Rearranged everything" : "Arranged by flow"}${stays}`, { undo: () => void undo() });
+    },
+    [apply, doc, undo],
+  );
+  const arrange = useCallback(() => run(false), [run]);
+  const rearrange = useCallback(() => run(true), [run]);
 
   // ⌘Z takes the arrange back while it is the canvas's last step; otherwise the key is left to whoever owns it. It is
   // taken first (capture) and stopped there, so the same press never also undoes a change to the code (the host's
@@ -86,7 +118,8 @@ export function useArrange(doc: DocStore, commands: FrameCommands, root: React.R
     return () => window.removeEventListener("keydown", onKey, true);
   }, [pending, undo]);
 
-  return move ? arrange : undefined;
+  if (!move) return {};
+  return anyMoved ? { arrange, rearrange } : { arrange };
 }
 
 /** The glide's curve: the kit's --ease-out. */
