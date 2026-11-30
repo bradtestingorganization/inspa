@@ -5,162 +5,353 @@
 //   3. Below 15% zoom it is straight, frame to frame, with no dot.
 // The engine's link data (kind, element, source line; engine #314) is not on main yet: these connectors are the
 // document's flow steps, drawn plain and unlabelled, so labels, kinds and the popover are not demonstrated here.
+//
+// Arrange by flow (master doc › E05 Flow, FR-15), in its own group with its own server and layout:
+//   1. The canvas menu's Arrange by flow lays the frames left to right in navigation order, 80 px apart, from the
+//      frames' top-left corner, gliding there on transform only (320 ms), and the layout is saved.
+//   2. ⌘Z takes the whole arrange back in one step; so does the toast's Undo.
+//   3. Reduced motion: no glide, the frames are just there.
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
-const WORKSPACE = {
-  schemaVersion: 2,
-  screens: [
-    { id: "s1", route: "/dashboard", label: "Dashboard", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 },
-    { id: "s2", route: "/invoices", label: "Invoices", viewport: "desktop", x: 1440, y: 0, w: 1280, h: 800 },
-    { id: "s3", route: "/customers", label: "Customers", viewport: "desktop", x: 2880, y: 0, w: 1280, h: 800 },
-  ],
-  sections: [],
-  // Dashboard → Customers skips Invoices, which stands in its way.
-  flows: [{ id: "flow1", name: "Skip ahead", screens: ["s1", "s3"] }],
-};
+test.describe("connectors (FR-12, FR-13)", () => {
+  const WORKSPACE = {
+    schemaVersion: 2,
+    screens: [
+      { id: "s1", route: "/dashboard", label: "Dashboard", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 },
+      { id: "s2", route: "/invoices", label: "Invoices", viewport: "desktop", x: 1440, y: 0, w: 1280, h: 800 },
+      { id: "s3", route: "/customers", label: "Customers", viewport: "desktop", x: 2880, y: 0, w: 1280, h: 800 },
+    ],
+    sections: [],
+    // Dashboard → Customers skips Invoices, which stands in its way.
+    flows: [{ id: "flow1", name: "Skip ahead", screens: ["s1", "s3"] }],
+  };
 
-let app = "";
-let inspa: ChildProcess | undefined;
-let baseUrl = "";
+  let app = "";
+  let inspa: ChildProcess | undefined;
+  let baseUrl = "";
 
-test.beforeAll(async () => {
-  test.setTimeout(120_000);
-  app = makeDemoCopy(".e2e-editor-connectors-");
-  seedWorkspace(app, WORKSPACE);
-  const started = await startInspa(app, { INSPA_EDITOR: "2" });
-  inspa = started.child;
-  baseUrl = started.url;
-});
-
-test.afterAll(async () => {
-  if (inspa) await killTree(inspa);
-  if (app) await removeDir(app);
-  expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
-});
-
-test("connectors: routed round frames, strength follows the selection, ⇧C shows all, straight below 15%", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(new URL("/?editor=2", baseUrl).toString());
-  await expect(page.getByTestId("editor-frame")).toHaveCount(3, { timeout: 30_000 });
-  const line = page.getByTestId("editor-flow");
-  await expect(line).toHaveCount(1);
-  await expect(line).toHaveAttribute("data-from", "s1");
-  await expect(line).toHaveAttribute("data-to", "s3");
-
-  // Routed round Invoices: it bends (rounded corners are Q segments), and its box leaves Invoices' box, header
-  // included, above or below.
-  const d = (await line.getAttribute("d")) ?? "";
-  expect(d).toContain("Q");
-  const inv = (await page.locator('[data-frame="s2"]').boundingBox())!;
-  const header = (await page.locator('[data-frame="s2"]').getByTestId("editor-frame-header").boundingBox())!;
-  const route = (await line.boundingBox())!;
-  expect(route.y < Math.min(inv.y, header.y) || route.y + route.height > inv.y + inv.height).toBe(true);
-  await expect(page.locator(".ed-conn-dot")).toHaveCount(1);
-
-  // Strength: 35% with nothing selected, full once its source frame is selected, back to 35% when cleared.
-  // The pointer rests away from the frames (on the composer): Dashboard sat under (0, 0) before the camera fitted them.
-  await page.mouse.move(700, 880);
-  await expect(line).toHaveAttribute("data-strength", "0.35");
-  const dash = (await page.locator('[data-frame="s1"]').boundingBox())!;
-  await page.mouse.click(dash.x + dash.width / 2, dash.y + dash.height / 2);
-  await expect(line).toHaveAttribute("data-strength", "1");
-  await page.keyboard.press("Escape");
-  // Still over Dashboard, its connector stays at full strength (hover); off it, 35%.
-  await expect(line).toHaveAttribute("data-strength", "1");
-  await page.mouse.move(700, 880);
-  await expect(line).toHaveAttribute("data-strength", "0.35");
-
-  // ⇧C: every connector at full strength, and again to go back.
-  await page.keyboard.press("Shift+KeyC");
-  await expect(page.getByTestId("editor-connectors")).toHaveAttribute("data-all", "");
-  await expect(line).toHaveAttribute("data-strength", "1");
-  await page.keyboard.press("Shift+KeyC");
-  await expect(line).toHaveAttribute("data-strength", "0.35");
-
-  // Below 15% zoom: straight, frame to frame, no dot.
-  const pct = page.getByTestId("editor-zoom-pct");
-  for (let i = 0; i < 6; i++) {
-    const now = Number.parseInt((await pct.textContent()) ?? "100", 10);
-    if (now < 15) break;
-    await page.keyboard.press("Control+Minus");
-    await expect(pct).not.toHaveText(`${now}%`);
-  }
-  expect(Number.parseInt((await pct.textContent()) ?? "100", 10)).toBeLessThan(15);
-  await expect(line).not.toHaveAttribute("d", /Q/);
-  await expect(page.locator(".ed-conn-dot")).toHaveCount(0);
-});
-
-/** A point on the connector's line, in window px (the middle of its length). */
-async function pointOnConnector(page: Page): Promise<{ x: number; y: number }> {
-  return page.getByTestId("editor-connector-hit").evaluate((el) => {
-    const path = el as SVGPathElement;
-    const p = path.getPointAtLength(path.getTotalLength() / 2);
-    const m = path.getScreenCTM()!;
-    return { x: p.x * m.a + p.y * m.c + m.e, y: p.x * m.b + p.y * m.d + m.f };
+  test.beforeAll(async () => {
+    test.setTimeout(120_000);
+    app = makeDemoCopy(".e2e-editor-connectors-");
+    seedWorkspace(app, WORKSPACE);
+    const started = await startInspa(app, { INSPA_EDITOR: "2" });
+    inspa = started.child;
+    baseUrl = started.url;
   });
-}
 
-test("connectors: hover, live re-route on drag, select with its popover, Hide and Show hidden from the canvas menu", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(new URL("/?editor=2", baseUrl).toString());
-  await expect(page.getByTestId("editor-frame")).toHaveCount(3, { timeout: 30_000 });
-  const line = page.getByTestId("editor-flow");
-  // The pointer rests away from the frames first: Dashboard sat under (0, 0) before the camera fitted them, and
-  // Chromium sends no pointerleave when a frame moves out from under a still pointer.
-  await page.mouse.move(700, 880);
-  await expect(line).toHaveAttribute("data-strength", "0.35");
+  test.afterAll(async () => {
+    if (inspa) await killTree(inspa);
+    if (app) await removeDir(app);
+    expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
+  });
 
-  // Hovering its source frame: full strength; off it, 35% again.
-  const dash = (await page.locator('[data-frame="s1"]').boundingBox())!;
-  const empty = { x: dash.x + dash.width / 2, y: dash.y + dash.height + 200 };
-  await page.mouse.move(dash.x + dash.width / 2, dash.y + dash.height / 2);
-  await expect(line).toHaveAttribute("data-strength", "1");
-  await page.mouse.move(empty.x, empty.y);
-  await expect(line).toHaveAttribute("data-strength", "0.35");
+  test("connectors: routed round frames, strength follows the selection, ⇧C shows all, straight below 15%", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(new URL("/?editor=2", baseUrl).toString());
+    await expect(page.getByTestId("editor-frame")).toHaveCount(3, { timeout: 30_000 });
+    const line = page.getByTestId("editor-flow");
+    await expect(line).toHaveCount(1);
+    await expect(line).toHaveAttribute("data-from", "s1");
+    await expect(line).toHaveAttribute("data-to", "s3");
 
-  // Drag Customers well below Dashboard by its header: the route changes while the pointer is still down, and stays
-  // after the drop.
-  const before = await line.getAttribute("d");
-  const head = (await page.locator('[data-frame="s3"]').getByTestId("editor-frame-header").boundingBox())!;
-  await page.mouse.move(head.x + 20, head.y + head.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(head.x + 20, head.y + head.height / 2 + 150, { steps: 6 });
-  await page.mouse.move(head.x + 20, head.y + head.height / 2 + 300, { steps: 6 });
-  await expect.poll(() => line.getAttribute("d")).not.toBe(before);
-  const during = await line.getAttribute("d");
-  await page.mouse.up();
-  await expect(page.locator('[data-frame="s3"]')).not.toHaveAttribute("data-moving", "");
-  await expect.poll(() => line.getAttribute("d")).toBe(during);
+    // Routed round Invoices: it bends (rounded corners are Q segments), and its box leaves Invoices' box, header
+    // included, above or below.
+    const d = (await line.getAttribute("d")) ?? "";
+    expect(d).toContain("Q");
+    const inv = (await page.locator('[data-frame="s2"]').boundingBox())!;
+    const header = (await page.locator('[data-frame="s2"]').getByTestId("editor-frame-header").boundingBox())!;
+    const route = (await line.boundingBox())!;
+    expect(route.y < Math.min(inv.y, header.y) || route.y + route.height > inv.y + inv.height).toBe(true);
+    await expect(page.locator(".ed-conn-dot")).toHaveCount(1);
 
-  // A press on the connector selects it: blue, at full strength, with its popover (From, To, Found).
-  const p = await pointOnConnector(page);
-  await page.mouse.move(p.x, p.y);
-  await expect(line).toHaveAttribute("data-strength", "1");
-  await page.mouse.down();
-  await page.mouse.up();
-  await expect(page.locator(".ed-conn-c[data-selected]")).toHaveCount(1);
-  const pop = page.getByTestId("editor-connector-popover");
-  await expect(pop).toBeVisible();
-  await expect(pop).toContainText("Dashboard");
-  await expect(pop).toContainText("/customers");
-  await expect(pop).toContainText("A step of a flow");
-  // The connector is the selection: no frame is selected with it.
-  await expect(page.locator("[data-frame][data-selected]")).toHaveCount(0);
+    // Strength: 35% with nothing selected, full once its source frame is selected, back to 35% when cleared.
+    // The pointer rests away from the frames (on the composer): Dashboard sat under (0, 0) before the camera fitted them.
+    await page.mouse.move(700, 880);
+    await expect(line).toHaveAttribute("data-strength", "0.35");
+    const dash = (await page.locator('[data-frame="s1"]').boundingBox())!;
+    await page.mouse.click(dash.x + dash.width / 2, dash.y + dash.height / 2);
+    await expect(line).toHaveAttribute("data-strength", "1");
+    await page.keyboard.press("Escape");
+    // Still over Dashboard, its connector stays at full strength (hover); off it, 35%.
+    await expect(line).toHaveAttribute("data-strength", "1");
+    await page.mouse.move(700, 880);
+    await expect(line).toHaveAttribute("data-strength", "0.35");
 
-  // Hide: it leaves the canvas; the canvas menu's Show hidden connectors brings it back.
-  await page.getByTestId("editor-connector-hide").click();
-  await expect(line).toHaveCount(0);
-  await expect(pop).toHaveCount(0);
-  await page.mouse.click(empty.x, empty.y, { button: "right" });
-  await page.getByRole("menuitem", { name: /Show hidden connectors/ }).click();
-  await expect(line).toHaveCount(1);
+    // ⇧C: every connector at full strength, and again to go back.
+    await page.keyboard.press("Shift+KeyC");
+    await expect(page.getByTestId("editor-connectors")).toHaveAttribute("data-all", "");
+    await expect(line).toHaveAttribute("data-strength", "1");
+    await page.keyboard.press("Shift+KeyC");
+    await expect(line).toHaveAttribute("data-strength", "0.35");
 
-  // Show all connectors from the canvas menu is ⇧C.
-  await page.mouse.click(empty.x, empty.y, { button: "right" });
-  await page.getByRole("menuitem", { name: /Show all connectors/ }).click();
-  await expect(page.getByTestId("editor-connectors")).toHaveAttribute("data-all", "");
-  await expect(line).toHaveAttribute("data-strength", "1");
+    // Below 15% zoom: straight, frame to frame, no dot.
+    const pct = page.getByTestId("editor-zoom-pct");
+    for (let i = 0; i < 6; i++) {
+      const now = Number.parseInt((await pct.textContent()) ?? "100", 10);
+      if (now < 15) break;
+      await page.keyboard.press("Control+Minus");
+      await expect(pct).not.toHaveText(`${now}%`);
+    }
+    expect(Number.parseInt((await pct.textContent()) ?? "100", 10)).toBeLessThan(15);
+    await expect(line).not.toHaveAttribute("d", /Q/);
+    await expect(page.locator(".ed-conn-dot")).toHaveCount(0);
+  });
+
+  /** A point on the connector's line, in window px (the middle of its length). */
+  async function pointOnConnector(page: Page): Promise<{ x: number; y: number }> {
+    return page.getByTestId("editor-connector-hit").evaluate((el) => {
+      const path = el as SVGPathElement;
+      const p = path.getPointAtLength(path.getTotalLength() / 2);
+      const m = path.getScreenCTM()!;
+      return { x: p.x * m.a + p.y * m.c + m.e, y: p.x * m.b + p.y * m.d + m.f };
+    });
+  }
+
+  test("connectors: hover, live re-route on drag, select with its popover, Hide and Show hidden from the canvas menu", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(new URL("/?editor=2", baseUrl).toString());
+    await expect(page.getByTestId("editor-frame")).toHaveCount(3, { timeout: 30_000 });
+    const line = page.getByTestId("editor-flow");
+    // The pointer rests away from the frames first: Dashboard sat under (0, 0) before the camera fitted them, and
+    // Chromium sends no pointerleave when a frame moves out from under a still pointer.
+    await page.mouse.move(700, 880);
+    await expect(line).toHaveAttribute("data-strength", "0.35");
+
+    // Hovering its source frame: full strength; off it, 35% again.
+    const dash = (await page.locator('[data-frame="s1"]').boundingBox())!;
+    const empty = { x: dash.x + dash.width / 2, y: dash.y + dash.height + 200 };
+    await page.mouse.move(dash.x + dash.width / 2, dash.y + dash.height / 2);
+    await expect(line).toHaveAttribute("data-strength", "1");
+    await page.mouse.move(empty.x, empty.y);
+    await expect(line).toHaveAttribute("data-strength", "0.35");
+
+    // Drag Customers well below Dashboard by its header: the route changes while the pointer is still down, and stays
+    // after the drop.
+    const before = await line.getAttribute("d");
+    const head = (await page.locator('[data-frame="s3"]').getByTestId("editor-frame-header").boundingBox())!;
+    await page.mouse.move(head.x + 20, head.y + head.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(head.x + 20, head.y + head.height / 2 + 150, { steps: 6 });
+    await page.mouse.move(head.x + 20, head.y + head.height / 2 + 300, { steps: 6 });
+    await expect.poll(() => line.getAttribute("d")).not.toBe(before);
+    const during = await line.getAttribute("d");
+    await page.mouse.up();
+    await expect(page.locator('[data-frame="s3"]')).not.toHaveAttribute("data-moving", "");
+    await expect.poll(() => line.getAttribute("d")).toBe(during);
+
+    // A press on the connector selects it: blue, at full strength, with its popover (From, To, Found).
+    const p = await pointOnConnector(page);
+    await page.mouse.move(p.x, p.y);
+    await expect(line).toHaveAttribute("data-strength", "1");
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(page.locator(".ed-conn-c[data-selected]")).toHaveCount(1);
+    const pop = page.getByTestId("editor-connector-popover");
+    await expect(pop).toBeVisible();
+    await expect(pop).toContainText("Dashboard");
+    await expect(pop).toContainText("/customers");
+    await expect(pop).toContainText("A step of a flow");
+    // The connector is the selection: no frame is selected with it.
+    await expect(page.locator("[data-frame][data-selected]")).toHaveCount(0);
+
+    // Hide: it leaves the canvas; the canvas menu's Show hidden connectors brings it back.
+    await page.getByTestId("editor-connector-hide").click();
+    await expect(line).toHaveCount(0);
+    await expect(pop).toHaveCount(0);
+    await page.mouse.click(empty.x, empty.y, { button: "right" });
+    await page.getByRole("menuitem", { name: /Show hidden connectors/ }).click();
+    await expect(line).toHaveCount(1);
+
+    // Show all connectors from the canvas menu is ⇧C.
+    await page.mouse.click(empty.x, empty.y, { button: "right" });
+    await page.getByRole("menuitem", { name: /Show all connectors/ }).click();
+    await expect(page.getByTestId("editor-connectors")).toHaveAttribute("data-all", "");
+    await expect(line).toHaveAttribute("data-strength", "1");
+  });
+});
+
+test.describe("Arrange by flow (FR-15)", () => {
+  // Scattered, and out of flow order: Dashboard → Invoices → Customers.
+  const WORKSPACE = {
+    schemaVersion: 2,
+    screens: [
+      {
+        id: "s1",
+        route: "/dashboard",
+        label: "Dashboard",
+        viewport: "desktop",
+        x: 0,
+        y: 0,
+        w: 1280,
+        h: 800,
+      },
+      {
+        id: "s2",
+        route: "/invoices",
+        label: "Invoices",
+        viewport: "desktop",
+        x: 2900,
+        y: 1400,
+        w: 1280,
+        h: 800,
+      },
+      {
+        id: "s3",
+        route: "/customers",
+        label: "Customers",
+        viewport: "desktop",
+        x: 1500,
+        y: 2400,
+        w: 1280,
+        h: 800,
+      },
+    ],
+    sections: [],
+    flows: [{ id: "flow1", name: "Get paid", screens: ["s1", "s2", "s3"] }],
+  };
+  const START = { s1: [0, 0], s2: [2900, 1400], s3: [1500, 2400] };
+  const ARRANGED = { s1: [0, 0], s2: [1360, 0], s3: [2720, 0] };
+
+  // One server and one layout for both tests: each puts the layout back, and they run one after the other.
+  test.describe.configure({ mode: "serial" });
+
+  let app = "";
+  let inspa: ChildProcess | undefined;
+  let baseUrl = "";
+
+  test.beforeAll(async () => {
+    test.setTimeout(120_000);
+    app = makeDemoCopy(".e2e-editor-arrange-");
+    seedWorkspace(app, WORKSPACE);
+    const started = await startInspa(app, { INSPA_EDITOR: "2" });
+    inspa = started.child;
+    baseUrl = started.url;
+  });
+
+  test.afterAll(async () => {
+    if (inspa) await killTree(inspa);
+    if (app) await removeDir(app);
+    expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
+  });
+
+  const places = (page: Page) =>
+    page.evaluate(() =>
+      Object.fromEntries(
+        Array.from(document.querySelectorAll<HTMLElement>("[data-testid=editor-frame]")).map((f) => [
+          f.dataset.frame,
+          [parseFloat(f.style.left), parseFloat(f.style.top)],
+        ]),
+      ),
+    );
+
+  /** A point on the empty canvas: no frame, island or connector under it. */
+  const emptyPoint = (page: Page) =>
+    page.evaluate(() => {
+      for (let y = 120; y < innerHeight - 120; y += 40)
+        for (let x = 120; x < innerWidth - 120; x += 40) {
+          const el = document.elementFromPoint(x, y) as HTMLElement | null;
+          if (el && (el.dataset.testid === "editor-canvas" || el.dataset.testid === "editor-world")) return { x, y };
+        }
+      throw new Error("no empty canvas point");
+    });
+
+  async function arrangeFromMenu(page: Page) {
+    const at = await emptyPoint(page);
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.click(at.x, at.y, { button: "right" });
+    await page.getByRole("menuitem", { name: /Arrange by flow/ }).click();
+  }
+
+  async function savedPlaces(): Promise<Record<string, number[]>> {
+    const r = await fetch(new URL("/api/workspace", baseUrl));
+    const { workspace } = (await r.json()) as {
+      workspace: { screens: { id: string; x: number; y: number }[] };
+    };
+    return Object.fromEntries(workspace.screens.map((s) => [s.id, [s.x, s.y]]));
+  }
+
+  test.describe("with motion", () => {
+    // The suite runs with reduced motion on (playwright.config.ts); the glide needs it off.
+    test.use({ contextOptions: { reducedMotion: "no-preference" } });
+    test("Arrange by flow: navigation order, a transform glide, saved; ⌘Z and Undo take it back in one step", async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto(new URL("/?editor=2", baseUrl).toString());
+      await expect(page.getByTestId("editor-frame")).toHaveCount(3, {
+        timeout: 30_000,
+      });
+      await page.mouse.move(720, 880);
+      expect(await places(page)).toEqual(START);
+
+      await arrangeFromMenu(page);
+      // The frames are at their new places at once; a transform carries them there (Dashboard is already in place).
+      // Only the arrange's own animations: a frame's arrival fade (translate, opacity) can still be running here.
+      const glides = await page.evaluate(() =>
+        Array.from(document.querySelectorAll<HTMLElement>("[data-testid=editor-frame]")).map((f) =>
+          f
+            .getAnimations()
+            .filter((a) => a.id === "ed-arrange")
+            .map((a) => ({
+              props: Object.keys((a.effect as KeyframeEffect).getKeyframes()[0]!).filter(
+                (k) => !["offset", "easing", "composite", "computedOffset"].includes(k),
+              ),
+              ms: (a.effect as KeyframeEffect).getTiming().duration,
+            })),
+        ),
+      );
+      expect(glides[0]).toEqual([]);
+      for (const g of glides.slice(1)) expect(g).toEqual([{ props: ["transform"], ms: 320 }]);
+      await expect.poll(() => places(page)).toEqual(ARRANGED);
+      await expect(page.getByText("Arranged by flow")).toBeVisible();
+      await expect.poll(savedPlaces).toEqual(ARRANGED);
+      await expect.poll(() => page.evaluate(() => document.getAnimations().filter((a) => a.id === "ed-arrange").length)).toBe(0);
+
+      // ⌘Z: every frame back, in one step; a second ⌘Z has no arrange left to take back.
+      await page.keyboard.press("ControlOrMeta+z");
+      await expect.poll(() => places(page)).toEqual(START);
+      await expect.poll(savedPlaces).toEqual(START);
+
+      // The toast's Undo does the same.
+      await arrangeFromMenu(page);
+      await expect.poll(() => places(page)).toEqual(ARRANGED);
+      await page.getByRole("button", { name: "Undo" }).last().click();
+      await expect.poll(() => places(page)).toEqual(START);
+      await expect.poll(savedPlaces).toEqual(START);
+    });
+  });
+
+  test.describe("reduced motion", () => {
+    test.use({ contextOptions: { reducedMotion: "reduce" } });
+    test("Arrange by flow: no glide, the frames are just there", async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto(new URL("/?editor=2", baseUrl).toString());
+      await expect(page.getByTestId("editor-frame")).toHaveCount(3, {
+        timeout: 30_000,
+      });
+      await page.mouse.move(720, 880);
+      expect(await places(page)).toEqual(START);
+      await arrangeFromMenu(page);
+      expect(await page.evaluate(() => document.getAnimations().filter((a) => a.id === "ed-arrange").length)).toBe(0);
+      await expect.poll(() => places(page)).toEqual(ARRANGED);
+      await page.keyboard.press("ControlOrMeta+z");
+      await expect.poll(() => places(page)).toEqual(START);
+      await expect.poll(savedPlaces).toEqual(START);
+
+      // A frame moved by hand after an arrange makes it no longer the last step: ⌘Z leaves the arrange alone.
+      await arrangeFromMenu(page);
+      await expect.poll(() => places(page)).toEqual(ARRANGED);
+      await page.keyboard.press("Shift+Digit1");
+      const head = (await page.locator('[data-frame="s3"]').getByTestId("editor-frame-header").boundingBox())!;
+      await page.mouse.move(head.x + 20, head.y + head.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(head.x + 20, head.y + head.height / 2 + 60, { steps: 6 });
+      await page.mouse.up();
+      await expect.poll(async () => (await places(page)).s3).not.toEqual(ARRANGED.s3);
+      await page.keyboard.press("ControlOrMeta+z");
+      await page.waitForTimeout(300);
+      expect((await places(page)).s2).toEqual(ARRANGED.s2);
+    });
+  });
 });

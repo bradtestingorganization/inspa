@@ -22,9 +22,11 @@ import { createBridge, frameOrigin, type Bridge } from "./bridge.js";
 import { useOverlayCommands } from "./commands.js";
 import { buildTree, chipPlacement, EMPTY_TREE, hitTest, isInstance, nameOf, type BoxTree } from "./hit.js";
 import { announceText, chipText, createOverlayStore, markHandled, OverlayContext, useOverlay, type ElementRef, type OverlayStore } from "./selection.js";
-import { HoverLockChip, LockLabel } from "./LockMark.js";
+import { HoverLockChip, LockGlyph } from "./LockMark.js";
 import { Measure } from "./Measure.js";
 import { ResizeHandles } from "./ResizeHandles.js";
+import { SelectionChip } from "./SelectionChip.js";
+import { panelLink } from "../panels/panelLink.js";
 import { isLocked, lockChip } from "./locks.js";
 import { useBoundaryKeys } from "./useBoundaryKeys.js";
 import { INTERACT_BANNER, useInteractAttr } from "./interact.js";
@@ -253,8 +255,12 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       if (s.selection === last) return;
       const gone = last.length > 0 && s.selection.length === 0 && lost.current;
       last = s.selection;
-      const frame = framesRef.current.find((f) => f.id === s.selection[0]?.frameId);
-      node.textContent = gone ? "The selected element is gone after a reload. Selection cleared." : announceText(s.selection, frame?.name);
+      const first = s.selection[0];
+      const frame = framesRef.current.find((f) => f.id === first?.frameId);
+      // "3 like this": the elements on the frame written where the primary is (what ⌘⇧A selects).
+      const tree = first ? trees.current.get(first.frameId)?.tree : undefined;
+      const likeThis = first && tree ? tree.nodes.reduce((n, x) => (x.box.src === first.src ? n + 1 : n), 0) : 0;
+      node.textContent = gone ? "The selected element is gone after a reload. Selection cleared." : announceText(s.selection, frame?.name, likeThis);
       lost.current = false;
     });
   }, [store]);
@@ -495,6 +501,10 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
 
   const multi = selection.length > 1;
   const first = selection[0];
+  const reducedMotion = useView((s) => s.reducedMotion);
+  // OV-3 "Click: shows it in Layers": the rail's Layers panel opens to the selection. Not in Simple, which has no Layers.
+  const showInLayers = useCallback(() => panelLink(view)?.getState().setOpen("layers"), [view]);
+  const canShow = !simple && !!panelLink(view);
   const chipLocked = !!first && isLocked(locks, first.src, commands.lockKeyOf);
   const chipInside = !!inside && !simple && !!first && !multi && first.frameId === inside.frameId && first.src === inside.src && first.nth === inside.nth;
   return (
@@ -519,13 +529,24 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         <ResizeHandles />
         {selection.length > 0 &&
           (chipLocked && !chipInside ? (
-            <div className="k-selchip k-selchip--lock ed-ov-at" data-testid="editor-selchip" data-locked="">
-              <LockLabel label={lockChip(multi ? chipText(selection, simple) : first!.name)} />
-            </div>
+            <SelectionChip
+              key="lock"
+              className="k-selchip k-selchip--lock ed-ov-at"
+              text={lockChip(multi ? chipText(selection, simple) : first!.name)}
+              instant={reducedMotion}
+              onShow={canShow ? showInLayers : null}
+              locked
+            >
+              <LockGlyph />
+            </SelectionChip>
           ) : (
-            <div className={chipInside ? "k-selchip k-selchip--component ed-ov-at" : "k-selchip ed-ov-at"} data-testid="editor-selchip">
-              {chipInside ? insideChip(inside) : chipText(selection, simple)}
-            </div>
+            <SelectionChip
+              key={chipInside ? "inside" : "chip"}
+              className={chipInside ? "k-selchip k-selchip--component ed-ov-at" : "k-selchip ed-ov-at"}
+              text={chipInside ? insideChip(inside) : chipText(selection, simple)}
+              instant={reducedMotion}
+              onShow={canShow ? showInLayers : null}
+            />
           ))}
       </div>
       {interact && (

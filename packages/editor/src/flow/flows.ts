@@ -80,11 +80,30 @@ export interface CanvasNote {
 
 /** A note's default width, in canvas px. */
 export const NOTE_W = 240;
+/** The height a note is stored with (the layout keeps only boxes with a height); it is drawn as tall as its text. */
+export const NOTE_H = 120;
+
+/** The topmost frame (last in `frames`) whose box holds canvas point `at`. */
+export function frameUnder<F extends Box & { id: string }>(at: { x: number; y: number }, frames: readonly F[]): F | undefined {
+  for (let i = frames.length - 1; i >= 0; i--) {
+    const f = frames[i]!;
+    if (at.x >= f.x && at.x <= f.x + f.w && at.y >= f.y && at.y <= f.y + f.h) return f;
+  }
+  return undefined;
+}
+
+/**
+ * A stored note (the layout keeps its corner, not its anchor) as the canvas draws it: anchored to the topmost frame
+ * its top-left corner is on, the same rule `addNote` uses, so a reload finds the anchor it was made with.
+ */
+export function anchoredNote(stored: { id: string; text: string; x: number; y: number; w?: number }, frames: readonly (Box & { id: string })[]): CanvasNote {
+  return addNote(stored.id, { x: stored.x, y: stored.y }, frames, stored.text, stored.w);
+}
 
 /** A new note at canvas point `at`: anchored to the topmost frame under it (last in `frames`), else free. */
-export function addNote(id: string, at: { x: number; y: number }, frames: readonly (Box & { id: string })[], text = ""): CanvasNote {
-  const under = [...frames].reverse().find((f) => at.x >= f.x && at.x <= f.x + f.w && at.y >= f.y && at.y <= f.y + f.h);
-  const note: CanvasNote = { id, text, x: at.x, y: at.y, w: NOTE_W };
+export function addNote(id: string, at: { x: number; y: number }, frames: readonly (Box & { id: string })[], text = "", w = NOTE_W): CanvasNote {
+  const under = frameUnder(at, frames);
+  const note: CanvasNote = { id, text, x: at.x, y: at.y, w };
   if (under) note.anchor = { frame: under.id, dx: at.x - under.x, dy: at.y - under.y };
   return note;
 }
