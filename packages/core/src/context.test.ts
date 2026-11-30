@@ -307,6 +307,11 @@ describe("loadConfig", () => {
     expect(loadConfig(dir)).toEqual({ wireframeKit: false });
     writeFileSync(path.join(dir, "inspa.config.json"), JSON.stringify({ wireframeKit: "yes" }));
     expect(() => loadConfig(dir)).toThrow(/wireframeKit/);
+    // signInRoutes (FR-8, #442): an array of paths, nothing else.
+    writeFileSync(path.join(dir, "inspa.config.json"), JSON.stringify({ signInRoutes: ["/account/enter"] }));
+    expect(loadConfig(dir)).toEqual({ signInRoutes: ["/account/enter"] });
+    writeFileSync(path.join(dir, "inspa.config.json"), JSON.stringify({ signInRoutes: "/account/enter" }));
+    expect(() => loadConfig(dir)).toThrow(/signInRoutes/);
     rmSync(dir, { recursive: true, force: true });
   });
 });

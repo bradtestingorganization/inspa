@@ -124,7 +124,7 @@ describe("overlay protocol barrel (#960)", () => {
 
   it("re-exports @inspa/protocol's own constants, not copies (#51)", () => {
     const names = Object.keys(constants);
-    expect(names.length).toBe(11);
+    expect(names.length).toBe(12);
     for (const name of names) {
       expect((barrel as Record<string, unknown>)[name], name).toBe((constants as Record<string, unknown>)[name]);
     }

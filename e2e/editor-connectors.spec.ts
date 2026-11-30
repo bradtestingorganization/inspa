@@ -171,7 +171,27 @@ test.describe("connectors (FR-12, FR-13)", () => {
     await expect(pop).toContainText("/customers");
     await expect(pop).toContainText("In the code");
     await expect(pop).toContainText("Link");
-    await expect(pop.getByRole("button", { name: "Go to source" })).toBeVisible();
+    // From gives the link's file and line; Go to source opens that line in the editor app (window.open is stubbed: a
+    // vscode:// URL would leave the page).
+    const at = pop.getByTestId("editor-connector-at");
+    await expect(at).toHaveText(/^[\w.-]+\.(tsx|jsx|ts|js):\d+$/);
+    const label = (await at.textContent())!;
+    await page.evaluate(() => {
+      window.open = ((u: string) => {
+        (window as unknown as { __opened: string }).__opened = u;
+        return null;
+      }) as typeof window.open;
+    });
+    const go = pop.getByRole("button", { name: "Go to source" });
+    await expect(go).not.toHaveAttribute("aria-disabled", "true");
+    await go.click();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __opened?: string }).__opened ?? "")).toMatch(/^vscode:\/\/file\//);
+    const opened = await page.evaluate(() => (window as unknown as { __opened: string }).__opened);
+    expect(opened.endsWith(`/${label}`)).toBe(true);
+    // It names a real file of the project: the path is absolute, from the daemon's root.
+    const file = "/" + opened.slice("vscode://file/".length).replace(/:\d+(:\d+)?$/, "");
+    expect(file.startsWith(app), `${file} is in the project`).toBe(true);
+    expect(existsSync(file), `${file} exists`).toBe(true);
     // The connector is the selection: no frame is selected with it.
     await expect(page.locator("[data-frame][data-selected]")).toHaveCount(0);
 

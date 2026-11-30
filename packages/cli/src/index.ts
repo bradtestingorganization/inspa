@@ -14,12 +14,12 @@ import { openApp, type OpenedApp } from "./app-proxy.js";
 import { parseArgs, UsageError, type CliOptions } from "./args.js";
 import { onExitSignal } from "./attach/cleanup.js";
 import { ConnectError, planDevServer, type ConnectDeps, type ConnectedDevServer, type DevServerPlan } from "./attach/connect.js";
-import type { DevServer } from "./devserver.js";
+import { findViteConfig, type DevServer } from "./devserver.js";
 import { createVariantsApi } from "./api.js";
 import { createSessionState } from "./session-state.js";
 import { publishStepEvents } from "./session-events.js";
 import { createEventBus } from "./event-bus.js";
-import { createFrameStatus, probeTcp } from "./frame-status.js";
+import { configSignInRoutes, createFrameStatus, probeTcp } from "./frame-status.js";
 import { createFrameStatusApi } from "./frame-status-api.js";
 import { createAppControlApi } from "./app-control-api.js";
 import { closeCheckRenderBrowser } from "./check-render.js";
@@ -405,6 +405,8 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     root: opts.cwd,
     takenAt: (route) => late.inspa?.shotTakenAt(route),
     probe: () => probeTcp(devUrl),
+    // The app's own sign-in pages, `signInRoutes` in inspa.config.json.
+    signInRoutes: configSignInRoutes(opts.cwd, (message) => io.out(`Frame status: ${message}; using the default sign-in routes.\n`)),
   });
   const hmrEvents = createHmrEvents({ events, root: opts.cwd });
   // Zero-config (#1424): without the Inspa plugin in the config, the app (and every option /
@@ -431,6 +433,14 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     throw new CliError((e as Error).message);
   }
   appUrl = app.url;
+  // With the Vite plugin and no proxy the daemon hears no hot-reload socket: a crash is cleared when its file changes
+  // instead (the plugin's overlay posts the error again if the page still throws). See ./frame-status.ts.
+  const stopCrashClearing =
+    !app.proxied && findViteConfig(opts.cwd)
+      ? events.subscribe((frame) => {
+          if (frame.event.type === "file.changed") frameStatus.filesChanged(frame.event.files);
+        })
+      : () => {};
 
   // First run (#184): say up front if the agent isn't signed in, and find (or download,
   // once, in the background) the screenshot browser. Never blocks startup.
@@ -535,6 +545,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     });
   } catch (e) {
     stopStepEvents();
+    stopCrashClearing();
     frameStatus.close();
     setup.close();
     await Promise.all([dev?.stop(), app.close()]);
@@ -561,6 +572,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   const stop = () =>
     (stopping ??= Promise.all([inspa.close(), dev?.stop(), variantsApi.close(), app.close(), closeCheckRenderBrowser()]).then(() => {
       stopStepEvents();
+      stopCrashClearing();
       frameStatus.close();
       process.off("exit", dropServerInfo);
       dropServerInfo();

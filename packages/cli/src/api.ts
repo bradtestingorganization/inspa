@@ -151,6 +151,11 @@ export interface VariantsApiOptions {
    */
   measureBundle?: core.BundleMeasurer | false;
   /**
+   * Option metrics (#456, E15 › RN-13): the LCP change of each option's production build. Default `viteLcpMeasurer()`
+   * (Vite apps, only when the screenshot browser can run); false: never measured.
+   */
+  measureLcp?: core.LcpMeasurer | false;
+  /**
    * The event socket (#456, E15 › RN-13): after a set is made, or an option retried, varied or combined, every option's
    * metrics go out as `options.measured`, so the editor shows them without polling. Unset: nothing is published.
    */
@@ -403,6 +408,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
   // Dev servers for options and previews pick `next dev` or Vite per worktree (#1083).
   const opts = { ...options, startDevServer: options.startDevServer ?? frameworkDevServer() };
   const measureBundle = options.measureBundle === false ? undefined : (options.measureBundle ?? core.appBundleMeasurer());
+  const measureLcp = options.measureLcp === false ? undefined : (options.measureLcp ?? core.viteLcpMeasurer());
   let variants: Variant[] = [];
   /** `options.measured` (#456): the set as the options route now serves it. Advice: a refused event never fails the request. */
   const publishMeasured = (reason: "made" | "retried" | "more" | "combined"): void => {
@@ -595,6 +601,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
       agent,
       startDevServer: opts.startDevServer,
       ...(measureBundle ? { measureBundle } : {}),
+      ...(measureLcp ? { measureLcp } : {}),
       ...(from ? { from } : {}),
     });
     lastPlan = plan;
@@ -632,6 +639,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
         agent: agentFor("options"),
         ...(opts.startDevServer ? { startDevServer: opts.startDevServer } : {}),
         ...(measureBundle ? { measureBundle } : {}),
+        ...(measureLcp ? { measureLcp } : {}),
       });
       // Other retries may have finished meanwhile: swap in only what this run replaced.
       const fresh = new Map(r.variants.map((v) => [v.id, v]));
@@ -665,6 +673,7 @@ export function createVariantsApi(options: VariantsApiOptions): VariantsApi {
         agent: agentFor("options"),
         ...(opts.startDevServer ? { startDevServer: opts.startDevServer } : {}),
         ...(measureBundle ? { measureBundle } : {}),
+        ...(measureLcp ? { measureLcp } : {}),
       });
       variants = r.variants;
       publishMeasured("combined");

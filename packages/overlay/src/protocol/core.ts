@@ -7,7 +7,7 @@
  * `@inspa/protocol/overlay/constants` (#51). This file keeps what the overlay runs: its own constants and the helpers.
  */
 
-import { HOT_UPDATE_MESSAGE, OVERLAY_MODES, PROTOCOL_VERSION } from "@inspa/protocol/overlay/constants";
+import { FRAME_STATE_PARAM, HOT_UPDATE_MESSAGE, OVERLAY_MODES, PROTOCOL_VERSION } from "@inspa/protocol/overlay/constants";
 import type { InspaUsageOf, KeyPointer } from "@inspa/protocol";
 
 export type {
@@ -37,8 +37,9 @@ export type {
  * plugin's client module (not the overlay), so it only exists on a Vite dev server. The UI passes it to the server,
  * which times "hot reload seen" for the edit that caused it. A full reload shows up as a new `inspa:ready`.
  * `OVERLAY_MODES`: how a click in the app is interpreted.
+ * `FRAME_STATE_PARAM` (#440): the frame URL's state parameter (`?__inspa_state=empty`), recorded in a pinned state's recipe.
  */
-export { HOT_UPDATE_MESSAGE, OVERLAY_MODES, PROTOCOL_VERSION };
+export { FRAME_STATE_PARAM, HOT_UPDATE_MESSAGE, OVERLAY_MODES, PROTOCOL_VERSION };
 
 /**
  * Computed styles the overlay reports (#188), in this order: size, spacing,

@@ -34,6 +34,12 @@ export interface InspaConfig {
    * the kit's WF-* parts in blank drafts too. A draft with no library of its own always has them. Default false.
    */
   wireframeKit?: boolean;
+  /**
+   * Frame status (FR-8, #442): the app's own sign-in pages (`["/account/enter"]`), on top of the ones inspa knows
+   * (`/login`, `/sign-in`, `/auth…`). A page redirected to one of these shows "Sign in" on its frame. Matched on the
+   * exact path, no query, a trailing `/` not counting.
+   */
+  signInRoutes?: string[];
 }
 
 /** `designerScope` in `inspa.config.json` (#737): root-relative globs. */
@@ -216,6 +222,8 @@ export function loadConfig(root: string): InspaConfig {
   const components = strArray("components");
   if (tokens) out.tokens = tokens;
   if (components) out.components = components;
+  const signInRoutes = strArray("signInRoutes");
+  if (signInRoutes) out.signInRoutes = signInRoutes;
   if (cfg.contextLines !== undefined) {
     if (typeof cfg.contextLines !== "number" || !Number.isInteger(cfg.contextLines) || cfg.contextLines < 0) {
       throw new Error(`Invalid inspa.config.json: "contextLines" must be a non-negative integer`);
