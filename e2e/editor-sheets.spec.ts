@@ -191,7 +191,12 @@ test.describe("sheets: Settings, Connections, Home, Add context, Share (#586)", 
       return route.fulfill({ json: { ok: true, url: `https://example.github.io/ledgerly/s/${posts.length}/` } });
     });
     await open(page);
-    await page.locator('[data-frame="s2"]').getByTestId("editor-frame-header").click();
+    // Select Invoices; the camera may still be fitting the frames right after the load, so click until it holds.
+    const invoices = page.locator('[data-frame="s2"]');
+    await expect(async () => {
+      await invoices.getByTestId("editor-frame-header").click();
+      await expect(invoices).toHaveAttribute("data-selected", "", { timeout: 1_000 });
+    }).toPass({ timeout: 15_000 });
     await page.getByTestId("editor-share").click();
     await page.getByTestId("editor-share-snapshot").click();
     await expect(page.getByTestId("editor-share-notice")).toBeVisible();
