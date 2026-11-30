@@ -10,6 +10,7 @@ import { AGENTS, agentName, dropQuery, MAX_MENTIONS, mentionables, mentionQuery,
 import { composerRect, setComposerRect } from "./anchor.js";
 import { chipLabel, placeholderFor, targetsFor } from "./Composer.js";
 import type { ElementRef } from "../overlay/selection.js";
+import { TOOLS, visibleTools } from "./tools.js";
 
 const frame = (id: string, name: string, route = `/${id}`): Frame => ({ id, name, route, x: 0, y: 0, w: 100, h: 100, src: null });
 const FRAMES = [frame("inv", "Invoices"), frame("ovd", "Invoices · Overdue"), frame("set", "Settings")];
@@ -239,5 +240,17 @@ describe("the target chip (CM-4)", () => {
 
   it("an element on a frame that is gone is not a target", () => {
     expect(targetsFor([], FRAMES, [el("gone", "td", "a.tsx:1:1")])).toEqual([]);
+  });
+});
+
+describe("tools (CM-2)", () => {
+  it("are Select V and Interact I, the ones with a handler; Draft, Sketch and Comment wait for theirs", () => {
+    expect(TOOLS.map((t) => `${t.name} ${t.key}`)).toEqual(["Select V", "Interact I"]);
+  });
+
+  it("show every tool at rest and collapse to the active one while typing", () => {
+    expect(visibleTools(TOOLS, "select", false).map((t) => t.id)).toEqual(["select", "interact"]);
+    expect(visibleTools(TOOLS, "select", true).map((t) => t.id)).toEqual(["select"]);
+    expect(visibleTools(TOOLS, "interact", true).map((t) => t.id)).toEqual(["interact"]);
   });
 });
