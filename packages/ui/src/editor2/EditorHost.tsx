@@ -58,7 +58,7 @@ import { usePagesHost } from "./hostPages.js";
 import { useHostEdits } from "./hostEdits.js";
 import { useHostConnectors } from "./hostConnectors.js";
 import { useHostFrameOps } from "./hostFrameOps.js";
-import { notesCommands, notesOf } from "./hostNotes.js";
+import { imageNoteCommand, notesCommands, notesOf } from "./hostNotes.js";
 import { useHostFrameStatus } from "./hostFrameStatus.js";
 import { useHostStates } from "./hostStates.js";
 import { draftCommands, useHostDrafts } from "./hostDrafts.js";
@@ -432,6 +432,8 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
       ...systemCommands(api, doc, store),
       // Canvas notes (FR-16): the layout's Scratch notes.
       ...notesCommands(api, doc),
+      // SF-8: an image dropped on empty canvas is a layout picture, stored outside the repo.
+      ...imageNoteCommand(api, doc, () => doc.getState().frames),
       ...flowsCommands(api, doc),
       ...pages,
       ...composer,

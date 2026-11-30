@@ -742,6 +742,9 @@
 .ed-note-text:focus { outline: none; }
 .ed-note:focus-within { box-shadow: var(--sh-1), inset 0 3px 0 var(--warn), 0 0 0 calc(2 * var(--ed-px, 1px)) var(--sel); }
 .ed-note-text::placeholder { color: var(--muted); }
+/* An image note (E12 SF-8): the picture itself on paper, no sticky stripe; its box keeps the picture's shape. */
+.ed-note--image { padding: 0; overflow: hidden; box-shadow: var(--sh-1); }
+.ed-note-img { display: block; width: 100%; height: 100%; object-fit: cover; user-select: none; }
 
 /* Flows (E05 FR-14). A picked flow dims the frames outside it to 30% and numbers its steps in ink. */
 /* Later and as specific as a stopped app's 0.6, so a picked flow still dims to 30%. */

@@ -173,6 +173,12 @@ export interface EditorCommands {
   editNote?: (id: string, text: string) => void;
   removeNote?: (id: string) => void;
   /**
+   * An image note (E12 SF-8: an image dropped on empty canvas), its centre at canvas point `at`. The host stores the
+   * picture and adds the note (`addNote`'s doc mirror); it says so itself when the picture can't be kept. Without it a
+   * dropped image attaches to the prompt, like any other file.
+   */
+  addImageNote?: (file: File, at: { x: number; y: number }) => Promise<void>;
+  /**
    * Flows (E05 FR-14): saves a new flow in `inspa/canvas.json`, shared with the team. Without it the Screens panel's
    * + New is held disabled.
    */

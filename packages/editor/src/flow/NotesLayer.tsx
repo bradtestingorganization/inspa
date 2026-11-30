@@ -33,6 +33,8 @@ export function NotesLayer({ frames }: { frames: readonly Frame[] }) {
     () =>
       registerMenu("note", (id) => {
         const note = doc.getState().notes.find((n) => n.id === id);
+        // An image note (SF-8) has no text to send; it can only go, with the frame menu's verb for that.
+        if (note?.image) return [{ id: "remove", label: "Remove from canvas", run: removeNote ? () => removeNote(note.id) : undefined }];
         return [
           {
             id: "toPrompt",
@@ -82,6 +84,21 @@ function fitHeight(el: HTMLTextAreaElement | null): void {
 const NoteView = memo(function NoteView({ note, frame }: { note: CanvasNote; frame: Frame | undefined }) {
   const commands = useCommands();
   const at = notePosition(note, frame ? [frame] : []);
+  if (note.image)
+    return (
+      <div
+        className="ed-note ed-note--image"
+        data-note={note.id}
+        data-anchor={note.anchor?.frame}
+        data-testid="editor-note"
+        style={{ left: at.x, top: at.y, width: note.w, height: note.image.h }}
+        onContextMenu={(e) => {
+          if (openMenu("note", e.clientX, e.clientY, note.id)) e.preventDefault();
+        }}
+      >
+        <img className="ed-note-img" src={note.image.src} alt={note.text || "Image note"} draggable={false} data-testid="editor-note-image" />
+      </div>
+    );
   return (
     <div
       className="ed-note"
