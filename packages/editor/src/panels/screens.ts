@@ -115,8 +115,9 @@ export function matchesFilter(r: ScreenRow, filter: ScreenFilter): boolean {
   switch (filter) {
     case "states":
       return r.states > 1;
+    // Explore drafts are drafts too (Terms), and Drafts is what brings the rejected ones onto the canvas (RN-8).
     case "drafts":
-      return r.group === "drafts";
+      return r.group === "drafts" || r.explore;
     case "explore":
       return r.explore;
     case "problems":
