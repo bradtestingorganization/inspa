@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { GuestRefusalSchema } from "@inspa/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeAgent } from "./agent/fake.js";
 import { RunScheduler, runRef, type RunWork } from "./agent/scheduler.js";
@@ -65,7 +66,7 @@ function host(work = fakeWork()): GuestHost {
   return new GuestHost({ root, scheduler, controls: () => controls, defaultAgent: "claude", work });
 }
 
-const run = (target: string, role: "editor" | "reviewer" = "editor", agent: string | null = "fake") => ({
+const run = (target: string, role: "editor" | "contributor" | "reviewer" = "editor", agent: string | null = "fake") => ({
   from: { person: "Guest Gina", role },
   command: { name: "runs.enqueue", input: { prompt: "make it pop", targets: [target] }, ...(agent ? { agent } : {}) },
 });
@@ -174,6 +175,28 @@ describe("GuestHost (#198)", () => {
     expect(h.reject(got.held.id)).toEqual({ ok: true, runs: [] });
     expect(h.approve(got.held.id)).toEqual({ ok: false, code: "not-found" });
     expect(scheduler.list()).toEqual([]);
+  });
+
+  it("holds a contributor's run for the host even with approval per run off; refuses their direct edit", () => {
+    controls = { ...controls, guests: { allowRuns: true, approveEachRun: false } };
+    const h = host();
+    const got = h.receive({ ...run("src/Card.tsx:3"), from: { person: "Pat PM", role: "contributor" } });
+    expect(got).toMatchObject({ ok: true, state: "waiting-for-host", held: { waitingFor: "host", author: { person: "Pat PM", agent: "fake" } } });
+    expect(scheduler.list()).toEqual([]);
+    const edit = h.receive({ from: { person: "Pat PM", role: "contributor" }, command: { name: "edit.text", input: { src: "src/Card.tsx:3", text: "x" } } });
+    expect(edit).toMatchObject({ ok: false, code: "contributor" });
+    expect(GuestRefusalSchema.safeParse(edit).success).toBe(true);
+  });
+
+  it("answers bad-envelope and host-left as protocol refusals", () => {
+    const h = host();
+    const bad = h.receive({ from: { person: "Guest Gina" } });
+    expect(bad).toMatchObject({ ok: false, code: "bad-envelope" });
+    expect(GuestRefusalSchema.safeParse(bad).success).toBe(true);
+    h.hostLeaves();
+    const left = h.receive(run("src/Card.tsx:3"));
+    expect(left).toMatchObject({ ok: false, code: "host-left" });
+    expect(GuestRefusalSchema.safeParse(left).success).toBe(true);
   });
 
   it("refuses a reviewer's run, a run when guest runs are off, and guest direct edits (for now)", () => {
