@@ -1,4 +1,4 @@
-// The Decisions panel on ⌘6 (#687, master doc › E15 › PN-10): it reads /api/decisions through the host, sends the
+// The Decisions panel on ⌘7 (#687, master doc › E15 › PN-10): it reads /api/decisions through the host, sends the
 // search per key, filters by screen or component from `about`, shows the chosen take and why, the losers with a
 // Rejected chip and their reasons, the criteria and the votes, and links to the draft, explore draft and step.
 import { Editor, createDocStore, createSessionStore, createViewStore, type DecisionQuery, type EditorCommands } from "@inspa/editor";
@@ -62,13 +62,13 @@ async function mount(commands: EditorCommands) {
   const view = createViewStore({ reducedMotion: true, depth: "pro" });
   render(<Editor session={session} view={view} doc={createDocStore({ frames: [], loaded: true })} commands={commands} />);
   await act(async () => {
-    fireEvent.keyDown(document.body, { code: "Digit6", key: "6", metaKey: true, bubbles: true });
+    fireEvent.keyDown(document.body, { code: "Digit7", key: "7", metaKey: true, bubbles: true });
   });
   return screen.getByTestId("editor-panel");
 }
 
 describe("the Decisions panel (PN-10)", () => {
-  it("opens on ⌘6 and shows every pick from the route, newest first, with its parts", async () => {
+  it("opens on ⌘7 and shows every pick from the route, newest first, with its parts", async () => {
     const load = fakeLoad([PICK, OTHER]);
     const panel = await mount({ loadDecisions: load });
     expect(panel.getAttribute("data-panel")).toBe("decisions");

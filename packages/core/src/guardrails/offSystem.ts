@@ -58,8 +58,7 @@ export interface CheckDiffInput {
 export const CHECKED_EXTENSIONS = [".ts", ".tsx", ".css"] as const;
 
 /** Style properties whose px values count as spacing (camelCase or kebab-case). */
-const SPACING_PROPS =
-  /^(margin|padding|gap|row-?gap|column-?gap|inset|top|right|bottom|left)([A-Z-].*)?$/i;
+const SPACING_PROPS = /^(margin|padding|gap|row-?gap|column-?gap|inset|top|right|bottom|left)([A-Z-].*)?$/i;
 
 /** Font-size props: `font-size` / `fontSize`. */
 const FONT_SIZE_PROP = /^font-?size$/i;
@@ -93,9 +92,7 @@ type Rgb = readonly [number, number, number];
 /** Check the added lines of every changed file; returns findings sorted by file, then line. */
 export function checkDiff({ before, after, tokens }: CheckDiffInput): Finding[] {
   const list = normalizeTokens(tokens);
-  const colorTokens = list
-    .map((t) => ({ name: t.name, rgb: parseColor(t.value) }))
-    .filter((t): t is { name: string; rgb: Rgb } => t.rgb !== undefined);
+  const colorTokens = list.map((t) => ({ name: t.name, rgb: parseColor(t.value) })).filter((t): t is { name: string; rgb: Rgb } => t.rgb !== undefined);
   const spaceTokens = list.filter((t) => /^-?\d+(\.\d+)?px$/.test(t.value.trim()));
   // With a token list, `var(--not-a-token, #fde68a)` is really the raw fallback: check it.
   const known = list.length ? new Set(list.map((t) => bareName(t.name))) : undefined;
@@ -142,10 +139,7 @@ function splitLines(text: string): string[] {
  * Lines of `after` that are not in `before`, by longest common subsequence
  * (after trimming the common prefix/suffix, so typical small edits are cheap).
  */
-export function addedLines(
-  before: string | undefined,
-  after: string,
-): { line: number; text: string }[] {
+export function addedLines(before: string | undefined, after: string): { line: number; text: string }[] {
   const b = before === undefined ? [] : splitLines(before);
   const a = splitLines(after);
   let start = 0;
@@ -191,12 +185,23 @@ export function addedLines(
   return added;
 }
 
-type RawFinding =
-  | { kind: "color"; value: string; rgb: Rgb; prop?: string }
-  | { kind: "spacing" | "font-size" | "radius"; value: string; px: number };
+type RawFinding = { kind: "color"; value: string; rgb: Rgb; prop?: string } | { kind: "spacing" | "font-size" | "radius"; value: string; px: number };
 
-const COLOR_RE =
-  /(?<![\w&])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w])|\b(?:rgba?|hsla?)\([^()]*\)/gi;
+const COLOR_RE = /(?<![\w&])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w])|\b(?:rgba?|hsla?)\([^()]*\)/gi;
+
+/**
+ * A Tailwind utility with an arbitrary length (#444, RN-11): `p-[13px]`, `hover:-mt-[0.5rem]`, `!gap-x-[6px]`,
+ * `text-[13px]`, `rounded-tl-[6px]`. Only utilities a theme has a scale for (spacing, font size, radius) and a plain
+ * px or rem value: `w-[calc(100%-2rem)]`, `top-[50%]`, `grid-cols-[1fr_2fr]` and `p-[var(--x)]` are not findings.
+ * Groups: 1 a leading minus, 2 the utility, 3 the value as written. (A colour, `bg-[#d92d20]`, is found as a colour.)
+ */
+const ARBITRARY_CLASS =
+  /(?<![\w\-[\]])!?(?:[\w-]+:)*!?(-?)(p[xytrblse]?|m[xytrblse]?|gap(?:-[xy])?|space-[xy]|inset(?:-[xy])?|top|right|bottom|left|start|end|scroll-[mp][xytrblse]?|text|rounded(?:-(?:[trblse]|tl|tr|br|bl|ss|se|es|ee))?)-\[(-?(?:\d+(?:\.\d+)?|\.\d+)(?:px|rem))\]!?(?![\w\-[\]])/g;
+
+/** The kind of finding an arbitrary-value utility is: `text-[…]` a font size, `rounded-[…]` a radius, else spacing. */
+function arbitraryKind(utility: string): "spacing" | "font-size" | "radius" {
+  return utility === "text" ? "font-size" : utility.startsWith("rounded") ? "radius" : "spacing";
+}
 
 /** Find hard-coded colours and spacing on one source line. */
 function scanLine(rawText: string, known?: ReadonlySet<string>): RawFinding[] {
@@ -255,9 +260,22 @@ function scanLine(rawText: string, known?: ReadonlySet<string>): RawFinding[] {
       out.push({ index: abs, f: { kind: "spacing", value: pm[0], px } });
     }
   }
+  // Tailwind arbitrary values (#444): `p-[13px]`, `md:-mt-[0.5rem]`, `text-[13px]`, `rounded-[6px]`. Read wherever
+  // they appear (a className, a `cn(...)` string, a template), so each is one finding of its utility's kind.
+  const taken = new Set<number>();
+  for (const m of text.matchAll(ARBITRARY_CLASS)) {
+    const value = m[3]!;
+    const px = lengthPx(value);
+    if (!px) continue;
+    const kind = arbitraryKind(m[2]!);
+    const index = m.index + m[0].lastIndexOf(`[${value}]`) + 1;
+    taken.add(index);
+    if (out.some((o) => o.index === index)) continue;
+    out.push({ index, f: { kind, value, px } });
+  }
   // px values without a recognisable property (e.g. inside a template string) are still flagged.
   for (const m of text.matchAll(/(?<![\w.#-])(-?\d+(?:\.\d+)?)px\b/g)) {
-    if (claimed.has(m.index)) continue;
+    if (claimed.has(m.index) || taken.has(m.index)) continue;
     const px = Number(m[1]);
     if (px === 0) continue;
     out.push({ index: m.index, f: { kind: "spacing", value: m[0], px } });
@@ -351,9 +369,7 @@ export function parseColor(value: string): Rgb | undefined {
   if (parts.length < 3) return undefined;
   const nums = parts.slice(0, 3);
   if (m[1]!.startsWith("rgb")) {
-    const rgb = nums.map((p) =>
-      p.endsWith("%") ? (parseFloat(p) / 100) * 255 : parseFloat(p),
-    );
+    const rgb = nums.map((p) => (p.endsWith("%") ? (parseFloat(p) / 100) * 255 : parseFloat(p)));
     if (rgb.some((n) => !Number.isFinite(n))) return undefined;
     return rgb.map((n) => Math.round(Math.min(255, Math.max(0, n)))) as unknown as Rgb;
   }
@@ -393,9 +409,7 @@ function hslToRgb(h: number, s: number, l: number): Rgb {
   const c = (1 - Math.abs(2 * l - 1)) * s;
   const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
   const mm = l - c / 2;
-  const [r, g, b] =
-    hue < 60 ? [c, x, 0] : hue < 120 ? [x, c, 0] : hue < 180 ? [0, c, x]
-      : hue < 240 ? [0, x, c] : hue < 300 ? [x, 0, c] : [c, 0, x];
+  const [r, g, b] = hue < 60 ? [c, x, 0] : hue < 120 ? [x, c, 0] : hue < 180 ? [0, c, x] : hue < 240 ? [0, x, c] : hue < 300 ? [x, 0, c] : [c, 0, x];
   return [r, g, b].map((n) => Math.round((n + mm) * 255)) as unknown as Rgb;
 }
 

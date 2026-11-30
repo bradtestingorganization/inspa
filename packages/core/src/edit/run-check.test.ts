@@ -70,6 +70,21 @@ class FailingRetryAgent extends CountingAgent {
   }
 }
 
+/** A Tailwind-style agent: its first write pads the title with an arbitrary value, its retry with the token. */
+class ArbitraryAgent extends CountingAgent {
+  override async run(task: EditTask, opts: RunOptions): Promise<EditResult> {
+    this.tasks.push(task);
+    const app = join(dir, "src/App.tsx");
+    const cls = task.check ? "p-[var(--space-2)]" : "md:p-[8px]";
+    const text = (await readFile(app, "utf8")).replace(/<h1[^>]*>/, `<h1 className="${cls}">`);
+    opts.beforeWrite?.(app, { text });
+    await writeFile(app, text, "utf8");
+    opts.afterWrite?.(app);
+    opts.onEvent?.({ type: "file-changed", message: "Edited src/App.tsx", file: "src/App.tsx" });
+    return { changedFiles: ["src/App.tsx"], summary: `Set ${cls} on the title.`, announced: true };
+  }
+}
+
 const selection = { src: "src/App.tsx:6:7", component: "App" }; // <h1>Invoices</h1>
 
 async function edit(prompt: string, extra: Partial<RunEditOptions> = {}, agent: CountingAgent = new CountingAgent()) {
@@ -113,6 +128,24 @@ describe("runEdit with the check pass", () => {
     expect(status).toContain("Check: 1 value off-token · on-system 0%. Sending it back once with the findings.");
     // Undo puts back what was there before the whole step.
     expect(done.diffs?.[0]?.diff).toContain('+      <h1 data-inspa-edit="a" style={{ color: "var(--color-accent)" }}>Invoices</h1>');
+  });
+
+  it("sends back a Tailwind arbitrary value (p-[8px]) once with the token to use, and lands it on-system", async () => {
+    const { agent, done, app } = await edit("pad the title", {}, new ArbitraryAgent());
+    expect(agent.tasks).toHaveLength(2);
+    expect(agent.tasks[1]!.check).toMatchObject({
+      attempt: 2,
+      findings: [{ kind: "off-token", value: "8px", suggestion: "--space-2", blocking: true, file: "src/App.tsx", line: 6 }],
+    });
+    expect(agent.tasks[1]!.prompt).toContain("1. src/App.tsx line 6: 8px is not a token; use var(--space-2)");
+    expect(app).toContain('<h1 className="p-[var(--space-2)]">');
+    expect(done.findings).toEqual([]);
+    expect(StepCheckSchema.parse(done.check)).toMatchObject({
+      retried: true,
+      marked: false,
+      first: { passed: false, score: { tokens: 0, raw: 1, share: 0 } },
+      result: { attempt: 2, passed: true, score: { tokens: 1, raw: 0, share: 1 } },
+    });
   });
 
   it("lands the second result marked when it still fails, and never retries twice", async () => {

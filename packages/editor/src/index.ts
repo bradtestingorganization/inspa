@@ -165,6 +165,7 @@ export {
 export { ExploreBadge, isExplore } from "./frames/ExploreBadge.js";
 export { TakeChip } from "./drafts/TakeChip.js";
 export { FidelityDial } from "./drafts/FidelityDial.js";
+export { canvasFidelity, useCanvasFidelity } from "./frames/fidelity.js";
 export { ProposalChip } from "./drafts/ProposalChip.js";
 export { MakeThisChip } from "./drafts/MakeThisChip.js";
 export { isWireframe, wireframeLibrary, WIREFRAME_FILE } from "./drafts/wireframe.js";
