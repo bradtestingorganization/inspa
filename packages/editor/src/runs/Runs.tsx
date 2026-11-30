@@ -430,6 +430,8 @@ function OptionsCard({ run, commands }: { run: Run; commands: RunsCommands }) {
   const o = run.options!;
   const [mix, setMix] = useState<string[]>([]);
   const [why, setWhy] = useState("");
+  // Only options still on the card count (a Mix replaces the set with the combined option added).
+  const mixed = mix.filter((id) => o.items.some((i) => i.id === id && !i.failed));
   const view = useViewApi();
   const doc = useDocApi();
   // Look: fly to the option (full size); Side by side: fly to it and the original together (Compare).
@@ -504,6 +506,21 @@ function OptionsCard({ run, commands }: { run: Run; commands: RunsCommands }) {
           )}
         </div>
       ))}
+      {/* RN-8 Mix: the ticked options' changes as one more option, which is then picked as one step. */}
+      {!o.picked && commands.combine && mixed.length >= 2 && (
+        <button
+          type="button"
+          className="v-act"
+          data-testid="run-option-mix-go"
+          disabled={o.busy}
+          onClick={() => {
+            commands.combine?.(run.id, mixed);
+            setMix([]);
+          }}
+        >
+          Mix {o.items.filter((i) => mixed.includes(i.id)).map((i) => i.letter).join(" + ")}
+        </button>
+      )}
       {!o.picked && commands.pick && (
         <label className="e">
           Why (optional)
