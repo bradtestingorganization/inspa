@@ -43,7 +43,7 @@ const saved = (): Saved => {
   }
 };
 
-test("canvas sections: 2 screens → section → move it → reload keeps the layout", async ({ page }) => {
+test("canvas screens are free frames: no section to draw or wrap in; a screen moves alone and the layout survives a reload", async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto(inspaUrl);
@@ -67,42 +67,29 @@ test("canvas sections: 2 screens → section → move it → reload keeps the la
   await expect(screens).toHaveCount(2);
   await expect.poll(() => saved().screens.length, { timeout: 10_000 }).toBe(2);
 
-  // /settings is selected after + Screen; Shift+click the / screen's title adds it.
+  // Screen groups are gone (master doc, E00): no Section tool, no + Section, no Wrap in section, no section on the canvas.
+  await expect(page.getByTestId("canvas-section-tool")).toHaveCount(0);
   await page.locator('[data-testid="canvas-screen"][data-route="/"]').getByTestId("canvas-screen-title").click({ modifiers: ["Shift"], position: { x: 8, y: 8 } });
   await expect(page.locator('[data-testid="canvas-screen"][data-selected]')).toHaveCount(2);
   await expect(page.getByTestId("canvas-arrange")).toContainText("2 selected");
+  await expect(page.getByRole("button", { name: "Wrap in section" })).toHaveCount(0);
+  await expect(page.getByTestId("canvas-section")).toHaveCount(0);
+  expect(saved().sections ?? []).toEqual([]);
 
-  await menuClick(page.getByRole("button", { name: "+ Section" }), "canvas-insert");
-  const name = page.getByLabel("Section name");
-  await name.fill("Onboarding");
-  await name.press("Enter");
-  const section = page.getByTestId("canvas-section");
-  await expect(section).toHaveAttribute("data-name", "Onboarding");
-  await expect.poll(() => saved().sections?.map((s) => [s.name, s.screens.length]), { timeout: 10_000 }).toEqual([["Onboarding", 2]]);
+  // A screen moves by its title bar, alone; reload keeps where it is.
+  await page.getByTestId("canvas-screen-title").first().click({ position: { x: 8, y: 8 } });
   const before = saved();
-
-  // Zoom to fit shows the whole section; drag it by its label: both screens move with it.
-  await menuClick(page.getByRole("button", { name: "Zoom to fit" }), "canvas-zoom-menu");
-  const label = page.getByTestId("canvas-section-label");
-  const box = (await label.boundingBox())!;
+  const title = page.locator('[data-testid="canvas-screen"][data-route="/settings"]').getByTestId("canvas-screen-title");
+  const box = (await title.boundingBox())!;
   await page.mouse.move(box.x + 20, box.y + box.height / 2);
   await page.mouse.down();
-  await page.mouse.move(box.x + 120, box.y + box.height / 2 + 60, { steps: 8 });
+  await page.mouse.move(box.x + 140, box.y + box.height / 2 + 60, { steps: 8 });
   await page.mouse.up();
-  await expect.poll(() => saved().sections?.[0]?.x ?? before.sections![0]!.x, { timeout: 10_000 }).toBeGreaterThan(before.sections![0]!.x);
+  const was = before.screens.find((s) => s.route === "/settings")!;
+  await expect.poll(() => saved().screens.find((s) => s.route === "/settings")?.x ?? was.x, { timeout: 10_000 }).toBeGreaterThan(was.x);
   const after = saved();
-  const dx = after.sections![0]!.x - before.sections![0]!.x;
-  const dy = after.sections![0]!.y - before.sections![0]!.y;
-  expect(dy).toBeGreaterThan(0);
-  for (const s of before.screens) {
-    const now = after.screens.find((x) => x.id === s.id)!;
-    expect([now.x - s.x, now.y - s.y]).toEqual([dx, dy]);
-  }
-
-  // Reload: the section and layout come back from .inspa/workspace.json.
+  expect(after.screens.find((s) => s.route === "/")).toEqual(before.screens.find((s) => s.route === "/"));
   await page.reload();
-  await expect(page.getByTestId("canvas-section")).toHaveAttribute("data-name", "Onboarding", { timeout: 30_000 });
-  await expect(page.getByTestId("canvas-section")).toContainText("2 screens");
-  await expect(screens).toHaveCount(2);
+  await expect(screens).toHaveCount(2, { timeout: 30_000 });
   expect(saved()).toEqual(after);
 });

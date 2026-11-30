@@ -28,42 +28,19 @@ test.afterAll(async () => {
   removeDir(tmp);
 });
 
-test("the depth switch: Pro by default, Simple on a click, remembered after a reload", async ({ page }, info) => {
+test("there is no Simple/Pro switch in the editor (Decisions: depth follows the file)", async ({ page }) => {
   await page.goto(inspaUrl);
-  const sw = page.getByTestId("depth-switch");
-  await expect(sw).toBeVisible();
-  const simple = sw.getByRole("button", { name: "Simple" });
-  const pro = sw.getByRole("button", { name: "Pro" });
-  await expect(pro).toHaveAttribute("aria-pressed", "true");
-  await info.attach("topbar-pro", { body: await page.locator(".ip-topbar").screenshot(), contentType: "image/png" });
-
-  await simple.click();
-  await expect(simple).toHaveAttribute("aria-pressed", "true");
-  await expect(sw).toHaveAttribute("data-depth", "simple");
-  await info.attach("topbar-simple", { body: await page.locator(".ip-topbar").screenshot(), contentType: "image/png" });
-
-  await page.reload();
-  await expect(page.getByTestId("depth-switch")).toHaveAttribute("data-depth", "simple");
-  await expect(page.getByTestId("depth-switch").getByRole("button", { name: "Simple" })).toHaveAttribute("aria-pressed", "true");
-  // Neutral until panels read the flags: the tooltip names nothing it would hide.
-  await expect(page.getByTestId("depth-switch")).toHaveAttribute("title", "Simple or Pro: how much of the machinery you see");
+  await expect(page.getByTestId("project-island")).toBeVisible();
+  await expect(page.getByTestId("depth-switch")).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Depth" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Simple" })).toHaveCount(0);
 });
 
-test("the canvas bar has the same switch, showing the same choice", async ({ page }, info) => {
+test("the canvas has no depth switch either; its islands are the project and people islands", async ({ page }, info) => {
   await page.goto(canvasUrl);
   await expect(page.getByTestId("canvas-home")).toBeVisible({ timeout: 30_000 });
-  const bar = page.getByRole("toolbar", { name: "Canvas" });
-  const sw = bar.getByTestId("depth-switch");
-  await expect(sw).toHaveCount(1);
-  await expect(page.getByTestId("depth-switch")).toHaveCount(1);
-  // Each test gets a fresh browser context, so this one starts at Pro.
-  await expect(sw).toHaveAttribute("data-depth", "pro");
-  await sw.getByRole("button", { name: "Simple" }).click();
-  await expect(sw).toHaveAttribute("data-depth", "simple");
-  await info.attach("canvas-bar-simple", { body: await bar.screenshot(), contentType: "image/png" });
-
-  // In the editor the canvas under it keeps an empty bar: one switch on the page, the editor's, with the same choice.
-  await page.goto(inspaUrl);
-  await expect(page.getByTestId("depth-switch")).toHaveCount(1);
-  await expect(page.getByTestId("depth-switch")).toHaveAttribute("data-depth", "simple");
+  await expect(page.getByTestId("depth-switch")).toHaveCount(0);
+  await expect(page.getByTestId("project-island")).toBeVisible();
+  await expect(page.getByTestId("people-island")).toBeVisible();
+  await info.attach("canvas-islands", { body: await page.screenshot(), contentType: "image/png" });
 });

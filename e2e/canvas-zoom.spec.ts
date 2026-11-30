@@ -25,7 +25,6 @@ const WORKSPACE = {
     { id: "s1", route: "/invoices", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 },
     { id: "s2", route: "/settings", viewport: "phone", x: 1400, y: 0, w: 390, h: 844, label: "Settings on a phone" },
   ],
-  sections: [{ id: "sec1", name: "Billing", x: -80, y: -184, w: 1950, h: 1108, screens: ["s1", "s2"] }],
 };
 
 test.beforeAll(async () => {
@@ -79,12 +78,11 @@ interface Box {
 const inside = (inner: Box, outer: Box, slack = 0.75) =>
   inner.x >= outer.x - slack && inner.y >= outer.y - slack && inner.x + inner.width <= outer.x + outer.width + slack && inner.y + inner.height <= outer.y + outer.height + slack;
 
-/** Every screen title and the section's name: text inside its bar, the bar 28px tall, the text one size on screen. */
+/** Every screen title: text inside its bar, the bar 28px tall, the text one size on screen. */
 async function expectTitlesWhole(page: Page, where: string) {
   const bars: Array<[string, Locator, Locator]> = [
     ["the /invoices title", page.locator('[data-screen="s1"]').getByTestId("canvas-screen-title"), page.locator('[data-screen="s1"] .ip-screen-name')],
     ["the phone screen's title", page.locator('[data-screen="s2"]').getByTestId("canvas-screen-title"), page.locator('[data-screen="s2"] .ip-screen-name')],
-    ["the section's name", page.getByTestId("canvas-section-label"), page.locator(".ip-section-name")],
   ];
   for (const [what, bar, name] of bars) {
     const b = (await bar.boundingBox())!;
@@ -149,7 +147,7 @@ test("zoom with the buttons and Ctrl + wheel: titles are never clipped and keep 
   await test.step("the − and + buttons: out to about 35%, in to 200%", async () => {
     for (let i = 0; i < 12 && (await zoomPct(page)) > 37; i++) await menuClick(page.getByRole("button", { name: "Zoom out" }), "canvas-zoom-menu");
     const out = await zoomPct(page);
-    expect(out).toBeGreaterThanOrEqual(28);
+    expect(out).toBeGreaterThanOrEqual(25); // the presets: 25% is the step below 50%
     expect(out).toBeLessThanOrEqual(37);
     await settled(page);
     await expectTitlesWhole(page, `${out}% (buttons)`);
@@ -169,7 +167,9 @@ test("zoom with the buttons and Ctrl + wheel: titles are never clipped and keep 
     // Zoom about the screen's top-left corner, so the same part of the app stays in view.
     const corner = async () => {
       const b = (await invoices.locator(".ip-screen-body").boundingBox())!;
-      return { x: b.x + 2, y: b.y + 2 };
+      // The panels and islands float over the canvas (E00): a point they cover would take the wheel, so keep clear of them.
+      const left = (await page.locator(".ip-panel--left").boundingBox())?.width ?? 0;
+      return { x: Math.max(b.x + 2, left + 40), y: Math.max(b.y + 2, 90) };
     };
     await wheelTo(page, await corner(), 1);
     const at = await corner();
@@ -189,22 +189,9 @@ test("zoom with the buttons and Ctrl + wheel: titles are never clipped and keep 
     expect(at200, `edges at 200% (${at200.toFixed(1)}) are as hard as at 100% (${at100.toFixed(1)})`).toBeGreaterThan(at100 * 0.8);
   });
 
-  await test.step("the section's name field keeps its size too (#1138)", async () => {
+  await test.step("there is no section label to keep a size (screen groups are gone)", async () => {
     await menuClick(page.getByRole("button", { name: "Zoom to fit" }), "canvas-zoom-menu");
     await settled(page);
-    await page.getByTestId("canvas-section-label").hover();
-    await page.keyboard.press("Escape"); // close the zoom menu: its help text sits over the section's label
-    await expect(page.getByTestId("canvas-zoom-help")).toBeHidden();
-    await page.getByTestId("canvas-section-label").hover();
-    await page.getByRole("button", { name: "Section actions: Billing" }).click();
-    // By keyboard: a mouse click on this menu's item is eaten by the section label's drag handler (app fix in CanvasSections.tsx, needs a rebuild).
-    await page.getByRole("menuitem", { name: /^Rename/ }).focus();
-    await page.keyboard.press("Enter");
-    const field = page.getByLabel("Section name", { exact: true });
-    await expect(field).toBeFocused();
-    const box = (await field.boundingBox())!;
-    expect(box.height, "the name field is a normal control on screen").toBeGreaterThanOrEqual(20);
-    expect(box.width).toBeGreaterThan(80);
-    await field.press("Escape");
+    await expect(page.getByTestId("canvas-section-label")).toHaveCount(0);
   });
 });

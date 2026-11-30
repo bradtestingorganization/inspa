@@ -1,11 +1,11 @@
-// Playwright project `canvas-outline` (derived from this file, see e2e/projects.mjs): the canvas home's Screens sidebar (#1365): Add menu, a row's Open and More menu (rename, settings, link, duplicate, delete + Undo), section and flow rows, keyboard, collapse and remembered width; starts `inspa` itself
+// Playwright project `canvas-outline` (derived from this file, see e2e/projects.mjs): the canvas home's Screens sidebar (#1365): Add menu, a row's Open and More menu (rename, settings, link, duplicate, delete + Undo), flow rows, keyboard, collapse and remembered width; starts `inspa` itself
 //
-// E2E for the Screens sidebar (#1365). On a canvas with a section, three screens and a flow:
-//   - rows are grouped under their section, show their viewport, and the section collapses;
+// E2E for the Screens sidebar (#1365). On a canvas with three screens and a flow:
+//   - rows are a flat list and show their viewport;
 //   - pointing at a row shows Open and More; the More menu renames (the canvas title follows),
 //     opens Settings, starts a Link, duplicates and deletes (the canvas Undo brings it back);
-//   - the section row renames and ungroups; the Flows tab presents a flow; + Flow adds a flow;
-//   - the header's Add menu adds a screen from a page and viewport, and a section;
+//   - the Flows tab presents a flow; + Flow adds a flow;
+//   - the header's Add menu adds a screen from a page and viewport;
 //   - keyboard: ↓ moves between rows, F2 renames, Delete deletes, Enter opens the editor;
 //   - the sidebar hides and shows, and its width survives a reload.
 //
@@ -27,7 +27,6 @@ const WORKSPACE = {
     { id: "s2", route: "/invoices", viewport: "desktop", x: 1700, y: 0, w: 1280, h: 800 },
     { id: "s3", route: "/settings", viewport: "phone", x: 3100, y: 0, w: 390, h: 844 },
   ],
-  sections: [{ id: "sec1", name: "Billing", x: 1620, y: -184, w: 1950, h: 1108, screens: ["s2", "s3"] }],
   flows: [{ id: "flow1", name: "Pay an invoice", screens: ["s2", "s3"] }],
 };
 
@@ -69,7 +68,7 @@ async function more(page: Page, id: string, item: string) {
   await expect(page.getByRole("menu")).toHaveCount(0);
 }
 
-test("the Screens sidebar: Add, row actions, section and flow rows, keyboard, collapse and width", async ({ page }) => {
+test("the Screens sidebar: Add, row actions, flow rows, keyboard, collapse and width", async ({ page }) => {
   test.setTimeout(240_000);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(inspaUrl);
@@ -77,11 +76,8 @@ test("the Screens sidebar: Add, row actions, section and flow rows, keyboard, co
   const screens = page.getByTestId("canvas-screen");
   await expect(screens).toHaveCount(3);
 
-  await test.step("rows: grouped under their section, with the viewport; the section collapses", async () => {
-    const section = outline(page).getByTestId("outline-section");
-    await expect(section).toHaveAttribute("data-name", "Billing");
-    await expect(section.getByTestId("outline-screen")).toHaveCount(2);
-    await expect(outline(page).getByTestId("outline-screen")).toHaveCount(3);
+  await test.step("rows: a flat list with the viewport and no section rows", async () => {
+    await expect(outline(page).getByTestId("outline-section")).toHaveCount(0);
     await expect(screenRow(page, "s1").getByTestId("outline-viewport")).toHaveText("Desktop");
     await expect(screenRow(page, "s3").getByTestId("outline-viewport")).toHaveText("Phone");
     // Flows are their own tab.
@@ -91,11 +87,6 @@ test("the Screens sidebar: Add, row actions, section and flow rows, keyboard, co
     await test.info().attach("screens-sidebar-1280.png", { body: await page.screenshot(), contentType: "image/png" });
     // INSPA_E2E_SHOT_DIR=<dir> also writes the screenshot there (for a ticket or a PR).
     if (process.env.INSPA_E2E_SHOT_DIR) await page.screenshot({ path: join(process.env.INSPA_E2E_SHOT_DIR, "screens-sidebar-1280.png") });
-
-    await page.getByRole("button", { name: "Collapse Billing" }).click();
-    await expect(outline(page).getByTestId("outline-screen")).toHaveCount(1);
-    await page.getByRole("button", { name: "Expand Billing" }).click();
-    await expect(outline(page).getByTestId("outline-screen")).toHaveCount(3);
   });
 
   await test.step("a row's actions show when you point at it: More → Rename renames the screen on the canvas", async () => {
@@ -152,27 +143,6 @@ test("the Screens sidebar: Add, row actions, section and flow rows, keyboard, co
     await expect.poll(() => saved().screens.length, { timeout: 10_000 }).toBe(3);
   });
 
-  await test.step("the section row: Rename and Ungroup (Undo brings the section back)", async () => {
-    const section = outline(page).getByTestId("outline-section");
-    await section.locator(".ip-outline-item").first().hover();
-    await section.getByRole("button", { name: "More actions for section Billing" }).click();
-    await expect(page.getByRole("menuitem")).toHaveText([/^Rename/, "Ungroup (keep what is in it)", "Delete with what is in it"]);
-    await page.getByRole("menuitem", { name: /^Rename/ }).click();
-    const field = outline(page).getByLabel("Section name in the sidebar");
-    await expect(field).toBeFocused();
-    await field.fill("Money");
-    await field.press("Enter");
-    await expect(page.getByTestId("canvas-section")).toHaveAttribute("data-name", "Money");
-
-    await section.locator(".ip-outline-item").first().hover();
-    await section.getByRole("button", { name: "More actions for section Money" }).click();
-    await page.getByRole("menuitem", { name: "Ungroup (keep what is in it)" }).click();
-    await expect(page.getByTestId("canvas-section")).toHaveCount(0);
-    await expect(screens).toHaveCount(3);
-    await page.getByRole("button", { name: "Undo", exact: true }).click();
-    await expect(page.getByTestId("canvas-section")).toHaveAttribute("data-name", "Money");
-  });
-
   await test.step("flows: Present from the Flows tab, + Flow adds one", async () => {
     await outline(page).getByRole("tab", { name: "Flows" }).click();
     await outline(page).getByRole("button", { name: "Present Pay an invoice" }).click();
@@ -187,9 +157,9 @@ test("the Screens sidebar: Add, row actions, section and flow rows, keyboard, co
     await outline(page).getByRole("tab", { name: "Screens" }).click();
   });
 
-  await test.step("Add: a screen from a page and viewport, and a section", async () => {
+  await test.step("Add: a screen from a page and viewport", async () => {
     await outline(page).getByRole("button", { name: "Add to the canvas" }).click();
-    await expect(page.getByRole("menuitem")).toHaveText(["Screen from a page…", "All pages", "New screen…", "Section"]);
+    await expect(page.getByRole("menuitem")).toHaveText(["Screen from a page…", "All pages", "New screen…"]);
     await page.getByRole("menuitem", { name: "Screen from a page…" }).click();
     const form = outline(page).getByRole("form", { name: "Add a screen from a page" });
     await form.getByRole("combobox", { name: "Page for the screen" }).click();
@@ -202,26 +172,14 @@ test("the Screens sidebar: Add, row actions, section and flow rows, keyboard, co
     await expect.poll(() => saved().screens.find((s) => s.route === "/customers")?.viewport, { timeout: 10_000 }).toBe("tablet");
     await form.getByRole("button", { name: "Close this form" }).click();
     await expect(form).toHaveCount(0);
-
-    await outline(page).getByRole("button", { name: "Add to the canvas" }).click();
-    await page.getByRole("menuitem", { name: "Section" }).click();
-    const name = page.getByLabel("Section name", { exact: true });
-    await expect(name).toBeFocused();
-    await name.fill("Later");
-    await name.press("Enter");
-    // The new screen was still selected, so the section wraps it: its row moves under "Later".
-    await expect(outline(page).getByTestId("outline-section")).toHaveCount(2);
-    await expect(outline(page).locator('[data-testid="outline-section"][data-name="Later"]').getByTestId("outline-screen")).toHaveAttribute("data-route", "/customers");
   });
 
   await test.step("keyboard: ↓ moves between rows, F2 renames, Delete deletes, Enter opens the editor", async () => {
     const first = screenRow(page, "s1").locator("[data-outline-row]");
     await first.focus();
     await page.keyboard.press("ArrowDown");
-    await expect(outline(page).locator('[data-outline-row="section:sec1"]')).toBeFocused();
-    await page.keyboard.press("ArrowDown");
     await expect(screenRow(page, "s2").locator("[data-outline-row]")).toBeFocused();
-    // The new /customers screen sits last, in its "Later" section.
+    // The new /customers screen sits last.
     await page.keyboard.press("End");
     const customers = saved().screens.find((s) => s.route === "/customers")!;
     await expect(screenRow(page, customers.id).locator("[data-outline-row]")).toBeFocused();

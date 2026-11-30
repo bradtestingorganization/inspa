@@ -164,6 +164,8 @@ export function CanvasScreens({
         const base = s.branch === "main" ? mainUrl : appUrl;
         // Selecting a screen never swaps its picture for a frame (that reloaded it): live is about the camera only.
         const hosted = s.id === hostId;
+        // E04 FR-2: under 260 px of frame on screen every chip but the state chip hides; under 160 the state chip goes too.
+        const wide = s.w * zoom >= 260;
         // Being focused, it starts its frame as the camera starts to fly (not once the editor is open).
         const live = !!base && (hosted || focusing === s.id || (started.has(s.id) && lod.live.has(s.id)));
         const frameKey = `${s.id}:${reloadKey}`;
@@ -246,11 +248,12 @@ export function CanvasScreens({
               </span>
               <span className="ip-frame-chips" onPointerDown={(e) => e.stopPropagation()}>
                 {/* E04 FR-8: the app is stopped, so this is the last picture, at 60%, and says so. */}
-                {!base && appUrl === null && (
+                {wide && !base && appUrl === null && (
                   <span className="v-chip" data-testid="frame-snapshot-chip">
                     Snapshot
                   </span>
                 )}
+                {s.w * zoom >= 160 && (
                 <button
                   type="button"
                   className="v-chip"
@@ -265,6 +268,8 @@ export function CanvasScreens({
                     <path d="M4.5 6.5L8 10l3.5-3.5" />
                   </svg>
                 </button>
+                )}
+                {wide && (
                 <button
                   type="button"
                   className="v-chip"
@@ -275,6 +280,8 @@ export function CanvasScreens({
                 >
                   {viewportLabel(s)}
                 </button>
+                )}
+                {wide && (
                 <button
                   type="button"
                   className="v-chip"
@@ -289,6 +296,7 @@ export function CanvasScreens({
                   </svg>
                   {s.theme ? s.theme[0]!.toUpperCase() + s.theme.slice(1) : "System"}
                 </button>
+                )}
               </span>
               {/* Ink v8 (B11): the screen's design check, as the prototype's header badge; it opens the screen. */}
               {screenChecks.counts[s.id] != null && (
