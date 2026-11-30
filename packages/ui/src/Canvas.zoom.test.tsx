@@ -178,7 +178,9 @@ describe("canvas zoom and pan", () => {
     expect(title.style.scale).toBe("");
     expect(cameraSets).toBe(1);
     expect(camera!.zoom).toBeCloseTo(zoom, 6);
-    // At rest at once: no second wait before the screens are drawn sharp again.
+    // Past the soft bounds (E03 SH-2) the camera eases back once the move ends: let that land.
+    act(() => void vi.advanceTimersByTime(1000));
+    // At rest: no second wait before the screens are drawn sharp again.
     expect(layer().hasAttribute("data-moving")).toBe(false);
     expect(layer().hasAttribute("data-tweening")).toBe(false);
   });

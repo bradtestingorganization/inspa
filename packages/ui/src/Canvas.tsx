@@ -129,7 +129,7 @@ import type { DesignerNoteInfo } from "./api.js";
 import { CommandPalette, type OmnibarIssues } from "./CommandPalette.js";
 import { type Command, isMac } from "./commands.js";
 import { type OmnibarAsk, type OmnibarChip, type OmnibarLevel, type OmnibarTicket, targetChips } from "./palette/omnibar.js";
-import { gridSpacing, readoutStep, ZOOM_PRESETS } from "@inspa/editor/pure";
+import { boundCamera, gridSpacing, readoutStep, ZOOM_PRESETS } from "@inspa/editor/pure";
 import { planCanvasLod } from "./canvasLod.js";
 import { CanvasMinimap } from "./CanvasMinimap.js";
 import { useCanvasVerbs } from "./CanvasVerbs.js"; // #1359, #1360: T and the wheel on the canvas home
@@ -176,6 +176,7 @@ import {
   renameFlow,
   type AlignMode,
   alignScreens,
+  type Bounds,
   type Camera,
   drawSection,
   EMPTY_SECTION,
@@ -880,7 +881,27 @@ export function Canvas({
       return;
     }
     glide.current = null;
-    const at = g.target;
+    let at = g.target;
+    // Soft bounds (E03 SH-2): the content box plus one window; past it the camera eases back once the move ends.
+    if (!hostedRef.current) {
+      const d = docRef.current;
+      const b = [...d.screens.map((s) => ({ x: s.x, y: s.y - TITLE_BAR, w: s.w, h: s.h + TITLE_BAR })), ...extraBounds(d)].reduce<Bounds | null>(
+        (acc, x) => {
+          if (!acc) return x;
+          const x0 = Math.min(acc.x, x.x);
+          const y0 = Math.min(acc.y, x.y);
+          return { x: x0, y: y0, w: Math.max(acc.x + acc.w, x.x + x.w) - x0, h: Math.max(acc.y + acc.h, x.y + x.h) - y0 };
+        },
+        null,
+      );
+      const { w, h } = sizeRef.current;
+      const held = w > 0 && h > 0 ? boundCamera(at, b, w, h) : at;
+      if (held !== at) {
+        flyTo(held, 200);
+        return;
+      }
+      at = held;
+    }
     const cur = camRef.current;
     if (at.x === cur.x && at.y === cur.y && at.zoom === cur.zoom) {
       // Back exactly where React's camera is: nothing for React to draw, so put the layer at rest here.
