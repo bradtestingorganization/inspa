@@ -278,9 +278,7 @@ describe("findToken", () => {
 
 describe("directNeedsAgent", () => {
   it("hands refusals the agent can do to the agent, and keeps the rest as errors", () => {
-    for (const r of ["expression", "no-classname", "no-class", "no-rule", "ambiguous", "shared", "mismatch", "not-found"])
-      expect(directNeedsAgent(r)).toBe(true);
-    // "unchanged": the source already has the value, so there is nothing for an agent to do (#312).
-    for (const r of ["busy", "invalid", "out-of-scope", "unchanged", undefined]) expect(directNeedsAgent(r)).toBe(false);
+    for (const r of ["expression", "no-classname", "no-class", "no-rule", "ambiguous", "shared", "mismatch", "not-found"]) expect(directNeedsAgent(r)).toBe(true);
+    for (const r of ["busy", "invalid", "out-of-scope", undefined]) expect(directNeedsAgent(r)).toBe(false);
   });
 });

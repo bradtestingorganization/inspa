@@ -134,8 +134,6 @@ export async function writeDesign(api: Pick<InspaApi, "styleEdit" | "tailwindEdi
     } else return false;
     return true;
   } catch (e) {
-    // The source already has that value (the field showed it): the write is done, with nothing for an agent to do.
-    if (e instanceof ApiError && e.reason === "unchanged") return true;
     if (e instanceof ApiError && directNeedsAgent(e.reason)) {
       sendToAgent(req);
       return true;
