@@ -1,7 +1,8 @@
 /**
  * The frame menu (FR-11; master doc › E04 Frames, anatomy callout 5 and the "Every part, specified" row): a ⋯ chip at
- * the end of the header, shown on header hover (frame-menu.css), and a right-click anywhere on the header. Both open
- * the same rows (menuItems.ts), on the kit's .v-menu.
+ * the end of the header, shown on header hover (frame-menu.css), and a right-click anywhere on the header, at any
+ * zoom (the right-click and the menu live in `FrameMenuHost`, which every header mounts even where its chips hide).
+ * Both open the same rows (menuItems.ts), on the kit's .v-menu. One frame menu is open at a time.
  *
  * The menu follows the hand-built pattern of popovers.tsx: Escape closes it and gives focus back to the chip; a press
  * outside closes it. It is drawn in a portal into the editor's root (so its theme applies), at screen size under the chip, so the camera's zoom never scales it.
@@ -15,6 +16,8 @@ import { fidelityOf, nextFidelity } from "@inspa/kit/fidelity";
 import { canvasFidelity } from "./fidelity.js";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
+import { useStore } from "zustand";
+import { createStore } from "zustand/vanilla";
 import type { Frame } from "../doc.js";
 import { useFrameLock } from "../overlay/frame-lock.js";
 import { useCommands, useView, useViewApi } from "../stores.js";
@@ -42,52 +45,77 @@ function More() {
   );
 }
 
+/** The one open frame menu, if any, and where: the ⋯ chip opens it under itself, a right-click at the pointer. */
+const openMenu = createStore<{ open: { id: string; x: number; y: number } | null }>(() => ({ open: null }));
+const setOpen = (open: { id: string; x: number; y: number } | null) => openMenu.setState({ open });
+const useOpen = (id: string) => useStore(openMenu, (s) => (s.open?.id === id ? s.open : null));
+
 export function FrameMenuChip({ frame }: { frame: Frame }) {
   const chip = useRef<HTMLButtonElement>(null);
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
-
-  const openAt = useCallback((x: number, y: number) => setAt({ x, y }), []);
-  const openUnderChip = () => {
+  const at = useOpen(frame.id);
+  const toggle = () => {
+    if (at) return setOpen(null);
     const r = chip.current?.getBoundingClientRect();
-    if (r) openAt(r.left, r.bottom + 4);
+    if (r) setOpen({ id: frame.id, x: r.left, y: r.bottom + 4 });
   };
-  const close = useCallback((refocus: boolean) => {
-    setAt(null);
-    if (refocus) chip.current?.focus();
-  }, []);
 
-  // A right-click anywhere on this frame's header opens the same menu, at the pointer.
+  return (
+    <button
+      ref={chip}
+      type="button"
+      className="v-chip ed-fmenu-chip"
+      aria-label={FRAME_MENU_LABEL}
+      aria-haspopup="menu"
+      aria-expanded={at ? true : undefined}
+      data-open={at ? "" : undefined}
+      data-testid="editor-frame-menu-chip"
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={toggle}
+    >
+      <More />
+    </button>
+  );
+}
+
+/**
+ * Mounted in every header at every size (the chip slot's `Host`): a right-click anywhere on the header opens the
+ * menu at the pointer, even where the header drops its menu chip (under 260 px of frame on screen, FR-2).
+ */
+export function FrameMenuHost({ frame }: { frame: Frame }) {
+  const anchor = useRef<HTMLSpanElement>(null);
+  const at = useOpen(frame.id);
+  const id = frame.id;
+
   useEffect(() => {
-    const head = chip.current?.closest<HTMLElement>(".v-fh");
+    const head = anchor.current?.closest<HTMLElement>(".v-fh");
     if (!head) return;
     const onContext = (e: MouseEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      openAt(e.clientX, e.clientY);
+      setOpen({ id, x: e.clientX, y: e.clientY });
     };
     head.addEventListener("contextmenu", onContext);
     return () => head.removeEventListener("contextmenu", onContext);
-  }, [openAt]);
+  }, [id]);
+  // A header that goes away takes its open menu with it.
+  useEffect(
+    () => () => {
+      if (openMenu.getState().open?.id === id) setOpen(null);
+    },
+    [id],
+  );
+
+  const chip = () => anchor.current?.closest(".v-fh")?.querySelector<HTMLElement>(".ed-fmenu-chip") ?? null;
+  const close = useCallback((refocus: boolean) => {
+    setOpen(null);
+    // Focus goes back to ⋯ when it is there; a right-click where it hides leaves focus where it was.
+    if (refocus) anchor.current?.closest(".v-fh")?.querySelector<HTMLElement>(".ed-fmenu-chip")?.focus();
+  }, []);
 
   return (
     <>
-      <button
-        ref={chip}
-        type="button"
-        className="v-chip ed-fmenu-chip"
-        aria-label={FRAME_MENU_LABEL}
-        aria-haspopup="menu"
-        aria-expanded={at ? true : undefined}
-        data-open={at ? "" : undefined}
-        data-testid="editor-frame-menu-chip"
-        onPointerDown={(e) => e.stopPropagation()}
-        onClick={() => (at ? close(false) : openUnderChip())}
-      >
-        <More />
-      </button>
-      {at && (
-        <FrameMenu frame={frame} at={at} onClose={close} opener={chip.current} host={chip.current?.closest<HTMLElement>("[data-editor]") ?? document.body} />
-      )}
+      <span ref={anchor} style={{ display: "none" }} aria-hidden="true" />
+      {at && <FrameMenu frame={frame} at={at} onClose={close} opener={chip()} host={anchor.current?.closest<HTMLElement>("[data-editor]") ?? document.body} />}
     </>
   );
 }
@@ -258,6 +286,6 @@ function FrameMenu({
   );
 }
 
-export const FRAME_MENU_CHIP: FrameChip = { id: "menu", order: 90, kind: "other", Chip: FrameMenuChip };
+export const FRAME_MENU_CHIP: FrameChip = { id: "menu", order: 90, kind: "other", Chip: FrameMenuChip, Host: FrameMenuHost };
 
 registerFrameChip(FRAME_MENU_CHIP);

@@ -1,6 +1,7 @@
 // Playwright project `editor-frame-menu` (derived from this file, see e2e/projects.mjs): the frame menu (#560 FR-11;
 // master doc › E04 Frames) on examples/ledgerly, behind ?editor=2, INSPA_AGENT=fake:
 //   1. hovering a header shows ⋯; right-clicking the header opens the same menu; Esc closes it and focus returns to ⋯;
+//      zoomed out until the header drops its menu chip (under 260 px of frame on screen), a right-click still opens it;
 //   2. Copy URL puts the frame's URL on the clipboard;
 //   3. Reload reloads only that frame;
 //   4. ⇧F on a selected frame cycles it Real → Lo-fi → Mid → Real (@inspa/kit/fidelity's order), grey in pixels at
@@ -128,6 +129,33 @@ test("hovering a header shows ⋯; right-click opens the same menu; Esc closes i
   await page.keyboard.press("Escape");
   await expect(menu(page)).toHaveCount(0);
   await expect(more(page, "s2")).toBeFocused();
+});
+
+test("right-click on a header opens the frame menu where the header hides ⋯ (under 260 px on screen)", async ({ page }) => {
+  await open(page);
+  // Zoom out (a pinch, in small steps) until the frame is under 260 px on screen: its header keeps the state chip only
+  // and drops ⋯ (FR-2). (Under 15% zoom the headers go altogether: SH-3's blocks carry the name.)
+  const vp = page.viewportSize()!;
+  await page.mouse.move(vp.width / 2, vp.height / 2);
+  for (let i = 0; i < 200 && !(await header(page, "s2").getAttribute("data-mode"))?.endsWith("state"); i++) {
+    await page.keyboard.down("Control");
+    await page.mouse.wheel(0, 8);
+    await page.keyboard.up("Control");
+  }
+  await expect(header(page, "s2")).toHaveAttribute("data-mode", /state$/);
+  await expect(more(page, "s2")).toHaveCount(0);
+
+  const h = await header(page, "s2").boundingBox();
+  await header(page, "s2").click({ button: "right", position: { x: 4, y: h!.height / 2 } });
+  await expect(menu(page)).toBeVisible();
+  await expect(menu(page)).toHaveAttribute("aria-label", "Invoices menu");
+  expect(await items(page)).toEqual(expect.arrayContaining(["copyUrl", "reload", "remove"]));
+  const m = await menu(page).boundingBox();
+  expect(Math.abs(m!.x - (h!.x + 4))).toBeLessThan(24);
+  // It is the only menu: the canvas's own right-click menu stays shut.
+  await expect(page.locator('[role="menu"]')).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(menu(page)).toHaveCount(0);
 });
 
 test("Copy URL puts the frame's URL on the clipboard", async ({ page, context }) => {
