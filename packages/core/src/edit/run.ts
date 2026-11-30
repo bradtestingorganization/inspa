@@ -76,7 +76,15 @@ import {
 } from "./groups.js";
 import { sumUsage } from "@inspa/agents";
 import type { EditTiming, StartDetail } from "./timing.js";
-import { isRuntimeSession, plainLocation, resolveSelection, resolveSource, type ResolvedSelection } from "../source-resolve.js";
+import {
+  isRuntimeSession,
+  makeSelectionToken,
+  plainLocation,
+  resolveSelection,
+  resolveSource,
+  splitSelectionToken,
+  type ResolvedSelection,
+} from "../source-resolve.js";
 
 /** Input to a pluggable context builder (#7's `buildContext` fits behind this). */
 export interface BuildContextInput {
@@ -671,6 +679,10 @@ async function execute(
     }
 
     let prompt = opts.prompt;
+    /** RN-10 `fix`: the held step's files, once checked. */
+    let fromHeld: Map<string, HeldFile> | undefined;
+    /** The selection the context is built from: with a held step, its proofs are of the held text. */
+    let heldSelection: Selection = opts.selection;
     if (opts.fromHeldStep) {
       // RN-10 `fix`: start from the step that run held back, on top of the last good step it was held on.
       const { runId } = opts.fromHeldStep;
@@ -690,7 +702,46 @@ async function execute(
             "invalid-request",
             `${file} changed since run ${runId} failed, so its held step no longer applies. Retry from the last good step instead.`,
           );
+        // The selection was taken on the last good step: it still names the same element in the held step only when no
+        // line above it changed (the element's own lines may). Otherwise the agent would be told about another element.
+        const lines = (text: string) => text.split(/\r?\n/);
+        for (const at of [target, ...(opts.selection.also ?? []).map((a) => resolveSource(root, a.src))]) {
+          if (resolveInside(root, at.file).rel !== file || parent === null) continue;
+          const held = files.get(file)!.held;
+          const above = (text: string) =>
+            lines(text)
+              .slice(0, at.line - 1)
+              .join("\n");
+          if (held === null || above(held) !== above(parent))
+            throw new EditFailure(
+              "invalid-request",
+              `Run ${runId}'s held step moved the selected element in ${file}, so it can't be fixed from here. Retry from the last good step instead.`,
+            );
+        }
       }
+      // RN-10 `fix`: start from the held step. The selection was resolved (and proven, #1754) on the last good step above;
+      // a proof is of a file's text, so each one in a held file is made again for the held text, at the same place (no
+      // line above it changed). No tag there any more: refused, as the element is not where the selection says.
+      const prove = (src: string): string => {
+        const token = splitSelectionToken(src);
+        if (!token) return src;
+        const at = resolveSource(root, src);
+        const held = files.get(resolveInside(root, at.file).rel);
+        if (!held || held.held === null) return src;
+        const again = makeSelectionToken(token.location, held.held, at.line, at.column ?? 1);
+        if (!again)
+          throw new EditFailure(
+            "invalid-request",
+            `Run ${runId}'s held step changed the selected element, so it can't be fixed from here. Retry from the last good step instead.`,
+          );
+        return again;
+      };
+      heldSelection = {
+        ...opts.selection,
+        src: prove(opts.selection.src),
+        ...(opts.selection.also ? { also: opts.selection.also.map((a) => ({ ...a, src: prove(a.src) })) } : {}),
+      };
+      fromHeld = files;
       resumed = files;
       for (const [file, { held }] of files) {
         const abs = resolve(root, file);
@@ -738,7 +789,7 @@ async function execute(
       opts.variant === undefined &&
       opts.mode !== "open" &&
       !opts.seed &&
-      !resumed &&
+      !opts.fromHeldStep &&
       !opts.asset &&
       !opts.token &&
       !opts.plan &&
@@ -753,7 +804,10 @@ async function execute(
     try {
       const build = opts.buildContext ?? projectContext;
       const contextOf = (t: SourceLocation, selection: Selection) =>
-        withAbort(Promise.resolve(build({ root, target: t, selection: resolveSelection(root, selection), prompt })), signal);
+        withAbort(
+          Promise.resolve(build({ root, target: t, selection: resolveSelection(root, selection === opts.selection ? heldSelection : selection), prompt })),
+          signal,
+        );
       for (const group of groups) {
         const t = plainLocation(resolveSource(root, group.selection.src));
         if (group.selection.component) t.component = group.selection.component;

@@ -12,6 +12,7 @@ import {
   heldStepRef,
   holdEditStep,
   listHeldEditSteps,
+  makeSelectionToken,
   pruneHeldEditSteps,
   readHeldEditStep,
   runEdit,
@@ -181,8 +182,8 @@ describe("RN-10 fix: a run starts from the held step (#443)", () => {
   /** The failed step breaks a line below the selected element, so the selection still holds in it. */
   let HELD = "";
   /** Fail once, so a step is held back; returns the failed run's id. */
-  async function holdOne(): Promise<string> {
-    HELD = (await readFile(join(dir, "src/App.tsx"), "utf8")).replace("3 invoices due", "{broken.}");
+  async function holdOne(text?: string): Promise<string> {
+    HELD = text ?? (await readFile(join(dir, "src/App.tsx"), "utf8")).replace("3 invoices due", "{broken.}");
     const agent: AgentAdapter = {
       name: "breaking",
       async run(_task, opts) {
@@ -238,6 +239,44 @@ describe("RN-10 fix: a run starts from the held step (#443)", () => {
     // One step from the last good one: what changed is the fix against HEAD, as one edit.
     expect(last.files).toEqual(["src/App.tsx"]);
     expect(git("diff", "HEAD", "--name-only").trim()).toBe("src/App.tsx");
+  });
+
+  it("works from the editor's proven selection (#1754), taken on the last good step, and the element's own line may have changed", async () => {
+    const original = await readFile(join(dir, "src/App.tsx"), "utf8");
+    const token = makeSelectionToken("src/App.tsx:7:7", original, 7, 7)!;
+    expect(token).toContain("#");
+    HELD = original.replace('className="summary"', "className={broken.");
+    const failed = await holdOne(HELD);
+    const seen: { file?: string; prompt?: string } = {};
+    const job = runEdit({
+      root: dir,
+      selection: { src: token, component: "App" },
+      prompt: "fix it",
+      agent: fixing(FIXED, seen),
+      fromHeldStep: { runId: failed },
+    });
+    const last = (await collect(job)).at(-1)!;
+    expect(last.type === "error" ? last.message : last.type).toBe("done");
+    expect(seen.file).toBe(HELD);
+  });
+
+  it("refuses, putting the files back, when the held step moved the selected element", async () => {
+    const original = await readFile(join(dir, "src/App.tsx"), "utf8");
+    const failed = await holdOne(`import "./broken";\n${original}`);
+    let ran = false;
+    const agent: AgentAdapter = {
+      name: "never",
+      run: async () => {
+        ran = true;
+        return { summary: "" };
+      },
+    };
+    const last = (await collect(runEdit({ root: dir, selection, prompt: "fix it", agent, fromHeldStep: { runId: failed } }))).at(-1)!;
+    expect(last.type === "error" && last.reason).toBe("invalid-request");
+    expect(last.type === "error" && last.message).toContain("moved the selected element");
+    expect(ran).toBe(false);
+    expect(await readFile(join(dir, "src/App.tsx"), "utf8")).toBe(original);
+    expect(await readHeldEditStep(dir, failed)).toBeDefined();
   });
 
   it("a fix that fails too puts the files back to the last good step and holds its own step", async () => {
