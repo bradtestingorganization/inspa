@@ -228,6 +228,9 @@ importers:
       '@inspa/kit':
         specifier: 0.2.0
         version: link:../kit
+      '@inspa/overlay':
+        specifier: ^0.2.0
+        version: link:../overlay
       '@inspa/protocol':
         specifier: 0.2.0
         version: link:../protocol

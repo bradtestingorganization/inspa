@@ -1,8 +1,8 @@
-// Playwright project `depth-panels` (derived from this file, see e2e/projects.mjs): Simple and Pro, the editor side (#53): the panels read the depth flags; Simple hides the Layers tab and the agent's terminal, Pro shows them; starts `inspa` itself
+// Playwright project `depth-panels` (derived from this file, see e2e/projects.mjs): Simple and Pro, the editor side (#53): the panels read the depth flags; Simple hides the agent's terminal and keeps the Layers tab (every file, 29 Nov), Pro shows both; starts `inspa` itself
 //
 // E2E with the fake agent on a throwaway copy of examples/ledgerly (a repo with a component library, so it opens in
-// Pro): Simple is one click on the top bar's switch and the Layers tab and the activity pane (⌘`) go; Pro brings them
-// back; the composer asks for one result by default at both depths (P1-9, #565), ×3 a tap away. After one fake edit, Simple hides its diff
+// Pro): Simple is one click on the top bar's switch and the activity pane (⌘`) goes while the Layers tab stays
+// (master doc › MODE-Drafts, "What each depth shows", #722); Pro brings the pane back; the composer asks for one result by default at both depths (P1-9, #565), ×3 a tap away. After one fake edit, Simple hides its diff
 // buttons (History's Diff, the thread's Diff, the result's View changes) and Pro shows them again. File paths and
 // token names are the ticket's next part.
 import type { ChildProcess } from "node:child_process";
@@ -26,7 +26,7 @@ test.afterAll(async () => {
   removeDir(tmp);
 });
 
-test("Simple hides the Layers tab and the terminal and asks for one edit; Pro shows them again and asks for one edit", async ({ page }, info) => {
+test("Simple keeps the Layers tab, hides the terminal and asks for one edit; Pro shows the terminal again and asks for one edit", async ({ page }, info) => {
   await page.goto(inspaUrl);
   const sw = page.getByTestId("depth-switch");
   const sidebar = page.getByRole("tablist").filter({ has: page.getByRole("tab", { name: "System" }) });
@@ -46,8 +46,8 @@ test("Simple hides the Layers tab and the terminal and asks for one edit; Pro sh
 
   await sw.getByRole("button", { name: "Simple" }).click();
   await expect(sw).toHaveAttribute("data-depth", "simple");
-  await expect(layersTab).toHaveCount(0);
-  await expect(sidebar.getByRole("tab", { name: "System" })).toHaveAttribute("aria-selected", "true");
+  // Layers stay in every file (#722; master doc › MODE-Drafts, "What each depth shows", 29 Nov).
+  await expect(layersTab).toBeVisible();
   await expect(page.getByTestId("activity")).toHaveCount(0);
   await expect(terminal).toHaveCount(0);
   // One result by default in Simple too (Decisions › Defaults, P1-9; #565): ×3 stays a tap away.

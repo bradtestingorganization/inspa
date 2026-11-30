@@ -19,7 +19,7 @@ No human is watching. Make a reasonable call, write down why on the ticket, keep
 6. Leave a trail: anything another agent needs goes in a ticket comment.
 
 ## The port rule
-The code came from inplace (commit dc533b1), read-only at `../inplace` when the session has it. Moving or restructuring a module happens in two PRs: first move it with its tests and prove them green (no behaviour change), then change it. Never port legacy-name shims (`legacy-names.ts`, `legacy-env.ts`, rename scripts); delete them with their callers.
+Moving or restructuring a module happens in two PRs: first move it with its tests and prove them green (no behaviour change), then change it. Never port legacy-name shims (`legacy-names.ts`, `legacy-env.ts`, rename scripts); delete them with their callers.
 
 ## Before you open a PR
 Run, from the repo root, the checks for what you touched:

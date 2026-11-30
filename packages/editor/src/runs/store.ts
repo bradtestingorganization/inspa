@@ -69,6 +69,17 @@ export interface RunsCommands {
   skip?: (id: string) => void;
   /** Open the run in the inspector (RN-3 click); the run inspector is a later part of #610. */
   open?: (id: string) => void;
+  /**
+   * Whether the host can send run `id` again (Fix it, Retry, Resume). False for runs it never sent, such as the
+   * composer's refusals (×3, no target) and steps held before this tab opened: their cards hide those buttons. Left out,
+   * every run counts as one it can send again.
+   */
+  canRetry?: (id: string) => boolean;
+}
+
+/** Whether Fix it, Retry and Resume belong on run `id`'s card: the host has the command and can send the run again. */
+export function canResend(commands: RunsCommands, id: string): boolean {
+  return commands.canRetry ? commands.canRetry(id) : true;
 }
 
 export interface RunsData {
@@ -167,9 +178,19 @@ export function pillShown(c: PillCounts): boolean {
   return c.running + c.needs + c.queued + c.landed + c.failed > 0;
 }
 
-/** The pill's words, in order; "needs you" is always last (RN-1). */
-export function pillParts(c: PillCounts): { key: string; text: string }[] {
+/**
+ * The pill's words, in order; "needs you" is always last (RN-1). On a draft file (`simple`, SY-3) the pill says
+ * "Working…" and "Needs you", with no counts or queue (E11 RN-1, Simple).
+ */
+export function pillParts(c: PillCounts, simple = false): { key: string; text: string }[] {
   const parts: { key: string; text: string }[] = [];
+  if (simple) {
+    if (c.running || c.queued) parts.push({ key: "running", text: "Working…" });
+    if (c.failed) parts.push({ key: "failed", text: "! Didn't land" });
+    if (c.landed && !c.running && !c.queued && !c.needs) parts.push({ key: "landed", text: "✓ Landed" });
+    if (c.needs) parts.push({ key: "needs", text: "Needs you" });
+    return parts;
+  }
   if (c.running) parts.push({ key: "running", text: `${c.running} running` });
   if (c.queued) parts.push({ key: "queued", text: `${c.queued} queued${c.paused ? ", paused" : ""}` });
   if (c.failed) parts.push({ key: "failed", text: `! ${c.failed} failed` });
@@ -204,13 +225,19 @@ export function runGroups(runs: readonly Run[], filter: RunsFilter, you: string 
   return g;
 }
 
-/** The muted line under a card's title: who, agent, file, step; only what is known. */
-export function runMeta(r: Run, you: string | null): string {
+/** The muted line under a card's title: who, agent, file, step; only what is known. A draft file's: who and agent (SY-3). */
+export function runMeta(r: Run, you: string | null, simple = false): string {
   const who = r.by === you ? "You" : (r.byName ?? "");
-  const step = r.step && r.parts ? `step ${r.step} of ${r.parts}` : "";
-  const parts = [who, r.agent, r.file, step].filter(Boolean);
+  const step = !simple && r.step && r.parts ? `step ${r.step} of ${r.parts}` : "";
+  const parts = [who, r.agent, simple ? "" : r.file, step].filter(Boolean);
   if (!parts.length && r.activity) return r.activity;
   return parts.join(" · ");
+}
+
+/** A draft file's tray (SY-3, E11 RN-2 Simple): one list, newest first, of what the grouped tray would show. */
+export function simpleList(runs: readonly Run[], filter: RunsFilter, you: string | null, now: number): Run[] {
+  const g = runGroups(runs, filter, you, now);
+  return [...g.needs, ...g.running, ...g.queued, ...g.ended].sort((a, b) => b.at - a.at);
 }
 
 /** "$0.04", or null when the engine sent no cost. */

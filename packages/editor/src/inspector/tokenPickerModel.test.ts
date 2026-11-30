@@ -37,6 +37,9 @@ describe("suggestFor", () => {
     expect(suggestFor({ raw: "8px" }, SPACE)).toBeNull();
     expect(suggestFor({ token: SPACE[0]! }, SPACE)).toBeNull();
     expect(suggestFor(MIXED, SPACE)).toBeNull();
+    // Zero and transparent aren't off-token, so nothing is suggested for them.
+    expect(suggestFor({ raw: "0px" }, SPACE)).toBeNull();
+    expect(suggestFor({ raw: "rgba(0, 0, 0, 0)" }, COLOUR)).toBeNull();
   });
   it("measures colour distance", () => {
     expect(colourDistance("#000", "rgb(0, 0, 0)")).toBe(0);

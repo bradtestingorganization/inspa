@@ -7,6 +7,7 @@ import { createContext, useContext } from "react";
 import { useStore } from "zustand";
 import type { Decision } from "@inspa/protocol";
 import type { DocState, DocStore } from "./doc.js";
+import type { CanvasNote } from "./flow/flows.js";
 import type { SessionState, SessionStore } from "./session.js";
 import type { ViewState, ViewStore } from "./view.js";
 
@@ -92,6 +93,13 @@ export interface EditorCommands {
   loadDecisions?: (query: DecisionQuery) => Promise<Decision[]>;
   /** A Decisions row's link: the draft, a losing take's explore draft, or the History step the pick made. */
   openDecision?: (link: DecisionLink, decision: Decision) => void;
+  /**
+   * Canvas notes (E05 FR-16), saved in the shared doc and never in the code. The editor draws the change at once;
+   * without `addNote` there is no Add a note and N does nothing.
+   */
+  addNote?: (note: CanvasNote) => void;
+  editNote?: (id: string, text: string) => void;
+  removeNote?: (id: string) => void;
 }
 
 /** What the Decisions panel sends: a word from a reason, and the screen or component filter. */
@@ -249,6 +257,11 @@ export function useView<U>(selector: (s: ViewState) => U): U {
 /** The session store itself, to read it from handlers without subscribing. */
 export function useSessionApi(): SessionStore {
   return useEditorContext().session;
+}
+
+/** The doc store itself, to read it from handlers without subscribing. */
+export function useDocApi(): DocStore {
+  return useEditorContext().doc;
 }
 
 /** The view store itself, to set it from handlers without subscribing. */

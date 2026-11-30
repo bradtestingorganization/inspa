@@ -33,7 +33,7 @@ import { Navigator } from "./Navigator.js";
 import { OverlayLayer } from "./overlay/OverlayLayer.js";
 import { overlayHandled } from "./overlay/selection.js";
 import type { SnapshotSource } from "./snapshots.js";
-import { useDoc, useSession, useView, useViewApi } from "./stores.js";
+import { useCommands, useDoc, useDocApi, useSession, useView, useViewApi } from "./stores.js";
 import { emptyCanvasItems, registerMenu } from "./surfaces/menu.js";
 import { openMenu as openSurfaceMenu } from "./surfaces/Surfaces.js";
 import type { ViewStore } from "./view.js";
@@ -44,12 +44,18 @@ import { DraftEmpty, FrameEdges } from "./frames/FrameEdges.js";
 import { FrameHeader } from "./frames/FrameHeader.js";
 import { Guides } from "./frames/Guides.js";
 import { ConnectorLayer } from "./flow/ConnectorLayer.js";
+import { addNote } from "./flow/flows.js";
+import { focusNoteWhenDrawn, NotesLayer } from "./flow/NotesLayer.js";
+import { useArrange } from "./flow/useArrange.js";
+import { useFrameCommands } from "./frames/facts.js";
 
 /** A press that moves less than this is a click (select), not a pan or a marquee. */
 const CLICK_SLOP = 4;
 
 export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   const view = useViewApi();
+  const docApi = useDocApi();
+  const frameCommands = useFrameCommands();
   const frames = useDoc((s) => s.frames);
   const arrows = useDoc((s) => s.arrows);
   const loaded = useDoc((s) => s.loaded);
@@ -103,6 +109,22 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
     fit();
   }, [personInput, fit]);
   const openCanvasMenu = useCallback((at: { x: number; y: number }) => openSurfaceMenu("canvas", at.x, at.y), []);
+  // Where the pointer last was over the canvas, in canvas px: N and the menu's Add a note put a note there (FR-16).
+  const pointer = useRef<{ x: number; y: number } | null>(null);
+  const commands = useCommands();
+  const placeNote = useMemo(() => {
+    const add = commands.addNote;
+    if (!add) return undefined;
+    return () => {
+      const el = root.current;
+      const cam = view.getState().camera;
+      const at = pointer.current ?? (el ? toCanvas(cam, el.clientWidth / 2, el.clientHeight / 2) : { x: 0, y: 0 });
+      const id = `note-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+      // The new note takes the keyboard as soon as React draws it, so the keys typed after N land in it.
+      focusNoteWhenDrawn(id);
+      add(addNote(id, { x: Math.round(at.x), y: Math.round(at.y) }, framesRef.current));
+    };
+  }, [commands, view]);
 
   // The frames' first arrival fits them in the window, once: after that the camera is the person's.
   useEffect(() => {
@@ -113,19 +135,23 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   // The empty canvas's menu (E12 SF-3): only what the canvas can do so far; the rest arrives with its slice. Fit all
   // from the menu is the person's input, like the navigator's (SH-2).
   // Show all connectors is ⇧C; Show hidden connectors brings back the ones hidden from a connector's popover (E05).
+  // Arrange by flow (FR-15) moves the frames through the host's frame moves; it is one undo step (⌘Z or the toast).
+  const arrange = useArrange(docApi, frameCommands, root);
   useEffect(
     () =>
       registerMenu(
         "canvas",
         emptyCanvasItems({
+          addNote: placeNote,
+          arrange,
           showConnectors: () => view.getState().toggleConnectors(),
           showHidden: () => view.getState().showHiddenConnectors(),
           fitAll: personFit,
         }),
       ),
-    [personFit, view],
+    [arrange, personFit, placeNote, view],
   );
-  useCanvasInput({ view, root, marquee, frames: framesRef, fit, motion, touched, openMenu: openCanvasMenu });
+  useCanvasInput({ view, root, marquee, frames: framesRef, fit, motion, touched, openMenu: openCanvasMenu, pointer, placeNote });
   useCanvasArrival(root);
 
   return (
@@ -139,6 +165,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
         </LodProvider>
         {/* Above the frames, so the source dot sits on the edge; routes stay 16 px clear of every frame. */}
         <ConnectorLayer frames={frames} arrows={arrows} />
+        <NotesLayer frames={frames} />
         <Guides />
       </div>
       <OverlayLayer />
@@ -237,10 +264,14 @@ interface CanvasInput {
   touched: React.RefObject<boolean>;
   /** Opens the canvas menu at the pointer, in window px; false when it has nothing to show. */
   openMenu: (at: { x: number; y: number }) => boolean;
+  /** Set to the pointer's last place over the canvas, in canvas px (where N puts a note). */
+  pointer: React.RefObject<{ x: number; y: number } | null>;
+  /** N: a note at the pointer (FR-16); missing when the host saves no notes. */
+  placeNote: (() => void) | undefined;
 }
 
 /** Wheel, pinch, drag, the marquee, the canvas menu and the camera keys on the canvas. */
-function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, openMenu }: CanvasInput) {
+function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, openMenu, pointer, placeNote }: CanvasInput) {
   useEffect(() => {
     const el = root.current;
     if (!el) return;
@@ -297,7 +328,7 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
     };
     const onDown = (e: PointerEvent) => {
       const t = e.target as Element | null;
-      if (!t || t.closest(".ed-isl, .ed-pop, .ed-conn-pop, button, a, input, textarea")) return;
+      if (!t || t.closest(".ed-isl, .ed-pop, .ed-conn-pop, .ed-note, button, a, input, textarea")) return;
       // Any input stops a flight where it is.
       motion.stop();
       // A press on a connector selects it (E05 › Select); Space and the middle button still pan over it.
@@ -330,6 +361,8 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
       if (mode === "pan") el.dataset.panning = "";
     };
     const onMove = (e: PointerEvent) => {
+      const here = local(e);
+      pointer.current = toCanvas(cam(), here.x, here.y);
       if (!drag || drag.id !== e.pointerId) return;
       const dx = e.clientX - drag.sx;
       const dy = e.clientY - drag.sy;
@@ -376,7 +409,9 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
     // Right-click on the empty canvas: the canvas menu at the pointer. A frame's own menu comes with its slice.
     const onContextMenu = (e: MouseEvent) => {
       const t = e.target as Element | null;
-      if (!t || t.closest(".ed-isl, .ed-pop, [data-frame]")) return;
+      if (!t || t.closest(".ed-isl, .ed-pop, .ed-note, [data-frame]")) return;
+      const here = local(e);
+      pointer.current = toCanvas(cam(), here.x, here.y);
       if (!openMenu({ x: e.clientX, y: e.clientY })) return;
       e.preventDefault();
       motion.stop();
@@ -436,6 +471,10 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
         e.preventDefault();
         touched.current = true;
         motion.fly(fitCamera([frame], w, h));
+      } else if (placeNote && !mod && !e.altKey && !e.shiftKey && !e.repeat && e.code === "KeyN") {
+        // N: a note where the pointer is (FR-16).
+        e.preventDefault();
+        placeNote();
       } else if (e.key === "Escape" && !view.getState().popover && view.getState().selectedConnector) {
         view.getState().selectConnector(null);
       } else if (e.key === "Escape" && !view.getState().popover && view.getState().selected) {
@@ -477,5 +516,5 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
       document.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
     };
-  }, [view, root, marquee, frames, fit, motion, touched, openMenu]);
+  }, [view, root, marquee, frames, fit, motion, touched, openMenu, pointer, placeNote]);
 }

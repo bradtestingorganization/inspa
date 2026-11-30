@@ -21,6 +21,10 @@ export interface CliOptions {
   proxy?: boolean;
   /** `--keep-headers` (#1448): the proxy passes the app's X-Frame-Options and Content-Security-Policy through unchanged. */
   keepHeaders?: boolean;
+  /** `--fixtures <off|record|replay|fallback>` (#242): how the app's proxy uses `inspa/fixtures/`. Default off. */
+  fixtures?: "off" | "record" | "replay" | "fallback";
+  /** `--fixtures-name <name>` (#242): the fixtures file, `inspa/fixtures/<name>.json`. Default `default`. */
+  fixturesName?: string;
   /**
    * `inspa init --agent <name>`: wire the Inspa MCP server, hooks and skills into this coding
    * agent (#594, #1380). `"detect"` when `--agent` is given without a name: every agent found.
@@ -84,6 +88,22 @@ export function parseArgs(argv: readonly string[]): CliOptions {
       case "--keep-headers":
         opts.keepHeaders = true;
         break;
+      case "--fixtures": {
+        const mode = value();
+        if (mode !== "off" && mode !== "record" && mode !== "replay" && mode !== "fallback") {
+          throw new UsageError(`--fixtures must be off, record, replay or fallback (got "${mode}")`);
+        }
+        opts.fixtures = mode;
+        break;
+      }
+      case "--fixtures-name": {
+        const name = value();
+        if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(name)) {
+          throw new UsageError(`--fixtures-name must be lower case letters, digits, "-" and "_" (got "${name}")`);
+        }
+        opts.fixturesName = name;
+        break;
+      }
       case "--url": {
         const url = value();
         try {
@@ -163,7 +183,10 @@ export function parseArgs(argv: readonly string[]): CliOptions {
   }
   if (opts.writeAgentsMd && opts.agent !== "codex") throw new UsageError("--write-agents-md only works with --agent codex");
   if (opts.remove && !opts.agent) throw new UsageError("--remove only works with `inspa init --agent`");
-  for (const [on, flag] of [[opts.yes, "--yes"], [opts.dryRun, "--dry-run"]] as const) {
+  for (const [on, flag] of [
+    [opts.yes, "--yes"],
+    [opts.dryRun, "--dry-run"],
+  ] as const) {
     if (on && opts.command !== "init") throw new UsageError(`${flag} only works with \`inspa init\``);
   }
   if (opts.dryRun && opts.agent) throw new UsageError("--dry-run doesn't apply to `inspa init --agent` (it shows its diff and asks before writing anyway)");
@@ -172,9 +195,20 @@ export function parseArgs(argv: readonly string[]): CliOptions {
   if (opts.proxy !== undefined && opts.command) throw new UsageError(`${opts.proxy ? "--proxy" : "--no-proxy"} doesn't apply to \`inspa ${opts.command}\``);
   if (opts.keepHeaders && opts.command) throw new UsageError(`--keep-headers doesn't apply to \`inspa ${opts.command}\``);
   if (opts.keepHeaders && opts.proxy === false) throw new UsageError("--keep-headers only applies to the proxy; drop it or --no-proxy");
+  for (const [on, flag] of [
+    [opts.fixtures, "--fixtures"],
+    [opts.fixturesName, "--fixtures-name"],
+  ] as const) {
+    if (on !== undefined && opts.command) throw new UsageError(`${flag} doesn't apply to \`inspa ${opts.command}\``);
+    if (on !== undefined && opts.proxy === false) throw new UsageError(`${flag} only applies to the proxy; drop it or --no-proxy`);
+  }
   if (opts.app !== undefined && opts.command && opts.command !== "doctor") throw new UsageError(`--app doesn't apply to \`inspa ${opts.command}\``);
   if (opts.timings && opts.command !== "doctor") throw new UsageError("--timings only works with `inspa doctor`");
-  for (const [on, flag] of [[opts.json, "--json"], [opts.deep, "--deep"], [opts.failOn, "--fail-on"]] as const) {
+  for (const [on, flag] of [
+    [opts.json, "--json"],
+    [opts.deep, "--deep"],
+    [opts.failOn, "--fail-on"],
+  ] as const) {
     if (on && opts.command !== "doctor") throw new UsageError(`${flag} only works with \`inspa doctor\``);
     if (on && opts.timings) throw new UsageError(`${flag} doesn't apply to \`inspa doctor --timings\``);
   }

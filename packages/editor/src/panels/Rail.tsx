@@ -42,6 +42,7 @@ import { PanelGlyph } from "./icons.js";
 import { canvasSize, PanelHeader } from "./PanelHeader.js";
 import { usePanelKeys } from "./panelKeys.js";
 import { LayersPanel } from "../layers/LayersPanel.js";
+import { linkPanels } from "./panelLink.js";
 import { ScreensPanel } from "./ScreensPanel.js";
 import { DecisionsPanel } from "./DecisionsPanel.js";
 import { createPanelStore, PANEL_MAX, PANEL_MIN, panelDef, panelLabel, panelsFor, type PanelId, type PanelStore } from "./store.js";
@@ -61,6 +62,8 @@ export function Rail() {
   const [camera] = useState(() => createPanelCamera(view, () => canvasSize(ref.current)));
   useEffect(() => () => camera.stop(), [camera]);
   usePanelKeys(store, view);
+  // The selection chip (OV-3) opens Layers through this link.
+  useEffect(() => linkPanels(view, store), [view, store]);
 
   const open = useStore(store, (s) => s.open);
   const width = useStore(store, (s) => s.width);

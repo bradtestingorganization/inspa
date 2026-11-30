@@ -106,13 +106,18 @@ export function chipText(sel: readonly ElementRef[], simple = false): string {
   return sel.length > 1 ? `${sel.length} · ${first.name}` : name;
 }
 
-/** SY-2: what a screen reader hears when the selection changes. */
-export function announceText(sel: readonly ElementRef[], frameName: string | undefined): string {
+/**
+ * SY-2: what a screen reader hears when the selection changes ("StatusPill, component, on Invoices. 3 like this.").
+ * `likeThis` is how many elements on the frame are written where the primary is (what ⌘⇧A selects, itself included);
+ * it is said only when there are others.
+ */
+export function announceText(sel: readonly ElementRef[], frameName: string | undefined, likeThis = 0): string {
   const first = sel[0];
   if (!first) return "Selection cleared";
   const what = first.isComponent ? `${first.name}, component` : first.name;
   const on = frameName ? `, on ${frameName}` : "";
-  return sel.length > 1 ? `${sel.length} selected: ${what}${on}` : `${what}${on}`;
+  const base = sel.length > 1 ? `${sel.length} selected: ${what}${on}` : `${what}${on}`;
+  return likeThis > 1 ? `${base}. ${likeThis} like this.` : base;
 }
 
 const handled = new WeakSet<Event>();

@@ -4,8 +4,8 @@
  * `inspa/fixtures/<name>.json` (beside `inspa/canvas.json` and `inspa/drafts/`), and replayed when no backend runs.
  *
  * `@inspa/core` (`fixtures.ts`) builds and matches these records; its TypeScript shapes mirror the schemas here.
- * The commands are the contract for the daemon's fixtures routes; no route serves them yet, so they are not in
- * `COMMANDS` (which `commands.test.ts` checks against the CLI's routes).
+ * The commands are the contract for the daemon's fixtures routes: `commands/fixtures.ts` gives each its route and puts
+ * them in `COMMANDS`; the CLI's `fixtures-api.ts` serves them on the app proxy's fixtures store.
  */
 
 import { z } from "zod";
@@ -51,7 +51,7 @@ export type FixturesFile = z.infer<typeof FixturesFileSchema>;
 
 const FixturesStateSchema = z.object({ mode: FixtureModeSchema, name: FixturesNameSchema, count: z.number().int().min(0) });
 
-/** The fixtures commands (RPC names; routes follow with the daemon). */
+/** The fixtures commands (RPC names; their routes are in `commands/fixtures.ts`). */
 export const FIXTURE_COMMANDS = {
   "fixtures.record.start": {
     summary: "Start writing the API responses that pass through the proxy into inspa/fixtures/<name>.json.",

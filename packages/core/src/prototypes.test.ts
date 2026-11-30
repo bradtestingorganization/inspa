@@ -5,11 +5,13 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseIntent, writeIntent } from "./draft-intent.js";
 import {
+  handoffIntentSection,
   pascalCase,
   promotePrototypeSource,
   promotePrototypesInTree,
   promotionTarget,
   prototypePromotions,
+  recordDraftsHandedOff,
   screenDraftSlugs,
   validPromotionFile,
   validPromotionRoute,
@@ -121,5 +123,89 @@ describe("promotePrototypesInTree marks each promoted screen's intent.md (#564)"
     const status = (slug: string) => parseIntent(readFileSync(path.join(root, "inspa/drafts", slug, "intent.md"), "utf8")).status;
     expect(status("pricing")).toBe("proposal");
     expect(status("other")).toBe("draft");
+  });
+});
+
+describe("the hand-off carries each promoted draft's intent record (#564)", () => {
+  const picked = () =>
+    writeIntent(root, "welcome", {
+      draft: "welcome",
+      status: "proposal", // promote moved it on from "picked B"; the take notes still say which
+      by: "Maya, with Claude Code",
+      asked: "First screen after sign-up. Calm, one action.",
+      references: ["onboarding-ref.png", "https://linear.app/welcome"],
+      criteria: ["scannability"],
+      takes: [
+        { letter: "A", summary: "stat-first, two cards", note: "rejected: too busy" },
+        { letter: "B", summary: "big preview, one button", note: "picked, 3 votes to 1" },
+        { letter: "C", summary: "split layout", note: "rejected" },
+      ],
+      offSystem: [{ token: "--radius-xl", value: "20px", note: "not in tokens.css" }],
+    });
+  const status = (slug: string) => parseIntent(readFileSync(path.join(root, "inspa/drafts", slug, "intent.md"), "utf8")).status;
+
+  it("lists what was asked, by whom, the pick and why, the other takes, references and proposed tokens", () => {
+    picked();
+    const md = handoffIntentSection(root, ["welcome"]).join("\n");
+    expect(md).toContain("## Why these pages look this way");
+    expect(md).toContain("### `welcome`");
+    expect(md).toContain("- **Asked:** “First screen after sign-up. Calm, one action.”");
+    expect(md).toContain("- **By:** Maya, with Claude Code");
+    expect(md).toContain("- **Picked:** B, big preview, one button (picked, 3 votes to 1)");
+    expect(md).toContain("- **Other takes:** A, stat-first, two cards (rejected: too busy); C, split layout (rejected)");
+    expect(md).toContain("- **Judged on:** scannability");
+    expect(md).toContain("- **References:** onboarding-ref.png, https://linear.app/welcome");
+    expect(md).toContain("- **Proposed tokens:** --radius-xl: 20px (not in tokens.css)");
+  });
+
+  it("reads the pick from the status too, and lists plain takes when nothing was picked", () => {
+    writeIntent(root, "pricing", { draft: "pricing", status: "picked A", references: [], takes: [{ letter: "A", summary: "one plan" }], offSystem: [] });
+    writeIntent(root, "plain", {
+      draft: "plain",
+      status: "draft",
+      asked: "A page",
+      references: [],
+      takes: [{ letter: "A", summary: "A page" }],
+      offSystem: [],
+    });
+    const md = handoffIntentSection(root, ["pricing", "plain"]).join("\n");
+    expect(md).toContain("- **Picked:** A, one plan");
+    expect(md).toMatch(/### `plain`\n\n- \*\*Asked:\*\* “A page”\n- \*\*Takes:\*\* A, A page\n/);
+  });
+
+  it("is empty when no draft has a record, and skips bad names and unreadable records", () => {
+    expect(handoffIntentSection(root, [])).toEqual([]);
+    expect(handoffIntentSection(root, ["nothing-here", "../etc", "Bad Name"])).toEqual([]);
+    mkdirSync(path.join(root, "inspa/drafts/broken/intent.md"), { recursive: true }); // a folder where the file should be
+    expect(handoffIntentSection(root, ["broken"])).toEqual([]);
+  });
+
+  it("makes designer text safe for the PR body and clips a long ask", () => {
+    writeIntent(root, "risky", {
+      draft: "risky",
+      status: "draft",
+      asked: `Ping @octocat <!-- hide --> \`code\` ${"long ".repeat(200)}`,
+      references: [],
+      takes: [],
+      offSystem: [],
+    });
+    const md = handoffIntentSection(root, ["risky"]).join("\n");
+    expect(md).not.toMatch(/@octocat/);
+    expect(md).toContain("@‍octocat");
+    expect(md).toContain("&lt;!-- hide -->");
+    expect(md).toContain("\\`code\\`");
+    const asked = md.split("\n").find((l) => l.startsWith("- **Asked:**"))!;
+    expect(asked.length).toBeLessThan(560);
+    expect(asked).toContain("…”");
+  });
+
+  it("marks each carried draft handed-off, keeps its folder, and never throws on one it can't write", () => {
+    picked();
+    mkdirSync(path.join(root, "inspa/drafts/broken/intent.md"), { recursive: true });
+    expect(recordDraftsHandedOff(root, ["welcome", "broken", "welcome"])).toEqual(["welcome"]);
+    expect(status("welcome")).toBe("handed-off");
+    expect(readFileSync(path.join(root, "inspa/drafts/welcome/intent.md"), "utf8")).toContain("B  big preview, one button");
+    // The section still reads it, with the pick from the take notes.
+    expect(handoffIntentSection(root, ["welcome"]).join("\n")).toContain("- **Picked:** B, big preview, one button");
   });
 });

@@ -1,0 +1,7 @@
+/*
+ * The state chip and menu (FR-3): the kit's .v-chip with its .c count and the wide .v-menu with .v-tn thumbnails
+ * (@inspa/kit/frames.css, menu.css). Tokens only.
+ */
+.ed-statemenu { display: contents; }
+.ed-chipmenu:has(.ed-statemenu) { width: 290px; }
+img.v-tn { object-fit: cover; object-position: top left; }
