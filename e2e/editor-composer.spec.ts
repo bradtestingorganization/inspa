@@ -414,6 +414,9 @@ test("offline, prompts queue locally and go in order once the connection is back
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("composer-offline-rest")).toHaveText("Offline · 2 queued");
   await page.screenshot({ path: info.outputPath("composer-offline-rest.png") });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.screenshot({ path: info.outputPath("composer-offline-rest-dark.png") });
+  await page.emulateMedia({ colorScheme: "light" });
   await page.waitForTimeout(300);
   expect(edits).toHaveLength(0);
   await expect(page.getByTestId("runs-pill")).toHaveCount(0);
