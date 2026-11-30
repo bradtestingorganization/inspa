@@ -14,6 +14,7 @@ import { defineCommand, NoRequestSchema } from "./command.js";
 import { FileDiffSchema } from "./shapes.js";
 import { BehaviourChangeSchema, StepAuthorSchema, StepVoteSchema } from "../history.js";
 import { StepCheckSchema } from "../check.js";
+import { SessionHistorySchema } from "../history-turns.js";
 
 /** An image body (`image/png`, or a thread image's own type), not JSON. */
 const ImageBytes = z.instanceof(Uint8Array);
@@ -84,6 +85,10 @@ export const SessionStepSchema = z.object({
   check: StepCheckSchema.optional(),
   /** What the step changed on disk, when it could be read. */
   files: z.array(z.string()).optional(),
+  /** #879: the run (edit job) that made the step; a run's steps are one turn in History. */
+  runId: z.string().optional(),
+  /** #879: a `revert` step: the steps it took back. */
+  reverts: z.array(z.number().int().min(1)).optional(),
   /** ISO time. */
   at: z.string(),
 });
@@ -123,6 +128,17 @@ export const getSessionCommand = defineCommand({
   summary: "The design session on the canvas, or null before the first edit of a fresh session.",
   request: NoRequestSchema,
   response: z.object({ session: SessionSnapshotSchema.nullable() }),
+});
+
+/** History as a conversation (#879, C11): turns, direct edits and picks with their changes, newest first, by day. */
+export const getSessionHistoryCommand = defineCommand({
+  name: "session.history",
+  group: "session",
+  method: "GET",
+  path: "/api/session/history",
+  summary: "History as a conversation: each prompt turn, direct edit and pick with its changes, newest first, grouped by day.",
+  request: NoRequestSchema,
+  response: SessionHistorySchema,
 });
 
 export const undoSessionCommand = sessionPost("undo", "Back one step (409 nothing-to-undo at the start).", NoRequestSchema);
@@ -420,6 +436,7 @@ export const syncSessionNotesCommand = defineCommand({
 
 export const sessionCommands = [
   getSessionCommand,
+  getSessionHistoryCommand,
   undoSessionCommand,
   redoSessionCommand,
   gotoSessionCommand,

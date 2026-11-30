@@ -81,6 +81,21 @@ describe("the sketch store", () => {
     expect(s.getState().history).toHaveLength(1);
   });
 
+  it("takes only the marks on the given frames; the rest stay on the canvas", () => {
+    const s = createSketchStore(() => 7);
+    s.getState().add(makeMark("a", "s1", zigzag, tree)!);
+    s.getState().add(makeMark("b", "s2", zigzag, tree)!);
+    expect(
+      s
+        .getState()
+        .take(["s2"])
+        .map((m) => m.id),
+    ).toEqual(["b"]);
+    expect(s.getState().marks.map((m) => m.id)).toEqual(["a"]);
+    expect(s.getState().history.map((h) => h.marks.map((m) => m.id))).toEqual([["b"]]);
+    expect(s.getState().take(["s3"])).toEqual([]);
+  });
+
   it("is one per editor, readable by the composer's hook and cleared by takeSketchMarks", () => {
     const overlay = createOverlayStore(createViewStore());
     expect(sketchOf(overlay)).toBe(sketchOf(overlay));

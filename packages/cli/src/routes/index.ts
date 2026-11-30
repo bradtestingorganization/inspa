@@ -8,6 +8,7 @@ import { createControlsRoutes } from "./controls.js";
 import { createDirectSupportRoutes } from "./direct-support.js";
 import { createDraftsLocationRoutes } from "./drafts-location.js";
 import { createLauncherRoutes } from "./launcher.js";
+import { createMcpStatusRoutes } from "./mcp-status.js";
 import { createMetaRoutes } from "./meta.js";
 import { createPresenceRoutes } from "./presence.js";
 import { createScratchImageRoutes } from "./scratch-images.js";
@@ -55,6 +56,7 @@ export const ROUTES: readonly RouteFactory[] = [
   createDraftsLocationRoutes, // GET/PUT /api/settings/drafts-location (#431: where drafts live, #393)
   createStaticExportRoutes, // GET/POST /api/static/export (#381: HTML/CSS projects: Export → Zip and the other targets)
   createConnectorsRoutes, // GET /api/connectors (#314 FR-12: links and redirects in the code, for the editor's connectors)
+  createMcpStatusRoutes, // GET /api/mcp/status (#314 C10: whether inspa's MCP server is running for this project)
 ];
 
 /** Instantiate every registered route and return one handler that tries each in order. */

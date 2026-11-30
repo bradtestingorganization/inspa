@@ -18,7 +18,7 @@ export function useShellCommands(view: ViewStore, session: SessionStore, command
     const list = [
       { name: "settings", description: "preferences and connections", key: "⌘,", run: () => v().openSheet("settings") },
       { name: "home", description: "your projects and drafts", key: "⌘⇧H", run: () => v().openSheet("home") },
-      { name: "history", description: "the steps of this session", key: "⇧H", run: () => v().toggle("history") },
+      { name: "history", description: "the session's history and changes", key: "⇧H", run: () => v().openHistory() },
       { name: "shortcuts", description: "every key", key: "?", run: () => v().openSheet("shortcuts") },
       { name: "hide-chrome", description: "hide or show all panels", key: "⌘\\", run: () => v().toggleChrome() },
       { name: "share", description: "a link to this project", run: () => (commands.share ? commands.share() : v().toggle("share")) },

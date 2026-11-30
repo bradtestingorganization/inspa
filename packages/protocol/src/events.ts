@@ -20,6 +20,7 @@
  *   `./frame-snapshots.ts`).
  * - `frames.status.changed` / `project.build.changed` (FR-8, ./frame-status.ts): a frame can't show its screen and why
  *   (crashed, sign-in, snapshot), or the project's build broke or was fixed (one event for the project).
+ * - `history.entry` (#879, C11): an entry of the History and changes sheet landed or changed ({@link HistoryEntryEventSchema}).
  * - `options.measured` (#456, E15 › RN-13): a ×3 set was made, or an option in it retried, varied or combined, and each
  *   option's metrics from the check pass (on-system, contrast, accessibility, bundle size change) are what the options
  *   route now serves. x3 options are not runs, so they are their own event, keyed by option id.
@@ -47,6 +48,7 @@ import { RunEventSchema } from "./run-events.js";
 import { FrameSnapshotUpdatedEventSchema } from "./frame-snapshots.js";
 import { FrameStatusChangedEventSchema, ProjectBuildChangedEventSchema } from "./frame-status.js";
 import { OptionMetricsSchema } from "./explore.js";
+import { HistoryEntrySchema } from "./history-turns.js";
 
 /** The socket's path on the daemon (an HTTP `GET` that upgrades to a WebSocket). */
 export const EVENT_SOCKET_PATH = "/api/events";
@@ -129,6 +131,19 @@ export const OptionsMeasuredEventSchema = z.object({
 });
 export type OptionsMeasuredEvent = z.infer<typeof OptionsMeasuredEventSchema>;
 
+/**
+ * `history.entry` (#879, C11): an entry of the History and changes sheet was added or changed (a run's step landed, a
+ * direct edit, a pick, a revert that took changes back, a behaviour change skipped). `entry` is the whole entry as
+ * `GET /api/session/history` lists it; `counts` feed the History button's dot and count.
+ */
+export const HistoryEntryEventSchema = z.object({
+  type: z.literal("history.entry"),
+  sessionId: z.string().min(1),
+  entry: HistoryEntrySchema,
+  counts: z.object({ entries: z.number().int().min(0), changes: z.number().int().min(0) }),
+});
+export type HistoryEntryEvent = z.infer<typeof HistoryEntryEventSchema>;
+
 /** Every event but `run.*`, by `type`. */
 export const KnownDaemonEventSchema = z.discriminatedUnion("type", [
   StepAddedEventSchema,
@@ -142,6 +157,7 @@ export const KnownDaemonEventSchema = z.discriminatedUnion("type", [
   FrameStatusChangedEventSchema,
   ProjectBuildChangedEventSchema,
   OptionsMeasuredEventSchema,
+  HistoryEntryEventSchema,
 ]);
 
 /** One event the daemon sends on the event socket. */

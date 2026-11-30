@@ -46,6 +46,7 @@ import { LayersPanel } from "../layers/LayersPanel.js";
 import { linkPanels } from "./panelLink.js";
 import { checksTotal, railCounts } from "./counts.js";
 import { useBackgroundChecks } from "./backgroundChecks.js";
+import { useDismissed } from "./dismissed.js";
 import { ScreensPanel } from "./ScreensPanel.js";
 import { DecisionsPanel } from "./DecisionsPanel.js";
 import { ChecksPanel } from "./ChecksPanel.js";
@@ -73,19 +74,9 @@ export function Rail() {
     try {
       const id = localStorage.getItem("inspa:open-panel");
       if (id) store.getState().setOpen(id as PanelId);
-      if (localStorage.getItem("inspa:open-history")) view.getState().toggle("history");
     } catch {
       // No storage: the rail starts closed.
     }
-    const offView = view.subscribe((v, prev) => {
-      if ((v.popover === "history") === (prev.popover === "history")) return;
-      try {
-        if (v.popover === "history") localStorage.setItem("inspa:open-history", "1");
-        else localStorage.removeItem("inspa:open-history");
-      } catch {
-        // Private window.
-      }
-    });
     const offPanel = store.subscribe((s, prev) => {
       if (s.open === prev.open) return;
       try {
@@ -95,10 +86,7 @@ export function Rail() {
         // Private window.
       }
     });
-    return () => {
-      offView();
-      offPanel();
-    };
+    return () => offPanel();
   }, [store, view]);
   usePanelKeys(store, view);
   // C: a comment on the selected element (E08 PN-9: "No comments. Press C and click anything."): opens Comments, field focused.
@@ -129,6 +117,7 @@ export function Rail() {
     [store],
   );
   const counts = useStore(railCounts, (s) => s);
+  const dismissed = useDismissed();
   // The comments badge is known before the panel is first opened.
   useEffect(() => {
     commands.panels?.loadNotes?.().then(
@@ -179,7 +168,7 @@ export function Rail() {
         {panelsFor(depth).map((p) => {
           const label = panelLabel(p, depth);
           const on = open === p.id;
-          const n = p.id === "checks" ? checksTotal(counts.checksBy) : p.id === "comments" ? counts.comments : null;
+          const n = p.id === "checks" ? checksTotal(counts.checksBy, dismissed) : p.id === "comments" ? counts.comments : null;
           return (
             <button
               key={p.id}

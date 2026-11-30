@@ -38,6 +38,11 @@ export interface Run {
   hint?: string;
   /** The files a failed run had changed before it stopped (the edit's `error.files`): what Undo the step puts back. */
   left?: string[];
+  /**
+   * The agent already tried one fix itself before this failure showed (`@inspa/protocol` `RunFailure.triedFix`). A
+   * draft file's run does that on its first failure (E11 RN-10 and E04 FR-8, Simple; Decisions › Reliability).
+   */
+  triedFix?: boolean;
   /** What waits on the designer: today only an approval held by the house rules (RN-5, the edit's `done.needsApproval`). */
   needs?: Approval;
   /** Why the last answer to what it needs didn't go through ("Another run is going"). */
@@ -341,7 +346,7 @@ export function runMeta(r: Run, you: string | null, simple = false): string {
 /** A draft file's tray (SY-3, E11 RN-2 Simple): one list, newest first, of what the grouped tray would show. */
 export function simpleList(runs: readonly Run[], filter: RunsFilter, you: string | null, now: number): Run[] {
   const g = runGroups(runs, filter, you, now);
-  return [...g.needs, ...g.running, ...g.queued, ...g.ended].sort((a, b) => b.at - a.at);
+  return [...g.needs, ...g.running, ...g.queued, ...g.failed, ...g.ended].sort((a, b) => b.at - a.at);
 }
 
 /** "$0.04", or null when the engine sent no cost. */

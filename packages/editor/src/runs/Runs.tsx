@@ -33,7 +33,7 @@ import {
 import { checkRows, checkWord, scoreMiss, scoreText } from "./check.js";
 import { allowLabel, approvalRule, approvalSummary, approvalTitle } from "./approval.js";
 import { closeCompare, openCompare } from "../surfaces/compare.js";
-import { errorLine, failureTitle, failureWhere } from "./failure.js";
+import { errorLine, failureTitle, failureWhere, triedFixLine } from "./failure.js";
 import { useRunsKeys } from "./useRunsKeys.js";
 import { useComposerAnchor } from "../composer/anchor.js";
 
@@ -83,7 +83,16 @@ export function Runs({ host }: { host: RunsHost }) {
     <div
       className="ed-runs"
       data-hidden={hidden || undefined}
-      style={anchor ? { left: anchor.left, top: anchor.top - 8, bottom: "auto", transform: "translateY(-100%)" } : undefined}
+      style={
+        anchor
+          ? {
+              left: anchor.left,
+              top: anchor.top - 8,
+              bottom: "auto",
+              transform: "translateY(-100%)",
+            }
+          : undefined
+      }
     >
       <div className="ed-sr" aria-live="polite" data-testid="runs-live" key={said.n}>
         {said.text}
@@ -349,7 +358,7 @@ export function ApprovalCard({ run, commands, you }: { run: Run; commands: RunsC
 /**
  * RN-10 the failure card: what didn't land, the error in mono, where the session is now, and Fix it (a new run with
  * the error attached) · Retry from last good step · Undo the step (only when the run changed files before it
- * stopped) · See error. The agent's own one fix comes with the engine's run events (#443).
+ * stopped) · See error. On a draft file the host tries one fix first; the card then says so (`triedFix`).
  */
 export function FailureCard({ run, commands, you }: { run: Run; commands: RunsCommands; you: string | null }) {
   const [shown, setShown] = useState(false);
@@ -370,12 +379,14 @@ export function FailureCard({ run, commands, you }: { run: Run; commands: RunsCo
         {run.prompt}
         {meta && <span className="ed-approval-meta"> · {meta}</span>}
       </div>
-      {line && (
+      {/* A draft file's card is plain sentences, no error text unless asked (E04 FR-8 Simple): See error shows it. */}
+      {line && !simple && (
         <div className="e" data-testid="run-failure-error">
           {line}
         </div>
       )}
       {run.hint && <div data-testid="run-failure-hint">{run.hint}</div>}
+      {triedFixLine(run) && <div data-testid="run-failure-tried">{triedFixLine(run)}</div>}
       <div data-testid="run-failure-where">{failureWhere(run, simple)}</div>
       {shown && (
         <pre className="e ed-failure-whole" data-testid="run-failure-whole">
@@ -398,7 +409,7 @@ export function FailureCard({ run, commands, you }: { run: Run; commands: RunsCo
             Undo the step
           </button>
         )}
-        {whole !== line && (
+        {(simple ? !!whole : whole !== line) && (
           <button type="button" className="v-act v-act--ghost" data-testid="run-see-error" aria-expanded={shown} onClick={() => setShown(!shown)}>
             {shown ? "Hide error" : "See error"}
           </button>
@@ -575,15 +586,28 @@ function PlanCard({ run, commands }: { run: Run; commands: RunsCommands }) {
   );
 }
 
-/** RN-6 the question card: what the agent asked, quick answers as buttons and a field. The run waits. */
-function QuestionCard({ run, commands }: { run: Run; commands: RunsCommands }) {
+/**
+ * RN-6 the question card: who asks ("Claude Code asks", E11), what the agent asked, quick answers as buttons and a
+ * field. The run waits. In the tray under Needs you, and pinned next to what the run holds (Pins.tsx).
+ */
+export function QuestionCard({ run, commands }: { run: Run; commands: RunsCommands }) {
   const q = run.question!;
   const [text, setText] = useState("");
   const send = (a: string) => a.trim() && commands.answer?.(run.id, q.id, a.trim());
+  const asks = `${run.agent ?? "The agent"} asks`;
   return (
-    <div className="v-card v-card--need ed-approval" data-testid="run-question" data-run={run.id} role="group" aria-label="Question">
-      <div className="t">{q.text}</div>
-      <div className="ed-approval-prompt" title={run.prompt}>
+    <div className="v-card v-card--need ed-approval" data-testid="run-question" data-run={run.id} role="group" aria-label={asks}>
+      <div className="t">
+        <span className="v-ic v-ic--need" aria-hidden="true">
+          ?
+        </span>
+        {asks}
+      </div>
+      {/* The question reads first, in body text; the prompt it came from is the muted line under it. */}
+      <div className="ed-approval-prompt" data-testid="run-question-text">
+        {q.text}
+      </div>
+      <div className="e" title={run.prompt}>
         {run.prompt}
       </div>
       <div className="a">
@@ -598,7 +622,7 @@ function QuestionCard({ run, commands }: { run: Run; commands: RunsCommands }) {
           aria-label="Your answer"
           data-testid="run-answer"
           value={text}
-          placeholder="Your answer"
+          placeholder="Type an answer"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") send(text);
@@ -614,6 +638,11 @@ function QuestionCard({ run, commands }: { run: Run; commands: RunsCommands }) {
           Answer
         </button>
       </div>
+      {run.needsError && (
+        <div className="e ed-run-error" role="alert" data-testid="run-question-error">
+          {run.needsError}
+        </div>
+      )}
     </div>
   );
 }
@@ -825,6 +854,7 @@ function Actions({
   errorShown: boolean;
   simple: boolean;
 }) {
+  const view = useViewApi();
   const act = (label: string, fn: (() => void) | undefined, primary = false, testid?: string) => (
     <button type="button" className={`v-act${primary ? " v-act--primary" : ""}`} disabled={!fn} onClick={fn} data-testid={testid}>
       {label}
@@ -847,7 +877,13 @@ function Actions({
     case "landing":
       return <div className="a">{act("Stop", commands.stop && (() => commands.stop!([run.id])), false, "run-stop")}</div>;
     case "landed":
-      return <div className="a">{act("Undo", commands.undo && (() => commands.undo!(run.id)), false, "run-undo")}</div>;
+      // C11: See changes opens History and changes on the turn this run landed as.
+      return (
+        <div className="a">
+          {run.stepN !== undefined && act("See changes", () => view.getState().openHistory(run.stepN), true, "run-see-changes")}
+          {act("Undo", commands.undo && (() => commands.undo!(run.id)), false, "run-undo")}
+        </div>
+      );
     case "failed":
       return (
         <div className="a">

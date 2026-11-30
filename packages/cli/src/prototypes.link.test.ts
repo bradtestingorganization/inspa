@@ -4,14 +4,24 @@
  * context moves into the repo's `inspa/context/` (#595's store), and the agent's draft prompt names the kit only while
  * no repo is linked (#569).
  */
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { DraftPlacement } from "@inspa/core";
+import { readBlankArrangement, writeBlankDraft, type DraftPlacement } from "@inspa/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { addDraftContext, listContext, listDraftContext } from "./context-store.js";
-import { blankDraftLibrary, draftPromptLibrary, linkDraftToRepo, prototypePrompt, swapKitPlacements, WIREFRAME_IMPORT } from "./prototypes.js";
+import {
+  BlankDraftError,
+  blankDraftLibrary,
+  draftLinkTargets,
+  draftPromptLibrary,
+  linkDraftToRepo,
+  makeDraftReal,
+  prototypePrompt,
+  swapKitPlacements,
+  WIREFRAME_IMPORT,
+} from "./prototypes.js";
 
 const ledgerly = fileURLToPath(new URL("../../../examples/ledgerly/", import.meta.url));
 
@@ -91,5 +101,82 @@ describe("the draft prompt's library (#569)", () => {
     const own = prototypePrompt("inspa/drafts/welcome/A.tsx", "A welcome screen");
     expect(own).toContain("the app's own components");
     expect(own).not.toContain(WIREFRAME_IMPORT);
+  });
+});
+
+describe("makeDraftReal: Make it real, written", () => {
+  it("writes the draft into the repo with the repo's components, moves its context, brings its intent, and keeps the original", async () => {
+    await writeBlankDraft(computer, "welcome", KIT);
+    writeFileSync(join(computer, "inspa", "drafts", "welcome", "intent.md"), "---\ndraft: welcome\n---\n## Asked\nA welcome screen\n");
+    addDraftContext(computer, "welcome", { kind: "doc", name: "brief", content: "draft brief" });
+    const before = readBlankArrangement(computer, "welcome");
+
+    const made = await makeDraftReal({ from: computer, draft: "welcome", toRoot: repo });
+
+    expect(made).toMatchObject({ name: "welcome", root: repo, file: "inspa/drafts/welcome/A.tsx", kept: ["nav"] });
+    expect(made.swapped.map((s) => s.to.name)).toEqual(["Button", "Card"]);
+    expect(made.files).toEqual(
+      expect.arrayContaining(["inspa/drafts/welcome/A.tsx", "inspa/drafts/welcome/arrangement.json", "inspa/drafts/welcome/intent.md"]),
+    );
+    // The repo's copy renders with the repo's components; the kit part it has nothing like stays a kit part.
+    const code = readFileSync(join(repo, "inspa", "drafts", "welcome", "A.tsx"), "utf8");
+    expect(code).toMatch(/import \{[^}]*\bButton\b[^}]*\} from "/);
+    expect(code).toContain("<Button");
+    expect(code).toContain("WFNav");
+    const linked = readBlankArrangement(repo, "welcome")!;
+    expect(linked.map((p) => p.component)).toEqual(["WFNav", "Button", "Card"]);
+    // Linking never moves the canvas.
+    for (const [i, p] of linked.entries()) expect([p.x, p.y, p.width, p.height]).toEqual([KIT[i]!.x, KIT[i]!.y, KIT[i]!.width, KIT[i]!.height]);
+    expect(readFileSync(join(repo, "inspa", "drafts", "welcome", "intent.md"), "utf8")).toContain("A welcome screen");
+    // The context moved; the original draft is otherwise untouched.
+    expect(listContext(repo).map((e) => e.name)).toEqual(["brief.md"]);
+    expect(listDraftContext(computer, "welcome")).toEqual([]);
+    expect(readBlankArrangement(computer, "welcome")).toEqual(before);
+  });
+
+  it("refuses a repo that already has a draft by that name, before anything moves", async () => {
+    await writeBlankDraft(computer, "welcome", KIT);
+    addDraftContext(computer, "welcome", { kind: "doc", name: "brief", content: "draft brief" });
+    await writeBlankDraft(repo, "welcome", []);
+    const err = await makeDraftReal({ from: computer, draft: "welcome", toRoot: repo }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(BlankDraftError);
+    expect(err).toMatchObject({ status: 409, reason: "exists" });
+    expect(listDraftContext(computer, "welcome").map((e) => e.name)).toEqual(["brief.md"]);
+    expect(listContext(repo)).toEqual([]);
+  });
+
+  it("refuses a draft that isn't a blank draft (404) and a name that isn't a draft name (400)", async () => {
+    await expect(makeDraftReal({ from: computer, draft: "nope", toRoot: repo })).rejects.toMatchObject({ status: 404, reason: "not-found" });
+    await expect(makeDraftReal({ from: computer, draft: "../x", toRoot: repo })).rejects.toMatchObject({ status: 400, reason: "invalid-name" });
+  });
+
+  it("linking a kit draft to the project that holds it rewrites it in place with that project's components", async () => {
+    await writeBlankDraft(repo, "welcome", []);
+    // A kit draft kept in the repo (made before the repo had a library, say): its Button becomes the repo's.
+    writeFileSync(join(repo, "inspa", "drafts", "welcome", "arrangement.json"), JSON.stringify({ placements: [KIT[0], KIT[1]] }));
+    const made = await makeDraftReal({ from: repo, draft: "welcome", toRoot: repo });
+    expect(made.swapped.map((s) => s.id)).toEqual(["save"]);
+    expect(readBlankArrangement(repo, "welcome")!.map((p) => p.component)).toEqual(["WFNav", "Button"]);
+  });
+});
+
+describe("draftLinkTargets: the repos Make it real may write to", () => {
+  it("is the served project plus the projects this computer has opened that still exist, each once", () => {
+    const recents = join(dir, "recents.json");
+    const at = new Date().toISOString();
+    writeFileSync(
+      recents,
+      JSON.stringify({
+        version: 1,
+        projects: [
+          { path: repo, name: "ledgerly", lastOpened: at, framework: "vite" },
+          { path: computer, name: "computer", lastOpened: at, framework: "vite" },
+          { path: join(dir, "gone"), name: "gone", lastOpened: at, framework: "vite" },
+        ],
+      }),
+    );
+    const last = (p: string) => p.split(/[\\/]/).pop();
+    expect(draftLinkTargets(computer, recents).map(last)).toEqual(["computer", "ledgerly"]);
+    expect(draftLinkTargets(computer, join(dir, "none.json")).map(last)).toEqual(["computer"]);
   });
 });

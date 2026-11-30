@@ -34,7 +34,10 @@ beforeEach(async () => {
   git(repo, "commit", "-q", "-m", "init");
   bus = createEventBus();
   frames = [];
-  bus.subscribe((f) => frames.push(f));
+  // #879: `history.entry` follows every step.added asynchronously; session-history.test.ts covers it.
+  bus.subscribe((f) => {
+    if (f.kind !== "event" || f.event.type !== "history.entry") frames.push(f);
+  });
   state = createSessionState(repo, { resume: false, events: bus });
   stop = publishStepEvents(bus, repo);
 });
@@ -65,7 +68,8 @@ describe("History on the event socket (#12)", () => {
       { type: "step.moved", sessionId, cur: 0, files: ["note.txt"] },
     ]);
     for (const f of frames) expect(EventFrameSchema.safeParse(f).success).toBe(true);
-    expect(frames.map((f) => f.seq)).toEqual([1, 2, 3, 4]);
+    const seqs = frames.map((f) => f.seq);
+    expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
   });
 
   it("publishes step.added for steps core records outside History (an edit route's checkpoint), and a revert as a step", async () => {
@@ -96,7 +100,12 @@ describe("History on the event socket (#12)", () => {
     const s = await state.ensure();
     const errors: unknown[] = [];
     stop();
-    const refusing: EventBus = { ...bus, publish: () => { throw new Error("refused"); } };
+    const refusing: EventBus = {
+      ...bus,
+      publish: () => {
+        throw new Error("refused");
+      },
+    };
     stop = publishStepEvents(refusing, repo, (e) => errors.push(e));
     await writeFile(path.join(repo, "note.txt"), "v1\n");
     const cp1 = await core.checkpoint(s, { kind: "manual", summary: "Kept" });
@@ -112,7 +121,12 @@ describe("stepMovedEvent (#12)", () => {
 
   it("is a move for undo, redo, goto, drop, fork, switch, new and discard", () => {
     for (const action of ["undo", "redo", "goto", "drop", "fork", "switch", "new", "discard"])
-      expect(stepMovedEvent(action, ok({ files: ["a.ts"], session }), { id: "s1", cur: 3 })).toEqual({ type: "step.moved", sessionId: "s1", cur: 2, files: ["a.ts"] });
+      expect(stepMovedEvent(action, ok({ files: ["a.ts"], session }), { id: "s1", cur: 3 })).toEqual({
+        type: "step.moved",
+        sessionId: "s1",
+        cur: 2,
+        files: ["a.ts"],
+      });
   });
 
   it("is nothing for steps added, non-moves, failures, no session left, or a canvas that did not move", () => {
@@ -125,7 +139,12 @@ describe("stepMovedEvent (#12)", () => {
     // Discarding another session leaves the canvas where it was.
     expect(stepMovedEvent("discard", ok({ files: [], session }), { id: "s1", cur: 2 })).toBeUndefined();
     // A new session moves the canvas even though no file changed.
-    expect(stepMovedEvent("new", ok({ files: [], session: { id: "s2", cur: 0 } }), { id: "s1", cur: 2 })).toEqual({ type: "step.moved", sessionId: "s2", cur: 0, files: [] });
+    expect(stepMovedEvent("new", ok({ files: [], session: { id: "s2", cur: 0 } }), { id: "s1", cur: 2 })).toEqual({
+      type: "step.moved",
+      sessionId: "s2",
+      cur: 0,
+      files: [],
+    });
   });
 
   it("caps files at what the event allows", () => {

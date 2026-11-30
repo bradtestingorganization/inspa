@@ -114,7 +114,8 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
     if (r.pro && ctx.simple) continue;
     if (r.id === "makeReal" && !ctx.explore) continue;
     let live: boolean;
-    if (r.id === "focus") live = true;
+    // Focus and Share link are the editor's own: Share link opens the Share popover (FR-17, SH-16) on this frame.
+    if (r.id === "focus" || r.id === "shareLink") live = true;
     else if (r.id === "interact") live = !!ctx.interact;
     else if (r.id === "critDeck") live = ctx.live;
     else if (r.id === "exportImage") live = ctx.live && !!ctx.exportImage;

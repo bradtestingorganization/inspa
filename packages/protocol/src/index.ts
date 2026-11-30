@@ -12,6 +12,7 @@ export * from "./overlay/index.js";
 export * from "./commands/index.js";
 export * from "./critic.js";
 export * from "./history.js";
+export * from "./history-turns.js";
 export * from "./run.js";
 export * from "./run-events.js";
 export * from "./check.js";

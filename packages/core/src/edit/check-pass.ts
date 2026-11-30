@@ -11,6 +11,7 @@
  * - {@link CheckRenderer}: renders the frames the step touched (their states and sizes, plus screens it is Used on)
  *   and screenshots them; its findings are overflow and clipping, console errors and layout shift.
  * - {@link CheckCritic}: a critic (P1-3, #455) reads the step and returns findings; its blocking ones fail the check.
+ *   `criticsCheck()` (check-critics.ts) runs #455's critics through it; `runEdit` adds it unless told otherwise.
  * A hook that throws is left out of that look (the check is never the reason a step fails), and says so in a
  * non-blocking finding.
  *
@@ -38,6 +39,12 @@ export interface CheckInput {
   /** File → contents now (missing: deleted or not read). */
   after: Readonly<Record<string, string>>;
   signal?: AbortSignal;
+  /** The project's tokens, when known (for critics). */
+  tokens?: TokenInput;
+  /** Critics only: the screenshots this look's renderer took. */
+  shots?: readonly CheckShot[];
+  /** Critics only: what inspa's own checks (and the renderer) already found on this look, so a critic doesn't repeat it. */
+  seen?: readonly CheckFinding[];
 }
 
 /** Renders the frames a step touched and looks at them (the render half of RN-11; wired by the daemon). */
@@ -47,9 +54,9 @@ export interface CheckRenderer {
 
 /** A critic (P1-3, #455): reads a step, never edits it. Its blocking findings fail the check. */
 export interface CheckCritic {
-  /** Shown as the finding's `by`. */
+  /** Shown as the finding's `by` when the finding names no critic of its own. */
   name: string;
-  review(input: CheckInput): Promise<Array<Omit<CheckFinding, "by">>>;
+  review(input: CheckInput): Promise<CheckFinding[]>;
 }
 
 export interface CheckPassOptions {
@@ -225,9 +232,11 @@ export async function checkStep(input: CheckStepInput): Promise<CheckResult> {
       out.push({ kind: "console", message: `The frames could not be rendered: ${errText(err)}`, blocking: false });
     }
   }
+  const seen = [...out];
   for (const critic of input.options?.critics ?? []) {
     try {
-      for (const f of await critic.review(hook)) out.push({ ...f, by: critic.name });
+      const review = { ...hook, ...(input.tokens ? { tokens: input.tokens } : {}), ...(shots?.length ? { shots } : {}), seen };
+      for (const f of await critic.review(review)) out.push({ by: critic.name, ...f });
     } catch (err) {
       out.push({ kind: "critic", message: `${critic.name} could not review this step: ${errText(err)}`, by: critic.name, blocking: false });
     }

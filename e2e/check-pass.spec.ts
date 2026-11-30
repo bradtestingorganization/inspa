@@ -5,6 +5,7 @@
 //     on the token the finding suggests (var(--color-danger)). The reply carries the check: retried, not marked,
 //     on-system 100%; the first look scored 0%.
 //  2. A prompt the fake agent won't fix (`fake:stubborn`) is retried once and lands marked: "needs a look".
+//  3. Send to dev's summary sums the on-system score over the hand-off's steps (RN-12) and names the marked step.
 // The unit-level cases (on-system step not sent back, off by default, the streamed done line, run.check events) are in
 // packages/cli/src/edit-check-pass.test.ts and packages/core/src/edit/run-check.test.ts.
 import { type ChildProcess } from "node:child_process";
@@ -85,4 +86,14 @@ test("a raw hex is checked, sent back once, and lands on-system; a step that sti
   const { session } = (await (await request.get(url("/api/session"))).json()) as { session: { steps: Array<{ kind: string; check?: Reply["check"] }> } };
   const prompts = session.steps.filter((s) => s.kind === "prompt");
   expect(prompts.map((s) => s.check?.marked)).toEqual([false, true]);
+
+  // RN-12 summed per hand-off: Send to dev's summary adds the steps' counts up (1 of 2 values) and names the marked step.
+  const handoff = await request.post(url("/api/session/handoff"), { headers, data: {}, timeout: 120_000 });
+  expect(handoff.status(), await handoff.text()).toBe(200);
+  const summary = ((await handoff.json()) as { handoff: { manualSteps?: string } }).handoff.manualSteps ?? "";
+  expect(summary).toContain(
+    "**On-system:** 50% (1 of 2 changed values use the design system's tokens or components) · 2 checked steps · 1 step landed marked: needs a look",
+  );
+  expect(summary).toContain("   - Check: on-system 100%\n");
+  expect(summary).toContain("   - Check: needs a look · on-system 0%\n");
 });

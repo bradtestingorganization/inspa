@@ -56,7 +56,7 @@ export {
   type RunState,
 } from "./runs/store.js";
 export { parseApproval, type Approval } from "./runs/approval.js";
-export { fixPrompt } from "./runs/failure.js";
+export { fixPrompt, TRYING_FIX } from "./runs/failure.js";
 export { readDepth, writeDepth } from "./depth.js";
 export {
   appStateLabel,
@@ -242,7 +242,19 @@ export type { PanelsApi, LibComponent, LibToken, LibAsset, PinNote, SystemAuditL
 export type { InstanceProps, PropInput, PropRow, PropRowKind, PropWrite, SlotRow } from "./inspector/propsCommands.js";
 export { PropsPanel, type PropsPanelProps } from "./inspector/Props.js";
 export { applied, readOnly, shownValue, slotText, stepNumber, toggleShown } from "./inspector/propsModel.js";
-export { createToastQueue, MAX_TOASTS, toast, TOAST_MS, toasts, type Toast, type ToastClock, type ToastQueue } from "./surfaces/toasts.js";
+export {
+  createToastQueue,
+  MAX_TOASTS,
+  toast,
+  TOAST_MS,
+  toasts,
+  type Toast,
+  type ToastAction,
+  type ToastClock,
+  type ToastOptions,
+  type ToastQueue,
+} from "./surfaces/toasts.js";
+export { entriesOf, filterEntries, groupByDay, historySummary, type HistoryEntry, type HistoryFilter } from "./history/turns.js";
 export { BANNER_ORDER, banners, pickBanner, type Banner, type BannerKind, type BannerSignals } from "./surfaces/banners.js";
 export { emptyCanvasItems, filterItems, menuItems, registerMenu, type MenuItem, type MenuItems, type MenuTarget } from "./surfaces/menu.js";
 export { createSurfaceStack, type OpenSurface, type SurfaceKind, type SurfaceStack } from "./surfaces/stack.js";

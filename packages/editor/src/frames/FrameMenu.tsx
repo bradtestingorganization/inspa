@@ -164,6 +164,11 @@ function FrameMenu({
         view.getState().select(id);
         fly();
       },
+      // FR-17: the Share popover for this frame; a frame in the selection shares the whole selection.
+      shareLink: () => {
+        if (!view.getState().selection.includes(id)) view.getState().select(id);
+        view.getState().open("share");
+      },
       openInChrome: () => commands.openInChrome?.(id),
       copyUrl: () => commands.copyUrl?.(id),
       compareWithMain: () => commands.compareWithMain?.(id),

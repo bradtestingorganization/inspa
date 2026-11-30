@@ -12,6 +12,18 @@ export interface Toast {
   id: number;
   text: string;
   undo?: () => void;
+  /** One other action in place of Undo ("See changes" on a landed run, C11): runs once and closes the toast. */
+  action?: ToastAction;
+}
+
+export interface ToastAction {
+  label: string;
+  run: () => void;
+}
+
+export interface ToastOptions {
+  undo?: () => void;
+  action?: ToastAction;
 }
 
 export interface ToastClock {
@@ -33,10 +45,12 @@ export function toastText(text: string): string {
 }
 
 export interface ToastQueue {
-  toast: (text: string, opts?: { undo?: () => void }) => number;
+  toast: (text: string, opts?: ToastOptions) => number;
   dismiss: (id: number) => void;
   /** Runs a toast's Undo and closes it. */
   undo: (id: number) => void;
+  /** Runs a toast's action and closes it. */
+  act: (id: number) => void;
   /** The pointer is on the stack: every timer stops where it is. */
   pause: () => void;
   resume: () => void;
@@ -71,7 +85,7 @@ export function createToastQueue(clock: ToastClock = REAL_CLOCK): ToastQueue {
   return {
     toast(text, opts) {
       const id = next++;
-      toasts = [...toasts, { id, text: toastText(text), ...(opts?.undo ? { undo: opts.undo } : {}) }];
+      toasts = [...toasts, { id, text: toastText(text), ...(opts?.undo ? { undo: opts.undo } : {}), ...(opts?.action ? { action: opts.action } : {}) }];
       left.set(id, { ms: TOAST_MS, started: null, timer: undefined });
       if (!paused) arm(id);
       while (toasts.length > MAX_TOASTS) dismiss(toasts[0]!.id);
@@ -83,6 +97,11 @@ export function createToastQueue(clock: ToastClock = REAL_CLOCK): ToastQueue {
       const t = toasts.find((x) => x.id === id);
       dismiss(id);
       t?.undo?.();
+    },
+    act(id) {
+      const t = toasts.find((x) => x.id === id);
+      dismiss(id);
+      t?.action?.run();
     },
     pause() {
       if (paused) return;
@@ -113,7 +132,7 @@ export function createToastQueue(clock: ToastClock = REAL_CLOCK): ToastQueue {
 /** The editor's toasts: one queue per page, so any slice can call `toast()` without a store in hand. */
 export const toasts = createToastQueue();
 
-/** Shows a toast ("Option B picked", with an optional Undo) and returns its id. */
-export function toast(text: string, opts?: { undo?: () => void }): number {
+/** Shows a toast ("Option B picked", with an optional Undo or one action) and returns its id. */
+export function toast(text: string, opts?: ToastOptions): number {
   return toasts.toast(text, opts);
 }

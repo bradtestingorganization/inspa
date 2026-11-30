@@ -54,6 +54,47 @@ describe("agent settings (#524)", () => {
   });
 });
 
+describe("daily cost caps per agent (#314, C10)", () => {
+  it("saves a cap, merges per agent, removes one with null and all with costCaps: null", async () => {
+    await writeSettings(root, { provider: "claude", costCaps: { claude: 5 } });
+    expect(readSettings(root)).toEqual({ schemaVersion: 1, provider: "claude", costCaps: { claude: 5 } });
+    expect(JSON.parse(readFileSync(settingsPath(root), "utf8")).costCaps).toEqual({ claude: 5 });
+
+    // Another agent's cap merges in; the first stays.
+    await writeSettings(root, { costCaps: { openai: 2.5 } });
+    expect(readSettings(root).costCaps).toEqual({ claude: 5, openai: 2.5 });
+
+    // A patch without costCaps keeps them.
+    await writeSettings(root, { model: "opus" });
+    expect(readSettings(root)).toMatchObject({ model: "opus", costCaps: { claude: 5, openai: 2.5 } });
+
+    await writeSettings(root, { costCaps: { claude: null } });
+    expect(readSettings(root).costCaps).toEqual({ openai: 2.5 });
+
+    await writeSettings(root, { costCaps: { openai: null } });
+    expect(readSettings(root)).toEqual({ schemaVersion: 1, provider: "claude", model: "opus" });
+
+    await writeSettings(root, { costCaps: { claude: 1, openai: 3 } });
+    await writeSettings(root, { costCaps: null });
+    expect(readSettings(root).costCaps).toBeUndefined();
+  });
+
+  it("rounds to the cent and refuses a cap that is not a positive amount, or an unknown agent", async () => {
+    expect(parseSettings({ costCaps: { claude: 4.999 } }).costCaps).toEqual({ claude: 5 });
+    expect(() => parseSettings({ costCaps: { claude: 0 } })).toThrow(/more than \$0/);
+    expect(() => parseSettings({ costCaps: { claude: -1 } })).toThrow(/more than \$0/);
+    expect(() => parseSettings({ costCaps: { claude: "5" } })).toThrow(/more than \$0/);
+    expect(() => parseSettings({ costCaps: { claude: 10_001 } })).toThrow(/at most/);
+    expect(() => parseSettings({ costCaps: { gemini: 5 } })).toThrow(/agents must be one of/);
+    expect(() => parseSettings({ costCaps: [5] })).toThrow(/costCaps/);
+
+    // A refused patch leaves the file as it was.
+    await writeSettings(root, { costCaps: { claude: 5 } });
+    await expect(writeSettings(root, { costCaps: { claude: 0 } })).rejects.toThrow(/more than \$0/);
+    expect(readSettings(root).costCaps).toEqual({ claude: 5 });
+  });
+});
+
 describe("getAgent with a model (#524)", () => {
   it("passes the model to Claude and records it on the fake agent; default means none", () => {
     expect(getAgent("claude", { model: "sonnet" }).model).toBe("sonnet");
