@@ -137,18 +137,15 @@ test("gate 7: ×3 on a 4-screen flow, every option with metrics; mix A and C; B 
     expect(b, "option B was made").toBeDefined();
     expect(git(tmp, "branch", "--list", "inspa/*").trim()).toBe("");
     expect(git(tmp, "diff", "--cached", "--name-only")).toBe("");
-    const status = git(tmp, "status", "--porcelain", "--untracked-files=all")
-      .split("\n")
-      .filter(Boolean)
-      .map((l) => l.slice(3))
-      .sort();
-    expect(status).toEqual(SCREENS.map(rel).sort());
-    // The mix landed: the first two screens are A's, the last two C's.
-    const at = (s: string) => readFileSync(path.join(tmp, rel(s)), "utf8");
-    expect(at("Invoices")).toContain('data-inspa-edit="a"');
-    expect(at("Detail")).toContain('data-inspa-edit="a"');
-    expect(at("Pay")).toContain('data-inspa-edit="c"');
-    expect(at("Done")).toContain('data-inspa-edit="c"');
+    expect(git(tmp, "ls-files", "--others", "--exclude-standard")).toBe("");
+    expect(git(tmp, "diff", "--name-only").split("\n").sort()).toEqual(SCREENS.map(rel).sort());
+    // The mix landed on every screen: the agent writes the combined option from A's and C's sections (the fake
+    // agent marks it with its own letter), and the session step is that option, nothing of B.
+    for (const s of SCREENS) {
+      const src = readFileSync(path.join(tmp, rel(s)), "utf8");
+      expect(src, s).toContain(`data-inspa-edit="${mix.letter}"`);
+      expect(src, s).not.toContain('data-inspa-edit="b"');
+    }
   });
 
   await test.step("B is Rejected with its reason; the pick's intent record lists it rejected", async () => {
