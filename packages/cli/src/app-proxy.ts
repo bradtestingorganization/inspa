@@ -27,7 +27,13 @@
  * `default`), in the mode `--fixtures` gave (default `off`: recording is opt-in). `OpenedApp.fixtures` is that store,
  * for the fixtures routes (./fixtures-api.ts) to switch while Inspa runs; null when the app is opened directly.
  * The option and preview dev servers' proxies never record or replay.
+ *
+ * ## A staging CA (`--ca <file>`, #851)
+ * A preview or staging URL signed by a company CA: `readCaFile` reads and checks the certificate, and every proxy of
+ * the run trusts it besides the system's CAs (only proxies in front of an `https:` target use it). It replaces
+ * `NODE_EXTRA_CA_CERTS` for those proxies, so a run that needs both names the one CA here.
  */
+import { X509Certificate } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DevServerStarter } from "@inspa/core";
@@ -87,6 +93,38 @@ export function chooseAppProxy(cwd: string, flag: boolean | undefined, devUrl?: 
   return pluginConfigured(cwd) ? { proxy: false, because: "plugin" } : { proxy: true, because: "default" };
 }
 
+export interface CaFile {
+  /** PEM text to trust: the file's own (a bundle of several certificates stays whole), or a DER file turned to PEM. */
+  pem: string;
+  /** The first certificate's subject, for the line that says which CA is trusted. */
+  subject: string;
+}
+
+/** Read `--ca <file>` (an absolute path). Throws an Error that says what is wrong with the file, never a stack. */
+export function readCaFile(file: string): CaFile {
+  let bytes: Buffer;
+  try {
+    bytes = readFileSync(file);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    const why = code === "ENOENT" ? "no such file" : code === "EISDIR" ? "it is a folder" : (e as Error).message;
+    throw new Error(`Can't read the --ca file ${file}: ${why}`, { cause: e });
+  }
+  let cert: X509Certificate;
+  try {
+    cert = new X509Certificate(bytes);
+  } catch (e) {
+    throw new Error(
+      `The --ca file ${file} is not a certificate. Pass the CA's certificate (the .pem or .crt file your IT team gives out), not a key or a page.`,
+      {
+        cause: e,
+      },
+    );
+  }
+  const text = bytes.toString("utf8");
+  return { pem: text.includes("-----BEGIN ") ? text : cert.toString(), subject: cert.subject.replace(/\n/g, ", ") };
+}
+
 /** Why the proxy cannot be put in front of `devUrl`, or undefined when it can (rule 4). */
 export function proxyObstacle(devUrl: string, overlayDir: string = defaultOverlayDir()): string | undefined {
   let protocol: string;
@@ -123,6 +161,8 @@ export interface OpenAppOptions {
   onAppSignal?: AppSignalListener;
   /** `--fixtures <mode>` and `--fixtures-name <name>` (#242): how the app's proxy uses `inspa/fixtures/<name>.json`. */
   fixtures?: { mode?: FixtureMode | undefined; name?: string | undefined } | undefined;
+  /** `--ca <file>` (#851), already read: a CA the proxies trust for an `https:` target, besides the system's. */
+  ca?: string | undefined;
 }
 
 export interface OpenedApp {
@@ -186,6 +226,7 @@ export async function openApp(options: OpenAppOptions): Promise<OpenedApp> {
       onHeadersAdjusted,
       onRuntimeEditsOff,
       uiPort: () => uiPort,
+      ...(options.ca ? { ca: options.ca } : {}),
       ...(onAppSignal ? { onAppSignal } : {}),
       ...(main ? { fixtures } : {}),
     });
