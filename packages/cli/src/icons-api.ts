@@ -15,20 +15,23 @@
  * Kept out of edit-api.ts: `server.ts` registers it with one line.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { checkpoint, detectIcons, handEditedFiles, historyStep, iconAtOnDisk, iconPreviewSvg, IconSwapError, iconSwapStepPrompt, isEditRunning, swapIconOnDisk } from "@inspa/core";
+import {
+  checkpoint,
+  detectIcons,
+  handEditedFiles,
+  historyStep,
+  iconAtOnDisk,
+  iconPreviewSvg,
+  IconSwapError,
+  iconSwapStepPrompt,
+  isEditRunning,
+  swapIconOnDisk,
+} from "@inspa/core";
 import { parseRoute, type EditApiOptions } from "./edit-api.js";
-import { parseJsonText, sendJson } from "./http.js";
+import { parseJsonText, readBody, sendJson } from "./http.js";
 
+/** In bytes. The body is read with http.ts `readBody`, which also takes a body the router's command check already read (#12). */
 const MAX_BODY = 64 * 1024;
-
-async function readBody(req: IncomingMessage): Promise<string> {
-  let raw = "";
-  for await (const chunk of req) {
-    raw += chunk;
-    if (raw.length > MAX_BODY) throw new Error("Request body is too large");
-  }
-  return raw;
-}
 
 const refusal = (res: ServerResponse, e: unknown): boolean => {
   if (!(e instanceof IconSwapError)) return false;
@@ -46,12 +49,13 @@ export function createIconsApi(opts: EditApiOptions) {
     let icon: { name: string; from: string };
     let route: string | undefined;
     try {
-      const raw = parseJsonText(await readBody(req)) as Record<string, unknown>; // never a bare JSON.parse: its message quotes the body (#1572)
+      const raw = parseJsonText(await readBody(req, { maxBytes: MAX_BODY })) as Record<string, unknown>; // never a bare JSON.parse: its message quotes the body (#1572)
       if (!raw || typeof raw !== "object") throw new Error("Body must be a JSON object");
       if (typeof raw.target !== "string" || !raw.target.trim()) throw new Error("target is required");
       target = raw.target;
       const i = raw.icon as Record<string, unknown> | undefined;
-      if (!i || typeof i !== "object" || typeof i.name !== "string" || typeof i.from !== "string" || !i.name || !i.from) throw new Error("icon must be { name, from }");
+      if (!i || typeof i !== "object" || typeof i.name !== "string" || typeof i.from !== "string" || !i.name || !i.from)
+        throw new Error("icon must be { name, from }");
       icon = { name: i.name, from: i.from };
       route = parseRoute(raw.route);
     } catch (e) {

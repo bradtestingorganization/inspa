@@ -62,6 +62,12 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   "components.detach",
   "components.create",
   "tokens.setValue",
+  // The routes whose private `for await` readers moved onto http.ts `readBody` (#12). Their schemas refuse a few
+  // values the handlers used to drop or pass on: a `kind` outside `[a-z-]{1,32}`, a non-string `token`, `state` or
+  // `direct`, and a whitespace-only tailwind `src` (core then answered 422). No client sends one.
+  "edit.tailwindEdit",
+  "edit.swapIcon",
+  "tokens.create",
 ]);
 
 /**

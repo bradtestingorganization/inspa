@@ -31,23 +31,15 @@ import {
   type TailwindEditItem,
 } from "@inspa/core";
 import { parseRoute, type EditApiOptions } from "./edit-api.js";
-import { parseJsonText } from "./http.js";
+import { parseJsonText, readBody } from "./http.js";
 import { parseDirect } from "./style-edit-api.js";
 
+/** In bytes. The body is read with http.ts `readBody`, which also takes a body the router's command check already read (#12). */
 const MAX_BODY = 128 * 1024;
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
   res.end(JSON.stringify(body));
-}
-
-async function readBody(req: IncomingMessage): Promise<string> {
-  let raw = "";
-  for await (const chunk of req) {
-    raw += chunk;
-    if (raw.length > MAX_BODY) throw new Error("Request body is too large");
-  }
-  return raw;
 }
 
 export function createTailwindApi(opts: EditApiOptions) {
@@ -59,7 +51,7 @@ export function createTailwindApi(opts: EditApiOptions) {
     let route: string | undefined;
     let direct: string | undefined;
     try {
-      const raw = parseJsonText(await readBody(req)) as Record<string, unknown>; // never a bare JSON.parse: its message quotes the body (#1572)
+      const raw = parseJsonText(await readBody(req, { maxBytes: MAX_BODY })) as Record<string, unknown>; // never a bare JSON.parse: its message quotes the body (#1572)
       items = parseTailwindItems(raw.items);
       route = parseRoute(raw.route);
       direct = parseDirect(raw.direct);
@@ -87,7 +79,12 @@ export function createTailwindApi(opts: EditApiOptions) {
       } catch (e) {
         if (e instanceof TailwindEditError) {
           const status = e.reason === "invalid" ? 400 : 422;
-          return sendJson(res, status, { ok: false, error: e.message, reason: e.reason, ...(e.reason !== "unchanged" && e.reason !== "invalid" ? { agent: true } : {}) });
+          return sendJson(res, status, {
+            ok: false,
+            error: e.message,
+            reason: e.reason,
+            ...(e.reason !== "unchanged" && e.reason !== "invalid" ? { agent: true } : {}),
+          });
         }
         throw e;
       }
@@ -105,7 +102,15 @@ export function createTailwindApi(opts: EditApiOptions) {
         }
       }
       const offSystem = result.items.flatMap((i) => i.offSystem);
-      return sendJson(res, 200, { ok: true, files: result.files, diffs: result.diffs, items: result.items, message, offSystem, ...(step !== undefined ? { step } : {}) });
+      return sendJson(res, 200, {
+        ok: true,
+        files: result.files,
+        diffs: result.diffs,
+        items: result.items,
+        message,
+        offSystem,
+        ...(step !== undefined ? { step } : {}),
+      });
     } finally {
       busy = false;
     }
