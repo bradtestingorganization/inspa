@@ -2,14 +2,16 @@
 // master doc › E04 Frames) on examples/ledgerly, behind ?editor=2, INSPA_AGENT=fake:
 //   1. hovering a header shows ⋯; right-clicking the header opens the same menu; Esc closes it and focus returns to ⋯;
 //   2. Copy URL puts the frame's URL on the clipboard;
-//   3. Reload reloads only that frame.
-// Not here yet (#560 is landing in parts): the fidelity dial and ⇧F (FR-18) are not built, and the Explore filter in
-// the Screens panel is not written; the Explore badge and Make it real have their own specs (editor-explore-frame,
-// editor-make-it-real).
+//   3. Reload reloads only that frame;
+//   4. ⇧F on a selected frame cycles it Real → Lo-fi → Mid → Real (@inspa/kit/fidelity's order), grey in pixels at
+//      Lo-fi and Mid and in colour at Real, its neighbour untouched, and `git status` unchanged;
+//   5. with nothing selected, ⇧F and the navigator's canvas dial set every frame, and `git status` is unchanged.
+// Not here yet (#560 is landing in parts): the Explore filter in the Screens panel; the Explore badge and Make it real
+// have their own specs (editor-explore-frame, editor-make-it-real).
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { git, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -151,4 +153,84 @@ test("Reload reloads only that frame", async ({ page }) => {
   await expect(frame(page, "s2").frameLocator("iframe").getByRole("heading", { name: "Invoices" }).first()).toBeVisible({ timeout: 30_000 });
   expect(await marked(page, "s1")).toBe(true);
   await expect(page.getByTestId("editor-frame")).toHaveCount(2);
+});
+
+/** The most colourful pixel of a PNG (max - min channel; 0 for a pure grey), decoded in a blank page. */
+async function chroma(scratch: Page, png: Buffer): Promise<number> {
+  return scratch.evaluate(async (b64) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${b64}`;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.naturalWidth;
+    c.height = img.naturalHeight;
+    const ctx = c.getContext("2d")!;
+    ctx.drawImage(img, 0, 0);
+    const d = ctx.getImageData(0, 0, c.width, c.height).data;
+    let max = 0;
+    for (let i = 0; i < d.length; i += 4) max = Math.max(max, Math.max(d[i]!, d[i + 1]!, d[i + 2]!) - Math.min(d[i]!, d[i + 1]!, d[i + 2]!));
+    return max;
+  }, png.toString("base64"));
+}
+/** Pure greys, give or take rounding in the compositor. */
+const GREY = 3;
+const appRoot = (page: Page, id: string) => frame(page, id).frameLocator("iframe").locator("html");
+const pill = (page: Page) => frame(page, "s2").frameLocator("iframe").locator(".pill--overdue").first();
+const status = (dir: string) => git(dir, "status", "--porcelain", "--untracked-files=all");
+
+test("⇧F on a selected frame: Real → Lo-fi → Mid → Real in pixels, the neighbour untouched, git status unchanged", async ({ page, context }) => {
+  const scratch = await context.newPage();
+  const before = status(app);
+  await open(page);
+  await expect(pill(page)).toBeVisible({ timeout: 30_000 });
+  expect(await chroma(scratch, await pill(page).screenshot()), "Real: the Overdue pill is in colour").toBeGreaterThan(30);
+
+  await frame(page, "s2").locator(".ed-frame").click();
+  await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
+  const dial = (level: string) => frame(page, "s2").getByTestId(`editor-frame-fidelity-${level}`);
+
+  await page.keyboard.press("Shift+F");
+  await expect(appRoot(page, "s2")).toHaveAttribute("data-inspa-fidelity", "lo-fi");
+  await expect(dial("lo-fi")).toHaveAttribute("aria-checked", "true");
+  await expect.poll(async () => chroma(scratch, await pill(page).screenshot()), { message: "Lo-fi: the pill is grey" }).toBeLessThanOrEqual(GREY);
+  await expect(appRoot(page, "s1")).not.toHaveAttribute("data-inspa-fidelity", /.*/);
+  expect(status(app)).toBe(before);
+
+  await page.keyboard.press("Shift+F");
+  await expect(appRoot(page, "s2")).toHaveAttribute("data-inspa-fidelity", "mid");
+  await expect(dial("mid")).toHaveAttribute("aria-checked", "true");
+  await expect.poll(async () => chroma(scratch, await pill(page).screenshot()), { message: "Mid: the pill is grey" }).toBeLessThanOrEqual(GREY);
+  expect(status(app)).toBe(before);
+
+  await page.keyboard.press("Shift+F");
+  await expect(appRoot(page, "s2")).not.toHaveAttribute("data-inspa-fidelity", /.*/);
+  await expect.poll(async () => chroma(scratch, await pill(page).screenshot()), { message: "Real: colour again" }).toBeGreaterThan(30);
+  await expect(appRoot(page, "s1")).not.toHaveAttribute("data-inspa-fidelity", /.*/);
+  expect(status(app)).toBe(before);
+});
+
+test("with nothing selected, ⇧F and the canvas dial set every frame; git status unchanged", async ({ page, context }) => {
+  const scratch = await context.newPage();
+  const before = status(app);
+  await open(page);
+  await expect(pill(page)).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator("[data-frame][data-selected]")).toHaveCount(0);
+  const canvasDial = (level: string) => page.getByTestId(`editor-canvas-fidelity-${level}`);
+  await expect(canvasDial("real")).toHaveAttribute("aria-checked", "true");
+
+  await page.keyboard.press("Shift+F");
+  await expect(canvasDial("lo-fi")).toHaveAttribute("aria-checked", "true");
+  for (const id of ["s1", "s2"]) await expect(appRoot(page, id)).toHaveAttribute("data-inspa-fidelity", "lo-fi");
+  await expect.poll(async () => chroma(scratch, await pill(page).screenshot())).toBeLessThanOrEqual(GREY);
+  // Each frame's own dial shows the level it is drawn at.
+  await expect(frame(page, "s2").getByTestId("editor-frame-fidelity-lo-fi")).toHaveAttribute("aria-checked", "true");
+
+  await canvasDial("mid").click();
+  for (const id of ["s1", "s2"]) await expect(appRoot(page, id)).toHaveAttribute("data-inspa-fidelity", "mid");
+  expect(status(app)).toBe(before);
+
+  await canvasDial("real").click();
+  for (const id of ["s1", "s2"]) await expect(appRoot(page, id)).not.toHaveAttribute("data-inspa-fidelity", /.*/);
+  await expect.poll(async () => chroma(scratch, await pill(page).screenshot())).toBeGreaterThan(30);
+  expect(status(app)).toBe(before);
 });
