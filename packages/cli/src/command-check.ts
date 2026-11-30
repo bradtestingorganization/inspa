@@ -178,8 +178,12 @@ export function checkBody(command: Command, body: StashedBody, emptyAsObject: Re
     }
   }
   const parsed = command.request.safeParse(value);
+  if (parsed.success) return undefined;
+  // The routes drop a `route` that isn't a same-origin path rather than refuse the request (edit-routes/request.ts
+  // `parseRoute`; protocol's PageRouteSchema says so), so a body refused for its `route` alone goes on to the handler.
+  if (parsed.error.issues.every((issue) => issue.path[0] === "route")) return undefined;
   // Never quote the body back (#1572): describeIssues names paths and rules, not the values sent.
-  return parsed.success ? undefined : `${command.name}: invalid request: ${describeIssues(parsed.error)}`;
+  return `${command.name}: invalid request: ${describeIssues(parsed.error)}`;
 }
 
 export interface CommandCheckOptions {

@@ -180,6 +180,13 @@ describe("checkBody (#11 part 3): a write's body against its command schema", ()
     expect(checkBody(rename, { over: true })).toBeUndefined();
   });
 
+  it("lets a bad `route` through to the handler, which drops it, but not a bad body that also has one (#12)", () => {
+    const textEdit = COMMANDS.find((c) => c.name === "edit.textEdit")!;
+    for (const route of ["https://elsewhere.example/", "//x", "invoices", 7])
+      expect(checkBody(textEdit, bytes(JSON.stringify({ src: "src/App.tsx:3:5", text: "Hi", route }))), String(route)).toBeUndefined();
+    expect(checkBody(textEdit, bytes(JSON.stringify({ src: 5, text: "Hi", route: "//x" })))).toMatch(/^edit\.textEdit: invalid request: "src": .*; "route": /);
+  });
+
   it("checks an empty body as {} for a write whose handler reads it as {} (#12 item 2)", () => {
     const workspace = COMMANDS.find((c) => c.name === "project.saveWorkspace")!;
     const settings = COMMANDS.find((c) => c.name === "project.saveSettings")!;
