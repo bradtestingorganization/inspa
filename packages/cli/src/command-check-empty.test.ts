@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { COMMANDS } from "@inspa/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { CHECKED_WRITES, EMPTY_AS_OBJECT } from "./command-check.js";
+import { CHECKED_WRITES, EMPTY_AS_OBJECT, ROUTE_REFUSALS } from "./command-check.js";
 import { BAD_JSON_MESSAGE } from "./http.js";
 import { startInspaServer, type InspaServer } from "./server.js";
 
@@ -78,7 +78,11 @@ describe("an empty body on a checked write is judged as what its handler reads i
   it.each(writes.map((c) => [c.name, c.method, c.path] as const))("%s (%s %s)", async (name, method, path) => {
     const r = await send(method, path, "");
     const error = (JSON.parse(r.body) as { error?: string }).error ?? "";
-    if (EMPTY_AS_OBJECT.has(name)) {
+    if (EMPTY_AS_OBJECT.has(name) && ROUTE_REFUSALS.has(name)) {
+      // Read as {} and refused in the route's own words (home-api.ts, mounted by index.ts, not this server).
+      expect(r.status).toBe(400);
+      expect(JSON.parse(r.body)).toEqual(ROUTE_REFUSALS.get(name)!({})!.body);
+    } else if (EMPTY_AS_OBJECT.has(name)) {
       // Read as {}: never the handler's bad-JSON words, and a refusal is the check's, naming the command.
       expect(HANDLER_BAD_JSON).not.toContain(error);
       if (r.status === 400)
