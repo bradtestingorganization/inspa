@@ -6,10 +6,12 @@
 //   1. Draft file: the popover lists Live and Snapshot only, says "free" with no GitHub or Pages, keeps the public
 //      warning in plain words, publishes, and shows the link.
 //   2. Draft file with nowhere to publish: the reason is a plain sentence that points to Live only.
-//   3. Repo file: unchanged, "GitHub Pages · free" and the Private link.
-// Screenshots go to the test's output folder for the polish pass.
+//   3. Polish: light and dark, 1x and 2x, reduced motion, a video, no long task over 50 ms, rows at least 24 px.
+//   4. Repo file: unchanged, "GitHub Pages · free" and the Private link.
+// Screenshots go to test-results/editor-draft-share-shots and the video to editor-draft-share-video.
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
@@ -130,7 +132,57 @@ test("2. a draft file with nowhere to publish says so plainly and points to Live
   expect(words).not.toMatch(/Private/);
 });
 
-test("3. a repo file is unchanged: GitHub Pages · free and the Private link", async ({ page }) => {
+test("3. polish: the draft file's Share popover in light and dark, at 1x and 2x, with reduced motion and no long tasks", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const out = join("test-results", "editor-draft-share-shots");
+  const runs = [
+    { name: "light-1x", theme: "light", scale: 1, motion: "no-preference", video: true },
+    { name: "dark-2x", theme: "dark", scale: 2, motion: "no-preference", video: false },
+    { name: "light-reduced", theme: "light", scale: 1, motion: "reduce", video: false },
+  ] as const;
+  for (const r of runs) {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      deviceScaleFactor: r.scale,
+      reducedMotion: r.motion,
+      ...(r.video ? { recordVideo: { dir: join("test-results", "editor-draft-share-video"), size: { width: 1440, height: 900 } } } : {}),
+    });
+    const page = await context.newPage();
+    await snapshotRoute(page, { ok: true, siteUrl: "https://example.test/" });
+    await open(page, true);
+    await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), r.theme);
+    await page.evaluate(() => {
+      const w = window as unknown as { __long: number[] };
+      w.__long = [];
+      new PerformanceObserver((l) => l.getEntries().forEach((e) => w.__long.push(e.duration))).observe({ type: "longtask", buffered: false });
+    });
+    await page.screenshot({ path: join(out, `before-${r.name}.png`) });
+    await page.getByTestId("editor-share").hover();
+    await page.getByTestId("editor-share").click();
+    await expect(page.getByTestId("editor-share-links")).toBeVisible();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: join(out, `popover-${r.name}.png`) });
+    await page.getByTestId("editor-share-snapshot").hover();
+    await page.getByTestId("editor-share-snapshot").click();
+    await expect(page.getByTestId("editor-share-notice")).toBeVisible();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: join(out, `notice-${r.name}.png`) });
+    await page.getByTestId("editor-share-notice-ok").click();
+    await expect(page.getByTestId("editor-share-link")).toBeVisible();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: join(out, `link-${r.name}.png`) });
+    const long = await page.evaluate(() => (window as unknown as { __long: number[] }).__long);
+    expect(long.filter((d) => d > 50), `long tasks while sharing (${r.name})`).toEqual([]);
+    // Hit targets: every row is at least 24 px tall (docs/polish.md).
+    for (const id of ["editor-share-live", "editor-share-snapshot"]) {
+      const box = await page.getByTestId(id).boundingBox();
+      expect(box?.height ?? 0, id).toBeGreaterThanOrEqual(24);
+    }
+    await context.close();
+  }
+});
+
+test("4. a repo file is unchanged: GitHub Pages · free and the Private link", async ({ page }) => {
   test.setTimeout(90_000);
   await snapshotRoute(page, { ok: true, siteUrl: "https://example.test/" });
   await open(page, false);
