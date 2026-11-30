@@ -21,10 +21,7 @@ import { Composer } from "./composer/Composer.js";
 import { createDocStore, type DocStore } from "./doc.js";
 import { Inspector } from "./inspector/Inspector.js";
 import { InspectorProvider } from "./inspector/InspectorProvider.js";
-import {
-  type OverlayCommands,
-  OverlayCommandsContext,
-} from "./overlay/commands.js";
+import { type OverlayCommands, OverlayCommandsContext } from "./overlay/commands.js";
 import { useEditorKeys } from "./keys.js";
 import { useFirstRun, useShellCommands } from "./shellCommands.js";
 import { useWindowSize } from "./windowSize.js";
@@ -96,33 +93,18 @@ export function Editor({
 }: EditorProps) {
   // PP-10: what your role can do. Cloud feeds it (`you.role`); a local session is the host's. A command a role can't use is left out.
   const role = useStore(session, (s) => roleOf(s.you?.role));
-  const commands = useMemo(
-    () => restrictCommands(role, hostCommands),
-    [role, hostCommands],
-  );
-  const overlay = useMemo(
-    () => restrictOverlay(role, hostOverlay),
-    [role, hostOverlay],
-  );
-  const [ownView] = useState(
-    () => viewProp ?? createViewStore({ depth, shipCode: readShipCode() }),
-  );
+  const commands = useMemo(() => restrictCommands(role, hostCommands), [role, hostCommands]);
+  const overlay = useMemo(() => restrictOverlay(role, hostOverlay), [role, hostOverlay]);
+  const [ownView] = useState(() => viewProp ?? createViewStore({ depth, shipCode: readShipCode() }));
   const [ownDoc] = useState(() => docProp ?? createDocStore());
   const view = viewProp ?? ownView;
   const doc = docProp ?? ownDoc;
   // The empty canvas's "Point at a route" and "Add a preview URL" open their own small sheets unless the host brings its own.
   const withStarts = useMemo<EditorCommands>(
-    () => ({
-      pointAtRoute: () => view.getState().openSheet("route"),
-      addPreviewUrl: () => view.getState().openSheet("preview"),
-      ...commands,
-    }),
+    () => ({ pointAtRoute: () => view.getState().openSheet("route"), addPreviewUrl: () => view.getState().openSheet("preview"), ...commands }),
     [view, commands],
   );
-  const value = useMemo(
-    () => ({ session, doc, view, commands: withStarts }),
-    [session, doc, view, withStarts],
-  );
+  const value = useMemo(() => ({ session, doc, view, commands: withStarts }), [session, doc, view, withStarts]);
   useEditorKeys(view, session, commands);
   useShellCommands(view, session, commands);
   useWindowSize(view);
@@ -145,13 +127,8 @@ export function Editor({
               <ProjectIsland />
               <PeopleIsland />
               <Rail />
-              <Inspector
-                breakpoints={breakpoints}
-                {...(snapshots ? { snapshots } : {})}
-              />
-              {(can(role, "prompt") || can(role, "comment")) && (
-                <Composer {...(snapshots ? { snapshots } : {})} />
-              )}
+              <Inspector breakpoints={breakpoints} {...(snapshots ? { snapshots } : {})} />
+              {(can(role, "prompt") || can(role, "comment")) && <Composer {...(snapshots ? { snapshots } : {})} />}
               <Popovers />
               <Sheets settingsSections={settingsSections} />
               <Surfaces />
