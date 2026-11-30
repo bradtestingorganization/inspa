@@ -668,6 +668,16 @@ export function createEditApi(opts: EditApiOptions) {
             shotUrl(opts.shots.url, input.route),
             input.route ?? "Page",
             checkViews(input.view, input.route, st.canvasFrames?.(), { ...vs, ...(pins?.size ? { pins } : {}) }),
+            // RN-11 › Look, a layout shift outside the selection: a baseline of the run's own frame, taken now while the
+            // agent starts, kept only if git shows no change once it is done (as the before shot, #1369).
+            session
+              ? {
+                  baseline: {
+                    selectors: [input.selection, ...(input.selection.also ?? [])].map((s) => shotSelector(s)),
+                    dirty: async () => session.cur !== shotStep! - 1 || (await handEditedFiles(session).catch(() => ["?"])).length > 0,
+                  },
+                }
+              : {},
           )
         : undefined;
     const checkPass: CheckPassOptions | undefined = opts.checkPass
