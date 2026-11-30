@@ -121,7 +121,7 @@ export function makeOptionsTool(deps: MakeOptionsDeps = {}): McpTool {
       } catch (e) {
         return error(`Couldn't resolve \`src\` ${quote(src)}: ${clip((e as Error).message)}`);
       }
-      const locked = lockedAmong(readAgentControls(ctx.root), [src.trim()]);
+      const locked = lockedAmong(readAgentControls(ctx.root), [src.trim()], ctx.root);
       if (locked) return error(lockedRefusal(locked));
 
       let agent;
