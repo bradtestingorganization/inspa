@@ -165,9 +165,7 @@ describe("MCP edit_styles (#143)", () => {
 
   it("says when Inspa is busy, missing, or the element isn't on the page", async () => {
     const root = tmpRoot();
-    expect(text(await editStylesTool({ launch: fakeBrowser({}).launch }).run({ src: "a.tsx:1:1", styles: { color: "blue" } }, { root }))).toBe(
-      NOT_RUNNING,
-    );
+    expect(text(await editStylesTool({ launch: fakeBrowser({}).launch }).run({ src: "a.tsx:1:1", styles: { color: "blue" } }, { root }))).toBe(NOT_RUNNING);
     await stubServer(root, 409, { ok: false, reason: "busy", error: "Another edit" }, []);
     expect(text(await editStylesTool({ launch: fakeBrowser({}).launch }).run({ src: "a.tsx:1:1", styles: { color: "blue" } }, { root }))).toMatch(
       /^Inspa is running another edit/,

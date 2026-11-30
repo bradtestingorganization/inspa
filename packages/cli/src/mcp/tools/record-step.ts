@@ -22,7 +22,7 @@ import type { McpTool, McpToolResult } from "../types.js";
 
 export const NOT_RUNNING =
   "Inspa isn't running here, so nothing was recorded. Your changes are still on disk; when the designer runs `npx inspa`, " +
-  "they show up in History as \"Edits made outside Inspa\".";
+  'they show up in History as "Edits made outside Inspa".';
 
 const FETCH_TIMEOUT_MS = 15_000;
 
@@ -55,7 +55,7 @@ export const tool: McpTool = protocolTool({
   description:
     "Record the UI code changes you just made as one named step in the designer's Inspa History (undo, compare and " +
     "hand off treat it like an Inspa edit). Call it after each coherent change, with a one-line `summary` " +
-    "(e.g. \"Denser invoice table rows\"), the designer's request as `prompt`, and the element you changed as `src` " +
+    '(e.g. "Denser invoice table rows"), the designer\'s request as `prompt`, and the element you changed as `src` ' +
     "(file:line). Says so in plain text when Inspa isn't running (the changes stay on disk either way).",
   async run(args, ctx) {
     const a = args;

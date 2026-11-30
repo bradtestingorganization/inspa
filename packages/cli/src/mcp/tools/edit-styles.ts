@@ -55,9 +55,9 @@ export function editStylesTool(deps: StylesToolDeps): McpTool {
     name: "edit_styles",
     description:
       "Change an element's styles through Inspa, so the edit lands in the element's own CSS rule as one step the designer " +
-      'can undo in History. `src` is its data-inspa-src (file:line:col, from get_selection); `styles` the CSS properties to set, e.g. ' +
+      "can undo in History. `src` is its data-inspa-src (file:line:col, from get_selection); `styles` the CSS properties to set, e.g. " +
       '{"padding-top": "var(--space-3)", "color": "var(--color-accent)"}. Prefer token values (list_tokens). Needs Inspa running. ' +
-        "Pass `url`, the dev server page showing the element (e.g. http://localhost:5173/invoices). " +
+      "Pass `url`, the dev server page showing the element (e.g. http://localhost:5173/invoices). " +
       "When Inspa can't write it directly (the rule isn't certain), it says why and changes nothing: edit the source then, and call record_step.",
     async run(args, ctx) {
       const src = args.src.trim();
@@ -82,7 +82,12 @@ export function editStylesTool(deps: StylesToolDeps): McpTool {
       const page = localUrl(args.url ?? info.url);
       if (typeof page === "string") return fail(page);
 
-      const read = await readComputedStyles(deps, page, src, changes.map((c) => c.prop));
+      const read = await readComputedStyles(
+        deps,
+        page,
+        src,
+        changes.map((c) => c.prop),
+      );
       if ("error" in read) return read.error;
       const body = { src, changes: changes.map((c) => ({ ...c, from: read.computed[c.prop] ?? "" })) };
 
@@ -107,7 +112,8 @@ export function editStylesTool(deps: StylesToolDeps): McpTool {
         );
       }
       if (res.status === 403) return fail("Inspa refused the request (403): restart `npx inspa` so it writes a fresh .inspa/server.json, then try again.");
-      if (answer.reason === "busy") return fail("Inspa is running another edit right now, so nothing was changed. Wait for it to finish, then call edit_styles again.");
+      if (answer.reason === "busy")
+        return fail("Inspa is running another edit right now, so nothing was changed. Wait for it to finish, then call edit_styles again.");
       const why = clip(answer.error ?? `status ${res.status}`);
       if (answer.agent) return fail(`Inspa didn't write it directly: ${why} Nothing was changed; edit the source instead, then call record_step.`);
       return fail(`Inspa couldn't change the styles (${res.status}): ${why}`);

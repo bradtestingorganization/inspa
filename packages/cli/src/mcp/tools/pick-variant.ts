@@ -70,13 +70,7 @@ export const tool: McpTool = protocolTool({
 
     // Guardrails (#143): an option that changes a locked element never lands, held or not; checked before a session starts.
     const controls = readAgentControls(ctx.root);
-    const locked = await locksTouchedBetween(
-      ctx.root,
-      variant.baseCommit,
-      variant.branch,
-      variant.changedFiles,
-      controls.locks,
-    );
+    const locked = await locksTouchedBetween(ctx.root, variant.baseCommit, variant.branch, variant.changedFiles, controls.locks);
     if (locked.length) {
       return error(
         lockedChangeRefusal(`Option ${variant.letter.toUpperCase()} (${variant.branch}) changes`, locked, "Nothing was applied; pick another option."),

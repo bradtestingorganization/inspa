@@ -20,9 +20,7 @@ export function lockedChangeRefusal(what: string, locked: readonly string[], out
 }
 
 function git(root: string, args: string[]): Promise<{ ok: boolean; out: string }> {
-  return new Promise((done) =>
-    execFile("git", args, { cwd: root, maxBuffer: 32 * 1024 * 1024 }, (err, out) => done({ ok: !err, out: String(out ?? "") })),
-  );
+  return new Promise((done) => execFile("git", args, { cwd: root, maxBuffer: 32 * 1024 * 1024 }, (err, out) => done({ ok: !err, out: String(out ?? "") })));
 }
 
 /** The locks among `locks` that `base..head` changes in `files` (root-relative); `head` null is the working tree. */

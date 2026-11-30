@@ -20,8 +20,7 @@ import type { McpTool, McpToolResult } from "../types.js";
 import { lockedRefusal } from "../locks.js";
 import { agentOfClient } from "./record-step.js";
 
-export const NOT_RUNNING =
-  "Inspa isn't running here, so the comment can't be answered. Ask the designer to run `npx inspa`, then call reply_comment again.";
+export const NOT_RUNNING = "Inspa isn't running here, so the comment can't be answered. Ask the designer to run `npx inspa`, then call reply_comment again.";
 /** The longest reply kept (the rest is cut). */
 export const MAX_REPLY_CHARS = 2000;
 
