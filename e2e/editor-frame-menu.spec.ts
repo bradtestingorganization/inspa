@@ -271,7 +271,10 @@ test("an explore draft: Explore badge, Screens › Explore lists it, Make it rea
   await expect(panel.getByTestId("screens-row")).toContainText("plans");
   await info.attach("explore-filter.png", { body: await page.screenshot(), contentType: "image/png" });
 
-  // The frame menu offers both places, with no git words.
+  // The frame menu offers both places, with no git words. (The panel closes first: it covers the explore row.)
+  await page.keyboard.press("ControlOrMeta+1");
+  await expect(panel).toHaveCount(0);
+  await draft.scrollIntoViewIfNeeded();
   await draft.getByTestId("editor-frame-header").click({ button: "right", position: { x: 8, y: 10 } });
   await expect(menu(page)).toBeVisible();
   const real = menu(page).locator('[data-item="makeReal"]');
@@ -284,6 +287,10 @@ test("an explore draft: Explore badge, Screens › Explore lists it, Make it rea
   await expect.poll(() => existsSync(join(app, "inspa", "drafts", "plans")), { timeout: 30_000 }).toBe(true);
   expect(readdirSync(join(app, "inspa", "drafts", "plans"))).toContain("A.tsx");
   await expect(draft).toHaveCount(0, { timeout: 30_000 });
+  await page.keyboard.press("ControlOrMeta+1");
+  await expect(panel).toHaveAttribute("data-panel", "screens");
+  await panel.getByTestId("screens-filter-explore").click();
+  await expect(panel.getByTestId("screens-filter-explore")).toHaveAttribute("aria-pressed", "true");
   await expect(panel.getByTestId("screens-row")).toHaveCount(0);
   await info.attach("explore-made-real.png", { body: await page.screenshot(), contentType: "image/png" });
 });
