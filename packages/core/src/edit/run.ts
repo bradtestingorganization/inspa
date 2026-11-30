@@ -47,7 +47,7 @@ import { detectTailwind, tailwindTokens } from "../tailwind/theme.js";
 import type { BehaviourChange } from "../guardrails/visual-only.js";
 import { behaviourChangeOf } from "./behaviour.js";
 import { diffSnapshots, snapshotTree, type TreeSnapshot } from "./git.js";
-import { alsoChangedNote, LandingGuard, LandingStartError, refusedMessage, type LandingSplit, type UndoReport } from "./landing.js";
+import { alsoChangedNote, findMoved, LandingGuard, LandingStartError, refusedMessage, type LandingSplit, type UndoReport } from "./landing.js";
 import { heldEditStepFiles, holdEditStep, type HeldFile } from "./held-step.js";
 import { assertInDesignerScope, designerScope, outOfScope, revertOutOfScope, scopeInstructions, type ScopeRevert } from "../designer-scope.js";
 import {
@@ -77,6 +77,7 @@ import {
 import { sumUsage } from "@inspa/agents";
 import type { EditTiming, StartDetail } from "./timing.js";
 import {
+  editRequests,
   isRuntimeSession,
   makeSelectionToken,
   plainLocation,
@@ -283,6 +284,37 @@ export function scopeContext(selection: Selection): EditContext["scope"] {
   }
   if (typeof selection.uses === "number") out.uses = selection.uses;
   return out;
+}
+
+/**
+ * The check pass's retry (#444) is built from the selection, so it must point at the selected element as the agent's
+ * first write left it. When that write moved it (a line added above it), `target` and the selection's `src` are moved
+ * to where it now is ({@link findMoved}). A src that came with a selection token (its own, or carried by the edit
+ * request) gets one for the new text, as the server makes after its own edit: the first write made the old one stale.
+ * Unchanged when the element cannot be told apart, or when it did not move and has no token.
+ */
+export function movedSelection<S extends { src: string }>(
+  target: SourceLocation,
+  selection: S,
+  before: string | null | undefined,
+  now: string | null | undefined,
+): { target: SourceLocation; selection: S } {
+  const same = { target, selection };
+  if (typeof before !== "string" || typeof now !== "string" || before === now) return same;
+  const own = splitSelectionToken(selection.src);
+  const request = editRequests.getStore();
+  const carried = own ? undefined : request?.tokens.get(selection.src);
+  const at = findMoved(before, now, target.file, target.line, target.column);
+  if (!at) return same;
+  const moved = at.line !== target.line || at.column !== target.column;
+  if (!moved && !own && !carried) return same;
+  const loc = (own ? own.location : selection.src).replace(/:\d+(?::\d+)?$/, `:${at.line}:${at.column}`);
+  // A token is bound to the file's text: the first write made the old one stale, so the place gets one for the new text.
+  const token = own || carried ? makeSelectionToken(loc, now, at.line, at.column) : undefined;
+  if (token === null) return same;
+  if (carried && token) request!.tokens.set(loc, token);
+  const src = own && token ? token : loc;
+  return { target: { ...target, line: at.line, column: at.column }, selection: { ...selection, src } };
 }
 
 /** Lines of source around each extra element of a multi-selection (#257). */
@@ -1005,7 +1037,14 @@ async function execute(
         try {
           const t = plainLocation(resolveSource(root, o.group.selection.src));
           if (o.group.selection.component) t.component = o.group.selection.component;
-          const context = await withAbort(Promise.resolve(build({ root, target: t, selection: resolveSelection(root, o.group.selection), prompt })), signal);
+          // Its first write may have moved its element: the retry is pointed at where it now is.
+          const was = (await baseOf([t.file])).get(t.file);
+          const now = await readFile(resolve(root, t.file), "utf8").catch(() => null);
+          const moved = movedSelection(t, o.group.selection, was, now);
+          const context = await withAbort(
+            Promise.resolve(build({ root, target: moved.target, selection: resolveSelection(root, moved.selection), prompt })),
+            signal,
+          );
           retries.push({ index, part: { group: o.group, context }, guard: new LandingGuard(root, [context]), own });
         } catch (err) {
           throwIfCancelled(signal);
@@ -1349,7 +1388,14 @@ async function execute(
           let retryContext: EditContext | undefined;
           try {
             const build = opts.buildContext ?? projectContext;
-            retryContext = await withAbort(Promise.resolve(build({ root, target, selection: resolveSelection(root, opts.selection), prompt })), signal);
+            // The first write may have moved the element (a line added above it): the retry is pointed at where it now is.
+            const was = (await baseOf([target.file])).get(target.file);
+            const now = await readFile(resolve(root, target.file), "utf8").catch(() => null);
+            const moved = movedSelection(target, opts.selection, was, now);
+            retryContext = await withAbort(
+              Promise.resolve(build({ root, target: moved.target, selection: resolveSelection(root, moved.selection), prompt })),
+              signal,
+            );
             if (opts.marks?.length) retryContext.marks = opts.marks;
             guard = new LandingGuard(root, [retryContext]);
           } catch (err) {
