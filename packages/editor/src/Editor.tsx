@@ -96,7 +96,8 @@ export function Editor({
   overlay: hostOverlay,
   cloud,
 }: EditorProps) {
-  const cloudSlots = useCloud(cloud);
+  const { slots: cloudSlotStore, status: cloudStatus, enabled: cloudEnabled } = useCloud(cloud);
+  const cloudSlots = useMemo(() => ({ slots: cloudSlotStore, status: cloudStatus, enabled: cloudEnabled }), [cloudSlotStore, cloudStatus, cloudEnabled]);
   // PP-10: what your role can do. Cloud feeds it (`you.role`); a local session is the host's. A command a role can't use is left out.
   const role = useStore(session, (s) => roleOf(s.you?.role));
   const commands = useMemo(() => restrictCommands(role, hostCommands), [role, hostCommands]);

@@ -73,6 +73,15 @@ function mount(cloud: CloudHost) {
 const SLOT_IDS = ["slot-canvas-layer", "slot-avatar", "slot-rail-button"];
 
 describe("Cloud UI slots in the editor (#953, SY-8)", () => {
+  it("without a host that loads Cloud: no slots and no Cloud line in Settings › Connections", async () => {
+    const view = createViewStore({ placed: true, camera: { x: 0, y: 0, zoom: 1 } });
+    render(<Editor session={createSessionStore({})} doc={createDocStore({ frames: [], loaded: true })} view={view} snapshots={NO_SNAPSHOTS} />);
+    await act(async () => view.getState().openSheet("settings", "connections"));
+    expect(screen.getByTestId("editor-conn-agents")).toBeTruthy();
+    expect(screen.queryByTestId("editor-conn-cloud")).toBeNull();
+    for (const id of SLOT_IDS) expect(screen.queryByTestId(id)).toBeNull();
+  });
+
   it("are all empty with no Cloud, signed out, or on a free account", async () => {
     const fetchBundle = vi.fn(async () => sign(BUNDLE));
     const { rerender } = mount({ publicKey: spki, fetchBundle, evaluate: async () => fakeBundle, account: "signed-out" });

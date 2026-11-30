@@ -19,13 +19,19 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 const NO_SLOTS = createSlotStore();
 const NO_STATUS = createStore<CloudStatus>(() => ({ state: "off" }));
 
+/** `enabled`: the host passed `cloud`, so Settings › Connections has a Cloud line. */
 export const CloudSlotsContext = createContext<{
   slots: SlotStore;
   status: StoreApi<CloudStatus>;
-}>({ slots: NO_SLOTS, status: NO_STATUS });
+  enabled: boolean;
+}>({ slots: NO_SLOTS, status: NO_STATUS, enabled: false });
 
 export function useSlot<K extends keyof SlotFills>(key: K): SlotFills[K] {
   return useStore(useContext(CloudSlotsContext).slots, (s) => s[key]);
+}
+
+export function useCloudEnabled(): boolean {
+  return useContext(CloudSlotsContext).enabled;
 }
 
 export function useCloudStatus(): CloudStatus {

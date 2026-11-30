@@ -19,6 +19,7 @@ export interface CloudHost extends CloudLoaderOptions {
 export function useCloud(host: CloudHost | undefined): {
   slots: SlotStore;
   status: CloudLoader["status"];
+  enabled: boolean;
 } {
   const [slots] = useState(createSlotStore);
   const [idle] = useState(() => createStore<CloudStatus>(() => ({ state: "off" })));
@@ -52,5 +53,5 @@ export function useCloud(host: CloudHost | undefined): {
     else if (!online) loader.offline();
     else void loader.signIn();
   }, [loader, account, online]);
-  return { slots, status: loader?.status ?? idle };
+  return { slots, status: loader?.status ?? idle, enabled: !!host };
 }
