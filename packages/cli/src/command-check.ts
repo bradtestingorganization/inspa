@@ -32,8 +32,11 @@ import { stashBody, type StashedBody } from "./http.js";
  * `guardEditRoutes` takes the stash and feeds it on). Each has a limit at or under {@link MAX_CHECKED_BODY}, and
  * its schema accepts every body its tests send. Not yet here: bodies over the cap (assets, fonts, images, scratch
  * images, the agent edit), areas whose schema is stricter than the route's own reply, which need a decision per
- * area (tickets.ts; recipes and drafts-location, whose routes answer an unknown value with their own sentence), and
- * `edit.insert`, whose `props` is a record: a refusal would name a sent prop's key (#1572).
+ * area (tickets.ts; recipes and drafts-location, whose routes answer an unknown value with their own sentence; the
+ * proposals, whose PascalCase name would turn core's 422 `invalid-name` into this 400; the blank drafts, whose routes
+ * answer `invalid-name`, `invalid-placement` and `too-many` themselves), and the writes whose schema has a record
+ * keyed by what was sent, where a refusal would name a sent key (#1572): `edit.insert`'s `props`, a blank draft's
+ * `props`, a new explore draft's `files` (also up to 100 MB, over the cap) and an explore pick's `reasons`.
  */
 export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   "project.saveSettings",
@@ -68,6 +71,15 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   "edit.tailwindEdit",
   "edit.swapIcon",
   "tokens.create",
+  // The live-frame lease (frame-snapshots.ts): its route reads with http.ts `readJsonBody` (4,000 bytes) and parses
+  // with these same schemas, so only the error's wording changes (`<name>: invalid request: …`) (#12).
+  "frames.live.acquire",
+  "frames.live.renew",
+  "frames.live.release",
+  // Make it real for an explore draft (explore-drafts-api.ts reads with edit-routes/shared.ts `readBody`, which takes
+  // the stash). An empty body is still the handler's `{ to: "draft" }`; a JSON `null`, which the handler read the
+  // same way, is now refused. No client sends one (#12).
+  "canvas.makeExploreDraftReal",
 ]);
 
 /**
@@ -129,7 +141,10 @@ export function checkQuery(method: string, url: URL): { command: Command; error:
   // theme: the query also passes when it does with its empty values left out.
   const given = Object.entries(query).filter(([, v]) => v !== "");
   if (given.length < Object.keys(query).length && command.request.safeParse(Object.fromEntries(given)).success) return undefined;
-  return { command, error: `${command.name}: invalid query: ${describeIssues(parsed.error)}` };
+  return {
+    command,
+    error: `${command.name}: invalid query: ${describeIssues(parsed.error)}`,
+  };
 }
 
 /** The checked write for one request, or undefined when its body is not checked. */

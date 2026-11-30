@@ -6,6 +6,8 @@ import {
   GuestRefusalSchema,
   GuestCommandEnvelopeSchema,
   GuestRefusalCodeSchema,
+  GuestRoleSchema,
+  GuestRunSchema,
   GuestSettingsSchema,
 } from "../index.js";
 
@@ -40,7 +42,27 @@ describe("guest commands (#198, Guest runs on host files)", () => {
   it("describe the host's guest settings and the refusal codes", () => {
     expect(GuestSettingsSchema.safeParse({ allowRuns: true, approveEachRun: true }).success).toBe(true);
     expect(GuestSettingsSchema.safeParse({ allowRuns: true }).success).toBe(false);
-    expect(GuestRefusalCodeSchema.options).toEqual(["reviewer", "runs-off", "host-only", "locked", "unknown-command", "bad-location"]);
+    // Admission's codes (core `GuestRefusal`) and core `GuestHostRefusal`'s two, bad-envelope and host-left.
+    expect(GuestRefusalCodeSchema.options).toEqual([
+      "reviewer",
+      "contributor",
+      "runs-off",
+      "host-only",
+      "locked",
+      "unknown-command",
+      "bad-location",
+      "bad-envelope",
+      "host-left",
+    ]);
+    for (const code of ["bad-envelope", "host-left", "contributor"]) {
+      expect(GuestRefusalSchema.safeParse({ ok: false, code, reason: "x" }).success, code).toBe(true);
+    }
+  });
+
+  it("know the three guest roles: editor, contributor and reviewer", () => {
+    expect(GuestRoleSchema.options).toEqual(["editor", "contributor", "reviewer"]);
+    expect(GuestCommandEnvelopeSchema.safeParse({ from: { ...from, role: "contributor" }, command: enqueue }).success).toBe(true);
+    expect(GuestCommandEnvelopeSchema.safeParse({ from: { ...from, role: "viewer" }, command: enqueue }).success).toBe(false);
   });
 
   it("allow exactly runs.enqueue / approve / reject and the direct edits; core's guest list is those edits without edit.undo", () => {
@@ -54,14 +76,31 @@ describe("guest commands (#198, Guest runs on host files)", () => {
     const command = findCommand("POST", "/api/guest/command");
     expect(command?.name).toBe("runs.guestCommand");
     expect(command?.request.safeParse({ from, command: enqueue }).success).toBe(true);
-    expect(command?.response.safeParse({ ok: true, id: "g-1", state: "waiting", needsApproval: "host" }).success).toBe(true);
+    const held = {
+      id: "g-1",
+      state: "waiting",
+      person: "Maya Guest",
+      role: "contributor",
+      agent: "codex",
+      prompt: "tighter",
+      targets: ["src/StatusPill.tsx:7:7"],
+      files: ["src/StatusPill.tsx"],
+      needsApproval: "host",
+      at: "2026-11-29T20:00:00Z",
+    };
+    expect(command?.response.safeParse({ ok: true, id: "g-1", state: "waiting", needsApproval: "host", run: held }).success).toBe(true);
     expect(GuestRefusalSchema.safeParse({ ok: false, code: "locked", reason: "locked by the host", lock: "src/App.tsx:7" }).success).toBe(true);
     expect(GuestRefusalSchema.safeParse({ ok: false, code: "nope", reason: "x" }).success).toBe(false);
-    expect(
-      findCommand("GET", "/api/guest/runs")?.response.safeParse({
-        runs: [{ id: "g-1", state: "waiting", person: "Maya Guest", prompt: "tighter", at: "2026-11-29T20:00:00Z" }],
-      }).success,
-    ).toBe(true);
+    const runs = findCommand("GET", "/api/guest/runs")?.response;
+    expect(runs?.safeParse({ runs: [held] }).success).toBe(true);
+    // A running one: no approval, no chosen agent (the host's).
+    const { agent: _agent, needsApproval: _held, ...running } = held;
+    expect(runs?.safeParse({ runs: [{ ...running, state: "running", role: "editor" }] }).success).toBe(true);
+    // The record says who, what and where: a run without its targets or role is not one.
+    const { targets: _targets, ...noTargets } = held;
+    expect(GuestRunSchema.safeParse(noTargets).success).toBe(false);
+    expect(GuestRunSchema.safeParse({ ...held, role: "viewer" }).success).toBe(false);
+    expect(GuestRunSchema.safeParse({ ...held, needsApproval: { reasons: [] } }).success).toBe(false);
     expect(findCommand("POST", "/api/guest/host-left")?.response.safeParse({ ok: true, stopped: ["g-1"] }).success).toBe(true);
   });
 });

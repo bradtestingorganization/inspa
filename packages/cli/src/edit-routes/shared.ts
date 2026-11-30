@@ -63,6 +63,20 @@ export interface EditState {
    * on their refs. Set by the edit API; the daemon calls it when it closes.
    */
   guestsLeave?: () => Promise<string[]>;
+  /**
+   * #444 (RN-11 › Render): what the canvas's frames show (route, size, theme, scheme), newest first: the frame
+   * snapshots' table. Set by the daemon; the check pass renders a run's route at each of these sizes too.
+   */
+  canvasFrames?: () => readonly CanvasFrameView[];
+}
+
+/** One canvas frame as the check pass reads it (the frame snapshots' `FrameShotSpec`). */
+export interface CanvasFrameView {
+  route: string;
+  width: number;
+  height: number;
+  theme: string | null;
+  scheme: "light" | "dark" | null;
 }
 
 const states = new WeakMap<EditApiOptions, EditState>();

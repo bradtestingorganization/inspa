@@ -1,25 +1,42 @@
 #!/usr/bin/env python3
-"""Write the master doc's progress board (a `.dc.html` artboard) from GitHub.
+"""Write the master doc's progress board (a `.dc.html` artboard) from GitHub, and optionally the Cloud board.
 
 Stdlib plus the `gh` CLI, REST only. A scheduled agent saves two boards from the master doc,
-runs this, and publishes the one file it writes when the data changed:
+runs this, and publishes each file it writes when that board's data changed:
 
   python3 tools/progress_board.py --inventory E02-Inventory.dc.html --panel PANEL-Actions.dc.html \\
-      --out PROG-Progress.dc.html [--current <the published copy>]
+      --out PROG-Progress.dc.html [--current <the published copy>] \\
+      [--cloud-out PROG-Cloud.dc.html [--cloud-current <the published copy>] [--cloud-repo OWNER/NAME]]
 
-What it counts (nothing is guessed):
-  - Editor overhaul v2 components (the IDs in E02's inventory): shipped when a merged PR's title names
-    the ID and that PR is not a kit-lane PR (lane:kit builds the parts; a component ships when another
-    lane wires it into the editor); in review when an open PR's title names it; parts built when only
-    merged kit PRs name it. "SH-1 to SH-6" in a title names all six.
+Cloud (founder, 30 Nov): paid Cloud features are built in a separate private repo. E02 marks a Cloud
+component `<li class="cloud">`; GitHub tickets and PRs for Cloud work carry the label `cloud`.
+
+What the main board counts (nothing is guessed):
+  - Editor overhaul v2 components (the local IDs in E02's inventory; Cloud ones are left out, and the
+    summary says how many moved to the Cloud board): shipped when a merged PR's title names the ID and
+    that PR is not a kit-lane PR (lane:kit builds the parts; a component ships when another lane wires
+    it into the editor); in review when an open PR's title names it; parts built when only merged kit
+    PRs name it. "SH-1 to SH-6" in a title names all six.
   - Designer panel items (P0-1 ... P2-8 in PANEL-Actions): every ticket and PR whose title names one.
     Done when there is at least one and all are closed (tickets as completed, PRs merged); in progress
     while any is open; not started when none names it.
-  - Tickets by lane: issues with a lane:<name> label, by status label. Closed as not planned is left out.
+  - Tickets by lane: issues with a lane:<name> label, by status label. Closed as not planned is left
+    out, and so is anything labelled `cloud` (from the squares, the open-bug and the merged-24h bars).
 
-The last line is `RESULT: wrote <path>` or `RESULT: unchanged` (the data hash matches --current). Any
-error prints `ERROR: ...` and exits 1 without writing: a short parse or a failed GitHub page never
-publishes an empty board.
+What the Cloud board (--cloud-out) counts:
+  - Cloud components (E02's `class="cloud"` items), by the same PR-title rules, from this repo's PRs
+    and, with --cloud-repo, that repo's PRs too.
+  - Cloud tickets: this repo's issues labelled `cloud`, plus every issue in --cloud-repo (the whole repo
+    is Cloud work, so no label is needed there).
+  - Cloud work merged in 24 hours, per repo: this repo's PRs labelled `cloud` or naming a Cloud ID, and
+    every PR merged in --cloud-repo.
+  If --cloud-repo can't be read, the Cloud board says so in a note and counts this repo only; the run
+  still succeeds.
+
+Without --cloud-out the last line is `RESULT: wrote <path>` or `RESULT: unchanged` (the data hash
+matches --current). With --cloud-out there is one line per file, main board first:
+`RESULT: wrote <path>` or `RESULT: unchanged <path>`. Any error prints `ERROR: ...` and exits 1 without
+writing either file: a short parse or a failed GitHub page of the main repo never publishes an empty board.
 """
 from __future__ import annotations
 
@@ -62,20 +79,23 @@ class BoardError(Exception):
 # ---------------------------------------------------------------- parsing the master doc
 
 _GROUP_RE = re.compile(r'<span class="s-id">([A-Z]{2})</span><b[^>]*>([^<]+)</b>')
-_ITEM_RE = re.compile(r"<li><span>([A-Z]{2})-(\d{1,2})</span>([^<]+)</li>")
+_ITEM_RE = re.compile(r'<li( class="cloud")?><span>([A-Z]{2})-(\d{1,2})</span>([^<]+)</li>')
 
 
 def parse_inventory(text: str) -> list[dict]:
-    """E02's inventory: [{key, name, items: [{id, label}]}] in the board's order."""
+    """E02's inventory: [{key, name, items: [{id, label, cloud}]}] in the board's order.
+
+    `<li class="cloud">` marks a Cloud component (built in the private Cloud repo): cloud is True.
+    """
     names: dict[str, str] = {}
     for key, name in _GROUP_RE.findall(text):
         names.setdefault(key, html.unescape(name).strip())
     groups: dict[str, dict] = {}
-    for key, num, label in _ITEM_RE.findall(text):
+    for cloud, key, num, label in _ITEM_RE.findall(text):
         g = groups.setdefault(key, {"key": key, "name": names.get(key, key), "items": []})
         cid = f"{key}-{int(num)}"
         if all(it["id"] != cid for it in g["items"]):
-            g["items"].append({"id": cid, "label": html.unescape(label).strip()})
+            g["items"].append({"id": cid, "label": html.unescape(label).strip(), "cloud": bool(cloud)})
     out = list(groups.values())
     total = sum(len(g["items"]) for g in out)
     if total < MIN_INVENTORY:
@@ -224,27 +244,38 @@ def _counts_for_items(issue: dict) -> bool:
 
 # ---------------------------------------------------------------- the data
 
-def build_data(inventory: list[dict], panel: dict, issues: list[dict], now: dt.datetime) -> dict:
-    prefixes = [g["key"] for g in inventory]
-    shipped: dict[str, list[int]] = {}
-    review: dict[str, list[int]] = {}
-    parts: dict[str, list[int]] = {}
-    for it in issues:
-        if not _is_pr(it):
-            continue
-        ids = ids_in_title(it.get("title") or "", prefixes)
-        if not ids:
-            continue
-        if _merged(it):
-            into = parts if _lane(it) == "kit" else shipped
-            for i in ids:
-                into.setdefault(i, []).append(it["number"])
-        elif it.get("state") == "open":
-            for i in ids:
-                review.setdefault(i, []).append(it["number"])
+def _ref_key(ref: int | str) -> tuple[str, int]:
+    """Sort key for refs: ints (this repo, main board) or "#12" / "inspa-cloud#3" strings (Cloud board)."""
+    if isinstance(ref, int):
+        return "", ref
+    repo, _, n = ref.rpartition("#")
+    return repo, int(n)
 
-    overhaul = []
-    for g in inventory:
+
+def _component_groups(groups: list[dict], sources: list[tuple[list[dict], Callable[[dict], int | str]]],
+                      prefixes: Iterable[str]) -> list[dict]:
+    """Component squares from PR titles: shipped when a merged non-kit PR names the ID, in review while an
+    open PR names it, parts built when only merged kit PRs do. `sources` is [(issues, ref-of-issue)]."""
+    shipped: dict[str, list] = {}
+    review: dict[str, list] = {}
+    parts: dict[str, list] = {}
+    for issues, ref in sources:
+        for it in issues:
+            if not _is_pr(it):
+                continue
+            ids = ids_in_title(it.get("title") or "", prefixes)
+            if not ids:
+                continue
+            if _merged(it):
+                into = parts if _lane(it) == "kit" else shipped
+                for i in ids:
+                    into.setdefault(i, []).append(ref(it))
+            elif it.get("state") == "open":
+                for i in ids:
+                    review.setdefault(i, []).append(ref(it))
+
+    out = []
+    for g in groups:
         cells = []
         for item in g["items"]:
             if item["id"] in shipped:
@@ -255,8 +286,46 @@ def build_data(inventory: list[dict], panel: dict, issues: list[dict], now: dt.d
                 st, refs = "progress", parts[item["id"]]
             else:
                 st, refs = "todo", []
-            cells.append({"id": item["id"], "label": item["label"], "status": st, "refs": sorted(refs)})
-        overhaul.append({"key": g["key"], "name": g["name"], "cells": cells})
+            cells.append({"id": item["id"], "label": item["label"], "status": st, "refs": sorted(refs, key=_ref_key)})
+        out.append({"key": g["key"], "name": g["name"], "cells": cells})
+    return out
+
+
+def _only(inventory: list[dict], cloud: bool) -> list[dict]:
+    """The inventory's local (cloud=False) or Cloud (cloud=True) items; groups left empty are dropped."""
+    out = []
+    for g in inventory:
+        items = [it for it in g["items"] if bool(it.get("cloud")) == cloud]
+        if items:
+            out.append({**g, "items": items})
+    return out
+
+
+def _ticket_status(it: dict) -> str | None:
+    """A ticket's square, from its labels; None for a ticket closed as not planned."""
+    if it.get("state") == "closed" and it.get("state_reason") == "not_planned":
+        return None
+    labels = _labels(it)
+    if it.get("state") == "closed":
+        return "done"
+    if labels & {"blocked", "needs-human", "parked"}:
+        return "blocked"
+    if "in-review" in labels:
+        return "review"
+    if "in-progress" in labels:
+        return "progress"
+    return "todo"
+
+
+def _merged_since(it: dict, since: dt.datetime) -> bool:
+    merged_at = (it.get("pull_request") or {}).get("merged_at")
+    return bool(merged_at) and _parse_time(merged_at) >= since
+
+
+def build_data(inventory: list[dict], panel: dict, issues: list[dict], now: dt.datetime) -> dict:
+    """The main board: local components only; tickets and PRs labelled `cloud` are left out."""
+    prefixes = [g["key"] for g in inventory]
+    overhaul = _component_groups(_only(inventory, False), [(issues, lambda it: it["number"])], prefixes)
 
     named: dict[str, list[dict]] = {}
     for it in issues:
@@ -287,26 +356,16 @@ def build_data(inventory: list[dict], panel: dict, issues: list[dict], now: dt.d
     since = now - dt.timedelta(hours=24)
     for it in issues:
         lane = _lane(it)
-        if lane is None or "company-status" in _labels(it):
+        labels = _labels(it)
+        if lane is None or labels & {"company-status", "cloud"}:
             continue
         if _is_pr(it):
-            merged_at = (it.get("pull_request") or {}).get("merged_at")
-            if merged_at and _parse_time(merged_at) >= since:
+            if _merged_since(it, since):
                 merged24[lane] = merged24.get(lane, 0) + 1
             continue
-        if it.get("state") == "closed" and it.get("state_reason") == "not_planned":
+        st = _ticket_status(it)
+        if st is None:
             continue
-        labels = _labels(it)
-        if it.get("state") == "closed":
-            st = "done"
-        elif labels & {"blocked", "needs-human", "parked"}:
-            st = "blocked"
-        elif "in-review" in labels:
-            st = "review"
-        elif "in-progress" in labels:
-            st = "progress"
-        else:
-            st = "todo"
         if it.get("state") == "open" and "bug" in labels:
             bugs[lane] = bugs.get(lane, 0) + 1
         lanes.setdefault(lane, []).append({"id": f"#{it['number']}", "label": it.get("title") or "", "status": st, "refs": [it["number"]]})
@@ -314,7 +373,7 @@ def build_data(inventory: list[dict], panel: dict, issues: list[dict], now: dt.d
     tickets = [{"key": ln, "name": ln, "cells": sorted(lanes[ln], key=lambda c: c["refs"][0])} for ln in lane_names]
     bar_lanes = list(LANE_ORDER) + sorted((set(bugs) | set(merged24)) - set(LANE_ORDER))
 
-    return {
+    data = {
         "overhaul": overhaul,
         "panel": tiers,
         "gates": gates,
@@ -322,6 +381,64 @@ def build_data(inventory: list[dict], panel: dict, issues: list[dict], now: dt.d
         "bugs": [{"lane": ln, "n": bugs.get(ln, 0)} for ln in bar_lanes],
         "merged24": [{"lane": ln, "n": merged24.get(ln, 0)} for ln in bar_lanes],
     }
+    n_cloud = sum(len(g["items"]) for g in _only(inventory, True))
+    if n_cloud:  # only then, so a board with no Cloud components keeps its old data hash
+        data["cloud_components"] = n_cloud
+    return data
+
+
+def _short(repo: str) -> str:
+    return repo.rsplit("/", 1)[-1]
+
+
+def build_cloud_data(inventory: list[dict], issues: list[dict], now: dt.datetime, repo: str = REPO,
+                     cloud_issues: list[dict] | None = None, cloud_repo: str | None = None, note: str | None = None) -> dict:
+    """The Cloud board: the inventory's Cloud components, Cloud tickets and Cloud PRs merged in 24 hours.
+
+    This repo counts through PR titles (components) and the `cloud` label (tickets, merged PRs). Everything
+    in --cloud-repo is Cloud work, so its issues and PRs count without a label. Refs are "#12" for this
+    repo and "<cloud repo name>#3" for the Cloud repo, so equal numbers from the two never collide.
+    """
+    prefixes = [g["key"] for g in inventory]
+    cloud_groups = _only(inventory, True)
+    cloud_ids = {it["id"] for g in cloud_groups for it in g["items"]}
+    here, there = _short(repo), _short(cloud_repo or "")
+    sources = [(issues, lambda it: f"#{it['number']}")]
+    if cloud_issues:
+        sources.append((cloud_issues, lambda it: f"{there}#{it['number']}"))
+    components = _component_groups(cloud_groups, sources, prefixes)
+
+    since = now - dt.timedelta(hours=24)
+    groups: list[tuple[str, list[dict], str, bool]] = [(here, issues, "#", True)]
+    if cloud_issues is not None:
+        groups.append((there, cloud_issues, f"{there}#", False))
+    tickets, merged24 = [], []
+    for name, its, pre, needs_label in groups:
+        cells, merged = [], 0
+        for it in its:
+            labels = _labels(it)
+            if "company-status" in labels:
+                continue
+            is_cloud = not needs_label or "cloud" in labels
+            if _is_pr(it):
+                names_cloud = bool(ids_in_title(it.get("title") or "", prefixes) & cloud_ids)
+                if (is_cloud or names_cloud) and _merged_since(it, since):
+                    merged += 1
+                continue
+            if not is_cloud:
+                continue
+            st = _ticket_status(it)
+            if st is not None:
+                ref = f"{pre}{it['number']}"
+                cells.append({"id": ref, "label": it.get("title") or "", "status": st, "refs": [ref]})
+        if cells:
+            tickets.append({"key": name, "name": name, "cells": sorted(cells, key=lambda c: _ref_key(c["refs"][0]))})
+        merged24.append({"lane": name, "n": merged})
+
+    data = {"components": components, "tickets": tickets, "merged24": merged24, "repos": [here] + ([there] if cloud_repo else [])}
+    if note:
+        data["note"] = note
+    return data
 
 
 def _parse_time(s: str) -> dt.datetime:
@@ -388,8 +505,10 @@ def e(s: object) -> str:
     return html.escape(str(s), quote=True)
 
 
-def _refs(refs: list[int]) -> str:
-    return (" (" + ", ".join(f"#{n}" for n in refs[:6]) + (" …" if len(refs) > 6 else "") + ")") if refs else ""
+def _refs(refs: list[int | str]) -> str:
+    """" (#1, #2)" for a tooltip; string refs ("#3", "inspa-cloud#4") are already formatted."""
+    shown = [f"#{n}" if isinstance(n, int) else n for n in refs[:6]]
+    return (" (" + ", ".join(shown) + (" …" if len(refs) > 6 else "") + ")") if refs else ""
 
 
 def render_section(kind: str, groups: list[dict], width: int, height: int, pmax: int) -> str:
@@ -497,8 +616,14 @@ def render(data: dict, now: dt.datetime, digest: str) -> str:
             still.append(f'<b>{e(g["key"])}</b><span>{e(", ".join(left))}</span>')
     still_n = sum(1 for g in data["overhaul"] for c in g["cells"] if c["status"] != "done")
 
+    ov_text = f"of the editor overhaul's {ov_total} components shipped ({ov_done})."
+    n_cloud = data.get("cloud_components", 0)
+    if n_cloud:
+        ov_text = (f"of the editor overhaul's {ov_total} local components shipped ({ov_done}). "
+                   + (f"{n_cloud} Cloud components are" if n_cloud != 1 else "1 Cloud component is")
+                   + " tracked on the Cloud board.")
     stats = [
-        (pct(ov_done, ov_total), f"of the editor overhaul's {ov_total} components shipped ({ov_done})."),
+        (pct(ov_done, ov_total), ov_text),
         (f"{pn_done} of {pn_total}", "designer panel items done: P0, P1 and P2."),
         (pct(tk_done, tk_total), f"of {tk_total} tickets closed, across every lane ({tk_done})."),
         (str(merged), "PRs merged in the last 24 hours."),
@@ -565,6 +690,87 @@ return {{}};
 """
 
 
+CLOUD_W = BOARD_W
+CLOUD_H = 1400
+CLOUD_CSS = """.pg-note{margin:0;padding:10px 14px;border-radius:8px;background:var(--raised);box-shadow:inset 0 0 0 1px var(--warn);font-size:13px;line-height:19px;color:var(--ink)}
+.pg-cloud .pg-bars{grid-template-columns:120px minmax(0,1fr) 34px}"""
+
+
+def render_cloud(data: dict, now: dt.datetime, digest: str) -> str:
+    """The Cloud board: same markup conventions as render(), its own size and data hash."""
+    cp_done, cp_total = tally(data["components"])
+    cp_review = sum(1 for g in data["components"] for c in g["cells"] if c["status"] == "review")
+    tk_done, tk_total = tally(data["tickets"])
+    merged = sum(r["n"] for r in data["merged24"])
+    stamp = now.strftime("%d %b %Y, %H:%M UTC").lstrip("0")
+    repos = " and ".join(data["repos"])
+
+    still = []
+    for g in data["components"]:
+        left = [c["id"] for c in g["cells"] if c["status"] != "done"]
+        if left:
+            still.append(f'<b>{e(g["key"])}</b><span>{e(", ".join(left))}</span>')
+    still_n = sum(1 for g in data["components"] for c in g["cells"] if c["status"] != "done")
+
+    stats = [
+        (pct(cp_done, cp_total), f"of the {cp_total} Cloud components shipped ({cp_done})."),
+        (str(cp_review), "Cloud components in review."),
+        (pct(tk_done, tk_total), f"of {tk_total} Cloud tickets closed ({tk_done})."),
+        (str(merged), "Cloud PRs merged in the last 24 hours."),
+    ]
+    note = f'<p class="pg-note">{e(data["note"])}</p>' if data.get("note") else ""
+
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="progress-data" content="{digest}">
+<title>inspa Cloud progress</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&amp;family=Instrument+Serif:ital@0;1&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap">
+<style>
+{CSS}
+{CLOUD_CSS}
+</style>
+</helmet>
+<div class="pg pg-cloud" style="width: {CLOUD_W}px; height: {CLOUD_H}px; padding: {PAD}px">
+<header style="display: flex; flex-direction: column; gap: 10px">
+<span class="pg-kick">progress · inspa Cloud · counted from GitHub ({e(repos)}), {e(stamp)}</span>
+<h1>Where <em>Cloud</em> is</h1>
+<p class="pg-lede">The paid Cloud features, built in the private Cloud repo. Every square is one Cloud component or ticket. Green is shipped, hatched green is in review, amber is under way, grey hasn't started, a red ring is blocked. Hover a square for its name and the tickets or PRs behind it.</p>
+</header>
+{note}<div class="pg-stats">{"".join(f'<div class="pg-stat"><b>{e(a)}</b><span>{e(b)}</span></div>' for a, b in stats)}</div>
+<section class="pg-sec" aria-label="Cloud components">
+<div class="pg-sh"><h2>Cloud components shipped: <span class="n">{pct(cp_done, cp_total)} ({cp_done}/{cp_total})</span></h2>{legend("overhaul")}</div>
+{render_section("overhaul", data["components"], INNER_W, 200, 40)}
+</section>
+<section class="pg-sec" aria-label="Cloud tickets">
+<div class="pg-sh"><h2>Cloud tickets, closed: <span class="n">{pct(tk_done, tk_total)} ({tk_done}/{tk_total})</span></h2>{legend("tickets")}</div>
+{render_section("tickets", data["tickets"], INNER_W, 400, 38)}
+</section>
+<div class="pg-row" style="grid-template-columns: 520px minmax(0, 1fr)">
+<section class="pg-sec" aria-label="Cloud work merged in the last 24 hours"><h2>Cloud work merged, last 24 hours</h2>{bars(data["merged24"], "mrg")}</section>
+<section class="pg-sec" aria-label="Cloud components still to build"><h2>Cloud components still to build <span class="n">({still_n})</span></h2><div class="pg-todo-list">{"".join(still) or "<b>-</b><span>none</span>"}</div></section>
+</div>
+<p class="pg-foot">Counted from GitHub, not from using the app. A Cloud component is one the master doc's inventory marks as Cloud; it counts as shipped when a merged PR's title (in either repo) names its ID. Cloud tickets are this repo's issues labelled cloud plus every issue in the Cloud repo. The progress agent rewrites this board every hour, so edits made here are replaced.</p>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{{"$preview":{{"width":{CLOUD_W},"height":{CLOUD_H}}}}}'>
+class Component extends DCLogic {{
+renderVals() {{
+return {{}};
+}}
+}}
+</script>
+</body>
+</html>
+"""
+
+
 _HASH_RE = re.compile(r'<meta name="progress-data" content="([0-9a-f]+)">')
 
 
@@ -580,12 +786,15 @@ def current_hash(path: str | None) -> str | None:
 
 
 def main(argv: list[str] | None = None, fetch: Callable[[str], list[dict]] = gh_issues, now: dt.datetime | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Write the master doc's progress board from GitHub.")
+    ap = argparse.ArgumentParser(description="Write the master doc's progress board (and optionally the Cloud board) from GitHub.")
     ap.add_argument("--inventory", required=True, help="E02-Inventory.dc.html, saved from the master doc")
     ap.add_argument("--panel", required=True, help="PANEL-Actions.dc.html, saved from the master doc")
     ap.add_argument("--out", required=True, help="where to write PROG-Progress.dc.html")
     ap.add_argument("--current", help="the published PROG-Progress.dc.html, if any: an equal data hash means unchanged")
     ap.add_argument("--repo", default=REPO)
+    ap.add_argument("--cloud-out", help="also write the Cloud board here")
+    ap.add_argument("--cloud-current", help="the published Cloud board, if any: an equal data hash means unchanged")
+    ap.add_argument("--cloud-repo", help="OWNER/NAME of the private Cloud repo: its PRs and issues count on the Cloud board")
     a = ap.parse_args(argv)
     now = now or dt.datetime.now(dt.timezone.utc)
     try:
@@ -597,17 +806,43 @@ def main(argv: list[str] | None = None, fetch: Callable[[str], list[dict]] = gh_
         data = build_data(inventory, panel, issues, now)
         digest = data_hash(data)
         page = render(data, now, digest)  # renders (and packs) even when unchanged, so layout errors surface
+        cloud = None
+        if a.cloud_out:
+            cloud_issues, note = None, None
+            if a.cloud_repo:
+                try:
+                    cloud_issues = fetch(a.cloud_repo)
+                except BoardError as err:  # the Cloud repo is private: say so on the board, don't fail the run
+                    note = f"Couldn't read {a.cloud_repo}, so this board counts only {a.repo}: {err}"
+            cdata = build_cloud_data(inventory, issues, now, a.repo, cloud_issues, a.cloud_repo, note)
+            cdigest = data_hash(cdata)
+            cloud = (cdata, cdigest, render_cloud(cdata, now, cdigest))
     except (BoardError, OSError) as err:
         print(f"ERROR: {err}")
         return 1
     ov, pn, tk = tally(data["overhaul"]), tally(data["panel"]), tally(data["tickets"])
     print(f"overhaul {ov[0]}/{ov[1]} · panel {pn[0]}/{pn[1]} · tickets {tk[0]}/{tk[1]} · data {digest}")
-    if current_hash(a.current) == digest:
-        print("RESULT: unchanged")
+    if cloud is None:
+        if current_hash(a.current) == digest:
+            print("RESULT: unchanged")
+            return 0
+        with open(a.out, "w", encoding="utf-8") as f:
+            f.write(page)
+        print(f"RESULT: wrote {a.out}")
         return 0
-    with open(a.out, "w", encoding="utf-8") as f:
-        f.write(page)
-    print(f"RESULT: wrote {a.out}")
+    cdata, cdigest, cpage = cloud
+    cp, ct = tally(cdata["components"]), tally(cdata["tickets"])
+    print(f"cloud components {cp[0]}/{cp[1]} · cloud tickets {ct[0]}/{ct[1]} · merged 24h {sum(r['n'] for r in cdata['merged24'])}"
+          f" · data {cdigest}" + (" · note: Cloud repo unreadable" if cdata.get("note") else ""))
+    results = []
+    for path, current, dg, body in ((a.out, a.current, digest, page), (a.cloud_out, a.cloud_current, cdigest, cpage)):
+        if current_hash(current) == dg:
+            results.append(f"RESULT: unchanged {path}")
+            continue
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(body)
+        results.append(f"RESULT: wrote {path}")
+    print("\n".join(results))
     return 0
 
 

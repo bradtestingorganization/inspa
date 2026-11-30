@@ -42,6 +42,7 @@ import { Sketch } from "./Sketch.js";
 import { SelectionChip } from "./SelectionChip.js";
 import { panelLink } from "../panels/panelLink.js";
 import { ElementBar } from "./ElementBar.js";
+import { registerLockAnnouncer } from "./frame-lock.js";
 import { isLocked, lockAnnounce, lockChip } from "./locks.js";
 import { useBoundaryKeys } from "./useBoundaryKeys.js";
 import { INTERACT_BANNER, interactMessage, useInteractAttr } from "./interact.js";
@@ -135,6 +136,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     if (live.current) live.current.textContent = text;
   });
   useLockKeys(store, commands, locks, announceLock);
+  useEffect(() => registerLockAnnouncer(store, announceLock), [store, announceLock]);
   // Direct edits (↵ / double-click text, ⌘D, Delete, ⌘↑ ⌘↓): written to the code with no agent; the notice says how it went.
   const [notice, setNotice] = useState<{ text: string; failed: boolean } | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);

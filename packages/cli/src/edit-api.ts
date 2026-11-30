@@ -82,7 +82,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { AnswerRunRequestSchema, AskRunRequestSchema, MAX_QUICK_ANSWERS, ResolveRunRequestSchema, type EditStreamItem } from "@inspa/protocol";
 import type { EventBus } from "./event-bus.js";
-import { pageRenderer } from "./check-render.js";
+import { checkViews, pageRenderer } from "./check-render.js";
 import { describeIssues } from "./command-check.js";
 import { RunDesk, type DeskItem } from "./runs-desk.js";
 import type { SessionState } from "./session-state.js";
@@ -609,7 +609,11 @@ export function createEditApi(opts: EditApiOptions) {
     /** #1595: set when someone else saved files while the agent ran; their change is recorded as its own step. */
     let split: EditSplit | undefined;
     // RN-11: the check pass, with the page the run was made on rendered when a screenshot browser is ready.
-    const render = opts.checkPass && opts.shots?.url ? pageRenderer(opts.root, shotUrl(opts.shots.url, input.route), input.route ?? "Page") : undefined;
+    // RN-11 › Render: at the run's own frame size, and at every other size the canvas shows this route in.
+    const render =
+      opts.checkPass && opts.shots?.url
+        ? pageRenderer(opts.root, shotUrl(opts.shots.url, input.route), input.route ?? "Page", checkViews(input.view, input.route, st.canvasFrames?.()))
+        : undefined;
     const checkPass: CheckPassOptions | undefined = opts.checkPass
       ? { ...(opts.checkPass === true ? {} : opts.checkPass), ...(render && !(opts.checkPass !== true && opts.checkPass.render) ? { render } : {}) }
       : undefined;

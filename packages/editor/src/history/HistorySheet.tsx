@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { ComposerCommands } from "../composer/Composer.js";
 import { compose } from "../composer/compose.js";
+import { useFrameCommands } from "../frames/facts.js";
 import { Sheet } from "../sheets/Sheet.js";
 import { useCommands, useDoc, useSession, useView, useViewApi } from "../stores.js";
 import { handoffScore, stepScoreChip, type ScoreChip } from "../runs/check.js";
@@ -19,6 +20,7 @@ import type { Step } from "../session.js";
 import { toast } from "../surfaces/toasts.js";
 import {
   FILTERS,
+  checkLabel,
   costLabel,
   entriesOf,
   entryAt,
@@ -180,7 +182,7 @@ export function HistorySheet({ onClose, closing }: { onClose: () => void; closin
           {sel && openStep ? (
             <ChangeOpened entry={sel} step={openStep} repo={repo} onBack={() => onEscape()} onClose={onClose} />
           ) : sel ? (
-            <Changes entry={sel} repo={repo} onOpen={setOpened} />
+            <Changes entry={sel} repo={repo} onOpen={setOpened} onClose={onClose} />
           ) : null}
         </div>
       </div>
@@ -201,6 +203,7 @@ function ScoreChipView({ chip }: { chip: ScoreChip | null | undefined }) {
 function Entry({ entry: e, selected, onSelect, simple }: { entry: HistoryEntry; selected: boolean; onSelect: () => void; simple: boolean }) {
   const n = e.steps.length;
   const cost = costLabel(e.cost);
+  const check = checkLabel(e.check);
   const score =
     n === 1
       ? stepScoreChip(e.steps[0]!.check, simple)
@@ -233,6 +236,14 @@ function Entry({ entry: e, selected, onSelect, simple }: { entry: HistoryEntry; 
           <span className="ed-hist-reply">
             <span>
               <b>{e.agent}</b> · {n === 1 ? "1 step" : `${n} steps`}
+              {check ? (
+                <>
+                  {" · "}
+                  <span className="ed-hist-check" data-check={e.check} data-testid="history-check">
+                    {check}
+                  </span>
+                </>
+              ) : null}
               {cost ? ` · ${cost}` : ""}
             </span>
             {e.line !== e.prompt && <span>{e.line}</span>}
@@ -325,9 +336,20 @@ function shortTitle(s: string): string {
   return line.length > 36 ? `${line.slice(0, 35).trimEnd()}…` : line;
 }
 
-function Changes({ entry: e, repo, onOpen }: { entry: HistoryEntry; repo: boolean; onOpen: (n: number) => void }) {
+function Changes({ entry: e, repo, onOpen, onClose }: { entry: HistoryEntry; repo: boolean; onOpen: (n: number) => void; onClose: () => void }) {
   const { revertSteps } = useCommands();
+  const { compareWithMain } = useFrameCommands();
+  const ready = useSession((s) => s.handoff.ready);
+  const frames = useDoc((d) => d.frames);
+  const shipCode = useView((s) => s.shipCode);
+  const view = useViewApi();
   const [busy, setBusy] = useState(false);
+  // Compare with main ("with the original" unless I ship code is on: no git words) — repo files only (Decisions › Files, not modes): the slider in the screen the turn was made on.
+  const route = e.steps.find((s) => s.route)?.route;
+  const frame = route ? frames.find((f) => f.route === route && !f.draft) : undefined;
+  const compare = compareWithMain && frame?.src ? () => (onClose(), compareWithMain(frame.id)) : undefined;
+  // Send to dev (C09) takes the sheet's place: one sheet at a time.
+  const sendToDev = () => view.getState().openSheet("handoff");
   const revert = revertSteps
     ? () => {
         setBusy(true);
@@ -353,6 +375,18 @@ function Changes({ entry: e, repo, onOpen }: { entry: HistoryEntry; repo: boolea
           </div>
         </div>
         <div className="ed-hist-acts">
+          {repo && (
+            <button
+              type="button"
+              className="ip-kit-btn ip-kit-btn--sm"
+              aria-disabled={compare ? undefined : true}
+              title={compare ? undefined : "Nothing to compare: no app is running for this screen"}
+              onClick={compare}
+              data-testid="history-compare"
+            >
+              {shipCode ? "Compare with main" : "Compare with the original"}
+            </button>
+          )}
           <button type="button" className="ip-kit-btn ip-kit-btn--sm" disabled={!revert || busy} onClick={revert} data-testid="history-revert-turn">
             Revert this turn
           </button>
@@ -384,6 +418,20 @@ function Changes({ entry: e, repo, onOpen }: { entry: HistoryEntry; repo: boolea
             </button>
           </div>
         ))}
+      </div>
+      <div className="ed-grow" />
+      <div className="ed-hist-ft">
+        <span className="ed-hist-cap">{ready === 1 ? "1 change not sent to dev" : `${ready} changes not sent to dev`}</span>
+        <span className="ed-grow" />
+        <button
+          type="button"
+          className="ip-kit-btn ip-kit-btn--sm ip-kit-btn--primary"
+          disabled={ready === 0}
+          onClick={sendToDev}
+          data-testid="history-send-to-dev"
+        >
+          Send to dev · {ready}
+        </button>
       </div>
     </>
   );

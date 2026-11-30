@@ -216,7 +216,7 @@ export function hostOf(url: string): string {
 
 /**
  * One daemon step as History and changes (C11) draws it: what made it, the prompt and the agent's summary, the
- * element, the files, when, and the cost when the agent reported one. Until #879's turns, one step is one entry.
+ * element, the files, when, the cost when the agent reported one, its run (#879: a run's steps are one turn) and its check.
  */
 export function stepOf(s: SessionInfo["steps"][number]): Step {
   const at = Date.parse(s.at);
@@ -235,6 +235,7 @@ export function stepOf(s: SessionInfo["steps"][number]): Step {
     ...(s.model ? { agent: s.model } : {}),
     ...(typeof cost === "number" ? { cost } : {}),
     ...(s.direct ? { direct: true } : {}),
+    ...(s.runId ? { runId: s.runId } : {}),
     ...(s.check ? { check: s.check } : {}),
   };
 }

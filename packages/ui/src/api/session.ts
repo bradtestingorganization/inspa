@@ -284,6 +284,8 @@ export interface SessionStep {
   timing?: EditTiming;
   /** Files the step changed. */
   files?: string[];
+  /** #879: the run (edit job) that made the step; a run's steps are one prompt turn in History (C11). */
+  runId?: string;
   /** The check pass the step landed with (#444, RN-11/RN-12): its last look, on-system score and "needs a look". */
   check?: StepCheck;
   /** ISO time. */
@@ -347,6 +349,7 @@ export function parseSession(v: unknown): SessionInfo | null {
       ...(r.direct === true ? { direct: true } : {}),
       ...(timing ? { timing } : {}),
       ...(Array.isArray(r.files) ? { files: strings(r.files) } : {}),
+      ...(typeof r.runId === "string" && r.runId ? { runId: r.runId } : {}),
       ...(check?.success ? { check: check.data } : {}),
       at: typeof r.at === "string" ? r.at : "",
     });

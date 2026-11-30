@@ -7,17 +7,21 @@
  *
  *   POST /api/guest/command { from: { person, role }, command: { name, input, agent? } }
  *        (protocol `GuestCommandEnvelopeSchema`; `input` of `runs.enqueue` is the `/api/edit` body)
- *        → 403 { ok: false, code, reason, lock?, location? }: refused by core `admitGuestCommand` (a reviewer, guest runs
- *          off, a host-only command, a locked element, an unknown command, a location outside the project, an input
- *          too large to check against the locks)
- *        → 202 { ok: true, id, state: "waiting", needsApproval: "host" }: `guests.approveEachRun` (default on) holds it
- *          before it starts; nothing runs until the host approves it
- *        → 400 { ok: false, reason: "invalid-request" }: not an envelope, or `command.agent` names an agent the host's
- *          Inspa can't run (core `AGENT_NAMES`)
+ *        → 403 { ok: false, code, reason, lock?, location? } (protocol `GuestRefusalSchema`): refused by core
+ *          `admitGuestCommand` (a reviewer; a contributor's direct edit; guest runs off; a host-only command; a locked
+ *          element; an unknown command; a location outside the project), or `bad-envelope` for an input too large to
+ *          check against the locks
+ *        → 202 { ok: true, id, state: "waiting", needsApproval: "host", run }: `guests.approveEachRun` (default on),
+ *          or any contributor's run, holds it before it starts; nothing runs until the host approves it. `run` is the
+ *          held-run record below
+ *        → 400 { ok: false, code: "bad-envelope", reason: "invalid-request" }: not an envelope; 400 without `code`:
+ *          `command.agent` names an agent the host's Inspa can't run (core `AGENT_NAMES`)
  *        → otherwise the run's answer, exactly as `/api/edit` gives it (JSON, or NDJSON with that `Accept`). The run
  *          runs on the agent the guest chose (`command.agent`, core `getGuestAgent`: `INSPA_AGENT` pins it), else the
  *          host's, and its step is credited to the adapter that ran
- *   GET  /api/guest/runs → { runs: [{ id, state: "waiting" | "running", person, prompt, at }] }
+ *   GET  /api/guest/runs → { runs: [{ id, state: "waiting" | "running", person, role, agent?, prompt, targets, files,
+ *        needsApproval?: "host", at }] }: the held-run record (protocol `GuestRunSchema`), what the host's approval
+ *        card shows ("Maya's Codex wants to edit StatusPill.tsx")
  *   POST /api/runs/approve|reject { id }: the host's verbs, shared with Ask first (#142); a waiting guest run's id
  *        starts it (approve; admission runs again, so a lock set meanwhile still wins) or drops it (reject). A guest
  *        can't reach them: through `/api/guest/command` they are refused as `host-only`.
@@ -53,6 +57,7 @@ import {
   admitGuestCommand,
   AGENT_NAMES,
   creditStepsTo,
+  guestTargetFile,
   isAgentName,
   GuestLockedError,
   readAgentControls,
@@ -61,6 +66,7 @@ import {
   type GuestAdmission,
   type GuestAuthor,
   type GuestCommandEnvelope,
+  type GuestHostRefusal,
 } from "@inspa/core";
 import { BadRequest, MAX_EDIT_BODY, readBody, sendJson } from "./edit-routes/shared.js";
 import { keepStoppedWork } from "./guest-run-ref.js";
@@ -209,20 +215,60 @@ class HeldResponse extends EventEmitter {
   }
 }
 
-type Refusal = Extract<GuestAdmission, { ok: false }>;
+/** A refusal (protocol `GuestRefusalSchema`): admission's, or `bad-envelope` for an input too large to check. */
+type Refusal = Omit<Extract<GuestAdmission, { ok: false }>, "code"> & { code: GuestHostRefusal };
+type Admitted = Extract<GuestAdmission, { ok: true }>;
 
 const refuse = (res: ServerResponse, r: Refusal) => sendJson(res, 403, r);
+
+/** The `src` of every element a guest run's input (the `/api/edit` body) is asked about: the selection, then `also`. */
+function runTargets(input: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  const add = (el: unknown) => {
+    const src = el && typeof el === "object" ? (el as { src?: unknown }).src : undefined;
+    if (typeof src === "string" && src && !out.includes(src)) out.push(src);
+  };
+  const selection = input["selection"];
+  add(selection);
+  const also = selection && typeof selection === "object" ? (selection as { also?: unknown }).also : undefined;
+  if (Array.isArray(also)) for (const el of also) add(el);
+  return out;
+}
+
+/** The held-run record (protocol `GuestRunSchema`): who asked, with which agent, for what, and on which files. */
+function guestRunRecord(root: string, g: GuestRun) {
+  const input = g.envelope.command.input ?? {};
+  const targets = runTargets(input);
+  const files: string[] = [];
+  for (const t of targets) {
+    const f = guestTargetFile(root, t);
+    if (f && !files.includes(f)) files.push(f);
+  }
+  const agent = g.envelope.command.agent;
+  return {
+    id: g.id,
+    state: g.state,
+    person: g.author.person,
+    role: g.envelope.from.role,
+    ...(agent ? { agent } : {}),
+    prompt: typeof input["prompt"] === "string" ? input["prompt"] : "",
+    targets,
+    files,
+    ...(g.state === "waiting" ? { needsApproval: "host" as const } : {}),
+    at: g.at,
+  };
+}
 
 /** The `/api/guest/*` routes and the guest half of `/api/runs/approve|reject`. */
 export function createGuestRuns(opts: GuestRunsOptions) {
   const runs = new Map<string, GuestRun>();
 
   /** Admission against the host's controls as saved now. Never throws: an input too large to check is refused. */
-  const admit = (envelope: GuestCommandEnvelope): GuestAdmission => {
+  const admit = (envelope: GuestCommandEnvelope): Admitted | Refusal => {
     try {
       return admitGuestCommand(opts.root, readAgentControls(opts.root), envelope);
     } catch (e) {
-      return { ok: false, code: "unknown-command", reason: `This command can't be checked against the host's locks: ${(e as Error).message}.` };
+      return { ok: false, code: "bad-envelope", reason: `This command can't be checked against the host's locks: ${(e as Error).message}.` };
     }
   };
 
@@ -250,7 +296,7 @@ export function createGuestRuns(opts: GuestRunsOptions) {
     });
   };
 
-  const startRun = async (req: IncomingMessage, res: ServerResponse, g: GuestRun, admitted: Extract<GuestAdmission, { ok: true }>) => {
+  const startRun = async (req: IncomingMessage, res: ServerResponse, g: GuestRun, admitted: Admitted) => {
     g.state = "running";
     runs.set(g.id, g);
     let over = () => {};
@@ -310,7 +356,12 @@ export function createGuestRuns(opts: GuestRunsOptions) {
       if (!parsed.success) throw new BadRequest(`Not a guest command: ${parsed.error.issues[0]?.message ?? "bad shape"}`);
       envelope = parsed.data as GuestCommandEnvelope;
     } catch (e) {
-      return sendJson(res, 400, { ok: false, error: e instanceof BadRequest ? e.message : "Body must be JSON: { from, command }", reason: "invalid-request" });
+      return sendJson(res, 400, {
+        ok: false,
+        code: "bad-envelope",
+        error: e instanceof BadRequest ? e.message : "Body must be JSON: { from, command }",
+        reason: "invalid-request",
+      });
     }
     const admitted = admit(envelope);
     if (!admitted.ok) return refuse(res, admitted);
@@ -328,7 +379,7 @@ export function createGuestRuns(opts: GuestRunsOptions) {
     const g: GuestRun = { id: randomUUID(), state: "waiting", envelope, author: admitted.author, at: new Date().toISOString() };
     if (admitted.needsApproval === "host") {
       runs.set(g.id, g);
-      return sendJson(res, 202, { ok: true, id: g.id, state: "waiting", needsApproval: "host" });
+      return sendJson(res, 202, { ok: true, id: g.id, state: "waiting", needsApproval: "host", run: guestRunRecord(opts.root, g) });
     }
     await startRun(req, res, g, admitted);
   }
@@ -387,8 +438,7 @@ export function createGuestRuns(opts: GuestRunsOptions) {
     return ids;
   }
 
-  const list = () =>
-    [...runs.values()].map((g) => ({ id: g.id, state: g.state, person: g.author.person, prompt: String(g.envelope.command.input["prompt"] ?? ""), at: g.at }));
+  const list = () => [...runs.values()].map((g) => guestRunRecord(opts.root, g));
 
   /** Routes `/api/guest/*`; true when it answered. */
   function handle(req: IncomingMessage, res: ServerResponse, path: string): boolean {

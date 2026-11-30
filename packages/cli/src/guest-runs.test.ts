@@ -13,7 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeAgent, writeAgentControls, type AgentAdapter, type EditTask } from "@inspa/core";
-import { RunEventSchema, type DaemonEvent } from "@inspa/protocol";
+import { findCommand, GuestRefusalSchema, RunEventSchema, type DaemonEvent } from "@inspa/protocol";
 import { createEditApi, type EditApiOptions } from "./edit-api.js";
 import { createEventBus } from "./event-bus.js";
 import { createEditRoutes, EDIT_ROUTES } from "./edit-routes.js";
@@ -283,11 +283,58 @@ describe("guest runs on host files (#198) through POST /api/guest/command", () =
     for (let i = 0; i < 20; i++) deep = { x: deep };
     const big = await guest("editor", "runs.enqueue", { selection: LEDE, prompt: "x", deep });
     expect(big.status).toBe(403);
-    expect(big.body).toMatchObject({ ok: false, code: "unknown-command" });
+    expect(big.body).toMatchObject({ ok: false, code: "bad-envelope" });
+    expect(GuestRefusalSchema.safeParse(big.body).success).toBe(true);
 
     const bad = await post("/api/guest/command", { from: { person: GUEST }, command: { name: "runs.enqueue" } });
     expect(bad.status).toBe(400);
+    expect(bad.body).toMatchObject({ ok: false, code: "bad-envelope", reason: "invalid-request" });
     expect(tasks).toHaveLength(0);
+  });
+
+  it("a contributor's run always waits for the host, with a held-run record of who, which agent, what and where", async () => {
+    // Approval per run is off for editors; a contributor's run is held all the same (PP-10).
+    writeAgentControls(repo, { guests: { approveEachRun: false } });
+    const also = { src: `${REL}:4:7`, component: "Card", tag: "h2", text: "Card" };
+    const res = await post("/api/guest/command", {
+      from: { person: "Pat PM", role: "contributor" },
+      command: { name: "runs.enqueue", agent: "cursor", input: { selection: { ...LEDE, also: [also] }, prompt: "make it pop" } },
+    });
+    expect(res.status).toBe(202);
+    const record = {
+      id: res.body["id"],
+      state: "waiting",
+      person: "Pat PM",
+      role: "contributor",
+      agent: "cursor",
+      prompt: "make it pop",
+      targets: [LEDE.src, also.src],
+      files: [REL],
+      needsApproval: "host",
+    };
+    expect(res.body).toMatchObject({ ok: true, state: "waiting", needsApproval: "host", run: record });
+    expect(findCommand("POST", "/api/guest/command")?.response.safeParse(res.body).success).toBe(true);
+    const listed = (await (await fetch(`${base}/api/guest/runs`)).json()) as { runs: unknown[] };
+    expect(listed.runs).toEqual([{ ...record, at: expect.any(String) }]);
+    expect(findCommand("GET", "/api/guest/runs")?.response.safeParse(listed).success).toBe(true);
+    expect(tasks).toHaveLength(0);
+
+    // The host approves: it runs, credited to the contributor and the agent they chose.
+    guestAdapter = (name) => ({ name, run: (task, o) => agent.run(task, o) });
+    expect(await post("/api/runs/approve", { id: res.body["id"] })).toMatchObject({ status: 200, body: { ok: true } });
+    expect(tasks[0]!.sandbox).toBe("guest");
+    expect(steps()[0]?.author).toMatchObject({ person: "Pat PM", agent: "cursor" });
+  });
+
+  it("a contributor's direct edit is refused and writes nothing", async () => {
+    const res = await post("/api/guest/command", {
+      from: { person: "Pat PM", role: "contributor" },
+      command: { name: "edit.structure", input: { op: "delete", srcs: [LEDE.src] } },
+    });
+    expect(res).toMatchObject({ status: 403, body: { ok: false, code: "contributor" } });
+    expect(GuestRefusalSchema.safeParse(res.body).success).toBe(true);
+    expect(await readFile(path.join(repo, REL), "utf8")).toBe(CARD);
+    expect(steps()).toHaveLength(0);
   });
 
   it("the host leaving stops a running guest run; its ref still exists", async () => {

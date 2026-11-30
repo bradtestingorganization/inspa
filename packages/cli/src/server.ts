@@ -171,6 +171,8 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     shots: canvasShots.frames,
     events,
   });
+  // #444 (RN-11 › Render): the check pass renders a run's route at the sizes the canvas's frames show it in.
+  if (opts.edit) editState(opts.edit).canvasFrames = () => frameSnapshots.frames();
   // Where drafts live (#431): applied on project open, and draft writes go to inspa/workspace under side-branch.
   // Not awaited: it never blocks startup (#531); close() waits for it.
   const drafts: DraftsSync | undefined = projectRoot

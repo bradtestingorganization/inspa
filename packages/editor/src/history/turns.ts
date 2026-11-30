@@ -3,9 +3,8 @@
  * conversation. Pure reads only: which entries there are, who made them, the filters and search, the day groups and
  * the header's one-line summary.
  *
- * Until the engine's turns land (#879) a turn is one step: a prompt step is a turn (your prompt, the agent's reply,
- * its one change), a pick is its own entry, and every other step is a direct edit. When #879 sends turns, `entriesOf`
- * groups a turn's steps into one entry and nothing that draws them changes.
+ * A turn is one agent run (#879): the steps that share a `runId` (your prompt, the agent's reply, its changes). A pick
+ * is its own entry, and every other step is a direct edit. A prompt step with no run (saved before #879) is a turn alone.
  */
 import type { Step } from "../session.js";
 
@@ -30,6 +29,8 @@ export interface HistoryEntry {
   line: string;
   cost?: number;
   at?: number;
+  /** The check pass its last checked step landed with (#444). */
+  check?: "passed" | "needs-look";
   /** Every change in it is after the step the files are at (undone). */
   undone: boolean;
 }
@@ -52,28 +53,55 @@ function isMine(s: Step, you: string | null): boolean {
   return a === "you" || (you !== null && a === you.toLowerCase());
 }
 
-/** The session's steps as History's entries, newest first. */
+/**
+ * The session's steps as History's entries, newest first. A run's steps (the same `runId`, #879) are one prompt turn,
+ * as core's `historyEntries` groups them: the prompt of its first step, the agent's last summary, the costs summed, the
+ * check of its last checked step, undone only when every step is. A step with no run (a direct edit, a pick, a revert,
+ * a prompt saved before #879) is an entry alone.
+ */
 export function entriesOf(steps: readonly Step[], cur: number, you: string | null = null): HistoryEntry[] {
-  const out: HistoryEntry[] = [];
+  const groups: Step[][] = [];
+  const byRun = new Map<string, Step[]>();
   for (const s of steps) {
-    const kind = entryKind(s);
-    const mine = isMine(s, you);
-    out.push({
-      id: s.n,
-      kind,
-      steps: [s],
-      who: mine ? "You" : s.author!,
-      mine,
-      ...(kind === "prompt" ? { agent: s.agent ?? "Agent" } : {}),
-      ...(s.prompt ? { prompt: s.prompt } : {}),
-      ...(s.component ? { target: s.component } : {}),
-      line: s.summary ?? s.label,
-      ...(s.cost !== undefined ? { cost: s.cost } : {}),
-      ...(s.at !== undefined ? { at: s.at } : {}),
-      undone: s.n > cur,
-    });
+    const turn = s.runId !== undefined && entryKind(s) === "prompt";
+    const run = turn ? byRun.get(s.runId!) : undefined;
+    if (run) {
+      run.push(s);
+      continue;
+    }
+    const g = [s];
+    groups.push(g);
+    if (turn) byRun.set(s.runId!, g);
   }
-  return out.reverse();
+  return groups.map((g) => entryOf(g, cur, you)).reverse();
+}
+
+function entryOf(g: readonly Step[], cur: number, you: string | null): HistoryEntry {
+  const first = g[0]!;
+  const last = g[g.length - 1]!;
+  const kind = entryKind(first);
+  const mine = isMine(first, you);
+  const prompt = g.find((s) => s.prompt)?.prompt;
+  const target = g.find((s) => s.component)?.component;
+  const summary = [...g].reverse().find((s) => s.summary)?.summary;
+  const costs = g.filter((s) => s.cost !== undefined).map((s) => s.cost!);
+  const landed = [...g].reverse().find((s) => s.check)?.check;
+  const check = landed ? (landed.result.passed ? ("passed" as const) : ("needs-look" as const)) : undefined;
+  return {
+    id: last.n,
+    kind,
+    steps: g,
+    who: mine ? "You" : first.author!,
+    mine,
+    ...(kind === "prompt" ? { agent: first.agent ?? "Agent" } : {}),
+    ...(prompt ? { prompt } : {}),
+    ...(target ? { target } : {}),
+    line: summary ?? last.label,
+    ...(costs.length ? { cost: costs.reduce((a, b) => a + b, 0) } : {}),
+    ...(check ? { check } : {}),
+    ...(first.at !== undefined ? { at: first.at } : {}),
+    undone: g.every((s) => s.n > cur),
+  };
 }
 
 /** The header's filters (C11): everything, yours, the agents' runs, the direct edits. */
@@ -157,6 +185,11 @@ export function entryAt(entries: readonly HistoryEntry[], n: number | null): His
 /** The verb on the entry's first line: "asked", "edited", "picked", "reverted". */
 export function entryVerb(kind: EntryKind): string {
   return kind === "prompt" ? "asked" : kind === "pick" ? "picked" : kind === "revert" ? "reverted" : "edited";
+}
+
+/** The reply's check result (#444, RN-11): "Check passed", "Needs a look", or null when no check ran. */
+export function checkLabel(check: HistoryEntry["check"]): string | null {
+  return check === "passed" ? "Check passed" : check === "needs-look" ? "Needs a look" : null;
 }
 
 /** "$0.05", or null when the agent reported none. */
