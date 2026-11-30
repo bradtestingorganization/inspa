@@ -31,7 +31,7 @@ export interface Step {
   /**
    * What made it, as the daemon records it: "prompt" (an agent run), "pick" (an option picked), "revert", or a direct
    * edit ("inspector", "text", "move", "tokens", "manual"...). History (C11) draws prompts as turns and the rest as
-   * their own entries. Until the engine's turns land (#879) one step is one entry.
+   * their own entries. A run's steps (same `runId`, #879) are one turn.
    */
   kind?: string;
   /** The prompt a person sent, for a prompt step. */
@@ -51,6 +51,10 @@ export interface Step {
   cost?: number;
   /** A typed request inspa wrote itself, with no agent. */
   direct?: boolean;
+  /** The run (edit job) that made it (#879): a run's steps are one prompt turn in History (C11). */
+  runId?: string;
+  /** The check pass it landed with (#444): passed, or still failing ("Needs a look"). */
+  check?: "passed" | "needs-look";
 }
 
 /** A person (or an agent) in the room. `color` is their place in the kit's fixed set (--person-1..8, in the order they join). */

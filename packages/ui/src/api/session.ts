@@ -282,6 +282,10 @@ export interface SessionStep {
   timing?: EditTiming;
   /** Files the step changed. */
   files?: string[];
+  /** #879: the run (edit job) that made the step; a run's steps are one prompt turn in History (C11). */
+  runId?: string;
+  /** #444: the check pass the step landed with: passed, or still failing ("Needs a look"). */
+  check?: { passed: boolean; marked: boolean };
   /** ISO time. */
   at: string;
 }
@@ -313,6 +317,15 @@ function parseAlso(v: unknown): Array<{ src: string; component?: string }> {
   return out;
 }
 
+/** A step's check pass (#444) reduced to what History shows: did what landed pass, and is it marked "Needs a look". */
+function parseStepCheck(v: unknown): { check?: { passed: boolean; marked: boolean } } {
+  if (!v || typeof v !== "object") return {};
+  const c = v as { result?: unknown; marked?: unknown };
+  const passed = c.result && typeof c.result === "object" ? (c.result as { passed?: unknown }).passed : undefined;
+  if (typeof passed !== "boolean") return {};
+  return { check: { passed, marked: c.marked === true } };
+}
+
 /** Validate a session from the server (drops malformed steps). */
 export function parseSession(v: unknown): SessionInfo | null {
   if (!v || typeof v !== "object") return null;
@@ -341,6 +354,8 @@ export function parseSession(v: unknown): SessionInfo | null {
       ...(r.direct === true ? { direct: true } : {}),
       ...(timing ? { timing } : {}),
       ...(Array.isArray(r.files) ? { files: strings(r.files) } : {}),
+      ...(typeof r.runId === "string" && r.runId ? { runId: r.runId } : {}),
+      ...parseStepCheck(r.check),
       at: typeof r.at === "string" ? r.at : "",
     });
   }

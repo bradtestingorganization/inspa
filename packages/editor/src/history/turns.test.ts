@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Step } from "../session.js";
 import { createViewStore } from "../view.js";
 import { landedText } from "./LandedToast.js";
-import { dayLabel, entriesOf, entryAt, fileLine, filterEntries, followUpTarget, groupByDay, hereIndex, historySummary } from "./turns.js";
+import { checkLabel, dayLabel, entriesOf, entryAt, fileLine, filterEntries, followUpTarget, groupByDay, hereIndex, historySummary } from "./turns.js";
 
 const NOW = new Date(2026, 10, 30, 14, 10).getTime();
 const at = (d: number, h: number, m = 0) => new Date(2026, 10, 30 - d, h, m).getTime();
@@ -53,6 +53,55 @@ describe("History and changes: the conversation (C11)", () => {
       cost: 0.05,
     });
     expect(e[1]).toMatchObject({ who: "Maya", mine: false, agent: "Codex" });
+  });
+
+  it("groups a run's steps into one turn (#879 runId) and keeps direct edits between them as their own entries", () => {
+    const run: Step[] = [
+      { n: 1, label: "Tint rows", kind: "prompt", prompt: "Overdue rows stand out", runId: "r1", agent: "Claude Code", cost: 0.02, at: at(0, 14, 0) },
+      { n: 2, label: "Padding on StatusPill", kind: "inspector", component: "StatusPill", at: at(0, 14, 1) },
+      {
+        n: 3,
+        label: "Bold amount",
+        kind: "prompt",
+        prompt: "Overdue rows stand out",
+        summary: "Tinted and bolded overdue rows",
+        component: "InvoiceTable",
+        runId: "r1",
+        cost: 0.03,
+        check: "passed",
+        at: at(0, 14, 2),
+      },
+      { n: 4, label: "Undo bold", kind: "revert", at: at(0, 14, 3) },
+    ];
+    const e = entriesOf(run, 4);
+    // Ordered by each entry's first step, as core's historyEntries orders them (newest first).
+    expect(e.map((x) => [x.id, x.kind, x.steps.map((s) => s.n)])).toEqual([
+      [4, "revert", [4]],
+      [2, "edit", [2]],
+      [3, "prompt", [1, 3]],
+    ]);
+    expect(e[2]).toMatchObject({
+      prompt: "Overdue rows stand out",
+      line: "Tinted and bolded overdue rows",
+      target: "InvoiceTable",
+      check: "passed",
+      at: at(0, 14, 0),
+      undone: false,
+    });
+    expect(e[2]!.cost).toBeCloseTo(0.05);
+    expect(entryAt(e, 1)?.id).toBe(3);
+    expect(checkLabel(e[2]!.check)).toBe("Check passed");
+    expect(checkLabel("needs-look")).toBe("Needs a look");
+    expect(checkLabel(undefined)).toBeNull();
+  });
+
+  it("a run is undone only when every one of its steps is", () => {
+    const run: Step[] = [
+      { n: 1, label: "a", kind: "prompt", prompt: "p", runId: "r1" },
+      { n: 2, label: "b", kind: "prompt", prompt: "p", runId: "r1" },
+    ];
+    expect(entriesOf(run, 1)[0]!.undone).toBe(false);
+    expect(entriesOf(run, 0)[0]!.undone).toBe(true);
   });
 
   it("filters by Mine, Agents and Direct edits, and search finds a prompt or an element", () => {

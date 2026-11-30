@@ -68,3 +68,4 @@
   .ed-hist-det { animation: none; }
   .ed-hist-turn, .ed-hist-fbox { transition: none; }
 }
+.ed-hist-check[data-check="needs-look"] { color: var(--warn-text); }

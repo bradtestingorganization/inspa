@@ -229,6 +229,24 @@ describe("parseSession also (#509)", () => {
   });
 });
 
+describe("parseSession runs and checks (#879, #444)", () => {
+  it("keeps a step's run id and its check result, and drops malformed ones", () => {
+    const parsed = parseSession({
+      id: "s",
+      cur: 3,
+      steps: [
+        { n: 1, kind: "prompt", runId: "job-1", check: { result: { passed: true }, retried: false, marked: false }, at: "" },
+        { n: 2, kind: "prompt", runId: "job-1", check: { result: { passed: false }, retried: false, marked: true }, at: "" },
+        { n: 3, kind: "inspector", runId: 7, check: { result: "nope" }, at: "" },
+      ],
+    });
+    expect(parsed!.steps[0]).toMatchObject({ runId: "job-1", check: { passed: true, marked: false } });
+    expect(parsed!.steps[1]).toMatchObject({ runId: "job-1", check: { passed: false, marked: true } });
+    expect(parsed!.steps[2]).not.toHaveProperty("runId");
+    expect(parsed!.steps[2]).not.toHaveProperty("check");
+  });
+});
+
 describe("parseFindings (#1203)", () => {
   it("keeps a client-boundary finding's message when it is a string, drops it otherwise", () => {
     const base = { file: "app/page.tsx", line: 3, kind: "client-boundary", value: "useState" };
