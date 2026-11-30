@@ -12,7 +12,7 @@
  *
  * Drafts (Decisions › Files, not modes): `isDraft(src)` true for an entry's element strips every file name from it.
  */
-import type { HistoryChange, HistoryEntry, SessionHistory, StepAuthor } from "@inspa/protocol";
+import type { HistoryChange, HistoryEntry, SessionHistory, StepAuthor, StepCheck } from "@inspa/protocol";
 import type { Checkpoint, Session, SkippedRun } from "./session.js";
 
 export interface HistoryOptions {
@@ -49,6 +49,19 @@ export function withoutPaths(text: string): string {
     .replace(/\(\s*\)/g, "")
     .replace(/\s{2,}/g, " ")
     .trim();
+}
+
+/** A check result as a draft shows it: findings without `file`/`line`, messages without paths, no shot paths. */
+function draftResult(r: StepCheck["result"]): StepCheck["result"] {
+  const { shots: _shots, ...rest } = r;
+  return {
+    ...rest,
+    findings: r.findings.map(({ file: _file, line: _line, ...f }) => ({ ...f, message: withoutPaths(f.message) || f.kind })),
+  };
+}
+
+function draftCheck(c: StepCheck): StepCheck {
+  return { ...c, result: draftResult(c.result), ...(c.first ? { first: draftResult(c.first) } : {}) };
 }
 
 function parseSrc(src: string | undefined): { file?: string; line?: number } {
@@ -120,7 +133,7 @@ function skippedChange(k: SkippedRun, draft: boolean): HistoryChange {
     status: "skipped",
     behaviourChange: k.reasons.includes("behaviour") || !!k.behaviour?.length,
     rerun: {
-      prompt: k.prompt,
+      prompt: draft ? withoutPaths(k.prompt) : k.prompt,
       ...(k.src && !draft ? { src: k.src } : {}),
       ...(k.component ? { component: k.component } : {}),
       ...(k.route ? { route: k.route } : {}),
@@ -148,7 +161,7 @@ export function historyEntries(s: Source, opts: HistoryOptions = {}): HistoryEnt
         turn.changes.push(change);
         if (c.summary) turn.reply = clean(c.summary, draft);
         if (c.check) {
-          turn.check = c.check;
+          turn.check = draft ? draftCheck(c.check) : c.check;
           const share = c.check.result.score.share;
           if (share !== undefined) turn.onSystem = Math.round(share * 100);
         }
@@ -173,7 +186,7 @@ export function historyEntries(s: Source, opts: HistoryOptions = {}): HistoryEnt
         mentions: (c.also ?? []).map((a) => ({ ...(a.component ? { component: a.component } : {}), ...(!draft ? { selector: a.src } : {}) })),
         ...(c.author?.agent ? { agent: c.author.agent } : {}),
         ...(c.summary ? { reply: clean(c.summary, draft) } : {}),
-        ...(c.check ? { check: c.check } : {}),
+        ...(c.check ? { check: draft ? draftCheck(c.check) : c.check } : {}),
         ...(share !== undefined ? { onSystem: Math.round(share * 100) } : {}),
         ...(typeof cost === "number" ? { costUsd: cost } : {}),
       };

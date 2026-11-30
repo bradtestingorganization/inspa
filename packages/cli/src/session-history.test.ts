@@ -119,6 +119,18 @@ describe("History as a conversation (#879)", () => {
     expect((await entries()).map((e) => e.kind)).toEqual(["direct", "direct", "prompt"]);
   });
 
+  it("dropping an earlier step keeps a revert pointing at the change it took back", async () => {
+    await threeStepRun(await state.ensure());
+    expect((await state.act("revert", { n: 2 })).status).toBe(200);
+    expect((await state.act("drop", { n: 1 })).status).toBe(200);
+    expect(state.current()!.checkpoints[2]!.reverts).toEqual([1]);
+    const turn = await turnOf("rrun-1");
+    expect(turn.changes.map((c) => [c.step ?? null, c.status])).toEqual([
+      [1, "reverted"],
+      [null, "skipped"],
+    ]);
+  });
+
   it("sends history.entry within 1 s of a run's step landing, and when a change is skipped", async () => {
     const s = await state.ensure();
     await writeFile(path.join(repo, "row.css"), ".row { background: var(--danger-soft); }\n");

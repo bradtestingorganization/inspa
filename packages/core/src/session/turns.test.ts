@@ -1,7 +1,7 @@
 // History as a conversation (#879): the session's steps and skipped runs map to C11's entries.
 import { describe, expect, it } from "vitest";
 import { HistoryEntrySchema, SessionHistorySchema } from "@inspa/protocol";
-import type { Checkpoint, SkippedRun } from "./session.js";
+import { renumberReverts, type Checkpoint, type SkippedRun } from "./session.js";
 import { historyEntries, sessionHistory, turnRevertSteps, withoutPaths } from "./turns.js";
 
 const at = (min: number, day = "2026-11-30") => `${day}T14:${String(min).padStart(2, "0")}:00.000Z`;
@@ -87,7 +87,19 @@ describe("historyEntries (#879)", () => {
 
   it("a draft canvas's entries carry no file paths", () => {
     const s = fakeSession();
-    s.checkpoints[2] = { ...s.checkpoints[2]!, summary: "Tinted rows in src/InvoiceTable.tsx:42 danger-soft" };
+    s.checkpoints[2] = { ...s.checkpoints[2]!, prompt: "Make rows in src/InvoiceTable.tsx louder", summary: "Tinted rows in src/InvoiceTable.tsx:42 danger-soft" };
+    const finding = { kind: "off-token" as const, message: "#d92d20 in src/InvoiceTable.tsx:42 is not a token", file: "src/InvoiceTable.tsx", line: 42, value: "#d92d20", blocking: true };
+    const look = (attempt: 1 | 2, passed: boolean) => ({
+      attempt,
+      passed,
+      findings: passed ? [] : [finding],
+      rendered: true,
+      durationMs: 40,
+      shots: [{ frame: "Invoices", path: ".inspa/shots/check-1.png" }],
+      score: { tokens: 0, components: 0, raw: 1, share: 0 },
+    });
+    s.checkpoints[3] = { ...s.checkpoints[3]!, check: { result: look(2, false), first: look(1, false), retried: true, marked: true } };
+    s.skipped[0] = { ...s.skipped[0]!, prompt: "Sort rows in src/useInvoices.ts first" };
     const entries = historyEntries(s, { isDraft: () => true, files: [undefined, ["src/StatusPill.tsx"], ["src/InvoiceTable.tsx"], ["src/InvoiceTable.tsx"], ["src/A.css"]] });
     const text = JSON.stringify(entries);
     expect(text).not.toMatch(/\.(tsx?|jsx?|css)\b/);
@@ -95,7 +107,18 @@ describe("historyEntries (#879)", () => {
     const turn = entries.find((e) => e.kind === "prompt")!;
     expect(turn.changes[0]!.title).toBe("Tinted rows in danger-soft");
     expect(turn.changes[0]!.file).toBeUndefined();
-    expect(turn.changes[2]!.rerun).toEqual({ prompt: "Make overdue rows impossible to miss", component: "InvoiceTable", route: "/invoices" });
+    expect(turn.changes[2]!.rerun).toEqual({ prompt: "Sort rows in first", component: "InvoiceTable", route: "/invoices" });
+    if (turn.kind !== "prompt") throw new Error("not a turn");
+    expect(turn.prompt).toBe("Make rows in louder");
+    expect(turn.check!.result.findings).toEqual([{ kind: "off-token", message: "#d92d20 in is not a token", value: "#d92d20", blocking: true }]);
+    expect(turn.check!.result.shots).toBeUndefined();
+    expect(HistoryEntrySchema.safeParse(turn).success).toBe(true);
+  });
+
+  it("a dropped step leaves the reverts of later revert steps pointing at the same changes", () => {
+    expect(renumberReverts({ reverts: [1, 3, 4] }, 2)).toEqual({ reverts: [1, 2, 3] });
+    expect(renumberReverts({ reverts: [2] }, 2)).toEqual({});
+    expect(renumberReverts({ summary: "x" } as { reverts?: number[]; summary: string }, 1)).toEqual({ summary: "x" });
   });
 
   it("a run whose only step was skipped is still a turn", () => {

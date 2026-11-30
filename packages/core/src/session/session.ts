@@ -936,9 +936,17 @@ async function rebuildWithout(repo: Repo, old: Checkpoint[], n: number): Promise
     });
     const orig = old[k]!;
     prev = await commitTree(repo.top, tree, prev, message(rebuilt.length, orig));
-    rebuilt.push({ ...orig, sha: prev });
+    rebuilt.push(renumberReverts({ ...orig, sha: prev }, n));
   }
   return rebuilt;
+}
+
+/** #879: a revert step's `reverts` once step `n` is gone: `n` leaves the list and the later steps move down by one. */
+export function renumberReverts<C extends Pick<Checkpoint, "reverts">>(c: C, n: number): C {
+  if (!c.reverts) return c;
+  const reverts = c.reverts.filter((r) => r !== n).map((r) => (r > n ? r - 1 : r));
+  const { reverts: _old, ...rest } = c;
+  return (reverts.length ? { ...rest, reverts } : rest) as C;
 }
 
 /**
