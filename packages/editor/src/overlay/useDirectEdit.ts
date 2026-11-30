@@ -90,7 +90,13 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
       if (!asked || answered) return;
       // The frame didn't offer the text for editing (it isn't plain static text there): say why, from the host.
       void read(frameId, src, usage).then(
-        (info) => notify(info.editable ? "This text can't be typed in place here; use the prompt." : (info.message ?? "This text isn't written in one place in the code; ask in the prompt."), true),
+        (info) =>
+          notify(
+            info.editable
+              ? "This text can't be typed in place here; use the prompt."
+              : (info.message ?? "This text isn't written in one place in the code; ask in the prompt."),
+            true,
+          ),
         (e) => notify(`Couldn't read the text's source: ${reason(e)}`, true),
       );
     }, 4000);

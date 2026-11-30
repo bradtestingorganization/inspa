@@ -567,7 +567,8 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       // host's readText then says whether its words can be typed in place.
       const text = at(e, true);
       const tree = text ? trees.current.get(text.frameId)?.tree : undefined;
-      const node = text && tree?.nodes.find((n) => n.box.src === text.src && n.box.x === text.box.x && n.box.y === text.box.y && n.box.width === text.box.width);
+      const node =
+        text && tree?.nodes.find((n) => n.box.src === text.src && n.box.x === text.box.x && n.box.y === text.box.y && n.box.width === text.box.width);
       if (text && tree && node && !node.children.length && (isSel(hit) || isSel(text))) {
         markHandled(e);
         if (!isSel(text)) store.getState().select(text);
