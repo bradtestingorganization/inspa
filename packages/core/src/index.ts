@@ -159,3 +159,4 @@ export * from "./variants-metrics.js";
 export * from "./variants.js";
 export * from "./webpack-runtime-ast.js";
 export * from "./workspace.js";
+export * from "./write-marks.js";

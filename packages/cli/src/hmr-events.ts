@@ -21,9 +21,15 @@
  * update; for webpack-dev-server the first `ok` after an `invalid` takes it, and the other sockets' `ok`s find none
  * waiting. No timers: nothing to close.
  *
- * Not sent yet: `route` (a WebSocket handshake does not say which page opened it) and `ms` (from the write to the
- * update; it needs Inspa's writes marked where they happen, #12's `file.changed` follow-up).
+ * **`ms`**: from Inspa's write to the update, when the update names files and Inspa wrote one of them within
+ * {@link HMR_WRITE_WINDOW_MS} (`@inspa/core`'s write marks; the newest write counts). An update that names no files
+ * (Next, webpack-dev-server) or only files Inspa didn't write has no `ms`: the time from some other write would not be
+ * this update's.
+ *
+ * Not sent yet: `route` (a WebSocket handshake does not say which page opened it).
  */
+import path from "node:path";
+import { inspaWroteAt } from "@inspa/core";
 import type { DaemonEvent } from "@inspa/protocol";
 import { projectFile } from "./build-status.js";
 import type { EventBus } from "./event-bus.js";
@@ -31,6 +37,8 @@ import type { AppSignal, HmrKind } from "./proxy/app-signals.js";
 
 /** How long the same hot-reload message, heard on another frame's socket, counts as the same update (ms). */
 export const HMR_DEDUPE_MS = 1000;
+/** A write this long before an update can be the one it applies (ms); older ones give no `ms`. */
+export const HMR_WRITE_WINDOW_MS = 10_000;
 /** `hmr.applied.files` is at most this long (the schema's cap). */
 const MAX_FILES = 1000;
 
@@ -90,6 +98,8 @@ export interface HmrEventsOptions {
   dedupeMs?: number;
   /** The clock in ms (tests). */
   now?: () => number;
+  /** When Inspa last wrote an absolute path (default: `@inspa/core`'s write marks). */
+  wroteAt?: (abs: string) => number | undefined;
   /** A publish that failed (a bug: the bus refuses events the schema refuses). */
   onError?: (e: unknown) => void;
 }
@@ -102,13 +112,21 @@ export interface HmrEvents {
 export function createHmrEvents(opts: HmrEventsOptions): HmrEvents {
   const dedupeMs = opts.dedupeMs ?? HMR_DEDUPE_MS;
   const now = opts.now ?? Date.now;
+  const wroteAt = opts.wroteAt ?? ((abs: string) => inspaWroteAt(abs));
   /** The messages said lately, by `via` and text, with when. */
   const recent = new Map<string, number>();
   /** webpack-dev-server started a rebuild that no socket has said `ok` for yet. */
   let webpackRebuilding = false;
 
   const publish = (update: { files: string[] }) => {
-    const event: DaemonEvent = update.files.length ? { type: "hmr.applied", files: update.files } : { type: "hmr.applied" };
+    const t = now();
+    let written = Number.NEGATIVE_INFINITY;
+    for (const f of update.files) {
+      const at = wroteAt(path.join(opts.root, f));
+      if (at !== undefined && at <= t && t - at <= HMR_WRITE_WINDOW_MS && at > written) written = at;
+    }
+    const ms = Number.isFinite(written) ? { ms: t - written } : {};
+    const event: DaemonEvent = update.files.length ? { type: "hmr.applied", files: update.files, ...ms } : { type: "hmr.applied" };
     try {
       opts.events.publish(event);
     } catch (e) {
