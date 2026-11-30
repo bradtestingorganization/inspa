@@ -8,14 +8,13 @@
  * It listens on its own bridge per live frame while recording, as the background checks do, so the overlay layer is
  * left alone. Without a `newFlow` command, or outside the editor's overlay store, it draws nothing.
  */
-import { useContext, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useContext, useEffect, useRef, useState, type Dispatch, type KeyboardEvent, type SetStateAction } from "react";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
-import { iframeOf } from "../layers/LayersPanel.js";
 import { createBridge, frameOrigin, type Bridge } from "../overlay/bridge.js";
 import { OverlayContext } from "../overlay/selection.js";
-import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
-import { newFlow as makeFlow } from "./flows.js";
+import { useCommands, useDoc, useViewApi } from "../stores.js";
+import { newFlow as makeFlow, type Flow } from "./flows.js";
 import { recordedFlowId, recordNavigation } from "./recorder.js";
 
 /** Read when no overlay store is above (a canvas mounted alone): Interact is then never on. */
@@ -23,25 +22,35 @@ const NO_OVERLAY = createStore(() => ({ interact: false, setInteract: (_on: bool
 
 type Phase = { at: "idle" } | { at: "recording"; steps: string[] } | { at: "naming"; steps: string[] };
 
+/** A frame's iframe by the frame's id (as layers/LayersPanel.tsx's iframeOf, without pulling that panel in here). */
+function iframeOf(id: string): HTMLIFrameElement | null {
+  for (const f of document.querySelectorAll<HTMLElement>("[data-frame]")) if (f.dataset.frame === id) return f.querySelector("iframe");
+  return null;
+}
+
+/** Reads only Interact while the bar is hidden, so the canvas pays nothing for the recorder until it shows. */
 export function FlowRecorder() {
   const overlay = useContext(OverlayContext);
   const interact = useStore(overlay ?? NO_OVERLAY, (s) => s.interact);
   const { newFlow } = useCommands();
-  const frames = useDoc((s) => s.frames);
-  const flows = useDoc((s) => s.flows);
-  const selected = useView((s) => s.selected);
-  const view = useViewApi();
   const [phase, setPhase] = useState<Phase>({ at: "idle" });
-  const [name, setName] = useState("");
-  const framesRef = useRef(frames);
-  framesRef.current = frames;
-
-  const recording = phase.at === "recording";
   // Leaving Interact stops a recording: what was walked so far is offered for a name, or dropped when it is one screen.
   useEffect(() => {
     if (interact) return;
     setPhase((p) => (p.at === "recording" ? (p.steps.length >= 2 ? { at: "naming", steps: p.steps } : { at: "idle" }) : p));
   }, [interact]);
+  if (!newFlow || !overlay || (!interact && phase.at !== "naming")) return null;
+  return <RecorderBar phase={phase} setPhase={setPhase} newFlow={newFlow} />;
+}
+
+function RecorderBar({ phase, setPhase, newFlow }: { phase: Phase; setPhase: Dispatch<SetStateAction<Phase>>; newFlow: (f: Flow) => void }) {
+  const frames = useDoc((s) => s.frames);
+  const flows = useDoc((s) => s.flows);
+  const view = useViewApi();
+  const [name, setName] = useState("");
+  const framesRef = useRef(frames);
+  framesRef.current = frames;
+  const recording = phase.at === "recording";
 
   // One bridge per live frame, only while recording.
   const live = frames
@@ -65,11 +74,10 @@ export function FlowRecorder() {
       bridges.push(b);
     }
     return () => bridges.forEach((b) => b.close());
-  }, [recording, live]);
-
-  if (!newFlow || !overlay || (!interact && phase.at !== "naming")) return null;
+  }, [recording, live, setPhase]);
 
   const start = () => {
+    const selected = view.getState().selected;
     const first = frames.find((f) => f.id === selected && !f.draft && !f.stateOf);
     setPhase({ at: "recording", steps: first ? [first.id] : [] });
   };
