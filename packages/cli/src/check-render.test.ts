@@ -58,7 +58,7 @@ describe("checkViews", () => {
     ]);
   });
 
-  it("leaves pinned states out (their recipe isn't replayed yet), and keeps states to the budget", () => {
+  it("leaves out pinned states with no recipe, and keeps states to the budget", () => {
     expect(checkViews({ width: 1280, height: 800 }, "/", [], { state: "pin-new-invoice", states: ["pin-wizard-2"] })).toEqual([{ width: 1280, height: 800 }]);
     expect(checkViews(undefined, "/?__inspa_state=pin-x")).toEqual([{ width: 1280, height: 800 }]);
     const many = checkViews({ width: 1280, height: 800 }, "/", [{ route: "/", width: 390, height: 844, theme: null, scheme: null }], {
@@ -66,6 +66,26 @@ describe("checkViews", () => {
     });
     expect(many).toHaveLength(MAX_CHECK_VIEWS);
     expect(many.map((v) => v.state ?? null)).toEqual([null, "a", "b", "c"]);
+  });
+
+  it("renders a pinned state the request names with its recipe, in the order the request gives (FR-10)", () => {
+    const wizard = { route: "/invoices?tab=draft", state: "empty", steps: [] };
+    const own = { route: "/invoices", state: null, steps: [] };
+    const pins = new Map([
+      ["pin-wizard-2", wizard],
+      ["pin-own", own],
+    ]);
+    expect(checkViews({ width: 1280, height: 800 }, "/invoices", [], { states: ["error", "pin-wizard-2", "pin-gone"], pins })).toEqual([
+      { width: 1280, height: 800 },
+      { width: 1280, height: 800, state: "error" },
+      { width: 1280, height: 800, state: "pin-wizard-2", recipe: wizard },
+    ]);
+    // The frame itself shows a pin: its first view is the pin.
+    expect(checkViews({ width: 390, height: 844 }, "/invoices", [], { state: "pin-own", pins })).toEqual([
+      { width: 390, height: 844, state: "pin-own", recipe: own },
+    ]);
+    // A pin on a canvas frame's route parameter is never put on a URL.
+    expect(checkViews(undefined, "/?__inspa_state=pin-own", [], { pins })).toEqual([{ width: 1280, height: 800 }]);
   });
 
   it("puts the state on the page's URL, or takes it off for the app's own data", () => {
@@ -77,13 +97,14 @@ describe("checkViews", () => {
 });
 
 describe("parseViewStates", () => {
-  it("keeps fixture states from the request's view, drops pins, bad ids, repeats and the frame's own state", () => {
+  it("keeps states and pins from the request's view, drops bad ids, repeats and the frame's own state", () => {
     expect(parseViewStates({ width: 1280, height: 800 })).toBeUndefined();
     expect(parseViewStates({ state: "empty", states: ["error", "empty", "pin-x", "Bad!", 3, "error", "loading"] })).toEqual({
       state: "empty",
-      states: ["error", "loading"],
+      states: ["error", "pin-x", "loading"],
     });
-    expect(parseViewStates({ state: "pin-x", states: "error" })).toBeUndefined();
+    expect(parseViewStates({ state: "pin-x", states: "error" })).toEqual({ state: "pin-x" });
+    expect(parseViewStates({ state: "Pin X!", states: "error" })).toBeUndefined();
     expect(parseViewStates({ states: ["a", "b", "c", "d", "e", "f"] })).toEqual({ states: ["a", "b", "c", "d"] });
   });
 

@@ -13,13 +13,15 @@
 //  4. A multi-select across two files (one call per file, #1367): each call is sent back once with its own finding.
 //  5. States on a proxied app (`--proxy`, which answers a frame state from its fixtures): the step rendered in `broken`,
 //     a fixtures file whose invoices request fails, is not the step rendered in the app's own data.
+//  6. Pinned states (FR-10, `view.states` naming `pin-…`): each is rendered by replaying its recipe from the canvas
+//     workspace; a pin the page can't be put back in is a non-blocking finding; an unknown pin is left out.
 // The unit-level cases (on-system step not sent back, off by default, the streamed done line, run.check events) are in
 // packages/cli/src/edit-check-pass.test.ts and packages/core/src/edit/run-check.test.ts.
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, startInspa } from "./helpers";
+import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 import { cliBin, demo } from "./inspa-process";
 
 const REL = "src/components/StateMessage.tsx";
@@ -112,7 +114,7 @@ test("a raw hex is checked, sent back once, and lands on-system; a step that sti
   expect(read()).toContain("var(--color-danger)");
   expect(read()).not.toContain(RED);
 
-  // RN-11 › Render, states: the request names the frame's other states on the canvas (a pin is left out for now).
+  // RN-11 › Render, states: the request names the frame's other states on the canvas (a pin the workspace doesn't hold is left out).
   // RN-11 › Render, Used on (IN-11): the request names another screen the component is on (`/customers`); the run's own
   // route (`/`) named again is not rendered twice.
   const stubborn = await edit(`make the title red again fake:stubborn\n- color: ${RED}`, {
@@ -246,6 +248,82 @@ test("the check renders the frame's states on a proxied app, each as that state 
     expect(own!.equals(broken!), "the broken state's shot should differ from the app's own data").toBe(false);
   } finally {
     if (child) await killTree(child);
+    await removeDir(copy);
+  }
+});
+
+test("the check renders the frame's pinned states by replaying their recipe; a pin that can't be put back is advice", async ({ request }) => {
+  test.setTimeout(180_000);
+  if (inspa) await killTree(inspa);
+  inspa = undefined;
+  const copy = makeDemoCopy(".e2e-check-pass-pins-");
+  const PIN = "pin-customers-a1b2c3";
+  const GONE = "pin-gone-d4e5f6";
+  // Two pins on the run's screen (FR-10), as the editor saves them: one whose recipe opens Customers (no steps: the
+  // replay round trip without fragile click targets), and one whose recipe clicks an element no page has.
+  seedWorkspace(copy, {
+    schemaVersion: 2,
+    screens: [
+      {
+        id: "s1",
+        route: "/",
+        label: "Invoices",
+        viewport: "desktop",
+        x: 0,
+        y: 0,
+        w: 1280,
+        h: 800,
+        pinned: [
+          { id: PIN, name: "Customers", kind: "modal", route: "/", recipe: { route: "/customers", state: null, steps: [] } },
+          {
+            id: GONE,
+            name: "Gone",
+            kind: "modal",
+            route: "/",
+            recipe: { route: "/", state: null, steps: [{ action: "click", target: { selector: "[data-testid=no-such-button]", src: null } }] },
+          },
+        ],
+      },
+    ],
+  });
+  try {
+    const started = await startInspa(copy, { INSPA_CHECK_PASS: "1" });
+    inspa = started.child;
+    const headers = { origin: new URL(started.url).origin };
+    const url = (path: string) => new URL(path, started.url).toString();
+    // A frame's first snapshot starts the screenshot browser the check pass renders with.
+    const frame = url("/api/frames/main/snapshot?route=/&w=1280&h=800");
+    await expect.poll(async () => (await request.get(frame)).status(), { timeout: 60_000 }).toBe(200);
+
+    const res = await request.post(url("/api/edit"), {
+      headers,
+      data: { prompt: `make the title red\n- color: ${RED}`, selection: SELECTION, view: { width: 1280, height: 800, states: [PIN, GONE, "pin-unknown"] } },
+      timeout: 120_000,
+    });
+    expect(res.status(), await res.text()).toBe(200);
+    const reply = (await res.json()) as Reply;
+    // Sent back once for the raw hex, as ever, and landed on-system: a pin's replay never blocks a step.
+    expect(reply.check).toMatchObject({ retried: true, marked: false, result: { passed: true, score: { share: 1 } } });
+    // The run's own frame, then each pin the workspace holds, in the request's order; an unknown pin is left out.
+    const shots = reply.check!.result.shots ?? [];
+    expect(shots.map((s) => [s.frame, s.size, s.state ?? null])).toEqual([
+      ["Page", "1280×800", null],
+      ["Page", "1280×800", PIN],
+      ["Page", "1280×800", GONE],
+    ]);
+    // The pin was really replayed: its shot is its recipe's page (Customers), not the run's (Invoices).
+    const [own, pinned] = shots.map((s) => readFileSync(join(copy, s.path)));
+    expect(own!.equals(pinned!), "the pinned state's shot should be its recipe's page").toBe(false);
+    // The pin whose target is gone is advice on the step, named; the replayed one is not.
+    const findings = reply.check!.result.findings as Array<{ kind: string; message?: string; blocking?: boolean }>;
+    const replays = findings.filter((f) => f.message?.startsWith("Couldn't put the pinned state"));
+    expect(replays).toEqual([expect.objectContaining({ kind: "console", blocking: false, message: expect.stringContaining(GONE) })]);
+    console.log(
+      `check pass with pins: first look ${reply.check!.first?.durationMs} ms, retry look ${reply.check!.result.durationMs} ms, 3 views; ${replays[0]?.message}`,
+    );
+  } finally {
+    if (inspa) await killTree(inspa);
+    inspa = undefined;
     await removeDir(copy);
   }
 });
