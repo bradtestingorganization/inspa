@@ -155,7 +155,9 @@ describe("Fix it on a step the server held back starts from that step (#443)", (
     const real = globalThis.fetch;
     globalThis.fetch = (async (_url: string, init?: RequestInit) => {
       bodies.push(JSON.parse(String(init?.body)));
-      return new Response(JSON.stringify(status === 200 ? { ok: true } : { ok: false, error: "That run has no failure card", reason: "not-failed" }), { status });
+      return new Response(JSON.stringify(status === 200 ? { ok: true } : { ok: false, error: "That run has no failure card", reason: "not-failed" }), {
+        status,
+      });
     }) as typeof fetch;
     return { bodies, restore: () => void (globalThis.fetch = real) };
   }
