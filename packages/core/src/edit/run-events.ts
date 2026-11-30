@@ -151,7 +151,8 @@ export interface EditRunOptions {
  * - `done` → `run.check` for each look of the check pass when it ran (the failed first one `retrying`, the one it
  *   lands with `marked` when it still fails), `run.cost` when the agent reported usage, then `run.state`: `landed`, or
  *   `waiting` with `needsApproval` when ask first held it.
- * - `error` → `run.state` `stopped` (cancelled) or `failed`, with its message.
+ * - `error` → `run.state` `stopped` (cancelled) or `failed`, with its message, and with `failure` (RN-10) when the
+ *   edit held its step back.
  */
 export function editRunEvents(options: EditRunOptions = {}): (item: EditStreamItem, at: string) => RunEvent[] {
   const parentRunId = options.parentRunId;
@@ -221,6 +222,8 @@ export function editRunEvents(options: EditRunOptions = {}): (item: EditStreamIt
             ...base(item.jobId, at),
             state: item.reason === "cancelled" ? ("stopped" as const) : ("failed" as const),
             message: item.message.slice(0, 1000),
+            // RN-10: the step held back and the choices, only when the edit really held it back (never on a stop).
+            failure: item.reason === "cancelled" ? undefined : item.failure,
           }),
         ];
       default:

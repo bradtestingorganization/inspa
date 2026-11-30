@@ -47,9 +47,10 @@ import { detectTailwind, tailwindTokens } from "../tailwind/theme.js";
 import type { BehaviourChange } from "../guardrails/visual-only.js";
 import { behaviourChangeOf } from "./behaviour.js";
 import { diffSnapshots, snapshotTree, type TreeSnapshot } from "./git.js";
-import { alsoChangedNote, LandingGuard, LandingStartError, refusedMessage, type LandingSplit } from "./landing.js";
+import { alsoChangedNote, LandingGuard, LandingStartError, refusedMessage, type LandingSplit, type UndoReport } from "./landing.js";
+import { holdEditStep } from "./held-step.js";
 import { assertInDesignerScope, designerScope, outOfScope, revertOutOfScope, scopeInstructions, type ScopeRevert } from "../designer-scope.js";
-import { isTerminalEvent, MAX_SELECTED, type EditErrorReason, type EditEvent, type EditGroupResult, type NeedsApproval, type Selection } from "./events.js";
+import { isTerminalEvent, MAX_SELECTED, type EditErrorReason, type EditEvent, type EditFailureCard, type EditGroupResult, type NeedsApproval, type Selection } from "./events.js";
 import {
   confineParts,
   elementScope,
@@ -501,11 +502,65 @@ async function execute(
       return [];
     }
   };
+  /** Every file an agent call said it wrote (`file-changed`), for the hold-back (RN-10). */
+  const agentWrote = new Set<string>();
+  /** The check pass sent the agent back once: it already tried one fix (RN-10 `triedFix`). */
+  let sentBack = false;
+  /**
+   * RN-10 (#443): hold a failed step back. What the agent wrote is kept on `refs/inspa/held-steps/<jobId>` and put back
+   * through the landing guards (so a person's save made during the run is kept, never wiped), and the files the agent
+   * reported writing outside them go back to how they were before the edit. The card only when it all went back.
+   */
+  const holdBack = async (f: EditFailure): Promise<{ failure?: EditFailureCard; note?: string }> => {
+    if (f.reason === "cancelled" || f.reason === "busy" || !guards.length || !before) return {};
+    const changed = await changedSoFar();
+    if (!changed.length) return {};
+    const was = new Map<string, string | null>();
+    for (const file of changed) was.set(file, await readFile(resolve(root, file), "utf8").catch(() => null));
+    const kept: UndoReport[] = [];
+    for (const g of guards) {
+      g.stop();
+      const put = await g.restore().catch(() => undefined);
+      if (put?.kept.length) kept.push(put);
+    }
+    const covered = new Set(guards.flatMap((g) => g.files));
+    const rest = (await changedSoFar()).filter((file) => agentWrote.has(file) && !covered.has(file) && !guards.some((g) => g.announced(file)));
+    if (rest.length) {
+      const r = await revertOutOfScope(root, rest, before, baseline).catch(() => ({ reverted: [], kept: rest }));
+      if (r.kept.length) kept.push({ restored: [], failed: r.kept, kept: r.kept.map((file) => ({ file })), backups: [], saves: [] });
+    }
+    const held = new Map<string, string | null>();
+    for (const [file, text] of was) {
+      const now = await readFile(resolve(root, file), "utf8").catch(() => null);
+      if (now !== text) held.set(file, text);
+    }
+    if (!held.size) return {};
+    let ref: string;
+    try {
+      ref = await holdEditStep(root, jobId, held);
+    } catch (err) {
+      return { note: `Its change was put back, but Inspa could not keep it to fix later: ${errMessage(err)}` };
+    }
+    if (kept.length) return { note: kept.map((k) => refusedMessage(k)).join(" ") };
+    const kind = f.agent?.kind && f.agent.kind !== "other" ? f.agent.kind : undefined;
+    return {
+      failure: {
+        step: 1,
+        error: { ...(kind ? { kind } : {}), message: f.message.trim().slice(0, 2000) || "The agent's step failed." },
+        triedFix: sentBack,
+        // An edit is one step: there is no earlier step of it to retry from (the scheduler's `failureOf` likewise).
+        choices: ["fix", "undo-step"],
+        ref,
+      },
+    };
+  };
   const fail = async (f: EditFailure) => {
+    const { failure, note } = await holdBack(f).catch((err: unknown) => ({ failure: undefined, note: `Inspa could not hold the step back: ${errMessage(err)}` }));
     const files = await changedSoFar();
     if (files.length) emit({ type: "files-changed", jobId, files });
     const agent = f.agent ? { agentErrorKind: f.agent.kind, ...(f.agent.hint ? { hint: f.agent.hint } : {}) } : {};
-    emit({ type: "error", jobId, reason: f.reason, message: f.message, ...agent, files, durationMs: Date.now() - started });
+    const message = note ? `${f.message} ${note}` : f.message;
+    emit({ type: "error", jobId, reason: f.reason, message, ...agent, files, ...(failure ? { failure } : {}), durationMs: Date.now() - started });
   };
 
   try {
@@ -821,7 +876,10 @@ async function execute(
           emit({ type: "group", jobId, index, of: groups.length, file: g.file, elements: g.elements, state, ...(message ? { message } : {}) });
         },
         onEvent: (index, event) => {
-          if (event.type === "file-changed") guards[index]?.wrote(event.file);
+          if (event.type === "file-changed") {
+            agentWrote.add(event.file);
+            guards[index]?.wrote(event.file);
+          }
           emit({ type: "agent-output", jobId, event, group: { index, file: groups[index]!.file } });
         },
       });
@@ -906,6 +964,7 @@ async function execute(
           if (signal.aborted) return;
           if (event.type === "file-changed") {
             into.add(event.file);
+            agentWrote.add(event.file);
             guard.wrote(event.file);
           }
           if (event.type === "tool" || event.type === "file-changed") stamps.firstToolMs ??= since();
@@ -965,7 +1024,10 @@ async function execute(
         throw agentFailure(`The ${opts.agent.name} agent failed: ${errMessage(err)}`, err);
       }
       // The landing check (#1592): the change is on the selected element, or it is undone and the edit fails.
-      for (const f of ran.changedFiles ?? []) wrote.add(f); // a hand-written adapter may leave it out
+      for (const f of ran.changedFiles ?? []) {
+        wrote.add(f); // a hand-written adapter may leave it out
+        agentWrote.add(f);
+      }
       const verdict = await guards[0]!.verify(wrote, baseOf, ran.announced === true);
       if (verdict.refusal) {
         const put = await guards[0]!.restore();
@@ -1004,6 +1066,7 @@ async function execute(
           if (guard && retryContext) {
             guards.push(guard);
             firstCheck = looked;
+            sentBack = true;
             emit({ type: "agent-output", jobId, event: { type: "status", message: `Check: ${checkLine(looked)}. Sending it back once with the findings.` } });
             // The retry starts from the agent's first write: Inspa's own for this edit, so the landing check never takes
             // it for someone else's save (which would split the step in two).
