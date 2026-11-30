@@ -369,7 +369,13 @@ describe("runs.answer and runs.resolve routes (#443, RN-6, RN-7)", () => {
     expect(desk.hasFailure("r1")).toBe(true);
     expect(desk.pickOnFailure("r1", "undo-step")).toBe("not-failed");
     desk.keepFix("r1", "A file changed since.");
-    expect(heard.at(-1)).toMatchObject({ type: "run.state", runId: "r1", state: "failed", message: "A file changed since.", failure: { choices: ["fix", "undo-step"] } });
+    expect(heard.at(-1)).toMatchObject({
+      type: "run.state",
+      runId: "r1",
+      state: "failed",
+      message: "A file changed since.",
+      failure: { choices: ["fix", "undo-step"] },
+    });
     expect(RunEventSchema.safeParse(heard.at(-1)).success).toBe(true);
     expect(desk.pickOnFailure("r1", "undo-step")).toBe("ok");
     expect(desk.takeFix("r1")).toBeUndefined();

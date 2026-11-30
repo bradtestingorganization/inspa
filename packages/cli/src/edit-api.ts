@@ -738,7 +738,8 @@ export function createEditApi(opts: EditApiOptions) {
       // RN-10: a step held back has a failure card; the designer picks on it with runs.resolve.
       // A card pushed out by newer ones can't be picked on any more: its held step goes (RN-10 cleanup).
       if (last.type === "error" && last.failure)
-        for (const gone of desk.failed(job.id, last.failure.choices, last.failure.error.message, last.failure)) void dropHeldEditStep(opts.root, gone).catch(() => false);
+        for (const gone of desk.failed(job.id, last.failure.choices, last.failure.error.message, last.failure))
+          void dropHeldEditStep(opts.root, gone).catch(() => false);
       // RN-10 `fix`: a run from a held step that landed (or was held for approval, or held back again as its own step)
       // takes the place of that held step, so it goes. One that stopped with nothing held (refused, cancelled) leaves
       // it: the fix pick stands for the next try, and its failure card comes back for undo-step or retry.
