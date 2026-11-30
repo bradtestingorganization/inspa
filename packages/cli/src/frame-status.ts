@@ -5,7 +5,7 @@
  *
  * - **Sign in**: a page navigation to a frame's route answered with a redirect to a sign-in route (`/login`,
  *   `/log-in`, `/signin`, `/sign-in`, `/sign_in`, `/auth…`, `/oauth`, `/sso`, as any segment of the path, or one of
- *   `signInRoutes`) sets every frame showing that route to `sign-in { from, to }`. The next page that route shows
+ *   `signInRoutes`, from `inspa.config.json`: {@link configSignInRoutes}) sets every frame showing that route to `sign-in { from, to }`. The next page that route shows
  *   (a 2xx HTML answer once signed in) sets it back to `live`. A redirect to another origin (an identity provider) is
  *   not one: `to` is a route of the app, so it is left out.
  * - **Snapshot**: the dev server refusing connections sets every frame to `snapshot { reason: "app-stopped" }` (a
@@ -24,6 +24,11 @@
  *   of the file it was thrown in. Each of those runs the page's code again, and the overlay posts the error again
  *   when it still throws (a new load, or the updated module's new `?t=` URL, which its dedupe key carries). Any other
  *   hot update leaves the crash: the overlay might not post it again, and the frame would read live over a blank page.
+ *   Where the daemon hears no hot-reload socket (the Vite plugin, no proxy), the project's `file.changed` of that file
+ *   ({@link FrameStatusTracker.filesChanged}) does the same: the plugin's overlay forgets its errors on every hot
+ *   update, so it posts the error again when the page still throws. A crash reported in the last `fileChangeWindowMs`
+ *   before the change is kept, since `file.changed` comes a debounce after the write and that report can be the page
+ *   saying it still throws.
  *
  * Frames are the canvas's screens (`.inspa/workspace.json`, read with no side effect, a missing file being the default
  * layout); the base branch's screens (`branch: "main"`) show another app and are left out. A screen's route is matched
@@ -34,7 +39,7 @@
  */
 import { readFile } from "node:fs/promises";
 import net from "node:net";
-import { defaultWorkspace, parseWorkspace, workspacePath } from "@inspa/core";
+import { defaultWorkspace, loadConfig, parseWorkspace, workspacePath } from "@inspa/core";
 import {
   type DaemonEvent,
   type FrameStatus,
@@ -64,8 +69,12 @@ export interface FrameStatusOptions {
   frames?: () => Promise<FrameRef[]>;
   /** When the last picture of a route was taken (ISO), for `snapshot.takenAt`. */
   takenAt?: (route: string) => string | undefined;
-  /** More sign-in routes, matched on the path (`/account/enter`). */
+  /** More sign-in routes, matched on the exact path (`/account/enter`). */
   signInRoutes?: readonly string[];
+  /** The clock, in ms (tests). */
+  now?: () => number;
+  /** A crash reported this long before a `file.changed` of its file is kept (default {@link FILE_CHANGE_WINDOW_MS}). */
+  fileChangeWindowMs?: number;
   /** Whether the dev server takes connections now; default nothing (a dropped relay is then `relay-lost`). */
   probe?: () => Promise<boolean>;
   /** How long a dropped hot-reload socket waits for the dev server to answer before the frames go to snapshot. */
@@ -88,10 +97,33 @@ export interface FrameStatusTracker {
    * after it, or null when `frameId` is not one of the frames.
    */
   report(report: FrameStatusReport): Promise<FrameStatus | null>;
+  /**
+   * The project's files changed (`file.changed`, root-relative POSIX paths): clears the crashes thrown in one of them,
+   * except one reported in the last `fileChangeWindowMs`. Only for a daemon that hears no hot-reload socket (the Vite
+   * plugin, no proxy): the proxy's Vite hot updates already do this, and other dev servers' overlays do not post an
+   * error again after a hot update.
+   */
+  filesChanged(files: readonly string[]): void;
   /** Settles once the work started by the signals so far is done (tests). */
   idle(): Promise<void>;
   /** Stop the probe timer. */
   close(): void;
+}
+
+/** How long before a `file.changed` a crash report is taken as the page throwing after that change (ms). */
+export const FILE_CHANGE_WINDOW_MS = 300;
+
+/**
+ * The project's own sign-in routes, `signInRoutes` in `inspa.config.json` (FR-8). A config inspa can't read gives none
+ * and is passed to `warn`: frame status must not stop the daemon from starting.
+ */
+export function configSignInRoutes(root: string, warn?: (message: string) => void): string[] {
+  try {
+    return loadConfig(root).signInRoutes ?? [];
+  } catch (e) {
+    warn?.((e as Error).message);
+    return [];
+  }
 }
 
 /** The default sign-in path segments. */
@@ -156,6 +188,10 @@ export function createFrameStatus(opts: FrameStatusOptions): FrameStatusTracker 
   const frames = opts.frames ?? (() => workspaceFrames(opts.root));
   const extra = opts.signInRoutes ?? [];
   const probeDelayMs = opts.probeDelayMs ?? 1000;
+  const clock = opts.now ?? Date.now;
+  const fileChangeWindowMs = opts.fileChangeWindowMs ?? FILE_CHANGE_WINDOW_MS;
+  /** When each crashed frame last had a crash reported (`clock()`), the same crash again included. */
+  const crashedAt = new Map<string, number>();
   /** Frames this module set to something other than `live`. */
   const set = new Map<string, FrameStatus>();
   let build: ProjectBuildStatus = { ok: true };
@@ -185,6 +221,7 @@ export function createFrameStatus(opts: FrameStatusOptions): FrameStatusTracker 
     if (!event.success || !publish(event.data)) return;
     if (status.kind === "live") set.delete(frameId);
     else set.set(frameId, status);
+    if (status.kind !== "crashed") crashedAt.delete(frameId);
   };
 
   const track = (work: Promise<unknown>): void => {
@@ -311,6 +348,7 @@ export function createFrameStatus(opts: FrameStatusOptions): FrameStatusTracker 
       const { source, ...rest } = status;
       const file = source ? projectFile(source.file, opts.root) : null;
       setFrame(frameId, source && file ? { ...rest, source: { ...source, file } } : rest);
+      if (set.get(frameId)?.kind === "crashed") crashedAt.set(frameId, clock());
     }
     return set.get(frameId) ?? { kind: "live" };
   };
@@ -354,6 +392,19 @@ export function createFrameStatus(opts: FrameStatusOptions): FrameStatusTracker 
             if (signal.via === "vite") viteRan(signal.message);
             break;
           }
+        }
+      } catch (e) {
+        opts.onError?.(e);
+      }
+    },
+    filesChanged(files) {
+      if (closed) return;
+      try {
+        const changed = new Set(files);
+        const before = clock() - fileChangeWindowMs;
+        for (const [id, status] of [...set]) {
+          if (status.kind !== "crashed" || !status.source || !changed.has(status.source.file)) continue;
+          if ((crashedAt.get(id) ?? 0) <= before) setFrame(id, { kind: "live" });
         }
       } catch (e) {
         opts.onError?.(e);

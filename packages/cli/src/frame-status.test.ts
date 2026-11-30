@@ -8,7 +8,7 @@ import type { Duplex } from "node:stream";
 import { type DaemonEvent, DaemonEventSchema, type FrameStatusChangedEvent } from "@inspa/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createEventBus } from "./event-bus.js";
-import { createFrameStatus, type FrameStatusTracker, isSignInRoute, probeTcp, routePath, workspaceFrames } from "./frame-status.js";
+import { configSignInRoutes, createFrameStatus, type FrameStatusTracker, isSignInRoute, probeTcp, routePath, workspaceFrames } from "./frame-status.js";
 import { type ProxyHandle, startProxy } from "./proxy/index.js";
 
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -380,6 +380,77 @@ describe("crashed (FR-8, #442)", () => {
     tracker.signal({ kind: "hmr", via: "webpack", message: { type: "ok" } });
     expect(tracker.status("settings")).toMatchObject({ kind: "crashed" });
     expect(frameEvents().at(-1)).toEqual({ type: "frames.status.changed", frameId: "invoices", status: { kind: "live" } });
+  });
+
+  it("with the Vite plugin, a change to the file a crash was thrown in clears it, unless the crash came just before", async () => {
+    let clock = 10_000;
+    const seen: DaemonEvent[] = [];
+    const t = createFrameStatus({
+      events: { publish: (e) => (seen.push(e), { kind: "event", seq: 1, at: "", event: e }) },
+      root,
+      now: () => clock,
+      fileChangeWindowMs: 300,
+    });
+    mkdirSync(path.join(root, "src", "other"), { recursive: true });
+    writeFileSync(path.join(root, "src", "other", "Chart.tsx"), "export {};\n");
+    await t.report({ frameId: "invoices", status: crash() });
+    await t.report({ frameId: "settings", status: crash("src/other/Chart.tsx") });
+    clock += 1000;
+    // Another file, or a crash with no file, says nothing about this one.
+    t.filesChanged(["src/App.tsx"]);
+    expect(t.all()).toHaveLength(2);
+    t.filesChanged(["src/InvoiceTable.tsx", "src/App.tsx"]);
+    expect(t.status("invoices")).toBeUndefined();
+    expect(t.status("settings")).toMatchObject({ kind: "crashed" });
+    expect(seen.at(-1)).toEqual({ type: "frames.status.changed", frameId: "invoices", status: { kind: "live" } });
+    // The page threw again 100 ms before the change was heard: that report is the page after the change, so it stays.
+    await t.report({ frameId: "invoices", status: crash() });
+    clock += 100;
+    t.filesChanged(["src/InvoiceTable.tsx"]);
+    expect(t.status("invoices")).toMatchObject({ kind: "crashed" });
+    // The same crash posted again counts as new: it is still thrown.
+    clock += 1000;
+    await t.report({ frameId: "invoices", status: crash() });
+    clock += 100;
+    t.filesChanged(["src/InvoiceTable.tsx"]);
+    expect(t.status("invoices")).toMatchObject({ kind: "crashed" });
+    clock += 1000;
+    t.filesChanged(["src/InvoiceTable.tsx"]);
+    expect(t.status("invoices")).toBeUndefined();
+    await t.report({ frameId: "settings", status: { kind: "crashed", message: "Error: no file", stack: "" } });
+    clock += 1000;
+    t.filesChanged(["src/other/Chart.tsx"]);
+    expect(t.status("settings")).toMatchObject({ kind: "crashed", message: "Error: no file" });
+    for (const e of seen) expect(DaemonEventSchema.safeParse(e).success).toBe(true);
+    t.close();
+  });
+});
+
+describe("the project's own sign-in routes (FR-8, #442)", () => {
+  it("reads signInRoutes from inspa.config.json, and a config it can't read gives none and a warning", () => {
+    expect(configSignInRoutes(root)).toEqual([]);
+    writeFileSync(path.join(root, "inspa.config.json"), JSON.stringify({ signInRoutes: ["/account/enter"] }));
+    expect(configSignInRoutes(root)).toEqual(["/account/enter"]);
+    expect(isSignInRoute("/account/enter/", configSignInRoutes(root))).toBe(true);
+    expect(isSignInRoute("/account/enter/again", configSignInRoutes(root))).toBe(false);
+    writeFileSync(path.join(root, "inspa.config.json"), "{ not json");
+    const warnings: string[] = [];
+    expect(configSignInRoutes(root, (m) => warnings.push(m))).toEqual([]);
+    expect(warnings).toEqual([expect.stringMatching(/inspa\.config\.json/)]);
+  });
+
+  it("a page redirected to a configured sign-in route sets its frame to sign-in", async () => {
+    writeFileSync(path.join(root, "inspa.config.json"), JSON.stringify({ signInRoutes: ["/account/enter"] }));
+    const seen: DaemonEvent[] = [];
+    const t = createFrameStatus({
+      events: { publish: (e) => (seen.push(e), { kind: "event", seq: 1, at: "", event: e }) },
+      root,
+      signInRoutes: configSignInRoutes(root),
+    });
+    t.signal({ kind: "redirect", from: "/settings", to: "/account/enter?next=%2Fsettings" });
+    await t.idle();
+    expect(t.status("settings")).toEqual({ kind: "sign-in", from: "/settings", to: "/account/enter?next=%2Fsettings" });
+    t.close();
   });
 });
 
