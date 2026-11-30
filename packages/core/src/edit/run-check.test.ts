@@ -290,6 +290,34 @@ describe("runEdit with the check pass", () => {
       });
     });
 
+    it("counts a v3 config's theme.extend classes (bg-brand, p-gutter) as tokens", async () => {
+      class BrandAgent extends CountingAgent {
+        override async run(task: EditTask, opts: RunOptions): Promise<EditResult> {
+          const result = await super.run(task, opts);
+          const app = join(dir, "src/App.tsx");
+          opts.beforeWrite?.(app);
+          await writeFile(app, (await readFile(app, "utf8")).replace("<h1 ", '<h1 className="bg-brand p-gutter rounded-md flex" '), "utf8");
+          opts.afterWrite?.(app);
+          return result;
+        }
+      }
+      await writeFile(
+        join(dir, "tailwind.config.js"),
+        `module.exports = { content: ["./src/**/*.tsx"], theme: { extend: { colors: { brand: "${hex("ff3366")}" }, spacing: { gutter: "20px" } } } };\n`,
+        "utf8",
+      );
+      git("add", ".");
+      git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "tailwind v3");
+      const { agent, done, app } = await edit(prompt, {}, new BrandAgent());
+      expect(app).toContain('className="bg-brand p-gutter rounded-md flex"');
+      expect(agent.tasks).toHaveLength(1);
+      // var(--color-accent), bg-brand, p-gutter and rounded-md: before the config was read, bg-brand and p-gutter counted neither way.
+      expect(StepCheckSchema.parse(done.check)).toMatchObject({
+        retried: false,
+        result: { passed: true, score: { tokens: 4, components: 0, raw: 0, share: 1 } },
+      });
+    });
+
     it("does not count class names in a project without Tailwind", async () => {
       const { done } = await edit(prompt, {}, new ClassesAgent());
       expect(StepCheckSchema.parse(done.check).result.score).toEqual({ tokens: 1, components: 0, raw: 0, share: 1 });
