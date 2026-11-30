@@ -1,19 +1,7 @@
 {
   "permissions": {
-    "allow": [
-      "Bash(npm *)",
-      "Bash(npx *)",
-      "Bash(node *)",
-      "Bash(git *)",
-      "Bash(gh *)",
-      "Bash(python3 tools/board.py *)"
-    ],
-    "deny": [
-      "Bash(git push origin main*)",
-      "Bash(git push -f*)",
-      "Bash(git push --force*)",
-      "Read(./.env*)"
-    ]
+    "allow": ["Bash(npm *)", "Bash(npx *)", "Bash(node *)", "Bash(git *)", "Bash(gh *)", "Bash(python3 tools/board.py *)"],
+    "deny": ["Bash(git push origin main*)", "Bash(git push -f*)", "Bash(git push --force*)", "Read(./.env*)"]
   },
   "hooks": {
     "PreToolUse": [
