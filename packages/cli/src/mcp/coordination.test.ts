@@ -1,0 +1,189 @@
+/**
+ * MCP coordination tools (#199): two MCP clients, each on its own server, sharing one run scheduler through one
+ * coordinator, the way two agents in two terminals share the daemon. Asked through real MCP clients over in-process
+ * transports, so it checks what an agent sees.
+ */
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { createSession, readAgentControls, RunScheduler, type Session, writeAgentControls } from "@inspa/core";
+import { ClaimScopeOutputSchema, ListRunsOutputSchema, MCP_COORDINATION_TOOL_NAMES, mcpCoordinationJsonSchema } from "@inspa/protocol";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ScopeCoordinator } from "./coordination.js";
+import { createMcpServer } from "./server.js";
+
+const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+const component = (name: string) => `export function ${name}() {\n  return <div className="${name.toLowerCase()}">${name}</div>;\n}\n`;
+
+type Result = { content: Array<{ type: string; text?: string }>; isError?: boolean };
+const text = (r: unknown) => (r as Result).content.map((c) => c.text ?? "").join("\n");
+
+let root: string;
+let session: Session;
+let now: number;
+let scheduler: RunScheduler;
+let coordinator: ScopeCoordinator;
+const closers: Array<() => Promise<void>> = [];
+
+beforeEach(async () => {
+  root = mkdtempSync(path.join(tmpdir(), "inspa-mcp-coord-"));
+  mkdirSync(path.join(root, "src"), { recursive: true });
+  for (const n of ["A", "B"]) writeFileSync(path.join(root, "src", `${n}.tsx`), component(n));
+  git(root, "init", "-q", "-b", "main");
+  git(root, "add", "-A");
+  git(root, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "init");
+  session = await createSession(root, { name: "Coordination" });
+  now = 1_000_000;
+  scheduler = new RunScheduler({ root, session: () => session, now: () => now, sweepMs: 20 });
+  coordinator = new ScopeCoordinator({ root, scheduler });
+});
+
+afterEach(async () => {
+  for (const close of closers.splice(0)) await close();
+  scheduler.close();
+  rmSync(root, { recursive: true, force: true });
+});
+
+/** An MCP client named `name` on its own server, sharing the test's coordinator. */
+async function agent(name: string) {
+  const server = createMcpServer({ root, version: "test", coordination: coordinator });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name, version: "0" });
+  await Promise.all([server.connect(a), client.connect(b)]);
+  closers.push(async () => {
+    await client.close();
+    await server.close();
+  });
+  const call = async (tool: string, args: Record<string, unknown> = {}) => (await client.callTool({ name: tool, arguments: args })) as Result;
+  return {
+    client,
+    call,
+    claim: async (files: string[], elements?: string[]) => ClaimScopeOutputSchema.parse(JSON.parse(text(await call("claim_scope", { files, ...(elements ? { elements } : {}) })))),
+    runs: async () => ListRunsOutputSchema.parse(JSON.parse(text(await call("list_runs")))).runs,
+  };
+}
+
+async function until(cond: () => boolean | Promise<boolean>, what: string, ms = 10_000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!(await cond())) {
+    if (Date.now() > end) throw new Error(`Timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
+describe("MCP coordination tools on the run scheduler (#199)", () => {
+  it("lists the coordination tools, with their protocol input schemas, only when the server has a coordinator", async () => {
+    const a = await agent("A");
+    const { tools } = await a.client.listTools();
+    for (const name of ["claim_scope", "release_scope", "report_progress", "list_runs"]) {
+      expect(tools.find((t) => t.name === name)?.inputSchema).toEqual(mcpCoordinationJsonSchema(name as never));
+    }
+    expect(MCP_COORDINATION_TOOL_NAMES).toEqual(["claim_scope", "release_scope", "report_progress", "ask_designer", "post_comment", "list_runs"]);
+
+    const plain = createMcpServer({ root, version: "test" });
+    const [x, y] = InMemoryTransport.createLinkedPair();
+    const c = new Client({ name: "plain", version: "0" });
+    await Promise.all([plain.connect(x), c.connect(y)]);
+    const names = (await c.listTools()).tools.map((t) => t.name);
+    expect(names).not.toContain("claim_scope");
+    expect(names).not.toContain("list_runs");
+    await c.close();
+    await plain.close();
+  });
+
+  it("A is granted, B queues naming A, A's release lands its edit and grants B; list_runs shows both", async () => {
+    const a = await agent("agent-a");
+    const b = await agent("agent-b");
+
+    const ca = await a.claim(["src/A.tsx"], ["src/A.tsx:2:10"]);
+    expect(ca.status).toBe("granted");
+    const cb = await b.claim(["src/A.tsx"]);
+    expect(cb).toMatchObject({ status: "queued", holder: "agent-a" });
+    if (ca.status !== "granted" || cb.status !== "queued") throw new Error("unreachable");
+
+    // Both show, with owner agent, scope and state; both are external runs.
+    let runs = await b.runs();
+    expect(runs.find((r) => r.runId === ca.leaseId)).toMatchObject({ agent: "agent-a", scope: { files: ["src/A.tsx"], elements: ["src/A.tsx:2:10"] }, state: "running", external: true });
+    expect(runs.find((r) => r.runId === cb.leaseId)).toMatchObject({ agent: "agent-b", scope: { files: ["src/A.tsx"] }, state: "queued", external: true });
+
+    // B may not give back A's lease.
+    const stolen = await b.call("release_scope", { leaseId: ca.leaseId });
+    expect(stolen.isError).toBe(true);
+    expect(text(stolen)).toMatch(/agent-a's, not yours/);
+
+    // A edits its file, reports progress, then releases: the edit lands as A's step and B is granted.
+    writeFileSync(path.join(root, "src", "A.tsx"), component("A").replace('"a"', '"a pop"'));
+    expect((await a.call("report_progress", { runId: ca.leaseId, plan: ["Make A pop"], step: "Editing A", status: "working" })).isError).toBeFalsy();
+    expect(JSON.parse(text(await a.call("release_scope", { leaseId: ca.leaseId })))).toMatchObject({ released: ca.leaseId });
+    await until(() => scheduler.get(ca.leaseId)?.state === "landed", "A to land");
+    await until(async () => (await b.claim(["src/A.tsx"])).status === "granted", "B to be granted");
+    expect(await b.claim(["src/A.tsx"])).toEqual({ status: "granted", leaseId: cb.leaseId });
+
+    const landed = scheduler.get(ca.leaseId)!;
+    expect(landed.author.agent).toBe("agent-a");
+    expect(landed.landed?.step).toBeGreaterThan(0);
+    expect(git(root, "show", `${landed.landed!.sha}:src/A.tsx`)).toContain('"a pop"');
+    expect(readFileSync(path.join(root, "src", "A.tsx"), "utf8")).toContain('"a pop"');
+
+    runs = await a.runs();
+    expect(runs.find((r) => r.runId === ca.leaseId)).toMatchObject({ state: "landed", progress: { status: "working", step: "Editing A", plan: ["Make A pop"] } });
+    expect(runs.find((r) => r.runId === cb.leaseId)).toMatchObject({ state: "running", agent: "agent-b" });
+
+    await b.call("release_scope", { leaseId: cb.leaseId });
+    await until(() => scheduler.get(cb.leaseId)?.state === "landed", "B to land");
+  });
+
+  it("a lease not renewed for 30 s is released, and the next claim is granted", async () => {
+    const a = await agent("agent-a");
+    const b = await agent("agent-b");
+    const ca = await a.claim(["src/B.tsx"]);
+    const cb = await b.claim(["src/B.tsx"]);
+    expect(cb).toMatchObject({ status: "queued", holder: "agent-a" });
+    if (ca.status !== "granted" || cb.status !== "queued") throw new Error("unreachable");
+
+    // B keeps calling tools at 20 s: that renews B's leases, not A's.
+    now += 20_000;
+    await b.runs();
+    await new Promise((r) => setTimeout(r, 60));
+    expect(scheduler.get(ca.leaseId)?.state).toBe("running");
+
+    // A calls one tool (any tool renews its lease), then goes quiet for 31 s.
+    await a.runs();
+    now += 29_000;
+    await new Promise((r) => setTimeout(r, 60));
+    expect(scheduler.get(ca.leaseId)?.state).toBe("running");
+    now += 2_000;
+    await until(() => scheduler.get(ca.leaseId)?.state === "failed", "A's lease to expire");
+    expect(scheduler.get(ca.leaseId)?.error).toMatch(/lease expired/);
+    await until(() => scheduler.get(cb.leaseId)?.state === "running", "B to start");
+    expect(await b.claim(["src/B.tsx"])).toEqual({ status: "granted", leaseId: cb.leaseId });
+    await b.call("release_scope", { leaseId: cb.leaseId });
+  });
+
+  it("refuses a claim on a locked element, and a queued claim given back is cancelled", async () => {
+    writeAgentControls(root, { lock: "src/A.tsx:2" });
+    expect(readAgentControls(root).locks).toEqual(["src/A.tsx:2"]);
+    const a = await agent("agent-a");
+    const refused = await a.claim(["src/A.tsx"], ["src/A.tsx:2:10"]);
+    expect(refused).toMatchObject({ status: "refused", locked: ["src/A.tsx:2:10"] });
+    expect(scheduler.list()).toHaveLength(0);
+
+    const b = await agent("agent-b");
+    const ca = await a.claim(["src/A.tsx"]);
+    const cb = await b.claim(["src/A.tsx"]);
+    if (ca.status !== "granted" || cb.status !== "queued") throw new Error(`unexpected ${ca.status}/${cb.status}`);
+    expect(JSON.parse(text(await b.call("release_scope", { leaseId: cb.leaseId })))).toMatchObject({ state: "stopped" });
+    await a.call("release_scope", { leaseId: ca.leaseId });
+    await until(() => scheduler.get(ca.leaseId)?.state === "landed", "A to land");
+  });
+
+  it("checks arguments against the protocol schema", async () => {
+    const a = await agent("agent-a");
+    const r = await a.call("claim_scope", { files: [] });
+    expect(r.isError).toBe(true);
+    expect(text(r)).toMatch(/Invalid arguments for claim_scope: `files`/);
+  });
+});
