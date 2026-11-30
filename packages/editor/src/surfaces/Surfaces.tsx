@@ -139,15 +139,15 @@ function useClearOfComposer(ref: { current: HTMLDivElement | null }, shown: bool
       stack.style.setProperty("--ed-toasts-bottom", `${bottom}px`);
     };
     place();
-    const watch = new ResizeObserver(place);
-    watch.observe(stack);
+    const watch = typeof ResizeObserver === "function" ? new ResizeObserver(place) : null;
+    watch?.observe(stack);
     for (const id of ["composer", "composer-wrap"]) {
       const el = host.querySelector(`[data-testid="${id}"]`);
-      if (el) watch.observe(el);
+      if (el) watch?.observe(el);
     }
     window.addEventListener("resize", place);
     return () => {
-      watch.disconnect();
+      watch?.disconnect();
       window.removeEventListener("resize", place);
     };
   }, [ref, shown]);
