@@ -114,7 +114,12 @@ export async function captureState(win: Window, ms = CAPTURE_WAIT_MS): Promise<C
   if (!r) return { ok: false, reason: NO_ANSWER };
   if (r.ok !== true) return { ok: false, reason: typeof r.reason === "string" && r.reason ? r.reason : "The app couldn't capture this state." };
   if (!isStateRecipe(r.recipe)) return { ok: false, reason: "The app's recording of this state can't be kept: it is too long, or not one inspa can replay." };
-  return { ok: true, recipe: r.recipe, title: typeof r.title === "string" && r.title.trim() ? r.title.trim() : null, url: typeof r.url === "string" ? r.url : null };
+  return {
+    ok: true,
+    recipe: r.recipe,
+    title: typeof r.title === "string" && r.title.trim() ? r.title.trim() : null,
+    url: typeof r.url === "string" ? r.url : null,
+  };
 }
 
 /** Ask the app in `win` to put itself back in the state `recipe` describes. */

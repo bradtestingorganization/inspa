@@ -150,7 +150,10 @@ describe("a recipe is @inspa/protocol's StateRecipe", () => {
       {
         route: `/${"é".repeat(2000)}`,
         state: null,
-        steps: Array.from({ length: MAX_PIN_STEPS }, () => ({ action: "click", target: { selector: "x".repeat(512), src: "é".repeat(512), text: "é".repeat(120) } })),
+        steps: Array.from({ length: MAX_PIN_STEPS }, () => ({
+          action: "click",
+          target: { selector: "x".repeat(512), src: "é".repeat(512), text: "é".repeat(120) },
+        })),
       },
     ],
     ["opaque JSON", { clicks: ["New invoice"] }],
