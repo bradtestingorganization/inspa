@@ -512,7 +512,10 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
         const p = { x: b.x + 200, y: Math.min(b.y + b.height + 80, 860) };
         // The composer (E10 CM-1) is centred between the open panels, so with the inspector open it moves left and can
         // sit on that point: step beside it (left if there's room, else right), still on bare canvas.
-        const c = await tab.getByTestId("composer").boundingBox();
+        // The tools island sits 8 px left of the composer (#883): step beside the pair, not into it.
+        const comp = await tab.getByTestId("composer").boundingBox();
+        const tools = await tab.getByTestId("composer-tools-island").boundingBox();
+        const c = comp && tools ? { x: tools.x, y: comp.y, width: comp.x + comp.width - tools.x, height: comp.height } : comp;
         if (c && p.x >= c.x - 8 && p.x <= c.x + c.width + 8 && p.y >= c.y - 8 && p.y <= c.y + c.height + 8) {
           p.x = c.x - 40 > 120 ? c.x - 40 : c.x + c.width + 40;
         }
