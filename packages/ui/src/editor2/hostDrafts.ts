@@ -443,10 +443,7 @@ function blankCommands(api: InspaApi, facts: FramesStore, refresh: () => void): 
  * dropped (takes, explore drafts), and the kind and file of a one-take Draft frame it turned back into a route frame,
  * keeping what the layout says of it (theme, data state). Null when nothing was lost.
  */
-export function restoredFacts(
-  now: Readonly<Record<string, FrameFacts>>,
-  mine: Readonly<Record<string, FrameFacts>>,
-): Record<string, FrameFacts> | null {
+export function restoredFacts(now: Readonly<Record<string, FrameFacts>>, mine: Readonly<Record<string, FrameFacts>>): Record<string, FrameFacts> | null {
   const back: Record<string, FrameFacts> = {};
   for (const [id, f] of Object.entries(mine)) {
     const cur = now[id];
@@ -496,7 +493,17 @@ export function useHostDrafts(api: InspaApi, doc: DocStore, facts: FramesStore, 
       // A screen draft whose folder is gone (its Make it real undone) waits off the canvas; a redo brings it back.
       const gone = read.listed ? goneDrafts(base, read.prototypes) : [];
       hidden.current = new Map(gone.map((f) => [f.id, f]));
-      const d = withDrafts(gone.length ? base.filter((f) => !gone.includes(f)) : base, read.prototypes, read.explore, url, read.exploreSrc, ws ? blankDraftsOf(ws) : [], read.proposals, showRejected, facts.getState().frames);
+      const d = withDrafts(
+        gone.length ? base.filter((f) => !gone.includes(f)) : base,
+        read.prototypes,
+        read.explore,
+        url,
+        read.exploreSrc,
+        ws ? blankDraftsOf(ws) : [],
+        read.proposals,
+        showRejected,
+        facts.getState().frames,
+      );
       mine.current = d.facts;
       doc.getState().mirror({ frames: withBoxes(d.frames) });
       facts.getState().mirror({ frames: { ...facts.getState().frames, ...d.facts } });

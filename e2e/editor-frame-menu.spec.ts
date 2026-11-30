@@ -256,7 +256,11 @@ test("an explore draft: Explore badge, Screens › Explore lists it, Make it rea
   // A second one stays an explore draft throughout: Make it real on plans must not reload it.
   const other = await request.post(new URL("/api/explore-drafts", baseUrl).toString(), {
     headers: { origin: new URL(baseUrl).origin },
-    data: { name: "pricing", intent: { asked: "Pricing page" }, files: { "A.tsx": "export default function PricingDraft() { return <main>Pricing</main>; }\n" } },
+    data: {
+      name: "pricing",
+      intent: { asked: "Pricing page" },
+      files: { "A.tsx": "export default function PricingDraft() { return <main>Pricing</main>; }\n" },
+    },
   });
   expect(other.status(), await other.text()).toBe(200);
   // An explore draft lives outside the files until Make it real (E15).
