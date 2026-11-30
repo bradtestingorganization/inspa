@@ -6,8 +6,10 @@
  * - `reload`: this frame only. The app is on its own origin, so the host never reaches into the frame's window: it
  *   sets the iframe's `src` again, which loads the page afresh in that one frame.
  *
- * The other rows (Open in Chrome, Compare with main, Duplicate as draft, Lock from agents, Remove from canvas, Make it
- * real) have no host path here yet, so the menu shows them disabled with the "Coming in the new editor" tooltip.
+ * Lock from agents needs no slot here: the editor fills it from the overlay's lock path (`useHostLocks`), on the
+ * frame's root element (packages/editor/src/overlay/frame-lock.ts). The other rows (Open in Chrome, Compare with main,
+ * Duplicate as draft, Remove from canvas, Make it real) have no host path here yet, so the menu shows them disabled
+ * with the "Coming in the new editor" tooltip.
  */
 import { setSampleData, type DocStore, type FrameCommands, type FramesProp } from "@inspa/editor";
 import { useMemo } from "react";
