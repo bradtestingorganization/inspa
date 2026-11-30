@@ -34,6 +34,16 @@ export interface BlankCommands {
   setItems?: (frameId: string, items: readonly BlankItem[]) => void;
   /** "Make code": writes the arrangement as on-system flex/grid code; resolves with the file and the item count. */
   makeCode?: (frameId: string) => Promise<{ file: string; items: number; offToken: number }>;
+  /**
+   * Make it real (FR-19; Decisions › Words): the projects this draft can be linked to, this project first. Linking
+   * writes the draft first when it has no code yet.
+   */
+  linkTargets?: (frameId: string) => Promise<readonly { path: string; name: string; here: boolean }[]>;
+  /**
+   * Make it real: link the draft to the project at `to`. Its wireframe parts become that project's components and its
+   * context moves into the project's context; the canvas never moves. Resolves with what changed.
+   */
+  makeReal?: (frameId: string, to: string) => Promise<{ name: string; swapped: number; kept: number; context: number }>;
   /** The Draft frame tool (D): a new blank draft centred on `at` (canvas px); resolves with the new frame's id. */
   create?: (at: { x: number; y: number }) => Promise<string | null>;
   /** The explore project card (#448): what an explore project starts from, or null when the daemon has none. */

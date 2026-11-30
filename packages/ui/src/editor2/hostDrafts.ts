@@ -30,6 +30,7 @@ import type { WorkspaceDoc } from "../canvasModel.js";
 import { takeRoute } from "../CanvasProposals.js";
 import { initialProps, libraryUrl } from "../library.js";
 import { httpDraftCodegen } from "../modes/draftCodegen.js";
+import { draftLinkApi } from "../modes/draftLink-api.js";
 import { exploreDraftFrame, shownDraftFrames } from "../modes/draftFrames.js";
 import { exploreApi } from "../modes/explore-api.js";
 import { withBoxes } from "./hostFrames.js";
@@ -258,6 +259,13 @@ function blankCommands(api: InspaApi, facts: FramesStore, refresh: () => void): 
   const key = (frameId: string) => frameId.slice("bd:".length);
   let library: Promise<Awaited<ReturnType<NonNullable<InspaApi["getComponentLibrary"]>>> | null> | null = null;
   const codegen = httpDraftCodegen({ base: "", fetchImpl: (...a) => fetch(...a) });
+  const link = draftLinkApi({ base: "", fetchImpl: (...a) => fetch(...a) });
+  const draftOf = async (frameId: string): Promise<BlankDraft> => {
+    const { workspace } = await api.getWorkspace!();
+    const d = blankDraftsOf(workspace).find((x) => x.id === key(frameId));
+    if (!d) throw new Error("the draft is no longer on the canvas");
+    return d;
+  };
   return {
     drop: async (frameId, c, at) => {
       library ??= api.getComponentLibrary?.().catch(() => null) ?? Promise.resolve(null);
@@ -312,11 +320,27 @@ function blankCommands(api: InspaApi, facts: FramesStore, refresh: () => void): 
     },
     removeDraft: (frameId) => void edit((drafts) => ({ drafts: removeDraft(drafts, key(frameId)), out: null })).then(refresh, refresh),
     makeCode: async (frameId) => {
-      const { workspace } = await api.getWorkspace!();
-      const d = blankDraftsOf(workspace).find((x) => x.id === key(frameId));
-      if (!d) throw new Error("the draft is no longer on the canvas");
-      const r = await codegen.makeCode(draftLayout(d));
+      const r = await codegen.makeCode(draftLayout(await draftOf(frameId)));
       return { file: r.file, items: r.items, offToken: (r as { offToken?: unknown[] }).offToken?.length ?? 0 };
+    },
+    // Make it real (FR-19, #722): the route links a draft that has code, so a draft with none gets it first.
+    linkTargets: async (frameId) => {
+      const d = await draftOf(frameId);
+      try {
+        return await link.targets(d.draft);
+      } catch (e) {
+        if ((e as { status?: number }).status !== 404) throw e;
+        await codegen.makeCode(draftLayout(d));
+        return link.targets(d.draft);
+      }
+    },
+    makeReal: async (frameId, to) => {
+      const d = await draftOf(frameId);
+      // The latest arrangement goes with it: the link reads what is on disk.
+      await codegen.makeCode(draftLayout(d));
+      const r = await link.link(d.draft, to);
+      refresh();
+      return { name: r.root.split(/[\\/]/).filter(Boolean).pop() ?? r.root, swapped: r.swapped, kept: r.kept, context: r.context };
     },
   };
 }
