@@ -6,7 +6,7 @@
  * What a failure carries today is what `POST /api/edit`'s `error` line carries: the message, a one-line fix for an
  * agent that couldn't run (`hint`), and the files the agent had changed before it stopped (`files`). The engine's
  * run events (#443) add the step that broke; until then the card names no step. A draft file's run tries one fix by
- * itself first (the host's `triesOneFix`), and the card says so.
+ * itself first (the server's `oneFix`, #443; the host asks with `asksOneFix`), and the card says so.
  */
 import type { Run } from "./store.js";
 

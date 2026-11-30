@@ -27,6 +27,8 @@ export interface EditRequest {
   marks?: DrawnMark[];
   /** Plan first (#736): the plan the designer approved; the agent carries it out in this edit. */
   plan?: { steps: string[]; answers?: Array<{ question: string; answer: string }> };
+  /** RN-10 (#443): when the agent's step fails, the server sends it back once with the error before the failure card. */
+  oneFix?: boolean;
 }
 
 /** Before / after (#1369): the size of the designer's frame and the theme forced in it. */

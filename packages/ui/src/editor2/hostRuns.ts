@@ -105,24 +105,23 @@ async function leash(mode: PromptDetail["mode"], fetchImpl: typeof fetch = (...a
 
 /** What the queue needs to send a run again (Resume, Retry). */
 type Pending = Omit<PromptDetail, "prompt"> & {
-  /** The agent's own one fix (a draft file, E11 RN-10 Simple): the error it fixes; the edit sends {@link fixPrompt}. */
-  fixing?: string;
-  /** The run is itself a fix (the agent's own, or Fix it): it never tries another by itself. */
+  /** The run is itself a fix (Fix it): it never asks for another by itself. */
   isFix?: boolean;
 };
 
 /**
- * Whether a failed run tries one fix by itself (E11 RN-10 and E04 FR-8, Simple; Decisions › Reliability, "one
- * automatic retry"): only on a draft file, only once, and only when the agent ran and its step broke. Not when the
- * agent couldn't run at all (a `hint`: sign in, install, another model), when the server refused the edit before it
- * ran (a 4xx: busy, stale), for ×3 options or a plan, or for a run that is already a fix.
+ * Whether a run's edit asks the server for the agent's one fix (`POST /api/edit { oneFix: true }`, #443; E11 RN-10 and
+ * E04 FR-8, Simple; Decisions › Reliability, "one automatic retry"): only on a draft file, and not for ×3 options, a
+ * plan, or a run that is already a fix. The server sends a broken step back to the agent once, in the same step, and
+ * only when the agent ran (an agent that couldn't run at all gets no fix try); the card shows a failure only after that,
+ * with `failure.triedFix`. The host never sends a second edit itself.
  */
-export function triesOneFix(draftFile: boolean, p: Pending | undefined, err: unknown): boolean {
-  if (!draftFile || !p || p.isFix || p.x3 || p.plan) return false;
-  const { hint, status } = err as { hint?: unknown; status?: unknown };
-  if (typeof hint === "string" && hint.trim()) return false;
-  return !(typeof status === "number" && status < 500);
+export function asksOneFix(draftFile: boolean, p: Pending | undefined): boolean {
+  return draftFile && !!p && !p.isFix && !p.x3 && !p.plan;
 }
+
+/** The status line core sends when the agent's step failed and it tries one fix itself (core `tryOneFix`). */
+const ONE_FIX_STATUS = /^The step failed\. The agent tries one fix itself/;
 
 /** The held-run calls (RN-5): `/api/runs/approve` and `/api/runs/reject` (protocol `runs.approve`, `runs.reject`). */
 export interface HeldRunsApi {
@@ -238,7 +237,7 @@ export function createRunsController(
   held: HeldRunsApi = fetchHeldRuns(),
   doc?: Pick<DocStore, "getState">,
   variants: VariantsClient = createVariantsClient(),
-  /** The open file is a draft (no repo, E14 SY-3): a failed run tries one fix by itself first. */
+  /** The open file is a draft (no repo, E14 SY-3): its edits ask the server for the agent's one fix (`oneFix`). */
   draftFile: () => boolean = () => false,
 ): RunsController {
   const pending = new Map<string, Pending>();
@@ -251,8 +250,6 @@ export function createRunsController(
   const serverIds = new Map<string, string>();
   /** Runs whose clash was answered with Combine or Send back: they start again once the daemon stops them. */
   const again = new Set<string>();
-  /** The files a run's first try changed, while the agent tries its one fix. */
-  const fixLeft = new Map<string, string[]>();
 
   const you = () => session.getState().you;
   const patch = (id: string, p: Partial<Run>) => store.getState().patch(id, p);
@@ -277,7 +274,6 @@ export function createRunsController(
       at: Date.now(),
       endedAt: undefined,
       triedFix: undefined,
-      ...(p.fixing ? { activity: TRYING_FIX } : {}),
     });
     const agent = session.getState().facts.agent ?? undefined;
     if (agent) patch(run.id, { agent });
@@ -305,6 +301,8 @@ export function createRunsController(
       return;
     }
     let approval = null as Approval | null;
+    let triedFix = false;
+    const oneFix = asksOneFix(draftFile(), p);
     const restore = await leash(p.mode);
     const stepsBefore = await lastStep(api);
     if (p.mode)
@@ -316,18 +314,30 @@ export function createRunsController(
         await makeOptions(run, p);
         return;
       }
-      // The agent's own fix asks for the fix with the error attached; the card keeps the designer's words.
-      const asked = p.fixing ? fixPrompt({ prompt: run.prompt, error: p.fixing }) : run.prompt;
       await api.edit(
         {
-          prompt: p.context ? `${asked}\n\n${p.context}` : asked,
+          prompt: p.context ? `${run.prompt}\n\n${p.context}` : run.prompt,
           selection: p.selection,
           ...(p.route ? { route: p.route } : {}),
           ...(p.images?.length ? { images: p.images } : {}),
           ...(p.approved ? { plan: p.approved } : {}),
+          // RN-10: on a draft file the server sends a broken step back to the agent once before the failure card.
+          ...(oneFix ? { oneFix: true } : {}),
         },
         {
           onEvent: (e) => {
+            // RN-10: the failure the step was held back with; `triedFix` says the agent already tried its one fix.
+            if (e.type === "error") {
+              const f = (e as { failure?: { triedFix?: unknown } }).failure;
+              if (f && typeof f === "object" && f.triedFix === true) triedFix = true;
+            }
+            // The server's own words for the fix try, in the card's plain words. A step that wrote nothing before it
+            // broke has nothing held back and so no `failure` on its error: this line is then how the card knows.
+            if (e.type === "agent-output" && typeof e.event?.message === "string" && ONE_FIX_STATUS.test(e.event.message)) {
+              triedFix = true;
+              patch(run.id, { activity: TRYING_FIX });
+              return;
+            }
             const a = activityOf(e);
             if (a) {
               const log = store.getState().runs.find((x) => x.id === run.id)?.log ?? [];
@@ -417,34 +427,17 @@ export function createRunsController(
         // RN-10: the error, the agent's one-line fix when it couldn't run, and what it changed before it stopped.
         const { hint, files } = err as { hint?: unknown; files?: unknown };
         const changed = Array.isArray(files) ? files.filter((f): f is string => typeof f === "string") : [];
-        // What the first try left behind stays named after the fix fails too.
-        const left = [...new Set([...(p.fixing ? (fixLeft.get(run.id) ?? []) : []), ...changed])];
         const error = (err as Error).message || "The edit failed";
-        if (triesOneFix(draftFile(), p, err)) {
-          // A draft file: the agent tries one fix itself before the designer sees a failure. Same card, same place in
-          // the queue (next to go), so nothing queued after it lands on top of the broken step.
-          pending.set(run.id, { ...p, fixing: error, isFix: true });
-          fixLeft.set(run.id, changed);
-          patch(run.id, { state: "queued", activity: TRYING_FIX, endedAt: undefined });
-        } else {
-          const tried = !!p.fixing;
-          // Retry from here sends the designer's own prompt again, not the fix.
-          if (tried) {
-            const { fixing: _f, isFix: _i, ...rest } = p;
-            pending.set(run.id, rest);
-          }
-          fixLeft.delete(run.id);
-          patch(run.id, {
-            state: "failed",
-            endedAt: Date.now(),
-            activity: undefined,
-            error,
-            hint: typeof hint === "string" && hint.trim() ? hint : undefined,
-            left: left.length ? left : undefined,
-            ...(tried ? { triedFix: true } : {}),
-          });
-          store.getState().say(`${run.prompt} failed`);
-        }
+        patch(run.id, {
+          state: "failed",
+          endedAt: Date.now(),
+          activity: undefined,
+          error,
+          hint: typeof hint === "string" && hint.trim() ? hint : undefined,
+          left: changed.length ? changed : undefined,
+          ...(triedFix ? { triedFix: true } : {}),
+        });
+        store.getState().say(`${run.prompt} failed`);
       }
     } finally {
       await restore();
@@ -629,8 +622,7 @@ ${p.context}`
       const r = store.getState().runs.find((x) => x.id === id);
       const p = pending.get(id);
       if (r?.state !== "failed" || !p) return;
-      const { fixing: _f, ...rest } = p;
-      queue({ ...rest, prompt: fixPrompt(r), isFix: true });
+      queue({ ...p, prompt: fixPrompt(r), isFix: true });
     },
     // RN-3 Follow up ("tighter"): a new run on the same element and route as the landed run, with the new words only.
     // A plain edit: the landed run's ×3, plan, approved plan and fix don't carry over.
@@ -639,7 +631,7 @@ ${p.context}`
       const p = pending.get(id);
       const text = prompt.trim();
       if (r?.state !== "landed" || !p || !text) return;
-      const { fixing: _f, isFix: _i, x3: _x, plan: _p, approved: _a, ...rest } = p;
+      const { isFix: _i, x3: _x, plan: _p, approved: _a, ...rest } = p;
       queue({ ...rest, prompt: text });
     },
     // RN-8 Combine (#472): the chosen options' changes as one more option. Whole options for now, every change of each.
