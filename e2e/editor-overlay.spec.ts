@@ -9,6 +9,9 @@
 //   5. OV-8 (#561): ⌘↓ and a drag (2 px insertion line, no long task) reorder the header's buttons in the JSX; ⌘Z.
 //   6. OV-9 (#561): a double-click on the page title types into the live app and writes the `title` prop at its call
 //      site; ⌘Z reverts. Text from data says so and nothing becomes editable.
+//   7. OV-14 (#487, #912): with the app's frame holding the keyboard, a ⌘-click selects (forwarded as inspa:click, the
+//      app sees none of it) and V (forwarded as inspa:key) goes back to Select.
+//   8. OV-2 (#487): the selection box has handles only where the element can be resized (not on inline text).
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -335,6 +338,65 @@ test("OV-14: I enters Interact (the app takes clicks, a banner says so), ⌘-cli
   await expect(banner).toBeVisible();
   await page.getByTestId("editor-interact-exit").click();
   await expect(banner).toBeHidden();
+});
+
+test("OV-14: with the app's frame holding the keyboard, ⌘-click selects there (the app sees none of it) and V returns", async ({ page }) => {
+  await open(page);
+  await zoomTo(page, 0.75);
+  await page.keyboard.press("i");
+  const banner = page.getByTestId("editor-interact-banner");
+  await expect(banner).toBeVisible();
+  // A plain click on the app gives its frame the keyboard: the editor's own window no longer hears ⌘ or V.
+  const app = page.frameLocator("iframe.ed-app");
+  const t = await appRect(page, "h1");
+  await page.mouse.click(t.x + t.width / 2, t.y + t.height / 2);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe("IFRAME");
+  // The app counts the presses it gets on the pill: a ⌘-click must not reach it.
+  await app.locator(".pill").first().evaluate((el) => {
+    (window as unknown as { pillPresses: number }).pillPresses = 0;
+    el.addEventListener("click", () => (window as unknown as { pillPresses: number }).pillPresses++);
+  });
+  const a = await pillRect(page, 0);
+  await page.keyboard.down("ControlOrMeta");
+  await page.mouse.click(a.x + a.width / 2, a.y + a.height / 2);
+  await page.keyboard.up("ControlOrMeta");
+  // The in-frame overlay forwards it as inspa:click; the editor selects the deepest element at that point.
+  await expect(page.getByTestId("editor-sel")).toHaveCount(1);
+  await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-name", "StatusPill");
+  near(await rectOf(page, "editor-sel"), await pillRect(page, 0));
+  await expect(banner).toBeVisible();
+  expect(await app.locator(".pill").first().evaluate(() => (window as unknown as { pillPresses: number }).pillPresses)).toBe(0);
+  // The keyboard is still the app's: V, forwarded as inspa:key, goes back to Select.
+  await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe("IFRAME");
+  await page.keyboard.press("v");
+  await expect(banner).toBeHidden();
+  await expect(page.getByTestId("editor-sel")).toHaveCount(1);
+});
+
+test("OV-2: the selection box has handles only where the element can be resized", async ({ page }) => {
+  await open(page);
+  await zoomTo(page, 0.75);
+  // A block element (the page title) takes a size: four handles.
+  await clickAt(page, "h1");
+  await expect(page.locator("[data-testid=editor-sel] > i")).toHaveCount(4);
+  await focusCanvas(page);
+  // Inline text doesn't: the pills made inline in the live app (computed display: inline) get the box alone.
+  const app = page.frameLocator("iframe.ed-app");
+  await app.locator("body").evaluate((body) => {
+    const s = document.createElement("style");
+    s.id = "e2e-inline-pills";
+    s.textContent = ".pill { display: inline !important; }";
+    body.append(s);
+  });
+  await clickAt(page, ".pill");
+  await expect(page.getByTestId("editor-selchip")).toHaveText("◇ StatusPill");
+  await expect(page.locator("[data-testid=editor-sel] > i")).toHaveCount(0);
+  await expect(page.getByTestId("editor-resize-handle")).toHaveCount(0);
+  await focusCanvas(page);
+  // Back to inline-block: its handles come back.
+  await app.locator("#e2e-inline-pills").evaluate((s) => s.remove());
+  await clickAt(page, ".pill");
+  await expect(page.locator("[data-testid=editor-sel] > i")).toHaveCount(4);
 });
 
 // Direct edits on the live app (#561, master doc › E06 Overlay). These change the demo copy's code, so each puts it
