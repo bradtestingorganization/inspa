@@ -49,46 +49,69 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
     const { commands, bridge, iframe, notify } = d.current;
     const b = bridge(frameId);
     if (!commands.readText || !commands.editText || !b) return notify("This Inspa server can't edit text in place; use the prompt.", true);
-    void commands.readText(frameId, src, usage).then(
-      (info) => {
-        if (!info.editable) return notify(info.message ?? "This text isn't written in one place in the code; ask in the prompt.", true);
-        editing.current.set(src, info.at);
-        // The frame's own overlay does the typing, on its own selection: select the element there (by its layers-tree
-        // row), ask for the text edit (`text-ask` makes it expect our `text-begin`), then begin.
-        const off = b.onMessage((m) => {
-          if (m.type === "inspa:tree") {
-            const find = (nodes: readonly LayerNode[]): LayerNode | undefined => {
-              for (const n of nodes) {
-                if (n.src === src && (usage === undefined || n.usage === usage || n.usage === undefined)) return n;
-                const k = find(n.children);
-                if (k) return k;
-              }
-              return undefined;
-            };
-            const node = find(m.nodes);
-            if (!node) return (off(), notify("Couldn't find that element in the page to edit its text.", true));
-            b.post({ type: "inspa:select-node", version: PROTOCOL_VERSION, id: node.id });
-            // The overlay selects on its next frame; ask once it has.
-            setTimeout(() => b.post({ type: "inspa:text-ask", version: PROTOCOL_VERSION, src }), 120);
-          } else if (m.type === "inspa:text-request" && m.src === src) {
-            off();
+    const read = commands.readText;
+    // The frame's own overlay does the typing, on its own selection: select the element there (by its layers-tree
+    // row) and ask for the text edit (`text-ask`). Its answer (`text-request`) carries the words on the page, which
+    // let the host find where they are written (a `{title}` prop's literal at its call site); then begin.
+    let asked = false;
+    let answered = false;
+    const off = b.onMessage((m) => {
+      if (m.type === "inspa:tree" && !asked) {
+        const find = (nodes: readonly LayerNode[]): LayerNode | undefined => {
+          for (const n of nodes) {
+            if (n.src === src && (usage === undefined || n.usage === usage || n.usage === undefined)) return n;
+            const k = find(n.children);
+            if (k) return k;
+          }
+          return undefined;
+        };
+        const node = find(m.nodes);
+        if (!node) return (off(), notify("Couldn't find that element in the page to edit its text.", true));
+        asked = true;
+        b.post({ type: "inspa:select-node", version: PROTOCOL_VERSION, id: node.id });
+        // The overlay selects on its next frame; ask once it has.
+        setTimeout(() => b.post({ type: "inspa:text-ask", version: PROTOCOL_VERSION, src }), 120);
+      } else if (m.type === "inspa:text-request" && m.src === src) {
+        answered = true;
+        off();
+        void read(frameId, src, usage ?? m.usage, m.text).then(
+          (info) => {
+            if (!info.editable) return notify(info.message ?? "This text isn't written in one place in the code; ask in the prompt.", true);
+            editing.current.set(src, info.at);
             b.post({ type: "inspa:text-begin", version: PROTOCOL_VERSION, src });
             iframe(frameId)?.focus();
-          }
-        });
-        setTimeout(off, 4000);
-        // Page text goes only to a window that said hello.
-        b.post({ type: "inspa:hello", version: PROTOCOL_VERSION });
-        b.post({ type: "inspa:get-tree", version: PROTOCOL_VERSION });
-      },
-      (e) => notify(`Couldn't read the text's source: ${reason(e)}`, true),
-    );
+          },
+          (e) => notify(`Couldn't read the text's source: ${reason(e)}`, true),
+        );
+      }
+    });
+    setTimeout(() => {
+      off();
+      if (!asked || answered) return;
+      // The frame didn't offer the text for editing (it isn't plain static text there): say why, from the host.
+      void read(frameId, src, usage).then(
+        (info) =>
+          notify(
+            info.editable
+              ? "This text can't be typed in place here; use the prompt."
+              : (info.message ?? "This text isn't written in one place in the code; ask in the prompt."),
+            true,
+          ),
+        (e) => notify(`Couldn't read the text's source: ${reason(e)}`, true),
+      );
+    }, 4000);
+    // Page text goes only to a window that said hello.
+    b.post({ type: "inspa:hello", version: PROTOCOL_VERSION });
+    b.post({ type: "inspa:get-tree", version: PROTOCOL_VERSION });
   };
 
   const onFrameMessage = (frameId: string, m: FrameMessage) => {
-    const { commands, bridge, notify } = d.current;
-    if (m.type === "inspa:text-cancel") editing.current.delete(m.src);
-    if (m.type !== "inspa:text-commit") return;
+    const { commands, bridge, iframe, notify } = d.current;
+    if (m.type !== "inspa:text-commit" && m.type !== "inspa:text-cancel") return;
+    // Typing is over: the editor takes the keyboard back from the frame, so ⌘Z (and every canvas key) is its again.
+    const f = iframe(frameId);
+    if (f && document.activeElement === f) f.blur();
+    if (m.type === "inspa:text-cancel") return void editing.current.delete(m.src);
     const at = editing.current.get(m.src);
     editing.current.delete(m.src);
     void commands.editText?.(frameId, { src: m.src, ...(m.usage ? { usage: m.usage } : {}), text: m.text, before: m.before, ...(at ? { at } : {}) }).then(

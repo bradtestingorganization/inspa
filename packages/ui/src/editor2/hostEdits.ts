@@ -18,8 +18,8 @@ function withEdits<T extends OverlayCommands>(api: InspaApi, doc: DocStore, base
   };
   const out: OverlayCommands = {};
   if (api.readText && api.editText) {
-    out.readText = async (frameId, src, usage) => {
-      const info = await api.readText!(src, usage);
+    out.readText = async (frameId, src, usage, text) => {
+      const info = await api.readText!(src, usage, text);
       return info.editable ? { editable: true, ...(info.at ? { at: info.at } : {}) } : { editable: false, message: info.message };
     };
     out.editText = async (frameId, req) =>

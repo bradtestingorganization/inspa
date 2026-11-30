@@ -6,8 +6,12 @@
 //   3. SY-6: moving the pointer across 20 elements runs no main-thread task over 50 ms.
 //   4. OV-3: the chip's label crossfades (.k-label-out) when its words change, a click on the chip opens Layers to the
 //      selection, and SY-2 announces the frame's size and theme and "N like this".
+//   5. OV-8 (#561): ⌘↓ and a drag (2 px insertion line, no long task) reorder the header's buttons in the JSX; ⌘Z.
+//   6. OV-9 (#561): a double-click on the page title types into the live app and writes the `title` prop at its call
+//      site; ⌘Z reverts. Text from data says so and nothing becomes editable.
 import type { ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
@@ -331,4 +335,181 @@ test("OV-14: I enters Interact (the app takes clicks, a banner says so), ⌘-cli
   await expect(banner).toBeVisible();
   await page.getByTestId("editor-interact-exit").click();
   await expect(banner).toBeHidden();
+});
+
+// Direct edits on the live app (#561, master doc › E06 Overlay). These change the demo copy's code, so each puts it
+// back with ⌘Z before it ends (the other tests read the same copy).
+const source = () => readFileSync(join(app, "src", "billing", "InvoicesPage.tsx"), "utf8");
+
+/** The on-screen rect of `selector`'s first match inside the frame (the iframe's rect plus the element's, times the zoom). */
+async function appRect(page: Page, selector: string) {
+  const f = await page.locator("iframe.ed-app").evaluate((el: HTMLIFrameElement) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+  });
+  const r = await page
+    .frameLocator("iframe.ed-app")
+    .locator(selector)
+    .first()
+    .evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      return { x: b.left, y: b.top, width: b.width, height: b.height };
+    });
+  return { x: f.x + r.x * f.k, y: f.y + r.y * f.k, width: r.width * f.k, height: r.height * f.k };
+}
+
+/** Pans the canvas (the wheel) so `selector`'s element sits at the middle of the window. */
+async function bringToMiddle(page: Page, selector: string) {
+  const at = await appRect(page, selector);
+  await page.mouse.move(720, 450);
+  await page.mouse.wheel(at.x + at.width / 2 - 720, at.y + at.height / 2 - 450);
+  await expect
+    .poll(async () => {
+      const r = await appRect(page, selector);
+      return Math.abs(r.y + r.height / 2 - 450);
+    })
+    .toBeLessThan(2);
+}
+
+/** The middle of `selector`'s first match on screen. */
+async function middle(page: Page, selector: string) {
+  const r = await appRect(page, selector);
+  return { x: r.x + r.width / 2, y: r.y + r.height / 2, r };
+}
+
+/** A click at the middle of `selector`'s first match: it selects what the overlay hits there. */
+async function clickAt(page: Page, selector: string) {
+  const m = await middle(page, selector);
+  await page.mouse.move(m.x, m.y);
+  await expect(page.getByTestId("editor-hover")).toBeVisible();
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(page.getByTestId("editor-sel")).toHaveCount(1);
+  // The inspector opens with the selection and may ease the camera to keep it clear: wait for the camera to settle,
+  // then say where the element is now.
+  await expect
+    .poll(async () => {
+      const x = (await appRect(page, selector)).x;
+      await page.waitForTimeout(100);
+      return Math.abs((await appRect(page, selector)).x - x);
+    })
+    .toBeLessThan(0.5);
+  return middle(page, selector);
+}
+
+/**
+ * Double-clicks the text at `selector`, which sits inside the component instance `component`: the first click selects
+ * the instance, and the double-click goes to the text under the pointer (OV-9 wins over entering, OV-10).
+ */
+async function doubleClickText(page: Page, component: string, selector: string) {
+  const m = await clickAt(page, selector);
+  await expect(page.getByTestId("editor-selchip")).toHaveText(`◇ ${component}`);
+  await page.mouse.dblclick(m.x, m.y);
+  return m;
+}
+
+/** A click on the empty canvas beside the frame (it clears the selection). */
+async function focusCanvas(page: Page) {
+  const f = await page.locator("iframe.ed-app").boundingBox();
+  if (!f) throw new Error("no frame");
+  await page.mouse.click(f.x > 60 ? f.x - 30 : f.x + f.width + 30, f.y + f.height / 2);
+}
+
+/** Whether the page header's "Export" button is written after "New invoice" (the first of each in the file). */
+const exportLast = () => source().indexOf(">Export</Button>") > source().indexOf("<Button>New invoice</Button>");
+
+test("OV-8: ⌘↓ moves the selected header button after its neighbour in the JSX, ⌘Z puts it back", async ({ page }) => {
+  await open(page);
+  await zoomTo(page, 0.75);
+  await bringToMiddle(page, "h1");
+  const before = source();
+  expect(exportLast()).toBe(false);
+  await clickAt(page, ".page-header__actions > :nth-child(1)");
+  await expect(page.getByTestId("editor-selchip")).toHaveText("◇ Button");
+  await page.keyboard.press("ControlOrMeta+ArrowDown");
+  // The JSX is rewritten in the new order (no agent), and the app re-renders it.
+  await expect.poll(exportLast, { timeout: 15_000 }).toBe(true);
+  const app2 = page.frameLocator("iframe.ed-app");
+  await expect(app2.locator("header button").first()).toHaveText("New invoice", { timeout: 15_000 });
+  // ⌘Z reverts the move.
+  await focusCanvas(page);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(source, { timeout: 15_000 }).toBe(before);
+  await expect(app2.locator("header button").first()).toHaveText("Export", { timeout: 15_000 });
+});
+
+test("OV-8: dragging the selected header button past its neighbour shows the insertion line and reorders the JSX", async ({ page }) => {
+  await open(page);
+  await zoomTo(page, 0.5);
+  await bringToMiddle(page, "h1");
+  const before = source();
+  const m = await clickAt(page, ".page-header__actions > :nth-child(1)");
+  await expect(page.getByTestId("editor-selchip")).toHaveText("◇ Button");
+  const next = await middle(page, ".page-header__actions > :nth-child(2)");
+  // SY-6: no main-thread task over 50 ms during the drag.
+  await page.evaluate(() => {
+    const w = window as unknown as { __long: number[] };
+    w.__long = [];
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) w.__long.push(e.duration);
+    }).observe({ type: "longtask" });
+  });
+  await page.mouse.move(m.x, m.y);
+  await page.mouse.down();
+  await page.mouse.move(m.x + 12, m.y, { steps: 3 });
+  // Past the middle of "New invoice", the drop is after it.
+  await page.mouse.move(next.x + next.r.width / 4, m.y, { steps: 12 });
+  const line = page.getByTestId("editor-reorder-line");
+  await expect(line).toBeVisible();
+  // The buttons sit in a row, so the 2 px insertion line stands upright, and the lifted box follows the pointer.
+  await expect(line).toHaveClass(/k-insert--v/);
+  await expect(page.getByTestId("editor-reorder-ghost")).toBeVisible();
+  await page.mouse.up();
+  await expect(line).toBeHidden();
+  await expect.poll(exportLast, { timeout: 15_000 }).toBe(true);
+  const long = await page.evaluate(() => (window as unknown as { __long: number[] }).__long);
+  expect(
+    long.filter((d) => d > 50),
+    `long tasks ${long.join(", ")}`,
+  ).toEqual([]);
+  await focusCanvas(page);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(source, { timeout: 15_000 }).toBe(before);
+});
+
+test("OV-9: double-click the page title and type: the source string changes, ⌘Z reverts it", async ({ page }) => {
+  await open(page);
+  await zoomTo(page, 0.75);
+  await bringToMiddle(page, "h1");
+  const before = source();
+  expect(before).toContain('title="Invoices"');
+  await doubleClickText(page, "PageHeader", "h1");
+  // It is not entered: the title is the selection, and the chip doesn't say inside.
+  await expect(page.getByTestId("editor-selchip")).not.toContainText("inside");
+  const app2 = page.frameLocator("iframe.ed-app");
+  // The frame's own overlay makes the title editable in place, and the frame takes the keyboard.
+  await expect(app2.locator("h1[contenteditable]")).toHaveCount(1, { timeout: 10_000 });
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("Bills");
+  await page.keyboard.press("Enter");
+  await expect.poll(source, { timeout: 15_000 }).toContain('title="Bills"');
+  await expect(app2.locator("h1")).toHaveText("Bills", { timeout: 15_000 });
+  // Typing is over: the editor has the keyboard back from the frame, so ⌘Z is the editor's.
+  await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe("IFRAME");
+  await focusCanvas(page);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(source, { timeout: 15_000 }).toBe(before);
+  await expect(app2.locator("h1")).toHaveText("Invoices", { timeout: 15_000 });
+});
+
+test("OV-9: double-click text that comes from data says so, and nothing becomes editable", async ({ page }) => {
+  await open(page);
+  await zoomTo(page, 0.75);
+  await bringToMiddle(page, "h1");
+  const before = source();
+  // The first row's amount is rendered from the invoices data (`{formatAmount(inv.amountCents)}`), not written in the JSX.
+  await doubleClickText(page, "InvoiceTable", "tbody tr td.invoice-table__num");
+  await expect(page.getByTestId("editor-edit-notice")).toContainText("can't find a literal for this text", { timeout: 10_000 });
+  await expect(page.frameLocator("iframe.ed-app").locator("[contenteditable]")).toHaveCount(0);
+  expect(source()).toBe(before);
 });
