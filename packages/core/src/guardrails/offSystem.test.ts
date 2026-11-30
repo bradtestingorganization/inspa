@@ -21,10 +21,7 @@ const before = `export function Title() {
 
 describe("checkDiff", () => {
   it("returns no findings for an on-token edit", () => {
-    const after = before.replace(
-      'color: "var(--color-ink)"',
-      'color: "var(--color-accent)", padding: "var(--space-3)"',
-    );
+    const after = before.replace('color: "var(--color-ink)"', 'color: "var(--color-accent)", padding: "var(--space-3)"');
     expect(checkDiff({ before: { "src/T.tsx": before }, after: { "src/T.tsx": after }, tokens })).toEqual([]);
   });
 
@@ -110,15 +107,11 @@ describe("checkDiff", () => {
     const css = `:root {\n  --space-9: 40px;\n  --brand: #ff0000;\n}\n.a { font-size: 14px; border-radius: 12px; margin: 0px; top: 0; }\n`;
     expect(checkDiff({ before: {}, after: { "a.css": css, "README.md": "padding: 9px #fff" }, tokens })).toEqual([]);
     const tsx = `<div style={{ fontSize: "14px", padding: "6px" }} />\n`;
-    expect(checkDiff({ before: {}, after: { "a.tsx": tsx }, tokens })).toEqual([
-      { file: "a.tsx", line: 1, kind: "spacing", value: "6px" },
-    ]);
+    expect(checkDiff({ before: {}, after: { "a.tsx": tsx }, tokens })).toEqual([{ file: "a.tsx", line: 1, kind: "spacing", value: "6px" }]);
   });
 
   it("suggests only spacing tokens for spacing findings (real invoices tokens)", () => {
-    const real = JSON.parse(
-      readFileSync(new URL("../../../../examples/ledgerly/src/tokens.json", import.meta.url), "utf8"),
-    ) as Record<string, string>;
+    const real = JSON.parse(readFileSync(new URL("../../../../examples/ledgerly/src/tokens.json", import.meta.url), "utf8")) as Record<string, string>;
     // 13px is font-size-sm and 12px is also radius-lg: neither may be suggested for spacing.
     const css = `.a {\n  padding: 13px;\n  margin: 12px 8px;\n}\n`;
     expect(checkDiff({ before: {}, after: { "a.css": css }, tokens: real })).toEqual([
@@ -126,8 +119,9 @@ describe("checkDiff", () => {
       { file: "a.css", line: 3, kind: "spacing", value: "12px", suggestion: "space-3" },
       { file: "a.css", line: 3, kind: "spacing", value: "8px", suggestion: "space-2" },
     ]);
-    expect(checkDiff({ before: {}, after: { "a.css": ".a { gap: 4px; }" }, tokens: { "radius-sm": "4px", "--spacing-xs": "4px" } }))
-      .toEqual([{ file: "a.css", line: 1, kind: "spacing", value: "4px", suggestion: "--spacing-xs" }]);
+    expect(checkDiff({ before: {}, after: { "a.css": ".a { gap: 4px; }" }, tokens: { "radius-sm": "4px", "--spacing-xs": "4px" } })).toEqual([
+      { file: "a.css", line: 1, kind: "spacing", value: "4px", suggestion: "--spacing-xs" },
+    ]);
   });
 
   it("accepts the context builder's discovered tokens (EditContext.tokens) for the invoices demo", () => {
@@ -143,9 +137,7 @@ describe("checkDiff", () => {
   });
 
   it("works with no tokens (no suggestions)", () => {
-    expect(checkDiff({ before: {}, after: { "a.css": ".a { color: #abc; }" } })).toEqual([
-      { file: "a.css", line: 1, kind: "color", value: "#abc" },
-    ]);
+    expect(checkDiff({ before: {}, after: { "a.css": ".a { color: #abc; }" } })).toEqual([{ file: "a.css", line: 1, kind: "color", value: "#abc" }]);
   });
 });
 
@@ -225,11 +217,8 @@ describe("property-aware colour suggestions (#193)", () => {
 
 describe("font sizes and radii (#752)", () => {
   // Real invoices tokens: font-size-sm 13px, -md 14px, -lg 18px, -xl 24px; radius-sm 4px, -md 8px, -lg 12px, -pill 999px.
-  const real = JSON.parse(
-    readFileSync(new URL("../../../../examples/ledgerly/src/tokens.json", import.meta.url), "utf8"),
-  ) as Record<string, string>;
-  const check = (file: string, text: string, t: Record<string, string> = real) =>
-    checkDiff({ before: {}, after: { [file]: text }, tokens: t });
+  const real = JSON.parse(readFileSync(new URL("../../../../examples/ledgerly/src/tokens.json", import.meta.url), "utf8")) as Record<string, string>;
+  const check = (file: string, text: string, t: Record<string, string> = real) => checkDiff({ before: {}, after: { [file]: text }, tokens: t });
 
   it("flags off-scale font sizes in CSS and JSX, px and rem, with the nearest font-size token", () => {
     expect(check("a.css", ".a { font-size: 15px; }\n.b { font-size: 1.25rem; }\n")).toEqual([
@@ -279,9 +268,7 @@ describe("font sizes and radii (#752)", () => {
       "const s = { fontSize: 14 }; // not 15: fontSize: 15",
       "* { border-radius: 6px; }",
     ].join("\n");
-    expect(check("a.css", css)).toEqual([
-      { file: "a.css", line: 5, kind: "radius", value: "6px", suggestion: "radius-sm" },
-    ]);
+    expect(check("a.css", css)).toEqual([{ file: "a.css", line: 5, kind: "radius", value: "6px", suggestion: "radius-sm" }]);
   });
 
   it("matches tokens by kind: a spacing token never satisfies a radius or font size", () => {
@@ -318,7 +305,7 @@ describe("Tailwind arbitrary values (#444)", () => {
   });
 
   it("reads variants, negatives, important and class helpers, and suggests an exact spacing token", () => {
-    expect(check("const c = cn(\"md:hover:-mx-[12px]\", `!gap-x-[0.75rem] py-[16px]!`);")).toEqual([
+    expect(check('const c = cn("md:hover:-mx-[12px]", `!gap-x-[0.75rem] py-[16px]!`);')).toEqual([
       { file: "a.tsx", line: 1, kind: "spacing", value: "12px", suggestion: "space-3" },
       { file: "a.tsx", line: 1, kind: "spacing", value: "0.75rem", suggestion: "space-3" },
       { file: "a.tsx", line: 1, kind: "spacing", value: "16px", suggestion: "space-4" },

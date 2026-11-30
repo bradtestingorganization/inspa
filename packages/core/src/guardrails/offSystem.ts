@@ -58,8 +58,7 @@ export interface CheckDiffInput {
 export const CHECKED_EXTENSIONS = [".ts", ".tsx", ".css"] as const;
 
 /** Style properties whose px values count as spacing (camelCase or kebab-case). */
-const SPACING_PROPS =
-  /^(margin|padding|gap|row-?gap|column-?gap|inset|top|right|bottom|left)([A-Z-].*)?$/i;
+const SPACING_PROPS = /^(margin|padding|gap|row-?gap|column-?gap|inset|top|right|bottom|left)([A-Z-].*)?$/i;
 
 /** Font-size props: `font-size` / `fontSize`. */
 const FONT_SIZE_PROP = /^font-?size$/i;
@@ -93,9 +92,7 @@ type Rgb = readonly [number, number, number];
 /** Check the added lines of every changed file; returns findings sorted by file, then line. */
 export function checkDiff({ before, after, tokens }: CheckDiffInput): Finding[] {
   const list = normalizeTokens(tokens);
-  const colorTokens = list
-    .map((t) => ({ name: t.name, rgb: parseColor(t.value) }))
-    .filter((t): t is { name: string; rgb: Rgb } => t.rgb !== undefined);
+  const colorTokens = list.map((t) => ({ name: t.name, rgb: parseColor(t.value) })).filter((t): t is { name: string; rgb: Rgb } => t.rgb !== undefined);
   const spaceTokens = list.filter((t) => /^-?\d+(\.\d+)?px$/.test(t.value.trim()));
   // With a token list, `var(--not-a-token, #fde68a)` is really the raw fallback: check it.
   const known = list.length ? new Set(list.map((t) => bareName(t.name))) : undefined;
@@ -142,10 +139,7 @@ function splitLines(text: string): string[] {
  * Lines of `after` that are not in `before`, by longest common subsequence
  * (after trimming the common prefix/suffix, so typical small edits are cheap).
  */
-export function addedLines(
-  before: string | undefined,
-  after: string,
-): { line: number; text: string }[] {
+export function addedLines(before: string | undefined, after: string): { line: number; text: string }[] {
   const b = before === undefined ? [] : splitLines(before);
   const a = splitLines(after);
   let start = 0;
@@ -191,12 +185,9 @@ export function addedLines(
   return added;
 }
 
-type RawFinding =
-  | { kind: "color"; value: string; rgb: Rgb; prop?: string }
-  | { kind: "spacing" | "font-size" | "radius"; value: string; px: number };
+type RawFinding = { kind: "color"; value: string; rgb: Rgb; prop?: string } | { kind: "spacing" | "font-size" | "radius"; value: string; px: number };
 
-const COLOR_RE =
-  /(?<![\w&])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w])|\b(?:rgba?|hsla?)\([^()]*\)/gi;
+const COLOR_RE = /(?<![\w&])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w])|\b(?:rgba?|hsla?)\([^()]*\)/gi;
 
 /**
  * A Tailwind utility with an arbitrary length (#444, RN-11): `p-[13px]`, `hover:-mt-[0.5rem]`, `!gap-x-[6px]`,
@@ -378,9 +369,7 @@ export function parseColor(value: string): Rgb | undefined {
   if (parts.length < 3) return undefined;
   const nums = parts.slice(0, 3);
   if (m[1]!.startsWith("rgb")) {
-    const rgb = nums.map((p) =>
-      p.endsWith("%") ? (parseFloat(p) / 100) * 255 : parseFloat(p),
-    );
+    const rgb = nums.map((p) => (p.endsWith("%") ? (parseFloat(p) / 100) * 255 : parseFloat(p)));
     if (rgb.some((n) => !Number.isFinite(n))) return undefined;
     return rgb.map((n) => Math.round(Math.min(255, Math.max(0, n)))) as unknown as Rgb;
   }
@@ -420,9 +409,7 @@ function hslToRgb(h: number, s: number, l: number): Rgb {
   const c = (1 - Math.abs(2 * l - 1)) * s;
   const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
   const mm = l - c / 2;
-  const [r, g, b] =
-    hue < 60 ? [c, x, 0] : hue < 120 ? [x, c, 0] : hue < 180 ? [0, c, x]
-      : hue < 240 ? [0, x, c] : hue < 300 ? [x, 0, c] : [c, 0, x];
+  const [r, g, b] = hue < 60 ? [c, x, 0] : hue < 120 ? [x, c, 0] : hue < 180 ? [0, c, x] : hue < 240 ? [0, x, c] : hue < 300 ? [x, 0, c] : [c, 0, x];
   return [r, g, b].map((n) => Math.round((n + mm) * 255)) as unknown as Rgb;
 }
 
