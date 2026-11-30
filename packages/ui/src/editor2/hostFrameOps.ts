@@ -24,6 +24,9 @@ import { readSpread, setSpread } from "./hostSpread.js";
 /** The screen a frame id stands for: a spread or pinned state frame is its screen's (`<screen>~state-x`, `~pin-p1`). */
 export const screenOf = (id: string) => id.split("~")[0]!;
 
+/** The frames drafts add (hostDrafts.ts): explore drafts, blank drafts and proposals. */
+const DRAFT_FRAME = /^(?:explore|bd|proposal):/;
+
 export function useHostFrameOps(
   frames: FramesProp,
   api: InspaApi,
@@ -85,10 +88,14 @@ export function useHostFrameOps(
 
     let captured: { id: string; recipe: StateRecipe; route: string } | null = null;
     const commands: FrameCommands = {
+      // Drafts aren't in the layout's screens: an explore draft, a blank draft or a proposal goes through the drafts'
+      // own Remove (hostDrafts.ts), which this one used to shadow, so Remove from canvas did nothing on them.
       remove: (id) =>
-        void save((ws) =>
-          ws.scratch?.some((d) => d.id === id) ? { ...ws, scratch: removeItem(ws.scratch, id) } : screen(ws, id) ? removeScreen(ws, id) : null,
-        ),
+        DRAFT_FRAME.test(id) && frames.commands?.remove
+          ? frames.commands.remove(id)
+          : void save((ws) =>
+              ws.scratch?.some((d) => d.id === id) ? { ...ws, scratch: removeItem(ws.scratch, id) } : screen(ws, id) ? removeScreen(ws, id) : null,
+            ),
       duplicateAsDraft: (id) =>
         void save((ws) => {
           const f = doc.getState().frames.find((x) => x.id === id);
