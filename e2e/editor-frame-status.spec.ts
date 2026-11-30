@@ -103,12 +103,12 @@ test("a route that throws says 'This screen crashed' in its frame, with the mess
 // Last: on a draft file a crash also starts the agent's one fix by itself (E04 FR-8 Simple column), which may write
 // to the demo copy.
 test("in Simple (a draft file) the crashed card is a plain sentence: no file path, no message, no stack", async ({ page }) => {
-  // A project with no components is shown as a draft file: depth follows the file (Simple).
-  await page.route("**/api/components", (route) =>
+  // A canvas with no repo linked is shown as a draft file: depth follows the file (Simple; #722, GET /api/drafts/file).
+  await page.route("**/api/drafts/file", (route) =>
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ components: [] }),
+      body: JSON.stringify({ repoLinked: false }),
     }),
   );
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -116,6 +116,8 @@ test("in Simple (a draft file) the crashed card is a plain sentence: no file pat
   await expect(page.getByTestId("editor-frame")).toHaveCount(2, {
     timeout: 30_000,
   });
+  // The depth arrives from GET /api/drafts/file after the first paint: wait until the editor shows a draft.
+  await expect(page.getByTestId("editor-handoff")).toHaveText("Make it real", { timeout: 15_000 });
   await page.keyboard.press("Shift+!");
 
   const card = frame(page, "s2").getByTestId("editor-frame-status");
