@@ -126,7 +126,7 @@ function HandOff() {
       data-on={can ? "" : undefined}
       aria-disabled={!can || undefined}
       aria-label={ready > 0 ? `${word}, ${count} ready${behaviour ? ", one changes behaviour" : ""}` : word}
-      title={why ?? `${word}: ${count} (⌘⇧↵)`}
+      {...tip(why ?? `${word}: ${count}`, "⌘⇧↵")}
       data-testid="editor-handoff"
       onClick={() => {
         if (canHandOff(session, commands)) openHandoff(view, commands);
