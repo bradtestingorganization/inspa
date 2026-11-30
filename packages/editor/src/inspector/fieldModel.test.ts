@@ -103,6 +103,8 @@ describe("tokens", () => {
     expect(isOffToken({ raw: "13px" }, SPACE)).toBe(true);
     expect(isOffToken({ raw: "13px" }, [])).toBe(false);
     expect(isOffToken(tok("space-2"), SPACE)).toBe(false);
+    // Zero, transparent and keywords say "nothing here": no warning (the board's "Y 0").
+    for (const raw of ["0px", "0", "transparent", "rgba(0, 0, 0, 0)", "none", "auto", "normal"]) expect(isOffToken({ raw }, SPACE)).toBe(false);
     expect(nearestToken(13, scaleOf(SPACE))?.name).toBe("space-3");
     expect(nearestToken(10, scaleOf(SPACE))?.name).toBe("space-2");
   });

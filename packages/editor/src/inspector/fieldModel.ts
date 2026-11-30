@@ -70,9 +70,13 @@ export function scaleOf(tokens: readonly Token[]): Token[] {
     .map((x) => ({ ...x.t, px: x.px }));
 }
 
-/** A raw value on a field that has tokens is off-token: the field warns and the picker suggests the nearest. */
+/** Values that say "nothing here" rather than pick a size or colour: no token stands for them, so they never warn. */
+const NEUTRAL = /^(0(px|rem|em)?|transparent|none|auto|normal|inherit|initial|unset|currentcolor|rgba\(\s*0,\s*0,\s*0,\s*0\s*\))$/i;
+
+/** A raw value on a field that has tokens is off-token: the field warns and the picker suggests the nearest. Zero,
+ * transparent and keywords (none, auto, normal) are not: the board's sample reads "Y 0" with no warning. */
 export function isOffToken(v: FieldValue, tokens: readonly Token[]): boolean {
-  return !isMixed(v) && "raw" in v && tokens.length > 0 && !tokens.some((t) => t.value === v.raw);
+  return !isMixed(v) && "raw" in v && tokens.length > 0 && !NEUTRAL.test(v.raw.trim()) && !tokens.some((t) => t.value === v.raw);
 }
 
 /** The token nearest a size (the smaller one on a tie). */

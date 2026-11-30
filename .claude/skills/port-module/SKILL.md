@@ -5,7 +5,7 @@ description: Move or split an inspa module into its target package from docs/arc
 
 # Port a module
 
-The code was imported from inplace at dc533b1 and already lives in this repo. "Porting" means moving it to its target package and shape from `docs/architecture.md`. `../inplace` (read-only) is there to compare history and intent, not to copy from again.
+The code already lives in this repo. "Porting" means moving it to its target package and shape from `docs/architecture.md`.
 
 **PR 1: the move (this ticket, unless it says otherwise)**
 1. List the files and their tests (`*.test.ts` next to them, specs in `e2e/` that cover them).

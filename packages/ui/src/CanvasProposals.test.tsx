@@ -81,7 +81,7 @@ describe("proposal sheets in Scratch", () => {
     expect((within(panel).getByLabelText("Proposal name") as HTMLInputElement).value).toBe("StatusCell");
     expect(within(panel).getByTestId("proposal-props").textContent).toBe("inv");
     expect(within(panel).getByTestId("proposal-variants").textContent).toBe("DefaultPaid");
-    expect(panel.textContent).toContain("Promote writes src/components/StatusCell.tsx");
+    expect(panel.textContent).toContain("Make it real writes src/components/StatusCell.tsx");
 
     // Add variant: a chip prompts the proposal.
     await act(async () => {
@@ -114,13 +114,27 @@ describe("proposal sheets in Scratch", () => {
     const matches = within(panel).getByTestId("proposal-matches");
     expect(matches.textContent).toContain("Overdue.tsx:7");
     fireEvent.click(within(matches).getByRole("checkbox"));
-    expect(within(panel).getByTestId("proposal-promote-confirm").textContent).toBe("Promote and swap 2 spots");
+    expect(within(panel).getByTestId("proposal-promote-confirm").textContent).toBe("Make it real and swap 2 spots");
     await act(async () => {
       fireEvent.click(within(panel).getByTestId("proposal-promote-confirm"));
     });
     expect(acts.promote).toHaveBeenCalledWith("StatusCell", ["src/billing/Overdue.tsx:7:7"]);
     // The panel closes with the promote.
     expect(screen.queryByTestId("proposal-panel")).toBeNull();
+  });
+
+  it("says Make it real, never the retired Promote or Scratch (master doc › Terms)", async () => {
+    render(<Harness acts={actions()} />);
+    fireEvent.pointerDown(screen.getByTestId("proposal-sheet").querySelector(".ip-proposal-body")!);
+    const panel = await screen.findByTestId("proposal-panel");
+    expect(within(panel).getByTestId("proposal-promote").textContent).toBe("Make it real…");
+    expect(panel.textContent).toContain("Nothing in your repo changes until Make it real.");
+    await act(async () => {
+      fireEvent.click(within(panel).getByTestId("proposal-promote"));
+    });
+    expect(within(panel).getByTestId("proposal-matches").querySelector(".ip-cp-title")?.textContent).toBe("Make it real");
+    expect(within(panel).getByTestId("proposal-promote-confirm").textContent).toBe("Make it real");
+    expect(panel.textContent).not.toMatch(/Promot|Scratch/);
   });
 
   it("Discard removes the proposal; a refusal shows in the panel", async () => {
@@ -159,9 +173,9 @@ describe("handoff: scratch left out", () => {
   it("words what Scratch holds that the handoff leaves out", () => {
     expect(scratchLeftOut([])).toBeNull();
     expect(scratchLeftOut([{ kind: "proposal" }, { kind: "note" }, { kind: "note" }, { kind: "draft" }])).toBe(
-      "Not included: 1 proposal and 2 notes in Scratch",
+      "Not included: 1 proposal and 2 notes from your drafts",
     );
-    expect(scratchLeftOut([{ kind: "proposal" }, { kind: "proposal" }])).toBe("Not included: 2 proposals in Scratch");
+    expect(scratchLeftOut([{ kind: "proposal" }, { kind: "proposal" }])).toBe("Not included: 2 proposals from your drafts");
   });
 
   it("the handoff sheet shows it", () => {
@@ -180,10 +194,10 @@ describe("handoff: scratch left out", () => {
         onHandoff={vi.fn()}
         onClose={vi.fn()}
         onLoadPrStatus={null}
-        leftOut="Not included: 1 proposal and 2 notes in Scratch"
+        leftOut="Not included: 1 proposal and 2 notes from your drafts"
       />,
     );
-    expect(screen.getByTestId("handoff-left-out").textContent).toContain("Not included: 1 proposal and 2 notes in Scratch");
+    expect(screen.getByTestId("handoff-left-out").textContent).toContain("Not included: 1 proposal and 2 notes from your drafts");
   });
 });
 
