@@ -24,6 +24,8 @@ import { buildTree, chipPlacement, EMPTY_TREE, hitTest, isInstance, nameOf, type
 import { announceText, chipText, createOverlayStore, markHandled, OverlayContext, useOverlay, type ElementRef, type OverlayStore } from "./selection.js";
 import { HoverLockChip, LockGlyph } from "./LockMark.js";
 import { Measure } from "./Measure.js";
+import { ElementMarquee } from "./ElementMarquee.js";
+import { ReorderDrag } from "./ReorderDrag.js";
 import { ResizeHandles } from "./ResizeHandles.js";
 import { SpacingHandles } from "./SpacingHandles.js";
 import { Sketch } from "./Sketch.js";
@@ -224,6 +226,16 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         place(node, r);
         if (i === 0) first = r;
       });
+      // OV-4: the selection's shared bounds, one quiet box round all of it.
+      const bounds = el.querySelector<HTMLElement>("[data-testid=editor-sel-bounds]");
+      if (bounds && s.selection.length > 1) {
+        const rs = s.selection.map((e) => toScreen(e.frameId, e.box)).filter((r): r is NonNullable<typeof r> => !!r);
+        if (rs.length) {
+          const x1 = Math.min(...rs.map((r) => r.x));
+          const y1 = Math.min(...rs.map((r) => r.y));
+          place(bounds, { x: x1, y: y1, width: Math.max(...rs.map((r) => r.x + r.width)) - x1, height: Math.max(...rs.map((r) => r.y + r.height)) - y1 });
+        }
+      }
       const chip = el.querySelector<HTMLElement>("[data-testid=editor-selchip]");
       if (chip && first) {
         const r = first as { x: number; y: number; width: number; height: number };
@@ -568,11 +580,14 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
             )}
           </div>
         ))}
+        {multi && <div className="k-sel k-sel--multi ed-ov-at ed-sel-bounds" data-testid="editor-sel-bounds" />}
         <BoundaryMark inside={simple ? null : inside} />
         <HoverLockChip />
         <Measure treeOf={treeOf} />
         <SpacingHandles treeOf={treeOf} />
         <ResizeHandles />
+        <ReorderDrag store={store} treeOf={treeOf} notify={notify} />
+        <ElementMarquee store={store} treeOf={treeOf} refOf={refOf} />
         <Sketch store={store} treeOf={treeOf} />
         {selection.length > 0 &&
           (chipLocked && !chipInside ? (

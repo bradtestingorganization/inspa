@@ -254,6 +254,7 @@ export function Field({ label, name, value, tokens = [], unit, onPreview, onComm
           placeholder={mixed ? "Mixed" : undefined}
           onChange={onChange}
           onKeyDown={onKey}
+          data-dirty={text !== null || draft !== null ? "" : undefined}
           onFocus={begin}
           onBlur={() => (text !== null || draft !== null ? commit(text !== null ? parseTyped(text, tokens) : draft) : undefined)}
           onDoubleClick={isToken && onPick ? onPick : undefined}

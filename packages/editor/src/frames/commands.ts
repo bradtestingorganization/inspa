@@ -40,6 +40,8 @@ export interface FrameCommands {
   pickTake?: (id: string) => void;
   /** #236: a blank draft frame takes Library components, arranges them freely, and makes code from them. */
   blank?: BlankCommands;
+  /** Decisions > Sample data: make synthetic fixtures with the app's API shapes and show this frame with them. */
+  fillSampleData?: (id: string) => void;
   /** FR-19: pick this explore draft over its peers; they stay as explore drafts, marked Rejected with the reason. */
   pickExplore?: (id: string) => void;
   /** FR-18: draw this frame at Lo-fi, Mid or Real. A view only: the code never changes. */

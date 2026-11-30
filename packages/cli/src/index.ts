@@ -28,6 +28,7 @@ import { createBranchApi } from "./branch-api.js";
 import { createFixturesApi } from "./fixtures-api.js";
 import { handleHomeApi } from "./home-api.js";
 import { createFigmaApi } from "./figma-api.js";
+import { createSampleDataApi } from "./sample-data-api.js";
 import { createHmrEvents } from "./hmr-events.js";
 import { createShareSnapshotApi } from "./share-snapshot-api.js";
 import { startInspaServer, type InspaServer } from "./server.js";
@@ -490,6 +491,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     },
   });
   const figmaApi = createFigmaApi({ root: opts.cwd, session });
+  const sampleDataApi = createSampleDataApi({ root: opts.cwd, control: () => app.fixtures });
   let inspa: InspaServer;
   try {
     inspa = await startInspaServer({
@@ -507,7 +509,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
         ...opts.edit,
       },
       api: async (req, res) =>
-        (await frameStatusApi(req, res)) || (await appControlApi(req, res)) || (await skillsApi(req, res)) || (await agentAsksApi(req, res)) || (await branchApi(req, res)) || (await fixturesApi(req, res)) || (await shareSnapshotApi(req, res)) || (await handleHomeApi(req, res, { root: opts.cwd })) || (await figmaApi(req, res)) || variantsApi.handle(req, res),
+        (await frameStatusApi(req, res)) || (await appControlApi(req, res)) || (await skillsApi(req, res)) || (await agentAsksApi(req, res)) || (await branchApi(req, res)) || (await sampleDataApi(req, res)) || (await fixturesApi(req, res)) || (await shareSnapshotApi(req, res)) || (await handleHomeApi(req, res, { root: opts.cwd })) || (await figmaApi(req, res)) || variantsApi.handle(req, res),
       setup: setup.info,
       mainUrl: () => variantsApi.compareBase()?.url,
       // Option screenshots (#331): `GET /api/canvas/shot?option=<id>` shoots that option's own dev server.

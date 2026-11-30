@@ -14,3 +14,7 @@
 .ed-ov .ed-spacing-h[data-zero] { background: transparent; }
 .ed-ov .ed-spacing-h[data-zero]:hover { background: var(--measure-soft); }
 .ed-ov .ed-spacing-label { position: absolute; white-space: nowrap; pointer-events: none; z-index: 2; }
+
+/* OV-8 reorder (ReorderDrag.tsx): the lifted element's box follows the pointer, half there; the kit draws the line. */
+.ed-ov .ed-reorder-ghost { opacity: 0.5; pointer-events: none; z-index: 2; }
+[data-reordering] { cursor: grabbing; }

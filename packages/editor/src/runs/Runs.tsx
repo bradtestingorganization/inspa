@@ -47,6 +47,7 @@ import {
 import { closeCompare, openCompare } from "../surfaces/compare.js";
 import { errorLine, failureTitle, failureWhere } from "./failure.js";
 import { useRunsKeys } from "./useRunsKeys.js";
+import { useComposerAnchor } from "../composer/anchor.js";
 
 export interface RunsHost {
   store: RunsStore;
@@ -75,6 +76,8 @@ export function Runs({ host }: { host: RunsHost }) {
   const simple = useView((s) => s.depth === "simple");
   const you = useSession((s) => s.you?.id ?? SOLO);
   const pill = useRef<HTMLButtonElement>(null);
+  // RN-1: 8 px above the composer's top-left corner, wherever it grows to (the CSS placement is the fallback).
+  const anchor = useComposerAnchor();
   const now = useNow(runs.length > 0);
   const counts = pillCounts({ runs, paused }, now);
   const shown = pillShown(counts) || open;
@@ -89,7 +92,7 @@ export function Runs({ host }: { host: RunsHost }) {
   );
 
   return (
-    <div className="ed-runs" data-hidden={hidden || undefined}>
+    <div className="ed-runs" data-hidden={hidden || undefined} style={anchor ? { left: anchor.left, top: anchor.top - 8, bottom: "auto", transform: "translateY(-100%)" } : undefined}>
       <div
         className="ed-sr"
         aria-live="polite"

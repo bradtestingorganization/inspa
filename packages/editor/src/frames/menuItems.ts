@@ -21,6 +21,7 @@ export type FrameMenuItemId =
   | "compareWithMain"
   | "critDeck"
   | "exportImage"
+  | "fillSample"
   | "duplicateAsDraft"
   | "reload"
   | "makeReal"
@@ -50,6 +51,7 @@ const SLOT: Partial<Record<FrameMenuItemId, keyof FrameCommands>> = {
   compareWithMain: "compareWithMain",
   duplicateAsDraft: "duplicateAsDraft",
   reload: "reload",
+  fillSample: "fillSampleData",
   makeReal: "makeReal",
   fidelity: "setFidelity",
   lockFromAgents: "lockFromAgents",
@@ -92,6 +94,8 @@ const ROWS: readonly Row[] = [
   // The Crit deck and Export as PNG are the editor's own sheets (present/Tools.tsx); both need a live page to shoot.
   { id: "critDeck", label: "Crit deck…", page: true },
   { id: "exportImage", label: "Export as PNG…", page: true },
+  // Decisions > Sample data: a frame with no data gets synthetic fixtures with the app's own shapes, labelled Sample.
+  { id: "fillSample", label: "Fill with sample data", page: true },
   { id: "duplicateAsDraft", label: "Duplicate as draft", sep: true },
   { id: "makeReal", label: "Make it real" },
   { id: "fidelity", label: "Fidelity", keys: "⇧F" },

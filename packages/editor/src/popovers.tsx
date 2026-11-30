@@ -228,11 +228,13 @@ function MainMenu({ animate }: { animate: boolean }) {
       </Item>
       <Item cmd={c.whatsNew}>What's new</Item>
       <Item cmd={c.feedback}>Send feedback</Item>
-      <span className="ed-sep" role="separator" />
       {c.quit ? (
-        <Item cmd={c.quit} kbd="⌘Q">
-          Quit inspa
-        </Item>
+        <>
+          <span className="ed-sep" role="separator" />
+          <Item cmd={c.quit} kbd="⌘Q">
+            Quit inspa
+          </Item>
+        </>
       ) : null}
     </Pop>
   );

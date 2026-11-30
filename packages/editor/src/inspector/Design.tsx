@@ -14,9 +14,10 @@
  * (./writeScope.ts): in a Tailwind project the class gets `md:` / `md:max-lg:` / `dark:`. Still to come (#547): IN-5
  * Props, and CSS media queries (the direct CSS write can only change the element's own rule today).
  */
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import type { Frame } from "../doc.js";
-import type { ElementRef } from "../overlay/selection.js";
+import { pickColourFromFrame } from "../overlay/eyedrop.js";
+import { OverlayContext, type ElementRef } from "../overlay/selection.js";
 import { useCommands } from "../stores.js";
 import type { DesignChange } from "./commands.js";
 import {
@@ -301,12 +302,19 @@ export function DesignSections({ frame, els, appliesTo }: { frame: Frame | null;
 
   const fillSpec = simpleProp("fill", "Fill", "Fill", "background-color", "colour", colour, true);
   // The browser's EyeDropper (Chromium): a colour from anywhere on screen, written raw (the picker can then make it a token).
-  const eyedropper = typeof window !== "undefined" && "EyeDropper" in window;
+  // Without it, the frame's own overlay picks (overlay/eyedrop.ts): the colour of the element you click in the page.
+  const overlayStore = useContext(OverlayContext);
+  const eyedropper = typeof window !== "undefined" && ("EyeDropper" in window || !!frame?.src);
   const eyedrop = async (spec: FieldSpec) => {
     try {
-      const Dropper = (window as unknown as { EyeDropper: new () => { open: () => Promise<{ sRGBHex: string }> } }).EyeDropper;
-      const { sRGBHex } = await new Dropper().open();
-      picked(spec, { raw: sRGBHex });
+      if ("EyeDropper" in window) {
+        const Dropper = (window as unknown as { EyeDropper: new () => { open: () => Promise<{ sRGBHex: string }> } }).EyeDropper;
+        const { sRGBHex } = await new Dropper().open();
+        picked(spec, { raw: sRGBHex });
+      } else if (frame) {
+        const hex = await pickColourFromFrame(frame, overlayStore, "background");
+        if (hex) picked(spec, { raw: hex });
+      }
     } catch {
       /* Esc: nothing picked */
     }

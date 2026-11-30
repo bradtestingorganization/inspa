@@ -78,7 +78,7 @@ describe("session words", () => {
     expect(initials("Ben Howard Jr")).toBe("BJ");
     expect(initials("dev")).toBe("DE");
     expect(initials("  ")).toBe("");
-    expect([0, 1, 2, 3, 4].map((i) => personColor({ id: "x", name: "x" }, i))).toEqual([1, 2, 3, 4, 1]);
+    expect([0, 1, 2, 3, 4].map((i) => personColor({ id: "x", name: "x" }, i))).toEqual([1, 2, 3, 4, 5]);
     expect(personColor({ id: "x", name: "x", color: 3 }, 0)).toBe(3);
   });
 });

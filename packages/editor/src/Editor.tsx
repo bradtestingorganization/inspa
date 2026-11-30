@@ -30,6 +30,10 @@ import { PeopleIsland } from "./PeopleIsland.js";
 import { Popovers } from "./popovers.js";
 import { ProjectIsland } from "./ProjectIsland.js";
 import { Runs, type RunsHost } from "./runs/Runs.js";
+import { PeopleLayer } from "./people/PeopleLayer.js";
+import { restrictCommands, restrictOverlay } from "./people/enforce.js";
+import { can, roleOf } from "./people/roles.js";
+import { useStore } from "zustand";
 import { RunsWash } from "./runs/Wash.js";
 import { RunsPins } from "./runs/Pins.js";
 import { RunsHold } from "./runs/Hold.js";
@@ -75,15 +79,19 @@ export function Editor({
   session,
   doc: docProp,
   view: viewProp,
-  commands = NO_COMMANDS,
+  commands: hostCommands = NO_COMMANDS,
   depth = "pro",
   frames,
   snapshots,
   settingsSections,
   breakpoints,
   runs,
-  overlay,
+  overlay: hostOverlay,
 }: EditorProps) {
+  // PP-10: what your role can do. Cloud feeds it (`you.role`); a local session is the host's. A command a role can't use is left out.
+  const role = useStore(session, (s) => roleOf(s.you?.role));
+  const commands = useMemo(() => restrictCommands(role, hostCommands), [role, hostCommands]);
+  const overlay = useMemo(() => restrictOverlay(role, hostOverlay), [role, hostOverlay]);
   const [ownView] = useState(() => viewProp ?? createViewStore({ depth, shipCode: readShipCode() }));
   const [ownDoc] = useState(() => docProp ?? createDocStore());
   const view = viewProp ?? ownView;
@@ -110,11 +118,12 @@ export function Editor({
               {runs && <RunsHold host={runs} />}
               {runs && <RunsWash store={runs.store} />}
               {runs && <RunsPins host={runs} />}
+              <PeopleLayer />
               <ProjectIsland />
               <PeopleIsland />
               <Rail />
               <Inspector breakpoints={breakpoints} />
-              <Composer />
+              {can(role, "prompt") && <Composer />}
               <Popovers />
               <Sheets settingsSections={settingsSections} />
               <Surfaces />

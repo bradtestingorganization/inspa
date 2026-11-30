@@ -205,6 +205,9 @@ export function peopleOf(presence: PresenceState): Pick<SessionData, "you" | "pe
       ...(presence.moved.get(p.id) ? { lastActive: presence.moved.get(p.id)! } : {}),
       // A pointer on the canvas is in canvas px (this editor sends it so); one inside a screen is not drawn here.
       ...(!p.view && p.cursor ? { cursor: { x: p.cursor.x, y: p.cursor.y } } : {}),
+      // The screen they are on and what they have selected there (E13 PP-3).
+      ...(p.view?.url ? { route: p.view.url } : {}),
+      ...(p.focus ? { focus: { src: p.focus.src, label: p.focus.label } } : {}),
     })),
   };
 }
@@ -353,6 +356,8 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
       // Presence: your pointer on the canvas goes to the room (E13 PP-2); following a person toggles (PP-4).
       pointer: (at) => (room ?? presenceRoom()).pointer(at ? { x: at.x, y: at.y } : null),
       follow: (id) => store.getState().mirror({ following: store.getState().following === id ? null : id }),
+      // Presence: the screen you are on and the element you picked, for their selection outline on your screen (PP-3).
+      where: (route, focus) => (room ?? presenceRoom()).where(route, focus ? { src: focus.src, label: focus.label ?? "" } : null),
       copyPreviewUrl: () => {
         const url = store.getState().app.url;
         if (url) void navigator.clipboard?.writeText(url).catch(() => undefined);

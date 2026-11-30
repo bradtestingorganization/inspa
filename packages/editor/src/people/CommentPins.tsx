@@ -72,7 +72,7 @@ export function CommentPins() {
       const pop = root.querySelector<HTMLElement>(`[data-thread="${n.id}"]`);
       if (pop) pop.hidden = !spot;
       if (!spot) continue;
-      node.dataset.detached = spot.detached ? "" : undefined;
+      node.toggleAttribute("data-detached", spot.detached);
       node.style.transform = `translate(${Math.round(spot.x)}px, ${Math.round(spot.y - (spot.detached ? 20 : 24))}px)`;
       if (pop) {
         const left = Math.max(EDGE, Math.min(spot.x + 30, root.clientWidth - POP_W - EDGE));

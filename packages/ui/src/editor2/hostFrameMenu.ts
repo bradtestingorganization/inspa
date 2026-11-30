@@ -40,6 +40,15 @@ export function frameMenuCommands(doc: DocStore, clipboard: Pick<Clipboard, "wri
         }
       : {}),
     reload: (id: string) => void reloadFrame(root, id),
+    // Fill with sample data: the daemon copies the recorded shapes with invented values, then the frame reloads on them.
+    fillSampleData: (id: string) =>
+      void fetch("/api/fixtures/sample", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })
+        .then(async (r) => {
+          const body = (await r.json().catch(() => ({}))) as { error?: string };
+          if (!r.ok) throw new Error(body.error ?? "Couldn't make sample data");
+          reloadFrame(root, id);
+        })
+        .catch((e: unknown) => window.alert(e instanceof Error ? e.message : "Couldn't make sample data")),
   };
 }
 

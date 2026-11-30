@@ -7,8 +7,8 @@
  * - RN-7 Merge: a run holds the element it was asked about from its start (its lease). When it comes back from a
  *   question and the element is not as it was (another run landed on it meanwhile, or someone saved), it does not go on
  *   over it: `run.state conflict` with both versions (a `merge` item on the stream), and `POST /api/runs/resolve`
- *   `{ kind: "merge", runId, choice }`. `keep-theirs` lets the run go on; every other choice stops it (the editor
- *   starts the run again for `combine` and `send-back`, from the element as it is now).
+ *   `{ kind: "merge", runId, choice }`. every choice stops the run (the landing check
+ *   would refuse to write over the clash); the editor starts it again for all but `keep-theirs`, from the element as it is now.
  *
  * The edit runner lets go of the project while a run waits (core `RunEditOptions.ask`), so a second run on the same
  * element can start and land during the wait: that is what makes the clash.
@@ -105,19 +105,16 @@ export class RunDesk {
     const file = run.src.replace(/:\d+(:\d+)?$/, "");
     const ours = elementSnippet(file, run.text, run.src);
     const theirs = elementSnippet(file, now, run.src);
-    const merge: DeskMerge = { element: theirs.element, ours: { who: "Your run", runId, source: ours.source, location: ours.location }, theirs: { who: "Another change", source: theirs.source, location: theirs.location } };
+    const merge: DeskMerge = { element: theirs.element, ours: { who: "your run", runId, source: ours.source, location: ours.location }, theirs: { who: "the change on the page", source: theirs.source, location: theirs.location } };
     this.publish({ type: "run.state", runId, at: new Date().toISOString(), state: "conflict", merge });
     this.emit(runId, { type: "merge", runId, merge });
     const choice = await new Promise<MergeChoice>((ok) => {
       run.merge = { choose: ok, choices: ["keep-ours", "keep-theirs", "combine", "send-back"] };
     });
     run.merge = undefined;
-    if (choice === "keep-theirs") {
-      run.text = now; // it goes on over the element as it is now
-      this.publish({ type: "run.state", runId, at: new Date().toISOString(), state: "running" });
-      return answer;
-    }
-    run.stop(choice === "keep-ours" ? "Kept the other change: nothing of this run landed." : "Stopped: this run starts again from the element as it is now.");
+    // The edit runner's landing check refuses a run that wrote over an element changed under it, so a run never goes on
+    // over a clash: it stops, and for every choice but keep-theirs the editor starts it again from the element as it is.
+    run.stop(choice === "keep-theirs" ? "Kept the other change: nothing of this run landed." : "Stopped: this run starts again from the element as it is now.");
     throw new Error("The run was stopped at a clash.");
   }
 

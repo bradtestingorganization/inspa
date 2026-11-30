@@ -121,6 +121,8 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
     const level = node.parent === null ? t.roots : t.nodes[node.parent]!.children;
     const sib = t.nodes[level[level.indexOf(node.i) + (up ? -1 : 1)] ?? -1];
     if (!sib) return notify(up ? "Already first" : "Already last");
+    // Items rendered from a list share one source: the order is the data's, not the JSX's.
+    if (srcOf(sib.box) === srcOf(node.box)) return notify("These are the same item repeated from a list: reorder the data, or ask in the prompt.", true);
     void commands.reorder(first.frameId, srcOf(node.box), srcOf(sib.box), up ? "before" : "after").then((m) => notify(m || "Moved"), (x) => notify(`Couldn't move: ${reason(x)}`, true));
   };
   /** Whether the selection is text: a leaf that is not a component. */

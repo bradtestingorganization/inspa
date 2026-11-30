@@ -10,6 +10,7 @@ import { useRef, type KeyboardEvent } from "react";
 import { useSizeClass } from "./windowSize.js";
 import { canHandOff, openHandoff } from "./keys.js";
 import { initials, isIdle, personColor, personLine, presence, type Person } from "./session.js";
+import { useAgentMembers } from "./people/guests.js";
 import { useCommands, useSession, useSessionApi, useView, useViewApi } from "./stores.js";
 
 export function PeopleIsland() {
@@ -27,11 +28,14 @@ function Presence() {
   const you = useSession((s) => s.you);
   const people = useSession((s) => s.people);
   const { follow } = useCommands();
-  if (people.length === 0) return null;
-  const everyone: Person[] = you ? [you, ...people] : [...people];
+  // PP-9: agents are members while they work: yours, and each guest's run on this machine.
+  const agents = useAgentMembers();
+  if (people.length === 0 && agents.length === 0) return null;
+  const everyone: Person[] = [...(you ? [you] : []), ...people, ...agents];
   const { shown, more } = presence(everyone);
   const now = Date.now();
-  const label = everyone.length === 1 ? "1 person here" : `${everyone.length} people here`;
+  const n = everyone.filter((p) => !p.agent).length;
+  const label = n === 0 ? "An agent is working" : n === 1 ? "1 person here" : `${n} people here`;
   return (
     <span className="ed-avs" role="group" aria-label={label} data-testid="editor-people">
       {shown.map((p, i) => {

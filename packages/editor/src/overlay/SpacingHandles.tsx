@@ -43,6 +43,7 @@ export const spaceLabel = (v: Value) => (v.token ? `${v.px} · ${v.token.name.re
 
 /** The padding bands and gap stripes of `box` (in the frame's px), from its computed padding and its children's boxes. */
 export function spacingRegions(box: Box, s: Record<string, string>, kids: readonly Box[]): SpacingRegion[] {
+  const flow = /flex|grid/.test(s.display ?? "");
   const px = (v: string | undefined) => parseLength(v ?? "0px") ?? 0;
   const p = { top: px(s["padding-top"]), right: px(s["padding-right"]), bottom: px(s["padding-bottom"]), left: px(s["padding-left"]) };
   const inner = box.height - p.top - p.bottom;
@@ -54,7 +55,7 @@ export function spacingRegions(box: Box, s: Record<string, string>, kids: readon
   ];
   const [row = "0px", col = row] = (s.gap ?? "").trim().split(/\s+(?![^(]*\))/);
   const gapPx = { y: px(row), x: px(col) };
-  kids.slice(1).forEach((b, i) => {
+  (flow ? kids.slice(1) : []).forEach((b, i) => {
     const a = kids[i]!;
     const below = b.y - (a.y + a.height);
     const right = b.x - (a.x + a.width);
@@ -64,7 +65,8 @@ export function spacingRegions(box: Box, s: Record<string, string>, kids: readon
       out.push({ key: `gap${i}`, kind: "gap", axis: "x", box: { x: a.x + a.width, y: Math.min(a.y, b.y), width: right, height: Math.max(a.height, b.height) }, px: gapPx.x });
     }
   });
-  return out;
+  // A zero band has nothing to drag (and would sit on the resize edge): the inspector's fields set the first value.
+  return out.filter((r) => r.kind === "gap" || r.px > 0);
 }
 
 /** The `gap` value after dragging one axis: `row col`, collapsed when they are equal. */
@@ -133,7 +135,8 @@ export function SpacingHandles({ treeOf }: { treeOf: (frameId: string) => BoxTre
     };
   }, [key, frame?.src, tick, sel?.box.width, sel?.box.height]);
 
-  const container = !!styles && /flex|grid/.test(styles.display ?? "");
+  // Padding bands on any box, gap stripes only where children flow (flex or grid).
+  const container = !!styles && !/^(inline|none|contents)/.test(styles.display ?? "inline");
   const list = useMemo(() => {
     if (!sel || !styles || !container) return [];
     const tree = treeOf(sel.frameId);

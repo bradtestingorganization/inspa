@@ -63,3 +63,4 @@
   background: var(--paper);
   box-shadow: var(--sh-2);
 }
+.ed-ov .ed-sel-bounds { border-style: dashed; opacity: 0.6; }

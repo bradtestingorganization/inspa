@@ -94,7 +94,9 @@ export function useEditorKeys(view: ViewStore, session: SessionStore, commands: 
         cycleRegion(e.shiftKey ? -1 : 1);
         return;
       }
-      if (isTextField(e.target)) return;
+      // An inspector field that isn't mid-edit (focus came back after a pick or Enter) leaves ⌘Z to the session.
+      const idleField = cmd && e.code === "KeyZ" && (e.target as HTMLElement).matches?.(".ed-f-wrap input:not([data-dirty])");
+      if (isTextField(e.target) && !idleField) return;
       // ?: the shortcuts sheet.
       if (!cmd && !e.altKey && e.key === "?") {
         e.preventDefault();
