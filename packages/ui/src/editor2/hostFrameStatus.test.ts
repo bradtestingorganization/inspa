@@ -3,8 +3,8 @@
 // keeps the facts store's statuses and build in step, also after the layout feed rewrites every frame as live.
 import { renderHook, waitFor } from "@testing-library/react";
 import { createFramesStore, type FrameFacts } from "@inspa/editor";
-import { describe, expect, it } from "vitest";
-import { readStatus, statusFact, useHostFrameStatus, withStatuses } from "./hostFrameStatus.js";
+import { describe, expect, it, vi } from "vitest";
+import { frameIdOfWindow, readStatus, statusFact, useHostFrameStatus, withStatuses } from "./hostFrameStatus.js";
 
 const FACTS: FrameFacts = { states: [], current: null, viewport: 1280, theme: "system", status: { kind: "live" }, kind: "route" };
 
@@ -67,6 +67,53 @@ describe("useHostFrameStatus", () => {
     expect(store.getState().frames.s2!.viewport).toBe(768);
     expect(store.getState().frames.s2!.status.kind).toBe("snapshot");
     unmount();
+  });
+
+  it("says hello to a frame and keeps its crash when the page loads before the layout feed fills the store (#560)", async () => {
+    const fetchSpy = vi.fn(() => Promise.resolve(new Response("{}")));
+    vi.stubGlobal("fetch", fetchSpy);
+    const holder = document.createElement("div");
+    holder.dataset.frame = "s2";
+    const iframe = document.createElement("iframe");
+    holder.append(iframe);
+    document.body.append(holder);
+    const win = iframe.contentWindow!;
+    const hello = vi.spyOn(win, "postMessage");
+    // The store has no frames yet: hostFrames.ts hasn't mirrored the layout.
+    const store = createFramesStore({ frames: {} });
+    const { unmount } = renderHook(() => useHostFrameStatus(store, () => Promise.resolve({ frames: [], build: { ok: true } }), 60_000));
+    try {
+      window.dispatchEvent(new MessageEvent("message", { data: { type: "inspa:ready" }, source: win }));
+      expect(hello).toHaveBeenCalledWith({ type: "inspa:hello", version: 1 }, "*");
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: { type: "inspa:frame-error", message: "TypeError: items is undefined", source: { file: "src/billing/InvoiceTable.tsx", line: 42 } },
+          source: win,
+        }),
+      );
+      expect(fetchSpy).toHaveBeenCalledWith("/api/frames/status", expect.objectContaining({ method: "POST" }));
+      // The layout feed arrives: the crash is on the frame.
+      store.getState().mirror({ frames: { s1: FACTS, s2: FACTS } });
+      await waitFor(() => expect(store.getState().frames.s2!.status).toMatchObject({ kind: "crashed", message: "TypeError: items is undefined", source: { line: 42 } }));
+      expect(store.getState().frames.s1!.status.kind).toBe("live");
+    } finally {
+      unmount();
+      holder.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("finds a frame by its iframe's window, and no frame for a window that isn't in one", () => {
+    const holder = document.createElement("div");
+    holder.dataset.frame = "s1";
+    const mine = document.createElement("iframe");
+    holder.append(mine);
+    const other = document.createElement("iframe");
+    document.body.append(holder, other);
+    expect(frameIdOfWindow(document, mine.contentWindow!)).toBe("s1");
+    expect(frameIdOfWindow(document, other.contentWindow!)).toBeNull();
+    holder.remove();
+    other.remove();
   });
 
   it("reads again on its interval, so a fixed build clears", async () => {

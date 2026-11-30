@@ -10,7 +10,6 @@
  */
 import type { FrameFacts, FramesData, FramesStore } from "@inspa/editor";
 import { useEffect } from "react";
-import { frameIframe } from "./hostFrameMenu.js";
 
 type Status = FrameFacts["status"];
 type Build = FramesData["build"];
@@ -103,6 +102,15 @@ export function withStatuses(frames: Readonly<Record<string, FrameFacts>>, statu
   return changed ? out : frames;
 }
 
+/** The id of the frame (`[data-frame]`) whose iframe's window is `w`, or null when no frame on the page holds it. */
+export function frameIdOfWindow(root: ParentNode, w: MessageEventSource): string | null {
+  for (const el of root.querySelectorAll<HTMLElement>("[data-frame]")) {
+    const id = el.dataset.frame;
+    if (id && el.querySelector("iframe")?.contentWindow === w) return id;
+  }
+  return null;
+}
+
 async function fetchStatus(): Promise<unknown> {
   const r = await fetch("/api/frames/status");
   if (!r.ok) throw new Error(`frames status: ${r.status}`);
@@ -125,13 +133,12 @@ export function useHostFrameStatus(store: FramesStore, read: () => Promise<unkno
         () => undefined,
         () => undefined,
       );
+    // The frame is found from the page, not from the facts store's ids: a frame's iframe can load (and its page
+    // crash) before the layout feed has filled the store. A crash for a frame the store doesn't list yet waits in
+    // `last.statuses`, and the store subscription below puts it on the frame when the frame arrives.
     const frameOf = (w: MessageEventSource | null) => {
       if (!w) return null;
-      for (const id of Object.keys(store.getState().frames)) {
-        const el = frameIframe(document, id);
-        if (el && el.contentWindow === w) return id;
-      }
-      return null;
+      return frameIdOfWindow(document, w);
     };
     const onMessage = (e: MessageEvent) => {
       const m = e.data as { type?: unknown; message?: unknown; stack?: unknown; source?: unknown } | null;
