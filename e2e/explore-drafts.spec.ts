@@ -137,6 +137,7 @@ test("gate 6, drafts half: make this, x3, pick with a reason, Make it real, Undo
     expect(JSON.stringify(session.body)).not.toMatch(/plans-[abc]/);
     // No commit of the design's history holds an explore draft (Decisions › Losing options: outside the branch).
     const history = designHistory();
+    expect(history.refs.length, "the design has a history before the pick").toBeGreaterThan(0);
     expect(history.touched).not.toMatch(/plans-[abc]|pricing/);
     expect(history.tree).not.toMatch(/plans-[abc]|pricing/);
   });
