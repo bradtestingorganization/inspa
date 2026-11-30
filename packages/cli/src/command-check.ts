@@ -28,6 +28,26 @@ import { JSON_HEADERS, type NodeEnv } from "./guard.js";
 import { HOME_FOLDER_REFUSALS } from "./home-api.js";
 import { stashBody, type StashedBody } from "./http.js";
 
+/** The session writes on {@link CHECKED_WRITES}: session-state.ts reads an empty body of each as `{}`. */
+const SESSION_WRITES = [
+  "session.undo",
+  "session.redo",
+  "session.goto",
+  "session.drop",
+  "session.revert",
+  "session.new",
+  "session.rename",
+  "session.fork",
+  "session.switch",
+  "session.checkpoint",
+  "session.discard",
+  "session.star",
+  "session.addNote",
+  "session.updateNote",
+  "session.deleteNote",
+  "session.syncNotes",
+] as const;
+
 /**
  * The writes whose bodies are checked. Each one's body reaches its handler's readBody as the stashed copy: either
  * directly (the project routes use http.ts `readJsonBody`), or through the edit routes' stand-in (source-rev.ts
@@ -93,6 +113,12 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   // query, so it is not here.
   "project.createHomeFolder",
   "project.updateHomeFolder",
+  // The design session's history actions and notes writes (session-state.ts `readJson`, now on http.ts `readBody`)
+  // (#12). Their schemas hold the handlers' rules, so the same bodies are refused with the same 400
+  // `invalid-request`; the words become the check's (`session.goto: invalid request: …`). A few values the handlers
+  // used to ignore are refused now: a non-string `name` on new and fork, `id` on rename and fork, and `component` on
+  // a note. No client sends one. A range the schema can't know (a step past the last one) is still the handler's.
+  ...SESSION_WRITES,
 ]);
 
 /**
@@ -112,7 +138,8 @@ export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([...HOM
 
 /**
  * The checked writes whose handlers read an empty (or whitespace-only) body as `{}` (http.ts `readJsonBody` with
- * `empty: {}`: routes/settings.ts, routes/controls.ts, routes/workspace.ts, routes/tickets.ts). The check judges their
+ * `empty: {}`: routes/settings.ts, routes/controls.ts, routes/workspace.ts, routes/tickets.ts; session-state.ts
+ * `readJson` for the session writes). The check judges their
  * empty body as `{}`, so an empty `PUT /api/workspace` is refused like any body without `screens`. A command whose
  * handler starts or stops reading an empty body as `{}` joins or leaves this list in the same change.
  */
@@ -124,6 +151,7 @@ export const EMPTY_AS_OBJECT: ReadonlySet<string> = new Set([
   // home-api.ts `jsonBody` reads an empty body as `{}`.
   "project.createHomeFolder",
   "project.updateHomeFolder",
+  ...SESSION_WRITES,
 ]);
 
 /**

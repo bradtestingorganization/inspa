@@ -13,7 +13,7 @@
 //      app sees none of it) and V (forwarded as inspa:key) goes back to Select.
 //   8. OV-2 (#487): the selection box has handles only where the element can be resized (not on inline text).
 import type { ChildProcess } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
@@ -598,6 +598,48 @@ test("OV-9: double-click text that comes from data says so, and nothing becomes 
   await expect(page.getByTestId("editor-selchip")).not.toContainText("Editing text");
   await expect(page.frameLocator("iframe.ed-app").locator("[contenteditable]")).toHaveCount(0);
   expect(source()).toBe(before);
+});
+
+test("OV-9: text from data offers the fixture; without the proxy, Fill with sample data says the frame keeps the app's data", async ({ page }) => {
+  // Ledgerly's Vite plugin opens the app directly (no Inspa proxy), so nothing can answer it from a fixture: the notice
+  // offers to make one and says plainly that this frame still shows the app's own data. Opening the fixture a proxied
+  // frame answers from is covered in packages/ui/src/editor2/hostEdits.test.ts.
+  const sample = join(app, "inspa", "fixtures", "sample.json");
+  try {
+    await open(page);
+    await zoomTo(page, 0.75);
+    await bringToMiddle(page, "h1");
+    const cell = "tbody tr td.invoice-table__num";
+    const notice = page.getByTestId("editor-edit-notice");
+    const offer = page.getByTestId("editor-edit-notice-offer");
+    const amount = (await page.frameLocator("iframe.ed-app").locator(cell).first().textContent()) ?? "";
+    expect(existsSync(sample)).toBe(false);
+    await doubleClickText(page, "InvoiceTable", cell);
+    await expect(notice).toContainText("This comes from data", { timeout: 10_000 });
+    await expect(offer).toHaveText("Fill with sample data");
+    // The notice stays while the pointer is on it (it would otherwise go after its time).
+    await offer.hover();
+    await page.waitForTimeout(500);
+    await offer.click();
+    await expect(notice).toContainText("Sample data saved in inspa/fixtures/sample.json, but this frame still shows your app's own data", {
+      timeout: 15_000,
+    });
+    expect(JSON.parse(readFileSync(sample, "utf8"))).toBeTruthy();
+    await expect(page.frameLocator("iframe.ed-app").locator(cell).first()).toHaveText(amount, { timeout: 30_000 });
+    // The sample isn't what this frame is answered from, so it is never offered as "the fixture".
+    let at = { x: 0, y: 0 };
+    await expect(async () => {
+      await focusCanvas(page);
+      at = await clickAt(page, cell);
+      await expect(page.getByTestId("editor-selchip")).toHaveText("◇ InvoiceTable", { timeout: 1500 });
+    }).toPass({ timeout: 30_000 });
+    await page.mouse.dblclick(at.x, at.y);
+    await expect(notice).toContainText("This comes from data", { timeout: 10_000 });
+    await expect(offer).toHaveText("Fill with sample data");
+  } finally {
+    // Leave the shared demo as it was for the other cases: no sample file.
+    rmSync(sample, { force: true });
+  }
 });
 
 // OV-6 spacing handles: the header's actions row is a flex row with `gap: var(--space-2)` (8 px) in its own rule.

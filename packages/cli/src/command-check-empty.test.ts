@@ -72,6 +72,13 @@ const NOT_MOUNTED: ReadonlySet<string> = new Set(["canvas.frame-status.report"])
  */
 const HANDLER_DEFAULT: ReadonlySet<string> = new Set(["canvas.makeExploreDraftReal"]);
 
+/**
+ * The session writes: index.ts's daemon mounts session-state.ts through `api`, which this server leaves out, so an
+ * empty body the check passes as `{}` ends at 404 here. command-check-session.test.ts covers them on a server that
+ * mounts them.
+ */
+const notMountedSession = (name: string) => name.startsWith("session.");
+
 describe("an empty body on a checked write is judged as what its handler reads it as (#12 item 2)", () => {
   const writes = COMMANDS.filter((c) => CHECKED_WRITES.has(c.name));
 
@@ -91,7 +98,7 @@ describe("an empty body on a checked write is judged as what its handler reads i
           reason: "invalid-request",
           error: expect.stringMatching(new RegExp(`^${name.replace(".", "\\.")}: invalid request: `)),
         });
-      else expect(r.status).toBe(200);
+      else expect(r.status).toBe(notMountedSession(name) ? 404 : 200);
     } else if (NOT_MOUNTED.has(name)) {
       expect(r.status).toBe(404);
     } else if (HANDLER_DEFAULT.has(name)) {

@@ -17,7 +17,7 @@ import { docOf, frameSrc } from "./EditorHost.js";
 import { promptContext, screenSelection } from "./hostComposer.js";
 import { PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
 import { factsOf } from "./hostFrames.js";
-import { frameIframe } from "./hostFrameMenu.js";
+import { frameIframe, openInCodeEditor } from "./hostFrameMenu.js";
 import { unshielded } from "./hostFrameStatus.js";
 import { readSpread, setSpread } from "./hostSpread.js";
 
@@ -139,16 +139,7 @@ export function useHostFrameOps(
       openFile: (id) => {
         const src = store.getState().frames[id]?.status;
         if (src?.kind !== "crashed" || !src.source) return;
-        const at = src.source;
-        void fetch("/api/config")
-          .then((r) => r.json() as Promise<{ root?: string }>)
-          .then(
-            (c) => {
-              const abs = at.file.startsWith("/") || /^[A-Za-z]:/.test(at.file) ? at.file : `${c.root ?? ""}/${at.file}`;
-              window.open(`vscode://file/${abs.split(String.fromCharCode(92)).join("/")}:${at.line}`, "_self");
-            },
-            () => undefined,
-          );
+        void openInCodeEditor(src.source.file, src.source.line).catch(() => undefined);
       },
       signIn: (id) => {
         unshielded.add(id);
