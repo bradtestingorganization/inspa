@@ -1,5 +1,5 @@
 /**
- * The Checks panel (master doc › E08 Panels, PN-8; ⌘4, Pro): what is off the design system on the selected screen,
+ * The Checks panel (master doc › E08 Panels, PN-8; ⌘5, Pro): what is off the design system on the selected screen,
  * read from the live page (`inspa:get-audit`, kept on while the panel is open, so it follows hot reloads) and
  * classified against the project's tokens by the host (`panels.auditPage`, the page audit's model).
  *

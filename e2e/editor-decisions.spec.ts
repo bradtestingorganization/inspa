@@ -64,13 +64,13 @@ async function open(page: Page, theme: "light" | "dark" = "light") {
   // A click in the middle of the window gives the page the keyboard. The editor is a fixed layer, so <body> has no box
   // of its own to click (the classic shell's stylesheet sized it): click the point itself.
   await page.mouse.click(720, 450);
-  await page.keyboard.press("ControlOrMeta+6");
+  await page.keyboard.press("ControlOrMeta+7");
   const panel = page.getByTestId("editor-panel");
   await expect(panel).toHaveAttribute("data-panel", "decisions");
   return panel;
 }
 
-test("⌘6 shows the pick with its take, why, losers, criteria and votes; search finds it by its reason", async ({ page }, info) => {
+test("⌘7 shows the pick with its take, why, losers, criteria and votes; search finds it by its reason", async ({ page }, info) => {
   const panel = await open(page);
   const row = panel.getByTestId("decision-row");
   await expect(row).toHaveCount(1);

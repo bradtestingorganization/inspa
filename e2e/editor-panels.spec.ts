@@ -1,8 +1,8 @@
 // Playwright project `editor-panels` (derived from this file, see e2e/projects.mjs): the new editor's rail and the
 // Screens panel (#546; master doc › E08 Panels, PN-1 to PN-3; E14 SY-1) on examples/ledgerly:
-//   1. The rail shows six buttons 12 px from the left and 64 px from the top. ⌘1 opens Screens and lists every frame
-//      (screens in flow order, then the draft); ⌘1 again closes it, and so does `\` (but not while typing in the
-//      search, where `\` and M are just typing).
+//   1. The rail shows seven buttons 12 px from the left and 64 px from the top, Flows second (#881). ⌘1 opens Screens
+//      and lists every frame (screens in flow order, then the draft) with no Flows section; ⌘1 again closes it, and so
+//      does `\` (but not while typing in the search, where `\` and M are just typing). ⌘1 to ⌘7 each open one panel.
 //   2. A click on a row flies the camera to that frame and selects it; Find a screen filters the rows and marks the
 //      hit.
 //   3. Dragging the panel's edge stops at 400 px, and a reload keeps the width and the open panel.
@@ -62,16 +62,17 @@ async function open(page: Page) {
 const panel = (page: Page) => page.getByTestId("editor-panel");
 const rows = (page: Page) => page.getByRole("listbox", { name: "Screens" }).getByRole("option");
 
-test("the rail: six buttons at 12 / 64; ⌘1 opens Screens with every frame, ⌘1 and \\ close it", async ({ page }) => {
+test("the rail: seven buttons at 12 / 64; ⌘1 opens Screens with every frame, ⌘1 and \\ close it", async ({ page }) => {
   const rail = await open(page);
   const r = await box(rail);
   expect(r.x).toBe(12);
   expect(r.y).toBe(64);
   expect(r.width).toBe(40);
   const buttons = rail.locator(".v-railcol").getByRole("button");
-  await expect(buttons).toHaveCount(6);
-  for (const [i, name] of ["Screens", "Layers", "Library", "Checks", "Comments", "Decisions"].entries()) {
+  await expect(buttons).toHaveCount(7);
+  for (const [i, name] of ["Screens", "Flows", "Layers", "Library", "Checks", "Comments", "Decisions"].entries()) {
     await expect(buttons.nth(i)).toHaveAttribute("aria-label", name);
+    await expect(buttons.nth(i)).toHaveAttribute("title", `${name} (⌘${i + 1})`);
     expect((await box(buttons.nth(i))).height).toBe(32);
   }
 
@@ -83,6 +84,10 @@ test("the rail: six buttons at 12 / 64; ⌘1 opens Screens with every frame, ⌘
   await expect(rows(page)).toHaveCount(4);
   expect(await rows(page).evaluateAll((els) => els.map((e) => e.getAttribute("data-frame-id")))).toEqual(["s1", "s2", "s3", "d1"]);
   await expect(page.getByTestId("editor-panel-count")).toHaveText("4");
+  // PN-3: no Flows section in Screens; Flows are their own tab (⌘2).
+  await expect(panel(page).getByRole("group", { name: "Flows" })).toHaveCount(0);
+  await expect(panel(page).getByTestId("flows-row")).toHaveCount(0);
+  await expect(panel(page).getByTestId("flows-new")).toHaveCount(0);
   const p = await box(panel(page));
   expect(p.width).toBe(264);
   expect(p.x).toBe(12 + 40);
@@ -105,12 +110,68 @@ test("the rail: six buttons at 12 / 64; ⌘1 opens Screens with every frame, ⌘
   await page.keyboard.press("Backslash");
   await expect(panel(page)).toHaveCount(0);
 
-  // ⌘3 opens Library on its Components tab, with the app's components (ledgerly's Button among them).
-  await page.keyboard.press("ControlOrMeta+3");
+  // ⌘4 opens Library on its Components tab, with the app's components (ledgerly's Button among them).
+  await page.keyboard.press("ControlOrMeta+4");
   await expect(panel(page)).toHaveAttribute("data-panel", "library");
   await expect(page.getByRole("button", { name: "Library", exact: true })).toHaveAttribute("aria-expanded", "true");
   await expect(panel(page).getByTestId("library-tab-components")).toHaveAttribute("aria-pressed", "true");
   await expect(panel(page).locator(`[data-testid="library-card"][data-name="Button"]`)).toBeVisible({ timeout: 15_000 });
+});
+
+test("⌘1 to ⌘7 each open one panel, in rail order, and ⌘2 is Flows (#881)", async ({ page }) => {
+  await open(page);
+  const ids = ["screens", "flows", "layers", "library", "checks", "comments", "decisions"];
+  for (const [i, id] of ids.entries()) {
+    await page.keyboard.press(`ControlOrMeta+${i + 1}`);
+    await expect(panel(page)).toHaveCount(1);
+    await expect(panel(page)).toHaveAttribute("data-panel", id);
+    await expect(page.getByTestId(`rail-${id}`)).toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator(".v-railcol [aria-expanded=true]")).toHaveCount(1);
+  }
+  await page.keyboard.press("ControlOrMeta+7");
+  await expect(panel(page)).toHaveCount(0);
+  // The shortcuts sheet says ⌘1 to ⌘7.
+  await page.mouse.click(720, 450);
+  await page.keyboard.press("?");
+  const sheet = page.getByTestId("editor-shortcuts-sheet");
+  // ⌘ is Ctrl on Windows and Linux.
+  const railRow = sheet.locator(".ed-set-row").filter({ hasText: "Rail panels" });
+  await expect(railRow.locator("dd")).toHaveText(/^(⌘|Ctrl\+)1 to (⌘|Ctrl\+)7$/);
+  await page.keyboard.press("Escape");
+});
+
+test("the Flows panel lists the flow; picking it expands its steps, a step flies to its frame, Play walks it", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("ControlOrMeta+2");
+  await expect(panel(page)).toHaveAttribute("data-panel", "flows");
+  await expect(page.getByTestId("editor-panel-count")).toHaveText("1");
+  const row = panel(page).getByTestId("flows-row");
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText("Get paid");
+  await expect(row).toHaveAttribute("aria-pressed", "false");
+  await expect(panel(page).getByTestId("flows-step")).toHaveCount(0);
+  await row.click();
+  await expect(row).toHaveAttribute("aria-pressed", "true");
+  const steps = panel(page).getByTestId("flows-step");
+  await expect(steps).toHaveCount(3);
+  expect(await steps.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.frameId))).toEqual(["s1", "s2", "s3"]);
+  await expect(steps.nth(1)).toContainText("2");
+  // Picked on the canvas: the draft dims, the steps carry their numbers.
+  await expect(page.locator("[data-testid=editor-frame][data-dim]")).toHaveCount(1);
+  await expect(page.locator('[data-frame="s2"]').getByTestId("editor-step")).toHaveText("2");
+  // A step flies to its frame and selects it.
+  await steps.nth(2).click();
+  await expect(page.getByRole("group", { name: "Customers, /customers" })).toHaveAttribute("data-selected", "");
+  // Play walks the flow full-window.
+  await panel(page).getByTestId("flows-play").click();
+  await expect(page.getByTestId("flow-play")).toBeVisible();
+  await expect(page.getByTestId("flow-play-step")).toHaveText("1 of 3 · Dashboard");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("flow-play")).toHaveCount(0);
+  // Picking again puts it down.
+  await row.click();
+  await expect(page.locator("[data-testid=editor-frame][data-dim]")).toHaveCount(0);
+  await expect(panel(page).getByTestId("flows-step")).toHaveCount(0);
 });
 
 test("a row's click flies to its frame and selects it; Find a screen filters and marks the hit", async ({ page }) => {
@@ -177,9 +238,15 @@ for (const scheme of ["light", "dark"] as const) {
     await page.waitForTimeout(700);
     await page.screenshot({ path: info.outputPath(`screens-panel-${scheme}.png`) });
     await page.getByRole("textbox", { name: "Find a screen" }).fill("");
-    await page.keyboard.press("ControlOrMeta+3");
+    await page.keyboard.press("ControlOrMeta+4");
     await page.waitForTimeout(300);
     await page.screenshot({ path: info.outputPath(`library-panel-${scheme}.png`) });
+    // The Flows tab (#881), with Get paid picked and expanded to its steps.
+    await page.keyboard.press("ControlOrMeta+2");
+    await page.getByTestId("flows-row").click();
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: info.outputPath(`flows-panel-${scheme}.png`) });
+    await page.getByTestId("flows-row").click();
   });
 }
 

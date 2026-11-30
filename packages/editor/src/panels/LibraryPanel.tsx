@@ -1,5 +1,5 @@
 /**
- * The Library panel (master doc › E08 Panels, PN-5 to PN-7; ⌘3), three tabs on the same panel frame.
+ * The Library panel (master doc › E08 Panels, PN-5 to PN-7; ⌘4), three tabs on the same panel frame.
  *
  * - Components (PN-5): every component in the repo by folder (count per folder), each a card with a live preview at its
  *   default props (the app's component harness, when it has one), its variants and "used on N". Click one with an

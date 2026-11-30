@@ -576,13 +576,15 @@ test.describe("Flows (FR-14)", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(new URL("/", baseUrl).toString());
     await expect(page.getByTestId("editor-frame")).toHaveCount(4, { timeout: 30_000 });
-    await page.keyboard.press("ControlOrMeta+1");
-    await expect(page.getByTestId("screens-flows")).toBeVisible();
+    // Flows are their own rail tab (⌘2, #881).
+    await page.keyboard.press("ControlOrMeta+2");
+    await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-panel", "flows");
+    await expect(page.getByTestId("flows-none")).toBeVisible();
     // Nothing selected: + New says what to do first.
     await expect(page.getByTestId("flows-new")).toHaveAttribute("aria-disabled", "true");
     // The panel is closed while frames are clicked: it sits over Dashboard's header.
-    await page.keyboard.press("ControlOrMeta+1");
-    await expect(page.getByTestId("screens-flows")).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+2");
+    await expect(page.getByTestId("editor-panel")).toHaveCount(0);
 
     // Select Customers, then ⇧ Dashboard, then ⇧ Invoices: the flow walks them in that order.
     const header = (id: string) => page.locator(`[data-frame="${id}"]`).getByTestId("editor-frame-header");
@@ -590,7 +592,7 @@ test.describe("Flows (FR-14)", () => {
     await header("s1").click({ position: { x: 30, y: 8 }, modifiers: ["Shift"] });
     await header("s2").click({ position: { x: 30, y: 8 }, modifiers: ["Shift"] });
     await expect(page.locator("[data-testid=editor-frame][data-selected]")).toHaveCount(3);
-    await page.keyboard.press("ControlOrMeta+1");
+    await page.keyboard.press("ControlOrMeta+2");
     await expect(page.getByTestId("flows-new")).not.toHaveAttribute("aria-disabled", "true");
     await page.getByTestId("flows-new").click();
     await page.getByTestId("flows-name").fill("Get paid");
@@ -607,11 +609,17 @@ test.describe("Flows (FR-14)", () => {
     await expect(page.locator('[data-frame="s3"]').getByTestId("editor-step")).toHaveText("1");
     await expect(page.locator('[data-frame="s1"]').getByTestId("editor-step")).toHaveText("2");
     await expect(page.locator('[data-frame="s2"]').getByTestId("editor-step")).toHaveText("3");
-    // The Screens list narrows to the flow, in step order, numbered.
+    // The picked flow expands to its steps in the Flows panel, in step order.
+    await expect(page.getByTestId("flows-step")).toHaveCount(3);
+    expect(await page.getByTestId("flows-step").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.frameId))).toEqual(["s3", "s1", "s2"]);
+    // The Screens list (⌘1) narrows to the flow, in step order, numbered; it has no Flows section of its own.
+    await page.keyboard.press("ControlOrMeta+1");
     const rows = page.getByTestId("screens-row");
     await expect(rows).toHaveCount(3);
     expect(await rows.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.frameId))).toEqual(["s3", "s1", "s2"]);
     await expect(page.getByTestId("screens-step")).toHaveText(["1", "2", "3"]);
+    await expect(page.getByTestId("flows-row")).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+2");
 
     // Saved in inspa/canvas.json, shared with the team.
     await expect
@@ -646,6 +654,7 @@ test.describe("Flows (FR-14)", () => {
     await row.click();
     await expect(page.locator("[data-testid=editor-frame][data-dim]")).toHaveCount(0);
     await expect(page.getByTestId("editor-step")).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+1");
     await expect(rows).toHaveCount(4);
   });
 });

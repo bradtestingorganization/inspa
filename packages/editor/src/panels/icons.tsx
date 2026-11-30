@@ -25,6 +25,13 @@ const GLYPHS: Record<PanelId, ReactNode> = {
       <rect x="6" y="7" width="8" height="6" rx="1" />
     </Svg>
   ),
+  flows: (
+    <Svg round>
+      <circle cx="3.5" cy="4" r="1.5" />
+      <circle cx="12.5" cy="12" r="1.5" />
+      <path d="M5 4h4.5a2 2 0 012 2v4.5" />
+    </Svg>
+  ),
   layers: (
     <Svg>
       <path d="M8 2l6 3-6 3-6-3z" />

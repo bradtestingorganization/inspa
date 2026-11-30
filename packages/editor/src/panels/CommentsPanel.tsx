@@ -1,5 +1,5 @@
 /**
- * The Comments panel (master doc › E08 Panels, PN-9; ⌘5): every pin on the canvas (`GET /api/session/notes`), numbered
+ * The Comments panel (master doc › E08 Panels, PN-9; ⌘6): every pin on the canvas (`GET /api/session/notes`), numbered
  * as its pin is, with the element it is on, its first words and the screen. Filters: Open, Resolved and All. A row's
  * click flies to the screen the pin is on, selects its element and opens its thread; the open row says Resolve (or
  * Reopen) and Delete. Reviewers' @agent requests wait under Proposed runs until an editor runs or declines them (PP-7),
