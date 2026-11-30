@@ -333,18 +333,21 @@ export function framesChanged(e: HistoryEntry, frames: readonly TargetFrame[]): 
  * - `live`: no later step changed its screen, so the running frame already is how it was (read-only while viewing);
  * - `shot`: the picture of it then: the after picture of the last step at or before `n` on its screen, else the before
  *   picture of the first step after `n` (a screen first changed later looked like that until then);
- * - `none`: a draft or a frame with no screen, which steps don't record: it says so instead of showing the app now.
+ * - `none`: a draft or a frame with no screen, which steps don't record: it says so instead of showing the app now;
+ * - `missing`: a later step may have changed it (one that recorded no screen counts as any screen) and no step on its
+ *   screen has a picture of it then: it says there is no picture, never the app as it is now.
  */
-export type ViewedFrame = { kind: "live" } | { kind: "shot"; n: number; side: "before" | "after" } | { kind: "none" };
+export type ViewedFrame = { kind: "live" } | { kind: "shot"; n: number; side: "before" | "after" } | { kind: "none" } | { kind: "missing" };
 
 export function frameAtStep(steps: readonly Step[], n: number, frame: TargetFrame): ViewedFrame {
   if (frame.draft || !frame.route) return { kind: "none" };
+  if (!steps.some((s) => s.n > n && (!s.route || s.route === frame.route))) return { kind: "live" };
   const on = steps.filter((s) => s.route === frame.route);
-  const later = on.filter((s) => s.n > n);
-  if (!later.length) return { kind: "live" };
   const upTo = on.filter((s) => s.n <= n);
   const last = upTo[upTo.length - 1];
-  return last ? { kind: "shot", n: last.n, side: "after" } : { kind: "shot", n: later[0]!.n, side: "before" };
+  if (last) return { kind: "shot", n: last.n, side: "after" };
+  const next = on.find((s) => s.n > n);
+  return next ? { kind: "shot", n: next.n, side: "before" } : { kind: "missing" };
 }
 
 /** The frame fields a follow-up's target needs. */

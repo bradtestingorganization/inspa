@@ -346,6 +346,13 @@ describe("History: the app as it was at a step (SF-10, the Viewing banner)", () 
     expect(frameAtStep(steps, 1, dash)).toEqual({ kind: "shot", n: 2, side: "before" });
   });
 
+  it("counts a later step that recorded no screen as changing every screen, with no picture rather than the app now", () => {
+    const loose = [st(1, "/invoices"), { n: 2, label: "step 2" } as Step];
+    expect(frameAtStep(loose, 1, inv)).toEqual({ kind: "shot", n: 1, side: "after" });
+    expect(frameAtStep(loose, 1, dash)).toEqual({ kind: "missing" });
+    expect(frameAtStep(loose, 2, dash)).toEqual({ kind: "live" });
+  });
+
   it("has nothing for a draft or a frame with no screen, rather than showing the app now", () => {
     expect(frameAtStep(steps, 1, { ...inv, draft: true })).toEqual({ kind: "none" });
     expect(frameAtStep(steps, 1, { id: "f3", name: "Loose", route: null })).toEqual({ kind: "none" });
