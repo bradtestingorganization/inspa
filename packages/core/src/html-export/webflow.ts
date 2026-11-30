@@ -7,8 +7,9 @@
  * document is its Style panel ("Webflow Way › Design systems › Styles", webflow.com/webflow-way/design-systems/styles,
  * as indexed on 30 Nov 2026; the page itself would not load here): the Style panel styles **class** selectors (with
  * combo classes), **tag** selectors and **states** (`:hover`, `:focus`, ...); anything else (descendant chains, ids,
- * attributes, sibling combinators, advanced pseudo-selectors) only survives as custom code. Webflow's Variables hold
- * colours, sizes, numbers, percentages and font families. So this export:
+ * attributes, sibling combinators, advanced pseudo-selectors) only survives as custom code. The variable types used
+ * in `variables.json` (colour, size, number, percentage, font family) are those of Webflow's Variables panel as it is
+ * commonly described; not checked against a Webflow page on 30 Nov 2026. So this export:
  *
  * - writes **one stylesheet** for the site, `css/site.css`: every shipped stylesheet merged in the order the pages
  *   link them, and each page links only it;
