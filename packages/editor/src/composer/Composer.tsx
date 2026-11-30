@@ -43,6 +43,11 @@ import { agentName, dropQuery, mentionables, mentionQuery, mentionRows, type Men
 import { AgentMenu, MentionChip, MentionMenu, ModeMenu, PlusMenu, type PlusItem } from "./menus.js";
 import { ComposerTools } from "./tools.js";
 import { useDictation } from "./dictation.js";
+import { can } from "../people/roles.js";
+import { peopleApi } from "../people/api.js";
+import { useThreads } from "../people/threads.js";
+import { useRole, useYou } from "../people/useRole.js";
+import { proposes, REVIEWER_PLACEHOLDER, reviewerHint, reviewerNotes, reviewerSendLabel } from "./review.js";
 
 export { registerCommand, type ComposerCommand } from "./commands.js";
 export { useComposerAnchor, type ComposerRect } from "./anchor.js";
@@ -175,7 +180,8 @@ export function marksFor(marks: readonly SketchMark[], target: PromptTarget, fra
 }
 
 /** State 1 and 2: the placeholder names what will change. */
-export function placeholderFor(targets: readonly PromptTarget[], canPrompt: boolean): string {
+export function placeholderFor(targets: readonly PromptTarget[], canPrompt: boolean, reviewer = false): string {
+  if (reviewer) return REVIEWER_PLACEHOLDER;
   if (!canPrompt) return "Go to a screen, or type / for commands";
   if (!targets.length) return "Describe a change, or type / for commands";
   return targets.length === 1 ? `Describe a change to ${targets[0]!.name}` : "Describe a change to these";
@@ -226,6 +232,11 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
   const leftAt = useRef<{ at: number; first: Event } | null>(null);
 
   const canPrompt = !!commands.prompt;
+  // A reviewer in a shared session can't prompt: what they write is a comment, and @agent proposes a change (PP-7).
+  const role = useRole();
+  const you = useYou();
+  const reviewer = !can(role, "prompt") && can(role, "comment");
+  const [reviewNote, setReviewNote] = useState<string | null>(null);
   const elements = useElementSelection();
   const overlay = useContext(OverlayContext);
   const marks = useSketchMarks();
@@ -317,10 +328,38 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
     [store, commands],
   );
 
+  // The reviewer's send: a comment pinned to each selected element, and with @agent a proposal for an editor (PP-7).
+  const comment = useCallback(
+    async (text: string) => {
+      const mentions = store.getState().mentions;
+      const notes = reviewerNotes(text, targets, frames);
+      if (!notes.length) return setReviewNote("Select something to comment on");
+      setReviewNote(null);
+      setBusy((n) => n + 1);
+      try {
+        for (const n of notes) {
+          const next = await peopleApi.addNote({ ...n, author: you });
+          useThreads.getState().set(next);
+          if (!proposes(text, mentions) || !can(role, "propose")) continue;
+          const pinned = [...next].reverse().find((x) => x.src === n.src && x.text === n.text);
+          await peopleApi.ask({ from: you, role: "Reviewer", ...n, ...(pinned ? { noteId: pinned.id } : {}) });
+        }
+        store.getState().sent(text);
+        await useThreads.getState().load();
+      } catch (e) {
+        setReviewNote(e instanceof Error ? e.message : "That didn't go through");
+      } finally {
+        setBusy((n) => n - 1);
+      }
+    },
+    [targets, frames, you, role, store],
+  );
+
   const send = useCallback(
     async (x3: boolean) => {
       const st = store.getState();
       const typed = st.text.trim();
+      if (typed && reviewer) return void comment(typed);
       if (!typed || !commands.prompt) return;
       const text = st.skill ? `Use the "${st.skill}" skill: ${typed}` : typed;
       const to: PromptTarget[] = targets.length ? targets : [{ frameId: null, name: "" }];
@@ -350,7 +389,7 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
       }
       await run(ps);
     },
-    [store, commands, targets, run, overlay, marks, frames],
+    [store, commands, targets, run, overlay, marks, frames, reviewer, comment],
   );
 
   // Back online: the queue goes, in the order it was sent. takeQueued empties it first, so a re-render can't send twice.
@@ -726,7 +765,15 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
                     {groupOf(row)}
                   </div>
                 )}
-                <SuggestionRow id={`composer-row-${i}`} row={row} on={i === active} canPrompt={canPrompt} agent={agent} onPick={() => pick(row)} />
+                <SuggestionRow
+                  id={`composer-row-${i}`}
+                  row={row}
+                  on={i === active}
+                  canPrompt={canPrompt}
+                  reviewer={reviewer ? reviewerSendLabel(s.text, s.mentions) : null}
+                  agent={agent}
+                  onPick={() => pick(row)}
+                />
               </Fragment>
             ))}
           </div>
@@ -800,7 +847,7 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
                 aria-label="Composer"
                 aria-controls={rows.length ? "composer-sugg" : undefined}
                 aria-activedescendant={rows.length && active >= 0 ? `composer-row-${active}` : undefined}
-                placeholder={s.goTo ? "A screen" : placeholderFor(targets, canPrompt)}
+                placeholder={s.goTo ? "A screen" : placeholderFor(targets, canPrompt, reviewer)}
                 data-testid="composer-input"
                 onFocus={() => store.getState().setOpen(true)}
                 onChange={(e) => {
@@ -838,7 +885,25 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
               )}
               {!open && <span className="v-chint">⌘K</span>}
             </div>
-            {open && !canPrompt && (
+            {open && reviewer && (
+              <div className="v-cctl ed-review" data-testid="composer-review">
+                <span className="v-chint" data-testid="composer-review-hint" role="status">
+                  {reviewNote ?? reviewerHint(targets, s.text, s.mentions)}
+                </span>
+                <span className="v-csp" />
+                <button
+                  type="button"
+                  className={`v-mod${hasText ? " v-mod--agent" : ""}`}
+                  data-testid="composer-review-send"
+                  disabled={!hasText || busy > 0}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => void comment(s.text.trim())}
+                >
+                  <b>{reviewerSendLabel(s.text, s.mentions)}</b>
+                </button>
+              </div>
+            )}
+            {open && !canPrompt && !reviewer && (
               <div className="v-cctl ed-noagent" data-testid="composer-noagent">
                 {plusButton}
                 {agentButton}
@@ -967,6 +1032,7 @@ function SuggestionRow({
   row,
   on,
   canPrompt,
+  reviewer = null,
   agent,
   onPick,
 }: {
@@ -974,6 +1040,7 @@ function SuggestionRow({
   row: Suggestion;
   on: boolean;
   canPrompt: boolean;
+  reviewer?: string | null;
   agent: string;
   onPick: () => void;
 }) {
@@ -1000,6 +1067,14 @@ function SuggestionRow({
       <div {...props} data-testid={`composer-row-place-${row.frame.id}`}>
         <span>Go to {row.frame.name}</span>
         <span className="r">{row.frame.route || "draft"}</span>
+      </div>
+    );
+  }
+  if (reviewer) {
+    return (
+      <div {...props} data-testid="composer-row-prompt">
+        <span className="ed-sprompt">{row.text}</span>
+        <span className="r">{reviewer} ↵</span>
       </div>
     );
   }
