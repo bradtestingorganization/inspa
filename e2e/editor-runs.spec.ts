@@ -346,6 +346,12 @@ test("RN-10: a held step's card offers Undo the step and Retry through runs.reso
     await expect.poll(() => edits, { timeout: 60_000 }).toBe(2);
     expect(picks).toEqual([expect.objectContaining({ kind: "failure", choice: "retry-from-last-good" })]);
     await expect(card).toHaveAttribute("data-state", "failed", { timeout: 30_000 });
+    if (process.env.INSPA_SHOTS) {
+      await card.screenshot({ path: `${process.env.INSPA_SHOTS}/rn10-held-light.png` });
+      await page.emulateMedia({ colorScheme: "dark" });
+      await card.screenshot({ path: `${process.env.INSPA_SHOTS}/rn10-held-dark.png` });
+      await page.emulateMedia({ colorScheme: "light" });
+    }
     await card.getByTestId("run-undo-step").click();
     await expect(card.getByTestId("run-failure-undo-error")).toHaveText("That run has no failure card: nothing of it was held back.");
     expect(picks).toEqual([
@@ -358,7 +364,12 @@ test("RN-10: a held step's card offers Undo the step and Retry through runs.reso
     expect(readFileSync(join(app, REL), "utf8")).toBe(before);
     expect(await sessionSteps()).toBe(steps);
     expect(await page.getByTestId("runs-tray").innerText()).not.toMatch(GIT_WORDS);
-    if (process.env.INSPA_SHOTS) await card.screenshot({ path: `${process.env.INSPA_SHOTS}/rn10-undo-refused-light.png` });
+    if (process.env.INSPA_SHOTS) {
+      await card.screenshot({ path: `${process.env.INSPA_SHOTS}/rn10-undo-refused-light.png` });
+      await page.emulateMedia({ colorScheme: "dark" });
+      await card.screenshot({ path: `${process.env.INSPA_SHOTS}/rn10-undo-refused-dark.png` });
+      await page.emulateMedia({ colorScheme: "light" });
+    }
   } finally {
     rmSync(failFile, { force: true });
   }
