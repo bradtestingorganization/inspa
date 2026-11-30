@@ -240,6 +240,64 @@ describe("runs.answer and runs.resolve routes (#443, RN-6, RN-7)", () => {
     expect(await again.json()).toMatchObject({ reason: "not-failed" });
   });
 
+  it("RN-10 fix: after a fix pick, one edit starts from the held step and lands; its held step goes", async () => {
+    const BROKEN = TABLE.replace('className="invoice-table"', "className={broken.");
+    const FIXED = TABLE.replace('className="invoice-table"', 'className="invoice-table tinted"');
+    const fixer = { saw: "", prompt: "" };
+    let fixing = false;
+    agent = {
+      name: "breaking-then-fixing",
+      answers: [],
+      async run(task, opts) {
+        if (fixing) {
+          fixer.saw = await readFile(path.join(repo, REL), "utf8");
+          fixer.prompt = task.prompt;
+        }
+        await opts.beforeWrite?.(REL);
+        await writeFile(path.join(repo, REL), fixing ? FIXED : BROKEN);
+        await opts.afterWrite?.(REL);
+        opts.onEvent?.({ type: "file-changed", message: `Edited ${REL}`, file: REL });
+        await new Promise((r) => setTimeout(r, 60));
+        if (!fixing) throw new Error("TypeError: broken is not defined");
+        return { summary: "Fixed the class name." };
+      },
+    };
+    await post("/api/edit", { selection: TABLE_EL, prompt: "tint the table" });
+    const failed = await until(() => seen.find((e) => e.type === "run.state" && e.state === "failed"));
+    if (failed.type !== "run.state" || !failed.failure) throw new Error("no failure card");
+    const runId = failed.runId;
+    const ref = `refs/inspa/held-steps/${runId}`;
+    expect(heldRefs()).toEqual([ref]);
+
+    // No fix picked yet: an edit can't start from the held step, and nothing is written.
+    fixing = true;
+    const early = await post("/api/edit", { selection: TABLE_EL, prompt: "fix it", fromHeldStep: runId });
+    expect(early.status).toBe(409);
+    expect(await early.json()).toMatchObject({ ok: false, reason: "not-fixed" });
+    expect(fixer.saw).toBe("");
+    // Not a run id: refused as the request it is.
+    expect((await post("/api/edit", { selection: TABLE_EL, prompt: "fix it", fromHeldStep: "../x" })).status).toBe(400);
+
+    expect((await post("/api/runs/resolve", { kind: "failure", runId, choice: "fix" })).status).toBe(200);
+    // The pick keeps the held step: a new edit API (a restart) would not prune it while the pick waits.
+    expect(heldRefs()).toEqual([ref]);
+
+    const fixed = await post("/api/edit", { selection: TABLE_EL, prompt: "fix it", fromHeldStep: runId });
+    expect(fixed.status).toBe(200);
+    expect(await fixed.json()).toMatchObject({ ok: true, files: [REL] });
+    // The agent started from the broken step and was told what broke.
+    expect(fixer.saw).toBe(BROKEN);
+    expect(fixer.prompt).toContain("The files already hold the step that failed");
+    expect(fixer.prompt).toContain("broken is not defined");
+    expect(await readFile(path.join(repo, REL), "utf8")).toBe(FIXED);
+    await until(() => (heldRefs().length === 0 ? true : undefined));
+
+    // The pick is used up.
+    const twice = await post("/api/edit", { selection: TABLE_EL, prompt: "fix it", fromHeldStep: runId });
+    expect(twice.status).toBe(409);
+    expect(await twice.json()).toMatchObject({ reason: "not-fixed" });
+  });
+
   it("RN-10: the desk refuses a choice the failure card does not offer, and keeps the card for one pick", () => {
     const desk = new RunDesk(repo);
     expect(desk.pickOnFailure("r1", "fix")).toBe("not-failed");
