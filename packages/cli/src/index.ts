@@ -22,6 +22,7 @@ import { createEventBus } from "./event-bus.js";
 import { createFrameStatus, probeTcp } from "./frame-status.js";
 import { createFrameStatusApi } from "./frame-status-api.js";
 import { createAppControlApi } from "./app-control-api.js";
+import { closeCheckRenderBrowser } from "./check-render.js";
 import { createSkillsApi } from "./skills-api.js";
 import { createAgentAsksApi } from "./agent-asks-api.js";
 import { createBranchApi } from "./branch-api.js";
@@ -558,7 +559,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   let stopping: Promise<void> | undefined;
   // Stopping (incl. Ctrl+C) also stops variant dev servers and removes unpicked worktrees/branches.
   const stop = () =>
-    (stopping ??= Promise.all([inspa.close(), dev?.stop(), variantsApi.close(), app.close()]).then(() => {
+    (stopping ??= Promise.all([inspa.close(), dev?.stop(), variantsApi.close(), app.close(), closeCheckRenderBrowser()]).then(() => {
       stopStepEvents();
       frameStatus.close();
       process.off("exit", dropServerInfo);

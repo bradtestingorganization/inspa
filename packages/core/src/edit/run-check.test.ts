@@ -10,6 +10,7 @@ import { type RunCard, RunEventSchema, StepCheckSchema } from "@inspa/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FAKE_STUBBORN_HINT, FakeAgent } from "../agent/fake.js";
 import type { EditResult, EditTask, RunOptions } from "../agent/types.js";
+import type { CheckRenderer } from "./check-pass.js";
 import type { EditEvent } from "./events.js";
 import { runEdit, type RunEditOptions } from "./run.js";
 import { applyRunEvent, editRunEvents } from "./run-events.js";
@@ -186,6 +187,47 @@ describe("runEdit with the check pass", () => {
     const { agent, done } = await edit(`red\n- color: ${hex("4f46e6")}`, { checkPass: { retry: false } });
     expect(agent.tasks).toHaveLength(1);
     expect(done.check).toMatchObject({ retried: false, marked: true, result: { attempt: 1, passed: false } });
+  });
+
+  // #885: a render is 0.4-1.2 s on the edit's critical path, so a look is rendered only when it can change something.
+  describe("renders the frames only when the look can change the outcome", () => {
+    const counting = () => {
+      const attempts: number[] = [];
+      const render: CheckRenderer = {
+        render: async (input) => {
+          attempts.push(input.attempt);
+          return { shots: [{ frame: "Page", size: "1280×800", path: `.inspa/check/${input.attempt}.png` }], findings: [] };
+        },
+      };
+      return { attempts, render };
+    };
+
+    it("renders a step that passes its first look and lands as it was once, not twice", async () => {
+      const { attempts, render } = counting();
+      const { agent, done } = await edit("tighter\n- padding: var(--space-2)", { checkPass: { render } });
+      expect(agent.tasks).toHaveLength(1);
+      expect(attempts).toEqual([1]);
+      expect(done.check).toMatchObject({ retried: false, result: { attempt: 1, passed: true, rendered: true, shots: [{ path: ".inspa/check/1.png" }] } });
+    });
+
+    it("renders the retry when its diff passes: the page decides whether it lands marked", async () => {
+      const { attempts, render } = counting();
+      const { done } = await edit(`make the title red\n- color: ${hex("4f46e6")}`, { checkPass: { render } });
+      expect(attempts).toEqual([1, 2]);
+      expect(done.check).toMatchObject({ retried: true, marked: false, result: { attempt: 2, passed: true, rendered: true } });
+    });
+
+    it("does not render a retry whose diff still blocks: it lands marked either way, with the first look's shots", async () => {
+      const { attempts, render } = counting();
+      const { done } = await edit(`make the title red ${FAKE_STUBBORN_HINT}\n- color: ${hex("4f46e6")}`, { checkPass: { render } });
+      expect(attempts).toEqual([1]);
+      expect(done.check).toMatchObject({
+        retried: true,
+        marked: true,
+        first: { attempt: 1, rendered: true, shots: [{ path: ".inspa/check/1.png" }] },
+        result: { attempt: 2, passed: false, rendered: false },
+      });
+    });
   });
 
   it("is off unless asked for", async () => {

@@ -6,7 +6,7 @@
  * The job starts as soon as `runEdit` is called (events are buffered), so a
  * server can start it and stream it later. Only one job runs per root.
  */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -693,10 +693,33 @@ async function execute(
       components: found.components,
       signal,
     });
+    /**
+     * One look (`checkStep`), kept off the edit's critical path where it cannot change the outcome (#885: a render is
+     * 0.4-1.2 s, and the look before the step lands is Inspa's own time):
+     * - The same look twice is looked at once: a step that passed its first look and lands as it was is the same
+     *   attempt, files, contents and findings, so its frames are not rendered (nor its critics asked) again.
+     * - After a retry, a step whose diff still has a blocking finding lands marked whatever the page does, so its
+     *   frames are not rendered again (the first look's screenshots stay on the step's check).
+     */
+    let lastLook: { key: string; result: CheckResult } | undefined;
+    const look = async (input: CheckStepInput): Promise<CheckResult> => {
+      const key = createHash("sha1")
+        .update(JSON.stringify([input.attempt, input.files, input.before, input.after, input.findings]))
+        .digest("hex");
+      if (lastLook?.key === key) return lastLook.result;
+      let options = input.options ?? {};
+      if (input.attempt > 1 && options.render && !(await checkStep({ ...input, options: {} })).passed) {
+        const { render: _render, ...rest } = options;
+        options = rest;
+      }
+      const result = await checkStep({ ...input, options });
+      lastLook = { key, result };
+      return result;
+    };
     /** One look at the step as it is now: undefined when its files could not be read (the check is advice). */
     const lookAt = async (attempt: number, files: string[], base: DiffBaseline): Promise<CheckResult | undefined> => {
       const found = await designFindings(root, files, base, context.tokens, houseRules);
-      return found ? checkStep({ ...lookInput(attempt, files, found), options: checkPass ?? {} }) : undefined;
+      return found ? look({ ...lookInput(attempt, files, found), options: checkPass ?? {} }) : undefined;
     };
     const controlLines = describeControls(controls);
     const rulesText = [houseRules?.text ?? "", ...controlLines].join("\n").trim();
@@ -1087,7 +1110,7 @@ async function execute(
       findings = found?.findings; // undefined: the guardrail is advice; never fail the edit over it
       // The check pass (#444): what the step lands with, from the same findings the step shows.
       if (checkPass && found) {
-        const last = await checkStep({ ...lookInput(firstCheck ? 2 : 1, files, found), options: checkPass });
+        const last = await look({ ...lookInput(firstCheck ? 2 : 1, files, found), options: checkPass });
         check = stepCheck(firstCheck ?? last, firstCheck ? last : undefined);
         if (check.retried || check.marked) checkNotes.unshift(`Check: ${checkLine(check.result)}${check.marked ? ". Landed marked: needs a look." : "."}`);
       }
