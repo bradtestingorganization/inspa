@@ -437,14 +437,17 @@ export function createEditApi(opts: EditApiOptions) {
     // Hand edits since the last step become their own step, so this edit's step (and its
     // undo) holds only what the agent changed.
     const session = await opts.session?.ensure().catch(() => undefined);
-    const entry = thread.start({
-      prompt: input.prompt,
-      selection: input.selection,
-      ...(session ? { session: session.id } : {}),
-      ...(input.replaces ? { replaces: input.replaces } : {}),
-      ...(images.length ? { images } : {}),
-    });
+    let entry: ReturnType<typeof thread.start> | undefined;
+    /** RN-10 `fix`: what stopped this edit before its stream ended the fix, for the card that comes back. */
+    let stopped: string | undefined;
     try {
+      entry = thread.start({
+        prompt: input.prompt,
+        selection: input.selection,
+        ...(session ? { session: session.id } : {}),
+        ...(input.replaces ? { replaces: input.replaces } : {}),
+        ...(images.length ? { images } : {}),
+      });
       const { asset: _upload, fromHeldStep: _held, ...rest } = input;
       const as = guest ? { author: guest.author, sandbox: guest.sandbox, onJob: guest.onJob } : {};
       const landed = await runJob(
@@ -460,10 +463,16 @@ export function createEditApi(opts: EditApiOptions) {
       // #361 (#305): an edit to a screen's take (A, or a more-takes letter #138) refreshes that take's shot, once the run's files are on disk.
       const screen = selectionScreenTake(opts.root, input.selection.src);
       if (screen && landed) shootTake(screen.slug, screen.take, thread.get(entry.id)?.status);
+    } catch (e) {
+      stopped = e instanceof Error && e.message ? e.message : "The edit stopped unexpectedly";
+      throw e;
     } finally {
-      if (thread.get(entry.id)?.status === "running") {
+      if (entry && thread.get(entry.id)?.status === "running") {
         thread.finish(entry.id, { type: "error", message: "The edit stopped unexpectedly", reason: "agent-failed" });
       }
+      // RN-10 `fix`: an edit from a held step that threw before its stream ended the fix (setup failed) brings the
+      // failure card back, so it is not left parked with no pick possible. Nothing happens if the stream ended it.
+      if (fix) desk.fixStopped(fix.runId, stopped ?? "The fix stopped before it started");
     }
   }
 
