@@ -9,16 +9,19 @@
  * - **Batching.** Changes are gathered for `debounceMs` and sent as one event (at most `MAX_EVENT_FILES` files, sorted,
  *   POSIX paths relative to the root). A change to a path that no longer exists is still reported: a deletion is a
  *   change.
- * - **`by`.** The daemon's writes come with a History event: `step.moved` names the files it wrote, `step.added` and
- *   `run.*` do not. A batch is `inspa` when a `step.added`/`run.*` event arrived within `attributeMs` before it is
- *   sent, or when every file in it was named by a `step.moved` in that window; otherwise it is `outside`. Files of one
- *   batch with both kinds are split into two events. This is a time window that only looks back, not proof: an edit
- *   whose step is recorded more than `debounceMs` after its files were written (an agent edit checkpoints after its
- *   writes) is reported as `outside`, and an outside save right after an Inspa step as `inspa`. Marking Inspa's
- *   writes where they happen is #12's follow-up.
+ * - **`by`.** Decided per file. A file is `inspa` when:
+ *   - the daemon marked it where it wrote it (`@inspa/core`'s write marks: every temp-and-rename write marks its
+ *     target just before the rename), and the change came within `attributeMs` of the mark. This is the proof, and
+ *     it does not depend on when the edit's History step is recorded;
+ *   - or a `step.moved` named it within `attributeMs` (undo, redo, go-to);
+ *   - or a `step.added`/`run.*` event arrived within `attributeMs` before the batch is sent. This look-back window is
+ *     what still covers writes made by another process (an agent's own file tools), which can't be marked here.
+ *   Anything else is `outside`; a file changed both ways in one batch is `outside`. Files of one batch with both kinds
+ *   are split into two events.
  */
-import { type FSWatcher, readdirSync, watch } from "node:fs";
+import { type FSWatcher, readdirSync, realpathSync, watch } from "node:fs";
 import path from "node:path";
+import { inspaWroteAt } from "@inspa/core";
 import type { DaemonEvent } from "@inspa/protocol";
 import type { EventBus } from "./event-bus.js";
 
@@ -59,6 +62,8 @@ export interface ProjectWatcherOptions {
   attributeMs?: number;
   /** For tests. */
   now?: () => number;
+  /** When Inspa last wrote an absolute path (default: `@inspa/core`'s write marks). */
+  wroteAt?: (abs: string) => number | undefined;
 }
 
 export interface ProjectWatcher {
@@ -74,8 +79,17 @@ export function createProjectWatcher(opts: ProjectWatcherOptions): ProjectWatche
   const debounceMs = opts.debounceMs ?? 80;
   const attributeMs = opts.attributeMs ?? 1500;
   const now = opts.now ?? Date.now;
+  const wroteAt = opts.wroteAt ?? ((abs: string) => inspaWroteAt(abs));
+  // The root as given and through its symlinks: a write's mark is under whichever path the writer used.
+  let realRoot = root;
+  try {
+    realRoot = realpathSync(root);
+  } catch {
+    // keep the root as given
+  }
   const watchers = new Map<string, FSWatcher>();
-  const pending = new Set<string>();
+  /** Files changed since the last batch: true while every change to it came right after Inspa marked it. */
+  const pending = new Map<string, boolean>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
   // When Inspa last wrote with an unnamed set of files (step.added, run.*), and the files step.moved named, by time.
@@ -99,12 +113,14 @@ export function createProjectWatcher(opts: ProjectWatcherOptions): ProjectWatche
     if (timer) clearTimeout(timer);
     timer = undefined;
     if (pending.size === 0 || closed) return;
-    const files = [...pending].sort().slice(0, MAX_EVENT_FILES);
+    const files = [...pending.keys()].sort().slice(0, MAX_EVENT_FILES);
+    const marked = new Set(files.filter((f) => pending.get(f)));
     pending.clear();
     for (const [f, at] of movedFiles) if (!recent(at)) movedFiles.delete(f);
     const byInspa = recent(lastInspaWrite);
-    const ours = byInspa ? files : files.filter((f) => movedFiles.has(f));
-    const theirs = byInspa ? [] : files.filter((f) => !movedFiles.has(f));
+    const isOurs = (f: string) => byInspa || marked.has(f) || movedFiles.has(f);
+    const ours = files.filter(isOurs);
+    const theirs = files.filter((f) => !isOurs(f));
     const send = (list: string[], by: "inspa" | "outside") => {
       if (list.length === 0) return;
       const event: DaemonEvent = { type: "file.changed", files: list, by };
@@ -117,7 +133,10 @@ export function createProjectWatcher(opts: ProjectWatcherOptions): ProjectWatche
   const note = (rel: string) => {
     const file = rel.split(path.sep).join("/");
     if (!file || QUIET_FILE.test(file) || QUIET_DIR.test(file)) return;
-    pending.add(file);
+    const t = now();
+    const markedAt = Math.max(wroteAt(path.join(root, file)) ?? Number.NEGATIVE_INFINITY, realRoot === root ? Number.NEGATIVE_INFINITY : (wroteAt(path.join(realRoot, file)) ?? Number.NEGATIVE_INFINITY));
+    const ours = markedAt <= t && t - markedAt <= attributeMs;
+    pending.set(file, (pending.get(file) ?? true) && ours);
     timer ??= setTimeout(flush, debounceMs);
   };
 

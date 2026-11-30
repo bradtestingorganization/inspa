@@ -45,6 +45,7 @@ import { chmodSync, existsSync, readFileSync, renameSync, rmSync, statSync, writ
 import path from "node:path";
 import { resolveInsideRoot } from "./context.js";
 import { parseSourceLocation, type SourceLocation } from "./source.js";
+import { markInspaWrite } from "./write-marks.js";
 
 /** How much of the source, from the `<` of the element on, a mark covers (the overlay's `MARK_LENGTH`). */
 export const MARK_LENGTH = 64;
@@ -443,6 +444,7 @@ export function commitSource(at: ResolvedSource, data: string, elementsKept = fa
     const mode = existsSync(at.abs) ? statSync(at.abs).mode & 0o7777 : undefined;
     writeFileSync(tmp, data, "utf8");
     if (mode !== undefined) chmodSync(tmp, mode);
+    markInspaWrite(at.abs);
     renameSync(tmp, at.abs);
   } catch (error) {
     rmSync(tmp, { force: true });

@@ -32,6 +32,7 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { DRAFT_INTENT_FILE, draftDir, ensureDesignWorkspace, isDraftName } from "./design-workspace.js";
+import { markInspaWrite } from "./write-marks.js";
 
 /** The rungs of the ladder a draft climbs: sketch → draft → proposal → handed-off. */
 export const DRAFT_STAGES = ["sketch", "draft", "proposal", "handed-off"] as const;
@@ -279,6 +280,7 @@ export function writeIntent(root: string, name: string, record: IntentRecord): I
   const tmp = `${file}.inspa-${process.pid}.tmp`;
   try {
     writeFileSync(tmp, text, "utf8");
+    markInspaWrite(file);
     renameSync(tmp, file);
   } catch (e) {
     rmSync(tmp, { force: true });
