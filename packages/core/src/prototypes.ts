@@ -276,9 +276,7 @@ export function handoffIntentSection(root: string, names: readonly string[]): st
     if (record.references.length) lines.push(`- **References:** ${record.references.map((r) => one(r, MAX_INTENT_ITEM_CHARS)).join(", ")}`);
     if (record.offSystem.length)
       lines.push(
-        `- **Proposed tokens:** ${record.offSystem
-          .map((o) => one(`${o.token}: ${o.value}${o.note ? ` (${o.note})` : ""}`, MAX_INTENT_ITEM_CHARS))
-          .join("; ")}`,
+        `- **Proposed tokens:** ${record.offSystem.map((o) => one(`${o.token}: ${o.value}${o.note ? ` (${o.note})` : ""}`, MAX_INTENT_ITEM_CHARS)).join("; ")}`,
       );
     if (lines.length === 2) lines.push("- _The record says nothing yet about how it came to be._");
     blocks.push(...lines, "");

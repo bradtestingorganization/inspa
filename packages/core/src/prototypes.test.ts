@@ -160,7 +160,14 @@ describe("the hand-off carries each promoted draft's intent record (#564)", () =
 
   it("reads the pick from the status too, and lists plain takes when nothing was picked", () => {
     writeIntent(root, "pricing", { draft: "pricing", status: "picked A", references: [], takes: [{ letter: "A", summary: "one plan" }], offSystem: [] });
-    writeIntent(root, "plain", { draft: "plain", status: "draft", asked: "A page", references: [], takes: [{ letter: "A", summary: "A page" }], offSystem: [] });
+    writeIntent(root, "plain", {
+      draft: "plain",
+      status: "draft",
+      asked: "A page",
+      references: [],
+      takes: [{ letter: "A", summary: "A page" }],
+      offSystem: [],
+    });
     const md = handoffIntentSection(root, ["pricing", "plain"]).join("\n");
     expect(md).toContain("- **Picked:** A, one plan");
     expect(md).toMatch(/### `plain`\n\n- \*\*Asked:\*\* “A page”\n- \*\*Takes:\*\* A, A page\n/);
