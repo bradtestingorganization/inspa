@@ -789,6 +789,9 @@ async function execute(
      */
     const retryParts = async (outcomes: PartOutcome[], otherFiles: (g: EditGroup) => string[]): Promise<void> => {
       if (!baseline) return;
+      // A call that left its own files is failed (and put back) below whatever the check says: never send it back.
+      // confineParts only fails calls, so running it again after the retries gives the same answer.
+      confineParts(outcomes);
       const now = await changedSoFar();
       const notOurs = new Set([...splits.flatMap((x) => x.outside), ...outOfScope(scope, now)]);
       const okFiles = new Set(outcomes.flatMap((o) => (o.ok ? o.group.files : [])));
