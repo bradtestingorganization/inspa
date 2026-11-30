@@ -32,7 +32,7 @@ beforeEach(async () => {
       "}",
     ].join("\n"),
   );
-  write("src/InvoiceTable.tsx", 'export const Row = ({ id }: { id: string }) => <Link to={`/invoices/${id}`}>Globex row</Link>;\n');
+  write("src/InvoiceTable.tsx", "export const Row = ({ id }: { id: string }) => <Link to={`/invoices/${id}`}>Globex row</Link>;\n");
   server = await startInspaServer({ uiDir: fakeUi, appUrl: "http://localhost:5999/", port: 0, projectRoot: dir });
 });
 

@@ -25,7 +25,7 @@ describe("extractConnectors", () => {
     const found = extractConnectors(
       [
         'import { Link } from "react-router-dom";',
-        "export const nav = [{ href: \"/dashboard\", label: \"Dashboard\" }];",
+        'export const nav = [{ href: "/dashboard", label: "Dashboard" }];',
         "export function Row({ id }: { id: string }) {",
         "  return (",
         "    <div>",
@@ -95,8 +95,8 @@ describe("discoverConnectors", () => {
   it("matches targets to the app's routes, and sets from for a file route's own screen", () => {
     const root = project({
       "src/routes/invoices/index.tsx": 'export default function Invoices() { return <a href="/invoices/7">Globex</a>; }\n',
-      "src/routes/invoices/[id].tsx": 'export default function Detail() { return <p>Detail</p>; }\n',
-      "src/routes/index.tsx": 'export default function Home() { return <p>Home</p>; }\n',
+      "src/routes/invoices/[id].tsx": "export default function Detail() { return <p>Detail</p>; }\n",
+      "src/routes/index.tsx": "export default function Home() { return <p>Home</p>; }\n",
       "src/layout/Nav.tsx": 'export const nav = [{ href: "/invoices", label: "Invoices" }];\n',
       "src/layout/Nav.test.tsx": 'const x = <a href="/test-only">t</a>;\n',
     });
