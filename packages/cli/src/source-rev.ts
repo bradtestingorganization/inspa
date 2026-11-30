@@ -222,6 +222,14 @@ function prepare(req: IncomingMessage, res: ServerResponse): Prepared {
   const selected = headerTokens(req.headers?.[SELECTION_TOKENS_HEADER]);
   // The editor sends its selection's tokens with every request: from it, no plain location is written or handed to an agent (#1754).
   const context = newEditRequest(tokens, selected.size > 0);
+  // #198: a guest's direct edit runs its route inside core `runGuestDirectEdit`'s request, which checks each write
+  // against the host's locks (`beforeCommit`) and puts the edit's writes back when one is refused (`commits`). This
+  // request shares both with it. Any other outer request is left as it was.
+  const outer = editRequests.getStore();
+  if (outer?.beforeCommit) {
+    context.commits = outer.commits;
+    context.beforeCommit = (commit) => outer.beforeCommit?.(commit);
+  }
   const settle = (): void => {
     for (const location of clashes) tokens.delete(location);
     // The selection's tokens, for the locations that came without one of their own.

@@ -1,7 +1,9 @@
 // Guest runs on host files through the daemon (#198): `POST /api/guest/command` with a real design session, real
 // git and the fake agent. A guest's run goes through `/api/edit`'s own path, credited to the guest and sandboxed;
 // locks, reviewers and host-only verbs are refused; with `approveEachRun` (default on) it waits for the host's
-// `POST /api/runs/approve`; the host leaving stops a running guest run and its ref stays.
+// `POST /api/runs/approve`; the host leaving stops a running guest run and its ref stays. A guest's direct edit goes to
+// its own route (the daemon's composed edit routes), inside the host's locks at admission and at write time, credited
+// to the guest.
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
@@ -10,7 +12,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeAgent, writeAgentControls, type AgentAdapter, type EditTask } from "@inspa/core";
-import { createEditApi } from "./edit-api.js";
+import { createEditApi, type EditApiOptions } from "./edit-api.js";
+import { createEditRoutes, EDIT_ROUTES } from "./edit-routes.js";
 import { guestRunRef } from "./guest-runs.js";
 import { createSessionState, type SessionState } from "./session-state.js";
 
@@ -84,10 +87,14 @@ beforeEach(async () => {
   git(repo, "add", "-A");
   git(repo, "commit", "-q", "-m", "init");
   state = createSessionState(repo, { resume: false });
-  api = createEditApi({ root: repo, agent: () => agent, session: state });
+  const opts: EditApiOptions = { root: repo, agent: () => agent, session: state };
+  api = createEditApi(opts);
+  // The daemon's composed edit routes (as server.ts builds them), with this `api` as their `/api/edit`: a guest's
+  // direct edit goes to them.
+  const routes = createEditRoutes(opts, [() => api, ...EDIT_ROUTES.filter((f) => f !== createEditApi)]);
   server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://x");
-    if (!api(req, res, url.pathname) && !state.handle(req, res)) res.writeHead(404).end();
+    if (!routes(req, res, url.pathname) && !state.handle(req, res)) res.writeHead(404).end();
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -175,11 +182,7 @@ describe("guest runs on host files (#198) through POST /api/guest/command", () =
     expect(tasks).toHaveLength(0);
   });
 
-  it("refuses direct edits for now, bad envelopes, and an input too large to check, without a 500", async () => {
-    const direct = await guest("editor", "edit.structure", { op: "delete", srcs: [`${REL}:3:5`] });
-    expect(direct).toMatchObject({ status: 403, body: { code: "unknown-command" } });
-    expect(await readFile(path.join(repo, REL), "utf8")).toBe(CARD);
-
+  it("refuses bad envelopes, and an input too large to check, without a 500", async () => {
     let deep: Record<string, unknown> = { src: `${REL}:5` };
     for (let i = 0; i < 20; i++) deep = { x: deep };
     const big = await guest("editor", "runs.enqueue", { selection: LEDE, prompt: "x", deep });
@@ -211,6 +214,97 @@ describe("guest runs on host files (#198) through POST /api/guest/command", () =
     // Not an Ask first held run.
     expect(((await (await fetch(`${base}/api/runs/held`)).json()) as { runs: unknown[] }).runs).toEqual([]);
     expect(((await (await fetch(`${base}/api/guest/runs`)).json()) as { runs: unknown[] }).runs).toEqual([]);
+  });
+
+  it("an editor's direct edit goes to its own route, lands one step credited to the guest, and is never held", async () => {
+    // approveEachRun is on (the default): it is about agent runs, not direct edits.
+    const res = await guest("editor", "edit.structure", { op: "delete", srcs: [LEDE.src] });
+    expect(res).toMatchObject({ status: 200, body: { ok: true, op: "delete" } });
+    const now = await readFile(path.join(repo, REL), "utf8");
+    expect(now).not.toContain("lede");
+    expect(now).toContain("<h2>Card</h2>");
+    expect(tasks).toHaveLength(0);
+    const all = steps();
+    expect(all).toHaveLength(1);
+    expect(all[0]?.author).toEqual({ person: GUEST });
+    expect(JSON.stringify(all[0])).not.toContain("Host Person");
+
+    const text = await guest("editor", "edit.textEdit", { src: `${REL}:4:7`, text: "Hello", expect: "Card" });
+    expect(text).toMatchObject({ status: 200, body: { ok: true } });
+    expect(await readFile(path.join(repo, REL), "utf8")).toContain("<h2>Hello</h2>");
+    expect(steps()[1]?.author).toEqual({ person: GUEST });
+    // The host's own direct edit, outside a guest command, is still the host's.
+    const own = await post("/api/text-edit", { src: `${REL}:4:7`, text: "Mine", expect: "Hello" });
+    expect(own).toMatchObject({ status: 200, body: { ok: true } });
+    expect(steps()[2]?.author).toEqual({ person: "Host Person" });
+  });
+
+  it("a direct edit on a locked element, or that would take one with it, is refused naming the lock; nothing is written", async () => {
+    writeAgentControls(repo, { lock: `${REL}:5:7` });
+    const named = await guest("editor", "edit.textEdit", { src: LEDE.src, text: "loud", expect: "plain" });
+    expect(named).toMatchObject({ status: 403, body: { ok: false, code: "locked", lock: `${REL}:5` } });
+    // Deleting the locked element's parent names only the parent.
+    const parent = await guest("editor", "edit.structure", { op: "delete", srcs: [`${REL}:3:5`] });
+    expect(parent).toMatchObject({ status: 403, body: { ok: false, code: "locked", lock: `${REL}:5` } });
+    expect(await readFile(path.join(repo, REL), "utf8")).toBe(CARD);
+    expect(steps()).toHaveLength(0);
+    // An unlocked sibling still goes through.
+    const sibling = await guest("editor", "edit.textEdit", { src: `${REL}:4:7`, text: "Hi", expect: "Card" });
+    expect(sibling).toMatchObject({ status: 200, body: { ok: true } });
+    expect(await readFile(path.join(repo, REL), "utf8")).toContain('<p className="lede">plain</p>');
+  });
+
+  it("a write admission can't foresee is still refused at write time: the text lives on a locked line elsewhere", async () => {
+    // The h2's text is the constant on line 1, which also holds the locked <i>. Admission sees only the h2 (line 3).
+    const TITLE = `const LABEL = "Card"; export const Mark = () => <i>mark</i>;\nexport function Title() {\n  return <h2>{LABEL}</h2>;\n}\n`;
+    await writeFile(path.join(repo, "src/Title.tsx"), TITLE);
+    git(repo, "add", "-A");
+    git(repo, "commit", "-q", "-m", "title");
+    writeAgentControls(repo, { lock: "src/Title.tsx:1:51" });
+    const res = await guest("editor", "edit.textEdit", { src: "src/Title.tsx:3:10", text: "Hello", expect: "Card" });
+    expect(res).toMatchObject({ status: 403, body: { ok: false, code: "locked", lock: "src/Title.tsx:1" } });
+    expect(await readFile(path.join(repo, "src/Title.tsx"), "utf8")).toBe(TITLE);
+    expect(steps()).toHaveLength(0);
+    // Unlocked, the same edit writes the constant.
+    writeAgentControls(repo, { unlock: "src/Title.tsx:1" });
+    const open = await guest("editor", "edit.textEdit", { src: "src/Title.tsx:3:10", text: "Hello", expect: "Card" });
+    expect(open).toMatchObject({ status: 200, body: { ok: true } });
+    expect(await readFile(path.join(repo, "src/Title.tsx"), "utf8")).toContain('const LABEL = "Hello"');
+    expect(steps()[0]?.author).toEqual({ person: GUEST });
+  });
+
+  it("a reviewer's direct edit, and a guest's undo, are refused; the route's own refusal reaches the guest", async () => {
+    const reviewer = await guest("reviewer", "edit.structure", { op: "delete", srcs: [LEDE.src] });
+    expect(reviewer).toMatchObject({ status: 403, body: { ok: false, code: "reviewer" } });
+    const undo = await guest("editor", "edit.undo", {});
+    expect(undo).toMatchObject({ status: 403, body: { ok: false, code: "host-only" } });
+    expect(await readFile(path.join(repo, REL), "utf8")).toBe(CARD);
+    // The route answers for itself: deleting the component's root element is its 422 `root`.
+    const root = await guest("editor", "edit.structure", { op: "delete", srcs: [`${REL}:3:5`] });
+    expect(root.status).toBe(422);
+    expect(root.body).toMatchObject({ ok: false });
+    expect(await readFile(path.join(repo, REL), "utf8")).toBe(CARD);
+    expect(steps()).toHaveLength(0);
+  });
+
+  it("without the daemon's composed routes (a bare edit API), a direct edit is refused, failing closed", async () => {
+    const bare = createEditApi({ root: repo, agent: () => agent, session: state });
+    const lone = createServer((req, res) => {
+      if (!bare(req, res, new URL(req.url ?? "/", "http://x").pathname)) res.writeHead(404).end();
+    });
+    await new Promise<void>((r) => lone.listen(0, "127.0.0.1", r));
+    try {
+      const res = await fetch(`http://127.0.0.1:${(lone.address() as AddressInfo).port}/api/guest/command`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(envelope("editor", "edit.structure", { op: "delete", srcs: [LEDE.src] })),
+      });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ ok: false, code: "unknown-command" });
+      expect(await readFile(path.join(repo, REL), "utf8")).toBe(CARD);
+    } finally {
+      await new Promise<void>((r) => lone.close(() => r()));
+    }
   });
 
   it("the host leaving drops a waiting guest run", async () => {

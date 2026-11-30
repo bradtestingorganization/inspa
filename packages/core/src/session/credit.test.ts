@@ -56,7 +56,13 @@ describe("credit on every step (#141)", () => {
     if (done.type !== "done") return;
     expect(done.author?.agent).toBe("fake");
 
-    const cp = await checkpoint(s, { kind: "prompt", prompt: "make it pop", model: "haiku", author: done.author!, ...(done.usage ? { usage: done.usage } : {}) });
+    const cp = await checkpoint(s, {
+      kind: "prompt",
+      prompt: "make it pop",
+      model: "haiku",
+      author: done.author!,
+      ...(done.usage ? { usage: done.usage } : {}),
+    });
     expect(cp.author?.agent).toBe("fake");
     expect(cp.author?.person).toBe("Bea Host");
     // The fake agent reports its own model, which wins over the one it was asked for.
@@ -108,7 +114,15 @@ describe("credit on every step (#141)", () => {
 
     // A picked option lands through applyStep, with the agent that made it.
     const patch = Buffer.from(
-      ["diff --git a/src/index.css b/src/index.css", "new file mode 100644", "--- /dev/null", "+++ b/src/index.css", "@@ -0,0 +1 @@", "+.x { color: red; }", ""].join("\n"),
+      [
+        "diff --git a/src/index.css b/src/index.css",
+        "new file mode 100644",
+        "--- /dev/null",
+        "+++ b/src/index.css",
+        "@@ -0,0 +1 @@",
+        "+.x { color: red; }",
+        "",
+      ].join("\n"),
     );
     const picked = await applyStep(s, patch, { kind: "variant", prompt: "option b", author: { agent: "fake" }, vote: { votes: 2, of: 3 } });
     expect(picked.author).toEqual({ agent: "fake", person: "Bea Host" });
