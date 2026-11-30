@@ -14,6 +14,8 @@
  * Option metrics (#456, master doc › E15 › RN-13): each option carries the check pass's numbers (`metrics`: on-system,
  * contrast and accessibility findings, and the bundle size change where the app could be built, measured by
  * `appBundleMeasurer` into a temp folder, Vite and Next apps; never a server), in the JSON and one line per option in the text.
+ * The LCP change (`viteLcpMeasurer`) needs the screenshot browser to be ready in this process; its static preview
+ * server is closed before the measurer returns, so nothing is left running.
  *
  * Guardrails: a locked element (`.inspa/controls.json`) is refused before any agent starts, with the edit runner's
  * sentence. House rules reach each option's run through core `createVariants`; the scope and locks lines of the
@@ -21,6 +23,7 @@
  */
 import {
   appBundleMeasurer,
+  viteLcpMeasurer,
   buildContext,
   createVariants,
   DEFAULT_EDIT_TIMEOUT_MS,
@@ -30,6 +33,7 @@ import {
   slugify,
   toEditContext,
   type BundleMeasurer,
+  type LcpMeasurer,
   type DevServerStarter,
   type EditContext,
   type Variant,
@@ -99,11 +103,14 @@ export function lockedRefusal(locked: string): string {
 export interface MakeOptionsDeps {
   /** The bundle size change per option (#456). Default `appBundleMeasurer()`; false: never build. */
   measureBundle?: BundleMeasurer | false;
+  /** The LCP change per option (#456). Default `viteLcpMeasurer()` (only when the screenshot browser can run); false: never. */
+  measureLcp?: LcpMeasurer | false;
 }
 
 /** `make_options` with its measurer (tests pass a stand-in build). */
 export function makeOptionsTool(deps: MakeOptionsDeps = {}): McpTool {
   const measureBundle = deps.measureBundle === false ? undefined : (deps.measureBundle ?? appBundleMeasurer());
+  const measureLcp = deps.measureLcp === false ? undefined : (deps.measureLcp ?? viteLcpMeasurer());
   return protocolTool({
     name: "make_options",
     description:
@@ -142,6 +149,7 @@ export function makeOptionsTool(deps: MakeOptionsDeps = {}): McpTool {
           agent,
           startDevServer: noDevServer,
           ...(measureBundle ? { measureBundle } : {}),
+          ...(measureLcp ? { measureLcp } : {}),
           signal,
         });
       } catch (e) {
