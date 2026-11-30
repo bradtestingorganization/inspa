@@ -11,6 +11,11 @@
  * Nothing is asked of the host until a link is chosen. Drafts have no route yet, so a snapshot leaves them out. No
  * git words (Decisions › No git words): a reason from the host that has one is replaced by a plain sentence unless
  * "I ship code" is on.
+ *
+ * A draft file (SY-3 › Trust and explore, draft column: "Share a link (live or snapshot, no Pages or branch words)")
+ * shows Live and Snapshot only; Private is a repo file's (its column adds "Live, Snapshot and Private links"). Nothing
+ * there names GitHub, Pages or a repo: a host sentence that does becomes a plain one, and the first-snapshot notice
+ * keeps its warning (anyone with the link can open it) in plain words.
  */
 import { useState } from "react";
 import type { Frame } from "../doc.js";
@@ -19,12 +24,69 @@ import { useCommands, useDoc, useSession, useView, type SnapshotFrame, type Snap
 const CLOUD = "Needs inspa Cloud";
 const NO_RELAY = "Live links come with the relay; not in this editor yet";
 const GIT_WORDS = /\b(PRs?|MRs?|pull requests?|branch(es)?|commits?|push(ed|es)?|pull(ed)?|merge[sd]?|rebase|diffs?)\b/i;
+/** What a draft file never says either (SY-3): where a snapshot is hosted, or the repo a draft doesn't have. */
+const HOST_WORDS = /\b(GitHub|GitLab|Pages|repos?|repositor(y|ies)|remotes?)\b/i;
 /** The snapshot route takes at most 40 screens (protocol `share.snapshot.publish`). */
 const MAX_FRAMES = 40;
 
-/** A reason to show as it is, or a plain one when it has git words and "I ship code" is off. */
-export function plainReason(message: string, shipCode: boolean, fallback = "Couldn't publish the snapshot. Try again in a moment."): string {
+/**
+ * A reason to show as it is, or a plain one when it has git words and "I ship code" is off. In a draft file (`draft`)
+ * a reason that names GitHub, Pages or a repo is replaced too, whatever "I ship code" says (a draft has no code).
+ */
+export function plainReason(message: string, shipCode: boolean, fallback = "Couldn't publish the snapshot. Try again in a moment.", draft = false): string {
+  if (draft) return GIT_WORDS.test(message) || HOST_WORDS.test(message) ? fallback : message;
   return !shipCode && GIT_WORDS.test(message) ? fallback : message;
+}
+
+/** The words the Share popover uses, per file (SY-3): a draft file's never name GitHub, Pages or a repo. */
+export interface ShareWords {
+  /** The Snapshot row's right-hand note. */
+  snapshotNote: string;
+  /** The Snapshot row's title when there is something to snapshot. */
+  snapshotTitle: (what: string) => string;
+  /** The Snapshot row's title when every picked frame is a draft. */
+  noTargets: string;
+  /** Why snapshots can't be published here, when the host's reason can't be shown as it is. */
+  unsupported: string;
+  /** What follows that reason: the links that still work. */
+  stillWorks: string;
+  /** A snapshot published while the site isn't on yet. */
+  notLiveYet: string;
+  /** Whether the Private link (inspa Cloud) is listed. */
+  privateLink: boolean;
+}
+
+/** The first-snapshot warning in plain words: a snapshot is public by link (Decisions › Sharing; E15 FR-17 "Public"). */
+export const DRAFT_PUBLIC_NOTICE =
+  "A snapshot link is public: anyone with the link can open it. It shows the frames you pick with sample data, never your data, session or keys.";
+
+export function shareWords(draft: boolean): ShareWords {
+  if (draft) {
+    return {
+      snapshotNote: "free",
+      snapshotTitle: (what) => `A copy of ${what} that anyone with the link can open`,
+      noTargets: "Draft frames can't be snapshotted yet; share a Live link",
+      unsupported: "Snapshot links can't be published for this file yet.",
+      stillWorks: "Live links still work.",
+      notLiveYet: "The link works once sharing is turned on for this project.",
+      privateLink: false,
+    };
+  }
+  return {
+    snapshotNote: "GitHub Pages · free",
+    snapshotTitle: (what) => `A static copy of ${what} on your GitHub Pages`,
+    noTargets: "Drafts have no route yet; select a screen of the app",
+    unsupported: "Snapshot links can't be published for this project.",
+    stillWorks: "Live and Private links still work.",
+    notLiveYet: PAGES_OFF,
+    privateLink: true,
+  };
+}
+
+/** The first-snapshot notice: the host's, unless a draft file would read GitHub, Pages or a repo in it. */
+export function shareNotice(notice: string, draft: boolean): string {
+  if (!draft) return notice;
+  return !notice.trim() || HOST_WORDS.test(notice) || GIT_WORDS.test(notice) ? DRAFT_PUBLIC_NOTICE : notice;
 }
 
 /** The screens a snapshot carries: the selected ones, else every screen; drafts (no route yet) are left out. */
@@ -60,6 +122,8 @@ export function ShareLinks() {
   const frames = useDoc((d) => d.frames);
   const selection = useView((v) => v.selection);
   const shipCode = useView((v) => v.shipCode);
+  const draft = useView((v) => v.depth === "simple");
+  const words = shareWords(draft);
   const [snap, setSnap] = useState<Snap>({ at: "idle" });
   const [live, setLive] = useState<string | null>(null);
   const [liveError, setLiveError] = useState<string | null>(null);
@@ -76,11 +140,11 @@ export function ShareLinks() {
     const req: SnapshotRequest = { title, frames: targets, ...(acceptNotice ? { acceptNotice: true } : {}) };
     try {
       const r = await c.publishSnapshot(req);
-      if (r.ok) setSnap({ at: "done", url: r.url, ...(r.note ? { note: plainReason(r.note, shipCode, PAGES_OFF) } : {}) });
-      else if (r.needsNotice) setSnap({ at: "notice", notice: r.notice ?? r.message });
-      else setSnap({ at: "error", message: plainReason(r.message, shipCode) });
+      if (r.ok) setSnap({ at: "done", url: r.url, ...(r.note ? { note: plainReason(r.note, shipCode, words.notLiveYet, draft) } : {}) });
+      else if (r.needsNotice) setSnap({ at: "notice", notice: shareNotice(r.notice ?? r.message, draft) });
+      else setSnap({ at: "error", message: plainReason(r.message, shipCode, undefined, draft) });
     } catch (e) {
-      setSnap({ at: "error", message: plainReason(e instanceof Error ? e.message : String(e), shipCode) });
+      setSnap({ at: "error", message: plainReason(e instanceof Error ? e.message : String(e), shipCode, undefined, draft) });
     }
   };
 
@@ -91,16 +155,12 @@ export function ShareLinks() {
     try {
       const s = await c.shareSupport();
       if (!s.snapshot) {
-        const why = plainReason(
-          s.reason ?? "Snapshot links can't be published for this project.",
-          shipCode,
-          "Snapshot links can't be published for this project.",
-        );
-        setSnap({ at: "error", message: `${why} Live and Private links still work.` });
-      } else if (!s.noticeAccepted) setSnap({ at: "notice", notice: s.notice });
+        const why = plainReason(s.reason ?? words.unsupported, shipCode, words.unsupported, draft);
+        setSnap({ at: "error", message: `${why} ${words.stillWorks}` });
+      } else if (!s.noticeAccepted) setSnap({ at: "notice", notice: shareNotice(s.notice, draft) });
       else await publish(false);
     } catch (e) {
-      setSnap({ at: "error", message: plainReason(e instanceof Error ? e.message : String(e), shipCode) });
+      setSnap({ at: "error", message: plainReason(e instanceof Error ? e.message : String(e), shipCode, undefined, draft) });
     }
   };
 
@@ -114,8 +174,8 @@ export function ShareLinks() {
   const snapshotTitle = !c.publishSnapshot
     ? "Not wired in this editor yet (#312)"
     : targets.length === 0
-      ? "Drafts have no route yet; select a screen of the app"
-      : `A static copy of ${targets.length === 1 ? title : `${targets.length} screens`} on your GitHub Pages`;
+      ? words.noTargets
+      : words.snapshotTitle(targets.length === 1 ? title : `${targets.length} screens`);
 
   return (
     <div role="group" data-testid="editor-share-links" aria-label="Share a link" style={LIST}>
@@ -155,7 +215,7 @@ export function ShareLinks() {
         onClick={() => void startSnapshot()}
       >
         <span className="ed-li-t">{snap.at === "publishing" ? "Publishing snapshot…" : snap.at === "checking" ? "Snapshot link…" : "Snapshot link"}</span>
-        <span className="ed-li-r">GitHub Pages · free</span>
+        <span className="ed-li-r">{words.snapshotNote}</span>
       </button>
       {snap.at === "notice" && (
         <div className="ed-share-notice" role="alertdialog" aria-label="Snapshot links are public" data-testid="editor-share-notice" style={BOX}>
@@ -200,22 +260,24 @@ export function ShareLinks() {
           {snap.message}
         </span>
       )}
-      <button
-        type="button"
-        className="ed-li ed-press"
-        aria-disabled={!c.privateLink || undefined}
-        title={CLOUD}
-        data-testid="editor-share-private"
-        onClick={() => {
-          setLiveError(null);
-          void Promise.resolve(c.privateLink?.()).catch((e) => setLiveError(e instanceof Error ? e.message : "Needs inspa Cloud"));
-        }}
-      >
-        <span className="ed-li-t">Private link</span>
-        <span className="ed-li-r">
-          <span className="ed-cloud">Cloud</span>
-        </span>
-      </button>
+      {words.privateLink ? (
+        <button
+          type="button"
+          className="ed-li ed-press"
+          aria-disabled={!c.privateLink || undefined}
+          title={CLOUD}
+          data-testid="editor-share-private"
+          onClick={() => {
+            setLiveError(null);
+            void Promise.resolve(c.privateLink?.()).catch((e) => setLiveError(e instanceof Error ? e.message : "Needs inspa Cloud"));
+          }}
+        >
+          <span className="ed-li-t">Private link</span>
+          <span className="ed-li-r">
+            <span className="ed-cloud">Cloud</span>
+          </span>
+        </button>
+      ) : null}
     </div>
   );
 }
