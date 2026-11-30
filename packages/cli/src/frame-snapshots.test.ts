@@ -142,6 +142,22 @@ describe("GET /api/frames/:frameId/snapshot (#439, SH-3)", () => {
     ]);
   });
 
+  it("tells the check pass what each canvas frame shows, the most recently asked first (#444)", async () => {
+    const { dir } = project();
+    const s = await start(shooter().shoot, dir);
+    expect(s.frames.frames()).toEqual([]);
+    await snapshot(s, "wide", "route=/invoices&w=1280&h=800");
+    await snapshot(s, "phone", "route=/invoices&w=390&h=844&scheme=dark");
+    await snapshot(s, "other", "route=/clients&w=1280&h=800");
+    await snapshot(s, "wide", "route=/invoices&w=1440&h=900");
+    await s.frames.idle();
+    expect(s.frames.frames()).toEqual([
+      { route: "/invoices", width: 1440, height: 900, theme: null, scheme: null },
+      { route: "/clients", width: 1280, height: 800, theme: null, scheme: null },
+      { route: "/invoices", width: 390, height: 844, theme: null, scheme: "dark" },
+    ]);
+  });
+
   it("answers 404 for a frame it was never told about, and 400 for a bad id or query", async () => {
     const { dir } = project();
     const s = await start(shooter().shoot, dir);

@@ -15,6 +15,7 @@ import { fidelityOf, nextFidelity } from "@inspa/kit/fidelity";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import type { Frame } from "../doc.js";
+import { useFrameLock } from "../overlay/frame-lock.js";
 import { useCommands, useView, useViewApi } from "../stores.js";
 import { useFrameCommands, useFrameFacts } from "./facts.js";
 import { registerFrameChip, type FrameChip } from "./FrameHeader.js";
@@ -104,7 +105,8 @@ function FrameMenu({
   opener: HTMLElement | null;
   host: HTMLElement;
 }) {
-  const commands = useFrameCommands();
+  // OV-11: Lock from agents locks the frame's root element through the overlay's lock path when the host gives no slot.
+  const { commands, locked } = useFrameLock(useFrameCommands(), frame.id, frame.name);
   const facts = useFrameFacts(frame.id);
   const simple = useView((s) => s.depth === "simple");
   const shipCode = useView((s) => s.shipCode);
@@ -117,6 +119,7 @@ function FrameMenu({
     explore: facts?.kind === "explore" || !!facts?.proposal,
     live: !!frame.src,
     exportImage: !!hostCommands.tools?.exportImage,
+    locked,
   });
 
   // Keep the menu on screen: flip it left or up when it would run off the window.

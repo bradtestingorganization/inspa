@@ -2,7 +2,9 @@
 // that crashes gets one fix by itself before the card asks the designer (#315; master doc › E04 FR-8 Frame status,
 // Simple column; E14 SY-3 Runs row; Decisions › Reliability, "one automatic retry"). examples/ledgerly with the real
 // daemon and the FakeAgent. The project is shown as a draft file by answering `/api/drafts/file` with no repo linked.
-// The crash is reported the way the editor relays the overlay's `inspa:frame-error`: `POST /api/frames/status`.
+// The crash is reported the way the editor relays the overlay's `inspa:frame-error`: `POST /api/frames/status`, once
+// the frame has said `inspa:ready` (a ready after the crash would clear it). The FakeAgent is held (e2e/fake-hold.ts)
+// while the spec looks at "trying", so a fast fix can't land before the card is read.
 //   1. The fix works: one fix run goes by itself while the card says "Trying one fix by itself…"; it lands, the frame
 //      loads again, the overlay says it's ready, and the card goes. One edit only.
 //   2. The fix fails (the FakeAgent's fail file): the card says the agent tried one fix, in plain words, and offers
@@ -12,6 +14,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { fakeHold, type FakeHold } from "./fake-hold";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
@@ -24,6 +27,7 @@ const GIT_WORDS = /\b(PR|MR|branch|commit|pull|push|merge|rebase|diff|refs?)\b/i
 
 let app = "";
 let failFile = "";
+let hold: FakeHold | undefined;
 let inspa: ChildProcess | undefined;
 let baseUrl = "";
 let line = 0;
@@ -41,7 +45,8 @@ test.beforeAll(async () => {
       .split(/\r?\n/)
       .findIndex((l) => l.includes('<th scope="col">Customer</th>')) + 1;
   expect(line).toBeGreaterThan(0);
-  const started = await startInspa(app, { INSPA_FAKE_FAIL_FILE: failFile });
+  hold = fakeHold(app);
+  const started = await startInspa(app, { INSPA_FAKE_FAIL_FILE: failFile, ...hold.env });
   inspa = started.child;
   baseUrl = started.url;
 });
@@ -49,6 +54,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   if (inspa) await killTree(inspa);
   if (failFile) rmSync(failFile, { force: true });
+  hold?.remove();
   if (app) await removeDir(app);
   expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
@@ -64,12 +70,21 @@ async function open(page: Page): Promise<string[]> {
     prompts.push((route.request().postDataJSON() as { prompt: string }).prompt);
     await route.continue();
   });
+  // Counts the frames' `inspa:ready`: the host clears a crash on a ready, so the crash goes in after the frame's.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __inspaReady?: number };
+    w.__inspaReady = 0;
+    window.addEventListener("message", (e) => {
+      if (e.source !== window && (e.data as { type?: unknown } | null)?.type === "inspa:ready") w.__inspaReady = (w.__inspaReady ?? 0) + 1;
+    });
+  });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/", baseUrl).toString());
   await expect(page.getByTestId("editor-rail")).toBeVisible({ timeout: 30_000 });
   // The depth arrives from GET /api/drafts/file after the first paint: wait until the editor shows a draft.
   await expect(page.getByTestId("editor-handoff")).toHaveText("Make it real", { timeout: 15_000 });
   await expect(page.locator('[data-frame="s1"] iframe').first()).toBeAttached({ timeout: 30_000 });
+  await page.waitForFunction(() => ((window as unknown as { __inspaReady?: number }).__inspaReady ?? 0) > 0, null, { timeout: 30_000 });
   return prompts;
 }
 
@@ -88,6 +103,7 @@ async function crash(page: Page) {
 
 test("a crashed draft frame tries one fix by itself; it lands and the screen comes back", async ({ page }, info) => {
   test.setTimeout(90_000);
+  hold?.hold();
   const prompts = await open(page);
   await crash(page);
   const card = page.getByTestId("editor-frame-status");
@@ -100,6 +116,7 @@ test("a crashed draft frame tries one fix by itself; it lands and the screen com
   // Its toast and run card say it plainly too: no error text, no stack.
   await expect(page.getByText("Invoices crashed")).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("frame-fix-trying.png") });
+  hold?.release();
   // The fix lands, the frame loads again, and the overlay's ready clears the crash.
   await expect(card).toHaveCount(0, { timeout: 60_000 });
   await expect(page.getByTestId("editor-frame-status-chip")).toHaveCount(0);
@@ -112,6 +129,7 @@ test("a crashed draft frame tries one fix by itself; it lands and the screen com
 
 test("when the one fix fails, the card says so in plain words and the designer gets Try to fix it", async ({ page }, info) => {
   test.setTimeout(90_000);
+  hold?.release();
   writeFileSync(failFile, "crash\n");
   const prompts = await open(page);
   await crash(page);

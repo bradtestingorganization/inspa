@@ -16,6 +16,12 @@
  *   (`inspa:force-theme` to the overlay, which answers its own window when not framed).
  * - `v` is the UI's cache key (its reload count): a hot reload bumps it, so the next request misses the cache and
  *   shoots again.
+ * - `state=<state id>` (FR-3 thumbnails, #440): shoots the frame in one of its states. A pinned state (`pin-…`, kept in
+ *   the canvas workspace's `screens[].pinned`) is shot on its recipe's route over its base state, and the headless
+ *   page replays its recipe (`inspa:restore-state` to the overlay, which answers its own window when not framed)
+ *   before the shot; a replay that fails answers 409 `{ error, reason, step? }` (the editor shows "Couldn't reach this
+ *   state"). Any other state id goes on the URL as `__inspa_state` (`FRAME_STATE_PARAM`), which the proxy serves once
+ *   #243 lands. Not with `branch` or `option`.
  * - `cache=only` (load perf): answer from the cache or not at all (404), and take the shot later, when no shot has
  *   been asked for a while (`backgroundIdleMs`): the canvas asks this way as it opens, so the headless browser never
  *   competes with the screens' own frames loading, and the next start finds the shots on disk.
@@ -38,7 +44,8 @@ import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
-import { ScreenshotsUnavailableError, sharedScreenshotBrowser } from "@inspa/core";
+import { loadWorkspace, ScreenshotsUnavailableError, sharedScreenshotBrowser } from "@inspa/core";
+import { FRAME_STATE_PARAM, FrameStateIdSchema, RESTORE_FAILURES, type RestoreFailure, type StateRecipe } from "@inspa/protocol";
 import { shotUrl } from "./edit-api.js";
 import { routePath } from "./frame-status.js";
 
@@ -52,6 +59,21 @@ export interface CanvasShotRequest {
   theme: string | null;
   /** The viewer's colour scheme, so a screen on the System theme looks in its shot as it does live. */
   scheme?: "light" | "dark" | null;
+  /** A pinned state's recipe (#440): replayed in the page after it loads, before the shot. */
+  recipe?: StateRecipe;
+}
+
+/** How a pinned state's replay went in a shot (the frame-states API reports a failed one as unreachable). */
+export type ReplayOutcome = { ok: true } | { ok: false; reason: RestoreFailure; step?: number };
+
+/** A pinned state's replay failed in the headless page: the shot answers 409 with the reason (and the step). */
+export class StateReplayError extends Error {
+  constructor(
+    readonly reason: RestoreFailure,
+    readonly step?: number,
+  ) {
+    super(reason === "unreachable" ? `Couldn't reach this state: step ${(step ?? 0) + 1} is gone` : `Couldn't reach this state (${reason})`);
+  }
 }
 
 /** Takes one viewport-sized PNG of `url`. */
@@ -63,6 +85,13 @@ export interface CanvasShotApiOptions {
   mainUrl?: () => string | undefined;
   /** An option of the current set by its id (#331): its dev server's URL and its app's folder; undefined when none. */
   option?: (id: string) => ShotOption | undefined;
+  /**
+   * A pinned state's recipe by its id (#440); default: the pin in the canvas workspace under `root`. Undefined: not a
+   * pinned state (the id goes on the URL as a fixture state).
+   */
+  pinnedState?: (id: string) => Promise<StateRecipe | undefined>;
+  /** A pinned state's replay in a shot worked (`ok`) or failed (the frame-states API reports it unreachable). */
+  onReplay?: (id: string, outcome: ReplayOutcome) => void;
   /** Injected in tests; default {@link playwrightCanvasShooter}. */
   shoot?: CanvasShooter;
   /** How many shots to keep in memory (default 64). */
@@ -132,6 +161,8 @@ export interface ParsedShot {
   branch: "main" | null;
   /** `option=<variant id>`: shoot that option's dev server (#331). */
   option: string | null;
+  /** `state=<state id>` (#440): shoot the frame in that state (a pin replays its recipe). */
+  state?: string;
   v: string;
   /** `cache=only`: from the cache or 404 (the shot is taken in the background). */
   cachedOnly?: true;
@@ -159,7 +190,11 @@ export function parseShotQuery(params: URLSearchParams): ParsedShot | { error: s
   const option = params.get("option") || null;
   if (option !== null && !OPTION_RE.test(option)) return { error: `"option" is not an option id` };
   if (option !== null && b !== null) return { error: `"option" and "branch" can't both be given` };
+  const state = params.get("state") || null;
+  if (state !== null && !FrameStateIdSchema.safeParse(state).success) return { error: `"state" is not a state id` };
+  if (state !== null && (b !== null || option !== null)) return { error: `"state" can't be given with "branch" or "option"` };
   return {
+    ...(state !== null ? { state } : {}),
     route,
     width,
     height,
@@ -252,6 +287,17 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
   const limit = limiter(concurrency);
   const diskDir = opts.root ? path.join(opts.root, SHOT_CACHE_DIR) : null;
   const idleMs = opts.backgroundIdleMs ?? 3000;
+  const pinnedState =
+    opts.pinnedState ??
+    (async (id: string) => {
+      if (!opts.root || !id.startsWith("pin-")) return undefined;
+      const { workspace } = await loadWorkspace(opts.root);
+      for (const screen of workspace.screens) {
+        const pin = screen.pinned?.find((x) => x.id === id);
+        if (pin) return pin.recipe;
+      }
+      return undefined;
+    });
   let closed = false;
   /** When each kept shot was taken (ms), by cache key; and the newest served per route path (FR-8). */
   const shotAt = new Map<string, number>();
@@ -376,8 +422,18 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
   };
 
   /** The cache key and ETag of a shot of this project's app (not the main app's). */
-  const keyOf = (url: string, width: number, height: number, theme: string | null, scheme: "light" | "dark" | null, v: string, source: string) => {
-    const key = JSON.stringify([url, width, height, theme, scheme, v, source]);
+  const keyOf = (
+    url: string,
+    width: number,
+    height: number,
+    theme: string | null,
+    scheme: "light" | "dark" | null,
+    v: string,
+    source: string,
+    recipe?: StateRecipe,
+  ) => {
+    // A pinned state's recipe is part of the key: a re-recorded pin never shows the old picture.
+    const key = JSON.stringify([url, width, height, theme, scheme, v, source, ...(recipe ? [recipe] : [])]);
     return {
       key,
       etag: createHash("sha1").update(key).digest("hex").slice(0, 24),
@@ -442,21 +498,26 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
         });
         return true;
       }
-      const url = shotUrl(base, q.route);
-      const shot: CanvasShotRequest = {
-        url,
-        width: q.width,
-        height: q.height,
-        theme: q.theme,
-        scheme: q.scheme,
-      };
       touch();
       void (async () => {
+        // A state (#440): a pin is shot on its recipe's route over its base state, then replayed; any other state id
+        // is a fixture state, on the URL.
+        const recipe = q.state ? await pinnedState(q.state) : undefined;
+        const stateParam = recipe ? recipe.state : (q.state ?? null);
+        const url = withState(shotUrl(base, recipe ? recipe.route : q.route), stateParam);
+        const shot: CanvasShotRequest = {
+          url,
+          width: q.width,
+          height: q.height,
+          theme: q.theme,
+          scheme: q.scheme,
+          ...(recipe ? { recipe } : {}),
+        };
         // The main app is another checkout: its source is not this project's, so its shots are not kept on disk.
         // An option's shots are keyed by its own worktree's source (#331), so they are kept like the project's.
         const optionSource = option ? `option:${q.option}:${option.root ? await optionFingerprint(option.root) : base}` : null;
         const source = optionSource ?? (q.branch === "main" ? `main:${base}` : await fingerprint());
-        const { key, etag } = keyOf(url, q.width, q.height, q.theme, q.scheme, q.v, source);
+        const { key, etag } = keyOf(url, q.width, q.height, q.theme, q.scheme, q.v, source, recipe);
         const quoted = `"${etag}"`;
         if (req.headers["if-none-match"] === quoted) {
           res.writeHead(304, {
@@ -474,7 +535,18 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
             touch();
             return send(res, 404, { error: "not shot yet" });
           }
-        } else png = await get(key, kept, shot);
+        } else
+          png = await get(key, kept, shot).then(
+            (p) => {
+              if (recipe && q.state) opts.onReplay?.(q.state, { ok: true });
+              return p;
+            },
+            (e: unknown) => {
+              if (e instanceof StateReplayError && q.state)
+                opts.onReplay?.(q.state, { ok: false, reason: e.reason, ...(e.step !== undefined ? { step: e.step } : {}) });
+              throw e;
+            },
+          );
         // Frame status (FR-8) is about this session's app: an option's or main's shots don't count.
         const at = q.branch === "main" || option ? undefined : shotAt.get(key);
         if (at !== undefined) {
@@ -491,6 +563,7 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
         res.end(req.method === "HEAD" ? undefined : png);
       })().catch((e: unknown) => {
         if (res.headersSent) return res.end();
+        if (e instanceof StateReplayError) return send(res, 409, { error: e.message, reason: e.reason, ...(e.step !== undefined ? { step: e.step } : {}) });
         const unavailable = e instanceof ScreenshotsUnavailableError;
         send(res, unavailable ? 503 : 502, {
           error: e instanceof Error ? e.message : String(e),
@@ -513,6 +586,17 @@ export function createCanvasShotApi(opts: CanvasShotApiOptions): CanvasShotApi {
     },
   };
 }
+
+/** `url` with the frame-state parameter set (`__inspa_state`), or unchanged when `state` is null. */
+function withState(url: string, state: string | null): string {
+  if (!state) return url;
+  const u = new URL(url);
+  u.searchParams.set(FRAME_STATE_PARAM, state);
+  return u.href;
+}
+
+/** How long the headless page waits for the overlay's `inspa:state-restored` (its own waits are 4 s per step). */
+const REPLAY_TIMEOUT_MS = 40_000;
 
 /** Keeps the newest MAX_DISK_SHOTS shots in `dir`. */
 export async function prune(dir: string, max = MAX_DISK_SHOTS): Promise<void> {
@@ -550,7 +634,7 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
     if (b) await (await b.catch(() => undefined))?.close().catch(() => undefined);
   };
 
-  const shoot: CanvasShooter = async ({ url, width, height, theme, scheme }) => {
+  const shoot: CanvasShooter = async ({ url, width, height, theme, scheme, recipe }) => {
     if (timer) clearTimeout(timer);
     busy++;
     let page: Page | undefined;
@@ -577,11 +661,42 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
         // Let the overlay apply it and the page restyle.
         await page.evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))");
       }
+      if (recipe) {
+        // A pinned state (#440): the overlay replays the recipe and answers its own window (string script: no DOM types).
+        const id = `shot-${Date.now().toString(36)}`;
+        const msg = JSON.stringify({ type: "inspa:restore-state", version: PROTOCOL_VERSION, id, recipe });
+        const answer = (await page.evaluate(
+          `new Promise((resolve) => {
+            const t = setTimeout(() => resolve({ ok: false, noAnswer: true }), ${REPLAY_TIMEOUT_MS});
+            addEventListener("message", function on(e) {
+              const d = e.data;
+              if (!d || d.type !== "inspa:state-restored" || d.id !== ${JSON.stringify(id)}) return;
+              clearTimeout(t);
+              removeEventListener("message", on);
+              resolve({ ok: !!d.ok, reason: d.reason, step: d.step });
+            });
+            window.postMessage(${msg}, "*");
+          })`,
+        )) as { ok: boolean; reason?: string; step?: number; noAnswer?: true };
+        // No answer is not the pin's fault (no overlay in the page, say): a plain error (502), never "unreachable".
+        if (answer.noAnswer) throw new Error("The page never answered the state replay (is the inspa overlay in it?)");
+        if (!answer.ok) {
+          const reason = (RESTORE_FAILURES as readonly string[]).includes(answer.reason ?? "") ? (answer.reason as RestoreFailure) : "invalid";
+          throw new StateReplayError(reason, typeof answer.step === "number" ? answer.step : undefined);
+        }
+        await page.evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))");
+      }
       const png = await page.screenshot({ type: "png" });
       if (free.length < pages) free.push(page);
       else await page.close().catch(() => undefined);
       return png;
     } catch (e) {
+      // A replay that failed leaves a working page: keep it for the next shot.
+      if (e instanceof StateReplayError && page) {
+        if (free.length < pages) free.push(page);
+        else await page.close().catch(() => undefined);
+        throw e;
+      }
       // A crashed page or browser: start over on the next shot.
       await close();
       throw e;

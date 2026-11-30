@@ -6,6 +6,8 @@
 //   2. The conversation: the prompt turn (prompt bubble, target chip, the agent's reply) and the direct edit as its own
 //      entry, grouped by day; the filters and search narrow it.
 //   3. Selecting a turn shows its changes; opening one shows before and after; Revert this change adds one entry.
+//   4. A follow-up from the sheet lands as the next entry; a run is one turn (#879 runId); Compare with main (repo
+//      files) and the Send to dev footer.
 //   6. Keyboard only: ⇧H opens it, arrows move, ↵ opens a change, Esc goes back, then closes; focus returns to History.
 // Screenshots go to the test's output folder for the polish pass.
 import type { ChildProcess } from "node:child_process";
@@ -241,4 +243,41 @@ test("a follow-up from the sheet sends with the turn's target and lands as the n
   await page.waitForTimeout(250);
   await expect(page.getByTestId("editor-toast-action")).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("follow-up-landed.png") });
+});
+
+test("a run is one turn with its check; Compare with main and the Send to dev footer", async ({ page }, info) => {
+  test.setTimeout(60_000);
+  await open(page);
+  await page.keyboard.press("Shift+H");
+  const sheet = page.getByTestId("history-sheet");
+  const entries = sheet.getByTestId("history-entry");
+  // The follow-up's run is one entry: grouped by its run (#879), never one entry per step.
+  await expect(entries).toHaveCount(4);
+  const top = entries.first();
+  await top.click();
+  const steps = await sheet.getByTestId("history-change").count();
+  expect(steps).toBeGreaterThanOrEqual(1);
+  await expect(top.locator(".ed-hist-pill").first()).toHaveText(steps === 1 ? "1 change" : `${steps} changes`);
+
+  // Repo files: Compare with main is there. The footer sends the changes not sent to dev.
+  // No git words unless I ship code is on: "with the original", as the Inspector says it.
+  await expect(sheet.getByTestId("history-compare")).toHaveText("Compare with the original");
+  const send = sheet.getByTestId("history-send-to-dev");
+  await expect(send).toHaveText(/^Send to dev · [1-9]\d*$/);
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: info.outputPath("send-to-dev-footer.png") });
+  await send.click();
+  await expect(page.getByTestId("handoff-sheet")).toBeVisible();
+  await expect(sheet).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("handoff-sheet")).toHaveCount(0);
+
+  // Compare with main closes the sheet and puts the slider on the turn's screen.
+  await page.keyboard.press("Shift+H");
+  await entries.first().click();
+  await sheet.getByTestId("history-compare").click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByTestId("compare-slider")).toBeVisible({ timeout: 10_000 });
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: info.outputPath("compare-with-main.png") });
 });

@@ -57,6 +57,8 @@ export interface InspaServerOptions {
   mainUrl?: () => string | undefined;
   /** Canvas screenshots of an option (#331, `option=<id>`): the current set's option by id. */
   shotOption?: CanvasShotApiOptions["option"];
+  /** A pinned state's replay in a canvas shot worked or failed (#440; the frame-states API). */
+  shotReplay?: CanvasShotApiOptions["onReplay"];
   /** Canvas screenshots (#415): injected in tests; default a headless Playwright browser. */
   canvasShooter?: CanvasShooter;
   /** Export as PNG (#471) overrides, e.g. a fake shooter in tests. */
@@ -135,6 +137,7 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     ...(projectRoot ? { root: projectRoot } : {}),
     ...(opts.mainUrl ? { mainUrl: opts.mainUrl } : {}),
     ...(opts.shotOption ? { option: opts.shotOption } : {}),
+    ...(opts.shotReplay ? { onReplay: opts.shotReplay } : {}),
     ...(opts.canvasShooter ? { shoot: opts.canvasShooter } : {}),
   });
   const events = opts.events ?? createEventBus();
@@ -168,6 +171,8 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     shots: canvasShots.frames,
     events,
   });
+  // #444 (RN-11 › Render): the check pass renders a run's route at the sizes the canvas's frames show it in.
+  if (opts.edit) editState(opts.edit).canvasFrames = () => frameSnapshots.frames();
   // Where drafts live (#431): applied on project open, and draft writes go to inspa/workspace under side-branch.
   // Not awaited: it never blocks startup (#531); close() waits for it.
   const drafts: DraftsSync | undefined = projectRoot

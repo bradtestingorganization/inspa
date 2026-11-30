@@ -11,7 +11,10 @@
  *
  *  - An allow-list: a guest may send `runs.enqueue` or one of {@link GUEST_DIRECT_EDITS}. `runs.approve`,
  *    `runs.reject` and `edit.undo` are the host's alone (`host-only`); any other name is refused (`unknown-command`).
- *  - Only editors prompt: a reviewer's `runs.enqueue` is refused (reviewers ask through `@agent` proposals later).
+ *  - Roles (Decisions › Guest agents, › Cloud price; E13 People › PP-10): editors prompt and edit directly.
+ *    Contributors prompt, and each of their runs waits for the host whatever `approveEachRun` says; their direct edits
+ *    are refused (`contributor`). A reviewer's `runs.enqueue` and direct edits are refused (`reviewer`; reviewers ask
+ *    through `@agent` proposals later).
  *  - `guests.allowRuns: false` refuses every guest `runs.enqueue`.
  *  - A locked element is never leased: a command with a locked location anywhere in its input is refused, naming it.
  *    A direct edit is refused too when it would change a locked element without naming it (QA on PR #341): deleting,
@@ -37,7 +40,8 @@ import ts from "typescript";
 import { resolveInsideRoot } from "./context.js";
 import type { AgentControls } from "./controls.js";
 
-export type GuestRole = "editor" | "reviewer";
+/** Editors prompt and edit directly; contributors only prompt, each run approved by the host; reviewers neither. */
+export type GuestRole = "editor" | "contributor" | "reviewer";
 
 /** Who sent a guest command (protocol `GuestFromSchema`). */
 export interface GuestFrom {
@@ -60,7 +64,7 @@ export interface GuestCommandEnvelope {
 }
 
 /** Why a guest command was refused (protocol `GuestRefusalCodeSchema`). */
-export type GuestRefusal = "reviewer" | "runs-off" | "host-only" | "locked" | "unknown-command" | "bad-location";
+export type GuestRefusal = "reviewer" | "contributor" | "runs-off" | "host-only" | "locked" | "unknown-command" | "bad-location";
 
 /** The credit a guest's step carries (session `CheckpointAuthor`). */
 export interface GuestAuthor {
@@ -311,12 +315,15 @@ export function admitGuestCommand(root: string, controls: Pick<AgentControls, "l
   if (!run && !DIRECT_EDITS.has(command.name)) {
     return { ok: false, code: "unknown-command", reason: "A guest can prompt an agent or make a direct edit; only the host can do anything else." };
   }
-  if (from.role !== "editor") {
+  if (from.role === "reviewer") {
     return {
       ok: false,
       code: "reviewer",
       reason: run ? "Reviewers can't prompt agents in a shared session. Ask an editor, or leave a comment." : "Reviewers can't edit in a shared session.",
     };
+  }
+  if (from.role !== "editor" && !run) {
+    return { ok: false, code: "contributor", reason: "Contributors can't edit directly. Prompt your agent, or ask an editor." };
   }
   if (run && !controls.guests.allowRuns) {
     return { ok: false, code: "runs-off", reason: "The host has turned off guest runs for this project." };
@@ -338,5 +345,7 @@ export function admitGuestCommand(root: string, controls: Pick<AgentControls, "l
       };
     return { ok: true, author };
   }
-  return controls.guests.approveEachRun ? { ok: true, author, sandbox: "guest", needsApproval: "host" } : { ok: true, author, sandbox: "guest" };
+  // A contributor's run always waits for the host (E13 People › PP-10, "the host approves each run").
+  const hold = controls.guests.approveEachRun || from.role !== "editor";
+  return hold ? { ok: true, author, sandbox: "guest", needsApproval: "host" } : { ok: true, author, sandbox: "guest" };
 }

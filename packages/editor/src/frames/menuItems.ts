@@ -70,6 +70,8 @@ export interface MenuContext {
   interact?: boolean;
   /** The host can shoot the app for Export as PNG (EditorCommands.tools.exportImage). */
   exportImage?: boolean;
+  /** OV-11: the frame's root is locked from agents, so the row reads "Unlock from agents". */
+  locked?: boolean;
 }
 
 interface Row {
@@ -103,7 +105,8 @@ const ROWS: readonly Row[] = [
   { id: "fidelity", label: "Fidelity", keys: "⇧F" },
   // The board's ⌘R hint comes with its key binding (not bound yet: the browser's own ⌘R reloads the whole editor).
   { id: "reload", label: "Reload", page: true },
-  { id: "lockFromAgents", label: "Lock from agents", keys: "L", sep: true },
+  // OV-11 on the frame's root element (overlay/frame-lock.ts): it needs the page's elements, so a live page.
+  { id: "lockFromAgents", label: "Lock from agents", keys: "L", sep: true, page: true },
   { id: "remove", label: "Remove from canvas", danger: true },
 ];
 
@@ -121,7 +124,14 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
     else if (r.id === "exportImage") live = ctx.live && !!ctx.exportImage;
     else if (!SLOT[r.id]) live = false;
     else live = !!commands[SLOT[r.id]!] && (!r.page || ctx.live);
-    const label = ctx.simple && r.simpleLabel ? r.simpleLabel : r.id === "compareWithMain" && !ctx.ship ? "Compare with the original" : r.label;
+    const label =
+      ctx.simple && r.simpleLabel
+        ? r.simpleLabel
+        : r.id === "compareWithMain" && !ctx.ship
+          ? "Compare with the original"
+          : r.id === "lockFromAgents" && ctx.locked
+            ? "Unlock from agents"
+            : r.label;
     out.push({
       id: r.id,
       label,

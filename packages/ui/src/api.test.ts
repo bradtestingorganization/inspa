@@ -264,6 +264,28 @@ describe("parseSession also (#509)", () => {
   });
 });
 
+describe("parseSession runs and checks (#879, #444)", () => {
+  it("keeps a step's run id and its check result, and drops malformed ones", () => {
+    const passed = { attempt: 1, passed: true, findings: [], rendered: true, score: { tokens: 2, components: 0, raw: 0, share: 1 }, durationMs: 300 };
+    const failed = { ...passed, passed: false, findings: [{ kind: "off-token", message: "#d92d20 is not a token", blocking: true }] };
+    const ok = { result: passed, retried: false, marked: false };
+    const marked = { result: failed, retried: false, marked: true };
+    const parsed = parseSession({
+      id: "s",
+      cur: 3,
+      steps: [
+        { n: 1, kind: "prompt", runId: "job-1", check: ok, at: "" },
+        { n: 2, kind: "prompt", runId: "job-1", check: marked, at: "" },
+        { n: 3, kind: "inspector", runId: 7, check: { result: "nope" }, at: "" },
+      ],
+    });
+    expect(parsed!.steps[0]).toMatchObject({ runId: "job-1", check: ok });
+    expect(parsed!.steps[1]).toMatchObject({ runId: "job-1", check: marked });
+    expect(parsed!.steps[2]).not.toHaveProperty("runId");
+    expect(parsed!.steps[2]).not.toHaveProperty("check");
+  });
+});
+
 describe("parseFindings (#1203)", () => {
   it("keeps a client-boundary finding's message when it is a string, drops it otherwise", () => {
     const base = { file: "app/page.tsx", line: 3, kind: "client-boundary", value: "useState" };

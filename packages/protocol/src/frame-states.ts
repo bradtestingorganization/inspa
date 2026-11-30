@@ -19,8 +19,8 @@
  * This file is the contract only. How a frame's report is built (a fixtures file's kind, the order, the names) is
  * engine policy: `frameStatesFromFixtures` in `@inspa/core`, served by the daemon's `frames.states` route.
  *
- * The commands are the contract for the daemon's frame-state routes; no route serves them yet, so they are not in
- * `COMMANDS` (which `commands.test.ts` checks against the CLI's routes).
+ * The commands are served by the daemon's `frame-states-api.ts` (routes in `commands/frames.ts`, in `COMMANDS`); a pin
+ * or unpin also sends `frames.states.changed` on the event socket with the frame's whole report.
  */
 
 import { z } from "zod";
@@ -168,3 +168,11 @@ export const FRAME_STATE_COMMANDS = {
   },
 } as const;
 export type FrameStateCommandName = keyof typeof FRAME_STATE_COMMANDS;
+
+/** The event socket's `frames.states.changed`: a frame's states changed (a pin or an unpin); the whole report. */
+export const FrameStatesChangedEventSchema = z.object({
+  type: z.literal("frames.states.changed"),
+  frameId: FrameIdSchema,
+  report: FrameStatesSchema,
+});
+export type FrameStatesChangedEvent = z.infer<typeof FrameStatesChangedEventSchema>;

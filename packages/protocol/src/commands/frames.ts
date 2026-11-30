@@ -38,6 +38,7 @@ import {
   LiveLeaseGrantSchema,
   LiveLeaseIdRequestSchema,
 } from "../frame-snapshots.js";
+import { FRAME_STATE_COMMANDS } from "../frame-states.js";
 import { FrameStatusReportSchema, FrameStatusSchema, FramesStatusSchema } from "../frame-status.js";
 import { defineCommand, NoRequestSchema } from "./command.js";
 import { intParam, PngImageSchema } from "./shapes.js";
@@ -138,3 +139,57 @@ export const frameStatusReportCommand = defineCommand({
 
 /** The frame status commands, for `COMMANDS`. */
 export const frameStatusCommands = [frameStatusCommand, frameStatusReportCommand];
+
+/**
+ * Commands: frame states (FR-3 State chip and menu, FR-10 Pinned state, #440), cli `frame-states-api.ts`. Every answer
+ * is the frame's whole `FrameStatesSchema` report (its `states.length` is the chip's count). 404 a frame that is not
+ * one of the canvas's screens or a state it doesn't have; 400 a request the schema refuses; 409 `full` a pin past a
+ * screen's 8 pins. A pin or unpin sends `frames.states.changed`.
+ *
+ * - `GET /api/frames/states?frameId=`: the frame's states.
+ * - `POST /api/frames/states/show { frameId, stateId }`: show that state in that frame only.
+ * - `POST /api/frames/states/pin { frameId, name, kind, recipe }`: pin the open modal or drawer.
+ * - `POST /api/frames/states/unpin { frameId, stateId }`: remove a pin.
+ */
+export const frameStatesCommand = defineCommand({
+  name: "frames.states",
+  group: "frames",
+  method: "GET",
+  path: "/api/frames/states",
+  summary: FRAME_STATE_COMMANDS["frames.states"].summary,
+  request: FRAME_STATE_COMMANDS["frames.states"].request,
+  response: FRAME_STATE_COMMANDS["frames.states"].response,
+});
+
+export const frameStateShowCommand = defineCommand({
+  name: "frames.state.show",
+  group: "frames",
+  method: "POST",
+  path: "/api/frames/states/show",
+  summary: FRAME_STATE_COMMANDS["frames.state.show"].summary,
+  request: FRAME_STATE_COMMANDS["frames.state.show"].request,
+  response: FRAME_STATE_COMMANDS["frames.state.show"].response,
+});
+
+export const frameStatePinCommand = defineCommand({
+  name: "frames.state.pin",
+  group: "frames",
+  method: "POST",
+  path: "/api/frames/states/pin",
+  summary: FRAME_STATE_COMMANDS["frames.state.pin"].summary,
+  request: FRAME_STATE_COMMANDS["frames.state.pin"].request,
+  response: FRAME_STATE_COMMANDS["frames.state.pin"].response,
+});
+
+export const frameStateUnpinCommand = defineCommand({
+  name: "frames.state.unpin",
+  group: "frames",
+  method: "POST",
+  path: "/api/frames/states/unpin",
+  summary: FRAME_STATE_COMMANDS["frames.state.unpin"].summary,
+  request: FRAME_STATE_COMMANDS["frames.state.unpin"].request,
+  response: FRAME_STATE_COMMANDS["frames.state.unpin"].response,
+});
+
+/** The frame-state commands, for `COMMANDS`. */
+export const frameStateCommands = [frameStatesCommand, frameStateShowCommand, frameStatePinCommand, frameStateUnpinCommand];
