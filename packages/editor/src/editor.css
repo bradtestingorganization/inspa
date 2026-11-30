@@ -355,6 +355,11 @@
 /* Connectors (E05, FR-12, flow/ConnectorLayer.tsx): one SVG under the frames, its routes in canvas px. Strokes, dashes
    and the dot are sized in --ed-px, so they stay 1.5 px on screen at any zoom without a render. */
 .ed-conn {
+  /* The connectors' own copy of the zoom, written by the camera once a zoom settles (Canvas.tsx useCameraWriter): the
+     canvas's per-frame values stop here, so a zoom frame does not restyle every connector. */
+  --k-zoom: var(--ed-conn-zoom, 1);
+  --ed-px: var(--ed-conn-px, 1px);
+  --ed-chrome: var(--ed-conn-chrome, 1);
   position: absolute;
   left: 0;
   top: 0;
