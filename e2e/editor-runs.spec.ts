@@ -633,7 +633,77 @@ test("RN-5: a behaviour change waits on the approval card; Skip drops it, Allow 
   await page.getByTestId("runs-group-ended").click();
   const landed = tray.getByTestId("run-card").filter({ hasText: "Sort overdue first again" });
   await expect(landed).toHaveAttribute("data-state", "landed");
+  // CM-9: allowed, it keeps its Behaviour change flag.
+  await expect(landed.getByTestId("run-behaviour-flag")).toHaveText("Behaviour change");
   expect(await tray.innerText()).not.toMatch(GIT_WORDS);
+});
+
+// CM-9 (E10): the rule holds in every mode. In Auto (this prompt only) a behaviour change lands without stopping, and
+// its card is still flagged "Behaviour change"; the project's Visual only comes back after the run.
+test("CM-9: in Auto a behaviour change lands without waiting, still flagged", async ({ page }, info) => {
+  test.setTimeout(180_000);
+  hold!.release();
+  await open(page);
+  // The fake adds its sort line once: take the earlier one out so this run's sort is new logic again.
+  const sortLine = "const fakeOverdueFirst = ";
+  const src = readFileSync(join(app, REL), "utf8");
+  writeFileSync(
+    join(app, REL),
+    src
+      .split("\n")
+      .filter((l) => !l.startsWith(sortLine))
+      .join("\n"),
+  );
+  const visualOnly = () => page.evaluate(async () => ((await (await fetch("/api/controls")).json()) as { visualOnly?: boolean }).visualOnly);
+  expect(await visualOnly()).toBe(true);
+  const prompt = "Sort overdue first in Auto fake:sort";
+  await page.evaluate(([prompt, selection]) => window.dispatchEvent(new CustomEvent("inspa:prompt", { detail: { prompt, selection, mode: "auto" } })), [
+    prompt,
+    selection,
+  ] as const);
+  const pill = page.getByTestId("runs-pill");
+  await expect(page.getByTestId("runs-live")).toHaveText(`${prompt} landed`, { timeout: 90_000 });
+  await expect(pill).not.toHaveText(/needs you/);
+  expect(readFileSync(join(app, REL), "utf8")).toContain(sortLine);
+  await pill.click();
+  const tray = page.getByTestId("runs-tray");
+  await page.getByTestId("runs-group-ended").click();
+  const landed = tray.getByTestId("run-card").filter({ hasText: "Sort overdue first in Auto" });
+  await expect(landed).toHaveAttribute("data-state", "landed");
+  await expect(landed.getByTestId("run-behaviour-flag")).toHaveText("Behaviour change");
+  expect(await tray.innerText()).not.toMatch(GIT_WORDS);
+  // The polish pass: the landed, flagged card in both themes.
+  await tray.screenshot({ path: info.outputPath("cm9-landed-flagged-light.png") });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await tray.screenshot({ path: info.outputPath("cm9-landed-flagged-dark.png") });
+  await page.emulateMedia({ colorScheme: "light" });
+  // Visual only is back for the next prompt.
+  await expect.poll(visualOnly).toBe(true);
+});
+
+// CM-10 (E10): sent from the composer, the input clears, and within 1 s the run is in the runs pill and its spark (RN-4's
+// aura, which DS-Canvas put in place of E11's comet) is on the selected element on the canvas.
+test("CM-10: Send from the composer clears the input; the run is in the pill and on the canvas within 1 s", async ({ page }) => {
+  test.setTimeout(180_000);
+  hold!.hold();
+  try {
+    await open(page);
+    await selectHeader(page);
+    await page.keyboard.press("ControlOrMeta+k");
+    const input = page.getByTestId("composer-input");
+    await expect(input).toBeFocused();
+    await page.keyboard.type("Status header in small caps");
+    await page.keyboard.press("Enter");
+    const sent = Date.now();
+    await expect(input).toHaveValue("", { timeout: 1000 });
+    await expect(page.getByTestId("runs-pill")).toHaveText(/1 running/, { timeout: 1000 });
+    await expect(page.getByTestId("runs-hold")).toHaveCount(1, { timeout: 1000 });
+    await expect(page.getByTestId("runs-hold")).toBeVisible({ timeout: 1000 });
+    expect(Date.now() - sent).toBeLessThan(1000);
+  } finally {
+    hold!.release();
+  }
+  await expect(page.getByTestId("runs-live")).toHaveText("Status header in small caps landed", { timeout: 90_000 });
 });
 
 // RN-6: the agent's ask_designer (the fake agent asks on "ask: <question>") parks the run on the question card, pinned
