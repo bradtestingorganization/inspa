@@ -739,10 +739,26 @@ test("RN-8 + RN-13: ×3 lines three options up right of the original with their 
 }, info) => {
   test.setTimeout(240_000);
   hold!.release();
+  // The motion is checked with full motion (the config asks for reduced); reduced motion is in optionMotion.test.ts.
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await open(page);
   await selectHeader(page);
   const before = readFileSync(join(app, REL), "utf8");
   const prompt = "Louder header pick for: scannability, fewer clicks";
+  // RN-8 motion: record every animation played on a frame (its id, timing and last keyframe).
+  await page.evaluate(() => {
+    const w = window as unknown as { __frameAnims: unknown[] };
+    w.__frameAnims = [];
+    const orig = Element.prototype.animate;
+    Element.prototype.animate = function (this: Element, kf: Keyframe[] | PropertyIndexedKeyframes | null, opts?: number | KeyframeAnimationOptions) {
+      const frame = (this as HTMLElement).dataset?.frame;
+      if (frame && (this as HTMLElement).dataset.testid === "editor-frame" && typeof opts === "object" && Array.isArray(kf))
+        w.__frameAnims.push({ frame, at: performance.now(), duration: opts.duration, delay: opts.delay ?? 0, first: kf[0], last: kf[kf.length - 1] });
+      return orig.call(this, kf, opts);
+    };
+  });
+  type Anim = { frame: string; at: number; duration: number; delay: number; first: Record<string, unknown>; last: Record<string, unknown> };
+  const anims = () => page.evaluate(() => (window as unknown as { __frameAnims: Anim[] }).__frameAnims);
   await page.evaluate(
     ([prompt, selection]) =>
       window.dispatchEvent(
@@ -780,6 +796,19 @@ test("RN-8 + RN-13: ×3 lines three options up right of the original with their 
     expect(Math.abs(b.y - ob.y), `option ${k} level with the original`).toBeLessThanOrEqual(2);
     if (k) expect(b.x).toBeGreaterThan(boxes[k - 1]!.x + boxes[k - 1]!.width);
   });
+  // RN-8 motion: each option rose and faded in, 220 ms, 40 ms apart, in order (docs/polish.md, Options arrive).
+  const arrived = (await anims()).filter((x) => x.frame.startsWith("option-"));
+  expect(arrived.map((x) => x.frame)).toEqual(ids.map((id) => `option-${id}`));
+  // Options that finish together are staggered 40 ms apart; one that finishes on its own rises at once.
+  arrived.forEach((x, k) => {
+    const inBatch = arrived.slice(0, k).filter((y) => x.at - y.at < 20).length;
+    expect(x.delay, `option ${k} delay`).toBe(inBatch * 40);
+  });
+  for (const x of arrived) {
+    expect(x.duration).toBe(220);
+    expect(x.first).toMatchObject({ opacity: 0, translate: "0 12px" });
+    expect(x.last).toMatchObject({ opacity: 1, translate: "0 0" });
+  }
   // No files change until the pick.
   expect(readFileSync(join(app, REL), "utf8")).toBe(before);
   expect(await card.innerText()).not.toMatch(GIT_WORDS);
@@ -792,6 +821,25 @@ test("RN-8 + RN-13: ×3 lines three options up right of the original with their 
     timeout: 60_000,
   });
   await expect(page.getByTestId("runs-group-needs").getByTestId("run-options")).toHaveCount(0);
+  // RN-8 motion: Pick moved B onto the original (320 ms FLIP, by exactly the distance between them) and A and C folded
+  // and faded (220 ms) before the option frames left the canvas.
+  const picks = (await anims()).filter((x) => x.first.translate !== "0 12px");
+  const move = picks.find((x) => x.frame === `option-${ids[1]}`)!;
+  expect(move, "the winner moved").toBeTruthy();
+  expect(move.duration).toBe(320);
+  const [dx, dy] = String(move.last.translate)
+    .split(" ")
+    .map((v) => parseFloat(v));
+  // In canvas px: options sit 80 canvas px apart, so the camera's zoom is the screen gap over 80.
+  const zoom = (boxes[0]!.x - (ob.x + ob.width)) / 80;
+  expect(dy).toBe(0);
+  expect(Math.abs(dx! * zoom + (boxes[1]!.x - ob.x)), "it lands on the original").toBeLessThanOrEqual(2);
+  for (const id of [ids[0], ids[2]]) {
+    const fold = picks.find((x) => x.frame === `option-${id}`)!;
+    expect(fold, `option ${id} folded`).toBeTruthy();
+    expect(fold.duration).toBe(220);
+    expect(fold.last).toMatchObject({ opacity: 0 });
+  }
   await page.getByTestId("runs-group-ended").click();
   const picked = page.getByTestId("runs-tray").getByTestId("run-options");
   await expect(picked.locator(".t")).toHaveText("Picked B");

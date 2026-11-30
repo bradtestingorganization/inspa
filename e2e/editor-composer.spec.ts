@@ -381,3 +381,35 @@ test("CM-2 Comment folds with the island while the composer is expanded and open
   await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-panel", "comments");
   await expect(page.getByTestId("comments-compose").locator("textarea, input, [contenteditable]").first()).toBeFocused();
 });
+
+test("CM-11 places with thumbnails: a Go to row shows its screen's snapshot tile, 44 x 30 in a 38 px row", async ({ page }, info) => {
+  for (const theme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript(() => localStorage.setItem("inspa.editor.welcomed", "1"));
+    // `?snapshots=fake` is the host's stand-in for the engine's tiles (EditorHost `snapshotsFor`).
+    await page.goto(new URL("/?snapshots=fake", baseUrl).toString());
+    await expect(page.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("composer")).toBeVisible();
+    await page.getByTestId("composer-input").click();
+    await page.getByTestId("composer-input").fill("Invoices");
+    const row = page.locator('[data-testid^="composer-row-place-"]').first();
+    await expect(row).toBeVisible();
+    await expect(row).toContainText("Go to Invoices");
+    const thumb = row.getByTestId("composer-place-thumb");
+    await expect(thumb).toHaveJSProperty("tagName", "IMG");
+    await expect.poll(() => thumb.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
+    const box = await thumb.boundingBox();
+    expect(box && Math.round(box.width)).toBe(44);
+    expect(box && Math.round(box.height)).toBe(30);
+    expect(Math.round((await row.boundingBox())?.height ?? 0)).toBe(38);
+    // The prompt is still the last row, so ↵ always sends.
+    await expect(page.getByTestId("composer-sugg").locator('[role="option"]').last()).toHaveAttribute("data-testid", "composer-row-prompt");
+    await page.screenshot({
+      path: info.outputPath(`composer-places-${theme}.png`),
+    });
+    await page.getByTestId("composer-sugg").screenshot({
+      path: info.outputPath(`composer-places-sugg-${theme}.png`),
+    });
+  }
+});
