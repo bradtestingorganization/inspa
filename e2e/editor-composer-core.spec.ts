@@ -538,10 +538,11 @@ for (const theme of ["light", "dark"] as const) {
       })
       .toBe(true);
     const { left, right } = await clearOfIslands(page);
-    // At 1440 the focused pair doesn't fit centred beside the navigator, so it centres on the free band left of it,
-    // still 720 px wide.
+    // At 1440 the focused pair doesn't fit centred beside the navigator, so it moves left just enough: it ends 12 px
+    // short of the navigator, still 720 px wide, and doesn't reach the toasts' corner at the bottom left.
     const nav = await box(page.getByTestId("editor-navigator"));
-    expect(Math.abs((left + right) / 2 - nav.x / 2)).toBeLessThanOrEqual(2);
+    expect(Math.abs(right - (nav.x - 12))).toBeLessThanOrEqual(2);
+    expect(left).toBeGreaterThan(200);
     expect(Math.round((await box(page.locator(".ed-comp .v-cbox"))).width)).toBe(720);
     await page.screenshot({ path: info.outputPath(`composer-focused-minimap-${theme}.png`) });
   });

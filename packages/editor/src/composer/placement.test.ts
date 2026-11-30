@@ -14,13 +14,16 @@ describe("placeComposer (CM-1: centred, never under a panel, the navigator or th
     expect(placeComposer({ width: 1920, panelLeft: 0, panelRight: 0, islandsLeft: 1554 })).toEqual({ left: 0, right: 0 });
   });
 
-  it("moves to the free band left of the islands when it would reach under them", () => {
+  it("moves left just enough when it would reach under them: the focused pair ends 12 px short of the islands", () => {
     // 1440 wide, the navigator 354 px at 12 px from the edge: centred, the focused pair would end past its left edge.
     expect(720 + FOCUSED_PAIR / 2).toBeGreaterThan(1074);
-    expect(placeComposer({ width: 1440, panelLeft: 0, panelRight: 0, islandsLeft: 1074 })).toEqual({ left: 0, right: 366 });
+    const place = placeComposer({ width: 1440, panelLeft: 0, panelRight: 0, islandsLeft: 1074 });
+    expect(place).toEqual({ left: 0, right: 102 });
+    const centre = (place.left + 1440 - place.right) / 2;
+    expect(centre + FOCUSED_PAIR / 2 - 12).toBe(1074 - 12);
   });
 
-  it("keeps clear of the open rail panel while it moves", () => {
+  it("too narrow to move far enough beside the open rail panel: the band left of the islands, clear of the panel", () => {
     expect(placeComposer({ width: 1440, panelLeft: 316, panelRight: 0, islandsLeft: 1074 })).toEqual({ left: 316, right: 366 });
   });
 
