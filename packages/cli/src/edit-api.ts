@@ -142,6 +142,9 @@ import {
   isEditRunning,
   recordEdit,
   recordUnchangedEdit,
+  recordSkippedRun,
+  type HeldRunInfo,
+  type Session,
   editRunEvents,
   runEdit,
   sessionPrimer,
@@ -735,6 +738,8 @@ export function createEditApi(opts: EditApiOptions) {
           ...(last.behaviourChange ? { behaviourChange: last.behaviourChange } : {}),
           // #444: the check pass's look at the step (and the on-system score), for History.
           ...(last.check ? { check: last.check } : {}),
+          // #879: the run the step belongs to: History shows a run's steps as one turn.
+          runId: job.id,
         }).then(
           async (cp) => {
             thread.setStep(threadId, cp.at);
@@ -835,6 +840,28 @@ export function createEditApi(opts: EditApiOptions) {
     return false;
   }
 
+  /** #879: a held run the designer skipped, kept as History's skipped change. */
+  async function recordSkipped(session: Session, info: HeldRunInfo): Promise<void> {
+    const step = (info.step ?? {}) as Partial<CheckpointInput>;
+    const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+    const src = str(step.src);
+    const component = str(step.component);
+    const route = str(step.route);
+    const author = step.author && typeof step.author === "object" ? step.author : undefined;
+    await recordSkippedRun(session, {
+      runId: info.id,
+      prompt: info.prompt,
+      ...(info.summary ? { summary: info.summary } : {}),
+      reasons: info.reasons.map(String),
+      ...(step.behaviourChange?.reasons?.length ? { behaviour: step.behaviourChange.reasons } : {}),
+      files: info.files,
+      ...(src ? { src } : {}),
+      ...(component ? { component } : {}),
+      ...(route ? { route } : {}),
+      ...(author ? { author } : {}),
+    });
+  }
+
   /** Ask first (#142): `POST /api/runs/approve|reject { id }`. */
   async function handleHeld(req: IncomingMessage, res: ServerResponse, action: "approve" | "reject"): Promise<void> {
     let id: string;
@@ -864,7 +891,10 @@ export function createEditApi(opts: EditApiOptions) {
     };
     if (action === "reject") {
       try {
-        await dropHeldRun(opts.root, id);
+        const info = await dropHeldRun(opts.root, id);
+        // #879: History keeps the skipped change (its turn shows it skipped, with "Run it now").
+        const session = opts.session?.current();
+        if (session) await recordSkipped(session, info).catch(() => undefined);
         runEnded("stopped", "Rejected: it did not land.");
         return sendJson(res, 200, { ok: true, id });
       } catch (e) {
@@ -888,7 +918,7 @@ export function createEditApi(opts: EditApiOptions) {
         return refused(e);
       }
       // A held option pick (#239) lands as the `variant` step it would have been; every other held run as a prompt step.
-      const step = { ...landed.info.step, kind: landed.info.step?.["kind"] === "variant" ? "variant" : "prompt" } as CheckpointInput;
+      const step = { ...landed.info.step, kind: landed.info.step?.["kind"] === "variant" ? "variant" : "prompt", runId: id } as CheckpointInput;
       history.add(
         historyStep({
           prompt: landed.info.prompt,

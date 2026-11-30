@@ -34,7 +34,10 @@ beforeEach(async () => {
   git(repo, "commit", "-q", "-m", "init");
   bus = createEventBus();
   frames = [];
-  bus.subscribe((f) => frames.push(f));
+  // #879: `history.entry` follows every step.added asynchronously; session-history.test.ts covers it.
+  bus.subscribe((f) => {
+    if (f.kind !== "event" || f.event.type !== "history.entry") frames.push(f);
+  });
   state = createSessionState(repo, { resume: false, events: bus });
   stop = publishStepEvents(bus, repo);
 });
@@ -65,7 +68,8 @@ describe("History on the event socket (#12)", () => {
       { type: "step.moved", sessionId, cur: 0, files: ["note.txt"] },
     ]);
     for (const f of frames) expect(EventFrameSchema.safeParse(f).success).toBe(true);
-    expect(frames.map((f) => f.seq)).toEqual([1, 2, 3, 4]);
+    const seqs = frames.map((f) => f.seq);
+    expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
   });
 
   it("publishes step.added for steps core records outside History (an edit route's checkpoint), and a revert as a step", async () => {

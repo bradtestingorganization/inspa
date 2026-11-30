@@ -17,7 +17,7 @@ import type { Checkpoint, Session, SkippedRun } from "./session.js";
 
 export interface HistoryOptions {
   /** True when the element (`file:line:col`, or none) is on a draft canvas: its entry carries no file names. */
-  isDraft?: (src: string | undefined) => boolean;
+  isDraft?: (src: string | undefined, files?: readonly string[]) => boolean;
   /** Element shots per step (urls): the change's before and after, cropped to its element. */
   shots?: ReadonlyMap<number, { before?: string; after?: string }>;
   /** Files each step changed, by step number. */
@@ -138,7 +138,7 @@ export function historyEntries(s: Source, opts: HistoryOptions = {}): HistoryEnt
 
   for (let n = 1; n < s.checkpoints.length; n++) {
     const c = s.checkpoints[n]!;
-    const draft = isDraft(c.src);
+    const draft = isDraft(c.src, opts.files?.[n]);
     const change = stepChange(c, n, by, opts, draft);
     const base = { at: c.at, day: c.at.slice(0, 10), ...(who(c) ? { who: who(c)! } : {}), here: false };
     if (c.kind === "prompt") {
@@ -203,7 +203,7 @@ export function historyEntries(s: Source, opts: HistoryOptions = {}): HistoryEnt
   }
 
   for (const k of s.skipped ?? []) {
-    const draft = isDraft(k.src);
+    const draft = isDraft(k.src, k.files);
     const change = skippedChange(k, draft);
     const turn = turns.get(k.runId);
     if (turn) {
