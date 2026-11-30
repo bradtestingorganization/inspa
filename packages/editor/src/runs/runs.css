@@ -51,3 +51,20 @@
 .ed-pins { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .ed-pin { position: absolute; left: 0; top: 0; width: 300px; pointer-events: auto; will-change: transform; }
 .ed-pin[hidden] { display: none; }
+/* RN-3 the run inspector (C05): the element inspector's place on the right, above it while open. */
+.ed-run-insp { position: absolute; top: 64px; right: 12px; bottom: 64px; z-index: 2; }
+.ed-run-insp:focus { outline: none; }
+.ed-run-insp-title { flex: 1 1 auto; min-width: 0; overflow: hidden; font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; }
+.ed-run-insp .v-ih .src { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-run-insp-close { width: 26px; height: 26px; }
+.ed-run-insp-body { flex: 1; min-height: 0; overflow: auto; }
+.ed-run-insp-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; color: var(--ink-2); }
+.ed-run-insp-list > li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 8px; overflow-wrap: anywhere; }
+.ed-run-insp-list .r { font-family: var(--mono); color: var(--muted); }
+.ed-run-insp-changed { color: var(--ink-2); overflow-wrap: anywhere; }
+.ed-run-insp-term { align-self: flex-start; }
+.ed-run-insp-pre { max-height: 200px; margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A card's title is the button that opens its run; it reads as the title. */
+.ed-run-open { all: unset; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; border-radius: var(--r-1); }
+.ed-run-open:hover { text-decoration: underline; text-underline-offset: 2px; }
+.ed-run-open:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }

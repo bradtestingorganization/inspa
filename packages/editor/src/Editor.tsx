@@ -38,6 +38,7 @@ import { RunsWash } from "./runs/Wash.js";
 import { LandedToast } from "./history/LandedToast.js";
 import { RunsPins } from "./runs/Pins.js";
 import { RunsHold } from "./runs/Hold.js";
+import { RunInspector } from "./runs/RunInspector.js";
 import { Surfaces } from "./surfaces/Surfaces.js";
 import type { Depth, SessionStore } from "./session.js";
 import { readShipCode } from "./settings/shipCode.js";
@@ -132,6 +133,7 @@ export function Editor({
               <Tools />
               <FlowPlay />
               {runs && <Runs host={runs} />}
+              {runs && <RunInspector host={runs} />}
             </div>
           </InspectorProvider>
         </OverlayCommandsContext.Provider>
