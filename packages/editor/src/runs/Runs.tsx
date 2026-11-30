@@ -990,14 +990,7 @@ function Actions({
 }) {
   const view = useViewApi();
   const act = (label: string, fn: (() => void) | undefined, primary = false, testid?: string, expanded?: boolean) => (
-    <button
-      type="button"
-      className={`v-act${primary ? " v-act--primary" : ""}`}
-      disabled={!fn}
-      onClick={fn}
-      data-testid={testid}
-      aria-expanded={expanded}
-    >
+    <button type="button" className={`v-act${primary ? " v-act--primary" : ""}`} disabled={!fn} onClick={fn} data-testid={testid} aria-expanded={expanded}>
       {label}
     </button>
   );
