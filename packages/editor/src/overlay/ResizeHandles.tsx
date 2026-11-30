@@ -208,6 +208,8 @@ export function ResizeHandles() {
           data-testid="editor-resize-handle"
           data-edge={edge}
           style={{ cursor: cursorOf(edge) }}
+          // Marked in the capture phase, before the canvas's own press (a marquee that clears the selection) sees it.
+          onPointerDownCapture={(e) => e.button === 0 && markHandled(e.nativeEvent)}
           onPointerDown={down(edge)}
           onPointerMove={move}
           onPointerUp={up}

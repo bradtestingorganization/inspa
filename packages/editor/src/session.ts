@@ -5,6 +5,7 @@
  * from the daemon (`mirror`), and a change reaches it only as the daemon's next state. Until the protocol client lands
  * (#18) the host in @inspa/ui feeds it from the local API; then the events on the socket do.
  */
+import type { StepCheck } from "@inspa/protocol";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { BannerSignals } from "./surfaces/banners.js";
 
@@ -53,8 +54,8 @@ export interface Step {
   direct?: boolean;
   /** The run (edit job) that made it (#879): a run's steps are one prompt turn in History (C11). */
   runId?: string;
-  /** The check pass it landed with (#444): passed, or still failing ("Needs a look"). */
-  check?: "passed" | "needs-look";
+  /** The check pass the step landed with (RN-11), whose on-system score History and Send to dev show (RN-12). */
+  check?: StepCheck;
 }
 
 /** A person (or an agent) in the room. `color` is their place in the kit's fixed set (--person-1..8, in the order they join). */

@@ -4,6 +4,14 @@ import { createViewStore } from "../view.js";
 import { landedText } from "./LandedToast.js";
 import { checkLabel, dayLabel, entriesOf, entryAt, fileLine, filterEntries, followUpTarget, groupByDay, hereIndex, historySummary } from "./turns.js";
 
+const result = { attempt: 1, passed: true, findings: [], rendered: true, score: { tokens: 3, components: 0, raw: 0, share: 1 }, durationMs: 400 };
+const passedCheck: NonNullable<Step["check"]> = { result, retried: false, marked: false };
+const markedCheck: NonNullable<Step["check"]> = {
+  result: { ...result, passed: false, findings: [{ kind: "off-token", message: "#d92d20 is not a token", blocking: true }] },
+  retried: false,
+  marked: true,
+};
+
 const NOW = new Date(2026, 10, 30, 14, 10).getTime();
 const at = (d: number, h: number, m = 0) => new Date(2026, 10, 30 - d, h, m).getTime();
 
@@ -68,7 +76,7 @@ describe("History and changes: the conversation (C11)", () => {
         component: "InvoiceTable",
         runId: "r1",
         cost: 0.03,
-        check: "passed",
+        check: passedCheck,
         at: at(0, 14, 2),
       },
       { n: 4, label: "Undo bold", kind: "revert", at: at(0, 14, 3) },
@@ -92,6 +100,8 @@ describe("History and changes: the conversation (C11)", () => {
     expect(entryAt(e, 1)?.id).toBe(3);
     expect(checkLabel(e[2]!.check)).toBe("Check passed");
     expect(checkLabel("needs-look")).toBe("Needs a look");
+    // A run that landed still failing (marked, RN-11) is "Needs a look".
+    expect(entriesOf([{ ...run[2]!, check: markedCheck }], 3)[0]!.check).toBe("needs-look");
     expect(checkLabel(undefined)).toBeNull();
   });
 

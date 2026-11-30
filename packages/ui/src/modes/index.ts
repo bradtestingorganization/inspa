@@ -18,6 +18,8 @@ export {
   shownDraftFrames,
 } from "./draftFrames.js";
 export type { DraftFrame, DraftFramesInput, RejectedChip } from "./draftFrames.js";
+export { DRAFT_LINK_UNREACHABLE, draftLinkApi } from "./draftLink-api.js";
+export type { DraftLinkApi, DraftLinked, DraftLinkTarget } from "./draftLink-api.js";
 export { EXPLORE_API_PATH, EXPLORE_DRAFTS_API_PATH, exploreApi } from "./explore-api.js";
 export type { ExploreApi, ExploreDesignSystemInfo } from "./explore-api.js";
 export {

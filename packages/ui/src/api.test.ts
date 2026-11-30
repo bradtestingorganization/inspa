@@ -205,6 +205,34 @@ describe("designer notes (#299)", () => {
   });
 });
 
+describe("parseSession check (RN-12)", () => {
+  it("keeps a step's check pass when it holds together and drops one that doesn't", async () => {
+    const { stepOf } = await import("./editor2/EditorHost.js");
+    const result = { attempt: 1, passed: true, findings: [], rendered: true, score: { tokens: 3, components: 0, raw: 1, share: 0.75 }, durationMs: 500 };
+    const check = { result, retried: false, marked: false };
+    const parsed = parseSession({
+      id: "s",
+      cur: 3,
+      steps: [
+        { n: 1, kind: "prompt", check, at: "" },
+        // A retry with no first look, and a score with a share but no values: both malformed, both dropped.
+        { n: 2, kind: "prompt", check: { result, retried: true, marked: false }, at: "" },
+        {
+          n: 3,
+          kind: "prompt",
+          check: { result: { ...result, score: { tokens: 0, components: 0, raw: 0, share: 1 } }, retried: false, marked: false },
+          at: "",
+        },
+      ],
+    });
+    expect(parsed!.steps[0]!.check).toEqual(check);
+    expect(parsed!.steps[1]!).not.toHaveProperty("check");
+    expect(parsed!.steps[2]!).not.toHaveProperty("check");
+    expect(stepOf(parsed!.steps[0]!).check).toEqual(check);
+    expect(stepOf(parsed!.steps[1]!)).not.toHaveProperty("check");
+  });
+});
+
 describe("parseSession also (#509)", () => {
   it("keeps a multi-select step's other elements so History can show '+N more'", async () => {
     const { stepElements } = await import("./History.js");
@@ -238,17 +266,21 @@ describe("parseSession also (#509)", () => {
 
 describe("parseSession runs and checks (#879, #444)", () => {
   it("keeps a step's run id and its check result, and drops malformed ones", () => {
+    const passed = { attempt: 1, passed: true, findings: [], rendered: true, score: { tokens: 2, components: 0, raw: 0, share: 1 }, durationMs: 300 };
+    const failed = { ...passed, passed: false, findings: [{ kind: "off-token", message: "#d92d20 is not a token", blocking: true }] };
+    const ok = { result: passed, retried: false, marked: false };
+    const marked = { result: failed, retried: false, marked: true };
     const parsed = parseSession({
       id: "s",
       cur: 3,
       steps: [
-        { n: 1, kind: "prompt", runId: "job-1", check: { result: { passed: true }, retried: false, marked: false }, at: "" },
-        { n: 2, kind: "prompt", runId: "job-1", check: { result: { passed: false }, retried: false, marked: true }, at: "" },
+        { n: 1, kind: "prompt", runId: "job-1", check: ok, at: "" },
+        { n: 2, kind: "prompt", runId: "job-1", check: marked, at: "" },
         { n: 3, kind: "inspector", runId: 7, check: { result: "nope" }, at: "" },
       ],
     });
-    expect(parsed!.steps[0]).toMatchObject({ runId: "job-1", check: { passed: true, marked: false } });
-    expect(parsed!.steps[1]).toMatchObject({ runId: "job-1", check: { passed: false, marked: true } });
+    expect(parsed!.steps[0]).toMatchObject({ runId: "job-1", check: ok });
+    expect(parsed!.steps[1]).toMatchObject({ runId: "job-1", check: marked });
     expect(parsed!.steps[2]).not.toHaveProperty("runId");
     expect(parsed!.steps[2]).not.toHaveProperty("check");
   });

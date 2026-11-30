@@ -232,7 +232,7 @@ export function stepOf(s: SessionInfo["steps"][number]): Step {
     ...(typeof cost === "number" ? { cost } : {}),
     ...(s.direct ? { direct: true } : {}),
     ...(s.runId ? { runId: s.runId } : {}),
-    ...(s.check ? { check: s.check.passed ? ("passed" as const) : ("needs-look" as const) } : {}),
+    ...(s.check ? { check: s.check } : {}),
   };
 }
 

@@ -1,5 +1,6 @@
 // The design session: history steps, diff, design check, screenshots, prompt thread and handoff (`/api/session/*`).
 import type { ContrastFinding } from "@inspa/core/contrast";
+import { StepCheckSchema, type StepCheck } from "@inspa/protocol";
 import { parseEditTiming, type EditTiming } from "@inspa/core/timing";
 import type { HandoffInfo } from "../variantsApi.js";
 import { parseThread, type ThreadEntry } from "../threadModel.js";
@@ -285,8 +286,8 @@ export interface SessionStep {
   files?: string[];
   /** #879: the run (edit job) that made the step; a run's steps are one prompt turn in History (C11). */
   runId?: string;
-  /** #444: the check pass the step landed with: passed, or still failing ("Needs a look"). */
-  check?: { passed: boolean; marked: boolean };
+  /** The check pass the step landed with (#444, RN-11/RN-12): its last look, on-system score and "needs a look". */
+  check?: StepCheck;
   /** ISO time. */
   at: string;
 }
@@ -318,15 +319,6 @@ function parseAlso(v: unknown): Array<{ src: string; component?: string }> {
   return out;
 }
 
-/** A step's check pass (#444) reduced to what History shows: did what landed pass, and is it marked "Needs a look". */
-function parseStepCheck(v: unknown): { check?: { passed: boolean; marked: boolean } } {
-  if (!v || typeof v !== "object") return {};
-  const c = v as { result?: unknown; marked?: unknown };
-  const passed = c.result && typeof c.result === "object" ? (c.result as { passed?: unknown }).passed : undefined;
-  if (typeof passed !== "boolean") return {};
-  return { check: { passed, marked: c.marked === true } };
-}
-
 /** Validate a session from the server (drops malformed steps). */
 export function parseSession(v: unknown): SessionInfo | null {
   if (!v || typeof v !== "object") return null;
@@ -339,6 +331,8 @@ export function parseSession(v: unknown): SessionInfo | null {
     if (typeof r.n !== "number" || typeof r.kind !== "string") continue;
     const also = parseAlso(r.also);
     const timing = parseEditTiming(r.timing);
+    // A check that doesn't hold together (a share with no values, a retry with no first look) is dropped, not drawn.
+    const check = r.check === undefined ? undefined : StepCheckSchema.safeParse(r.check);
     steps.push({
       n: r.n,
       kind: r.kind,
@@ -356,7 +350,7 @@ export function parseSession(v: unknown): SessionInfo | null {
       ...(timing ? { timing } : {}),
       ...(Array.isArray(r.files) ? { files: strings(r.files) } : {}),
       ...(typeof r.runId === "string" && r.runId ? { runId: r.runId } : {}),
-      ...parseStepCheck(r.check),
+      ...(check?.success ? { check: check.data } : {}),
       at: typeof r.at === "string" ? r.at : "",
     });
   }

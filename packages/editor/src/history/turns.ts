@@ -85,7 +85,8 @@ function entryOf(g: readonly Step[], cur: number, you: string | null): HistoryEn
   const target = g.find((s) => s.component)?.component;
   const summary = [...g].reverse().find((s) => s.summary)?.summary;
   const costs = g.filter((s) => s.cost !== undefined).map((s) => s.cost!);
-  const check = [...g].reverse().find((s) => s.check)?.check;
+  const landed = [...g].reverse().find((s) => s.check)?.check;
+  const check = landed ? (landed.result.passed ? ("passed" as const) : ("needs-look" as const)) : undefined;
   return {
     id: last.n,
     kind,

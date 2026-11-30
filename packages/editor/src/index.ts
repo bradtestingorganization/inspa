@@ -171,6 +171,7 @@ export { isWireframe, wireframeLibrary, WIREFRAME_FILE } from "./drafts/wirefram
 export { ExplorePickChip } from "./drafts/ExplorePickChip.js";
 export { ExploreProjectCard } from "./drafts/ExploreProjectCard.js";
 export { MakeCodeChip } from "./drafts/MakeCodeChip.js";
+export { MakeRealChip, linkedText } from "./drafts/MakeRealChip.js";
 export {
   BLANK_DRAFT_SIZE,
   COMPONENT_DRAG_TYPE,
