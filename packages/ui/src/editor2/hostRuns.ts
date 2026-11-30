@@ -107,7 +107,21 @@ async function leash(mode: PromptDetail["mode"], fetchImpl: typeof fetch = (...a
 type Pending = Omit<PromptDetail, "prompt"> & {
   /** The run is itself a fix (Fix it): it never asks for another by itself. */
   isFix?: boolean;
+  /**
+   * RN-10 Fix it (#443): the daemon's id of the failed run whose held step this fix starts from (`POST /api/edit
+   * { fromHeldStep }`). Sent once: a Retry of the fix starts from the last good step.
+   */
+  fromHeldStep?: string;
 };
+
+/** A refused start from a held step (409 `not-fixed`, 400 `invalid-request`: the step is stale or the element moved). */
+export function heldStepRefused(err: unknown): boolean {
+  const { status, reason } = err as { status?: unknown; reason?: unknown };
+  return (status === 409 && reason === "not-fixed") || (status === 400 && reason === "invalid-request");
+}
+
+/** What a fix card says when it couldn't start from the step that broke; Retry goes from the last good step. */
+export const HELD_STEP_GONE = "It couldn't start from the step that broke: that step changed or is gone. Retry from the last good step.";
 
 /**
  * Whether a run's edit asks the server for the agent's one fix (`POST /api/edit { oneFix: true }`, #443; E11 RN-10 and
@@ -250,6 +264,8 @@ export function createRunsController(
   const serverIds = new Map<string, string>();
   /** Runs whose clash was answered with Combine or Send back: they start again once the daemon stops them. */
   const again = new Set<string>();
+  /** RN-10: failed runs whose step the server held back, by the daemon's id for the run (`runs.resolve`, `fromHeldStep`). */
+  const heldSteps = new Map<string, string>();
 
   const you = () => session.getState().you;
   const patch = (id: string, p: Partial<Run>) => store.getState().patch(id, p);
@@ -263,6 +279,12 @@ export function createRunsController(
   const start = async (run: Run) => {
     const p = pending.get(run.id);
     if (!p) return;
+    // A held step is started from once: a Retry of this fix goes from the last good step.
+    if (p.fromHeldStep) {
+      const { fromHeldStep: _h, ...rest } = p;
+      pending.set(run.id, rest);
+    }
+    heldSteps.delete(run.id);
     going.add(run.id);
     patch(run.id, {
       state: "running",
@@ -302,6 +324,8 @@ export function createRunsController(
     }
     let approval = null as Approval | null;
     let triedFix = false;
+    /** The daemon's id for this run when its failed step was held back (RN-10 Fix it starts from it). */
+    let heldJob: string | undefined;
     const oneFix = asksOneFix(draftFile(), p);
     const restore = await leash(p.mode);
     const stepsBefore = await lastStep(api);
@@ -323,13 +347,17 @@ export function createRunsController(
           ...(p.approved ? { plan: p.approved } : {}),
           // RN-10: on a draft file the server sends a broken step back to the agent once before the failure card.
           ...(oneFix ? { oneFix: true } : {}),
+          ...(p.fromHeldStep ? { fromHeldStep: p.fromHeldStep } : {}),
         },
         {
           onEvent: (e) => {
             // RN-10: the failure the step was held back with; `triedFix` says the agent already tried its one fix.
             if (e.type === "error") {
-              const f = (e as { failure?: { triedFix?: unknown } }).failure;
+              const f = (e as { failure?: { triedFix?: unknown; choices?: unknown } }).failure;
               if (f && typeof f === "object" && f.triedFix === true) triedFix = true;
+              // The step was held back (its files are back as they were); Fix it can start from it.
+              const job = e.jobId ?? serverIds.get(run.id);
+              if (f && typeof f === "object" && Array.isArray(f.choices) && f.choices.includes("fix") && job) heldJob = job;
             }
             // The server's own words for the fix try, in the card's plain words. A step that wrote nothing before it
             // broke has nothing held back and so no `failure` on its error: this line is then how the card knows.
@@ -426,8 +454,11 @@ export function createRunsController(
       } else {
         // RN-10: the error, the agent's one-line fix when it couldn't run, and what it changed before it stopped.
         const { hint, files } = err as { hint?: unknown; files?: unknown };
-        const changed = Array.isArray(files) ? files.filter((f): f is string => typeof f === "string") : [];
-        const error = (err as Error).message || "The edit failed";
+        // A held step's files are already back: the session is on the last good step, nothing is left over.
+        const changed = Array.isArray(files) && !heldJob ? files.filter((f): f is string => typeof f === "string") : [];
+        if (heldJob) heldSteps.set(run.id, heldJob);
+        const refused = !!p.fromHeldStep && heldStepRefused(err);
+        const error = refused ? HELD_STEP_GONE : (err as Error).message || "The edit failed";
         patch(run.id, {
           state: "failed",
           endedAt: Date.now(),
@@ -522,7 +553,7 @@ ${p.context}`
     store.getState().say(`${run.prompt}: ${items.length} options ready`);
   };
 
-  const queue = ({ prompt, ...rest }: PromptDetail & Pick<Pending, "isFix">): string => {
+  const queue = ({ prompt, ...rest }: PromptDetail & Pick<Pending, "isFix" | "fromHeldStep">): string => {
     const { selection } = rest;
     const id = `run-${Date.now().toString(36)}-${++seq}`;
     const me = you();
@@ -622,7 +653,19 @@ ${p.context}`
       const r = store.getState().runs.find((x) => x.id === id);
       const p = pending.get(id);
       if (r?.state !== "failed" || !p) return;
-      queue({ ...p, prompt: fixPrompt(r), isFix: true });
+      const { fromHeldStep: _h, ...rest } = p;
+      const job = heldSteps.get(id);
+      if (!job) {
+        queue({ ...rest, prompt: fixPrompt(r), isFix: true });
+        return;
+      }
+      // #443: pick fix on the server's failure card, then start the fix from the held step. A pick the server refuses
+      // (the card was pushed out) falls back to a fix from the last good step.
+      heldSteps.delete(id);
+      void postJson("/api/runs/resolve", { kind: "failure", runId: job, choice: "fix" }).then(
+        () => void queue({ ...rest, prompt: fixPrompt(r), isFix: true, fromHeldStep: job }),
+        () => void queue({ ...rest, prompt: fixPrompt(r), isFix: true }),
+      );
     },
     // RN-3 Follow up ("tighter"): a new run on the same element and route as the landed run, with the new words only.
     // A plain edit: the landed run's ×3, plan, approved plan and fix don't carry over.

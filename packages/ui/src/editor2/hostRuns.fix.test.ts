@@ -6,7 +6,7 @@ import { createSessionStore, fixPrompt, TRYING_FIX, type RunsStore } from "@insp
 import { describe, expect, it } from "vitest";
 import type { EditRequest, EditStreamEvent, InspaApi } from "../api.js";
 import { ApiError } from "../api/http.js";
-import { asksOneFix, createRunsController } from "./hostRuns.js";
+import { asksOneFix, createRunsController, HELD_STEP_GONE, heldStepRefused } from "./hostRuns.js";
 
 const SEL = { src: "src/App.tsx:3:5" } as EditRequest["selection"];
 
@@ -145,6 +145,94 @@ describe("a draft file's edit asks the server for the agent's one fix", () => {
     expect(reqs[1]!.prompt).toBe(fixPrompt({ prompt: "Make the table denser", error: MSG }));
     expect(reqs[1]!.oneFix).toBeUndefined();
     expect(c.store.getState().runs.map((r) => r.state)).toEqual(["failed", "failed"]);
+  });
+});
+
+describe("Fix it on a step the server held back starts from that step (#443)", () => {
+  /** Stubs `fetch` for `/api/runs/resolve`: answers with `status`, records the bodies. */
+  function stubResolve(status: number) {
+    const bodies: unknown[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify(status === 200 ? { ok: true } : { ok: false, error: "That run has no failure card", reason: "not-failed" }), { status });
+    }) as typeof fetch;
+    return { bodies, restore: () => void (globalThis.fetch = real) };
+  }
+  const heldError: EditStreamEvent = { ...errorEvent(false), jobId: "job-1" };
+  /** Waits until the store has `n` runs, all ended. */
+  const ended = (store: RunsStore, n: number) =>
+    new Promise<void>((ok) => {
+      const done = () => store.getState().runs.length === n && store.getState().runs.every((r) => r.state === "landed" || r.state === "failed");
+      if (done()) return ok();
+      const off = store.subscribe(() => {
+        if (!done()) return;
+        off();
+        ok();
+      });
+    });
+
+  it("the card says nothing is left over; Fix it picks fix on the server's card, then the fix edit starts from the held step", async () => {
+    const r = stubResolve(200);
+    try {
+      const { api, reqs } = fakeApi([{ events: [heldError], fail: broke() }, {}]);
+      const c = controller(api, false);
+      const id = c.send({ prompt: "Make the table denser", selection: SEL });
+      await settled(c.store);
+      // The held step's files are back: nothing left to undo.
+      expect(c.store.getState().runs[0]!.left).toBeUndefined();
+      c.commands.fix!(id);
+      await ended(c.store, 2);
+      expect(r.bodies).toEqual([{ kind: "failure", runId: "job-1", choice: "fix" }]);
+      expect(reqs[1]).toMatchObject({ prompt: fixPrompt({ prompt: "Make the table denser", error: MSG }), fromHeldStep: "job-1" });
+      expect(c.store.getState().runs[1]).toMatchObject({ state: "landed" });
+    } finally {
+      r.restore();
+    }
+  });
+
+  it("a fix the server won't start from the held step (409 not-fixed) says so; its Retry goes from the last good step", async () => {
+    const r = stubResolve(200);
+    try {
+      const notFixed = new ApiError("Pick fix on that run's failure card first", 409, "not-fixed");
+      const { api, reqs } = fakeApi([{ events: [heldError], fail: broke() }, { fail: notFixed }, {}]);
+      const c = controller(api, false);
+      const id = c.send({ prompt: "Make the table denser", selection: SEL });
+      await settled(c.store);
+      c.commands.fix!(id);
+      await ended(c.store, 2);
+      const fixRun = c.store.getState().runs[1]!;
+      expect(fixRun).toMatchObject({ state: "failed", error: HELD_STEP_GONE });
+      c.commands.retry!(fixRun.id);
+      await ended(c.store, 2);
+      expect(reqs).toHaveLength(3);
+      expect(reqs[2]!.fromHeldStep).toBeUndefined();
+    } finally {
+      r.restore();
+    }
+  });
+
+  it("a pick the server refuses (the card was pushed out) falls back to a fix from the last good step", async () => {
+    const r = stubResolve(409);
+    try {
+      const { api, reqs } = fakeApi([{ events: [heldError], fail: broke() }, {}]);
+      const c = controller(api, false);
+      const id = c.send({ prompt: "Make the table denser", selection: SEL });
+      await settled(c.store);
+      c.commands.fix!(id);
+      await ended(c.store, 2);
+      expect(reqs[1]!.fromHeldStep).toBeUndefined();
+      expect(reqs[1]!.prompt).toBe(fixPrompt({ prompt: "Make the table denser", error: MSG }));
+    } finally {
+      r.restore();
+    }
+  });
+
+  it("heldStepRefused: only the server's two refusals of a held step", () => {
+    expect(heldStepRefused(new ApiError("x", 409, "not-fixed"))).toBe(true);
+    expect(heldStepRefused(new ApiError("x", 400, "invalid-request"))).toBe(true);
+    expect(heldStepRefused(new ApiError("busy", 409, "busy"))).toBe(false);
+    expect(heldStepRefused(broke())).toBe(false);
   });
 });
 
