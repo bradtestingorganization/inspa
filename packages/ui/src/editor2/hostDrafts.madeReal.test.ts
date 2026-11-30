@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { WorkspaceDoc } from "../canvasModel.js";
 import type { FrameFacts } from "@inspa/editor";
-import { goneDrafts, madeRealRoute, readDrafts, restoredFacts, withDrafts, withMadeReal } from "./hostDrafts.js";
+import { goneDrafts, madeRealRoute, readDrafts, restoredFacts, withDrafts, withLayoutFrame, withMadeReal } from "./hostDrafts.js";
 
 const ws = (screens: WorkspaceDoc["screens"] = []): WorkspaceDoc => ({ schemaVersion: 2, screens });
 const invoices = { id: "s1", route: "/invoices", viewport: "desktop" as const, x: 0, y: 0, w: 1280, h: 800 };
@@ -94,5 +94,16 @@ describe("goneDrafts: a screen draft whose folder is gone (its Make it real undo
     expect((await readDrafts(async () => [], empty)).listed).toBe(true);
     expect((await readDrafts(() => Promise.reject(new Error("down")), empty)).listed).toBe(false);
     expect((await readDrafts(undefined, empty)).listed).toBe(false);
+  });
+});
+
+describe("withLayoutFrame", () => {
+  const f = (id: string) => ({ id, name: id, route: "/", x: 0, y: 0, w: 10, h: 10, src: null });
+  it("swaps the explore frame for the new screen after the layout's frames, so no other frame moves", () => {
+    const frames = [f("s1"), f("s2~take-A"), f("bd:x"), f("explore:plans"), f("explore:pricing")];
+    expect(withLayoutFrame(frames, "explore:plans", f("s3")).map((x) => x.id)).toEqual(["s1", "s2~take-A", "s3", "bd:x", "explore:pricing"]);
+  });
+  it("appends when there are only layout frames", () => {
+    expect(withLayoutFrame([f("s1")], "explore:gone", f("s2")).map((x) => x.id)).toEqual(["s1", "s2"]);
   });
 });

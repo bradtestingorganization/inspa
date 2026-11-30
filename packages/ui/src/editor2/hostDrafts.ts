@@ -305,13 +305,29 @@ export function draftCommands(
   };
 }
 
+/** A frame the drafts add (not one of the layout's screens or their takes). */
+const isDraftsFrame = (id: string) => id.startsWith("explore:") || id.startsWith("bd:") || id.startsWith("proposal:");
+
+/**
+ * `frames` without frame `gone`, with layout frame `next` after the layout's own frames and before the drafts' (the
+ * order `withDrafts` keeps), so no other frame moves in the page.
+ */
+export function withLayoutFrame(frames: readonly Frame[], gone: string, next: Frame): Frame[] {
+  const rest = frames.filter((f) => f.id !== gone && f.id !== next.id);
+  const at = rest.findIndex((f) => isDraftsFrame(f.id));
+  return at < 0 ? [...rest, next] : [...rest.slice(0, at), next, ...rest.slice(at)];
+}
+
 /** Saves a screen for a made-real explore draft at its frame's place, and draws it at once (the doc and its facts). */
 async function placeMadeReal(api: InspaApi, facts: FramesStore, place: MadeRealPlace, route: string, at: Frame): Promise<void> {
   const [{ workspace }, appUrl] = await Promise.all([api.getWorkspace!(), place.appUrl()]);
   const made = withMadeReal(workspace, route, at);
   if (!made.screen) return;
   const saved = await api.saveWorkspace!(made.ws);
-  place.doc.getState().mirror(docOf(saved, appUrl));
+  // Swap the one frame: the other drafts' frames (takes, explore, blank, proposals) stay mounted, their apps not reloaded.
+  // It goes after the layout's frames, where the refresh's `withDrafts` puts it: an iframe moved in the page reloads.
+  const next = docOf(saved, appUrl).frames.find((f) => f.id === made.screen!.id);
+  if (next) place.doc.getState().mirror({ frames: withLayoutFrame(place.doc.getState().frames, at.id, next) });
   const mine = factsOf(saved)[made.screen.id];
   if (mine) facts.getState().mirror({ frames: { ...facts.getState().frames, [made.screen.id]: mine } });
 }
