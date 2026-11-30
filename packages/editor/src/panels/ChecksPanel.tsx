@@ -10,7 +10,9 @@
  * - Stress test: long text, right to left, 200% text, empty text and long words, previewed on the page and never
  *   written; what breaks under them lists, and a click selects it.
  *
- * Off-token and contrast count toward the rail's ink badge. Empty: "All on-token, all AA" (E08).
+ * Off-token and contrast count toward the rail's ink badge. Each finding has a × (Dismiss) beside Fix: it hides the
+ * finding for this project and takes it off the badge, writing no code (dismissed.ts); "Show dismissed" at the end of
+ * the findings lists them greyed, each with Restore (founder, 30 Nov). Empty: "All on-token, all AA" (E08).
  */
 import { PROTOCOL_VERSION, type StressBroken } from "@inspa/protocol";
 import type { StressMode } from "@inspa/protocol";
@@ -24,6 +26,7 @@ import "./library.css";
 import type { CheckRow } from "./commands.js";
 import { useFrameBridge } from "./frameBridge.js";
 import { railCounts } from "./counts.js";
+import { activeRows, dismissedChecks, useDismissed } from "./dismissed.js";
 import { PanelHeader } from "./PanelHeader.js";
 import { PanelError, PanelState, Skeleton } from "./PanelParts.js";
 
@@ -57,6 +60,8 @@ export function ChecksPanel({ title, onClose }: { title: string; onClose: () => 
   const [busy, setBusy] = useState(false);
   const [modes, setModes] = useState<readonly StressMode[]>([]);
   const [broken, setBroken] = useState<readonly StressBroken[]>([]);
+  const dismissed = useDismissed();
+  const [showDismissed, setShowDismissed] = useState(false);
 
   // The page's facts, asked on and kept current while the panel is open.
   useEffect(() => {
@@ -110,15 +115,22 @@ export function ChecksPanel({ title, onClose }: { title: string; onClose: () => 
     [writeStyle],
   );
 
-  const rows = audit.status === "ready" ? audit.rows : [];
+  const all = audit.status === "ready" ? audit.rows : [];
+  const rows = activeRows(all, dismissed);
+  const hidden = all.filter((r) => dismissed.has(r.id));
   const off = rows.filter((r) => r.kind === "off-token");
   const contrast = rows.filter((r) => r.kind === "contrast");
   const fixes = useMemo(() => off.filter(fixable), [off]);
-  const total = audit.status === "ready" ? checksCount(rows) : null;
+  // The rail keeps every finding's id and leaves the dismissed ones off its badge.
+  const ids = audit.status === "ready" ? audit.rows.map((r) => r.id).join("\n") : null;
   const frameId = frame?.id;
   useEffect(() => {
-    if (total !== null && frameId) railCounts.getState().setChecks(frameId, total);
-  }, [total, frameId]);
+    if (ids !== null && frameId) railCounts.getState().setChecks(frameId, ids ? ids.split("\n") : []);
+  }, [ids, frameId]);
+  const dismiss = (r: CheckRow) => {
+    dismissedChecks.getState().dismiss(r.id);
+    setNote(null);
+  };
   const screen = frames.find((f) => f.id === frame?.id)?.name ?? "";
   const setStress = (id: StressMode) => {
     const next = modes.includes(id) ? modes.filter((m) => m !== id) : [...modes, id];
@@ -193,6 +205,7 @@ export function ChecksPanel({ title, onClose }: { title: string; onClose: () => 
                       canFix={!!writeStyle && fixable(r)}
                       onSelect={() => select(r.src)}
                       onFix={() => void writeFixes([r])}
+                      onDismiss={() => dismiss(r)}
                     />
                   ))}
                 </div>
@@ -203,10 +216,49 @@ export function ChecksPanel({ title, onClose }: { title: string; onClose: () => 
                   {contrast.length === 0 ? <span className="r r--ok">all AA</span> : <span className="r r--err">{contrast.length}</span>}
                 </span>
                 {contrast.map((r) => (
-                  <CheckItem key={r.id} row={r} screen={screen} busy={busy} canFix={false} onSelect={() => select(r.src)} onFix={() => undefined} />
+                  <CheckItem
+                    key={r.id}
+                    row={r}
+                    screen={screen}
+                    busy={busy}
+                    canFix={false}
+                    onSelect={() => select(r.src)}
+                    onFix={() => undefined}
+                    onDismiss={() => dismiss(r)}
+                  />
                 ))}
               </div>
             </>
+          )}
+          {hidden.length > 0 && (
+            <div className="ed-pan-group" role="group" aria-label="Dismissed">
+              <span className="v-gh">
+                <button
+                  type="button"
+                  className="v-tb v-tb--sm"
+                  aria-expanded={showDismissed}
+                  data-testid="checks-show-dismissed"
+                  onClick={() => setShowDismissed((v) => !v)}
+                >
+                  {showDismissed ? "Hide dismissed" : "Show dismissed"}
+                </button>
+                <span className="r">{hidden.length}</span>
+              </span>
+              {showDismissed &&
+                hidden.map((r) => (
+                  <CheckItem
+                    key={r.id}
+                    row={r}
+                    screen={screen}
+                    busy={busy}
+                    canFix={false}
+                    dismissed
+                    onSelect={() => select(r.src)}
+                    onFix={() => undefined}
+                    onDismiss={() => dismissedChecks.getState().restore(r.id)}
+                  />
+                ))}
+            </div>
           )}
           <Suggestions />
           <Matrix />
@@ -278,15 +330,21 @@ function CheckItem({
   screen,
   busy,
   canFix,
+  dismissed = false,
   onSelect,
   onFix,
+  onDismiss,
 }: {
   row: CheckRow;
   screen: string;
   busy: boolean;
   canFix: boolean;
+  /** Listed under Show dismissed: greyed, with Restore in place of Fix and ×. */
+  dismissed?: boolean;
   onSelect: () => void;
   onFix: () => void;
+  /** × on a listed finding; Restore on a dismissed one. */
+  onDismiss: () => void;
 }) {
   const on = row.component || row.tag;
   const contrast = row.kind === "contrast";
@@ -295,11 +353,11 @@ function CheckItem({
     : `${screen ? `${screen} · ` : ""}${row.token ? `nearest ${row.token.replace(/^--(color|space|radius)-/, "")}${row.far ? " (far)" : ""}` : "no token near"}`;
   return (
     <div
-      className="v-chk"
+      className={`v-chk${dismissed ? " ed-chk--dismissed" : ""}`}
       role="option"
       aria-selected={false}
       tabIndex={0}
-      data-testid="checks-row"
+      data-testid={dismissed ? "checks-dismissed-row" : "checks-row"}
       data-kind={row.kind}
       onClick={onSelect}
       onKeyDown={(e) => {
@@ -320,20 +378,53 @@ function CheckItem({
         {row.count > 1 ? ` ×${row.count}` : ""}
         <span className="m">{second}</span>
       </span>
-      {canFix && (
-        <button
-          type="button"
-          className="v-tb v-tb--sm"
-          disabled={busy}
-          data-testid="checks-fix"
-          onClick={(e) => {
-            e.stopPropagation();
-            onFix();
-          }}
-        >
-          Fix
-        </button>
-      )}
+      <span className="ed-chk-a">
+        {dismissed ? (
+          <button
+            type="button"
+            className="v-tb v-tb--sm"
+            data-testid="checks-restore"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDismiss();
+            }}
+          >
+            Restore
+          </button>
+        ) : (
+          <>
+            {canFix && (
+              <button
+                type="button"
+                className="v-tb v-tb--sm"
+                disabled={busy}
+                data-testid="checks-fix"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onFix();
+                }}
+              >
+                Fix
+              </button>
+            )}
+            <button
+              type="button"
+              className="v-ib ed-chk-x"
+              aria-label="Dismiss"
+              title="Dismiss"
+              data-testid="checks-dismiss"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDismiss();
+              }}
+            >
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+                <path d="M4 4l8 8M12 4l-8 8" />
+              </svg>
+            </button>
+          </>
+        )}
+      </span>
     </div>
   );
 }

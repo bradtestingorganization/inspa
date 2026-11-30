@@ -40,6 +40,16 @@
 .ed-pan-group { display: contents; }
 .v-list:has(~ .v-pan-edge) > .ed-pan-group > .v-li { margin-right: 0; }
 .ed-pan-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* PN-8: a Checks finding's actions (Fix, then the 24 px × Dismiss, as E08 draws them), and a dismissed finding
+   listed under Show dismissed: greyed, with Restore. */
+.ed-chk-a { display: flex; flex: none; align-items: center; gap: 2px; margin-left: auto; }
+.v-chk .ed-chk-x { width: 24px; height: 24px; border-radius: 6px; color: var(--muted); }
+.v-chk .ed-chk-x svg { width: 12px; height: 12px; }
+.v-chk .ed-chk-x:focus-visible { box-shadow: var(--focus-ring); outline: none; }
+.ed-chk--dismissed > :not(.ed-chk-a) { opacity: 0.5; }
+.ed-chk--dismissed code { color: var(--muted); }
+.v-gh .v-tb--sm { margin-left: -8px; }
 .ed-rail .v-li .r { flex: none; }
 
 /* PN-10: a Decisions row's losing take and its Rejected chip (the kit's .v-dec has no chip yet). */
