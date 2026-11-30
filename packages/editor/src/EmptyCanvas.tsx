@@ -23,7 +23,7 @@ export function canvasState(loaded: boolean, frames: number, app: AppState): Can
   return app === "stopped" ? "stopped" : "frames";
 }
 
-/** Simple or Pro (SY-3). The depth switch is SH-15; until it lands the editor is Pro. */
+/** The open file's depth (SY-3): "simple" for a draft file, "pro" for a repo file. It follows the file; there is no switch. */
 export type Depth = "simple" | "pro";
 
 /** The empty card's words. */

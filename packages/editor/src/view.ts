@@ -53,7 +53,7 @@ export interface ViewData {
   minimap: boolean;
   /** ⌘\ hid all chrome (master doc › E14 System, SY-1): the islands, the navigator and the minimap read it. */
   chromeHidden: boolean;
-  /** Simple or Pro (SY-3, SH-15): per person, remembered per project (depth.ts). Switching never moves the canvas. */
+  /** The open file's depth (SY-3): "simple" for a draft file, "pro" for a repo file. The host sets it; nobody switches it. */
   depth: Depth;
   /** ⇧C (E05, SY-1): every connector at full strength with its label. */
   allConnectors: boolean;
