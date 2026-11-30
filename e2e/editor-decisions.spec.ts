@@ -1,5 +1,5 @@
 // Playwright project `editor-decisions` (derived from this file, see e2e/projects.mjs): the new editor's Decisions
-// panel (#687; master doc › E15 Trust › PN-10, SY-7 slice 5) on examples/ledgerly, behind `?editor=2`, over the real
+// panel (#687; master doc › E15 Trust › PN-10, SY-7 slice 5) on examples/ledgerly, over the real
 // daemon's `GET /api/decisions`:
 //   1. ⌘6 opens the Decisions panel; a pick made through the real pick route shows its chosen take and why, the
 //      takes it beat with a Rejected chip, the criteria and the votes with their reasons.
@@ -59,9 +59,11 @@ test.afterAll(async () => {
 async function open(page: Page, theme: "light" | "dark" = "light") {
   await page.emulateMedia({ colorScheme: theme });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(new URL("/?editor=2", baseUrl).toString());
+  await page.goto(new URL("/", baseUrl).toString());
   await expect(page.getByTestId("editor-rail")).toBeVisible({ timeout: 30_000 });
-  await page.locator("body").click({ position: { x: 720, y: 450 } });
+  // A click in the middle of the window gives the page the keyboard. The editor is a fixed layer, so <body> has no box
+  // of its own to click (the classic shell's stylesheet sized it): click the point itself.
+  await page.mouse.click(720, 450);
   await page.keyboard.press("ControlOrMeta+6");
   const panel = page.getByTestId("editor-panel");
   await expect(panel).toHaveAttribute("data-panel", "decisions");
