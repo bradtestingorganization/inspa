@@ -78,9 +78,9 @@ export function useArrange(doc: DocStore, commands: FrameCommands, root: React.R
   const run = useCallback(
     (everything: boolean) => {
       const { frames, arrows } = doc.getState();
-      const moved = everything ? new Set<string>() : movedByHand(frames, placed.current);
-      const step = arrangeStep(frames, arrows, { moved });
-      const stays = moved.size ? ` · ${moved.size === 1 ? "1 frame you moved stays" : `${moved.size} frames you moved stay`}` : "";
+      const moved = movedByHand(frames, placed.current);
+      const step = arrangeStep(frames, arrows, { moved, everything });
+      const stays = !everything && moved.size ? ` · ${moved.size === 1 ? "1 frame you moved stays" : `${moved.size} frames you moved stay`}` : "";
       if (!step.moves.length) {
         toast(`Already arranged by flow${stays}`);
         return;
@@ -89,10 +89,11 @@ export function useArrange(doc: DocStore, commands: FrameCommands, root: React.R
       // Frames that stayed (moved by hand) keep their own place as the one the next arrange compares with, so they
       // stay moved by hand until Rearrange everything.
       const next = placesAfter(frames, step.moves);
-      for (const id of moved) {
-        const was = placed.current?.get(id);
-        if (was) next.set(id, was);
-      }
+      if (!everything)
+        for (const id of moved) {
+          const was = placed.current?.get(id);
+          if (was) next.set(id, was);
+        }
       placed.current = next;
       apply(step.moves);
       toast(`${everything ? "Rearranged everything" : "Arranged by flow"}${stays}`, { undo: () => void undo() });

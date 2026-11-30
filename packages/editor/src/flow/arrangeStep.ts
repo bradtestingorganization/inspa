@@ -22,7 +22,7 @@ export interface ArrangeStep {
 export interface ArrangeOpts {
   /** Rearrange everything: frames moved by hand move too. */
   everything?: boolean;
-  /** The frames moved by hand since the last arrange: they stay put unless `everything`. */
+  /** The frames moved by hand since the last arrange: they stay put unless `everything`, and never set the origin. */
   moved?: ReadonlySet<string>;
 }
 
@@ -32,7 +32,7 @@ export interface ArrangeOpts {
  * after it), so the arrange does not throw them across the canvas.
  */
 export function arrangeStep(frames: readonly Frame[], arrows: readonly Arrow[], opts: ArrangeOpts = {}): ArrangeStep {
-  const moved = opts.everything ? new Set<string>() : (opts.moved ?? new Set<string>());
+  const moved = opts.moved ?? new Set<string>();
   const places = arrangeByFlow(
     frames.map((f) => ({
       id: f.id,
@@ -42,7 +42,7 @@ export function arrangeStep(frames: readonly Frame[], arrows: readonly Arrow[], 
       w: f.w,
       h: f.h,
       ...(f.draft ? { draft: true } : {}),
-      ...(moved.has(f.id) ? { moved: true } : {}),
+      ...(!opts.everything && moved.has(f.id) ? { moved: true } : {}),
     })),
     arrows.map((a) => ({ from: a.from, to: a.to })),
     { everything: !!opts.everything },

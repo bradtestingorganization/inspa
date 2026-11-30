@@ -80,4 +80,14 @@ describe("arrangeStep (FR-15 as one canvas step)", () => {
     expect([...movedByHand(now, placed)]).toEqual(["b"]);
     expect(movedByHand(now, null).size).toBe(0);
   });
+
+  it("Rearrange everything keeps the layout's corner where the arranged frames are, not where a moved one was dragged", () => {
+    const frames = [frame("a", "/", 0, 0), frame("b", "/b", 1280 + COL_GAP, 0), frame("c", "/c", -4000, -3000)];
+    const arrows = [
+      { from: "a", to: "b" },
+      { from: "b", to: "c" },
+    ];
+    const step = arrangeStep(frames, arrows, { moved: new Set(["c"]), everything: true });
+    expect(step.moves).toEqual([{ id: "c", x: 2 * (1280 + COL_GAP), y: 0 }]);
+  });
 });
