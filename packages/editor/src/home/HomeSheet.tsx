@@ -1,7 +1,7 @@
 /**
  * Home (master doc › v2 screens › C02 Home): a Full sheet (SF-1) from the mark menu's Home (⌘⇧H). The islands stay
- * above it. A left nav holds search (⌘P), Folders (create, rename, drop a design or draft on one to file it, and
- * Unfiled), Projects (one per repo, with their designs) and Drafts (not linked to a repo); the body shows Recent
+ * above it. A left nav holds search (⌘P), Folders (the + beside the heading makes one and puts it into rename; rename;
+ * drop a design or draft on one to file it; and Unfiled), Projects (one per repo, with their designs) and Drafts (not linked to a repo); the body shows Recent
  * (Cards or List, last opened first), Start something new and Add context.
  *
  * Folders only group things (Decisions, 29 Nov): they never hold context and never show a context count. Context
@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFrameCommands } from "../frames/facts.js";
 import { Sheet } from "../sheets/Sheet.js";
+import { nextFolderName } from "./folderName.js";
 import {
   useCommands,
   useDocApi,
@@ -134,7 +135,7 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
   const [pick, setPick] = useState<Pick>({ kind: "all" });
   const [query, setQuery] = useState("");
   const [layout, setLayout] = useState<"cards" | "list">("cards");
-  const [naming, setNaming] = useState<{ id: string | null; name: string } | null>(null);
+  const [naming, setNaming] = useState<{ id: string; name: string } | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const dragged = useRef<HomeItem | null>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -268,17 +269,29 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
   const saveName = async () => {
     if (!naming) return;
     const name = naming.name.trim();
+    const { id } = naming;
     setNaming(null);
-    if (!name) return;
-    const { renameFolder, createFolder } = c;
-    if (naming.id) {
-      const id = naming.id;
-      if (renameFolder) await folderCall(() => renameFolder(id, name));
-    } else if (createFolder) {
+    // An empty name, or the name it already has, keeps the folder as it is (Esc does the same).
+    if (!name || name === info?.folders.find((f) => f.id === id)?.name) return;
+    const { renameFolder } = c;
+    if (renameFolder) await folderCall(() => renameFolder(id, name));
+  };
+
+  /** The + beside Folders (C02): makes a folder at once, opens it and puts its name into rename. */
+  const making = useRef(false);
+  const newFolder = async () => {
+    const { createFolder } = c;
+    if (!createFolder || making.current) return;
+    making.current = true;
+    try {
       const before = new Set(info?.folders.map((f) => f.id));
-      const listing = await folderCall(() => createFolder(name));
+      const listing = await folderCall(() => createFolder(nextFolderName(info?.folders.map((f) => f.name) ?? [])));
       const made = listing?.folders.find((f) => !before.has(f.id));
-      if (made) setPick({ kind: "folder", id: made.id });
+      if (!made) return;
+      setPick({ kind: "folder", id: made.id });
+      setNaming({ id: made.id, name: made.name });
+    } finally {
+      making.current = false;
     }
   };
 
@@ -341,7 +354,22 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
             <span className="ed-home-row-t">Recent</span>
           </button>
 
-          <h3 className="ed-home-h">Folders</h3>
+          <div className="ed-home-gh">
+            <h3 className="ed-home-h">Folders</h3>
+            <button
+              type="button"
+              className="v-ib ed-home-add"
+              aria-label="New folder"
+              aria-disabled={!c.createFolder || undefined}
+              title={c.createFolder ? "New folder" : NOT_YET}
+              onClick={() => void newFolder()}
+              data-testid="editor-home-new-folder"
+            >
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+                <path d="M8 3v10M3 8h10" />
+              </svg>
+            </button>
+          </div>
           <div className="ed-home-list" data-testid="editor-home-folders">
             {info?.folders.map((f) =>
               naming?.id === f.id ? (
@@ -389,22 +417,7 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
                 <span className="ed-home-n ed-mono">{unfiled}</span>
               </button>
             </div>
-            {naming && naming.id === null ? (
-              <NameField value={naming.name} onChange={(name) => setNaming({ id: null, name })} onDone={saveName} onCancel={() => setNaming(null)} />
-            ) : (
-              <button
-                type="button"
-                className="ed-home-row ed-home-new ed-press"
-                aria-disabled={!c.createFolder || undefined}
-                title={c.createFolder ? undefined : NOT_YET}
-                onClick={() => c.createFolder && setNaming({ id: null, name: "" })}
-                data-testid="editor-home-new-folder"
-              >
-                New folder
-              </button>
-            )}
           </div>
-          <p className="ed-home-hint">Drag a design or draft onto a folder to file it.</p>
 
           <h3 className="ed-home-h">
             Projects <span className="ed-home-hd">one per repo</span>
@@ -615,6 +628,8 @@ function NameField({ value, onChange, onDone, onCancel }: { value: string; onCha
       autoFocus
       maxLength={80}
       value={value}
+      // The whole name is selected, so typing replaces it (a new folder's "New folder" too).
+      onFocus={(e) => e.currentTarget.select()}
       onChange={(e) => onChange(e.target.value)}
       onBlur={onDone}
       onKeyDown={(e) => {

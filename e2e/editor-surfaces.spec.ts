@@ -126,6 +126,40 @@ test("SF-5: a press hides the tooltip and Esc still closes the popover it opened
   await expect(steps).toBeFocused();
 });
 
+test("SF-2: an island popover sits 8 px from its opener, one at a time; Esc gives focus back, a press outside closes it", async ({ page }) => {
+  await open(page);
+  const project = page.getByTestId("editor-project");
+  await project.focus();
+  await page.keyboard.press("Enter");
+  const pop = page.getByTestId("editor-project-pop");
+  await expect(pop).toBeVisible();
+  const a = await box(project);
+  const p = await box(pop);
+  expect(Math.round(p.y - (a.y + a.height))).toBe(8);
+  expect(Math.round(p.x)).toBe(Math.round(a.x));
+  expect(await pop.evaluate((el) => getComputedStyle(el).borderTopLeftRadius)).toBe("12px");
+  // Opening another popover replaces it: one at a time.
+  await page.getByTestId("editor-app-state").click();
+  await expect(pop).toHaveCount(0);
+  await expect(page.getByTestId("editor-status-pop")).toBeVisible();
+  // Esc closes it and gives focus back to its opener.
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("editor-status-pop")).toHaveCount(0);
+  await expect(page.getByTestId("editor-app-state")).toBeFocused();
+  // Share lines up with its opener's right edge; a press on the canvas closes it.
+  const share = page.getByTestId("editor-share");
+  await share.click();
+  const sp = page.getByTestId("editor-share-pop");
+  await expect(sp).toBeVisible();
+  const s = await box(share);
+  const q = await box(sp);
+  expect(Math.round(q.x + q.width)).toBe(Math.round(s.x + s.width));
+  expect(Math.round(q.y - (s.y + s.height))).toBe(8);
+  const vp = page.viewportSize()!;
+  await page.mouse.click(vp.width / 2, vp.height - 200);
+  await expect(sp).toHaveCount(0);
+});
+
 /** Fires a drag event at the element under (x, y), carrying `files` (and a folder entry when `folder` is set). */
 async function drag(page: Page, type: "dragenter" | "dragover" | "dragleave" | "drop", x: number, y: number, folder?: string) {
   await page.evaluate(
@@ -260,6 +294,40 @@ test("SF-3: a Screens row has its own menu with the row's verbs; typing filters,
   await row.focus();
   await page.keyboard.press("f");
   await expect(zoom).toHaveText(focused);
+});
+
+test("SF-3: a Layers row has its own menu with the row's verbs; ⇧F10 opens it, ↵ runs, Esc gives focus back", async ({ page }) => {
+  await open(page);
+  // Screens first, to pick a frame; then Layers shows its tree.
+  await page.mouse.click(720, 450);
+  await page.keyboard.press("ControlOrMeta+1");
+  const screen = page.getByTestId("screens-row").first();
+  await screen.click();
+  await page.keyboard.press("ControlOrMeta+3");
+  const row = page.getByTestId("layers-row").nth(1);
+  await expect(row).toBeVisible({ timeout: 15_000 });
+
+  await row.click({ button: "right" });
+  const menu = page.getByTestId("editor-context-menu");
+  await expect(menu).toHaveAttribute("data-target", "layers-row");
+  await expect(menu).toHaveAccessibleName("Layer menu");
+  const labels = await menu.getByRole("menuitem").allInnerTexts();
+  expect(labels[0]).toMatch(/^Select\s*↵$/);
+  expect(labels.join(" ")).toMatch(/Hide|Show/);
+  expect(await menu.innerText()).not.toMatch(GIT_WORDS);
+  await page.keyboard.type("sel");
+  await page.keyboard.press("Enter");
+  await expect(menu).toHaveCount(0);
+  await expect(row).toHaveAttribute("aria-selected", "true", { timeout: 5_000 });
+
+  await row.focus();
+  await page.keyboard.press("Shift+F10");
+  await expect(menu).toBeVisible();
+  await expect(menu).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(row).toBeFocused();
+  await expect(page.getByTestId("layers-tree")).toBeVisible();
 });
 
 type Front = { __front?: boolean; __notes: Array<{ title: string; body?: string; tag?: string; click: () => void }> };

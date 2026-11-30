@@ -107,7 +107,7 @@ function Toasts() {
   );
 }
 
-const MENU_LABEL: Record<string, string> = { canvas: "Canvas menu", "rail-row": "Screen menu", note: "Note menu" };
+const MENU_LABEL: Record<string, string> = { canvas: "Canvas menu", "rail-row": "Screen menu", "layers-row": "Layer menu", note: "Note menu" };
 const MENU_W = 248;
 const MENU_ROW = 28;
 

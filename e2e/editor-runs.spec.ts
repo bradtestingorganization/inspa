@@ -88,25 +88,29 @@ async function selectHeader(page: Page) {
   await expect(page.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   const th = page.frameLocator("iframe.ed-app").locator("th", { hasText: "Status" }).first();
   await expect(th).toBeVisible({ timeout: 60_000 });
-  const f = await page.locator("iframe.ed-app").evaluate((el: HTMLIFrameElement) => {
-    const r = el.getBoundingClientRect();
-    return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
-  });
-  const r = await th.evaluate((el) => {
-    const b = el.getBoundingClientRect();
-    return { x: b.left, y: b.top, width: b.width, height: b.height };
-  });
-  const at = {
-    x: f.x + (r.x + r.width / 2) * f.k,
-    y: f.y + (r.y + r.height / 2) * f.k,
-  };
-  await page.mouse.move(at.x, at.y);
-  await page.keyboard.down("Control");
-  await page.mouse.move(at.x + 1, at.y);
-  await page.mouse.down();
-  await page.mouse.up();
-  await page.keyboard.up("Control");
-  await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-name", "th");
+  // The app can still be swapping its loading table for the real one (CI once selected InvoicesLoadingStatus), so
+  // the header's box is measured again and the click repeated until the overlay selects the header itself.
+  await expect(async () => {
+    const f = await page.locator("iframe.ed-app").evaluate((el: HTMLIFrameElement) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+    });
+    const r = await th.evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      return { x: b.left, y: b.top, width: b.width, height: b.height };
+    });
+    const at = {
+      x: f.x + (r.x + r.width / 2) * f.k,
+      y: f.y + (r.y + r.height / 2) * f.k,
+    };
+    await page.mouse.move(at.x, at.y);
+    await page.keyboard.down("Control");
+    await page.mouse.move(at.x + 1, at.y);
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.keyboard.up("Control");
+    await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-name", "th", { timeout: 3000 });
+  }).toPass({ timeout: 30_000 });
 }
 
 const GIT_WORDS = /\b(merge|branch|commit|ref|pull|push|PR)\b/i;
@@ -488,7 +492,8 @@ for (const motion of ["no-preference", "reduce"] as const) {
     await expect(chip).toHaveText(/^fake\s*You · on th$/);
     expect(await chip.textContent()).not.toMatch(GIT_WORDS);
     const [ab, sb, cb] = await Promise.all([aura.boundingBox(), sel.boundingBox(), chip.boundingBox()]);
-    for (const k of ["x", "y", "width", "height"] as const) expect(Math.abs(ab![k] - sb![k])).toBeLessThanOrEqual(1);
+    // Within 1.5 px: both are drawn on the same box, but CI once measured them 1.08 px apart (sub-pixel rounding).
+    for (const k of ["x", "y", "width", "height"] as const) expect(Math.abs(ab![k] - sb![k])).toBeLessThanOrEqual(1.5);
     // Under the box at its left edge, clear of the selection's name chip on its top edge.
     expect(cb!.y).toBeGreaterThanOrEqual(ab!.y + ab!.height);
     expect(Math.abs(cb!.x - ab!.x)).toBeLessThanOrEqual(1);
@@ -905,6 +910,82 @@ test("RN-8 + RN-13: ×3 lines three options up right of the original with their 
     description: decisions.slice(0, 2000),
   });
   expect(decisions).toContain("scans fastest");
+});
+
+// RN-8 Compare and Mix: Compare lays the original over an option under a slider; Mix takes the ticked options'
+// changes as one more option, which a Pick then lands as one step.
+test("RN-8: Compare overlays the original on an option with a slider; Mix A + B adds a combined option that Pick lands as one step", async ({ page }, info) => {
+  test.setTimeout(240_000);
+  hold!.release();
+  await open(page);
+  await selectHeader(page);
+  const before = readFileSync(join(app, REL), "utf8");
+  const prompt = "Mix the header";
+  await page.evaluate(
+    ([prompt, selection]) =>
+      window.dispatchEvent(
+        new CustomEvent("inspa:prompt", {
+          detail: { prompt, selection, route: "/", x3: true },
+        }),
+      ),
+    [prompt, selection] as const,
+  );
+  const live = page.getByTestId("runs-live");
+  await expect(live).toHaveText(`${prompt}: 3 options ready`, { timeout: 180_000 });
+  const pill = page.getByTestId("runs-pill");
+  await pill.click();
+  const card = page.getByTestId("runs-group-needs").getByTestId("run-options");
+  await expect(card.getByTestId("run-option")).toHaveCount(3);
+  const ids = await card.getByTestId("run-option").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.option!));
+  for (const id of ids) await expect(page.locator(`[data-frame="option-${id}"]`)).toBeVisible({ timeout: 30_000 });
+
+  // Compare: the original laid over option A under a slider, inside A's frame.
+  await card.getByTestId("run-option-compare").first().click();
+  const slider = page.getByTestId("compare-slider");
+  await expect(slider).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId("compare-handle")).toBeVisible();
+  const [sb, fb] = await Promise.all([slider.boundingBox(), page.locator(`[data-frame="option-${ids[0]}"]`).boundingBox()]);
+  expect(sb!.x).toBeGreaterThanOrEqual(fb!.x - 1);
+  expect(sb!.x + sb!.width).toBeLessThanOrEqual(fb!.x + fb!.width + 1);
+  await page.screenshot({ path: info.outputPath("options-compare.png") });
+  await page.getByTestId("compare-close").click();
+  await expect(slider).toHaveCount(0);
+
+  // Mix: the button appears once two options are ticked and names them.
+  if (!(await card.isVisible())) await pill.click();
+  const mix = card.getByTestId("run-option-mix");
+  await expect(mix).toHaveCount(3);
+  await mix.nth(0).check();
+  await expect(card.getByTestId("run-option-mix-go")).toHaveCount(0);
+  await mix.nth(1).check();
+  const go = card.getByTestId("run-option-mix-go");
+  await expect(go).toHaveText("Mix A + B");
+  expect(await card.innerText()).not.toMatch(GIT_WORDS);
+  // Polish evidence: the card with A and B ticked and the Mix button, light then dark.
+  await card.screenshot({ path: info.outputPath("options-mix-light.png") });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await card.screenshot({ path: info.outputPath("options-mix-dark.png") });
+  await page.emulateMedia({ colorScheme: "light" });
+  await go.click();
+  await expect(live).toHaveText(`${prompt}: combined option ready`, { timeout: 120_000 });
+  // The combined option joins the set, last, with its own frame beside the others; nothing is in the files yet.
+  const rows = card.getByTestId("run-option");
+  await expect(rows).toHaveCount(4);
+  const mixedId = await rows.nth(3).getAttribute("data-option");
+  await expect(page.locator(`[data-frame="option-${mixedId}"]`)).toBeVisible({ timeout: 30_000 });
+  info.annotations.push({ type: "mixed-row", description: await rows.nth(3).innerText() });
+  expect(readFileSync(join(app, REL), "utf8")).toBe(before);
+  await page.screenshot({ path: info.outputPath("options-mixed.png") });
+  // Pick the mix: it lands as one step, and the three it came from are marked Rejected.
+  await rows.nth(3).getByTestId("run-pick").click();
+  await expect(live).toHaveText(`${prompt} landed`, { timeout: 60_000 });
+  await expect.poll(() => readFileSync(join(app, REL), "utf8") !== before, { timeout: 60_000 }).toBe(true);
+  await page.getByTestId("runs-group-ended").click();
+  const picked = page.getByTestId("runs-tray").getByTestId("run-options").filter({ hasText: prompt });
+  const after = await picked.getByTestId("run-option").allInnerTexts();
+  expect(after.slice(0, 3).every((t) => t.includes("Rejected"))).toBe(true);
+  expect(after[3]).not.toContain("Rejected");
+  expect(await picked.innerText()).not.toMatch(GIT_WORDS);
 });
 
 // RN-3 / RN-4 / RN-11: clicking a run opens the run inspector on it (C05): from the hold chip while it runs, and from

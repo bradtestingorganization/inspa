@@ -3,7 +3,8 @@
 //   1. ⌘, opens Settings; Esc closes it and focus goes back to the opener. Mark menu › Connections opens Connections.
 //   2. Connections shows the fake agent as connected and the MCP server as Stopped; Copy puts the exact MCP command on
 //      the clipboard. A cost cap saves through `/api/settings` and is still there after a reload; $0 is refused plainly.
-//   3. Home is a Full sheet. A new folder, a design dragged onto it, filed after a reload; folders show no context count.
+//   3. Home is a Full sheet. The + beside Folders makes a folder and puts it into rename (no New folder row, no drag
+//      hint); a design dragged onto it is filed after a reload; folders show no context count.
 //   4. A pasted link as context writes a file under the project's inspa/context/ and the project shows Context · 1.
 //   5. Share › Snapshot (route answered by page.route: nothing calls GitHub) shows the public notice once, then the link.
 //   6. No git words in these sheets while "I ship code" is off.
@@ -149,11 +150,37 @@ test.describe("sheets: Settings, Connections, Home, Add context, Share (#586)", 
     await expect(home).toBeVisible();
     await expect(home).toHaveClass(/e-sheet--full/);
 
-    await page.getByTestId("editor-home-new-folder").click();
-    await page.getByTestId("editor-home-folder-name").fill("Client work");
-    await page.getByTestId("editor-home-folder-name").press("Enter");
+    // C02 (#884): New folder is a + beside the Folders heading, not a row, and there is no drag hint under the folders.
+    const nav = home.getByRole("navigation", { name: "Home" });
+    const plus = nav.getByRole("button", { name: "New folder" });
+    await expect(plus).toBeVisible();
+    await expect(plus).toHaveAttribute("title", "New folder");
+    await expect(page.getByTestId("editor-home-folders")).not.toContainText("New folder");
+    await expect(nav).not.toContainText("Drag a design");
+
+    // The + makes the folder at once and puts its name into rename, all selected.
+    await plus.click();
+    const nameField = page.getByTestId("editor-home-folder-name");
+    await expect(nameField).toBeFocused();
+    await expect(nameField).toHaveValue("New folder");
+    expect(await nameField.evaluate((el: HTMLInputElement) => [el.selectionStart, el.selectionEnd])).toEqual([0, "New folder".length]);
+    const made = (await (await page.request.get(new URL("/api/home/folders", baseUrl).toString())).json()) as {
+      folders: Array<{ id: string; name: string }>;
+    };
+    expect(made.folders.map((f) => f.name)).toEqual(["New folder"]);
+    await expect(home.getByRole("region", { name: "New folder" })).toBeVisible();
+
+    // Typing replaces the name; Enter renames the folder the + made (still one folder).
+    await page.keyboard.type("Client work");
+    await page.keyboard.press("Enter");
     const folder = page.locator(".ed-home-folder").filter({ hasText: "Client work" }).first();
     await expect(folder).toBeVisible();
+    const renamed = (await (await page.request.get(new URL("/api/home/folders", baseUrl).toString())).json()) as {
+      folders: Array<{ id: string; name: string }>;
+    };
+    expect(renamed.folders.map((f) => f.name)).toEqual(["Client work"]);
+    expect(renamed.folders[0]?.id).toBe(made.folders[0]?.id);
+    await expect(nav).not.toContainText("Drag a design");
     // Folders only group things: no context count on a folder.
     await expect(page.getByTestId("editor-home-folders")).not.toContainText("Context ·");
 

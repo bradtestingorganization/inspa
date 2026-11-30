@@ -125,6 +125,7 @@ import {
   landHeldRun,
   listHeldRuns,
   dropHeldEditStep,
+  pruneHeldEditSteps,
   type CheckpointInput,
   promotionTarget,
   EditHistory,
@@ -310,6 +311,11 @@ export function createEditApi(opts: EditApiOptions) {
   /** The jobs going, parked ones too (a run waiting on a question lets another start): Stop reaches the newest. */
   const live = new Set<EditJob>();
   const desk = opts.desk ?? new RunDesk(opts.root, opts.events);
+  /**
+   * RN-10 cleanup (#443): failure cards live only in this daemon, so a held step left by an earlier one has no card
+   * any more and no one can pick on it. Drop those now; the session never moved onto them, so no file changes.
+   */
+  void pruneHeldEditSteps(opts.root, (runId) => desk.hasFailure(runId)).catch(() => []);
   /** Cancels an edit that is still being set up (before `current` exists). */
   let setup: AbortController | undefined;
   /** Prompt thread (#256): this server run's prompt edits. */
@@ -700,7 +706,9 @@ export function createEditApi(opts: EditApiOptions) {
       // #1372: a hot reload seen from the first write on belongs to this edit.
       if (last.type === "agent-output" && last.event.type === "file-changed") st.timings.wrote(tracked);
       // RN-10: a step held back has a failure card; the designer picks on it with runs.resolve.
-      if (last.type === "error" && last.failure) desk.failed(job.id, last.failure.choices);
+      // A card pushed out by newer ones can't be picked on any more: its held step goes (RN-10 cleanup).
+      if (last.type === "error" && last.failure)
+        for (const gone of desk.failed(job.id, last.failure.choices)) void dropHeldEditStep(opts.root, gone).catch(() => false);
       if (last.type === "done" || last.type === "error") {
         thread.finish(threadId, last);
         // #1371: the designer is likely to send another edit: keep (or get) an agent warm for it.

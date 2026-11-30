@@ -11,7 +11,8 @@
  *   would refuse to write over the clash); the editor starts it again for all but `keep-theirs`, from the element as it is now.
  *
  * - RN-10 Failure: a run whose step the edit runner held back (core `runEdit`'s `error.failure`) keeps its card here
- *   until the designer picks once (`POST /api/runs/resolve { kind: "failure", runId, choice }`).
+ *   until the designer picks once (`POST /api/runs/resolve { kind: "failure", runId, choice }`). A card pushed out by
+ *   newer ones, or left by an earlier daemon, can't be picked on: the edit API drops its held step (#443 cleanup).
  *
  * The edit runner lets go of the project while a run waits (core `RunEditOptions.ask`), so a second run on the same
  * element can start and land during the wait: that is what makes the clash.
@@ -153,11 +154,25 @@ export class RunDesk {
     return "ok";
   }
 
-  /** A run ended failed with its step held back: its failure card offers `choices`. */
-  failed(runId: string, choices: readonly FailureChoice[]): void {
+  /**
+   * A run ended failed with its step held back: its failure card offers `choices`. Returns the runs whose cards it
+   * pushed out (more than {@link MAX_FAILED}): no one can pick on them now, so the caller drops their held steps.
+   */
+  failed(runId: string, choices: readonly FailureChoice[]): string[] {
     this.failures.delete(runId);
     this.failures.set(runId, choices);
-    while (this.failures.size > MAX_FAILED) this.failures.delete(this.failures.keys().next().value!);
+    const gone: string[] = [];
+    while (this.failures.size > MAX_FAILED) {
+      const oldest = this.failures.keys().next().value!;
+      this.failures.delete(oldest);
+      gone.push(oldest);
+    }
+    return gone;
+  }
+
+  /** The run has a failure card still waiting for a pick. */
+  hasFailure(runId: string): boolean {
+    return this.failures.has(runId);
   }
 
   /** One pick on a failure card; the card is answered once. */

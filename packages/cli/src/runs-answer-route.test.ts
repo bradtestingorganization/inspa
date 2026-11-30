@@ -82,6 +82,23 @@ async function until<T>(get: () => T | undefined, ms = 10_000): Promise<T> {
   }
 }
 
+/** A second repo in `dir`, like the first, that the edit API made in beforeEach never looked at. */
+async function freshRepo(): Promise<string> {
+  const at = path.join(dir, "fresh");
+  await mkdir(path.join(at, "src"), { recursive: true });
+  await writeFile(path.join(at, REL), TABLE);
+  await writeFile(path.join(at, ".gitignore"), ".inspa/\n");
+  git(at, "init", "-q", "-b", "main");
+  git(at, "config", "user.email", "t@example.com");
+  git(at, "config", "user.name", "T");
+  git(at, "add", "-A");
+  git(at, "commit", "-q", "-m", "init");
+  return at;
+}
+
+/** The held-step refs in `repo`. */
+const heldRefs = () => git(repo, "for-each-ref", "--format=%(refname)", "refs/inspa/held-steps/").split("\n").filter(Boolean);
+
 beforeEach(async () => {
   dir = await mkdtemp(path.join(tmpdir(), "inspa-runs-answer-"));
   repo = path.join(dir, "repo");
@@ -230,6 +247,76 @@ describe("runs.answer and runs.resolve routes (#443, RN-6, RN-7)", () => {
     expect(desk.pickOnFailure("r1", "retry-from-last-good")).toBe("not-offered");
     expect(desk.pickOnFailure("r1", "fix")).toBe("ok");
     expect(desk.pickOnFailure("r1", "fix")).toBe("not-failed");
+  });
+
+  it("RN-10 cleanup: a held step left by an earlier daemon has no card, so a new edit API drops it", async () => {
+    repo = await freshRepo();
+    const head = git(repo, "rev-parse", "HEAD");
+    git(repo, "update-ref", "refs/inspa/held-steps/old-run", head);
+    git(repo, "update-ref", "refs/inspa/held-steps/kept-run", head);
+    const desk = new RunDesk(repo);
+    desk.failed("kept-run", ["fix", "undo-step"]);
+    createEditApi({ root: repo, agent: () => agent, desk });
+    await until(() => (heldRefs().includes("refs/inspa/held-steps/old-run") ? undefined : true));
+    // The card this daemon still shows keeps its held step; the session and the files never moved.
+    expect(heldRefs()).toEqual(["refs/inspa/held-steps/kept-run"]);
+    expect(git(repo, "rev-parse", "HEAD")).toBe(head);
+    expect(git(repo, "status", "--porcelain")).toBe("");
+  });
+
+  it("RN-10 cleanup: a failure card pushed out by newer ones loses its held step", async () => {
+    repo = await freshRepo();
+    const head = git(repo, "rev-parse", "HEAD");
+    const desk = new RunDesk(repo);
+    for (let i = 0; i < 50; i++) {
+      git(repo, "update-ref", `refs/inspa/held-steps/old-${i}`, head);
+      expect(desk.failed(`old-${i}`, ["undo-step"])).toEqual([]);
+    }
+    // The desk alone: the 51st card pushes the oldest out, and that one can't be picked on any more.
+    expect(desk.failed("other-run", ["undo-step"])).toEqual(["old-0"]);
+    expect(desk.hasFailure("old-0")).toBe(false);
+    expect(desk.pickOnFailure("old-0", "undo-step")).toBe("not-failed");
+    git(repo, "update-ref", "-d", "refs/inspa/held-steps/old-0");
+
+    // Through the edit API: one more failed run pushes old-1 out, and its held step goes.
+    const BROKEN = TABLE.replace('className="invoice-table"', "className={broken.");
+    agent = {
+      name: "breaking",
+      answers: [],
+      async run(_task, opts) {
+        await opts.beforeWrite?.(REL);
+        await writeFile(path.join(repo, REL), BROKEN);
+        await opts.afterWrite?.(REL);
+        opts.onEvent?.({ type: "file-changed", message: `Edited ${REL}`, file: REL });
+        await new Promise((r) => setTimeout(r, 60));
+        throw new Error("TypeError: broken is not defined");
+      },
+    };
+    const api = createEditApi({ root: repo, agent: () => agent, desk, events: createEventBus() });
+    const srv = createServer((req, res) => {
+      if (!api(req, res, new URL(req.url ?? "/", "http://x").pathname)) res.writeHead(404).end();
+    });
+    await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+    try {
+      const at = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+      const res = await fetch(`${at}/api/edit`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ selection: TABLE_EL, prompt: "tint the table" }),
+      });
+      expect(res.ok).toBe(false);
+      await until(() => (heldRefs().includes("refs/inspa/held-steps/old-1") ? undefined : true));
+      // old-2 to old-49 and the new run's held step; the new run's card is on the desk, old-2's still is.
+      const refs = heldRefs();
+      expect(refs).toHaveLength(49);
+      expect(refs.filter((r) => !/\/old-\d+$/.test(r))).toHaveLength(1);
+      expect(desk.hasFailure("old-2")).toBe(true);
+      expect(desk.hasFailure(refs.find((r) => !/\/old-\d+$/.test(r))!.slice("refs/inspa/held-steps/".length))).toBe(true);
+      // The session never moved onto the broken step.
+      expect(await readFile(path.join(repo, REL), "utf8")).toBe(TABLE);
+    } finally {
+      await new Promise<void>((r) => srv.close(() => r()));
+    }
   });
 });
 

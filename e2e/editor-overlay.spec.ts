@@ -12,8 +12,10 @@
 //   7. OV-14 (#487, #912): with the app's frame holding the keyboard, a ⌘-click selects (forwarded as inspa:click, the
 //      app sees none of it) and V (forwarded as inspa:key) goes back to Select.
 //   8. OV-2 (#487): the selection box has handles only where the element can be resized (not on inline text).
+//   9. OV-7 (#561): dragging the Hug actions row's right edge ("W Hug → N", previewed, no long task) writes a fixed
+//      width in its rule; double-clicking the edge writes Hug (fit-content); ⌘Z undoes each.
 import type { ChildProcess } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
@@ -600,6 +602,48 @@ test("OV-9: double-click text that comes from data says so, and nothing becomes 
   expect(source()).toBe(before);
 });
 
+test("OV-9: text from data offers the fixture; without the proxy, Fill with sample data says the frame keeps the app's data", async ({ page }) => {
+  // Ledgerly's Vite plugin opens the app directly (no Inspa proxy), so nothing can answer it from a fixture: the notice
+  // offers to make one and says plainly that this frame still shows the app's own data. Opening the fixture a proxied
+  // frame answers from is covered in packages/ui/src/editor2/hostEdits.test.ts.
+  const sample = join(app, "inspa", "fixtures", "sample.json");
+  try {
+    await open(page);
+    await zoomTo(page, 0.75);
+    await bringToMiddle(page, "h1");
+    const cell = "tbody tr td.invoice-table__num";
+    const notice = page.getByTestId("editor-edit-notice");
+    const offer = page.getByTestId("editor-edit-notice-offer");
+    const amount = (await page.frameLocator("iframe.ed-app").locator(cell).first().textContent()) ?? "";
+    expect(existsSync(sample)).toBe(false);
+    await doubleClickText(page, "InvoiceTable", cell);
+    await expect(notice).toContainText("This comes from data", { timeout: 10_000 });
+    await expect(offer).toHaveText("Fill with sample data");
+    // The notice stays while the pointer is on it (it would otherwise go after its time).
+    await offer.hover();
+    await page.waitForTimeout(500);
+    await offer.click();
+    await expect(notice).toContainText("Sample data saved in inspa/fixtures/sample.json, but this frame still shows your app's own data", {
+      timeout: 15_000,
+    });
+    expect(JSON.parse(readFileSync(sample, "utf8"))).toBeTruthy();
+    await expect(page.frameLocator("iframe.ed-app").locator(cell).first()).toHaveText(amount, { timeout: 30_000 });
+    // The sample isn't what this frame is answered from, so it is never offered as "the fixture".
+    let at = { x: 0, y: 0 };
+    await expect(async () => {
+      await focusCanvas(page);
+      at = await clickAt(page, cell);
+      await expect(page.getByTestId("editor-selchip")).toHaveText("◇ InvoiceTable", { timeout: 1500 });
+    }).toPass({ timeout: 30_000 });
+    await page.mouse.dblclick(at.x, at.y);
+    await expect(notice).toContainText("This comes from data", { timeout: 10_000 });
+    await expect(offer).toHaveText("Fill with sample data");
+  } finally {
+    // Leave the shared demo as it was for the other cases: no sample file.
+    rmSync(sample, { force: true });
+  }
+});
+
 // OV-6 spacing handles: the header's actions row is a flex row with `gap: var(--space-2)` (8 px) in its own rule.
 const headerCss = () => readFileSync(join(app, "src", "layout", "PageHeader.css"), "utf8");
 
@@ -698,6 +742,87 @@ test("OV-6: ⇧ while dragging the gap stripe writes a free px value", async ({ 
   await focusCanvas(page);
   await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(headerCss, { timeout: 15_000 }).toBe(before);
+});
+
+// OV-7 resize handles: the actions row is Hug (its rule sets no width), so its first resize adds `width` to that
+// rule (core's #867 sizing rule); double-clicking the edge writes Hug (`fit-content`) back.
+test("OV-7: dragging the actions row's right edge writes a fixed width (W Hug → N), ⌘Z restores it, double-click the edge for Hug", async ({ page }) => {
+  await open(page);
+  await zoomTo(page, 0.75);
+  await bringToMiddle(page, "h1");
+  const before = headerCss();
+  expect(before).not.toMatch(/\.page-header__actions \{[^}]*width/);
+  try {
+    await selectActionsGap(page);
+    const handle = page.locator("[data-testid=editor-resize-handle][data-edge=e]");
+    await expect(handle).toHaveCount(1);
+    const css = await page
+      .frameLocator("iframe.ed-app")
+      .locator(".page-header__actions")
+      .evaluate((el) => el.getBoundingClientRect().width);
+    const h = (await handle.boundingBox())!;
+    const from = { x: h.x + h.width / 2, y: h.y + h.height / 2 };
+    // SY-6: no main-thread task over 50 ms while the label follows the pointer.
+    await watchLongTasks(page);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    // 40 of the app's CSS px at 75%.
+    await page.mouse.move(from.x + 40 * 0.75, from.y, { steps: 10 });
+    const label = page.getByTestId("editor-resize-label");
+    await expect(label).toHaveText(/^W Hug → \d+$/);
+    const to = Number((await label.textContent())!.split("→ ")[1]);
+    expect(Math.abs(to - (css + 40)), `label ${to} vs ${css} + 40`).toBeLessThanOrEqual(1);
+    // The frame previews the size mid-drag.
+    await expect
+      .poll(() =>
+        page
+          .frameLocator("iframe.ed-app")
+          .locator(".page-header__actions")
+          .evaluate((el) => Math.round(el.getBoundingClientRect().width)),
+      )
+      .toBe(to);
+    await page.screenshot({ path: test.info().outputPath("resize-mid-drag.png") });
+    const written = page.waitForResponse((r) => /\/api\/(style|tailwind)-edit$/.test(new URL(r.url()).pathname));
+    await page.mouse.up();
+    expect(await longTasks(page)).toEqual([]);
+    await expect(page.getByTestId("editor-resize-label")).toHaveCount(0);
+    expect((await written).status()).toBe(200);
+    // The selection stays (a handle's drag is not a marquee), and only that rule gained a width.
+    await expect(page.getByTestId("editor-sel")).toHaveCount(1);
+    await expect.poll(headerCss, { timeout: 15_000 }).toMatch(new RegExp(`\\.page-header__actions \\{[^}]*width: ${to}px;`));
+    expect(headerCss().replace(new RegExp(`\\n\\s*width: ${to}px;`), "")).toBe(before);
+    await expect
+      .poll(
+        () =>
+          page
+            .frameLocator("iframe.ed-app")
+            .locator(".page-header__actions")
+            .evaluate((el) => getComputedStyle(el).width),
+        { timeout: 15_000 },
+      )
+      .toBe(`${to}px`);
+    // Double-click the same edge: back to Hug.
+    const h2 = (await handle.boundingBox())!;
+    const hugged = page.waitForResponse((r) => /\/api\/(style|tailwind)-edit$/.test(new URL(r.url()).pathname));
+    await page.mouse.dblclick(h2.x + h2.width / 2, h2.y + h2.height / 2);
+    expect((await hugged).status()).toBe(200);
+    await expect.poll(headerCss, { timeout: 15_000 }).toMatch(/\.page-header__actions \{[^}]*width: fit-content;/);
+    // ⌘Z twice: Hug, then the fixed width, are undone; the rule is as it was.
+    // Each undo waits for the last to answer: the daemon refuses an undo while one is running (409 busy).
+    await focusCanvas(page);
+    const undo = async () => {
+      const done = page.waitForResponse((r) => /\/api\/(session\/)?undo$/.test(new URL(r.url()).pathname));
+      await page.keyboard.press("ControlOrMeta+z");
+      expect((await done).status()).toBe(200);
+    };
+    await undo();
+    await expect.poll(headerCss, { timeout: 15_000 }).toMatch(new RegExp(`\\.page-header__actions \\{[^}]*width: ${to}px;`));
+    await undo();
+    await expect.poll(headerCss, { timeout: 15_000 }).toBe(before);
+  } finally {
+    // The demo copy is shared: never leave a resized header behind for the other cases.
+    if (headerCss() !== before) writeFileSync(join(app, "src", "layout", "PageHeader.css"), before);
+  }
 });
 
 // OV-5, OV-10, OV-11, OV-12 (#561), restored from the specs #885 folded away (editor-measure-guides,

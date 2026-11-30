@@ -41,6 +41,31 @@ export interface HomeApiOptions {
 /** Room for the largest upload as base64, plus the rest of the body. */
 const MAX_CONTEXT_BODY = Math.ceil((MAX_CONTEXT_FILE_BYTES * 4) / 3) + MAX_BODY;
 
+/** The route's refusal of a body that is no folder to make (also the router's, through {@link HOME_FOLDER_REFUSALS}). */
+export const FOLDER_NAME_REFUSAL = "A folder needs a name of at most 80 characters.";
+/** The route's refusal of a body that is neither a rename nor an item to file. */
+export const FOLDER_UPDATE_REFUSAL = "Rename a folder with an id and a name, or file a design or draft with an item and a folder.";
+
+/** A body that tries to give a folder context: the route refuses it as `context-on-folder` before it checks the rest. */
+const givesFolderContext = (body: unknown): boolean => !!body && typeof body === "object" && "context" in body;
+
+/**
+ * The folder writes' refusals in the route's own words, for the router's command check (command-check.ts
+ * `ROUTE_REFUSALS`, #12): a body the schema refuses gets the same `400 { ok: false, error: "invalid-request", reason }`
+ * this route gives, and a body with `context` is left to the route, whose 422 `context-on-folder` comes first.
+ */
+export const HOME_FOLDER_REFUSALS: ReadonlyMap<string, (body: unknown) => { status: 400; body: unknown } | undefined> = new Map(
+  (
+    [
+      [createHomeFolderCommand.name, FOLDER_NAME_REFUSAL],
+      [updateHomeFolderCommand.name, FOLDER_UPDATE_REFUSAL],
+    ] as const
+  ).map(([name, reason]) => [
+    name,
+    (body: unknown) => (givesFolderContext(body) ? undefined : { status: 400 as const, body: { ok: false, error: "invalid-request", reason } }),
+  ]),
+);
+
 const STATUS: Record<string, number> = { invalid: 400, "not-found": 404, "too-large": 413, secret: 422, "context-on-folder": 422 };
 
 function refuse(res: ServerResponse, status: number, error: string, reason: string): true {
@@ -85,16 +110,16 @@ async function homeFolders(req: IncomingMessage, res: ServerResponse, url: URL, 
     }
     if (method !== "POST" && method !== "PATCH") return refuse(res, 405, "method-not-allowed", "That isn't something Home folders can do.");
     const body = await jsonBody(req);
-    if (body && typeof body === "object" && "context" in body) attachContextToFolder();
+    if (givesFolderContext(body)) attachContextToFolder();
     if (method === "POST") {
       const b = createHomeFolderCommand.request.safeParse(body);
-      if (!b.success) return refuse(res, 400, "invalid-request", "A folder needs a name of at most 80 characters.");
+      if (!b.success) return refuse(res, 400, "invalid-request", FOLDER_NAME_REFUSAL);
       const folder = createFolder(file, b.data.name);
       sendJson(res, 200, { ok: true, folder: { ...folder, count: 0 } });
       return true;
     }
     const b = updateHomeFolderCommand.request.safeParse(body);
-    if (!b.success) return refuse(res, 400, "invalid-request", "Rename a folder with an id and a name, or file a design or draft with an item and a folder.");
+    if (!b.success) return refuse(res, 400, "invalid-request", FOLDER_UPDATE_REFUSAL);
     if ("id" in b.data) renameFolder(file, b.data.id, b.data.name);
     else fileItem(file, b.data.item, b.data.folder);
     sendJson(res, 200, { ok: true, ...listFolders(file) });

@@ -30,7 +30,10 @@ import "../panels/commands.js";
 import { SearchGlyph } from "../panels/icons.js";
 import { PanelHeader } from "../panels/PanelHeader.js";
 import { PROTOCOL_VERSION } from "@inspa/protocol";
+import { registerMenu } from "../surfaces/menu.js";
+import { openMenu } from "../surfaces/Surfaces.js";
 import { matchingCount } from "./matchingCount.js";
+import { layerRowItems } from "./rowMenu.js";
 import { onOverlayLink, overlayLink, type OverlayLink } from "./overlayLink.js";
 import {
   flatten,
@@ -311,6 +314,27 @@ function FrameLayers({ frameId, src, title }: { frameId: string; src: string; ti
       return next;
     });
 
+  // A row's own short menu (E12 SF-3): the row's verbs under their buttons' names and keys; its context is the node id.
+  // Registered once; the items read the latest state through a ref.
+  const rowItems = (id: string) => {
+    const n = rows.find((r) => r.node.id === id)?.node;
+    if (!n) return [];
+    const canMove = !!nodes && !!moveElement && !search;
+    return layerRowItems({
+      select: () => select(id, false),
+      addToSelection: selectedIds.includes(id) ? undefined : () => select(id, true),
+      selectLikeThis: id === primary && likeThis !== null ? selectMatching : undefined,
+      toggleHidden: writeStyle ? () => toggleHidden(n) : undefined,
+      hidden: isHidden(n),
+      moveUp: canMove ? () => move(stepRequest(nodes!, id, -1)) : undefined,
+      moveDown: canMove ? () => move(stepRequest(nodes!, id, 1)) : undefined,
+    });
+  };
+  const rowItemsRef = useRef(rowItems);
+  rowItemsRef.current = rowItems;
+  useEffect(() => registerMenu("layers-row", (id) => rowItemsRef.current(String(id))), []);
+  const rowMenu = (id: string, x: number, y: number) => openMenu("layers-row", x, y, id);
+
   const focusRow = (i: number) => {
     const items = list.current?.querySelectorAll<HTMLElement>("[role=treeitem]");
     items?.[Math.max(0, Math.min(i, items.length - 1))]?.focus();
@@ -349,6 +373,15 @@ function FrameLayers({ frameId, src, title }: { frameId: string; src: string; ti
       case " ":
         if (row) select(row.node.id, e.shiftKey);
         break;
+      case "ContextMenu":
+      case "F10": {
+        // The keyboard's way to the row's menu (the menu key, or Shift+F10), at the row's corner.
+        if (e.key === "F10" && !e.shiftKey) return;
+        const el = list.current?.querySelector<HTMLElement>(`[role=treeitem][data-node-id="${CSS.escape(row?.node.id ?? "")}"]`);
+        const r = el?.getBoundingClientRect();
+        if (!row || !r || !rowMenu(row.node.id, r.left + 16, r.bottom)) return;
+        break;
+      }
       default:
         return;
     }
@@ -462,6 +495,9 @@ function FrameLayers({ frameId, src, title }: { frameId: string; src: string; ti
               onHover={() => hover(r.node.id)}
               onSelect={(e) => select(r.node.id, e.shiftKey)}
               onToggle={() => toggle(r.node.id)}
+              onMenu={(e) => {
+                if (rowMenu(r.node.id, e.clientX, e.clientY)) e.preventDefault();
+              }}
               searching={!!search}
             />
           ))}
@@ -498,6 +534,7 @@ function LayerItem({
   onHover,
   onSelect,
   onToggle,
+  onMenu,
 }: {
   row: LayerRow;
   query: string;
@@ -521,6 +558,7 @@ function LayerItem({
   onHover: () => void;
   onSelect: (e: MouseEvent) => void;
   onToggle: () => void;
+  onMenu: (e: MouseEvent) => void;
 }) {
   const n = row.node;
   const comp = n.kind === "component";
@@ -562,6 +600,7 @@ function LayerItem({
       onFocus={onFocus}
       onPointerEnter={onHover}
       onClick={onSelect}
+      onContextMenu={onMenu}
     >
       {row.parent ? (
         <button

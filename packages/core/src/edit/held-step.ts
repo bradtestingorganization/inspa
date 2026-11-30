@@ -94,3 +94,31 @@ export async function dropHeldEditStep(root: string, id: string): Promise<boolea
   const r = await git(top, ["update-ref", "-d", heldEditStepRef(id)], { ok: [0, 1] });
   return r.code === 0;
 }
+
+/** The run ids that have a held step kept under {@link HELD_STEP_PREFIX}. */
+export async function listHeldEditSteps(root: string): Promise<string[]> {
+  const { top } = await repoPaths(root);
+  const out = (await git(top, ["for-each-ref", "--format=%(refname)", HELD_STEP_PREFIX])).out;
+  return out
+    .split("\n")
+    .filter((ref) => ref.startsWith(HELD_STEP_PREFIX))
+    .map((ref) => ref.slice(HELD_STEP_PREFIX.length));
+}
+
+/**
+ * Drop the held steps no one can pick on any more (RN-10 cleanup, #443): every held step whose run `keep` does not
+ * name. A failure card lives only as long as the daemon that showed it, so once it is gone (the daemon restarted, or
+ * newer cards pushed it out) its held step would stay in the repo for ever. The session never moved onto a held
+ * step, so dropping one changes no file. Returns the run ids dropped; one git would not drop is left for next time.
+ * The run scheduler's held steps share the prefix; it is not wired into the daemon yet, so none are live here.
+ */
+export async function pruneHeldEditSteps(root: string, keep: (runId: string) => boolean): Promise<string[]> {
+  const { top } = await repoPaths(root);
+  const dropped: string[] = [];
+  for (const id of await listHeldEditSteps(root)) {
+    if (keep(id)) continue;
+    const r = await git(top, ["update-ref", "-d", `${HELD_STEP_PREFIX}${id}`], { ok: [0, 1] });
+    if (r.code === 0) dropped.push(id);
+  }
+  return dropped;
+}

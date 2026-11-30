@@ -12,12 +12,12 @@ import { useMemo, useRef } from "react";
 import type { InspaApi } from "../api.js";
 import { MAX_SCREEN_STATES, pinState, removeScreen, setScreenStates, type Screen, type WorkspaceDoc } from "../canvasModel.js";
 import { addDraft, removeItem } from "../scratchModel.js";
-import { captureState } from "../stateRecipe.js";
+import { captureState, type StateRecipe } from "../stateRecipe.js";
 import { docOf, frameSrc } from "./EditorHost.js";
 import { promptContext, screenSelection } from "./hostComposer.js";
 import { PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
 import { factsOf } from "./hostFrames.js";
-import { frameIframe } from "./hostFrameMenu.js";
+import { frameIframe, openInCodeEditor } from "./hostFrameMenu.js";
 import { unshielded } from "./hostFrameStatus.js";
 import { readSpread, setSpread } from "./hostSpread.js";
 
@@ -81,7 +81,7 @@ export function useHostFrameOps(
         .frames[id]?.states.map((s) => s.id)
         .filter(Boolean) ?? [];
 
-    let captured: { id: string; recipe: unknown; route: string } | null = null;
+    let captured: { id: string; recipe: StateRecipe; route: string } | null = null;
     const commands: FrameCommands = {
       remove: (id) =>
         void save((ws) =>
@@ -95,12 +95,12 @@ export function useHostFrameOps(
           const added = items[items.length - 1]!;
           return { ...ws, scratch: items.map((d) => (d === added ? { ...d, w: f.w, h: f.h } : d)) };
         }),
-      openInChrome: (id) => {
+      openInChrome: (ids) => {
         const chrome = chromeCheckFor(window);
         const facts = store.getState().frames;
         const list = doc.getState().frames.map((f) => ({ ...f, theme: facts[f.id]?.theme === "system" ? null : (facts[f.id]?.theme ?? null) }));
         // No await before this call: Check in Chrome needs the click's own task.
-        void chrome.getState().run(list, [id], session.getState().app.url);
+        void chrome.getState().run(list, ids, session.getState().app.url);
       },
       // FR-11: a before and after slider inside the frame; main's copy of the page is the "before" side.
       compareWithMain: (id) => {
@@ -139,16 +139,7 @@ export function useHostFrameOps(
       openFile: (id) => {
         const src = store.getState().frames[id]?.status;
         if (src?.kind !== "crashed" || !src.source) return;
-        const at = src.source;
-        void fetch("/api/config")
-          .then((r) => r.json() as Promise<{ root?: string }>)
-          .then(
-            (c) => {
-              const abs = at.file.startsWith("/") || /^[A-Za-z]:/.test(at.file) ? at.file : `${c.root ?? ""}/${at.file}`;
-              window.open(`vscode://file/${abs.split(String.fromCharCode(92)).join("/")}:${at.line}`, "_self");
-            },
-            () => undefined,
-          );
+        void openInCodeEditor(src.source.file, src.source.line).catch(() => undefined);
       },
       signIn: (id) => {
         unshielded.add(id);
