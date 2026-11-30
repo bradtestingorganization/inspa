@@ -129,6 +129,15 @@ describe("recipe and drafts-location writes are checked by the router, in the ro
     expect(await location({ raw: "{nope" })).toEqual({ status: 400, json: { error: "Body must be a JSON object" } });
   });
 
+  it("answers a refused body in the router, before the route reads it; a valid one still meets the route's byte limit", async () => {
+    // drafts-location reads at most 10,000 bytes. A refused body under the check's 1 MiB cap is now the check's
+    // refusal (in the route's words), not the route's 413; a valid body over the route's limit is still its 413.
+    const pad = "x".repeat(20_000);
+    expect(await location({ drafts: "nowhere", pad })).toEqual(refused(DRAFTS_LOCATION_REFUSAL));
+    const big = await location({ drafts: "local", pad });
+    expect(big).toEqual({ status: 413, json: { error: "Request body too large" } });
+  });
+
   it("hands a valid choice on, which is saved as before", async () => {
     const r = await location({ drafts: "local" });
     expect(r.status).toBe(200);
