@@ -94,6 +94,16 @@ test("SF-5: a tooltip waits 500 ms, names the control and its key, then the next
   await page.mouse.move(720, 450);
   await page.waitForTimeout(700);
   await expect(tip).toHaveCount(0);
+
+  // The rail uses them too: name and key, to the right of the vertical rail, and no native title.
+  const rail = page.getByTestId("rail-screens");
+  await expect(rail).not.toHaveAttribute("title");
+  const r = await box(rail);
+  await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+  await expect(tip).toBeVisible({ timeout: 1_500 });
+  await expect(tip.locator("kbd")).toHaveText(/^⌘\d$/);
+  const rt = await box(tip);
+  expect(rt.x).toBeGreaterThanOrEqual(r.x + r.width + 6);
 });
 
 test("SF-5: a press hides the tooltip and Esc still closes the popover it opened, focus back on its button", async ({ page }) => {
