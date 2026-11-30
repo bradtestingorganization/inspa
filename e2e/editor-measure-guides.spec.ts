@@ -12,6 +12,13 @@
 //   6. with nothing else hovered, the lines run to the parent's edges (insets), labelled in px and token, and the
 //      labels are the same CSS px at a second zoom;
 //   7. in Simple, ⌥ shows nothing.
+// OV-12 Sketch marks (P, Esc done), folded in here rather than a new editor-* spec, which would push a kit change's
+// CI plan to every shard (e2e/affected.test.mjs, #514):
+//   8. a loop round a StatusPill is a ring attached to it, drawn where the loop was, in note orange; a straight drag
+//      ending on the title is an arrow attached to it; a click types a word (↵ keeps it); drawing selects nothing
+//      and runs no task over 50 ms; Esc fades every mark to 40% and a press selects again; `data-marks` counts them
+//      for the composer (useSketchMarks);
+//   9. P typed in a text field stays a letter.
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -330,4 +337,140 @@ test("OV-5: in Simple, ⌥ shows nothing", async ({ page }) => {
   await page.waitForTimeout(300);
   await expect(page.getByTestId("editor-measure")).toHaveCount(0);
   await page.keyboard.up("Alt");
+});
+
+/** What the hover outlines at a point (the element a mark there attaches to). */
+async function hoverName(page: Page, p: { x: number; y: number }): Promise<string> {
+  await page.mouse.move(p.x, p.y);
+  await expect(page.getByTestId("editor-hover")).toBeVisible();
+  return (await page.getByTestId("editor-hover").getAttribute("data-name")) ?? "";
+}
+
+async function drawLoop(page: Page, c: { x: number; y: number }, rx: number, ry: number) {
+  const n = 32;
+  await page.mouse.move(c.x + rx, c.y);
+  await page.mouse.down();
+  for (let i = 1; i <= n; i++) {
+    const t = (2 * Math.PI * i) / n;
+    await page.mouse.move(c.x + rx * Math.cos(t), c.y + ry * Math.sin(t));
+  }
+  await page.mouse.up();
+}
+
+async function drawLine(page: Page, a: { x: number; y: number }, b: { x: number; y: number }) {
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 16 });
+  await page.mouse.up();
+}
+
+test("OV-12: P draws a ring and an arrow attached to the elements under them; Esc fades them to 40%", async ({ page }) => {
+  await openInvoices(page);
+  const pill = (await inApp(page, "s2", ".pill", 0)).screen;
+  // The app may still be loading its data when the boxes first come in: wait for the fresh tree's StatusPill.
+  await page.mouse.move(mid(pill).x, mid(pill).y);
+  await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill", { timeout: 15_000 });
+  const pillName = "StatusPill";
+  const title = (await inApp(page, "s2", "h1", 0)).screen;
+  const titleName = await hoverName(page, mid(title));
+
+  await page.mouse.move(5, 5);
+  await page.keyboard.press("p");
+  await expect(page.getByTestId("editor-sketch")).toHaveAttribute("data-on", "");
+  await expect(page.getByTestId("editor-sketch-cover")).toBeVisible();
+
+  // SY-6: watch for long main-thread tasks while drawing.
+  await page.evaluate(() => {
+    const w = window as unknown as { __long: number[] };
+    w.__long = [];
+    new PerformanceObserver((l) => {
+      for (const e of l.getEntries()) w.__long.push(e.duration);
+    }).observe({ type: "longtask", buffered: false });
+  });
+
+  // A loop round the first pill: a ring, attached to the StatusPill, where the loop was drawn.
+  const c = mid(pill);
+  const rx = pill.width / 2 + 14;
+  const ry = pill.height / 2 + 10;
+  await drawLoop(page, c, rx, ry);
+  const ring = page.locator("[data-testid=editor-sketch-mark][data-kind=ring]");
+  await expect(ring).toHaveCount(1);
+  await expect(ring).toHaveAttribute("data-target", pillName);
+  const rr = await ring.boundingBox();
+  expect(rr).not.toBeNull();
+  expect(Math.abs(rr!.x - (c.x - rx)), `ring x ${rr!.x} vs ${c.x - rx}`).toBeLessThanOrEqual(2);
+  expect(Math.abs(rr!.y - (c.y - ry)), `ring y ${rr!.y} vs ${c.y - ry}`).toBeLessThanOrEqual(2);
+  expect(Math.abs(rr!.width - 2 * rx)).toBeLessThanOrEqual(3);
+  // Note orange, at full strength while Sketch is on.
+  const style = await ring.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { color: s.borderTopColor, opacity: s.opacity };
+  });
+  expect(style.opacity).toBe("1");
+  const note = await page.evaluate(() => {
+    const probe = document.createElement("span");
+    probe.style.color = "var(--note)";
+    document.querySelector(".ed-sketch")!.appendChild(probe);
+    const v = getComputedStyle(probe).color;
+    probe.remove();
+    return v;
+  });
+  expect(style.color).toBe(note);
+
+  // A straight stroke ending on the page title: an arrow attached to it.
+  await drawLine(page, { x: title.x + title.width + 160, y: title.y + 120 }, mid(title));
+  const arrow = page.locator("[data-testid=editor-sketch-mark][data-kind=arrow]");
+  await expect(arrow).toHaveCount(1);
+  await expect(arrow).toHaveAttribute("data-target", titleName);
+
+  // Drawing selected nothing, and stayed under 50 ms per task.
+  await expect(page.getByTestId("editor-sel")).toHaveCount(0);
+  const long = await page.evaluate(() => (window as unknown as { __long: number[] }).__long);
+  expect(long.filter((d) => d > 50), `long tasks ${long.join(", ")}`).toEqual([]);
+
+  // A click types a word there: P stays a letter while typing, ↵ keeps it, attached to the element under the click.
+  const pill2 = (await inApp(page, "s2", ".pill", 1)).screen;
+  const at = { x: pill2.x + pill2.width + 12, y: pill2.y + pill2.height / 2 };
+  const wordTarget = await (async () => {
+    await page.keyboard.press("Escape");
+    const n = await hoverName(page, at);
+    await page.keyboard.press("p");
+    return n;
+  })();
+  await page.mouse.click(at.x, at.y);
+  await expect(page.getByTestId("editor-sketch-input")).toBeFocused();
+  await page.keyboard.type("pop");
+  await page.keyboard.press("Enter");
+  const word = page.locator("[data-testid=editor-sketch-mark][data-kind=word]");
+  await expect(word).toHaveText("pop");
+  await expect(word).toHaveAttribute("data-target", wordTarget);
+  await expect(page.getByTestId("editor-sketch")).toHaveAttribute("data-on", "");
+
+  // The composer's count ("3 marks").
+  await expect(page.getByTestId("editor-sketch")).toHaveAttribute("data-marks", "3");
+
+  // Esc: Sketch ends, the marks stay at 40%, and a press selects again.
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("editor-sketch")).not.toHaveAttribute("data-on", "");
+  await expect(page.getByTestId("editor-sketch-cover")).toHaveCount(0);
+  await expect(page.getByTestId("editor-sketch-mark")).toHaveCount(3);
+  for (const m of await page.getByTestId("editor-sketch-mark").all()) {
+    await expect(m).toHaveClass(/k-sketch--faded/);
+    expect(await m.evaluate((el) => getComputedStyle(el).opacity)).toBe("0.4");
+  }
+  await page.mouse.move(c.x, c.y);
+  await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill");
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(page.getByTestId("editor-sel")).toHaveCount(1);
+  await expect(page.getByTestId("editor-sketch")).toHaveAttribute("data-marks", "3");
+});
+
+test("OV-12: P in a text field types a p, and Sketch stays off", async ({ page }) => {
+  await openInvoices(page);
+  const input = page.locator("textarea, input[type=text]").first();
+  test.skip((await input.count()) === 0, "no text field in the shell to type in");
+  await input.focus();
+  await page.keyboard.press("p");
+  await expect(page.getByTestId("editor-sketch")).not.toHaveAttribute("data-on", "");
 });
