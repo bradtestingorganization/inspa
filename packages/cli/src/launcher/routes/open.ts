@@ -61,7 +61,7 @@ export const route: LauncherRoute = {
   async handle({ json, launcher }) {
     const body = (await json()) as { path?: unknown; url?: unknown; ca?: unknown; app?: unknown } | null;
     const folder = body?.path;
-    if (typeof folder !== "string" || !folder.trim()) throw new OpenError(400, "Send the project folder as {\"path\": \"/full/path\"}.");
+    if (typeof folder !== "string" || !folder.trim()) throw new OpenError(400, 'Send the project folder as {"path": "/full/path"}.');
     if (!path.isAbsolute(folder)) throw new OpenError(400, `"path" must be a full path starting from the root of the disk (got "${folder}").`);
     const url = body?.url;
     if (url !== undefined) {
@@ -75,7 +75,8 @@ export const route: LauncherRoute = {
     }
     const ca = checkSessionCa(body?.ca, url as string | undefined);
     const app = body?.app;
-    if (app !== undefined && (typeof app !== "string" || !app.trim())) throw new OpenError(400, '"app" must be the name or folder of one of the workspace\'s apps.');
+    if (app !== undefined && (typeof app !== "string" || !app.trim()))
+      throw new OpenError(400, '"app" must be the name or folder of one of the workspace\'s apps.');
     let target: string;
     try {
       target = projectFolder(folder, app);

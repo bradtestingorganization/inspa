@@ -132,7 +132,10 @@ export function checkProjectFolder(folder: string): string {
   if (!statSync(folder).isDirectory()) throw new OpenError(422, `${folder} is a file, not a folder. Choose the project's folder.`);
   const root = realpathSync(folder);
   if (!detectFramework(root) && !isStaticProject(root)) {
-    throw new OpenError(422, `${folder} doesn't look like an app Inspa can open: it has no vite.config or next.config file, and no index.html. Choose the folder that has one.`);
+    throw new OpenError(
+      422,
+      `${folder} doesn't look like an app Inspa can open: it has no vite.config or next.config file, and no index.html. Choose the folder that has one.`,
+    );
   }
   return root;
 }
