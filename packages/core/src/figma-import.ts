@@ -15,6 +15,8 @@
  *
  * `fetch` is a parameter so tests never call Figma.
  */
+import { type Dirent, readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import type { ExploreDraftRecord, ExploreParent, FigmaReference } from "@inspa/protocol";
 import { discoverComponents, loadConfig, type DesignSystemComponent } from "./context.js";
 import { createExploreDraft } from "./explore-drafts.js";
@@ -173,7 +175,9 @@ export function mapFigmaFrame(entry: FigmaNodesEntry, components: readonly Desig
 
   const resolve = (node: FigmaNode): Omit<FigmaMappedLayer, keyof FigmaLayerRef> | null => {
     const meta = node.componentId ? entry.components?.[node.componentId] : undefined;
-    for (const k of [node.componentId, meta?.key, node.id]) {
+    // Code Connect links usually point at the component set; an instance's componentId is one variant of it.
+    const setMeta = meta?.componentSetId ? entry.componentSets?.[meta.componentSetId] : undefined;
+    for (const k of [node.componentId, meta?.key, meta?.componentSetId, setMeta?.key, node.id]) {
       const c = k ? byName.get(codeConnect[k] ?? "") : undefined;
       if (c) return { component: c.name, file: c.file, via: "code-connect" };
     }
@@ -206,6 +210,53 @@ export function mapFigmaFrame(entry: FigmaNodesEntry, components: readonly Desig
   walk(entry.document, true);
   const total = mapped.length + unmapped.length;
   return { mapped, unmapped, score: total ? mapped.length / total : 1 };
+}
+
+const CODE_CONNECT_FILE = /\.figma\.(t|j)sx?$/;
+const CODE_CONNECT_CALL = /figma\.connect\(\s*([A-Za-z_$][\w$]*)\s*,\s*(["'`])(https?:\/\/[^"'`\s]+)\2/g;
+const SKIP_DIRS = new Set(["node_modules", ".git", ".inspa", "dist", "build", ".next", "coverage"]);
+
+/**
+ * The repo's Code Connect mappings: every `figma.connect(Button, "https://figma.com/design/…?node-id=1-2")` in a
+ * `*.figma.tsx` file, as Figma node id → component name (`1:2` → `Button`). Read from disk only.
+ *
+ * Node ids are only unique within one Figma file, so with `fileKey` only links into that file count: a mapping for
+ * `1:2` in a library file must never label layer `1:2` of another file. (A file that uses a published library's
+ * components therefore falls back to name matching for them.)
+ */
+export function discoverCodeConnect(root: string, fileKey?: string, maxFiles = 2000): Record<string, string> {
+  const out: Record<string, string> = {};
+  let seen = 0;
+  const walk = (dir: string, depth: number) => {
+    if (depth > 12 || seen >= maxFiles) return;
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (seen >= maxFiles) return;
+      if (e.isDirectory()) {
+        if (!SKIP_DIRS.has(e.name) && !e.name.startsWith(".")) walk(path.join(dir, e.name), depth + 1);
+      } else if (e.isFile() && CODE_CONNECT_FILE.test(e.name)) {
+        seen++;
+        let text: string;
+        try {
+          text = readFileSync(path.join(dir, e.name), "utf8");
+        } catch {
+          continue;
+        }
+        for (const m of text.matchAll(CODE_CONNECT_CALL)) {
+          const ref = parseFigmaUrl(m[3]!);
+          if (!ref?.nodeId || (fileKey !== undefined && ref.fileKey !== fileKey)) continue;
+          if (!(ref.nodeId in out)) out[ref.nodeId] = m[1]!;
+        }
+      }
+    }
+  };
+  walk(root, 0);
+  return out;
 }
 
 // ---- the draft's code ---------------------------------------------------
@@ -276,7 +327,7 @@ export async function importFigmaFrame(root: string, sessionId: string, link: st
   } catch {
     // No inventory: every layer comes in as plain markup, and is listed.
   }
-  const mapping = mapFigmaFrame(frame.entry, components, opts.codeConnect);
+  const mapping = mapFigmaFrame(frame.entry, components, opts.codeConnect ?? discoverCodeConnect(root, frame.ref.fileKey));
   const files: Record<string, string | Uint8Array> = {
     "A.tsx": figmaFrameToTsx(frame.entry, mapping),
     "figma.json": `${JSON.stringify({ source: frame.ref.url, frame: frame.entry.document.name, ...mapping }, null, 2)}\n`,
