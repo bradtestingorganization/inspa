@@ -21,6 +21,7 @@ import type { CheckFinding, CheckResult, CheckShot, OnSystemScore, StepCheck } f
 import { checkContrastDiff } from "../guardrails/contrastDiff.js";
 import { contrastFindingText } from "../guardrails/contrast.js";
 import { addedLines, CHECKED_EXTENSIONS, type Finding, type TokenInput } from "../guardrails/offSystem.js";
+import { splitVariants } from "../tailwind/classes.js";
 
 /** Most findings one result keeps (`MAX_CHECK_FINDINGS` in `@inspa/protocol`). */
 const MAX_FINDINGS = 50;
@@ -76,6 +77,8 @@ export interface CheckStepInput extends CheckInput {
   findings: readonly Finding[];
   tokens?: TokenInput;
   components?: readonly ScoreComponent[];
+  /** A Tailwind project's theme token names (`tailwindTokens(theme)`): its utility classes count in the score. */
+  tailwind?: readonly string[];
   options?: CheckPassOptions;
 }
 
@@ -125,6 +128,12 @@ const SKIPPED_LINE = /^\s*(\/\/|\/?\*|--[\w-]+\s*:)/;
  * list), `components` counts uses of the project's components (`<Button`), and `raw` counts the off-system findings
  * that are values or a raw element where a component exists. `findings` are the step's findings after the house rules
  * and `inspa-ignore` exceptions: a value the team allowed is left out of the count, neither raw nor on-system.
+ *
+ * In a Tailwind project (`tailwind`: its theme's token names), a utility class on an added line that uses a theme
+ * value counts as a token too (`p-4`, `hover:bg-brand/50`, `text-sm`, `rounded-md`; see {@link tailwindClassToken}).
+ * Only class lists are read: `className`/`class` strings and the strings in a `cn`/`clsx`/`cva`/`twMerge` call on that
+ * line. An arbitrary value with a raw colour (`bg-[#d92d20]`) is already an off-system finding, so it counts once, as
+ * raw; a class that names no theme value (`flex`, `p-13`) counts neither way.
  */
 export function onSystemScore(input: {
   before: Readonly<Record<string, string>>;
@@ -132,8 +141,11 @@ export function onSystemScore(input: {
   findings: readonly Finding[];
   tokens?: TokenInput;
   components?: readonly ScoreComponent[];
+  tailwind?: readonly string[];
 }): OnSystemScore {
   const names = tokenNames(input.tokens);
+  // Only the theme makes utilities: a project variable outside `@theme` (`:root { --color-accent }`) gives no `bg-accent`.
+  const theme = input.tailwind?.length ? new Set(input.tailwind) : undefined;
   const comps = [...new Set((input.components ?? []).map((c) => c.name).filter((n) => /^[A-Z][\w$]*$/.test(n)))];
   const compRe = comps.length ? new RegExp(`<(${comps.map(esc).join("|")})(?![\\w$.])`, "g") : undefined;
   let tokens = 0;
@@ -145,6 +157,7 @@ export function onSystemScore(input: {
       if (SKIPPED_LINE.test(text)) continue;
       for (const m of text.matchAll(/\bvar\(\s*(--[\w-]+)/g)) if (!names || names.has(m[1]!)) tokens++;
       if (compRe) for (const _ of text.matchAll(compRe)) components++;
+      if (theme) for (const cls of classesOnLine(text)) if (tailwindClassToken(cls, theme, names)) tokens++;
     }
   }
   const raw = input.findings.filter((f) => VALUE_KINDS.has(f.kind) || f.kind === "rebuilt-component").length;
@@ -154,6 +167,61 @@ export function onSystemScore(input: {
 function scoreOf(tokens: number, components: number, raw: number): OnSystemScore {
   const all = tokens + components + raw;
   return { tokens, components, raw, ...(all ? { share: Math.round(((tokens + components) / all) * 1000) / 1000 } : {}) };
+}
+
+/** A class list on the line: a `className=`/`class=` attribute or a class helper call; the strings from there on. */
+const CLASS_CONTEXT = /\bclass(?:Name)?\s*=|\b(?:cn|clsx|cx|cva|tv|twMerge|twJoin|classNames|classnames)\s*\(/;
+const STRING_LITERAL = /(["'`])((?:(?!\1)[^\\]|\\.)*)\1/g;
+
+/** The class names in the class lists on one line of code (no class list: none). */
+export function classesOnLine(text: string): string[] {
+  const at = CLASS_CONTEXT.exec(text);
+  if (!at) return [];
+  const out: string[] = [];
+  for (const m of text.slice(at.index).matchAll(STRING_LITERAL)) {
+    const body = m[2]!.replace(/\$\{[^}]*\}/g, " ");
+    for (const cls of body.split(/\s+/)) if (cls) out.push(cls);
+  }
+  return out;
+}
+
+const SPACING_CLASS = /^(?:p[xytrblse]?|m[xytrblse]?|gap(?:-[xy])?|space-[xy]|inset(?:-[xy])?|top|right|bottom|left|start|end|scroll-[mp][xytrblse]?)-(.+)$/;
+const COLOR_CLASS =
+  /^(?:bg|text|border(?:-[xytrblse])?|ring|ring-offset|outline|fill|stroke|from|via|to|accent|caret|decoration|divide|placeholder|shadow)-(.+)$/;
+const RADIUS_CLASS = /^rounded(?:-(?:[trblse]|tl|tr|br|bl|ss|se|es|ee))?-(.+)$/;
+
+/** The theme token names a utility's value could be, most likely first (`text-sm`: a size, then a colour). */
+function classTokenNames(base: string): string[] {
+  const out: string[] = [];
+  const add = (re: RegExp, to: (k: string) => string[]) => {
+    const k = re.exec(base)?.[1];
+    if (k) out.push(...to(k));
+  };
+  add(SPACING_CLASS, (k) => [`--spacing-${k.replace(".", "_")}`]);
+  add(/^text-(.+)$/, (k) => [`--text-${k}`]);
+  add(COLOR_CLASS, (k) => [`--color-${k}`]);
+  add(RADIUS_CLASS, (k) => [`--radius-${k}`]);
+  add(/^font-(.+)$/, (k) => [`--font-weight-${k}`, `--font-${k}`]);
+  add(/^leading-(.+)$/, (k) => [`--leading-${k}`]);
+  add(/^tracking-(.+)$/, (k) => [`--tracking-${k}`]);
+  add(/^shadow-(.+)$/, (k) => [`--shadow-${k}`]);
+  return out;
+}
+
+/**
+ * The theme token a Tailwind utility class uses, if any: `md:hover:bg-brand/50` → `--color-brand`, `-mt-0.5` →
+ * `--spacing-0_5`, `text-sm` → `--text-sm`, `bg-(--brand)` (v4's variable shorthand) → `--brand`. Undefined for a
+ * class with no theme value: a keyword (`flex`), a step the theme lacks, or an arbitrary value (`p-[13px]`).
+ */
+export function tailwindClassToken(cls: string, theme: ReadonlySet<string>, vars?: ReadonlySet<string>): string | undefined {
+  const base = splitVariants(cls)
+    .base.replace(/^-/, "")
+    .replace(/\/(?:\d+|\[[^\]]*\]|\([^)]*\))$/, "");
+  // `bg-(--x)` reads any custom property, so a project token outside the theme counts there; a bare class does not.
+  const shorthand = /^[\w-]+-\((--[\w-]+)\)$/.exec(base)?.[1];
+  if (shorthand) return theme.has(shorthand) || vars?.has(shorthand) ? shorthand : undefined;
+  if (/[[\]()]/.test(base)) return undefined;
+  return classTokenNames(base).find((n) => theme.has(n));
 }
 
 /** A hand-off's (or a run's) score: its steps' counts added up, never their shares averaged. */

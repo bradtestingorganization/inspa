@@ -230,6 +230,39 @@ describe("runEdit with the check pass", () => {
     });
   });
 
+  describe("in a Tailwind project (RN-12: theme classes are tokens)", () => {
+    /** Writes the token colour, then adds Tailwind theme classes to the same <h1>. */
+    class ClassesAgent extends CountingAgent {
+      override async run(task: EditTask, opts: RunOptions): Promise<EditResult> {
+        const result = await super.run(task, opts);
+        const app = join(dir, "src/App.tsx");
+        opts.beforeWrite?.(app);
+        await writeFile(app, (await readFile(app, "utf8")).replace("<h1 ", '<h1 className="p-4 md:text-sm flex" '), "utf8");
+        opts.afterWrite?.(app);
+        return result;
+      }
+    }
+    const prompt = "make the title the accent\n- color: var(--color-accent)";
+
+    it("counts the step's theme classes in the score on the run's check", async () => {
+      await writeFile(join(dir, "src/app.css"), '@import "tailwindcss";\n', "utf8");
+      git("add", ".");
+      git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "tailwind");
+      const { agent, done, app } = await edit(prompt, {}, new ClassesAgent());
+      expect(app).toContain('className="p-4 md:text-sm flex"');
+      expect(agent.tasks).toHaveLength(1);
+      expect(StepCheckSchema.parse(done.check)).toMatchObject({
+        retried: false,
+        result: { passed: true, score: { tokens: 3, components: 0, raw: 0, share: 1 } },
+      });
+    });
+
+    it("does not count class names in a project without Tailwind", async () => {
+      const { done } = await edit(prompt, {}, new ClassesAgent());
+      expect(StepCheckSchema.parse(done.check).result.score).toEqual({ tokens: 1, components: 0, raw: 0, share: 1 });
+    });
+  });
+
   it("is off unless asked for", async () => {
     const { agent, done } = await edit(`red\n- color: ${hex("4f46e6")}`, { checkPass: undefined });
     expect(agent.tasks).toHaveLength(1);

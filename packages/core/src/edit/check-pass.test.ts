@@ -3,7 +3,23 @@ import { CheckResultSchema, StepCheckSchema } from "@inspa/protocol";
 import { describe, expect, it } from "vitest";
 import { fakeCheckFix, parseFakeBlocks, parseFakeStyles } from "../agent/fake.js";
 import { checkDiff } from "../guardrails/offSystem.js";
-import { checkLine, checkStatus, checkStep, offTokenFinding, onSystemScore, retryNote, stepCheck, sumOnSystem, type CheckStepInput } from "./check-pass.js";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { detectTailwind, tailwindTokens } from "../tailwind/theme.js";
+import {
+  checkLine,
+  checkStatus,
+  checkStep,
+  classesOnLine,
+  offTokenFinding,
+  onSystemScore,
+  retryNote,
+  stepCheck,
+  sumOnSystem,
+  tailwindClassToken,
+  type CheckStepInput,
+} from "./check-pass.js";
 
 // Colours are built at run time: raw hex outside the token files fails lint.
 const hex = (s: string) => `#${s}`;
@@ -59,6 +75,69 @@ describe("onSystemScore (RN-12)", () => {
     const b = { tokens: 8, components: 1, raw: 0, share: 1 };
     expect(sumOnSystem([a, b, undefined])).toEqual({ tokens: 9, components: 1, raw: 1, share: 0.909 });
     expect(sumOnSystem([])).toEqual({ tokens: 0, components: 0, raw: 0 });
+  });
+});
+
+describe("onSystemScore with Tailwind classes (RN-12, #444)", () => {
+  const tw = ["--spacing-4", "--spacing-0_5", "--color-red-500", "--color-brand", "--text-sm", "--radius-md", "--font-weight-bold"];
+  const theme = new Set(tw);
+  const arbitraryRed = `bg-[${RED}]`;
+
+  it("maps a utility class to the theme token it uses, through variants, negatives and opacity", () => {
+    expect(tailwindClassToken("p-4", theme)).toBe("--spacing-4");
+    expect(tailwindClassToken("md:hover:bg-brand/50", theme)).toBe("--color-brand");
+    expect(tailwindClassToken("-mt-0.5", theme)).toBe("--spacing-0_5");
+    expect(tailwindClassToken("text-sm", theme)).toBe("--text-sm");
+    expect(tailwindClassToken("text-red-500", theme)).toBe("--color-red-500");
+    expect(tailwindClassToken("rounded-tl-md", theme)).toBe("--radius-md");
+    expect(tailwindClassToken("font-bold", theme)).toBe("--font-weight-bold");
+    expect(tailwindClassToken("!p-4", theme)).toBe("--spacing-4");
+    expect(tailwindClassToken("bg-(--color-brand)", theme)).toBe("--color-brand");
+    for (const none of ["flex", "p-13", "p-[13px]", arbitraryRed, "text-lg", "bg-(--not-ours)"]) expect(tailwindClassToken(none, theme)).toBeUndefined();
+  });
+
+  it("reads only class lists: className strings and class helper calls", () => {
+    expect(classesOnLine('<a href="/pay" className="p-4 text-sm">')).toEqual(["p-4", "text-sm"]);
+    expect(classesOnLine('const c = cn("p-4", on && "bg-brand", `rounded-md ${x}`);')).toEqual(["p-4", "bg-brand", "rounded-md"]);
+    expect(classesOnLine('const label = "p-4 text-sm";')).toEqual([]);
+  });
+
+  it("counts token classes on added lines, and a raw arbitrary colour once, as raw", () => {
+    const b = { [file]: "export const Pill = () => <span>Due</span>;\n" };
+    const a = { [file]: `export const Pill = () => <span className="px-4 hover:bg-brand text-sm rounded-md flex p-13 ${arbitraryRed}">Due</span>;\n` };
+    const findings = checkDiff({ before: b, after: a, tokens: [] });
+    expect(findings.filter((f) => f.kind === "color")).toHaveLength(1);
+    expect(onSystemScore({ before: b, after: a, findings, tailwind: tw })).toEqual({ tokens: 4, components: 0, raw: 1, share: 0.8 });
+  });
+
+  it("scores as before without Tailwind: class names are not tokens", () => {
+    const a = { [file]: 'export const Pill = () => <span className="p-4 text-sm">Due</span>;\n' };
+    expect(onSystemScore({ before: {}, after: a, findings: [], tokens: [{ name: "--spacing-4", value: "16px" }] })).toEqual({
+      tokens: 0,
+      components: 0,
+      raw: 0,
+    });
+    expect(onSystemScore({ before: {}, after: a, findings: [], tailwind: tw })).toEqual({ tokens: 2, components: 0, raw: 0, share: 1 });
+  });
+
+  it("matches bare classes against the theme only; a project variable outside it counts only through bg-(--x)", () => {
+    const own = [{ name: "--color-accent", value: hex("4f46e5") }];
+    const a = { [file]: 'export const Pill = () => <span className="bg-accent text-(--color-accent)">Due</span>;\n' };
+    expect(onSystemScore({ before: {}, after: a, findings: [], tokens: own, tailwind: tw })).toEqual({ tokens: 1, components: 0, raw: 0, share: 1 });
+  });
+
+  it("uses the project's own @theme tokens and Tailwind's scale, as runEdit reads them", () => {
+    const root = mkdtempSync(join(tmpdir(), "inspa-tw-score-"));
+    try {
+      writeFileSync(join(root, "app.css"), `@import "tailwindcss";\n@theme {\n  --color-brand: ${hex("2448d8")};\n}\n`);
+      const info = detectTailwind(root);
+      expect(info).not.toBeNull();
+      const names = tailwindTokens(info!.theme).map((t) => t.name);
+      const a = { [file]: 'export const Pill = () => <span className="bg-brand p-4 text-red-500">Due</span>;\n' };
+      expect(onSystemScore({ before: {}, after: a, findings: [], tailwind: names })).toEqual({ tokens: 3, components: 0, raw: 0, share: 1 });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 
