@@ -685,3 +685,11 @@
 .ed-home-form--doc { flex-direction: column; align-items: flex-start; }
 .ed-home-form input, .ed-home-form textarea { min-width: 280px; box-sizing: border-box; padding: 6px 8px; border: 0; border-radius: var(--r-2, 6px); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); font: inherit; font-size: 13px; }
 .ed-home-err { margin: 0; font-size: var(--fs-small); color: var(--danger); }
+
+/* Canvas notes (E05 FR-16): stickies over the frames, in the world layer, so they pan and zoom with the canvas. */
+.ed-notes { position: absolute; left: 0; top: 0; }
+.ed-note { position: absolute; z-index: 1; box-sizing: border-box; padding: 10px 12px; border-radius: var(--r-2, 6px); background: var(--paper); box-shadow: var(--sh-1), inset 0 3px 0 var(--warn); }
+.ed-note-text { display: block; width: 100%; min-height: 60px; box-sizing: border-box; padding: 0; border: 0; resize: none; background: transparent; color: var(--ink); font: inherit; font-family: var(--sans); font-size: 13px; line-height: 1.45; field-sizing: content; }
+.ed-note-text:focus { outline: none; }
+.ed-note:focus-within { box-shadow: var(--sh-1), inset 0 3px 0 var(--warn), 0 0 0 calc(2 * var(--ed-px, 1px)) var(--sel); }
+.ed-note-text::placeholder { color: var(--muted); }

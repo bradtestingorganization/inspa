@@ -50,6 +50,7 @@ import { withoutEditorParam, writeNewEditorSetting } from "./flag.js";
 import { useHostFrameMenu } from "./hostFrameMenu.js";
 import { useHostMeasure } from "./hostMeasure.js";
 import { useHostFrames } from "./hostFrames.js";
+import { notesCommands, notesOf } from "./hostNotes.js";
 import { useHostFrameStatus } from "./hostFrameStatus.js";
 import { useHostStates } from "./hostStates.js";
 import { useHostViewports } from "./hostViewports.js";
@@ -90,9 +91,9 @@ function frameSrc(appUrl: string | null, route: string): string | null {
 /**
  * The canvas layout as the editor's frames and arrows (#312, part 2). Frames come in flow order: each flow's screens
  * in turn, then the screens in no flow, then the drafts. Sections are dropped (no screen groups), and so is
- * everything else that is not a screen or a draft (notes, sketches, component nodes) until the slices that draw them.
+ * everything else that is not a screen, a draft or a note (sketches, component nodes) until the slices that draw them.
  */
-export function docOf(ws: WorkspaceDoc, appUrl: string | null): Pick<DocData, "frames" | "arrows"> {
+export function docOf(ws: WorkspaceDoc, appUrl: string | null): Pick<DocData, "frames" | "arrows" | "notes"> {
   const byId = new Map(ws.screens.map((s) => [s.id, s]));
   const order: string[] = [];
   const seen = new Set<string>();
@@ -120,7 +121,8 @@ export function docOf(ws: WorkspaceDoc, appUrl: string | null): Pick<DocData, "f
       arrows.push({ from: ids[i - 1]!, to: ids[i]! });
     }
   }
-  return { frames, arrows };
+  // Canvas notes (FR-16), each anchored to the frame its corner is on.
+  return { frames, arrows, notes: notesOf(ws, frames) };
 }
 
 /**
@@ -181,7 +183,7 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   useEffect(() => {
     let live = true;
     void Promise.all([resolveAppUrl(api, query), api.getWorkspace ? api.getWorkspace().then((r) => r.workspace) : Promise.resolve(null)]).then(
-      ([url, ws]) => live && doc.getState().mirror({ ...(ws ? docOf(ws, url) : { frames: [], arrows: [] }), loaded: true }),
+      ([url, ws]) => live && doc.getState().mirror({ ...(ws ? docOf(ws, url) : { frames: [], arrows: [], notes: [] }), loaded: true }),
       () => live && doc.getState().mirror({ loaded: true }),
     );
     return () => {
@@ -280,6 +282,8 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
       ...homeCommands(store),
       // The Decisions panel (PN-10, #687): every pick over #657's /api/decisions.
       ...decisionsCommands(),
+      // Canvas notes (FR-16): the layout's Scratch notes.
+      ...notesCommands(api, doc),
       ...composer,
       // The inspector's Design tab (#547): the project's tokens, and a field's write as a direct style edit.
       ...(api.getTokens ? { getTokens: () => designTokens(api) } : {}),
@@ -311,7 +315,7 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
           }
         : {}),
     }),
-    [go, store, api, composer],
+    [go, store, api, composer, doc],
   );
 
   const frames = useHostStates(useHostViewports(useHostFrameMenu(useHostFrames(api, doc), doc), api, doc), api, doc);
