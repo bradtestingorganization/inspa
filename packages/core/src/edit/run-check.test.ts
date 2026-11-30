@@ -331,7 +331,9 @@ describe("runEdit with the check pass", () => {
         result: { attempt: 2, passed: true, score: { tokens: 2, raw: 0, share: 1 } },
       });
       expect(done.summary).toContain("After the check:");
-      const status = events.filter((e) => e.type === "agent-output" && e.event.type === "status").map((e) => (e.type === "agent-output" ? e.event.message : ""));
+      const status = events
+        .filter((e) => e.type === "agent-output" && e.event.type === "status")
+        .map((e) => (e.type === "agent-output" ? e.event.message : ""));
       expect(status).toContain("Check: 2 values off-token · on-system 0%. Sending src/App.tsx, src/Button.tsx back once with the findings.");
       // The retries report per call, as the first calls do.
       const retryGroups = events.filter((e) => e.type === "group" && e.state === "running");
