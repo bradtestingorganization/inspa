@@ -34,16 +34,17 @@ export function Popover({ anchor, label, role, animate = true, onClose, side = "
   const close = useRef(onClose);
   close.current = onClose;
 
-  // Placed before it is painted, and again on resize and scroll; a lost anchor closes it.
+  // Placed before it is painted, and again on resize and scroll; an anchor scrolled away (or gone) closes it. An
+  // anchor that can't be measured when it opens (not laid out yet) leaves the kit's place under the islands.
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const place = () => {
+    const place = (moved: boolean) => {
       const a = anchor();
       const view = { width: window.innerWidth, height: window.innerHeight };
       const rect = a?.getBoundingClientRect() ?? null;
       if (anchorGone(rect, view)) {
-        close.current(false);
+        if (moved) close.current(false);
         return;
       }
       const at = placePopover(rect!, { width: el.offsetWidth, height: el.offsetHeight }, view, side);
@@ -54,13 +55,14 @@ export function Popover({ anchor, label, role, animate = true, onClose, side = "
       if (at.above) el.dataset.above = "";
       else delete el.dataset.above;
     };
-    place();
-    window.addEventListener("resize", place);
+    place(false);
+    const moved = () => place(true);
+    window.addEventListener("resize", moved);
     // Capture: a scroll in any scroller (a panel the anchor sits in) moves the anchor.
-    document.addEventListener("scroll", place, true);
+    document.addEventListener("scroll", moved, true);
     return () => {
-      window.removeEventListener("resize", place);
-      document.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", moved);
+      document.removeEventListener("scroll", moved, true);
     };
   }, [anchor, side]);
 
