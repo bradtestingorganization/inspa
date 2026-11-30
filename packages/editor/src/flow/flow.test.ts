@@ -20,7 +20,21 @@ import {
   strokeOf,
   targetEntry,
 } from "./connectors.js";
-import { addNote, frameOpacity, newFlow, notePosition, noteToComment, noteToPrompt, playStep, readFlows, screensFor, stepNumbers, writeFlow } from "./flows.js";
+import {
+  addNote,
+  anchoredNote,
+  frameOpacity,
+  frameUnder,
+  newFlow,
+  notePosition,
+  noteToComment,
+  noteToPrompt,
+  playStep,
+  readFlows,
+  screensFor,
+  stepNumbers,
+  writeFlow,
+} from "./flows.js";
 
 const pt = <T>(a: readonly T[], i: number): T => a[i] as T;
 const A = { x: 0, y: 0, w: 400, h: 300 };
@@ -202,5 +216,16 @@ describe("flows and notes (FR-14, FR-16)", () => {
     expect(addNote("n2", { x: -500, y: 0 }, frames).anchor).toBeUndefined();
     expect(noteToComment(n, frames)).toMatchObject({ frame: "a", x: 50, y: 60 });
     expect(noteToPrompt(n)).toBe("Ask Maya");
+  });
+  it("finds a stored note's anchor again from its corner: the topmost frame it is on", () => {
+    const frames = [
+      { id: "a", ...A },
+      { id: "b", ...A, x: 40, y: 40 },
+    ];
+    expect(frameUnder({ x: 50, y: 50 }, frames)?.id).toBe("b");
+    expect(frameUnder({ x: 10, y: 10 }, frames)?.id).toBe("a");
+    expect(frameUnder({ x: -1, y: 10 }, frames)).toBeUndefined();
+    const n = anchoredNote({ id: "n", text: "Hi", x: 50, y: 50, w: 300 }, frames);
+    expect(n).toEqual({ id: "n", text: "Hi", x: 50, y: 50, w: 300, anchor: { frame: "b", dx: 10, dy: 10 } });
   });
 });

@@ -13,6 +13,7 @@
  */
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { CAMERA_MAX_ZOOM, CAMERA_MIN_ZOOM } from "./camera.js";
+import type { CanvasNote } from "./flow/flows.js";
 
 /** A screen on the canvas: a live frame of the app at `route`, or a draft (no app behind it yet). */
 export interface Frame {
@@ -51,6 +52,8 @@ export interface DocData {
   /** Every frame, in flow order (the order the Screens panel lists them). */
   frames: readonly Frame[];
   arrows: readonly Arrow[];
+  /** Canvas notes (E05 FR-16): stickies in the shared doc, never in the code; an anchored one moves with its frame. */
+  notes: readonly CanvasNote[];
   /** False until the host has read the document once: the canvas fits the frames when they first arrive. */
   loaded: boolean;
 }
@@ -60,7 +63,7 @@ export interface DocState extends DocData {
   mirror: (next: Partial<DocData>) => void;
 }
 
-export const DOC_EMPTY: DocData = { frames: [], arrows: [], loaded: false };
+export const DOC_EMPTY: DocData = { frames: [], arrows: [], notes: [], loaded: false };
 
 export type DocStore = StoreApi<DocState>;
 
