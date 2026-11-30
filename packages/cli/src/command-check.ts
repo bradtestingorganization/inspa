@@ -27,6 +27,8 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { JSON_HEADERS, type NodeEnv } from "./guard.js";
 import { HOME_FOLDER_REFUSALS } from "./home-api.js";
 import { stashBody, type StashedBody } from "./http.js";
+import { DRAFTS_LOCATION_REFUSALS } from "./routes/drafts-location.js";
+import { RECIPE_REFUSALS } from "./routes/recipes.js";
 
 /** The session writes on {@link CHECKED_WRITES}: session-state.ts reads an empty body of each as `{}`. */
 const SESSION_WRITES = [
@@ -55,9 +57,7 @@ const SESSION_WRITES = [
  * its schema accepts every body its tests send. Not yet here: bodies over the cap (assets, fonts, images, scratch
  * images, the agent edit), areas whose schema is stricter than the route's own reply, which need a decision per
  * area (`handoff.fileTicket`, whose draft schema is stricter than core on purpose: core cuts a long field and keeps the
- * first 30 findings, so the check would refuse a ticket that files today; recipes and drafts-location, whose routes
- * answer a bad value in their own words, which drafts-sync.test.ts and recipes-api.integration.test.ts pin; the
- * proposals, whose PascalCase name would turn core's 422 `invalid-name` into this 400; the blank drafts, whose routes
+ * first 30 findings, so the check would refuse a ticket that files today; the proposals, whose PascalCase name would turn core's 422 `invalid-name` into this 400; the blank drafts, whose routes
  * answer `invalid-name`, `invalid-placement` and `too-many` themselves), and the writes whose schema has a record
  * keyed by what was sent, where a refusal would name a sent key (#1572): `edit.insert`'s `props`, a blank draft's
  * `props`, a new explore draft's `files` (also up to 100 MB, over the cap), an explore pick's `reasons` and a shared
@@ -114,6 +114,11 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   // query, so it is not here.
   "project.createHomeFolder",
   "project.updateHomeFolder",
+  // Saving a recipe and where drafts live (#12): routes/recipes.ts and routes/drafts-location.ts read with http.ts
+  // `readJsonBody`. A refusal is the route's own, through ROUTE_REFUSALS, so the bodies drafts-sync.test.ts and
+  // recipes-api.integration.test.ts send get the same replies. POST to drafts-location, the route's alias, is no command.
+  "project.saveRecipe",
+  "project.saveDraftsLocation",
   // The design session's history actions and notes writes (session-state.ts `readJson`, now on http.ts `readBody`)
   // (#12). Their schemas hold the handlers' rules, so the same bodies are refused with the same 400
   // `invalid-request`; the words become the check's (`session.goto: invalid request: …`). A few values the handlers
@@ -143,9 +148,11 @@ export type RouteRefusal = (body: unknown) => { status: ContentfulStatusCode; bo
 /**
  * The checked writes that refuse in their route's words: Home folders (home-api.ts `HOME_FOLDER_REFUSALS`: 400
  * `{ ok: false, error: "invalid-request", reason: <sentence> }`, and a body with `context` left to the route's 422
- * `context-on-folder`). The writes left out for their words (recipes, drafts-location) can join through here too.
+ * `context-on-folder`), recipes (routes/recipes.ts `RECIPE_REFUSALS`: 400 `{ error: '"name" is required' }` or the
+ * prompt's, and a bad `scope` or `checks` left to core's words) and where drafts live (routes/drafts-location.ts
+ * `DRAFTS_LOCATION_REFUSALS`: 400 `{ error: "Pick where drafts live: …" }`).
  */
-export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([...HOME_FOLDER_REFUSALS]);
+export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([...HOME_FOLDER_REFUSALS, ...RECIPE_REFUSALS, ...DRAFTS_LOCATION_REFUSALS]);
 
 /**
  * The checked writes whose handlers read an empty (or whitespace-only) body as `{}` (http.ts `readJsonBody` with
@@ -162,6 +169,9 @@ export const EMPTY_AS_OBJECT: ReadonlySet<string> = new Set([
   // home-api.ts `jsonBody` reads an empty body as `{}`.
   "project.createHomeFolder",
   "project.updateHomeFolder",
+  // routes/recipes.ts and routes/drafts-location.ts read with `readJsonBody(…, { empty: {} })`.
+  "project.saveRecipe",
+  "project.saveDraftsLocation",
   ...SESSION_WRITES,
   "presence.update",
 ]);
