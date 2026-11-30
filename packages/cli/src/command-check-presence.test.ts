@@ -1,6 +1,6 @@
 /**
- * The presence and share writes (#12): `PUT /api/selection` (presence.select), `POST /api/presence` (presence.update)
- * and `POST /api/share/snapshot` (share.snapshot.publish), through the real server. A body the schema refuses is the
+ * The presence and share writes (#12): `POST /api/presence` (presence.update) and `POST /api/share/snapshot`
+ * (share.snapshot.publish), through the real server. A body the schema refuses is the
  * check's 400 invalid-request and never reaches the handler; a body it passes reaches the handler (which reads the
  * stashed copy through http.ts `readJsonBody`) and is answered as before; the handler's own byte limit and JSON words
  * still apply under the check's cap.
@@ -64,68 +64,22 @@ function expectRefused(r: { status: number; json: Record<string, unknown> }, nam
   expect(String(r.json.error)).toMatch(new RegExp(`^${name.replace(/\./g, "\\.")}: invalid request: `));
 }
 
-type SelectionAnswer = { selection: { src: string } | null; stale?: { at: string } };
-const selection = async () => (await (await fetch(new URL("/api/selection", server.url))).json()) as SelectionAnswer;
-/** The location the server keeps: answered, or named as no longer holding (this project has no src/App.tsx). */
-const kept = (a: SelectionAnswer) => a.selection?.src ?? a.stale?.at;
-
-it("checks the three writes, and reads an empty presence update as {} as its route does", () => {
-  for (const name of ["presence.select", "presence.update", "share.snapshot.publish"]) expect(CHECKED_WRITES.has(name), name).toBe(true);
+it("checks the presence update and the snapshot publish, and reads an empty presence update as {} as its route does", () => {
+  for (const name of ["presence.update", "share.snapshot.publish"]) expect(CHECKED_WRITES.has(name), name).toBe(true);
   expect(EMPTY_AS_OBJECT.has("presence.update")).toBe(true);
-  expect(EMPTY_AS_OBJECT.has("presence.select")).toBe(false);
   expect(EMPTY_AS_OBJECT.has("share.snapshot.publish")).toBe(false);
 });
 
-describe("PUT /api/selection (presence.select)", () => {
-  it("refuses what the handler refused, in the check's words, and keeps the selection", async () => {
-    expect((await send("PUT", "/api/selection", JSON.stringify({ src: "src/App.tsx:3" }))).status).toBe(200);
-    const refused = [
-      { src: "not a location" },
-      { src: "a.tsx:1", also: [5] },
-      { src: "a.tsx:1", also: ["nowhere"] },
-      { src: "a.tsx:1", component: 7 },
-      { src: "a.tsx:1", page: "x".repeat(2049) },
-      { src: "a.tsx:1", revs: { "a.tsx": "not-a-hash" } },
-      { src: "a.tsx:1", revs: Object.fromEntries(Array.from({ length: 103 }, (_, i) => [`f${i}.tsx`, "0123456789abcdef"])) },
-      [],
-      "a.tsx:1",
-    ];
-    for (const body of refused) expectRefused(await send("PUT", "/api/selection", JSON.stringify(body)), "presence.select");
-    expect(kept(await selection())).toBe("src/App.tsx:3");
-  });
-
-  it("passes a selection with its tokens, revs and blank optionals on to the handler, and null clears it", async () => {
-    const token = "#0123456789abcdef.fedcba9876543210";
-    const body = {
-      src: ` src/Card.tsx:4:5${token} `,
-      component: "",
-      usage: null,
-      also: [`src/Card.tsx:9:3${token}`],
-      page: "/invoices",
-      revs: { "src/Card.tsx": "0123456789abcdef" },
-    };
-    const r = await send("PUT", "/api/selection", JSON.stringify(body));
-    expect(r.status).toBe(200);
-    expect(r.json).toMatchObject({ ok: true, selection: { src: "src/Card.tsx:4:5", also: ["src/Card.tsx:9:3"], page: "/invoices" } });
-    expect((await send("PUT", "/api/selection", "null")).json).toEqual({ ok: true, selection: null });
-    expect(kept(await selection())).toBeUndefined();
-  });
-
-  it("leaves the handler's own words for a body that is not JSON or empty, and the POST alias unchecked", async () => {
-    for (const body of ["{ nope", ""]) {
-      const r = await send("PUT", "/api/selection", body);
+describe("PUT /api/selection (presence.select) stays the handler's", () => {
+  // Its schema's `revs` is a record keyed by the file names sent, and a refusal would name the key (#1572), so it is
+  // not on CHECKED_WRITES: the handler answers a bad `revs` in one fixed sentence.
+  it("is not checked, so a bad body gets the handler's words and never a sent file name", async () => {
+    expect(CHECKED_WRITES.has("presence.select")).toBe(false);
+    for (const revs of [{ "secret-file-name.tsx": "nope" }, { ["secret-file-name".repeat(200)]: "0123456789abcdef" }]) {
+      const r = await send("PUT", "/api/selection", JSON.stringify({ src: "a.tsx:1", revs }));
       expect(r.status).toBe(400);
-      expect(r.json).toEqual({ ok: false, error: "Body is not valid JSON." });
+      expect(r.json).toEqual({ ok: false, error: '"revs" must be an object of file → hash.' });
     }
-    const alias = await send("POST", "/api/selection", JSON.stringify({ src: "not a location" }));
-    expect(alias.status).toBe(400);
-    expect(alias.json.reason).toBeUndefined();
-    expect(String(alias.json.error)).toMatch(/^"src" must be a data-inspa-src value/);
-  });
-
-  it("still answers a body over the handler's 64 KiB (but under the check's cap) with the handler's 413", async () => {
-    const r = await send("PUT", "/api/selection", JSON.stringify({ src: "a.tsx:1", note: "x".repeat(70 * 1024) }));
-    expect(r.status).toBe(413);
   });
 });
 
