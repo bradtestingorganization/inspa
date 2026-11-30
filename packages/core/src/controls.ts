@@ -28,6 +28,7 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { writeFileAtomicSync } from "./atomic-write.js";
+import { guestLocationKey } from "./guests.js";
 
 export const CONTROLS_FILE = ".inspa/controls.json";
 
@@ -202,12 +203,28 @@ export function writeAgentControls(root: string, patch: unknown): AgentControls 
   return out;
 }
 
-/** The first of `srcs` that is locked, or null. */
-export function lockedAmong(controls: Pick<AgentControls, "locks">, srcs: readonly string[]): string | null {
+/**
+ * The first lock, as saved, that one of `srcs` meets, or null. Without `root`, a location meets a lock when its
+ * {@link lockKey} is the same text. With `root` (#198), also when both resolve to the same file and line the way a
+ * guest's command is checked at admission (guests.ts `guestLocationKey`: `./`, `x/../`, an absolute path inside the
+ * root, a symlink, case), so the edit path refuses whatever admission would. It only ever refuses more.
+ */
+export function lockedAmong(controls: Pick<AgentControls, "locks">, srcs: readonly string[], root?: string): string | null {
   const locks = new Set(controls.locks);
+  const byKey = new Map<string, string>();
+  if (root !== undefined) {
+    for (const lock of controls.locks) {
+      const k = guestLocationKey(root, lock);
+      if (k && !byKey.has(k)) byKey.set(k, lock);
+    }
+  }
   for (const s of srcs) {
     const k = lockKey(s);
     if (k && locks.has(k)) return k;
+    if (root === undefined) continue;
+    const resolved = guestLocationKey(root, s);
+    const lock = resolved ? byKey.get(resolved) : undefined;
+    if (lock) return lock;
   }
   return null;
 }

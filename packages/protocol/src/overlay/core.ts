@@ -239,8 +239,30 @@ export const KeyMessageSchema = z.object({
 });
 export type KeyMessage = z.infer<typeof KeyMessageSchema>;
 
+/**
+ * App → UI (master doc › E06 OV-14, #314): a ⌘/Ctrl-click inside the app while the overlay is in mode `off`
+ * (Interact, where the app takes plain clicks). The app never sees it: the overlay keeps the press, the release and
+ * the click from it and posts this once, on the click, so the editor can select at that point ("⌘-click selects").
+ * Only the primary button, without Alt, and only inside a frame. `x`/`y` are the app's viewport CSS px, as
+ * `inspa:boxes` measures them, so the editor can hit-test its own box tree (`meta` asks for the deepest element).
+ */
+export const ClickMessageSchema = z.object({
+  type: z.literal("inspa:click"),
+  version: VersionSchema,
+  x: z.number(),
+  y: z.number(),
+  meta: z.boolean(),
+  ctrl: z.boolean(),
+  shift: z.boolean(),
+  /** The stamped element under the point (its `data-inspa-src`), or null over unstamped content. */
+  src: z.string().nullable(),
+  /** `<Component>` or the tag of that element, or null. */
+  label: z.string().nullable(),
+});
+export type ClickMessage = z.infer<typeof ClickMessageSchema>;
+
 /** This family's messages by direction: `./index.ts` builds `OverlayToUiMessage` / `UiToOverlayMessage` from these. */
-export const CoreToUiMessageSchema = z.discriminatedUnion("type", [ReadyMessageSchema, KeyMessageSchema, SourceMessageSchema]);
+export const CoreToUiMessageSchema = z.discriminatedUnion("type", [ReadyMessageSchema, KeyMessageSchema, ClickMessageSchema, SourceMessageSchema]);
 export type CoreToUiMessage = z.infer<typeof CoreToUiMessageSchema>;
 export const CoreToOverlayMessageSchema = z.discriminatedUnion("type", [HelloMessageSchema, AnnounceMessageSchema, ModeMessageSchema]);
 export type CoreToOverlayMessage = z.infer<typeof CoreToOverlayMessageSchema>;

@@ -20,6 +20,15 @@ export function newFlow(id: string, name: string, selected: readonly string[]): 
   return { id, name: name.trim() || "New flow", steps: [...new Set(selected)] };
 }
 
+/**
+ * Each flow's consecutive steps as links, flows in their order: what "flow order" walks first (the Screens panel's
+ * order, PN-3, and Arrange by flow, FR-15), before the links found in the code. They are never drawn: a flow orders
+ * screens but has no connector of its own (FR-12).
+ */
+export function flowLinks(flows: readonly Flow[]): { from: string; to: string }[] {
+  return flows.flatMap((f) => f.steps.slice(1).map((to, i) => ({ from: f.steps[i]!, to })));
+}
+
 /** The ink step numbers of a picked flow, by frame id (1-based). */
 export function stepNumbers(flow: Flow | null): Map<string, number> {
   return new Map((flow?.steps ?? []).map((id, i) => [id, i + 1]));

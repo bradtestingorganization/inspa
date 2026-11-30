@@ -58,6 +58,11 @@ export interface EditState {
   history: EditHistory;
   /** Timing (#1372): the last edit, waiting for its hot reload (see timing.ts). */
   timings: EditTimings;
+  /**
+   * #198 Host leaves: stop every guest run (guest-runs.ts `hostLeaves`), resolving with their ids once their work is
+   * on their refs. Set by the edit API; the daemon calls it when it closes.
+   */
+  guestsLeave?: () => Promise<string[]>;
 }
 
 const states = new WeakMap<EditApiOptions, EditState>();

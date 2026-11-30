@@ -21,7 +21,17 @@ import { boundaryAnnounce, boundaryOf, canEnter, confine, insideChip } from "./b
 import { createBridge, frameOrigin, type Bridge } from "./bridge.js";
 import { useOverlayCommands } from "./commands.js";
 import { buildTree, chipPlacement, EMPTY_TREE, hitTest, isInstance, nameOf, type BoxTree } from "./hit.js";
-import { announceText, chipText, createOverlayStore, markHandled, OverlayContext, useOverlay, type ElementRef, type OverlayStore } from "./selection.js";
+import {
+  announceText,
+  chipText,
+  createOverlayStore,
+  elementKey,
+  markHandled,
+  OverlayContext,
+  useOverlay,
+  type ElementRef,
+  type OverlayStore,
+} from "./selection.js";
 import { HoverLockChip, LockGlyph } from "./LockMark.js";
 import { Measure } from "./Measure.js";
 import { ElementMarquee } from "./ElementMarquee.js";
@@ -34,7 +44,7 @@ import { panelLink } from "../panels/panelLink.js";
 import { ElementBar } from "./ElementBar.js";
 import { isLocked, lockAnnounce, lockChip } from "./locks.js";
 import { useBoundaryKeys } from "./useBoundaryKeys.js";
-import { INTERACT_BANNER, useInteractAttr } from "./interact.js";
+import { INTERACT_BANNER, interactMessage, useInteractAttr } from "./interact.js";
 import { useOverlayKeys } from "./useOverlayKeys.js";
 import { useLockKeys, useLocks } from "./useLockKeys.js";
 import { useDirectEdit } from "./useDirectEdit.js";
@@ -107,6 +117,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   viewSimple.current = simple;
   const selection = useOverlay((s) => s.selection);
   const interact = useOverlay((s) => s.interact);
+  const unsized = useOverlay((s) => s.unsized);
   // OV-10: the entered component instance, if any (its own store; ↵ enters, Esc leaves, double-click enters).
   const boundary = boundaryOf(store);
   const inside = useStore(boundary, (s) => s.inside);
@@ -403,6 +414,19 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         if (m.type === "inspa:page-srcs") store.setState((s) => ({ srcs: { ...s.srcs, [f.id]: m.srcs } }));
         if (m.type === "inspa:ready") askSrcs();
         if (m.type === "inspa:ready" || m.type === "inspa:source" || m.type === "inspa:hot-update") refresh(f.id);
+        // OV-14: V and ⌘-click while the app's frame has the keyboard, forwarded by the in-frame overlay.
+        const act = interactMessage(m, store.getState().interact);
+        if (act && "interact" in act) store.getState().setInteract(false);
+        else if (act) {
+          const { x, y, add } = act.select;
+          // The app may have changed since the last boxes (that is what Interact is for): hit-test fresh ones.
+          void bridge.request({ type: "inspa:get-boxes" }, "inspa:boxes").then((b) => {
+            const tree = b ? buildTree(b.boxes as MarkBox[]) : trees.current.get(f.id)?.tree;
+            if (b && tree) trees.current.set(f.id, { tree, asked: performance.now() });
+            const hit = tree && hitTest(tree, x, y, true);
+            if (tree && hit && store.getState().interact) store.getState().select(confine(boundary.getState().inside, refOf(f.id, tree, hit.i)), add);
+          });
+        }
       });
       bridges.current.set(f.id, { src: f.src, bridge });
       trees.current.delete(f.id);
@@ -430,7 +454,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       if (!t || performance.now() - t.asked > (entered ? ENTER_MS : STALE_MS)) refresh(id);
     };
     return () => root.removeEventListener("load", onLoad, true);
-  }, [frames, store]);
+  }, [frames, store, boundary]);
   const retry = useRef<(id: string, entered: boolean) => void>(() => {});
 
   // The Layers panel (PN-4) selects and hovers through this store, and finds an element's box in these trees.
@@ -618,7 +642,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         <div className="k-hover ed-ov-at" data-testid="editor-hover" hidden />
         {selection.map((e, i) => (
           <div key={multi ? `${e.src}#${e.nth}` : "primary"} className="k-sel ed-ov-at" data-testid="editor-sel" data-name={e.name}>
-            {!multi && i === 0 && !typing && (
+            {!multi && i === 0 && !typing && unsized !== elementKey(e) && (
               <>
                 <i />
                 <i />

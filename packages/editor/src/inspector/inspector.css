@@ -78,6 +78,31 @@
 /* A plain sentence in a section or a tab (the Code tab's placeholder, Used on in Simple, a Check in Chrome failure). */
 .ed-insp-note { margin: 0; color: var(--muted); font-size: var(--fs-small); line-height: var(--lh-small); }
 .ed-insp-body > .ed-insp-note { padding: 12px var(--pad-panel); }
+
+/*
+ * IN-11 Used on (#233): each kit tile holds its screen's snapshot, cropped from the top left. The tile's own outline
+ * (rest, .hit, hover) is redrawn over the picture by ::after, which inherits the kit's box-shadow, so the orange "this
+ * edit changes it" ring is never hidden under the image.
+ */
+.ed-insp .v-blast > button { position: relative; overflow: hidden; min-height: 0; }
+.ed-insp .v-blast > button > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+  pointer-events: none;
+}
+.ed-insp .v-blast > button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inherit;
+  pointer-events: none;
+}
+.ed-insp .ed-insp-blast { margin-top: 6px; }
 .ed-insp-link {
   margin: 0;
   padding: 0;

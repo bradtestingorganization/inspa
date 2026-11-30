@@ -218,6 +218,7 @@ const FrameView = memo(function FrameView({ frame: f, step, dim }: { frame: Fram
       role="group"
       aria-label={f.draft ? `${f.name}, draft` : `${f.name}, ${f.route}`}
       data-frame={f.id}
+      data-frame-name={f.name}
       data-selected={selected ? "" : undefined}
       data-dim={dim ? "" : undefined}
       data-step={step}
@@ -416,6 +417,8 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
       if (!t || t.closest(".ed-isl, .ed-pop, .ed-conn-pop, .ed-note, button, a, input, textarea")) return;
       // Any input stops a flight where it is.
       motion.stop();
+      // A press the overlay took for itself (a spacing or resize handle, #561) is neither a marquee nor a frame press.
+      if (overlayHandled(e) && !t.closest("[data-frame]")) return;
       // A press on a connector selects it (E05 › Select); Space and the middle button still pan over it.
       const connector = t.closest<SVGElement>("[data-connector]")?.dataset.connector;
       if (connector && (e.button ?? 0) === 0 && !space) {

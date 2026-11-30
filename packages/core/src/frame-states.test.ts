@@ -3,13 +3,12 @@ import { describe, expect, it } from "vitest";
 import { fixturesStateKind, frameStatesFromFixtures } from "./frame-states.js";
 
 const ok = (body: unknown) => ({ status: 200, body });
-const anchor = { src: "src/pages/Invoices.tsx:42", component: "NewInvoiceButton", cssPath: null, text: "New" };
-const root = { src: "src/components/InvoiceModal.tsx:8", component: "InvoiceModal", cssPath: null, text: null };
+const click = { action: "click" as const, target: { selector: "[data-testid=new-invoice]", src: "src/pages/Invoices.tsx:42:7", text: "New" } };
 const pinned = (id: string, base = "default"): FrameState => ({
   id,
   name: "New invoice modal",
   kind: "modal",
-  source: { from: "pinned", base, open: [{ action: "click", target: anchor }], root },
+  source: { from: "pinned", base, recipe: { route: "/invoices", state: base, steps: [click] } },
 });
 
 describe("frame states (#314)", () => {
@@ -64,20 +63,57 @@ describe("frame states (#314)", () => {
     expect(frameStatesFromFixtures({ frameId: "s1", route: "/", current: "gone" }).current).toBe("live");
   });
 
-  it("puts pinned modals last as named states, and drops one whose base state is gone", () => {
+  it("puts pinned modals and drawers last, and keeps one whose base state is gone as unreachable (missing-base)", () => {
+    const drawer: FrameState = { ...pinned("pin-filters"), name: "Filters", kind: "drawer" };
     const report = frameStatesFromFixtures({
       frameId: "s1",
       route: "/invoices",
       files: [{ name: "default", fixtures: [ok({ invoices: [{ id: 1 }] })] }],
-      pinned: [pinned("pin-new-invoice"), pinned("pin-orphan", "missing")],
+      pinned: [pinned("pin-new-invoice"), pinned("pin-orphan", "missing"), drawer],
       current: "pin-new-invoice",
+    });
+    expect(FrameStatesSchema.safeParse(report).success).toBe(true);
+    expect(report.states.map((s) => [s.id, s.name, s.kind, s.reachable ?? true, s.reason ?? null])).toEqual([
+      ["default", "Data", "data", true, null],
+      ["pin-new-invoice", "New invoice modal", "modal", true, null],
+      ["pin-orphan", "New invoice modal", "modal", false, "missing-base"],
+      ["pin-filters", "Filters", "drawer", true, null],
+    ]);
+    expect(report.current).toBe("pin-new-invoice");
+  });
+
+  it("keeps a pinned state whose replay failed as the overlay said, with its step", () => {
+    const failed: FrameState = { ...pinned("pin-wizard"), reachable: false, reason: "unreachable", step: 2 };
+    const report = frameStatesFromFixtures({ frameId: "s1", route: "/", files: [{ name: "default", fixtures: [ok([1])] }], pinned: [failed] });
+    expect(FrameStatesSchema.safeParse(report).success).toBe(true);
+    expect(report.states[1]).toMatchObject({ id: "pin-wizard", reachable: false, reason: "unreachable", step: 2 });
+    // Its base gone too: missing-base wins, and the step goes with the old reason.
+    const orphan = frameStatesFromFixtures({ frameId: "s1", route: "/", pinned: [failed] });
+    expect(FrameStatesSchema.safeParse(orphan).success).toBe(true);
+    expect(orphan.states[1]).toMatchObject({ reachable: false, reason: "missing-base" });
+    expect(orphan.states[1]?.step).toBeUndefined();
+  });
+
+  it("reads Loading from a fixtures file's or declared value's name, between Empty and Error", () => {
+    const report = frameStatesFromFixtures({
+      frameId: "s1",
+      route: "/invoices",
+      files: [
+        { name: "server-error", fixtures: [{ status: 500, body: "" }] },
+        { name: "loading", fixtures: [ok({ invoices: [{ id: 1 }] })] },
+        { name: "default", fixtures: [ok({ invoices: [{ id: 1 }] })] },
+        { name: "no-invoices", fixtures: [ok({ invoices: [] })] },
+      ],
+      declared: { query: "state", values: ["pending"] },
     });
     expect(FrameStatesSchema.safeParse(report).success).toBe(true);
     expect(report.states.map((s) => [s.id, s.name, s.kind])).toEqual([
       ["default", "Data", "data"],
-      ["pin-new-invoice", "New invoice modal", "modal"],
+      ["no-invoices", "No invoices", "empty"],
+      ["loading", "Loading", "loading"],
+      ["pending", "Pending", "loading"],
+      ["server-error", "Server error", "error"],
     ]);
-    expect(report.current).toBe("pin-new-invoice");
   });
 
   it("keeps at most MAX_FRAME_STATES and the first of a repeated id", () => {

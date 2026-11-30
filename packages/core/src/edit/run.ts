@@ -43,6 +43,7 @@ import { listContextFiles } from "../context-files.js";
 import { describeControls, lockedAmong, readAgentControls } from "../controls.js";
 import { applyRules, checkRulesFor } from "../guardrails/rules.js";
 import { criticsCheck } from "./check-critics.js";
+import { detectTailwind, tailwindTokens } from "../tailwind/theme.js";
 import type { BehaviourChange } from "../guardrails/visual-only.js";
 import { behaviourChangeOf } from "./behaviour.js";
 import { diffSnapshots, snapshotTree, type TreeSnapshot } from "./git.js";
@@ -533,7 +534,8 @@ async function execute(
     if (opts.selection.component) target.component = opts.selection.component;
     // Designer controls (Ink v8): a locked element is never edited; the agent is told about the others and the scope.
     const controls = readAgentControls(root);
-    const locked = lockedAmong(controls, [opts.selection.src, ...(opts.selection.also ?? []).map((a) => a.src)]);
+    // #198: locations are compared resolved (`./src/App.tsx:7` meets the lock on `src/App.tsx:7`), as guest admission does.
+    const locked = lockedAmong(controls, [opts.selection.src, ...(opts.selection.also ?? []).map((a) => a.src)], root);
     if (locked)
       throw new EditFailure("invalid-request", `${locked} is locked from the agent. Unlock it in Inspa (L, or the agent menu in the dock) to change it.`);
 
@@ -684,17 +686,34 @@ async function execute(
     let firstCheck: CheckResult | undefined;
     /** What the check pass adds to the step's summary. */
     const checkNotes: string[] = [];
-    const lookInput = (attempt: number, files: string[], found: StepFindings): CheckStepInput => ({
-      root,
-      attempt,
-      files,
-      before: found.before,
-      after: found.after,
-      findings: found.findings,
-      ...(context.tokens ? { tokens: context.tokens } : {}),
-      components: found.components,
-      signal,
-    });
+    /** RN-12: a Tailwind project's theme token names, read once per run on its first look (its classes count as tokens). */
+    let tailwind: readonly string[] | null | undefined;
+    const tailwindNames = (): readonly string[] | null => {
+      if (tailwind === undefined) {
+        try {
+          const tw = detectTailwind(root);
+          tailwind = tw ? tailwindTokens(tw.theme).map((t) => t.name) : null;
+        } catch {
+          tailwind = null;
+        }
+      }
+      return tailwind;
+    };
+    const lookInput = (attempt: number, files: string[], found: StepFindings): CheckStepInput => {
+      const tw = checkPass ? tailwindNames() : null;
+      return {
+        root,
+        attempt,
+        files,
+        before: found.before,
+        after: found.after,
+        findings: found.findings,
+        ...(context.tokens ? { tokens: context.tokens } : {}),
+        components: found.components,
+        ...(tw?.length ? { tailwind: tw } : {}),
+        signal,
+      };
+    };
     /**
      * One look (`checkStep`), kept off the edit's critical path where it cannot change the outcome (#885: a render is
      * 0.4-1.2 s, and the look before the step lands is Inspa's own time):

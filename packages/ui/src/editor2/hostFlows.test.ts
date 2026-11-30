@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { InspaApi } from "../api.js";
 import type { WorkspaceDoc } from "../canvasModel.js";
 import { docOf } from "./EditorHost.js";
+import { withFound } from "./hostConnectors.js";
 import { flowsCommands, flowsOf, withFlow } from "./hostFlows.js";
 
 const WS = {
@@ -20,6 +21,25 @@ describe("flows, host side (FR-14)", () => {
   it("reads the layout's flows into the doc, steps for screens that are gone dropped", () => {
     expect(flowsOf(WS)).toEqual([{ id: "get-paid", name: "Get paid", steps: ["b", "a"] }]);
     expect(docOf(WS, null).flows).toEqual([{ id: "get-paid", name: "Get paid", steps: ["b", "a"] }]);
+  });
+
+  it("a flow draws no arrows: its steps B → A do not link, so no connector joins them (#872 finding 1)", () => {
+    expect(docOf(WS, null).arrows).toEqual([]);
+  });
+
+  it("the canvas's arrows are only the links found in the code, a nav link from every other screen once", () => {
+    const { frames } = docOf(WS, null);
+    const found = [
+      { kind: "link" as const, from: [], to: "/c", text: "C", source: { file: "src/Nav.tsx", line: 4 } },
+      { kind: "link" as const, from: [], to: "/c", text: "C", source: { file: "src/Nav.tsx", line: 4 } },
+      { kind: "redirect" as const, from: ["/a"], to: "/b", source: { file: "src/A.tsx", line: 9 } },
+    ];
+    expect(withFound(frames, found)).toEqual([
+      // Frames come in flow order (B, A, then C), the draft left out.
+      { from: "b", to: "c", kind: "link", text: "C", source: { file: "src/Nav.tsx", line: 4 } },
+      { from: "a", to: "c", kind: "link", text: "C", source: { file: "src/Nav.tsx", line: 4 } },
+      { from: "a", to: "b", kind: "redirect", source: { file: "src/A.tsx", line: 9 } },
+    ]);
   });
 
   it("adds a flow as core's WorkspaceFlow, keeping only screens (a draft is not in the app yet)", () => {

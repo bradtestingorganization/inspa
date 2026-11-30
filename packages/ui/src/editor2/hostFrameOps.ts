@@ -122,8 +122,18 @@ export function useHostFrameOps(
         if (!f || st?.kind !== "crashed") return;
         const at = st.source ? `${st.source.file}:${st.source.line}` : "";
         const trace = st.stack ? "\n" + st.stack.split("\n").slice(0, 6).join("\n") : "";
-        const prompt = `${f.name} crashed: ${st.message}${trace}\nFix this error.`;
-        const detail: PromptDetail = { prompt, selection: screenSelection(at || f.route, f), context: promptContext(f, []), route: f.route, mode: "visual" };
+        const crash = `${f.name} crashed: ${st.message}${trace}\nFix this error.`;
+        // The card and its toasts carry a plain name; the error and its trace go to the agent only (FR-8: plain sentences,
+        // no stack trace, in Simple). A fix run never tries another fix by itself (E11 RN-10): on a draft file the
+        // frame's own one fix is this run.
+        const detail: PromptDetail = {
+          prompt: `Fix the problem on ${f.name}`,
+          selection: screenSelection(at || f.route, f),
+          context: `${crash}\n\n${promptContext(f, [])}`,
+          route: f.route,
+          mode: "visual",
+          isFix: true,
+        };
         window.dispatchEvent(new CustomEvent(PROMPT_EVENT, { detail }));
       },
       openFile: (id) => {

@@ -38,11 +38,16 @@ import { attachmentProblem, createComposerStore, PERMISSION_LABEL, promptAgent, 
 import { activeIndex, suggestions, type Suggestion } from "./suggest.js";
 import { inputKey, useComposerKeys } from "./useComposerKeys.js";
 import { setComposerRect } from "./anchor.js";
-import { onComposerAttach, withAttached } from "./attach.js";
+import { onComposerAttach, onComposerFiles, withAttached } from "./attach.js";
 import { agentName, dropQuery, mentionables, mentionQuery, mentionRows, type Mention } from "./mentions.js";
 import { AgentMenu, MentionChip, MentionMenu, ModeMenu, PlusMenu, type PlusItem } from "./menus.js";
 import { ComposerTools } from "./tools.js";
 import { useDictation } from "./dictation.js";
+import { can } from "../people/roles.js";
+import { peopleApi } from "../people/api.js";
+import { useThreads } from "../people/threads.js";
+import { useRole, useYou } from "../people/useRole.js";
+import { proposes, REVIEWER_PLACEHOLDER, reviewerHint, reviewerNotes, reviewerSendLabel } from "./review.js";
 
 export { registerCommand, type ComposerCommand } from "./commands.js";
 export { useComposerAnchor, type ComposerRect } from "./anchor.js";
@@ -175,7 +180,8 @@ export function marksFor(marks: readonly SketchMark[], target: PromptTarget, fra
 }
 
 /** State 1 and 2: the placeholder names what will change. */
-export function placeholderFor(targets: readonly PromptTarget[], canPrompt: boolean): string {
+export function placeholderFor(targets: readonly PromptTarget[], canPrompt: boolean, reviewer = false): string {
+  if (reviewer) return REVIEWER_PLACEHOLDER;
   if (!canPrompt) return "Go to a screen, or type / for commands";
   if (!targets.length) return "Describe a change, or type / for commands";
   return targets.length === 1 ? `Describe a change to ${targets[0]!.name}` : "Describe a change to these";
@@ -226,6 +232,11 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
   const leftAt = useRef<{ at: number; first: Event } | null>(null);
 
   const canPrompt = !!commands.prompt;
+  // A reviewer in a shared session can't prompt: what they write is a comment, and @agent proposes a change (PP-7).
+  const role = useRole();
+  const you = useYou();
+  const reviewer = !can(role, "prompt") && can(role, "comment");
+  const [reviewNote, setReviewNote] = useState<string | null>(null);
   const elements = useElementSelection();
   const overlay = useContext(OverlayContext);
   const marks = useSketchMarks();
@@ -234,6 +245,8 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
     () => (s.targetCleared && !elements.length ? [] : targetsFor(selection, frames, elements, s.targetCleared)),
     [selection, frames, elements, s.targetCleared],
   );
+  // The reviewer's note answers one send: new words or a new selection put the live hint back.
+  useEffect(() => setReviewNote(null), [s.text, targets]);
   // CM-6: the marks the next prompt takes (those on the targets' live frames).
   const markCount = new Set(targets.flatMap((t) => marksFor(marks, t, frames))).size;
   const atWord = s.open && !s.goTo ? mentionQuery(s.text, caret) : null;
@@ -317,10 +330,38 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
     [store, commands],
   );
 
+  // The reviewer's send: a comment pinned to each selected element, and with @agent a proposal for an editor (PP-7).
+  const comment = useCallback(
+    async (text: string) => {
+      const mentions = store.getState().mentions;
+      const notes = reviewerNotes(text, targets, frames);
+      if (!notes.length) return setReviewNote("Select something to comment on");
+      setReviewNote(null);
+      setBusy((n) => n + 1);
+      try {
+        for (const n of notes) {
+          const next = await peopleApi.addNote({ ...n, author: you });
+          useThreads.getState().set(next);
+          if (!proposes(text, mentions) || !can(role, "propose")) continue;
+          const pinned = [...next].reverse().find((x) => x.src === n.src && x.text === n.text);
+          await peopleApi.ask({ from: you, role: "Reviewer", ...n, ...(pinned ? { noteId: pinned.id } : {}) });
+        }
+        store.getState().sent(text);
+        await useThreads.getState().load();
+      } catch (e) {
+        setReviewNote(e instanceof Error ? e.message : "That didn't go through");
+      } finally {
+        setBusy((n) => n - 1);
+      }
+    },
+    [targets, frames, you, role, store],
+  );
+
   const send = useCallback(
     async (x3: boolean) => {
       const st = store.getState();
       const typed = st.text.trim();
+      if (typed && reviewer) return void comment(typed);
       if (!typed || !commands.prompt) return;
       const text = st.skill ? `Use the "${st.skill}" skill: ${typed}` : typed;
       const to: PromptTarget[] = targets.length ? targets : [{ frameId: null, name: "" }];
@@ -350,7 +391,7 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
       }
       await run(ps);
     },
-    [store, commands, targets, run, overlay, marks, frames],
+    [store, commands, targets, run, overlay, marks, frames, reviewer, comment],
   );
 
   // Back online: the queue goes, in the order it was sent. takeQueued empties it first, so a re-render can't send twice.
@@ -444,6 +485,15 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
       }
     },
     [store],
+  );
+  // E12 SF-8: files dropped elsewhere on the window come here, as if dropped on the composer.
+  useEffect(
+    () =>
+      onComposerFiles((files) => {
+        (commands.attach ?? attachFiles)(files);
+        focus();
+      }),
+    [commands, attachFiles, focus],
   );
   const pickFiles = useCallback(() => fileRef.current?.click(), []);
 
@@ -680,256 +730,290 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
 
   return (
     <div className="ed-compwrap" ref={wrapRef} style={{ left, right }} data-testid="composer-wrap" onBlur={onBlur} {...dropProps}>
-      {open && mention && <MentionMenu rows={mention.rows} kind={mention.kind} active={mentionActive} onPick={pickMention} />}
-      {open && menu === "plus" && <PlusMenu items={plusItems} tools={commands.mcpTools ?? []} onConnect={closeThen(openConnections)} />}
-      {open && menu === "mode" && !draftFile && (
-        <ModeMenu
-          mode={s.mode}
-          onPick={(m) => {
-            store.getState().setMode(m);
-            store.getState().setMenu(null);
-            inputRef.current?.focus();
-          }}
-        />
-      )}
-      {open && menu === "agent" && (
-        <AgentMenu
-          agent={canPrompt ? s.agent : ""}
-          connected={connected}
-          spend={commands.agentSpend}
-          onPick={(id) => {
-            store.getState().setAgent(id);
-            store.getState().setMenu(null);
-            inputRef.current?.focus();
-          }}
-          onConnect={closeThen(openConnections)}
-        />
-      )}
-      {open && rows.length > 0 && (
-        <div className="v-sugg ed-sugg" role="listbox" id="composer-sugg" aria-label="Suggestions" data-testid="composer-sugg">
-          {rows.map((row, i) => (
-            <Fragment key={rowKey(row)}>
-              {groupOf(row) && groupOf(row) !== groupOf(rows[i - 1]) && (
-                <div className="v-gh" role="presentation" data-testid="composer-group">
-                  {groupOf(row)}
-                </div>
-              )}
-              <SuggestionRow id={`composer-row-${i}`} row={row} on={i === active} canPrompt={canPrompt} agent={agent} onPick={() => pick(row)} />
-            </Fragment>
-          ))}
-        </div>
-      )}
-      <div
-        className={`v-comp ed-comp${open ? " v-comp--open" : ""}${s.dropping ? " v-comp--drop" : ""}`}
-        data-testid="composer"
-        data-open={open ? "" : undefined}
-        data-offline={commands.offline ? "" : undefined}
-        onMouseDown={(e) => {
-          if (e.target === e.currentTarget) e.preventDefault();
-          if (!open) focus();
-        }}
-      >
-        <ComposerTools typing={open && hasText} />
-        <div className={open ? "v-cbox" : "v-in"} style={{ minWidth: open ? undefined : MIN_INPUT }}>
-          <div className={open ? "v-ctext" : "ed-cline"}>
-            {s.goTo && (
-              <span className="v-chip2" data-testid="composer-goto">
-                Go to
-              </span>
-            )}
-            {s.dropping && (
-              <span className="v-cdrop" data-testid="composer-drop">
-                Drop to attach
-              </span>
-            )}
-            {!s.goTo && targets.length > 0 && (
-              <span className="v-chip2 v-chip2--sel" data-testid="composer-target" title={targets.map((t) => t.name).join(", ")}>
-                {chipLabel(targets)}
-              </span>
-            )}
-            {!s.goTo && <ContextChips />}
-            {contextPicker.input}
-            {!s.goTo && s.skill && (
-              <span className="v-chip2" data-testid="composer-skill">
-                /{s.skill}
-              </span>
-            )}
-            {!s.goTo && s.mentions.map((m) => <MentionChip key={`${m.kind}:${m.id}`} m={m} />)}
-            {!s.goTo && markCount > 0 && (
-              <span className="v-mention" data-testid="composer-marks" title="Sketch marks on the canvas; the next prompt takes them">
-                {marksLabel(markCount)}
-              </span>
-            )}
-            {!s.goTo &&
-              s.attachments.map((a) => (
-                <span key={a.id} className="v-mention" data-testid="composer-attachment" data-status={a.status} title={a.error ?? a.name}>
-                  {a.src && (
-                    <img
-                      src={a.src}
-                      alt=""
-                      width={14}
-                      height={14}
-                      style={{
-                        borderRadius: 3,
-                        verticalAlign: "middle",
-                        marginRight: 4,
-                      }}
-                    />
-                  )}
-                  {a.status === "uploading" ? "Reading…" : a.status === "failed" ? `${a.name}: ${a.error}` : a.name}
-                  <button type="button" className="v-cib" aria-label={`Remove ${a.name}`} onClick={() => store.getState().removeAttachment(a.id)}>
-                    ×
-                  </button>
-                </span>
-              ))}
-            <textarea
-              ref={inputRef}
-              rows={1}
-              value={s.text}
-              aria-label="Composer"
-              aria-controls={rows.length ? "composer-sugg" : undefined}
-              aria-activedescendant={rows.length && active >= 0 ? `composer-row-${active}` : undefined}
-              placeholder={s.goTo ? "A screen" : placeholderFor(targets, canPrompt)}
-              data-testid="composer-input"
-              onFocus={() => store.getState().setOpen(true)}
-              onChange={(e) => {
-                const at = e.target.selectionStart ?? e.target.value.length;
-                setCaret(at);
-                // A freshly typed @ opens the list again, even where Esc closed it.
-                if (mentionQuery(e.target.value, at)?.query === "") setDismissed(-1);
-                store.getState().setText(e.target.value);
-              }}
-              onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
-              onPaste={(e) => {
-                const imgs = Array.from(e.clipboardData?.files ?? []).filter((f) => f.type.startsWith("image/"));
-                if (!imgs.length || !canPrompt) return;
-                e.preventDefault();
-                attachFiles(imgs);
-              }}
-              onKeyDown={onKeyDown}
-            />
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              multiple
-              hidden
-              data-testid="composer-file"
-              onChange={(e) => {
-                attachFiles(Array.from(e.target.files ?? []));
-                e.target.value = "";
-              }}
-            />
-            {!open && (commands.offline || s.queued.length > 0) && (
-              <span className="v-cnote" data-testid="composer-offline-rest">
-                {offlineNote(!!commands.offline, s.queued.length)}
-              </span>
-            )}
-            {!open && <span className="v-chint">⌘K</span>}
+      {/* CM-2 the tools island, 8 px left of the composer; folded while the composer is expanded (#883). */}
+      <ComposerTools folded={open} />
+      <div className="ed-ccol">
+        {open && mention && <MentionMenu rows={mention.rows} kind={mention.kind} active={mentionActive} onPick={pickMention} />}
+        {open && menu === "plus" && <PlusMenu items={plusItems} tools={commands.mcpTools ?? []} onConnect={closeThen(openConnections)} />}
+        {open && menu === "mode" && !draftFile && (
+          <ModeMenu
+            mode={s.mode}
+            onPick={(m) => {
+              store.getState().setMode(m);
+              store.getState().setMenu(null);
+              inputRef.current?.focus();
+            }}
+          />
+        )}
+        {open && menu === "agent" && (
+          <AgentMenu
+            agent={canPrompt ? s.agent : ""}
+            connected={connected}
+            spend={commands.agentSpend}
+            onPick={(id) => {
+              store.getState().setAgent(id);
+              store.getState().setMenu(null);
+              inputRef.current?.focus();
+            }}
+            onConnect={closeThen(openConnections)}
+          />
+        )}
+        {open && rows.length > 0 && (
+          <div className="v-sugg ed-sugg" role="listbox" id="composer-sugg" aria-label="Suggestions" data-testid="composer-sugg">
+            {rows.map((row, i) => (
+              <Fragment key={rowKey(row)}>
+                {groupOf(row) && groupOf(row) !== groupOf(rows[i - 1]) && (
+                  <div className="v-gh" role="presentation" data-testid="composer-group">
+                    {groupOf(row)}
+                  </div>
+                )}
+                <SuggestionRow
+                  id={`composer-row-${i}`}
+                  row={row}
+                  on={i === active}
+                  canPrompt={canPrompt}
+                  reviewer={reviewer ? reviewerSendLabel(s.text, s.mentions) : null}
+                  agent={agent}
+                  onPick={() => pick(row)}
+                />
+              </Fragment>
+            ))}
           </div>
-          {open && !canPrompt && (
-            <div className="v-cctl ed-noagent" data-testid="composer-noagent">
-              {plusButton}
-              {agentButton}
-              <span className="v-chint" data-testid="composer-signin-fix">
-                {commands.signInFix ? `Not signed in. Run ${commands.signInFix}, then try again.` : "Commands and search work. To prompt, connect an agent."}
-              </span>
-              <span className="v-csp" />
-              {commands.recheckAgent && (
-                <button type="button" className="v-mod" data-testid="composer-recheck" onClick={commands.recheckAgent}>
-                  Check again
-                </button>
-              )}
-              <button type="button" className="v-mod v-mod--agent" data-testid="composer-signin" onClick={openConnections}>
-                <b>Sign in to Claude</b>
-              </button>
-            </div>
-          )}
-          {open && canPrompt && (
-            <div className="v-cctl" data-testid="composer-controls">
-              {plusButton}
-              {!draftFile && (
-                <button
-                  type="button"
-                  className={`v-mod${s.mode === "auto" ? " v-mod--auto" : ""}${menu === "mode" ? " v-mod--open" : ""}`}
-                  data-testid="composer-mode"
-                  data-mode={s.mode}
-                  aria-haspopup="menu"
-                  aria-expanded={menu === "mode"}
-                  title="Permission mode (⇧Tab cycles)"
-                  onClick={() => store.getState().setMenu(menu === "mode" ? null : "mode")}
-                >
-                  {PERMISSION_LABEL[s.mode]}
-                </button>
-              )}
-              {!draftFile && agentButton}
-              <button
-                type="button"
-                className={`v-mod${s.x3 ? " v-mod--on" : ""}`}
-                aria-pressed={s.x3}
-                data-testid="composer-x3"
-                title="Three options (⌘↵ sends as ×3)"
-                onClick={() => store.getState().toggleX3()}
-              >
-                ×3
-              </button>
-              <button
-                type="button"
-                className={`v-mod${s.plan ? " v-mod--on" : ""}`}
-                aria-pressed={s.plan}
-                data-testid="composer-plan"
-                title="Plan first: the agent shows a plan and asks before it edits"
-                onClick={() => store.getState().togglePlan()}
-              >
-                Plan
-              </button>
-              {dictation.supported && (
-                <button
-                  type="button"
-                  className={`v-cib${dictation.on ? " v-cib--on" : ""}`}
-                  aria-label={dictation.on ? "Stop dictation" : "Dictate"}
-                  aria-pressed={dictation.on}
-                  data-testid="composer-mic"
-                  title="Dictate into the input (it never sends)"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={dictation.toggle}
-                >
-                  <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
-                    <rect x="6" y="2" width="4" height="7" rx="2" />
-                    <path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2" />
-                  </svg>
-                </button>
-              )}
-              {dictation.heard && (
-                <span className="ed-heard" data-testid="composer-heard" aria-live="polite">
-                  {dictation.heard}
+        )}
+        <div
+          className={`v-comp ed-comp${open ? " v-comp--open" : ""}${s.dropping ? " v-comp--drop" : ""}`}
+          data-testid="composer"
+          data-open={open ? "" : undefined}
+          data-offline={commands.offline ? "" : undefined}
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) e.preventDefault();
+            if (!open) focus();
+          }}
+        >
+          <div className={open ? "v-cbox" : "v-in"} style={{ minWidth: open ? undefined : MIN_INPUT }}>
+            <div className={open ? "v-ctext" : "ed-cline"}>
+              {s.goTo && (
+                <span className="v-chip2" data-testid="composer-goto">
+                  Go to
                 </span>
               )}
-              <span className="v-csp" />
-              {(commands.offline || s.queued.length > 0) && (
-                <span className="v-cnote" data-testid="composer-offline">
+              {s.dropping && (
+                <span className="v-cdrop" data-testid="composer-drop">
+                  Drop to attach
+                </span>
+              )}
+              {!s.goTo && targets.length > 0 && (
+                <span className="v-chip2 v-chip2--sel" data-testid="composer-target" title={targets.map((t) => t.name).join(", ")}>
+                  {chipLabel(targets)}
+                </span>
+              )}
+              {!s.goTo && <ContextChips />}
+              {contextPicker.input}
+              {!s.goTo && s.skill && (
+                <span className="v-chip2" data-testid="composer-skill">
+                  /{s.skill}
+                </span>
+              )}
+              {!s.goTo && s.mentions.map((m) => <MentionChip key={`${m.kind}:${m.id}`} m={m} />)}
+              {!s.goTo && markCount > 0 && (
+                <span className="v-mention" data-testid="composer-marks" title="Sketch marks on the canvas; the next prompt takes them">
+                  {marksLabel(markCount)}
+                </span>
+              )}
+              {!s.goTo &&
+                s.attachments.map((a) => (
+                  <span key={a.id} className="v-mention" data-testid="composer-attachment" data-status={a.status} title={a.error ?? a.name}>
+                    {a.src && (
+                      <img
+                        src={a.src}
+                        alt=""
+                        width={14}
+                        height={14}
+                        style={{
+                          borderRadius: 3,
+                          verticalAlign: "middle",
+                          marginRight: 4,
+                        }}
+                      />
+                    )}
+                    {a.status === "uploading" ? "Reading…" : a.status === "failed" ? `${a.name}: ${a.error}` : a.name}
+                    <button type="button" className="v-cib" aria-label={`Remove ${a.name}`} onClick={() => store.getState().removeAttachment(a.id)}>
+                      ×
+                    </button>
+                  </span>
+                ))}
+              <textarea
+                ref={inputRef}
+                rows={1}
+                value={s.text}
+                aria-label="Composer"
+                aria-controls={rows.length ? "composer-sugg" : undefined}
+                aria-activedescendant={rows.length && active >= 0 ? `composer-row-${active}` : undefined}
+                placeholder={s.goTo ? "A screen" : placeholderFor(targets, canPrompt, reviewer)}
+                data-testid="composer-input"
+                onFocus={() => store.getState().setOpen(true)}
+                onChange={(e) => {
+                  const at = e.target.selectionStart ?? e.target.value.length;
+                  setCaret(at);
+                  // A freshly typed @ opens the list again, even where Esc closed it.
+                  if (mentionQuery(e.target.value, at)?.query === "") setDismissed(-1);
+                  store.getState().setText(e.target.value);
+                }}
+                onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
+                onPaste={(e) => {
+                  const imgs = Array.from(e.clipboardData?.files ?? []).filter((f) => f.type.startsWith("image/"));
+                  if (!imgs.length || !canPrompt) return;
+                  e.preventDefault();
+                  attachFiles(imgs);
+                }}
+                onKeyDown={onKeyDown}
+              />
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                multiple
+                hidden
+                data-testid="composer-file"
+                onChange={(e) => {
+                  attachFiles(Array.from(e.target.files ?? []));
+                  e.target.value = "";
+                }}
+              />
+              {!open && (commands.offline || s.queued.length > 0) && (
+                <span className="v-cnote" data-testid="composer-offline-rest">
                   {offlineNote(!!commands.offline, s.queued.length)}
                 </span>
               )}
-              <span className="v-chint">{busy > 0 ? "Running" : "↵ send · ⇧↵ new line · ⌘↵ ×3"}</span>
-              <button
-                type="button"
-                className={`v-send${hasText ? "" : " v-send--off"}`}
-                aria-label="Send"
-                aria-disabled={!hasText}
-                data-testid="composer-send"
-                onClick={() => void send(false)}
-              >
-                {draftFile ? (
-                  "Go"
-                ) : (
+              {!open && <span className="v-chint">⌘K</span>}
+            </div>
+            {open && reviewer && (
+              <div className="v-cctl ed-review" data-testid="composer-review">
+                <span className="v-chint" data-testid="composer-review-hint" role="status">
+                  {reviewNote ?? reviewerHint(targets, s.text, s.mentions)}
+                </span>
+                <span className="v-csp" />
+                {/* CM-10's Send, ink when there is something to send; it comments, or proposes with @agent. */}
+                <button
+                  type="button"
+                  className={`v-send${hasText && !busy ? "" : " v-send--off"}`}
+                  aria-label={reviewerSendLabel(s.text, s.mentions)}
+                  title={reviewerSendLabel(s.text, s.mentions)}
+                  aria-disabled={!hasText || busy > 0}
+                  data-testid="composer-review-send"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => void comment(s.text.trim())}
+                >
                   <svg viewBox="0 0 14 14" aria-hidden="true">
                     <path d="M7 11.5V2.5M3 6.5l4-4 4 4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
+                </button>
+              </div>
+            )}
+            {open && !canPrompt && !reviewer && (
+              <div className="v-cctl ed-noagent" data-testid="composer-noagent">
+                {plusButton}
+                {agentButton}
+                <span className="v-chint" data-testid="composer-signin-fix">
+                  {commands.signInFix ? `Not signed in. Run ${commands.signInFix}, then try again.` : "Commands and search work. To prompt, connect an agent."}
+                </span>
+                <span className="v-csp" />
+                {commands.recheckAgent && (
+                  <button type="button" className="v-mod" data-testid="composer-recheck" onClick={commands.recheckAgent}>
+                    Check again
+                  </button>
                 )}
-              </button>
-            </div>
-          )}
+                <button type="button" className="v-mod v-mod--agent" data-testid="composer-signin" onClick={openConnections}>
+                  <b>Sign in to Claude</b>
+                </button>
+              </div>
+            )}
+            {open && canPrompt && (
+              <div className="v-cctl" data-testid="composer-controls">
+                {plusButton}
+                {!draftFile && (
+                  <button
+                    type="button"
+                    className={`v-mod${s.mode === "auto" ? " v-mod--auto" : ""}${menu === "mode" ? " v-mod--open" : ""}`}
+                    data-testid="composer-mode"
+                    data-mode={s.mode}
+                    aria-haspopup="menu"
+                    aria-expanded={menu === "mode"}
+                    title="Permission mode (⇧Tab cycles)"
+                    onClick={() => store.getState().setMenu(menu === "mode" ? null : "mode")}
+                  >
+                    {PERMISSION_LABEL[s.mode]}
+                  </button>
+                )}
+                {!draftFile && agentButton}
+                <button
+                  type="button"
+                  className={`v-mod${s.x3 ? " v-mod--on" : ""}`}
+                  aria-pressed={s.x3}
+                  data-testid="composer-x3"
+                  title="Three options (⌘↵ sends as ×3)"
+                  onClick={() => store.getState().toggleX3()}
+                >
+                  ×3
+                </button>
+                <button
+                  type="button"
+                  className={`v-mod${s.plan ? " v-mod--on" : ""}`}
+                  aria-pressed={s.plan}
+                  data-testid="composer-plan"
+                  title="Plan first: the agent shows a plan and asks before it edits"
+                  onClick={() => store.getState().togglePlan()}
+                >
+                  Plan
+                </button>
+                {dictation.supported && (
+                  <button
+                    type="button"
+                    className={`v-cib${dictation.on ? " v-cib--on" : ""}`}
+                    aria-label={dictation.on ? "Stop dictation" : "Dictate"}
+                    aria-pressed={dictation.on}
+                    data-testid="composer-mic"
+                    title="Dictate into the input (it never sends)"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={dictation.toggle}
+                  >
+                    <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+                      <rect x="6" y="2" width="4" height="7" rx="2" />
+                      <path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2" />
+                    </svg>
+                  </button>
+                )}
+                {dictation.heard && (
+                  <span className="ed-heard" data-testid="composer-heard" aria-live="polite">
+                    {dictation.heard}
+                  </span>
+                )}
+                <span className="v-csp" />
+                {(commands.offline || s.queued.length > 0) && (
+                  <span className="v-cnote" data-testid="composer-offline">
+                    {offlineNote(!!commands.offline, s.queued.length)}
+                  </span>
+                )}
+                <span className="v-chint">{busy > 0 ? "Running" : "↵ send · ⇧↵ new line · ⌘↵ ×3"}</span>
+                <button
+                  type="button"
+                  className={`v-send${hasText ? "" : " v-send--off"}`}
+                  aria-label="Send"
+                  aria-disabled={!hasText}
+                  data-testid="composer-send"
+                  onClick={() => void send(false)}
+                >
+                  {draftFile ? (
+                    "Go"
+                  ) : (
+                    <svg viewBox="0 0 14 14" aria-hidden="true">
+                      <path d="M7 11.5V2.5M3 6.5l4-4 4 4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  )}
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>
@@ -955,6 +1039,7 @@ function SuggestionRow({
   row,
   on,
   canPrompt,
+  reviewer = null,
   agent,
   onPick,
 }: {
@@ -962,6 +1047,7 @@ function SuggestionRow({
   row: Suggestion;
   on: boolean;
   canPrompt: boolean;
+  reviewer?: string | null;
   agent: string;
   onPick: () => void;
 }) {
@@ -988,6 +1074,14 @@ function SuggestionRow({
       <div {...props} data-testid={`composer-row-place-${row.frame.id}`}>
         <span>Go to {row.frame.name}</span>
         <span className="r">{row.frame.route || "draft"}</span>
+      </div>
+    );
+  }
+  if (reviewer) {
+    return (
+      <div {...props} data-testid="composer-row-prompt">
+        <span className="ed-sprompt">{row.text}</span>
+        <span className="r">{reviewer} ↵</span>
       </div>
     );
   }
@@ -1048,10 +1142,13 @@ function useAnchor(ref: React.RefObject<HTMLDivElement | null>, hidden: boolean,
     const write = () => {
       const c = comp.getBoundingClientRect();
       const h = host.getBoundingClientRect();
+      // Two islands (#883): E01 draws the runs pill over the pair's left edge, the tools island's, when it is there.
+      const tools = ref.current?.querySelector<HTMLElement>(".ed-tisl")?.getBoundingClientRect();
+      const left = tools ? Math.min(tools.left, c.left) : c.left;
       setComposerRect({
-        left: Math.round(c.left - h.left),
+        left: Math.round(left - h.left),
         top: Math.round(c.top - h.top),
-        width: Math.round(c.width),
+        width: Math.round(c.right - left),
         height: Math.round(c.height),
       });
     };

@@ -22,6 +22,7 @@ import { filterItems, menuItems, stepIndex, withSeparators, type MenuItem, type 
 import { createSurfaceStack } from "./stack.js";
 import { toasts } from "./toasts.js";
 import { ConfirmDialog, DropOverlay, SystemNotifications } from "./Overlays.js";
+import { Tooltips } from "./Tooltips.js";
 
 /** The open surfaces of this page (one of each kind; Esc closes the top one). */
 export const surfaces = createSurfaceStack();
@@ -55,6 +56,7 @@ export function Surfaces() {
       <ConfirmDialog />
       <DropOverlay />
       <SystemNotifications />
+      <Tooltips />
     </>
   );
 }

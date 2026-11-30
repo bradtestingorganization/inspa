@@ -1,8 +1,7 @@
 // The top islands' logic (#404, master doc › E07 Islands): the app status chip's seven states and their Simple words
-// (SH-10), presence folding to three then +n (SH-14), the view store's ⌘\ chrome switch and depth (SH-15), and the
-// depth remembered per project.
+// (SH-10), presence folding to three then +n (SH-14), and the view store's ⌘\ chrome switch and the open file's depth
+// (SY-3).
 import { describe, expect, it, vi } from "vitest";
-import { readDepth, writeDepth } from "./depth.js";
 import { isTextField } from "./keys.js";
 import { appStatus, IDLE_MS, isIdle, MAX_AVATARS, personLine, presence, RELOAD_SHOW_MS, type AppState } from "./session.js";
 import { createViewStore } from "./view.js";
@@ -92,37 +91,6 @@ describe("view store: chrome and depth", () => {
     view.getState().setDepth("simple");
     expect(view.getState().depth).toBe("simple");
     expect(createViewStore({ depth: "simple" }).getState().depth).toBe("simple");
-  });
-});
-
-describe("depth memory (SH-15)", () => {
-  const mem = () => {
-    const m = new Map<string, string>();
-    return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
-  };
-
-  it("is remembered per project", () => {
-    const s = mem();
-    writeDepth("Ledgerly", "simple", s);
-    writeDepth("Acme", "pro", s);
-    expect(readDepth("Ledgerly", s)).toBe("simple");
-    expect(readDepth("Acme", s)).toBe("pro");
-    expect(readDepth("Other", s)).toBeNull();
-    expect(readDepth(null, s)).toBeNull();
-  });
-
-  it("storage that throws or holds junk remembers nothing, and never throws", () => {
-    const broken = {
-      getItem: (): string | null => {
-        throw new Error("blocked");
-      },
-      setItem: () => {
-        throw new Error("blocked");
-      },
-    };
-    expect(() => writeDepth("Ledgerly", "simple", broken)).not.toThrow();
-    expect(readDepth("Ledgerly", broken)).toBeNull();
-    expect(readDepth("Ledgerly", { getItem: () => "deep", setItem: () => undefined })).toBeNull();
   });
 });
 

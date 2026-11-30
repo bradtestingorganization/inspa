@@ -17,7 +17,7 @@
  */
 
 import { z } from "zod";
-import { FrameStateIdSchema, MAX_PIN_STEPS } from "../frame-states.js";
+import { FrameStateIdSchema, MAX_PIN_STEPS } from "../frame-state-id.js";
 import { VersionSchema } from "./version.js";
 
 /** Largest recipe kept, in bytes of its JSON (UTF-8): a canvas file stays small. */

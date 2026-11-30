@@ -298,6 +298,8 @@ export function SpacingHandles({ treeOf }: { treeOf: (frameId: string) => BoxTre
           data-kind={r.kind}
           data-side={r.side ?? r.axis}
           style={{ cursor: r.side === "left" || r.side === "right" || r.axis === "x" ? "ew-resize" : "ns-resize" }}
+          // Marked in the capture phase, before the canvas's own press (a marquee that clears the selection) sees it.
+          onPointerDownCapture={(e) => e.button === 0 && markHandled(e.nativeEvent)}
           onPointerDown={down(r)}
           onPointerMove={move}
           onPointerUp={up}
