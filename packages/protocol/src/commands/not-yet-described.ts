@@ -4,9 +4,8 @@
  * route, so this list only shrinks. `/api/x/*` stands for every route under `/api/x/`.
  *
  * The entries below came with editor 2 as the only editor (#312): app start/restart (app-control-api.ts), Figma
- * (figma-api.ts), sample data (sample-data-api.ts), project import (import-project-api.ts), the run desk's ask and open
- * questions (edit-api.ts, runs-desk.ts), the agent's asks (agent-asks-api.ts), branch and catch-up (branch-api.ts) and skills
- * (skills-api.ts). Each gets its command schema in a follow-up of #10.
+ * (figma-api.ts), sample data (sample-data-api.ts), project import (import-project-api.ts), the agent's asks
+ * (agent-asks-api.ts), branch and catch-up (branch-api.ts) and skills (skills-api.ts). Each gets its command schema in a follow-up of #10.
  */
 export const NOT_YET_DESCRIBED: readonly string[] = [
   "/api/app/restart",
@@ -15,8 +14,6 @@ export const NOT_YET_DESCRIBED: readonly string[] = [
   "/api/figma/*",
   "/api/fixtures/sample",
   "/api/import/project",
-  "/api/runs/ask",
-  "/api/runs/questions",
   "/api/session/asks",
   "/api/session/asks/decide",
   "/api/session/branch",

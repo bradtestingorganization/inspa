@@ -112,6 +112,7 @@ export const RunGuestSchema = z.object({
   person: LineSchema,
   sandbox: RunSandboxSchema,
 });
+export type RunGuest = z.infer<typeof RunGuestSchema>;
 
 /** What a run asks the designer (RN-6, MCP `ask_designer`): the run waits for the answer. */
 export const RunQuestionSchema = z.object({
@@ -159,7 +160,7 @@ export const RunFailureSchema = z.object({
     .array(RunFailureChoiceSchema)
     .min(1)
     .refine((c) => new Set(c).size === c.length, "each choice once"),
-  /** Where the held step is kept (`refs/inspa/runs/<id>`), when it is. */
+  /** Where the held step is kept (`refs/inspa/held-steps/<id>`, core `heldStepRef`), when it is. */
   ref: z.string().min(1).optional(),
 });
 
