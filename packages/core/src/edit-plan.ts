@@ -10,22 +10,13 @@
 import type { EditPlan } from "@inspa/protocol";
 import { describeElementContext, extractJson, PlanParseError } from "./plan.js";
 import { formatSourceLabel } from "./source.js";
-import type { AgentAdapter, AgentEvent, EditContext } from "./agent/types.js";
+import type { AgentAdapter, AgentEvent, ApprovedPlan, EditPlanRequest } from "./agent/types.js";
 
 /** Moved to `@inspa/protocol` (#200): the agent adapters read it without importing core. */
 export type { EditPlan };
 
-/** The plan the designer approved: the (edited) steps plus their answers to the questions. */
-export interface ApprovedPlan {
-  steps: string[];
-  answers?: Array<{ question: string; answer: string }>;
-}
-
-/** What the planner gets: the designer's request and the element context. */
-export interface EditPlanRequest {
-  prompt: string;
-  context: EditContext;
-}
+/** Moved to `@inspa/agents` (#200) with the adapter interface, which names them. */
+export type { ApprovedPlan, EditPlanRequest };
 
 export const MAX_PLAN_STEPS = 12;
 export const MAX_PLAN_QUESTIONS = 3;

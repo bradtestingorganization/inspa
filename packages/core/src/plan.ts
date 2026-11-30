@@ -13,17 +13,13 @@ import type { VariantDirection, VariantPlan } from "@inspa/protocol";
 import { formatSourceLabel } from "./source.js";
 import { describeMentions } from "./context.js";
 import { variantLetter } from "./agent/fake.js";
-import type { AgentAdapter, AgentEvent, EditContext, EditTask } from "./agent/types.js";
+import type { AgentAdapter, AgentEvent, EditContext, EditTask, PlanRequest } from "./agent/types.js";
 
 /** Moved to `@inspa/protocol` (#200): the agent adapters read them without importing core. */
 export type { VariantDirection, VariantPlan };
 
-/** What the planner gets: the designer's request, the element context, and how many options. */
-export interface PlanRequest {
-  prompt: string;
-  context: EditContext;
-  n: number;
-}
+/** Moved to `@inspa/agents` (#200) with the adapter interface, which names it. */
+export type { PlanRequest };
 
 /** Longest direction name / change line kept; longer text is cut. */
 export const MAX_DIRECTION_NAME = 60;
