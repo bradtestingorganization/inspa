@@ -131,8 +131,8 @@ const SKIPPED_LINE = /^\s*(\/\/|\/?\*|--[\w-]+\s*:)/;
  *
  * In a Tailwind project (`tailwind`: its theme's token names), a utility class on an added line that uses a theme
  * value counts as a token too (`p-4`, `hover:bg-brand/50`, `text-sm`, `rounded-md`; see {@link tailwindClassToken}).
- * Only class lists are read: `className`/`class` strings and the strings in a `cn`/`clsx`/`cva`/`twMerge` call on that
- * line. An arbitrary value with a raw colour (`bg-[#d92d20]`) is already an off-system finding, so it counts once, as
+ * Only class lists are read: `className`/`class` strings and the strings in a `cn`/`clsx`/`cva`/`twMerge` call, even
+ * when the list spans lines; a class counts when its own line is added. An arbitrary value with a raw colour (`bg-[#d92d20]`) is already an off-system finding, so it counts once, as
  * raw; a class that names no theme value (`flex`, `p-13`) counts neither way.
  */
 export function onSystemScore(input: {
@@ -153,11 +153,14 @@ export function onSystemScore(input: {
   for (const rawFile of Object.keys(input.after)) {
     const file = rawFile.replace(/\\/g, "/");
     if (!CHECKED_EXTENSIONS.some((ext) => file.endsWith(ext)) && !file.endsWith(".jsx")) continue;
-    for (const { text } of addedLines(input.before[rawFile] ?? input.before[file], input.after[rawFile] ?? "")) {
+    const after = input.after[rawFile] ?? "";
+    // Class lists are read over the whole file, so a `cn(` whose strings sit on the lines below still counts them.
+    const classes = theme ? classesByLine(after) : undefined;
+    for (const { line, text } of addedLines(input.before[rawFile] ?? input.before[file], after)) {
       if (SKIPPED_LINE.test(text)) continue;
       for (const m of text.matchAll(/\bvar\(\s*(--[\w-]+)/g)) if (!names || names.has(m[1]!)) tokens++;
       if (compRe) for (const _ of text.matchAll(compRe)) components++;
-      if (theme) for (const cls of classesOnLine(text)) if (tailwindClassToken(cls, theme, names)) tokens++;
+      if (theme) for (const cls of classes?.get(line) ?? []) if (tailwindClassToken(cls, theme, names)) tokens++;
     }
   }
   const raw = input.findings.filter((f) => VALUE_KINDS.has(f.kind) || f.kind === "rebuilt-component").length;
@@ -169,20 +172,87 @@ function scoreOf(tokens: number, components: number, raw: number): OnSystemScore
   return { tokens, components, raw, ...(all ? { share: Math.round(((tokens + components) / all) * 1000) / 1000 } : {}) };
 }
 
-/** A class list on the line: a `className=`/`class=` attribute or a class helper call; the strings from there on. */
-const CLASS_CONTEXT = /\bclass(?:Name)?\s*=|\b(?:cn|clsx|cx|cva|tv|twMerge|twJoin|classNames|classnames)\s*\(/;
+/** Where a class list starts: a `className=`/`class=` attribute or a class helper call. */
+const CLASS_CONTEXT = /\bclass(?:Name)?\s*=|\b(?:cn|clsx|cx|cva|tv|twMerge|twJoin|classNames|classnames)\s*\(/g;
 const STRING_LITERAL = /(["'`])((?:(?!\1)[^\\]|\\.)*)\1/g;
+/** The longest class list read; an unbalanced one stops here instead of running to the end of the file. */
+const MAX_CLASS_LIST = 4000;
 
 /** The class names in the class lists on one line of code (no class list: none). */
 export function classesOnLine(text: string): string[] {
-  const at = CLASS_CONTEXT.exec(text);
-  if (!at) return [];
-  const out: string[] = [];
-  for (const m of text.slice(at.index).matchAll(STRING_LITERAL)) {
-    const body = m[2]!.replace(/\$\{[^}]*\}/g, " ");
-    for (const cls of body.split(/\s+/)) if (cls) out.push(cls);
+  return [...classesByLine(text).values()].flat();
+}
+
+/**
+ * The class names in a file's class lists, by 1-based line: the strings in a `className`/`class` value (a quoted
+ * string, or the whole `{…}` expression) and in a class helper call's `(…)`, however many lines they span. A class
+ * list nested in another (`className={cn(…)}`) is read once.
+ */
+export function classesByLine(text: string): Map<number, string[]> {
+  const out = new Map<number, string[]>();
+  const newlines: number[] = [];
+  for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1)) newlines.push(i);
+  const lineOf = (at: number) => {
+    let lo = 0;
+    let hi = newlines.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (newlines[mid]! < at) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo + 1;
+  };
+  const re = new RegExp(CLASS_CONTEXT.source, "g");
+  for (let m = re.exec(text); m; m = re.exec(text)) {
+    const span = classListSpan(text, m.index + m[0].length);
+    if (!span) continue;
+    for (const s of text.slice(span.start, span.end).matchAll(STRING_LITERAL)) {
+      const bodyAt = span.start + s.index! + 1;
+      const body = s[2]!.replace(/\$\{[^}]*\}/g, (x) => " ".repeat(x.length));
+      for (const cls of body.matchAll(/\S+/g)) {
+        const line = lineOf(bodyAt + cls.index!);
+        const list = out.get(line);
+        if (list) list.push(cls[0]);
+        else out.set(line, [cls[0]]);
+      }
+    }
+    re.lastIndex = Math.max(re.lastIndex, span.end);
   }
   return out;
+}
+
+/**
+ * The text a class list covers, from just after its `=` or `(`: a quoted attribute value, a `{…}` expression, or the
+ * rest of a call up to its `)`. Brackets inside strings don't count. Undefined when an attribute has no value there.
+ */
+function classListSpan(text: string, from: number): { start: number; end: number } | undefined {
+  let i = from;
+  let close = ")";
+  let depth = 1;
+  if (text[from - 1] === "=") {
+    while (i < text.length && /\s/.test(text[i]!)) i++;
+    const c = text[i];
+    if (c === '"' || c === "'") {
+      const end = text.indexOf(c, i + 1);
+      return { start: i, end: end === -1 ? Math.min(text.length, i + MAX_CLASS_LIST) : end + 1 };
+    }
+    if (c !== "{") return undefined;
+    close = "}";
+    i++;
+  }
+  const start = i;
+  const limit = Math.min(text.length, start + MAX_CLASS_LIST);
+  const open = close === ")" ? "(" : "{";
+  while (i < limit) {
+    const c = text[i]!;
+    if (c === '"' || c === "'" || c === "`") {
+      i++;
+      while (i < limit && text[i] !== c) i += text[i] === "\\" ? 2 : 1;
+    } else if (c === open) depth++;
+    else if (c === close && --depth === 0) return { start, end: i };
+    i++;
+  }
+  return { start, end: limit };
 }
 
 const SPACING_CLASS = /^(?:p[xytrblse]?|m[xytrblse]?|gap(?:-[xy])?|space-[xy]|inset(?:-[xy])?|top|right|bottom|left|start|end|scroll-[mp][xytrblse]?)-(.+)$/;

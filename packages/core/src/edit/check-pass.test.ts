@@ -11,6 +11,7 @@ import {
   checkLine,
   checkStatus,
   checkStep,
+  classesByLine,
   classesOnLine,
   offTokenFinding,
   onSystemScore,
@@ -100,6 +101,45 @@ describe("onSystemScore with Tailwind classes (RN-12, #444)", () => {
     expect(classesOnLine('<a href="/pay" className="p-4 text-sm">')).toEqual(["p-4", "text-sm"]);
     expect(classesOnLine('const c = cn("p-4", on && "bg-brand", `rounded-md ${x}`);')).toEqual(["p-4", "bg-brand", "rounded-md"]);
     expect(classesOnLine('const label = "p-4 text-sm";')).toEqual([]);
+    expect(classesOnLine('<a className="p-4" title="text-sm">')).toEqual(["p-4"]);
+  });
+
+  it("reads class lists that span lines, by line, and a nested list once", () => {
+    const src = [
+      "export const Pill = ({ on }) => (",
+      "  <span",
+      "    className={cn(",
+      '      "p-4 text-sm",',
+      '      on && "bg-brand",',
+      "      `rounded-md",
+      "       ${on ? 'x' : ''} hover:bg-brand/50`,",
+      "    )}",
+      '    title="text-lg"',
+      "  >",
+      '    {label("p-8")}',
+      "  </span>",
+      ");",
+    ].join("\n");
+    const lines = classesByLine(src);
+    expect(Object.fromEntries(lines)).toEqual({
+      4: ["p-4", "text-sm"],
+      5: ["bg-brand"],
+      6: ["rounded-md"],
+      7: ["hover:bg-brand/50"],
+    });
+    const cvaSrc = "const c = cva(\n  'p-4',\n  { variants: { size: { sm: 'text-sm' } } },\n);\nconst t = 'text-lg';\n";
+    expect(Object.fromEntries(classesByLine(cvaSrc))).toEqual({ 2: ["p-4"], 3: ["text-sm"] });
+  });
+
+  it("scores a multi-line class list on the lines the step added", () => {
+    const before = ["export const Pill = ({ on }) => (", "  <span", "    className={cn(", '      "p-4",', "    )}", "  />", ");", ""].join("\n");
+    const after = before.replace('      "p-4",', '      "p-4",\n      on && "bg-brand text-sm flex",');
+    expect(onSystemScore({ before: { [file]: before }, after: { [file]: after }, findings: [], tailwind: tw })).toEqual({
+      tokens: 2,
+      components: 0,
+      raw: 0,
+      share: 1,
+    });
   });
 
   it("counts token classes on added lines, and a raw arbitrary colour once, as raw", () => {
