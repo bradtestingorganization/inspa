@@ -125,7 +125,7 @@ export function Editor({
               <PeopleIsland />
               <Rail />
               <Inspector breakpoints={breakpoints} {...(snapshots ? { snapshots } : {})} />
-              {can(role, "prompt") && <Composer />}
+              {(can(role, "prompt") || can(role, "comment")) && <Composer />}
               <Popovers />
               <Sheets settingsSections={settingsSections} />
               <Surfaces />

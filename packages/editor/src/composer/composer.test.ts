@@ -8,7 +8,8 @@ import { activeIndex, GIT_WORDS, MAX_ROWS, suggestions } from "./suggest.js";
 import { inputKey } from "./useComposerKeys.js";
 import { AGENTS, agentName, dropQuery, MAX_MENTIONS, mentionables, mentionQuery, mentionRows } from "./mentions.js";
 import { composerRect, setComposerRect } from "./anchor.js";
-import { chipLabel, marksFor, marksLabel, offlineNote, placeholderFor, targetsFor, type ComposerPrompt } from "./Composer.js";
+import { chipLabel, marksFor, marksLabel, offlineNote, placeholderFor, targetsFor, type ComposerPrompt, type PromptTarget } from "./Composer.js";
+import { proposes, REVIEWER_PLACEHOLDER, reviewerHint, reviewerNotes, reviewerSendLabel } from "./review.js";
 import type { SketchMark } from "../overlay/sketch-marks.js";
 import type { ElementRef } from "../overlay/selection.js";
 import { activeTool, FOLD_AFTER_MS, OPEN_AFTER_MS, TOOLS, visibleTools } from "./tools.js";
@@ -332,5 +333,45 @@ describe("sketch marks on a prompt (CM-6)", () => {
     expect(marksFor(all, { frameId: "ovd", name: "Invoices · Overdue" }, frames)).toEqual([]);
     expect(marksFor(all, { frameId: null, name: "" }, frames)).toEqual([]);
     expect(marksFor(all, { frameId: "dr", name: "Sketchpad" }, frames)).toEqual([]);
+  });
+});
+
+describe("the reviewer's composer (E10, No agent yet / reviewer; PP-7)", () => {
+  const el = (name: string, src: string, isComponent = true): PromptTarget => ({
+    frameId: "inv",
+    name,
+    element: { src, name, isComponent, box: { x: 0, y: 0, width: 1, height: 1 } },
+  });
+
+  it("reads 'Comment on anything, or write @agent to propose a change'", () => {
+    expect(REVIEWER_PLACEHOLDER).toBe("Comment on anything, or write @agent to propose a change");
+    expect(placeholderFor([el("StatusPill", "src/StatusPill.tsx:4:2")], false, true)).toBe(REVIEWER_PLACEHOLDER);
+    expect(placeholderFor([], false)).toBe("Go to a screen, or type / for commands");
+  });
+
+  it("pins one comment per selected element, with its route; a screen alone pins nothing", () => {
+    const targets = [el("StatusPill", "src/a.tsx:1:1"), el("div", "src/b.tsx:2:2", false), { frameId: "set", name: "Settings" }];
+    expect(reviewerNotes(" Too loud ", targets, FRAMES)).toEqual([
+      { src: "src/a.tsx:1:1", text: "Too loud", component: "StatusPill", route: "/inv" },
+      { src: "src/b.tsx:2:2", text: "Too loud", route: "/inv" },
+    ]);
+    expect(reviewerNotes("x", [{ frameId: "inv", name: "Invoices" }], FRAMES)).toEqual([]);
+    expect(reviewerNotes("   ", [el("StatusPill", "src/a.tsx:1:1")], FRAMES)).toEqual([]);
+  });
+
+  it("says what sending does: a comment, or with @agent a proposal for an editor", () => {
+    const pill = [el("StatusPill", "src/a.tsx:1:1")];
+    expect(reviewerHint([], "hi")).toBe("Select something to comment on");
+    expect(reviewerHint(pill, "Too loud")).toBe("Comments on StatusPill");
+    expect(reviewerHint([...pill, el("Badge", "src/c.tsx:1:1")], "x")).toBe("Comments on 2 elements");
+    expect(reviewerHint(pill, "@agent make it quieter")).toBe("Comments on StatusPill and proposes a change to an editor");
+    expect([reviewerSendLabel("Too loud"), reviewerSendLabel("@agent quieter")]).toEqual(["Comment", "Propose"]);
+    expect(proposes("email@agent.com")).toBe(false);
+    // An agent picked from the @ list (its text is dropped for a chip) proposes too.
+    const codex = [{ kind: "agent" as const, id: "codex", label: "Codex" }];
+    expect([proposes("quieter", codex), reviewerSendLabel("quieter", codex)]).toEqual([true, "Propose"]);
+    expect(reviewerHint(pill, "quieter", codex)).toBe("Comments on StatusPill and proposes a change to an editor");
+    expect(proposes("quieter", [{ kind: "token", id: "--ink", label: "--ink" }])).toBe(false);
+    expect(GIT_WORDS.test([REVIEWER_PLACEHOLDER, reviewerHint(pill, "@agent x")].join(" "))).toBe(false);
   });
 });
