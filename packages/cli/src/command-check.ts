@@ -60,7 +60,8 @@ const SESSION_WRITES = [
  * proposals, whose PascalCase name would turn core's 422 `invalid-name` into this 400; the blank drafts, whose routes
  * answer `invalid-name`, `invalid-placement` and `too-many` themselves), and the writes whose schema has a record
  * keyed by what was sent, where a refusal would name a sent key (#1572): `edit.insert`'s `props`, a blank draft's
- * `props`, a new explore draft's `files` (also up to 100 MB, over the cap) and an explore pick's `reasons`.
+ * `props`, a new explore draft's `files` (also up to 100 MB, over the cap), an explore pick's `reasons` and a shared
+ * selection's `revs` (`presence.select`, file → hash; its handler answers a bad one in one fixed sentence).
  */
 export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   "project.saveSettings",
@@ -119,6 +120,16 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   // used to ignore are refused now: a non-string `name` on new and fork, `id` on rename and fork, and `component` on
   // a note. No client sends one. A range the schema can't know (a step past the last one) is still the handler's.
   ...SESSION_WRITES,
+  // Saying where you are in the presence room (routes/presence.ts reads with http.ts `readJsonBody`, 20,000 bytes,
+  // empty as `{}`) (#12). The schema is stricter than the relay on purpose (protocol's presence.ts): a malformed
+  // `cursor`, `view` or `focus`, which the relay passed on for Cloud to ignore, is now refused 400; and a body without
+  // a `relay` string (an empty one, `{}`, `null`), which the relay answered 410 "reconnect", is now the check's 400.
+  // The UI posts only once `hello` gave it a relay, with the shapes the schema describes. An unknown relay is still
+  // the relay's 410.
+  "presence.update",
+  // Publishing a share-link snapshot (share-snapshot-api.ts reads with http.ts `readJsonBody`, 256 KiB, then parses
+  // with this same schema), so only the words change, from `share.snapshot.publish: …` to the check's (#12).
+  "share.snapshot.publish",
 ]);
 
 /**
@@ -138,8 +149,8 @@ export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([...HOM
 
 /**
  * The checked writes whose handlers read an empty (or whitespace-only) body as `{}` (http.ts `readJsonBody` with
- * `empty: {}`: routes/settings.ts, routes/controls.ts, routes/workspace.ts, routes/tickets.ts; session-state.ts
- * `readJson` for the session writes). The check judges their
+ * `empty: {}`: routes/settings.ts, routes/controls.ts, routes/workspace.ts, routes/tickets.ts, routes/presence.ts;
+ * session-state.ts `readJson` for the session writes). The check judges their
  * empty body as `{}`, so an empty `PUT /api/workspace` is refused like any body without `screens`. A command whose
  * handler starts or stops reading an empty body as `{}` joins or leaves this list in the same change.
  */
@@ -152,6 +163,7 @@ export const EMPTY_AS_OBJECT: ReadonlySet<string> = new Set([
   "project.createHomeFolder",
   "project.updateHomeFolder",
   ...SESSION_WRITES,
+  "presence.update",
 ]);
 
 /**

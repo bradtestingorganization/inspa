@@ -37,7 +37,7 @@ import {
   ReadyContextSchema,
   SourceLocationSchema,
 } from "./shapes.js";
-import { NeedsApprovalSchema, RunFailureSchema } from "./runs.js";
+import { NeedsApprovalSchema, RunFailureSchema, RunIdSchema } from "./runs.js";
 import { StepCheckSchema } from "../check.js";
 import { NewTokenSchema } from "./tokens.js";
 import { ApprovedEditPlanSchema } from "./variants.js";
@@ -390,6 +390,11 @@ export const runEditCommand = defineCommand({
     /** The plan the designer approved after `POST /api/edit-plan`. */
     plan: ApprovedEditPlanSchema.optional(),
     view: EditViewSchema.optional(),
+    /**
+     * RN-10 `fix`: the failed run whose held step this edit starts from. Only after `runs.resolve` picked `fix` on that
+     * run's failure card, and once (409 `not-fixed` otherwise).
+     */
+    fromHeldStep: RunIdSchema.optional(),
   }),
   response: EditReplySchema,
 });
