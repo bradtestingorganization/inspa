@@ -73,6 +73,11 @@ test("+ New screen → prototype on the canvas → open it → edit it with the 
   expect(readText(file)).toContain('data-inspa-edit="a"'); // the fake agent's edit
   // It's a draft (#28): the app's own tree is untouched, the only new files are in inspa/.
   expect(git(tmp, "status", "--porcelain")).toBe("?? inspa/");
+  // Its intent record (#564): + New screen writes intent.md with what was typed and take A.
+  const intent = readText(join(tmp, "inspa", "drafts", slug, "intent.md"));
+  expect(intent).toMatch(/^status: draft\b/m);
+  expect(intent).toMatch(/^## Asked\n+"?Billing overview"?\s*$/m);
+  expect(intent).toMatch(/^## Takes\n+A\b/m);
 
   // The screen renders the prototype page through the app's dev server.
   const shot = page.frameLocator(`iframe[title="Screen ${route}"]`);

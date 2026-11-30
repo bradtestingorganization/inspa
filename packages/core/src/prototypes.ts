@@ -24,9 +24,11 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { discoverComponents, discoverTokens, loadConfig, type DesignSystemComponent, type InspaConfig } from "./context.js";
-import { DRAFT_FIRST_TAKE, DRAFTS_PATH, isDraftName, screenDraftFile } from "./design-workspace.js";
+import { DRAFT_FIRST_TAKE, DRAFT_INTENT_FILE, DRAFTS_PATH, isDraftName, screenDraftFile } from "./design-workspace.js";
+import { PICKED_MIX, pickedTake, readIntent, type IntentRecord, type IntentTake } from "./draft-intent.js";
 import { recordDraftStage } from "./draft-record.js";
 import { repoPaths } from "./edit/git.js";
+import { clipText, safeText } from "./pr-body.js";
 
 /** The hidden dev route prefix the Vite plugin serves prototypes at. */
 export const PROTO_ROUTE = "/__inspa/proto";
@@ -232,6 +234,82 @@ export async function promotePrototypesInTree(
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
+}
+
+/** Longest `## Asked` quoted in a hand-off's intent section (#564); the record itself keeps it whole. */
+export const MAX_INTENT_ASKED_CHARS = 500;
+/** Longest take summary, note, reference or token line in that section. */
+const MAX_INTENT_ITEM_CHARS = 200;
+
+/**
+ * The hand-off PR body's intent section (#564, master doc › MODE-Drafts › the ladder: "the draft's intent record
+ * goes into the PR summary"): for each draft in `names` that has an `intent.md`, what was asked, by whom, the
+ * picked take and why, the other takes and their verdicts, the references and the proposed tokens. Markdown
+ * lines, every piece of designer text made safe with {@link safeText} and clipped; `[]` when none has a record.
+ * Reading only, and it never throws: a record that can't be read is left out.
+ *
+ * The pick is read from the take notes (`picked, <why>`) as well as the status, because promoting moves the
+ * status on to `proposal`.
+ */
+export function handoffIntentSection(root: string, names: readonly string[]): string[] {
+  const one = (text: string, max: number) => safeText(clipText(text.replace(/\s+/g, " ").trim(), max));
+  const blocks: string[] = [];
+  for (const name of [...new Set(names)]) {
+    let record: IntentRecord | undefined;
+    try {
+      record = isDraftName(name) ? readIntent(root, name) : undefined;
+    } catch {
+      record = undefined;
+    }
+    if (!record) continue;
+    const letter = pickedTake(record) ?? record.takes.find((t) => t.note !== undefined && /^picked\b/i.test(t.note))?.letter;
+    const take = (t: IntentTake) => `${t.letter}, ${one(t.summary, MAX_INTENT_ITEM_CHARS)}` + (t.note ? ` (${one(t.note, MAX_INTENT_ITEM_CHARS)})` : "");
+    const lines = [`### \`${name}\``, ""];
+    if (record.asked?.trim()) lines.push(`- **Asked:** “${one(record.asked, MAX_INTENT_ASKED_CHARS)}”`);
+    if (record.by?.trim()) lines.push(`- **By:** ${one(record.by, MAX_INTENT_ITEM_CHARS)}`);
+    const picked = record.takes.find((t) => t.letter === letter);
+    if (picked) lines.push(`- **Picked:** ${take(picked)}`);
+    else if (record.status === PICKED_MIX) lines.push("- **Picked:** a mix of the takes");
+    const others = record.takes.filter((t) => t !== picked);
+    if (others.length) lines.push(`- **${picked ? "Other takes" : "Takes"}:** ${others.map(take).join("; ")}`);
+    if (record.criteria?.length) lines.push(`- **Judged on:** ${record.criteria.map((c) => one(c, MAX_INTENT_ITEM_CHARS)).join(", ")}`);
+    if (record.references.length) lines.push(`- **References:** ${record.references.map((r) => one(r, MAX_INTENT_ITEM_CHARS)).join(", ")}`);
+    if (record.offSystem.length)
+      lines.push(
+        `- **Proposed tokens:** ${record.offSystem
+          .map((o) => one(`${o.token}: ${o.value}${o.note ? ` (${o.note})` : ""}`, MAX_INTENT_ITEM_CHARS))
+          .join("; ")}`,
+      );
+    if (lines.length === 2) lines.push("- _The record says nothing yet about how it came to be._");
+    blocks.push(...lines, "");
+  }
+  if (!blocks.length) return [];
+  return [
+    "## Why these pages look this way",
+    "",
+    `From each promoted draft's intent record (\`${DRAFTS_PATH}/<name>/${DRAFT_INTENT_FILE}\`). The draft folder stays in the project, marked handed-off.`,
+    "",
+    ...blocks,
+  ];
+}
+
+/**
+ * Mark each draft a hand-off carried as `handed-off` in its `intent.md` (#564; master doc › MODE-Drafts: "the draft
+ * folder is marked handed-off, not deleted"). Call it once the hand-off was delivered, never before: a hand-off
+ * that failed leaves the drafts where they were. Never throws: a record that can't be written is logged and the
+ * others are still marked. Returns the names that were marked.
+ */
+export function recordDraftsHandedOff(root: string, names: readonly string[]): string[] {
+  const marked: string[] = [];
+  for (const name of [...new Set(names)]) {
+    try {
+      recordDraftStage(root, name, "handed-off");
+      marked.push(name);
+    } catch (e) {
+      console.warn(`inspa: could not update ${DRAFTS_PATH}/${name}/${DRAFT_INTENT_FILE}: ${(e as Error).message}`);
+    }
+  }
+  return marked;
 }
 
 /** A component proposal's sidecar (./proposals.ts): a draft folder that has one is a proposal, not a screen. */
