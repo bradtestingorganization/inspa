@@ -3,7 +3,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { defaultRunner, PR_FOOTER, type CommandRunner, type Screenshotter } from "@inspa/core";
+import { defaultRunner, PR_FOOTER, writeAgentControls, type CommandRunner, type Screenshotter } from "@inspa/core";
+import { lockedRefusal } from "../locks.js";
 import { createHandoffTool, NOTHING_TO_HAND_OFF, routeUrl, tool } from "./handoff.js";
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
@@ -208,5 +209,25 @@ describe("mcp tool: handoff", () => {
   it("builds route URLs", () => {
     expect(routeUrl("http://localhost:5173", "/pricing")).toBe("http://localhost:5173/pricing");
     expect(routeUrl("http://localhost:5173/", "/")).toBe("http://localhost:5173/");
+  });
+
+  it("guardrails: refuses edits that change a locked element, before anything is committed or pushed (#143)", async () => {
+    writeAgentControls(root, { lock: "App.tsx:1" });
+    writeFileSync(path.join(root, "App.tsx"), "export const App = () => <h1>Hello</h1>;\n");
+    const m = mockRunner();
+    const res = await createHandoffTool({ run: m.run, screenshot: stubShots }).run({ title: "Say hello" }, { root });
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toBe(
+      `The edits change a locked element (App.tsx:1). ${lockedRefusal("App.tsx:1")} Nothing was committed or pushed: put it back as it was, then call handoff again.`,
+    );
+    expect(sh(root, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
+    expect(m.calls.some((c) => c.cmd === "git" && (c.args[0] === "commit" || c.args[0] === "push"))).toBe(false);
+    expect(m.calls.some((c) => c.cmd === "gh" && c.args[0] === "pr")).toBe(false);
+
+    // A lock on an element the edits leave alone doesn't stop it.
+    writeAgentControls(root, { unlock: "App.tsx:1" });
+    writeAgentControls(root, { lock: "tokens.css:1" });
+    const ok = await createHandoffTool({ run: m.run, screenshot: stubShots }).run({ title: "Say hello" }, { root });
+    expect(ok.isError, textOf(ok)).toBeFalsy();
   });
 });

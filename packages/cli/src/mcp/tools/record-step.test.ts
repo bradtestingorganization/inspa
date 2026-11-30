@@ -1,4 +1,7 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { checkpoint, createSession, writeAgentControls } from "@inspa/core";
+import { lockedRefusal } from "../locks.js";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -104,6 +107,39 @@ describe("MCP record_step (#990)", () => {
     expect((await tool.run({}, { root })).isError).toBe(true);
     expect((await tool.run({ summary: "a\nb" }, { root })).isError).toBe(true);
     expect((await tool.run({ summary: "ok", src: "App.tsx" }, { root })).isError).toBe(true);
+  });
+
+  it("guardrails: refuses to record edits that change a locked element; the designer's own steps don't count (#143)", async () => {
+    const root = tmpRoot();
+    const sh = (...a: string[]) => execFileSync("git", a, { cwd: root, stdio: "ignore" });
+    sh("init", "-q", "-b", "main");
+    sh("config", "user.email", "test@example.com");
+    sh("config", "user.name", "Test");
+    sh("config", "commit.gpgsign", "false");
+    writeFileSync(path.join(root, "App.tsx"), "export const App = () => <h1>Hi</h1>;\n");
+    writeFileSync(path.join(root, "Note.tsx"), "export const Note = () => <p>x</p>;\n");
+    sh("add", ".");
+    sh("commit", "-q", "-m", "init");
+    const seen: Seen[] = [];
+    const url = await stubServer(200, { ok: true, files: ["Note.tsx"], session: { id: "s1", name: "Design session", cur: 2, steps: [] } }, seen);
+    await writeServerInfo(root, { url, pid: process.pid });
+    writeAgentControls(root, { lock: "App.tsx:1" });
+
+    writeFileSync(path.join(root, "App.tsx"), "export const App = () => <h1>Hello</h1>;\n");
+    const r = await tool.run({ summary: "Say hello" }, { root });
+    expect(r.isError).toBe(true);
+    expect(text(r)).toBe(
+      `Your edits change a locked element (App.tsx:1). ${lockedRefusal("App.tsx:1")} Nothing was recorded: put it back as it was, then call record_step.`,
+    );
+    expect(seen).toEqual([]);
+
+    // The designer changes the locked element in Inspa (a step), then the agent edits something else: that records.
+    const session = await createSession(root, { name: "Design session" });
+    await checkpoint(session, { kind: "manual", summary: "Designer's edit" });
+    writeFileSync(path.join(root, "Note.tsx"), "export const Note = () => <p>y</p>;\n");
+    const ok = await tool.run({ summary: "Note copy" }, { root });
+    expect(ok.isError, text(ok)).toBeFalsy();
+    expect(seen).toHaveLength(1);
   });
 });
 

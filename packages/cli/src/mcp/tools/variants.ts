@@ -39,6 +39,7 @@ import {
   type Variant,
 } from "@inspa/core";
 import { MAKE_OPTIONS_DEFAULT, MAKE_OPTIONS_MAX, MAKE_OPTIONS_MIN, type OptionMetrics } from "@inspa/protocol";
+import { lockedRefusal } from "../locks.js";
 import { protocolTool } from "../protocol-tool.js";
 import { clip, quote } from "../quote.js";
 import type { McpTool, McpToolResult } from "../types.js";
@@ -95,10 +96,7 @@ function oneLine(v: Variant): string {
   return first.trim() || "(no summary)";
 }
 
-/** The refusal for a locked element: the edit runner's sentence (core `edit/run.ts`). */
-export function lockedRefusal(locked: string): string {
-  return `${locked} is locked from the agent. Unlock it in Inspa (L, or the agent menu in the dock) to change it.`;
-}
+export { lockedRefusal };
 
 export interface MakeOptionsDeps {
   /** The bundle size change per option (#456). Default `appBundleMeasurer()`; false: never build. */

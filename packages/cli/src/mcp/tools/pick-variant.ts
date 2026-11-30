@@ -27,10 +27,9 @@ import {
   type VariantSet,
 } from "@inspa/core";
 import { execFile } from "node:child_process";
-import { locksTouchedBetween } from "../locks.js";
+import { lockedChangeRefusal, locksTouchedBetween } from "../locks.js";
 import { protocolTool } from "../protocol-tool.js";
 import { clip } from "../quote.js";
-import { lockedRefusal } from "./variants.js";
 import type { McpTool, McpToolResult } from "../types.js";
 
 const error = (text: string): McpToolResult => ({ isError: true, content: [{ type: "text", text }] });
@@ -71,11 +70,16 @@ export const tool: McpTool = protocolTool({
 
     // Guardrails (#143): an option that changes a locked element never lands, held or not; checked before a session starts.
     const controls = readAgentControls(ctx.root);
-    const locked = await locksTouchedBetween(ctx.root, variant.baseCommit, variant.branch, variant.changedFiles, controls.locks);
+    const locked = await locksTouchedBetween(
+      ctx.root,
+      variant.baseCommit,
+      variant.branch,
+      variant.changedFiles,
+      controls.locks,
+    );
     if (locked.length) {
       return error(
-        `Option ${variant.letter.toUpperCase()} (${variant.branch}) changes ${locked.length === 1 ? "a locked element" : "locked elements"} ` +
-          `(${locked.map((l) => clip(l)).join(", ")}). ${lockedRefusal(locked[0]!)} Nothing was applied; pick another option.`,
+        lockedChangeRefusal(`Option ${variant.letter.toUpperCase()} (${variant.branch}) changes`, locked, "Nothing was applied; pick another option."),
       );
     }
 

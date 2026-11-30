@@ -20,8 +20,8 @@ import { protocolTool } from "../protocol-tool.js";
 import { clip, quote, QUOTE_MAX } from "../quote.js";
 import type { McpTool, McpToolResult } from "../types.js";
 import { localUrl } from "./screenshot.js";
+import { lockedRefusal } from "../locks.js";
 import { readComputedStyles, type StyleBrowser, type StylesToolDeps } from "./styles.js";
-import { lockedRefusal } from "./variants.js";
 
 export const NOT_RUNNING =
   "Inspa isn't running here, so nothing was changed: edit_styles writes through the running Inspa. Ask the designer to run " +

@@ -17,8 +17,8 @@ import { readServerInfo, type ServerInfo } from "../../selection-api.js";
 import { protocolTool } from "../protocol-tool.js";
 import { clip, quote } from "../quote.js";
 import type { McpTool, McpToolResult } from "../types.js";
+import { lockedRefusal } from "../locks.js";
 import { agentOfClient } from "./record-step.js";
-import { lockedRefusal } from "./variants.js";
 
 export const NOT_RUNNING =
   "Inspa isn't running here, so the comment can't be answered. Ask the designer to run `npx inspa`, then call reply_comment again.";

@@ -13,8 +13,10 @@
  *
  * In the master doc's set (#143): its input schema comes from `@inspa/protocol`.
  */
+import { readAgentControls } from "@inspa/core";
 import { readServerInfo } from "../../selection-api.js";
 import { TOKEN_HEADER } from "../../guard.js";
+import { lockedChangeRefusal, locksTouchedSinceStep } from "../locks.js";
 import { protocolTool } from "../protocol-tool.js";
 import type { McpTool, McpToolResult } from "../types.js";
 
@@ -70,6 +72,10 @@ export const tool: McpTool = protocolTool({
       ...(agent ? { agent } : {}),
       ...(typeof a.model === "string" && a.model.trim() ? { model: a.model.trim().slice(0, 100) } : {}),
     };
+
+    // Guardrails (#143): edits not yet recorded that change a locked element aren't credited as a step.
+    const locked = await locksTouchedSinceStep(ctx.root, readAgentControls(ctx.root).locks);
+    if (locked.length) return fail(lockedChangeRefusal("Your edits change", locked, "Nothing was recorded: put it back as it was, then call record_step."));
 
     const info = readServerInfo(ctx.root);
     if (!info) return text(NOT_RUNNING);
