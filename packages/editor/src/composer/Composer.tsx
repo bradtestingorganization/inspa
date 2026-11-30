@@ -245,6 +245,8 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
     () => (s.targetCleared && !elements.length ? [] : targetsFor(selection, frames, elements, s.targetCleared)),
     [selection, frames, elements, s.targetCleared],
   );
+  // The reviewer's note answers one send: new words or a new selection put the live hint back.
+  useEffect(() => setReviewNote(null), [s.text, targets]);
   // CM-6: the marks the next prompt takes (those on the targets' live frames).
   const markCount = new Set(targets.flatMap((t) => marksFor(marks, t, frames))).size;
   const atWord = s.open && !s.goTo ? mentionQuery(s.text, caret) : null;
@@ -891,15 +893,20 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
                   {reviewNote ?? reviewerHint(targets, s.text, s.mentions)}
                 </span>
                 <span className="v-csp" />
+                {/* CM-10's Send, ink when there is something to send; it comments, or proposes with @agent. */}
                 <button
                   type="button"
-                  className={`v-mod${hasText ? " v-mod--agent" : ""}`}
+                  className={`v-send${hasText && !busy ? "" : " v-send--off"}`}
+                  aria-label={reviewerSendLabel(s.text, s.mentions)}
+                  title={reviewerSendLabel(s.text, s.mentions)}
+                  aria-disabled={!hasText || busy > 0}
                   data-testid="composer-review-send"
-                  disabled={!hasText || busy > 0}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => void comment(s.text.trim())}
                 >
-                  <b>{reviewerSendLabel(s.text, s.mentions)}</b>
+                  <svg viewBox="0 0 14 14" aria-hidden="true">
+                    <path d="M7 11.5V2.5M3 6.5l4-4 4 4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
                 </button>
               </div>
             )}

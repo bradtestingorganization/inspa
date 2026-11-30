@@ -84,8 +84,8 @@ describe("the reviewer's composer (E10 state 6, PP-7)", () => {
     expect(screen.queryByTestId("composer-tool-sketch")).toBeNull();
   });
 
-  it("with nothing selected, ↵ says to select something and sends nothing", async () => {
-    mount("Reviewer");
+  it("with nothing selected, ↵ says to select something and sends nothing; selecting puts the live hint back", async () => {
+    const { win } = mount("Reviewer");
     fireEvent.focus(input());
     fireEvent.change(input(), { target: { value: "Too loud" } });
     expect(screen.getByTestId("composer-review-hint").textContent).toBe("Select something to comment on");
@@ -93,6 +93,9 @@ describe("the reviewer's composer (E10 state 6, PP-7)", () => {
     await flush();
     expect(calls.filter((c) => c.body)).toEqual([]);
     expect(input().value).toBe("Too loud");
+    await selectStatusPill(win);
+    await flush();
+    expect(screen.getByTestId("composer-review-hint").textContent).toBe("Comments on StatusPill");
   });
 
   it("pins a comment on the selected element; @agent also files a proposal for an editor", async () => {
@@ -101,7 +104,7 @@ describe("the reviewer's composer (E10 state 6, PP-7)", () => {
     fireEvent.focus(input());
     fireEvent.change(input(), { target: { value: "Too loud" } });
     expect(screen.getByTestId("composer-review-hint").textContent).toBe("Comments on StatusPill");
-    expect(screen.getByTestId("composer-review-send").textContent).toBe("Comment");
+    expect(screen.getByTestId("composer-review-send").getAttribute("aria-label")).toBe("Comment");
     fireEvent.keyDown(input(), { key: "Enter" });
     await flush();
     await flush();
@@ -112,7 +115,7 @@ describe("the reviewer's composer (E10 state 6, PP-7)", () => {
 
     calls = [];
     fireEvent.change(input(), { target: { value: "@agent make it quieter" } });
-    expect(screen.getByTestId("composer-review-send").textContent).toBe("Propose");
+    expect(screen.getByTestId("composer-review-send").getAttribute("aria-label")).toBe("Propose");
     fireEvent.click(screen.getByTestId("composer-review-send"));
     await flush();
     await flush();
