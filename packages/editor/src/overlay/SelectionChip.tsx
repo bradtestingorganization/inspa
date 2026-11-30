@@ -7,7 +7,7 @@
  *
  * And the chip itself (OV-3 "Click: shows it in Layers"): a button that opens the rail's Layers panel, which opens its
  * tree to the selection and scrolls its row into view (layers/LayersPanel.tsx). It is a mouse shortcut inside the
- * aria-hidden overlay layer, so it is out of the tab order; ⌘2 is the keyboard's way to Layers.
+ * aria-hidden overlay layer, so it is out of the tab order; ⌘3 is the keyboard's way to Layers.
  */
 import { useEffect, useState, type ReactNode } from "react";
 

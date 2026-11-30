@@ -1,5 +1,5 @@
 /**
- * The Layers panel (master doc › E08 Panels, PN-4; ⌘2, hidden in Simple by the rail's store): the selected screen's
+ * The Layers panel (master doc › E08 Panels, PN-4; ⌘3, hidden in Simple by the rail's store): the selected screen's
  * tree as the code has it, from the frame's `inspa:tree` (tree.ts turns it into rows). ◇ components, □ elements,
  * quoted text; rows indent 12 px per depth and their twisties open and close. It is joined both ways to the canvas
  * selection through the overlay store (overlayLink.ts): hovering a row outlines the element (OV-1), a click selects it

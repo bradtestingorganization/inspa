@@ -1,6 +1,7 @@
 /**
  * The Screens panel (master doc › E08 Panels, PN-3; ⌘1), from the doc store's frames: every screen in flow order,
- * then the drafts (screens.ts). Each row shows a thumbnail, the name, and the route, or the problem in danger.
+ * then the drafts (screens.ts). Flows are their own tab (⌘2, FlowsPanel.tsx), not a section here (PN-3, founder,
+ * 30 Nov); a flow picked there narrows this list to its steps, numbered. Each row shows a thumbnail, the name, and the route, or the problem in danger.
  * "Find a screen" filters the rows and marks the hits; the filters are All, States, Drafts and Problems.
  *
  * A row's click flies the camera to its frame and selects it; a double-click focuses it, as F does. The rows are a
@@ -20,7 +21,6 @@ import type { PanelCamera } from "./flights.js";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import type { PanelStore } from "./store.js";
-import { FlowsSection } from "./FlowsSection.js";
 import { flyTarget, focusTarget } from "./geometry.js";
 import { SearchGlyph } from "./icons.js";
 import { canvasSize, PanelHeader } from "./PanelHeader.js";
@@ -191,7 +191,6 @@ export function ScreensPanel({
           );
         })}
       </div>
-      {loaded && frames.length > 0 && <FlowsSection simple={simple} />}
       {!loaded ? (
         <div className="v-list" role="listbox" aria-label={title} aria-busy="true" id={`${uid}-list`} data-testid="screens-loading">
           {SKELETON.map((w, i) => (

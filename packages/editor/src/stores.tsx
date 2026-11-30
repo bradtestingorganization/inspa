@@ -139,7 +139,7 @@ export interface EditorCommands {
    */
   addContext?: (project: string, input: ContextInput) => Promise<{ count: number }>;
   /**
-   * The Decisions panel (E15 › PN-10, ⌘6): `GET /api/decisions?q=&screen=&component=` (protocol
+   * The Decisions panel (E15 › PN-10, ⌘7): `GET /api/decisions?q=&screen=&component=` (protocol
    * `listDecisionsCommand`), newest first. Sent on every key; the daemon searches its cached index.
    */
   loadDecisions?: (query: DecisionQuery) => Promise<Decision[]>;

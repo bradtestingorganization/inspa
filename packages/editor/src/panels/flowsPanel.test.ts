@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createViewStore } from "../view.js";
-import { flowId, flowSteps } from "./FlowsSection.js";
+import { flowId, flowSteps } from "./FlowsPanel.js";
 
-describe("Flows section (FR-14)", () => {
+describe("Flows panel (FR-14)", () => {
   it("a new flow walks the selected screens in selection order, drafts left out", () => {
     const frames = [{ id: "a" }, { id: "b" }, { id: "d", draft: true }, { id: "c" }];
     expect(flowSteps(["c", "d", "a"], frames)).toEqual(["c", "a"]);

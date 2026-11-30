@@ -1,8 +1,8 @@
 /**
  * The rail and the panel it opens (master doc › E08 Panels, PN-1 and PN-2; E14 System, SY-1 and SY-2), behind
- * INSPA_EDITOR=2. One island on the left edge, 12 px from the left and 64 px from the top: six 32 px buttons
- * (Screens, Layers, Library, Checks, Comments, Decisions; Simple shows Pages, Library and Comments), and beside them
- * the open panel, one at a time. ⌘1 to ⌘6 toggle each one and `\` closes it (panelKeys.ts). It is the "Panels"
+ * INSPA_EDITOR=2. One island on the left edge, 12 px from the left and 64 px from the top: seven 32 px buttons
+ * (Screens, Flows, Layers, Library, Checks, Comments, Decisions; Simple shows Pages, Flows, Library and Comments), and
+ * beside them the open panel, one at a time. ⌘1 to ⌘7 toggle each one and `\` closes it (panelKeys.ts). It is the "Panels"
  * landmark, after the islands in the document (SY-2's F6 order: islands, rail panel, canvas, inspector, composer).
  *
  * The panel frame (PN-2) is 264 px wide, 220 to 400 by dragging its edge or with the arrow keys on it, remembered per
@@ -10,7 +10,7 @@
  * the island popovers do); switching from one panel to another swaps its body in place. Each panel has an empty, a
  * loading and an error state: the error state is a boundary round the panel's body, with Try again.
  *
- * Screens (PN-3, ScreensPanel.tsx), Layers (PN-4, ../layers/LayersPanel.tsx), Library (PN-5 to PN-7), Checks (PN-8),
+ * Screens (PN-3, ScreensPanel.tsx), Flows (FR-14, FlowsPanel.tsx), Layers (PN-4, ../layers/LayersPanel.tsx), Library (PN-5 to PN-7), Checks (PN-8),
  * Comments (PN-9) and Decisions (PN-10) are each a body of their own file. When a panel opens over the selected frame,
  * the camera eases the frame clear (E02 Geometry).
  *
@@ -48,6 +48,7 @@ import { checksTotal, railCounts } from "./counts.js";
 import { useBackgroundChecks } from "./backgroundChecks.js";
 import { useDismissed } from "./dismissed.js";
 import { ScreensPanel } from "./ScreensPanel.js";
+import { FlowsPanel } from "./FlowsPanel.js";
 import { DecisionsPanel } from "./DecisionsPanel.js";
 import { ChecksPanel } from "./ChecksPanel.js";
 import { CommentsPanel } from "./CommentsPanel.js";
@@ -256,6 +257,8 @@ function PanelFrame({
       <PanelBoundary key={id} title={title} onClose={close}>
         {id === "screens" ? (
           <ScreensPanel title={title} simple={depth === "simple"} width={width} camera={camera} onClose={close} panels={store} />
+        ) : id === "flows" ? (
+          <FlowsPanel title={title} simple={depth === "simple"} width={width} camera={camera} onClose={close} />
         ) : id === "layers" ? (
           <LayersPanel title={title} onClose={close} />
         ) : id === "decisions" ? (

@@ -1,5 +1,5 @@
 // The rail's panel store (#546, master doc › E08 Panels, PN-1 and PN-2): one panel open at a time, toggled by its
-// button or ⌘1 to ⌘6 and closed by `\`; Simple shows Pages, Library and Comments only and closes any other; the
+// button or ⌘1 to ⌘7 and closed by `\`; Simple shows Pages, Flows, Library and Comments only and closes any other; the
 // panel frame's width is held to 220 to 400 and remembered per person, best effort.
 import { describe, expect, it } from "vitest";
 import { createViewStore } from "../view.js";
@@ -13,17 +13,18 @@ function memory() {
 }
 
 describe("the rail's panels (PN-1)", () => {
-  it("six, in rail order, on ⌘1 to ⌘6; Simple shows Pages, Library and Comments", () => {
+  it("seven, in rail order, on ⌘1 to ⌘7 (Flows second, #881); Simple shows Pages, Flows, Library and Comments", () => {
     expect(PANELS.map((p) => [p.label, p.key])).toEqual([
       ["Screens", 1],
-      ["Layers", 2],
-      ["Library", 3],
-      ["Checks", 4],
-      ["Comments", 5],
-      ["Decisions", 6],
+      ["Flows", 2],
+      ["Layers", 3],
+      ["Library", 4],
+      ["Checks", 5],
+      ["Comments", 6],
+      ["Decisions", 7],
     ]);
-    expect(panelsFor("pro")).toHaveLength(6);
-    expect(panelsFor("simple").map((p) => panelLabel(p, "simple"))).toEqual(["Pages", "Library", "Comments"]);
+    expect(panelsFor("pro")).toHaveLength(7);
+    expect(panelsFor("simple").map((p) => panelLabel(p, "simple"))).toEqual(["Pages", "Flows", "Library", "Comments"]);
   });
 
   it("one open at a time: toggle opens, toggles shut, and switches", () => {
@@ -120,20 +121,24 @@ describe("the rail's keys (SY-1)", () => {
     ({ code, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, target: null, ...init }) as KeyboardEvent;
   const field = { closest: () => null, tagName: "INPUT", type: "text", isContentEditable: false } as unknown as EventTarget;
 
-  it("⌘1 to ⌘6 (Ctrl on Windows and Linux) toggle each panel, also from a text field", () => {
-    expect(panelKeyAction(ev("Digit1", { metaKey: true }), "pro", null)).toEqual({ toggle: "screens" });
-    expect(panelKeyAction(ev("Digit6", { ctrlKey: true }), "pro", null)).toEqual({ toggle: "decisions" });
-    expect(panelKeyAction(ev("Digit3", { metaKey: true, target: field }), "pro", "screens")).toEqual({ toggle: "library" });
-    expect(panelKeyAction(ev("Digit7", { metaKey: true }), "pro", null)).toBeNull();
+  it("⌘1 to ⌘7 (Ctrl on Windows and Linux) toggle each panel, also from a text field", () => {
+    const ids = ["screens", "flows", "layers", "library", "checks", "comments", "decisions"];
+    for (const [i, id] of ids.entries()) {
+      expect(panelKeyAction(ev(`Digit${i + 1}`, { metaKey: true }), "pro", null)).toEqual({ toggle: id });
+      expect(panelKeyAction(ev(`Numpad${i + 1}`, { ctrlKey: true }), "pro", null)).toEqual({ toggle: id });
+    }
+    expect(panelKeyAction(ev("Digit4", { metaKey: true, target: field }), "pro", "screens")).toEqual({ toggle: "library" });
+    expect(panelKeyAction(ev("Digit8", { metaKey: true }), "pro", null)).toBeNull();
     expect(panelKeyAction(ev("Digit1", { metaKey: true, shiftKey: true }), "pro", null)).toBeNull();
     expect(panelKeyAction(ev("Digit1"), "pro", null)).toBeNull();
   });
 
-  it("Simple ignores ⌘2, ⌘4 and ⌘6", () => {
-    expect(panelKeyAction(ev("Digit2", { metaKey: true }), "simple", null)).toBeNull();
-    expect(panelKeyAction(ev("Digit4", { metaKey: true }), "simple", null)).toBeNull();
-    expect(panelKeyAction(ev("Digit6", { metaKey: true }), "simple", null)).toBeNull();
-    expect(panelKeyAction(ev("Digit5", { metaKey: true }), "simple", null)).toEqual({ toggle: "comments" });
+  it("Simple ignores ⌘3, ⌘5 and ⌘7 and keeps ⌘2 for Flows", () => {
+    expect(panelKeyAction(ev("Digit3", { metaKey: true }), "simple", null)).toBeNull();
+    expect(panelKeyAction(ev("Digit5", { metaKey: true }), "simple", null)).toBeNull();
+    expect(panelKeyAction(ev("Digit7", { metaKey: true }), "simple", null)).toBeNull();
+    expect(panelKeyAction(ev("Digit2", { metaKey: true }), "simple", null)).toEqual({ toggle: "flows" });
+    expect(panelKeyAction(ev("Digit6", { metaKey: true }), "simple", null)).toEqual({ toggle: "comments" });
   });
 
   it("\\ closes whichever is open, never while typing, and leaves ⌘\\ to the shell", () => {

@@ -136,7 +136,7 @@ export const SHORTCUT_GROUPS: ReadonlyArray<{ title: string; rows: ReadonlyArray
     rows: [
       { label: "Hide all chrome", keys: ["⌘\\"] },
       { label: "Close side panel", keys: ["\\"] },
-      { label: "Rail panels", keys: ["⌘1", "to", "⌘6"] },
+      { label: "Rail panels", keys: ["⌘1", "to", "⌘7"] },
       { label: "History", keys: ["⇧H"] },
       { label: "Next region", keys: ["F6"] },
       { label: "Home · Settings", keys: ["⌘⇧H", "⌘,"] },

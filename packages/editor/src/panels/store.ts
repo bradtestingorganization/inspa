@@ -11,8 +11,8 @@ import type { Depth } from "../session.js";
 import type { ViewStore } from "../view.js";
 import type { ScreenFilter } from "./screens.js";
 
-/** The rail's six panels, in rail order (PN-1; Decisions is PN-10, drawn on E15). */
-export type PanelId = "screens" | "layers" | "library" | "checks" | "comments" | "decisions";
+/** The rail's seven panels, in rail order (PN-1; Flows is FR-14, drawn on E05; Decisions is PN-10, drawn on E15). */
+export type PanelId = "screens" | "flows" | "layers" | "library" | "checks" | "comments" | "decisions";
 
 export interface PanelDef {
   id: PanelId;
@@ -20,25 +20,27 @@ export interface PanelDef {
   label: string;
   /** Its name in Simple, when it differs (SY-3: Screens are Pages). */
   simpleLabel?: string;
-  /** ⌘1 to ⌘6 (SY-1). */
-  key: 1 | 2 | 3 | 4 | 5 | 6;
+  /** ⌘1 to ⌘7 (SY-1). */
+  key: 1 | 2 | 3 | 4 | 5 | 6 | 7;
 }
 
 export const PANELS: readonly PanelDef[] = Object.freeze([
   { id: "screens", label: "Screens", simpleLabel: "Pages", key: 1 },
-  { id: "layers", label: "Layers", key: 2 },
-  { id: "library", label: "Library", key: 3 },
-  { id: "checks", label: "Checks", key: 4 },
-  { id: "comments", label: "Comments", key: 5 },
-  { id: "decisions", label: "Decisions", key: 6 },
+  { id: "flows", label: "Flows", key: 2 },
+  { id: "layers", label: "Layers", key: 3 },
+  { id: "library", label: "Library", key: 4 },
+  { id: "checks", label: "Checks", key: 5 },
+  { id: "comments", label: "Comments", key: 6 },
+  { id: "decisions", label: "Decisions", key: 7 },
 ]);
 
 /**
  * The panels Simple shows (E08, "Simple: Rail shows Screens (as Pages), Library and Comments"). E14 SY-3 also lists
  * Decisions for Simple; the two boards disagree, and this follows E08 and the ticket (#546) until the master doc
- * settles it. One place to change.
+ * settles it. Flows (#881) is in Simple too: before it had its own tab it was a section of Pages, which Simple shows,
+ * and E08's Simple line predates the tab. One place to change.
  */
-export const SIMPLE_PANELS: ReadonlySet<PanelId> = new Set<PanelId>(["screens", "library", "comments"]);
+export const SIMPLE_PANELS: ReadonlySet<PanelId> = new Set<PanelId>(["screens", "flows", "library", "comments"]);
 
 /** The rail's buttons at `depth`, in rail order. */
 export function panelsFor(depth: Depth): readonly PanelDef[] {
