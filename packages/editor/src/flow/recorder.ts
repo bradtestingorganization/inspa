@@ -37,10 +37,14 @@ export function frameForUrl(frames: readonly RecordFrame[], url: string): string
 /**
  * The steps after frame `from` went to `url`: the frame it went from first (where the walk started, when nothing is
  * recorded yet), then the screen it arrived at. A screen no frame shows adds nothing; a repeat of the last step is kept once.
+ *
+ * `load` says the frame (re)loaded (`inspa:ready`) rather than navigated (`inspa:route`): a frame that loads at its own
+ * screen (it came back into view, the live-frame budget reloaded it, a hot reload) walked nowhere and adds nothing.
+ * Known gap: a full-page link back to a frame's own route reads the same and is not recorded.
  */
-export function recordNavigation(steps: readonly string[], frames: readonly RecordFrame[], from: string, url: string): string[] {
+export function recordNavigation(steps: readonly string[], frames: readonly RecordFrame[], from: string, url: string, load = false): string[] {
   const to = frameForUrl(frames, url);
-  if (!to) return [...steps];
+  if (!to || (load && to === from)) return [...steps];
   const start = steps.length || to === from || !frames.some((f) => f.id === from && !f.draft && !f.stateOf) ? [...steps] : [from];
   return recordStep(start, to);
 }

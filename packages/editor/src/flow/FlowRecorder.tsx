@@ -58,7 +58,9 @@ export function FlowRecorder() {
       const b = createBridge(window, () => iframeOf(f.id)?.contentWindow, origin);
       b.onMessage((m) => {
         if (m.type !== "inspa:route" && m.type !== "inspa:ready") return;
-        setPhase((p) => (p.at === "recording" ? { at: "recording", steps: recordNavigation(p.steps, framesRef.current, f.id, m.url) } : p));
+        setPhase((p) =>
+          p.at === "recording" ? { at: "recording", steps: recordNavigation(p.steps, framesRef.current, f.id, m.url, m.type === "inspa:ready") } : p,
+        );
       });
       bridges.push(b);
     }

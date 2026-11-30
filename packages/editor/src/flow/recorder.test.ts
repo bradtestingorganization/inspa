@@ -34,6 +34,12 @@ describe("recording a flow in Interact (FR-14)", () => {
     expect(recordNavigation(steps, frames, "inv", "http://x/settings")).toEqual(steps);
   });
 
+  it("a frame that only loads at its own screen adds nothing, even mid-walk; a load somewhere else still counts", () => {
+    expect(recordNavigation([], frames, "inv", "http://x/invoices", true)).toEqual([]);
+    expect(recordNavigation(["dash", "inv"], frames, "det", "http://x/invoices/INV-1", true)).toEqual(["dash", "inv"]);
+    expect(recordNavigation(["dash"], frames, "dash", "http://x/invoices", true)).toEqual(["dash", "inv"]);
+  });
+
   it("a first navigation within the same screen, or from a state, starts at the screen arrived at", () => {
     expect(recordNavigation([], frames, "det", "http://x/invoices/INV-2")).toEqual(["det"]);
     expect(recordNavigation([], frames, "pin", "http://x/invoices")).toEqual(["inv"]);
