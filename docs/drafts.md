@@ -80,7 +80,16 @@ Context (master doc › Decisions › Context, Terms › Context) is what an age
 
 - `addContext(root, { kind, name, content | url })`, `listContext(root)`, `removeContext(root, name)`; `addDraftContext` / `listDraftContext` / `removeDraftContext(root, draft, ...)` for a draft.
 - Stored by kind: a link as `<slug>.link.md` (`# <title>` and `<url>`), a transcript as `<slug>.transcript.md`, a doc as `<slug>.md`, a file as `<slug>.<ext>` with its bytes (at most 10 MB). Names are slugged, so `../` cannot leave the folder; a taken name gets `-2`. Text (and text uploads, and link URLs) pass core's credential scan (`redactString`); a hit is refused with a plain sentence and nothing is written.
-- `moveDraftContextToProject(from, draft, toRoot)`: Make it real moves the draft's context into `toRoot`'s `inspa/context/` and it is gone from the draft. Calling it from the Make it real path is engine's (#314).
+- `moveDraftContextToProject(from, draft, toRoot)`: Make it real moves the draft's context into `toRoot`'s `inspa/context/` and it is gone from the draft. A blank draft's Make it real calls it (below).
+
+### Make it real for a blank draft (#722, FR-19)
+
+Make it real links a draft to a repo (Decisions › Words, Wireframe kit; Terms › Make it real: "link it to a repo and choose where it lands"). It never converts or moves the canvas. `packages/cli/src/prototypes.ts`:
+
+- `linkDraftToRepo({ from, draft, toRoot, placements })`: the draft's context moves into `toRoot`'s `inspa/context/`, and each placed wireframe kit part with a match in the repo's library becomes that component (`swapKitPlacements`: same position and size, its text as `children`; one with no match stays a kit part).
+- `makeDraftReal({ from, draft, toRoot })`: the written form. It reads the blank draft's arrangement in `from`, links it, and writes it into `toRoot/inspa/drafts/<draft>/` with the swapped arrangement (`writeBlankDraft`), with its `intent.md`. The copy in `from` stays as it was apart from the moved context: nothing is deleted. A repo that already has a draft by that name is a 409, and nothing moves. Linking a draft to the project that holds it rewrites it in place.
+- `draftLinkTargets(root)`: the repos a draft may be linked to, which are this project and the projects this computer has opened (the launcher's `recents.json`, still there), by real path.
+- Routes: `GET /api/drafts/<name>/link` gives the repo picker's list, `{ name, targets: [{ path, name, here }] }`. `POST /api/drafts/<name>/link { to? }` makes it real, as one session step; `to` is a path from that list, or this project when left out. A path not on the list is a 403 `unknown-project`, and nothing is written. Still to do: the protocol command (engine) and the editor's repo picker behind the people island's "Make it real" in a draft (editor, #312).
 - `contextForRun(root, draft?)`: `[{ path, kind, title, size, from }]`, the list a run reads and can name as the context it used. Wiring it into the agent prompt is engine's (#314).
 
 Routes (`packages/cli/src/home-api.ts`, protocol `commands/home.ts`): `GET/POST/PATCH/DELETE /api/home/folders` and `GET/POST/DELETE /api/context` (`?draft=` for a draft's own; an upload is `contentBase64`). Registering `handleHomeApi` in the project server is one line in engine's route table (#314).
