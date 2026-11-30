@@ -5,6 +5,11 @@
  * overflow is advice. A page that can't be opened says so in a non-blocking finding (core's check pass adds it); it
  * never fails a step.
  *
+ * The page is rendered at every size the canvas shows it in (RN-11 › Render; {@link checkViews}): the run's own frame
+ * first, then the other canvas frames on the same route (their size, theme and scheme), at most {@link MAX_CHECK_VIEWS},
+ * all at once in their own pages of the one browser. Each size is one screenshot on the step. Not yet: the frames'
+ * states (the frame snapshot table has no state), and screens Used on (IN-11) names.
+ *
  * It is on every edit's critical path (a look before the step lands, and again after a retry), so it is kept cheap
  * (#885's editOverhead regression: two looks of ~1.25 s each, 800 ms of it a fixed wait): one browser stays open
  * between looks (closed after {@link IDLE_MS} without one, as the canvas shooter does), and the wait is for what it is
@@ -14,7 +19,7 @@
 import { mkdir, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { sharedScreenshotBrowser, type CheckRenderer } from "@inspa/core";
-import type { CheckFinding } from "@inspa/protocol";
+import { PROTOCOL_VERSION, type CheckFinding, type CheckShot } from "@inspa/protocol";
 
 /** The most a look waits, all waits together, for the app to show the write (ms). */
 const SETTLE_MS = 800;
@@ -25,7 +30,53 @@ const QUIET_MS = 100;
 /** The browser is closed after this long without a look (ms). */
 const IDLE_MS = 60_000;
 
+/** The most frame sizes one look renders (the budget: RN-11 says under 4 s a step; the views render in parallel). */
+export const MAX_CHECK_VIEWS = 4;
+
+/** One way the canvas shows the frame: its size in CSS px, and the theme and colour scheme forced in it. */
+export interface CheckView {
+  width: number;
+  height: number;
+  theme?: string | null;
+  scheme?: "light" | "dark" | null;
+}
+
+/** A canvas frame's route, compared without its origin, trailing slash or hash. */
+function routeKey(route: string | undefined): string {
+  try {
+    const u = new URL(route || "/", "http://x");
+    return (u.pathname.replace(/\/+$/, "") || "/") + u.search;
+  } catch {
+    return route ?? "/";
+  }
+}
+
+/**
+ * The sizes a look renders the touched frame at (RN-11: "the frames the step touched, in the sizes on the canvas"):
+ * the frame the run was made on first (`view`, else 1280×800), then every other canvas frame showing the same route at
+ * a different size, theme or scheme (`canvas`: the frame snapshots' table, newest first), at most {@link MAX_CHECK_VIEWS}.
+ */
+export function checkViews(view: CheckView | undefined, route: string | undefined, canvas: readonly (CheckView & { route: string })[] = []): CheckView[] {
+  const out: CheckView[] = [view ?? { width: 1280, height: 800 }];
+  const key = (v: CheckView) => JSON.stringify([v.width, v.height, v.theme ?? null, v.scheme ?? null]);
+  const seen = new Set(out.map(key));
+  const want = routeKey(route);
+  for (const f of canvas) {
+    if (out.length >= MAX_CHECK_VIEWS) break;
+    if (routeKey(f.route) !== want) continue;
+    const v: CheckView = { width: f.width, height: f.height, ...(f.theme ? { theme: f.theme } : {}), ...(f.scheme ? { scheme: f.scheme } : {}) };
+    if (seen.has(key(v))) continue;
+    seen.add(key(v));
+    out.push(v);
+  }
+  return out;
+}
+
+/** `390×844`, `1280×800 · dark`. */
+const sizeLabel = (v: CheckView) => [`${v.width}×${v.height}`, v.theme, v.scheme === "dark" ? "dark" : undefined].filter(Boolean).join(" · ");
+
 type Browser = Awaited<ReturnType<ReturnType<typeof sharedScreenshotBrowser>["launch"]>>;
+type Page = Awaited<ReturnType<Browser["newPage"]>>;
 
 /** The browser looks share; launched on the first look, closed when idle (or when it fails). */
 let warm: Promise<Browser> | undefined;
@@ -57,8 +108,48 @@ async function sinceLastWrite(root: string, files: readonly string[]): Promise<n
   return newest ? Date.now() - newest : Number.POSITIVE_INFINITY;
 }
 
-/** Null when no screenshot browser is ready (nothing is downloaded or started for a check). */
-export function pageRenderer(root: string, pageUrl: string, frame: string): CheckRenderer | undefined {
+/** One size of one look: load the page in `page` (already at the view's size), screenshot it, report what it did. */
+async function lookAt(
+  page: Page,
+  at: { root: string; pageUrl: string; frame: string; view: CheckView; started: number; file: string },
+): Promise<{ shot: CheckShot; findings: CheckFinding[] }> {
+  const { frame, view } = at;
+  try {
+    const findings: CheckFinding[] = [];
+    page.on("pageerror", (e) =>
+      findings.push({ kind: "console", message: `Uncaught error: ${String(e.message).split("\n")[0]}`.slice(0, 200), frame, blocking: true }),
+    );
+    page.on("console", (m) => {
+      if (m.type() === "error")
+        findings.push({ kind: "console", message: `Console error: ${m.text().split("\n")[0]}`.slice(0, 200), frame, blocking: false });
+    });
+    if (view.scheme) await page.emulateMedia({ colorScheme: view.scheme });
+    await page.goto(at.pageUrl, { waitUntil: "load" });
+    if (view.theme) {
+      // The overlay answers its own window when not framed (as the canvas shots force a frame's theme).
+      const msg = JSON.stringify({ type: "inspa:force-theme", version: PROTOCOL_VERSION, theme: view.theme });
+      await page.evaluate(`window.postMessage(${msg}, "*")`);
+    }
+    // Two frames (the app's first render), then a short quiet time; never past the whole wait's cap.
+    await page.evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))");
+    const left = SETTLE_MS - (Date.now() - at.started);
+    if (left > 0) await page.waitForTimeout(Math.min(QUIET_MS, left));
+    if (await page.evaluate("document.documentElement.scrollWidth > window.innerWidth + 1")) {
+      findings.push({ kind: "overflow", message: `The page now scrolls sideways at ${view.width} px.`, frame, blocking: false });
+    }
+    const rel = join(".inspa", "check", at.file);
+    await page.screenshot({ path: join(at.root, rel), fullPage: false });
+    return { shot: { frame, size: sizeLabel(view), path: rel.split("\\").join("/") }, findings };
+  } finally {
+    await page.close().catch(() => undefined);
+  }
+}
+
+/**
+ * Null when no screenshot browser is ready (nothing is downloaded or started for a check). `views`: the sizes to render
+ * the page at ({@link checkViews}); default the one 1280×800.
+ */
+export function pageRenderer(root: string, pageUrl: string, frame: string, views: readonly CheckView[] = [{ width: 1280, height: 800 }]): CheckRenderer | undefined {
   const browser = sharedScreenshotBrowser();
   if (browser.getStatus().state !== "ready") return undefined;
   return {
@@ -73,36 +164,31 @@ export function pageRenderer(root: string, pageUrl: string, frame: string): Chec
           warm = undefined;
           throw e;
         });
-        // The dev server serves the write once its watcher has seen it: wait out what is left of that (the page opens meanwhile).
-        const opening = b.newPage({ viewport: { width: 1280, height: 800 } });
-        opening.catch(() => undefined); // awaited below; not an unhandled rejection while the wait runs
+        // The dev server serves the write once its watcher has seen it: wait out what is left of that (the pages open meanwhile).
+        const opening = views.map((v) => b.newPage({ viewport: { width: v.width, height: v.height } }));
+        for (const p of opening) p.catch(() => undefined); // awaited below; not an unhandled rejection while the wait runs
         const age = await sinceLastWrite(root, input.files);
         if (age < WATCH_MS) await new Promise((r) => setTimeout(r, WATCH_MS - age));
-        const page = await opening;
-        try {
-          const findings: CheckFinding[] = [];
-          page.on("pageerror", (e) =>
-            findings.push({ kind: "console", message: `Uncaught error: ${String(e.message).split("\n")[0]}`.slice(0, 200), frame, blocking: true }),
-          );
-          page.on("console", (m) => {
-            if (m.type() === "error")
-              findings.push({ kind: "console", message: `Console error: ${m.text().split("\n")[0]}`.slice(0, 200), frame, blocking: false });
-          });
-          await page.goto(pageUrl, { waitUntil: "load" });
-          // Two frames (the app's first render), then a short quiet time; never past the whole wait's cap.
-          await page.evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))");
-          const left = SETTLE_MS - (Date.now() - started);
-          if (left > 0) await page.waitForTimeout(Math.min(QUIET_MS, left));
-          if (await page.evaluate("document.documentElement.scrollWidth > window.innerWidth + 1")) {
-            findings.push({ kind: "overflow", message: "The page now scrolls sideways at 1280 px.", frame, blocking: false });
+        await mkdir(join(root, ".inspa", "check"), { recursive: true });
+        const stamp = `${Date.now().toString(36)}-${input.attempt}`;
+        // Every size at once, each in its own page: a look at four sizes costs about what one did.
+        const looks = await Promise.allSettled(
+          opening.map(async (opened, i) => lookAt(await opened, { root, pageUrl, frame, view: views[i]!, started, file: `${stamp}${i ? `-${i}` : ""}.png` })),
+        );
+        const shots: CheckShot[] = [];
+        const findings: CheckFinding[] = [];
+        const seen = new Set<string>();
+        for (const l of looks) {
+          if (l.status === "rejected") throw l.reason;
+          shots.push(l.value.shot);
+          // The same error at every size is one finding.
+          for (const f of l.value.findings) {
+            if (seen.has(f.message)) continue;
+            seen.add(f.message);
+            findings.push(f);
           }
-          const rel = join(".inspa", "check", `${Date.now().toString(36)}-${input.attempt}.png`);
-          await mkdir(join(root, ".inspa", "check"), { recursive: true });
-          await page.screenshot({ path: join(root, rel), fullPage: false });
-          return { shots: [{ frame, size: "1280×800", path: rel.split("\\").join("/") }], findings: findings.slice(0, 10) };
-        } finally {
-          await page.close().catch(() => undefined);
         }
+        return { shots, findings: findings.slice(0, 10) };
       } catch (e) {
         // A crashed page or browser: the next look starts a new one.
         await closeWarm();

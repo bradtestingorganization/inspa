@@ -125,7 +125,8 @@ function listen(server: Server, port: number, host: string): Promise<number> {
 export async function startInspaServer(opts: InspaServerOptions): Promise<InspaServer> {
   const root = resolve(opts.uiDir);
   const host = opts.host ?? "127.0.0.1";
-  const editRoutes = opts.edit ? createEditRoutes(opts.edit) : undefined; // every deterministic-edit tool: see edit-routes.ts (#552)
+  // every deterministic-edit tool: see edit-routes.ts (#552). The check pass renders at the canvas's frame sizes (#444).
+  const editRoutes = opts.edit ? createEditRoutes({ canvasFrames: () => frameSnapshots.frames(), ...opts.edit }) : undefined;
   const exportImageApi = opts.appUrl ? createExportImageApi({ appUrl: opts.appUrl, ...opts.exportImage }) : undefined; // Export as PNG (#471)
   const projectRoot = opts.projectRoot ?? opts.edit?.root;
   // Cached screenshots of off-screen / zoomed-out canvas screens (#415).
