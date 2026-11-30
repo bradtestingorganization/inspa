@@ -4,7 +4,7 @@ import path from "node:path";
 import type { EventFrame } from "@inspa/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createEventBus } from "./event-bus.js";
-import { createHmrEvents, hmrUpdateOf } from "./hmr-events.js";
+import { createHmrEvents, HMR_WRITE_WINDOW_MS, hmrUpdateOf } from "./hmr-events.js";
 import type { AppSignal, HmrKind } from "./proxy/app-signals.js";
 
 let root = "";
@@ -22,13 +22,13 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 const hmr = (via: HmrKind, message: unknown): AppSignal => ({ kind: "hmr", via, message });
 
 /** A real bus (so the schema checks every event) and the module on it, with a hand-moved clock. */
-function setup() {
+function setup(wroteAt: (abs: string) => number | undefined = () => undefined) {
   const bus = createEventBus({ boot: "test" });
   const frames: EventFrame[] = [];
   bus.subscribe((f) => frames.push(f));
   const errors: unknown[] = [];
   let t = 1_000_000;
-  const hmrEvents = createHmrEvents({ events: bus, root, now: () => t, onError: (e) => errors.push(e) });
+  const hmrEvents = createHmrEvents({ events: bus, root, now: () => t, wroteAt, onError: (e) => errors.push(e) });
   return {
     signal: hmrEvents.signal,
     events: () => frames.map((f) => f.event),
@@ -85,6 +85,27 @@ describe("createHmrEvents", () => {
     s.signal(hmr("vite", { type: "connected" }));
     s.signal(hmr("vite", { type: "update", updates: [{ type: "js-update", path: "/src/App.tsx", acceptedPath: "/src/App.tsx", timestamp: 5 }] }));
     expect(s.events()).toEqual([{ type: "hmr.applied", files: ["src/App.tsx"] }]);
+    expect(s.errors).toEqual([]);
+  });
+
+  it("says how long from Inspa's newest write of the update's files (ms), and nothing for files it didn't write lately", () => {
+    const marks = new Map([
+      [path.join(root, "src", "App.tsx"), 1_000_000 - 400],
+      [path.join(root, "src", "index.css"), 1_000_000 - 120],
+      [path.join(root, "src", "billing", "InvoiceTable.tsx"), 1_000_000 - HMR_WRITE_WINDOW_MS - 1],
+    ]);
+    const s = setup((abs) => marks.get(abs));
+    const js = (file: string) => ({ type: "js-update", path: `/${file}`, acceptedPath: `/${file}`, timestamp: 1 });
+    s.signal(hmr("vite", { type: "update", updates: [js("src/App.tsx"), js("src/index.css")] }));
+    // Written too long ago to be this update's write.
+    s.signal(hmr("vite", { type: "update", updates: [{ ...js("src/billing/InvoiceTable.tsx"), timestamp: 2 }] }));
+    // An update that names no files has no ms, whatever Inspa wrote lately.
+    s.signal(hmr("next", { action: "built", hash: "h9", errors: [] }));
+    expect(s.events()).toEqual([
+      { type: "hmr.applied", files: ["src/App.tsx", "src/index.css"], ms: 120 },
+      { type: "hmr.applied", files: ["src/billing/InvoiceTable.tsx"] },
+      { type: "hmr.applied" },
+    ]);
     expect(s.errors).toEqual([]);
   });
 

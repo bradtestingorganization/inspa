@@ -40,7 +40,7 @@ test.afterAll(async () => {
   expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
-type Frame = { kind: string; seq?: number; event?: { type: string; files?: string[] } };
+type Frame = { kind: string; seq?: number; event?: { type: string; files?: string[]; by?: string; ms?: number } };
 
 test("a saved file is one hmr.applied naming it, however many frames got the hot update", async ({ page, context }) => {
   test.setTimeout(90_000);
@@ -90,6 +90,10 @@ test("a saved file is one hmr.applied naming it, however many frames got the hot
   const events = await hmrEvents();
   expect(events, JSON.stringify(events)).toHaveLength(1);
   expect(events[0]!.event!.files).toContain(REL);
+  // A save made outside Inspa: file.changed says so, and the hot update has no time from an Inspa write.
+  expect(events[0]!.event!.ms).toBeUndefined();
+  const changed = (await frames()).filter((f) => f.event?.type === "file.changed" && f.event.files?.includes(REL));
+  expect(changed.map((f) => f.event!.by)).toEqual(["outside"]);
 
   // A second save is a second update.
   writeFileSync(file, readFileSync(file, "utf8").replace('<th scope="col">State</th>', '<th scope="col">Status</th>'));
@@ -98,4 +102,57 @@ test("a saved file is one hmr.applied naming it, however many frames got the hot
   await page.waitForTimeout(1_500);
   expect(await hmrEvents()).toHaveLength(2);
   for (const tab of tabs) await tab.close();
+});
+
+test("an edit Inspa makes is file.changed by inspa, and its hot update says how long from the write (ms)", async ({ page, context }) => {
+  test.setTimeout(120_000);
+  await page.goto(baseUrl);
+  const appUrl = await page.evaluate(async () => ((await (await fetch("/api/health")).json()) as { appUrl: string }).appUrl);
+  await page.evaluate(() => {
+    const w = window as unknown as { frames_: unknown[]; ws_: WebSocket };
+    w.frames_ = [];
+    w.ws_ = new WebSocket(`${location.origin.replace(/^http/, "ws")}/api/events`);
+    w.ws_.onmessage = (m) => w.frames_.push(JSON.parse(String(m.data)));
+    return new Promise((r) => (w.ws_.onopen = r));
+  });
+  // Only what happens from here: the socket replays earlier events on connect.
+  const from = await page.evaluate(() => (window as unknown as { frames_: Frame[] }).frames_.length);
+  const frames = async () => (await page.evaluate(() => (window as unknown as { frames_: Frame[] }).frames_)).slice(from);
+
+  // A tab of the app, so the dev server sends a hot update through the proxy.
+  const tab = await context.newPage();
+  const hmrSocket = tab.waitForEvent("websocket", {
+    predicate: (ws) => ws.url().startsWith(appUrl.replace(/^http/, "ws").replace(/\/$/, "")),
+    timeout: 30_000,
+  });
+  await tab.goto(appUrl);
+  await hmrSocket;
+  await expect(tab.getByRole("columnheader", { name: "Status" })).toBeVisible({ timeout: 30_000 });
+
+  // The fake agent edits the Status header's style through the daemon: no History step has to come first.
+  const line =
+    readFileSync(join(app, REL), "utf8")
+      .split(/\r?\n/)
+      .findIndex((l) => l.includes('<th scope="col">Status</th>')) + 1;
+  const res = await page.request.post(new URL("/api/edit", baseUrl).toString(), {
+    headers: { origin: new URL(baseUrl).origin },
+    data: { prompt: "make the status header stand out", selection: { src: `${REL}:${line}:11`, component: "InvoiceTable", tag: "th" } },
+    timeout: 90_000,
+  });
+  expect(res.status(), await res.text()).toBe(200);
+  expect(((await res.json()) as { files: string[] }).files).toContain(REL);
+
+  await expect
+    .poll(async () => (await frames()).filter((f) => f.event?.type === "file.changed" && f.event.files?.includes(REL)).map((f) => f.event!.by), {
+      timeout: 10_000,
+      message: log,
+    })
+    .toEqual(["inspa"]);
+  await expect
+    .poll(async () => (await frames()).filter((f) => f.event?.type === "hmr.applied" && f.event.files?.includes(REL)).length, { timeout: 15_000, message: log })
+    .toBeGreaterThan(0);
+  const update = (await frames()).find((f) => f.event?.type === "hmr.applied" && f.event.files?.includes(REL))!;
+  expect(update.event!.ms, JSON.stringify(update)).toBeGreaterThanOrEqual(0);
+  expect(update.event!.ms).toBeLessThan(10_000);
+  await tab.close();
 });
