@@ -11,6 +11,7 @@
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { crc32, deflateSync } from "node:zlib";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
@@ -160,13 +161,17 @@ test("SF-2: an island popover sits 8 px from its opener, one at a time; Esc give
   await expect(sp).toHaveCount(0);
 });
 
-/** Fires a drag event at the element under (x, y), carrying `files` (and a folder entry when `folder` is set). */
-async function drag(page: Page, type: "dragenter" | "dragover" | "dragleave" | "drop", x: number, y: number, folder?: string) {
+/**
+ * Fires a drag event at the element under (x, y), carrying a file: a PDF brief, or the PNG whose base64 bytes are
+ * `png` (an image the canvas keeps as an image note); a folder entry instead when `folder` is set.
+ */
+async function drag(page: Page, type: "dragenter" | "dragover" | "dragleave" | "drop", x: number, y: number, folder?: string, png?: string) {
   await page.evaluate(
-    ({ type, x, y, folder }) => {
+    ({ type, x, y, folder, png }) => {
       const target = document.elementFromPoint(x, y) ?? document.body;
       const dt = new DataTransfer();
-      dt.items.add(new File(["x"], "shot.png", { type: "image/png" }));
+      if (png) dt.items.add(new File([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))], "moodboard.png", { type: "image/png" }));
+      else dt.items.add(new File(["x"], "brief.pdf", { type: "application/pdf" }));
       const e = new DragEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, dataTransfer: dt });
       if (folder) {
         // A folder's entry, as a desktop drop carries it (DataTransfer can't be given one from a page).
@@ -175,8 +180,37 @@ async function drag(page: Page, type: "dragenter" | "dragover" | "dragleave" | "
       }
       target.dispatchEvent(e);
     },
-    { type, x, y, folder },
+    { type, x, y, folder, png },
   );
+}
+
+/**
+ * A 100×200 PNG (blue), built at run time, in base64: real bytes, so the image store takes it and the browser reads
+ * its size.
+ */
+function tinyPng(): string {
+  const w = 100;
+  const h = 200;
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([len, body, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr.set([8, 2, 0, 0, 0], 8);
+  const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(w * 3, Buffer.from([36, 72, 216]))]);
+  const pixels = deflateSync(Buffer.concat(Array.from({ length: h }, () => row)));
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", ihdr),
+    chunk("IDAT", pixels),
+    chunk("IEND", Buffer.alloc(0)),
+  ]).toString("base64");
 }
 
 /** A point on the empty canvas: on the editor, off every frame, island, panel and button. */
@@ -275,6 +309,52 @@ test("SF-8: a file dropped on the canvas attaches to the prompt, as the overlay 
   await expect(page.getByTestId("editor-drop")).toHaveCount(0);
   await expect(page.getByTestId("composer-attachment")).toHaveCount(1);
   await expect(page.getByTestId("editor-toast")).toHaveCount(0);
+});
+
+test("SF-8: an image dropped on empty canvas becomes an image note where it landed, and stays after a reload", async ({ page }) => {
+  await open(page);
+  const png = tinyPng();
+  const at = await emptyPoint(page);
+  await drag(page, "dragenter", at.x, at.y, undefined, png);
+  await expect(page.getByTestId("editor-drop-where")).toHaveText("Drop on the canvas");
+  await expect(page.getByTestId("editor-drop-does")).toHaveText("to make an image note");
+  expect(await page.getByTestId("editor-drop").innerText()).not.toMatch(GIT_WORDS);
+  await drag(page, "drop", at.x, at.y, undefined, png);
+  await expect(page.getByTestId("editor-drop")).toHaveCount(0);
+
+  // The note draws the stored picture, centred on the drop point; nothing went to the prompt.
+  const note = page.locator('[data-testid="editor-note"]:has([data-testid="editor-note-image"])');
+  await expect(note).toHaveCount(1);
+  const img = note.getByTestId("editor-note-image");
+  await expect(img).toHaveAttribute("src", /^\/api\/scratch\/images\/[0-9a-f]{16}\.png$/);
+  await expect.poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(100);
+  const b = await box(note);
+  expect(Math.abs(b.x + b.width / 2 - at.x)).toBeLessThanOrEqual(2);
+  expect(Math.abs(b.y + b.height / 2 - at.y)).toBeLessThanOrEqual(2);
+  // Its shape is the picture's: twice as tall as it is wide.
+  expect(Math.round(b.height / b.width)).toBe(2);
+  await expect(page.getByTestId("composer-attachment")).toHaveCount(0);
+
+  // Saved in the layout, outside the repo: a reload draws it again.
+  const saved = JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as { scratch?: { kind: string; image?: string }[] };
+  expect(saved.scratch?.filter((d) => d.kind === "image")).toHaveLength(1);
+  await page.reload();
+  await expect(page.getByTestId("editor-frame").first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-testid="editor-note"]:has([data-testid="editor-note-image"])')).toHaveCount(1);
+
+  // Its menu removes it, from the canvas and the layout.
+  const again = page.locator('[data-testid="editor-note"]:has([data-testid="editor-note-image"])');
+  const c = await box(again);
+  await page.mouse.click(c.x + c.width / 2, c.y + c.height / 2, { button: "right" });
+  await page.getByRole("menuitem", { name: /Remove from canvas/ }).click();
+  await expect(again).toHaveCount(0);
+  await expect
+    .poll(
+      () =>
+        (JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as { scratch?: { kind: string }[] }).scratch?.filter((d) => d.kind === "image")
+          .length ?? 0,
+    )
+    .toBe(0);
 });
 
 for (const [width, height] of [
