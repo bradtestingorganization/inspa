@@ -13,11 +13,10 @@ Set `RUN=<LANE>-s<SLOT>-<UTC start, e.g. 20261128T0807>` and `export AGENT_ID=$R
 
 ## 0. Setup
 1. Make sure you are in a clone of `bradtestingorganization/inspa` (clone it with `git clone https://github.com/bradtestingorganization/inspa` if the session has none, and `cd` into it). `git fetch origin -q && git checkout -q --detach origin/main`.
-2. A read-only copy of inplace for porting: if `../inplace` doesn't exist, `git clone --depth 1 https://github.com/kaiserarg/inplace ../inplace` (if that fails, carry on; say so in the summary).
-3. `python3 tools/board.py lock acquire --lane $LANE --slot $SLOT`. `BUSY ...` → reply `IDLE (lane busy)` and stop.
-4. `python3 tools/board.py reap --hours 2 --lane $LANE`.
-5. `python3 tools/board.py status-get`. If it is labelled `drain`: do step 2 only, then wrap up.
-6. **Read the master doc** with the Artifact tool (`action: "read"`, `url: MASTER_DOC`, `paths: [...]`): `project/BLD-Overnight.dc.html` (the Autonomous build page: how runs work), `project/Decisions.dc.html` and `project/Terms.dc.html` (every lane: what is decided and what words mean), `project/E02-Inventory.dc.html` and `project/E14-System.dc.html` (component IDs, rules, SY-7 build order), then your lane's boards below. They are HTML; read the text. If the tool or the read fails, carry on with the `docs/` mirrors and say so in the summary.
+2. `python3 tools/board.py lock acquire --lane $LANE --slot $SLOT`. `BUSY ...` → reply `IDLE (lane busy)` and stop.
+3. `python3 tools/board.py reap --hours 2 --lane $LANE`.
+4. `python3 tools/board.py status-get`. If it is labelled `drain`: do step 2 only, then wrap up.
+5. **Read the master doc** with the Artifact tool (`action: "read"`, `url: MASTER_DOC`, `paths: [...]`): `project/BLD-Overnight.dc.html` (the Autonomous build page: how runs work), `project/Decisions.dc.html` and `project/Terms.dc.html` (every lane: what is decided and what words mean), `project/E02-Inventory.dc.html` and `project/E14-System.dc.html` (component IDs, rules, SY-7 build order), then your lane's boards below. They are HTML; read the text. If the tool or the read fails, carry on with the `docs/` mirrors and say so in the summary.
 
 | Lane | Boards (`project/<name>.dc.html`) |
 | --- | --- |
