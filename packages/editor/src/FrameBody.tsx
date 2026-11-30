@@ -171,7 +171,7 @@ function LiveApp({ frame: f, src, snapshot }: { frame: Frame; src: string; snaps
         data-loaded={loaded ? "" : undefined}
         onLoad={() => setLoaded(true)}
       />
-      {lost && (
+      {lost && f.recipe !== undefined && (
         <div className="v-fstat" role="alert" data-testid="editor-frame-unreachable">
           <b>Couldn't reach this state</b>
           <span>The screen changed since it was pinned. Open the state again in this frame, then pin it.</span>
