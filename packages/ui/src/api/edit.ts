@@ -38,6 +38,14 @@ export interface ShotView {
   width: number;
   height: number;
   theme?: string;
+  /**
+   * RN-11 (#444): for the check pass alone, the frame state the frame shows (none for the app's own data), its other
+   * states on the canvas, and the routes of the other canvas screens Used on (IN-11) names. @inspa/protocol's
+   * `EditViewSchema` holds the caps.
+   */
+  state?: string;
+  states?: string[];
+  usedOn?: string[];
 }
 
 /** The endpoint (#9) may return more fields; the UI only relies on these. */

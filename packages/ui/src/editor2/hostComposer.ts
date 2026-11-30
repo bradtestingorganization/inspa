@@ -115,6 +115,8 @@ function promptExtras(p: ComposerPrompt): Partial<PromptDetail> {
     ...(p.images?.length ? { images: p.images as NonNullable<PromptDetail["images"]> } : {}),
     ...(p.x3 ? { x3: true } : {}),
     ...(p.plan ? { plan: true } : {}),
+    // RN-11: the frame the check pass renders the step in (its size, states and the screens Used on names).
+    ...(p.view ? { view: p.view } : {}),
   };
 }
 

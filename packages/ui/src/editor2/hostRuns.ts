@@ -62,6 +62,11 @@ export interface PromptDetail {
   x3?: boolean;
   /** The run is itself a fix (a frame's Fix it, FR-8): it never tries another fix by itself. */
   isFix?: boolean;
+  /**
+   * RN-11 (#444): the frame the prompt was made on, for the step's shots and the check pass: its size, the state it
+   * shows, its other states on the canvas and the other screens Used on (IN-11) names (`POST /api/edit { view }`).
+   */
+  view?: EditRequest["view"];
 }
 
 /** CM-3e: the controls a permission mode sets for one run (`PUT /api/controls`); the project's own come back after. */
@@ -347,6 +352,7 @@ export function createRunsController(
           prompt: p.context ? `${run.prompt}\n\n${p.context}` : run.prompt,
           selection: p.selection,
           ...(p.route ? { route: p.route } : {}),
+          ...(p.view ? { view: p.view } : {}),
           ...(p.images?.length ? { images: p.images } : {}),
           ...(p.approved ? { plan: p.approved } : {}),
           // RN-10: on a draft file the server sends a broken step back to the agent once before the failure card.
