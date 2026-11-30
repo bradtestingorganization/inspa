@@ -121,13 +121,19 @@ test("an edit Inspa makes is file.changed by inspa, and its hot update says how 
 
   // A tab of the app, so the dev server sends a hot update through the proxy.
   const tab = await context.newPage();
-  const hmrSocket = tab.waitForEvent("websocket", { predicate: (ws) => ws.url().startsWith(appUrl.replace(/^http/, "ws").replace(/\/$/, "")), timeout: 30_000 });
+  const hmrSocket = tab.waitForEvent("websocket", {
+    predicate: (ws) => ws.url().startsWith(appUrl.replace(/^http/, "ws").replace(/\/$/, "")),
+    timeout: 30_000,
+  });
   await tab.goto(appUrl);
   await hmrSocket;
   await expect(tab.getByRole("columnheader", { name: "Status" })).toBeVisible({ timeout: 30_000 });
 
   // The fake agent edits the Status header's style through the daemon: no History step has to come first.
-  const line = readFileSync(join(app, REL), "utf8").split(/\r?\n/).findIndex((l) => l.includes('<th scope="col">Status</th>')) + 1;
+  const line =
+    readFileSync(join(app, REL), "utf8")
+      .split(/\r?\n/)
+      .findIndex((l) => l.includes('<th scope="col">Status</th>')) + 1;
   const res = await page.request.post(new URL("/api/edit", baseUrl).toString(), {
     headers: { origin: new URL(baseUrl).origin },
     data: { prompt: "make the status header stand out", selection: { src: `${REL}:${line}:11`, component: "InvoiceTable", tag: "th" } },
@@ -137,9 +143,14 @@ test("an edit Inspa makes is file.changed by inspa, and its hot update says how 
   expect(((await res.json()) as { files: string[] }).files).toContain(REL);
 
   await expect
-    .poll(async () => (await frames()).filter((f) => f.event?.type === "file.changed" && f.event.files?.includes(REL)).map((f) => f.event!.by), { timeout: 10_000, message: log })
+    .poll(async () => (await frames()).filter((f) => f.event?.type === "file.changed" && f.event.files?.includes(REL)).map((f) => f.event!.by), {
+      timeout: 10_000,
+      message: log,
+    })
     .toEqual(["inspa"]);
-  await expect.poll(async () => (await frames()).filter((f) => f.event?.type === "hmr.applied" && f.event.files?.includes(REL)).length, { timeout: 15_000, message: log }).toBeGreaterThan(0);
+  await expect
+    .poll(async () => (await frames()).filter((f) => f.event?.type === "hmr.applied" && f.event.files?.includes(REL)).length, { timeout: 15_000, message: log })
+    .toBeGreaterThan(0);
   const update = (await frames()).find((f) => f.event?.type === "hmr.applied" && f.event.files?.includes(REL))!;
   expect(update.event!.ms, JSON.stringify(update)).toBeGreaterThanOrEqual(0);
   expect(update.event!.ms).toBeLessThan(10_000);

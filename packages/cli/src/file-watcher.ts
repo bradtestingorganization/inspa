@@ -134,7 +134,10 @@ export function createProjectWatcher(opts: ProjectWatcherOptions): ProjectWatche
     const file = rel.split(path.sep).join("/");
     if (!file || QUIET_FILE.test(file) || QUIET_DIR.test(file)) return;
     const t = now();
-    const markedAt = Math.max(wroteAt(path.join(root, file)) ?? Number.NEGATIVE_INFINITY, realRoot === root ? Number.NEGATIVE_INFINITY : (wroteAt(path.join(realRoot, file)) ?? Number.NEGATIVE_INFINITY));
+    const markedAt = Math.max(
+      wroteAt(path.join(root, file)) ?? Number.NEGATIVE_INFINITY,
+      realRoot === root ? Number.NEGATIVE_INFINITY : (wroteAt(path.join(realRoot, file)) ?? Number.NEGATIVE_INFINITY),
+    );
     const ours = markedAt <= t && t - markedAt <= attributeMs;
     pending.set(file, (pending.get(file) ?? true) && ours);
     timer ??= setTimeout(flush, debounceMs);
