@@ -290,6 +290,15 @@ test("one change opened: Side by side, Slider and Code views", async ({ page }, 
   const sheet = page.getByTestId("history-sheet");
   // The follow-up's run (test 5): an agent turn on StateMessage, in a repo file.
   const turn = sheet.locator('[data-testid="history-entry"][data-kind="prompt"]').first();
+  // Hovering an entry outlines the frames it changed (the Invoices screen); leaving it takes the outline away.
+  const outlined = page.locator('[data-testid="editor-frame"][data-hist-hover]');
+  await turn.hover();
+  await expect(outlined).toHaveCount(1);
+  await expect(outlined).toHaveAttribute("data-frame-name", "Invoices");
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: info.outputPath("entry-hover-outline.png") });
+  await sheet.getByTestId("history-turn-title").hover();
+  await expect(outlined).toHaveCount(0);
   await turn.click();
   await sheet.getByTestId("history-open-change").first().click();
   const opened = sheet.getByTestId("history-change-opened");

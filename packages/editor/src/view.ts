@@ -75,6 +75,8 @@ export interface ViewData {
   historyAt: number | null;
   /** When History was last seen (ms): a step made after it puts the blue dot on the History button (SH-12). */
   historySeenAt: number;
+  /** The frames the History entry under the pointer changed (C11): outlined on the canvas while it is hovered. */
+  historyHover: readonly string[];
 }
 
 export interface ViewState extends ViewData {
@@ -100,6 +102,8 @@ export interface ViewState extends ViewData {
   /** ⇧C: shows every connector at full strength, or back to the selected frame's. */
   toggleConnectors: () => void;
   setHoveredFrame: (id: string | null) => void;
+  /** Outlines these frames for the hovered History entry, or none with an empty list. */
+  setHistoryHover: (ids: readonly string[]) => void;
   setDragging: (d: { id: string; x: number; y: number } | null) => void;
   selectConnector: (id: string | null) => void;
   /** Hides a connector (and clears its selection). */
@@ -152,6 +156,7 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     tool: null,
     historyAt: null,
     historySeenAt: Date.now(),
+    historyHover: [],
     ...init,
     open: (p) => set((s) => (s.popover === p ? s : { popover: p })),
     toggle: (p) => set((s) => ({ popover: s.popover === p ? null : p })),
@@ -179,6 +184,7 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     setShipCode: (on) => set((s) => (s.shipCode === on ? s : { shipCode: on })),
     toggleConnectors: () => set((s) => ({ allConnectors: !s.allConnectors })),
     setHoveredFrame: (id) => set((s) => (s.hoveredFrame === id ? s : { hoveredFrame: id })),
+    setHistoryHover: (ids) => set((s) => (!ids.length && !s.historyHover.length ? s : { historyHover: ids })),
     setDragging: (d) => set((s) => (!d && !s.dragging ? s : { dragging: d })),
     selectConnector: (id) =>
       set((s) => (s.selectedConnector === id ? s : id ? { selectedConnector: id, selected: null, selection: [] } : { selectedConnector: null })),

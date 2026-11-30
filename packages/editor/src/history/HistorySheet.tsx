@@ -30,6 +30,7 @@ import {
   fileLine,
   filterEntries,
   followUpTarget,
+  framesChanged,
   groupByDay,
   hereIndex,
   historySummary,
@@ -62,6 +63,9 @@ export function HistorySheet({ onClose, closing }: { onClose: () => void; closin
   useEffect(() => {
     if (at !== null) setSelId(entryAt(all, at)?.id ?? null);
   }, [at]); // only on a new way in, not on every poll of the steps
+  // Hovering an entry outlines the frames it changed; nothing stays outlined once the sheet is gone.
+  const hover = useCallback((e: HistoryEntry | null) => view.getState().setHistoryHover(e ? framesChanged(e, frames) : []), [view, frames]);
+  useEffect(() => () => view.getState().setHistoryHover([]), [view]);
   // A step that lands while the sheet is open is seen.
   useEffect(() => view.setState({ historySeenAt: Date.now() }), [steps.length, view]);
   // A follow-up sent from here selects its run when it lands as the next entry (C11).
@@ -166,7 +170,7 @@ export function HistorySheet({ onClose, closing }: { onClose: () => void; closin
                     const mark = at === here || (here === shown.length && at === shown.length - 1);
                     return (
                       <div key={e.id} className="ed-hist-slot">
-                        <Entry entry={e} selected={sel?.id === e.id} onSelect={() => select(e.id)} simple={!repo} />
+                        <Entry entry={e} selected={sel?.id === e.id} onSelect={() => select(e.id)} onHover={hover} simple={!repo} />
                         {mark && (
                           <span className="ed-hist-here" data-testid="history-here">
                             You are here
@@ -203,7 +207,19 @@ function ScoreChipView({ chip }: { chip: ScoreChip | null | undefined }) {
   );
 }
 
-function Entry({ entry: e, selected, onSelect, simple }: { entry: HistoryEntry; selected: boolean; onSelect: () => void; simple: boolean }) {
+function Entry({
+  entry: e,
+  selected,
+  onSelect,
+  onHover,
+  simple,
+}: {
+  entry: HistoryEntry;
+  selected: boolean;
+  onSelect: () => void;
+  onHover: (e: HistoryEntry | null) => void;
+  simple: boolean;
+}) {
   const n = e.steps.length;
   const cost = costLabel(e.cost);
   const check = checkLabel(e.check);
@@ -224,6 +240,8 @@ function Entry({ entry: e, selected, onSelect, simple }: { entry: HistoryEntry; 
       data-kind={e.kind}
       data-undone={e.undone ? "" : undefined}
       onClick={onSelect}
+      onPointerEnter={() => onHover(e)}
+      onPointerLeave={() => onHover(null)}
       data-testid="history-entry"
     >
       <span className="ed-hist-who">

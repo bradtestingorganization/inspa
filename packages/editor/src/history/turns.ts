@@ -228,6 +228,15 @@ export function hereIndex(entries: readonly HistoryEntry[]): number {
   return i < 0 ? entries.length : i;
 }
 
+/**
+ * The frames an entry changed (C11: hovering it outlines them): the app's frames on the screens its steps were made on.
+ * A step with no screen (a draft, a direct edit saved without one) outlines nothing.
+ */
+export function framesChanged(e: HistoryEntry, frames: readonly TargetFrame[]): string[] {
+  const routes = new Set(e.steps.map((s) => s.route).filter((r): r is string => !!r));
+  return frames.filter((f) => !f.draft && !!f.route && routes.has(f.route)).map((f) => f.id);
+}
+
 /** The frame fields a follow-up's target needs. */
 export interface TargetFrame {
   id: string;
