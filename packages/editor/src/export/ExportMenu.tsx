@@ -30,7 +30,11 @@ export function useExportMenu(): ExportMenuView | null {
     }
     let live = true;
     load(draft).then(
-      (menu) => live && exportMenuStore.setState({ menu: menu && menu.items.length ? menu : null }),
+      (menu) =>
+        live &&
+        exportMenuStore.setState({
+          menu: menu && menu.items.length ? menu : null,
+        }),
       () => live && exportMenuStore.setState({ menu: null }),
     );
     return () => {

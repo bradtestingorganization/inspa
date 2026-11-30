@@ -29,14 +29,29 @@ export function exportCommands({ project, fetchImpl, save }: ExportHostOptions):
     loadExport: async (draft) => {
       const res = await f(EXPORT_API_PATH);
       if (!res.ok) return null;
-      const body = (await res.json()) as { static?: boolean; targets?: unknown };
+      const body = (await res.json()) as {
+        static?: boolean;
+        targets?: unknown;
+      };
       const targets = Array.isArray(body.targets) ? body.targets.filter((t): t is string => typeof t === "string") : [];
-      const menu = exportMenu({ projectKind: body.static ? "html-css" : "repo", targets, depth: draft ? "draft" : "repo", cloud: false });
+      const menu = exportMenu({
+        projectKind: body.static ? "html-css" : "repo",
+        targets,
+        depth: draft ? "draft" : "repo",
+        cloud: false,
+      });
       return menu ? { items: menu.items, cloud: menu.cloud, note: menu.note } : null;
     },
     runExport: async (target) => {
-      if (!isTarget(target)) return { ok: false, text: "This export isn't available for this project." };
-      const out = await runExport(target, f as typeof fetch, { project: project() ?? "project", ...(save ? { save } : {}) });
+      if (!isTarget(target))
+        return {
+          ok: false,
+          text: "This export isn't available for this project.",
+        };
+      const out = await runExport(target, f as typeof fetch, {
+        project: project() ?? "project",
+        ...(save ? { save } : {}),
+      });
       if (out.ok) return { ok: true, text: `Saved ${out.filename}` };
       if ("busy" in out) return null;
       return { ok: false, text: out.error };

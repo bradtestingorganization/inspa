@@ -508,14 +508,27 @@ function SharePop({ animate }: { animate: boolean }) {
       <div className="ed-share-group">
         <Item
           role={undefined}
-          cmd={() => view.getState().openTool({ kind: "crit", ids: toolTargets(view.getState().selection, frames) })}
+          cmd={() =>
+            view.getState().openTool({
+              kind: "crit",
+              ids: toolTargets(view.getState().selection, frames),
+            })
+          }
           testId="editor-share-crit"
         >
           Crit deck…
         </Item>
         <Item
           role={undefined}
-          cmd={c.tools?.exportImage ? () => view.getState().openTool({ kind: "export", ids: toolTargets(view.getState().selection, frames) }) : undefined}
+          cmd={
+            c.tools?.exportImage
+              ? () =>
+                  view.getState().openTool({
+                    kind: "export",
+                    ids: toolTargets(view.getState().selection, frames),
+                  })
+              : undefined
+          }
           testId="editor-share-export"
           title="Needs the inspa CLI"
         >
