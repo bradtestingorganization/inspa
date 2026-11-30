@@ -48,7 +48,7 @@ const EDITS = [
 /** Picking an option, a take or an explore draft over its peers (Editor and Host only). */
 const PICKS = ["pickTake", "pickExplore"] as const;
 /** Send to dev. */
-const HANDOFFS = ["loadHandoff", "sendHandoff", "handOff", "draftTicket", "loadHandoffCheck"] as const;
+const HANDOFFS = ["loadHandoff", "sendHandoff", "handOff", "draftTicket", "loadHandoffCheck", "loadExport", "runExport"] as const;
 /** Library and Layers writes through the rail. */
 const PANEL_EDITS = ["moveElement", "insertComponent", "addVariant"] as const;
 /** Overlay direct edits. */

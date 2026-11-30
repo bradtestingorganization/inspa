@@ -1,12 +1,13 @@
 /**
  * The people island (master doc › E07 Islands, SH-13): 12 px from the top-right, the same 40 px island as the
  * project's. Who you're with and the two ways out: presence (SH-14, only when someone else is here, so solo or
- * offline it holds just the rest), Share (SH-16) and the primary action (SH-17: "Make it real" in a draft file, "Send to
+ * offline it holds just the rest), Export ▾ on an HTML/CSS project (C07, export/ExportMenu.tsx), Share (SH-16) and the primary action (SH-17: "Make it real" in a draft file, "Send to
  * dev" in a repo file), the one primary button in the window. There is no depth switch: depth follows the file (SY-3).
  *
  * Controls that can't act yet stay in the Tab order with `aria-disabled` and a tooltip that says why.
  */
 import { useSizeClass } from "./windowSize.js";
+import { ExportButton } from "./export/ExportMenu.js";
 import { tip } from "./surfaces/tips.js";
 import { toast } from "./surfaces/toasts.js";
 import { canHandOff, openHandoff } from "./keys.js";
@@ -19,6 +20,7 @@ export function PeopleIsland() {
   return (
     <div className="e-isl e-tr ed-isl" role="group" aria-label="People" data-testid="people-island" data-hidden={hidden ? "" : undefined} inert={hidden}>
       <Presence />
+      <ExportButton />
       <ShareButton />
       <HandOff />
     </div>

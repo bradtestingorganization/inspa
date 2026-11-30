@@ -96,6 +96,14 @@ export interface EditorCommands {
   /** The people island: Share, when the host has its own surface for it (else the Share popover opens). */
   share?: () => void;
   /**
+   * Export ▾ on an HTML/CSS project (master doc › C07-HtmlCss, Decisions › "HTML/CSS projects", P2-5): the menu the
+   * host builds from the targets the server serves, or null (a repo project, or nothing served): then there is no
+   * button. `draft` picks the detail lines' words (plain in a draft, file names in a repo file).
+   */
+  loadExport?: (draft: boolean) => Promise<ExportMenuView | null>;
+  /** Runs one export and saves the file; resolves with the sentence to show, or null when one was already running. */
+  runExport?: (target: string) => Promise<{ ok: boolean; text: string } | null>;
+  /**
    * Send to dev (E12 C09, ⌘⇧↵). With `loadHandoff` the button opens the sheet: the session's changes with their files,
    * the design check, before and after, the PR's state; `sendHandoff` sends the ticked ones; `draftTicket` files one.
    */
@@ -233,6 +241,13 @@ export interface HandoffInfo {
 export interface HandoffCheck {
   lines: string[];
   error?: string;
+}
+
+/** The Export ▾ menu as plain data (C07): one item per served target, then the Cloud line (when connected) and the note. */
+export interface ExportMenuView {
+  items: readonly { target: string; label: string; detail: string }[];
+  cloud: string | null;
+  note: string;
 }
 
 export interface HandoffRequest {

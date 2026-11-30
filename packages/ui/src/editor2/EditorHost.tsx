@@ -79,6 +79,7 @@ import { sourceCommands } from "./hostSource.js";
 import { sessionCommands, sessionViewCommands } from "./sessionHost.js";
 import { leftoverCommands, useBranchFacts } from "./leftoversHost.js";
 import { handoffCommands } from "./handoffHost.js";
+import { exportCommands } from "./exportHost.js";
 import { toolsCommands } from "./hostPresent.js";
 import { propsCommands } from "./hostProps.js";
 import { withSpread } from "./hostSpread.js";
@@ -461,6 +462,8 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
       ...sessionViewCommands(api, store),
       ...leftoverCommands(api, store),
       ...handoffCommands(api, store),
+      // Export ▾ on an HTML/CSS project (C07): only the targets the server serves.
+      ...exportCommands({ project: () => store.getState().project }),
       // Export as PNG and the Changed chip's before shots (E12, E04).
       ...toolsCommands(api, store),
       // The inspector's Design tab (#547): the project's tokens, and a field's write as a direct style edit.
