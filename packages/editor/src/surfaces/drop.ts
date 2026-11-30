@@ -5,10 +5,7 @@
 
 import type { ElementRef } from "../overlay/selection.js";
 
-export type DropTarget =
-  | { kind: "composer" }
-  | { kind: "element"; name: string; frame?: string; el?: ElementRef }
-  | { kind: "canvas" };
+export type DropTarget = { kind: "composer" } | { kind: "element"; name: string; frame?: string; el?: ElementRef } | { kind: "canvas" };
 
 /**
  * What is under the pointer: the composer takes files itself; a frame's element gets them as a reference. `frame` is
@@ -41,8 +38,7 @@ const sameEl = (a?: ElementRef, b?: ElementRef): boolean => a === b || (!!a && !
 
 /** Two aims at the same target (the overlay keeps the same object, so moving within one element re-renders nothing). */
 export const sameTarget = (a: DropTarget, b: DropTarget): boolean =>
-  a.kind === b.kind &&
-  (a.kind !== "element" || (b.kind === "element" && a.name === b.name && a.frame === b.frame && sameEl(a.el, b.el)));
+  a.kind === b.kind && (a.kind !== "element" || (b.kind === "element" && a.name === b.name && a.frame === b.frame && sameEl(a.el, b.el)));
 
 /**
  * The overlay's two lines: where it lands, then what the drop does (a folder always opens as a project). `images`:

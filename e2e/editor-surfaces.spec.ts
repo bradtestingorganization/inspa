@@ -252,10 +252,13 @@ test("SF-8: dragging files says where they land and what happens; leaving takes 
   expect(await overlay.innerText()).not.toMatch(GIT_WORDS);
   // It takes no input: the frame under it is still what the pointer is on.
   await expect(overlay).toHaveCSS("pointer-events", "none");
-  // The box sits over that frame (clipped to the window), not in the middle of the window.
+  // The box sits over that frame, or the element under the pointer in it (clipped to the window), not in the middle of
+  // the window.
   const b = await box(page.getByTestId("editor-drop-box"));
-  expect(Math.abs(b.x - Math.max(0, f.x))).toBeLessThan(2);
-  expect(Math.abs(b.y - Math.max(0, f.y))).toBeLessThan(2);
+  expect(b.x).toBeGreaterThanOrEqual(Math.max(0, f.x) - 2);
+  expect(b.y).toBeGreaterThanOrEqual(Math.max(0, f.y) - 2);
+  expect(b.x + b.width).toBeLessThanOrEqual(f.x + f.width + 2);
+  expect(b.y + b.height).toBeLessThanOrEqual(f.y + f.height + 2);
 
   await drag(page, "dragleave", empty.x, empty.y);
   await expect(overlay).toHaveCount(0);
@@ -284,18 +287,34 @@ test("SF-8: the drag shield: in Interact, frames give up the pointer while files
   await expect(iframe).toHaveCSS("pointer-events", "auto");
 });
 
-test("SF-8: a file dropped on a frame attaches as a reference for a prompt about that frame", async ({ page }) => {
+test("SF-8: a file dropped on an element attaches as a reference for a prompt about that element", async ({ page }) => {
   await open(page);
   const frame = page.getByTestId("editor-frame").first();
   const f = await box(frame);
-  const name = await frame.getAttribute("data-frame-name");
-  await drag(page, "dragenter", f.x + f.width / 2, f.y + f.height / 2);
+  const x = f.x + f.width / 2;
+  const y = f.y + f.height / 2;
+  // Dragged over the frame's middle, the overlay names the element there (the board's "Drop on InvoiceTable") and boxes it.
+  await drag(page, "dragenter", x, y);
+  await drag(page, "dragover", x, y);
+  // Hit-tested as hover is: the component instance round the deepest element there, not the frame or "this screen".
+  const frameName = (await frame.getAttribute("data-frame-name")) ?? "";
+  await expect(page.getByTestId("editor-drop-where")).toHaveText(/^Drop on [A-Z]\w+$/);
+  const picked = (await page.getByTestId("editor-drop-where").innerText()).replace(/^Drop on /, "");
+  expect(picked).not.toBe(frameName);
   await expect(page.getByTestId("editor-drop-does")).toHaveText("to attach as a reference");
-  await drag(page, "drop", f.x + f.width / 2, f.y + f.height / 2);
+  expect(await page.getByTestId("editor-drop").innerText()).not.toMatch(GIT_WORDS);
+  const b = await box(page.getByTestId("editor-drop-box"));
+  expect(b.x).toBeLessThanOrEqual(x);
+  expect(b.x + b.width).toBeGreaterThanOrEqual(x);
+  expect(b.y).toBeLessThanOrEqual(y);
+  expect(b.y + b.height).toBeGreaterThanOrEqual(y);
+
+  await drag(page, "drop", x, y);
   await expect(page.getByTestId("editor-drop")).toHaveCount(0);
   await expect(page.getByTestId("composer-attachment")).toHaveCount(1);
-  // The prompt is about that frame: its chip names it.
-  await expect(page.getByTestId("composer-target")).toContainText(name ?? "");
+  // The prompt is about that element: it is selected, and the composer's chip names it.
+  await expect(page.getByTestId("editor-selchip")).toContainText(picked);
+  await expect(page.getByTestId("composer-target")).toContainText(picked);
   // The drag shield went with the overlay.
   expect(await page.evaluate(() => document.documentElement.hasAttribute("data-ed-dropping"))).toBe(false);
 });

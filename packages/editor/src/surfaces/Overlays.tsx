@@ -125,17 +125,21 @@ export function ConfirmDialog() {
 const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
 
 /** The element's box on screen: its frame-px box scaled by how big the frame's page is drawn. */
-function elementRect(
-  frameId: string,
-  box: { x: number; y: number; width: number; height: number },
-): Pick<DOMRect, "left" | "top" | "right" | "bottom"> | null {
+function elementRect(frameId: string, box: { x: number; y: number; width: number; height: number }): Pick<DOMRect, "left" | "top" | "right" | "bottom"> | null {
   const iframe = iframeOf(frameId);
   if (!iframe?.offsetWidth) return null;
   const r = iframe.getBoundingClientRect();
   const k = r.width / iframe.offsetWidth;
   const left = r.left + box.x * k;
   const top = r.top + box.y * k;
-  return { left, top, right: left + box.width * k, bottom: top + box.height * k };
+  // Only the part the frame shows: a long table runs on below the frame's page.
+  const clip = {
+    left: Math.max(left, r.left),
+    top: Math.max(top, r.top),
+    right: Math.min(left + box.width * k, r.right),
+    bottom: Math.min(top + box.height * k, r.bottom),
+  };
+  return clip.right > clip.left && clip.bottom > clip.top ? clip : null;
 }
 
 /**
