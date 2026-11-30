@@ -356,6 +356,8 @@ export function createRunsController(
           state: "landed",
           endedAt: Date.now(),
           activity: undefined,
+          // RN-6: a run that lands went on past its question, so the question was answered.
+          question: undefined,
         });
         store.getState().say(`${run.prompt} landed`);
         // The run's History step: the first step the session has beyond what it had when the run began (runs go one at a time).
@@ -522,14 +524,19 @@ ${p.context}`
     // RN-6 / RN-7: the answers go to the documented routes (protocol runs.answer, runs.resolve) for a run the scheduler
     // holds; the cards appear only when a run event carries a question or a clash.
     answer: (id, questionId, text) => {
+      // RN-6: the card goes at once and the run is shown going on; the reply can come after the run has already gone on
+      // (and landed), so it never moves the run back. A refused answer puts the question back with the reason.
+      const asked = store.getState().runs.find((x) => x.id === id)?.question;
+      if (!asked || asked.id !== questionId) return;
+      patch(id, { question: undefined, needsError: undefined, state: "running" });
       void postJson("/api/runs/answer", {
         runId: serverIds.get(id) ?? id,
         questionId,
         answer: text,
-      }).then(
-        () => patch(id, { question: undefined, state: "running" }),
-        (err) => patch(id, { needsError: (err as Error).message }),
-      );
+      }).catch((err) => {
+        const r = store.getState().runs.find((x) => x.id === id);
+        if (r && r.state === "running" && !r.question) patch(id, { question: asked, state: "waiting", needsError: (err as Error).message });
+      });
     },
     resolve: (id, choice) => {
       if (choice === "combine" || choice === "send-back") again.add(id);
