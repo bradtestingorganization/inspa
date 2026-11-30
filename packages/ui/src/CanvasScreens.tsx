@@ -218,12 +218,51 @@ export function CanvasScreens({
               ) : (
                 <span className="ip-screen-name">{screenTitle(s)}</span>
               )}
+              {/* E04 FR-2: the route when the screen has its own name, then the three things you vary as chips: the state (FR-3),
+                  the size (FR-5) and the theme (FR-6). Each opens the screen's settings. */}
               <span className="ip-screen-meta">
-                {s.label ? `${s.route} · ` : ""}
-                {viewportLabel(s)}
-                {` · ${s.theme ? s.theme[0]!.toUpperCase() + s.theme.slice(1) : "System"}`}
-                {s.dataState ? ` · ${s.dataState}` : ""}
+                {s.label ? `${s.route}` : ""}
                 {s.branch ? ` · ${s.branch}` : ""}
+              </span>
+              <span className="ip-frame-chips" onPointerDown={(e) => e.stopPropagation()}>
+                <button
+                  type="button"
+                  className="v-chip"
+                  data-testid="frame-state-chip"
+                  aria-label={`State of ${screenTitle(s)}: ${s.dataState ? s.dataState : "Data"}`}
+                  aria-expanded={settingsFor === s.id}
+                  onClick={() => toggleSettings(s.id)}
+                >
+                  {s.dataState ? s.dataState[0]!.toUpperCase() + s.dataState.slice(1) : "Data"}
+                  <span className="c">{1 + (s0.states?.length ?? 0)}</span>
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M4.5 6.5L8 10l3.5-3.5" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  className="v-chip"
+                  data-testid="frame-size-chip"
+                  aria-label={`Size of ${screenTitle(s)}: ${viewportLabel(s)}`}
+                  aria-expanded={settingsFor === s.id}
+                  onClick={() => toggleSettings(s.id)}
+                >
+                  {viewportLabel(s)}
+                </button>
+                <button
+                  type="button"
+                  className="v-chip"
+                  data-testid="frame-theme-chip"
+                  aria-label={`Theme of ${screenTitle(s)}: ${s.theme ?? "system"}`}
+                  aria-expanded={settingsFor === s.id}
+                  onClick={() => toggleSettings(s.id)}
+                >
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+                    <circle cx="8" cy="8" r="2.8" />
+                    <path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1" />
+                  </svg>
+                  {s.theme ? s.theme[0]!.toUpperCase() + s.theme.slice(1) : "System"}
+                </button>
               </span>
               {/* Ink v8 (B11): the screen's design check, as the prototype's header badge; it opens the screen. */}
               {screenChecks.counts[s.id] != null && (

@@ -3,6 +3,8 @@
    (@inspa/kit/shell.css); the zoom controls are the navigator island (bottom right). The side panels float 12 px in from
    the window edge, under the islands. Colours and radii are tokens only. */
 @import "@inspa/kit/shell.css";
+@import "@inspa/kit/frames.css";
+@import "@inspa/kit/menu.css";
 
 .ip-shell { position: relative; overflow: hidden; background: var(--canvas); }
 /* Focused, the editor is laid over the canvas, which shows through its clear centre (focus-host.css). */
@@ -82,3 +84,6 @@ html[data-chrome-hidden] .ip-panel--right, html[data-chrome-hidden] .ip-rail--ri
 .ip-navigator .ip-zoom-control { display: inline-flex; align-items: center; gap: 2px; }
 .ip-navigator .ip-zoom-trigger { height: 32px; min-width: 52px; padding: 0 6px; /* allow-off-grid: 1 */ border-radius: var(--r-3); font-family: var(--mono); font-size: var(--ip-fs-sm); font-variant-numeric: tabular-nums; }
 .ip-navigator .v-ib[hidden], .ip-navigator .ip-zoom-control[hidden] { display: none; }
+
+/* A screen's header chips (E04 FR-3, FR-5, FR-6): drawn at the header's own size, so they keep 22 px at any zoom. */
+.ip-frame-chips { display: inline-flex; align-items: center; gap: 6px; flex: none; margin-left: 6px; /* allow-off-grid: 2 */ }
