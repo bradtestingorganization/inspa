@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeAgent } from "../agent/fake.js";
 import { runEdit } from "../edit/run.js";
-import { applyStep, checkpoint, createSession, dropStep, hostPerson, loadSession, revertSteps, stepAuthor } from "./session.js";
+import { applyStep, checkpoint, createSession, creditStepsTo, dropStep, hostPerson, loadSession, revertSteps, stepAuthor } from "./session.js";
 
 const FIXTURE = fileURLToPath(new URL("../../test/fixtures/basic", import.meta.url));
 
@@ -74,6 +74,28 @@ describe("credit on every step (#141)", () => {
     expect(cp.author).toEqual({ person: "Bea Host" });
     expect(cp.author).not.toHaveProperty("agent");
     expect(stepAuthor(cp)).toEqual({ person: "Bea Host" });
+  });
+
+  it("#198: steps recorded inside creditStepsTo name the guest, never the host; the host's own hand edits keep the host", async () => {
+    const s = await createSession(root, { name: "Credit" });
+    const file = join(root, "src/App.tsx");
+    const was = readFileSync(file, "utf8");
+    const [manual, direct] = await creditStepsTo({ person: "Maya Guest" }, async () => {
+      writeFileSync(file, was + "\n// the host's hand edit\n");
+      const m = await checkpoint(s, { kind: "manual", summary: "Edits made outside Inspa" });
+      writeFileSync(file, was + "\n// the host's hand edit\n// the guest's text edit\n");
+      // Inside a further async hop, as an edit route records it.
+      const d = await new Promise<Awaited<ReturnType<typeof checkpoint>>>((resolve, reject) => {
+        setImmediate(() => checkpoint(s, { kind: "inspector", prompt: "text", direct: true }).then(resolve, reject));
+      });
+      return [m, d] as const;
+    });
+    expect(manual.author).toEqual({ person: "Bea Host" });
+    expect(direct.author).toEqual({ person: "Maya Guest" });
+    expect(JSON.stringify(direct)).not.toContain("Bea Host");
+    // Outside the scope, the host again.
+    writeFileSync(file, was);
+    expect((await checkpoint(s, { kind: "inspector", prompt: "back", direct: true })).author).toEqual({ person: "Bea Host" });
   });
 
   it("keeps a person the caller named, and credits picked options and reverts too", async () => {
