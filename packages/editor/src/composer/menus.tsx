@@ -91,7 +91,7 @@ export function AgentMenu({
 }: {
   agent: string;
   connected: readonly string[] | null;
-  spend?: { today: number; cap: number };
+  spend?: { today: number; cap?: number };
   onPick: (id: string) => void;
   onConnect?: () => void;
 }) {
@@ -117,7 +117,7 @@ export function AgentMenu({
       ))}
       {spend && (
         <div className="v-mnote v-spend" data-testid="composer-spend">
-          {money(spend.today)} of {money(spend.cap)} today
+          {spend.cap ? `${money(spend.today)} of ${money(spend.cap)} today` : `${money(spend.today)} today`}
         </div>
       )}
       {onConnect && (

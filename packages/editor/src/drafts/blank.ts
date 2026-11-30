@@ -36,6 +36,8 @@ export interface BlankCommands {
   makeCode?: (frameId: string) => Promise<{ file: string; items: number; offToken: number }>;
   /** The Draft frame tool (D): a new blank draft centred on `at` (canvas px); resolves with the new frame's id. */
   create?: (at: { x: number; y: number }) => Promise<string | null>;
+  /** The explore project card (#448): what an explore project starts from, or null when the daemon has none. */
+  exploreProject?: () => Promise<{ source: "repo" | "starter"; components: number; tokens: number } | null>;
 }
 
 /** The drag type a Library card sets (`{ name, file }` as JSON); the draft frame accepts it. */

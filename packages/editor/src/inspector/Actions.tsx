@@ -181,7 +181,7 @@ export function ElementActions({ el, frame, onDone }: { el: ElementRef; frame: F
           Reset element
         </button>
       )}
-      {canCreate && !el.isComponent && (
+      {canCreate && (
         <button type="button" className="ip-kit-btn ip-kit-btn--sm" disabled={busy} data-testid="editor-action-create" onClick={() => setNaming((n) => !n)}>
           Create component…
         </button>

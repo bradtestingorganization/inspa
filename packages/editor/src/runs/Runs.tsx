@@ -6,13 +6,22 @@
  *
  * A polite live region says when a run lands or needs you (E14 SY-2).
  */
-import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type DragEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import { useStore } from "zustand";
 import "@inspa/kit/menu.css";
 import "@inspa/kit/shell.css";
 import "@inspa/kit/runs.css";
 import "./runs.css";
-import { useSession, useView } from "../stores.js";
+import { useDocApi, useSession, useView, useViewApi } from "../stores.js";
+import { createPanelCamera } from "../panels/flights.js";
+import { flyTarget } from "../panels/geometry.js";
 import {
   canResend,
   pillCounts,
@@ -29,7 +38,12 @@ import {
   type RunsStore,
 } from "./store.js";
 import { checkRows, checkWord, scoreMiss, scoreText } from "./check.js";
-import { allowLabel, approvalRule, approvalSummary, approvalTitle } from "./approval.js";
+import {
+  allowLabel,
+  approvalRule,
+  approvalSummary,
+  approvalTitle,
+} from "./approval.js";
 import { errorLine, failureTitle, failureWhere } from "./failure.js";
 import { useRunsKeys } from "./useRunsKeys.js";
 
@@ -75,10 +89,17 @@ export function Runs({ host }: { host: RunsHost }) {
 
   return (
     <div className="ed-runs" data-hidden={hidden || undefined}>
-      <div className="ed-sr" aria-live="polite" data-testid="runs-live" key={said.n}>
+      <div
+        className="ed-sr"
+        aria-live="polite"
+        data-testid="runs-live"
+        key={said.n}
+      >
         {said.text}
       </div>
-      {open && <Tray host={host} you={you} now={now} onClose={close} pill={pill} />}
+      {open && (
+        <Tray host={host} you={you} now={now} onClose={close} pill={pill} />
+      )}
       {shown && (
         <button
           ref={pill}
@@ -99,8 +120,12 @@ export function Runs({ host }: { host: RunsHost }) {
               </span>
             ) : (
               <span key={p.key} className="ed-runpill-part">
-                {p.key === "running" && <span className="v-ring" aria-hidden="true" />}
-                {p.key === "queued" && <span className="v-ring v-ring--q" aria-hidden="true" />}
+                {p.key === "running" && (
+                  <span className="v-ring" aria-hidden="true" />
+                )}
+                {p.key === "queued" && (
+                  <span className="v-ring v-ring--q" aria-hidden="true" />
+                )}
                 {p.text}
               </span>
             ),
@@ -133,7 +158,15 @@ function Tray({
   const simple = useView((s) => s.depth === "simple");
   const tray = useRef<HTMLDivElement>(null);
   const g = runGroups(runs, filter, you, now);
-  const mine = runs.filter((r) => r.by === you && (r.state === "running" || r.state === "waiting" || r.state === "landing")).map((r) => r.id);
+  const mine = runs
+    .filter(
+      (r) =>
+        r.by === you &&
+        (r.state === "running" ||
+          r.state === "waiting" ||
+          r.state === "landing"),
+    )
+    .map((r) => r.id);
 
   // Focus moves into the tray once, when it opens; the pill's clock re-renders it every second.
   useEffect(() => {
@@ -159,21 +192,45 @@ function Tray({
   };
 
   return (
-    <div ref={tray} className="v-tray ed-tray" role="dialog" aria-label="Runs" tabIndex={-1} data-testid="runs-tray" onKeyDown={onKey}>
+    <div
+      ref={tray}
+      className="v-tray ed-tray"
+      role="dialog"
+      aria-label="Runs"
+      tabIndex={-1}
+      data-testid="runs-tray"
+      onKeyDown={onKey}
+    >
       <div className="hd">
         <b>Runs</b>
         <div className="v-seg" role="group" aria-label="Whose runs">
-          <button type="button" aria-pressed={filter === "everyone"} data-testid="runs-everyone" onClick={() => store.getState().setFilter("everyone")}>
+          <button
+            type="button"
+            aria-pressed={filter === "everyone"}
+            data-testid="runs-everyone"
+            onClick={() => store.getState().setFilter("everyone")}
+          >
             Everyone
           </button>
-          <button type="button" aria-pressed={filter === "mine"} data-testid="runs-mine" onClick={() => store.getState().setFilter("mine")}>
+          <button
+            type="button"
+            aria-pressed={filter === "mine"}
+            data-testid="runs-mine"
+            onClick={() => store.getState().setFilter("mine")}
+          >
             Mine
           </button>
         </div>
       </div>
       <div className="ctl">
         {!simple && (
-          <button type="button" className="v-act" data-testid="runs-pause" aria-pressed={paused} onClick={() => store.getState().setPaused(!paused)}>
+          <button
+            type="button"
+            className="v-act"
+            data-testid="runs-pause"
+            aria-pressed={paused}
+            onClick={() => store.getState().setPaused(!paused)}
+          >
             {paused ? "Resume queue" : "Pause queue"}
           </button>
         )}
@@ -190,32 +247,79 @@ function Tray({
       </div>
       {simple ? (
         // SY-3, E11 RN-2 Simple: one list, newest first; no groups and no queue controls.
-        <section className="ed-runs-group" data-testid="runs-list" aria-label="Today">
+        <section
+          className="ed-runs-group"
+          data-testid="runs-list"
+          aria-label="Today"
+        >
           {simpleList(runs, filter, you, now).map((r) => (
             <RunCard key={r.id} run={r} host={host} you={you} />
           ))}
         </section>
       ) : (
         <>
-          <Group id="needs" title="Needs you" runs={g.needs} host={host} you={you} />
-          <Group id="running" title="Running" runs={g.running} host={host} you={you} />
-          <Group id="queued" title="Queued" runs={g.queued} host={host} you={you} />
-          <button type="button" className="v-gh" aria-expanded={landedOpen} data-testid="runs-group-ended" onClick={() => setLandedOpen(!landedOpen)}>
+          <Group
+            id="needs"
+            title="Needs you"
+            runs={g.needs}
+            host={host}
+            you={you}
+          />
+          <Group
+            id="running"
+            title="Running"
+            runs={g.running}
+            host={host}
+            you={you}
+          />
+          <Group
+            id="queued"
+            title="Queued"
+            runs={g.queued}
+            host={host}
+            you={you}
+          />
+          <button
+            type="button"
+            className="v-gh"
+            aria-expanded={landedOpen}
+            data-testid="runs-group-ended"
+            onClick={() => setLandedOpen(!landedOpen)}
+          >
             Landed today
             <span className="r">
               {g.ended.length} {landedOpen ? "▾" : "▸"}
             </span>
           </button>
-          {landedOpen && g.ended.map((r) => <RunCard key={r.id} run={r} host={host} you={you} />)}
+          {landedOpen &&
+            g.ended.map((r) => (
+              <RunCard key={r.id} run={r} host={host} you={you} />
+            ))}
         </>
       )}
     </div>
   );
 }
 
-function Group({ id, title, runs, host, you }: { id: string; title: string; runs: Run[]; host: RunsHost; you: string | null }) {
+function Group({
+  id,
+  title,
+  runs,
+  host,
+  you,
+}: {
+  id: string;
+  title: string;
+  runs: Run[];
+  host: RunsHost;
+  you: string | null;
+}) {
   return (
-    <section className="ed-runs-group" data-testid={`runs-group-${id}`} aria-label={title}>
+    <section
+      className="ed-runs-group"
+      data-testid={`runs-group-${id}`}
+      aria-label={title}
+    >
       <div className="v-gh">
         {title} · {runs.length}
       </div>
@@ -274,7 +378,15 @@ const DRAG_TYPE = "application/x-inspa-run";
  * RN-5 the approval card: "Step 3 changes behaviour", the held change in a sentence, the rule that held it, and Allow
  * step 3 · See the change · Skip it. The Behaviour change flag rides with it (CM-9 moved onto the run card, E10).
  */
-export function ApprovalCard({ run, commands, you }: { run: Run; commands: RunsCommands; you: string | null }) {
+export function ApprovalCard({
+  run,
+  commands,
+  you,
+}: {
+  run: Run;
+  commands: RunsCommands;
+  you: string | null;
+}) {
   const a = run.needs!;
   const [shown, setShown] = useState(false);
   const summary = approvalSummary(a);
@@ -284,7 +396,13 @@ export function ApprovalCard({ run, commands, you }: { run: Run; commands: RunsC
     useView((s) => s.depth === "simple"),
   );
   return (
-    <div className="v-card v-card--need ed-approval" data-testid="run-approval" data-run={run.id} role="group" aria-label={approvalTitle(a)}>
+    <div
+      className="v-card v-card--need ed-approval"
+      data-testid="run-approval"
+      data-run={run.id}
+      role="group"
+      aria-label={approvalTitle(a)}
+    >
       <div className="t">
         <span className="v-ic v-ic--need" aria-hidden="true">
           !
@@ -303,7 +421,11 @@ export function ApprovalCard({ run, commands, you }: { run: Run; commands: RunsC
       {summary && <div>{summary}</div>}
       <div>{approvalRule(a)}</div>
       {shown && (
-        <ul className="ed-approval-files" data-testid="run-approval-files" aria-label="What would change">
+        <ul
+          className="ed-approval-files"
+          data-testid="run-approval-files"
+          aria-label="What would change"
+        >
           {(a.files?.length ? a.files : ["No file list was sent"]).map((f) => (
             <li key={f} className="e">
               {f}
@@ -317,18 +439,40 @@ export function ApprovalCard({ run, commands, you }: { run: Run; commands: RunsC
         </ul>
       )}
       {run.needsError && (
-        <div className="e ed-run-error" role="alert" data-testid="run-approval-error">
+        <div
+          className="e ed-run-error"
+          role="alert"
+          data-testid="run-approval-error"
+        >
           {run.needsError}
         </div>
       )}
       <div className="a">
-        <button type="button" className="v-act v-act--primary" data-testid="run-allow" disabled={!commands.approve} onClick={() => commands.approve?.(run.id)}>
+        <button
+          type="button"
+          className="v-act v-act--primary"
+          data-testid="run-allow"
+          disabled={!commands.approve}
+          onClick={() => commands.approve?.(run.id)}
+        >
           {allowLabel(a)}
         </button>
-        <button type="button" className="v-act" data-testid="run-see-change" aria-expanded={shown} onClick={() => setShown(!shown)}>
+        <button
+          type="button"
+          className="v-act"
+          data-testid="run-see-change"
+          aria-expanded={shown}
+          onClick={() => setShown(!shown)}
+        >
           {shown ? "Hide the change" : "See the change"}
         </button>
-        <button type="button" className="v-act" data-testid="run-skip" disabled={!commands.skip} onClick={() => commands.skip?.(run.id)}>
+        <button
+          type="button"
+          className="v-act"
+          data-testid="run-skip"
+          disabled={!commands.skip}
+          onClick={() => commands.skip?.(run.id)}
+        >
           Skip it
         </button>
       </div>
@@ -341,7 +485,15 @@ export function ApprovalCard({ run, commands, you }: { run: Run; commands: RunsC
  * the error attached) · Retry from last good step · Undo the step (only when the run changed files before it
  * stopped) · See error. The agent's own one fix comes with the engine's run events (#443).
  */
-export function FailureCard({ run, commands, you }: { run: Run; commands: RunsCommands; you: string | null }) {
+export function FailureCard({
+  run,
+  commands,
+  you,
+}: {
+  run: Run;
+  commands: RunsCommands;
+  you: string | null;
+}) {
   const [shown, setShown] = useState(false);
   const simple = useView((s) => s.depth === "simple");
   const meta = runMeta(run, you, simple);
@@ -349,7 +501,14 @@ export function FailureCard({ run, commands, you }: { run: Run; commands: RunsCo
   const whole = (run.error ?? "").trim();
   const again = canResend(commands, run.id);
   return (
-    <div className="v-card v-card--fail ed-failure" data-testid="run-failure" data-run={run.id} data-state="failed" role="group" aria-label={failureTitle(run)}>
+    <div
+      className="v-card v-card--fail ed-failure"
+      data-testid="run-failure"
+      data-run={run.id}
+      data-state="failed"
+      role="group"
+      aria-label={failureTitle(run)}
+    >
       <div className="t">
         <span className="v-ic v-ic--danger" aria-hidden="true">
           !
@@ -374,22 +533,46 @@ export function FailureCard({ run, commands, you }: { run: Run; commands: RunsCo
       )}
       <div className="a">
         {again && (
-          <button type="button" className="v-act v-act--primary" data-testid="run-fix" disabled={!commands.fix} onClick={() => commands.fix?.(run.id)}>
+          <button
+            type="button"
+            className="v-act v-act--primary"
+            data-testid="run-fix"
+            disabled={!commands.fix}
+            onClick={() => commands.fix?.(run.id)}
+          >
             Fix it
           </button>
         )}
         {again && (
-          <button type="button" className="v-act" data-testid="run-retry" disabled={!commands.retry} onClick={() => commands.retry?.(run.id)}>
+          <button
+            type="button"
+            className="v-act"
+            data-testid="run-retry"
+            disabled={!commands.retry}
+            onClick={() => commands.retry?.(run.id)}
+          >
             Retry from last good step
           </button>
         )}
         {!!run.left?.length && (
-          <button type="button" className="v-act" data-testid="run-undo-step" disabled={!commands.undo} onClick={() => commands.undo?.(run.id)}>
+          <button
+            type="button"
+            className="v-act"
+            data-testid="run-undo-step"
+            disabled={!commands.undo}
+            onClick={() => commands.undo?.(run.id)}
+          >
             Undo the step
           </button>
         )}
         {whole !== line && (
-          <button type="button" className="v-act v-act--ghost" data-testid="run-see-error" aria-expanded={shown} onClick={() => setShown(!shown)}>
+          <button
+            type="button"
+            className="v-act v-act--ghost"
+            data-testid="run-see-error"
+            aria-expanded={shown}
+            onClick={() => setShown(!shown)}
+          >
             {shown ? "Hide error" : "See error"}
           </button>
         )}
@@ -402,16 +585,96 @@ export function FailureCard({ run, commands, you }: { run: Run; commands: RunsCo
 function OptionsCard({ run, commands }: { run: Run; commands: RunsCommands }) {
   const o = run.options!;
   const [mix, setMix] = useState<string[]>([]);
+  const [why, setWhy] = useState("");
+  const view = useViewApi();
+  const doc = useDocApi();
+  // Look: fly to the option (full size); Side by side: fly to it and the original together (Compare).
+  const look = (frameId: string, withOriginal: boolean) => {
+    const frames = doc.getState().frames;
+    const f = frames.find((x) => x.id === frameId);
+    if (!f) return;
+    const orig = withOriginal
+      ? frames.find((x) => x.route === f.route && !x.id.startsWith("option-"))
+      : undefined;
+    const x = Math.min(f.x, orig?.x ?? f.x);
+    const y = Math.min(f.y, orig?.y ?? f.y);
+    const box = {
+      ...f,
+      x,
+      y,
+      w: Math.max(f.x + f.w, orig ? orig.x + orig.w : 0) - x,
+      h: Math.max(f.h, orig?.h ?? 0),
+    };
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    view.getState().select(f.id);
+    createPanelCamera(view, () => ({ w, h })).fly(
+      flyTarget(view.getState().camera, box, w, h, null),
+    );
+  };
   return (
-    <div className="v-card v-card--need ed-approval" data-testid="run-options" data-run={run.id} role="group" aria-label="Options">
-      <div className="t">{o.picked ? `Picked ${o.items.find((i) => i.id === o.picked)?.letter ?? ""}` : `${o.items.length} options beside the original`}</div>
+    <div
+      className="v-card v-card--need ed-approval"
+      data-testid="run-options"
+      data-run={run.id}
+      role="group"
+      aria-label="Options"
+    >
+      <div className="t">
+        {o.picked
+          ? `Picked ${o.items.find((i) => i.id === o.picked)?.letter ?? ""}`
+          : `${o.items.length} options beside the original`}
+      </div>
       <div className="ed-approval-prompt" title={run.prompt}>
         {run.prompt}
       </div>
       {o.items.map((i) => (
-        <div key={i.id} className="e" data-testid="run-option" data-option={i.id}>
-          <b>{i.letter}</b> {i.failed ? `Didn't finish: ${i.failed}` : (i.headline ?? "Ready")}
+        <div
+          key={i.id}
+          className="e"
+          data-testid="run-option"
+          data-option={i.id}
+        >
+          <b>{i.letter}</b>{" "}
+          {i.failed ? `Didn't finish: ${i.failed}` : (i.headline ?? "Ready")}
           {i.findings ? ` · ${i.findings} off-system` : ""}
+          {i.metrics && (
+            <span className="ed-opt-metrics" data-testid="run-option-metrics">
+              {i.metrics.onSystem !== undefined
+                ? ` · ${Math.round(i.metrics.onSystem * 100)}% on-system`
+                : ""}
+              {i.metrics.contrastIssues
+                ? ` · ${i.metrics.contrastIssues} contrast`
+                : ""}
+              {i.metrics.a11yFindings
+                ? ` · ${i.metrics.a11yFindings} accessibility`
+                : ""}
+              {i.metrics.bundleDeltaBytes
+                ? ` · ${i.metrics.bundleDeltaBytes > 0 ? "+" : "-"}${(Math.abs(i.metrics.bundleDeltaBytes) / 1024).toFixed(1)} KB`
+                : ""}
+            </span>
+          )}
+          {!i.failed && (
+            <>
+              {" "}
+              <button
+                type="button"
+                className="v-act"
+                data-testid="run-option-look"
+                onClick={() => look(i.frameId, false)}
+              >
+                Look
+              </button>
+              <button
+                type="button"
+                className="v-act"
+                data-testid="run-option-compare"
+                onClick={() => look(i.frameId, true)}
+              >
+                Compare
+              </button>
+            </>
+          )}
           {o.picked && o.picked !== i.id ? " · Rejected" : ""}
           {!o.picked && !i.failed && commands.combine && (
             <label>
@@ -419,18 +682,44 @@ function OptionsCard({ run, commands }: { run: Run; commands: RunsCommands }) {
                 type="checkbox"
                 data-testid="run-option-mix"
                 checked={mix.includes(i.id)}
-                onChange={() => setMix((m) => (m.includes(i.id) ? m.filter((x) => x !== i.id) : [...m, i.id]))}
+                onChange={() =>
+                  setMix((m) =>
+                    m.includes(i.id)
+                      ? m.filter((x) => x !== i.id)
+                      : [...m, i.id],
+                  )
+                }
               />{" "}
               Mix
             </label>
           )}
           {!o.picked && !i.failed && (
-            <button type="button" className="v-act" data-testid="run-pick" disabled={!commands.pick || o.busy} onClick={() => commands.pick?.(run.id, i.id)}>
+            <button
+              type="button"
+              className="v-act"
+              data-testid="run-pick"
+              disabled={!commands.pick || o.busy}
+              onClick={() => commands.pick?.(run.id, i.id, why)}
+            >
               Pick {i.letter}
             </button>
           )}
         </div>
       ))}
+      {!o.picked && commands.pick && (
+        <label className="e">
+          Why (optional)
+          <input
+            data-testid="run-vote-reason"
+            value={why}
+            onChange={(e) => setWhy(e.target.value)}
+            placeholder="Why this one"
+          />
+        </label>
+      )}
+      {o.criteria?.length ? (
+        <div className="e">Judged on: {o.criteria.join(", ")}</div>
+      ) : null}
       {o.error && (
         <div className="e ed-run-error" role="alert">
           {o.error}
@@ -444,12 +733,22 @@ function OptionsCard({ run, commands }: { run: Run; commands: RunsCommands }) {
 function PlanCard({ run, commands }: { run: Run; commands: RunsCommands }) {
   const plan = run.plan!;
   const [steps, setSteps] = useState<string[]>(() => [...plan.steps]);
-  const [answers, setAnswers] = useState<string[]>(() => plan.questions.map(() => ""));
+  const [answers, setAnswers] = useState<string[]>(() =>
+    plan.questions.map(() => ""),
+  );
   const kept = steps.map((x) => x.trim()).filter(Boolean);
-  const answered = plan.questions.map((question, i) => ({ question, answer: (answers[i] ?? "").trim() })).filter((a) => a.answer);
+  const answered = plan.questions
+    .map((question, i) => ({ question, answer: (answers[i] ?? "").trim() }))
+    .filter((a) => a.answer);
   const touches = [...plan.files, ...plan.components, ...plan.tokens];
   return (
-    <div className="v-card v-card--need ed-approval" data-testid="run-plan" data-run={run.id} role="group" aria-label="Plan">
+    <div
+      className="v-card v-card--need ed-approval"
+      data-testid="run-plan"
+      data-run={run.id}
+      role="group"
+      aria-label="Plan"
+    >
       <div className="t">Plan, nothing has been edited yet</div>
       <div className="ed-approval-prompt" title={run.prompt}>
         {run.prompt}
@@ -460,23 +759,48 @@ function PlanCard({ run, commands }: { run: Run; commands: RunsCommands }) {
             aria-label={`Plan step ${i + 1}`}
             data-testid="run-plan-step"
             value={x}
-            onChange={(e) => setSteps((all) => all.map((v, k) => (k === i ? e.target.value : v)))}
+            onChange={(e) =>
+              setSteps((all) =>
+                all.map((v, k) => (k === i ? e.target.value : v)),
+              )
+            }
           />
-          <button type="button" className="v-act" aria-label={`Remove step ${i + 1}`} disabled={steps.length <= 1} onClick={() => setSteps((all) => all.filter((_, k) => k !== i))}>
+          <button
+            type="button"
+            className="v-act"
+            aria-label={`Remove step ${i + 1}`}
+            disabled={steps.length <= 1}
+            onClick={() => setSteps((all) => all.filter((_, k) => k !== i))}
+          >
             ×
           </button>
         </div>
       ))}
       <div className="a">
-        <button type="button" className="v-act" onClick={() => setSteps((all) => [...all, ""])}>
+        <button
+          type="button"
+          className="v-act"
+          onClick={() => setSteps((all) => [...all, ""])}
+        >
           + Add a step
         </button>
       </div>
-      {touches.length > 0 && <div className="e">Touches {touches.join(", ")}</div>}
+      {touches.length > 0 && (
+        <div className="e">Touches {touches.join(", ")}</div>
+      )}
       {plan.questions.map((q, i) => (
         <label key={i} className="e">
           {q}
-          <input aria-label={`Answer: ${q}`} placeholder="Your answer (optional)" value={answers[i] ?? ""} onChange={(e) => setAnswers((all) => all.map((v, k) => (k === i ? e.target.value : v)))} />
+          <input
+            aria-label={`Answer: ${q}`}
+            placeholder="Your answer (optional)"
+            value={answers[i] ?? ""}
+            onChange={(e) =>
+              setAnswers((all) =>
+                all.map((v, k) => (k === i ? e.target.value : v)),
+              )
+            }
+          />
         </label>
       ))}
       <div className="a">
@@ -485,11 +809,22 @@ function PlanCard({ run, commands }: { run: Run; commands: RunsCommands }) {
           className="v-act v-act--primary"
           data-testid="run-plan-run"
           disabled={!kept.length || !commands.runPlan}
-          onClick={() => commands.runPlan?.(run.id, { steps: kept, ...(answered.length ? { answers: answered } : {}) })}
+          onClick={() =>
+            commands.runPlan?.(run.id, {
+              steps: kept,
+              ...(answered.length ? { answers: answered } : {}),
+            })
+          }
         >
           Run plan
         </button>
-        <button type="button" className="v-act" data-testid="run-plan-cancel" disabled={!commands.cancel} onClick={() => commands.cancel?.(run.id)}>
+        <button
+          type="button"
+          className="v-act"
+          data-testid="run-plan-cancel"
+          disabled={!commands.cancel}
+          onClick={() => commands.cancel?.(run.id)}
+        >
           Cancel
         </button>
       </div>
@@ -497,15 +832,149 @@ function PlanCard({ run, commands }: { run: Run; commands: RunsCommands }) {
   );
 }
 
-function RunCard({ run, host, you }: { run: Run; host: RunsHost; you: string | null }) {
+/** RN-6 the question card: what the agent asked, quick answers as buttons and a field. The run waits. */
+function QuestionCard({ run, commands }: { run: Run; commands: RunsCommands }) {
+  const q = run.question!;
+  const [text, setText] = useState("");
+  const send = (a: string) =>
+    a.trim() && commands.answer?.(run.id, q.id, a.trim());
+  return (
+    <div
+      className="v-card v-card--need ed-approval"
+      data-testid="run-question"
+      data-run={run.id}
+      role="group"
+      aria-label="Question"
+    >
+      <div className="t">{q.text}</div>
+      <div className="ed-approval-prompt" title={run.prompt}>
+        {run.prompt}
+      </div>
+      <div className="a">
+        {q.quickAnswers?.map((a) => (
+          <button
+            key={a}
+            type="button"
+            className="v-act"
+            data-testid="run-quick-answer"
+            disabled={!commands.answer}
+            onClick={() => send(a)}
+          >
+            {a}
+          </button>
+        ))}
+      </div>
+      <div className="e">
+        <input
+          aria-label="Your answer"
+          data-testid="run-answer"
+          value={text}
+          placeholder="Your answer"
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") send(text);
+          }}
+        />
+        <button
+          type="button"
+          className="v-act v-act--primary"
+          data-testid="run-answer-send"
+          disabled={!commands.answer || !text.trim()}
+          onClick={() => send(text)}
+        >
+          Answer
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** RN-7 the clash card: both versions side by side, never a silent overwrite. No git words. */
+function ClashCard({ run, commands }: { run: Run; commands: RunsCommands }) {
+  const m = run.merge!;
+  const pick = (c: "keep-ours" | "keep-theirs" | "combine" | "send-back") =>
+    commands.resolve?.(run.id, c);
+  return (
+    <div
+      className="v-card v-card--need ed-approval"
+      data-testid="run-clash"
+      data-run={run.id}
+      role="group"
+      aria-label="Clash"
+    >
+      <div className="t">Two changes clashed. Pick one.</div>
+      <div className="ed-approval-prompt">{m.element}</div>
+      <div className="e">
+        <b>{m.ours.who}</b>
+        <pre>{m.ours.source}</pre>
+      </div>
+      <div className="e">
+        <b>{m.theirs.who}</b>
+        <pre>{m.theirs.source}</pre>
+      </div>
+      <div className="a">
+        <button
+          type="button"
+          className="v-act v-act--primary"
+          data-testid="run-keep-ours"
+          disabled={!commands.resolve}
+          onClick={() => pick("keep-ours")}
+        >
+          Keep {m.ours.who}
+        </button>
+        <button
+          type="button"
+          className="v-act"
+          data-testid="run-keep-theirs"
+          disabled={!commands.resolve}
+          onClick={() => pick("keep-theirs")}
+        >
+          Keep {m.theirs.who}
+        </button>
+        <button
+          type="button"
+          className="v-act"
+          data-testid="run-combine-clash"
+          disabled={!commands.resolve}
+          onClick={() => pick("combine")}
+        >
+          Combine
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function RunCard({
+  run,
+  host,
+  you,
+}: {
+  run: Run;
+  host: RunsHost;
+  you: string | null;
+}) {
+  if (run.question) return <QuestionCard run={run} commands={host.commands} />;
+  if (run.merge && run.state === "conflict")
+    return <ClashCard run={run} commands={host.commands} />;
   if (run.plan) return <PlanCard run={run} commands={host.commands} />;
   if (run.options) return <OptionsCard run={run} commands={host.commands} />;
-  if (run.needs?.kind === "approval") return <ApprovalCard run={run} commands={host.commands} you={you} />;
-  if (run.state === "failed") return <FailureCard run={run} commands={host.commands} you={you} />;
+  if (run.needs?.kind === "approval")
+    return <ApprovalCard run={run} commands={host.commands} you={you} />;
+  if (run.state === "failed")
+    return <FailureCard run={run} commands={host.commands} you={you} />;
   return <PlainRunCard run={run} host={host} you={you} />;
 }
 
-function PlainRunCard({ run, host, you }: { run: Run; host: RunsHost; you: string | null }) {
+function PlainRunCard({
+  run,
+  host,
+  you,
+}: {
+  run: Run;
+  host: RunsHost;
+  you: string | null;
+}) {
   const { store, commands } = host;
   const [errorShown, setErrorShown] = useState(false);
   const [feed, setFeed] = useState(false);
@@ -513,7 +982,13 @@ function PlainRunCard({ run, host, you }: { run: Run; host: RunsHost; you: strin
   // A draft file's card: no file, step, cost or place in the queue, and no drag (SY-3, E11 RN-3 Simple).
   const simple = useView((s) => s.depth === "simple");
   const queued = run.state === "queued";
-  const position = useStore(store, (s) => s.runs.filter((r) => r.state === "queued").findIndex((r) => r.id === run.id) + 1);
+  const position = useStore(
+    store,
+    (s) =>
+      s.runs
+        .filter((r) => r.state === "queued")
+        .findIndex((r) => r.id === run.id) + 1,
+  );
   const cost = simple ? null : runCost(run);
   const meta = runMeta(run, you, simple);
   const dim = queued || run.state === "stopped" || run.state === "waiting";
@@ -551,25 +1026,39 @@ function PlainRunCard({ run, host, you }: { run: Run; host: RunsHost; you: strin
         <b title={run.prompt}>{run.prompt}</b>
         {queued && !simple && <span className="tag">#{position}</span>}
         {run.state === "waiting" && <span className="tag">Waiting</span>}
-        {!queued && run.state !== "waiting" && cost && <span className="v-cost">{cost}</span>}
+        {!queued && run.state !== "waiting" && cost && (
+          <span className="v-cost">{cost}</span>
+        )}
         {run.check && <Score run={run} simple={simple} />}
       </div>
       <div className="s">
-        <span className="ed-run-word">{run.needs ? "Needs you" : STATE_WORD[run.state]}</span>
+        <span className="ed-run-word">
+          {run.needs ? "Needs you" : STATE_WORD[run.state]}
+        </span>
         {meta && ` · ${meta}`}
       </div>
       {run.state === "stopped" && <div className="s">Its steps are kept.</div>}
-      {run.state === "waiting" && <div className="s">Another run holds what it needs.</div>}
+      {run.state === "waiting" && (
+        <div className="s">Another run holds what it needs.</div>
+      )}
       {run.state === "landed" && run.needsError && (
         <div className="s ed-run-error" role="alert">
           {run.needsError}
         </div>
       )}
-      {errorShown && run.error && <div className="s ed-run-error">{run.error}</div>}
+      {errorShown && run.error && (
+        <div className="s ed-run-error">{run.error}</div>
+      )}
       {run.check && !simple && <CheckPass run={run} />}
       {!simple && (run.log?.length || run.changed?.length) ? (
         <div className="s">
-          <button type="button" className="v-act" data-testid="run-activity-toggle" aria-expanded={feed} onClick={() => setFeed(!feed)}>
+          <button
+            type="button"
+            className="v-act"
+            data-testid="run-activity-toggle"
+            aria-expanded={feed}
+            onClick={() => setFeed(!feed)}
+          >
             {feed ? "Hide the steps" : "Show the steps"}
           </button>
           {feed && (
@@ -581,10 +1070,16 @@ function PlainRunCard({ run, host, you }: { run: Run; host: RunsHost; you: strin
                   </li>
                 ))}
               </ol>
-              {run.changed?.length ? <div className="e">Changed {run.changed.join(", ")}</div> : null}
+              {run.changed?.length ? (
+                <div className="e">Changed {run.changed.join(", ")}</div>
+              ) : null}
               {run.leash ? <div className="e">{run.leash}</div> : null}
               {shipCode && (
-                <pre className="e" data-testid="run-terminal" aria-label="Terminal">
+                <pre
+                  className="e"
+                  data-testid="run-terminal"
+                  aria-label="Terminal"
+                >
                   {(run.log ?? []).join("\n")}
                 </pre>
               )}
@@ -592,7 +1087,13 @@ function PlainRunCard({ run, host, you }: { run: Run; host: RunsHost; you: strin
           )}
         </div>
       ) : null}
-      <Actions run={run} commands={commands} onError={() => setErrorShown(!errorShown)} errorShown={errorShown} simple={simple} />
+      <Actions
+        run={run}
+        commands={commands}
+        onError={() => setErrorShown(!errorShown)}
+        errorShown={errorShown}
+        simple={simple}
+      />
     </div>
   );
 }
@@ -606,7 +1107,10 @@ function Score({ run, simple }: { run: Run; simple: boolean }) {
   // A draft file's run says "Checked" or "Needs a look", no score (SY-3, E15).
   if (simple)
     return (
-      <span className={`v-score${check.marked ? " v-score--miss" : ""}`} data-testid="run-score">
+      <span
+        className={`v-score${check.marked ? " v-score--miss" : ""}`}
+        data-testid="run-score"
+      >
         {checkWord(check)}
       </span>
     );
@@ -619,7 +1123,11 @@ function Score({ run, simple }: { run: Run; simple: boolean }) {
       </span>
     ) : null;
   return (
-    <span className={`v-score${miss ? " v-score--miss" : ""}`} data-testid="run-score" title={checkWord(check)}>
+    <span
+      className={`v-score${miss ? " v-score--miss" : ""}`}
+      data-testid="run-score"
+      title={checkWord(check)}
+    >
       On-system <span className="n">{score.slice("On-system ".length)}</span>
     </span>
   );
@@ -632,18 +1140,34 @@ function CheckPass({ run }: { run: Run }) {
   const rows = checkRows(check, run.file);
   return (
     <>
-      <button type="button" className="v-act v-act--ghost ed-run-checks" aria-expanded={open} data-testid="run-checks-toggle" onClick={() => setOpen(!open)}>
+      <button
+        type="button"
+        className="v-act v-act--ghost ed-run-checks"
+        aria-expanded={open}
+        data-testid="run-checks-toggle"
+        onClick={() => setOpen(!open)}
+      >
         Check pass{check.retried ? " · 1 retry" : ""} {open ? "▾" : "▸"}
       </button>
       {open && (
-        <ol className="v-steps ed-run-steps" data-testid="run-checks" aria-label="Check pass">
+        <ol
+          className="v-steps ed-run-steps"
+          data-testid="run-checks"
+          aria-label="Check pass"
+        >
           {rows.map((r) => (
             <li key={r.n} className={r.retry ? "retry" : undefined}>
               <span className="r">{r.n}</span>
               <span>
                 <b>{r.verb}</b> {r.text}
               </span>
-              {r.result ? <span className={r.result.ok ? "ok" : "no"}>{r.result.text}</span> : <span />}
+              {r.result ? (
+                <span className={r.result.ok ? "ok" : "no"}>
+                  {r.result.text}
+                </span>
+              ) : (
+                <span />
+              )}
             </li>
           ))}
         </ol>
@@ -665,8 +1189,19 @@ function Actions({
   errorShown: boolean;
   simple: boolean;
 }) {
-  const act = (label: string, fn: (() => void) | undefined, primary = false, testid?: string) => (
-    <button type="button" className={`v-act${primary ? " v-act--primary" : ""}`} disabled={!fn} onClick={fn} data-testid={testid}>
+  const act = (
+    label: string,
+    fn: (() => void) | undefined,
+    primary = false,
+    testid?: string,
+  ) => (
+    <button
+      type="button"
+      className={`v-act${primary ? " v-act--primary" : ""}`}
+      disabled={!fn}
+      onClick={fn}
+      data-testid={testid}
+    >
       {label}
     </button>
   );
@@ -679,25 +1214,68 @@ function Actions({
               ⋮⋮
             </span>
           )}
-          {act("Cancel", commands.cancel && (() => commands.cancel!(run.id)), false, "run-cancel")}
+          {act(
+            "Cancel",
+            commands.cancel && (() => commands.cancel!(run.id)),
+            false,
+            "run-cancel",
+          )}
         </div>
       );
     case "running":
     case "waiting":
     case "landing":
-      return <div className="a">{act("Stop", commands.stop && (() => commands.stop!([run.id])), false, "run-stop")}</div>;
+      return (
+        <div className="a">
+          {act(
+            "Stop",
+            commands.stop && (() => commands.stop!([run.id])),
+            false,
+            "run-stop",
+          )}
+        </div>
+      );
     case "landed":
-      return <div className="a">{act("Undo", commands.undo && (() => commands.undo!(run.id)), false, "run-undo")}</div>;
+      return (
+        <div className="a">
+          {act(
+            "Undo",
+            commands.undo && (() => commands.undo!(run.id)),
+            false,
+            "run-undo",
+          )}
+        </div>
+      );
     case "failed":
       return (
         <div className="a">
-          {act("Retry from last step", commands.retry && (() => commands.retry!(run.id)), true, "run-retry")}
-          {run.error && act(errorShown ? "Hide error" : "See error", onError, false, "run-see-error")}
+          {act(
+            "Retry from last step",
+            commands.retry && (() => commands.retry!(run.id)),
+            true,
+            "run-retry",
+          )}
+          {run.error &&
+            act(
+              errorShown ? "Hide error" : "See error",
+              onError,
+              false,
+              "run-see-error",
+            )}
         </div>
       );
     case "stopped":
       if (!canResend(commands, run.id)) return null;
-      return <div className="a">{act("Resume", commands.resume && (() => commands.resume!(run.id)), true, "run-resume")}</div>;
+      return (
+        <div className="a">
+          {act(
+            "Resume",
+            commands.resume && (() => commands.resume!(run.id)),
+            true,
+            "run-resume",
+          )}
+        </div>
+      );
     default:
       return null;
   }

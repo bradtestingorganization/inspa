@@ -104,7 +104,13 @@ export function withDrafts(
   for (const r of shownDraftFrames(explore.map((e) => exploreDraftFrame(e, { showDrafts: false, src: exploreSrc[e.id] ?? null })))) {
     const id = r.id;
     frames.push({ id, name: r.name, route: r.facts.file, x, y: bottom + TAKE_GAP + 32, w: EXPLORE_W, h: EXPLORE_H, src: r.src });
-    facts[id] = { ...blank("explore", r.facts.file), viewport: EXPLORE_W };
+    const rec = explore.find((e) => `explore:${e.id}` === id);
+    const peers = rec && !rec.rejected ? explore.filter((e) => e !== rec && !e.rejected && JSON.stringify(e.parent) === JSON.stringify(rec.parent)).map((e) => `explore:${e.id}`) : [];
+    facts[id] = {
+      ...blank("explore", r.facts.file),
+      viewport: EXPLORE_W,
+      ...(rec?.rejected || peers.length ? { pick: { rejected: !!rec?.rejected, ...(rec?.rejected?.reasons[0] ? { why: rec.rejected.reasons[0] } : {}), peers } } : {}),
+    };
     x += EXPLORE_W + TAKE_GAP;
   }
   // Agent proposals (Make component): each one's sheet of variants, in a row under the explore drafts.
@@ -144,7 +150,7 @@ async function post(path: string, body: unknown): Promise<void> {
  * `status: picked B` and keeps every take) and Make it real on an explore draft (`POST /api/explore-drafts/<id>/make-real`
  * into the repo's pages). Both reload the canvas through `refresh` after the daemon answers.
  */
-export function draftCommands(facts: FramesStore, refresh: () => void, api?: InspaApi, prev?: FrameCommands): Pick<FrameCommands, "pickTake" | "makeReal" | "blank" | "remove"> {
+export function draftCommands(facts: FramesStore, refresh: () => void, api?: InspaApi, prev?: FrameCommands): Pick<FrameCommands, "pickTake" | "pickExplore" | "makeReal" | "blank" | "remove"> {
   const blank = api?.getWorkspace && api.saveWorkspace ? blankCommands(api, facts, refresh) : undefined;
   return {
     ...(blank ? { blank } : {}),
@@ -159,6 +165,11 @@ export function draftCommands(facts: FramesStore, refresh: () => void, api?: Ins
     pickTake: (id) => {
       const take = facts.getState().frames[id]?.take;
       if (take) void post("/api/prototypes/pick", { slug: take.slug, take: take.letter }).then(refresh, refresh);
+    },
+    pickExplore: (id) => {
+      const peers = facts.getState().frames[id]?.pick?.peers ?? [];
+      const strip = (x: string) => x.slice("explore:".length);
+      if (peers.length) void post(`/api/explore-drafts/${encodeURIComponent(strip(id))}/pick`, { losers: peers.map(strip) }).then(refresh, refresh);
     },
     makeReal: (id) => {
       if (id.startsWith("proposal:")) {
@@ -211,6 +222,17 @@ function blankCommands(api: InspaApi, facts: FramesStore, refresh: () => void): 
       const f = facts.getState().frames[frameId];
       if (f?.blank) facts.getState().mirror({ frames: { ...facts.getState().frames, [frameId]: { ...f, blank: { ...f.blank, items } } } });
       void edit((drafts) => ({ drafts: drafts.map((d) => (d.id === key(frameId) ? { ...d, items: items.map(({ src: _src, ...i }) => i) } : d)), out: null })).then(refresh, refresh);
+    },
+    exploreProject: async () => {
+      try {
+        const res = await fetch("/api/explore");
+        if (!res.ok) return null;
+        const b = (await res.json()) as { designSystem?: { source?: string; components?: unknown[]; tokens?: unknown[] } };
+        const d = b.designSystem;
+        return d ? { source: d.source === "starter" ? "starter" : "repo", components: d.components?.length ?? 0, tokens: d.tokens?.length ?? 0 } : null;
+      } catch {
+        return null;
+      }
     },
     create: async (at) => {
       try {
@@ -289,5 +311,11 @@ export function useHostDrafts(api: InspaApi, doc: DocStore, facts: FramesStore, 
       offFacts();
     };
   }, [api, doc, facts, appUrl, tick]);
+  // Another host part changed what the drafts are (the runs' Pick keeps the losing options as explore drafts, RN-8).
+  useEffect(() => {
+    const on = () => setTick((t) => t + 1);
+    window.addEventListener("inspa:drafts-changed", on);
+    return () => window.removeEventListener("inspa:drafts-changed", on);
+  }, []);
   return () => setTick((t) => t + 1);
 }

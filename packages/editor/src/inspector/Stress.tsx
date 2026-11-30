@@ -74,9 +74,9 @@ export function StressSection({ frame }: { frame: Frame }) {
         Stress test
         {modes.length > 0 && <span className="n">{result ? stressSummary(result.broken.length, result.truncated) : "Checking…"}</span>}
       </span>
-      <div className="v-iseg" role="group" aria-label="Stress modes" style={{ flexWrap: "wrap" }}>
+      <div className="v-acts ed-insp-actions" role="group" aria-label="Stress modes">
         {STRESS_MODES.map((m) => (
-          <button key={m} type="button" aria-pressed={modes.includes(m)} data-testid={`editor-stress-${m}`} onClick={() => toggle(m)}>
+          <button key={m} type="button" className="ip-kit-btn ip-kit-btn--sm" aria-pressed={modes.includes(m)} data-testid={`editor-stress-${m}`} onClick={() => toggle(m)}>
             {STRESS_LABELS[m]}
           </button>
         ))}

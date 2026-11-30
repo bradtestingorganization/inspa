@@ -90,6 +90,8 @@ const NOTE = "Couldn't save that. It's back as it was.";
 export function DesignSections({ frame, els, appliesTo }: { frame: Frame | null; els: readonly ElementRef[]; appliesTo?: AppliesTo }) {
   const commands = useCommands();
   const [tokens, reloadTokens] = useTokens();
+  const clip = useInspector((s) => s.clip);
+  const inspector = useInspectorApi();
   const target = useDesignTarget(frame, els);
   // IN-3: the scope chip's size and theme; the plain class (all sizes, light) sends no variants.
   const scope = useWriteScope(frame);
@@ -310,8 +312,6 @@ export function DesignSections({ frame, els, appliesTo }: { frame: Frame | null;
     }
   };
   // Copy style / Paste style: every field's value to the inspector's clipboard, then onto the selection as one write.
-  const clip = useInspector((s) => s.clip);
-  const inspector = useInspectorApi();
   const copyStyle = () => {
     const values: Record<string, FieldValue> = {};
     for (const [id, { spec }] of specs) {
@@ -322,21 +322,24 @@ export function DesignSections({ frame, els, appliesTo }: { frame: Frame | null;
   };
   const pasteStyle = async () => {
     if (!clip || !commands.writeStyle) return;
-    const byProp = new Map<string, { value: string }>();
-    for (const [id, v] of Object.entries(clip.values)) {
-      const hit = specs.get(id);
-      if (!hit || id === "pad-x" || id === "pad-y") continue;
-      byProp.set(hit.spec.change(v, first).prop, { value: hit.spec.change(v, first).value });
-    }
     const px = clip.values["pad-x"];
     const py = clip.values["pad-y"];
-    if (px && py && !isMixed(px) && !isMixed(py)) byProp.set("padding", { value: `${cssOf(py)} ${cssOf(px)}` });
+    const pad = px && py && !isMixed(px) && !isMixed(py) ? `${cssOf(py)} ${cssOf(px)}` : null;
     const seen = new Set<string>();
     for (const [i, e] of els.entries()) {
       if (seen.has(e.src)) continue;
       seen.add(e.src);
       const style = all[i] ?? {};
-      const changes = [...byProp].map(([prop, { value }]) => ({ prop, value, from: style[prop] ?? "" })).filter((c) => c.value !== c.from);
+      // Each field's own change against this element (its `from` is the computed value the daemon checks it against).
+      const byProp = new Map<string, DesignChange>();
+      for (const [id, v] of Object.entries(clip.values)) {
+        const hit = specs.get(id);
+        if (!hit || id === "pad-x" || id === "pad-y") continue;
+        const c = hit.spec.change(v, style);
+        if (c.from !== "" && c.value !== c.from) byProp.set(c.prop, { prop: c.prop, value: c.value, from: c.from });
+      }
+      if (pad !== null && paddingFrom(style) !== "" && pad !== paddingFrom(style)) byProp.set("padding", { prop: "padding", value: pad, from: paddingFrom(style) });
+      const changes = [...byProp.values()];
       if (!changes.length) continue;
       const ok = await commands
         .writeStyle({ src: e.src, changes, name: e.name, isComponent: e.isComponent, ...(e.usage ? { usage: e.usage } : {}), ...(appliesTo ? { appliesTo } : {}), ...(frame?.route ? { route: frame.route } : {}), ...(plain ? {} : { states: scope.states }), ...cssFields })

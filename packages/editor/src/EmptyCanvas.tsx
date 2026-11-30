@@ -10,6 +10,7 @@
  */
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import type { AppState } from "./session.js";
+import { ExploreProjectCard } from "./drafts/ExploreProjectCard.js";
 import { useFrameCommands } from "./frames/facts.js";
 import { useCommands, useDoc, useSession, useView, useViewApi } from "./stores.js";
 
@@ -88,6 +89,7 @@ export function EmptyCanvas({ depth = "pro" }: { depth?: Depth }) {
           {depth === "simple" ? "Point at a page" : "Point at a route"}
         </button>
       </div>
+      <ExploreProjectCard />
     </div>
   );
 }

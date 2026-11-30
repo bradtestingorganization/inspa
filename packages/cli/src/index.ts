@@ -22,6 +22,7 @@ import { createEventBus } from "./event-bus.js";
 import { createFrameStatus, probeTcp } from "./frame-status.js";
 import { createFrameStatusApi } from "./frame-status-api.js";
 import { createAppControlApi } from "./app-control-api.js";
+import { createSkillsApi } from "./skills-api.js";
 import { createFixturesApi } from "./fixtures-api.js";
 import { createHmrEvents } from "./hmr-events.js";
 import { createShareSnapshotApi } from "./share-snapshot-api.js";
@@ -449,6 +450,8 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   });
   // Frame status (FR-8): the state the events left, and the editor's crash reports (./frame-status-api.ts).
   const frameStatusApi = createFrameStatusApi(frameStatus);
+  // The project's skills for the composer's / list (./skills-api.ts).
+  const skillsApi = createSkillsApi(opts.cwd);
   // Start / Restart app (SH-10): only a dev server Inspa started itself (./app-control-api.ts).
   const appControlApi = createAppControlApi({
     managed: () => connected.how === "started",
@@ -496,7 +499,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
         ...opts.edit,
       },
       api: async (req, res) =>
-        (await frameStatusApi(req, res)) || (await appControlApi(req, res)) || (await fixturesApi(req, res)) || (await shareSnapshotApi(req, res)) || variantsApi.handle(req, res),
+        (await frameStatusApi(req, res)) || (await appControlApi(req, res)) || (await skillsApi(req, res)) || (await fixturesApi(req, res)) || (await shareSnapshotApi(req, res)) || variantsApi.handle(req, res),
       setup: setup.info,
       mainUrl: () => variantsApi.compareBase()?.url,
       // Option screenshots (#331): `GET /api/canvas/shot?option=<id>` shoots that option's own dev server.

@@ -149,6 +149,8 @@ export { FidelityDial } from "./drafts/FidelityDial.js";
 export { ProposalChip } from "./drafts/ProposalChip.js";
 export { MakeThisChip } from "./drafts/MakeThisChip.js";
 export { isWireframe, wireframeLibrary, WIREFRAME_FILE } from "./drafts/wireframe.js";
+export { ExplorePickChip } from "./drafts/ExplorePickChip.js";
+export { ExploreProjectCard } from "./drafts/ExploreProjectCard.js";
 export { MakeCodeChip } from "./drafts/MakeCodeChip.js";
 export { BLANK_DRAFT_SIZE, COMPONENT_DRAG_TYPE, deleteItem as deleteBlankItem, dropItem as dropBlankItem, type BlankCommands, type BlankDraftFact, type BlankItem, type BlankProps } from "./drafts/blank.js";
 export { FrameMenuChip, frameMenuItems, type FrameMenuItem } from "./frames/FrameMenu.js";

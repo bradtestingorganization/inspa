@@ -328,7 +328,9 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
 
   const runs = useHostRuns(api, store, doc);
   // The composer (#609, CM-10): prompts into the runs queue while an agent is connected, and the @ list's tokens.
-  const composer = useHostComposer(api, doc, runs, agentSetup);
+  // "Check again" after signing in: read the setup fresh (GET /api/setup) and let the composer connect.
+  const recheckAgent = useCallback(() => void api.getSetup?.().then((r) => setAgentSetup({ agent: r.agent, signIn: r.signIn }), () => undefined), [api]);
+  const composer = useHostComposer(api, doc, runs, agentSetup, recheckAgent);
 
   const pages = usePagesHost(api, doc, query);
   useHostConnectors(doc);
