@@ -2,7 +2,17 @@
 // jsdom: its label crossfades when the words change (the kit's .k-label-out markup), never from nothing and at once
 // under reduced motion; a click on it opens the rail's Layers panel; and the selection is announced with "N like this".
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { createDocStore, createSessionStore, createViewStore, Editor, NO_SNAPSHOTS, type Frame } from "@inspa/editor";
+import {
+  createDocStore,
+  createFramesStore,
+  createSessionStore,
+  createViewStore,
+  DEFAULT_VIEWPORTS,
+  Editor,
+  NO_SNAPSHOTS,
+  type FramesProp,
+  type Frame,
+} from "@inspa/editor";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const VW = 1440;
@@ -33,10 +43,10 @@ afterEach(() => {
 
 const nextFrame = () => act(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
 
-function mount(reducedMotion: boolean) {
+function mount(reducedMotion: boolean, frames?: FramesProp) {
   const view = createViewStore({ reducedMotion, placed: true, camera: { x: 0, y: 0, zoom: 1 } });
   const doc = createDocStore({ frames: [FRAME], loaded: true });
-  render(<Editor session={createSessionStore()} doc={doc} view={view} snapshots={NO_SNAPSHOTS} />);
+  render(<Editor session={createSessionStore()} doc={doc} view={view} snapshots={NO_SNAPSHOTS} {...(frames ? { frames } : {})} />);
   const iframe = document.querySelector<HTMLIFrameElement>(`[data-frame="inv"] iframe`)!;
   return { view, win: iframe.contentWindow! };
 }
@@ -133,8 +143,28 @@ describe("selection announcement (SY-2)", () => {
     await answerBoxes(win);
     const live = screen.getByTestId("editor-overlay-live");
     press(310, 48);
-    expect(live.textContent).toBe("StatusPill, component, on Invoices. 2 like this.");
+    // No facts from the host: the size is the frame's width on the canvas, as its size chip reads it; no dark mode, no theme.
+    expect(live.textContent).toBe("StatusPill, component, on Invoices, 640 px. 2 like this.");
     press(20, 15);
-    expect(live.textContent).toBe("InvoiceTable, component, on Invoices");
+    expect(live.textContent).toBe("InvoiceTable, component, on Invoices, 640 px");
+  });
+
+  it("says the frame's size and theme as its header chips do, and follows a change to them", async () => {
+    const store = createFramesStore({
+      frames: { inv: { states: [], current: null, viewport: 1280, theme: "light", status: { kind: "live" }, kind: "route" } },
+      viewports: {
+        ...DEFAULT_VIEWPORTS,
+        breakpoints: [{ name: "md", width: 768, source: "tailwind-config", file: "tailwind.config.js" }],
+        darkMode: { has: true, mechanism: "class", selector: ".dark" },
+      },
+    });
+    const { win } = mount(true, { store });
+    await answerBoxes(win);
+    const live = screen.getByTestId("editor-overlay-live");
+    press(310, 48);
+    expect(live.textContent).toBe("StatusPill, component, on Invoices, md, light. 2 like this.");
+    act(() => store.getState().mirror({ frames: { inv: { ...store.getState().frames.inv!, theme: "dark" } } }));
+    press(20, 15);
+    expect(live.textContent).toBe("InvoiceTable, component, on Invoices, md, dark");
   });
 });

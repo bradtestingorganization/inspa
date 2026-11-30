@@ -32,6 +32,8 @@ import { INTERACT_BANNER, useInteractAttr } from "./interact.js";
 import { useOverlayKeys } from "./useOverlayKeys.js";
 import { useLockKeys, useLocks } from "./useLockKeys.js";
 import { useStore } from "zustand";
+import { selectFrame, useFramesStore } from "../frames/facts.js";
+import { frameWords } from "./announce.js";
 
 /** A frame's boxes are asked again when the pointer comes into it, unless they were asked this recently. */
 const ENTER_MS = 100;
@@ -92,6 +94,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   const view = useViewApi();
   const frames = useDoc((s) => s.frames);
   const simple = useView((s) => s.depth === "simple");
+  const framesStore = useFramesStore();
   const viewSimple = useRef(simple);
   viewSimple.current = simple;
   const selection = useOverlay((s) => s.selection);
@@ -259,10 +262,13 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       // "3 like this": the elements on the frame written where the primary is (what ⌘⇧A selects).
       const tree = first ? trees.current.get(first.frameId)?.tree : undefined;
       const likeThis = first && tree ? tree.nodes.reduce((n, x) => (x.box.src === first.src ? n + 1 : n), 0) : 0;
-      node.textContent = gone ? "The selected element is gone after a reload. Selection cleared." : announceText(s.selection, frame?.name, likeThis);
+      // "md, light": the frame's size and theme, in the words its header chips use (announce.ts).
+      const facts = framesStore.getState();
+      const words = frame ? frameWords(frame, selectFrame(facts, frame.id), facts.viewports, viewSimple.current) : [];
+      node.textContent = gone ? "The selected element is gone after a reload. Selection cleared." : announceText(s.selection, frame?.name, likeThis, words);
       lost.current = false;
     });
-  }, [store]);
+  }, [store, framesStore]);
   useEffect(() => {
     const node = live.current;
     if (!node) return;
