@@ -1,8 +1,8 @@
 /**
  * The people island (master doc › E07 Islands, SH-13): 12 px from the top-right, the same 40 px island as the
  * project's. Who you're with and the two ways out: presence (SH-14, only when someone else is here, so solo or
- * offline it holds just the rest), the depth switch (SH-15), Share (SH-16) and Send to dev (SH-17), the one primary
- * button in the window.
+ * offline it holds just the rest), Share (SH-16) and the primary action (SH-17: "Make it real" in a draft file, "Send to
+ * dev" in a repo file), the one primary button in the window. There is no depth switch: depth follows the file (SY-3).
  *
  * Controls that can't act yet stay in the Tab order with `aria-disabled` and a tooltip that says why.
  */
