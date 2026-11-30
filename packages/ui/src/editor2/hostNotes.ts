@@ -132,8 +132,8 @@ export function imageNoteCommand(
       let name: string;
       let box: { w: number; h: number };
       try {
-        let natural: { w: number; h: number };
-        [{ name }, natural] = await Promise.all([api.uploadScratchImage!(await fileBase64(file)), size(file)]);
+        const [stored, natural] = await Promise.all([api.uploadScratchImage!(await fileBase64(file)), size(file)]);
+        name = stored.name;
         box = imageBox(natural);
       } catch (e) {
         toast(e instanceof Error && e.message ? e.message.replace(/\.$/, "") : "That image couldn't go on the canvas");
