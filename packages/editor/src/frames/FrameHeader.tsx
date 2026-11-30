@@ -9,7 +9,9 @@
  * asks the host to `move` it. Double-click the name to rename the canvas label (`rename`); the route never changes.
  *
  * Chips: the other frame tickets add theirs with `registerFrameChip` (state FR-3, size FR-5, theme FR-6, menu FR-11)
- * and never edit this file. Under 260 px of frame only the `state` chip shows; under 15% zoom none does.
+ * and never edit this file. Under 260 px of frame only the `state` chip shows; under 15% zoom none does. A chip's
+ * `Host` part is mounted in every header at every size, so what it holds (the frame menu a right-click opens) still
+ * works where its chip hides.
  */
 import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType, type KeyboardEvent, type PointerEvent } from "react";
 import type { Frame } from "../doc.js";
@@ -30,6 +32,8 @@ export interface FrameChip {
   /** "state" stays when the frame is narrow (under 260 px on screen). */
   kind: "state" | "other";
   Chip: ComponentType<{ frame: Frame }>;
+  /** Mounted in every header whether or not the chip shows: draws nothing in the header itself. */
+  Host?: ComponentType<{ frame: Frame }>;
 }
 
 let chips: readonly FrameChip[] = [];
@@ -45,14 +49,17 @@ export function registerFrameChip(chip: FrameChip): () => void {
   };
 }
 
-function useChips(shown: ChipsShown): readonly FrameChip[] {
-  const all = useSyncExternalStore(
+function useAllChips(): readonly FrameChip[] {
+  return useSyncExternalStore(
     (l) => {
       listeners.add(l);
       return () => listeners.delete(l);
     },
     () => chips,
   );
+}
+
+function chipsShown(all: readonly FrameChip[], shown: ChipsShown): readonly FrameChip[] {
   return shown === "all" ? all : shown === "state" ? all.filter((c) => c.kind === "state") : [];
 }
 
@@ -62,7 +69,8 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
   const view = useViewApi();
   const beginSnap = useFrameSnap();
   const mode = modeOf(useView((s) => modeKey(headerMode(f.w * s.camera.zoom, s.camera.zoom, s.depth === "simple"))));
-  const shown = useChips(mode.chips);
+  const all = useAllChips();
+  const shown = chipsShown(all, mode.chips);
   // A Draft frame (FR-9): a blank draft, or one that renders an inspa/drafts/ file (a take, a made-real explore draft).
   // Its header shows the file; the Draft chip is left to the chips a take or a proposal already carries (Take A, Pick).
   const draft = !!f.draft || facts?.kind === "draft";
@@ -198,6 +206,7 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
       {shown.map(({ id, Chip }) => (
         <Chip key={id} frame={f} />
       ))}
+      {all.map(({ id, Host }) => Host && <Host key={`${id}-host`} frame={f} />)}
     </div>
   );
 }
