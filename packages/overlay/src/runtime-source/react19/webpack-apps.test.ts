@@ -17,6 +17,7 @@
  *     columnNumber }` with a 1-based column (`lineNumber: 16, columnNumber: 9` for `<h1>` in App.tsx).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { forgetNotedOutside, recordedOutside } from "../build-root.js";
 import { carriedMap, createServedTextLoader, needsServedText, versionText } from "../bundled.js";
 import { hashSource, sourceMark } from "../hash.js";
 import { createReact18Reader } from "../react18.js";
@@ -36,7 +37,9 @@ const HOT = `${ORIGIN}/main.1381e618e016504c313e.hot-update.js`;
 const RUNTIME_ID = "./node_modules/react/jsx-dev-runtime.js";
 const APP_ID = "./src/App.tsx";
 
-const APP = ["export function App() {", "  return (", "    <main>", '      <h1 className="title">Studio projects</h1>', "    </main>", "  );", "}", ""].join("\n");
+const APP = ["export function App() {", "  return (", "    <main>", '      <h1 className="title">Studio projects</h1>', "    </main>", "  );", "}", ""].join(
+  "\n",
+);
 const APP_MOVED = APP.replace("    <main>\n", "    <main>\n      {/* a line above */}\n");
 /** The source argument Babel's development transform gives the `<h1>`: absolute path, 1-based line and column. */
 const h1Arg = (text: string) => {
@@ -85,7 +88,9 @@ function evalFactory(text: string, props: Props) {
     `//# sourceURL=webpack-internal:///${APP_ID}`,
     `//# sourceMappingURL=data:application/json;charset=utf-8;base64,${Buffer.from(map).toString("base64")}`,
   ].join("\n");
-  return new Function("props", `return function (module, exports, __webpack_require__) { eval(${JSON.stringify(code)}); };`)(props) as (...args: unknown[]) => void;
+  return new Function("props", `return function (module, exports, __webpack_require__) { eval(${JSON.stringify(code)}); };`)(props) as (
+    ...args: unknown[]
+  ) => void;
 }
 
 /**
@@ -116,7 +121,8 @@ function startWebpack(runtime: object, app: (...a: never[]) => void) {
   req.i.push((options) => {
     const inner = options.require as Record<string, unknown> & ((id: string) => unknown);
     const fn = ((id: string) => inner(id)) as unknown as Record<string, unknown>;
-    for (const name in inner) if (Object.prototype.hasOwnProperty.call(inner, name) && name !== "e") Object.defineProperty(fn, name, { get: () => inner[name] });
+    for (const name in inner)
+      if (Object.prototype.hasOwnProperty.call(inner, name) && name !== "e") Object.defineProperty(fn, name, { get: () => inner[name] });
     options.require = fn;
   });
   const update: Record<string, unknown> = {};
@@ -154,7 +160,17 @@ const versions = (files: Record<string, string>): SourceVersions => ({
 function hostFiber(props: Props, kind: 18 | 19, source?: unknown) {
   const el = document.createElement("h1");
   document.body.append(el);
-  const fiber: Record<string, unknown> = { tag: 5, type: "h1", stateNode: el, memoizedProps: props, return: null, child: null, sibling: null, alternate: null, _debugOwner: null };
+  const fiber: Record<string, unknown> = {
+    tag: 5,
+    type: "h1",
+    stateNode: el,
+    memoizedProps: props,
+    return: null,
+    child: null,
+    sibling: null,
+    alternate: null,
+    _debugOwner: null,
+  };
   if (kind === 18) fiber._debugSource = source;
   (el as unknown as Win)["__reactProps$t"] = props;
   (el as unknown as Win)["__reactFiber$t"] = fiber;
@@ -285,6 +301,27 @@ describe("webpack outside Next (#1614)", () => {
     expect(reader.read(fiber, ROOT)).toMatchObject({ file: "src/App.tsx", line: 4, column: 7, mark: sourceMark(APP, 4, 7) });
   });
 
+  it("#851 React 19 on a deployed preview: a name outside the clone is noted for the proxy; read against the build's folder it is the clone's file", async () => {
+    // The preview was built in ROOT (`/vercel/path0` on a host); the clone is elsewhere. React 19 has no `_debugSource`.
+    const CLONE = "/home/me/clone";
+    forgetNotedOutside();
+    installCapture(window);
+    const wp = startWebpack(fakeJsxRuntime(false), plainFactory(APP, { className: "title" }));
+    const element = (wp.exports.render as () => { props: Props })();
+    setSourceVersions(window, versions({ "src/App.tsx": APP }));
+    const { loader } = craScripts(APP);
+    const reader = createReact19Reader({ served: loader });
+    const fiber = hostFiber(element.props, 19);
+    expect(reader.read(fiber, CLONE)).toBeNull();
+    expect(recordedOutside(document, CLONE)).toBe(`${ROOT}/src/App.tsx`);
+    // Once the proxy has said where the page was built, the same call site is a file of the clone, checked as usual
+    // (not the outside answer kept from the first read: that would be stale).
+    expect(reader.miss!(fiber, ROOT)).toBe("pending");
+    await settle();
+    expect(reader.read(fiber, ROOT)).toMatchObject({ file: "src/App.tsx", line: 4, column: 7, mark: sourceMark(APP, 4, 7) });
+    forgetNotedOutside();
+  });
+
   it("the hook takes a runtime once, and nothing that is not a webpack runtime", () => {
     installCapture(window);
     const hook = (win.__INSPA_R19__ as Record<symbol, (r: unknown, s: string) => unknown>)[Symbol.for("inspa.webpack")]!;
@@ -300,7 +337,11 @@ describe("webpack outside Next (#1614)", () => {
 
 describe("reading a script's map: bounded, and nothing when it cannot be read (#1614)", () => {
   const map = JSON.stringify({ version: 3, sources: [`${ROOT}/src/App.tsx`], sourcesContent: [APP], mappings: "AAAA" });
-  const answer = (body: string, headers: Record<string, string> = {}) => ({ ok: true, text: async () => body, headers: { get: (n: string) => headers[n.toLowerCase()] ?? null } });
+  const answer = (body: string, headers: Record<string, string> = {}) => ({
+    ok: true,
+    text: async () => body,
+    headers: { get: (n: string) => headers[n.toLowerCase()] ?? null },
+  });
 
   it("a map in the script itself (inline), or next to it", async () => {
     const inline = createMapLoader(async () => answer(`x\n//# sourceMappingURL=data:application/json;base64,${Buffer.from(map).toString("base64")}`));
@@ -311,14 +352,22 @@ describe("reading a script's map: bounded, and nothing when it cannot be read (#
 
   it("no map, a missing map, a refused (cross-origin) request: null", async () => {
     expect(await createMapLoader(async () => answer("no comment")).load(BUNDLE)).toBeNull();
-    expect(await createMapLoader(async (url) => (url === BUNDLE ? answer("x\n//# sourceMappingURL=bundle.js.map") : { ok: false, text: async () => "" })).load(BUNDLE)).toBeNull();
-    expect(await createMapLoader(async () => Promise.reject(new TypeError("Failed to fetch"))).load("http://other.example:9000/static/js/bundle.js")).toBeNull();
+    expect(
+      await createMapLoader(async (url) => (url === BUNDLE ? answer("x\n//# sourceMappingURL=bundle.js.map") : { ok: false, text: async () => "" })).load(
+        BUNDLE,
+      ),
+    ).toBeNull();
+    expect(
+      await createMapLoader(async () => Promise.reject(new TypeError("Failed to fetch"))).load("http://other.example:9000/static/js/bundle.js"),
+    ).toBeNull();
   });
 
   it("a map bigger than the cap is not read: by its Content-Length, or by what came", async () => {
     let read = false;
     const declared = createMapLoader(async (url) =>
-      url === BUNDLE ? answer("x\n//# sourceMappingURL=bundle.js.map") : { ...answer(map, { "content-length": String(MAX_MAP_BYTES + 1) }), text: async () => ((read = true), map) },
+      url === BUNDLE
+        ? answer("x\n//# sourceMappingURL=bundle.js.map")
+        : { ...answer(map, { "content-length": String(MAX_MAP_BYTES + 1) }), text: async () => ((read = true), map) },
     );
     expect(await declared.load(BUNDLE)).toBeNull();
     expect(read).toBe(false);

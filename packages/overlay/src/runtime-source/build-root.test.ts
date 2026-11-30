@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // #851: a deployed preview's locations are read against the folder it was built in, once the proxy has said which.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { findBuildRoot, recordedOutside, sourceRoot } from "./build-root.js";
+import { findBuildRoot, forgetNotedOutside, noteOutside, recordedOutside, sourceRoot } from "./build-root.js";
 
 /** An element with a React 18 fiber whose parent fiber's `_debugSource` names `fileName`. */
 function rendered(fileName: string): HTMLElement {
@@ -39,6 +39,38 @@ describe("recordedOutside", () => {
     expect(recordedOutside(document, "/clone")).toBeNull();
     rendered("/vercel/path0/src/App.tsx");
     expect(recordedOutside(document, "/clone")).toBe("/vercel/path0/src/App.tsx");
+  });
+});
+
+describe("noteOutside (React 19: names the reader read)", () => {
+  it("keeps the first absolute name outside the root per root; skips the root, node_modules and names that are not absolute", () => {
+    forgetNotedOutside();
+    noteOutside("/clone/src/Inside.tsx", "/clone");
+    noteOutside("/vercel/path0/node_modules/lib/x.js", "/clone");
+    noteOutside("[project]/src/A.tsx", "/clone");
+    noteOutside("http://127.0.0.1:3000/src/A.tsx", "/clone");
+    noteOutside("src/A.tsx", "/clone");
+    expect(recordedOutside(document, "/clone")).toBeNull();
+    noteOutside("file:///vercel/path0/src/App.tsx?v=1", "/clone");
+    noteOutside("/vercel/path0/src/Other.tsx", "/clone");
+    expect(recordedOutside(document, "/clone")).toBe("/vercel/path0/src/App.tsx");
+    expect(recordedOutside(document, "/elsewhere")).toBeNull();
+    // A React 18 fiber's name comes first.
+    rendered("/build/src/Old.tsx");
+    expect(recordedOutside(document, "/clone")).toBe("/build/src/Old.tsx");
+    forgetNotedOutside();
+  });
+
+  it("findBuildRoot asks the proxy with a noted name when no fiber records one", async () => {
+    forgetNotedOutside();
+    noteOutside("/vercel/path0/src/app/page.tsx", "/clone");
+    const meta: Record<string, unknown> = { root: "/clone", sourceRev: "/__inspa/rev", buildRootPath: "/__inspa/build-root" };
+    setMeta(meta);
+    const fetch = vi.spyOn(window, "fetch").mockImplementation(async () => new Response(JSON.stringify({ buildRoot: "/vercel/path0" })));
+    expect(await findBuildRoot(window, document)).toBe(true);
+    expect(fetch.mock.calls[0]![0]).toBe(`/__inspa/build-root?f=${encodeURIComponent("/vercel/path0/src/app/page.tsx")}`);
+    expect(meta.buildRoot).toBe("/vercel/path0");
+    forgetNotedOutside();
   });
 });
 
