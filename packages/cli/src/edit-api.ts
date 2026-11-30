@@ -19,10 +19,10 @@
  *   `asset?: { name, mediaType: "image/svg+xml" | "image/png" | "image/jpeg" | "image/webp", data: <base64> }`
  *   (#296, "Use here"): a dropped icon/image. It is checked (2 MB cap, no scripts in SVGs), written
  *   into the assets folder under a new name as part of this edit, and the agent gets its path.
- *   `plan?: { steps: string[], answers?: [{ question, answer }] }` (#736, Plan first): the plan the
- *   designer approved after `POST /api/edit-plan`; the agent carries it out as this one edit.
  *   `oneFix?: true` (#443, RN-10 "The agent tries one fix itself first"): when the agent's step fails, it is sent
  *   back once with the error, in the same step, before the failure card; a fix that fails too says `triedFix`.
+ *   `plan?: { steps: string[], answers?: [{ question, answer }] }` (#736, Plan first): the plan the
+ *   designer approved after `POST /api/edit-plan`; the agent carries it out as this one edit.
  *
  * `route` (here and on /api/text-edit and /api/prop-edit, #264) is the app path the
  * designer was on; the session step records it so History can reopen that page.

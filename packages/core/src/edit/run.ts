@@ -531,10 +531,10 @@ async function execute(
   };
   /** Every file an agent call said it wrote (`file-changed`), for the hold-back (RN-10). */
   const agentWrote = new Set<string>();
-  /** The check pass sent the agent back once: it already tried one fix (RN-10 `triedFix`). */
-  let sentBack = false;
   /** `oneFix`: the agent's step failed and it was sent back once with the error (RN-10 `triedFix`). */
   let fixTried = false;
+  /** The check pass sent the agent back once: it already tried one fix (RN-10 `triedFix`). */
+  let sentBack = false;
   /**
    * RN-10 (#443): hold a failed step back. What the agent wrote is kept on `refs/inspa/held-steps/<jobId>` and put back
    * through the landing guards (so a person's save made during the run is kept, never wiped), and the files the agent
