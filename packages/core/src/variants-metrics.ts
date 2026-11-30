@@ -262,14 +262,19 @@ export async function serveStatic(dir: string): Promise<{ url: string; close(): 
       }
       let file = path.resolve(top, `.${rel}`);
       if (file !== top && !file.startsWith(top + path.sep)) file = top;
-      const isFile = await stat(file).then((s) => s.isFile(), () => false);
+      const isFile = await stat(file).then(
+        (s) => s.isFile(),
+        () => false,
+      );
       if (!isFile) file = path.join(top, "index.html");
       if (!existsSync(file)) {
         res.writeHead(404).end();
         return;
       }
       res.writeHead(200, { "content-type": STATIC_TYPES[path.extname(file).toLowerCase()] ?? "application/octet-stream" });
-      createReadStream(file).on("error", () => res.destroy()).pipe(res);
+      createReadStream(file)
+        .on("error", () => res.destroy())
+        .pipe(res);
     })();
   });
   await new Promise<void>((resolve, reject) => {
@@ -310,7 +315,11 @@ const READ_LCP = `new Promise((resolve) => {
 })`;
 
 /** Median LCP in ms of `runs` cold loads of `url`, each in a fresh context; undefined when no load reports one. */
-export async function pageLcp(browser: LcpBrowser, url: string, options: { runs?: number; timeoutMs?: number; signal?: AbortSignal } = {}): Promise<number | undefined> {
+export async function pageLcp(
+  browser: LcpBrowser,
+  url: string,
+  options: { runs?: number; timeoutMs?: number; signal?: AbortSignal } = {},
+): Promise<number | undefined> {
   const values: number[] = [];
   for (let i = 0; i < (options.runs ?? 3); i++) {
     if (options.signal?.aborted) return undefined;
