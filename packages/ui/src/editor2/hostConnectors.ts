@@ -2,7 +2,8 @@
  * Connectors found in the code, host side (FR-12; `GET /api/connectors`, engine #314): each link or redirect whose
  * source file belongs to a screen becomes an arrow from that screen's frame to the frame of the route it lands on,
  * with its kind, the element's text and its source. A link in a file every screen shows (a nav: `from` is empty) starts
- * from every screen that is not its target, faint until its frame is selected or hovered (FR-12). The flow arrows (steps a flow orders) stay beside them.
+ * from every screen that is not its target, faint until its frame is selected or hovered (FR-12). These are the only
+ * arrows: a flow (FR-14) orders screens but draws none, so screens that do not link are never joined.
  */
 import { matchRoute, routePath, type Arrow, type DocStore, type Frame } from "@inspa/editor";
 import { useEffect } from "react";
@@ -15,10 +16,10 @@ interface CodeConnector {
   source: { file: string; line: number };
 }
 
-/** The flow arrows (no kind) plus one arrow per found connector between frames, each pair and kind once. */
-export function withFound(arrows: readonly Arrow[], frames: readonly Frame[], found: readonly CodeConnector[]): Arrow[] {
+/** One arrow per found connector between frames, each pair, kind and text once. */
+export function withFound(frames: readonly Frame[], found: readonly CodeConnector[]): Arrow[] {
   const screens = frames.filter((f) => !f.draft && !f.stateOf && f.route);
-  const out: Arrow[] = arrows.filter((a) => !a.kind);
+  const out: Arrow[] = [];
   const seen = new Set<string>();
   for (const c of found) {
     for (const from of screens.filter((f) => !c.from.length || c.from.some((p) => matchRoute(p, routePath(f.route))))) {
@@ -39,7 +40,7 @@ export function useHostConnectors(doc: DocStore): void {
     let found: CodeConnector[] = [];
     const feed = () => {
       const s = doc.getState();
-      const next = withFound(s.arrows, s.frames, found);
+      const next = withFound(s.frames, found);
       if (JSON.stringify(next) !== JSON.stringify(s.arrows)) s.mirror({ arrows: next });
     };
     void fetch("/api/connectors")

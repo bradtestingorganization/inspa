@@ -1,8 +1,9 @@
-// The Screens panel's rows (#546, master doc › E08 Panels, PN-3): every screen in flow order (the doc's flow arrows
-// until slice 6's Flows), then the drafts; the route, or a problem in danger, on the right; the All, States, Drafts
+// The Screens panel's rows (#546, master doc › E08 Panels, PN-3): every screen in flow order (the flows' steps, then
+// the links found in the code), then the drafts; the route, or a problem in danger, on the right; the All, States, Drafts
 // and Problems filters with their counts; and "Find a screen" with its hits marked.
 import { describe, expect, it } from "vitest";
 import type { Arrow, Frame } from "../doc.js";
+import { flowLinks } from "../flow/flows.js";
 import { filterCounts, markSegments, noRowsText, screenOrder, screenRows, visibleRows } from "./screens.js";
 
 const frame = (id: string, extra: Partial<Frame> = {}): Frame => ({
@@ -39,6 +40,16 @@ describe("flow order", () => {
     ];
     // a → b → c loops back to a: no chain starts there, so it is walked from its first arrow.
     expect(ids(screenOrder(frames, arrows).screens)).toEqual(["a", "b", "c", "d", "e", "lone"]);
+  });
+
+  it("a flow's steps lead, ahead of nav links found in the code that join every screen (#911)", () => {
+    // Listed out of order, as Ledgerly's layout can be; the nav reaches every screen from every other one.
+    const frames = [frame("invoices"), frame("dashboard"), frame("customers")];
+    const nav: Arrow[] = frames.flatMap((a) => frames.filter((b) => b !== a).map((b) => ({ from: a.id, to: b.id, kind: "link" as const })));
+    // The nav alone has no start: the doc's first frame leads.
+    expect(ids(screenOrder(frames, nav).screens)).toEqual(["invoices", "dashboard", "customers"]);
+    const steps = flowLinks([{ id: "f", name: "Get paid", steps: ["dashboard", "invoices", "customers"] }]);
+    expect(ids(screenOrder(frames, [...steps, ...nav]).screens)).toEqual(["dashboard", "invoices", "customers"]);
   });
 
   it("drafts come after every screen, in the doc's order, even on an arrow", () => {

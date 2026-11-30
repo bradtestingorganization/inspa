@@ -14,7 +14,7 @@ import { useChangedIds } from "../present/changed.js";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { Frame } from "../doc.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
-import { stepNumbers } from "../flow/flows.js";
+import { flowLinks, stepNumbers } from "../flow/flows.js";
 import { useFramesStore } from "../frames/facts.js";
 import type { PanelCamera } from "./flights.js";
 import { useStore } from "zustand";
@@ -78,14 +78,15 @@ export function ScreensPanel({
   const changedIds = useChangedIds();
   const [factsAt, setFactsAt] = useState(0);
   useEffect(() => facts.subscribe((s, p) => s.frames !== p.frames && setFactsAt((n) => n + 1)), [facts]);
-  // Each frame's state count and whether it is an explore draft come from the host's frame facts.
+  // Each frame's state count and whether it is an explore draft come from the host's frame facts. Flow order (PN-3):
+  // the flows' steps first (they draw no connector), then the links found in the code.
   const rows = useMemo(
     () =>
-      screenRows(frames, arrows, simple, (id) => {
+      screenRows(frames, [...flowLinks(flows), ...arrows], simple, (id) => {
         const f = facts.getState().frames[id];
         return f ? { states: f.states.length, explore: f.kind === "explore", changed: changedIds.has(id) } : null;
       }),
-    [frames, arrows, simple, facts, factsAt, changedIds],
+    [frames, flows, arrows, simple, facts, factsAt, changedIds],
   );
   const counts = useMemo(() => ({ ...filterCounts(rows), changed: rows.filter((r) => r.changed).length }), [rows]);
   // A picked flow (FR-14) narrows the list to its steps, in step order, each with its number.

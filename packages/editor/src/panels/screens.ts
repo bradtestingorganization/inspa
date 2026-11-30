@@ -3,8 +3,8 @@
  * (flows first, then every screen in flow order, then drafts), the filters (All, States, Drafts, Problems), the
  * search ("Find a screen") and where its hits are marked.
  *
- * Flows are slice 6 (E05): until the canvas document has them, "flow order" is the order the doc's flow arrows walk
- * the screens, and the Flows group is not shown. "No manual order: the canvas is the order."
+ * "Flow order" is the order the links walk the screens; the panel passes the flows' steps (flows.ts `flowLinks`, FR-14)
+ * first, then the links found in the code. "No manual order: the canvas is the order."
  *
  * Explore (FR-19, PF-Explore) lists the explore drafts: frames whose facts say `kind: "explore"`.
  */
