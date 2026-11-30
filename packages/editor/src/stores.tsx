@@ -128,6 +128,13 @@ export interface EditorCommands {
   loadConnections?: () => Promise<ConnectionsInfo>;
   /** Settings: save a change (a cost cap, the default agent). Resolves once it is saved. */
   saveSettings?: (patch: SettingsPatch) => Promise<void>;
+  /**
+   * Settings › Agents › Client (#278): the clients this person keeps, and which one this project runs under. Null when
+   * the daemon keeps no clients (404): the section is not drawn.
+   */
+  loadClients?: () => Promise<ClientsInfo | null>;
+  /** Put this project under a client, or none (null). Resolves with the clients after the change; rejects with a sentence. */
+  pickClient?: (id: string | null) => Promise<ClientsInfo | null>;
   /** Settings › Connections › Extensions: open inspa/extensions/ in the file browser. */
   openExtensions?: () => void;
   /**
@@ -308,6 +315,22 @@ export interface AgentConnection {
   detail?: string;
   /** Today's spend in dollars, when known. */
   spentToday?: number;
+}
+
+/** One client in Settings › Agents › Client (#278). Never a key: keys stay with the daemon. */
+export interface ClientChoice {
+  id: string;
+  name: string;
+  /** The agent its runs use ("claude · opus"), when the client sets one. */
+  agent?: string;
+  /** One line about its house rules, when it has any. */
+  rules?: string;
+}
+
+/** The clients, and which one this project runs under (null: the project's own settings). */
+export interface ClientsInfo {
+  current: string | null;
+  clients: ClientChoice[];
 }
 
 export interface ConnectionsInfo {
