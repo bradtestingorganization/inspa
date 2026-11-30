@@ -4,7 +4,7 @@
  * to Figma), an AI-built app through inspa home (clone or open a folder), a prompt as explore drafts over
  * `/api/explore-drafts`, and the composer chips' context over `/api/context`.
  */
-import type { ContextItem, EditorCommands, FigmaImported, TokenProposalRow } from "@inspa/editor";
+import { setSampleData, type ContextItem, EditorCommands, FigmaImported, TokenProposalRow } from "@inspa/editor";
 import { createHttp } from "../api/http.js";
 
 interface FrameReply {
@@ -16,6 +16,18 @@ interface FrameReply {
 const where = (location: string) => ({ source: /^(https:|git@|ssh:)/i.test(location.trim()) ? "git" : "folder", location: location.trim() });
 
 const fileLink = (key: string, id: string) => `https://www.figma.com/design/${key}?node-id=${id.replace(":", "-")}`;
+
+/** Ask the daemon whether the app returns no data (so frames offer sample data) and whether sample data is on. */
+export function readSampleData(fetchImpl: typeof fetch = (...a) => fetch(...a)): Promise<void> {
+  return fetchImpl("/api/fixtures/sample").then(
+    async (r) => {
+      if (!r.ok) return;
+      const b = (await r.json()) as { empty?: boolean | null; active?: boolean };
+      setSampleData({ empty: b.empty === true, active: b.active === true });
+    },
+    () => undefined,
+  );
+}
 
 export function importCommands(refresh: () => void, go: (url: string) => void, base = "", fetchImpl: typeof fetch = (...a) => fetch(...a)): Partial<EditorCommands> {
   const http = createHttp(base, fetchImpl);

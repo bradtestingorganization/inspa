@@ -9,7 +9,7 @@
  * The other rows (Open in Chrome, Compare with main, Duplicate as draft, Lock from agents, Remove from canvas, Make it
  * real) have no host path here yet, so the menu shows them disabled with the "Coming in the new editor" tooltip.
  */
-import type { DocStore, FrameCommands, FramesProp } from "@inspa/editor";
+import { setSampleData, type DocStore, type FrameCommands, type FramesProp } from "@inspa/editor";
 import { useMemo } from "react";
 
 /** The live page of frame `id` in `root`, if it has one now. */
@@ -46,6 +46,7 @@ export function frameMenuCommands(doc: DocStore, clipboard: Pick<Clipboard, "wri
         .then(async (r) => {
           const body = (await r.json().catch(() => ({}))) as { error?: string };
           if (!r.ok) throw new Error(body.error ?? "Couldn't make sample data");
+          setSampleData({ empty: false, active: (body as { active?: boolean }).active === true });
           reloadFrame(root, id);
         })
         .catch((e: unknown) => window.alert(e instanceof Error ? e.message : "Couldn't make sample data")),

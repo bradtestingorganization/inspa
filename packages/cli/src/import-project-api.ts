@@ -25,7 +25,7 @@ import { readBody, sendJson } from "./edit-routes/shared.js";
 export const IMPORT_PROJECT_PATH = "/api/import/project";
 
 /** A repository address git can clone: https, or ssh in either spelling. Never an option or a local path. */
-const GIT_URL = /^(file:///[^s]+|https:\/\/[^\s/]+\/[^\s]+|git@[^\s:]+:[^\s]+|ssh:\/\/[^\s]+)$/;
+const GIT_URL = /^(file:\/\/\/\S+|https:\/\/[^\s/]+\/\S+|git@[^\s:]+:\S+|ssh:\/\/\S+)$/;
 
 class ImportError extends Error {
   constructor(

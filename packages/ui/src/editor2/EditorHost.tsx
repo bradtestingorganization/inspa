@@ -48,7 +48,7 @@ import { harnessUrl } from "../components.js";
 import { pinnedFrames, screenRoute, screenTitle, stateFrames, type WorkspaceDoc } from "../canvasModel.js";
 import { stepTitle } from "../History.js";
 import { requestLauncher } from "../shell/InspaHome.js";
-import { importCommands } from "./importHost.js";
+import { importCommands, readSampleData } from "./importHost.js";
 import { designTokens } from "./designTokens.js";
 import { useHostFrameMenu } from "./hostFrameMenu.js";
 import { useHostMeasure } from "./hostMeasure.js";
@@ -411,6 +411,7 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   const drafted = useMemo(() => ({ ...base, commands: { ...base.commands, ...fidelity, ...draftCommands(base.store, refreshDrafts, api, base.commands) } }), [base, refreshDrafts, api, fidelity]);
   const ops = useHostFrameOps(drafted, api, doc, store, appUrl, refreshDrafts);
   const frames = ops.frames;
+  useEffect(() => void readSampleData(), []);
   const imports = useMemo(() => importCommands(refreshDrafts, go), [refreshDrafts, go]);
   const editorCommands = useMemo(() => ({ ...commands, ...imports, ...ops.commands }), [commands, imports, ops.commands]);
   useHostFrameStatus(frames.store);

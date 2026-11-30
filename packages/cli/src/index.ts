@@ -493,7 +493,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   });
   const figmaApi = createFigmaApi({ root: opts.cwd, session });
   const importProjectApi = createImportProjectApi();
-  const sampleDataApi = createSampleDataApi({ root: opts.cwd, control: () => app.fixtures });
+  const sampleDataApi = createSampleDataApi({ root: opts.cwd, control: () => app.fixtures, appUrl: () => app.url });
   let inspa: InspaServer;
   try {
     inspa = await startInspaServer({
