@@ -6,6 +6,7 @@
 //   2. Make it real puts a draft onto a page and the toast names its route; the page file is in the project.
 //   3. A draft that can't go onto a page (it holds more than its takes) says why in plain words, and the toast's
 //      Keep as a draft moves it into inspa/drafts/ instead.
+//   4. Remove from canvas on a blank draft takes it off the layout (before, Remove did nothing on any draft frame).
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -16,6 +17,8 @@ const WORKSPACE = {
   schemaVersion: 2,
   screens: [{ id: "s1", route: "/invoices", label: "Invoices", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 }],
   flows: [],
+  // A blank draft: its Remove goes through the drafts' own too (test 4).
+  blankDrafts: [{ id: "b1", draft: "empty-idea", x: 1400, y: 0, w: 1280, h: 800, items: [] }],
 };
 
 let app = "";
@@ -47,7 +50,8 @@ test.afterAll(async () => {
   expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
-const frame = (page: Page, id: string) => page.locator(`[data-frame="explore:${id}"]`);
+/** A frame by id; a bare name is an explore draft's (`explore:<name>`). */
+const frame = (page: Page, id: string) => page.locator(`[data-frame="${id.includes(":") ? id : `explore:${id}`}"]`);
 const menu = (page: Page) => page.getByTestId("editor-frame-menu");
 const toast = (page: Page) => page.getByTestId("editor-toast");
 
@@ -108,4 +112,16 @@ test("a draft that can't go onto a page says why, and Keep as a draft moves it i
   await expect(frame(page, "calm")).toHaveCount(0, { timeout: 15_000 });
   expect(existsSync(path.join(app, "inspa", "drafts", "calm", "A.tsx"))).toBe(true);
   expect(existsSync(path.join(app, "inspa", "drafts", "calm", "split.css"))).toBe(true);
+});
+
+test("Remove from canvas takes a blank draft off the canvas, and it stays gone after a reload", async ({ page }) => {
+  test.setTimeout(90_000);
+  await open(page, "bd:b1");
+  await menuItem(page, "bd:b1", "remove");
+  await expect(frame(page, "bd:b1")).toHaveCount(0, { timeout: 15_000 });
+  await page.reload();
+  await expect(page.getByTestId("editor-rail")).toBeVisible({ timeout: 30_000 });
+  // The explore drafts have joined the canvas again, so the drafts have been read back.
+  await expect(frame(page, "pricing")).toHaveCount(1, { timeout: 30_000 });
+  await expect(frame(page, "bd:b1")).toHaveCount(0);
 });
