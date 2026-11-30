@@ -2,7 +2,7 @@ import { createServer, request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { COMMANDS } from "@inspa/protocol";
 import { afterEach, describe, expect, it } from "vitest";
-import { CHECKED_WRITES, MAX_CHECKED_BODY, checkBody, checkQuery, checkedWrite, queryObject } from "./command-check.js";
+import { CHECKED_WRITES, EMPTY_AS_OBJECT, MAX_CHECKED_BODY, checkBody, checkQuery, checkedWrite, queryObject } from "./command-check.js";
 import { TOKEN_HEADER } from "./guard.js";
 import { BAD_JSON_MESSAGE, bodyErrorStatus, readJsonBody, sendJson } from "./http.js";
 import { createDaemonListener, type NodeHandler } from "./router.js";
@@ -179,6 +179,22 @@ describe("checkBody (#11 part 3): a write's body against its command schema", ()
     expect(checkBody(rename, { over: true })).toBeUndefined();
   });
 
+  it("checks an empty body as {} for a write whose handler reads it as {} (#12 item 2)", () => {
+    const workspace = COMMANDS.find((c) => c.name === "project.saveWorkspace")!;
+    const settings = COMMANDS.find((c) => c.name === "project.saveSettings")!;
+    for (const empty of ["", "  \n\t"]) {
+      expect(checkBody(workspace, bytes(empty))).toMatch(/^project\.saveWorkspace: invalid request: "screens": /);
+      expect(checkBody(settings, bytes(empty))).toBeUndefined();
+      // Off the list, the handler's readJsonBody refuses an empty body itself.
+      expect(checkBody(workspace, bytes(empty), new Set())).toBeUndefined();
+      expect(checkBody(rename, bytes(empty), new Set(["tokens.rename"]))).toMatch(/^tokens\.rename: invalid request: /);
+    }
+  });
+
+  it("lists only checked writes as reading an empty body as {}", () => {
+    expect([...EMPTY_AS_OBJECT].filter((n) => !CHECKED_WRITES.has(n))).toEqual([]);
+  });
+
   it("checks only the writes on the list", () => {
     expect(checkedWrite("POST", url("/api/tokens/rename"))?.name).toBe("tokens.rename");
     expect(checkedWrite("GET", url("/api/tokens/rename"))).toBeUndefined();
@@ -278,6 +294,21 @@ describe("the router checks a listed write's body and hands it on (#11 part 3)",
     const huge = await send(port, "/api/tokens/rename", { method: "POST", body: JSON.stringify({ from: "x".repeat(MAX_CHECKED_BODY), to: "y" }) });
     expect(huge.status).toBe(413);
     expect(seen).toEqual(["POST /api/tokens/rename", "POST /api/tokens/rename"]);
+  });
+
+  it("refuses an empty body for a write whose handler would read it as {}, before the handler runs (#12 item 2)", async () => {
+    const { port, seen } = await startStrict(1_000);
+    const r = await send(port, "/api/workspace", { method: "PUT", body: "" });
+    expect(r.status).toBe(400);
+    const body = JSON.parse(r.body) as { ok: boolean; error: string; reason: string };
+    expect(body).toMatchObject({ ok: false, reason: "invalid-request" });
+    expect(body.error).toMatch(/^project\.saveWorkspace: invalid request: "screens"/);
+    // An empty body the schema accepts as {} goes on to the handler; so does one off the list, for the handler's own 400.
+    await send(port, "/api/settings", { method: "PUT", body: "" });
+    const rename = await send(port, "/api/tokens/rename", { method: "POST", body: "" });
+    expect(rename.status).toBe(400);
+    expect(JSON.parse(rename.body)).toEqual({ error: BAD_JSON_MESSAGE });
+    expect(seen).toEqual(["PUT /api/settings", "POST /api/tokens/rename"]);
   });
 
   it("leaves a write that is not on the list to read its own stream", async () => {
