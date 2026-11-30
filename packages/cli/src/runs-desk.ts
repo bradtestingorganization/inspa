@@ -15,6 +15,9 @@
  *   newer ones, or left by an earlier daemon, can't be picked on: the edit API drops its held step (#443 cleanup).
  *   A `fix` pick is remembered ({@link RunDesk.takeFix}) until one `POST /api/edit { fromHeldStep: runId }` starts
  *   from the held step (core `RunEditOptions.fromHeldStep`); without the pick that edit is refused 409 `not-fixed`.
+ *   If that edit stops with nothing held (refused because a file changed or the element moved, or cancelled), the card
+ *   comes back ({@link RunDesk.keepFix}: `run.state failed` with its detail again), so undo-step or retry can still be
+ *   picked; the fix pick stands too, until another pick on the card ends it.
  *
  * The edit runner lets go of the project while a run waits (core `RunEditOptions.ask`), so a second run on the same
  * element can start and land during the wait: that is what makes the clash.
