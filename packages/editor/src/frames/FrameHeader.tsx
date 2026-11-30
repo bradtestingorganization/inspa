@@ -64,7 +64,9 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
   const mode = modeOf(useView((s) => modeKey(headerMode(f.w * s.camera.zoom, s.camera.zoom, s.depth === "simple"))));
   const shown = useChips(mode.chips);
   // A Draft frame (FR-9): a blank draft, or one that renders an inspa/drafts/ file (a take, a made-real explore draft).
+  // Its header shows the file; the Draft chip is left to the chips a take or a proposal already carries (Take A, Pick).
   const draft = !!f.draft || facts?.kind === "draft";
+  const draftChip = !!f.draft || (draft && !facts?.take && !facts?.proposal);
   const sub = headerSub({ route: f.route, draft }, facts?.file, mode);
   const [editing, setEditing] = useState(false);
 
@@ -180,7 +182,7 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
           {sub}
         </span>
       )}
-      {draft && (
+      {draftChip && (
         <span className="v-chip v-chip--draft" data-testid="editor-frame-draft">
           Draft
         </span>
