@@ -25,9 +25,7 @@ import { dirname, join } from "node:path";
 import type { DetectedProject } from "../detect/index.js";
 import { devCommand } from "./start.js";
 
-export type FrameUpdates =
-  | { via: "redeploy"; preview: string; message: string }
-  | { via: "local"; preview: string; command: string; message: string };
+export type FrameUpdates = { via: "redeploy"; preview: string; message: string } | { via: "local"; preview: string; command: string; message: string };
 
 export interface FrameUpdatesInput {
   /** The app's address as connected (`--url`, found or started). */
@@ -68,11 +66,7 @@ export function frameUpdatesFor(input: FrameUpdatesInput): FrameUpdates | undefi
     };
   }
   const why =
-    project.framework === "unknown"
-      ? "its app type isn't recognised"
-      : project.devScript === null
-        ? "it has no dev script"
-        : "its packages aren't installed";
+    project.framework === "unknown" ? "its app type isn't recognised" : project.devScript === null ? "it has no dev script" : "its packages aren't installed";
   return {
     via: "redeploy",
     preview,
