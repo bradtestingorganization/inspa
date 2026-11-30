@@ -79,7 +79,10 @@ export function sourceMark(text: string, line: number, column: number): SourceMa
   }
   const end = text.indexOf("\n", at);
   if (at + column - 1 >= (end < 0 ? text.length : end)) return null;
-  const slice = text.slice(at + column - 1, at + column - 1 + MARK_LENGTH * 2).replace(/\r\n/g, "\n").slice(0, MARK_LENGTH);
+  const slice = text
+    .slice(at + column - 1, at + column - 1 + MARK_LENGTH * 2)
+    .replace(/\r\n/g, "\n")
+    .slice(0, MARK_LENGTH);
   const tag = /^<([A-Za-z_$][\w$.:-]*)/.exec(slice);
   return tag ? { tag: tag[1]!, text: hashSource(slice) } : null;
 }
@@ -138,7 +141,8 @@ export function isRuntimeSession(root: string): boolean {
 
 export type StaleWhy = "location" | "outside" | "no-token" | "rev" | "mark" | "changed";
 
-export const STALE_SOURCE_ERROR = "The preview is behind your files: this element's file has changed since the preview drew it. Reload the preview, then select the element again.";
+export const STALE_SOURCE_ERROR =
+  "The preview is behind your files: this element's file has changed since the preview drew it. Reload the preview, then select the element again.";
 /** #1754: a location the Inspa editor sent without its token, while it holds tokens for its selection. */
 export const NO_TOKEN_SELECTED_ERROR =
   "Inspa can't prove which element this change is for: its location came without the proof the editor holds for the selection, so it may be from before the page last changed. Select the element again, then make the change again.";
@@ -182,6 +186,11 @@ export interface EditRequestContext {
   commits: SourceCommit[];
   /** Set when a location of the request was refused: the server answers 409 whatever the route then does. */
   refusal?: StaleSourceError;
+  /**
+   * Called with every write the request is about to make, before anything is written; throwing refuses it and
+   * nothing of that write reaches the disk. #198 guest direct edits check the host's locks here (`guest-edit.ts`).
+   */
+  beforeCommit?: (commit: Readonly<Pick<SourceCommit, "file" | "abs" | "before" | "after">>) => void;
 }
 
 export const editRequests = new AsyncLocalStorage<EditRequestContext>();
@@ -371,7 +380,8 @@ export function resolveSelection<S extends SelectionLike>(root: string, selectio
  * it could carry, so in a runtime session it cannot be proven and is refused.
  */
 export function refuseUnprovable(root: string, target: { file?: unknown; line?: unknown; column?: unknown }): void {
-  if (isRuntimeSession(root)) refuse("no-token", `${String(target.file)}:${String(target.line)}${target.column === undefined ? "" : `:${String(target.column)}`}`);
+  if (isRuntimeSession(root))
+    refuse("no-token", `${String(target.file)}:${String(target.line)}${target.column === undefined ? "" : `:${String(target.column)}`}`);
 }
 
 /**
@@ -387,7 +397,12 @@ export function assertSourceAtCommit(root: string, commit: string, targets: read
     const at = `${target.file}:${target.line}${target.column === undefined ? "" : `:${target.column}`}`;
     let text: string;
     try {
-      text = execFileSync("git", ["show", `${commit}:./${target.file}`], { cwd: root, encoding: "utf8", maxBuffer: 16 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
+      text = execFileSync("git", ["show", `${commit}:./${target.file}`], {
+        cwd: root,
+        encoding: "utf8",
+        maxBuffer: 16 * 1024 * 1024,
+        stdio: ["ignore", "pipe", "ignore"],
+      });
     } catch {
       return refuse("changed", at);
     }
@@ -422,6 +437,7 @@ export function commitSource(at: ResolvedSource, data: string, elementsKept = fa
     now = undefined;
   }
   if (now !== before) refuse("changed", at.input);
+  context?.beforeCommit?.({ file: at.file, abs: at.abs, before, after: data });
   const tmp = `${at.abs}.inspa-${process.pid}-c${++counter}.tmp`;
   try {
     const mode = existsSync(at.abs) ? statSync(at.abs).mode & 0o7777 : undefined;

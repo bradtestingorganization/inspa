@@ -21,8 +21,9 @@
  *        keeps its ref `refs/inspa/runs/guest-<id>` (see below).
  *
  * Direct edits from guests (`edit.*`) are refused here for now (`unknown-command`): admission sees the locations a
- * command names, not what its edit removes (deleting a locked element's parent), so they wait for the daemon's
- * `touchedLocks` check on the computed edit (#198, next part).
+ * command names, not what its edit removes (deleting a locked element's parent). Core `runGuestDirectEdit` is that
+ * check (`touchedLocks` on every write the edit makes, nothing written when one is locked); routing a guest's
+ * direct edit through its route inside it, credited to the guest, is #198's next part.
  *
  * Refs: every guest run that starts gets `refs/inspa/runs/guest-<id>` at the commit it started from (the session's
  * current step, else HEAD), so a stopped run's ref still exists. A stopped edit puts its files back (core `runEdit`),

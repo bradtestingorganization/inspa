@@ -97,6 +97,7 @@ export * from "./guardrails/rules.js";
 export * from "./guardrails/visual-only.js";
 export * from "./guest-host.js";
 export * from "./guests.js";
+export * from "./guest-edit.js";
 export * from "./handoff.js";
 export * from "./html-export/export.js";
 export * from "./html-export/zip.js";
