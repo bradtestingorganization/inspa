@@ -122,6 +122,33 @@ describe("hostComposer", () => {
     expect(getRoutes).toHaveBeenCalledTimes(1);
   });
 
+  it("sends an element where it is written, an instance at its use, without a route lookup (CM-4)", async () => {
+    const { prompt, sent, getRoutes } = setup();
+    const box = { x: 4, y: 8, width: 60, height: 20 };
+    await prompt(
+      p("a", {
+        target: {
+          frameId: "a",
+          name: "StatusPill",
+          element: { src: "src/StatusPill.tsx:5:3", name: "StatusPill", isComponent: true, usage: "src/Invoices.tsx:40:11", box },
+        },
+      }),
+    );
+    await prompt(p("a", { target: { frameId: "a", name: "td", element: { src: "src/Invoices.tsx:38:9", name: "td", isComponent: false, box } } }));
+    expect(getRoutes).not.toHaveBeenCalled();
+    expect(sent[0]).toMatchObject({ route: "/invoices", context: "Screen: Invoices (/invoices)" });
+    expect(sent[0]!.selection).toMatchObject({
+      src: "src/Invoices.tsx:40:11",
+      scope: "instance",
+      definition: "src/StatusPill.tsx:5:3",
+      component: "StatusPill",
+      label: "StatusPill",
+      rect: box,
+    });
+    expect(sent[1]!.selection).toMatchObject({ src: "src/Invoices.tsx:38:9", tag: "td", component: "" });
+    expect(sent[1]!.selection).not.toHaveProperty("scope");
+  });
+
   it("takes the route's declaration, never a link to it", () => {
     const link: AppRoute = { path: "/invoices", label: "Invoices", dynamic: false, source: "link", file: "src/Sidebar.tsx", line: 3 };
     expect(routeSrc([link, ...ROUTES], "/invoices")).toBe("src/App.tsx:14");
