@@ -29,6 +29,7 @@ import type { Frame } from "../doc.js";
 import { createPanelCamera } from "../panels/flights.js";
 import { flyTarget } from "../panels/geometry.js";
 import { OverlayContext, type ElementRef } from "../overlay/selection.js";
+import { takeSketchMarks, useSketchMarks, type SketchMark } from "../overlay/sketch-marks.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import type { EditorCommands } from "../stores.js";
 import { commandList, onCommandsChange, type ComposerCommand } from "./commands.js";
@@ -70,6 +71,8 @@ export interface ComposerPrompt {
   plan?: boolean;
   /** CM-6: the attached reference images, base64. */
   images?: Array<{ mediaType: string; data: string; name?: string }>;
+  /** CM-6: the sketch marks (OV-12) on the target's frame, taken by this prompt's run. */
+  marks?: SketchMark[];
 }
 
 /** The host's composer commands, beside the editor's own (the host passes them in the same `commands`). */
@@ -155,6 +158,16 @@ export function chipLabel(targets: readonly PromptTarget[]): string {
   return `${targets.length} ${targets.every((t) => t.element) ? "elements" : "screens"}`;
 }
 
+/** CM-6: sketch marks read as a count ("2 marks"). */
+export function marksLabel(n: number): string {
+  return n === 1 ? "1 mark" : `${n} marks`;
+}
+
+/** CM-6: the marks a prompt to `target` takes: those on its frame, or every one when it has no frame (the whole canvas). */
+export function marksFor(marks: readonly SketchMark[], target: PromptTarget): SketchMark[] {
+  return target.frameId ? marks.filter((m) => m.frameId === target.frameId) : [...marks];
+}
+
 /** State 1 and 2: the placeholder names what will change. */
 export function placeholderFor(targets: readonly PromptTarget[], canPrompt: boolean): string {
   if (!canPrompt) return "Go to a screen, or type / for commands";
@@ -208,11 +221,15 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
 
   const canPrompt = !!commands.prompt;
   const elements = useElementSelection();
+  const overlay = useContext(OverlayContext);
+  const marks = useSketchMarks();
   // ⌫ on an element chip sends the prompt to its screen; on a screen chip, to no target.
   const targets = useMemo(
     () => (s.targetCleared && !elements.length ? [] : targetsFor(selection, frames, elements, s.targetCleared)),
     [selection, frames, elements, s.targetCleared],
   );
+  // CM-6: the marks the next prompt takes (those on the targets' frames; all of them with no target).
+  const markCount = targets.length ? new Set(targets.flatMap((t) => marksFor(marks, t))).size : marks.length;
   const atWord = s.open && !s.goTo ? mentionQuery(s.text, caret) : null;
   const mq = atWord && atWord.start !== dismissed ? atWord : null;
   const hostMentions = commands.mentionables;
@@ -289,6 +306,9 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
       if (!typed || !commands.prompt) return;
       const text = st.skill ? `Use the "${st.skill}" skill: ${typed}` : typed;
       const to: PromptTarget[] = targets.length ? targets : [{ frameId: null, name: "" }];
+      // CM-6: the sketch marks on the targets' frames go with their prompts and leave the canvas (into history).
+      const framed = to.some((t) => !t.frameId) ? undefined : [...new Set(to.map((t) => t.frameId!))];
+      const taken = overlay ? takeSketchMarks(overlay, framed) : [];
       // Frozen now, one per target: a queued prompt keeps the selection, mode and agent it was sent with.
       const ps: ComposerPrompt[] = to.map((target) => ({
         text,
@@ -298,6 +318,7 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
         agent: promptAgent(st),
         mentions: st.mentions,
         ...(st.plan ? { plan: true } : {}),
+        ...(marksFor(taken, target).length ? { marks: marksFor(taken, target) } : {}),
         images: st.attachments.flatMap((a) =>
           a.status === "attached" && a.data && a.mediaType ? [{ mediaType: a.mediaType, data: a.data, name: a.name }] : [],
         ),
@@ -311,7 +332,7 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
       }
       await run(ps);
     },
-    [store, commands, targets, run],
+    [store, commands, targets, run, overlay],
   );
 
   // Back online: the queue goes, in the order it was sent. takeQueued empties it first, so a re-render can't send twice.
@@ -716,6 +737,11 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
               </span>
             )}
             {!s.goTo && s.mentions.map((m) => <MentionChip key={`${m.kind}:${m.id}`} m={m} />)}
+            {!s.goTo && markCount > 0 && (
+              <span className="v-mention" data-testid="composer-marks" title="Sketch marks on the canvas; the next prompt takes them">
+                {marksLabel(markCount)}
+              </span>
+            )}
             {!s.goTo &&
               s.attachments.map((a) => (
                 <span key={a.id} className="v-mention" data-testid="composer-attachment" data-status={a.status} title={a.error ?? a.name}>
