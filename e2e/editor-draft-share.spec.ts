@@ -7,7 +7,8 @@
 //      warning in plain words, publishes, and shows the link.
 //   2. Draft file with nowhere to publish: the reason is a plain sentence that points to Live only.
 //   3. Polish: light and dark, 1x and 2x, reduced motion, a video, no long task over 50 ms, rows at least 24 px.
-//   4. Repo file: unchanged, "GitHub Pages · free" and the Private link.
+//   4. Repo file: unchanged, "GitHub Pages · free", the Private link and Session rules.
+// A draft file's popover has no Session rules row either (test 1): guest approval is the Cloud extension's.
 // Screenshots go to test-results/editor-draft-share-shots and the video to editor-draft-share-video.
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -94,6 +95,10 @@ test("1. a draft file shares Live and Snapshot links with no GitHub, Pages or gi
   await expect(page.getByTestId("editor-share-live")).toBeVisible();
   await expect(page.getByTestId("editor-share-snapshot")).toContainText("free");
   await expect(page.getByTestId("editor-share-private")).toHaveCount(0);
+  // No Session rules (approve guest runs) in a draft file: Share is a link only (SY-3; Decisions › Cloud code).
+  await expect(page.getByTestId("editor-share-rules")).toHaveCount(0);
+  await expect(page.getByTestId("editor-share-pop")).not.toContainText("Session rules");
+  await expect(page.getByTestId("editor-share-copy")).toBeVisible();
   let words = await allWords(page);
   expect(words).not.toMatch(HOSTING);
   expect(words).not.toMatch(GIT_WORDS);
@@ -210,6 +215,7 @@ test("4. a repo file is unchanged: GitHub Pages · free and the Private link", a
   await page.getByTestId("editor-share").click();
   await expect(page.getByTestId("editor-share-snapshot")).toContainText("GitHub Pages · free");
   await expect(page.getByTestId("editor-share-private")).toBeVisible();
+  await expect(page.getByTestId("editor-share-rules")).toHaveText(/Session rules/);
   await page.getByTestId("editor-share-snapshot").click();
   await expect(page.getByTestId("editor-share-notice")).toContainText("GitHub Pages");
 });

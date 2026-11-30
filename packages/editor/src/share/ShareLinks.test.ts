@@ -26,6 +26,11 @@ describe("Share in a draft file (SY-3, FR-17, #315)", () => {
     expect(shareWords(false).privateLink).toBe(true);
   });
 
+  it("lists Session rules only in a repo file: a draft file's Share is a link only", () => {
+    expect(shareWords(true).sessionRules).toBe(false);
+    expect(shareWords(false).sessionRules).toBe(true);
+  });
+
   it("doesn't tell a draft file to pick a screen of the app it doesn't have", () => {
     expect(shareWords(true).noTargets).not.toMatch(/\bapp\b|route/i);
   });
