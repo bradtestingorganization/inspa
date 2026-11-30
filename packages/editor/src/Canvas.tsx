@@ -55,6 +55,7 @@ import { ConnectorLayer } from "./flow/ConnectorLayer.js";
 import { createConnectorZoom, type ConnectorZoom } from "./flow/connectorZoom.js";
 import { addNote, stepNumbers } from "./flow/flows.js";
 import { focusNoteWhenDrawn, NotesLayer } from "./flow/NotesLayer.js";
+import { FlowRecorder } from "./flow/FlowRecorder.js";
 import { useArrange } from "./flow/useArrange.js";
 import { registerCommand } from "./composer/commands.js";
 import { useFrameCommands } from "./frames/facts.js";
@@ -198,6 +199,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
         <PeerCursors />
       </div>
       <OverlayLayer />
+      <FlowRecorder />
       <BuildBanner />
       <EmptyCanvas />
       <PagesBar />
