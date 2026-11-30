@@ -319,7 +319,11 @@ export function createGuestRuns(opts: GuestRunsOptions) {
     // request now, not a run that waits for the host's approval only to fail.
     const chosen = envelope.command.agent;
     if (chosen !== undefined && !isAgentName(chosen)) {
-      return sendJson(res, 400, { ok: false, error: `The host's Inspa can't run the agent "${chosen}". Pick one of: ${AGENT_NAMES.join(", ")}.`, reason: "invalid-request" });
+      return sendJson(res, 400, {
+        ok: false,
+        error: `The host's Inspa can't run the agent "${chosen}". Pick one of: ${AGENT_NAMES.join(", ")}.`,
+        reason: "invalid-request",
+      });
     }
     const g: GuestRun = { id: randomUUID(), state: "waiting", envelope, author: admitted.author, at: new Date().toISOString() };
     if (admitted.needsApproval === "host") {
