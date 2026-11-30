@@ -1,0 +1,26 @@
+/**
+ * Putting words and an element into the composer from elsewhere (History's Follow up and Ask about this change, C11):
+ * one channel per page, like the toasts, so a surface that has no composer store in hand can still hand it a prompt.
+ * The composer opens with the text and the element chip, and takes focus; nothing is sent until the person sends it.
+ */
+import type { Mention } from "./mentions.js";
+
+export interface ComposeRequest {
+  text: string;
+  mentions?: readonly Mention[];
+}
+
+const subs = new Set<(r: ComposeRequest) => void>();
+
+/** Hands the composer a prompt to finish. */
+export function compose(r: ComposeRequest): void {
+  for (const fn of subs) fn(r);
+}
+
+/** The composer listens here. */
+export function onCompose(fn: (r: ComposeRequest) => void): () => void {
+  subs.add(fn);
+  return () => {
+    subs.delete(fn);
+  };
+}

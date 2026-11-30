@@ -9,6 +9,7 @@
  * prompt per target. Without `prompt` (no agent connected), commands and Go to still work and the prompt row says how
  * to connect, in place. Classes are the kit's (@inspa/kit/composer.css); composer.css only places it.
  */
+import { onCompose } from "./compose.js";
 import {
   Fragment,
   useCallback,
@@ -259,6 +260,18 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
     store.getState().setOpen(true);
     inputRef.current?.focus();
   }, [store]);
+  // History's Follow up and Ask about this change (C11): the words and the element, ready to send.
+  useEffect(
+    () =>
+      onCompose((r) => {
+        const st = store.getState();
+        st.setText(r.text);
+        for (const m of r.mentions ?? []) if (!st.mentions.some((x) => x.kind === m.kind && x.id === m.id)) st.addMention(m);
+        st.setOpen(true);
+        requestAnimationFrame(() => inputRef.current?.focus());
+      }),
+    [store],
+  );
   // ⌘K and ⌘P leave a modal sheet (SF-1) alone: focus never goes to the composer under it.
   const isHidden = useCallback(() => view.getState().chromeHidden || view.getState().sheet !== null, [view]);
   useComposerKeys(store, focus, isHidden);

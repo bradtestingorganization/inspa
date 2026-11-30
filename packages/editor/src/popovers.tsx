@@ -9,7 +9,6 @@
  * - **App status** (SH-10): the dev server, Start when stopped, Restart and Open in terminal (Pro).
  * - **Session** (the chip, SH-11): where it started, steps, ready, behind main; Catch up, Fork, Rename, Switch, and
  *   Reset to main, which asks first.
- * - **History** (SH-12): the session's steps, newest first, until the History panel (SF-10) takes its place.
  * - **Share** (SH-16), under the people island: people by email, the Live, Snapshot and Private links (FR-17,
  *   share/ShareLinks.tsx), session rules, the local preview URL.
  *
@@ -21,7 +20,7 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ShareLinks } from "./share/ShareLinks.js";
-import { appStatus, historyLabel, initials, personColor, type ProjectFacts } from "./session.js";
+import { appStatus, initials, personColor, type ProjectFacts } from "./session.js";
 import { toolTargets } from "./present/targets.js";
 import { useCommands, useDoc, useSession, useView, useViewApi } from "./stores.js";
 import type { Popover } from "./view.js";
@@ -32,7 +31,6 @@ const TRIGGER: Record<Popover, string> = {
   project: "editor-project",
   status: "editor-app-state",
   session: "editor-session",
-  history: "editor-steps",
   share: "editor-share",
   zoom: "editor-zoom-pct",
 };
@@ -87,8 +85,6 @@ export function Popovers() {
       return <StatusPop animate={animate} />;
     case "session":
       return <SessionPop animate={animate} />;
-    case "history":
-      return <History animate={animate} />;
     case "share":
       return <SharePop animate={animate} />;
     default:
@@ -474,105 +470,6 @@ function SessionList() {
         ))
       )}
     </div>
-  );
-}
-
-/** A step's before and after (History › compare, SF-10). */
-function StepCompare({ n }: { n: number }) {
-  const { loadStepShots } = useCommands();
-  const [shots, setShots] = useState<{ before?: string; after?: string; why?: string } | null>(null);
-  useEffect(() => {
-    let live = true;
-    loadStepShots?.(n).then(
-      (r) => live && setShots(r),
-      () => live && setShots({ why: "No picture for this change" }),
-    );
-    return () => {
-      live = false;
-    };
-  }, [n, loadStepShots]);
-  if (!shots) return <span className="ed-quiet">Loading…</span>;
-  if (!shots.before && !shots.after) return <span className="ed-quiet">{shots.why ?? "No picture for this change"}</span>;
-  return (
-    <div className="ed-row" data-testid="editor-step-compare">
-      {shots.before && <img src={shots.before} alt={`Before change ${n}`} style={{ maxWidth: "48%", borderRadius: "var(--r-3)" }} />}
-      {shots.after && <img src={shots.after} alt={`After change ${n}`} style={{ maxWidth: "48%", borderRadius: "var(--r-3)" }} />}
-    </div>
-  );
-}
-
-function History({ animate }: { animate: boolean }) {
-  const { gotoStep, undo, redo, loadStepShots } = useCommands();
-  const [cmp, setCmp] = useState<number | null>(null);
-  const steps = useSession((s) => s.steps);
-  const cur = useSession((s) => s.cur);
-  const newestFirst = [...steps].reverse();
-  return (
-    <Pop label="History" role="dialog" animate={animate} testId="editor-history" className="ed-history">
-      <div className="e-ph">
-        <b>History</b>
-        <span className="ed-small" data-testid="editor-history-count">
-          {historyLabel(cur, steps.length)}
-        </span>
-        <button
-          type="button"
-          className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm"
-          aria-disabled={!undo || cur <= 0 || undefined}
-          onClick={() => cur > 0 && undo?.()}
-        >
-          Undo
-        </button>
-        <button
-          type="button"
-          className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm"
-          aria-disabled={!redo || cur >= steps.length || undefined}
-          onClick={() => cur < steps.length && redo?.()}
-        >
-          Redo
-        </button>
-      </div>
-      {newestFirst.length === 0 ? (
-        <p className="ed-empty" data-testid="editor-history-empty">
-          Every change you or an agent makes lands here as a step you can go back to.
-        </p>
-      ) : (
-        <ol className="ed-steps-list" aria-label="Steps, newest first">
-          {newestFirst.map((s) => {
-            const undone = s.n > cur;
-            return (
-              <li
-                key={s.n}
-                className={s.n === cur ? "e-row e-row--on ed-step" : "e-row ed-step"}
-                data-undone={undone ? "" : undefined}
-                aria-current={s.n === cur ? "step" : undefined}
-                data-testid="editor-step"
-                tabIndex={gotoStep ? 0 : undefined}
-                onClick={() => s.n !== cur && gotoStep?.(s.n)}
-                onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && s.n !== cur && gotoStep && (e.preventDefault(), gotoStep(s.n))}
-                title={[s.label, s.author, s.route].filter(Boolean).join(" · ")}
-              >
-                <span className="ed-step-label">{s.label}</span>
-                <span className="r">{undone ? "undone" : (s.author ?? `#${s.n}`)}</span>
-                {loadStepShots && (
-                  <button
-                    type="button"
-                    className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm"
-                    aria-pressed={cmp === s.n}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setCmp(cmp === s.n ? null : s.n);
-                    }}
-                  >
-                    Compare
-                  </button>
-                )}
-                {cmp === s.n && <StepCompare n={s.n} />}
-              </li>
-            );
-          })}
-        </ol>
-      )}
-    </Pop>
   );
 }
 

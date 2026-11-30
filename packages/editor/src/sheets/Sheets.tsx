@@ -9,6 +9,7 @@ import { SessionsSheet } from "../sessions/SessionsSheet.js";
 import { ImportSheet } from "../import/ImportSheet.js";
 import { PreviewUrlSheet, RouteSheet } from "../import/StartSheets.js";
 import { ShortcutsSheet } from "./ShortcutsSheet.js";
+import { HistorySheet } from "../history/HistorySheet.js";
 import { HomeSheet } from "../home/HomeSheet.js";
 import { SettingsSheet, type ExtraSettingsSection } from "../settings/SettingsSheet.js";
 import { useView, useViewApi } from "../stores.js";
@@ -36,6 +37,12 @@ export function Sheets({ settingsSections }: { settingsSections?: ExtraSettingsS
     if (sheet) {
       if (!opener.current) {
         const a = lastFocus.current;
+        // History (C11) gives focus back to the History button, however it was opened (⇧H, a run card, a toast).
+        const history = sheet === "history" ? document.querySelector<HTMLElement>('[data-testid="editor-steps"]') : null;
+        if (history) {
+          opener.current = history;
+          return;
+        }
         // Opened from the mark's menu, which closes as the sheet opens: focus goes back to the mark.
         opener.current = a && a.isConnected && !a.closest(".ed-pop") ? a : document.querySelector<HTMLElement>('[data-testid="editor-mark"]');
       }
@@ -56,5 +63,6 @@ export function Sheets({ settingsSections }: { settingsSections?: ExtraSettingsS
   if (shown === "route") return <RouteSheet onClose={close} closing={closing} />;
   if (shown === "preview") return <PreviewUrlSheet onClose={close} closing={closing} />;
   if (shown === "system") return <SystemSheet onClose={close} closing={closing} />;
+  if (shown === "history") return <HistorySheet onClose={close} closing={closing} />;
   return null;
 }

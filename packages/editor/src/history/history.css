@@ -1,0 +1,62 @@
+/* History and changes (C11): a Large sheet, the conversation on the left, the selected entry's changes on the right. */
+.e-sheet[data-testid="history-sheet"] .e-sheet-b { padding: 0; display: flex; min-height: 0; overflow: hidden; }
+.ed-hist-tools { display: flex; align-items: center; gap: 10px; margin-left: auto; margin-right: 8px; }
+.ed-hist-seg { width: 300px; }
+.ed-hist-search { width: 200px; }
+.ed-hist-body { flex: 1; display: grid; grid-template-columns: minmax(320px, 460px) minmax(0, 1fr); min-height: 0; }
+.ed-hist-chat { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--canvas); }
+.ed-hist-scroll { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 10px 14px 14px; }
+.ed-hist-group { display: flex; flex-direction: column; gap: 10px; }
+.ed-hist-slot { display: flex; flex-direction: column; gap: 10px; }
+.ed-hist-day { font-size: 11px; font-weight: 600; color: var(--muted); padding: 2px 2px 0; }
+.ed-hist-turn { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); cursor: default; outline: none; transition: box-shadow var(--dur-1, 100ms) ease-out; }
+.ed-hist-turn:hover { box-shadow: inset 0 0 0 1px var(--line-strong); }
+.ed-hist-turn[aria-selected="true"] { box-shadow: inset 0 0 0 1.5px var(--sel); }
+.ed-hist-turn:focus-visible { box-shadow: inset 0 0 0 1.5px var(--sel), 0 0 0 3px var(--sel-soft); }
+.ed-hist-turn[data-undone] { opacity: 0.6; }
+.ed-hist-who { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.ed-hist-who b { color: var(--ink); font-weight: 600; }
+.ed-hist-who .tm { margin-left: auto; font: 10.5px var(--mono); }
+.ed-hist-ask { align-self: flex-start; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 100%; padding: 7px 10px; border-radius: 10px 10px 10px 3px; background: var(--fill); font-size: 13px; line-height: 18px; color: var(--ink); }
+.ed-hist-reply { display: flex; flex-direction: column; gap: 4px; padding-left: 10px; border-left: 2px solid var(--line-strong); font-size: 12px; line-height: 17px; color: var(--ink-2); }
+.ed-hist-reply b { color: var(--ink); font-weight: 600; }
+.ed-hist-direct { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--ink); }
+.ed-hist-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ed-hist-pill { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; background: var(--fill); font-size: 11px; font-weight: 600; color: var(--ink-2); }
+.ed-hist-pill[data-on] { background: var(--sel-soft); color: var(--sel-text); box-shadow: inset 0 0 0 1px var(--sel); }
+.ed-hist-pill--dim { background: none; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--muted); }
+.ed-hist-here { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 600; color: var(--sel-text); }
+.ed-hist-here::after { content: ""; flex: 1; height: 1.5px; background: var(--sel); }
+.ed-hist-det { display: flex; flex-direction: column; min-height: 0; overflow: auto; animation: ed-hist-in var(--dur-2, 140ms) ease-out; }
+.ed-hist-open { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.ed-hist-dh { display: flex; align-items: flex-start; gap: 12px; padding: 16px 20px 12px; }
+.ed-hist-dh .t { font-size: 16px; font-weight: 600; color: var(--ink); }
+.ed-hist-dh .s { font-size: 12px; color: var(--muted); margin-top: 3px; }
+.ed-hist-acts { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.ed-hist-back { all: unset; display: inline-flex; gap: 4px; margin-bottom: 6px; font-size: 12px; font-weight: 600; color: var(--ink-2); cursor: pointer; border-radius: 4px; }
+.ed-hist-back:hover { color: var(--ink); }
+.ed-hist-back:focus-visible { box-shadow: 0 0 0 2px var(--sel); }
+.ed-hist-list { display: flex; flex-direction: column; gap: 8px; padding: 0 20px 16px; }
+.ed-hist-ch { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 10px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); }
+.ed-hist-tx { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ed-hist-tx .n { font-size: 13px; font-weight: 600; color: var(--ink); }
+.ed-hist-tx .d { font-size: 12px; color: var(--ink-2); }
+.ed-hist-tx .f { font: 11px var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-hist-ba { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 20px; }
+.ed-hist-ba figure { margin: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ed-hist-ba figcaption { font-size: 11px; font-weight: 600; color: var(--muted); }
+.ed-hist-ba img, .ed-hist-ba i { display: block; width: 100%; height: 236px; object-fit: contain; object-position: top left; border-radius: 8px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.ed-hist-ba--sm { gap: 4px; padding: 0; }
+.ed-hist-ba--sm figcaption { font: 9.5px var(--mono); text-align: center; order: 2; }
+.ed-hist-ba--sm img, .ed-hist-ba--sm i { height: 50px; border-radius: 4px; }
+.ed-hist-kv { display: grid; grid-template-columns: 110px minmax(0, 1fr); row-gap: 8px; column-gap: 12px; padding: 16px 20px 0; font-size: 12.5px; color: var(--ink); }
+.ed-hist-kv .k { color: var(--muted); }
+.ed-hist-ft { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 0 16px 0 20px; border-top: 1px solid var(--line); }
+/* SH-12: the History button's blue dot until a new step is seen. */
+.ed-steps { position: relative; }
+.ed-steps[data-new]::after { content: ""; position: absolute; top: 5px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--sel); box-shadow: 0 0 0 2px var(--paper); }
+@keyframes ed-hist-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .ed-hist-det { animation: none; }
+  .ed-hist-turn { transition: none; }
+}

@@ -10,7 +10,7 @@ import { stepsOf } from "./EditorHost.js";
 export function sessionCommands(
   api: InspaApi,
   store: SessionStore,
-): Pick<EditorCommands, "undo" | "redo" | "gotoStep" | "forkSession" | "renameSession" | "resetToMain" | "startApp" | "restartApp"> {
+): Pick<EditorCommands, "undo" | "redo" | "gotoStep" | "revertSteps" | "forkSession" | "renameSession" | "resetToMain" | "startApp" | "restartApp"> {
   // Start / Restart app (SH-10) over /api/app/*: only a dev server inspa started itself; a 409 says so.
   const app = (path: "start" | "restart") => async () => {
     const was = store.getState().app;
@@ -46,6 +46,12 @@ export function sessionCommands(
     undo: () => void act("undo"),
     redo: () => void act("redo"),
     gotoStep: (n) => void act("goto", { n }),
+    // History's Revert this change / this turn (C11): one new step that undoes them, the later steps kept.
+    revertSteps: async (ns) => {
+      const r = await api.sessionAction!("revert", ns.length === 1 ? { n: ns[0] } : { steps: [...ns] });
+      store.getState().mirror(stepsOf(r.session));
+      toast(ns.length === 1 ? "Reverted the change" : `Reverted ${ns.length} changes`);
+    },
     forkSession: () => void act("fork", {}, "Forked this session"),
     renameSession: () => {
       const name = window.prompt("Session name", store.getState().session ?? "")?.trim();

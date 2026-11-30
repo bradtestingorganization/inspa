@@ -194,7 +194,7 @@ export function useEditorKeys(view: ViewStore, session: SessionStore, commands: 
       if (!cmd && !e.altKey && e.shiftKey && e.code === "KeyH") {
         e.preventDefault();
         if (view.getState().chromeHidden) view.getState().toggleChrome();
-        view.getState().toggle("history");
+        view.getState().toggleHistory();
         return;
       }
       // ⇧C (E05): every connector at full strength with its label, or back.

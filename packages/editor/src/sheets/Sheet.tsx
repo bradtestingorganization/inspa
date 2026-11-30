@@ -27,11 +27,15 @@ export interface SheetProps {
   testId?: string;
   /** Set while the sheet plays its closing fade: it takes no input. */
   closing?: boolean;
+  /** Controls in the header between the title and Close (History's filters and search). */
+  tools?: ReactNode;
+  /** Asked first on Esc: true when the sheet went back one level itself (an open change goes back to its list). */
+  onEscape?: () => boolean;
 }
 
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export function Sheet({ size, title, subtitle, onClose, footer, children, testId, closing }: SheetProps) {
+export function Sheet({ size, title, subtitle, onClose, footer, children, testId, closing, tools, onEscape }: SheetProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [starting, setStarting] = useState(true);
   const titleId = `${testId ?? "sheet"}-title`;
@@ -58,6 +62,7 @@ export function Sheet({ size, title, subtitle, onClose, footer, children, testId
         if (e.target instanceof Element && e.target.closest("[data-keeps-esc]")) return;
         e.preventDefault();
         e.stopPropagation();
+        if (onEscape?.()) return;
         onClose();
         return;
       }
@@ -82,7 +87,7 @@ export function Sheet({ size, title, subtitle, onClose, footer, children, testId
     };
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
-  }, [onClose, closing]);
+  }, [onClose, onEscape, closing]);
 
   const pose = starting ? { "data-starting-style": "" } : closing ? { "data-ending-style": "" } : {};
   return (
@@ -96,6 +101,7 @@ export function Sheet({ size, title, subtitle, onClose, footer, children, testId
             <h2 id={titleId}>{title}</h2>
             {subtitle ? <span className="sub">{subtitle}</span> : null}
           </div>
+          {tools}
           <button
             type="button"
             className="ed-sheet-x ed-press"
