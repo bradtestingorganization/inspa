@@ -94,6 +94,10 @@ export const MCP_TOOLS = {
           message: `Set 1-${EDIT_STYLES_MAX} properties.`,
         })
         .describe('CSS properties to set, e.g. {"padding-top": "12px", "color": "var(--color-accent)"}.'),
+      url: z
+        .string()
+        .optional()
+        .describe("Page on the local dev server showing the element (localhost only). Default: the running Inspa app."),
     }),
   ),
   make_options: spec(

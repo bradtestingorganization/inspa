@@ -78,7 +78,7 @@ export function editStylesTool(deps: StylesToolDeps): McpTool {
 
       const info = readServerInfo(ctx.root);
       if (!info) return fail(NOT_RUNNING);
-      const page = localUrl(info.url);
+      const page = localUrl(args.url ?? info.url);
       if (typeof page === "string") return fail(page);
 
       const read = await readComputedStyles(deps, page, src, changes.map((c) => c.prop));

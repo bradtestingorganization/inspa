@@ -124,6 +124,22 @@ describe("MCP edit_styles (#143)", () => {
     ]);
   });
 
+  it("reads the page at `url` when given (the dev server), and refuses a non-local one", async () => {
+    const root = tmpRoot();
+    const seen: Seen[] = [];
+    await stubServer(root, 200, { ok: true, files: [], message: "ok" }, seen);
+    const fake = fakeBrowser({ gap: "16px" });
+    const r = await editStylesTool({ launch: fake.launch }).run(
+      { src: "a.tsx:1:1", url: "http://localhost:5173/invoices", styles: { gap: "var(--space-5)" } },
+      { root },
+    );
+    expect(r.isError, text(r)).toBeFalsy();
+    expect(fake.calls.goto).toEqual(["http://localhost:5173/invoices"]);
+    const remote = await editStylesTool({ launch: fake.launch }).run({ src: "a.tsx:1:1", url: "https://example.com/", styles: { gap: "1px" } }, { root });
+    expect(remote.isError).toBe(true);
+    expect(fake.calls.launched).toBe(1);
+  });
+
   it("guardrails: refuses a locked element before any browser starts or anything is written", async () => {
     const root = tmpRoot();
     const seen: Seen[] = [];
