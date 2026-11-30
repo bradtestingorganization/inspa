@@ -6,7 +6,7 @@
  *   classic editor while the new one is behind its switch, Quit.
  * - **Project** (the name, SH-9): the client it runs under, if any (#278), the project's facts (Pro), then Switch to
  *   and Open a folder.
- * - **App status** (SH-10): the dev server, Start when stopped, Restart and Open in terminal (Pro).
+ * - **App status** (SH-10): the dev server, Start when stopped, Restart and Open in terminal (a repo file with "I ship code").
  * - **Session** (the chip, SH-11): where it started, steps, ready, behind main; Catch up, Fork, Rename, Switch, and
  *   Reset to main, which asks first.
  * - **Share** (SH-16), under the people island: people by email, the Live, Snapshot and Private links (FR-17,
@@ -288,6 +288,8 @@ function ProjectPop({ animate }: { animate: boolean }) {
 function StatusPop({ animate }: { animate: boolean }) {
   const app = useSession((s) => s.app);
   const depth = useView((s) => s.depth);
+  // The terminal comes with "I ship code" in a repo file (Decisions › Files, not modes; MODE-Drafts › Terminal).
+  const terminal = useView((s) => s.depth === "pro" && s.shipCode);
   const { startApp, restartApp, openTerminal } = useCommands();
   const status = appStatus(app, depth);
   return (
@@ -301,7 +303,7 @@ function StatusPop({ animate }: { animate: boolean }) {
       <div className="ed-row">
         {status.state === "stopped" && <Btn cmd={startApp}>Start</Btn>}
         <Btn cmd={restartApp}>Restart</Btn>
-        {depth === "pro" && <Btn cmd={openTerminal}>Open in terminal</Btn>}
+        {terminal && <Btn cmd={openTerminal}>Open in terminal</Btn>}
       </div>
     </Pop>
   );
