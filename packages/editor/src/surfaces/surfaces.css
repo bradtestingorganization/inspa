@@ -51,6 +51,18 @@
 .ed-confirm-scrim { position: absolute; inset: 0; z-index: 70; display: grid; place-items: center; background: color-mix(in srgb, var(--ink) 20%, transparent); }
 .ed-drop { position: absolute; inset: 0; z-index: 65; display: grid; place-items: center; pointer-events: none; }
 .ed-drop-box { width: 280px; min-height: 140px; }
+/* Over a frame, the box covers that frame (Overlays.tsx places it), so it is clear which one gets the reference. */
+.ed-drop-label { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.ed-drop[data-target="element"] .ed-drop-box[style] { position: absolute; width: auto; min-height: 0; }
+/* The frame shows through its box (a light tint of the selection colour), so it is clear what gets the reference;
+   the words sit on their own solid sel-soft label, so they stay readable over any app. */
+.ed-drop[data-target="element"] .ed-drop-box { background: var(--sel-soft); }
+/* sel-soft is see-through, so the label lays it over the paper colour to stay solid in both themes. */
+.ed-drop[data-target="element"] .ed-drop-label { padding: 12px 18px; border-radius: 10px; background: linear-gradient(var(--sel-soft), var(--sel-soft)), var(--paper); box-shadow: var(--sh-2); }
+/* The drag shield: while files are dragged over the window the frames' iframes take no pointer, so the drag stays
+   with the editor (an iframe would swallow it and the overlay would lose its target). Cleared with the overlay. It
+   wins over Interact and Alt, which give the frames the pointer. */
+:root[data-ed-dropping] iframe { pointer-events: none !important; }
 .ed-tip { position: fixed; z-index: 90; }
 @media (prefers-reduced-motion: no-preference) {
   .ed-confirm-scrim { animation: ed-fade-in var(--dur-3) var(--ease-out); }

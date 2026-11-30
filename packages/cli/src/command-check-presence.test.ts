@@ -1,6 +1,6 @@
 /**
- * The presence and share writes (#12): `POST /api/presence` (presence.update) and `POST /api/share/snapshot`
- * (share.snapshot.publish), through the real server. A body the schema refuses is the
+ * The presence and share writes (#12): `POST /api/presence` (presence.update), `PUT /api/selection` (presence.select,
+ * refused in its route's words) and `POST /api/share/snapshot` (share.snapshot.publish), through the real server. A body the schema refuses is the
  * check's 400 invalid-request and never reaches the handler; a body it passes reaches the handler (which reads the
  * stashed copy through http.ts `readJsonBody`) and is answered as before; the handler's own byte limit and JSON words
  * still apply under the check's cap.
@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { publishSnapshot, type PublishSnapshotOptions } from "@inspa/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { CHECKED_WRITES, EMPTY_AS_OBJECT } from "./command-check.js";
+import { CHECKED_WRITES, EMPTY_AS_OBJECT, ROUTE_REFUSALS } from "./command-check.js";
 import { BAD_JSON_MESSAGE } from "./http.js";
 import { startInspaServer, type InspaServer } from "./server.js";
 import { createShareSnapshotApi } from "./share-snapshot-api.js";
@@ -70,16 +70,75 @@ it("checks the presence update and the snapshot publish, and reads an empty pres
   expect(EMPTY_AS_OBJECT.has("share.snapshot.publish")).toBe(false);
 });
 
-describe("PUT /api/selection (presence.select) stays the handler's", () => {
-  // Its schema's `revs` is a record keyed by the file names sent, and a refusal would name the key (#1572), so it is
-  // not on CHECKED_WRITES: the handler answers a bad `revs` in one fixed sentence.
-  it("is not checked, so a bad body gets the handler's words and never a sent file name", async () => {
-    expect(CHECKED_WRITES.has("presence.select")).toBe(false);
-    for (const revs of [{ "secret-file-name.tsx": "nope" }, { ["secret-file-name".repeat(200)]: "0123456789abcdef" }]) {
+describe("PUT /api/selection (presence.select)", () => {
+  // Its schema's `revs` is a record keyed by the file names sent, and the check's own words would name the key
+  // (#1572), so a refused body gets the route's own fixed sentence through ROUTE_REFUSALS.
+  it("is checked, refusing in the route's words, and its empty body stays the route's JSON refusal", () => {
+    expect(CHECKED_WRITES.has("presence.select")).toBe(true);
+    expect(ROUTE_REFUSALS.has("presence.select")).toBe(true);
+    expect(EMPTY_AS_OBJECT.has("presence.select")).toBe(false);
+  });
+
+  it("refuses a bad revs in the route's one sentence, never a sent file name", async () => {
+    const bad = [{ "secret-file-name.tsx": "nope" }, { ["secret-file-name".repeat(200)]: "0123456789abcdef" }, ["secret-file-name"], "secret-file-name"];
+    bad.push(Object.fromEntries(Array.from({ length: 103 }, (_, i) => [`secret-file-name-${i}.tsx`, "0123456789abcdef"])));
+    for (const revs of bad) {
       const r = await send("PUT", "/api/selection", JSON.stringify({ src: "a.tsx:1", revs }));
       expect(r.status).toBe(400);
       expect(r.json).toEqual({ ok: false, error: '"revs" must be an object of file → hash.' });
     }
+  });
+
+  it("refuses every other body the schema refuses with the same 400 and words as before the check", async () => {
+    const refused: Array<[unknown, string]> = [
+      [[], "Body must be a selection object or null."],
+      [7, "Body must be a selection object or null."],
+      [{}, '"src" must be a data-inspa-src value like "src/App.tsx:12:5".'],
+      [{ src: "no-line-number" }, '"src" must be a data-inspa-src value like "src/App.tsx:12:5".'],
+      [{ src: "a.tsx:1", also: ["nope"] }, '"also" must be a list of data-inspa-src values.'],
+      [{ src: "a.tsx:1", also: "a.tsx:2" }, '"also" must be a list of data-inspa-src values.'],
+      [{ src: "a.tsx:1", component: 7 }, '"component" must be a string.'],
+      [{ src: "a.tsx:1", page: "x".repeat(2049) }, '"page" is too long.'],
+    ];
+    for (const [body, error] of refused) {
+      const r = await send("PUT", "/api/selection", JSON.stringify(body));
+      expect(r.status, JSON.stringify(body)).toBe(400);
+      expect(r.json).toEqual({ ok: false, error });
+    }
+  });
+
+  it("passes a good selection, and null, on to the route, which shares it as before", async () => {
+    const good = {
+      src: " src/A.tsx:12:5 ",
+      component: "Card",
+      usage: "",
+      also: ["src/B.tsx:3"],
+      page: "/invoices",
+      revs: { "src/A.tsx": "0123456789abcdef" },
+    };
+    const r = await send("PUT", "/api/selection", JSON.stringify(good));
+    expect(r.status).toBe(200);
+    expect(r.json).toMatchObject({ ok: true, selection: { src: "src/A.tsx:12:5", component: "Card", also: ["src/B.tsx:3"], page: "/invoices" } });
+    const cleared = await send("PUT", "/api/selection", "null");
+    expect(cleared.status).toBe(200);
+    expect(cleared.json).toEqual({ ok: true, selection: null });
+  });
+
+  it("leaves an empty or non-JSON body to the route's own JSON words", async () => {
+    for (const body of ["", "{ nope"]) {
+      const r = await send("PUT", "/api/selection", body);
+      expect(r.status).toBe(400);
+      expect(r.json).toEqual({ ok: false, error: "Body is not valid JSON." });
+    }
+  });
+
+  it("still applies the route's 64 KiB limit to a good body; a refused one over it is now the route's 400", async () => {
+    const big = await send("PUT", "/api/selection", JSON.stringify({ src: "a.tsx:1", also: Array.from({ length: 6000 }, () => "src/A.tsx:1") }));
+    expect(big.status).toBe(413);
+    expect(big.json).toEqual({ ok: false, error: "Request body is too large" });
+    const refused = await send("PUT", "/api/selection", JSON.stringify({ src: "a.tsx:1", page: "x".repeat(70_000) }));
+    expect(refused.status).toBe(400);
+    expect(refused.json).toEqual({ ok: false, error: '"page" is too long.' });
   });
 });
 

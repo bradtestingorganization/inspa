@@ -29,6 +29,7 @@ import { HOME_FOLDER_REFUSALS } from "./home-api.js";
 import { stashBody, type StashedBody } from "./http.js";
 import { DRAFTS_LOCATION_REFUSALS } from "./routes/drafts-location.js";
 import { RECIPE_REFUSALS } from "./routes/recipes.js";
+import { SELECTION_REFUSALS } from "./selection-api.js";
 
 /** The session writes on {@link CHECKED_WRITES}: session-state.ts reads an empty body of each as `{}`. */
 const SESSION_WRITES = [
@@ -60,8 +61,9 @@ const SESSION_WRITES = [
  * first 30 findings, so the check would refuse a ticket that files today; the proposals, whose PascalCase name would turn core's 422 `invalid-name` into this 400; the blank drafts, whose routes
  * answer `invalid-name`, `invalid-placement` and `too-many` themselves), and the writes whose schema has a record
  * keyed by what was sent, where a refusal would name a sent key (#1572): `edit.insert`'s `props`, a blank draft's
- * `props`, a new explore draft's `files` (also up to 100 MB, over the cap), an explore pick's `reasons` and a shared
- * selection's `revs` (`presence.select`, file → hash; its handler answers a bad one in one fixed sentence).
+ * `props`, a new explore draft's `files` (also up to 100 MB, over the cap) and an explore pick's `reasons`. A shared
+ * selection's `revs` (`presence.select`) is such a record too; it is checked, and refused in its route's words
+ * through {@link ROUTE_REFUSALS}, which never name a key.
  */
 export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   "project.saveSettings",
@@ -135,6 +137,11 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   // Publishing a share-link snapshot (share-snapshot-api.ts reads with http.ts `readJsonBody`, 256 KiB, then parses
   // with this same schema), so only the words change, from `share.snapshot.publish: …` to the check's (#12).
   "share.snapshot.publish",
+  // Sharing the selected element (selection-api.ts reads with http.ts `readJsonBody`, 64 KiB; an empty body is its
+  // BAD_JSON_MESSAGE, so it is not on EMPTY_AS_OBJECT) (#12). Its schema's `revs` is keyed by the file names sent, so a
+  // refusal is the route's own, through ROUTE_REFUSALS (`SELECTION_REFUSALS`): the same bodies get the same 400
+  // `{ ok: false, error }` in one of the route's fixed sentences, and no sent file name. POST, the route's alias, is no command.
+  "presence.select",
 ]);
 
 /**
@@ -150,9 +157,15 @@ export type RouteRefusal = (body: unknown) => { status: ContentfulStatusCode; bo
  * `{ ok: false, error: "invalid-request", reason: <sentence> }`, and a body with `context` left to the route's 422
  * `context-on-folder`), recipes (routes/recipes.ts `RECIPE_REFUSALS`: 400 `{ error: '"name" is required' }` or the
  * prompt's, and a bad `scope` or `checks` left to core's words) and where drafts live (routes/drafts-location.ts
- * `DRAFTS_LOCATION_REFUSALS`: 400 `{ error: "Pick where drafts live: …" }`).
+ * `DRAFTS_LOCATION_REFUSALS`: 400 `{ error: "Pick where drafts live: …" }`) and sharing a selection (selection-api.ts
+ * `SELECTION_REFUSALS`: 400 `{ ok: false, error: <the route's sentence> }`).
  */
-export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([...HOME_FOLDER_REFUSALS, ...RECIPE_REFUSALS, ...DRAFTS_LOCATION_REFUSALS]);
+export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
+  ...HOME_FOLDER_REFUSALS,
+  ...RECIPE_REFUSALS,
+  ...DRAFTS_LOCATION_REFUSALS,
+  ...SELECTION_REFUSALS,
+]);
 
 /**
  * The checked writes whose handlers read an empty (or whitespace-only) body as `{}` (http.ts `readJsonBody` with
