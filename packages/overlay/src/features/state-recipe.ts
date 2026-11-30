@@ -16,12 +16,11 @@
  * - **Origins.** A capture carries page text (the dialog's title) and the URL, so it answers only the http(s) origin that
  *   asked, like `inspa:boxes` (./draw.ts).
  */
-import { FRAME_STATE_PARAM } from "@inspa/protocol/overlay/constants";
 import { OVERLAY_ATTRIBUTE, SRC_ATTRIBUTE } from "../constants.js";
 import type { OverlayContext } from "../context.js";
 import { cssPath } from "../element.js";
 import type { OverlayFeature } from "../features.js";
-import { PROTOCOL_VERSION } from "../protocol.js";
+import { FRAME_STATE_PARAM, PROTOCOL_VERSION } from "../protocol.js";
 
 type Target = { selector: string; src: string | null; text?: string };
 type Mods = { alt?: boolean; ctrl?: boolean; meta?: boolean; shift?: boolean };
