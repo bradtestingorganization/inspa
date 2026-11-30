@@ -592,7 +592,14 @@ test("OV-6: the actions row's gap stripe drags token to token, writes the token 
   expect(after.replace("gap: var(--space-3);", "gap: var(--space-2);")).toBe(before);
   // The app re-renders with the new gap.
   await expect
-    .poll(() => page.frameLocator("iframe.ed-app").locator(".page-header__actions").evaluate((el) => getComputedStyle(el).columnGap), { timeout: 15_000 })
+    .poll(
+      () =>
+        page
+          .frameLocator("iframe.ed-app")
+          .locator(".page-header__actions")
+          .evaluate((el) => getComputedStyle(el).columnGap),
+      { timeout: 15_000 },
+    )
     .toBe("12px");
   await focusCanvas(page);
   await page.keyboard.press("ControlOrMeta+z");
@@ -609,7 +616,14 @@ test("OV-6: ⇧ while dragging the gap stripe writes a free px value", async ({ 
   await expect.poll(headerCss, { timeout: 15_000 }).toMatch(/\.page-header__actions \{[^}]*gap: 13px;/);
   expect(headerCss().replace("gap: 13px;", "gap: var(--space-2);")).toBe(before);
   await expect
-    .poll(() => page.frameLocator("iframe.ed-app").locator(".page-header__actions").evaluate((el) => getComputedStyle(el).columnGap), { timeout: 15_000 })
+    .poll(
+      () =>
+        page
+          .frameLocator("iframe.ed-app")
+          .locator(".page-header__actions")
+          .evaluate((el) => getComputedStyle(el).columnGap),
+      { timeout: 15_000 },
+    )
     .toBe("13px");
   await focusCanvas(page);
   await page.keyboard.press("ControlOrMeta+z");
@@ -686,7 +700,10 @@ test("OV-5: with nothing else hovered, the lines run to the parent's edges in px
   const labels = await page.getByTestId("editor-measure-label").allTextContents();
   for (const t of labels) expect(t).toMatch(/^\d+(\.\d+)?( · space-[\w-]+)?$/);
   // The pill sits on the spacing scale in its cell: at least one inset is named with its token, from /api/tokens.
-  expect(labels.some((t) => t.includes(" · space-")), `labels: ${labels.join(", ")}`).toBe(true);
+  expect(
+    labels.some((t) => t.includes(" · space-")),
+    `labels: ${labels.join(", ")}`,
+  ).toBe(true);
   await page.screenshot({ path: test.info().outputPath("measure-insets.png") });
   await page.keyboard.up("Alt");
   await expect(page.getByTestId("editor-measure")).toHaveCount(0);

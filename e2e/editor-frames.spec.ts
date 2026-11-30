@@ -347,6 +347,10 @@ test("⇧S spreads a frame's states under a bracket with its label; Collapse fol
 
   // Spreading Dashboard: its row sits 80 px apart, Invoices (in the way) moves aside, and Collapse brings it back.
   const s2Before = savedScreen("s2");
+  // Fit again first: the camera is still on the spread row's fit (about 24% on a fresh workspace), where Dashboard's
+  // header chips leave its name 0 px wide, so there is no name to click.
+  await page.keyboard.press("Shift+!");
+  await settle(page);
   await frame(page, "s1").getByTestId("editor-frame-header").locator("b").click();
   await page.keyboard.press("Shift+S");
   const row = page.locator('[data-frame^="s1~state-"]');
@@ -371,8 +375,8 @@ test("⇧S spreads a frame's states under a bracket with its label; Collapse fol
 // editor-measure-guides spec #885 folded away. Each drag starts from wherever an earlier test left the frame.
 const savedAny = (id: string) => {
   const doc = JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as {
-    screens: Array<{ id: string; x: number; y: number }>;
-    scratch?: Array<{ id: string; x: number; y: number }>;
+    screens: Array<{ id: string; x: number; y: number; w: number }>;
+    scratch?: Array<{ id: string; x: number; y: number; w: number }>;
   };
   return [...doc.screens, ...(doc.scratch ?? [])].find((s) => s.id === id)!;
 };
@@ -397,8 +401,11 @@ async function grab(page: Page, id: string) {
 test("OV-13: a frame dragged to about 80 px beside another snaps to the house gap, with a gap line and an 80 label, and is saved there", async ({ page }) => {
   const at = await grab(page, "s2");
   const zoom = await zoomOf(page);
-  // To 3 canvas px short of the 80 gap after s1 (1280 + 80), within SNAP_PX on screen.
-  const dx = (1363 - savedAny("s2").x) * zoom;
+  // The 80 gap after s1's right edge, from where s1 is now: an earlier test in this worker may have resized it.
+  const s1 = savedAny("s1");
+  const snapped = s1.x + s1.w + 80;
+  // To 3 canvas px past it, within SNAP_PX on screen.
+  const dx = (snapped + 3 - savedAny("s2").x) * zoom;
   await page.evaluate(() => {
     const w = window as unknown as { __long: string[] };
     w.__long = [];
@@ -413,7 +420,7 @@ test("OV-13: a frame dragged to about 80 px beside another snaps to the house ga
   const gap = page.getByTestId("editor-guide-gap");
   await expect(gap).toHaveText("80");
   await expect(page.locator('[data-testid="editor-guide"][data-gap="80"]')).toHaveCount(1);
-  await expect(frame(page, "s2")).toHaveCSS("left", "1360px");
+  await expect(frame(page, "s2")).toHaveCSS("left", `${snapped}px`);
   // The label reads at screen size whatever the zoom (16 px tall), and the line is one device pixel.
   expect(Math.abs((await box(gap)).height - 16)).toBeLessThan(1);
   const line = await box(page.locator('[data-testid="editor-guide"][data-gap="80"]'));
@@ -425,12 +432,12 @@ test("OV-13: a frame dragged to about 80 px beside another snaps to the house ga
   await page.screenshot({ path: test.info().outputPath("guides-gap-mid-drag.png") });
   await page.mouse.up();
   await expect(page.getByTestId("editor-guides")).toHaveCount(0);
-  await expect.poll(() => savedAny("s2").x).toBe(1360);
+  await expect.poll(() => savedAny("s2").x).toBe(snapped);
   const long = await page.evaluate(() => (window as unknown as { __long: string[] }).__long);
   expect(long, `long tasks: ${long.join(", ")}`).toEqual([]);
   await page.reload();
   await expect(page.getByTestId("editor-frame")).toHaveCount(3, { timeout: 30_000 });
-  await expect(frame(page, "s2")).toHaveCSS("left", "1360px");
+  await expect(frame(page, "s2")).toHaveCSS("left", `${snapped}px`);
 });
 
 test("OV-13: a frame's left edge snaps to another's left edge, with a vertical guide on it", async ({ page }) => {
