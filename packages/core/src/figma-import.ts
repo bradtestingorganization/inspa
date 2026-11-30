@@ -219,8 +219,12 @@ const SKIP_DIRS = new Set(["node_modules", ".git", ".inspa", "dist", "build", ".
 /**
  * The repo's Code Connect mappings: every `figma.connect(Button, "https://figma.com/design/…?node-id=1-2")` in a
  * `*.figma.tsx` file, as Figma node id → component name (`1:2` → `Button`). Read from disk only.
+ *
+ * Node ids are only unique within one Figma file, so with `fileKey` only links into that file count: a mapping for
+ * `1:2` in a library file must never label layer `1:2` of another file. (A file that uses a published library's
+ * components therefore falls back to name matching for them.)
  */
-export function discoverCodeConnect(root: string, maxFiles = 2000): Record<string, string> {
+export function discoverCodeConnect(root: string, fileKey?: string, maxFiles = 2000): Record<string, string> {
   const out: Record<string, string> = {};
   let seen = 0;
   const walk = (dir: string, depth: number) => {
@@ -244,8 +248,9 @@ export function discoverCodeConnect(root: string, maxFiles = 2000): Record<strin
           continue;
         }
         for (const m of text.matchAll(CODE_CONNECT_CALL)) {
-          const nodeId = parseFigmaUrl(m[3]!)?.nodeId;
-          if (nodeId && !(nodeId in out)) out[nodeId] = m[1]!;
+          const ref = parseFigmaUrl(m[3]!);
+          if (!ref?.nodeId || (fileKey !== undefined && ref.fileKey !== fileKey)) continue;
+          if (!(ref.nodeId in out)) out[ref.nodeId] = m[1]!;
         }
       }
     }
@@ -322,7 +327,7 @@ export async function importFigmaFrame(root: string, sessionId: string, link: st
   } catch {
     // No inventory: every layer comes in as plain markup, and is listed.
   }
-  const mapping = mapFigmaFrame(frame.entry, components, opts.codeConnect ?? discoverCodeConnect(root));
+  const mapping = mapFigmaFrame(frame.entry, components, opts.codeConnect ?? discoverCodeConnect(root, frame.ref.fileKey));
   const files: Record<string, string | Uint8Array> = {
     "A.tsx": figmaFrameToTsx(frame.entry, mapping),
     "figma.json": `${JSON.stringify({ source: frame.ref.url, frame: frame.entry.document.name, ...mapping }, null, 2)}\n`,

@@ -244,8 +244,20 @@ describe("Code Connect discovery (#557, FR-20)", () => {
       components: { "70:2": { key: "kv", name: "Size=Small", componentSetId: "70:1" } },
       componentSets: { "70:1": { key: "ks", name: "Tag" } },
     };
-    const m = mapFigmaFrame(entry, components(), discoverCodeConnect(root));
+    const m = mapFigmaFrame(entry, components(), discoverCodeConnect(root, "AbC123xyz"));
     expect(m.mapped).toEqual([expect.objectContaining({ id: "5:1", component: "Chip", via: "code-connect" })]);
     expect(m.unmapped).toEqual([]);
+  });
+
+  it("never maps through a link into another Figma file, even when the node id matches", () => {
+    write("src/components/Chip.figma.tsx", `figma.connect(Chip, "https://www.figma.com/design/OtherLib9/Kit?node-id=5-2")\n`);
+    expect(discoverCodeConnect(root)).toEqual({ "5:2": "Chip" });
+    expect(discoverCodeConnect(root, "AbC123xyz")).toEqual({});
+    const entry: FigmaNodesEntry = {
+      document: { id: "1:2", name: "Frame", type: "FRAME", children: [{ id: "5:2", name: "Divider", type: "RECTANGLE" }] },
+    };
+    const m = mapFigmaFrame(entry, components(), discoverCodeConnect(root, "AbC123xyz"));
+    expect(m.mapped).toEqual([]);
+    expect(m.unmapped.map((l) => l.id)).toEqual(["5:2"]);
   });
 });
