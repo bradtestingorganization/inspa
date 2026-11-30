@@ -20,11 +20,10 @@
  */
 import { spawn } from "node:child_process";
 import { cpSync, existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { bareBuildEnv, SnapshotBuildError } from "./build.js";
+import { bareBuildEnv, resolveViteBin, SnapshotBuildError } from "./build.js";
 import { flattenReactRouterClient, reactRouterBase } from "./react-router-export.js";
 
 /** The Vite config names, in Vite's own order. */
@@ -108,20 +107,6 @@ export default async function inspaSnapshotViteConfig(env) {
 `;
 }
 
-/** The Vite CLI the app at `root` depends on. */
-function resolveViteBinFrom(root: string): string {
-  try {
-    const req = createRequire(path.join(path.resolve(root), "package.json"));
-    const pkgPath = req.resolve("vite/package.json");
-    const pkg = req(pkgPath) as { bin?: string | Record<string, string> };
-    const bin = typeof pkg.bin === "string" ? pkg.bin : pkg.bin?.vite;
-    if (!bin) throw new Error("no bin");
-    return path.join(path.dirname(pkgPath), bin);
-  } catch {
-    throw new SnapshotBuildError(`Couldn't find Vite for ${root}. Install the app's dependencies (npm install) and try again.`);
-  }
-}
-
 /**
  * Copy the Start project at `root` into a fresh folder for the build: no build output or `.git`, `node_modules`
  * linked, the generated Vite config and module hook written. Returns the folder; the caller removes it.
@@ -164,7 +149,7 @@ export interface TanStackStartBuildOptions {
  * with the build's last output lines on failure.
  */
 export async function buildTanStackStartApp(opts: TanStackStartBuildOptions): Promise<void> {
-  const bin = resolveViteBinFrom(opts.root);
+  const bin = resolveViteBin(opts.root);
   const base = reactRouterBase(opts.basePath);
   const pages = [...new Set((opts.routes ?? []).map(pagePath).filter((p): p is string => p !== null))];
   const stage = stageTanStackStartProject(opts.root, base, pages);

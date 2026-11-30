@@ -1,8 +1,7 @@
 /**
- * #445 FR-17 "Snapshot": a TanStack Start app has no snapshot build yet (Decisions › Frameworks lists it "in full", so
- * this is a stopgap, not support). It has a vite.config, so without this check it took the plain Vite path and failed
- * on a build with no index.html. It is now detected and refused plainly, with the Live and Private fallbacks, before
- * anything is built or pushed. The project carries only a package.json and a stub vite.config: nothing is installed,
+ * #445 FR-17 "Snapshot": a TanStack Start app is detected before the plain Vite path (it has a vite.config, and a
+ * plain Vite build of it has no index.html) and gets its own build (tanstack-start-export.ts; the build itself is
+ * covered in tanstack-start-snapshot.test.ts). The project carries only a package.json and a stub vite.config: nothing is installed,
  * and the remote is a local bare repo, so GitHub is never called.
  */
 import { execFileSync } from "node:child_process";
@@ -10,10 +9,10 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { isTanStackStartApp, isViteApp } from "./build.js";
+import { isTanStackStartApp, isViteApp, SnapshotBuildError } from "./build.js";
 import { isNextApp } from "./next-export.js";
 import { isReactRouterApp } from "./react-router-export.js";
-import { publishSnapshot, type SnapshotFrame, SnapshotRefusedError } from "./snapshot.js";
+import { publishSnapshot, type SnapshotFrame } from "./snapshot.js";
 import { classifyPagesSupport } from "./support.js";
 
 const dirs: string[] = [];
@@ -82,7 +81,7 @@ describe("TanStack Start snapshots (#445)", () => {
     expect([isNextApp(next), isTanStackStartApp(next)]).toEqual([true, false]);
   });
 
-  it("refuses a Start app plainly, with the fallbacks, before anything is built or pushed", async () => {
+  it("builds a Start app with its own build, not the plain Vite path; without its dependencies it says so and pushes nothing", async () => {
     const root = project({ "@tanstack/react-start": "^1.0.0" }, { vite: "^6.0.0" });
     const remote = bareRemote();
     const r = publishSnapshot({
@@ -94,10 +93,8 @@ describe("TanStack Start snapshots (#445)", () => {
       support: live,
       env: new Map(),
     });
-    await expect(r).rejects.toThrow(SnapshotRefusedError);
-    await expect(r).rejects.toThrow(
-      "Snapshots can't build TanStack Start apps yet, so this one can't be shared as a snapshot. Share a Live or Private link instead.",
-    );
+    await expect(r).rejects.toThrow(SnapshotBuildError);
+    await expect(r).rejects.toThrow("Couldn't find Vite");
     expect(() =>
       execFileSync("git", ["rev-parse", "inspa-pages"], {
         cwd: remote,
