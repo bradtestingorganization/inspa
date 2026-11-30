@@ -39,7 +39,6 @@ const recipe = {
 };
 
 beforeEach(async () => {
-  process.env.INSPA_AGENT = "fake";
   root = mkdtempSync(path.join(tmpdir(), "inspa-frame-states-api-"));
   mkdirSync(path.join(root, ".inspa"));
   mkdirSync(path.join(root, "inspa", "fixtures"), { recursive: true });
