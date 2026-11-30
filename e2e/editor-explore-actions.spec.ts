@@ -125,3 +125,60 @@ test("Remove from canvas takes a blank draft off the canvas, and it stays gone a
   await expect(frame(page, "pricing")).toHaveCount(1, { timeout: 30_000 });
   await expect(frame(page, "bd:b1")).toHaveCount(0);
 });
+
+test("polish: Remove and its Undo toast in light and dark, at 1x and 2x, with reduced motion and no long tasks", async ({ browser }) => {
+  test.setTimeout(150_000);
+  const out = path.join("test-results", "editor-explore-actions-shots");
+  const runs = [
+    { name: "light-1x", theme: "light", scale: 1, motion: "no-preference", video: true },
+    { name: "dark-2x", theme: "dark", scale: 2, motion: "no-preference", video: false },
+    { name: "light-reduced", theme: "light", scale: 1, motion: "reduce", video: false },
+  ] as const;
+  for (const r of runs) {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      deviceScaleFactor: r.scale,
+      reducedMotion: r.motion,
+      ...(r.video ? { recordVideo: { dir: path.join("test-results", "editor-explore-actions-video"), size: { width: 1440, height: 900 } } } : {}),
+    });
+    const page = await context.newPage();
+    await open(page, "pricing");
+    await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), r.theme);
+    await page.evaluate(() => {
+      const w = window as unknown as { __long: number[] };
+      w.__long = [];
+      new PerformanceObserver((l) => l.getEntries().forEach((e) => w.__long.push(e.duration))).observe({ type: "longtask", buffered: false });
+    });
+    await frame(page, "pricing").scrollIntoViewIfNeeded();
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: path.join(out, `before-${r.name}.png`) });
+    // Long tasks are counted from each click until its result shows (and the 300 ms after), never during a screenshot.
+    const long: number[] = [];
+    const measure = async (act: () => Promise<void>) => {
+      await page.evaluate(() => {
+        (window as unknown as { __long: number[] }).__long = [];
+      });
+      await act();
+      await page.waitForTimeout(300);
+      long.push(...(await page.evaluate(() => (window as unknown as { __long: number[] }).__long)));
+    };
+    await measure(async () => {
+      await menuItem(page, "pricing", "remove");
+      await expect(toast(page).filter({ hasText: "Removed pricing" })).toBeVisible({ timeout: 15_000 });
+    });
+    await page.screenshot({ path: path.join(out, `removed-${r.name}.png`) });
+    await measure(async () => {
+      await toast(page).filter({ hasText: "Removed pricing" }).getByRole("button", { name: "Undo" }).click();
+      await expect(frame(page, "pricing")).toHaveCount(1, { timeout: 15_000 });
+    });
+    await page.screenshot({ path: path.join(out, `undone-${r.name}.png`) });
+    // Timing is noise on CI's loaded runners (INSPA_E2E_SKIP_PERF, as the perf spec): recorded there, asserted locally.
+    test.info().annotations.push({ type: "long tasks", description: `${r.name}: ${JSON.stringify(long.map(Math.round))}` });
+    if (!process.env.INSPA_E2E_SKIP_PERF)
+      expect(
+        long.filter((d) => d > 50),
+        `long tasks on Remove and Undo (${r.name})`,
+      ).toEqual([]);
+    await context.close();
+  }
+});
