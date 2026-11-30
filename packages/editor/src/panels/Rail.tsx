@@ -89,25 +89,33 @@ export function Rail() {
     return () => offPanel();
   }, [store, view]);
   usePanelKeys(store, view);
+  const commands = useContext(EditorContext)!.commands;
+  const commandsRef = useRef(commands);
+  commandsRef.current = commands;
   // C: a comment on the selected element (E08 PN-9: "No comments. Press C and click anything."): opens Comments, field focused.
+  // The composer's Comment tool (E10 CM-2) calls the same action through railCounts.startComment.
   useEffect(() => {
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || e.code !== "KeyC" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || isTextField(e.target)) return;
-      if (!commandsRef.current.panels?.addNote) return;
-      e.preventDefault();
+    const start = () => {
       if (view.getState().chromeHidden) view.getState().toggleChrome();
       store.getState().setOpen("comments");
       railCounts.getState().requestCompose();
     };
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.code !== "KeyC" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || isTextField(e.target)) return;
+      if (!commandsRef.current.panels?.addNote) return;
+      e.preventDefault();
+      start();
+    };
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [store, view]);
+    railCounts.getState().setStartComment(commands.panels?.addNote ? start : null);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      if (railCounts.getState().startComment === start) railCounts.getState().setStartComment(null);
+    };
+  }, [store, view, commands]);
   // The selection chip (OV-3) opens Layers through this link.
   useEffect(() => linkPanels(view, store), [view, store]);
 
-  const commands = useContext(EditorContext)!.commands;
-  const commandsRef = useRef(commands);
-  commandsRef.current = commands;
   // RN-8: the Screens filter decides whether the options that lost a pick are on the canvas; the host draws them.
   useEffect(
     () =>
@@ -197,7 +205,10 @@ export function Rail() {
  * The panel that is shown: the open one, or the one closing for EXIT_MS after it closed (so its exit can play).
  * Reopening while it closes keeps the same panel element, so nothing slides in again.
  */
-function usePanelPresence(open: PanelId | null): { shown: PanelId | null; closing: boolean } {
+function usePanelPresence(open: PanelId | null): {
+  shown: PanelId | null;
+  closing: boolean;
+} {
   const [shown, setShown] = useState(open);
   if (open && open !== shown) setShown(open);
   useEffect(() => {

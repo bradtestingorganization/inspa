@@ -15,6 +15,12 @@ export interface RailCounts {
   /** C: bumped to ask the Comments panel to focus its comment field. */
   compose: number;
   requestCompose: () => void;
+  /**
+   * C's action (E08 PN-9), set by the rail while the host can add a comment: open Comments with its field focused. The
+   * composer's Comment tool (E10 CM-2) calls the same handler; null, and the tool is left out.
+   */
+  startComment: (() => void) | null;
+  setStartComment: (fn: (() => void) | null) => void;
   setChecks: (frameId: string, ids: readonly string[]) => void;
   dropChecks: (frameIds: readonly string[]) => void;
   setComments: (n: number | null) => void;
@@ -27,6 +33,8 @@ export const railCounts = createStore<RailCounts>((set) => ({
   comments: null,
   compose: 0,
   requestCompose: () => set((s) => ({ compose: s.compose + 1 })),
+  startComment: null,
+  setStartComment: (fn) => set((s) => (s.startComment === fn ? s : { startComment: fn })),
   setChecks: (frameId, ids) => set((s) => (same(s.checksBy[frameId], ids) ? s : { checksBy: { ...s.checksBy, [frameId]: [...ids] } })),
   dropChecks: (ids) =>
     set((s) => {
