@@ -333,7 +333,7 @@ test("⇧S spreads a frame's states under a bracket with its label; Collapse fol
       const r = (el: Element) => el.getBoundingClientRect();
       const br = r(document.querySelector('[data-testid="editor-spread"]')!);
       const first = r(document.querySelector('[data-frame="s2"] .ed-frame')!);
-      const right = Math.max(...[...document.querySelectorAll('[data-frame^="s2~state-"] .ed-frame')].map((el) => r(el).right));
+      const right = Math.max(...Array.from(document.querySelectorAll('[data-frame^="s2~state-"] .ed-frame')).map((el) => r(el).right));
       return Math.max(Math.abs(br.left - first.left), Math.abs(br.right - right)) < 2;
     });
   await expect.poll(ends).toBe(true);
