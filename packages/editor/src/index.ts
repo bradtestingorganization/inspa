@@ -224,3 +224,4 @@ export {
   type Rect,
 } from "./overlay/drawModel.js";
 export type { OverlayCommands, OverlayFeed, OverlayRect, OverlayRedline, OverlayTarget } from "./overlay/commands.js";
+export { sketchOf, takeSketchMarks, useSketchMarks, type SketchMark } from "./overlay/sketch-marks.js";

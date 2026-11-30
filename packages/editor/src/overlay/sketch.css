@@ -1,0 +1,21 @@
+/* OV-12 Sketch marks: the layout of the kit's .k-sketch marks in the editor's screen-space layer (overlay/Sketch.tsx). */
+.ed-sketch { position: absolute; inset: 0; pointer-events: none; }
+.ed-sketch-frame { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+.ed-sketch-frame > * { position: absolute; left: 0; top: 0; }
+.ed-sketch-frame > .ed-sketch-ring { box-sizing: border-box; }
+.ed-sketch-live { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+/* While Sketch is on, the cover takes the pointer: a drag draws instead of selecting. */
+.ed-sketch-cover { position: absolute; inset: 0; pointer-events: auto; cursor: crosshair; }
+/* A word being typed: the kit's handwritten word, as a borderless field on the cover. */
+.ed-sketch-input {
+  position: absolute;
+  z-index: 1;
+  min-width: 8ch;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  outline: none;
+  pointer-events: auto;
+  transform: translateY(-50%);
+}
+.ed-sketch-frame > .ed-sketch-word { transform: translateY(-50%); }
