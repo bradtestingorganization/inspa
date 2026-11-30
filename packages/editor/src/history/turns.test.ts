@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Step } from "../session.js";
 import { createViewStore } from "../view.js";
 import { landedText } from "./LandedToast.js";
-import { checkLabel, dayLabel, entriesOf, entryAt, fileLine, filterEntries, followUpTarget, groupByDay, hereIndex, historySummary } from "./turns.js";
+import { changeViews, checkLabel, dayLabel, entriesOf, entryAt, fileLine, filterEntries, followUpTarget, groupByDay, hereIndex, historySummary } from "./turns.js";
 
 const result = { attempt: 1, passed: true, findings: [], rendered: true, score: { tokens: 3, components: 0, raw: 0, share: 1 }, durationMs: 400 };
 const passedCheck: NonNullable<Step["check"]> = { result, retried: false, marked: false };
@@ -202,5 +202,14 @@ describe("followUpTarget", () => {
   it("is the whole screen when the turn was made on no element", () => {
     const t = followUpTarget(entry({ route: "/invoices" }), frames);
     expect(t).toEqual({ frameId: "a", name: "Invoices" });
+  });
+});
+
+describe("one change opened's views (C11)", () => {
+  it("repo files: Side by side, Slider and Code", () => {
+    expect(changeViews(true).map((v) => v.label)).toEqual(["Side by side", "Slider", "Code"]);
+  });
+  it("a draft: no Code view (Decisions › Files, not modes)", () => {
+    expect(changeViews(false).map((v) => v.id)).toEqual(["side", "slider"]);
   });
 });

@@ -187,6 +187,20 @@ export function entryVerb(kind: EntryKind): string {
   return kind === "prompt" ? "asked" : kind === "pick" ? "picked" : kind === "revert" ? "reverted" : "edited";
 }
 
+/** One change opened's views (C11): Side by side, Slider, and Code (repo files only). */
+export type ChangeView = "side" | "slider" | "code";
+
+export const CHANGE_VIEWS: ReadonlyArray<{ id: ChangeView; label: string }> = [
+  { id: "side", label: "Side by side" },
+  { id: "slider", label: "Slider" },
+  { id: "code", label: "Code" },
+];
+
+/** The views a change opens in: Code only for repo files; a draft reads in plain words (Decisions › Files, not modes). */
+export function changeViews(repo: boolean): ReadonlyArray<{ id: ChangeView; label: string }> {
+  return repo ? CHANGE_VIEWS : CHANGE_VIEWS.filter((v) => v.id !== "code");
+}
+
 /** The reply's check result (#444, RN-11): "Check passed", "Needs a look", or null when no check ran. */
 export function checkLabel(check: HistoryEntry["check"]): string | null {
   return check === "passed" ? "Check passed" : check === "needs-look" ? "Needs a look" : null;

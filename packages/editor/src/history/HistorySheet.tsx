@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { ComposerCommands } from "../composer/Composer.js";
 import { compose } from "../composer/compose.js";
+import { diffLines } from "../inspector/CodeTab.js";
 import { useFrameCommands } from "../frames/facts.js";
 import { Sheet } from "../sheets/Sheet.js";
 import { useCommands, useDoc, useSession, useView, useViewApi } from "../stores.js";
@@ -20,6 +21,7 @@ import type { Step } from "../session.js";
 import { toast } from "../surfaces/toasts.js";
 import {
   FILTERS,
+  changeViews,
   checkLabel,
   costLabel,
   entriesOf,
@@ -32,6 +34,7 @@ import {
   hereIndex,
   historySummary,
   timeOf,
+  type ChangeView,
   type HistoryEntry,
   type HistoryFilter,
 } from "./turns.js";
@@ -454,7 +457,12 @@ function ChangeOpened({
   const view = useViewApi();
   const frames = useDoc((d) => d.frames);
   const [busy, setBusy] = useState(false);
+  // Side by side, Slider, and Code for repo files only (Decisions › Files, not modes).
+  const views = changeViews(repo);
+  const [mode, setMode] = useState<ChangeView>("side");
   const i = e.steps.indexOf(s);
+  const passed = s.check ? s.check.result.passed : undefined;
+  const check = checkLabel(passed === undefined ? undefined : passed ? "passed" : "needs-look");
   const file = repo ? fileLine(s.src ?? s.files?.[0]) : null;
   const showOnCanvas = () => {
     const frame = s.route ? frames.find((f) => f.route === s.route) : undefined;
@@ -491,10 +499,35 @@ function ChangeOpened({
           <div className="s">
             Step {i + 1} of {e.steps.length}
             {e.agent ? ` · ${e.agent}` : ""}
+            {check ? (
+              <>
+                {" · "}
+                <span className="ed-hist-check" data-check={passed ? "passed" : "needs-look"} data-testid="history-change-check">
+                  {check}
+                </span>
+              </>
+            ) : null}
           </div>
         </div>
+        <span className="v-iseg ed-hist-views" role="tablist" aria-label="View" data-testid="history-views">
+          {views.map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              role="tab"
+              aria-selected={mode === v.id}
+              className={mode === v.id ? "on" : undefined}
+              onClick={() => setMode(v.id)}
+              data-testid={`history-view-${v.id}`}
+            >
+              {v.label}
+            </button>
+          ))}
+        </span>
       </div>
-      <Shots n={s.n} />
+      <div className="ed-hist-view" key={mode}>
+        {mode === "slider" ? <Slider n={s.n} /> : mode === "code" && repo ? <StepCode n={s.n} /> : <Shots n={s.n} />}
+      </div>
       <div className="ed-hist-kv">
         {s.component && (
           <>
@@ -544,6 +577,21 @@ function ChangeOpened({
 
 /** Before and after for one step, from the daemon's shots (History › compare). Side by side. */
 function Shots({ n, small }: { n: number; small?: boolean }) {
+  const shots = useStepShots(n);
+  return (
+    <div className={small ? "ed-hist-ba ed-hist-ba--sm" : "ed-hist-ba"} data-testid={small ? undefined : "history-before-after"}>
+      {(["before", "after"] as const).map((k) => (
+        <figure key={k}>
+          <figcaption>{k === "before" ? "Before" : "After"}</figcaption>
+          {shots?.[k] ? <img src={shots[k]} alt={`${k === "before" ? "Before" : "After"} change ${n}`} /> : <i aria-hidden="true" />}
+        </figure>
+      ))}
+    </div>
+  );
+}
+
+/** A step's before and after pictures from the daemon (`loadStepShots`), or why there are none. */
+function useStepShots(n: number): { before?: string; after?: string; why?: string } | null {
   const { loadStepShots } = useCommands();
   const [shots, setShots] = useState<{ before?: string; after?: string; why?: string } | null>(null);
   useEffect(() => {
@@ -560,14 +608,78 @@ function Shots({ n, small }: { n: number; small?: boolean }) {
       live = false;
     };
   }, [n, loadStepShots]);
+  return shots;
+}
+
+/**
+ * Slider view (C11 › One change opened): the after picture over the before, cut at the handle. Drag it, or focus it and
+ * use ← → (Home and End for the ends).
+ */
+function Slider({ n }: { n: number }) {
+  const shots = useStepShots(n);
+  const [at, setAt] = useState(50);
+  const both = !!(shots?.before && shots?.after);
   return (
-    <div className={small ? "ed-hist-ba ed-hist-ba--sm" : "ed-hist-ba"} data-testid={small ? undefined : "history-before-after"}>
-      {(["before", "after"] as const).map((k) => (
-        <figure key={k}>
-          <figcaption>{k === "before" ? "Before" : "After"}</figcaption>
-          {shots?.[k] ? <img src={shots[k]} alt={`${k === "before" ? "Before" : "After"} change ${n}`} /> : <i aria-hidden="true" />}
-        </figure>
-      ))}
+    <div className="ed-hist-slider" data-testid="history-slider">
+      <div className="ed-hist-slider-labels" aria-hidden="true">
+        <span>Before</span>
+        <span>After</span>
+      </div>
+      <div className="ed-hist-slider-stage">
+        {both ? (
+          <>
+            <img src={shots!.before} alt={`Before change ${n}`} />
+            <img src={shots!.after} alt={`After change ${n}`} style={{ clipPath: `inset(0 0 0 ${at}%)` }} />
+            <span className="ed-hist-slider-bar" style={{ left: `${at}%` }} aria-hidden="true" />
+          </>
+        ) : (
+          <span className="ed-hist-slider-why">{shots ? (shots.why ?? "No picture for this change") : "Taking the pictures…"}</span>
+        )}
+      </div>
+      <input
+        type="range"
+        min={0}
+        max={100}
+        step={1}
+        value={at}
+        disabled={!both}
+        onChange={(ev) => setAt(Number(ev.target.value))}
+        aria-label="Before and after"
+        aria-valuetext={`${at}% before`}
+        data-testid="history-slider-range"
+      />
     </div>
+  );
+}
+
+/** Code view (repo files only): what this one step changed, as the diff's hunks on the kit's `.v-code` block. */
+function StepCode({ n }: { n: number }) {
+  const { stepDiff } = useCommands();
+  const [load, setLoad] = useState<{ kind: "loading" } | { kind: "ok"; diff: string } | { kind: "error" }>({ kind: "loading" });
+  useEffect(() => {
+    if (!stepDiff) return setLoad({ kind: "ok", diff: "" });
+    let live = true;
+    setLoad({ kind: "loading" });
+    stepDiff(n).then(
+      (diff) => live && setLoad({ kind: "ok", diff }),
+      () => live && setLoad({ kind: "error" }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [n, stepDiff]);
+  const lines = load.kind === "ok" ? diffLines(load.diff) : [];
+  if (load.kind === "loading") return <p className="ed-hist-note">Reading the change…</p>;
+  if (load.kind === "error") return <p className="ed-hist-note">Couldn't read this change.</p>;
+  if (!lines.length) return <p className="ed-hist-note">{stepDiff ? "This change left the files as they were." : "The code isn't available here."}</p>;
+  return (
+    <pre className="v-code ed-hist-code" data-testid="history-code" aria-label="What this change did to the code">
+      {lines.map((l, k) => (
+        <span key={k} className={l.cls || undefined}>
+          {l.text}
+          {"\n"}
+        </span>
+      ))}
+    </pre>
   );
 }

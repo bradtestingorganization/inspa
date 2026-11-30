@@ -9,6 +9,7 @@
 //   4. A follow-up from the sheet lands as the next entry; a run is one turn (#879 runId); Compare with main (repo
 //      files) and the Send to dev footer.
 //   6. Keyboard only: ⇧H opens it, arrows move, ↵ opens a change, Esc goes back, then closes; focus returns to History.
+//   7. One change opened: Side by side, Slider, and Code (repo files) views.
 // Screenshots go to the test's output folder for the polish pass.
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -280,4 +281,41 @@ test("a run is one turn with its check; Compare with main and the Send to dev fo
   await expect(page.getByTestId("compare-slider")).toBeVisible({ timeout: 10_000 });
   await page.waitForTimeout(250);
   await page.screenshot({ path: info.outputPath("compare-with-main.png") });
+});
+
+test("one change opened: Side by side, Slider and Code views", async ({ page }, info) => {
+  test.setTimeout(60_000);
+  await open(page);
+  await page.keyboard.press("Shift+H");
+  const sheet = page.getByTestId("history-sheet");
+  // The follow-up's run (test 5): an agent turn on StateMessage, in a repo file.
+  const turn = sheet.locator('[data-testid="history-entry"][data-kind="prompt"]').first();
+  await turn.click();
+  await sheet.getByTestId("history-open-change").first().click();
+  const opened = sheet.getByTestId("history-change-opened");
+  const views = opened.getByTestId("history-views");
+  await expect(views.getByRole("tab")).toHaveText(["Side by side", "Slider", "Code"]);
+  await expect(opened.getByTestId("history-view-side")).toHaveAttribute("aria-selected", "true");
+  await expect(opened.getByTestId("history-before-after")).toBeVisible();
+
+  await opened.getByTestId("history-view-slider").click();
+  await expect(opened.getByTestId("history-view-slider")).toHaveAttribute("aria-selected", "true");
+  await expect(opened.getByTestId("history-slider")).toBeVisible();
+  await expect(opened.getByTestId("history-before-after")).toHaveCount(0);
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: info.outputPath("change-slider.png") });
+
+  // Code: what this one step changed (`/api/session/diff?step=n`), the file named and its added lines marked.
+  await opened.getByTestId("history-view-code").click();
+  const code = opened.getByTestId("history-code");
+  await expect(code).toBeVisible({ timeout: 10_000 });
+  await expect(code).toContainText("# src/components/StateMessage");
+  await expect(code.locator("span.a").first()).toBeVisible();
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: info.outputPath("change-code.png") });
+
+  // Esc goes back one level, to the turn's changes; the sheet stays.
+  await page.keyboard.press("Escape");
+  await expect(opened).toHaveCount(0);
+  await expect(sheet).toBeVisible();
 });
