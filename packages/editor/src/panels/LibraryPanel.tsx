@@ -18,6 +18,8 @@ import { useEffect, useId, useRef, useState, type DragEvent as ReactDragEvent, t
 import "./library.css";
 import { overlayLink } from "../layers/overlayLink.js";
 import { useCommands, useDocApi, useSession, useViewApi } from "../stores.js";
+import { registerMenu, type MenuItem } from "../surfaces/menu.js";
+import { openMenu } from "../surfaces/Surfaces.js";
 import type { ElementRef } from "../overlay/selection.js";
 import "./commands.js";
 import type { LibAsset, LibComponent, LibToken, LibTokenRef, SystemAuditLite } from "./commands.js";
@@ -103,6 +105,18 @@ function harnessUrl(appUrl: string | null, c: LibComponent): string | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * A Library card's short menu (E12 SF-3: "rail rows have their own short menus with the same verbs as their buttons"):
+ * the card's click (Insert, ↵) and its i button (Props and variants). An item whose handler this host lacks is left
+ * out, never shown disabled.
+ */
+export function libraryCardItems(h: { insert?: () => void; props?: () => void }): MenuItem[] {
+  return [
+    { id: "insert", label: "Insert", keys: "↵", run: h.insert },
+    { id: "props", label: "Props and variants", run: h.props },
+  ];
 }
 
 function ComponentsTab() {
@@ -205,6 +219,19 @@ function ComponentsTab() {
     setPlacing((p) => (p?.name === c.name && p.file === c.file ? null : c));
   };
 
+  // The card menu reads the latest components and handlers when it opens, so it is registered once per tab.
+  const cardItems = useRef<(key: string) => MenuItem[]>(() => []);
+  cardItems.current = (key) => {
+    if (state.status !== "ready") return [];
+    const c = state.data.components.find((x) => `${x.file}#${x.name}` === key);
+    if (!c) return [];
+    return libraryCardItems({
+      insert: panels?.insertComponent ? () => pick(c) : undefined,
+      props: () => setDetail((d) => (d === c ? null : c)),
+    });
+  };
+  useEffect(() => registerMenu("library-card", (key) => cardItems.current(String(key))), []);
+
   if (state.status === "none")
     return <PanelState title="Library isn't available here" body="This project can't list its components yet." testid="library-none" />;
   if (state.status === "loading") return <Skeleton label="Components" thumb={false} />;
@@ -251,6 +278,15 @@ function ComponentsTab() {
                         onDragEnd={() => setDragging(null)}
                         disabled={!panels?.insertComponent}
                         onClick={() => pick(c)}
+                        onContextMenu={(e) => {
+                          if (openMenu("library-card", e.clientX, e.clientY, `${c.file}#${c.name}`)) e.preventDefault();
+                        }}
+                        onKeyDown={(e) => {
+                          // The keyboard's way to the card's menu (the menu key, or Shift+F10), at the card's corner.
+                          if (e.key !== "ContextMenu" && !(e.key === "F10" && e.shiftKey)) return;
+                          const r = e.currentTarget.getBoundingClientRect();
+                          if (openMenu("library-card", r.left + 16, r.bottom, `${c.file}#${c.name}`)) e.preventDefault();
+                        }}
                       >
                         <span className="pv" aria-hidden="true">
                           {url && <iframe src={url} title="" loading="lazy" tabIndex={-1} className="ed-lib-pv" />}

@@ -3,11 +3,11 @@
 //   1. the chip shows the state showing and how many states there are;
 //   2. the menu lists the states, fixtures first, with the current one marked;
 //   3. picking Empty changes only that frame (its neighbour is unchanged), and it survives a reload;
-//   4. → then ← cycle the selected frame's states.
-// Not here yet (#560 is landing in parts): pinned states (FR-10: ⌘⇧S, "Couldn't reach this state") need the engine's
-// /api/frames/states (#941) wired into the chip, which no host file calls yet.
+//   4. → then ← cycle the selected frame's states;
+//   5. ⌘⇧S pins the selected frame's state (FR-10): a Pinned frame that survives a reload, and a replay that breaks
+//      says "Couldn't reach this state" with Re-record.
 import type { ChildProcess } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
@@ -186,4 +186,110 @@ test("→ then ← cycle the selected frame's states; the neighbour stays put", 
   await expect(c).toHaveAttribute("data-state", "");
   await expect(chip(page, "s1")).toHaveAttribute("data-state", "");
   await expect.poll(() => savedScreen("s2").dataState).toBeUndefined();
+});
+
+type SavedPin = {
+  id: string;
+  name: string;
+  recipe: { route: string; state: string | null; steps: Array<{ action: string; target?: { selector: string; text?: string } | null }> };
+};
+const savedPins = (id: string): SavedPin[] =>
+  (
+    JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as {
+      screens: Array<{ id: string; pinned?: SavedPin[] }>;
+    }
+  ).screens.find((s) => s.id === id)?.pinned ?? [];
+const pinnedFrame = (page: Page) => page.locator('[data-frame^="s2~pin-"]');
+/** Nothing selected (so no inspector covers the canvas), fit everything, then select `f` and zoom to it (⇧2). */
+async function zoomTo(page: Page, f: ReturnType<Page["locator"]>) {
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Shift+!");
+  await f.locator(".ed-frame").click();
+  await expect(f).toHaveAttribute("data-selected", "");
+  await page.keyboard.press("Shift+@");
+}
+
+/** Every restore answer a frame's app sends the editor, from before the editor's own scripts run. */
+async function listenForRestores(page: Page) {
+  await page.addInitScript(() => {
+    if (window !== window.top) return;
+    const w = window as unknown as { __restores: unknown[] };
+    w.__restores = [];
+    window.addEventListener("message", (e) => {
+      const m = e.data as { type?: string } | null;
+      if (m?.type === "inspa:state-restored") w.__restores.push(m);
+    });
+  });
+  return () => page.evaluate(() => (window as unknown as { __restores: Array<{ ok: boolean; reason?: string; step?: number }> }).__restores);
+}
+
+test("⌘⇧S pins the selected frame's current state: a Pinned frame that survives a reload; a broken replay says so", async ({ page }) => {
+  const restores = await listenForRestores(page);
+  try {
+    await open(page);
+    // Ledgerly has no modal, so the state is "Export pressed": a click on the app in Interact mode (I), which its
+    // overlay records as a step. Then ⌘⇧S with the frame selected.
+    await frame(page, "s2").locator(".ed-frame").click();
+    await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
+    await page.keyboard.press("i");
+    await frame(page, "s2").frameLocator("iframe").getByRole("button", { name: "Export" }).click();
+    // The click left the keyboard inside the app: its overlay forwards ⌘⇧S to the editor, which pins that frame.
+    await page.keyboard.press("ControlOrMeta+Shift+S");
+    const dialog = page.getByTestId("editor-pin-dialog");
+    const name = dialog.getByRole("textbox", { name: "Name" });
+    await expect(name).toBeVisible({ timeout: 10_000 });
+    await expect(name).toHaveValue(/^Invoices · /);
+    await name.fill("Export pressed");
+    await name.press("Enter");
+    await expect(dialog).toBeHidden();
+
+    // A Pinned frame beside Invoices, with the orange chip and its parent screen's name in the header.
+    await expect(pinnedFrame(page)).toHaveCount(1, { timeout: 10_000 });
+    const header = pinnedFrame(page).getByTestId("editor-frame-header");
+    await expect(header.getByTestId("editor-frame-pinned")).toHaveText("Pinned");
+    await expect(header).toContainText("Export pressed");
+    await expect(header).toContainText("Invoices");
+    // Saved, with the click as its step; only Invoices got a pin.
+    await expect.poll(() => savedPins("s2").length).toBe(1);
+    const [pin] = savedPins("s2");
+    expect(pin!.recipe.route).toBe("/invoices");
+    expect(pin!.recipe.steps.map((s) => s.action)).toEqual(["click"]);
+    expect(savedPins("s1")).toEqual([]);
+    if (process.env.INSPA_SHOTS) await page.screenshot({ path: join(process.env.INSPA_SHOTS, "pinned-frame.png") });
+
+    // It survives a reload, and its app replays the click.
+    await page.reload();
+    await expect(pinnedFrame(page)).toHaveCount(1, { timeout: 30_000 });
+    await expect(pinnedFrame(page).getByTestId("editor-frame-pinned")).toBeVisible();
+    await zoomTo(page, pinnedFrame(page));
+    await expect(pinnedFrame(page).getByTestId("editor-frame-body")).toHaveAttribute("data-detail", "live", { timeout: 10_000 });
+    await expect.poll(restores, { timeout: 30_000 }).toContainEqual(expect.objectContaining({ ok: true }));
+    await expect(pinnedFrame(page).getByTestId("editor-frame-unreachable")).toHaveCount(0);
+
+    // The screen changes under the pin: its step's button is gone. The frame says it couldn't reach the state.
+    const file = join(app, ".inspa", "workspace.json");
+    const doc = JSON.parse(readFileSync(file, "utf8")) as { screens: Array<{ id: string; pinned?: SavedPin[] }> };
+    const step = doc.screens.find((s) => s.id === "s2")!.pinned![0]!.recipe.steps[0]!;
+    step.target = { ...step.target!, selector: "#gone-from-this-screen", text: "Gone" };
+    writeFileSync(file, JSON.stringify(doc, null, 2));
+    await page.reload();
+    await expect(pinnedFrame(page)).toHaveCount(1, { timeout: 30_000 });
+    await zoomTo(page, pinnedFrame(page));
+    await expect.poll(restores, { timeout: 30_000 }).toContainEqual(expect.objectContaining({ ok: false, reason: "unreachable", step: 0 }));
+    const lost = pinnedFrame(page).getByTestId("editor-frame-unreachable");
+    await expect(lost).toBeVisible();
+    await expect(lost).toContainText("Couldn't reach this state");
+    await expect(lost.getByRole("button", { name: "Re-record" })).toBeVisible();
+    if (process.env.INSPA_SHOTS) {
+      await page.screenshot({ path: join(process.env.INSPA_SHOTS, "pinned-unreachable.png") });
+      // The pinned header at fit zoom (⇧1): its name and its screen's name both still read.
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Shift+!");
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: join(process.env.INSPA_SHOTS, "pinned-fit.png") });
+    }
+  } finally {
+    // Leave the layout as the other tests expect it: two frames, no pins.
+    seedWorkspace(app, WORKSPACE);
+  }
 });

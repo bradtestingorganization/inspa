@@ -10,6 +10,9 @@
 //      files) and the Send to dev footer.
 //   6. Keyboard only: ⇧H opens it, arrows move, ↵ opens a change, Esc goes back, then closes; focus returns to History.
 //   7. One change opened: Side by side, Slider, and Code (repo files) views.
+//   8. A draft file (no components): no file paths, no Code view, no Compare with main and no git words in the sheet.
+//   9. Motion: the sheet rises 8 px and fades in 220 ms, leaves in 140 ms, selection crossfades; reduced motion is still.
+//      A video of it goes to the test's output folder.
 // Screenshots go to the test's output folder for the polish pass.
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -327,4 +330,210 @@ test("one change opened: Side by side, Slider and Code views", async ({ page }, 
   await page.keyboard.press("Escape");
   await expect(opened).toHaveCount(0);
   await expect(sheet).toBeVisible();
+});
+
+// What a draft never shows (Decisions › Files, not modes; Terms › Words the app doesn't use).
+const FILE_PATH = /[\w-]+\.(tsx?|jsx?|css|html?|json)\b|\bsrc\//;
+const GIT_WORDS = /\b(PRs?|branch(es)?|commits?|pull|push|merge|rebase|diffs?|main)\b/i;
+
+test("a draft file: no file paths, no Code view and no git words anywhere in the sheet", async ({ page }, info) => {
+  test.setTimeout(60_000);
+  // A draft file: no components found (depth follows the file), as in editor-draft-share.spec.ts.
+  await page.route("**/api/components", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ components: [] }) }));
+  await open(page);
+  await page.keyboard.press("Shift+H");
+  const sheet = page.getByTestId("history-sheet");
+  await expect(sheet).toBeVisible();
+  const entries = sheet.getByTestId("history-entry");
+  await expect(entries.first()).toBeVisible();
+  const n = await entries.count();
+  expect(n).toBeGreaterThan(1);
+  // Every entry, its changes and each change opened: no files, no Code tab, no Compare with main.
+  for (let i = 0; i < n; i++) {
+    await entries.nth(i).click();
+    await expect(sheet.getByTestId("history-compare")).toHaveCount(0);
+    await expect(sheet.getByTestId("history-file")).toHaveCount(0);
+    expect(await sheet.innerText()).not.toMatch(FILE_PATH);
+    expect(await sheet.innerText()).not.toMatch(GIT_WORDS);
+    const opens = sheet.getByTestId("history-open-change");
+    if ((await opens.count()) === 0) continue;
+    await opens.first().click();
+    const opened = sheet.getByTestId("history-change-opened");
+    await expect(opened.getByTestId("history-views").getByRole("tab")).toHaveText(["Side by side", "Slider"]);
+    await expect(opened.getByTestId("history-view-code")).toHaveCount(0);
+    await expect(opened.getByTestId("history-file")).toHaveCount(0);
+    expect(await sheet.innerText()).not.toMatch(FILE_PATH);
+    expect(await sheet.innerText()).not.toMatch(GIT_WORDS);
+    if (i === 0) {
+      await page.waitForTimeout(250);
+      await page.screenshot({ path: info.outputPath("draft-change-opened.png") });
+    }
+    await opened.getByTestId("history-back").click();
+  }
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+});
+
+type SheetFrame = { t: number; o: number; y: number; ending: boolean; dur: string };
+
+/**
+ * Samples the History sheet's opacity and rise every frame from now until `until` holds ("settled": shown, opaque and
+ * in place; "gone": unmounted), or 5 s. The sheet may not exist yet when it starts.
+ */
+async function sampleSheet(page: Page, until: "settled" | "gone"): Promise<SheetFrame[]> {
+  return page.evaluate(
+    (until) =>
+      new Promise<SheetFrame[]>((resolve) => {
+        const out: SheetFrame[] = [];
+        const t0 = performance.now();
+        const tick = () => {
+          const el = document.querySelector<HTMLElement>('[data-testid="history-sheet"]');
+          let done: boolean;
+          if (el) {
+            const cs = getComputedStyle(el);
+            const y = cs.transform === "none" ? 0 : new DOMMatrixReadOnly(cs.transform).m42;
+            const f = {
+              t: Math.round(performance.now() - t0),
+              o: Number(cs.opacity),
+              y,
+              ending: el.hasAttribute("data-ending-style"),
+              dur: cs.transitionDuration,
+            };
+            out.push(f);
+            done = until === "settled" && f.o === 1 && f.y === 0 && !el.hasAttribute("data-starting-style");
+          } else done = until === "gone" && out.length > 0;
+          if (done || performance.now() - t0 > 5000) resolve(out);
+          else requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+    until,
+  );
+}
+
+test("motion: the sheet rises 8 px and fades in 220 ms, closes in 140 ms, crossfades selection; reduced motion is still", async ({ browser }, info) => {
+  test.setTimeout(90_000);
+  // Motion on (the config's contexts default to reduced motion), with a video for the polish evidence.
+  const ctx = await browser.newContext({ reducedMotion: "no-preference", recordVideo: { dir: info.outputPath("video"), size: { width: 1440, height: 900 } } });
+  const page = await ctx.newPage();
+  await open(page);
+  const sheet = page.getByTestId("history-sheet");
+
+  // Open: a 220 ms transition, drawn first up to 8 px low and not yet opaque, then settled.
+  const opening = sampleSheet(page, "settled");
+  await page.keyboard.press("Shift+H");
+  const inFrames = await opening;
+  await expect(sheet).toBeVisible();
+  expect(await sheet.evaluate((el) => getComputedStyle(el).transitionDuration)).toContain("0.22s");
+  const first = inFrames[0]!;
+  expect(first.o).toBeLessThan(1);
+  expect(first.y).toBeGreaterThan(0);
+  expect(first.y).toBeLessThanOrEqual(8);
+  const last = inFrames[inFrames.length - 1]!;
+  expect(last.o).toBe(1);
+  expect(last.y).toBe(0);
+  // Timing is read from the computed transition, not the wall clock: headless frames under a video are uneven.
+  expect(inFrames.some((f) => f.o > 0 && f.o < 1)).toBe(true);
+
+  // Selection crossfades: the changes column fades in on its own (--dur-2).
+  const entries = sheet.getByTestId("history-entry");
+  await expect(entries.first()).toBeVisible();
+  await entries.last().click();
+  const det = await sheet.locator(".ed-hist-det").evaluate((el) => [getComputedStyle(el).animationName, getComputedStyle(el).animationDuration]);
+  expect(det).toEqual(["ed-hist-in", "0.14s"]);
+  await page.waitForTimeout(300);
+
+  // Close: the leaving pose for 140 ms, then gone.
+  const closing = sampleSheet(page, "gone");
+  await page.keyboard.press("Escape");
+  const outFrames = await closing;
+  const leaving = outFrames.filter((f) => f.ending);
+  expect(leaving.length).toBeGreaterThan(0);
+  expect(leaving[0]!.dur).toContain("0.14s");
+  expect(leaving[0]!.dur).not.toContain("0.22s");
+  await expect(sheet).toHaveCount(0);
+  await ctx.close();
+
+  // Reduced motion: shown at once without the rise, no crossfade, gone at once.
+  const still = await browser.newContext({ reducedMotion: "reduce" });
+  const page2 = await still.newPage();
+  await open(page2);
+  const opening2 = sampleSheet(page2, "settled");
+  await page2.keyboard.press("Shift+H");
+  const frames2 = await opening2;
+  const sheet2 = page2.getByTestId("history-sheet");
+  await expect(sheet2).toBeVisible();
+  expect(frames2.length).toBeGreaterThan(0);
+  // No in-between frame: at most the one mounting frame in the hidden pose, then shown.
+  expect(frames2.some((f) => f.o > 0 && f.o < 1)).toBe(false);
+  expect(frames2.at(-1)).toMatchObject({ o: 1, y: 0 });
+  expect(
+    await sheet2.evaluate((el) =>
+      getComputedStyle(el)
+        .transitionDuration.split(", ")
+        .every((d) => d === "0s"),
+    ),
+  ).toBe(true);
+  expect(await sheet2.locator(".ed-hist-det").evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
+  await page2.keyboard.press("Escape");
+  await expect(sheet2).toHaveCount(0, { timeout: 100 });
+  await still.close();
+});
+
+// 10. A behaviour change you skipped (#879): Visual only holds `fake:sort`, Skip drops it. It made no step, so it comes
+//     from `GET /api/session/history`: its turn shows "1 skipped", its change reads "not made" with Run it now, and
+//     Run it now starts it again as a new run on the same element (held again, as Visual only is still on).
+test("a skipped behaviour change: its turn shows 1 skipped, the change reads not made, Run it now starts it again", async ({ page, request }, info) => {
+  test.setTimeout(180_000);
+  const headers = { origin: new URL(baseUrl).origin };
+  const url = (p: string) => new URL(p, baseUrl).toString();
+  const held = async () => ((await (await request.get(url("/api/runs/held"), { headers })).json()) as { runs: Array<{ id: string }> }).runs;
+  const line = original.split(/\r?\n/).findIndex((l) => l.includes('className="state-message__title"')) + 1;
+  const prompt = "Sort the empty states first fake:sort";
+  const res = await request.post(url("/api/edit"), {
+    headers,
+    data: { prompt, selection: { src: `${REL}:${line}:7`, component: "StateMessage", tag: "p" }, route: "/invoices" },
+    timeout: 120_000,
+  });
+  expect(res.status(), await res.text()).toBe(200);
+  const id = ((await res.json()) as { needsApproval?: { id: string } }).needsApproval?.id;
+  expect(id, "Visual only holds the sort for approval").toBeTruthy();
+  const skip = await request.post(url("/api/runs/reject"), { headers, data: { id } });
+  expect(skip.status(), await skip.text()).toBe(200);
+  expect(await held()).toEqual([]);
+
+  await open(page);
+  await page.keyboard.press("Shift+H");
+  const sheet = page.getByTestId("history-sheet");
+  await expect(sheet).toBeVisible();
+  const turn = sheet.getByTestId("history-entry").filter({ hasText: prompt });
+  await expect(turn).toHaveCount(1, { timeout: 10_000 });
+  await expect(turn).toHaveAttribute("data-kind", "prompt");
+  await expect(turn.getByTestId("history-skipped-pill")).toHaveText("1 skipped");
+  await turn.click();
+  await expect(turn).toHaveAttribute("aria-selected", "true");
+  const change = sheet.getByTestId("history-skipped");
+  await expect(change).toHaveCount(1);
+  await expect(change).toContainText("Not made");
+  await expect(change).toContainText("Behaviour change");
+  await expect(change).toContainText(/skipped at \d\d:\d\d/);
+  await expect(sheet.getByTestId("history-change")).toHaveCount(0);
+  // Nothing landed, so there is nothing to revert in this turn.
+  await expect(sheet.getByTestId("history-revert-turn")).toBeDisabled();
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: info.outputPath("skipped-change.png") });
+
+  // Run it now: a new run with the same prompt and element, held for approval again.
+  const runNow = change.getByTestId("history-run-now");
+  await expect(runNow).toHaveText("Run it now");
+  await runNow.click();
+  await expect.poll(async () => (await held()).length, { timeout: 60_000 }).toBe(1);
+  expect(readFileSync(join(app, REL), "utf8")).not.toContain("fakeOverdueFirst");
+  await expect(runNow).toHaveText("Run it now", { timeout: 30_000 });
+  await page.screenshot({ path: info.outputPath("skipped-run-again.png") });
+  // The same prompt, on the same element's file. Then leave nothing held behind.
+  const again = (await held())[0]! as { id: string; prompt?: string; files?: string[] };
+  expect(again.prompt).toContain(prompt);
+  expect(again.files).toContain(REL);
+  await request.post(url("/api/runs/reject"), { headers, data: { id: again.id } });
 });

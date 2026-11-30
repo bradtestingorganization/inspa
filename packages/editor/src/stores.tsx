@@ -11,6 +11,7 @@ import type { CanvasNote, Flow } from "./flow/flows.js";
 import type { ToolsHost } from "./present/host.js";
 import type { SessionData, SessionReader, SessionStore } from "./session.js";
 import type { ViewState, ViewStore } from "./view.js";
+import type { SkippedRun } from "./history/turns.js";
 
 /**
  * What the editor asks the host to do. The editor holds no project state, so every change goes out as a command;
@@ -59,6 +60,8 @@ export interface EditorCommands {
   loadStepShots?: (n: number) => Promise<{ before?: string; after?: string; why?: string }>;
   /** History › one change opened, Code view (repo files only): what step `n` changed, as unified hunks per file (`# file` then the hunks). */
   stepDiff?: (n: number) => Promise<string>;
+  /** History and changes (C11, #879): the behaviour changes the designer skipped, oldest first (`GET /api/session/history`). */
+  loadSkipped?: () => Promise<readonly SkippedRun[]>;
   resetToMain?: () => void;
   /** Sessions overview (E12 SF-10): every session of the repo as a card, and Open / Rename / Fork / Discard on one. */
   sessionCards?: () => Promise<SessionCardView[]>;
@@ -128,6 +131,13 @@ export interface EditorCommands {
   loadConnections?: () => Promise<ConnectionsInfo>;
   /** Settings: save a change (a cost cap, the default agent). Resolves once it is saved. */
   saveSettings?: (patch: SettingsPatch) => Promise<void>;
+  /**
+   * Settings › Agents › Client (#278): the clients this person keeps, and which one this project runs under. Null when
+   * the daemon keeps no clients (404): the section is not drawn.
+   */
+  loadClients?: () => Promise<ClientsInfo | null>;
+  /** Put this project under a client, or none (null). Resolves with the clients after the change; rejects with a sentence. */
+  pickClient?: (id: string | null) => Promise<ClientsInfo | null>;
   /** Settings › Connections › Extensions: open inspa/extensions/ in the file browser. */
   openExtensions?: () => void;
   /**
@@ -308,6 +318,22 @@ export interface AgentConnection {
   detail?: string;
   /** Today's spend in dollars, when known. */
   spentToday?: number;
+}
+
+/** One client in Settings › Agents › Client (#278). Never a key: keys stay with the daemon. */
+export interface ClientChoice {
+  id: string;
+  name: string;
+  /** The agent its runs use ("claude · opus"), when the client sets one. */
+  agent?: string;
+  /** One line about its house rules, when it has any. */
+  rules?: string;
+}
+
+/** The clients, and which one this project runs under (null: the project's own settings). */
+export interface ClientsInfo {
+  current: string | null;
+  clients: ClientChoice[];
 }
 
 export interface ConnectionsInfo {

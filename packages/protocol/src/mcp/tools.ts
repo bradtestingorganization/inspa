@@ -3,8 +3,8 @@
  * one zod input and output schema per tool. The CLI's MCP server is to register each tool with
  * {@link mcpToolJsonSchema} and check its arguments with {@link mcpToolInput}, so there is one shape per tool.
  *
- * Inputs mirror the arguments the CLI's tools take today (`packages/cli/src/mcp/tools/`), renamed to the set;
- * `edit_styles` and `reply_comment` have no tool behind them yet. Outputs are the MCP tool result every tool
+ * Inputs mirror the arguments the CLI's tools take (`packages/cli/src/mcp/tools/`), renamed to the set; the CLI
+ * serves all of them. Outputs are the MCP tool result every tool
  * returns (text and image content), since none returns structured content yet.
  */
 
@@ -21,8 +21,8 @@ export const SCREENSHOT_MAX_WIDTHS = 4;
 export const MAKE_OPTIONS_MIN = 1;
 export const MAKE_OPTIONS_MAX = 4;
 export const MAKE_OPTIONS_DEFAULT = 3;
-/** Most CSS properties one `edit_styles` call may set (the cap cli `styles.ts` reads with). */
-export const EDIT_STYLES_MAX = 60;
+/** Most CSS properties one `edit_styles` call may set (what one direct style write takes, core `parseStyleRuleEdit`). */
+export const EDIT_STYLES_MAX = 20;
 
 const NoInput = z.strictObject({});
 
@@ -60,10 +60,7 @@ export const MCP_TOOLS = {
     z.strictObject({
       url: z.string().describe("Page on the local dev server, e.g. http://localhost:5173/settings"),
       src: Src.optional().describe("Optional data-inspa-src value (file:line:col) of the element to capture."),
-      width: z
-        .number()
-        .optional()
-        .describe(`Viewport width in px (default ${SCREENSHOT_DEFAULT_WIDTH}). Don't combine with \`widths\`.`),
+      width: z.number().optional().describe(`Viewport width in px (default ${SCREENSHOT_DEFAULT_WIDTH}). Don't combine with \`widths\`.`),
       widths: z
         .array(z.number())
         .min(1)
@@ -94,6 +91,7 @@ export const MCP_TOOLS = {
           message: `Set 1-${EDIT_STYLES_MAX} properties.`,
         })
         .describe('CSS properties to set, e.g. {"padding-top": "12px", "color": "var(--color-accent)"}.'),
+      url: z.string().optional().describe("Page on the local dev server showing the element (localhost only). Default: the running Inspa app."),
     }),
   ),
   make_options: spec(
@@ -138,10 +136,7 @@ export const MCP_TOOLS = {
     z.strictObject({
       title: z.string().describe('PR title, e.g. "Make the pricing header blue".'),
       notes: z.string().optional().describe("Notes for the reviewing engineer (goes in the PR body)."),
-      url: z
-        .string()
-        .optional()
-        .describe("Dev server URL serving this working tree, e.g. http://localhost:5173. Without it, screenshots are skipped."),
+      url: z.string().optional().describe("Dev server URL serving this working tree, e.g. http://localhost:5173. Without it, screenshots are skipped."),
       routes: z.array(z.string()).optional().describe('Routes to screenshot on `url`. Default ["/"].'),
       draft: z.boolean().optional().describe("Open the PR as a draft. Default true; Inspa only opens drafts."),
     }),
@@ -170,10 +165,7 @@ export function mcpToolJsonSchema(name: McpToolName): Record<string, unknown> {
 }
 
 /** Checks a tool's arguments: the parsed arguments with defaults filled in, or a one-line reason naming the field. */
-export function mcpToolInput<N extends McpToolName>(
-  name: N,
-  args: unknown,
-): { ok: true; value: McpToolInput<N> } | { ok: false; error: string } {
+export function mcpToolInput<N extends McpToolName>(name: N, args: unknown): { ok: true; value: McpToolInput<N> } | { ok: false; error: string } {
   const parsed = MCP_TOOLS[name].input.safeParse(args ?? {});
   if (parsed.success) return { ok: true, value: parsed.data as McpToolInput<N> };
   const issue = parsed.error.issues[0];

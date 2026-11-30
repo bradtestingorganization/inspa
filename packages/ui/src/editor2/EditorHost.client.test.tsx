@@ -25,11 +25,12 @@ const ACME: WorkspacesInfo = {
 const EMPTY_PRESENCE: PresenceState = { peers: [], you: null, off: null, room: null, moved: new Map(), idleMs: 10_000 };
 const room = { subscribe: () => () => undefined, get: () => EMPTY_PRESENCE, where: () => undefined, pointer: () => undefined } as unknown as PresenceRoom;
 
-function fakeApi(workspaces?: () => Promise<WorkspacesInfo | null>): InspaApi {
+function fakeApi(workspaces?: () => Promise<WorkspacesInfo | null>, extra: object = {}): InspaApi {
   return {
     getConfig: vi.fn(async () => ({ appUrl: "http://localhost:5173", project: "Ledgerly" })),
     getSession: vi.fn(async () => null),
     ...(workspaces ? { getWorkspaces: vi.fn(workspaces) } : {}),
+    ...extra,
   } as unknown as InspaApi;
 }
 
@@ -111,6 +112,104 @@ describe("client in the new editor (#278)", () => {
     mount(fakeApi(async () => leaky));
     await waitFor(() => expect(screen.getByTestId("editor-client").textContent).toBe("Acme"));
     fireEvent.click(screen.getByTestId("editor-project"));
+    expect(document.body.textContent).not.toContain("KEY-");
+  });
+});
+
+/** Settings with the daemon's agents: Claude Code is the project's own default. */
+function settingsApi(setCurrentWorkspace: unknown = vi.fn()) {
+  return {
+    getSettings: vi.fn(async () => ({
+      settings: {},
+      resolved: { provider: "claude", env: {} },
+      providers: [
+        { id: "claude", label: "Claude", available: true },
+        { id: "openai", label: "Codex", available: true },
+      ],
+    })),
+    saveSettings: vi.fn(async () => undefined),
+    setCurrentWorkspace,
+  };
+}
+
+async function openAgents() {
+  await waitFor(() => expect(screen.getByTestId("editor-project").textContent).toContain("Ledgerly"));
+  fireEvent.keyDown(document, { key: ",", code: "Comma", metaKey: true });
+  fireEvent.click(await screen.findByTestId("editor-settings-tab-agents"));
+  return screen.getByTestId("editor-settings-agents");
+}
+
+describe("Settings › Agents › Client (#278)", () => {
+  it("a server without workspaces (404): no Client section, and the agents stay yours to pick", async () => {
+    mount(fakeApi(async () => null, settingsApi()));
+    const agents = await openAgents();
+    await waitFor(() => expect(within(agents).getByTestId("editor-settings-agent-claude")).toBeTruthy());
+    expect(within(agents).queryByTestId("editor-settings-client")).toBeNull();
+    expect(within(agents).getByTestId("editor-settings-agent-openai").getAttribute("aria-disabled")).toBeNull();
+  });
+
+  it("lists the clients and None; picking one posts it, shows Set by rows, locks the agents and names it on the island", async () => {
+    let current: string | null = null;
+    const setCurrentWorkspace = vi.fn(async (id: string | null) => {
+      current = id;
+      return { ...ACME, current };
+    });
+    const settings = settingsApi(setCurrentWorkspace);
+    const store = mount(fakeApi(async () => ({ ...ACME, current }), settings));
+    const agents = await openAgents();
+    const section = await within(agents).findByTestId("editor-settings-client");
+    const radios = within(section).getAllByRole("radio");
+    expect(radios.map((r) => r.textContent)).toEqual(["Acme", "Globex", "None (this project's own settings)In use"]);
+    expect(within(section).getByTestId("editor-settings-client-none").getAttribute("aria-checked")).toBe("true");
+    expect(within(section).queryByTestId("editor-settings-client-set")).toBeNull();
+
+    fireEvent.click(within(section).getByTestId("editor-settings-client-acme"));
+    await waitFor(() => expect(setCurrentWorkspace).toHaveBeenCalledWith("acme"));
+    await waitFor(() => expect(within(section).getByTestId("editor-settings-client-acme").getAttribute("aria-checked")).toBe("true"));
+    const set = within(section).getByTestId("editor-settings-client-set");
+    expect(set.textContent).toContain("Agentclaude · opus");
+    expect(set.textContent).toContain("House rulesVisual only; no new colours");
+    expect(set.textContent).toContain("Set by Acme");
+    expect(store.getState().client).toEqual({ name: "Acme", agent: "claude · opus", rules: "Visual only; no new colours" });
+    await waitFor(() => expect(screen.getByTestId("editor-client").textContent).toBe("Acme"));
+    // The default agent is the client's now: the rows lock, and a click saves nothing.
+    await waitFor(() => expect(within(agents).getByTestId("editor-settings-agents-note").textContent).toContain("Set by Acme"));
+    const codex = within(agents).getByTestId("editor-settings-agent-openai");
+    expect(codex.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(codex);
+    expect(settings.saveSettings).not.toHaveBeenCalled();
+
+    // None gives the project its own settings back: unlocked, no client on the island.
+    fireEvent.click(within(section).getByTestId("editor-settings-client-none"));
+    await waitFor(() => expect(setCurrentWorkspace).toHaveBeenLastCalledWith(null));
+    await waitFor(() => expect(within(agents).getByTestId("editor-settings-agent-openai").getAttribute("aria-disabled")).toBeNull());
+    expect(within(section).queryByTestId("editor-settings-client-set")).toBeNull();
+    expect(screen.queryByTestId("editor-client")).toBeNull();
+  });
+
+  it("a client that sets no agent leaves the agents unlocked", async () => {
+    mount(fakeApi(async () => ({ ...ACME, current: "globex" }), settingsApi()));
+    const agents = await openAgents();
+    await within(agents).findByTestId("editor-settings-client-set");
+    await waitFor(() => expect(within(agents).getByTestId("editor-settings-agent-openai")).toBeTruthy());
+    expect(within(agents).getByTestId("editor-settings-agent-openai").getAttribute("aria-disabled")).toBeNull();
+  });
+
+  it("a refused pick shows the daemon's sentence and keeps the client as it was", async () => {
+    const setCurrentWorkspace = vi.fn(() => Promise.reject(new Error("No client called Globex here")));
+    mount(fakeApi(async () => ACME, settingsApi(setCurrentWorkspace)));
+    const agents = await openAgents();
+    const section = await within(agents).findByTestId("editor-settings-client");
+    fireEvent.click(within(section).getByTestId("editor-settings-client-globex"));
+    expect((await within(section).findByRole("alert")).textContent).toBe("No client called Globex here");
+    expect(within(section).getByTestId("editor-settings-client-acme").getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("never shows a key in Settings, even if a server sent one", async () => {
+    const leaky = { current: "acme", workspaces: [{ ...ACME.workspaces[0]!, apiKey: "KEY-" + "x".repeat(8) }] } as unknown as WorkspacesInfo;
+    mount(fakeApi(async () => leaky, settingsApi()));
+    const agents = await openAgents();
+    await within(agents).findByTestId("editor-settings-client-set");
     expect(document.body.textContent).not.toContain("KEY-");
   });
 });

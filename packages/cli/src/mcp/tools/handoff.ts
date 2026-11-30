@@ -25,6 +25,7 @@ import {
   handoffSlug,
   playwrightScreenshotter,
   prBody,
+  readAgentControls,
   ScreenshotsUnavailableError,
   type BehaviourChange,
   type CommandRunner,
@@ -33,6 +34,7 @@ import {
   type Screenshotter,
   type ScreenshotRequest,
 } from "@inspa/core";
+import { lockedChangeRefusal, locksTouchedSinceStep } from "../locks.js";
 import { protocolTool } from "../protocol-tool.js";
 import { clip } from "../quote.js";
 import { readServerInfo } from "../../selection-api.js";
@@ -156,6 +158,11 @@ export function createHandoffTool(deps: HandoffToolDeps = {}): McpTool {
         const repo = top.stdout.trim();
         const status = await must("status", "--porcelain", "--untracked-files=normal");
         if (!status) return error(NOTHING_TO_HAND_OFF);
+        // Guardrails (#143): edits not yet recorded as a step that change a locked element aren't handed off.
+        const locked = await locksTouchedSinceStep(root, readAgentControls(root).locks);
+        if (locked.length) {
+          return error(lockedChangeRefusal("The edits change", locked, "Nothing was committed or pushed: put it back as it was, then call handoff again."));
+        }
         const gh = await run("gh", ["--version"], { cwd: repo });
         if (gh.code !== 0) {
           return error("The GitHub CLI (gh) isn't installed, so nothing was committed or pushed. Install it and run `gh auth login`, then call handoff again.");

@@ -27,6 +27,7 @@ import {
   type VariantSet,
 } from "@inspa/core";
 import { execFile } from "node:child_process";
+import { lockedChangeRefusal, locksTouchedBetween } from "../locks.js";
 import { protocolTool } from "../protocol-tool.js";
 import { clip } from "../quote.js";
 import type { McpTool, McpToolResult } from "../types.js";
@@ -67,6 +68,15 @@ export const tool: McpTool = protocolTool({
     const { variant, variants } = set;
     if (!variant.changedFiles.length) return error(`Option ${variant.letter.toUpperCase()} (${variant.branch}) didn't change any files: nothing to apply.`);
 
+    // Guardrails (#143): an option that changes a locked element never lands, held or not; checked before a session starts.
+    const controls = readAgentControls(ctx.root);
+    const locked = await locksTouchedBetween(ctx.root, variant.baseCommit, variant.branch, variant.changedFiles, controls.locks);
+    if (locked.length) {
+      return error(
+        lockedChangeRefusal(`Option ${variant.letter.toUpperCase()} (${variant.branch}) changes`, locked, "Nothing was applied; pick another option."),
+      );
+    }
+
     let session: Session;
     try {
       session = await sessionFor(ctx.root);
@@ -77,7 +87,6 @@ export const tool: McpTool = protocolTool({
     const cleaned = keepOthers ? [variant] : variants;
     const prompt = variant.summary || `option ${variant.letter.toUpperCase()}`;
     // Visual only (#239): an option that changes behaviour is held for the designer's approval, as on the board.
-    const controls = readAgentControls(ctx.root);
     let held: NeedsApproval | undefined;
     try {
       if (holdsForBehaviour(controls.visualOnly, variant.behaviourChange)) {

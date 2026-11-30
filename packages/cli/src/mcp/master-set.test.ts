@@ -13,9 +13,6 @@ import { MCP_TOOL_NAMES, MCP_TOOLS, mcpToolJsonSchema, type McpToolName } from "
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createMcpServer } from "./server.js";
 
-/** In the set but with no tool behind them yet: #143 part 3 adds them (and empties this list). */
-const NOT_YET_SERVED: McpToolName[] = ["edit_styles", "reply_comment"];
-
 /** Tools outside the master doc's set, kept under their current names. */
 const EXTRAS = [
   "check",
@@ -33,7 +30,7 @@ const EXTRAS = [
 /** Names the set replaced; none is kept as an alias. */
 const OLD_NAMES = ["list_routes", "get_notes", "variants", "pick_variant"];
 
-const SERVED_SET = MCP_TOOL_NAMES.filter((n) => !NOT_YET_SERVED.includes(n));
+const SERVED_SET = MCP_TOOL_NAMES;
 
 let root: string;
 let client: Client;
@@ -62,16 +59,18 @@ describe("MCP tools: the master doc's set from @inspa/protocol (#143)", () => {
     for (const old of OLD_NAMES) expect(names).not.toContain(old);
   });
 
-  it("serves every tool of the set except the ones part 3 adds", () => {
+  it("serves all 11 tools of the master doc's set", () => {
     expect(SERVED_SET).toEqual([
       "get_canvas",
       "get_selection",
       "screenshot",
       "list_tokens",
       "get_comments",
+      "edit_styles",
       "make_options",
       "pick_option",
       "record_step",
+      "reply_comment",
       "handoff",
     ]);
   });

@@ -62,11 +62,11 @@ export function sessionCommands(
   };
 }
 
-/** Switch session, History › compare and one change's Code view over `/api/session/list`, `/switch`, `/shots` and `/diff?step`. */
+/** Switch session, History › compare, one change's Code view and skipped changes over `/api/session/list`, `/switch`, `/shots`, `/diff?step` and `/history`. */
 export function sessionViewCommands(
   api: InspaApi,
   store: SessionStore,
-): Pick<EditorCommands, "listSessions" | "switchSessionTo" | "loadStepShots" | "stepDiff"> {
+): Pick<EditorCommands, "listSessions" | "switchSessionTo" | "loadStepShots" | "stepDiff" | "loadSkipped"> {
   return {
     ...(api.listSessions
       ? {
@@ -103,5 +103,7 @@ export function sessionViewCommands(
               .join("\n"),
         }
       : {}),
+    // History › a skipped behaviour change, "not made" with Run it now (#879's `GET /api/session/history`).
+    ...(api.sessionSkipped ? { loadSkipped: () => api.sessionSkipped!() } : {}),
   };
 }

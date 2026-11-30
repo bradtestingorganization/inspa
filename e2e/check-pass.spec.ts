@@ -5,18 +5,24 @@
 //     on the token the finding suggests (var(--color-danger)). The reply carries the check: retried, not marked,
 //     on-system 100%; the first look scored 0%.
 //  2. A prompt the fake agent won't fix (`fake:stubborn`) is retried once and lands marked: "needs a look".
+//     Its frame has a second state on the canvas (`broken`): the check renders the step in both (RN-11 › Render: states).
 //     The step is rendered at every size the canvas shows its route in (RN-11 › Render): the run's own frame (1280×800)
 //     and a phone frame the canvas asked a snapshot of (390×844, dark), one screenshot each under .inspa/check/.
+//     A screen Used on (IN-11) names (`view.usedOn`, /customers) is rendered too, as its own page named by its route.
 //  3. Send to dev's summary sums the on-system score over the hand-off's steps (RN-12) and names the marked step.
 //  4. A multi-select across two files (one call per file, #1367): each call is sent back once with its own finding.
+//  5. States on a proxied app (`--proxy`, which answers a frame state from its fixtures): the step rendered in `broken`,
+//     a fixtures file whose invoices request fails, is not the step rendered in the app's own data.
+//  6. Pinned states (FR-10, `view.states` naming `pin-…`): each is rendered by replaying its recipe from the canvas
+//     workspace; a pin the page can't be put back in is a non-blocking finding; an unknown pin is left out.
 // The unit-level cases (on-system step not sent back, off by default, the streamed done line, run.check events) are in
 // packages/cli/src/edit-check-pass.test.ts and packages/core/src/edit/run-check.test.ts.
-import { type ChildProcess } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { type ChildProcess, spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { killTree, makeDemoCopy, removeDir, startInspa } from "./helpers";
-import { demo } from "./inspa-process";
+import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+import { cliBin, demo } from "./inspa-process";
 
 const REL = "src/components/StateMessage.tsx";
 const LINE =
@@ -49,14 +55,20 @@ interface Reply {
   check?: {
     retried: boolean;
     marked: boolean;
-    first?: { attempt: number; passed: boolean; score: { share: number }; durationMs?: number };
+    first?: {
+      attempt: number;
+      passed: boolean;
+      score: { share: number };
+      durationMs?: number;
+      shots?: Array<{ frame: string; state?: string; size?: string; path: string }>;
+    };
     result: {
       durationMs?: number;
       attempt: number;
       passed: boolean;
       score: { share: number };
       findings: Array<{ kind: string; value?: string }>;
-      shots?: Array<{ frame: string; size?: string; path: string }>;
+      shots?: Array<{ frame: string; state?: string; size?: string; path: string }>;
     };
   };
 }
@@ -68,8 +80,8 @@ test("a raw hex is checked, sent back once, and lands on-system; a step that sti
   const headers = { origin: new URL(started.url).origin };
   const url = (path: string) => new URL(path, started.url).toString();
   const read = () => readFileSync(join(app, REL), "utf8");
-  const edit = async (prompt: string): Promise<Reply> => {
-    const res = await request.post(url("/api/edit"), { headers, data: { prompt, selection: SELECTION, view: { width: 1280, height: 800 } }, timeout: 120_000 });
+  const edit = async (prompt: string, view: Record<string, unknown> = { width: 1280, height: 800 }): Promise<Reply> => {
+    const res = await request.post(url("/api/edit"), { headers, data: { prompt, selection: SELECTION, view }, timeout: 120_000 });
     expect(res.status(), await res.text()).toBe(200);
     return (await res.json()) as Reply;
   };
@@ -102,8 +114,29 @@ test("a raw hex is checked, sent back once, and lands on-system; a step that sti
   expect(read()).toContain("var(--color-danger)");
   expect(read()).not.toContain(RED);
 
-  const stubborn = await edit(`make the title red again fake:stubborn\n- color: ${RED}`);
+  // RN-11 › Render, states: the request names the frame's other states on the canvas (a pin the workspace doesn't hold is left out).
+  // RN-11 › Render, Used on (IN-11): the request names another screen the component is on (`/customers`); the run's own
+  // route (`/`) named again is not rendered twice.
+  const stubborn = await edit(`make the title red again fake:stubborn\n- color: ${RED}`, {
+    width: 1280,
+    height: 800,
+    states: ["broken", "pin-x"],
+    usedOn: ["/customers", "/"],
+  });
   expect(stubborn.check).toMatchObject({ retried: true, marked: true, result: { attempt: 2, passed: false, score: { share: 0 } } });
+  // The first look (the retry wrote nothing new, so it isn't rendered again): the frame in its own data first, then the
+  // Used on screen at the run's size, then the frame in `broken` at the same size (the pin is left out), then the phone
+  // frame: the budget's 4 views.
+  const stateShots = stubborn.check!.first?.shots ?? [];
+  expect(stateShots.map((s) => [s.frame, s.size, s.state ?? null])).toEqual([
+    ["Page", "1280×800", null],
+    ["/customers", "1280×800", null],
+    ["Page", "1280×800", "broken"],
+    ["Page", "390×844 · dark", null],
+  ]);
+  // The Used on screen was really rendered: its own page (Customers), not the run's (Invoices).
+  const [ownShot, customersShot] = stateShots.map((s) => readFileSync(join(app, s.path)));
+  expect(ownShot!.equals(customersShot!), "the Used on screen's shot should be its own page").toBe(false);
   expect(stubborn.check!.result.findings).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "off-token", value: RED })]));
   expect(stubborn.message).toContain("Landed marked: needs a look.");
   expect(read()).toContain(RED);
@@ -155,4 +188,142 @@ test("a raw hex is checked, sent back once, and lands on-system; a step that sti
   expect(read()).not.toContain(BLUE);
   expect(readFileSync(join(app, PILL), "utf8")).not.toContain(BLUE);
   expect(readFileSync(join(app, PILL), "utf8")).toContain("var(--");
+});
+
+test("the check renders the frame's states on a proxied app, each as that state shows it", async ({ request }) => {
+  test.setTimeout(180_000);
+  if (inspa) await killTree(inspa);
+  inspa = undefined;
+  const copy = makeDemoCopy(".e2e-check-pass-states-");
+  let child: ChildProcess | undefined;
+  try {
+    // `broken`: a fixtures state whose invoices request fails, so the Invoices page shows its error state.
+    mkdirSync(join(copy, "inspa", "fixtures"), { recursive: true });
+    const failing = { method: "GET", urlPattern: "/api/invoices", status: 500, headers: { "content-type": "application/json" }, body: { error: "down" } };
+    const fixtures = { version: 1, name: "broken", fixtures: [{ ...failing, recordedAt: new Date().toISOString(), from: "e2e" }] };
+    writeFileSync(join(copy, "inspa", "fixtures", "broken.json"), JSON.stringify(fixtures));
+    // The proxy answers a frame state from its fixtures; Ledgerly's Vite plugin alone would not, so ask for it.
+    child = spawn(process.execPath, [cliBin, "--no-open", "--port", "0", "--proxy"], {
+      cwd: copy,
+      env: { ...process.env, INSPA_AGENT: "fake", INSPA_CHECK_PASS: "1", NO_COLOR: "1", FORCE_COLOR: "0", INSPA_SKIP_BROWSER_CHECK: "1" },
+      stdio: ["ignore", "pipe", "pipe"],
+      detached: process.platform !== "win32",
+      windowsHide: true,
+    });
+    let log = "";
+    const base = await new Promise<string>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`inspa did not start in 90s:\n${log}`)), 90_000);
+      const onData = (buf: Buffer) => {
+        log += buf.toString();
+        const m = /Inspa is running at (http:\/\/\S+)/.exec(log);
+        if (m) {
+          clearTimeout(timer);
+          resolve(m[1]!);
+        }
+      };
+      child!.stdout!.on("data", onData);
+      child!.stderr!.on("data", onData);
+      child!.once("exit", (code) => reject(new Error(`inspa exited (code ${code}):\n${log}`)));
+    });
+    const headers = { origin: new URL(base).origin };
+    const url = (path: string) => new URL(path, base).toString();
+    // A frame's first snapshot starts the screenshot browser the check pass renders with.
+    const frame = url("/api/frames/main/snapshot?route=/&w=1280&h=800");
+    await expect.poll(async () => (await request.get(frame)).status(), { timeout: 60_000 }).toBe(200);
+
+    const res = await request.post(url("/api/edit"), {
+      headers,
+      data: { prompt: `make the title red\n- color: ${RED}`, selection: SELECTION, view: { width: 1280, height: 800, states: ["broken"] } },
+      timeout: 120_000,
+    });
+    expect(res.status(), await res.text()).toBe(200);
+    const reply = (await res.json()) as Reply;
+    const shots = reply.check!.first?.shots ?? [];
+    expect(shots.map((s) => [s.size, s.state ?? null])).toEqual([
+      ["1280×800", null],
+      ["1280×800", "broken"],
+    ]);
+    // The state was really rendered: the page in `broken` is not the page in the app's own data.
+    const [own, broken] = shots.map((s) => readFileSync(join(copy, s.path)));
+    expect(own!.equals(broken!), "the broken state's shot should differ from the app's own data").toBe(false);
+  } finally {
+    if (child) await killTree(child);
+    await removeDir(copy);
+  }
+});
+
+test("the check renders the frame's pinned states by replaying their recipe; a pin that can't be put back is advice", async ({ request }) => {
+  test.setTimeout(180_000);
+  if (inspa) await killTree(inspa);
+  inspa = undefined;
+  const copy = makeDemoCopy(".e2e-check-pass-pins-");
+  const PIN = "pin-customers-a1b2c3";
+  const GONE = "pin-gone-d4e5f6";
+  // Two pins on the run's screen (FR-10), as the editor saves them: one whose recipe opens Customers (no steps: the
+  // replay round trip without fragile click targets), and one whose recipe clicks an element no page has.
+  seedWorkspace(copy, {
+    schemaVersion: 2,
+    screens: [
+      {
+        id: "s1",
+        route: "/",
+        label: "Invoices",
+        viewport: "desktop",
+        x: 0,
+        y: 0,
+        w: 1280,
+        h: 800,
+        pinned: [
+          { id: PIN, name: "Customers", kind: "modal", route: "/", recipe: { route: "/customers", state: null, steps: [] } },
+          {
+            id: GONE,
+            name: "Gone",
+            kind: "modal",
+            route: "/",
+            recipe: { route: "/", state: null, steps: [{ action: "click", target: { selector: "[data-testid=no-such-button]", src: null } }] },
+          },
+        ],
+      },
+    ],
+  });
+  try {
+    const started = await startInspa(copy, { INSPA_CHECK_PASS: "1" });
+    inspa = started.child;
+    const headers = { origin: new URL(started.url).origin };
+    const url = (path: string) => new URL(path, started.url).toString();
+    // A frame's first snapshot starts the screenshot browser the check pass renders with.
+    const frame = url("/api/frames/main/snapshot?route=/&w=1280&h=800");
+    await expect.poll(async () => (await request.get(frame)).status(), { timeout: 60_000 }).toBe(200);
+
+    const res = await request.post(url("/api/edit"), {
+      headers,
+      data: { prompt: `make the title red\n- color: ${RED}`, selection: SELECTION, view: { width: 1280, height: 800, states: [PIN, GONE, "pin-unknown"] } },
+      timeout: 120_000,
+    });
+    expect(res.status(), await res.text()).toBe(200);
+    const reply = (await res.json()) as Reply;
+    // Sent back once for the raw hex, as ever, and landed on-system: a pin's replay never blocks a step.
+    expect(reply.check).toMatchObject({ retried: true, marked: false, result: { passed: true, score: { share: 1 } } });
+    // The run's own frame, then each pin the workspace holds, in the request's order; an unknown pin is left out.
+    const shots = reply.check!.result.shots ?? [];
+    expect(shots.map((s) => [s.frame, s.size, s.state ?? null])).toEqual([
+      ["Page", "1280×800", null],
+      ["Page", "1280×800", PIN],
+      ["Page", "1280×800", GONE],
+    ]);
+    // The pin was really replayed: its shot is its recipe's page (Customers), not the run's (Invoices).
+    const [own, pinned] = shots.map((s) => readFileSync(join(copy, s.path)));
+    expect(own!.equals(pinned!), "the pinned state's shot should be its recipe's page").toBe(false);
+    // The pin whose target is gone is advice on the step, named; the replayed one is not.
+    const findings = reply.check!.result.findings as Array<{ kind: string; message?: string; blocking?: boolean }>;
+    const replays = findings.filter((f) => f.message?.startsWith("Couldn't put the pinned state"));
+    expect(replays).toEqual([expect.objectContaining({ kind: "console", blocking: false, message: expect.stringContaining(GONE) })]);
+    console.log(
+      `check pass with pins: first look ${reply.check!.first?.durationMs} ms, retry look ${reply.check!.result.durationMs} ms, 3 views; ${replays[0]?.message}`,
+    );
+  } finally {
+    if (inspa) await killTree(inspa);
+    inspa = undefined;
+    await removeDir(copy);
+  }
 });
