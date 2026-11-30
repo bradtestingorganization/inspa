@@ -35,6 +35,7 @@ import "@inspa/kit/menu.css";
 import "@inspa/kit/rail.css";
 import "./rail.css";
 import { EditorContext, useView, useViewApi } from "../stores.js";
+import { tip } from "../surfaces/tips.js";
 import type { Depth } from "../session.js";
 import { createPanelCamera, type PanelCamera } from "./flights.js";
 import { clearOfPanel } from "./geometry.js";
@@ -183,7 +184,7 @@ export function Rail() {
               type="button"
               className="v-ib"
               aria-label={n ? `${label}, ${n}` : label}
-              title={`${label} (⌘${p.key})`}
+              {...tip(label, `⌘${p.key}`, "right")}
               aria-keyshortcuts={`Meta+${p.key} Control+${p.key}`}
               aria-expanded={on}
               aria-controls={on ? PANEL_ELEMENT_ID : undefined}

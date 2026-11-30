@@ -4,7 +4,24 @@
 import { describe, expect, it } from "vitest";
 import type { Arrow, Frame } from "../doc.js";
 import { flowLinks } from "../flow/flows.js";
-import { filterCounts, markSegments, noRowsText, screenOrder, screenRows, visibleRows } from "./screens.js";
+import { filterCounts, markSegments, noRowsText, screenOrder, screenRowItems, screenRows, visibleRows } from "./screens.js";
+
+describe("a Screens row's menu (E12 SF-3)", () => {
+  it("has the row's verbs with the row's keys, and leaves out what has no handler", () => {
+    const run = () => {};
+    const items = screenRowItems({ go: run, focus: run, toggleSelect: run, inSelection: false });
+    expect(items.map((i) => [i.label, i.keys])).toEqual([
+      ["Go to", "↵"],
+      ["Focus", "F"],
+      ["Add to selection", "⇧ Click"],
+    ]);
+    expect(
+      screenRowItems({ toggleSelect: run, inSelection: true })
+        .filter((i) => i.run)
+        .map((i) => i.label),
+    ).toEqual(["Remove from selection"]);
+  });
+});
 
 const frame = (id: string, extra: Partial<Frame> = {}): Frame => ({
   id,
