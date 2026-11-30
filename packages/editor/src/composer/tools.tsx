@@ -16,6 +16,8 @@ import { isTextField } from "../keys.js";
 import { OverlayContext } from "../overlay/selection.js";
 import { sketchOf } from "../overlay/sketch-marks.js";
 import { useViewApi } from "../stores.js";
+import { can } from "../people/roles.js";
+import { useRole } from "../people/useRole.js";
 
 export type ToolId = "select" | "interact" | "sketch";
 
@@ -76,7 +78,10 @@ const GLYPH: Record<ToolId, ReactElement> = {
  * from the Library. An action, not a mode; shown only when the host can make one.
  */
 function useDraftFrame(): (() => void) | null {
-  const create = useFrameCommands().blank?.create;
+  // A role that can't edit (a reviewer, PP-10) makes no frames: no button and no D.
+  const canEdit = can(useRole(), "edit");
+  const blank = useFrameCommands().blank?.create;
+  const create = canEdit ? blank : undefined;
   const view = useViewApi();
   const make = create
     ? () => {
@@ -114,6 +119,7 @@ export const FOLD_AFTER_MS = 300;
 export function ComposerTools({ folded }: { folded: boolean }) {
   const overlay = useContext(OverlayContext);
   const draftFrame = useDraftFrame();
+  const canPrompt = can(useRole(), "prompt");
   useFidelityKey();
   const interact = useSyncExternalStore(overlay ? overlay.subscribe : noSubscribe, () => overlay?.getState().interact ?? false);
   const sketch = overlay ? sketchOf(overlay) : null;
@@ -221,7 +227,8 @@ export function ComposerTools({ folded }: { folded: boolean }) {
             </svg>
           </button>
         )}
-        {tools.filter((t) => t.id === "sketch").map(toolButton)}
+        {/* Sketch marks only travel with a prompt, so a role that can't prompt (a reviewer) has no Sketch. */}
+        {canPrompt && tools.filter((t) => t.id === "sketch").map(toolButton)}
       </div>
     </div>
   );
