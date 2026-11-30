@@ -19,6 +19,7 @@ import {
   type FrameCommands,
   type FrameFacts,
   type FramesStore,
+  toast,
 } from "@inspa/editor";
 import { useEffect, useRef, useState } from "react";
 import type { InspaApi } from "../api.js";
@@ -196,6 +197,83 @@ async function post(path: string, body: unknown): Promise<void> {
   if (!res.ok) throw new Error(`${path}: ${res.status}`);
 }
 
+/** A refusal from the explore-drafts route: its plain sentence (no git words, SY-3) and its reason. */
+class Refused extends Error {
+  constructor(
+    message: string,
+    readonly reason: string | undefined,
+  ) {
+    super(message);
+  }
+}
+
+/** Calls the explore-drafts route and reads its answer; a refusal throws its own sentence. */
+async function call(method: "POST" | "DELETE", path: string, body?: unknown): Promise<Record<string, unknown>> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method,
+      ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+    });
+  } catch {
+    throw new Refused("inspa isn't answering", undefined);
+  }
+  const answer = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok || answer.ok === false)
+    throw new Refused(typeof answer.error === "string" && answer.error ? answer.error : "That didn't work", typeof answer.reason === "string" ? answer.reason : undefined);
+  return answer;
+}
+
+const EXPLORE_PATH = "/api/explore-drafts";
+const explorePath = (id: string, action?: string) => `${EXPLORE_PATH}/${encodeURIComponent(id)}${action ? `/${action}` : ""}`;
+const sentence = (e: unknown) => (e instanceof Error && e.message ? e.message.replace(/\.$/, "") : "That didn't work");
+
+/**
+ * Throws an explore draft away (FR-19, #446: one step, undoable): DELETE takes it off the canvas, and the toast's Undo
+ * puts it back from the ref (`/restore`). Each says what happened in a toast; a refusal says why in its own words.
+ */
+export async function removeExploreDraft(id: string, refresh: () => void): Promise<void> {
+  try {
+    await call("DELETE", explorePath(id));
+  } catch (e) {
+    toast(`Couldn't remove ${id}: ${sentence(e)}`);
+    return;
+  }
+  refresh();
+  toast(`Removed ${id}`, {
+    undo: () =>
+      void call("POST", explorePath(id, "restore")).then(
+        () => {
+          refresh();
+          toast(`Brought back ${id}`);
+        },
+        (e: unknown) => toast(`Couldn't bring back ${id}: ${sentence(e)}`),
+      ),
+  });
+}
+
+/**
+ * Make it real on an explore draft (FR-19; PF-Explore: "moves a pick into inspa/drafts/ or onto a route"): onto a page
+ * first, as a screen of the app. When it can't go onto a page (it holds more than its takes, or the screen it started
+ * from has changed, or the page is taken), the toast says why and offers to keep it as a draft in the project instead.
+ * Either landing is one step, so History's Undo takes it back out.
+ */
+export async function makeExploreDraftReal(id: string, refresh: () => void, to: "route" | "draft" = "route"): Promise<void> {
+  try {
+    const { made } = (await call("POST", explorePath(id, "make-real"), { to })) as { made?: { name?: string; page?: { route?: string } } };
+    refresh();
+    toast(made?.page?.route ? `Made ${id} real at ${made.page.route}` : `Made ${id} real as the draft ${made?.name ?? id}`);
+  } catch (e) {
+    const offer = to === "route" && e instanceof Refused && (e.reason === "invalid-request" || e.reason === "taken");
+    // The action says it, so the sentence doesn't need to: "...; make it real as a draft instead".
+    const why = offer ? sentence(e).replace(/[;.]\s*make it real as a draft instead$/i, "") : sentence(e);
+    toast(
+      `Couldn't make ${id} real: ${why}`,
+      offer ? { action: { label: "Keep as a draft", run: () => void makeExploreDraftReal(id, refresh, "draft") } } : undefined,
+    );
+  }
+}
+
 /**
  * The frame commands drafts add: Pick on a take (`POST /api/prototypes/pick`, one session step that writes
  * `status: picked B` and keeps every take) and Make it real on an explore draft (`POST /api/explore-drafts/<id>/make-real`
@@ -210,13 +288,12 @@ export function draftCommands(
   const blank = api?.getWorkspace && api.saveWorkspace ? blankCommands(api, facts, refresh) : undefined;
   return {
     ...(blank ? { blank } : {}),
-    // Remove: a blank draft leaves the layout, a proposal is discarded, an explore draft is deleted (one step, kept on the ref until then).
+    // Remove: a blank draft leaves the layout, a proposal is discarded, an explore draft is thrown away with an Undo toast.
     remove: (id: string) => {
       if (id.startsWith("bd:") && blank) blank.removeDraft(id);
       else if (id.startsWith("proposal:") && api?.discardProposal) void api.discardProposal(id.slice("proposal:".length)).then(refresh, refresh);
-      else if (id.startsWith("explore:")) {
-        void fetch(`/api/explore-drafts/${encodeURIComponent(id.slice("explore:".length))}`, { method: "DELETE" }).then(refresh, refresh);
-      } else prev?.remove?.(id);
+      else if (id.startsWith("explore:")) void removeExploreDraft(id.slice("explore:".length), refresh);
+      else prev?.remove?.(id);
     },
     pickTake: (id) => {
       const take = facts.getState().frames[id]?.take;
@@ -233,8 +310,7 @@ export function draftCommands(
         void api?.promoteProposal?.({ name: id.slice("proposal:".length) }).then(refresh, refresh);
         return;
       }
-      if (!id.startsWith("explore:")) return;
-      void post(`/api/explore-drafts/${encodeURIComponent(id.slice("explore:".length))}/make-real`, { to: "route" }).then(refresh, refresh);
+      if (id.startsWith("explore:")) void makeExploreDraftReal(id.slice("explore:".length), refresh);
     },
   };
 }
