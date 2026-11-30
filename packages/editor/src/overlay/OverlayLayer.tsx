@@ -726,7 +726,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
           onFocus={notice.offer ? () => noticeHold(null) : undefined}
           onBlur={notice.offer ? () => noticeHold(4000) : undefined}
         >
-          {notice.text}
+          <span className="ed-edit-notice__text">{notice.text}</span>
           {notice.offer && (
             <button
               type="button"

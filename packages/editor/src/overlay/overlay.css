@@ -50,8 +50,19 @@
   max-width: min(520px, calc(100% - 24px));
   pointer-events: none;
 }
+/* A long notice wraps inside its max width (the kit's banner is a one-line pill), its corners staying round. */
+.ed-edit-notice {
+  width: max-content;
+  height: auto;
+  min-height: 34px;
+  padding-block: 5px;
+  border-radius: 17px;
+  white-space: normal;
+}
+.ed-edit-notice__text { min-width: 0; }
 /* OV-9: a notice with an action (text from data offers the fixture) takes the pointer for its button. */
 .ed-edit-notice:has(> button) { pointer-events: auto; }
+.ed-edit-notice > button { flex: none; white-space: nowrap; }
 
 .ed-element-bar {
   position: absolute;
