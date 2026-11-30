@@ -169,7 +169,11 @@ function subscribeOnline(cb: () => void): () => void {
 
 /** The browser's offline state, re-rendering only when it flips (rare, so the commands object may change then). */
 export function useOffline(): boolean {
-  return useSyncExternalStore(subscribeOnline, () => isOffline(), () => false);
+  return useSyncExternalStore(
+    subscribeOnline,
+    () => isOffline(),
+    () => false,
+  );
 }
 
 /** What the composer needs from `GET /api/setup`: which agent, and whether it is signed in. */
