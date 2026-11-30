@@ -15,21 +15,14 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { checkpoint, handEditedFiles, historyStep, isEditRunning, newTokenStepPrompt, parseNewToken, TokenWriteError, writeToken } from "@inspa/core";
 import { parseRoute, type EditApiOptions } from "./edit-api.js";
+import { readBody } from "./http.js";
 
+/** In bytes. The body is read with http.ts `readBody`, which also takes a body the router's command check already read (#12). */
 const MAX_BODY = 16 * 1024;
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
   res.end(JSON.stringify(body));
-}
-
-async function readBody(req: IncomingMessage): Promise<string> {
-  let raw = "";
-  for await (const chunk of req) {
-    raw += chunk;
-    if (raw.length > MAX_BODY) throw new Error("Request body is too large");
-  }
-  return raw;
 }
 
 const refusal = (res: ServerResponse, e: unknown): boolean => {
@@ -49,7 +42,8 @@ export function createNewTokenApi(opts: EditApiOptions) {
     try {
       let raw: unknown;
       try {
-        raw = JSON.parse(await readBody(req));
+        // Not JSON, or over the limit: one answer that holds nothing from the body (#1572).
+        raw = JSON.parse(await readBody(req, { maxBytes: MAX_BODY }));
       } catch {
         throw new TokenWriteError("Body must be JSON: { name, value }", "invalid");
       }
