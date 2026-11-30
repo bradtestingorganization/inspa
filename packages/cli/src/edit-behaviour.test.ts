@@ -104,7 +104,9 @@ describe("Visual only: a behaviour change is flagged on the step and in the hand
     const sorted = await post("/api/edit", { selection: ROW, prompt: "overdue rows first fake:sort" });
     expect(sorted.status).toBe(200);
     expect(sorted.body).toMatchObject({ ok: true, files: [REL], needsApproval: { reasons: ["behaviour"] } });
-    expect(sorted.body["message"]).toContain("Held for your approval before it lands: it changes how the app behaves, and Visual only is on: src/InvoiceTable.tsx: sorting/logic");
+    expect(sorted.body["message"]).toContain(
+      "Held for your approval before it lands: it changes how the app behaves, and Visual only is on: src/InvoiceTable.tsx: sorting/logic",
+    );
     expect(await readFile(path.join(repo, REL), "utf8")).toBe(tinted);
     expect(await steps()).toHaveLength(2);
     const held = ((await (await fetch(`${base}/api/runs/held`)).json()) as { runs: Array<{ id: string; reasons: string[] }> }).runs;
@@ -131,7 +133,9 @@ describe("Visual only: a behaviour change is flagged on the step and in the hand
     ]);
     const body = handoff.manualSteps;
     expect(body).toContain("**Behaviour change** in 1 of 2 steps");
-    expect(body).toMatch(/2\. overdue rows first fake:sort\n {3}- \*\*Behaviour change\*\*: src\/InvoiceTable\.tsx: sorting\/logic: "const fakeOverdueFirst = /);
+    expect(body).toMatch(
+      /2\. overdue rows first fake:sort\n {3}- \*\*Behaviour change\*\*: src\/InvoiceTable\.tsx: sorting\/logic: "const fakeOverdueFirst = /,
+    );
     expect(body.match(/- \*\*Behaviour change\*\*/g)).toHaveLength(1);
   });
 
@@ -142,7 +146,10 @@ describe("Visual only: a behaviour change is flagged on the step and in the hand
     const id = (sorted.body["needsApproval"] as { id: string }).id;
     expect((await post("/api/runs/reject", { id })).status).toBe(200);
 
-    type H = { counts: { entries: number; changes: number }; days: Array<{ entries: Array<{ id: string; kind: string; steps: number[]; changes: Array<Record<string, unknown>> }> }> };
+    type H = {
+      counts: { entries: number; changes: number };
+      days: Array<{ entries: Array<{ id: string; kind: string; steps: number[]; changes: Array<Record<string, unknown>> }> }>;
+    };
     const h = (await (await fetch(`${base}/api/session/history`)).json()) as H;
     const [skippedTurn, landedTurn] = h.days.flatMap((d) => d.entries);
     expect(h.counts).toEqual({ entries: 2, changes: 1 });

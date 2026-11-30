@@ -62,7 +62,14 @@ afterEach(async () => {
 const history = async (): Promise<SessionHistory> => SessionHistorySchema.parse(await (await fetch(`${base}/api/session/history`)).json());
 const entries = async () => (await history()).days.flatMap((d) => d.entries);
 const turnOf = async (id: string) => (await entries()).find((e) => e.id === id)! as Extract<HistoryEntry, { kind: "prompt" }>;
-const run = { kind: "prompt" as const, runId: "run-1", prompt: "Make overdue rows impossible to miss", component: "InvoiceTable", route: "/invoices", author: { agent: "fake" } };
+const run = {
+  kind: "prompt" as const,
+  runId: "run-1",
+  prompt: "Make overdue rows impossible to miss",
+  component: "InvoiceTable",
+  route: "/invoices",
+  author: { agent: "fake" },
+};
 
 /** A 3-step run: two steps land, the third (a behaviour change) is held and skipped. */
 async function threeStepRun(s: core.Session): Promise<void> {
@@ -70,7 +77,15 @@ async function threeStepRun(s: core.Session): Promise<void> {
   await core.checkpoint(s, { ...run, src: "row.css:1:1", summary: "Tinted overdue rows danger-soft" });
   await writeFile(path.join(repo, "amount.css"), ".amount { font-weight: 600; }\n");
   await core.checkpoint(s, { ...run, src: "amount.css:1:1", summary: "Bolded the amount on overdue rows" });
-  await core.recordSkippedRun(s, { runId: "run-1", prompt: run.prompt, summary: "Sort overdue invoices first", reasons: ["behaviour"], files: ["useInvoices.ts"], component: "InvoiceTable", route: "/invoices" });
+  await core.recordSkippedRun(s, {
+    runId: "run-1",
+    prompt: run.prompt,
+    summary: "Sort overdue invoices first",
+    reasons: ["behaviour"],
+    files: ["useInvoices.ts"],
+    component: "InvoiceTable",
+    route: "/invoices",
+  });
 }
 
 describe("History as a conversation (#879)", () => {
@@ -140,7 +155,12 @@ describe("History as a conversation (#879)", () => {
     expect(first.t - landed).toBeLessThan(1000);
     expect(EventFrameSchema.safeParse(first.frame).success).toBe(true);
     const e1 = (first.frame as Extract<EventFrame, { kind: "event" }>).event;
-    expect(e1).toMatchObject({ type: "history.entry", sessionId: s.id, entry: { id: "rrun-1", kind: "prompt", steps: [1] }, counts: { entries: 1, changes: 1 } });
+    expect(e1).toMatchObject({
+      type: "history.entry",
+      sessionId: s.id,
+      entry: { id: "rrun-1", kind: "prompt", steps: [1] },
+      counts: { entries: 1, changes: 1 },
+    });
 
     await core.recordSkippedRun(s, { runId: "run-1", prompt: run.prompt, reasons: ["behaviour"], files: ["useInvoices.ts"] });
     const second = await waitFor(() => frames.filter((f) => f.frame.kind === "event" && f.frame.event.type === "history.entry")[1]);

@@ -10,17 +10,39 @@ const step = (n: number, c: Partial<Checkpoint>): Checkpoint => ({ kind: "prompt
 
 /** The fake session: a 3-step run on InvoiceTable whose third step, a behaviour change, was skipped. */
 function fakeSession() {
-  const run = { runId: "run-1", prompt: "Make overdue rows impossible to miss", component: "InvoiceTable", route: "/invoices", author: { person: "Bea", agent: "claude", model: "sonnet" } };
+  const run = {
+    runId: "run-1",
+    prompt: "Make overdue rows impossible to miss",
+    component: "InvoiceTable",
+    route: "/invoices",
+    author: { person: "Bea", agent: "claude", model: "sonnet" },
+  };
   const checkpoints: Checkpoint[] = [
     start,
-    step(1, { kind: "inspector", summary: "Padding on StatusPill: space-3 → space-2", src: "src/StatusPill.tsx:4:5", component: "StatusPill", direct: true, author: { person: "Bea" } }),
-    step(2, { ...run, src: "src/InvoiceTable.tsx:42:9", summary: "Tinted overdue rows danger-soft", usage: { inputTokens: 10, outputTokens: 5, costUsd: 0.02 } }),
+    step(1, {
+      kind: "inspector",
+      summary: "Padding on StatusPill: space-3 → space-2",
+      src: "src/StatusPill.tsx:4:5",
+      component: "StatusPill",
+      direct: true,
+      author: { person: "Bea" },
+    }),
+    step(2, {
+      ...run,
+      src: "src/InvoiceTable.tsx:42:9",
+      summary: "Tinted overdue rows danger-soft",
+      usage: { inputTokens: 10, outputTokens: 5, costUsd: 0.02 },
+    }),
     step(3, {
       ...run,
       src: "src/InvoiceTable.tsx:57:11",
       summary: "Bolded the amount on overdue rows",
       usage: { inputTokens: 10, outputTokens: 5, costUsd: 0.03 },
-      check: { result: { attempt: 1, passed: true, findings: [], rendered: true, durationMs: 40, score: { tokens: 2, components: 0, raw: 0, share: 1 } }, retried: false, marked: false },
+      check: {
+        result: { attempt: 1, passed: true, findings: [], rendered: true, durationMs: 40, score: { tokens: 2, components: 0, raw: 0, share: 1 } },
+        retried: false,
+        marked: false,
+      },
     }),
     step(4, { kind: "variant", prompt: "Empty states", summary: "Picked option B", vote: { votes: 3, of: 4 }, author: { person: "Bea", agent: "claude" } }),
   ];
@@ -54,13 +76,23 @@ describe("historyEntries (#879)", () => {
     expect(turn.changes.filter((c) => c.status === "skipped")).toHaveLength(1);
     const skipped = turn.changes[2]!;
     expect(skipped.behaviourChange).toBe(true);
-    expect(skipped.rerun).toEqual({ prompt: "Make overdue rows impossible to miss", src: "src/InvoiceTable.tsx:42:9", component: "InvoiceTable", route: "/invoices" });
+    expect(skipped.rerun).toEqual({
+      prompt: "Make overdue rows impossible to miss",
+      src: "src/InvoiceTable.tsx:42:9",
+      component: "InvoiceTable",
+      route: "/invoices",
+    });
     expect(turn.prompt).toBe("Make overdue rows impossible to miss");
     expect(turn.agent).toBe("claude");
     expect(turn.reply).toBe("Bolded the amount on overdue rows");
     expect(turn.onSystem).toBe(100);
     expect(turn.costUsd).toBeCloseTo(0.05);
-    expect(turn.changes[0]).toMatchObject({ file: "src/InvoiceTable.tsx", line: 42, element: { component: "InvoiceTable", selector: "src/InvoiceTable.tsx:42:9", screen: "/invoices" }, screens: ["/invoices"] });
+    expect(turn.changes[0]).toMatchObject({
+      file: "src/InvoiceTable.tsx",
+      line: 42,
+      element: { component: "InvoiceTable", selector: "src/InvoiceTable.tsx:42:9", screen: "/invoices" },
+      screens: ["/invoices"],
+    });
     expect(entries[2]).toMatchObject({ kind: "pick", optionSet: "Empty states", votes: { votes: 3, of: 4 }, here: true });
     expect(entries[0]).toMatchObject({ kind: "direct", summary: "Padding on StatusPill: space-3 → space-2", who: { person: "Bea" } });
   });
@@ -87,8 +119,19 @@ describe("historyEntries (#879)", () => {
 
   it("a draft canvas's entries carry no file paths", () => {
     const s = fakeSession();
-    s.checkpoints[2] = { ...s.checkpoints[2]!, prompt: "Make rows in src/InvoiceTable.tsx louder", summary: "Tinted rows in src/InvoiceTable.tsx:42 danger-soft" };
-    const finding = { kind: "off-token" as const, message: "#d92d20 in src/InvoiceTable.tsx:42 is not a token", file: "src/InvoiceTable.tsx", line: 42, value: "#d92d20", blocking: true };
+    s.checkpoints[2] = {
+      ...s.checkpoints[2]!,
+      prompt: "Make rows in src/InvoiceTable.tsx louder",
+      summary: "Tinted rows in src/InvoiceTable.tsx:42 danger-soft",
+    };
+    const finding = {
+      kind: "off-token" as const,
+      message: "#d92d20 in src/InvoiceTable.tsx:42 is not a token",
+      file: "src/InvoiceTable.tsx",
+      line: 42,
+      value: "#d92d20",
+      blocking: true,
+    };
     const look = (attempt: 1 | 2, passed: boolean) => ({
       attempt,
       passed,
@@ -100,7 +143,10 @@ describe("historyEntries (#879)", () => {
     });
     s.checkpoints[3] = { ...s.checkpoints[3]!, check: { result: look(2, false), first: look(1, false), retried: true, marked: true } };
     s.skipped[0] = { ...s.skipped[0]!, prompt: "Sort rows in src/useInvoices.ts first" };
-    const entries = historyEntries(s, { isDraft: () => true, files: [undefined, ["src/StatusPill.tsx"], ["src/InvoiceTable.tsx"], ["src/InvoiceTable.tsx"], ["src/A.css"]] });
+    const entries = historyEntries(s, {
+      isDraft: () => true,
+      files: [undefined, ["src/StatusPill.tsx"], ["src/InvoiceTable.tsx"], ["src/InvoiceTable.tsx"], ["src/A.css"]],
+    });
     const text = JSON.stringify(entries);
     expect(text).not.toMatch(/\.(tsx?|jsx?|css)\b/);
     expect(text).not.toMatch(/src\//);

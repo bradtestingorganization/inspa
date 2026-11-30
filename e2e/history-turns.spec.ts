@@ -35,7 +35,11 @@ type Entry = { id: string; kind: string; steps: number[]; changes: Change[] };
 type History = { cur: number; days: Array<{ entries: Entry[] }>; counts: { entries: number; changes: number } };
 type Frame = { kind: string; event?: { type: string; entry?: Entry; counts?: History["counts"] } };
 
-test("each landed run is a turn with an entry event; reverting a change, then a turn, is one step each and the frame shows it", async ({ page, context, request }) => {
+test("each landed run is a turn with an entry event; reverting a change, then a turn, is one step each and the frame shows it", async ({
+  page,
+  context,
+  request,
+}) => {
   test.setTimeout(180_000);
   const started = await startInspa(app);
   inspa = started.child;
@@ -43,7 +47,8 @@ test("each landed run is a turn with an entry event; reverting a change, then a 
   const url = (path: string) => new URL(path, started.url).toString();
   const history = async () => (await (await request.get(url("/api/session/history"), { headers })).json()) as History;
   const entries = async () => (await history()).days.flatMap((d) => d.entries);
-  const steps = async () => ((await (await request.get(url("/api/session"), { headers })).json()) as { session: { steps: unknown[] } }).session.steps.length - 1;
+  const steps = async () =>
+    ((await (await request.get(url("/api/session"), { headers })).json()) as { session: { steps: unknown[] } }).session.steps.length - 1;
 
   // The event socket, from the editor's origin.
   await page.goto(started.url);
@@ -107,6 +112,11 @@ test("each landed run is a turn with an entry event; reverting a change, then a 
   await expect.poll(() => spacing("Due"), { timeout: 30_000 }).toBe("normal");
   expect(await spacing("Customer")).toBe("normal");
   const h = await history();
-  expect(h.days.flatMap((d) => d.entries).find((e) => e.id === second!.id)!.changes.map((c) => c.status)).toEqual(["reverted"]);
+  expect(
+    h.days
+      .flatMap((d) => d.entries)
+      .find((e) => e.id === second!.id)!
+      .changes.map((c) => c.status),
+  ).toEqual(["reverted"]);
   expect(h.counts.changes).toBe(2); // the two revert steps; the run's changes are taken back, never rewritten
 });
