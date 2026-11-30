@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { MarkBox } from "@inspa/protocol";
 import { createViewStore } from "../view.js";
 import { buildTree } from "./hit.js";
-import { attach, classify, createSketchStore, faded, makeMark, sketchOf, takeSketchMarks, useSketchMarks, type SketchPoint } from "./sketch-marks.js";
+import { attach, classify, createSketchStore, faded, makeMark, makeWord, sketchOf, takeSketchMarks, useSketchMarks, type SketchPoint } from "./sketch-marks.js";
 import { createOverlayStore, OverlayContext } from "./selection.js";
 import { sketchKey } from "./useSketchKeys.js";
 
@@ -53,6 +53,12 @@ describe("sketch strokes (OV-12)", () => {
     ]);
     expect(attach(tree, { x: 2000, y: 2000 })).toBeNull();
     expect(attach(undefined, { x: 1, y: 1 })).toBeNull();
+  });
+
+  it("writes a word where Sketch was clicked, attached to the element there; no words, no mark", () => {
+    const w = makeWord("w", "s1", { x: 40, y: 20 }, "  louder ", tree)!;
+    expect(w).toMatchObject({ kind: "word", text: "louder", points: [{ x: 40, y: 20 }], target: { name: "header" } });
+    expect(makeWord("w", "s1", { x: 40, y: 20 }, "   ", tree)).toBeNull();
   });
 
   it("fades outside Sketch", () => {

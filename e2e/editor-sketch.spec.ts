@@ -4,7 +4,8 @@
 //      drawn where the loop was; a straight drag ending on another element is an arrow attached to it. Drawing
 //      selects nothing, and no main-thread task runs over 50 ms while drawing (SY-6).
 //   2. Esc ends Sketch: the marks stay, faded to 40%, and the press reaches the app's elements again (select works).
-//   3. The marks are counted for the composer (`data-marks`, what `useSketchMarks()` returns).
+//   3. A click types a word there (↵ keeps it), attached to the element under it.
+//   4. The marks are counted for the composer (`data-marks`, what `useSketchMarks()` returns).
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
@@ -154,14 +155,32 @@ test("OV-12: P draws a ring and an arrow attached to the elements under them; Es
   const long = await page.evaluate(() => (window as unknown as { __long: number[] }).__long);
   expect(long.filter((d) => d > 50), `long tasks ${long.join(", ")}`).toEqual([]);
 
-  // The composer's count ("2 marks").
-  await expect(page.getByTestId("editor-sketch")).toHaveAttribute("data-marks", "2");
+  // A click types a word there: P stays a letter while typing, ↵ keeps it, attached to the element under the click.
+  const pill2 = await rectIn(page, ".pill", 1);
+  const at = { x: pill2.x + pill2.width + 12, y: pill2.y + pill2.height / 2 };
+  const wordTarget = await (async () => {
+    await page.keyboard.press("Escape");
+    const n = await hoverName(page, at);
+    await page.keyboard.press("p");
+    return n;
+  })();
+  await page.mouse.click(at.x, at.y);
+  await expect(page.getByTestId("editor-sketch-input")).toBeFocused();
+  await page.keyboard.type("pop");
+  await page.keyboard.press("Enter");
+  const word = page.locator("[data-testid=editor-sketch-mark][data-kind=word]");
+  await expect(word).toHaveText("pop");
+  await expect(word).toHaveAttribute("data-target", wordTarget);
+  await expect(page.getByTestId("editor-sketch")).toHaveAttribute("data-on", "");
+
+  // The composer's count ("3 marks").
+  await expect(page.getByTestId("editor-sketch")).toHaveAttribute("data-marks", "3");
 
   // Esc: Sketch ends, the marks stay at 40%, and a press selects again.
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("editor-sketch")).not.toHaveAttribute("data-on", "");
   await expect(page.getByTestId("editor-sketch-cover")).toHaveCount(0);
-  await expect(page.getByTestId("editor-sketch-mark")).toHaveCount(2);
+  await expect(page.getByTestId("editor-sketch-mark")).toHaveCount(3);
   for (const m of await page.getByTestId("editor-sketch-mark").all()) {
     await expect(m).toHaveClass(/k-sketch--faded/);
     expect(await m.evaluate((el) => getComputedStyle(el).opacity)).toBe("0.4");
@@ -171,7 +190,7 @@ test("OV-12: P draws a ring and an arrow attached to the elements under them; Es
   await page.mouse.down();
   await page.mouse.up();
   await expect(page.getByTestId("editor-sel")).toHaveCount(1);
-  await expect(page.getByTestId("editor-sketch")).toHaveAttribute("data-marks", "2");
+  await expect(page.getByTestId("editor-sketch")).toHaveAttribute("data-marks", "3");
 });
 
 test("OV-12: P in a text field types a p, and Sketch stays off", async ({ page }) => {

@@ -1,7 +1,7 @@
 /**
  * OV-12 Sketch marks (master doc › E06 Overlay; the rules in sketch-marks.ts): with the Sketch tool on (P), a drag
  * over a live frame draws a mark in note orange (the kit's `.k-sketch`): a loop becomes a ring, a straight stroke an
- * arrow, anything else a scribble. Each attaches to the element under it and waits for the next prompt. Esc ends
+ * arrow, anything else a scribble; a click types a word there instead (↵ or a click away keeps it, Esc drops it). Each attaches to the element under it and waits for the next prompt. Esc ends
  * Sketch, and the marks fade to 40% (`.k-sketch--faded`) until a run takes them (`takeSketchMarks`).
  *
  * While Sketch is on, a cover over the canvas takes the pointer (so a drag draws instead of selecting or panning;
@@ -11,12 +11,12 @@
 import "@inspa/kit/canvas.css";
 import "@inspa/kit/overlay.css";
 import "./sketch.css";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useStore } from "zustand";
 import type { Frame } from "../doc.js";
 import { useDoc, useViewApi } from "../stores.js";
 import type { BoxTree } from "./hit.js";
-import { arrowPath, makeMark, scribblePath, sketchOf, type SketchMark, type SketchPoint } from "./sketch-marks.js";
+import { arrowPath, makeMark, makeWord, scribblePath, sketchOf, type SketchMark, type SketchPoint } from "./sketch-marks.js";
 import type { OverlayStore } from "./selection.js";
 import { useSketchKeys } from "./useSketchKeys.js";
 
@@ -25,6 +25,14 @@ let seq = 0;
 function MarkShape({ mark, frame, faded }: { mark: SketchMark; frame: Frame; faded: boolean }) {
   const cls = `k-sketch${faded ? " k-sketch--faded" : ""}`;
   const data = { "data-testid": "editor-sketch-mark", "data-kind": mark.kind, "data-target": mark.target?.name ?? "" };
+  if (mark.kind === "word") {
+    const [a] = mark.points as [SketchPoint];
+    return (
+      <span className={`${cls} k-sketch-word ed-sketch-word`} style={{ left: a.x, top: a.y }} {...data}>
+        {mark.text}
+      </span>
+    );
+  }
   if (mark.kind === "ring") {
     const [a, b] = mark.points as [SketchPoint, SketchPoint];
     return (
@@ -53,6 +61,11 @@ export function Sketch({ store, treeOf }: { store: OverlayStore; treeOf: (frameI
   framesRef.current = frames;
   const layer = useRef<HTMLDivElement>(null);
   const live = useRef<SVGPathElement>(null);
+  /** A word being typed: where it was clicked (in its frame, and on the screen). */
+  const [word, setWord] = useState<{ frameId: string; at: SketchPoint; screen: SketchPoint } | null>(null);
+  useEffect(() => {
+    if (!on) setWord(null);
+  }, [on]);
   const shown = new Set(marks.map((m) => m.frameId));
   const groups = frames.filter((f) => shown.has(f.id));
 
@@ -131,6 +144,8 @@ export function Sketch({ store, treeOf }: { store: OverlayStore; treeOf: (frameI
       drawLive();
       const mark = makeMark(`sk${++seq}`, s.frame.id, s.points, treeOf(s.frame.id));
       if (mark) sketch.getState().add(mark);
+      // A click, not a stroke: type a word there.
+      else setWord({ frameId: s.frame.id, at: s.points[0]!, screen: s.screen[0]! });
     };
     cover.addEventListener("pointerdown", onDown);
     cover.addEventListener("pointermove", onMove);
@@ -162,6 +177,30 @@ export function Sketch({ store, treeOf }: { store: OverlayStore; treeOf: (frameI
             <path ref={live} d="" />
           </svg>
           <div className="ed-sketch-cover" data-testid="editor-sketch-cover" />
+          {word && (
+            <input
+              key={`${word.screen.x},${word.screen.y}`}
+              className="k-sketch k-sketch-word ed-sketch-input"
+              style={{ left: word.screen.x, top: word.screen.y }}
+              aria-label="Sketch a word"
+              placeholder="Type a word"
+              data-testid="editor-sketch-input"
+              autoFocus
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.currentTarget.blur();
+                else if (e.key === "Escape") {
+                  e.currentTarget.value = "";
+                  e.currentTarget.blur();
+                }
+                e.stopPropagation();
+              }}
+              onBlur={(e) => {
+                const mark = makeWord(`sk${++seq}`, word.frameId, word.at, e.currentTarget.value, treeOf(word.frameId));
+                if (mark) sketch.getState().add(mark);
+                setWord(null);
+              }}
+            />
+          )}
         </>
       )}
     </div>

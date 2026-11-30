@@ -18,7 +18,7 @@ export interface SketchPoint {
   y: number;
 }
 
-export type SketchKind = "ring" | "arrow" | "scribble";
+export type SketchKind = "ring" | "arrow" | "scribble" | "word";
 
 /** The element a mark is about: written at `src`, the `nth` there, named as the chip names it. */
 export interface SketchTarget {
@@ -34,6 +34,8 @@ export interface SketchMark {
   /** In the frame's CSS px. A ring keeps its bounding box's corners; an arrow its tail and head. */
   points: SketchPoint[];
   target: SketchTarget | null;
+  /** A word mark's text ("louder"), written where it was clicked (its one point). */
+  text?: string;
 }
 
 /** Strokes shorter than this (frame CSS px) are a click, not a mark. */
@@ -63,7 +65,7 @@ export function bounds(points: readonly SketchPoint[]): { x: number; y: number; 
  * What a stroke is: a loop that ends near its start is a ring, a nearly straight one an arrow, anything else a
  * scribble. Too short a stroke is nothing (null).
  */
-export function classify(points: readonly SketchPoint[]): SketchKind | null {
+export function classify(points: readonly SketchPoint[]): Exclude<SketchKind, "word"> | null {
   if (points.length < 2) return null;
   const len = length(points);
   if (len < MIN_STROKE) return null;
@@ -125,6 +127,13 @@ export function makeMark(id: string, frameId: string, stroke: readonly SketchPoi
           })()
         : simplify(stroke);
   return { id, kind, frameId, points, target };
+}
+
+/** A word typed where Sketch was clicked, attached to the element there (null when there are no words). */
+export function makeWord(id: string, frameId: string, at: SketchPoint, text: string, tree: BoxTree | undefined): SketchMark | null {
+  const t = text.trim();
+  if (!t) return null;
+  return { id, kind: "word", frameId, points: [at], target: attach(tree, at), text: t };
 }
 
 /** The SVG path of an arrow: the shaft, and a two-stroke head at its end. */
