@@ -5,7 +5,9 @@
 // option, every screen changed, each option with its metrics), a mix of A (Invoices, Detail) and C (Pay, Done) that
 // lands as one step, and the option it left out, B, kept as a Rejected explore draft on `refs/inspa/explore/<session>`
 // with its reason, never in the working tree, `inspa/drafts/` or a branch. The pick and its reason are found by the
-// daemon's search and by `searchDecisions` read straight from the repository (what a later run sees); starts `inspa`.
+// daemon's search and by `searchDecisions` read straight from the repository (what a later run sees), the intent
+// record says which screen came from which option, and Send to dev hands off the four screens only (no explore
+// draft, no unpromoted `inspa/drafts/` file); starts `inspa`.
 import type { ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -154,6 +156,12 @@ test("gate 7: ×3 on a 4-screen flow, every option with metrics; mix A and C; B 
     expect(rb?.rejected?.reasons).toEqual(["headline amount buries the overdue rows"]);
     const intent = (await core.readPickIntent(tmp, session.id, "late-invoices"))!;
     const notes = intent.takes.map((t) => `${t.letter} ${t.note ?? ""}`);
+    // Which section came from which option: the mix's screens, by option, on A's and C's takes.
+    expect(intent.status).toBe("picked mix");
+    for (const l of ["A", "C"])
+      expect(notes.find((n) => n.startsWith(`${l} `))).toBe(
+        `${l} picked: Detail from A, Invoices from A, Done from C, Pay from C, overdue rows read at a glance`,
+      );
     expect(notes.find((n) => n.startsWith("B "))).toBe("B rejected: headline amount buries the overdue rows · explore/late-invoices-b");
   });
 
@@ -166,5 +174,17 @@ test("gate 7: ×3 on a 4-screen flow, every option with metrics; mix A and C; B 
     // What a later run sees: the decision read back from the repository, not the daemon's memory.
     const index = await core.listDecisions(tmp);
     expect(core.searchDecisions(index, { q: "buries" }).map((d) => d.id)).toEqual([`pick:${session.id}:late-invoices`]);
+  });
+
+  await test.step("Send to dev hands off the four screens only: no explore draft and no unpromoted draft", async () => {
+    // An unpromoted draft in the working tree, as Make it real or a sketch would leave one (#45, #28).
+    mkdirSync(path.join(tmp, "inspa", "drafts", "scratch"), { recursive: true });
+    writeFileSync(path.join(tmp, "inspa", "drafts", "scratch", "A.tsx"), "export const A = () => null;\n");
+    const base = git(tmp, "rev-parse", "HEAD");
+    const r = await call(page, "POST", "/api/session/handoff", {});
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const handoff = r.body["handoff"] as { branch?: string };
+    const handed = git(tmp, "diff", "--name-only", `${base}..${handoff.branch!}`).split("\n").sort();
+    expect(handed).toEqual(SCREENS.map(rel).sort());
   });
 });
