@@ -196,7 +196,9 @@ test("⌘R reloads only the selected frame, not its neighbour or the editor", as
   await more(page, "s2").click();
   await expect(menu(page).locator('[data-item="reload"]')).toContainText("⌘R");
   await page.keyboard.press("Escape");
-  await header(page, "s2").click();
+  // Select the frame on its name (the header's middle can be a chip, which opens its own menu instead).
+  const h = await header(page, "s2").boundingBox();
+  await header(page, "s2").click({ position: { x: 8, y: h!.height / 2 } });
   await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
   await page.locator("body").focus();
   // The editor takes the key (so the browser never reloads the editor): a later listener sees it prevented.
