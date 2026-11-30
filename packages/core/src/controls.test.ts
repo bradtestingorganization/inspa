@@ -154,6 +154,21 @@ describe("controls in an edit (runEdit)", () => {
     expect(seen).toHaveLength(0);
   });
 
+  it("refuses a selection that names the locked element another way (#198: as guest admission resolves it)", async () => {
+    writeAgentControls(dir, { lock: selection.src });
+    for (const src of ["./src/App.tsx:7:7", "src/x/../App.tsx:7", path.join(dir, "src/App.tsx:7:3")]) {
+      const seen: EditTask[] = [];
+      const res = await runEdit({ root: dir, selection: { ...selection, src }, prompt: "make it pop", agent: spy(seen) }).result;
+      expect(JSON.stringify(res), src).toContain("src/App.tsx:7 is locked from the agent");
+      expect(seen, src).toHaveLength(0);
+    }
+    expect(lockedAmong({ locks: ["src/App.tsx:7"] }, ["./src/App.tsx:7:1"], dir)).toBe("src/App.tsx:7");
+    expect(lockedAmong({ locks: ["src/App.tsx:7"] }, ["SRC/App.tsx:7"], dir)).toBe("src/App.tsx:7");
+    expect(lockedAmong({ locks: ["src/App.tsx:7"] }, ["./src/App.tsx:8:1"], dir)).toBeNull();
+    // Without a root, only the same text meets a lock (as before).
+    expect(lockedAmong({ locks: ["src/App.tsx:7"] }, ["./src/App.tsx:7:1"])).toBeNull();
+  });
+
   it("tells the agent the scope and the other locks, with the house rules", async () => {
     writeHouseRules(dir, "- Cards never get a shadow.");
     writeAgentControls(dir, { scope: "element", lock: "src/Other.tsx:4" });

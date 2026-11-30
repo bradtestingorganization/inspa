@@ -94,6 +94,33 @@ export function getAgentFor(root: string, role: ModelRole, env: NodeJS.ProcessEn
   return getAgent(s.provider, { model: s[role], ...(role === "edit" ? { warm: true } : {}), ...provider });
 }
 
+/** Whether `name` is an adapter this Inspa can run (`AGENT_NAMES`; case and spaces ignored). */
+export function isAgentName(name: string): boolean {
+  return (AGENT_NAMES as readonly string[]).includes(name.trim().toLowerCase());
+}
+
+/**
+ * The adapter for a guest's run (#198, Decisions › Guest agents): the agent the guest chose (`command.agent`),
+ * run on the host's machine, in the guest sandbox the edit task asks for.
+ *  - `INSPA_AGENT` in the host's env pins every run, guests' included: it already wins over the host's own settings,
+ *    and it is how tests and demos run the fake agent, so a guest's pick never starts a real agent there. The step is
+ *    then credited to the adapter that really ran.
+ *  - The host's saved edit model applies only when the guest picked the host's own provider (a Claude alias means
+ *    nothing to Codex); otherwise the provider's own default.
+ *  - The host's cloud provider (#241: Bedrock, Vertex, Azure) applies as it does to the host's own runs.
+ *  - Never the warm agent (#1371): a sandboxed guest run doesn't share a live agent with the host's runs.
+ * Throws on a name that isn't one of `AGENT_NAMES` (check with {@link isAgentName} first).
+ */
+export function getGuestAgent(root: string, name: string, env: NodeJS.ProcessEnv = process.env): AgentAdapter {
+  const s = resolveAgentSettings(root, env);
+  if (s.env.provider) return getAgentFor(root, "edit", env);
+  const key = name.trim().toLowerCase();
+  if (!isAgentName(key)) throw new Error(`The host's Inspa can't run the agent ${JSON.stringify(name)}; pick one of: ${AGENT_NAMES.join(", ")}`);
+  const p = key === "claude" || key === "openai" ? readAgentProvider({ env }) : undefined;
+  const provider = p ? (p.ok ? { provider: p.provider } : { providerError: p.error }) : {};
+  return getAgent(key, { model: s.provider === key ? s.edit : DEFAULT_MODEL, ...provider });
+}
+
 function fakeOptions(): { delayMs?: number; holdFile?: string; failFile?: string; locate?: FakeLocate } {
   const ms = Number(process.env.INSPA_FAKE_DELAY_MS);
   const locate = process.env.INSPA_FAKE_LOCATE?.trim().toLowerCase();

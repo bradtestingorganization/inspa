@@ -534,7 +534,8 @@ async function execute(
     if (opts.selection.component) target.component = opts.selection.component;
     // Designer controls (Ink v8): a locked element is never edited; the agent is told about the others and the scope.
     const controls = readAgentControls(root);
-    const locked = lockedAmong(controls, [opts.selection.src, ...(opts.selection.also ?? []).map((a) => a.src)]);
+    // #198: locations are compared resolved (`./src/App.tsx:7` meets the lock on `src/App.tsx:7`), as guest admission does.
+    const locked = lockedAmong(controls, [opts.selection.src, ...(opts.selection.also ?? []).map((a) => a.src)], root);
     if (locked)
       throw new EditFailure("invalid-request", `${locked} is locked from the agent. Unlock it in Inspa (L, or the agent menu in the dock) to change it.`);
 
