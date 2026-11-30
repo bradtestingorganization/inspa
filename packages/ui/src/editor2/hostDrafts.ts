@@ -8,10 +8,11 @@
  * SY-3), the screen-group "Section draft" and Make it real as a hand-off button (it is a frame menu row now, and means
  * promoting a draft into the repo only).
  */
-import { dropBlankItem, type BlankItem, type DocStore, type Frame, type FrameCommands, type FrameFacts, type FramesStore } from "@inspa/editor";
+import { dropBlankItem, isWireframe, WIREFRAME_FILE, wireframeLibrary, type BlankItem, type DocStore, type Frame, type FrameCommands, type FrameFacts, type FramesStore } from "@inspa/editor";
 import { useEffect, useRef, useState } from "react";
 import type { InspaApi } from "../api.js";
 import type { ExploreDraftRecord } from "@inspa/protocol";
+import type { ProposalInfo } from "../api/proposals.js";
 import type { PrototypeInfo } from "../api/prototypes.js";
 import { addBlankDraft, blankDraftsOf, draftLayout, removeDraft, withBlankDrafts, type BlankDraft } from "../blankDraftModel.js";
 import type { WorkspaceDoc } from "../canvasModel.js";
@@ -20,6 +21,7 @@ import { initialProps, libraryUrl } from "../library.js";
 import { httpDraftCodegen } from "../modes/draftCodegen.js";
 import { exploreDraftFrame, shownDraftFrames } from "../modes/draftFrames.js";
 import { exploreApi } from "../modes/explore-api.js";
+import { withBoxes } from "./hostFrames.js";
 import { prototypeSlugOf } from "../PrototypeLink.js";
 
 /** The gap between sibling takes and below the screens, in canvas px. */
@@ -27,6 +29,7 @@ export const TAKE_GAP = 80;
 const EXPLORE_W = 640;
 const EXPLORE_H = 480;
 
+export const proposalFrameId = (name: string) => `proposal:${name}`;
 export const blankFrameId = (id: string) => `bd:${id}`;
 export const takeId = (frameId: string, letter: string) => `${frameId}~take-${letter}`;
 const takeOf = (id: string) => /^(.*)~take-([A-Z])$/.exec(id);
@@ -66,6 +69,7 @@ export function withDrafts(
   appUrl: string | null,
   exploreSrc: Readonly<Record<string, string | null>> = {},
   blanks: readonly BlankDraft[] = [],
+  proposals: readonly ProposalInfo[] = [],
 ): DraftsDoc {
   const facts: Record<string, FrameFacts> = {};
   const frames: Frame[] = [];
@@ -91,7 +95,7 @@ export function withDrafts(
     facts[id] = {
       ...blank("draft", `inspa/drafts/${d.draft}/A.tsx`),
       viewport: d.w,
-      blank: { draft: d.draft, items: d.items.map((i) => ({ ...i, src: libraryUrl(appUrl, { name: i.component, file: i.import }, i.props, null) })) },
+      blank: { draft: d.draft, items: d.items.map((i) => ({ ...i, src: isWireframe({ import: i.import }) ? null : libraryUrl(appUrl, { name: i.component, file: i.import }, i.props, null) })) },
     };
   }
   const bottom = frames.reduce((m, f) => Math.max(m, f.y + f.h), 0);
@@ -103,6 +107,13 @@ export function withDrafts(
     facts[id] = { ...blank("explore", r.facts.file), viewport: EXPLORE_W };
     x += EXPLORE_W + TAKE_GAP;
   }
+  // Agent proposals (Make component): each one's sheet of variants, in a row under the explore drafts.
+  const under = frames.reduce((m, f) => Math.max(m, f.y + f.h), bottom) + TAKE_GAP + 32;
+  proposals.forEach((p, i) => {
+    const id = proposalFrameId(p.name);
+    frames.push({ id, name: p.name, route: p.proposalFile, x: left + i * (EXPLORE_W + TAKE_GAP), y: under, w: EXPLORE_W, h: EXPLORE_H, src: abs(appUrl, p.route) });
+    facts[id] = { ...blank("draft", p.proposalFile), viewport: EXPLORE_W, proposal: { name: p.name } };
+  });
   return { frames, facts };
 }
 
@@ -110,7 +121,8 @@ export function withDrafts(
 export async function readDrafts(
   listPrototypes: (() => Promise<PrototypeInfo[]>) | undefined,
   fetchImpl: typeof fetch = (...a) => fetch(...a),
-): Promise<{ prototypes: PrototypeInfo[]; explore: ExploreDraftRecord[]; exploreSrc: Record<string, string | null> }> {
+  listProposals?: () => Promise<ProposalInfo[]>,
+): Promise<{ prototypes: PrototypeInfo[]; explore: ExploreDraftRecord[]; exploreSrc: Record<string, string | null>; proposals: ProposalInfo[] }> {
   const api = exploreApi({ base: "", fetchImpl });
   const [prototypes, explore] = await Promise.all([listPrototypes?.().catch(() => []) ?? [], api.listExploreDrafts().catch(() => [])]);
   const exploreSrc: Record<string, string | null> = {};
@@ -119,7 +131,7 @@ export async function readDrafts(
       exploreSrc[e.id] = await api.exploreDraftPage(e.id).catch(() => null);
     }),
   );
-  return { prototypes, explore, exploreSrc };
+  return { prototypes, explore, exploreSrc, proposals: (await listProposals?.().catch(() => [])) ?? [] };
 }
 
 async function post(path: string, body: unknown): Promise<void> {
@@ -135,12 +147,25 @@ async function post(path: string, body: unknown): Promise<void> {
 export function draftCommands(facts: FramesStore, refresh: () => void, api?: InspaApi, prev?: FrameCommands): Pick<FrameCommands, "pickTake" | "makeReal" | "blank" | "remove"> {
   const blank = api?.getWorkspace && api.saveWorkspace ? blankCommands(api, facts, refresh) : undefined;
   return {
-    ...(blank ? { blank, remove: (id: string) => (id.startsWith("bd:") ? blank.removeDraft(id) : prev?.remove?.(id)) } : {}),
+    ...(blank ? { blank } : {}),
+    // Remove: a blank draft leaves the layout, a proposal is discarded, an explore draft is deleted (one step, kept on the ref until then).
+    remove: (id: string) => {
+      if (id.startsWith("bd:") && blank) blank.removeDraft(id);
+      else if (id.startsWith("proposal:") && api?.discardProposal) void api.discardProposal(id.slice("proposal:".length)).then(refresh, refresh);
+      else if (id.startsWith("explore:")) {
+        void fetch(`/api/explore-drafts/${encodeURIComponent(id.slice("explore:".length))}`, { method: "DELETE" }).then(refresh, refresh);
+      } else prev?.remove?.(id);
+    },
     pickTake: (id) => {
       const take = facts.getState().frames[id]?.take;
       if (take) void post("/api/prototypes/pick", { slug: take.slug, take: take.letter }).then(refresh, refresh);
     },
     makeReal: (id) => {
+      if (id.startsWith("proposal:")) {
+        // A proposal is promoted into the repo as it is (the "other spots" confirm of classic is left out).
+        void api?.promoteProposal?.({ name: id.slice("proposal:".length) }).then(refresh, refresh);
+        return;
+      }
       if (!id.startsWith("explore:")) return;
       void post(`/api/explore-drafts/${encodeURIComponent(id.slice("explore:".length))}/make-real`, { to: "route" }).then(refresh, refresh);
     },
@@ -172,12 +197,13 @@ function blankCommands(api: InspaApi, facts: FramesStore, refresh: () => void): 
     drop: async (frameId, c, at) => {
       library ??= api.getComponentLibrary?.().catch(() => null) ?? Promise.resolve(null);
       const lib = await library;
+      const wf = c.file === WIREFRAME_FILE && wireframeLibrary().some((x) => x.name === c.name);
       const e = lib?.harness ? lib.components.find((x) => x.name === c.name && x.file === c.file) : undefined;
-      if (!e) return;
+      if (!e && !wf) return;
       await edit((drafts) => {
         const d = drafts.find((x) => x.id === key(frameId));
         if (!d) return { drafts, out: null };
-        const r = dropBlankItem(d.items, d, { component: e.name, import: e.file, props: initialProps(e) }, at);
+        const r = dropBlankItem(d.items, d, { component: e?.name ?? c.name, import: e?.file ?? c.file, props: e ? initialProps(e) : {} }, at);
         return { drafts: drafts.map((x) => (x.id === d.id ? { ...x, items: r.items } : x)), out: null };
       }).then(refresh, refresh);
     },
@@ -230,13 +256,13 @@ export function useHostDrafts(api: InspaApi, doc: DocStore, facts: FramesStore, 
     let live = true;
     const run = async () => {
       if (!doc.getState().loaded) return;
-      const [url, read, ws] = await Promise.all([appUrl(), readDrafts(api.listPrototypes?.bind(api)), api.getWorkspace?.().then((r) => r.workspace, () => null) ?? null]);
+      const [url, read, ws] = await Promise.all([appUrl(), readDrafts(api.listPrototypes?.bind(api), undefined, api.listProposals?.bind(api)), api.getWorkspace?.().then((r) => r.workspace, () => null) ?? null]);
       if (!live) return;
       // Back to the layout's own frames: takes become their draft, explore frames go.
       const base: Frame[] = [];
       for (const f of doc.getState().frames) {
         const m = takeOf(f.id);
-        if (f.id.startsWith("explore:") || f.id.startsWith("bd:")) continue;
+        if (f.id.startsWith("explore:") || f.id.startsWith("bd:") || f.id.startsWith("proposal:")) continue;
         if (!m) base.push(f);
         else if (!base.some((b) => b.id === m[1])) {
           const was = swapped.current.get(m[1]!);
@@ -244,9 +270,9 @@ export function useHostDrafts(api: InspaApi, doc: DocStore, facts: FramesStore, 
         }
       }
       for (const f of base) swapped.current.set(f.id, f);
-      const d = withDrafts(base, read.prototypes, read.explore, url, read.exploreSrc, ws ? blankDraftsOf(ws) : []);
+      const d = withDrafts(base, read.prototypes, read.explore, url, read.exploreSrc, ws ? blankDraftsOf(ws) : [], read.proposals);
       mine.current = d.facts;
-      doc.getState().mirror({ frames: d.frames });
+      doc.getState().mirror({ frames: withBoxes(d.frames) });
       facts.getState().mirror({ frames: { ...facts.getState().frames, ...d.facts } });
     };
     void run();

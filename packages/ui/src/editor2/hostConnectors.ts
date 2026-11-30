@@ -1,8 +1,8 @@
 /**
  * Connectors found in the code, host side (FR-12; `GET /api/connectors`, engine #314): each link or redirect whose
  * source file belongs to a screen becomes an arrow from that screen's frame to the frame of the route it lands on,
- * with its kind, the element's text and its source. Links in a file every screen shows (a nav: `from` is empty) are
- * left out, or every screen would point at every other. The flow arrows (steps a flow orders) stay beside them.
+ * with its kind, the element's text and its source. A link in a file every screen shows (a nav: `from` is empty) starts
+ * from every screen that is not its target, faint until its frame is selected or hovered (FR-12). The flow arrows (steps a flow orders) stay beside them.
  */
 import { matchRoute, routePath, type Arrow, type DocStore, type Frame } from "@inspa/editor";
 import { useEffect } from "react";
@@ -21,7 +21,7 @@ export function withFound(arrows: readonly Arrow[], frames: readonly Frame[], fo
   const out: Arrow[] = arrows.filter((a) => !a.kind);
   const seen = new Set<string>();
   for (const c of found) {
-    for (const from of screens.filter((f) => c.from.some((p) => matchRoute(p, routePath(f.route))))) {
+    for (const from of screens.filter((f) => !c.from.length || c.from.some((p) => matchRoute(p, routePath(f.route))))) {
       for (const to of screens.filter((f) => matchRoute(c.to, routePath(f.route)))) {
         const key = `${from.id}>${to.id}>${c.kind}>${c.text ?? ""}`;
         if (from.id === to.id || seen.has(key)) continue;

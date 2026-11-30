@@ -41,9 +41,11 @@ import { clearOfPanel } from "./geometry.js";
 import { PanelGlyph } from "./icons.js";
 import { canvasSize, PanelHeader } from "./PanelHeader.js";
 import { usePanelKeys } from "./panelKeys.js";
+import { isTextField } from "../keys.js";
 import { LayersPanel } from "../layers/LayersPanel.js";
 import { linkPanels } from "./panelLink.js";
-import { railCounts } from "./counts.js";
+import { checksTotal, railCounts } from "./counts.js";
+import { useBackgroundChecks } from "./backgroundChecks.js";
 import { ScreensPanel } from "./ScreensPanel.js";
 import { DecisionsPanel } from "./DecisionsPanel.js";
 import { ChecksPanel } from "./ChecksPanel.js";
@@ -66,19 +68,35 @@ export function Rail() {
   const [camera] = useState(() => createPanelCamera(view, () => canvasSize(ref.current)));
   useEffect(() => () => camera.stop(), [camera]);
   usePanelKeys(store, view);
+  // C: a comment on the selected element (E08 PN-9: "No comments. Press C and click anything."): opens Comments, field focused.
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.code !== "KeyC" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || isTextField(e.target)) return;
+      if (!commandsRef.current.panels?.addNote) return;
+      e.preventDefault();
+      if (view.getState().chromeHidden) view.getState().toggleChrome();
+      store.getState().setOpen("comments");
+      railCounts.getState().requestCompose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [store, view]);
   // The selection chip (OV-3) opens Layers through this link.
   useEffect(() => linkPanels(view, store), [view, store]);
 
   const commands = useContext(EditorContext)!.commands;
+  const commandsRef = useRef(commands);
+  commandsRef.current = commands;
   const counts = useStore(railCounts, (s) => s);
   // The comments badge is known before the panel is first opened.
   useEffect(() => {
     commands.panels?.loadNotes?.().then(
-      (notes) => railCounts.getState().set("comments", notes.filter((n) => !n.resolved).length),
+      (notes) => railCounts.getState().setComments(notes.filter((n) => !n.resolved).length),
       () => undefined,
     );
   }, [commands]);
   const open = useStore(store, (s) => s.open);
+  useBackgroundChecks(open);
   const width = useStore(store, (s) => s.width);
   const depth = useView((s) => s.depth);
   const hidden = useView((s) => s.chromeHidden);
@@ -120,7 +138,7 @@ export function Rail() {
         {panelsFor(depth).map((p) => {
           const label = panelLabel(p, depth);
           const on = open === p.id;
-          const n = p.id === "checks" ? counts.checks : p.id === "comments" ? counts.comments : null;
+          const n = p.id === "checks" ? checksTotal(counts.checksBy) : p.id === "comments" ? counts.comments : null;
           return (
             <button
               key={p.id}

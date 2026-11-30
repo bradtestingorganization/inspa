@@ -36,10 +36,13 @@ import {
   type Box,
   type Side,
 } from "./designModel.js";
+import type { AppliesTo } from "./appliesToModel.js";
+import { ImageSection, SwapSection, TextSection } from "./Structure.js";
 import { AccessibilitySection, ElementActions } from "./Actions.js";
 import { Field } from "./Field.js";
 import { isMixed, parseLength, type FieldValue, type Token } from "./fieldModel.js";
 import { TokenPicker } from "./TokenPicker.js";
+import { useInspector, useInspectorApi } from "./store.js";
 import { useWriteScope } from "./writeScope.js";
 
 const NO_TOKENS: readonly Token[] = [];
@@ -84,7 +87,7 @@ const named = (tokens: readonly Token[], re: RegExp, sized: boolean) => tokens.f
 
 const NOTE = "Couldn't save that. It's back as it was.";
 
-export function DesignSections({ frame, els }: { frame: Frame | null; els: readonly ElementRef[] }) {
+export function DesignSections({ frame, els, appliesTo }: { frame: Frame | null; els: readonly ElementRef[]; appliesTo?: AppliesTo }) {
   const commands = useCommands();
   const [tokens, reloadTokens] = useTokens();
   const target = useDesignTarget(frame, els);
@@ -166,16 +169,22 @@ export function DesignSections({ frame, els }: { frame: Frame | null; els: reado
       };
   const write = async (spec: FieldSpec, v: FieldValue) => {
     if (!commands.writeStyle) return false;
-    const bySrc = new Map<string, { change: DesignChange }>();
+    const bySrc = new Map<string, { change: DesignChange; el: ElementRef }>();
     els.forEach((e, i) => {
-      if (bySrc.has(e.src)) return;
+      // An instance's edit is at its call site, so two instances of one component are two writes.
+      const key = appliesTo === "component" || !appliesTo ? e.src : `${e.src}|${e.usage ?? ""}`;
+      if (bySrc.has(key)) return;
       const c = spec.change(v, all[i] ?? {});
-      bySrc.set(e.src, { change: { prop: c.prop, value: c.value, from: c.from, ...(!isMixed(v) && "token" in v ? { token: v.token.name } : {}) } });
+      bySrc.set(key, { el: e, change: { prop: c.prop, value: c.value, from: c.from, ...(!isMixed(v) && "token" in v ? { token: v.token.name } : {}) } });
     });
-    for (const [src, { change }] of bySrc) {
+    for (const { change, el } of bySrc.values()) {
       const ok = await commands.writeStyle({
-        src,
+        src: el.src,
         changes: [change],
+        name: el.name,
+        isComponent: el.isComponent,
+        ...(el.usage ? { usage: el.usage } : {}),
+        ...(appliesTo ? { appliesTo } : {}),
         ...(frame?.route ? { route: frame.route } : {}),
         ...(plain ? {} : { states: scope.states }),
         ...cssFields,
@@ -300,10 +309,64 @@ export function DesignSections({ frame, els }: { frame: Frame | null; els: reado
       /* Esc: nothing picked */
     }
   };
+  // Copy style / Paste style: every field's value to the inspector's clipboard, then onto the selection as one write.
+  const clip = useInspector((s) => s.clip);
+  const inspector = useInspectorApi();
+  const copyStyle = () => {
+    const values: Record<string, FieldValue> = {};
+    for (const [id, { spec }] of specs) {
+      const v = sharedStyles(all, spec.read);
+      if (!isMixed(v) && (cssOf(v) ?? "") !== "") values[id] = v;
+    }
+    inspector.getState().setClip({ source: els[0]?.name ?? "element", values });
+  };
+  const pasteStyle = async () => {
+    if (!clip || !commands.writeStyle) return;
+    const byProp = new Map<string, { value: string }>();
+    for (const [id, v] of Object.entries(clip.values)) {
+      const hit = specs.get(id);
+      if (!hit || id === "pad-x" || id === "pad-y") continue;
+      byProp.set(hit.spec.change(v, first).prop, { value: hit.spec.change(v, first).value });
+    }
+    const px = clip.values["pad-x"];
+    const py = clip.values["pad-y"];
+    if (px && py && !isMixed(px) && !isMixed(py)) byProp.set("padding", { value: `${cssOf(py)} ${cssOf(px)}` });
+    const seen = new Set<string>();
+    for (const [i, e] of els.entries()) {
+      if (seen.has(e.src)) continue;
+      seen.add(e.src);
+      const style = all[i] ?? {};
+      const changes = [...byProp].map(([prop, { value }]) => ({ prop, value, from: style[prop] ?? "" })).filter((c) => c.value !== c.from);
+      if (!changes.length) continue;
+      const ok = await commands
+        .writeStyle({ src: e.src, changes, name: e.name, isComponent: e.isComponent, ...(e.usage ? { usage: e.usage } : {}), ...(appliesTo ? { appliesTo } : {}), ...(frame?.route ? { route: frame.route } : {}), ...(plain ? {} : { states: scope.states }), ...cssFields })
+        .catch(() => false);
+      if (ok === false) return fail("pad-x");
+    }
+    target.refresh();
+  };
+  const styleClipRow = () => (
+    <div className="v-sec ed-insp-actions" data-testid="editor-design-clip">
+      <button type="button" className="ip-kit-btn ip-kit-btn--sm" data-testid="editor-style-copy" onClick={copyStyle}>
+        Copy style
+      </button>
+      <button
+        type="button"
+        className="ip-kit-btn ip-kit-btn--sm"
+        aria-disabled={clip ? undefined : true}
+        title={clip ? `Paste the style of ${clip.source}` : "Copy a style first"}
+        data-testid="editor-style-paste"
+        onClick={() => void pasteStyle()}
+      >
+        Paste style
+      </button>
+    </div>
+  );
   const sizes = [simpleProp("w", "W", "Width", "width", "raw", NO_TOKENS), simpleProp("h", "H", "Height", "height", "raw", NO_TOKENS)];
   const flex = /flex|grid/.test(first.display ?? "");
   return (
     <>
+      {els.length === 1 && <TextSection el={els[0]!} frame={frame} onDone={target.refresh} />}
       <div className="v-sec" data-testid="editor-design-layout">
         <span className="v-sh">Layout</span>
         <div className="v-g2">{sizes.map((s) => field(s, NO_TOKENS))}</div>
@@ -383,6 +446,9 @@ export function DesignSections({ frame, els }: { frame: Frame | null; els: reado
         )}
       </div>
       {els.length === 1 && <AccessibilitySection el={els[0]!} frame={frame} a11y={target.a11y} onDone={target.refresh} />}
+      {els.length === 1 && <ImageSection el={els[0]!} onDone={target.refresh} />}
+      {els.length === 1 && <SwapSection el={els[0]!} frame={frame} onDone={target.refresh} />}
+      {styleClipRow()}
       {els.length === 1 && <ElementActions el={els[0]!} frame={frame} onDone={target.refresh} />}
       {picker()}
     </>

@@ -55,6 +55,8 @@ export function attachmentProblem(file: { name?: string; type: string; size: num
 export interface ComposerData {
   /** CM-6: images attached to the next prompt. */
   attachments: Attachment[];
+  /** CM-3b: the skill picked at the start of the input, a chip; the rest of the line is its input. */
+  skill: string | null;
   /** Plan first (#736): the agent proposes a plan and asks before it edits; off by default. */
   plan: boolean;
   text: string;
@@ -91,6 +93,7 @@ export interface ComposerState extends ComposerData {
   setMode: (mode: PermissionMode) => void;
   toggleX3: () => void;
   togglePlan: () => void;
+  setSkill: (name: string | null) => void;
   setTargetCleared: (on: boolean) => void;
   setActive: (i: number) => void;
   /** Sending clears the input and remembers the prompt. */
@@ -140,6 +143,7 @@ export function createComposerStore(init: Partial<ComposerData> = {}): ComposerS
     mentions: [],
     attachments: [],
     plan: false,
+    skill: null,
     agent: "claude",
     menu: null,
     dropping: false,
@@ -152,10 +156,11 @@ export function createComposerStore(init: Partial<ComposerData> = {}): ComposerS
     cycleMode: () => set((s) => ({ mode: nextMode(s.mode) })),
     setMode: (mode) => set({ mode }),
     toggleX3: () => set((s) => ({ x3: !s.x3 })),
+    setSkill: (skill) => set((s) => (s.skill === skill ? s : { skill, text: "", active: -1 })),
     togglePlan: () => set((s) => ({ plan: !s.plan })),
     setTargetCleared: (targetCleared) => set({ targetCleared }),
     setActive: (active) => set({ active }),
-    sent: (prompt) => set({ text: "", lastPrompt: prompt, goTo: false, stash: "", active: -1, targetCleared: false, mentions: [], attachments: [], menu: null }),
+    sent: (prompt) => set({ text: "", lastPrompt: prompt, goTo: false, stash: "", active: -1, targetCleared: false, mentions: [], attachments: [], skill: null, menu: null }),
     afterRun: () => set((s) => (s.mode === "auto" ? { mode: "visual" } : s)),
     clear: () => set((s) => (s.goTo ? { goTo: false, text: s.stash, stash: "", active: -1 } : { text: "", active: -1 })),
     addAttachment: (a) => set((s) => ({ attachments: [...s.attachments, a] })),

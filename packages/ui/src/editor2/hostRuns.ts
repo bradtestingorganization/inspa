@@ -31,7 +31,8 @@ import {
 import { StepCheckSchema } from "@inspa/protocol";
 import { useEffect, useMemo, useState } from "react";
 import type { EditRequest, EditStreamEvent, InspaApi } from "../api.js";
-import { createVariantsClient, type VariantsClient } from "../variantsApi.js";
+import { optionHunks } from "../combine.js";
+import { createVariantsClient, type VariantInfo, type VariantsClient } from "../variantsApi.js";
 
 /** The window event a prompt arrives on until the composer sends it (#609). */
 export const PROMPT_EVENT = "inspa:prompt";
@@ -124,6 +125,16 @@ function heldErrorText(err: unknown): string {
   return (err as Error).message || "That didn't go through.";
 }
 
+/** The newest History step number the session has now (0 when none or unknown). */
+async function lastStep(api: InspaApi): Promise<number> {
+  try {
+    const s = await api.getSession?.();
+    return s ? Math.max(0, ...s.steps.map((x) => x.n)) : 0;
+  } catch {
+    return 0;
+  }
+}
+
 export interface RunsController extends RunsHost {
   /** Queue a prompt as a new run; it starts when nothing else is running and the queue isn't paused. */
   send(detail: PromptDetail): string;
@@ -165,7 +176,7 @@ export function createRunsController(
     const p = pending.get(run.id);
     if (!p) return;
     current = run.id;
-    patch(run.id, { state: "running", error: undefined, activity: undefined, check: undefined, at: Date.now(), endedAt: undefined });
+    patch(run.id, { state: "running", error: undefined, activity: undefined, log: undefined, changed: undefined, check: undefined, at: Date.now(), endedAt: undefined });
     const agent = session.getState().facts.agent ?? undefined;
     if (agent) patch(run.id, { agent });
     if (p.plan && !p.approved) {
@@ -185,6 +196,8 @@ export function createRunsController(
     }
     let approval = null as Approval | null;
     const restore = await leash(p.mode);
+    const stepsBefore = await lastStep(api);
+    if (p.mode) patch(run.id, { leash: { ask: "Ask before edits", visual: "Visual only", auto: "Auto" }[p.mode] });
     try {
       if (p.x3) {
         await makeOptions(run, p);
@@ -195,7 +208,11 @@ export function createRunsController(
         {
           onEvent: (e) => {
             const a = activityOf(e);
-            if (a) patch(run.id, { activity: a });
+            if (a) {
+              const log = store.getState().runs.find((x) => x.id === run.id)?.log ?? [];
+              patch(run.id, { activity: a, log: [...log, a].slice(-200) });
+            }
+            if (e.type === "files-changed" && e.files?.length) patch(run.id, { changed: e.files.filter((f) => typeof f === "string") });
             if (e.type === "files-changed" && e.files?.length === 1) patch(run.id, { file: e.files[0]!.split("/").pop()! });
             // RN-11 / RN-12: the check pass the step lands with, when the server ran it (#444); a malformed one is dropped.
             if (e.type === "done") {
@@ -216,6 +233,14 @@ export function createRunsController(
       } else {
         patch(run.id, { state: "landed", endedAt: Date.now(), activity: undefined });
         store.getState().say(`${run.prompt} landed`);
+        // The run's History step: the first step the session has beyond what it had when the run began (runs go one at a time).
+        void api.getSession?.().then(
+          (s) => {
+            const n = s?.steps.map((x) => x.n).filter((x) => x > stepsBefore).sort((a, b) => a - b)[0];
+            if (n) patch(run.id, { stepN: n });
+          },
+          () => undefined,
+        );
       }
     } catch (err) {
       const reason = (err as { reason?: string }).reason;
@@ -244,11 +269,11 @@ export function createRunsController(
   };
 
   /** RN-8: three options from `/api/variants`, drawn as frames right of the original; the card waits for a pick. */
-  const makeOptions = async (run: Run, p: Pending) => {
-    const set = await variants.create({ prompt: p.context ? `${run.prompt}
-
-${p.context}` : run.prompt, selection: p.selection, n: 3, ...(p.approved ? { plan: p.approved } : {}) });
-    const orig = doc?.getState().frames.find((f) => f.route && f.route === p.route);
+  /** The sets of options by run, for Combine. */
+  const sets = new Map<string, VariantInfo[]>();
+  /** Draws a run's options as frames right of the original (replacing the ones drawn before) and returns the card's items. */
+  const showOptions = (runId: string, set: VariantInfo[], route: string | undefined): RunOption[] => {
+    sets.set(runId, set);
     const items: RunOption[] = set.map((v, i) => ({
       id: v.id,
       letter: (v.letter ?? String.fromCharCode(97 + i)).toUpperCase(),
@@ -258,7 +283,9 @@ ${p.context}` : run.prompt, selection: p.selection, n: 3, ...(p.approved ? { pla
       ...(v.changedFiles?.length ? { files: v.changedFiles.length } : {}),
       ...(v.state === "failed" ? { failed: v.error ?? "it failed" } : {}),
     }));
+    const orig = doc?.getState().frames.find((f) => f.route && f.route === route);
     if (orig && doc) {
+      const mine = new Set(items.map((it) => it.frameId));
       const frames = items
         .map((it, i) => ({ it, v: set[i]! }))
         .filter(({ it }) => !it.failed)
@@ -272,8 +299,16 @@ ${p.context}` : run.prompt, selection: p.selection, n: 3, ...(p.approved ? { pla
           h: orig.h,
           src: new URL(orig.route, v.url.endsWith("/") ? v.url : `${v.url}/`).toString(),
         }));
-      (doc as DocStore).getState().mirror({ frames: [...(doc as DocStore).getState().frames, ...frames] });
+      doc.getState().mirror({ frames: [...doc.getState().frames.filter((f) => !mine.has(f.id)), ...frames] });
     }
+    return items;
+  };
+
+  const makeOptions = async (run: Run, p: Pending) => {
+    const set = await variants.create({ prompt: p.context ? `${run.prompt}
+
+${p.context}` : run.prompt, selection: p.selection, n: 3, ...(p.approved ? { plan: p.approved } : {}) });
+    const items = showOptions(run.id, set, p.route);
     patch(run.id, { options: { items }, activity: undefined, state: "running", endedAt: undefined });
     store.getState().say(`${run.prompt}: ${items.length} options ready`);
   };
@@ -332,6 +367,23 @@ ${p.context}` : run.prompt, selection: p.selection, n: 3, ...(p.approved ? { pla
       if (r?.state !== "failed" || !p) return;
       queue({ ...p, prompt: fixPrompt(r) });
     },
+    // RN-8 Combine (#472): the chosen options' changes as one more option. Whole options for now, every change of each.
+    combine: (id, optionIds) => {
+      const r = store.getState().runs.find((x) => x.id === id);
+      const o = r?.options;
+      const set = sets.get(id);
+      if (!r || !o || o.picked || o.busy || !set || optionIds.length < 2) return;
+      patch(id, { options: { ...o, busy: true, error: undefined } });
+      const picks = optionIds.map((oid) => ({ id: oid, hunks: optionHunks(set.find((v) => v.id === oid) ?? {}).map((h) => h.key) }));
+      variants.combine!(picks).then(
+        (res) => {
+          const items = showOptions(id, res.variants, pending.get(id)?.route);
+          patch(id, { options: { items, busy: false } });
+          store.getState().say(`${r.prompt}: combined option ready`);
+        },
+        (err) => patch(id, { options: { ...o, busy: false, error: (err as Error).message || "Couldn't combine them." } }),
+      );
+    },
     // RN-8: Pick makes the option the session's step; the other frames stay as drafts, marked Rejected.
     pick: (id, optionId) => {
       const r = store.getState().runs.find((x) => x.id === id);
@@ -360,6 +412,7 @@ ${p.context}` : run.prompt, selection: p.selection, n: 3, ...(p.approved ? { pla
       held.approve(r.needs.id).then(
         () => {
           patch(id, { state: "landed", needs: undefined, needsError: undefined, endedAt: Date.now() });
+          void api.getSession?.().then((ss) => ss && patch(id, { stepN: Math.max(0, ...ss.steps.map((x) => x.n)) || undefined }), () => undefined);
           store.getState().say(`${prompt} landed`);
         },
         (err) => patch(id, { needsError: heldErrorText(err) }),
@@ -385,6 +438,18 @@ ${p.context}` : run.prompt, selection: p.selection, n: 3, ...(p.approved ? { pla
     undo: (id) => {
       const runs = store.getState().runs;
       const r = runs.find((x) => x.id === id);
+      // Any landed run: revert its own History step (later steps stay). `conflict` when a later step touched the same lines.
+      if (r?.state === "landed" && r.stepN && api.sessionAction) {
+        api.sessionAction("revert", { steps: [r.stepN] }).then(
+          () => {
+            store.getState().remove(id);
+            pending.delete(id);
+            store.getState().say(`${r.prompt} undone`);
+          },
+          (err) => patch(id, { needsError: (err as { reason?: string }).reason === "conflict" ? "A later change touched the same lines. Undo that one first." : (err as Error).message || "Couldn't undo it." }),
+        );
+        return;
+      }
       const newest = runs.filter((x) => x.state === "landed" && !x.options).sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))[0];
       if (!r || r.state !== "landed" || newest?.id !== id) {
         store.getState().say("Only the latest change can be undone from here.");

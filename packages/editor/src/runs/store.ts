@@ -42,6 +42,13 @@ export interface Run {
   needs?: Approval;
   /** Why the last answer to what it needs didn't go through ("Another run is going"). */
   needsError?: string;
+  /** The agent's steps as they streamed (progress lines, newest last) and the files it changed: the run's Activity feed. */
+  log?: string[];
+  changed?: string[];
+  /** The leash the run was sent with, in words ("Visual only"). */
+  leash?: string;
+  /** The History step this run landed as (its `n`), read from the session when it landed: what Undo reverts. */
+  stepN?: number;
   /** The check pass the step landed with (RN-11) and its on-system score (RN-12), only when the engine ran it (#444). */
   check?: StepCheck;
   /** Plan first (#736): the plan the agent proposed, waiting for Run plan; nothing is edited until then. */
@@ -106,6 +113,8 @@ export interface RunsCommands {
   fix?: (id: string) => void;
   /** Plan first: run the approved plan of run `id`. */
   runPlan?: (id: string, plan: ApprovedRunPlan) => void;
+  /** RN-8 Combine: one more option made from options `optionIds` of run `id`. */
+  combine?: (id: string, optionIds: readonly string[]) => void;
   /** RN-8: pick option `optionId` of run `id`; the others stay as rejected drafts. */
   pick?: (id: string, optionId: string) => void;
   /** RN-5: land the held step (`/api/runs/approve`) or drop it (`/api/runs/reject`). */

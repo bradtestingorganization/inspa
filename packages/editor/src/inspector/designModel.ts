@@ -142,7 +142,7 @@ export function sharedStyles(all: readonly Record<string, string>[], read: (s: R
 /** The CSS value the frame previews for a field value (the declared value, so the preview needs no variables). */
 export const previewOf = (v: FieldValue) => cssValue(v) ?? "";
 
-function iframeOf(id: string): HTMLIFrameElement | null {
+export function iframeOf(id: string): HTMLIFrameElement | null {
   for (const f of document.querySelectorAll<HTMLElement>("[data-frame]")) if (f.dataset.frame === id) return f.querySelector("iframe");
   return null;
 }

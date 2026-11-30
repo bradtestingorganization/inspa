@@ -27,11 +27,13 @@ import { Measure } from "./Measure.js";
 import { Sketch } from "./Sketch.js";
 import { SelectionChip } from "./SelectionChip.js";
 import { panelLink } from "../panels/panelLink.js";
-import { isLocked, lockChip } from "./locks.js";
+import { ElementBar } from "./ElementBar.js";
+import { isLocked, lockAnnounce, lockChip } from "./locks.js";
 import { useBoundaryKeys } from "./useBoundaryKeys.js";
 import { INTERACT_BANNER, useInteractAttr } from "./interact.js";
 import { useOverlayKeys } from "./useOverlayKeys.js";
 import { useLockKeys, useLocks } from "./useLockKeys.js";
+import { useDirectEdit } from "./useDirectEdit.js";
 import { useStore } from "zustand";
 import { selectFrame, useFramesStore } from "../frames/facts.js";
 import { frameWords } from "./announce.js";
@@ -115,6 +117,31 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     if (live.current) live.current.textContent = text;
   });
   useLockKeys(store, commands, locks, announceLock);
+  // Direct edits (↵ / double-click text, ⌘D, Delete, ⌘↑ ⌘↓): written to the code with no agent; the notice says how it went.
+  const [notice, setNotice] = useState<{ text: string; failed: boolean } | null>(null);
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const notify = useCallback(
+    (text: string, failed = false) => {
+      announceLock(text);
+      setNotice({ text, failed });
+      clearTimeout(noticeTimer.current);
+      noticeTimer.current = setTimeout(() => setNotice(null), failed ? 6000 : 2500);
+    },
+    [announceLock],
+  );
+  const directEdit = useDirectEdit({
+    store,
+    commands,
+    bridge: (id) => bridges.current.get(id)?.bridge,
+    tree: (id) => trees.current.get(id)?.tree,
+    iframe: (id) => {
+      for (const f of layer.current?.parentElement?.querySelectorAll<HTMLElement>("[data-frame]") ?? []) if (f.dataset.frame === id) return f.querySelector("iframe");
+      return null;
+    },
+    notify,
+  });
+  const directRef = useRef(directEdit);
+  directRef.current = directEdit;
   const framesRef = useRef<readonly Frame[]>(frames);
   framesRef.current = frames;
   const trees = useRef(new Map<string, FrameBoxes>());
@@ -323,6 +350,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       // Used on (IN-11): the page's srcs, which the overlay posts from an `inspa:note-markers` on (none to draw here).
       const askSrcs = () => bridge.post({ type: "inspa:note-markers", version: PROTOCOL_VERSION, notes: [] });
       bridge.onMessage((m) => {
+        directRef.current.onFrameMessage(f.id, m);
         if (m.type === "inspa:page-srcs") store.setState((s) => ({ srcs: { ...s.srcs, [f.id]: m.srcs } }));
         if (m.type === "inspa:ready") askSrcs();
         if (m.type === "inspa:ready" || m.type === "inspa:source" || m.type === "inspa:hot-update") refresh(f.id);
@@ -480,12 +508,20 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     root.addEventListener("pointerdown", onDown, true);
     // OV-10: double-click on a selected component instance enters it (not in Simple, not on a header: that renames).
     const onDouble = (e: MouseEvent) => {
-      if (store.getState().interact || viewSimple.current) return;
+      if (store.getState().interact) return;
       const sel = store.getState().selection;
       const t = e.target as Element | null;
-      if (!t?.closest?.(".ed-frame") || sel.length !== 1 || !canEnter(sel[0])) return;
+      if (!t?.closest?.(".ed-frame") || sel.length !== 1) return;
       const hit = at(e, false);
       if (!hit || hit.frameId !== sel[0]!.frameId || hit.src !== sel[0]!.src || hit.nth !== sel[0]!.nth) return;
+      // A leaf that is not a component is text: edit it in place.
+      const node = trees.current.get(hit.frameId)?.tree.nodes.find((n) => n.box.src === hit.src && n.box.x === hit.box.x && n.box.y === hit.box.y && n.box.width === hit.box.width);
+      if (!sel[0]!.isComponent && node && !node.children.length) {
+        markHandled(e);
+        directRef.current.editText(hit.frameId, hit.src, hit.usage);
+        return;
+      }
+      if (viewSimple.current || !canEnter(sel[0])) return;
       markHandled(e);
       boundary.getState().enter(sel[0]!);
     };
@@ -561,6 +597,18 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
           <button type="button" onClick={() => store.getState().setInteract(false)} data-testid="editor-interact-exit">
             Select · V
           </button>
+        </div>
+      )}
+      <ElementBar
+        store={store}
+        commands={commands}
+        edit={directEdit}
+        locked={chipLocked}
+        onLock={() => first && void commands.setLock?.(first.src, !chipLocked).then(() => announceLock(lockAnnounce(first.name, !chipLocked)), () => announceLock("Couldn't change the lock"))}
+      />
+      {notice && (
+        <div className={`v-banner v-banner--quiet ed-edit-notice${notice.failed ? " ed-edit-notice--failed" : ""}`} role={notice.failed ? "alert" : "status"} data-testid="editor-edit-notice">
+          {notice.text}
         </div>
       )}
       <div ref={live} className="ed-ov-live" role="status" aria-live="polite" data-testid="editor-overlay-live" />

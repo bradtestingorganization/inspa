@@ -51,6 +51,7 @@ const SLOT: Partial<Record<FrameMenuItemId, keyof FrameCommands>> = {
   duplicateAsDraft: "duplicateAsDraft",
   reload: "reload",
   makeReal: "makeReal",
+  fidelity: "setFidelity",
   lockFromAgents: "lockFromAgents",
   remove: "remove",
 };

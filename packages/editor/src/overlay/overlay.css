@@ -40,3 +40,26 @@
   cursor: pointer;
   pointer-events: auto;
 }
+
+/* Direct edits' notice (text, duplicate, delete, reorder): bottom centre, above the composer. */
+.ed-edit-notice {
+  position: absolute;
+  left: 50%;
+  bottom: 84px;
+  transform: translateX(-50%);
+  max-width: min(520px, calc(100% - 24px));
+  pointer-events: none;
+}
+
+.ed-element-bar {
+  position: absolute;
+  left: 50%;
+  top: 72px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: var(--sh-2);
+}

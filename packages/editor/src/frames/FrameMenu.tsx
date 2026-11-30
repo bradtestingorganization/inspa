@@ -11,6 +11,7 @@
  *
  * It joins every header through `registerFrameChip` when this module loads, at order 90 (the last chip).
  */
+import { fidelityOf, nextFidelity } from "@inspa/kit/fidelity";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import type { Frame } from "../doc.js";
@@ -109,7 +110,7 @@ function FrameMenu({
   const view = useViewApi();
   const menu = useRef<HTMLDivElement>(null);
   const hostCommands = useCommands();
-  const items = frameMenuItems(commands, { simple, explore: facts?.kind === "explore", live: !!frame.src, exportImage: !!hostCommands.tools?.exportImage });
+  const items = frameMenuItems(commands, { simple, explore: facts?.kind === "explore" || !!facts?.proposal, live: !!frame.src, exportImage: !!hostCommands.tools?.exportImage });
 
   // Keep the menu on screen: flip it left or up when it would run off the window.
   const [pos, setPos] = useState(at);
@@ -165,6 +166,7 @@ function FrameMenu({
       duplicateAsDraft: () => commands.duplicateAsDraft?.(id),
       reload: () => commands.reload?.(id),
       makeReal: () => commands.makeReal?.(id),
+      fidelity: () => commands.setFidelity?.(id, nextFidelity(fidelityOf(facts?.fidelity))),
       lockFromAgents: () => commands.lockFromAgents?.(id),
       remove: () => commands.remove?.(id),
     };

@@ -38,8 +38,7 @@ import {
   type Step,
 } from "@inspa/editor";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { tailwindChanges } from "./designWrites.js";
-import { inspectorCommands } from "./hostInspector.js";
+import { inspectorCommands, writeDesign } from "./hostInspector.js";
 import "../tokens.css";
 import "../kit.css";
 import { setupNotices } from "../api/setup.js";
@@ -52,16 +51,18 @@ import { requestLauncher } from "../shell/InspaHome.js";
 import { designTokens } from "./designTokens.js";
 import { useHostFrameMenu } from "./hostFrameMenu.js";
 import { useHostMeasure } from "./hostMeasure.js";
-import { useHostFrames } from "./hostFrames.js";
+import { useHostFrames, withBoxes } from "./hostFrames.js";
 import { createDaemonSnapshots } from "./hostSnapshots.js";
 import { flowsCommands, flowsOf } from "./hostFlows.js";
 import { usePagesHost } from "./hostPages.js";
+import { useHostEdits } from "./hostEdits.js";
 import { useHostConnectors } from "./hostConnectors.js";
 import { useHostFrameOps } from "./hostFrameOps.js";
 import { notesCommands, notesOf } from "./hostNotes.js";
 import { useHostFrameStatus } from "./hostFrameStatus.js";
 import { useHostStates } from "./hostStates.js";
 import { draftCommands, useHostDrafts } from "./hostDrafts.js";
+import { useHostFidelity } from "./hostFidelity.js";
 import { useHostViewports } from "./hostViewports.js";
 import { useHostLocks } from "./hostLocks.js";
 import { useHostRuns } from "./hostRuns.js";
@@ -135,7 +136,7 @@ export function docOf(ws: WorkspaceDoc, appUrl: string | null, mainUrl: string |
       withRows.push({ id: `${s.id}~pin-${r.pin.id}`, name: r.pin.name, route: r.pin.route, x: r.x, y: r.y, w: r.w, h: r.h, src: frameSrc(appUrl, r.pin.route), stateOf: s.id, recipe: r.pin.recipe });
     }
   }
-  frames.splice(0, frames.length, ...withRows);
+  frames.splice(0, frames.length, ...withBoxes(withRows));
   for (const d of ws.scratch ?? []) {
     if (d.kind !== "draft") continue;
     frames.push({ id: d.id, name: d.name?.trim() || "New screen", route: "", x: d.x, y: d.y, w: d.w, h: d.h, src: null, draft: true });
@@ -384,25 +385,7 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
       ...(api.usages ? { getUses: (component: string) => api.usages!(component) } : {}),
       ...(api.styleEdit || api.tailwindEdit
         ? {
-            writeStyle: async (req: DesignWrite) => {
-              const tailwind = /tailwind/i.test(store.getState().facts.styling ?? "");
-              if (tailwind && api.tailwindEdit) {
-                await api.tailwindEdit({
-                  items: [{ src: req.src, changes: tailwindChanges(req) }],
-                  ...(req.route ? { route: req.route } : {}),
-                });
-              } else if (api.styleEdit) {
-                // IN-3: the scope chip's media query and themes (#703); left out, the element's own rule.
-                await api.styleEdit({
-                  src: req.src,
-                  changes: req.changes,
-                  ...(req.media ? { media: req.media } : {}),
-                  ...(req.themes?.length ? { themes: req.themes } : {}),
-                  ...(req.route ? { route: req.route } : {}),
-                });
-              } else return false;
-              return true;
-            },
+            writeStyle: (req: DesignWrite) => writeDesign(api, store.getState().facts.styling, req),
           }
         : {}),
     }),
@@ -413,14 +396,15 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   // Drafts (#838, #446): screen drafts' takes with Pick, and the explore drafts as frames with Make it real.
   const appUrl = useCallback(() => resolveAppUrl(api, query), [api, query]);
   const refreshDrafts = useHostDrafts(api, doc, base.store, appUrl);
-  const drafted = useMemo(() => ({ ...base, commands: { ...base.commands, ...draftCommands(base.store, refreshDrafts, api, base.commands) } }), [base, refreshDrafts, api]);
+  const fidelity = useHostFidelity(base.store);
+  const drafted = useMemo(() => ({ ...base, commands: { ...base.commands, ...fidelity, ...draftCommands(base.store, refreshDrafts, api, base.commands) } }), [base, refreshDrafts, api, fidelity]);
   const ops = useHostFrameOps(drafted, api, doc, store, appUrl, refreshDrafts);
   const frames = ops.frames;
   const editorCommands = useMemo(() => ({ ...commands, ...ops.commands }), [commands, ops.commands]);
   useHostFrameStatus(frames.store);
   const snapshots = useMemo(() => snapshotsFor(query, doc, frames.store), [query, doc, frames.store]);
   const breakpoints = useBreakpoints(api);
-  const overlay = useHostMeasure(api, useHostLocks(api));
+  const overlay = useHostEdits(api, doc, useHostMeasure(api, useHostLocks(api)));
 
   return <Editor depth={depth} session={store} doc={doc} commands={editorCommands} frames={frames} snapshots={snapshots} breakpoints={breakpoints} runs={runs} overlay={overlay} />;
 }

@@ -401,6 +401,7 @@ export function FailureCard({ run, commands, you }: { run: Run; commands: RunsCo
 /** RN-8 the options card: the options beside the original, a Pick on each. The rest stay as rejected drafts. */
 function OptionsCard({ run, commands }: { run: Run; commands: RunsCommands }) {
   const o = run.options!;
+  const [mix, setMix] = useState<string[]>([]);
   return (
     <div className="v-card v-card--need ed-approval" data-testid="run-options" data-run={run.id} role="group" aria-label="Options">
       <div className="t">{o.picked ? `Picked ${o.items.find((i) => i.id === o.picked)?.letter ?? ""}` : `${o.items.length} options beside the original`}</div>
@@ -412,6 +413,17 @@ function OptionsCard({ run, commands }: { run: Run; commands: RunsCommands }) {
           <b>{i.letter}</b> {i.failed ? `Didn't finish: ${i.failed}` : (i.headline ?? "Ready")}
           {i.findings ? ` · ${i.findings} off-system` : ""}
           {o.picked && o.picked !== i.id ? " · Rejected" : ""}
+          {!o.picked && !i.failed && commands.combine && (
+            <label>
+              <input
+                type="checkbox"
+                data-testid="run-option-mix"
+                checked={mix.includes(i.id)}
+                onChange={() => setMix((m) => (m.includes(i.id) ? m.filter((x) => x !== i.id) : [...m, i.id]))}
+              />{" "}
+              Mix
+            </label>
+          )}
           {!o.picked && !i.failed && (
             <button type="button" className="v-act" data-testid="run-pick" disabled={!commands.pick || o.busy} onClick={() => commands.pick?.(run.id, i.id)}>
               Pick {i.letter}
@@ -496,6 +508,8 @@ function RunCard({ run, host, you }: { run: Run; host: RunsHost; you: string | n
 function PlainRunCard({ run, host, you }: { run: Run; host: RunsHost; you: string | null }) {
   const { store, commands } = host;
   const [errorShown, setErrorShown] = useState(false);
+  const [feed, setFeed] = useState(false);
+  const shipCode = useView((s) => s.shipCode);
   // A draft file's card: no file, step, cost or place in the queue, and no drag (SY-3, E11 RN-3 Simple).
   const simple = useView((s) => s.depth === "simple");
   const queued = run.state === "queued";
@@ -553,6 +567,31 @@ function PlainRunCard({ run, host, you }: { run: Run; host: RunsHost; you: strin
       )}
       {errorShown && run.error && <div className="s ed-run-error">{run.error}</div>}
       {run.check && !simple && <CheckPass run={run} />}
+      {!simple && (run.log?.length || run.changed?.length) ? (
+        <div className="s">
+          <button type="button" className="v-act" data-testid="run-activity-toggle" aria-expanded={feed} onClick={() => setFeed(!feed)}>
+            {feed ? "Hide the steps" : "Show the steps"}
+          </button>
+          {feed && (
+            <div data-testid="run-activity">
+              <ol className="ed-approval-files" aria-label="What the agent did">
+                {(run.log ?? []).map((l, i) => (
+                  <li key={i} className="e">
+                    {l}
+                  </li>
+                ))}
+              </ol>
+              {run.changed?.length ? <div className="e">Changed {run.changed.join(", ")}</div> : null}
+              {run.leash ? <div className="e">{run.leash}</div> : null}
+              {shipCode && (
+                <pre className="e" data-testid="run-terminal" aria-label="Terminal">
+                  {(run.log ?? []).join("\n")}
+                </pre>
+              )}
+            </div>
+          )}
+        </div>
+      ) : null}
       <Actions run={run} commands={commands} onError={() => setErrorShown(!errorShown)} errorShown={errorShown} simple={simple} />
     </div>
   );

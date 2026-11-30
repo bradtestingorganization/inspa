@@ -2,9 +2,9 @@
  * The Library panel (master doc › E08 Panels, PN-5 to PN-7; ⌘3), three tabs on the same panel frame.
  *
  * - Components (PN-5): every component in the repo by folder (count per folder), each a card with a live preview at its
- *   default props (the app's component harness, when it has one), its variants and "used on N". Click one, then click
- *   where it goes on the screen: the overlay shows the spot and the host writes the JSX and its import as one step
- *   (`POST /api/insert`); Esc cancels. Search matches the name, folder or a prop.
+ *   default props (the app's component harness, when it has one), its variants and "used on N". Click one with an
+ *   element selected and it goes inside it; with none selected, select where it goes next (Esc cancels). The host
+ *   writes the JSX and its import as one step (`POST /api/insert`). Search matches the name, folder or a prop.
  * - Tokens (PN-6): the repo's tokens by kind, colour light and dark side by side, spacing as a bar, with use counts.
  *   Click one: where it is used, Select on the screen (every use, as one selection), Edit the value (live on the page
  *   until Keep, with the blast radius beside it) and Rename everywhere (previewed, one step). + New adds a token.
@@ -14,15 +14,18 @@
  * Every tab has the panel's empty, loading and error states. A command the host leaves out disables its control.
  */
 import { PROTOCOL_VERSION } from "@inspa/protocol";
-import { useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent } from "react";
 import "./library.css";
 import { overlayLink } from "../layers/overlayLink.js";
-import { useCommands, useSession, useViewApi } from "../stores.js";
+import { useCommands, useDocApi, useSession, useViewApi } from "../stores.js";
+import type { ElementRef } from "../overlay/selection.js";
 import "./commands.js";
 import type { LibAsset, LibComponent, LibToken, LibTokenRef, SystemAuditLite } from "./commands.js";
 import { useFrameBridge } from "./frameBridge.js";
+import { CARD_MIME, frameAt, spotIn } from "./libraryDrag.js";
 import {
   filterComponents,
+  componentKey,
   filterTokens,
   groupByFolder,
   groupTokens,
@@ -89,6 +92,7 @@ function harnessUrl(appUrl: string | null, c: LibComponent): string | null {
 
 function ComponentsTab() {
   const panels = useCommands().panels;
+  const view = useViewApi();
   const appUrl = useSession((s) => s.app.url);
   const { state, reload } = useLoad(panels?.loadComponents);
   const { bridge } = useFrameBridge();
@@ -97,22 +101,30 @@ function ComponentsTab() {
   const [note, setNote] = useState<{ text: string; err?: boolean } | null>(null);
   const uid = useId();
 
-  // Insert mode: the overlay shows where it would go; a click answers with the spot, Esc ends it.
+  // Insert: with an element selected the component goes inside it; with none, inside the next one picked on the
+  // screen. A leaf (an image, a line of text) can't hold it, so it goes after that element instead. Esc cancels.
+  const insertInto = (c: LibComponent, el: ElementRef) => {
+    const target = el.usage ?? el.src;
+    const put = (where: "inside" | "after") => panels!.insertComponent!({ target, where, component: { name: c.name, file: c.file } });
+    put("inside")
+      .catch((e: unknown) => (/void|inside|not allowed|can't hold|leaf/i.test(reasonOf(e)) ? put("after") : Promise.reject(e)))
+      .then(
+        (r) => {
+          setNote({ text: r.message || `Added <${c.name}>` });
+          bridge?.post({ type: "inspa:select-src", version: PROTOCOL_VERSION, src: r.src });
+        },
+        (e: unknown) => setNote({ text: `Couldn't add <${c.name}>: ${reasonOf(e)}`, err: true }),
+      );
+  };
   useEffect(() => {
-    if (!placing || !bridge || !panels?.insertComponent) return;
+    const link = overlayLink(view);
+    if (!placing || !link || !panels?.insertComponent) return;
     const c = placing;
-    bridge.post({ type: "inspa:insert-begin", version: PROTOCOL_VERSION, label: `<${c.name}>` });
-    const off = bridge.onMessage((m) => {
-      if (m.type === "inspa:insert-drop") {
-        setPlacing(null);
-        panels.insertComponent!({ target: m.target.site, where: m.where, component: { name: c.name, file: c.file } }).then(
-          (r) => {
-            setNote({ text: r.message || `Added <${c.name}>` });
-            bridge.post({ type: "inspa:select-src", version: PROTOCOL_VERSION, src: r.src });
-          },
-          (e: unknown) => setNote({ text: `Couldn't add <${c.name}>: ${reasonOf(e)}`, err: true }),
-        );
-      } else if (m.type === "inspa:insert-cancel") setPlacing(null);
+    const off = link.store.subscribe((s, prev) => {
+      const el = s.selection[0];
+      if (!el || s.selection === prev.selection) return;
+      setPlacing(null);
+      insertInto(c, el);
     });
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key !== "Escape") return;
@@ -123,12 +135,55 @@ function ComponentsTab() {
     return () => {
       off();
       window.removeEventListener("keydown", onKey, true);
-      bridge.post({ type: "inspa:insert-cancel", version: PROTOCOL_VERSION });
     };
-  }, [placing, bridge, panels]);
+  }, [placing, view, panels, bridge]);
+
+  // Drag a card onto a frame: the canvas hears the drop (frames are shielded), and the spot is found in the frame.
+  const doc = useDocApi();
+  const [detail, setDetail] = useState<LibComponent | null>(null);
+  const [dragging, setDragging] = useState<LibComponent | null>(null);
+  useEffect(() => {
+    if (!dragging || !panels?.insertComponent) return;
+    const canvas = document.querySelector<HTMLElement>(".ed-canvas");
+    if (!canvas) return;
+    const over = (e: DragEvent) => {
+      if (e.dataTransfer?.types.includes(CARD_MIME)) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+      }
+    };
+    const drop = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes(CARD_MIME)) return;
+      e.preventDefault();
+      const r = canvas.getBoundingClientRect();
+      const at = frameAt(doc.getState().frames, view.getState().camera, r, e.clientX, e.clientY);
+      const c = dragging;
+      setDragging(null);
+      if (!at) return setNote({ text: "Drop it on a screen.", err: true });
+      void spotIn(at.frame, at.x, at.y).then((spot) => {
+        if (!spot) return setNote({ text: "That screen didn't say what is there.", err: true });
+        const put = (where: "before" | "after" | "inside") =>
+          panels.insertComponent!({ target: spot.site, where, component: { name: c.name, file: c.file } });
+        put(spot.where)
+          .catch((err: unknown) => (spot.where === "inside" && /void|inside|can't hold|leaf/i.test(reasonOf(err)) ? put("after") : Promise.reject(err)))
+          .then(
+            (res) => setNote({ text: res.message || `Added <${c.name}> in ${spot.name}` }),
+            (err: unknown) => setNote({ text: `Couldn't add <${c.name}>: ${reasonOf(err)}`, err: true }),
+          );
+      });
+    };
+    canvas.addEventListener("dragover", over);
+    canvas.addEventListener("drop", drop);
+    return () => {
+      canvas.removeEventListener("dragover", over);
+      canvas.removeEventListener("drop", drop);
+    };
+  }, [dragging, panels, doc, view]);
 
   const pick = (c: LibComponent) => {
     setNote(null);
+    const sel = overlayLink(view)?.store.getState().selection[0];
+    if (sel) return insertInto(c, sel);
     if (!bridge) return setNote({ text: "Select a screen first, then pick where the component goes.", err: true });
     setPlacing((p) => (p?.name === c.name && p.file === c.file ? null : c));
   };
@@ -160,14 +215,22 @@ function ComponentsTab() {
                   const on = placing?.name === c.name && placing.file === c.file;
                   const line = variantLine(c);
                   return (
+                    <div key={`${c.file}#${c.name}`} className="ed-lib-cell">
                     <button
-                      key={`${c.file}#${c.name}`}
                       type="button"
                       className={`v-libc${on ? " v-libc--lift" : ""}`}
                       aria-pressed={on}
                       title={c.description ?? `${c.name}, ${c.file}:${c.line}`}
                       data-testid="library-card"
                       data-name={c.name}
+                      draggable={!!panels?.insertComponent}
+                      onDragStart={(e) => {
+                        e.dataTransfer.setData(CARD_MIME, c.name);
+                        e.dataTransfer.setData("text/plain", `<${c.name} />`);
+                        e.dataTransfer.effectAllowed = "copy";
+                        setDragging(c);
+                      }}
+                      onDragEnd={() => setDragging(null)}
                       disabled={!panels?.insertComponent}
                       onClick={() => pick(c)}
                     >
@@ -179,6 +242,10 @@ function ComponentsTab() {
                       </b>
                       <small>{[line, c.uses ? `used on ${c.uses}` : ""].filter(Boolean).join(" · ") || g.folder}</small>
                     </button>
+                    <button type="button" className="ed-lib-info" aria-label={`About ${c.name}`} aria-pressed={detail === c} title="Props and variants" data-testid="library-info" onClick={() => setDetail(detail === c ? null : c)}>
+                      i
+                    </button>
+                    </div>
                   );
                 })}
               </div>
@@ -186,15 +253,81 @@ function ComponentsTab() {
           ))}
         </div>
       )}
+      {detail && <ComponentDetail component={detail} all={components} onNote={(text, err) => setNote({ text, ...(err ? { err } : {}) })} />}
       {placing ? (
         <div className="ed-lib-note" role="status" data-testid="library-placing">
-          Click where &lt;{placing.name}&gt; goes on the screen. Esc cancels.
+          Pick the element &lt;{placing.name}&gt; goes in on the screen. Esc cancels.
         </div>
       ) : (
         <Note note={note?.text ?? null} kind={note?.err ? "err" : undefined} />
       )}
-      {!placing && !note && <p className="ed-lib-hint">Click one, then click where it goes. Only components that live in this repo.</p>}
+      {!placing && !note && <p className="ed-lib-hint">Select an element, then click a component to add it inside. Only components that live in this repo.</p>}
     </>
+  );
+}
+
+/** A component's props, and Add variant: a new value for a union prop, started from an existing one. */
+function ComponentDetail({ component: c, all, onNote }: { component: LibComponent; all: readonly LibComponent[]; onNote: (text: string, err?: boolean) => void }) {
+  const addVariant = useCommands().panels?.addVariant;
+  const unions = c.props.filter((p) => p.values && p.values.length > 1);
+  const [prop, setProp] = useState(unions[0]?.name ?? "");
+  const [name, setName] = useState("");
+  const [look, setLook] = useState("");
+  const [busy, setBusy] = useState(false);
+  const chosen = unions.find((p) => p.name === prop) ?? unions[0];
+  const problem = !name.trim() ? "Give the new variant a name" : !/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(name.trim()) ? "Letters, digits, - or _, starting with a letter" : chosen?.values?.includes(name.trim()) ? `There already is a "${name.trim()}" variant` : !look.trim() ? "Describe how it should look" : null;
+  return (
+    <div className="ed-lib-detail" data-testid="library-detail">
+      <p className="ed-lib-line">
+        <b>{c.name}</b> · {c.file}:{c.line}
+        {c.uses ? ` · used on ${c.uses}` : ""}
+      </p>
+      <ul className="ed-lib-refs">
+        {c.props.slice(0, 8).map((p) => (
+          <li key={p.name} title={p.type}>
+            {p.name}
+            {p.optional ? "?" : ""}: {p.values?.length ? p.values.join(" | ") : p.type}
+          </li>
+        ))}
+      </ul>
+      {addVariant && chosen && (
+        <>
+          <div className="ed-lib-form">
+            <select aria-label="Prop" value={chosen.name} onChange={(e) => setProp(e.target.value)}>
+              {unions.map((p) => (
+                <option key={p.name}>{p.name}</option>
+              ))}
+            </select>
+            <input aria-label="New variant" placeholder="New value" value={name} onChange={(e) => setName(e.target.value)} data-testid="library-variant-name" />
+          </div>
+          <div className="ed-lib-form">
+            <input aria-label="How it should look" placeholder="How it should look" value={look} onChange={(e) => setLook(e.target.value)} />
+            <button
+              type="button"
+              className="v-tb v-tb--sm v-tb--fill"
+              disabled={busy || !!problem}
+              title={problem ?? undefined}
+              data-testid="library-variant-add"
+              onClick={() => {
+                setBusy(true);
+                addVariant({ component: componentKey(c, all), prop: chosen.name, value: name.trim(), base: chosen.default ?? chosen.values![0]!, description: look.trim() })
+                  .then(
+                    (r) => {
+                      onNote(r.message);
+                      setName("");
+                      setLook("");
+                    },
+                    (e: unknown) => onNote(`Add variant failed: ${reasonOf(e)}`, true),
+                  )
+                  .finally(() => setBusy(false));
+              }}
+            >
+              Add variant
+            </button>
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -369,6 +502,10 @@ function TokenRow({
 function TokenDetail({ token, bridge, onChanged }: { token: LibToken; bridge: ReturnType<typeof useFrameBridge>["bridge"]; onChanged: (text: string, err?: boolean) => void }) {
   const panels = useCommands().panels;
   const refs = useLoad<{ refs: LibTokenRef[]; truncated: boolean }>(panels?.tokenRefs ? () => panels.tokenRefs!(token.name) : undefined);
+  // Modes: a token that a theme overrides has a value per mode (base, dark, ...), each edited on its own.
+  const modes = ["base", ...Object.keys(token.themes ?? {})];
+  const [mode, setMode] = useState("base");
+  const current = mode === "base" ? token.value : (token.themes?.[mode] ?? token.value);
   const [value, setValue] = useState(token.value);
   const [rename, setRename] = useState(token.name);
   const [plan, setPlan] = useState<string | null>(null);
@@ -386,7 +523,7 @@ function TokenDetail({ token, bridge, onChanged }: { token: LibToken; bridge: Re
 
   const preview = (v: string) => {
     setValue(v);
-    bridge?.post({ type: "inspa:token-preview", version: PROTOCOL_VERSION, name: token.name, value: v.trim() && v !== token.value ? v : null });
+    bridge?.post({ type: "inspa:token-preview", version: PROTOCOL_VERSION, name: token.name, value: v.trim() && v !== current ? v : null });
   };
   const run = async (what: () => Promise<void>, done: string) => {
     setBusy(true);
@@ -431,14 +568,29 @@ function TokenDetail({ token, bridge, onChanged }: { token: LibToken; bridge: Re
       </div>
       {canEdit && (
         <div className="ed-lib-form">
+          {modes.length > 1 && (
+            <select
+              aria-label="Mode"
+              value={mode}
+              data-testid="library-token-mode"
+              onChange={(e) => {
+                setMode(e.target.value);
+                setValue(e.target.value === "base" ? token.value : (token.themes?.[e.target.value] ?? token.value));
+              }}
+            >
+              {modes.map((m) => (
+                <option key={m}>{m}</option>
+              ))}
+            </select>
+          )}
           <input aria-label={`Value of ${token.name}`} value={value} spellCheck={false} onChange={(e) => preview(e.target.value)} data-testid="library-token-value" />
           <button
             type="button"
             className="v-tb v-tb--sm v-tb--fill"
-            disabled={busy || !value.trim() || value === token.value}
+            disabled={busy || !value.trim() || value === current}
             title={radius ? `Changes ${radius}` : undefined}
             data-testid="library-token-keep"
-            onClick={() => run(() => panels!.setTokenValue!(token.name, value.trim()), `${token.name} is now ${value.trim()}`)}
+            onClick={() => run(() => panels!.setTokenValue!(token.name, value.trim(), modes.length > 1 ? mode : undefined), `${token.name}${modes.length > 1 ? ` (${mode})` : ""} is now ${value.trim()}`)}
           >
             Keep{radius ? ` · ${radius}` : ""}
           </button>
@@ -503,7 +655,7 @@ function AssetsTab() {
       setNote({ text: reasonOf(e), err: true });
     }
   };
-  const drop = (e: DragEvent) => {
+  const drop = (e: ReactDragEvent) => {
     e.preventDefault();
     setOver(false);
     void add([...e.dataTransfer.files]);

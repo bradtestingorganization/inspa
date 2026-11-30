@@ -10,6 +10,7 @@ import { DraftEmpty } from "../frames/FrameEdges.js";
 import { useFrameCommands, useFrameFacts } from "../frames/facts.js";
 import { useViewApi } from "../stores.js";
 import { COMPONENT_DRAG_TYPE, deleteItem, moveItem, resizeItem, type BlankItem } from "./blank.js";
+import { isWireframe, WireframeItem } from "./wireframe.js";
 import "./blank-draft.css";
 
 function parseDrag(raw: string): { name?: string; file?: string } | null {
@@ -114,7 +115,7 @@ export function BlankDraft({ frame }: { frame: Frame }) {
           {...handlers("move", i.id)}
           onKeyDown={onKey(i)}
         >
-          {i.src ? <iframe className="ed-bd-render" src={i.src} title={`${i.component} render`} tabIndex={-1} sandbox="allow-scripts allow-same-origin" /> : <span className="ed-bd-name">{i.component}</span>}
+          {isWireframe(i) ? <WireframeItem item={i} /> : i.src ? <iframe className="ed-bd-render" src={i.src} title={`${i.component} render`} tabIndex={-1} sandbox="allow-scripts allow-same-origin" /> : <span className="ed-bd-name">{i.component}</span>}
           {selected === i.id && (
             <>
               <button type="button" className="ed-bd-x" aria-label={`Delete ${i.component} from the draft`} onPointerDown={(e) => e.stopPropagation()} onClick={() => remove(i.id)}>

@@ -7,6 +7,7 @@
  * Only installers may be exported from this file.
  */
 export { installDraw } from "./draw.js";
+export { installFidelity } from "./fidelity.js";
 export { installFileDrop } from "./file-drop.js";
 export { installFrameError } from "./frame-error.js";
 export { installGlint } from "./glint.js";

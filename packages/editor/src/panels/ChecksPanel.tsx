@@ -16,7 +16,9 @@ import { PROTOCOL_VERSION, type StressBroken } from "@inspa/protocol";
 import type { StressMode } from "@inspa/protocol";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import "@inspa/kit/inspector.css";
-import { useCommands, useDoc } from "../stores.js";
+import { useFramesStore } from "../frames/facts.js";
+import { useCommands, useDoc, useViewApi } from "../stores.js";
+import { useLoad } from "./PanelParts.js";
 import "./commands.js";
 import "./library.css";
 import type { CheckRow } from "./commands.js";
@@ -113,9 +115,10 @@ export function ChecksPanel({ title, onClose }: { title: string; onClose: () => 
   const contrast = rows.filter((r) => r.kind === "contrast");
   const fixes = useMemo(() => off.filter(fixable), [off]);
   const total = audit.status === "ready" ? checksCount(rows) : null;
+  const frameId = frame?.id;
   useEffect(() => {
-    if (total !== null) railCounts.getState().set("checks", total);
-  }, [total]);
+    if (total !== null && frameId) railCounts.getState().setChecks(frameId, total);
+  }, [total, frameId]);
   const screen = frames.find((f) => f.id === frame?.id)?.name ?? "";
   const setStress = (id: StressMode) => {
     const next = modes.includes(id) ? modes.filter((m) => m !== id) : [...modes, id];
@@ -197,6 +200,8 @@ export function ChecksPanel({ title, onClose }: { title: string; onClose: () => 
               </div>
             </>
           )}
+          <Suggestions />
+          <Matrix />
           <div className="ed-pan-group" role="group" aria-label="Stress test">
             <span className="v-gh">Stress test</span>
             <div className="v-filters" role="group" aria-label="Stress modes">
@@ -281,6 +286,87 @@ function CheckItem({ row, screen, busy, canFix, onSelect, onFix }: { row: CheckR
           Fix
         </button>
       )}
+    </div>
+  );
+}
+
+
+/** A screen with fixture states but no Empty one: a suggestion (it doesn't count toward the badge). */
+export function missingEmpty(states: readonly { id: string; label: string }[]): boolean {
+  return states.length > 0 && !states.some((s) => /empty|no data|none/i.test(`${s.id} ${s.label}`));
+}
+
+function Suggestions() {
+  const view = useViewApi();
+  const frames = useDoc((s) => s.frames);
+  const facts = useFramesStore();
+  const [, tick] = useState(0);
+  useEffect(() => facts.subscribe((s, p) => s.frames !== p.frames && tick((n) => n + 1)), [facts]);
+  const rows = frames.filter((f) => !f.draft && missingEmpty(facts.getState().frames[f.id]?.states ?? []));
+  if (!rows.length) return null;
+  return (
+    <div className="ed-pan-group" role="group" aria-label="Suggestions">
+      <span className="v-gh">
+        Suggestions<span className="r">{rows.length}</span>
+      </span>
+      {rows.map((f) => (
+        <div key={f.id} className="v-chk" role="option" aria-selected={false} tabIndex={0} data-testid="checks-suggestion" onClick={() => view.getState().select(f.id)}>
+          <span className="v-sev" aria-hidden="true" />
+          <span className="t">
+            {f.name} has no Empty state
+            <span className="m">Add one so it is designed, not blank</span>
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Every colour token as text on every other as background: a cell is AA (4.5:1), AA large only (3:1) or failing. */
+export function gradeOf(ratio: number): "aa" | "large" | "fail" {
+  return ratio >= 4.5 ? "aa" : ratio >= 3 ? "large" : "fail";
+}
+
+const MATRIX_MAX = 14;
+
+function Matrix() {
+  const matrix = useCommands().panels?.contrastMatrix;
+  const [on, setOn] = useState(false);
+  const m = useLoad(on ? matrix : undefined);
+  if (!matrix) return null;
+  return (
+    <div className="ed-pan-group" role="group" aria-label="Contrast matrix">
+      <span className="v-gh">
+        Contrast matrix
+        <button type="button" className="v-tb v-tb--sm" aria-pressed={on} data-testid="checks-matrix-toggle" onClick={() => setOn((v) => !v)}>
+          {on ? "Hide" : "Show"}
+        </button>
+      </span>
+      {on && m.state.status === "ready" && (
+        <div className="ed-matrix" role="table" aria-label="Contrast of each colour token on each other" data-testid="checks-matrix">
+          {m.state.data.names.slice(0, MATRIX_MAX).map((fg, i) => (
+            <div key={fg} role="row" className="ed-matrix-row">
+              {m.state.status === "ready" &&
+                m.state.data.names.slice(0, MATRIX_MAX).map((bg, j) => {
+                  const d = m.state.status === "ready" ? m.state.data : null;
+                  const r = d?.ratios[i]?.[j] ?? 0;
+                  return (
+                    <span
+                      key={bg}
+                      role="cell"
+                      className={`ed-matrix-cell ed-matrix-cell--${i === j ? "self" : gradeOf(r)}`}
+                      title={`${fg} on ${bg}: ${r.toFixed(2)}:1`}
+                      style={{ ["--v-fg" as string]: d?.values[i], ["--v-bg" as string]: d?.values[j] }}
+                    >
+                      Aa
+                    </span>
+                  );
+                })}
+            </div>
+          ))}
+        </div>
+      )}
+      {on && m.state.status === "error" && <div className="ed-lib-note ed-lib-note--err">{m.state.message}</div>}
     </div>
   );
 }

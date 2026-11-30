@@ -24,6 +24,16 @@ export interface DesignWrite {
   changes: DesignChange[];
   route?: string;
   /**
+   * IN-4: how far the edit reaches. "one" and "like" are an instance's edit at its call site and "component" the
+   * definition (the default). The host writes a component or element edit directly and sends an instance's edit, or one
+   * the daemon says it can't write, to the agent as a design instruction.
+   */
+  appliesTo?: "one" | "like" | "component";
+  /** The element as the code names it, for that instruction: its call site, its component or tag. */
+  usage?: string;
+  name?: string;
+  isComponent?: boolean;
+  /**
    * IN-3: the Tailwind variants the scope chip writes each change under (`["md"]`, `["md:max-lg"]`, `["", "dark"]`;
    * "" is the plain class), sent as each change's `state` to `/api/tailwind-edit`. Left out: the plain class only.
    */

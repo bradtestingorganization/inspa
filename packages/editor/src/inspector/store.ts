@@ -12,6 +12,7 @@ import { createContext, useContext } from "react";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { ViewStore } from "../view.js";
+import type { FieldValue } from "./fieldModel.js";
 import type { Scope } from "./scope.js";
 
 export type InspectorTab = "design" | "code";
@@ -29,6 +30,8 @@ export interface InspectorData {
   width: number;
   /** IN-3: the scope chosen in the chip's menu, and the frame it was chosen on. On another frame the default applies. */
   scope: { frameId: string; scope: Scope } | null;
+  /** Copy style: the field values of the element copied, by field id, and its name; Paste style writes them. */
+  clip: { source: string; values: Record<string, FieldValue> } | null;
 }
 
 export interface InspectorState extends InspectorData {
@@ -37,6 +40,7 @@ export interface InspectorState extends InspectorData {
   setWidth: (w: number) => void;
   /** Records the scope chip's choice for `frameId`. */
   setScope: (frameId: string, scope: Scope) => void;
+  setClip: (clip: InspectorData["clip"]) => void;
 }
 
 export type InspectorStore = StoreApi<InspectorState>;
@@ -47,11 +51,13 @@ export function createInspectorStore(view: ViewStore, init: Partial<InspectorDat
     tab: "design",
     width: INSPECTOR_WIDTH,
     scope: null,
+    clip: null,
     ...init,
     setPinned: (on) => set((s) => (s.pinned === on ? s : { pinned: on })),
     setTab: (tab) => set((s) => (s.tab === tab ? s : { tab })),
     setWidth: (w) => set((s) => (s.width === clampWidth(w) ? s : { width: clampWidth(w) })),
     setScope: (frameId, scope) => set({ scope: { frameId, scope } }),
+    setClip: (clip) => set({ clip }),
   }));
   view.subscribe((v, prev) => {
     if (v.depth !== prev.depth && v.depth === "simple") store.getState().setTab("design");

@@ -11,6 +11,7 @@
 import { useContext, useEffect, useSyncExternalStore, type ReactElement } from "react";
 import { toCanvas } from "../camera.js";
 import { useFrameCommands } from "../frames/facts.js";
+import { useFidelityKey } from "../drafts/FidelityDial.js";
 import { isTextField } from "../keys.js";
 import { OverlayContext } from "../overlay/selection.js";
 import { useViewApi } from "../stores.js";
@@ -84,6 +85,7 @@ function useDraftFrame(): (() => void) | null {
 export function ComposerTools({ typing }: { typing: boolean }) {
   const overlay = useContext(OverlayContext);
   const draftFrame = useDraftFrame();
+  useFidelityKey();
   const interact = useSyncExternalStore(overlay ? overlay.subscribe : noSubscribe, () => overlay?.getState().interact ?? false);
   if (!overlay) return null;
   const active: ToolId = interact ? "interact" : "select";

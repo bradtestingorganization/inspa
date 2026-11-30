@@ -215,6 +215,20 @@ export function useHostComposer(api: InspaApi, doc: DocStore, runs: RunsHost, se
       ...(offline ? { offline } : {}),
       ...(signInFix ? { signInFix } : {}),
       mentionables: () => mentions.current,
+      // CM-3a: the selection as rendered, shot by the daemon's screenshot browser (`POST /api/export-image`).
+      ...(api.exportImage
+        ? {
+            screenshot: (t: { frameId: string | null; element?: { src: string; usage?: string } }) => {
+              const f = t.frameId ? doc.getState().frames.find((x) => x.id === t.frameId) : undefined;
+              return api.exportImage!({
+                scale: 1,
+                ...(f?.route ? { route: f.route } : {}),
+                ...(t.element ? { src: t.element.src, ...(t.element.usage ? { usage: t.element.usage } : {}) } : {}),
+                ...(f ? { width: f.w, height: f.h } : {}),
+              });
+            },
+          }
+        : {}),
     }),
     [prompt, agent, offline, signInFix],
   );

@@ -10,6 +10,9 @@
  */
 import { PROTOCOL_VERSION } from "@inspa/protocol";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useStore } from "zustand";
+import { overlayLink, onOverlayLink } from "../layers/overlayLink.js";
+import type { ElementRef } from "../overlay/selection.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import "./commands.js";
 import "./library.css";
@@ -68,7 +71,7 @@ export function CommentsPanel({ title, width, camera, onClose }: { title: string
   const shown = useMemo(() => filterNotes(all, filter, query), [all, filter, query]);
   const ready = notes.state.status === "ready";
   useEffect(() => {
-    if (ready) railCounts.getState().set("comments", openCount(all));
+    if (ready) railCounts.getState().setComments(openCount(all));
   }, [ready, all]);
   const counts = useMemo(() => ({ open: openCount(all), resolved: all.length - openCount(all), all: all.length }), [all]);
 
@@ -167,6 +170,7 @@ export function CommentsPanel({ title, width, camera, onClose }: { title: string
     );
   };
 
+  const compose = useStore(railCounts, (r) => r.compose);
   return (
     <>
       <PanelHeader title={title} count={notes.state.status === "ready" ? counts.open : undefined} onClose={onClose} />
@@ -180,11 +184,82 @@ export function CommentsPanel({ title, width, camera, onClose }: { title: string
         ))}
       </div>
       {body()}
+      {panels?.addNote && <Compose focusKey={compose} frameRoute={frame?.route} onPosted={(next) => { notes.set(next); setFilter("open"); }} onError={setNote} />}
       {note && (
         <div className="ed-lib-note ed-lib-note--err" role="alert">
           {note}
         </div>
       )}
     </>
+  );
+}
+
+/** The selected element on this window's overlay, or none. */
+function useSelectedElement(): ElementRef | null {
+  const view = useViewApi();
+  const [el, setEl] = useState<ElementRef | null>(null);
+  useEffect(() => {
+    let off: (() => void) | null = null;
+    const attach = () => {
+      off?.();
+      const link = overlayLink(view);
+      if (!link) return setEl(null);
+      setEl(link.store.getState().selection[0] ?? null);
+      off = link.store.subscribe((s, p) => s.selection !== p.selection && setEl(s.selection[0] ?? null));
+    };
+    attach();
+    const un = onOverlayLink(view, attach);
+    return () => {
+      off?.();
+      un();
+    };
+  }, [view]);
+  return el;
+}
+
+/** Add a comment (C): pins it to the selected element, as the classic Note tool did. */
+function Compose({ focusKey, frameRoute, onPosted, onError }: { focusKey: number; frameRoute: string | undefined; onPosted: (notes: PinNote[]) => void; onError: (m: string | null) => void }) {
+  const add = useCommands().panels?.addNote;
+  const el = useSelectedElement();
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (focusKey > 0) field.current?.focus();
+  }, [focusKey]);
+  const post = () => {
+    if (!add || !el || !text.trim() || busy) return;
+    setBusy(true);
+    onError(null);
+    add({ src: el.src, text: text.trim(), ...(el.isComponent ? { component: el.name } : {}), ...(frameRoute ? { route: frameRoute } : {}) })
+      .then(
+        (next) => {
+          setText("");
+          onPosted(next);
+        },
+        (e: unknown) => onError(e instanceof Error ? e.message : "Couldn't add the comment"),
+      )
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div className="ed-lib-form ed-comment-compose" data-testid="comments-compose">
+      <textarea
+        ref={field}
+        value={text}
+        rows={2}
+        placeholder={el ? `Comment on ${el.name}` : "Select an element, then write"}
+        aria-label="Add a comment"
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+            e.preventDefault();
+            post();
+          } else if (e.key === "Escape") field.current?.blur();
+        }}
+      />
+      <button type="button" className="v-tb v-tb--sm v-tb--fill" disabled={!el || !text.trim() || busy} data-testid="comments-post" onClick={post}>
+        Post
+      </button>
+    </div>
   );
 }

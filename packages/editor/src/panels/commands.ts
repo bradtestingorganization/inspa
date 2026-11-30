@@ -116,6 +116,8 @@ export interface PanelsApi {
   loadComponents?: () => Promise<{ components: LibComponent[]; harness: boolean }>;
   /** Library › Components: write the component's JSX (and its import) before, after or inside an element (`POST /api/insert`). */
   insertComponent?: (req: { target: string; where: "before" | "after" | "inside"; component: { name: string; file: string }; route?: string }) => Promise<{ message: string; src: string }>;
+  /** Library › Components › Add variant: asks the agent to add `value` to a union prop, starting from `base` (`GET /api/add-variant`, then the run). */
+  addVariant?: (req: { component: string; prop: string; value: string; base: string; description: string }) => Promise<{ message: string }>;
   /** Library › Tokens. */
   loadTokens?: () => Promise<{ tokens: LibToken[]; files: string[] }>;
   tokenRefs?: (name: string) => Promise<{ refs: LibTokenRef[]; truncated: boolean }>;
@@ -131,12 +133,16 @@ export interface PanelsApi {
   /** Library › Assets › Fonts: Google Fonts matching a word, and adding one with its `--font-*` token. */
   searchFonts?: (q: string) => Promise<Array<{ family: string; category: string }>>;
   addFont?: (family: string, category: string) => Promise<{ token: string }>;
+  /** Checks › Contrast matrix: every colour token as text on every one as background (`ratios[fg][bg]`, WCAG), resolved through aliases. */
+  contrastMatrix?: () => Promise<{ names: string[]; values: string[]; ratios: number[][] }>;
   /** Library › Tokens: each token's uses in code (`GET /api/system/audit`). */
   loadAudit?: () => Promise<SystemAuditLite>;
   /** Checks: classifies the overlay's `inspa:audit` facts against the project's tokens (the page audit's model). */
   auditPage?: (elements: unknown[]) => Promise<CheckRow[]>;
   /** Comments: the pins, and resolving, reopening or deleting one. Each resolves to the notes after it. */
   loadNotes?: () => Promise<PinNote[]>;
+  /** Comments: pin a comment to an element (`POST /api/session/notes`). */
+  addNote?: (req: { src: string; text: string; component?: string; route?: string }) => Promise<PinNote[]>;
   resolveNote?: (id: string, resolved: boolean) => Promise<PinNote[]>;
   deleteNote?: (id: string) => Promise<PinNote[]>;
   /** Comments › Proposed runs: reviewers' requests, and running or declining one. */

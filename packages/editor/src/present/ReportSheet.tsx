@@ -18,7 +18,6 @@ export function ReportSheet({ flow: flowId, onClose, closing }: { flow: string; 
   const view = useViewApi();
   const flows = useDoc((s) => s.flows);
   const frames = useDoc((s) => s.frames);
-  const arrows = useDoc((s) => s.arrows);
   const steps = useSession((s) => s.steps);
   const cur = useSession((s) => s.cur);
   const facts = useStore(useFramesStore(), (s) => s.frames);
@@ -29,8 +28,8 @@ export function ReportSheet({ flow: flowId, onClose, closing }: { flow: string; 
   const report = useMemo(() => {
     if (!flow) return null;
     const changed = changedFrames(frames, changedPaths(steps, cur));
-    return buildFlowReport({ flow, frames, arrows, facts: (id) => facts[id] ?? null, changed: (f) => changed.has(f.id) });
-  }, [flow, frames, arrows, facts, steps, cur]);
+    return buildFlowReport({ flow, frames, facts: (id) => facts[id] ?? null, changed: (f) => changed.has(f.id) });
+  }, [flow, frames, facts, steps, cur]);
 
   /** The screen on the canvas: selected, in view, in `state` (the live data with null). */
   const open = (frameId: string, state: string | null) => {
@@ -95,12 +94,6 @@ export function ReportSheet({ flow: flowId, onClose, closing }: { flow: string; 
                 <tr key={s.frame} data-testid="flow-report-row" data-frame={s.frame}>
                   <th scope="row">
                     {s.n}. {s.title}
-                    {s.branches.length > 0 && (
-                      <span className="ed-quiet" title={`Also links to ${s.branches.join(", ")}`}>
-                        {" "}
-                        · {s.branches.length} branch{s.branches.length === 1 ? "" : "es"}
-                      </span>
-                    )}
                   </th>
                   <td>
                     <Cell cell={s.live} label={`${s.title}, Live`} col="live" onOpen={() => open(s.frame, null)} />

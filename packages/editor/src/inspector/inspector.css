@@ -108,3 +108,13 @@
 .ed-insp-grid dt { color: var(--muted); }
 .ed-insp-grid dd { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ed-insp-check { display: flex; flex-flow: column; gap: 6px; align-items: flex-start; }
+
+/* Pickers (Swap, Replace image, a slot's components) and slot items. */
+.ed-insp-pick { display: flex; flex: 1 1 100%; flex-flow: column; max-height: 180px; overflow: auto; border-radius: var(--r-2); background: var(--fill); }
+.ed-insp-pick-row { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-small); text-align: left; cursor: default; }
+.ed-insp-pick-row:hover, .ed-insp-pick-row[aria-selected="true"] { background: var(--fill-hover); }
+.ed-insp-pick-row img { flex: none; object-fit: cover; border-radius: var(--r-1, 2px); }
+.ed-insp-slot { display: flex; flex-flow: column; gap: 4px; }
+.ed-insp-slot-item { display: flex; align-items: center; gap: 8px; padding: 0 0 0 12px; font-size: var(--fs-small); }
+.ed-insp-slot-item .val { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-insp-slot-item input { flex: 1 1 auto; min-width: 0; }

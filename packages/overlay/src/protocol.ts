@@ -261,6 +261,7 @@ export * from "./protocol/requests.js";
 export * from "./protocol/styles.js";
 export * from "./protocol/states.js";
 export * from "./protocol/themes.js";
+export * from "./protocol/fidelity.js";
 export * from "./protocol/a11y.js";
 export * from "./protocol/edits.js";
 export * from "./protocol/layers.js";

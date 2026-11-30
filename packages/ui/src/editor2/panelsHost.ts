@@ -5,6 +5,9 @@
  */
 import type { CheckRow, EditorCommands } from "@inspa/editor";
 import type { InspaApi } from "../api.js";
+import { screenSelection } from "./hostComposer.js";
+import { PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
+import { contrastMatrix } from "../contrastMatrix.js";
 import { auditPage, fixesFor, isAuditElements } from "../pageAuditModel.js";
 import type { FontCategory } from "../FontLibrary.js";
 import { ASSET_TYPES, MAX_ASSET_BYTES, type AssetType } from "../assets.js";
@@ -33,6 +36,17 @@ export function panelsCommands(api: InspaApi): Pick<EditorCommands, "panels"> {
             insertComponent: async (req) => {
               const r = await api.insert!(req);
               return { message: r.message, src: r.src };
+            },
+          }
+        : {}),
+      ...(api.addVariantPlan
+        ? {
+            // The classic Add variant: a structured prompt on the component's own definition, run as one agent edit.
+            addVariant: async (req) => {
+              const plan = await api.addVariantPlan!(req);
+              const detail: PromptDetail = { prompt: plan.prompt, selection: screenSelection(plan.src, { name: plan.component, w: 0, h: 0 }), context: `Component: ${plan.component} (${plan.file})` };
+              window.dispatchEvent(new CustomEvent(PROMPT_EVENT, { detail }));
+              return { message: `Adding ${req.value} to ${plan.component}` };
             },
           }
         : {}),
@@ -69,6 +83,15 @@ export function panelsCommands(api: InspaApi): Pick<EditorCommands, "panels"> {
           }
         : {}),
       ...(api.getSystemAudit ? { loadAudit: () => api.getSystemAudit!() } : {}),
+      ...(api.getTokens
+        ? {
+            contrastMatrix: async () => {
+              const { tokens } = await api.getTokens!();
+              const m = contrastMatrix(tokens);
+              return { names: m.colors.map((c) => c.name), values: m.colors.map((c) => c.resolved), ratios: m.cells.map((row) => row.map((c) => c.ratio)) };
+            },
+          }
+        : {}),
       ...(api.getTokens
         ? {
             // The page audit's own model (#351): the off-token values and the text below AA, each with its nearest token.
@@ -112,6 +135,7 @@ export function panelsCommands(api: InspaApi): Pick<EditorCommands, "panels"> {
           }
         : {}),
       ...(api.listNotes ? { loadNotes: () => api.listNotes!() } : {}),
+      ...(api.addNote ? { addNote: (req) => api.addNote!(req) } : {}),
       ...(api.resolveNote ? { resolveNote: (id, resolved) => api.resolveNote!(id, resolved) } : {}),
       ...(api.deleteNote ? { deleteNote: (id) => api.deleteNote!(id) } : {}),
     },

@@ -40,6 +40,8 @@ export interface FrameCommands {
   pickTake?: (id: string) => void;
   /** #236: a blank draft frame takes Library components, arranges them freely, and makes code from them. */
   blank?: BlankCommands;
+  /** FR-18: draw this frame at Lo-fi, Mid or Real. A view only: the code never changes. */
+  setFidelity?: (id: string, level: "lo-fi" | "mid" | "real") => void;
   reload?: (id: string) => void;
   copyUrl?: (id: string) => void;
   openInChrome?: (id: string) => void;

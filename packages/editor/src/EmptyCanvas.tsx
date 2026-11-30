@@ -10,7 +10,8 @@
  */
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import type { AppState } from "./session.js";
-import { useCommands, useDoc, useSession, useView } from "./stores.js";
+import { useFrameCommands } from "./frames/facts.js";
+import { useCommands, useDoc, useSession, useView, useViewApi } from "./stores.js";
 
 /** What the canvas shows: nothing yet (loading), the empty card, the frames dimmed (app stopped) or the frames. */
 export type CanvasState = "loading" | "empty" | "stopped" | "frames";
@@ -46,7 +47,11 @@ export function EmptyCanvas({ depth = "pro" }: { depth?: Depth }) {
   const count = useDoc((s) => s.frames.length);
   const app = useSession((s) => s.app.state);
   const project = useSession((s) => s.project);
-  const { addPreviewUrl, startDraft, pointAtRoute } = useCommands();
+  const { addPreviewUrl, startDraft: hostStart, pointAtRoute } = useCommands();
+  // The host's own start, else a blank draft frame (the Draft tool's, FR-9) in the middle of the empty canvas.
+  const create = useFrameCommands().blank?.create;
+  const view = useViewApi();
+  const startDraft = hostStart ?? (create ? () => void create({ x: 0, y: 0 }).then((id) => id && view.getState().select(id)) : undefined);
   if (canvasState(loaded, count, app) !== "empty") return null;
   const words = emptyWords(project, depth);
   return (

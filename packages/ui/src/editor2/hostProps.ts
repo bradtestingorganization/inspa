@@ -12,9 +12,11 @@
  */
 import type { EditorCommands, InstanceProps, PropInput, PropRow } from "@inspa/editor";
 import type { InspaApi, PropValue } from "../api.js";
+import { PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
 import { changes, expectOf, numberValue, propControls, selectValue, textValue, toggleValue, type PropControl } from "../instancePropsModel.js";
 
-type PropsHostApi = Pick<InspaApi, "getComponent" | "readProps" | "readSlots" | "editProp">;
+type PropsHostApi = Pick<InspaApi, "getComponent" | "readProps" | "readSlots" | "editProp"> &
+  Partial<Pick<InspaApi, "editSlot" | "addVariantPlan" | "planSwap" | "swap" | "readText" | "editText">>;
 
 /** The value `input` writes for `row`, or null when it writes nothing (not a number, or no change). */
 export function propValueOf(row: PropRow, input: PropInput): PropValue | null {
@@ -49,9 +51,10 @@ export async function readInstanceProps(api: PropsHostApi, component: string, us
   };
 }
 
-export function propsCommands(api: PropsHostApi): Pick<EditorCommands, "getProps" | "setProp"> {
+export function propsCommands(api: PropsHostApi): Partial<EditorCommands> {
   if (!api.readProps || !api.editProp) return {};
   return {
+    ...structureCommands(api),
     getProps: ({ component, usage }) => readInstanceProps(api, component, usage),
     setProp: async ({ site, row, input, route }) => {
       const value = propValueOf(row, input);
@@ -60,4 +63,50 @@ export function propsCommands(api: PropsHostApi): Pick<EditorCommands, "getProps
       return true;
     },
   };
+}
+
+/** The inspector's slot, variant, swap and text commands (#547) over the direct-edit endpoints. */
+function structureCommands(api: PropsHostApi): Partial<EditorCommands> {
+  const out: Partial<EditorCommands> = {};
+  if (api.readSlots && api.editSlot) {
+    out.getSlots = async (site) =>
+      (await api.readSlots!(site)).slots
+        .filter((s) => !s.render || s.items.length)
+        .map((s) => ({
+          name: s.name,
+          editable: s.editable && !s.render,
+          required: s.required,
+          items: s.items.map((i) => ({
+            kind: i.kind,
+            label: i.kind === "text" ? `“${i.text ?? ""}”` : i.kind === "element" ? `<${i.tag || "Fragment"}>` : (i.text ?? "code"),
+            ...(i.kind === "text" ? { text: i.text ?? "" } : {}),
+          })),
+        }));
+    out.editSlot = async ({ site, op, route }) => void (await api.editSlot!({ src: site, op, ...(route ? { route } : {}) }));
+  }
+  if (api.addVariantPlan) {
+    out.addVariant = async ({ component, prop, value, base, description, route }) => {
+      const plan = await api.addVariantPlan!({ component, prop, value, base, description });
+      // The server writes the prompt; it runs as an ordinary agent edit on the component's definition.
+      const selection = { src: plan.src, source: null, component: plan.component, tag: "", props: {}, rect: { x: 0, y: 0, width: 0, height: 0 }, label: plan.component, text: "", scope: "component" } as unknown as PromptDetail["selection"];
+      window.dispatchEvent(new CustomEvent(PROMPT_EVENT, { detail: { prompt: plan.prompt, selection, ...(route ? { route } : {}) } satisfies PromptDetail }));
+    };
+  }
+  if (api.planSwap && api.swap) {
+    out.planSwap = async (target, component) => {
+      const p = await api.planSwap!(target, component);
+      return { kept: p.kept, dropped: p.dropped, missing: p.missing, childrenHidden: p.childrenHidden };
+    };
+    out.swapComponent = async ({ target, component, route }) => ({ message: (await api.swap!({ target, component, ...(route ? { route } : {}) })).message });
+  }
+  if (api.readText && api.editText) {
+    out.readText = async ({ src, usage }) => {
+      const t = await api.readText!(src, usage);
+      return t.editable
+        ? { editable: true, text: t.text, ...(t.at ? { at: t.at } : {}), ...(t.via ? { via: t.via } : {}) }
+        : { editable: false, reason: t.message };
+    };
+    out.editText = async (req) => ({ message: (await api.editText!(req)).message });
+  }
+  return out;
 }

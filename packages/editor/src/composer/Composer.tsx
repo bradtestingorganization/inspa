@@ -78,6 +78,8 @@ export interface ComposerCommands {
   connectedAgents?: readonly string[];
   /** The exact fix when the agent is signed out ("claude login"), said in the no-agent row. */
   signInFix?: string;
+  /** CM-3b: this project's skills, then the team's, listed after the built-in commands when / is typed. */
+  skills?: ReadonlyArray<{ name: string; description: string; source: "project" | "team" }>;
   /** CM-8: today's agent spend against the cap, in dollars. */
   agentSpend?: { today: number; cap: number };
   /** CM-3c: what the host can mention (tokens, components, files, MCP resources); screens and agents are the editor's. */
@@ -87,7 +89,7 @@ export interface ComposerCommands {
   /** CM-3a: paste the clipboard as a reference (⌘⇧V). */
   pasteReference?: () => void;
   /** CM-3a: a screenshot of the selection as rendered. */
-  screenshot?: () => void;
+  screenshot?: (target: PromptTarget) => Promise<Blob>;
   /** CM-3a: the connected MCP tools. */
   mcpTools?: readonly { id: string; name: string }[];
   /** CM-1 / CM-10: offline, prompts queue locally. */
@@ -162,7 +164,19 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
   const frames = useDoc((d) => d.frames);
   const selection = useView((v) => v.selection);
   const hidden = useView((v) => v.chromeHidden);
-  const list = useCommandList();
+  const built = useCommandList();
+  const skillRows = commands.skills;
+  const list = useMemo<readonly ComposerCommand[]>(
+    () => [
+      ...built,
+      ...(skillRows ?? []).map((k) => ({
+        name: k.name,
+        description: `${k.source === "team" ? "team skill" : "skill"}: ${k.description}`,
+        run: () => store.getState().setSkill(k.name),
+      })),
+    ],
+    [built, skillRows, store],
+  );
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const [left, setLeft] = useState(0);
@@ -241,8 +255,9 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
   const send = useCallback(
     async (x3: boolean) => {
       const st = store.getState();
-      const text = st.text.trim();
-      if (!text || !commands.prompt) return;
+      const typed = st.text.trim();
+      if (!typed || !commands.prompt) return;
+      const text = st.skill ? `Use the "${st.skill}" skill: ${typed}` : typed;
       const to: PromptTarget[] = targets.length ? targets : [{ frameId: null, name: "" }];
       // Frozen now, one per target: a queued prompt keeps the selection, mode and agent it was sent with.
       const ps: ComposerPrompt[] = to.map((target) => ({ text, target, mode: st.mode, x3: x3 || st.x3, agent: promptAgent(st),
@@ -360,7 +375,17 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
   plusItems.push({ id: "context", label: "Add context from the project", key: "@", run: openMention });
   if (commands.pasteReference) plusItems.push({ id: "paste", label: "Paste a reference", key: "⌘⇧V", run: closeThen(() => commands.pasteReference!()) });
   if (commands.screenshot && targets.length)
-    plusItems.push({ id: "screenshot", label: "Take a screenshot of the selection", run: closeThen(() => commands.screenshot!()) });
+    plusItems.push({
+      id: "screenshot",
+      label: "Take a screenshot of the selection",
+      run: closeThen(() => {
+        const t = targets[0]!;
+        void commands.screenshot!(t).then(
+          (blob) => attachFiles([new File([blob], "screenshot.png", { type: "image/png" })]),
+          (err: unknown) => store.getState().addAttachment({ id: `att-${Date.now()}`, name: "screenshot", status: "failed", error: err instanceof Error ? err.message : "Couldn't take it." }),
+        );
+      }),
+    });
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return;
@@ -449,6 +474,12 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
         if (st.goTo) {
           e.preventDefault();
           st.setGoTo(false);
+        } else if (st.skill) {
+          // ⌫ on the skill chip turns it back into text.
+          e.preventDefault();
+          const name = st.skill;
+          st.setSkill(null);
+          st.setText(`/${name} `);
         } else if (st.mentions.length) {
           e.preventDefault();
           st.removeMention(st.mentions[st.mentions.length - 1]!);
@@ -585,6 +616,11 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
             {!s.goTo && targets.length > 0 && (
               <span className="v-chip2 v-chip2--sel" data-testid="composer-target" title={targets.map((t) => t.name).join(", ")}>
                 {chipLabel(targets)}
+              </span>
+            )}
+            {!s.goTo && s.skill && (
+              <span className="v-chip2" data-testid="composer-skill">
+                /{s.skill}
               </span>
             )}
             {!s.goTo && s.mentions.map((m) => <MentionChip key={`${m.kind}:${m.id}`} m={m} />)}

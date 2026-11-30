@@ -14,6 +14,7 @@ import "./sketch.css";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useStore } from "zustand";
 import type { Frame } from "../doc.js";
+import { useFrameCommands } from "../frames/facts.js";
 import { useDoc, useViewApi } from "../stores.js";
 import type { BoxTree } from "./hit.js";
 import { arrowPath, makeMark, makeWord, scribblePath, sketchOf, type SketchMark, type SketchPoint } from "./sketch-marks.js";
@@ -52,6 +53,8 @@ export function Sketch({ store, treeOf }: { store: OverlayStore; treeOf: (frameI
   const marks = useStore(sketch, (s) => s.marks);
   const frames = useDoc((s) => s.frames);
   const framesRef = useRef(frames);
+  const blankRef = useRef(useFrameCommands().blank);
+  blankRef.current = useFrameCommands().blank;
   framesRef.current = frames;
   const layer = useRef<HTMLDivElement>(null);
   const live = useRef<SVGPathElement>(null);
@@ -112,9 +115,15 @@ export function Sketch({ store, treeOf }: { store: OverlayStore; treeOf: (frameI
       e.stopPropagation();
       const p = local(e);
       const fs = framesRef.current;
+      // Empty canvas: the sketch starts a blank draft there (once per press), and the next stroke draws on it.
+      if (!fs.some((f) => p.world.x >= f.x && p.world.y >= f.y && p.world.x < f.x + f.w && p.world.y < f.y + f.h)) {
+        void blankRef.current?.create?.({ x: p.world.x, y: p.world.y });
+        return;
+      }
       for (let k = fs.length - 1; k >= 0; k--) {
         const f = fs[k]!;
-        if (f.draft || !f.src || p.world.x < f.x || p.world.y < f.y || p.world.x >= f.x + f.w || p.world.y >= f.y + f.h) continue;
+        // A draft frame takes strokes too: the sketch on it becomes a draft with Make this (#449).
+        if ((!f.draft && !f.src) || p.world.x < f.x || p.world.y < f.y || p.world.x >= f.x + f.w || p.world.y >= f.y + f.h) continue;
         stroke = { frame: f, pointerId: e.pointerId, points: [{ x: p.world.x - f.x, y: p.world.y - f.y }], screen: [p.screen] };
         try {
           cover.setPointerCapture(e.pointerId);

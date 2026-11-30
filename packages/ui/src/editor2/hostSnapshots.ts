@@ -9,6 +9,8 @@ import { canvasShotPath, SHOT_BOOT } from "../CanvasShot.js";
 import { isReloadMessage } from "../reload-seen.js";
 
 export const RELOAD_TILE_DELAY_MS = 800;
+/** How long the canvas is booting its frames: shots are asked for kept-only until then. */
+export const BOOT_MS = 5000;
 
 export function createDaemonSnapshots(doc: DocStore, frames?: FramesStore, base = ""): SnapshotSource & { dispose(): void } {
   const listeners = new Set<(id: string) => void>();
@@ -23,6 +25,13 @@ export function createDaemonSnapshots(doc: DocStore, frames?: FramesStore, base 
     }, RELOAD_TILE_DELAY_MS);
   };
   globalThis.addEventListener?.("message", onMessage);
+  // While the frames boot only a shot already kept is asked for (`cache=only`, a 404 otherwise: the headless browser
+  // must not compete with the frames loading); then every frame is asked for its shot.
+  let booted = false;
+  const boot = setTimeout(() => {
+    booted = true;
+    for (const f of doc.getState().frames) for (const l of [...listeners]) l(f.id);
+  }, BOOT_MS);
   return {
     get(id) {
       const f = doc.getState().frames.find((x) => x.id === id);
@@ -35,7 +44,7 @@ export function createDaemonSnapshots(doc: DocStore, frames?: FramesStore, base 
         /* keep the frame's route */
       }
       const t = frames?.getState().frames[id]?.theme;
-      return canvasShotPath(base, { route, w: f.w, h: f.h, theme: t === "light" || t === "dark" ? t : null, v: `${SHOT_BOOT}-${n}` });
+      return canvasShotPath(base, { route, w: f.w, h: f.h, theme: t === "light" || t === "dark" ? t : null, v: `${SHOT_BOOT}-${n}`, cachedOnly: !booted });
     },
     subscribe(l) {
       listeners.add(l);
@@ -43,6 +52,7 @@ export function createDaemonSnapshots(doc: DocStore, frames?: FramesStore, base 
     },
     dispose() {
       clearTimeout(timer);
+      clearTimeout(boot);
       globalThis.removeEventListener?.("message", onMessage);
     },
   };

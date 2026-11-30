@@ -97,6 +97,33 @@ export function undo(f: Frame, c: Change): Change {
   return out as Change;
 }
 
+/**
+ * Frames that are not screens of the layout (a spread or pinned state, a take, an explore draft) have no place in the
+ * layout file: where the person put them is kept in this browser, by frame id, and put back whenever the frames are fed.
+ */
+const BOX_KEY = "inspa.editor.frameBoxes";
+type Box = { x?: number; y?: number; w?: number; h?: number };
+function readBoxes(): Record<string, Box> {
+  try {
+    return JSON.parse(localStorage.getItem(BOX_KEY) ?? "{}") as Record<string, Box>;
+  } catch {
+    return {};
+  }
+}
+export const isLoose = (id: string) => id.includes("~") || id.startsWith("explore:");
+export function setBox(id: string, c: Box): void {
+  try {
+    localStorage.setItem(BOX_KEY, JSON.stringify({ ...readBoxes(), [id]: { ...readBoxes()[id], ...c } }));
+  } catch {
+    /* kept for this visit only */
+  }
+}
+/** `frames` with each loose frame at the box the person gave it. */
+export function withBoxes(frames: Frame[]): Frame[] {
+  const boxes = readBoxes();
+  return frames.map((f) => (isLoose(f.id) && boxes[f.id] ? { ...f, ...boxes[f.id] } : f));
+}
+
 async function fetchViewports(): Promise<AppViewports> {
   const r = await fetch("/api/app/viewports");
   if (!r.ok) throw new Error(`viewports: ${r.status}`);
@@ -145,6 +172,7 @@ export function useHostFrames(api: InspaApi, doc: DocStore, viewports: () => Pro
         try {
           const { workspace } = await api.getWorkspace!();
           const next = withFrame(workspace, id, c);
+          if (!next && isLoose(id)) return setBox(id, c);
           if (!next) throw new Error(`no frame ${id} in the layout`);
           store.getState().mirror({ frames: factsOf(next) });
           await api.saveWorkspace!(next);

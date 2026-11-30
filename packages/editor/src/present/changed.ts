@@ -106,7 +106,6 @@ export function ChangedWatcher() {
       live = false;
       timers.forEach(clearTimeout);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` is `wanted`
   }, [read, key, session, steps.length, cur]);
   return null;
 }

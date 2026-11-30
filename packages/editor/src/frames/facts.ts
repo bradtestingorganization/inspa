@@ -54,6 +54,10 @@ export interface FrameFacts {
   take?: { slug: string; letter: string; picked: boolean; decided: boolean };
   /** A blank-canvas draft (#236): its folder name and the Library components placed on it. */
   blank?: BlankDraftFact;
+  /** An agent proposal sheet (Make component): promoted into the repo with Make it real, or discarded with Remove. */
+  proposal?: { name: string };
+  /** The fidelity dial (FR-18): how this frame is drawn; absent is Real. A view only. */
+  fidelity?: "lo-fi" | "mid" | "real";
 }
 
 /** One of the app's breakpoints: the `AppBreakpointSchema` shape of `app.viewports` (#441). */

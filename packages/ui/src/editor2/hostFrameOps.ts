@@ -14,6 +14,8 @@ import { duplicateScreen, MAX_SCREEN_STATES, pinState, removeScreen, setScreenSt
 import { addDraft, removeItem } from "../scratchModel.js";
 import { captureState } from "../stateRecipe.js";
 import { docOf } from "./EditorHost.js";
+import { promptContext, screenSelection } from "./hostComposer.js";
+import { PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
 import { factsOf } from "./hostFrames.js";
 import { frameIframe } from "./hostFrameMenu.js";
 
@@ -88,6 +90,17 @@ export function useHostFrameOps(
           },
           () => undefined,
         );
+      },
+      // FR-8: "Fix it" starts a run on this frame's crash, with the error and the file it came from.
+      fixError: (id) => {
+        const f = doc.getState().frames.find((x) => x.id === id);
+        const st = store.getState().frames[id]?.status;
+        if (!f || st?.kind !== "crashed") return;
+        const at = st.source ? `${st.source.file}:${st.source.line}` : "";
+        const trace = st.stack ? "\n" + st.stack.split("\n").slice(0, 6).join("\n") : "";
+        const prompt = `${f.name} crashed: ${st.message}${trace}\nFix this error.`;
+        const detail: PromptDetail = { prompt, selection: screenSelection(at || f.route, f), context: promptContext(f, []), route: f.route, mode: "visual" };
+        window.dispatchEvent(new CustomEvent(PROMPT_EVENT, { detail }));
       },
       spreadStates: (id) => void save((ws) => (screen(ws, id) ? setScreenStates(ws, screenOf(id), states(id).slice(0, MAX_SCREEN_STATES)) : null)),
       openState: (id, state) =>
