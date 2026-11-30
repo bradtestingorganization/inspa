@@ -9,7 +9,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listHeldRuns } from "../edit/held-runs.js";
 import { checkpoint, createSession, type Session } from "../session/session.js";
 import { FakeAgent } from "./fake.js";
-import { heldStepRef, RunScheduler, runRef, type RunRecord, type RunSchedulerOptions, type RunWork } from "./scheduler.js";
+import {
+  heldStepRef,
+  RunScheduler,
+  runRef,
+  type RunFixAttempt,
+  type RunRecord,
+  type RunSchedulerOptions,
+  type RunWork,
+} from "./scheduler.js";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const NAMES = ["A", "B", "C", "D"] as const;
@@ -823,5 +831,84 @@ describe("RunScheduler: a question, and a failed step held back (RN-6, RN-10, #4
     expect(onDisk("src/Draft.tsx")).toBe("export const Draft = 1;\n");
     expect(r.failure?.ref).toBe(heldStepRef(r.id));
     expect(git(top, "show", `${r.heldStep}:app/src/A.tsx`)).toBe("export function A( {");
+  });
+
+  it("the agent tries one fix itself first: a fix that works lands the run with no failure card", async () => {
+    const s = scheduler();
+    const attempts: RunFixAttempt[] = [];
+    let brokenOnDisk = "";
+    const r = await s.submit({
+      ...ask("A", async (ctx) => {
+        await fakeWork("A")(ctx);
+        await ctx.commit("step 1");
+        writeFileSync(join(ctx.root, "src/A.tsx"), "export function A( {\n");
+        throw new TypeError("Unexpected token (1:20)");
+      }),
+      fix: async (ctx, failed) => {
+        attempts.push(failed);
+        brokenOnDisk = readFileSync(join(ctx.root, "src/A.tsx"), "utf8"); // it fixes the broken files as they are
+        writeFileSync(join(ctx.root, "src/A.tsx"), component("A").replace(">A<", ">Fixed<"));
+        return { summary: "fixed the syntax error" };
+      },
+    }).done;
+    expect(attempts).toEqual([{ step: 2, error: { kind: "TypeError", message: "Unexpected token (1:20)" } }]);
+    expect(brokenOnDisk).toBe("export function A( {\n");
+    expect(r.state).toBe("landed");
+    expect(r.failure).toBeUndefined();
+    expect(onSession("src/A.tsx")).toContain(">Fixed<");
+    expect(git(top, "for-each-ref", heldStepRef(r.id))).toBe(""); // nothing held
+  });
+
+  it("a fix that fails too holds the step back with triedFix and the fix's error; the session never moves", async () => {
+    const s = scheduler();
+    const before = { len: session.checkpoints.length, sha: git(top, "rev-parse", session.ref) };
+    let fixes = 0;
+    const r = await s.submit({
+      ...ask("A", async (ctx) => {
+        await fakeWork("A")(ctx);
+        await ctx.commit("step 1");
+        writeFileSync(join(ctx.root, "src/A.tsx"), "export function A( {\n");
+        throw new TypeError("Unexpected token (1:20)");
+      }),
+      fix: async (ctx) => {
+        fixes++;
+        writeFileSync(join(ctx.root, "src/A.tsx"), "export function A() { return <div>; }\n");
+        throw new SyntaxError("Unterminated JSX contents (1:36)");
+      },
+    }).done;
+    expect(fixes).toBe(1); // one try, never a loop
+    expect(r.state).toBe("failed");
+    expect(r.failure).toEqual({
+      step: 2,
+      error: { kind: "SyntaxError", message: "Unterminated JSX contents (1:36)" },
+      triedFix: true,
+      choices: ["fix", "undo-step", "retry-from-last-good"],
+      ref: heldStepRef(r.id),
+    });
+    // What the fix left is held back; disk is back at the last good step; the session is where it was.
+    expect(git(top, "show", `${r.heldStep}:app/src/A.tsx`)).toBe("export function A() { return <div>; }");
+    expect(onDisk("src/A.tsx")).toBe(`${git(top, "show", `${r.head}:app/src/A.tsx`)}\n`);
+    expect({ len: session.checkpoints.length, sha: git(top, "rev-parse", session.ref) }).toEqual(before);
+    expect(s.heldLeases()).toEqual([]);
+  });
+
+  it("a run stopped while its fix runs ends stopped, with no failure card", async () => {
+    const s = scheduler();
+    let fixing!: () => void;
+    const started = new Promise<void>((ok) => (fixing = ok));
+    const h = s.submit({
+      ...ask("A", async () => {
+        throw new Error("boom");
+      }),
+      fix: async (ctx) => {
+        fixing();
+        await new Promise((_, fail) => ctx.signal.addEventListener("abort", () => fail(ctx.signal.reason)));
+      },
+    });
+    await started;
+    expect(s.stop(h.id)).toBe(true);
+    const r = await h.done;
+    expect(r.state).toBe("stopped");
+    expect(r.failure).toBeUndefined();
   });
 });

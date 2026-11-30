@@ -14,7 +14,8 @@
  *
  * States: `queued` waits for a lease or a slot; `waiting` is a run waiting on a person: a question it asked
  * ({@link RunScheduler.ask}, the agent's `ask_designer`, RN-6) until {@link RunScheduler.answer}; it keeps its lease and
- * its slot, and never goes on past the question; `failed` is a run whose work threw (its `failure` says which step was
+ * its slot, and never goes on past the question; `failed` is a run whose work threw, and whose one `fix` threw too when
+ * it has one (its `failure` says which step was
  * held back and what the designer may pick, RN-10: the session never moves onto it; the held step is kept on
  * {@link heldStepRef} and the run's files go back to its last good step on disk, so no later run lands it) or whose lease expired (no
  * heartbeat for `leaseTtlMs`); `stopped` was stopped. Commits a run made stay on its ref whatever its end.
@@ -186,6 +187,16 @@ export interface RunWorkResult {
 
 export type RunWork = (ctx: RunContext) => Promise<RunWorkResult | void>;
 
+/** What {@link RunRequest.fix} is told about the step that threw (RN-10). */
+export interface RunFixAttempt {
+  /** The step that threw, 1-based. */
+  step: number;
+  error: RunFailure["error"];
+}
+
+/** The agent's one try at fixing a step that threw, with the broken files still on disk (RN-10). */
+export type RunFix = (ctx: RunContext, failed: RunFixAttempt) => Promise<RunWorkResult | void>;
+
 export interface RunRequest {
   /** Default: a random UUID. Must match `^[A-Za-z0-9][A-Za-z0-9-]{0,63}$`. */
   id?: string;
@@ -203,6 +214,13 @@ export interface RunRequest {
   /** `auto` (default): alive while the scheduler drives it. `manual`: alive only through `ctx.heartbeat()` and its commits. */
   heartbeat?: "auto" | "manual";
   work: RunWork;
+  /**
+   * RN-10, master doc › E11 Runs › RN-10 (Simple): "The agent tries one fix itself first". When `work` throws, `fix`
+   * runs once, on the same context, with the broken files still on disk. If it resolves, the run goes on as if `work`
+   * had (its result is the run's: the step commits and lands). If it throws too, the step is held back and the failure
+   * card says `triedFix: true`, with the fix's error. Absent: a throw holds the step back at once (`triedFix: false`).
+   */
+  fix?: RunFix;
 }
 
 /** One target of {@link RunScheduler.enqueue}: the element asked about and the files its run writes. */
@@ -670,11 +688,28 @@ export class RunScheduler {
         ask: (q) => this.ask(run.id, q),
         record: () => this.snapshot(e),
       };
-      let result: RunWorkResult | void;
+      let result: RunWorkResult | void = undefined;
+      let failed: { err: unknown } | undefined;
+      let triedFix = false;
       try {
         result = await raceAbort(e.req.work(ctx), e.controller.signal);
       } catch (err) {
+        failed = { err };
+      }
+      // The agent tries one fix itself first (RN-10), on the broken files as they are.
+      if (failed && e.req.fix && !e.over) {
+        triedFix = true;
+        const attempt: RunFixAttempt = { step: e.steps + 1, error: failureError(failed.err) };
+        try {
+          result = await raceAbort(e.req.fix(ctx, attempt), e.controller.signal);
+          failed = undefined;
+        } catch (err) {
+          failed = { err };
+        }
+      }
+      if (failed) {
         if (e.over) return;
+        const { err } = failed;
         // The step it was on is held back (RN-10): the session stays where it was, and so do its files. Its lease is
         // kept until they are put back, so no other run commits the broken files from disk.
         let error = errorMessage(err);
@@ -685,7 +720,7 @@ export class RunScheduler {
           error += ` Its files could not be put back as they were: ${errorMessage(holdErr)}`;
         }
         if (e.over) return;
-        this.end(e, "failed", { error, failure: failureOf(e, err, heldStep), ...(heldStep ? { heldStep } : {}) });
+        this.end(e, "failed", { error, failure: failureOf(e, err, triedFix, heldStep), ...(heldStep ? { heldStep } : {}) });
         return;
       }
       if (e.over) return;
@@ -916,14 +951,19 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-/** The failure card of a run whose work threw: the step after its last commit, and what the designer may pick. */
-function failureOf(e: Entry, err: unknown, heldStep?: string): RunFailure {
+/** A thrown error as the failure card shows it. */
+function failureError(err: unknown): RunFailure["error"] {
   const message = errorMessage(err).trim().slice(0, 2000) || "The agent's step failed.";
   const kind = err instanceof Error && err.name && err.name !== "Error" ? err.name : undefined;
+  return { ...(kind ? { kind } : {}), message };
+}
+
+/** The failure card of a run whose work (and its one fix, when it has one) threw: the step after its last commit, and what the designer may pick. */
+function failureOf(e: Entry, err: unknown, triedFix: boolean, heldStep?: string): RunFailure {
   return {
     step: e.steps + 1,
-    error: { ...(kind ? { kind } : {}), message },
-    triedFix: false,
+    error: failureError(err),
+    triedFix,
     choices: e.steps > 0 ? ["fix", "undo-step", "retry-from-last-good"] : ["fix", "undo-step"],
     ...(heldStep ? { ref: heldStepRef(e.run.id) } : {}),
   };
