@@ -13,12 +13,14 @@
  * Its states (PN-2): skeleton rows while the document loads, "No screens yet" before there is anything to walk, and a
  * hint when there are screens but no flow. The error state is the rail's boundary round every panel.
  */
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { newFlow as makeFlow, type Flow } from "../flow/flows.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import type { PanelCamera } from "./flights.js";
 import { flyTarget } from "./geometry.js";
 import { canvasSize, PanelHeader } from "./PanelHeader.js";
+import { registerMenu, type MenuItem } from "../surfaces/menu.js";
+import { openMenu } from "../surfaces/Surfaces.js";
 
 /** The screens of `selection` a new flow would walk, in selection order. */
 export function flowSteps(selection: readonly string[], frames: readonly { id: string; draft?: boolean }[]): string[] {
@@ -37,6 +39,18 @@ export function flowId(name: string, flows: readonly Flow[]): string {
   let id = base;
   for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
   return id;
+}
+
+/**
+ * A flow row's short menu (E12 SF-3: "rail rows have their own short menus with the same verbs as their buttons"):
+ * the row's click (Pick, or Put down when it is picked), then Play and Report, which the row shows once picked.
+ */
+export function flowRowItems(h: { picked: boolean; steps: number; pick?: () => void; play?: () => void; report?: () => void }): MenuItem[] {
+  return [
+    { id: "pick", label: h.picked ? "Put down" : "Pick", keys: "↵", run: h.pick },
+    { id: "play", label: "Play", group: true, run: h.steps > 0 ? h.play : undefined },
+    { id: "report", label: "Report", run: h.steps > 0 ? h.report : undefined },
+  ];
 }
 
 const SKELETON = ["58%", "44%", "66%"];
@@ -100,6 +114,27 @@ export function FlowsPanel({
     const { w, h } = canvasSize(list.current);
     camera.fly(flyTarget(view.getState().camera, f, w, h, width));
   };
+
+  // The row menu reads the flows and the picked one when it opens, so it is registered once per panel.
+  const flowsRef = useRef(flows);
+  flowsRef.current = flows;
+  useEffect(
+    () =>
+      registerMenu("flows-row", (id) => {
+        const f = flowsRef.current.find((x) => x.id === id);
+        if (!f) return [];
+        const s = view.getState();
+        return flowRowItems({
+          picked: s.flow === f.id,
+          steps: f.steps.length,
+          pick: () => view.getState().pickFlow(f.id),
+          // Play picks the flow as it starts (view.play), as the row's Play button does.
+          play: () => view.getState().play({ flow: f.id, at: 0 }),
+          report: () => view.getState().openTool({ kind: "report", flow: f.id }),
+        });
+      }),
+    [view],
+  );
 
   const screens = frames.filter((f) => !f.draft);
   return (
@@ -179,6 +214,15 @@ export function FlowsPanel({
                     data-testid="flows-row"
                     data-flow-id={f.id}
                     onClick={() => view.getState().pickFlow(f.id)}
+                    onContextMenu={(e) => {
+                      if (openMenu("flows-row", e.clientX, e.clientY, f.id)) e.preventDefault();
+                    }}
+                    onKeyDown={(e) => {
+                      // The keyboard's way to the row's menu (the menu key, or Shift+F10), at the row's corner.
+                      if (e.key !== "ContextMenu" && !(e.key === "F10" && e.shiftKey)) return;
+                      const r = e.currentTarget.getBoundingClientRect();
+                      if (openMenu("flows-row", r.left + 16, r.bottom, f.id)) e.preventDefault();
+                    }}
                   >
                     <span className="v-tw" aria-hidden="true">
                       {on ? "▾" : "▸"}
