@@ -14,7 +14,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFrameCommands } from "../frames/facts.js";
 import { Sheet } from "../sheets/Sheet.js";
-import { useCommands, useDocApi, useViewApi, type ContextInput, type HomeFolderListing, type HomeInfo, type HomeItem, type StartKind } from "../stores.js";
+import {
+  useCommands,
+  useDocApi,
+  useSession,
+  useViewApi,
+  type ContextInput,
+  type HomeFolderListing,
+  type HomeInfo,
+  type HomeItem,
+  type StartKind,
+} from "../stores.js";
 
 /** What Home shows of one design or draft. */
 interface Entry {
@@ -153,6 +163,10 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
     }
   };
 
+  // Home lists the open project and its design from the session mirror: opened before the session reports them (right
+  // after a load), it loads again when they arrive, so the project never goes missing.
+  const openProject = useSession((s) => s.project);
+  const openSession = useSession((s) => s.session);
   useEffect(() => {
     let live = true;
     if (!c.loadHome) return;
@@ -163,7 +177,7 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
     return () => {
       live = false;
     };
-  }, [c]);
+  }, [c, openProject, openSession]);
 
   useEffect(() => {
     // ⌘P searches Home while it is open (the canvas's Go to a screen waits behind the sheet).

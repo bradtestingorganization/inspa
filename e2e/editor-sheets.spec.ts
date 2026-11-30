@@ -138,11 +138,14 @@ test.describe("sheets: Settings, Connections, Home, Add context, Share (#586)", 
     await expect(item).toBeVisible({ timeout: 15_000 });
     const name = (await item.locator("b").innerText()).trim();
     await item.dragTo(folder);
+    await expect(folder.getByRole("button").first()).toHaveAccessibleName("Client work 1");
 
     await page.reload();
     await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });
     await page.keyboard.press("ControlOrMeta+Shift+KeyH");
     await expect(page.getByRole("dialog", { name: "Home" })).toBeVisible();
+    // Opened right after the load, Home still lists the open project once the session reports it.
+    await expect(page.locator('[data-testid^="editor-home-project-"]').first()).toBeVisible({ timeout: 15_000 });
     await page.locator(".ed-home-folder").filter({ hasText: "Client work" }).first().getByRole("button").first().click();
     await expect(page.getByTestId("editor-home-items")).toContainText(name);
     const stored = JSON.parse(readFileSync(join(config, "home-folders.json"), "utf8")) as { filed?: unknown[] };
@@ -228,7 +231,7 @@ test.describe("sheets: Settings, Connections, Home, Add context, Share (#586)", 
     await expect(page.getByTestId("editor-settings-shipcode")).not.toBeChecked();
     for (const tab of ["general", "appearance", "agents", "connections", "shortcuts"]) {
       const t = page.getByTestId(`editor-settings-tab-${tab}`);
-      if (!(await t.count())) continue;
+      await expect(t).toHaveCount(1);
       await t.click();
       await noGitWords(settings);
     }
