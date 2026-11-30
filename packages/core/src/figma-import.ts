@@ -15,12 +15,14 @@
  *
  * `fetch` is a parameter so tests never call Figma.
  */
-import type { ExploreDraftRecord, ExploreParent, FigmaReference, OnSystemScore } from "@inspa/protocol";
-import { discoverComponents, discoverTokens, loadConfig, type DesignSystemComponent } from "./context.js";
-import { onSystemScore, type ScoreComponent } from "./edit/check-pass.js";
-import { checkDiff, type TokenInput } from "./guardrails/offSystem.js";
+import type { ExploreDraftRecord, ExploreParent, FigmaReference } from "@inspa/protocol";
+import { discoverComponents, loadConfig, type DesignSystemComponent } from "./context.js";
 import { createExploreDraft } from "./explore-drafts.js";
 import { parseFigmaUrl } from "./figma.js";
+import type { OnSystemScore } from "@inspa/protocol";
+import { discoverTokens } from "./context.js";
+import { onSystemScore, type ScoreComponent } from "./edit/check-pass.js";
+import { checkDiff, type TokenInput } from "./guardrails/offSystem.js";
 
 export const FIGMA_API = "https://api.figma.com";
 
