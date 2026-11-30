@@ -143,3 +143,14 @@
 .ed-insp-slot-item { display: flex; align-items: center; gap: 8px; padding: 0 0 0 12px; font-size: var(--fs-small); }
 .ed-insp-slot-item .val { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ed-insp-slot-item input { flex: 1 1 auto; min-width: 0; }
+
+/* SF-10: viewing a History step. One plain line over the fields, which are read-only until Back to now. */
+.ed-insp-viewing {
+  flex: none;
+  margin: 0;
+  padding: 8px var(--pad-panel);
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+}
