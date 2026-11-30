@@ -10,6 +10,9 @@ import {
   editRunEvents,
   heldEditStepRef,
   heldStepRef,
+  holdEditStep,
+  listHeldEditSteps,
+  pruneHeldEditSteps,
   readHeldEditStep,
   runEdit,
   type AgentAdapter,
@@ -145,5 +148,30 @@ describe("RN-10: a failed edit's step is held back (#443)", () => {
   it("uses the scheduler's held-step refs", () => {
     expect(heldEditStepRef("abc-123")).toBe(heldStepRef("abc-123"));
     expect(() => heldEditStepRef("../x")).toThrow();
+  });
+});
+
+describe("RN-10 cleanup: held steps no one can pick on are dropped (#443)", () => {
+  it("lists the held steps and drops every one the caller does not keep, changing no file", async () => {
+    const was = await readFile(join(dir, "src/App.tsx"), "utf8");
+    const head = git("rev-parse", "HEAD").trim();
+    await holdEditStep(dir, "run-a", new Map([["src/App.tsx", "broken a"]]));
+    await holdEditStep(dir, "run-b", new Map([["src/App.tsx", "broken b"]]));
+    await holdEditStep(dir, "run-c", new Map([["src/App.tsx", null]]));
+    expect((await listHeldEditSteps(dir)).sort()).toEqual(["run-a", "run-b", "run-c"]);
+
+    const dropped = await pruneHeldEditSteps(dir, (id) => id === "run-b");
+    expect(dropped.sort()).toEqual(["run-a", "run-c"]);
+    expect(await listHeldEditSteps(dir)).toEqual(["run-b"]);
+    expect(await readHeldEditStep(dir, "run-a")).toBeUndefined();
+    expect(git("show", `${heldEditStepRef("run-b")}:src/App.tsx`)).toBe("broken b");
+    // The session and the files never moved.
+    expect(git("rev-parse", "HEAD").trim()).toBe(head);
+    expect(await readFile(join(dir, "src/App.tsx"), "utf8")).toBe(was);
+    expect(git("status", "--porcelain").trim()).toBe("");
+
+    expect(await pruneHeldEditSteps(dir, () => false)).toEqual(["run-b"]);
+    expect(await listHeldEditSteps(dir)).toEqual([]);
+    expect(await pruneHeldEditSteps(dir, () => false)).toEqual([]);
   });
 });
