@@ -42,3 +42,7 @@ html[data-chrome-hidden] .v-br { transform: translateY(8px); }
 html[data-chrome-hidden] .ip-panel--left, html[data-chrome-hidden] .ip-rail--left { transform: translateX(-8px); }
 html[data-chrome-hidden] .ip-panel--right, html[data-chrome-hidden] .ip-rail--right { transform: translateX(8px); }
 @media (prefers-reduced-motion: reduce) { .v-isl, .ip-panel, .ip-rail, .ip-dock { transition: none; } }
+
+/* Window sizes (E14 SY-5): the panels as drawn from 1440 px; from 1280 to 1439 the inspector is 280 px and the rail panel 248. */
+:root { --ip-panel-left: 240px; --ip-panel-right: 288px; }
+@media (max-width: 1439px) { :root { --ip-panel-left: 248px; --ip-panel-right: 280px; } }
