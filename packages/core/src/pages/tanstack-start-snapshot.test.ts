@@ -8,26 +8,13 @@
  * options. Pushed to a local bare remote; GitHub is never called.
  */
 import { execFileSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { publishSnapshot, type SnapshotFrame } from "./snapshot.js";
 import { classifyPagesSupport } from "./support.js";
-import {
-  START_HOOKS,
-  START_PLUGIN_FILE,
-  START_PLUGIN_SPECIFIER,
-  stageTanStackStartProject,
-  TANSTACK_START_VITE_WRAPPER,
-} from "./tanstack-start-export.js";
+import { START_HOOKS, START_PLUGIN_FILE, START_PLUGIN_SPECIFIER, stageTanStackStartProject, TANSTACK_START_VITE_WRAPPER } from "./tanstack-start-export.js";
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", args, {
@@ -97,9 +84,7 @@ function startApp(opts: { pages?: string[]; env?: string } = {}): string {
       devDependencies: { vite: "^8.0.0" },
     }),
   );
-  const pages = opts.pages
-    ? `pages: ${JSON.stringify(opts.pages.map((p) => ({ path: p })))}, `
-    : "";
+  const pages = opts.pages ? `pages: ${JSON.stringify(opts.pages.map((p) => ({ path: p })))}, ` : "";
   writeFileSync(
     path.join(root, "vite.config.mjs"),
     `import { tanstackStart } from "@tanstack/react-start/plugin/vite";\nexport default { plugins: [tanstackStart({ ${pages}prerender: { concurrency: 2 } })] };\n`,
@@ -130,25 +115,11 @@ function startApp(opts: { pages?: string[]; env?: string } = {}): string {
       exports: { "./plugin/vite": "./dist/esm/plugin/vite.js" },
     }),
   );
-  writeFileSync(
-    path.join(plugin, "dist", "esm", "plugin", "vite.js"),
-    FAKE_START_PLUGIN,
-  );
+  writeFileSync(path.join(plugin, "dist", "esm", "plugin", "vite.js"), FAKE_START_PLUGIN);
   writeFileSync(path.join(root, ".gitignore"), "node_modules\n");
   git(root, "init", "-q", "-b", "main");
   git(root, "add", "-A");
-  git(
-    root,
-    "-c",
-    "user.email=t@example.invalid",
-    "-c",
-    "user.name=t",
-    "commit",
-    "-q",
-    "-m",
-    "baseline",
-    "--no-gpg-sign",
-  );
+  git(root, "-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "-m", "baseline", "--no-gpg-sign");
   return root;
 }
 
@@ -190,53 +161,29 @@ describe("TanStack Start snapshot builds (#445)", () => {
     ])
       expect(START_PLUGIN_SPECIFIER.test(s)).toBe(true);
     expect(START_PLUGIN_SPECIFIER.test("@tanstack/react-start")).toBe(false);
-    expect(
-      START_PLUGIN_FILE.test(
-        "file:///w/node_modules/@tanstack/react-start/dist/esm/plugin/vite.js",
-      ),
-    ).toBe(true);
-    expect(
-      START_PLUGIN_FILE.test(
-        "file:///w/node_modules/@tanstack/react-start-rsc/dist/esm/plugin/vite.js",
-      ),
-    ).toBe(false);
-    expect(
-      START_PLUGIN_FILE.test(
-        "file:///w/node_modules/@tanstack/start-plugin-core/dist/esm/vite.js",
-      ),
-    ).toBe(false);
+    expect(START_PLUGIN_FILE.test("file:///w/node_modules/@tanstack/react-start/dist/esm/plugin/vite.js")).toBe(true);
+    expect(START_PLUGIN_FILE.test("file:///w/node_modules/@tanstack/react-start-rsc/dist/esm/plugin/vite.js")).toBe(false);
+    expect(START_PLUGIN_FILE.test("file:///w/node_modules/@tanstack/start-plugin-core/dist/esm/vite.js")).toBe(false);
   });
 
   it("stages a copy without build output, with the wrapper config and the hook, and leaves the project untouched", () => {
     const root = startApp();
     mkdirSync(path.join(root, "dist", "client"), { recursive: true });
     writeFileSync(path.join(root, "dist", "client", "stale.html"), "old");
-    const stage = stageTanStackStartProject(root, "/shop/s/x/app/", [
-      "/invoices",
-    ]);
+    const stage = stageTanStackStartProject(root, "/shop/s/x/app/", ["/invoices"]);
     dirs.push(stage);
     expect(existsSync(path.join(stage, "dist"))).toBe(false);
-    expect(
-      readFileSync(path.join(stage, TANSTACK_START_VITE_WRAPPER), "utf8"),
-    ).toContain('base: "/shop/s/x/app/"');
+    expect(readFileSync(path.join(stage, TANSTACK_START_VITE_WRAPPER), "utf8")).toContain('base: "/shop/s/x/app/"');
     expect(existsSync(path.join(stage, START_HOOKS))).toBe(true);
-    expect(
-      readFileSync(path.join(stage, "inspa.snapshot.start-loader.mjs"), "utf8"),
-    ).toContain('[{"path":"/invoices"}]');
-    expect(
-      readFileSync(path.join(root, "dist", "client", "stale.html"), "utf8"),
-    ).toBe("old");
-    expect(existsSync(path.join(root, TANSTACK_START_VITE_WRAPPER))).toBe(
-      false,
-    );
+    expect(readFileSync(path.join(stage, "inspa.snapshot.start-loader.mjs"), "utf8")).toContain('[{"path":"/invoices"}]');
+    expect(readFileSync(path.join(root, "dist", "client", "stale.html"), "utf8")).toBe("old");
+    expect(existsSync(path.join(root, TANSTACK_START_VITE_WRAPPER))).toBe(false);
   });
 
   it("refuses an app with no vite.config before staging anything", () => {
     const root = startApp();
     rmSync(path.join(root, "vite.config.mjs"));
-    expect(() => stageTanStackStartProject(root, "/shop/s/x/app/", [])).toThrow(
-      /no vite.config/,
-    );
+    expect(() => stageTanStackStartProject(root, "/shop/s/x/app/", [])).toThrow(/no vite.config/);
   });
 
   it("builds under the snapshot's own path with prerender on, the frames' routes added, and opens each route's folder", async () => {
@@ -260,30 +207,13 @@ describe("TanStack Start snapshot builds (#445)", () => {
       frames: { route: string; page: string }[];
     };
     expect(record.kind).toBe("tanstack-start");
-    expect(record.frames.map((f) => f.page)).toEqual([
-      "index.html",
-      "invoices/index.html",
-    ]);
-    const files = git(
-      remote,
-      "ls-tree",
-      "-r",
-      "--name-only",
-      "inspa-pages",
-      "s/tss1/",
-    ).split("\n");
+    expect(record.frames.map((f) => f.page)).toEqual(["index.html", "invoices/index.html"]);
+    const files = git(remote, "ls-tree", "-r", "--name-only", "inspa-pages", "s/tss1/").split("\n");
     // The designer's own page, the frame's route, and the root; prerender on with link crawling; no server build or maps.
     expect(files).toEqual(
-      expect.arrayContaining([
-        "s/tss1/app/index.html",
-        "s/tss1/app/invoices/index.html",
-        "s/tss1/app/about/index.html",
-        "s/tss1/app/assets/app.js",
-      ]),
+      expect.arrayContaining(["s/tss1/app/index.html", "s/tss1/app/invoices/index.html", "s/tss1/app/about/index.html", "s/tss1/app/assets/app.js"]),
     );
-    expect(files.some((f) => f.includes("server") || f.endsWith(".map"))).toBe(
-      false,
-    );
+    expect(files.some((f) => f.includes("server") || f.endsWith(".map"))).toBe(false);
     const inv = show("app/invoices/index.html");
     expect(inv).toContain('src="/shop/s/tss1/app/assets/app.js"');
     expect(inv).toContain('data-crawl="true"');
@@ -293,12 +223,7 @@ describe("TanStack Start snapshot builds (#445)", () => {
   });
 
   it("blocks a planted VITE_ key with its file and line, and pushes nothing", async () => {
-    const key = [
-      "sk",
-      "live",
-      "x".repeat(4),
-      "9f8e7d6c5b4a39281706f5e4d3c2b1a0",
-    ].join("_");
+    const key = ["sk", "live", "x".repeat(4), "9f8e7d6c5b4a39281706f5e4d3c2b1a0"].join("_");
     const root = startApp({ env: `VITE_STRIPE_KEY=${key}\n` });
     const remote = bareRemote();
     const r = await publishSnapshot({
@@ -329,8 +254,6 @@ describe("TanStack Start snapshot builds (#445)", () => {
         publicAcknowledged: true,
         env: new Map(),
       }),
-    ).rejects.toThrow(
-      "A TanStack Start app's snapshot needs its GitHub Pages address",
-    );
+    ).rejects.toThrow("A TanStack Start app's snapshot needs its GitHub Pages address");
   });
 });
