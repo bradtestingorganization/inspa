@@ -298,6 +298,92 @@ describe("runs.answer and runs.resolve routes (#443, RN-6, RN-7)", () => {
     expect(await twice.json()).toMatchObject({ reason: "not-fixed" });
   });
 
+  it("RN-10 fix refused: the failure card comes back, so undo-step can still be picked and the held step goes", async () => {
+    const BROKEN = TABLE.replace('className="invoice-table"', "className={broken.");
+    let calls = 0;
+    agent = {
+      name: "breaking",
+      answers: [],
+      async run(_task, opts) {
+        calls++;
+        await opts.beforeWrite?.(REL);
+        await writeFile(path.join(repo, REL), BROKEN);
+        await opts.afterWrite?.(REL);
+        opts.onEvent?.({ type: "file-changed", message: `Edited ${REL}`, file: REL });
+        await new Promise((r) => setTimeout(r, 60));
+        throw new Error("TypeError: broken is not defined");
+      },
+    };
+    await post("/api/edit", { selection: TABLE_EL, prompt: "tint the table" });
+    const failed = await until(() => seen.find((e) => e.type === "run.state" && e.state === "failed"));
+    if (failed.type !== "run.state" || !failed.failure) throw new Error("no failure card");
+    const runId = failed.runId;
+    const ref = `refs/inspa/held-steps/${runId}`;
+    expect(heldRefs()).toEqual([ref]);
+    expect((await post("/api/runs/resolve", { kind: "failure", runId, choice: "fix" })).status).toBe(200);
+    // While the card is gone the pick waits: picking on it again is refused.
+    expect((await post("/api/runs/resolve", { kind: "failure", runId, choice: "undo-step" })).status).toBe(409);
+
+    // Someone saved the file meanwhile: the held step no longer sits on it, so the fix is refused and nothing is written.
+    const SAVED = TABLE.replace("<tbody />", "<tbody>{null}</tbody>");
+    await writeFile(path.join(repo, REL), SAVED);
+    const cardsBefore = seen.filter((e) => e.type === "run.state" && e.state === "failed" && e.runId === runId).length;
+    const refused = await post("/api/edit", { selection: TABLE_EL, prompt: "fix it", fromHeldStep: runId });
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({ ok: false, reason: "invalid-request" });
+    expect(calls).toBe(1);
+    expect(await readFile(path.join(repo, REL), "utf8")).toBe(SAVED);
+
+    // The card is back on the event socket, with its whole detail, and the held step is still kept.
+    const back = await until(() => {
+      const cards = seen.filter((e) => e.type === "run.state" && e.state === "failed" && e.runId === runId);
+      return cards.length > cardsBefore ? cards.at(-1) : undefined;
+    });
+    expect(RunEventSchema.safeParse(back).success).toBe(true);
+    if (back.type !== "run.state") throw new Error("not a run.state");
+    expect(back.failure).toEqual(failed.failure);
+    expect(back.message).toBeTruthy();
+    expect(heldRefs()).toEqual([ref]);
+
+    // Undo the step on the card that came back: the held step goes, and the fix pick with it.
+    const undo = await post("/api/runs/resolve", { kind: "failure", runId, choice: "undo-step" });
+    expect(undo.status).toBe(200);
+    await until(() => (heldRefs().length === 0 ? true : undefined));
+    expect(await readFile(path.join(repo, REL), "utf8")).toBe(SAVED);
+    const late = await post("/api/edit", { selection: TABLE_EL, prompt: "fix it", fromHeldStep: runId });
+    expect(late.status).toBe(409);
+    expect(await late.json()).toMatchObject({ reason: "not-fixed" });
+    expect(calls).toBe(1);
+  });
+
+  it("RN-10 fix refused: the desk shows the card again, keeps the fix pick, and any other pick ends it", () => {
+    const events = createEventBus();
+    const heard: DaemonEvent[] = [];
+    events.subscribe((f) => void heard.push(f.event));
+    const desk = new RunDesk(repo, events);
+    const failure = { step: 1, error: { message: "broke" }, triedFix: false, choices: ["fix", "undo-step"] as const, ref: "refs/inspa/held-steps/r1" };
+    desk.failed("r1", failure.choices, "broke", { ...failure, choices: [...failure.choices] });
+    expect(desk.pickOnFailure("r1", "fix")).toBe("ok");
+    expect(desk.takeFix("r1")).toEqual({ error: "broke" });
+    // Going: the held step is in use, and the card can't be picked on.
+    expect(desk.hasFailure("r1")).toBe(true);
+    expect(desk.pickOnFailure("r1", "undo-step")).toBe("not-failed");
+    desk.keepFix("r1", "A file changed since.");
+    expect(heard.at(-1)).toMatchObject({ type: "run.state", runId: "r1", state: "failed", message: "A file changed since.", failure: { choices: ["fix", "undo-step"] } });
+    expect(RunEventSchema.safeParse(heard.at(-1)).success).toBe(true);
+    expect(desk.pickOnFailure("r1", "undo-step")).toBe("ok");
+    expect(desk.takeFix("r1")).toBeUndefined();
+    expect(desk.hasFailure("r1")).toBe(false);
+
+    // A fix that took the held step's place ends it for good.
+    desk.failed("r2", ["fix"], "broke");
+    desk.pickOnFailure("r2", "fix");
+    desk.takeFix("r2");
+    desk.fixDone("r2");
+    expect(desk.hasFailure("r2")).toBe(false);
+    expect(desk.takeFix("r2")).toBeUndefined();
+  });
+
   it("RN-10: the desk refuses a choice the failure card does not offer, and keeps the card for one pick", () => {
     const desk = new RunDesk(repo);
     expect(desk.pickOnFailure("r1", "fix")).toBe("not-failed");
