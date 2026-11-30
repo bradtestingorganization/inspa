@@ -85,3 +85,18 @@
   .ed-hist-turn, .ed-hist-fbox { transition: none; }
 }
 .ed-hist-check[data-check="needs-look"] { color: var(--warn-text); }
+
+/* A turn's person (C11): a 20 px avatar before their name. */
+.ed-hist-who .v-av { width: 20px; height: 20px; font-size: 8px; box-shadow: none; flex: none; }
+/* A step's time opens the app as it was then (SF-10). */
+.ed-hist-who button.tm { display: inline-flex; align-items: center; min-height: 24px; margin: -4px 0; border: 0; padding: 0 4px; border-radius: 4px; background: none; color: inherit; cursor: pointer; transition: background var(--dur-1, 100ms) ease-out, color var(--dur-1, 100ms) ease-out; }
+.ed-hist-who .tm:hover { background: var(--fill); color: var(--ink); }
+.ed-hist-who .tm:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--sel); }
+
+/* Viewing a History step: every frame read-only, as it was then (SF-10, the Viewing banner is SF-6). */
+.ed-hist-viewing { position: absolute; inset: 0; z-index: 4; border-radius: 4px; overflow: hidden; cursor: not-allowed; animation: ed-hist-view-in var(--dur-2, 160ms) ease-out; }
+.ed-hist-viewing:not([data-view="live"]) { background: var(--paper); display: flex; align-items: center; justify-content: center; }
+.ed-hist-viewing img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; object-position: top left; }
+.ed-hist-viewing-why { font-size: 13px; color: var(--muted); padding: 0 16px; text-align: center; }
+@keyframes ed-hist-view-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .ed-hist-viewing { animation: none; } }

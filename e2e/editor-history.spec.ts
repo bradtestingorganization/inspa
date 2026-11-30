@@ -179,6 +179,60 @@ test("keyboard only: ⇧H, arrows, ↵ opens a change, Esc back then closed, foc
   await expect(page.getByTestId("editor-steps")).toBeFocused();
 });
 
+test("a step's time shows the app as it was, read-only, with Viewing HH:MM and Back to now; each turn has its avatar", async ({ page }, info) => {
+  test.setTimeout(60_000);
+  await open(page);
+  await page.keyboard.press("Shift+H");
+  const sheet = page.getByTestId("history-sheet");
+  const entries = sheet.getByTestId("history-entry");
+  await expect(entries).toHaveCount(2);
+  // Every entry has its person's avatar (initials), before the name.
+  await expect(entries.locator(".ed-hist-who .v-av")).toHaveCount(2);
+  await expect(entries.first().locator(".ed-hist-who .v-av")).not.toHaveText("");
+
+  // The latest turn: no later step changed its screen, so the frame stays live under a read-only cover.
+  const time = entries.first().getByTestId("history-view-at");
+  const at = (await time.textContent())!.trim();
+  expect(at).toMatch(/^\d\d:\d\d$/);
+  // A 24 px hit target (docs/polish.md), and only the selected entry's time is in the Tab order (roving, like entries).
+  expect((await time.boundingBox())!.height).toBeGreaterThanOrEqual(24);
+  await expect(time).toHaveAttribute("tabindex", "0");
+  await expect(entries.nth(1).getByTestId("history-view-at")).toHaveAttribute("tabindex", "-1");
+  await time.click();
+  await expect(sheet).toHaveCount(0);
+  const banner = page.getByTestId("editor-banner");
+  await expect(banner).toHaveAttribute("data-kind", "viewing");
+  await expect(banner).toContainText(`Viewing ${at}`);
+  const cover = page.getByTestId("history-viewing-cover");
+  await expect(cover).toHaveCount(1);
+  await expect(cover).toHaveAttribute("data-view", "live");
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: info.outputPath("viewing-banner.png") });
+  // Clicking a frame while viewing selects nothing in the app: the cover takes the pointer.
+  await expect(cover).toHaveCSS("cursor", "not-allowed");
+
+  await banner.getByTestId("history-back-to-now").click();
+  await expect(page.getByTestId("editor-banner")).toHaveCount(0);
+  await expect(cover).toHaveCount(0);
+
+  // The direct edit, before the turn changed the screen: its picture from then, or a plain line saying there is none,
+  // never the app as it is now.
+  await page.keyboard.press("Shift+H");
+  await expect(entries).toHaveCount(2);
+  // From the keyboard: ↵ on the time presses it (it doesn't open the entry's change).
+  await entries.nth(1).getByTestId("history-view-at").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("history-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("editor-banner")).toHaveAttribute("data-kind", "viewing");
+  await expect(cover).toHaveAttribute("data-view", /shot|none|missing/);
+  await expect(cover.getByTestId("history-viewing-shot").or(cover.getByText(/No picture of this screen at|History doesn't keep pictures/))).toBeVisible({
+    timeout: 15_000,
+  });
+  await page.screenshot({ path: info.outputPath("viewing-earlier.png") });
+  await page.getByTestId("history-back-to-now").click();
+  await expect(page.getByTestId("editor-banner")).toHaveCount(0);
+});
+
 test("a turn's changes: open one for before and after, Revert this change adds one entry", async ({ page }, info) => {
   test.setTimeout(60_000);
   await open(page);

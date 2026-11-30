@@ -49,6 +49,7 @@ import { PeerCursors } from "./PeerCursors.js";
 import { BlankDraft } from "./drafts/BlankDraft.js";
 import { FrameEdges } from "./frames/FrameEdges.js";
 import { FrameHeader } from "./frames/FrameHeader.js";
+import { ViewingCover } from "./history/ViewingCover.js";
 import { Guides } from "./frames/Guides.js";
 import { SpreadBracket } from "./frames/SpreadBracket.js";
 import { ConnectorLayer } from "./flow/ConnectorLayer.js";
@@ -239,6 +240,7 @@ const FrameView = memo(function FrameView({ frame: f, step, dim }: { frame: Fram
       <FrameBody frame={f} />
       {f.draft && <BlankDraft frame={f} />}
       <CompareSlider frameId={f.id} />
+      <ViewingCover frame={f} />
       <FrameEdges frame={f} />
       {step !== undefined && (
         <span className="ed-stepn" aria-label={`Step ${step}`} data-testid="editor-step">
