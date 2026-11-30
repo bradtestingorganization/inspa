@@ -157,7 +157,8 @@ export function createCloudLoader(slots: SlotStore, opts: CloudLoaderOptions): C
   };
 
   async function load(mine: number): Promise<void> {
-    status.setState({ state: "loading" }, true);
+    // A quiet retry: while offline, Settings keeps saying so instead of flashing "Connecting…" on every try.
+    if (status.getState().state !== "offline") status.setState({ state: "loading" }, true);
     let bundle: SignedBundle;
     try {
       bundle = await opts.fetchBundle();

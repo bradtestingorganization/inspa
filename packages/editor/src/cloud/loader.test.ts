@@ -180,8 +180,13 @@ describe("createCloudLoader", () => {
     expect(loader.status.getState()).toEqual({ state: "offline" });
     expect(slots.getState().railPanel).toBeNull();
     expect(fetchBundle).toHaveBeenCalledTimes(1);
+    const seenStates: string[] = [];
+    const offStates = loader.status.subscribe((s) => seenStates.push(s.state));
     await vi.advanceTimersByTimeAsync(1000);
+    offStates();
     expect(fetchBundle).toHaveBeenCalledTimes(2);
+    // Quietly: the status never left "offline" while it retried.
+    expect(seenStates).not.toContain("loading");
     online = true;
     await vi.advanceTimersByTimeAsync(1000);
     await vi.waitFor(() =>
