@@ -21,7 +21,7 @@ import { pickBanner, sessionSignals } from "./banners.js";
 import { filterItems, menuItems, stepIndex, withSeparators, type MenuItem, type MenuTarget } from "./menu.js";
 import { createSurfaceStack } from "./stack.js";
 import { toasts } from "./toasts.js";
-import { toastsBottom } from "./toastPlace.js";
+import { TOASTS_BOTTOM, toastsBottom } from "./toastPlace.js";
 import { ConfirmDialog, DropOverlay, SystemNotifications } from "./Overlays.js";
 import { Tooltips } from "./Tooltips.js";
 
@@ -136,7 +136,8 @@ function useClearOfComposer(ref: { current: HTMLDivElement | null }, shown: bool
           ? { left: Math.min(...parts.map((r) => r.left)), right: Math.max(...parts.map((r) => r.right)), top: Math.min(...parts.map((r) => r.top)) }
           : null,
       });
-      stack.style.setProperty("--ed-toasts-bottom", `${bottom}px`);
+      // A lift by transform, so the move animates without layout (docs/polish.md).
+      stack.style.setProperty("--ed-toasts-lift", `${bottom - TOASTS_BOTTOM}px`);
     };
     place();
     const watch = typeof ResizeObserver === "function" ? new ResizeObserver(place) : null;
