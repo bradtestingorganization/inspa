@@ -129,7 +129,10 @@ test.describe("sheets: Settings, Connections, Home, Add context, Share (#586)", 
 
     // A new folder opens empty; the design is under Unfiled.
     await expect(home.getByRole("region", { name: "Client work" })).toBeVisible();
-    await page.getByTestId("editor-home-folder-unfiled").getByRole("button", { name: /Unfiled/ }).click();
+    await page
+      .getByTestId("editor-home-folder-unfiled")
+      .getByRole("button", { name: /Unfiled/ })
+      .click();
     await expect(home.getByRole("region", { name: "Unfiled" })).toBeVisible();
     const item = page.locator('[data-testid^="editor-home-item-"]').first();
     await expect(item).toBeVisible({ timeout: 15_000 });
@@ -242,7 +245,11 @@ test.describe("sheets: Settings, Connections, Home, Add context, Share (#586)", 
   });
 
   // Polish evidence (docs/polish.md): each sheet in both themes. Written to test-results/editor-sheets-shots/.
-  test("7. polish: Settings, Connections, Home and Shortcuts in light and dark", async ({ page }) => {
+  test("7. polish: Settings, Connections, Home and Shortcuts in light and dark", async ({ browser }) => {
+    test.setTimeout(90_000);
+    // Its own context so the open/close video is recorded whatever the project's video setting is.
+    const context = await browser.newContext({ recordVideo: { dir: join("test-results", "editor-sheets-video"), size: { width: 1440, height: 900 } } });
+    const page = await context.newPage();
     await open(page);
     const out = join("test-results", "editor-sheets-shots");
     for (const theme of ["light", "dark"] as const) {
@@ -266,5 +273,6 @@ test.describe("sheets: Settings, Connections, Home, Add context, Share (#586)", 
       await page.screenshot({ path: join(out, `shortcuts-${theme}.png`) });
       await page.keyboard.press("Escape");
     }
+    await context.close();
   });
 });
