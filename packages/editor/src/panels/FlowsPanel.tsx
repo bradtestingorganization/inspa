@@ -163,9 +163,7 @@ export function FlowsPanel({
           {!flows.length && !naming && (
             <div className="v-pstate" data-testid="flows-none">
               <b>No flows yet</b>
-              <span>
-                Select {what} on the canvas in the order people walk them (⇧-click adds one), then + New.
-              </span>
+              <span>Select {what} on the canvas in the order people walk them (⇧-click adds one), then + New.</span>
             </div>
           )}
           {flows.map((f) => {
