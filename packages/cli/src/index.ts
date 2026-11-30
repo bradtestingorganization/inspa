@@ -21,6 +21,7 @@ import { publishStepEvents } from "./session-events.js";
 import { createEventBus } from "./event-bus.js";
 import { configSignInRoutes, createFrameStatus, probeTcp } from "./frame-status.js";
 import { createFrameStatusApi } from "./frame-status-api.js";
+import { createFrameStatesApi } from "./frame-states-api.js";
 import { createAppControlApi } from "./app-control-api.js";
 import { closeCheckRenderBrowser } from "./check-render.js";
 import { createSkillsApi } from "./skills-api.js";
@@ -467,6 +468,8 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   });
   // Frame status (FR-8): the state the events left, and the editor's crash reports (./frame-status-api.ts).
   const frameStatusApi = createFrameStatusApi(frameStatus);
+  // Frame states (FR-3, FR-10, #440): each frame's states, its pins (./frame-states-api.ts).
+  const frameStatesApi = createFrameStatesApi({ root: opts.cwd, events });
   // The project's skills for the composer's / list (./skills-api.ts).
   const skillsApi = createSkillsApi(opts.cwd);
   // @agent asks, the Comments panel's "proposed runs" (E13 PP-7, ./agent-asks-api.ts).
@@ -523,6 +526,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
       },
       api: async (req, res) =>
         (await frameStatusApi(req, res)) ||
+        (await frameStatesApi(req, res)) ||
         (await appControlApi(req, res)) ||
         (await skillsApi(req, res)) ||
         (await agentAsksApi(req, res)) ||
@@ -537,6 +541,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
       setup: setup.info,
       mainUrl: () => variantsApi.compareBase()?.url,
       // Option screenshots (#331): `GET /api/canvas/shot?option=<id>` shoots that option's own dev server.
+      shotReplay: (id, outcome) => void frameStatesApi.replayed(id, outcome),
       shotOption: (id) => {
         const v = variantsApi.current().find((x) => x.id === id);
         return v ? { url: v.url, root: v.appDir } : undefined;

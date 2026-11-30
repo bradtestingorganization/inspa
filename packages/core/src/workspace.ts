@@ -31,6 +31,7 @@ import { readFile, rename } from "node:fs/promises";
 import path from "node:path";
 import { writeFileAtomic } from "./atomic-write.js";
 import { isDraftName } from "./design-workspace.js";
+import { parsePins, type WorkspacePin } from "./frame-pins.js";
 import { SCRATCH_IMAGE_NAME } from "./scratch-images.js";
 import { ensureScratchDir, SCRATCH_DIR } from "./scratch.js";
 
@@ -67,6 +68,8 @@ export interface WorkspaceScreen {
   branch?: "main";
   /** States beside the screen (#1375): state names shown as sibling frames; absent = none. */
   states?: string[];
+  /** Pinned states (FR-10, #440; `frame-pins.ts`): modals and drawers reopened by replaying a recipe; absent = none. */
+  pinned?: WorkspacePin[];
 }
 
 /** One row group of a component node's grid (#1377): a variant prop and the values shown. */
@@ -226,7 +229,7 @@ export const workspacePath = (root: string) => path.join(path.resolve(root), SCR
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
 /** One screen from untrusted JSON, or null when it isn't one. */
-function parseScreen(v: unknown): WorkspaceScreen | null {
+function parseScreen(v: unknown, pinIds?: Set<string>): WorkspaceScreen | null {
   if (!v || typeof v !== "object") return null;
   const s = v as Record<string, unknown>;
   if (typeof s.id !== "string" || !s.id || typeof s.route !== "string" || !s.route.startsWith("/")) return null;
@@ -241,6 +244,8 @@ function parseScreen(v: unknown): WorkspaceScreen | null {
     const states = [...new Set(s.states.filter((x): x is string => typeof x === "string" && NAME.test(x)))].slice(0, MAX_SCREEN_STATES);
     if (states.length) out.states = states;
   }
+  const pinned = parsePins(s.pinned, pinIds);
+  if (pinned) out.pinned = pinned;
   return out;
 }
 
@@ -265,7 +270,9 @@ function parseComponents(v: unknown): WorkspaceComponent[] {
         const row = r as Record<string, unknown>;
         const prop = row.prop;
         if (typeof prop !== "string" || !prop || rows.some((x) => x.prop === prop)) continue;
-        const values = [...new Set((Array.isArray(row.values) ? row.values : []).filter((x): x is string => typeof x === "string" && x.length > 0 && x.length <= 200))];
+        const values = [
+          ...new Set((Array.isArray(row.values) ? row.values : []).filter((x): x is string => typeof x === "string" && x.length > 0 && x.length <= 200)),
+        ];
         if (values.length) rows.push({ prop: prop.slice(0, 200), values: values.slice(0, MAX_COMPONENT_ROWS) });
       }
       node.rows = rows.slice(0, MAX_COMPONENT_ROWS);
@@ -289,11 +296,12 @@ export function parseWorkspace(v: unknown): Workspace {
   if (version !== 1 && version !== 2) throw new Error(`unsupported workspace schemaVersion ${JSON.stringify(version)}`);
   if (!Array.isArray(o.screens)) throw new Error(`workspace "screens" must be an array`);
   const seen = new Set<string>();
+  const pinIds = new Set<string>();
   const screens: WorkspaceScreen[] = [];
   for (const raw of o.screens) {
     const r = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
     const size = VIEWPORT_SIZES[r.viewport as WorkspacePreset];
-    const s = parseScreen(size && (r.w === undefined || r.h === undefined) ? { ...size, ...r } : raw);
+    const s = parseScreen(size && (r.w === undefined || r.h === undefined) ? { ...size, ...r } : raw, pinIds);
     if (!s || seen.has(s.id)) continue;
     seen.add(s.id);
     screens.push(s);
@@ -361,7 +369,14 @@ function parseScratch(v: unknown): WorkspaceScratch[] {
   for (const raw of v.slice(0, MAX_SCRATCH)) {
     if (!raw || typeof raw !== "object") continue;
     const o = raw as Record<string, unknown>;
-    if (typeof o.id !== "string" || !o.id || ids.has(o.id) || (o.kind !== "note" && o.kind !== "draft" && o.kind !== "image" && o.kind !== "sketch" && o.kind !== "proposal") || !box(o)) continue;
+    if (
+      typeof o.id !== "string" ||
+      !o.id ||
+      ids.has(o.id) ||
+      (o.kind !== "note" && o.kind !== "draft" && o.kind !== "image" && o.kind !== "sketch" && o.kind !== "proposal") ||
+      !box(o)
+    )
+      continue;
     // A component proposal's sheet (./proposals.ts): its file is `inspa/drafts/<kebab-name>/<name>.tsx` (#28).
     if (o.kind === "proposal" && !(typeof o.name === "string" && /^[A-Z][A-Za-z0-9]{0,79}$/.test(o.name))) continue;
     if (o.kind === "image" && !(typeof o.image === "string" && SCRATCH_IMAGE_NAME.test(o.image))) continue;
@@ -382,7 +397,14 @@ function parseScratch(v: unknown): WorkspaceScratch[] {
         if (!b || typeof b !== "object") continue;
         const r = b as Record<string, unknown>;
         if (typeof r.id !== "string" || !r.id || blocks.some((x) => x.id === r.id) || !box(r)) continue;
-        blocks.push({ id: r.id.slice(0, 100), label: typeof r.label === "string" ? r.label.slice(0, 120) : "", x: r.x as number, y: r.y as number, w: r.w as number, h: r.h as number });
+        blocks.push({
+          id: r.id.slice(0, 100),
+          label: typeof r.label === "string" ? r.label.slice(0, 120) : "",
+          x: r.x as number,
+          y: r.y as number,
+          w: r.w as number,
+          h: r.h as number,
+        });
       }
       item.blocks = blocks;
     }
@@ -393,7 +415,10 @@ function parseScratch(v: unknown): WorkspaceScratch[] {
 
 /** The prompt that builds a draft (Ink v8): its name and its blocks, top to bottom, as the agent should lay them out. */
 export function draftPrompt(d: Pick<WorkspaceScratch, "name" | "blocks">): string {
-  const blocks = [...(d.blocks ?? [])].sort((a, b) => a.y - b.y || a.x - b.x).map((b) => b.label.trim()).filter(Boolean);
+  const blocks = [...(d.blocks ?? [])]
+    .sort((a, b) => a.y - b.y || a.x - b.x)
+    .map((b) => b.label.trim())
+    .filter(Boolean);
   const name = d.name?.trim() || "New screen";
   return blocks.length
     ? `${name}: a new screen with, from top to bottom: ${blocks.join("; ")}. Use the app's existing components and tokens.`
@@ -437,7 +462,16 @@ function parseBlankDrafts(v: unknown): WorkspaceBlankDraft[] {
       const i = r as Record<string, unknown>;
       if (typeof i.id !== "string" || !i.id || items.some((x) => x.id === i.id)) continue;
       if (typeof i.component !== "string" || !i.component || typeof i.import !== "string" || !i.import || !box(i)) continue;
-      items.push({ id: i.id, component: i.component, import: i.import, props: parseBlankDraftProps(i.props), x: i.x as number, y: i.y as number, w: i.w as number, h: i.h as number });
+      items.push({
+        id: i.id,
+        component: i.component,
+        import: i.import,
+        props: parseBlankDraftProps(i.props),
+        x: i.x as number,
+        y: i.y as number,
+        w: i.w as number,
+        h: i.h as number,
+      });
     }
     out.push({ id: o.id, draft: o.draft, x: o.x as number, y: o.y as number, w: o.w as number, h: o.h as number, items });
   }
@@ -490,7 +524,17 @@ function parseSections(v: unknown, screenIds: Set<string>, componentIds: Set<str
       takenNodes.add(m);
       nodes.push(m);
     }
-    out.push({ id: o.id, name, x: o.x, y: o.y, w: o.w, h: o.h, screens: members, ...(nodes.length ? { components: nodes } : {}), ...(typeof o.kind === "string" && SECTION_KINDS.includes(o.kind) ? { kind: o.kind as WorkspaceSectionKind } : {}) });
+    out.push({
+      id: o.id,
+      name,
+      x: o.x,
+      y: o.y,
+      w: o.w,
+      h: o.h,
+      screens: members,
+      ...(nodes.length ? { components: nodes } : {}),
+      ...(typeof o.kind === "string" && SECTION_KINDS.includes(o.kind) ? { kind: o.kind as WorkspaceSectionKind } : {}),
+    });
   }
   return out;
 }

@@ -57,6 +57,8 @@ export interface InspaServerOptions {
   mainUrl?: () => string | undefined;
   /** Canvas screenshots of an option (#331, `option=<id>`): the current set's option by id. */
   shotOption?: CanvasShotApiOptions["option"];
+  /** A pinned state's replay in a canvas shot worked or failed (#440; the frame-states API). */
+  shotReplay?: CanvasShotApiOptions["onReplay"];
   /** Canvas screenshots (#415): injected in tests; default a headless Playwright browser. */
   canvasShooter?: CanvasShooter;
   /** Export as PNG (#471) overrides, e.g. a fake shooter in tests. */
@@ -135,6 +137,7 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     ...(projectRoot ? { root: projectRoot } : {}),
     ...(opts.mainUrl ? { mainUrl: opts.mainUrl } : {}),
     ...(opts.shotOption ? { option: opts.shotOption } : {}),
+    ...(opts.shotReplay ? { onReplay: opts.shotReplay } : {}),
     ...(opts.canvasShooter ? { shoot: opts.canvasShooter } : {}),
   });
   const events = opts.events ?? createEventBus();
