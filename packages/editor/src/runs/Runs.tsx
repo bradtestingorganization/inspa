@@ -767,6 +767,12 @@ function PlainRunCard({ run, host, you }: { run: Run; host: RunsHost; you: strin
         </b>
         {queued && !simple && <span className="tag">#{position}</span>}
         {run.state === "waiting" && <span className="tag">Waiting</span>}
+        {/* CM-9: landed flagged (Auto), or allowed; a held step shows the flag on its approval card. */}
+        {run.behaviour && (
+          <span className="tag" data-testid="run-behaviour-flag">
+            Behaviour change
+          </span>
+        )}
         {!queued && run.state !== "waiting" && cost && <span className="v-cost">{cost}</span>}
         {run.check && <Score run={run} simple={simple} />}
       </div>
