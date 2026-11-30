@@ -10,7 +10,7 @@
  *   `INSPA_MODEL` / `INSPA_OPTIONS_MODEL` / `INSPA_PLAN_MODEL` override them.
  * - **Editor** (#312): New editor, the E00 shell (@inspa/editor), kept in this browser (editor2/flag.ts).
  * - **Appearance** (#249): Theme System / Light / Dark (appearance/ThemeControl.tsx; master doc > DS-Dark > 'System by
- *   default') and Canvas Warm / Neutral (appearance/CanvasToneControl.tsx), both stored by kit/appearance.ts. It needs no
+ *   default') stored by kit/appearance.ts. It needs no
  *   server, so it shows while the agent settings load; it is saved per viewer in the browser, not in settings.json.
  *
  * Every change is saved at once to `.inspa/settings.json` (git-ignored), which the server reads
@@ -22,7 +22,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { AgentSettingsInfo, AgentSettingsPatch, InspaApi } from "./api.js";
 import type { Command } from "./commands.js";
-import { CanvasToneControl } from "./appearance/CanvasToneControl.js";
 import { ThemeControl } from "./appearance/ThemeControl.js";
 import { NewEditorSetting } from "./editor2/NewEditorSetting.js";
 
@@ -132,13 +131,6 @@ export function SettingsSheet({ api, onClose }: { api: Pick<InspaApi, "getSettin
               <ThemeControl />
             </div>
             <p className="ip-note">Inspa's own panels and bars. System follows your computer. Your app keeps its own theme. Saved on this computer.</p>
-          </div>
-          <div className="ip-settings-row">
-            <span className="ip-settings-label">Canvas</span>
-            <div>
-              <CanvasToneControl />
-            </div>
-            <p className="ip-note">The ground behind your frames. Neutral grey keeps it from tinting how colours read. Saved on this computer.</p>
           </div>
         </fieldset>
         {!info && !error && <p className="ip-note">Loading…</p>}
