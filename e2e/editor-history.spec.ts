@@ -124,6 +124,8 @@ test("the conversation: the turn and the direct edit by day; filters and search 
   await expect(entries).toHaveCount(2);
   await expect(sheet.locator(".ed-hist-day").first()).toHaveText("Today");
   await expect(sheet.getByTestId("history-here")).toHaveCount(1);
+  // Under the newest entry the files are at (C11), here the landed turn.
+  await expect(sheet.locator(".ed-hist-slot").first().getByTestId("history-here")).toHaveCount(1);
   await expect(entries.nth(1)).toHaveAttribute("data-kind", "edit");
   await expect(entries.nth(1)).toContainText("Letter spacing");
 

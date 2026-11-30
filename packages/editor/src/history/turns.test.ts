@@ -74,7 +74,7 @@ describe("History and changes: the conversation (C11)", () => {
     expect(dayLabel(undefined, NOW)).toBe("Earlier");
   });
 
-  it("You are here sits above the newest entry the files are at; undone entries are over it", () => {
+  it("You are here goes under the newest entry the files are at; undone entries are over it", () => {
     expect(hereIndex(entriesOf(STEPS, 4))).toBe(0);
     const undone = entriesOf(STEPS, 2);
     expect(undone.filter((e) => e.undone).map((e) => e.id)).toEqual([4, 3]);

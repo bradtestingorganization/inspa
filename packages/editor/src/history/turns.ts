@@ -172,7 +172,10 @@ export function fileLine(src: string | undefined): string | null {
   return m ? `${m[1]}:${m[2]}` : src;
 }
 
-/** Where "You are here" goes: above the newest entry the files are at (undone entries sit over it). */
+/**
+ * Where "You are here" goes (C11): right under the newest entry the files are at; undone entries sit above it. The
+ * entries' length when every one is undone (the line then goes under the last, the session's start).
+ */
 export function hereIndex(entries: readonly HistoryEntry[]): number {
   const i = entries.findIndex((e) => !e.undone);
   return i < 0 ? entries.length : i;

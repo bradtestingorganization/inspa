@@ -145,14 +145,16 @@ export function HistorySheet({ onClose, closing }: { onClose: () => void; closin
                   <span className="ed-hist-day">{g.day}</span>
                   {g.entries.map((e) => {
                     const at = idx++;
+                    // Under the newest entry the files are at (C11); every entry undone, under the last (the start).
+                    const mark = at === here || (here === shown.length && at === shown.length - 1);
                     return (
                       <div key={e.id} className="ed-hist-slot">
-                        {at === here && (
+                        <Entry entry={e} selected={sel?.id === e.id} onSelect={() => select(e.id)} />
+                        {mark && (
                           <span className="ed-hist-here" data-testid="history-here">
                             You are here
                           </span>
                         )}
-                        <Entry entry={e} selected={sel?.id === e.id} onSelect={() => select(e.id)} />
                       </div>
                     );
                   })}
