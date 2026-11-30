@@ -979,6 +979,58 @@ test("OV-11: L locks the PageHeader from agents: grey chip on selection and hove
   await expect.poll(() => controls(page)).toEqual([]);
 });
 
+test("OV-11: the frame menu's Lock from agents locks the frame's root element; the agent is refused; Unlock undoes it", async ({ page }) => {
+  await open(page);
+  await zoomTo(page, 0.75);
+  expect(await controls(page)).toEqual([]);
+  // The frame's root: the first element its page stamps (what `inspa:page-srcs` lists first).
+  const root = await page.frameLocator("iframe.ed-app").locator("[data-inspa-src]").first().getAttribute("data-inspa-src");
+  expect(root).toMatch(/\.tsx:\d+/);
+  const rootKey = root!.split(":").slice(0, 2).join(":");
+  const frame = page.locator('[data-frame="s2"]');
+  const menuRow = (name: RegExp) => page.getByTestId("editor-frame-menu").getByRole("menuitem", { name });
+  const openMenu = async () => {
+    await frame.hover();
+    await frame.getByTestId("editor-frame-menu-chip").click();
+    await expect(page.getByTestId("editor-frame-menu")).toBeVisible();
+  };
+  try {
+    // The page's srcs arrive after it settles; until then the row says there is no page to lock. Retry until it locks.
+    await expect(async () => {
+      // A lock that landed on an earlier attempt (its announcement was slow) is done: don't toggle it back.
+      if ((await controls(page)).includes(rootKey)) return;
+      await openMenu();
+      await expect(menuRow(/^Lock from agents/)).not.toHaveAttribute("aria-disabled", "true");
+      await page.screenshot({ path: test.info().outputPath("frame-lock-menu.png") });
+      await menuRow(/^Lock from agents/).click();
+      await expect(page.getByTestId("editor-overlay-live")).toHaveText("Invoices locked from agents", { timeout: 5_000 });
+    }).toPass({ timeout: 30_000 });
+    await expect.poll(() => controls(page)).toEqual([rootKey]);
+
+    // An agent edit on the root is refused before the agent runs (core's check).
+    const refused = await page.evaluate(async (src) => {
+      const res = await fetch("/api/edit", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ selection: { src }, prompt: "make it bold" }),
+      });
+      return res.text();
+    }, root!);
+    expect(refused).toContain("locked from the agent");
+
+    // The menu now offers the way back, and it unlocks.
+    await openMenu();
+    await expect(menuRow(/^Unlock from agents/)).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath("frame-unlock-menu.png") });
+    await menuRow(/^Unlock from agents/).click();
+    await expect(page.getByTestId("editor-overlay-live")).toHaveText("Invoices unlocked for agents");
+    await expect.poll(() => controls(page)).toEqual([]);
+  } finally {
+    // Leave no lock behind for the other cases in this worker.
+    await page.evaluate(() => fetch("/api/controls", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ locks: [] }) }));
+  }
+});
+
 test("OV-11: a locked element is still yours: its text is edited by hand", async ({ page }) => {
   await open(page);
   await zoomTo(page, 0.75);
