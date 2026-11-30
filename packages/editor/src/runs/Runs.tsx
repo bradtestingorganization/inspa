@@ -330,11 +330,13 @@ export function ApprovalCard({ run, commands, you }: { run: Run; commands: RunsC
       {shown && (
         <ul className="ed-approval-files" data-testid="run-approval-files" aria-label="What would change">
           {/* A draft file names no file (SY-3): See the change says what changes, not where. */}
-          {(simple ? [approvalSummary(a) ?? "The change is ready to look at on the canvas."] : a.files?.length ? a.files : ["No file list was sent"]).map((f) => (
-            <li key={f} className="e">
-              {f}
-            </li>
-          ))}
+          {(simple ? [approvalSummary(a) ?? "The change is ready to look at on the canvas."] : a.files?.length ? a.files : ["No file list was sent"]).map(
+            (f) => (
+              <li key={f} className="e">
+                {f}
+              </li>
+            ),
+          )}
           {a.dependencies?.map((d) => (
             <li key={`dep:${d}`} className="e">
               Adds {d}

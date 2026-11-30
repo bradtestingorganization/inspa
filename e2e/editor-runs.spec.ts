@@ -1309,10 +1309,10 @@ test("SY-3: a draft file's runs say Working…, list newest first, name no file,
 
   // ×3 when asked: each option says "Pick this one" (E11 RN-8 Simple); its name for a screen reader keeps the letter.
   const prompt = "Draft header three ways";
-  await page.evaluate(
-    ([prompt, selection]) => window.dispatchEvent(new CustomEvent("inspa:prompt", { detail: { prompt, selection, route: "/", x3: true } })),
-    [prompt, selection] as const,
-  );
+  await page.evaluate(([prompt, selection]) => window.dispatchEvent(new CustomEvent("inspa:prompt", { detail: { prompt, selection, route: "/", x3: true } })), [
+    prompt,
+    selection,
+  ] as const);
   await expect(page.getByTestId("runs-live")).toHaveText(`${prompt}: 3 options ready`, { timeout: 180_000 });
   await page.keyboard.press("ControlOrMeta+j");
   const options = tray.getByTestId("run-options");
