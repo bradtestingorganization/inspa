@@ -175,3 +175,119 @@ describe("RN-10 cleanup: held steps no one can pick on are dropped (#443)", () =
     expect(await pruneHeldEditSteps(dir, () => false)).toEqual([]);
   });
 });
+
+describe("RN-10 fix: a run starts from the held step (#443)", () => {
+  const FIXED = "export function App() {\n  return <section>fixed</section>;\n}\n";
+  /** The failed step breaks a line below the selected element, so the selection still holds in it. */
+  let HELD = "";
+  /** Fail once, so a step is held back; returns the failed run's id. */
+  async function holdOne(): Promise<string> {
+    HELD = (await readFile(join(dir, "src/App.tsx"), "utf8")).replace("3 invoices due", "{broken.}");
+    const agent: AgentAdapter = {
+      name: "breaking",
+      async run(_task, opts) {
+        await opts.beforeWrite?.("src/App.tsx");
+        await writeFile(join(opts.cwd, "src/App.tsx"), HELD);
+        await opts.afterWrite?.("src/App.tsx");
+        opts.onEvent?.({ type: "file-changed", message: "Edited src/App.tsx", file: "src/App.tsx" });
+        await new Promise((r) => setTimeout(r, 60));
+        throw new Error("TypeError: broken is not defined");
+      },
+    };
+    const job = runEdit({ root: dir, selection, prompt: "make it pop", agent });
+    const last = (await collect(job)).at(-1)!;
+    expect(last.type === "error" && last.failure?.ref).toBe(heldEditStepRef(job.id));
+    return job.id;
+  }
+  /** An agent that notes what the file holds as it starts, then writes `text` (and fails when `fails`). */
+  function fixing(text: string, seen: { file?: string; prompt?: string }, fails = false): AgentAdapter {
+    return {
+      name: "fixing",
+      async run(task, opts) {
+        seen.file = await readFile(join(opts.cwd, "src/App.tsx"), "utf8");
+        seen.prompt = task.prompt;
+        await opts.beforeWrite?.("src/App.tsx");
+        await writeFile(join(opts.cwd, "src/App.tsx"), text);
+        await opts.afterWrite?.("src/App.tsx");
+        opts.onEvent?.({ type: "file-changed", message: "Edited src/App.tsx", file: "src/App.tsx" });
+        await new Promise((r) => setTimeout(r, 60));
+        if (fails) throw new Error("TypeError: still broken");
+        return { summary: "Fixed it." };
+      },
+    };
+  }
+
+  it("writes the held files first, tells the agent, and lands the fix as one step from the last good one", async () => {
+    const failed = await holdOne();
+    const seen: { file?: string; prompt?: string } = {};
+    const job = runEdit({ root: dir, selection, prompt: "fix it", agent: fixing(FIXED, seen), fromHeldStep: { runId: failed, error: "broken is not defined" } });
+    const last = (await collect(job)).at(-1)!;
+    expect(last.type).toBe("done");
+    if (last.type !== "done") return;
+    // The agent started from the held (broken) step, and knew it.
+    expect(seen.file).toBe(HELD);
+    expect(seen.prompt).toContain("The files already hold the step that failed");
+    expect(seen.prompt).toContain("What broke: broken is not defined");
+    expect(await readFile(join(dir, "src/App.tsx"), "utf8")).toBe(FIXED);
+    // One step from the last good one: what changed is the fix against HEAD, as one edit.
+    expect(last.files).toEqual(["src/App.tsx"]);
+    expect(git("diff", "HEAD", "--name-only").trim()).toBe("src/App.tsx");
+  });
+
+  it("a fix that fails too puts the files back to the last good step and holds its own step", async () => {
+    const original = await readFile(join(dir, "src/App.tsx"), "utf8");
+    const failed = await holdOne();
+    const job = runEdit({ root: dir, selection, prompt: "fix it", agent: fixing("still broken", {}, true), fromHeldStep: { runId: failed } });
+    const last = (await collect(job)).at(-1)!;
+    expect(last.type).toBe("error");
+    if (last.type !== "error") return;
+    // The session never moves onto broken code: not the held text, not the fix's.
+    expect(await readFile(join(dir, "src/App.tsx"), "utf8")).toBe(original);
+    expect(git("status", "--porcelain").trim()).toBe("");
+    expect(last.failure?.ref).toBe(heldEditStepRef(job.id));
+    expect(git("show", `${heldEditStepRef(job.id)}:src/App.tsx`)).toBe("still broken");
+    expect(git("rev-parse", `${heldEditStepRef(job.id)}^`).trim()).toBe(git("rev-parse", "HEAD").trim());
+  });
+
+  it("a cancelled fix puts the held files back too", async () => {
+    const original = await readFile(join(dir, "src/App.tsx"), "utf8");
+    const failed = await holdOne();
+    const ac = new AbortController();
+    const seen: { file?: string } = {};
+    const waiting: AgentAdapter = {
+      name: "waiting",
+      async run(_task, opts) {
+        seen.file = await readFile(join(opts.cwd, "src/App.tsx"), "utf8");
+        ac.abort();
+        await new Promise((r) => setTimeout(r, 50));
+        throw new Error("stopped");
+      },
+    };
+    const job = runEdit({ root: dir, selection, prompt: "fix it", agent: waiting, fromHeldStep: { runId: failed }, signal: ac.signal, cancelGraceMs: 10 });
+    const last = (await collect(job)).at(-1)!;
+    expect(last.type === "error" && last.reason).toBe("cancelled");
+    expect(seen.file).toBe(HELD);
+    expect(await readFile(join(dir, "src/App.tsx"), "utf8")).toBe(original);
+  });
+
+  it("refuses, writing nothing, when a file changed since the step was held, or nothing is held", async () => {
+    const failed = await holdOne();
+    await writeFile(join(dir, "src/App.tsx"), "someone saved\n");
+    let ran = false;
+    const agent: AgentAdapter = {
+      name: "never",
+      run: async () => {
+        ran = true;
+        return { summary: "" };
+      },
+    };
+    const other = { src: "src/Button.tsx:1:1" };
+    const stale = (await collect(runEdit({ root: dir, selection: other, prompt: "fix it", agent, fromHeldStep: { runId: failed } }))).at(-1)!;
+    expect(stale.type === "error" && stale.reason).toBe("invalid-request");
+    expect(stale.type === "error" && stale.message).toContain("changed since");
+    expect(await readFile(join(dir, "src/App.tsx"), "utf8")).toBe("someone saved\n");
+    const none = (await collect(runEdit({ root: dir, selection: other, prompt: "fix it", agent, fromHeldStep: { runId: "no-such-run" } }))).at(-1)!;
+    expect(none.type === "error" && none.message).toContain("Nothing of run no-such-run is held back");
+    expect(ran).toBe(false);
+  });
+});

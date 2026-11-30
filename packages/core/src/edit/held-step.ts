@@ -24,7 +24,7 @@ export function heldEditStepRef(id: string): string {
 function git(
   cwd: string,
   args: string[],
-  opts: { env?: Record<string, string>; input?: string | Buffer; ok?: number[] } = {},
+  opts: { env?: Record<string, string>; input?: string | Buffer; ok?: number[]; raw?: boolean } = {},
 ): Promise<{ code: number; out: string }> {
   return new Promise((done, fail) => {
     const child = spawn("git", ["-c", "core.quotepath=off", "-c", "core.splitIndex=false", ...args], {
@@ -39,7 +39,8 @@ function git(
     child.stderr?.on("data", (d: Buffer) => err.push(d));
     child.on("error", (e) => fail(new Error(`Could not run git: ${e.message}`)));
     child.on("close", (code) => {
-      const res = { code: code ?? -1, out: Buffer.concat(out).toString().trim() };
+      const text = Buffer.concat(out).toString();
+      const res = { code: code ?? -1, out: opts.raw ? text : text.trim() };
       if ((opts.ok ?? [0]).includes(res.code)) done(res);
       else fail(new Error(`git ${args[0]} failed: ${Buffer.concat(err).toString().trim()}`));
     });
@@ -86,6 +87,33 @@ export async function readHeldEditStep(root: string, id: string): Promise<string
   const { top } = await repoPaths(root);
   const r = await git(top, ["rev-parse", "--verify", "-q", `${heldEditStepRef(id)}^{commit}`], { ok: [0, 1] });
   return r.code === 0 ? r.out : undefined;
+}
+
+/** One file of a held step: what the failed step left (`held`) and what it was at the last good step (`parent`); null: no file. */
+export interface HeldFile {
+  held: string | null;
+  parent: string | null;
+}
+
+/**
+ * RN-10 `fix` (#443): the files of run `id`'s held step, root-relative, each with its text in the held step and at its
+ * parent (the last good step it was held on top of). Undefined when no step is held for `id`.
+ */
+export async function heldEditStepFiles(root: string, id: string): Promise<Map<string, HeldFile> | undefined> {
+  const sha = await readHeldEditStep(root, id);
+  if (!sha) return undefined;
+  const { top, prefix } = await repoPaths(root);
+  const listed = (await git(top, ["diff-tree", "-r", "--no-renames", "--name-only", "-z", `${sha}^`, sha])).out;
+  const blob = async (rev: string, path: string): Promise<string | null> => {
+    const r = await git(top, ["cat-file", "blob", `${rev}:${path}`], { ok: [0, 128], raw: true });
+    return r.code === 0 ? r.out : null;
+  };
+  const out = new Map<string, HeldFile>();
+  for (const path of listed.split("\0").filter(Boolean)) {
+    if (!path.startsWith(prefix)) continue;
+    out.set(path.slice(prefix.length), { held: await blob(sha, path), parent: await blob(`${sha}^`, path) });
+  }
+  return out;
 }
 
 /** Undo the step (RN-10 `undo-step`): its files are already back, so only the held commit goes. */
