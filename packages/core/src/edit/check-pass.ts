@@ -144,7 +144,8 @@ export function onSystemScore(input: {
   tailwind?: readonly string[];
 }): OnSystemScore {
   const names = tokenNames(input.tokens);
-  const theme = input.tailwind?.length ? new Set([...input.tailwind, ...(names ?? [])]) : undefined;
+  // Only the theme makes utilities: a project variable outside `@theme` (`:root { --color-accent }`) gives no `bg-accent`.
+  const theme = input.tailwind?.length ? new Set(input.tailwind) : undefined;
   const comps = [...new Set((input.components ?? []).map((c) => c.name).filter((n) => /^[A-Z][\w$]*$/.test(n)))];
   const compRe = comps.length ? new RegExp(`<(${comps.map(esc).join("|")})(?![\\w$.])`, "g") : undefined;
   let tokens = 0;
@@ -156,7 +157,7 @@ export function onSystemScore(input: {
       if (SKIPPED_LINE.test(text)) continue;
       for (const m of text.matchAll(/\bvar\(\s*(--[\w-]+)/g)) if (!names || names.has(m[1]!)) tokens++;
       if (compRe) for (const _ of text.matchAll(compRe)) components++;
-      if (theme) for (const cls of classesOnLine(text)) if (tailwindClassToken(cls, theme)) tokens++;
+      if (theme) for (const cls of classesOnLine(text)) if (tailwindClassToken(cls, theme, names)) tokens++;
     }
   }
   const raw = input.findings.filter((f) => VALUE_KINDS.has(f.kind) || f.kind === "rebuilt-component").length;
@@ -212,12 +213,13 @@ function classTokenNames(base: string): string[] {
  * `--spacing-0_5`, `text-sm` → `--text-sm`, `bg-(--brand)` (v4's variable shorthand) → `--brand`. Undefined for a
  * class with no theme value: a keyword (`flex`), a step the theme lacks, or an arbitrary value (`p-[13px]`).
  */
-export function tailwindClassToken(cls: string, theme: ReadonlySet<string>): string | undefined {
+export function tailwindClassToken(cls: string, theme: ReadonlySet<string>, vars?: ReadonlySet<string>): string | undefined {
   const base = splitVariants(cls)
     .base.replace(/^-/, "")
     .replace(/\/(?:\d+|\[[^\]]*\]|\([^)]*\))$/, "");
+  // `bg-(--x)` reads any custom property, so a project token outside the theme counts there; a bare class does not.
   const shorthand = /^[\w-]+-\((--[\w-]+)\)$/.exec(base)?.[1];
-  if (shorthand) return theme.has(shorthand) ? shorthand : undefined;
+  if (shorthand) return theme.has(shorthand) || vars?.has(shorthand) ? shorthand : undefined;
   if (/[[\]()]/.test(base)) return undefined;
   return classTokenNames(base).find((n) => theme.has(n));
 }

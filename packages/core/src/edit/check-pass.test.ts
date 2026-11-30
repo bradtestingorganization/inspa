@@ -120,6 +120,12 @@ describe("onSystemScore with Tailwind classes (RN-12, #444)", () => {
     expect(onSystemScore({ before: {}, after: a, findings: [], tailwind: tw })).toEqual({ tokens: 2, components: 0, raw: 0, share: 1 });
   });
 
+  it("matches bare classes against the theme only; a project variable outside it counts only through bg-(--x)", () => {
+    const own = [{ name: "--color-accent", value: hex("4f46e5") }];
+    const a = { [file]: 'export const Pill = () => <span className="bg-accent text-(--color-accent)">Due</span>;\n' };
+    expect(onSystemScore({ before: {}, after: a, findings: [], tokens: own, tailwind: tw })).toEqual({ tokens: 1, components: 0, raw: 0, share: 1 });
+  });
+
   it("uses the project's own @theme tokens and Tailwind's scale, as runEdit reads them", () => {
     const root = mkdtempSync(join(tmpdir(), "inspa-tw-score-"));
     try {
