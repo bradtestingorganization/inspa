@@ -247,6 +247,19 @@ test("SF-3: a Screens row has its own menu with the row's verbs; typing filters,
   await expect(menu).toHaveCount(0);
   await expect(row).toBeFocused();
   await expect(page.getByTestId("screens-list")).toBeVisible();
+
+  // The same key works without the menu: zoomed away, F on the focused row flies back to the same focus as the menu's.
+  const zoom = page.getByTestId("editor-zoom-pct");
+  await page.waitForTimeout(800);
+  const focused = await zoom.innerText();
+  const empty = await emptyPoint(page);
+  await page.mouse.click(empty.x, empty.y);
+  await page.keyboard.press("ControlOrMeta+Minus");
+  await page.keyboard.press("ControlOrMeta+Minus");
+  await expect(zoom).not.toHaveText(focused);
+  await row.focus();
+  await page.keyboard.press("f");
+  await expect(zoom).toHaveText(focused);
 });
 
 type Front = { __front?: boolean; __notes: Array<{ title: string; body?: string; tag?: string; click: () => void }> };

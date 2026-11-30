@@ -152,6 +152,12 @@ export function ScreensPanel({
       case " ":
         if (row) go(row.frame, false);
         break;
+      case "f":
+      case "F":
+        // F focuses the row's screen, as the row menu's Focus says (and the canvas's F does for the selection).
+        if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || !row) return;
+        go(row.frame, true);
+        break;
       case "ContextMenu":
       case "F10": {
         // The keyboard's way to the row's menu (the menu key, or Shift+F10), at the row's corner.
