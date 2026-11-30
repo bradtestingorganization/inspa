@@ -92,11 +92,15 @@ test("a crashed draft frame tries one fix by itself; it lands and the screen com
   await expect(card.locator("button")).toHaveCount(0);
   await expect(page.getByTestId("editor-frame-status-chip")).toHaveText("Working…");
   expect(await card.innerText()).not.toMatch(GIT_WORDS);
+  // Its toast and run card say it plainly too: no error text, no stack.
+  await expect(page.getByText("Invoices crashed")).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("frame-fix-trying.png") });
   // The fix lands, the frame loads again, and the overlay's ready clears the crash.
   await expect(card).toHaveCount(0, { timeout: 60_000 });
   await expect(page.getByTestId("editor-frame-status-chip")).toHaveCount(0);
   expect(prompts).toHaveLength(1);
+  // The card names the fix plainly; the error goes to the agent with it.
+  expect(prompts[0]).toContain("Fix the problem on Invoices");
   expect(prompts[0]).toContain("Invoices crashed: TypeError: items is undefined");
   await page.screenshot({ path: info.outputPath("frame-fix-landed.png") });
 });
