@@ -183,12 +183,16 @@ export interface Screen {
 
 /**
  * A pinned state (#234): the screen's app on `route`, put back in a state the overlay captured. The
- * `recipe` is the overlay's (./stateRecipe.ts) and opaque here: it is only stored and handed back.
- * Stored on its screen (so it follows the screen and goes with it), which is its `screenId`.
+ * `recipe` is the overlay's (./stateRecipe.ts, `StateRecipe` in `@inspa/protocol`): the editor only stores it and
+ * hands it back. Stored on its screen (so it follows the screen and goes with it), which is its `screenId`, in the
+ * daemon's shape (`WorkspacePin` in packages/core/src/frame-pins.ts), so a save keeps it.
  */
+export type PinnedStateKind = "modal" | "drawer";
 export interface PinnedState {
+  /** `pin-…`, unique across the workspace (`isPinId`). */
   id: string;
   name: string;
+  kind: PinnedStateKind;
   route: string;
   recipe: StateRecipe;
 }
@@ -373,10 +377,11 @@ function parsePinned(v: unknown): PinnedState[] | null {
   for (const raw of v as unknown[]) {
     if (!raw || typeof raw !== "object") continue;
     const p = raw as Record<string, unknown>;
-    if (typeof p.id !== "string" || !p.id || out.some((x) => x.id === p.id)) continue;
+    if (typeof p.id !== "string" || !isPinId(p.id) || out.some((x) => x.id === p.id)) continue;
     const label = pinnedName(p.name);
-    if (!label || typeof p.route !== "string" || !p.route.startsWith("/") || !isStateRecipe(p.recipe)) continue;
-    out.push({ id: p.id.slice(0, 64), name: label, route: p.route.slice(0, 2000), recipe: p.recipe });
+    const kind = p.kind === undefined ? "modal" : p.kind;
+    if (!label || !isPinRoute(p.route) || !isStateRecipe(p.recipe) || (kind !== "modal" && kind !== "drawer")) continue;
+    out.push({ id: p.id, name: label, kind, route: p.route.slice(0, 2000), recipe: p.recipe });
     if (out.length >= MAX_PINNED_STATES) break;
   }
   return out.length ? out : null;
@@ -1622,6 +1627,28 @@ export const stateRoute = (s: Screen, state: string, decl: DataStates | null): s
 export const MAX_PINNED_STATES = 8;
 const MAX_PINNED_NAME = 120;
 
+/**
+ * A pin's id, as the daemon keeps it (`isPinId` in packages/core/src/frame-pins.ts, which drops any other on save):
+ * `pin-` then a valid frame state id's characters, unique across the workspace, so a shot or a state can name the pin alone.
+ */
+const PIN_ID = /^pin-[a-z0-9_-]{1,60}$/;
+export const isPinId = (id: string): boolean => PIN_ID.test(id);
+
+/** A new pin id: `pin-<slug of the name>-<6 hex>`, like the daemon's `newPinId`. */
+export function newPinId(name: string): string {
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40)
+    .replace(/-+$/, "");
+  const hex = Array.from(crypto.getRandomValues(new Uint8Array(3)), (b) => b.toString(16).padStart(2, "0")).join("");
+  return `pin-${slug ? `${slug}-` : ""}${hex}`;
+}
+
+/** A route a pin can open on: the app's own path, never another origin (`//host`). */
+const isPinRoute = (r: unknown): r is string => typeof r === "string" && r.startsWith("/") && !r.startsWith("//");
+
 /** A pinned state's name, trimmed and capped; null when there is none. */
 export function pinnedName(v: unknown): string | null {
   if (typeof v !== "string") return null;
@@ -1656,14 +1683,18 @@ export function pinnedFrames(s: Screen): PinnedFrame[] {
  * Pin a state on screen `id` (#234): a named frame at the end of its state row, making room as the
  * States control does. Null when there is no such screen, no name, or the screen has `MAX_PINNED_STATES`.
  */
-export function pinState(doc: WorkspaceDoc, id: string, pin: { name: string; route: string; recipe: StateRecipe }): { doc: WorkspaceDoc; id: string } | null {
+export function pinState(
+  doc: WorkspaceDoc,
+  id: string,
+  pin: { name: string; kind?: PinnedStateKind; route: string; recipe: StateRecipe },
+): { doc: WorkspaceDoc; id: string } | null {
   const s = doc.screens.find((x) => x.id === id);
   const label = pinnedName(pin.name);
-  if (!s || !label || !pin.route.startsWith("/") || !isStateRecipe(pin.recipe) || (s.pinned?.length ?? 0) >= MAX_PINNED_STATES) return null;
-  const taken = new Set((s.pinned ?? []).map((p) => p.id));
-  let n = 1;
-  while (taken.has(`p${n}`)) n++;
-  const added: PinnedState = { id: `p${n}`, name: label, route: pin.route, recipe: pin.recipe };
+  if (!s || !label || !isPinRoute(pin.route) || !isStateRecipe(pin.recipe) || (s.pinned?.length ?? 0) >= MAX_PINNED_STATES) return null;
+  const taken = new Set(doc.screens.flatMap((x) => (x.pinned ?? []).map((p) => p.id)));
+  let pinId = newPinId(label);
+  while (taken.has(pinId)) pinId = newPinId(label);
+  const added: PinnedState = { id: pinId, name: label, kind: pin.kind ?? "modal", route: pin.route, recipe: pin.recipe };
   const screens = doc.screens.map((x) => (x.id === id ? { ...x, pinned: [...(x.pinned ?? []), added] } : x));
   return { doc: withRoomFor({ ...doc, screens }, id), id: added.id };
 }

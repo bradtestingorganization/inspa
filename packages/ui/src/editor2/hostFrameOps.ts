@@ -12,7 +12,7 @@ import { useMemo, useRef } from "react";
 import type { InspaApi } from "../api.js";
 import { MAX_SCREEN_STATES, pinState, removeScreen, setScreenStates, type Screen, type WorkspaceDoc } from "../canvasModel.js";
 import { addDraft, removeItem } from "../scratchModel.js";
-import { captureState } from "../stateRecipe.js";
+import { captureState, type StateRecipe } from "../stateRecipe.js";
 import { docOf, frameSrc } from "./EditorHost.js";
 import { promptContext, screenSelection } from "./hostComposer.js";
 import { PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
@@ -81,7 +81,7 @@ export function useHostFrameOps(
         .frames[id]?.states.map((s) => s.id)
         .filter(Boolean) ?? [];
 
-    let captured: { id: string; recipe: unknown; route: string } | null = null;
+    let captured: { id: string; recipe: StateRecipe; route: string } | null = null;
     const commands: FrameCommands = {
       remove: (id) =>
         void save((ws) =>
