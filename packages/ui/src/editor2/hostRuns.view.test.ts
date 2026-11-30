@@ -3,7 +3,7 @@
 import { createSessionStore, type RunsStore } from "@inspa/editor";
 import { describe, expect, it } from "vitest";
 import type { EditRequest, InspaApi } from "../api.js";
-import { createRunsController, withPromptView } from "./hostRuns.js";
+import { createRunsController, pickView, withPromptView } from "./hostRuns.js";
 
 const SEL = { src: "src/App.tsx:3:5" } as EditRequest["selection"];
 const VIEW = { width: 1280, height: 800, state: "empty", states: ["error"], usedOn: ["/customers"] };
@@ -51,6 +51,19 @@ describe("an edit names its frame's view for the check pass", () => {
     c.send({ prompt: "Overdue rows louder", selection: SEL });
     await landed(c.store, 1);
     expect(reqs[0]).not.toHaveProperty("view");
+  });
+});
+
+describe("pickView", () => {
+  it("keeps the frame's size and theme for the pick's shots", () => {
+    expect(pickView(VIEW)).toEqual({ view: { width: 1280, height: 800 } });
+    expect(pickView({ width: 390, height: 844, theme: "dark", states: ["empty"] })).toEqual({
+      view: { width: 390, height: 844, theme: "dark" },
+    });
+  });
+  it("sends no view without a size", () => {
+    expect(pickView(undefined)).toEqual({});
+    expect(pickView({ state: "empty" } as unknown as EditRequest["view"])).toEqual({});
   });
 });
 
