@@ -45,13 +45,13 @@ import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { LeaseTable, leaseKey, type Lease, type LeaseScope } from "@inspa/agents";
 import { RunQuestionSchema } from "@inspa/protocol";
 import type { NeedsApproval } from "../edit/events.js";
 import { repoPaths } from "../edit/git.js";
 import { RUN_REF_PREFIX } from "../edit/held-runs.js";
 import { recordCheckpoint, SessionMovedError, type CheckpointInput, type Session } from "../session/session.js";
 import { ACTIVE_RUN_STATES, type RunState } from "./follow-up.js";
-import { LeaseTable, leaseKey, type Lease, type LeaseScope } from "./leases.js";
 import { mergeSnippets, whose, type RunMerge } from "./merge-card.js";
 import type { AgentUsage, DrawnMark, MentionRefs } from "./types.js";
 

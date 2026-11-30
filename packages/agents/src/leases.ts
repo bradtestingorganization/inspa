@@ -1,6 +1,6 @@
 /**
  * Leases (#13, docs/architecture.md › Agents: runs, leases and lanes; master doc › AG-Runtime › Lease rules): what a
- * run may write while it runs. The run scheduler (`./scheduler.ts`) takes a lease before a run starts and gives it
+ * run may write while it runs. The run scheduler (`@inspa/core`'s agent/scheduler.ts) takes a lease before a run starts and gives it
  * back when the run ends; a run whose lease is held by another one waits in the queue.
  *
  * - Files, root-relative. Elements within a file (two runs in one file on separate AST ranges) come later.
@@ -11,7 +11,7 @@
  *
  * Pure bookkeeping: no I/O, and the clock is injectable, so tests don't wait 30 s.
  */
-import { isTokenFile } from "../guardrails/visual-only.js";
+import { isTokenFile } from "./token-files.js";
 
 export const DEFAULT_LEASE_TTL_MS = 30_000;
 
@@ -51,7 +51,10 @@ export function isDesignSystemFile(file: string): boolean {
 
 /** A root-relative path as a lease key: forward slashes, no leading `./`. Throws on a path that leaves the root. */
 export function leaseKey(file: string): string {
-  const p = file.replace(/\\/g, "/").replace(/^(\.\/)+/, "").replace(/\/{2,}/g, "/");
+  const p = file
+    .replace(/\\/g, "/")
+    .replace(/^(\.\/)+/, "")
+    .replace(/\/{2,}/g, "/");
   if (!p || p.startsWith("/") || /^[A-Za-z]:/.test(p) || p.split("/").includes("..")) throw new Error(`Not a root-relative file: ${JSON.stringify(file)}`);
   return p;
 }
