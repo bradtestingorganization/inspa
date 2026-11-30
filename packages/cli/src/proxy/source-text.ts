@@ -44,7 +44,7 @@ const MAX_REQUEST_BYTES = 4 * 1024 * 1024;
 /** GET `pathAndQuery` from the dev server as text: null on anything but a 200 within the bounds. */
 export type Fetch = (pathAndQuery: string) => Promise<string | null>;
 
-export function fetchFromTarget(target: URL, maxBytes = MAX_BYTES, timeoutMs = TIMEOUT_MS): Fetch {
+export function fetchFromTarget(target: URL, maxBytes = MAX_BYTES, timeoutMs = TIMEOUT_MS, agent?: http.Agent): Fetch {
   return (pathAndQuery) =>
     new Promise((resolve) => {
       const req = (target.protocol === "https:" ? https : http).get(
@@ -52,6 +52,7 @@ export function fetchFromTarget(target: URL, maxBytes = MAX_BYTES, timeoutMs = T
           hostname: target.hostname.replace(/^\[|\]$/g, ""),
           port: target.port || (target.protocol === "https:" ? 443 : 80),
           path: pathAndQuery,
+          ...(agent ? { agent } : {}),
           headers: { "accept-encoding": "identity", host: target.host },
         },
         (res) => {

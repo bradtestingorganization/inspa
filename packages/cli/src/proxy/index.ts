@@ -102,6 +102,7 @@ import https from "node:https";
 import http, { type IncomingMessage, type OutgoingHttpHeaders, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
+import tls from "node:tls";
 import { pipeline, Transform, type Duplex } from "node:stream";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
@@ -158,7 +159,7 @@ export const REQUEST_TIMEOUT_MS = 60_000;
 const TIMEOUT_CHECK_MS = 5_000;
 
 export interface ProxyOptions {
-  /** Origin of the dev server, e.g. `http://localhost:5173`. Only `http:`; a path or query is ignored. */
+  /** Origin of the dev server, e.g. `http://localhost:5173`, or of a deployed preview (`https:`, #851); a path or query is ignored. */
   target: string;
   /** Absolute path of the customer's project, published to the overlay as `window.__INSPA__.root`. */
   root: string;
@@ -194,6 +195,11 @@ export interface ProxyOptions {
   stateLoadingDelayMs?: number;
   /** Hears what the proxy sees of the app, for frame status (FR-8, ./app-signals.ts). Never changes a response. */
   onAppSignal?: AppSignalListener;
+  /**
+   * More CA certificates (PEM) to trust for an `https:` target (#851), beside Node's own and `NODE_EXTRA_CA_CERTS`:
+   * a staging server with its own CA. The upstream's certificate is always checked; there is no switch to skip that.
+   */
+  ca?: string | Buffer;
 }
 
 export interface ProxyHandle {
@@ -476,7 +482,7 @@ function serveReserved(req: IncomingMessage, res: ServerResponse, root: string, 
   sendText(res, 404, "Inspa proxy: not found.\n");
 }
 
-/** Start the proxy. Rejects when `target` is not an `http:` URL or the port cannot be bound. */
+/** Start the proxy. Rejects when `target` is not an `http:` or `https:` URL or the port cannot be bound. */
 export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
   let targetUrl: URL;
   try {
@@ -491,7 +497,8 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
   const secure = targetUrl.protocol === "https:";
   const target = targetUrl.origin;
   const overlayDir = options.overlayDir ?? defaultOverlayDir();
-  const agent: http.Agent = secure ? new https.Agent({ keepAlive: true }) : new http.Agent({ keepAlive: true });
+  const ca = secure && options.ca ? { ca: [...tls.rootCertificates, options.ca] } : {};
+  const agent: http.Agent = secure ? new https.Agent({ keepAlive: true, ...ca }) : new http.Agent({ keepAlive: true });
   /** #1704: the parses of `GET /__inspa/jsx-uses`, off this event loop. */
   const uses = createUsesPool();
   /** The early script (#1422), read once before the proxy listens; null when this overlay build has none. */
@@ -512,7 +519,7 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
         }
       : null;
 
-  const sourceText = createSourceTextService(options.root, fetchFromTarget(targetUrl));
+  const sourceText = createSourceTextService(options.root, fetchFromTarget(targetUrl, undefined, undefined, secure ? agent : undefined));
   // Webpack runtime edits (#1614), off for the rest of the session once a page uses Subresource Integrity.
   let integrity = false;
   const runtimeEditing: RuntimeEditing = {
@@ -736,7 +743,7 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
   };
 
   // Hot reload over WebSocket (#1425): upgrades go to the dev server as raw sockets.
-  const upgrades = forwardUpgrades(server, targetUrl, log, options.onAppSignal);
+  const upgrades = forwardUpgrades(server, targetUrl, log, options.onAppSignal, secure ? options.ca : undefined);
 
   const close = (): Promise<void> =>
     new Promise((resolve) => {
