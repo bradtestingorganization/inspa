@@ -479,3 +479,61 @@ test("motion: the sheet rises 8 px and fades in 220 ms, closes in 140 ms, crossf
   await expect(sheet2).toHaveCount(0, { timeout: 100 });
   await still.close();
 });
+
+// 10. A behaviour change you skipped (#879): Visual only holds `fake:sort`, Skip drops it. It made no step, so it comes
+//     from `GET /api/session/history`: its turn shows "1 skipped", its change reads "not made" with Run it now, and
+//     Run it now starts it again as a new run on the same element (held again, as Visual only is still on).
+test("a skipped behaviour change: its turn shows 1 skipped, the change reads not made, Run it now starts it again", async ({ page, request }, info) => {
+  test.setTimeout(180_000);
+  const headers = { origin: new URL(baseUrl).origin };
+  const url = (p: string) => new URL(p, baseUrl).toString();
+  const held = async () => ((await (await request.get(url("/api/runs/held"), { headers })).json()) as { runs: Array<{ id: string }> }).runs;
+  const line = original.split(/\r?\n/).findIndex((l) => l.includes('className="state-message__title"')) + 1;
+  const prompt = "Sort the empty states first fake:sort";
+  const res = await request.post(url("/api/edit"), {
+    headers,
+    data: { prompt, selection: { src: `${REL}:${line}:7`, component: "StateMessage", tag: "p" }, route: "/invoices" },
+    timeout: 120_000,
+  });
+  expect(res.status(), await res.text()).toBe(200);
+  const id = ((await res.json()) as { needsApproval?: { id: string } }).needsApproval?.id;
+  expect(id, "Visual only holds the sort for approval").toBeTruthy();
+  const skip = await request.post(url("/api/runs/reject"), { headers, data: { id } });
+  expect(skip.status(), await skip.text()).toBe(200);
+  expect(await held()).toEqual([]);
+
+  await open(page);
+  await page.keyboard.press("Shift+H");
+  const sheet = page.getByTestId("history-sheet");
+  await expect(sheet).toBeVisible();
+  const turn = sheet.getByTestId("history-entry").filter({ hasText: prompt });
+  await expect(turn).toHaveCount(1, { timeout: 10_000 });
+  await expect(turn).toHaveAttribute("data-kind", "prompt");
+  await expect(turn.getByTestId("history-skipped-pill")).toHaveText("1 skipped");
+  await turn.click();
+  await expect(turn).toHaveAttribute("aria-selected", "true");
+  const change = sheet.getByTestId("history-skipped");
+  await expect(change).toHaveCount(1);
+  await expect(change).toContainText("Not made");
+  await expect(change).toContainText("Behaviour change");
+  await expect(change).toContainText(/skipped at \d\d:\d\d/);
+  await expect(sheet.getByTestId("history-change")).toHaveCount(0);
+  // Nothing landed, so there is nothing to revert in this turn.
+  await expect(sheet.getByTestId("history-revert-turn")).toBeDisabled();
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: info.outputPath("skipped-change.png") });
+
+  // Run it now: a new run with the same prompt and element, held for approval again.
+  const runNow = change.getByTestId("history-run-now");
+  await expect(runNow).toHaveText("Run it now");
+  await runNow.click();
+  await expect.poll(async () => (await held()).length, { timeout: 60_000 }).toBe(1);
+  expect(readFileSync(join(app, REL), "utf8")).not.toContain("fakeOverdueFirst");
+  await expect(runNow).toHaveText("Run it now", { timeout: 30_000 });
+  await page.screenshot({ path: info.outputPath("skipped-run-again.png") });
+  // The same prompt, on the same element's file. Then leave nothing held behind.
+  const again = (await held())[0]! as { id: string; prompt?: string; files?: string[] };
+  expect(again.prompt).toContain(prompt);
+  expect(again.files).toContain(REL);
+  await request.post(url("/api/runs/reject"), { headers, data: { id: again.id } });
+});

@@ -34,10 +34,13 @@ import {
   groupByDay,
   hereIndex,
   historySummary,
+  skippedLabel,
   timeOf,
   type ChangeView,
   type HistoryEntry,
   type HistoryFilter,
+  type SkippedRun,
+  withSkipped,
   withoutFiles,
 } from "./turns.js";
 
@@ -59,7 +62,23 @@ export function HistorySheet({ onClose, closing }: { onClose: () => void; closin
 
   const [filter, setFilter] = useState<HistoryFilter>("all");
   const [query, setQuery] = useState("");
-  const all = useMemo(() => entriesOf(steps, cur, you?.name ?? null), [steps, cur, you]);
+  // The behaviour changes the designer skipped made no step: they come from the session's history (#879), read again
+  // when the sheet opens, when a step lands, and after Run it now.
+  const { loadSkipped } = useCommands();
+  const [skipped, setSkipped] = useState<readonly SkippedRun[]>([]);
+  const [skipTick, setSkipTick] = useState(0);
+  useEffect(() => {
+    if (!loadSkipped) return;
+    let live = true;
+    loadSkipped().then(
+      (k) => live && setSkipped(k),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [loadSkipped, steps.length, skipTick]);
+  const all = useMemo(() => withSkipped(entriesOf(steps, cur, you?.name ?? null), skipped, you?.name ?? null), [steps, cur, you, skipped]);
   const shown = useMemo(() => filterEntries(all, filter, query), [all, filter, query]);
   const [selId, setSelId] = useState<number | null>(() => entryAt(all, at)?.id ?? null);
   const [opened, setOpened] = useState<number | null>(null);
@@ -193,7 +212,7 @@ export function HistorySheet({ onClose, closing }: { onClose: () => void; closin
           {sel && openStep ? (
             <ChangeOpened entry={sel} step={openStep} repo={repo} onBack={() => onEscape()} onClose={onClose} />
           ) : sel ? (
-            <Changes entry={sel} repo={repo} onOpen={setOpened} onClose={onClose} />
+            <Changes entry={sel} repo={repo} onOpen={setOpened} onClose={onClose} onRan={() => setSkipTick((t) => t + 1)} />
           ) : null}
         </div>
       </div>
@@ -260,7 +279,7 @@ function Entry({
           </span>
           <span className="ed-hist-reply">
             <span>
-              <b>{e.agent}</b> · {n === 1 ? "1 step" : `${n} steps`}
+              <b>{e.agent}</b> · {n === 0 ? "Behaviour change, skipped" : n === 1 ? "1 step" : `${n} steps`}
               {check ? (
                 <>
                   {" · "}
@@ -281,9 +300,16 @@ function Entry({
         </span>
       )}
       <span className="ed-hist-meta">
-        <span className="ed-hist-pill" data-on={selected ? "" : undefined}>
-          {n === 1 ? "1 change" : `${n} changes`}
-        </span>
+        {n > 0 && (
+          <span className="ed-hist-pill" data-on={selected ? "" : undefined}>
+            {n === 1 ? "1 change" : `${n} changes`}
+          </span>
+        )}
+        {skippedLabel(e) && (
+          <span className="ed-hist-pill ed-hist-pill--dim" data-testid="history-skipped-pill">
+            {skippedLabel(e)}
+          </span>
+        )}
         {e.kind === "edit" && <span className="ed-hist-pill ed-hist-pill--dim">Direct edit</span>}
         {e.undone && <span className="ed-hist-pill ed-hist-pill--dim">Undone</span>}
         <ScoreChipView chip={score} />
@@ -361,7 +387,19 @@ function shortTitle(s: string): string {
   return line.length > 36 ? `${line.slice(0, 35).trimEnd()}…` : line;
 }
 
-function Changes({ entry: e, repo, onOpen, onClose }: { entry: HistoryEntry; repo: boolean; onOpen: (n: number) => void; onClose: () => void }) {
+function Changes({
+  entry: e,
+  repo,
+  onOpen,
+  onClose,
+  onRan,
+}: {
+  entry: HistoryEntry;
+  repo: boolean;
+  onOpen: (n: number) => void;
+  onClose: () => void;
+  onRan: () => void;
+}) {
   const { revertSteps } = useCommands();
   const { compareWithMain } = useFrameCommands();
   const ready = useSession((s) => s.handoff.ready);
@@ -375,18 +413,19 @@ function Changes({ entry: e, repo, onOpen, onClose }: { entry: HistoryEntry; rep
   const compare = compareWithMain && frame?.src ? () => (onClose(), compareWithMain(frame.id)) : undefined;
   // Send to dev (C09) takes the sheet's place: one sheet at a time.
   const sendToDev = () => view.getState().openSheet("handoff");
-  const revert = revertSteps
-    ? () => {
-        setBusy(true);
-        revertSteps(e.steps.map((s) => s.n)).then(
-          () => setBusy(false),
-          (err: unknown) => {
-            setBusy(false);
-            toast(err instanceof Error && err.message ? err.message : "Couldn't revert that");
-          },
-        );
-      }
-    : undefined;
+  const revert =
+    revertSteps && e.steps.length
+      ? () => {
+          setBusy(true);
+          revertSteps(e.steps.map((s) => s.n)).then(
+            () => setBusy(false),
+            (err: unknown) => {
+              setBusy(false);
+              toast(err instanceof Error && err.message ? err.message : "Couldn't revert that");
+            },
+          );
+        }
+      : undefined;
   const followUp = () => compose({ text: "", mentions: e.target ? [{ kind: "component", id: e.target, label: e.target }] : [] });
   return (
     <>
@@ -396,7 +435,9 @@ function Changes({ entry: e, repo, onOpen, onClose }: { entry: HistoryEntry; rep
             {e.prompt ?? said(e.line, repo)}
           </div>
           <div className="s">
-            {[timeOf(e.at), e.agent ?? e.who, e.steps.length === 1 ? "1 change" : `${e.steps.length} changes`].filter(Boolean).join(" · ")}
+            {[timeOf(e.at), e.agent ?? e.who, e.steps.length === 1 ? "1 change" : e.steps.length ? `${e.steps.length} changes` : "", skippedLabel(e)]
+              .filter(Boolean)
+              .join(" · ")}
           </div>
         </div>
         <div className="ed-hist-acts">
@@ -443,6 +484,9 @@ function Changes({ entry: e, repo, onOpen, onClose }: { entry: HistoryEntry; rep
             </button>
           </div>
         ))}
+        {(e.skipped ?? []).map((k) => (
+          <SkippedChange key={k.id} entry={e} run={k} repo={repo} onRan={onRan} />
+        ))}
       </div>
       <div className="ed-grow" />
       <div className="ed-hist-ft">
@@ -459,6 +503,70 @@ function Changes({ entry: e, repo, onOpen, onClose }: { entry: HistoryEntry; rep
         </button>
       </div>
     </>
+  );
+}
+
+/**
+ * A behaviour change the designer skipped (C11): before, then "not made"; the Behaviour change flag and when it was
+ * skipped; its files (repo files only). Run it now starts it again as a new run with the same prompt and target, which
+ * Visual only holds for approval again.
+ */
+function SkippedChange({ entry: e, run: k, repo, onRan }: { entry: HistoryEntry; run: SkippedRun; repo: boolean; onRan: () => void }) {
+  const { prompt } = useCommands() as ReturnType<typeof useCommands> & ComposerCommands;
+  const frames = useDoc((d) => d.frames);
+  const [busy, setBusy] = useState(false);
+  const runNow = prompt
+    ? () => {
+        if (busy) return;
+        setBusy(true);
+        const target = followUpTarget({ ...e, steps: [], skipped: [k] }, frames);
+        Promise.resolve(prompt({ text: k.rerun.prompt, target, mode: "visual", x3: false, agent: "claude", mentions: [] })).then(
+          () => {
+            setBusy(false);
+            onRan();
+          },
+          (err: unknown) => {
+            setBusy(false);
+            toast(err instanceof Error && err.message ? err.message : "Couldn't run that");
+          },
+        );
+      }
+    : undefined;
+  const file = repo ? fileLine(k.files[0]) : "";
+  return (
+    <div className="ed-hist-ch ed-hist-ch--off" role="listitem" data-testid="history-skipped">
+      <div className="ed-hist-ba ed-hist-ba--sm">
+        <figure>
+          <figcaption>Before</figcaption>
+          <i aria-hidden="true" />
+        </figure>
+        <figure>
+          <figcaption>Not made</figcaption>
+          <i className="ed-hist-none" aria-hidden="true" />
+        </figure>
+      </div>
+      <span className="ed-hist-tx">
+        <span className="n">{said(k.rerun.prompt.split("\n")[0]!.trim() || k.title, repo)}</span>
+        <span className="d">
+          <span className="e-flag">Behaviour change</span> · skipped at {timeOf(k.at)}
+        </span>
+        {file && (
+          <span className="f" data-testid="history-file">
+            {file}
+          </span>
+        )}
+      </span>
+      <button
+        type="button"
+        className="ip-kit-btn ip-kit-btn--sm"
+        disabled={!runNow || busy}
+        title={runNow ? undefined : "Connect an agent to run it"}
+        onClick={runNow}
+        data-testid="history-run-now"
+      >
+        {busy ? "Running…" : "Run it now"}
+      </button>
+    </div>
   );
 }
 

@@ -15,7 +15,10 @@ import {
   groupByDay,
   hereIndex,
   historySummary,
+  skippedLabel,
+  withSkipped,
   withoutFiles,
+  type SkippedRun,
 } from "./turns.js";
 
 describe("History and changes: drafts read in plain words (Decisions › Files, not modes)", () => {
@@ -260,5 +263,64 @@ describe("hovering an entry outlines the frames it changed (C11)", () => {
   it("a step with no screen outlines nothing", () => {
     const [e] = entriesOf([{ n: 1, label: "a" }], 1);
     expect(framesChanged(e!, frames)).toEqual([]);
+  });
+});
+
+describe("History and changes: skipped behaviour changes (C11, #879)", () => {
+  const step = (n: number, at: number, extra: Partial<Step> = {}): Step =>
+    ({ n, label: `step ${n}`, kind: "prompt", prompt: `ask ${n}`, at, ...extra }) as Step;
+  const sort: SkippedRun = {
+    id: "kjob-9",
+    entry: "rjob-9",
+    at: 2_500,
+    title: "overdue rows first",
+    agent: "FakeAgent",
+    component: "InvoiceTable",
+    files: ["src/billing/InvoiceTable.tsx"],
+    rerun: { prompt: "overdue rows first", src: "src/billing/InvoiceTable.tsx:30:9", component: "InvoiceTable", route: "/invoices" },
+  };
+
+  it("a skipped run that landed nothing is its own prompt turn, placed by its time, with only its skipped pill", () => {
+    const entries = withSkipped(entriesOf([step(1, 1_000), step(2, 3_000)], 2), [sort]);
+    expect(entries.map((e) => e.id)).toEqual([2, -2_500, 1]);
+    const own = entries[1]!;
+    expect(own).toMatchObject({
+      kind: "prompt",
+      steps: [],
+      who: "You",
+      agent: "FakeAgent",
+      prompt: "overdue rows first",
+      target: "InvoiceTable",
+      undone: false,
+    });
+    expect(skippedLabel(own)).toBe("1 skipped");
+    expect(skippedLabel(entries[0]!)).toBe("");
+    // "You are here" stays above the newest landed entry; a skipped run changed no file.
+    expect(hereIndex(entries)).toBe(0);
+    // ↵ and the way in by step find landed entries only.
+    expect(entryAt(entries, 1)!.id).toBe(1);
+  });
+
+  it("a skipped run whose run also landed steps joins that turn", () => {
+    const entries = withSkipped(entriesOf([step(1, 1_000, { runId: "job-9" }), step(2, 1_200, { runId: "job-9" })], 2), [sort]);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.skipped).toEqual([sort]);
+    expect(skippedLabel(entries[0]!)).toBe("1 skipped");
+  });
+
+  it("search finds a skipped change, the filters treat its turn as an agent's, and Run it now targets its element and screen", () => {
+    const entries = withSkipped(entriesOf([step(1, 1_000)], 1), [{ ...sort, person: "Maya" }], "Ben");
+    expect(filterEntries(entries, "all", "overdue").map((e) => e.id)).toEqual([-2_500]);
+    expect(filterEntries(entries, "agents").map((e) => e.id)).toEqual([-2_500, 1]);
+    expect(filterEntries(entries, "mine").map((e) => e.id)).toEqual([1]);
+    const frames = [
+      { id: "home", name: "Home", route: "/" },
+      { id: "inv", name: "Invoices", route: "/invoices" },
+    ];
+    expect(followUpTarget(entries[0]!, frames)).toEqual({
+      frameId: "inv",
+      name: "InvoiceTable",
+      element: { src: sort.rerun.src, name: "InvoiceTable", isComponent: true, box: { x: 0, y: 0, width: 0, height: 0 } },
+    });
   });
 });

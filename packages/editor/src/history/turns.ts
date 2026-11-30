@@ -33,6 +33,71 @@ export interface HistoryEntry {
   check?: "passed" | "needs-look";
   /** Every change in it is after the step the files are at (undone). */
   undone: boolean;
+  /** Behaviour changes in it the designer skipped (#879): not made, so no step; Run it now starts them again. */
+  skipped?: readonly SkippedRun[];
+}
+
+/**
+ * A behaviour change the designer skipped (engine #879, `GET /api/session/history`): a held run said no to. It made no
+ * step, so the session's steps don't show it; History lists it as "not made", with Run it now.
+ */
+export interface SkippedRun {
+  /** The change's id (`k<run id>`). */
+  id: string;
+  /** Its turn's id (`r<run id>`). */
+  entry: string;
+  /** When its run started (ms). */
+  at: number;
+  title: string;
+  person?: string;
+  agent?: string;
+  component?: string;
+  /** Repo files only (the engine leaves them out on a draft). */
+  files: readonly string[];
+  /** Run it now: a new run with the same prompt and target. */
+  rerun: { prompt: string; src?: string; component?: string; route?: string };
+}
+
+/**
+ * The entries with the skipped behaviour changes added (C11: "1 skipped" on the turn, "not made" in its changes). A
+ * skipped run whose run also landed steps joins that turn; one that landed nothing is a prompt turn of its own, placed
+ * by its time. Its id is negative (minus its time), so it never meets a step number and stays put across reloads.
+ */
+export function withSkipped(entries: readonly HistoryEntry[], skipped: readonly SkippedRun[], you: string | null = null): HistoryEntry[] {
+  const out = entries.map((e) => ({ ...e }));
+  for (const k of skipped) {
+    const runId = k.entry.startsWith("r") ? k.entry.slice(1) : k.entry;
+    const turn = out.find((e) => e.kind === "prompt" && e.steps.some((s) => s.runId === runId));
+    if (turn) {
+      turn.skipped = [...(turn.skipped ?? []), k];
+      continue;
+    }
+    const mine = !k.person || k.person.toLowerCase() === "you" || (you !== null && k.person.toLowerCase() === you.toLowerCase());
+    const own: HistoryEntry = {
+      id: -k.at,
+      kind: "prompt",
+      steps: [],
+      who: mine ? "You" : k.person!,
+      mine,
+      agent: k.agent ?? "Agent",
+      prompt: k.rerun.prompt,
+      ...(k.component || k.rerun.component ? { target: (k.component ?? k.rerun.component)! } : {}),
+      line: k.title,
+      at: k.at,
+      undone: false,
+      skipped: [k],
+    };
+    // Newest first: before the first entry that started earlier.
+    const i = out.findIndex((e) => e.at !== undefined && e.at < k.at);
+    out.splice(i < 0 ? out.length : i, 0, own);
+  }
+  return out;
+}
+
+/** "1 skipped", "2 skipped", or nothing. */
+export function skippedLabel(e: HistoryEntry): string {
+  const n = e.skipped?.length ?? 0;
+  return n ? `${n} skipped` : "";
 }
 
 /** The step kinds an agent made (everything else a person made by hand, or a pick). */
@@ -122,7 +187,15 @@ export function filterEntries(entries: readonly HistoryEntry[], filter: HistoryF
     if (filter === "agents" && e.kind !== "prompt") return false;
     if (filter === "direct" && e.kind !== "edit") return false;
     if (!q) return true;
-    const words = [e.prompt, e.line, e.target, e.who, e.agent, ...e.steps.flatMap((s) => [s.label, s.component])];
+    const words = [
+      e.prompt,
+      e.line,
+      e.target,
+      e.who,
+      e.agent,
+      ...e.steps.flatMap((s) => [s.label, s.component]),
+      ...(e.skipped ?? []).flatMap((k) => [k.title, k.component]),
+    ];
     return words.some((w) => w && w.toLowerCase().includes(q));
   });
 }
@@ -275,7 +348,8 @@ export interface FollowUpTarget {
  * written, when it was made on one; without one the follow-up is about the whole screen.
  */
 export function followUpTarget(e: HistoryEntry, frames: readonly TargetFrame[], selected: string | null = null): FollowUpTarget {
-  const step = e.steps.find((s) => s.src) ?? e.steps[0];
+  const k = e.skipped?.[0]?.rerun;
+  const step = e.steps.find((s) => s.src) ?? e.steps[0] ?? (k ? { src: k.src, route: k.route, component: k.component } : undefined);
   const inApp = (f: TargetFrame) => !f.draft && !!f.route;
   const frame =
     (step?.route ? frames.find((f) => f.route === step.route && inApp(f)) : undefined) ?? frames.find((f) => f.id === selected) ?? frames.find(inApp) ?? null;
