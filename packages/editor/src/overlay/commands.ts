@@ -57,8 +57,11 @@ export interface OverlayCommands {
    * OV-5: the distances from the selected box `from` to `to` (another element, or the selection's parent), each named
    * with the project's spacing token when it equals one. Synchronous: it runs on every hover change while ⌥ is held.
    */
-  /** Is this element's text a literal in the source (so it can be edited in place)? `at` is where, for the commit. */
-  readText?(frameId: string, src: string, usage?: string): Promise<{ editable: boolean; message?: string; at?: string }>;
+  /**
+   * Is this element's text a literal in the source (so it can be edited in place)? `at` is where, for the commit.
+   * `text` is the element's words on the page, which lets the host find a literal passed in as a prop.
+   */
+  readText?(frameId: string, src: string, usage?: string, text?: string): Promise<{ editable: boolean; message?: string; at?: string }>;
   /** Commits an in-place text edit: a deterministic code edit, no agent. Resolves with the step's description. */
   editText?(frameId: string, req: { src: string; usage?: string; text: string; before: string; at?: string }): Promise<string>;
   /** Duplicate or delete elements (no agent). Resolves with the step's description. */

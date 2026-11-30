@@ -552,23 +552,34 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     root.addEventListener("pointermove", onMove, { passive: true });
     root.addEventListener("pointerleave", onLeave);
     root.addEventListener("pointerdown", onDown, true);
-    // OV-10: double-click on a selected component instance enters it (not in Simple, not on a header: that renames).
+    // A double-click on the selection: on text it edits the text (OV-9); on a component instance that isn't text it
+    // enters it (OV-10; not in Simple, not on a header: that renames).
     const onDouble = (e: MouseEvent) => {
       if (store.getState().interact) return;
       const sel = store.getState().selection;
       const t = e.target as Element | null;
       if (!t?.closest?.(".ed-frame") || sel.length !== 1) return;
+      const isSel = (h: ElementRef | null): h is ElementRef => !!h && h.frameId === sel[0]!.frameId && h.src === sel[0]!.src && h.nth === sel[0]!.nth;
       const hit = at(e, false);
-      if (!hit || hit.frameId !== sel[0]!.frameId || hit.src !== sel[0]!.src || hit.nth !== sel[0]!.nth) return;
-      // A leaf that is not a component is text: edit it in place.
-      const node = trees.current
-        .get(hit.frameId)
-        ?.tree.nodes.find((n) => n.box.src === hit.src && n.box.x === hit.box.x && n.box.y === hit.box.y && n.box.width === hit.box.width);
-      if (node && !node.children.length && directRef.current.isText(sel[0]!)) {
+      // OV-9 wins the double-click on text (#561's precedence): the text under the pointer is edited in place even when
+      // it sits inside the component instance the first click selected (a page title inside its PageHeader).
+      // Text is a leaf: nothing inside it to step into (a component's own leaf, like a StatusPill's span, counts too); the
+      // host's readText then says whether its words can be typed in place.
+      const text = at(e, true);
+      const tree = text ? trees.current.get(text.frameId)?.tree : undefined;
+      const node = text && tree?.nodes.find((n) => n.box.src === text.src && n.box.x === text.box.x && n.box.y === text.box.y && n.box.width === text.box.width);
+      if (text && tree && node && !node.children.length && (isSel(hit) || isSel(text))) {
         markHandled(e);
-        directRef.current.editText(hit.frameId, hit.src, hit.usage);
+        if (!isSel(text)) store.getState().select(text);
+        // Words passed in as a prop (`<h1>{title}</h1>`) are written where the instance is used: the call site of the
+        // instance the leaf belongs to tells the host which one.
+        let usage = text.usage;
+        for (let n: typeof node | null = node; !usage && n && n.box.component === node.box.component; n = n.parent === null ? null : tree.nodes[n.parent]!)
+          usage = n.box.usage;
+        directRef.current.editText(text.frameId, text.src, usage);
         return;
       }
+      if (!isSel(hit)) return;
       if (viewSimple.current || !canEnter(sel[0])) return;
       markHandled(e);
       boundary.getState().enter(sel[0]!);
