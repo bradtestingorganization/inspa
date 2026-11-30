@@ -198,6 +198,20 @@ type RawFinding =
 const COLOR_RE =
   /(?<![\w&])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w])|\b(?:rgba?|hsla?)\([^()]*\)/gi;
 
+/**
+ * A Tailwind utility with an arbitrary length (#444, RN-11): `p-[13px]`, `hover:-mt-[0.5rem]`, `!gap-x-[6px]`,
+ * `text-[13px]`, `rounded-tl-[6px]`. Only utilities a theme has a scale for (spacing, font size, radius) and a plain
+ * px or rem value: `w-[calc(100%-2rem)]`, `top-[50%]`, `grid-cols-[1fr_2fr]` and `p-[var(--x)]` are not findings.
+ * Groups: 1 a leading minus, 2 the utility, 3 the value as written. (A colour, `bg-[#d92d20]`, is found as a colour.)
+ */
+const ARBITRARY_CLASS =
+  /(?<![\w\-[\]])!?(?:[\w-]+:)*!?(-?)(p[xytrblse]?|m[xytrblse]?|gap(?:-[xy])?|space-[xy]|inset(?:-[xy])?|top|right|bottom|left|start|end|scroll-[mp][xytrblse]?|text|rounded(?:-(?:[trblse]|tl|tr|br|bl|ss|se|es|ee))?)-\[(-?(?:\d+(?:\.\d+)?|\.\d+)(?:px|rem))\]!?(?![\w\-[\]])/g;
+
+/** The kind of finding an arbitrary-value utility is: `text-[…]` a font size, `rounded-[…]` a radius, else spacing. */
+function arbitraryKind(utility: string): "spacing" | "font-size" | "radius" {
+  return utility === "text" ? "font-size" : utility.startsWith("rounded") ? "radius" : "spacing";
+}
+
 /** Find hard-coded colours and spacing on one source line. */
 function scanLine(rawText: string, known?: ReadonlySet<string>): RawFinding[] {
   // Declaring a custom property (`--space-9: 40px;`) *is* defining a token, not bypassing one.
@@ -255,9 +269,22 @@ function scanLine(rawText: string, known?: ReadonlySet<string>): RawFinding[] {
       out.push({ index: abs, f: { kind: "spacing", value: pm[0], px } });
     }
   }
+  // Tailwind arbitrary values (#444): `p-[13px]`, `md:-mt-[0.5rem]`, `text-[13px]`, `rounded-[6px]`. Read wherever
+  // they appear (a className, a `cn(...)` string, a template), so each is one finding of its utility's kind.
+  const taken = new Set<number>();
+  for (const m of text.matchAll(ARBITRARY_CLASS)) {
+    const value = m[3]!;
+    const px = lengthPx(value);
+    if (!px) continue;
+    const kind = arbitraryKind(m[2]!);
+    const index = m.index + m[0].lastIndexOf(`[${value}]`) + 1;
+    taken.add(index);
+    if (out.some((o) => o.index === index)) continue;
+    out.push({ index, f: { kind, value, px } });
+  }
   // px values without a recognisable property (e.g. inside a template string) are still flagged.
   for (const m of text.matchAll(/(?<![\w.#-])(-?\d+(?:\.\d+)?)px\b/g)) {
-    if (claimed.has(m.index)) continue;
+    if (claimed.has(m.index) || taken.has(m.index)) continue;
     const px = Number(m[1]);
     if (px === 0) continue;
     out.push({ index: m.index, f: { kind: "spacing", value: m[0], px } });

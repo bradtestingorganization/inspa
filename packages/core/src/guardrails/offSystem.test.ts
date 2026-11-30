@@ -303,3 +303,35 @@ describe("font sizes and radii (#752)", () => {
     expect(checkDiff({ before: {}, after: { "a.css": ".a { font-size: 15px; }" } })).toEqual([]);
   });
 });
+
+describe("Tailwind arbitrary values (#444)", () => {
+  const t = { "space-3": "12px", "space-4": "16px", "text-sm": "13px", "text-base": "16px", "radius-md": "6px" };
+  const check = (line: string) => checkDiff({ before: {}, after: { "a.tsx": `${line}\n` }, tokens: t });
+
+  it("flags an arbitrary px or rem length as its utility's kind, with the token to use", () => {
+    expect(check(`<div className="p-[13px] mt-[1rem] text-[15px] rounded-[4px]" />`)).toEqual([
+      { file: "a.tsx", line: 1, kind: "spacing", value: "13px" },
+      { file: "a.tsx", line: 1, kind: "spacing", value: "1rem", suggestion: "space-4" },
+      { file: "a.tsx", line: 1, kind: "font-size", value: "15px", suggestion: "text-base" },
+      { file: "a.tsx", line: 1, kind: "radius", value: "4px", suggestion: "radius-md" },
+    ]);
+  });
+
+  it("reads variants, negatives, important and class helpers, and suggests an exact spacing token", () => {
+    expect(check("const c = cn(\"md:hover:-mx-[12px]\", `!gap-x-[0.75rem] py-[16px]!`);")).toEqual([
+      { file: "a.tsx", line: 1, kind: "spacing", value: "12px", suggestion: "space-3" },
+      { file: "a.tsx", line: 1, kind: "spacing", value: "0.75rem", suggestion: "space-3" },
+      { file: "a.tsx", line: 1, kind: "spacing", value: "16px", suggestion: "space-4" },
+    ]);
+  });
+
+  it("leaves on-scale sizes, tokens, zero and utilities with no theme scale alone", () => {
+    const classes =
+      "text-[13px] text-[0.8125rem] rounded-[6px] p-[0px] p-[var(--space-3)] w-[calc(100%-2rem)] top-[50%] grid-cols-[1fr_2fr] w-[13px] leading-[18px]";
+    expect(check(`<div className="${classes}" />`)).toEqual([]);
+  });
+
+  it("finds a raw-colour arbitrary value once, as a colour", () => {
+    expect(check(`<div className="bg-[#d92d20] p-4" />`)).toEqual([{ file: "a.tsx", line: 1, kind: "color", value: "#d92d20" }]);
+  });
+});
