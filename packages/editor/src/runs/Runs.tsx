@@ -13,7 +13,21 @@ import "@inspa/kit/shell.css";
 import "@inspa/kit/runs.css";
 import "./runs.css";
 import { useSession, useView } from "../stores.js";
-import { canResend, pillCounts, pillParts, pillShown, runCost, runGroups, runMeta, SOLO, STATE_WORD, type Run, type RunsCommands, type RunsStore } from "./store.js";
+import {
+  canResend,
+  pillCounts,
+  pillParts,
+  pillShown,
+  runCost,
+  runGroups,
+  runMeta,
+  simpleList,
+  SOLO,
+  STATE_WORD,
+  type Run,
+  type RunsCommands,
+  type RunsStore,
+} from "./store.js";
 import { checkRows, checkWord, scoreMiss, scoreText } from "./check.js";
 import { allowLabel, approvalRule, approvalSummary, approvalTitle } from "./approval.js";
 import { errorLine, failureTitle, failureWhere } from "./failure.js";
@@ -42,6 +56,8 @@ export function Runs({ host }: { host: RunsHost }) {
   const open = useStore(store, (s) => s.trayOpen);
   const said = useStore(store, (s) => s.said);
   const hidden = useView((s) => s.chromeHidden);
+  // A draft file (no repo) draws the Simple column of E11 (SY-3): the depth follows the file.
+  const simple = useView((s) => s.depth === "simple");
   const you = useSession((s) => s.you?.id ?? SOLO);
   const pill = useRef<HTMLButtonElement>(null);
   const now = useNow(runs.length > 0);
@@ -75,7 +91,7 @@ export function Runs({ host }: { host: RunsHost }) {
           title="Runs (⌘J)"
           onClick={() => store.getState().setTray(!open)}
         >
-          {pillParts(counts).map((p) =>
+          {pillParts(counts, simple).map((p) =>
             p.key === "needs" ? (
               <span key={p.key} className="nd">
                 <span className="v-dot" aria-hidden="true" />
@@ -89,7 +105,7 @@ export function Runs({ host }: { host: RunsHost }) {
               </span>
             ),
           )}
-          {!pillParts(counts).length && <span>Runs</span>}
+          {!pillParts(counts, simple).length && <span>Runs</span>}
         </button>
       )}
     </div>
@@ -114,6 +130,7 @@ function Tray({
   const filter = useStore(store, (s) => s.filter);
   const paused = useStore(store, (s) => s.paused);
   const [landedOpen, setLandedOpen] = useState(false);
+  const simple = useView((s) => s.depth === "simple");
   const tray = useRef<HTMLDivElement>(null);
   const g = runGroups(runs, filter, you, now);
   const mine = runs.filter((r) => r.by === you && (r.state === "running" || r.state === "waiting" || r.state === "landing")).map((r) => r.id);
@@ -155,9 +172,11 @@ function Tray({
         </div>
       </div>
       <div className="ctl">
-        <button type="button" className="v-act" data-testid="runs-pause" aria-pressed={paused} onClick={() => store.getState().setPaused(!paused)}>
-          {paused ? "Resume queue" : "Pause queue"}
-        </button>
+        {!simple && (
+          <button type="button" className="v-act" data-testid="runs-pause" aria-pressed={paused} onClick={() => store.getState().setPaused(!paused)}>
+            {paused ? "Resume queue" : "Pause queue"}
+          </button>
+        )}
         <button
           type="button"
           className="v-act"
@@ -169,16 +188,27 @@ function Tray({
           Stop mine ⌘.
         </button>
       </div>
-      <Group id="needs" title="Needs you" runs={g.needs} host={host} you={you} />
-      <Group id="running" title="Running" runs={g.running} host={host} you={you} />
-      <Group id="queued" title="Queued" runs={g.queued} host={host} you={you} />
-      <button type="button" className="v-gh" aria-expanded={landedOpen} data-testid="runs-group-ended" onClick={() => setLandedOpen(!landedOpen)}>
-        Landed today
-        <span className="r">
-          {g.ended.length} {landedOpen ? "▾" : "▸"}
-        </span>
-      </button>
-      {landedOpen && g.ended.map((r) => <RunCard key={r.id} run={r} host={host} you={you} />)}
+      {simple ? (
+        // SY-3, E11 RN-2 Simple: one list, newest first; no groups and no queue controls.
+        <section className="ed-runs-group" data-testid="runs-list" aria-label="Today">
+          {simpleList(runs, filter, you, now).map((r) => (
+            <RunCard key={r.id} run={r} host={host} you={you} />
+          ))}
+        </section>
+      ) : (
+        <>
+          <Group id="needs" title="Needs you" runs={g.needs} host={host} you={you} />
+          <Group id="running" title="Running" runs={g.running} host={host} you={you} />
+          <Group id="queued" title="Queued" runs={g.queued} host={host} you={you} />
+          <button type="button" className="v-gh" aria-expanded={landedOpen} data-testid="runs-group-ended" onClick={() => setLandedOpen(!landedOpen)}>
+            Landed today
+            <span className="r">
+              {g.ended.length} {landedOpen ? "▾" : "▸"}
+            </span>
+          </button>
+          {landedOpen && g.ended.map((r) => <RunCard key={r.id} run={r} host={host} you={you} />)}
+        </>
+      )}
     </div>
   );
 }
@@ -248,7 +278,11 @@ export function ApprovalCard({ run, commands, you }: { run: Run; commands: RunsC
   const a = run.needs!;
   const [shown, setShown] = useState(false);
   const summary = approvalSummary(a);
-  const meta = runMeta(run, you);
+  const meta = runMeta(
+    run,
+    you,
+    useView((s) => s.depth === "simple"),
+  );
   return (
     <div className="v-card v-card--need ed-approval" data-testid="run-approval" data-run={run.id} role="group" aria-label={approvalTitle(a)}>
       <div className="t">
@@ -309,7 +343,8 @@ export function ApprovalCard({ run, commands, you }: { run: Run; commands: RunsC
  */
 export function FailureCard({ run, commands, you }: { run: Run; commands: RunsCommands; you: string | null }) {
   const [shown, setShown] = useState(false);
-  const meta = runMeta(run, you);
+  const simple = useView((s) => s.depth === "simple");
+  const meta = runMeta(run, you, simple);
   const line = errorLine(run.error);
   const whole = (run.error ?? "").trim();
   const again = canResend(commands, run.id);
@@ -331,7 +366,7 @@ export function FailureCard({ run, commands, you }: { run: Run; commands: RunsCo
         </div>
       )}
       {run.hint && <div data-testid="run-failure-hint">{run.hint}</div>}
-      <div data-testid="run-failure-where">{failureWhere(run)}</div>
+      <div data-testid="run-failure-where">{failureWhere(run, simple)}</div>
       {shown && (
         <pre className="e ed-failure-whole" data-testid="run-failure-whole">
           {whole}
@@ -372,30 +407,33 @@ function RunCard({ run, host, you }: { run: Run; host: RunsHost; you: string | n
 function PlainRunCard({ run, host, you }: { run: Run; host: RunsHost; you: string | null }) {
   const { store, commands } = host;
   const [errorShown, setErrorShown] = useState(false);
+  // A draft file's card: no file, step, cost or place in the queue, and no drag (SY-3, E11 RN-3 Simple).
+  const simple = useView((s) => s.depth === "simple");
   const queued = run.state === "queued";
   const position = useStore(store, (s) => s.runs.filter((r) => r.state === "queued").findIndex((r) => r.id === run.id) + 1);
-  const cost = runCost(run);
-  const meta = runMeta(run, you);
+  const cost = simple ? null : runCost(run);
+  const meta = runMeta(run, you, simple);
   const dim = queued || run.state === "stopped" || run.state === "waiting";
 
-  const drag = queued
-    ? {
-        draggable: true,
-        onDragStart: (e: DragEvent) => {
-          e.dataTransfer.setData(DRAG_TYPE, run.id);
-          e.dataTransfer.effectAllowed = "move";
-        },
-        onDragOver: (e: DragEvent) => {
-          if (e.dataTransfer.types.includes(DRAG_TYPE)) e.preventDefault();
-        },
-        onDrop: (e: DragEvent) => {
-          const id = e.dataTransfer.getData(DRAG_TYPE);
-          if (!id) return;
-          e.preventDefault();
-          store.getState().reorder(id, run.id);
-        },
-      }
-    : {};
+  const drag =
+    queued && !simple
+      ? {
+          draggable: true,
+          onDragStart: (e: DragEvent) => {
+            e.dataTransfer.setData(DRAG_TYPE, run.id);
+            e.dataTransfer.effectAllowed = "move";
+          },
+          onDragOver: (e: DragEvent) => {
+            if (e.dataTransfer.types.includes(DRAG_TYPE)) e.preventDefault();
+          },
+          onDrop: (e: DragEvent) => {
+            const id = e.dataTransfer.getData(DRAG_TYPE);
+            if (!id) return;
+            e.preventDefault();
+            store.getState().reorder(id, run.id);
+          },
+        }
+      : {};
 
   return (
     <div
@@ -408,10 +446,10 @@ function PlainRunCard({ run, host, you }: { run: Run; host: RunsHost; you: strin
       <div className="h">
         <Mark run={run} />
         <b title={run.prompt}>{run.prompt}</b>
-        {queued && <span className="tag">#{position}</span>}
+        {queued && !simple && <span className="tag">#{position}</span>}
         {run.state === "waiting" && <span className="tag">Waiting</span>}
         {!queued && run.state !== "waiting" && cost && <span className="v-cost">{cost}</span>}
-        {run.check && <Score run={run} />}
+        {run.check && <Score run={run} simple={simple} />}
       </div>
       <div className="s">
         <span className="ed-run-word">{run.needs ? "Needs you" : STATE_WORD[run.state]}</span>
@@ -420,8 +458,8 @@ function PlainRunCard({ run, host, you }: { run: Run; host: RunsHost; you: strin
       {run.state === "stopped" && <div className="s">Its steps are kept.</div>}
       {run.state === "waiting" && <div className="s">Another run holds what it needs.</div>}
       {errorShown && run.error && <div className="s ed-run-error">{run.error}</div>}
-      {run.check && <CheckPass run={run} />}
-      <Actions run={run} commands={commands} onError={() => setErrorShown(!errorShown)} errorShown={errorShown} />
+      {run.check && !simple && <CheckPass run={run} />}
+      <Actions run={run} commands={commands} onError={() => setErrorShown(!errorShown)} errorShown={errorShown} simple={simple} />
     </div>
   );
 }
@@ -430,8 +468,15 @@ function PlainRunCard({ run, host, you }: { run: Run; host: RunsHost; you: strin
  * RN-12: the run's on-system score, in the miss colours under 100% or when it landed still failing. "Needs a look"
  * with no number only when the step changed no values to score (draft files' wording is a later part, SY-3).
  */
-function Score({ run }: { run: Run }) {
+function Score({ run, simple }: { run: Run; simple: boolean }) {
   const check = run.check!;
+  // A draft file's run says "Checked" or "Needs a look", no score (SY-3, E15).
+  if (simple)
+    return (
+      <span className={`v-score${check.marked ? " v-score--miss" : ""}`} data-testid="run-score">
+        {checkWord(check)}
+      </span>
+    );
   const score = scoreText(check.result.score);
   const miss = check.marked || scoreMiss(check.result.score);
   if (!score)
@@ -474,7 +519,19 @@ function CheckPass({ run }: { run: Run }) {
   );
 }
 
-function Actions({ run, commands, onError, errorShown }: { run: Run; commands: RunsCommands; onError: () => void; errorShown: boolean }) {
+function Actions({
+  run,
+  commands,
+  onError,
+  errorShown,
+  simple,
+}: {
+  run: Run;
+  commands: RunsCommands;
+  onError: () => void;
+  errorShown: boolean;
+  simple: boolean;
+}) {
   const act = (label: string, fn: (() => void) | undefined, primary = false, testid?: string) => (
     <button type="button" className={`v-act${primary ? " v-act--primary" : ""}`} disabled={!fn} onClick={fn} data-testid={testid}>
       {label}
@@ -484,9 +541,11 @@ function Actions({ run, commands, onError, errorShown }: { run: Run; commands: R
     case "queued":
       return (
         <div className="a">
-          <span className="ed-run-grip" aria-hidden="true">
-            ⋮⋮
-          </span>
+          {!simple && (
+            <span className="ed-run-grip" aria-hidden="true">
+              ⋮⋮
+            </span>
+          )}
           {act("Cancel", commands.cancel && (() => commands.cancel!(run.id)), false, "run-cancel")}
         </div>
       );
