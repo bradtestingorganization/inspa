@@ -935,6 +935,29 @@ ${p.context}`
   };
 }
 
+/**
+ * RN-11: a prompt event's `view`, kept to the fields the edit request takes (a size, then string states and routes);
+ * anything else leaves it out, and the server checks the rest (sizes, ids, routes, caps).
+ */
+export function withPromptView(v: unknown): { view?: NonNullable<PromptDetail["view"]> } {
+  if (!v || typeof v !== "object") return {};
+  const o = v as Record<string, unknown>;
+  if (typeof o.width !== "number" || typeof o.height !== "number") return {};
+  const strings = (x: unknown) => (Array.isArray(x) ? x.filter((s): s is string => typeof s === "string") : []);
+  const states = strings(o.states);
+  const usedOn = strings(o.usedOn);
+  return {
+    view: {
+      width: o.width,
+      height: o.height,
+      ...(typeof o.theme === "string" ? { theme: o.theme } : {}),
+      ...(typeof o.state === "string" ? { state: o.state } : {}),
+      ...(states.length ? { states } : {}),
+      ...(usedOn.length ? { usedOn } : {}),
+    },
+  };
+}
+
 /** The host's runs for `<Editor runs>`: one controller per mount, fed by {@link PROMPT_EVENT}. */
 export function useHostRuns(api: InspaApi, session: SessionStore, doc?: Pick<DocStore, "getState">, draftFile?: () => boolean): RunsHost {
   const [controller] = useState(() => createRunsController(api, session, undefined, undefined, doc, undefined, draftFile));
@@ -952,6 +975,7 @@ export function useHostRuns(api: InspaApi, session: SessionStore, doc?: Pick<Doc
         ...(d.plan ? { plan: true } : {}),
         ...(d.isFix ? { isFix: true } : {}),
         ...(Array.isArray(d.images) && d.images.length ? { images: d.images } : {}),
+        ...withPromptView(d.view),
       });
     };
     window.addEventListener(PROMPT_EVENT, on);
