@@ -13,7 +13,7 @@
  */
 import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType, type KeyboardEvent, type PointerEvent } from "react";
 import type { Frame } from "../doc.js";
-import { useView, useViewApi } from "../stores.js";
+import { useDoc, useView, useViewApi } from "../stores.js";
 import { useFrameCommands, useFrameFacts } from "./facts.js";
 import { useFrameSnap } from "./Guides.js";
 import { headerMode, headerSub, modeKey, modeOf, type ChipsShown } from "./header.js";
@@ -67,7 +67,9 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
   // Its header shows the file; the Draft chip is left to the chips a take or a proposal already carries (Take A, Pick).
   const draft = !!f.draft || facts?.kind === "draft";
   const draftChip = !!f.draft || (draft && !facts?.take && !facts?.proposal);
-  const sub = headerSub({ route: f.route, draft }, facts?.file, mode);
+  // A pinned state's header names the screen it was pinned from (FR-10).
+  const parent = useDoc((s) => (f.recipe !== undefined && f.stateOf ? s.frames.find((x) => x.id === f.stateOf)?.name : undefined));
+  const sub = headerSub({ route: f.route, draft, parent }, facts?.file, mode);
   const [editing, setEditing] = useState(false);
 
   // The drag in progress (its `end`), so a second press or an unmount never leaves its listeners behind.

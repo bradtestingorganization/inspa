@@ -35,9 +35,11 @@ export const modeKey = (m: HeaderMode) => `${m.route ? "r" : "-"}${m.chips}`;
 export const modeOf = (key: string): HeaderMode => ({ route: key[0] === "r", chips: key.slice(1) as ChipsShown });
 
 /** The text after the name: the route, or a draft's file; none in Simple or when the mode hides it. */
-export function headerSub(frame: { route: string; draft?: boolean }, file: string | undefined, mode: HeaderMode): string | null {
+export function headerSub(frame: { route: string; draft?: boolean; parent?: string }, file: string | undefined, mode: HeaderMode): string | null {
   if (!mode.route) return null;
   if (frame.draft) return file ?? null;
+  // A pinned state (FR-10) names the screen it was pinned from, then its route.
+  if (frame.parent) return frame.route ? `${frame.parent} · ${frame.route}` : frame.parent;
   return frame.route || null;
 }
 

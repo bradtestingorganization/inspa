@@ -37,6 +37,9 @@ describe("frame header truncation (FR-2)", () => {
     expect(headerSub({ route: "", draft: true }, "inspa/drafts/empty-state.tsx", mode)).toBe("inspa/drafts/empty-state.tsx");
     expect(headerSub({ route: "", draft: true }, undefined, mode)).toBeNull();
     expect(headerSub({ route: "/invoices" }, "ignored.tsx", mode)).toBe("/invoices");
+    // A pinned state names its screen, then the route (FR-10).
+    expect(headerSub({ route: "/invoices", parent: "Invoices" }, undefined, mode)).toBe("Invoices · /invoices");
+    expect(headerSub({ route: "", parent: "Invoices" }, undefined, mode)).toBe("Invoices");
   });
   it("round-trips the mode through its selector key", () => {
     for (const m of [headerMode(100, 0.1, false), headerMode(230, 1, false), headerMode(1000, 1, false)]) expect(modeOf(modeKey(m))).toEqual(m);
