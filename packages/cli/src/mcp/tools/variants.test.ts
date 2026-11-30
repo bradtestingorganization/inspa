@@ -1,11 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { cleanupVariants, dirBytes, SCRATCH_DIR, writeAgentControls, type BundleMeasurer } from "@inspa/core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { lockedRefusal, makeOptionsTool, MAX_COUNT, metricsLine, OPEN_HINT, tool, type McpVariant } from "./variants.js";
+import { lockedRefusal, makeOptionsTool, MAX_COUNT, metricsLine, OPEN_HINT, optionRules, tool, type McpVariant } from "./variants.js";
 
 const FIXTURE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../core/test/fixtures/basic");
 
@@ -111,6 +111,17 @@ describe("make_options MCP tool (was variants)", () => {
     expect(text(r)).toBe(lockedRefusal("src/App.tsx:7"));
     expect(text(r)).toMatch(/is locked from the agent/);
     expect(git(repo, "branch", "--list", "inspa/*")).toBe("");
+  });
+
+  it("guardrails: each option's run is told the house rules and the designer's controls, as an edit run is (#143)", () => {
+    expect(optionRules(repo)).toBeUndefined();
+    mkdirSync(path.join(repo, "inspa"), { recursive: true });
+    writeFileSync(path.join(repo, "inspa", "rules.md"), "- Never use pure black.\n");
+    writeAgentControls(repo, { lock: "src/App.tsx:9" });
+    const rules = optionRules(repo)!;
+    expect(rules).toContain("Never use pure black.");
+    expect(rules).toContain("Designer controls (set by the designer in Inspa for this project):");
+    expect(rules).toContain("- Locked: leave these elements exactly as they are (markup, classes, styles and text): src/App.tsx:9.");
   });
 
   it("option metrics (#456): every option carries the check pass's numbers; no bundle size when the app can't be built", async () => {
