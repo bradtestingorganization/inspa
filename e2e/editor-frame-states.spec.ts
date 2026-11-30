@@ -5,7 +5,9 @@
 //   3. picking Empty changes only that frame (its neighbour is unchanged), and it survives a reload;
 //   4. → then ← cycle the selected frame's states;
 //   5. ⌘⇧S pins the selected frame's state (FR-10): a Pinned frame that survives a reload, and a replay that breaks
-//      says "Couldn't reach this state" with Re-record.
+//      says "Couldn't reach this state" with Re-record;
+//   6. the pin is listed under Pinned in the screen's state menu, after the fixtures; picking it restores it in that
+//      frame only (not saved), and picking a fixture again drops it.
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -63,7 +65,7 @@ const iframeSrc = (page: Page, id: string) => frame(page, id).locator("iframe").
 
 const savedScreen = (id: string) => {
   const doc = JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as {
-    screens: Array<{ id: string; dataState?: string }>;
+    screens: Array<{ id: string; dataState?: string; states?: string[] }>;
   };
   return doc.screens.find((s) => s.id === id)!;
 };
@@ -220,7 +222,7 @@ async function listenForRestores(page: Page) {
       if (m?.type === "inspa:state-restored") w.__restores.push(m);
     });
   });
-  return () => page.evaluate(() => (window as unknown as { __restores: Array<{ ok: boolean; reason?: string; step?: number }> }).__restores);
+  return () => page.evaluate(() => (window as unknown as { __restores: Array<{ id?: string; ok: boolean; reason?: string; step?: number }> }).__restores);
 }
 
 test("⌘⇧S pins the selected frame's current state: a Pinned frame that survives a reload; a broken replay says so", async ({ page }) => {
@@ -290,6 +292,94 @@ test("⌘⇧S pins the selected frame's current state: a Pinned frame that survi
     }
   } finally {
     // Leave the layout as the other tests expect it: two frames, no pins.
+    seedWorkspace(app, WORKSPACE);
+  }
+});
+
+test("a pin is listed under Pinned in its screen's state menu; picking it restores it in that frame only", async ({ page }) => {
+  const restores = await listenForRestores(page);
+  try {
+    await open(page);
+    // Pin "Export pressed" on Invoices, as above: an Interact click in the app, then ⌘⇧S.
+    await frame(page, "s2").locator(".ed-frame").click();
+    await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
+    await page.keyboard.press("i");
+    await frame(page, "s2").frameLocator("iframe").getByRole("button", { name: "Export" }).click();
+    await page.keyboard.press("ControlOrMeta+Shift+S");
+    const name = page.getByTestId("editor-pin-dialog").getByRole("textbox", { name: "Name" });
+    await expect(name).toBeVisible({ timeout: 10_000 });
+    await name.fill("Export pressed");
+    await name.press("Enter");
+    await expect.poll(() => savedPins("s2").length).toBe(1);
+    const pinId = savedPins("s2")[0]!.id;
+
+    // After a reload (the pin comes from the saved layout), Invoices' chip counts it and its menu lists it last, under Pinned.
+    await page.reload();
+    await expect(pinnedFrame(page)).toHaveCount(1, { timeout: 30_000 });
+    // Zoomed to Invoices so its app is live and declares its fixtures (inspa:ready).
+    await zoomTo(page, frame(page, "s2"));
+    const c = chip(page, "s2");
+    await expect(c.locator(".c")).toHaveText("6", { timeout: 30_000 });
+    await c.click();
+    const rows = await menuRows(page);
+    expect(rows.map((r) => [r.id, r.group])).toEqual([
+      ["", "fixtures"],
+      ["empty", "fixtures"],
+      ["error", "fixtures"],
+      ["loading", "fixtures"],
+      ["request-error", "fixtures"],
+      [pinId, "pinned"],
+    ]);
+    expect(rows.at(-1)!.text).toBe("Export pressed");
+    expect(rows.filter((r) => r.on).map((r) => r.id)).toEqual([""]);
+    // No thumbnail is made up for it (engine #440): its row shows the loading fill.
+    const pinRow = page.getByTestId("editor-frame-state-menu").locator(`[data-item="${pinId}"]`);
+    await expect(pinRow.locator(".v-tn--loading")).toHaveCount(1);
+    if (process.env.INSPA_SHOTS) await page.screenshot({ path: join(process.env.INSPA_SHOTS, "state-menu-pinned.png") });
+
+    // Picking it restores the pin in Invoices' own frame: the chip names it, the app replays the click, nothing is saved.
+    const s1Before = await iframeSrc(page, "s1");
+    await pinRow.click();
+    await expect(page.getByTestId("editor-frame-state-menu")).toHaveCount(0);
+    await expect(c).toHaveAttribute("data-state", pinId);
+    await expect(c).toContainText("Export pressed");
+    await expect.poll(restores, { timeout: 30_000 }).toContainEqual(expect.objectContaining({ id: "restore-s2", ok: true }));
+    // Still Invoices: no Pinned chip on the screen itself, and the neighbour is untouched.
+    await expect(frame(page, "s2").getByTestId("editor-frame-header").getByTestId("editor-frame-pinned")).toHaveCount(0);
+    expect(await iframeSrc(page, "s1")).toBe(s1Before);
+    await expect(chip(page, "s1")).toHaveAttribute("data-state", "");
+    expect(savedScreen("s2").dataState).toBeUndefined();
+    if (process.env.INSPA_SHOTS) await page.screenshot({ path: join(process.env.INSPA_SHOTS, "state-picked-pin.png") });
+
+    // Picking a fixture again leaves the pin: Empty loads in that frame and is saved, as before.
+    await c.click();
+    await page.getByTestId("editor-frame-state-menu").locator('[data-item="empty"]').click();
+    await expect(c).toHaveAttribute("data-state", "empty");
+    await expect.poll(() => iframeSrc(page, "s2")).toContain("state=empty");
+    await expect(frame(page, "s2").frameLocator("iframe").getByText("No invoices yet")).toBeVisible({ timeout: 30_000 });
+    await expect.poll(() => savedScreen("s2").dataState).toBe("empty");
+
+    // ⌥-picking the pin asks for no new frame: it already is one, and it never lands in the screen's saved states.
+    await c.click();
+    await page
+      .getByTestId("editor-frame-state-menu")
+      .locator(`[data-item="${pinId}"]`)
+      .click({ modifiers: ["Alt"] });
+    await page.waitForTimeout(500);
+    expect(savedScreen("s2").states ?? []).not.toContain(pinId);
+    await expect(page.locator('[data-frame^="s2~state-pin"]')).toHaveCount(0);
+
+    // Spread (⇧S) fans out the fixture states only: no spread frame for the pin; ⇧S again collapses.
+    await page.keyboard.press("Escape");
+    await frame(page, "s2").getByTestId("editor-frame-header").locator("b").click();
+    await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
+    await page.keyboard.press("Shift+S");
+    const spread = page.locator('[data-frame^="s2~state-"]');
+    await expect.poll(() => spread.count(), { timeout: 15_000 }).toBeGreaterThan(1);
+    await expect(page.locator('[data-frame^="s2~state-pin"]')).toHaveCount(0);
+    await page.keyboard.press("Shift+S");
+    await expect(spread).toHaveCount(0, { timeout: 15_000 });
+  } finally {
     seedWorkspace(app, WORKSPACE);
   }
 });

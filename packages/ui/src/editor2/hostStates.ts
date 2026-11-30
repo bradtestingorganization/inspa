@@ -5,18 +5,21 @@
  * - The states are the app's fixture states: what its overlay declares in `inspa:ready` (`dataStates`, #291: a query
  *   parameter and its values, Ledgerly's `?state=empty|error`), then the held request states Loading and Request error
  *   (#307), after the live data. Until a frame says `inspa:ready` only the held ones and the live data are listed.
- *   Pinned states (FR-10) and per-state thumbnails (engine #440) are not fed yet.
+ *   Then the screen's pinned states (FR-10), from its pinned frames. Per-state thumbnails (engine #440) are not fed yet.
+ * - Picking a pinned state restores its recipe in this frame only (the frame's `recipe`, which FrameBody replays when
+ *   the app is ready) and is not saved; picking a fixture state again drops the recipe.
  * - `switchState` saves the screen's `dataState` in the canvas layout (`api.saveWorkspace`, as FR-1's writes do) and
  *   points that one frame at the state's route (`screenRoute`, the old shell's: the app's query parameter, or a held
  *   request). Its neighbours don't change. A failed save puts the frame back.
  * - A frame saved in a declared state loads its plain route first (the editor host doesn't know the declaration until
  *   a frame says `inspa:ready`); once it is known the frame is pointed at the state's route.
  */
-import { fixtureStates, type DocStore, type FrameCommands, type FrameFacts, type FramesProp } from "@inspa/editor";
+import { fixtureStates, type DocStore, type Frame, type FrameCommands, type FrameFacts, type FramesProp } from "@inspa/editor";
 import { useEffect, useMemo, useRef } from "react";
 import type { InspaApi } from "../api.js";
-import { screenRoute, type Screen, type WorkspaceDoc } from "../canvasModel.js";
+import { isPinId, screenRoute, type Screen, type WorkspaceDoc } from "../canvasModel.js";
 import { type DataStates, parseDataStates } from "../protocol.js";
+import { reloadFrame } from "./hostFrameMenu.js";
 
 /** The layout with screen `id` in data state `state` ("" for the live data). Null when there is no such screen. */
 export function withDataState(ws: WorkspaceDoc, id: string, state: string): WorkspaceDoc | null {
@@ -37,13 +40,47 @@ export function srcFor(src: string | null | undefined, route: string): string | 
   }
 }
 
-/** Each route frame's facts with the app's states listed. Unchanged frames keep their object. */
-export function withStates(frames: Readonly<Record<string, FrameFacts>>, decl: DataStates | null): Record<string, FrameFacts> {
-  const states = fixtureStates(decl);
-  const key = JSON.stringify(states);
+/** A pinned state as the state menu lists it, with what picking it restores in the screen's own frame (FR-10). */
+export interface PinRow {
+  id: string;
+  label: string;
+  route: string;
+  recipe: unknown;
+}
+
+/**
+ * Each screen's pinned states (FR-10), read from the doc's pinned frames (`<screen>~pin-<pin id>`, the pin id itself `pin-…`, `stateOf` the
+ * screen, carrying the pin's recipe), in the row's order.
+ */
+export function pinsOf(frames: readonly Pick<Frame, "id" | "name" | "route" | "stateOf" | "recipe">[]): Record<string, PinRow[]> {
+  const out: Record<string, PinRow[]> = {};
+  for (const f of frames) {
+    if (!f.stateOf || f.recipe === undefined || !f.id.startsWith(`${f.stateOf}~pin-`)) continue;
+    (out[f.stateOf] ??= []).push({ id: f.id.slice(`${f.stateOf}~pin-`.length), label: f.name, route: f.route, recipe: f.recipe });
+  }
+  return out;
+}
+
+/**
+ * Each route frame's facts with its states listed: the app's fixture states, then the screen's pinned states (FR-3:
+ * "From fixtures", then "Pinned"). A pinned row has no thumbnail until engine #440, so the menu shows it loading.
+ * Unchanged frames keep their object.
+ */
+export function withStates(
+  frames: Readonly<Record<string, FrameFacts>>,
+  decl: DataStates | null,
+  pins: Readonly<Record<string, readonly PinRow[]>> = {},
+): Record<string, FrameFacts> {
+  const fixtures = fixtureStates(decl);
   const out: Record<string, FrameFacts> = {};
   for (const [id, f] of Object.entries(frames)) {
-    out[id] = f.kind === "route" && !id.includes("~") && JSON.stringify(f.states) !== key ? { ...f, states } : f;
+    if (f.kind !== "route" || id.includes("~")) {
+      out[id] = f;
+      continue;
+    }
+    const pinned: FrameFacts["states"][number][] = (pins[id] ?? []).map((p) => ({ id: p.id, label: p.label, kind: "pinned", count: 0 }));
+    const states = pinned.length ? [...fixtures, ...pinned] : fixtures;
+    out[id] = JSON.stringify(f.states) !== JSON.stringify(states) ? { ...f, states } : f;
   }
   return out;
 }
@@ -51,12 +88,22 @@ export function withStates(frames: Readonly<Record<string, FrameFacts>>, decl: D
 export function stateCommands(api: InspaApi, doc: DocStore, frames: FramesProp, decl: () => DataStates | null): FrameCommands {
   if (!api.getWorkspace || !api.saveWorkspace) return {};
   const store = frames.store;
-  const point = (id: string, route: string) => {
+  // `recipe`: a pinned state to restore once the app is ready (FrameBody sends inspa:restore-state); a fixture clears it.
+  const point = (id: string, route: string, recipe?: unknown) => {
     const d = doc.getState();
     const f = d.frames.find((x) => x.id === id);
     const src = srcFor(f?.src, route);
-    if (!f || !src || src === f.src) return;
-    d.mirror({ frames: d.frames.map((x) => (x.id === id ? { ...x, src } : x)) });
+    if (!f || !src || (src === f.src && recipe === f.recipe)) return;
+    d.mirror({
+      frames: d.frames.map((x) => {
+        if (x.id !== id) return x;
+        const { recipe: _old, ...rest } = x;
+        return recipe === undefined ? { ...rest, src } : { ...rest, src, recipe };
+      }),
+    });
+    // Same page, other recipe (a pin on the screen's own route, or back from one): load it afresh so the app starts
+    // from its route and the new recipe (or none) is what it shows.
+    if (src === f.src) reloadFrame(document, id);
   };
   return {
     switchState: (id, state) => {
@@ -64,7 +111,15 @@ export function stateCommands(api: InspaApi, doc: DocStore, frames: FramesProp, 
       if (!before || before.kind !== "route") return;
       const route = doc.getState().frames.find((x) => x.id === id)?.route;
       if (route === undefined) return;
-      const was = before.current ?? "";
+      // A pinned state (FR-10) is restored in this frame only, from its recipe: this person's view, not saved (the
+      // layout has one data state per screen; the pin itself is saved as its own frame).
+      const pin = pinsOf(doc.getState().frames)[id]?.find((p) => p.id === state);
+      if (pin) {
+        store.getState().mirror({ frames: { ...store.getState().frames, [id]: { ...before, current: pin.id } } });
+        point(id, pin.route, pin.recipe);
+        return;
+      }
+      const was = before.current && !isPinId(before.current) ? before.current : "";
       store.getState().mirror({ frames: { ...store.getState().frames, [id]: { ...before, current: state || null } } });
       point(id, screenRoute({ route, dataState: state } as Screen, decl()));
       void (async () => {
@@ -91,7 +146,7 @@ export function useHostStates(frames: FramesProp, api: InspaApi, doc: DocStore):
     const store = frames.store;
     const sync = () => {
       const cur = store.getState().frames;
-      const next = withStates(cur, decl.current);
+      const next = withStates(cur, decl.current, pinsOf(doc.getState().frames));
       if (Object.entries(next).some(([id, f]) => f !== cur[id])) store.getState().mirror({ frames: next });
     };
     /** Frames saved in a declared state load their plain route until the declaration is known: point them now. */
@@ -101,7 +156,8 @@ export function useHostStates(frames: FramesProp, api: InspaApi, doc: DocStore):
       let changed = false;
       const list = d.frames.map((f) => {
         const cur = facts[f.id]?.current;
-        if (!cur || f.draft) return f;
+        // A frame showing a pinned state (FR-10) is on the pin's route, with its recipe.
+        if (!cur || f.draft || f.recipe !== undefined || isPinId(cur)) return f;
         const src = srcFor(f.src, screenRoute({ route: f.route, dataState: cur } as Screen, decl.current));
         if (!src || src === f.src) return f;
         changed = true;
@@ -130,7 +186,11 @@ export function useHostStates(frames: FramesProp, api: InspaApi, doc: DocStore):
       sync();
       repoint();
     });
-    const offDoc = doc.subscribe(repoint);
+    // A pin added or removed (FR-10) changes the screen's Pinned rows.
+    const offDoc = doc.subscribe(() => {
+      sync();
+      repoint();
+    });
     return () => {
       window.removeEventListener("message", onMessage);
       off();
