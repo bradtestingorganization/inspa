@@ -10,7 +10,6 @@
   },
   "exports": {
     "./package.json": "./package.json",
-    "./stores": "./src/stores/index.ts",
     "./dist/*": "./dist/*"
   },
   "files": [
