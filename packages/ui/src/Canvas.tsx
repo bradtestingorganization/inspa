@@ -2706,7 +2706,7 @@ export function Canvas({
             addNode(entry, toCanvas(e.clientX, e.clientY));
           }}
         >
-          {!doc.screens.length && <p className="ip-canvas-empty">No screens yet. Add one with + Screen.</p>}
+          {!doc.screens.length && <p className="ip-canvas-nothing">No screens yet. Add one with + Screen.</p>}
           {wantLive.length > 0 && <CanvasLoadingCard shown={booting} loaded={bootLoaded} total={wantLive.length} />}
           {/* Load perf: the canvas shows the app (kept screenshots) while frames still load under them: said in a corner. */}
           {!booting && warming && !hostId && wantLive.length > 0 && bootLoaded < wantLive.length && (
@@ -2744,7 +2744,7 @@ export function Canvas({
                     );
                   })()}
                   {doc.screens.length === 0 && !(doc.scratch?.length) && page !== "system" && (
-                    <div className="ip-canvas-empty" role="status" data-testid="canvas-empty">
+                    <div className="ip-canvas-nothing" role="status" data-testid="canvas-empty">
                       <span className="t">No screens on the canvas</span>
                       <span>
                         {missing.length ? "Your app has pages that are not on the canvas yet. Add them, or start a draft." : "Start a draft, or ask for a new screen."}

@@ -67,6 +67,13 @@ export function Panel<T extends string>(props: PanelProps<T>) {
   const key = shortcutFor(side);
 
   useEffect(() => () => document.body.classList.remove("ip-resizing"), []);
+  // The panels float over the canvas (E00). The editor's own frame (not the canvas it is hosted on) keeps clear of them:
+  // islands.css insets the centre by what each side covers, 12 px from the window edge and 12 px of air.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty(`--ip-inset-${side}`, `${(collapsed ? 32 : width) + 24}px`);
+    return () => void root.style.removeProperty(`--ip-inset-${side}`);
+  }, [side, width, collapsed]);
 
   if (collapsed) {
     return (
