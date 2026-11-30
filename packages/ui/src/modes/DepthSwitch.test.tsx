@@ -27,6 +27,9 @@ describe("DepthSwitch", () => {
     render(
       <>
         <DepthSwitch store={store} />
+        <DepthGate flag="terminal" store={store}>
+          <div data-testid="terminal">Terminal</div>
+        </DepthGate>
         <DepthGate flag="layers" store={store}>
           <div data-testid="layers">Layers</div>
         </DepthGate>
@@ -38,13 +41,16 @@ describe("DepthSwitch", () => {
     expect(screen.getByRole("group", { name: "Depth" })).toBeTruthy();
     expect(pro.getAttribute("aria-pressed")).toBe("true");
     expect(simple.getAttribute("aria-pressed")).toBe("false");
+    expect(screen.queryByTestId("terminal")).not.toBeNull();
     expect(screen.queryByTestId("layers")).not.toBeNull();
     expect(screen.getByTestId("options").textContent).toBe("×1");
 
     fireEvent.click(simple);
     expect(simple.getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByTestId("depth-switch").getAttribute("data-depth")).toBe("simple");
-    expect(screen.queryByTestId("layers")).toBeNull();
+    expect(screen.queryByTestId("terminal")).toBeNull();
+    // Layers stay: designers expect layers in every file (master doc › MODE-Drafts, 29 Nov; #722).
+    expect(screen.queryByTestId("layers")).not.toBeNull();
     // One result by default at every depth (Decisions › Defaults, P1-9; #565).
     expect(screen.getByTestId("options").textContent).toBe("×1");
     expect(storage.map.get(DEPTH_KEY)).toBe("simple");
