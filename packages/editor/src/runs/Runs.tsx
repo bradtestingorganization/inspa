@@ -601,10 +601,11 @@ export function QuestionCard({ run, commands }: { run: Run; commands: RunsComman
         </span>
         {asks}
       </div>
-      <div className="e" data-testid="run-question-text">
+      {/* The question reads first, in body text; the prompt it came from is the muted line under it. */}
+      <div className="ed-approval-prompt" data-testid="run-question-text">
         {q.text}
       </div>
-      <div className="ed-approval-prompt" title={run.prompt}>
+      <div className="e" title={run.prompt}>
         {run.prompt}
       </div>
       <div className="a">
