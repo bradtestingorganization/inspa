@@ -102,11 +102,16 @@ function ShareButton() {
 /**
  * The people island's "Make it real" on a draft canvas (Terms › Make it real: "Frame menu, people island in drafts"):
  * it opens the repo picker of the canvas's one blank draft (MakeRealChip on its header). With several, the person
- * picks the draft on its own header; with none there is nothing to link yet.
+ * picks the draft on its own header; with none there is nothing to link yet. The picker drops from `from` (the button
+ * pressed), so it shows even when the draft is off-screen.
  */
-export function makeItReal(root: ParentNode = document): void {
+export function makeItReal(from?: Element | null, root: ParentNode = document): void {
   const chips = root.querySelectorAll<HTMLButtonElement>('[data-testid="editor-frame-make-real"]');
-  if (chips.length === 1) return chips[0]!.click();
+  if (chips.length === 1) {
+    const r = from?.getBoundingClientRect();
+    if (r) chips[0]!.dataset.anchor = `${Math.round(r.left)},${Math.round(r.bottom + 4)}`;
+    return chips[0]!.click();
+  }
   toast(chips.length ? "Several drafts here: use Make it real on the one you want" : "Nothing to make real yet: start a draft first");
 }
 
@@ -141,9 +146,9 @@ function HandOff() {
       aria-label={ready > 0 && !simple ? `${word}, ${count} ready${behaviour ? ", one changes behaviour" : ""}` : word}
       title={why ?? `${word}: ${count} (⌘⇧↵)`}
       data-testid="editor-handoff"
-      onClick={() => {
+      onClick={(e) => {
         // Decisions › Words: in a draft, "Make it real" only links the draft to a repo, never the hand-off.
-        if (simple) return makeItReal();
+        if (simple) return makeItReal(e.currentTarget);
         if (canHandOff(session, commands)) openHandoff(view, commands);
       }}
     >

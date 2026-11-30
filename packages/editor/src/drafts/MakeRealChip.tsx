@@ -25,6 +25,18 @@ export function linkedText(r: { name: string; swapped: number; kept: number; con
   return `Linked to ${r.name}: ${parts.join(", ")}`;
 }
 
+/**
+ * Where the picker drops from when another button opened it (the people island's Make it real sets `data-anchor` to
+ * "x,y" before it clicks this chip): read once, then cleared. Null means the chip itself was pressed.
+ */
+export function anchorFrom(el: HTMLElement | null): { x: number; y: number } | null {
+  const v = el?.dataset.anchor;
+  if (!el || v === undefined) return null;
+  delete el.dataset.anchor;
+  const [x, y] = v.split(",").map(Number);
+  return Number.isFinite(x) && Number.isFinite(y) ? { x: x!, y: y! } : null;
+}
+
 const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export function MakeRealChip({ frame }: { frame: Frame }) {
@@ -37,11 +49,12 @@ export function MakeRealChip({ frame }: { frame: Frame }) {
   const { linkTargets, makeReal } = commands;
   const open = async () => {
     if (picking) return setStatus(null);
+    const from = anchorFrom(opener.current);
     setStatus({ kind: "busy" });
     try {
       const targets = await linkTargets(frame.id);
       const r = opener.current?.getBoundingClientRect();
-      const at = { x: r?.left ?? 0, y: (r?.bottom ?? 0) + 4 };
+      const at = from ?? { x: r?.left ?? 0, y: (r?.bottom ?? 0) + 4 };
       if (targets.length) return setStatus({ kind: "pick", targets, at });
       setStatus(null);
       toast("No project to link it to yet: open one in inspa first");

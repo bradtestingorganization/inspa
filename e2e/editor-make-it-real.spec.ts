@@ -87,9 +87,15 @@ test("on a draft canvas the people island's Make it real opens the draft's repo 
   await expect(button).toHaveText("Make it real");
   await expect(button).toHaveAttribute("title", "Make it real: link this draft to a repo");
   await expect(page.getByTestId("editor-handoff-behaviour")).toHaveCount(0);
+  // Zoomed in, the draft's header is off-screen: the picker still drops from the button pressed, in view.
+  for (let i = 0; i < 4; i++) await page.getByTestId("editor-zoom-in").click();
   await button.click();
   const picker = page.getByTestId("editor-make-real-picker");
   await expect(picker).toBeVisible();
+  const at = await picker.boundingBox();
+  const pressed = await button.boundingBox();
+  expect(at && pressed && at.x >= 0 && at.x + at.width <= 1440 && at.y >= pressed.y + pressed.height).toBe(true);
+  expect(at && at.y + at.height <= 900).toBe(true);
   await expect(picker).toContainText("Link to a repo");
   await expect(page.getByTestId("editor-make-real-target")).toHaveCount(2);
   expect(await picker.innerText()).not.toMatch(GIT_WORDS);
