@@ -12,8 +12,10 @@
 //   7. OV-14 (#487, #912): with the app's frame holding the keyboard, a ⌘-click selects (forwarded as inspa:click, the
 //      app sees none of it) and V (forwarded as inspa:key) goes back to Select.
 //   8. OV-2 (#487): the selection box has handles only where the element can be resized (not on inline text).
+//   9. OV-7 (#561): dragging the Hug actions row's right edge ("W Hug → N", previewed, no long task) writes a fixed
+//      width in its rule; double-clicking the edge writes Hug (fit-content); ⌘Z undoes each.
 import type { ChildProcess } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
@@ -740,6 +742,87 @@ test("OV-6: ⇧ while dragging the gap stripe writes a free px value", async ({ 
   await focusCanvas(page);
   await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(headerCss, { timeout: 15_000 }).toBe(before);
+});
+
+// OV-7 resize handles: the actions row is Hug (its rule sets no width), so its first resize adds `width` to that
+// rule (core's #867 sizing rule); double-clicking the edge writes Hug (`fit-content`) back.
+test("OV-7: dragging the actions row's right edge writes a fixed width (W Hug → N), ⌘Z restores it, double-click the edge for Hug", async ({ page }) => {
+  await open(page);
+  await zoomTo(page, 0.75);
+  await bringToMiddle(page, "h1");
+  const before = headerCss();
+  expect(before).not.toMatch(/\.page-header__actions \{[^}]*width/);
+  try {
+    await selectActionsGap(page);
+    const handle = page.locator("[data-testid=editor-resize-handle][data-edge=e]");
+    await expect(handle).toHaveCount(1);
+    const css = await page
+      .frameLocator("iframe.ed-app")
+      .locator(".page-header__actions")
+      .evaluate((el) => el.getBoundingClientRect().width);
+    const h = (await handle.boundingBox())!;
+    const from = { x: h.x + h.width / 2, y: h.y + h.height / 2 };
+    // SY-6: no main-thread task over 50 ms while the label follows the pointer.
+    await watchLongTasks(page);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    // 40 of the app's CSS px at 75%.
+    await page.mouse.move(from.x + 40 * 0.75, from.y, { steps: 10 });
+    const label = page.getByTestId("editor-resize-label");
+    await expect(label).toHaveText(/^W Hug → \d+$/);
+    const to = Number((await label.textContent())!.split("→ ")[1]);
+    expect(Math.abs(to - (css + 40)), `label ${to} vs ${css} + 40`).toBeLessThanOrEqual(1);
+    // The frame previews the size mid-drag.
+    await expect
+      .poll(() =>
+        page
+          .frameLocator("iframe.ed-app")
+          .locator(".page-header__actions")
+          .evaluate((el) => Math.round(el.getBoundingClientRect().width)),
+      )
+      .toBe(to);
+    await page.screenshot({ path: test.info().outputPath("resize-mid-drag.png") });
+    const written = page.waitForResponse((r) => /\/api\/(style|tailwind)-edit$/.test(new URL(r.url()).pathname));
+    await page.mouse.up();
+    expect(await longTasks(page)).toEqual([]);
+    await expect(page.getByTestId("editor-resize-label")).toHaveCount(0);
+    expect((await written).status()).toBe(200);
+    // The selection stays (a handle's drag is not a marquee), and only that rule gained a width.
+    await expect(page.getByTestId("editor-sel")).toHaveCount(1);
+    await expect.poll(headerCss, { timeout: 15_000 }).toMatch(new RegExp(`\\.page-header__actions \\{[^}]*width: ${to}px;`));
+    expect(headerCss().replace(new RegExp(`\\n\\s*width: ${to}px;`), "")).toBe(before);
+    await expect
+      .poll(
+        () =>
+          page
+            .frameLocator("iframe.ed-app")
+            .locator(".page-header__actions")
+            .evaluate((el) => getComputedStyle(el).width),
+        { timeout: 15_000 },
+      )
+      .toBe(`${to}px`);
+    // Double-click the same edge: back to Hug.
+    const h2 = (await handle.boundingBox())!;
+    const hugged = page.waitForResponse((r) => /\/api\/(style|tailwind)-edit$/.test(new URL(r.url()).pathname));
+    await page.mouse.dblclick(h2.x + h2.width / 2, h2.y + h2.height / 2);
+    expect((await hugged).status()).toBe(200);
+    await expect.poll(headerCss, { timeout: 15_000 }).toMatch(/\.page-header__actions \{[^}]*width: fit-content;/);
+    // ⌘Z twice: Hug, then the fixed width, are undone; the rule is as it was.
+    // Each undo waits for the last to answer: the daemon refuses an undo while one is running (409 busy).
+    await focusCanvas(page);
+    const undo = async () => {
+      const done = page.waitForResponse((r) => /\/api\/(session\/)?undo$/.test(new URL(r.url()).pathname));
+      await page.keyboard.press("ControlOrMeta+z");
+      expect((await done).status()).toBe(200);
+    };
+    await undo();
+    await expect.poll(headerCss, { timeout: 15_000 }).toMatch(new RegExp(`\\.page-header__actions \\{[^}]*width: ${to}px;`));
+    await undo();
+    await expect.poll(headerCss, { timeout: 15_000 }).toBe(before);
+  } finally {
+    // The demo copy is shared: never leave a resized header behind for the other cases.
+    if (headerCss() !== before) writeFileSync(join(app, "src", "layout", "PageHeader.css"), before);
+  }
 });
 
 // OV-5, OV-10, OV-11, OV-12 (#561), restored from the specs #885 folded away (editor-measure-guides,
