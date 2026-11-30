@@ -150,7 +150,7 @@ export function CanvasScreens({
         const frameKey = `${s.id}:${reloadKey}`;
         // As the canvas opens (no reload yet), only a kept shot (cachedOnly): none rather than the headless browser
         // shooting while the frames load; it is shot in the background for the next start.
-        const shot = shotUrl && base ? shotUrl({ route: screenRoute(s, dataStates), w: s.w, h: s.h, theme: shotTheme(s.theme, appTheme), branch: s.branch === "main" ? "main" : null, v: `${SHOT_BOOT}-${reloadKey}`, cachedOnly: reloadKey === 0 }) : null;
+        const shot = shotUrl && base ? shotUrl({ route: screenRoute(s, dataStates), w: s.w, h: s.h, theme: shotTheme(s.theme, appTheme), branch: s.branch === "main" ? "main" : null, v: `${SHOT_BOOT}-${reloadKey}`, cachedOnly: reloadKey === 0 && lod.tier === "live" }) : null;
         const own = base ? urlFor(base, screenRoute(s, dataStates)) : "";
         const src = live ? frameSrcFor(frameKey, s.id, hosted && hosting?.src && !samePage(hosting.src, own) ? hosting.src : own) : own;
         if (!live) forgetFrameSrc(frameKey);

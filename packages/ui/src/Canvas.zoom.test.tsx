@@ -9,7 +9,6 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { Profiler, useState } from "react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { BOOT_WAIT_MS, CAMERA_SETTLE_MS, Canvas, FRAME_LOAD_WAIT_MS } from "./Canvas.js";
-import { loadConcurrency } from "./canvasLoad.js";
 import { LOADING_FADE_MS } from "./CanvasLoading.js";
 import { type Camera, defaultDoc, type Screen, type WorkspaceDoc } from "./canvasModel.js";
 import { createViewStore, ViewScope } from "./stores/viewStore.js";
@@ -21,9 +20,8 @@ let camera: Camera | null = null;
 let cameraSets = 0;
 let canvasRenders = 0;
 
-/** The machine these tests pretend to be: 10 cores, so 5 frames load at once (loadConcurrency). */
+/** The machine these tests pretend to be: 10 cores (loadConcurrency). */
 const CORES = 10;
-const MAX_LOADING = loadConcurrency(CORES);
 
 function Harness({ start, screens = row(4), shots = false }: { start: Camera; screens?: Screen[]; shots?: boolean }) {
   const [doc, setDoc] = useState<WorkspaceDoc>({ ...defaultDoc(), screens });
@@ -123,7 +121,8 @@ describe("level of detail (E03 SH-3, ./canvasLod.ts)", () => {
     const shots = () => [...document.querySelectorAll<HTMLImageElement>("img.ip-screen-shot")];
     expect(frames()).toHaveLength(0);
     expect(shots().length).toBe(8);
-    expect(shots().every((img) => img.src.includes("cache=only"))).toBe(true);
+    // No frame is loading, so the picture is shot now, not only kept (cache=only is for the frames' own load).
+    expect(shots().every((img) => !img.src.includes("cache=only"))).toBe(true);
     act(() => shots().forEach((img) => fireEvent.load(img)));
     expect(screen.queryByTestId("canvas-loading")).toBeNull();
     expect(frames()).toHaveLength(0);

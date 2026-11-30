@@ -58,3 +58,27 @@ html[data-chrome-hidden] .ip-panel--right, html[data-chrome-hidden] .ip-rail--ri
 .ip-canvas-space[data-grid="none"] { background-image: none; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ip-canvas-space { --ip-dot: color-mix(in srgb, var(--white) 6%, transparent); } }
 :root[data-theme="dark"] .ip-canvas-space { --ip-dot: color-mix(in srgb, var(--white) 6%, transparent); }
+
+/* The minimap (E03 SH-5): 232 x 168 above the navigator, the map scaled to the whole content box; it never scrolls. */
+.ip-minimap {
+  position: absolute; right: 12px; bottom: 60px; z-index: var(--ip-z-canvas-overlay); width: 232px; height: 168px; padding: 10px; /* allow-off-grid: 1 */
+  display: flex; flex-direction: column; align-items: stretch; gap: 8px; border-radius: var(--r-4); box-shadow: var(--sh-3);
+  transform-origin: 100% 100%;
+}
+.ip-map { position: relative; flex: none; overflow: hidden; contain: strict; border-radius: var(--ip-radius-sm); cursor: pointer; touch-action: none; }
+.ip-map[data-dragging] { cursor: grabbing; }
+.ip-map > span { position: absolute; left: 0; top: 0; box-sizing: border-box; border-radius: var(--ip-radius-sm); pointer-events: none; }
+.ip-map-fr { background: var(--white); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.ip-map-fr[data-draft] { background: repeating-linear-gradient(135deg, var(--fill) 0 3px, var(--white) 3px 6px); }
+.ip-map-view { border: 1.5px solid var(--ink); }
+.ip-map > .ip-map-you { pointer-events: auto; cursor: grab; }
+.ip-map[data-dragging] > .ip-map-you { cursor: grabbing; }
+.ip-map-cap { display: flex; align-items: center; gap: 8px; height: 16px; font-size: var(--ip-fs-xs); color: var(--muted); }
+.ip-map-who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (prefers-reduced-motion: no-preference) { .ip-minimap { animation: ip-minimap-in var(--dur-2) var(--ease-out); } }
+@keyframes ip-minimap-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+/* The navigator (E03 SH-4): - 56% + | fit | map, 32 px buttons in a 40 px island; the percentage in mono with tabular figures. */
+.ip-navigator .ip-zoom-control { display: inline-flex; align-items: center; gap: 2px; }
+.ip-navigator .ip-zoom-trigger { height: 32px; min-width: 52px; padding: 0 6px; /* allow-off-grid: 1 */ border-radius: var(--r-3); font-family: var(--mono); font-size: var(--ip-fs-sm); font-variant-numeric: tabular-nums; }
+.ip-navigator .v-ib[hidden], .ip-navigator .ip-zoom-control[hidden] { display: none; }

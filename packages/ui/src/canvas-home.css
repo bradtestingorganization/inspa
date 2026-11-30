@@ -119,7 +119,7 @@
 .ip-screen:hover .ip-screen-title .ip-screen-focus, .ip-screen[data-selected] .ip-screen-title .ip-screen-focus, .ip-screen-title .ip-screen-focus:focus-visible { opacity: 1; }
 /* The zoom control: − 55% ▾ +, and the gestures under the menu's choices. */
 .ip-zoom-control { display: inline-flex; align-items: center; gap: var(--ip-space-2); }
-.ip-zoom-step.ip-zoom-step { width: var(--ip-control-sm); padding: 0; justify-content: center; font-size: var(--ip-fs-sm); color: var(--ip-text-2); background: transparent; box-shadow: none; }
+.ip-zoom-step.ip-zoom-step { width: var(--ip-control-lg); height: var(--ip-control-lg); padding: 0; justify-content: center; font-size: var(--ip-fs-sm); color: var(--ip-text-2); background: transparent; box-shadow: none; }
 .ip-zoom-step.ip-zoom-step:hover { color: var(--ip-text); background: var(--ip-hover); }
 .ip-zoom-help { margin-top: var(--ip-space-4); padding: var(--ip-space-6) var(--ip-space-8) var(--ip-space-2); font-size: var(--ip-fs-xs); line-height: var(--ip-lh-sm); color: var(--ip-muted); border-top: 1px solid var(--ip-border); }
 /* Preload (Canvas.tsx): a screen's body is not drawn while it is off screen; its live frame keeps running (it is never

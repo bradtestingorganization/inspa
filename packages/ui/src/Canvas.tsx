@@ -73,6 +73,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type WheelEvent as ReactWheelEvent,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -130,6 +131,7 @@ import { type Command, isMac } from "./commands.js";
 import { type OmnibarAsk, type OmnibarChip, type OmnibarLevel, type OmnibarTicket, targetChips } from "./palette/omnibar.js";
 import { gridSpacing, readoutStep, ZOOM_PRESETS } from "@inspa/editor/pure";
 import { planCanvasLod } from "./canvasLod.js";
+import { CanvasMinimap } from "./CanvasMinimap.js";
 import { useCanvasVerbs } from "./CanvasVerbs.js"; // #1359, #1360: T and the wheel on the canvas home
 import { Select } from "./kit/index.js";
 import { InspaHome } from "./shell/InspaHome.js";
@@ -796,8 +798,17 @@ export function Canvas({
     for (const t of scaled.current) t.style.removeProperty("scale");
     scaled.current = [];
   };
+  /** The minimap (E03 SH-5): open until closed. M toggles it. */
+  const [mapOpen, setMapOpen] = useState(false);
+  /** Who hears the camera move (the minimap's view box): told on every wheel, drag and flight frame, outside React. */
+  const camListeners = useRef(new Set<(c: Camera) => void>());
+  const subscribeCamera = useCallback((fn: (c: Camera) => void) => {
+    camListeners.current.add(fn);
+    return () => void camListeners.current.delete(fn);
+  }, []);
   /** The dot grid (E03 SH-1): 20 canvas px from 50%, 40 from 25% to 50%, none below 25%; it moves with the camera. */
   const paintGrid = (c: Camera) => {
+    for (const fn of camListeners.current) fn(c);
     const el = host.current;
     if (!el) return;
     const g = gridSpacing(c.zoom);
@@ -961,6 +972,7 @@ export function Canvas({
         flying.current = at;
         // Sub-pixel while moving (rounding makes it step); the titles keep their size on screen (focus-host.css).
         el.style.transform = `translate(${at.x}px, ${at.y}px) scale(${z})`;
+        paintGrid(at);
         // The titles keep their size on screen, each by its own `scale` (not a property every element inherits).
         if (!focusFlight) scaleTitles(z);
         tween.current = requestAnimationFrame(step);
@@ -1612,6 +1624,17 @@ export function Canvas({
   };
   const zoomKeyRef = useRef(zoomKey);
   zoomKeyRef.current = zoomKey;
+  // M opens and closes the minimap (E03 SH-5), from anywhere on the canvas home but a text field.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.key.toLowerCase() !== "m") return;
+      if (hostedRef.current || pageRef.current === "system" || isTyping(e.target) || document.querySelector("[data-testid=present]")) return;
+      e.preventDefault();
+      setMapOpen((o) => !o);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   // Ctrl/⌘ + = / − / 0 anywhere on the canvas home zoom the canvas, never the browser's page (not while focused on a
   // screen: the editor has its own zoom, and not while presenting).
   useEffect(() => {
@@ -2419,7 +2442,34 @@ export function Canvas({
               +
             </button>
           </span>
+          <span className="v-div" aria-hidden="true" />
+          <button type="button" className="v-ib" data-testid="canvas-fit-all" aria-label="Fit all" title="Fit all (⇧1)" hidden={page === "system"} onClick={zoomToFit}>
+            <Icon name="zoom-fit" />
+          </button>
+          <button
+            type="button"
+            className={mapOpen ? "v-ib v-ib--on" : "v-ib"}
+            data-testid="canvas-minimap-toggle"
+            aria-label="Minimap (M)"
+            aria-pressed={mapOpen}
+            title="Minimap (M)"
+            hidden={page === "system"}
+            onClick={() => setMapOpen((o) => !o)}
+          >
+            <Icon name="minimap" />
+          </button>
         </div>
+        {mapOpen && page !== "system" && (
+          <CanvasMinimap
+            boxes={doc.screens.map((s) => ({ id: s.id, x: s.x, y: s.y - TITLE_BAR, w: s.w, h: s.h + TITLE_BAR }))}
+            size={size}
+            getCamera={shownCam}
+            subscribe={subscribeCamera}
+            moveTo={(c) => glideTo(c, 0, 0, false)}
+            onInput={() => void stopFlight()}
+            you={null}
+          />
+        )}
         </>
       )}
       {warning && (

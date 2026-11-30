@@ -111,6 +111,9 @@ const GRADIENT_ALLOWED = [
   /^\.ip-image-choice img$/,
   /^\.ip-tile-preview--pending$/,
   /^\.ip-kit-badge--scratch$/,
+  // The master doc's own patterns (E03): the canvas's 1 px dot grid (SH-1) and the minimap's hatched draft (SH-5).
+  /^\.ip-canvas-space$/,
+  /^\.ip-map-fr\[data-draft\]$/,
 ];
 
 /** Stylesheets the gradient check has never read, each with why. Only ever shrinks; a new stylesheet is not added here. */
