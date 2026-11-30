@@ -207,7 +207,7 @@ function MainMenu({ animate }: { animate: boolean }) {
   const c = useCommands();
   const view = useViewApi();
   // Connections live in Settings (Decisions, 29 Nov): the editor opens its own sheet, on the right section.
-  const sheet = (section: "general" | "connections" | "shortcuts") => () => view.getState().openSheet("settings", section);
+  const sheet = (section: "general" | "connections" | "shortcuts") => () => (section === "shortcuts" ? view.getState().openSheet("shortcuts") : view.getState().openSheet("settings", section));
   return (
     <Pop label="inspa menu" role="menu" animate={animate} testId="editor-menu" className="ed-menu">
       <Item cmd={() => view.getState().openSheet("home")} kbd="⌘⇧H" testId="editor-menu-home">

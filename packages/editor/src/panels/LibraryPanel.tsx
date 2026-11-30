@@ -78,12 +78,27 @@ const reasonOf = (e: unknown): string => (e instanceof Error ? e.message : Strin
 
 // ---- Components ----
 
+/** The props a component can't do without (a choice's first value, a number, a placeholder), so a render or an insert never crashes. */
+export function cardProps(c: LibComponent): Record<string, string | number> {
+  const props: Record<string, string | number> = {};
+  for (const p of c.props) {
+    if (p.optional || p.default !== undefined || p.name === "children" || /^on[A-Z]/.test(p.name)) continue;
+    if (p.values?.length) props[p.name] = p.values[0]!;
+    else if (/^\s*number\s*$/.test(p.type)) props[p.name] = 1;
+    else if (/string/.test(p.type)) props[p.name] = p.name;
+  }
+  return props;
+}
+
 function harnessUrl(appUrl: string | null, c: LibComponent): string | null {
   if (!appUrl) return null;
   try {
     const u = new URL("/__inspa/component", new URL(appUrl).origin);
     u.searchParams.set("name", c.name);
     u.searchParams.set("file", c.file);
+    u.searchParams.set("single", "1");
+    const props = cardProps(c);
+    if (Object.keys(props).length) u.searchParams.set("props", JSON.stringify(props));
     return u.toString();
   } catch {
     return null;
@@ -105,7 +120,7 @@ function ComponentsTab() {
   // screen. A leaf (an image, a line of text) can't hold it, so it goes after that element instead. Esc cancels.
   const insertInto = (c: LibComponent, el: ElementRef) => {
     const target = el.usage ?? el.src;
-    const put = (where: "inside" | "after") => panels!.insertComponent!({ target, where, component: { name: c.name, file: c.file } });
+    const put = (where: "inside" | "after") => panels!.insertComponent!({ target, where, component: { name: c.name, file: c.file }, props: cardProps(c) });
     put("inside")
       .catch((e: unknown) => (/void|inside|not allowed|can't hold|leaf/i.test(reasonOf(e)) ? put("after") : Promise.reject(e)))
       .then(
@@ -163,7 +178,7 @@ function ComponentsTab() {
       void spotIn(at.frame, at.x, at.y).then((spot) => {
         if (!spot) return setNote({ text: "That screen didn't say what is there.", err: true });
         const put = (where: "before" | "after" | "inside") =>
-          panels.insertComponent!({ target: spot.site, where, component: { name: c.name, file: c.file } });
+          panels.insertComponent!({ target: spot.site, where, component: { name: c.name, file: c.file }, props: cardProps(c) });
         put(spot.where)
           .catch((err: unknown) => (spot.where === "inside" && /void|inside|can't hold|leaf/i.test(reasonOf(err)) ? put("after") : Promise.reject(err)))
           .then(

@@ -13,6 +13,8 @@ export interface ComposerCommand {
   key?: string;
   /** Runs it. Left out, the composer does it itself (go-to) or the row is shown but does nothing yet. */
   run?: () => void;
+  /** A skill, listed under Skills rather than Commands. */
+  skill?: boolean;
 }
 
 const registry: ComposerCommand[] = [];

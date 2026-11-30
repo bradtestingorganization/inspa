@@ -334,7 +334,9 @@ export interface RunGroups {
   needs: Run[];
   running: Run[];
   queued: Run[];
-  /** Landed, failed and stopped today, newest first. */
+  /** Failed today, newest first: their own group, never under Landed. */
+  failed: Run[];
+  /** Landed and stopped today, newest first. */
   ended: Run[];
 }
 
@@ -350,14 +352,15 @@ export function runGroups(
   now: number,
 ): RunGroups {
   const shown = filter === "mine" ? runs.filter((r) => r.by === you) : runs;
-  const g: RunGroups = { needs: [], running: [], queued: [], ended: [] };
+  const g: RunGroups = { needs: [], running: [], queued: [], failed: [], ended: [] };
   for (const r of shown) {
     if (needsYou(r)) g.needs.push(r);
     else if (isLive(r)) g.running.push(r);
     else if (r.state === "queued") g.queued.push(r);
-    else if (sameDay(r.endedAt ?? r.at, now)) g.ended.push(r);
+    else if (sameDay(r.endedAt ?? r.at, now)) (r.state === "failed" ? g.failed : g.ended).push(r);
   }
   g.ended.reverse();
+  g.failed.reverse();
   return g;
 }
 

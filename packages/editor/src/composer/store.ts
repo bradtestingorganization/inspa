@@ -15,7 +15,7 @@ import type { ComposerPrompt } from "./Composer.js";
 export type QueuedPrompt = ComposerPrompt;
 
 /** Which composer menu is open above it (CM-3a +, CM-3c @, CM-8 agent); one at a time. */
-export type ComposerMenu = "plus" | "mention" | "agent" | null;
+export type ComposerMenu = "plus" | "mention" | "agent" | "mode" | null;
 
 /** CM-3e: the run's leash. Visual only is the default (P0-3). */
 export type PermissionMode = "ask" | "visual" | "auto";

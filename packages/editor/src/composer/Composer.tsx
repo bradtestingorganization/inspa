@@ -10,6 +10,7 @@
  * to connect, in place. Classes are the kit's (@inspa/kit/composer.css); composer.css only places it.
  */
 import {
+  Fragment,
   useCallback,
   useContext,
   useEffect,
@@ -58,10 +59,12 @@ import {
   AgentMenu,
   MentionChip,
   MentionMenu,
+  ModeMenu,
   PlusMenu,
   type PlusItem,
 } from "./menus.js";
 import { ComposerTools } from "./tools.js";
+import { useDictation } from "./dictation.js";
 
 export { registerCommand, type ComposerCommand } from "./commands.js";
 export { useComposerAnchor, type ComposerRect } from "./anchor.js";
@@ -226,6 +229,7 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
       ...(skillRows ?? []).map((k) => ({
         name: k.name,
         description: `${k.source === "team" ? "team skill" : "skill"}: ${k.description}`,
+        skill: true,
         run: () => store.getState().setSkill(k.name),
       })),
     ],
@@ -687,6 +691,15 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
     runsWith === "claude" && commands.agentName
       ? commands.agentName
       : agentName(runsWith);
+  const dictation = useDictation(
+    useCallback(
+      (words: string) => {
+        const t = store.getState().text;
+        store.getState().setText(t && !/\s$/.test(t) ? `${t} ${words}` : t + words);
+      },
+      [store],
+    ),
+  );
   const toggleMenu = (m: "plus" | "agent") =>
     store.getState().setMenu(menu === m ? null : m);
   // No agent connected: the picker lists every agent as not connected; each opens Connections (CM-8, "none").
@@ -751,6 +764,16 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
           onConnect={closeThen(openConnections)}
         />
       )}
+      {open && menu === "mode" && !draftFile && (
+        <ModeMenu
+          mode={s.mode}
+          onPick={(m) => {
+            store.getState().setMode(m);
+            store.getState().setMenu(null);
+            inputRef.current?.focus();
+          }}
+        />
+      )}
       {open && menu === "agent" && (
         <AgentMenu
           agent={canPrompt ? s.agent : ""}
@@ -773,8 +796,13 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
           data-testid="composer-sugg"
         >
           {rows.map((row, i) => (
+            <Fragment key={rowKey(row)}>
+              {groupOf(row) && groupOf(row) !== groupOf(rows[i - 1]) && (
+                <div className="v-gh" role="presentation" data-testid="composer-group">
+                  {groupOf(row)}
+                </div>
+              )}
             <SuggestionRow
-              key={rowKey(row)}
               id={`composer-row-${i}`}
               row={row}
               on={i === active}
@@ -782,6 +810,7 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
               agent={agent}
               onPick={() => pick(row)}
             />
+            </Fragment>
           ))}
         </div>
       )}
@@ -958,11 +987,13 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
               {!draftFile && (
                 <button
                   type="button"
-                  className={`v-mod${s.mode === "auto" ? " v-mod--auto" : ""}`}
+                  className={`v-mod${s.mode === "auto" ? " v-mod--auto" : ""}${menu === "mode" ? " v-mod--open" : ""}`}
                   data-testid="composer-mode"
                   data-mode={s.mode}
-                  title="Next permission mode (⇧Tab)"
-                  onClick={() => store.getState().cycleMode()}
+                  aria-haspopup="menu"
+                  aria-expanded={menu === "mode"}
+                  title="Permission mode (⇧Tab cycles)"
+                  onClick={() => store.getState().setMenu(menu === "mode" ? null : "mode")}
                 >
                   {PERMISSION_LABEL[s.mode]}
                 </button>
@@ -988,6 +1019,28 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
               >
                 Plan
               </button>
+              {dictation.supported && (
+                <button
+                  type="button"
+                  className={`v-cib${dictation.on ? " v-cib--on" : ""}`}
+                  aria-label={dictation.on ? "Stop dictation" : "Dictate"}
+                  aria-pressed={dictation.on}
+                  data-testid="composer-mic"
+                  title="Dictate into the input (it never sends)"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={dictation.toggle}
+                >
+                  <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+                    <rect x="6" y="2" width="4" height="7" rx="2" />
+                    <path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2" />
+                  </svg>
+                </button>
+              )}
+              {dictation.heard && (
+                <span className="ed-heard" data-testid="composer-heard" aria-live="polite">
+                  {dictation.heard}
+                </span>
+              )}
               <span className="v-csp" />
               {(commands.offline || s.queued.length > 0) && (
                 <span className="v-cnote" data-testid="composer-offline">
@@ -1041,6 +1094,10 @@ function rowKey(row: Suggestion): string {
       ? `p:${row.frame.id}`
       : "prompt";
 }
+
+/** The heading a suggestion sits under (CM-3b): Commands, Skills, Go to; the prompt row has none. */
+const groupOf = (row: Suggestion | undefined) =>
+  !row || row.kind === "prompt" ? null : row.kind === "place" ? "Go to" : row.command.skill ? "Skills" : "Commands";
 
 function SuggestionRow({
   id,

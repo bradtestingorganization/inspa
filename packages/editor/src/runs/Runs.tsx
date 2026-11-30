@@ -283,6 +283,13 @@ function Tray({
             host={host}
             you={you}
           />
+          <Group
+            id="failed"
+            title="Didn't land"
+            runs={g.failed}
+            host={host}
+            you={you}
+          />
           <button
             type="button"
             className="v-gh"
@@ -292,7 +299,8 @@ function Tray({
           >
             Landed today
             <span className="r">
-              {g.ended.length} {landedOpen ? "▾" : "▸"}
+              {g.ended.length > 0 && `${g.ended.length} `}
+              {landedOpen ? "▾" : "▸"}
             </span>
           </button>
           {landedOpen &&
@@ -325,7 +333,7 @@ function Group({
       aria-label={title}
     >
       <div className="v-gh">
-        {title} · {runs.length}
+        {runs.length > 0 ? `${title} · ${runs.length}` : title}
       </div>
       {runs.map((r) => (
         <RunCard key={r.id} run={r} host={host} you={you} />

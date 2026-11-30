@@ -25,6 +25,8 @@ export interface FrameCommands {
   addFixtureState?: (id: string) => void;
   /** FR-7: "Spread states ⇧S" in the state menu. */
   spreadStates?: (id: string) => void;
+  /** FR-7: "Collapse states": fold the spread state frames back into this frame. */
+  collapseStates?: (id: string) => void;
   /** FR-10: pin the app's current state as a frame. */
   pinState?: (id: string) => void;
   /** FR-10: the pin dialog's Pin (with the name) and Cancel. */

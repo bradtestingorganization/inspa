@@ -218,6 +218,8 @@
 .ed-li--static { cursor: default; }
 
 .ed-history { width: 288px; }
+/* Beside the rail, not over its first icons. */
+.e-panel.ed-history { left: 64px; }
 .ed-small { font-size: var(--fs-label); color: var(--muted); font-variant-numeric: tabular-nums; }
 .ed-steps-list { list-style: none; margin: 0; padding: 0 0 6px; overflow-y: auto; min-height: 0; }
 .ed-step { min-width: 0; }
@@ -765,3 +767,9 @@
   color: var(--ink-2);
 }
 .ed-share-group { display: flex; flex-direction: column; }
+
+/* The shortcuts sheet (SY-1): compact rows, grouped; two keys of one row sit apart. */
+.ed-keys { display: flex; flex-direction: column; gap: 16px; }
+.ed-keys .ed-set-keys { gap: 0; }
+.ed-keys .ed-set-row { min-height: 28px; padding-block: 2px; background: none; }
+.ed-keys dd { display: flex; gap: 4px; align-items: center; }

@@ -8,6 +8,7 @@ import { SystemSheet } from "../system/SystemSheet.js";
 import { SessionsSheet } from "../sessions/SessionsSheet.js";
 import { ImportSheet } from "../import/ImportSheet.js";
 import { PreviewUrlSheet, RouteSheet } from "../import/StartSheets.js";
+import { ShortcutsSheet } from "./ShortcutsSheet.js";
 import { HomeSheet } from "../home/HomeSheet.js";
 import { SettingsSheet, type ExtraSettingsSection } from "../settings/SettingsSheet.js";
 import { useView, useViewApi } from "../stores.js";
@@ -48,6 +49,7 @@ export function Sheets({ settingsSections }: { settingsSections?: ExtraSettingsS
   const close = () => view.getState().openSheet(null);
   if (shown === "home") return <HomeSheet onClose={close} closing={closing} />;
   if (shown === "settings") return <SettingsSheet onClose={close} closing={closing} extra={settingsSections} />;
+  if (shown === "shortcuts") return <ShortcutsSheet onClose={close} closing={closing} />;
   if (shown === "handoff") return <HandoffSheet onClose={close} closing={closing} />;
   if (shown === "sessions") return <SessionsSheet onClose={close} closing={closing} />;
   if (shown === "import") return <ImportSheet onClose={close} closing={closing} />;

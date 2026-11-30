@@ -63,6 +63,79 @@ export const SHORTCUTS: ReadonlyArray<{ keys: string; label: string }> = [
   { keys: "Esc", label: "Close a popover or sheet" },
 ];
 
+/** SY-1, the keyboard map as the E14 board groups it. Each row is a label and the keys, in order. */
+export const SHORTCUT_GROUPS: ReadonlyArray<{ title: string; rows: ReadonlyArray<{ label: string; keys: readonly string[] }> }> = [
+  {
+    title: "Tools",
+    rows: [
+      { label: "Select", keys: ["V"] },
+      { label: "Interact", keys: ["I"] },
+      { label: "Draft frame", keys: ["D"] },
+      { label: "Sketch", keys: ["P"] },
+      { label: "Comment", keys: ["C"] },
+      { label: "Note", keys: ["N"] },
+      { label: "Pan (hold)", keys: ["Space"] },
+    ],
+  },
+  {
+    title: "Camera and frames",
+    rows: [
+      { label: "Zoom in, out", keys: ["⌘+", "⌘−"] },
+      { label: "100%", keys: ["⌘0"] },
+      { label: "Fit all · selection", keys: ["⇧1", "⇧2"] },
+      { label: "Focus screen", keys: ["F"] },
+      { label: "Minimap", keys: ["M"] },
+      { label: "Cycle states", keys: ["←", "→"] },
+      { label: "Spread", keys: ["⇧S"] },
+      { label: "Pin current state", keys: ["⌘⇧S"] },
+      { label: "All connectors", keys: ["⇧C"] },
+      { label: "Fidelity: Lo-fi · Mid · Real", keys: ["⇧F"] },
+      { label: "Reload frame", keys: ["⌘R"] },
+    ],
+  },
+  {
+    title: "Selection and edits",
+    rows: [
+      { label: "Child · parent", keys: ["↵", "⇧↵"] },
+      { label: "Next · previous sibling", keys: ["Tab", "⇧Tab"] },
+      { label: "All like this", keys: ["⌘⇧A"] },
+      { label: "Measure (hold)", keys: ["⌥"] },
+      { label: "Move within parent", keys: ["⌘↑", "⌘↓"] },
+      { label: "Duplicate · delete", keys: ["⌘D", "⌫"] },
+      { label: "Make component", keys: ["⌥⌘K"] },
+      { label: "Lock from agents", keys: ["L"] },
+      { label: "Undo · redo", keys: ["⌘Z", "⌘⇧Z"] },
+      { label: "Open in code editor", keys: ["⌘O"] },
+    ],
+  },
+  {
+    title: "Composer and runs",
+    rows: [
+      { label: "Composer", keys: ["⌘K"] },
+      { label: "Go to", keys: ["⌘P"] },
+      { label: "Send · ×3", keys: ["↵", "⌘↵"] },
+      { label: "New line", keys: ["⇧↵"] },
+      { label: "Runs tray", keys: ["⌘J"] },
+      { label: "Stop my runs", keys: ["⌘."] },
+      { label: "Stop all (host)", keys: ["⌘⇧."] },
+      { label: "Send to dev", keys: ["⌘⇧↵"] },
+      { label: "Paste as a reference", keys: ["⌘⇧V"] },
+    ],
+  },
+  {
+    title: "Chrome",
+    rows: [
+      { label: "Hide all chrome", keys: ["⌘\\"] },
+      { label: "Close side panel", keys: ["\\"] },
+      { label: "Rail panels", keys: ["⌘1", "to", "⌘6"] },
+      { label: "History", keys: ["⇧H"] },
+      { label: "Next region", keys: ["F6"] },
+      { label: "Home · Settings", keys: ["⌘⇧H", "⌘,"] },
+      { label: "All shortcuts", keys: ["?"] },
+    ],
+  },
+];
+
 export function useEditorKeys(view: ViewStore, session: SessionStore, commands: EditorCommands): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -100,7 +173,7 @@ export function useEditorKeys(view: ViewStore, session: SessionStore, commands: 
       // ?: the shortcuts sheet.
       if (!cmd && !e.altKey && e.key === "?") {
         e.preventDefault();
-        view.getState().openSheet("settings", "shortcuts");
+        view.getState().openSheet("shortcuts");
         return;
       }
       // ⌘Z / ⌘⇧Z: Undo and Redo the session's steps (SY-1).

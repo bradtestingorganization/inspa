@@ -119,6 +119,7 @@ export function useHostFrameOps(
         if (f) s.mirror({ frames: { ...s.frames, [id]: { ...f, status: { kind: "live" } } } });
       },
       spreadStates: (id) => void save((ws) => (screen(ws, id) ? setScreenStates(ws, screenOf(id), states(id).slice(0, MAX_SCREEN_STATES)) : null)),
+      collapseStates: (id) => void save((ws) => (screen(ws, id) ? setScreenStates(ws, screenOf(id), []) : null)),
       openState: (id, state) =>
         void save((ws) => {
           const s = screen(ws, id);
