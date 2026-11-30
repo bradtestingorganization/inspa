@@ -10,6 +10,7 @@
 import type { IncomingMessage } from "node:http";
 import { EditHistory, MAX_EDIT_IMAGES, MAX_EDIT_IMAGE_BYTES, type Snapshot } from "@inspa/core";
 import type { EditApiOptions } from "../edit-api.js";
+import { BodyTooLargeError, takeStashedBody } from "../http.js";
 import { EditTimings } from "./timing.js";
 
 export const MAX_BODY = 1024 * 1024;
@@ -21,7 +22,18 @@ export class BadRequest extends Error {}
 // The one JSON answer helper (#1104), re-exported for the edit routes.
 export { sendJson } from "../http.js";
 
+/**
+ * The body as text, at most `max` bytes (else `BadRequest("Request body is too large")`). The router's command check
+ * (command-check.ts) may have read it off the stream already: then it is the stashed copy (http.ts), taken here, or it
+ * arrives through the edit routes' stand-in (source-rev.ts), which fails an over-cap stash with `BodyTooLargeError`.
+ * Either way the route answers as it always has.
+ */
 export function readBody(req: IncomingMessage, max = MAX_BODY): Promise<string> {
+  const stashed = takeStashedBody(req);
+  if (stashed) {
+    if (stashed.over || stashed.bytes.length > max) return Promise.reject(new BadRequest("Request body is too large"));
+    return Promise.resolve(stashed.bytes.toString("utf8"));
+  }
   return new Promise((ok, fail) => {
     let size = 0;
     const chunks: Buffer[] = [];
@@ -33,7 +45,7 @@ export function readBody(req: IncomingMessage, max = MAX_BODY): Promise<string> 
       } else chunks.push(c);
     });
     req.on("end", () => ok(Buffer.concat(chunks).toString("utf8")));
-    req.on("error", fail);
+    req.on("error", (e) => fail(e instanceof BodyTooLargeError ? new BadRequest("Request body is too large") : e));
   });
 }
 

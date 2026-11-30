@@ -7,6 +7,7 @@ import { TOKEN_HEADER } from "./guard.js";
 import { BAD_JSON_MESSAGE, bodyErrorStatus, readJsonBody, sendJson } from "./http.js";
 import { createDaemonListener, type NodeHandler } from "./router.js";
 import { guardEditRoutes } from "./source-rev.js";
+import { BadRequest, MAX_BODY as MAX_EDIT_ROUTE_BODY, readBody as readEditBody } from "./edit-routes/shared.js";
 
 const TOKEN = "t".repeat(48);
 let server: Server | undefined;
@@ -179,6 +180,23 @@ describe("checkBody (#11 part 3): a write's body against its command schema", ()
     expect(checkBody(rename, { over: true })).toBeUndefined();
   });
 
+  it("lets a bad `route` through to the handler, which drops it, but not a bad body that also has one (#12)", () => {
+    const textEdit = COMMANDS.find((c) => c.name === "edit.textEdit")!;
+    for (const route of ["https://elsewhere.example/", "//x", "invoices", 7])
+      expect(checkBody(textEdit, bytes(JSON.stringify({ src: "src/App.tsx:3:5", text: "Hi", route }))), String(route)).toBeUndefined();
+    expect(checkBody(textEdit, bytes(JSON.stringify({ src: 5, text: "Hi", route: "//x" })))).toMatch(/^edit\.textEdit: invalid request: "src": .*; "route": /);
+    // A required field is never let through for being named `route`: only a body that passes without it goes on.
+    const requiredRoute = {
+      safeParse: (v: { route?: unknown }) =>
+        typeof v.route === "string" && v.route.startsWith("/")
+          ? { success: true, data: v }
+          : { success: false, error: { issues: [{ path: ["route"], message: "Required" }] } },
+    };
+    const needsRoute = { ...textEdit, request: requiredRoute as unknown as typeof textEdit.request };
+    expect(checkBody(needsRoute, bytes(JSON.stringify({ route: "x" })))).toMatch(/"route": /);
+    expect(checkBody(needsRoute, bytes(JSON.stringify({})))).toMatch(/"route": /);
+  });
+
   it("checks an empty body as {} for a write whose handler reads it as {} (#12 item 2)", () => {
     const workspace = COMMANDS.find((c) => c.name === "project.saveWorkspace")!;
     const settings = COMMANDS.find((c) => c.name === "project.saveSettings")!;
@@ -294,6 +312,44 @@ describe("the router checks a listed write's body and hands it on (#11 part 3)",
     const huge = await send(port, "/api/tokens/rename", { method: "POST", body: JSON.stringify({ from: "x".repeat(MAX_CHECKED_BODY), to: "y" }) });
     expect(huge.status).toBe(413);
     expect(seen).toEqual(["POST /api/tokens/rename", "POST /api/tokens/rename"]);
+  });
+
+  it("hands a checked body to an edit route that reads with edit-routes/shared.ts readBody, through the stand-in (#12)", async () => {
+    const seen: string[] = [];
+    const edit = guardEditRoutes([
+      (req, res, path) => {
+        if (path !== "/api/wrap") return false;
+        seen.push(`${req.method} ${path}`);
+        readEditBody(req).then(
+          (raw) => sendJson(res, 200, { body: JSON.parse(raw) as unknown }),
+          (e: unknown) => sendJson(res, e instanceof BadRequest ? 400 : 500, { error: (e as Error).message }),
+        );
+        return true;
+      },
+    ]);
+    const handle: NodeHandler = (req, res) => {
+      if (!edit(req, res, new URL(req.url ?? "/", "http://x").pathname)) sendJson(res, 404, {});
+    };
+    let port = -1;
+    server = createServer(createDaemonListener({ token: TOKEN, port: () => port, handle }));
+    await new Promise<void>((ok) => server!.listen(0, "127.0.0.1", ok));
+    port = (server.address() as AddressInfo).port;
+    const body = JSON.stringify({ items: [{ src: "src/App.tsx:3:5" }, { src: "src/App.tsx:4:5" }] });
+    const r = await send(port, "/api/wrap", { method: "POST", body });
+    expect(r.status).toBe(200);
+    expect(JSON.parse(r.body)).toEqual({ body: JSON.parse(body) });
+    const bad = await send(port, "/api/wrap", { method: "POST", body: JSON.stringify({ items: "a" }) });
+    expect(bad.status).toBe(400);
+    expect(JSON.parse(bad.body)).toMatchObject({ ok: false, reason: "invalid-request" });
+    expect(JSON.parse(bad.body).error).toMatch(/^edit\.wrap: invalid request: "items"/);
+    // Over the edit routes' 1 MiB: the route's own 400, as before the check.
+    const huge = await send(port, "/api/wrap", { method: "POST", body: JSON.stringify({ items: [{ src: "x".repeat(MAX_EDIT_ROUTE_BODY) }] }) });
+    expect(huge.status).toBe(400);
+    expect(JSON.parse(huge.body)).toEqual({ error: "Request body is too large" });
+    // A body just under 1 MiB (over the old 1 MB cap) is still the route's to read.
+    const nearly = await send(port, "/api/wrap", { method: "POST", body: JSON.stringify({ items: [{ src: "x".repeat(MAX_EDIT_ROUTE_BODY - 64) }] }) });
+    expect(nearly.status).toBe(200);
+    expect(seen).toEqual(Array(3).fill("POST /api/wrap"));
   });
 
   it("refuses an empty body for a write whose handler would read it as {}, before the handler runs (#12 item 2)", async () => {
