@@ -4,7 +4,7 @@
  * command; ⌘\ works everywhere, it changes nothing in the project.
  */
 import { useEffect } from "react";
-import type { Depth, SessionStore } from "./session.js";
+import type { SessionStore } from "./session.js";
 import type { EditorCommands } from "./stores.js";
 import type { ViewStore } from "./view.js";
 

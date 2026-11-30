@@ -6,7 +6,6 @@
  *
  * Controls that can't act yet stay in the Tab order with `aria-disabled` and a tooltip that says why.
  */
-import { useRef, type KeyboardEvent } from "react";
 import { useSizeClass } from "./windowSize.js";
 import { canHandOff, openHandoff } from "./keys.js";
 import { initials, isIdle, personColor, personLine, presence, type Person } from "./session.js";

@@ -10,7 +10,7 @@
 import { chromeCheckFor, openCompare, type DocStore, type EditorCommands, type FrameCommands, type FramesProp, type SessionStore } from "@inspa/editor";
 import { useMemo, useRef } from "react";
 import type { InspaApi } from "../api.js";
-import { duplicateScreen, MAX_SCREEN_STATES, pinState, removeScreen, setScreenStates, type Screen, type WorkspaceDoc } from "../canvasModel.js";
+import { MAX_SCREEN_STATES, pinState, removeScreen, setScreenStates, type Screen, type WorkspaceDoc } from "../canvasModel.js";
 import { addDraft, removeItem } from "../scratchModel.js";
 import { captureState } from "../stateRecipe.js";
 import { docOf, frameSrc } from "./EditorHost.js";

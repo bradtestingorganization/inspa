@@ -4,7 +4,7 @@
  * scaling, the token detail, the inline forms and the note line under the list. Prefix ed-lib.
  */
 /* A live preview: the component's harness page, drawn at 3x the card's size and scaled down, never taking input. */
-.ed-lib-pv { position: absolute; top: 0; left: 0; width: 300%; height: 300%; border: 0; background: var(--white, #fff); transform: scale(0.3333); transform-origin: 0 0; pointer-events: none; }
+.ed-lib-pv { position: absolute; top: 0; left: 0; width: 300%; height: 300%; border: 0; background: var(--white); transform: scale(0.3333); transform-origin: 0 0; pointer-events: none; }
 .v-libc .pv { position: relative; overflow: hidden; align-self: stretch; }
 .v-libc:disabled { opacity: 0.45; cursor: default; }
 .v-lib { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 4px 8px 8px; }
@@ -19,9 +19,9 @@
 .ed-lib-refs li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ed-lib-actions { display: flex; gap: 6px; padding: 4px 8px; }
 .ed-lib-detail .ed-lib-actions { padding: 0; }
-.ed-lib-form { display: flex; gap: 6px; padding: 2px 8px; }
+.ed-lib-form { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 8px; }
 .ed-lib-detail .ed-lib-form { padding: 0; }
-.ed-lib-form input { flex: 1 1 0; min-width: 0; height: 24px; padding: 0 6px; border: 0; border-radius: var(--r-2); background: var(--paper); color: var(--ink); font: var(--fw-regular) var(--fs-label) var(--mono); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.ed-lib-form input { flex: 1 1 96px; min-width: 96px; height: 24px; padding: 0 6px; border: 0; border-radius: var(--r-2); background: var(--paper); color: var(--ink); font: var(--fw-regular) var(--fs-label) var(--mono); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .ed-lib-form input:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 
 /* The kit's token rows are buttons; the host's global button fill would otherwise show. */

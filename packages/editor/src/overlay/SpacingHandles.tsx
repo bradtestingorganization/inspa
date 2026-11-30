@@ -167,8 +167,14 @@ export function SpacingHandles({ treeOf }: { treeOf: (frameId: string) => BoxTre
       let h = box.height * zoom;
       let left = x + (frame.x + box.x) * zoom;
       let top = y + (frame.y + box.y) * zoom;
-      if (r.kind === "pad" && (r.side === "top" || r.side === "bottom") && h < MIN_HIT) (top -= (MIN_HIT - h) / 2), (h = MIN_HIT);
-      if (r.kind === "pad" && (r.side === "left" || r.side === "right") && w < MIN_HIT) (left -= (MIN_HIT - w) / 2), (w = MIN_HIT);
+      if (r.kind === "pad" && (r.side === "top" || r.side === "bottom") && h < MIN_HIT) {
+        top -= (MIN_HIT - h) / 2;
+        h = MIN_HIT;
+      }
+      if (r.kind === "pad" && (r.side === "left" || r.side === "right") && w < MIN_HIT) {
+        left -= (MIN_HIT - w) / 2;
+        w = MIN_HIT;
+      }
       n.style.transform = `translate(${left}px, ${top}px)`;
       n.style.width = `${w}px`;
       n.style.height = `${h}px`;

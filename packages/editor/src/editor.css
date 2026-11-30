@@ -210,6 +210,7 @@
 .ed-thumb { width: 26px; height: 18px; flex: none; border-radius: 3px; background: var(--white); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .ed-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .ed-col { display: flex; flex-direction: column; gap: 2px; margin: 0 -8px; }
+[data-testid="editor-session-list"].ed-col { margin: 0; }
 .ed-grow { flex: 1; min-width: 0; }
 .ed-self-start { align-self: flex-start; }
 .ed-log { margin: 0; padding: 8px 10px; border-radius: 6px; background: var(--fill); font: 11px / 16px var(--mono); color: var(--muted); white-space: pre-wrap; }

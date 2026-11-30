@@ -218,7 +218,13 @@ export function ScreensPanel({
                       selected={r.frame.id === selected}
                       tabStop={r.frame.id === stop}
                       onFocus={() => setActive(r.frame.id)}
-                      onClick={() => go(r.frame, false)}
+                      onClick={(e) => {
+                        // ⇧ or ⌘-click adds the screen to the selection, in the order clicked: "select screens in order, then + New".
+                        if (e?.shiftKey || e?.metaKey || e?.ctrlKey) {
+                          const cur = view.getState().selection;
+                          view.getState().selectMany(cur.includes(r.frame.id) ? cur.filter((x) => x !== r.frame.id) : [...cur, r.frame.id]);
+                        } else go(r.frame, false);
+                      }}
                       onDoubleClick={() => go(r.frame, true)}
                     />
                   ))}
@@ -262,7 +268,7 @@ function ScreenOption({
   selected: boolean;
   tabStop: boolean;
   onFocus: () => void;
-  onClick: () => void;
+  onClick: (e?: React.MouseEvent) => void;
   onDoubleClick: () => void;
 }) {
   const f = row.frame;

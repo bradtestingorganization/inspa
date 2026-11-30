@@ -29,8 +29,8 @@ export function pickColourFromFrame(frame: Frame, store: OverlayStore | null, pr
   const b = createBridge(window, iframe, origin);
   store?.getState().setInteract(true);
   return new Promise((resolve) => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
     let off = () => {};
+    let timer: ReturnType<typeof setTimeout> | undefined; // eslint-disable-line prefer-const -- read by done() before it is set
     const done = (v: string | null) => {
       clearTimeout(timer);
       off();

@@ -460,7 +460,7 @@ function NewToken({ onAdd }: { onAdd: (name: string, value: string) => void }) {
   return (
     <div className="ed-lib-form" data-testid="library-token-form">
       <input aria-label="Token name" value={name} spellCheck={false} onChange={(e) => setName(e.target.value)} onKeyDown={onKey} />
-      <input aria-label="Token value" value={value} placeholder="#2563eb or 12px" spellCheck={false} onChange={(e) => setValue(e.target.value)} onKeyDown={onKey} />
+      <input aria-label="Token value" value={value} placeholder="A colour, or a size like 12px" spellCheck={false} onChange={(e) => setValue(e.target.value)} onKeyDown={onKey} />
       <button type="button" className="v-tb v-tb--sm v-tb--fill" disabled={!ok} onClick={submit}>
         Add
       </button>

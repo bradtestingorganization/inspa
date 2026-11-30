@@ -47,7 +47,7 @@ export function importCommands(refresh: () => void, go: (url: string) => void, b
     },
     figmaTokens: async (link) => (await http.postJson<{ proposals: TokenProposalRow[] }>("/api/figma/tokens", { link })).proposals,
     figmaAcceptTokens: async (link, names) => void (await http.postJson("/api/figma/tokens/accept", { link, names })),
-    importProject: async ({ builder, location }) => {
+    importProject: async ({ location }) => {
       const r = await http.postJson<{ editorUrl: string }>("/api/import/project", { ...where(location) });
       go(r.editorUrl);
     },

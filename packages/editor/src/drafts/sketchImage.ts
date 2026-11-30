@@ -5,8 +5,13 @@
  */
 import type { SketchMark } from "../overlay/sketch-marks.js";
 
-export const SKETCH_PAPER = "#fffdf6";
-export const SKETCH_INK = "#26231f";
+/** The sketch picture's ground and ink, read from the inspa tokens when it is painted (white and black when there is no page). */
+export const sketchPaper = (): string => tokenOr("--white", "white");
+export const sketchInk = (): string => tokenOr("--ink", "black");
+function tokenOr(name: string, fallback: string): string {
+  if (typeof document === "undefined") return fallback;
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+}
 /** The longest side of the sent image, in px. */
 export const SKETCH_IMAGE_MAX = 1600;
 
@@ -33,10 +38,10 @@ export async function renderSketchPng(marks: readonly SketchMark[], frame: { w: 
   canvas.height = Math.max(1, Math.round(frame.h * k));
   const g = canvas.getContext("2d");
   if (!g) return null;
-  g.fillStyle = SKETCH_PAPER;
+  g.fillStyle = sketchPaper();
   g.fillRect(0, 0, canvas.width, canvas.height);
-  g.strokeStyle = SKETCH_INK;
-  g.fillStyle = SKETCH_INK;
+  g.strokeStyle = sketchInk();
+  g.fillStyle = sketchInk();
   g.lineWidth = 2.5;
   g.lineCap = "round";
   g.lineJoin = "round";
