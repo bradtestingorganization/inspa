@@ -5,8 +5,9 @@
  *   GET    /api/figma                    -> { connected }
  *   POST   /api/figma/token { token }    -> { ok, connected }      DELETE -> { ok, connected: false }
  *   POST   /api/figma/frames { link }    -> { ok, fileKey, name, frames: [{ id, name, page, thumb? }] }
- *   POST   /api/figma/frame  { link }    -> { ok, draft, mapping }  (a lo-fi explore draft, `importFigmaFrame`)
- *   POST   /api/figma/tokens { link }    -> { ok, proposals }       (variables diffed against the repo's tokens)
+ *   POST   /api/figma/frame  { link }    -> { ok, draft, mapping }  (a lo-fi explore draft, `importFigmaFrame`, mapped
+ *                                                                    through the repo's `*.figma.tsx` Code Connect files)
+ *   POST   /api/figma/tokens { link }    -> { ok, proposals }       (variables and styles diffed against the repo's tokens)
  *   POST   /api/figma/tokens/accept { link, names } -> { ok, accepted, files }   (one session step)
  *
  * Without a token every route but the first two says so (422 `no-token`): the editor shows "Connect Figma in
@@ -18,8 +19,8 @@ import path from "node:path";
 import {
   acceptTokenProposals,
   FIGMA_API,
-  fetchFigmaVariables,
-  figmaTokenProposalsFor,
+  fetchFigmaTokenCandidates,
+  figmaCandidateProposalsFor,
   FigmaImportError,
   importFigmaFrame,
   parseFigmaUrl,
@@ -137,13 +138,14 @@ export function createFigmaApi(opts: FigmaApiOptions) {
       const ref = link(body);
       const s = await opts.session.ensure();
       const r = await importFigmaFrame(opts.root, s.id, ref, { token: t, image: true, fetch: doFetch as never });
-      return sendJson(res, 200, { ok: true, draft: r.draft, mapping: r.mapping });
+      return sendJson(res, 200, { ok: true, draft: r.draft, mapping: r.mapping, onSystem: r.onSystem });
     }
     if (rest === "tokens" || rest === "tokens/accept") {
       const t = need();
       const ref = link(body);
-      const vars = await fetchFigmaVariables(ref.fileKey, { token: t, fetch: doFetch as never });
-      const proposals = figmaTokenProposalsFor(opts.root, vars);
+      // Variables where the plan has them (Enterprise), and styles on every plan; variables win on a name.
+      const candidates = await fetchFigmaTokenCandidates(ref.fileKey, { token: t, fetch: doFetch as never });
+      const proposals = figmaCandidateProposalsFor(opts.root, candidates);
       if (rest === "tokens") return sendJson(res, 200, { ok: true, proposals });
       const names = Array.isArray(body.names) ? body.names.filter((n): n is string => typeof n === "string") : [];
       const done = await acceptTokenProposals(await opts.session.ensure(), proposals, names);

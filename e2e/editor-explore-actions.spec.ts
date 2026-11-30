@@ -3,7 +3,7 @@
 // daemon's explore-draft routes on a demo copy, INSPA_AGENT=fake:
 //   1. Remove from canvas throws the draft away in one step: the frame goes and a toast says so; its Undo brings the
 //      same frame back. `git status` is unchanged throughout (explore drafts live outside the working tree).
-//   2. Make it real puts a draft onto a page and the toast names its route; the page file is in the project.
+//   2. Make it real on a page puts a draft onto a page and the toast names its route; the page file is in the project.
 //   3. A draft that can't go onto a page (it holds more than its takes) says why in plain words, and the toast's
 //      Keep as a draft moves it into inspa/drafts/ instead.
 //   4. Remove from canvas on a blank draft takes it off the layout (before, Remove did nothing on any draft frame).
@@ -87,10 +87,10 @@ test("Remove from canvas throws an explore draft away, and the toast's Undo brin
   expect(git(app, "status", "--porcelain")).toBe(before);
 });
 
-test("Make it real puts an explore draft onto a page and says its route", async ({ page }, info) => {
+test("Make it real on a page puts an explore draft onto a page and says its route", async ({ page }, info) => {
   test.setTimeout(90_000);
   await open(page, "plans");
-  await menuItem(page, "plans", "makeReal");
+  await menuItem(page, "plans", "makeRealPage");
   const t = toast(page).filter({ hasText: /^Made plans real at \/plans/ });
   await expect(t).toBeVisible({ timeout: 15_000 });
   await page.screenshot({ path: info.outputPath("made-real-toast.png") });
@@ -101,7 +101,7 @@ test("Make it real puts an explore draft onto a page and says its route", async 
 test("a draft that can't go onto a page says why, and Keep as a draft moves it into inspa/drafts/", async ({ page }, info) => {
   test.setTimeout(90_000);
   await open(page, "calm");
-  await menuItem(page, "calm", "makeReal");
+  await menuItem(page, "calm", "makeRealPage");
   const t = toast(page).filter({ hasText: "Couldn't make calm real" });
   await expect(t).toBeVisible({ timeout: 15_000 });
   await expect(t).toContainText("has more than its takes");

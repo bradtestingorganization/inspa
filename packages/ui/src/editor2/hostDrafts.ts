@@ -254,10 +254,10 @@ export async function removeExploreDraft(id: string, refresh: () => void): Promi
 }
 
 /**
- * Make it real on an explore draft (FR-19; PF-Explore: "moves a pick into inspa/drafts/ or onto a route"): onto a page
- * first, as a screen of the app. When it can't go onto a page (it holds more than its takes, or the screen it started
- * from has changed, or the page is taken), the toast says why and offers to keep it as a draft in the project instead.
- * Either landing is one step, so History's Undo takes it back out.
+ * Make it real on an explore draft (FR-19; PF-Explore: "moves a pick into inspa/drafts/ or onto a route"), wherever the
+ * frame menu picked: into Drafts or onto a page, and the toast says where it landed. When it can't go onto a page (it
+ * holds more than its takes, or the screen it started from has changed, or the page is taken), the toast says why and
+ * offers to keep it as a draft in the project instead. Either landing is one step, so History's Undo takes it back out.
  */
 export async function makeExploreDraftReal(id: string, refresh: () => void, to: "route" | "draft" = "route"): Promise<void> {
   try {
@@ -278,7 +278,7 @@ export async function makeExploreDraftReal(id: string, refresh: () => void, to: 
 /**
  * The frame commands drafts add: Pick on a take (`POST /api/prototypes/pick`, one session step that writes
  * `status: picked B` and keeps every take) and Make it real on an explore draft (`POST /api/explore-drafts/<id>/make-real`
- * into the repo's pages). Both reload the canvas through `refresh` after the daemon answers.
+ * into inspa/drafts/ or onto a page). Both reload the canvas through `refresh` after the daemon answers.
  */
 export function draftCommands(
   facts: FramesStore,
@@ -305,13 +305,14 @@ export function draftCommands(
       const strip = (x: string) => x.slice("explore:".length);
       if (peers.length) void post(`/api/explore-drafts/${encodeURIComponent(strip(id))}/pick`, { losers: peers.map(strip) }).then(refresh, refresh);
     },
-    makeReal: (id) => {
+    makeReal: (id, to = "route") => {
       if (id.startsWith("proposal:")) {
         // A proposal is promoted into the repo as it is (the "other spots" confirm of classic is left out).
         void api?.promoteProposal?.({ name: id.slice("proposal:".length) }).then(refresh, refresh);
         return;
       }
-      if (id.startsWith("explore:")) void makeExploreDraftReal(id.slice("explore:".length), refresh);
+      // FR-19 (E15): into inspa/drafts/ (with its intent) or onto a page. Both are one step History can undo.
+      if (id.startsWith("explore:")) void makeExploreDraftReal(id.slice("explore:".length), refresh, to);
     },
   };
 }

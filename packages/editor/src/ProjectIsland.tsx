@@ -57,7 +57,7 @@ export function ProjectIsland() {
         type="button"
         className="ed-tb ed-press ed-name"
         aria-haspopup="dialog"
-        title={client ? `${client} · ${project ?? "This project"}` : (project ?? "This project")}
+        {...tip(client ? `${client} · ${project ?? "This project"}` : (project ?? "This project"))}
         data-testid="editor-project"
         {...name}
       >
@@ -97,7 +97,7 @@ function AppStatus() {
       data-state={status.state}
       aria-haspopup="dialog"
       aria-label={`App: ${status.label}`}
-      title={status.hint ?? "The dev server's log"}
+      {...tip(status.hint ?? "The dev server's log")}
       data-testid="editor-app-state"
       {...pop}
     >
@@ -120,7 +120,7 @@ function SessionChip() {
       className="ed-tb ed-press ed-session"
       aria-haspopup="dialog"
       aria-label={`Session ${name}${behind ? `, ${behind} behind ${orig}` : ""}${conflict ? ", conflicts with ${orig}" : ""}`}
-      title={conflict ? `This session conflicts with ${orig}` : `Session ${name}`}
+      {...tip(conflict ? `This session conflicts with ${orig}` : `Session ${name}`)}
       data-conflict={conflict ? "" : undefined}
       data-testid="editor-session"
       {...pop}

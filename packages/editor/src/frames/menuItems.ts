@@ -7,7 +7,8 @@
  * editor's own (it calls the F flight, #405), so it is live without a host slot.
  *
  * The rows and their order are the board's FR-11 row. Simple (SY-3) has no Copy URL and no Compare with main. Make it
- * real (FR-19) shows only on an explore draft.
+ * real (FR-19) shows only on an explore draft or a proposal. An explore draft gets the two places E15 names: "moves it
+ * into inspa/drafts/ or onto a route", as "Make it real in Drafts" and "Make it real on a page".
  */
 import type { FrameCommands } from "./commands.js";
 import { COMING_SOON } from "./commands.js";
@@ -25,6 +26,7 @@ export type FrameMenuItemId =
   | "duplicateAsDraft"
   | "reload"
   | "makeReal"
+  | "makeRealPage"
   | "fidelity"
   | "lockFromAgents"
   | "remove";
@@ -53,6 +55,7 @@ const SLOT: Partial<Record<FrameMenuItemId, keyof FrameCommands>> = {
   reload: "reload",
   fillSample: "fillSampleData",
   makeReal: "makeReal",
+  makeRealPage: "makeReal",
   fidelity: "setFidelity",
   lockFromAgents: "lockFromAgents",
   remove: "remove",
@@ -64,6 +67,8 @@ export interface MenuContext {
   ship?: boolean;
   /** The frame is an explore draft (facts kind `explore`). */
   explore: boolean;
+  /** FR-19: an explore draft proper (facts kind `explore`, not a proposal): Make it real offers Drafts or a page. */
+  exploreDraft?: boolean;
   /** The frame has a live page to copy, open or reload (a draft frame has none). */
   live: boolean;
   /** Interact mode (#487) is wired: the editor gives its toggle. */
@@ -102,6 +107,7 @@ const ROWS: readonly Row[] = [
   { id: "fillSample", label: "Fill with sample data", page: true },
   { id: "duplicateAsDraft", label: "Duplicate as draft", sep: true },
   { id: "makeReal", label: "Make it real" },
+  { id: "makeRealPage", label: "Make it real on a page" },
   { id: "fidelity", label: "Fidelity", keys: "⇧F" },
   // The board's ⌘R hint comes with its key binding (not bound yet: the browser's own ⌘R reloads the whole editor).
   { id: "reload", label: "Reload", page: true },
@@ -116,6 +122,7 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
   for (const r of ROWS) {
     if (r.pro && ctx.simple) continue;
     if (r.id === "makeReal" && !ctx.explore) continue;
+    if (r.id === "makeRealPage" && !ctx.exploreDraft) continue;
     let live: boolean;
     // Focus and Share link are the editor's own: Share link opens the Share popover (FR-17, SH-16) on this frame.
     if (r.id === "focus" || r.id === "shareLink") live = true;
@@ -131,7 +138,9 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
           ? "Compare with the original"
           : r.id === "lockFromAgents" && ctx.locked
             ? "Unlock from agents"
-            : r.label;
+            : r.id === "makeReal" && ctx.exploreDraft
+              ? "Make it real in Drafts"
+              : r.label;
     out.push({
       id: r.id,
       label,

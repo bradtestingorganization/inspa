@@ -59,6 +59,17 @@
 .ed-hist-ba--sm { gap: 4px; padding: 0; }
 .ed-hist-ba--sm figcaption { font: 9.5px var(--mono); text-align: center; order: 2; }
 .ed-hist-ba--sm img, .ed-hist-ba--sm i { height: 50px; border-radius: 4px; }
+.ed-hist-views { flex: none; width: 240px; }
+.ed-hist-view { animation: ed-hist-in var(--dur-2, 140ms) ease-out; }
+.ed-hist-note { margin: 0; padding: 0 20px; font-size: 12.5px; color: var(--muted); }
+.ed-hist-code { margin: 0 20px; max-height: 320px; overflow: auto; }
+.ed-hist-slider { display: flex; flex-direction: column; gap: 6px; padding: 0 20px; }
+.ed-hist-slider-labels { display: flex; justify-content: space-between; font-size: 11px; font-weight: 600; color: var(--muted); }
+.ed-hist-slider-stage { position: relative; height: 236px; border-radius: 8px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-strong); overflow: hidden; display: grid; place-items: center; }
+.ed-hist-slider-stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; object-position: top left; }
+.ed-hist-slider-bar { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--sel); pointer-events: none; }
+.ed-hist-slider-why { font-size: 12px; color: var(--muted); }
+.ed-hist-slider input[type="range"] { width: 100%; accent-color: var(--sel); }
 .ed-hist-kv { display: grid; grid-template-columns: 110px minmax(0, 1fr); row-gap: 8px; column-gap: 12px; padding: 16px 20px 0; font-size: 12.5px; color: var(--ink); }
 .ed-hist-kv .k { color: var(--muted); }
 .ed-hist-ft { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 0 16px 0 20px; border-top: 1px solid var(--line); }
@@ -67,7 +78,7 @@
 .ed-steps[data-new]::after { content: ""; position: absolute; top: 5px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--sel); box-shadow: 0 0 0 2px var(--paper); }
 @keyframes ed-hist-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
-  .ed-hist-det { animation: none; }
+  .ed-hist-det, .ed-hist-view { animation: none; }
   .ed-hist-turn, .ed-hist-fbox { transition: none; }
 }
 .ed-hist-check[data-check="needs-look"] { color: var(--warn-text); }

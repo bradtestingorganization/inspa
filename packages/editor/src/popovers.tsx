@@ -18,15 +18,16 @@
  * pose, 140 ms ease-out); a second popover while one is open swaps with no animation. Escape and a press anywhere
  * outside close it at once; Escape gives focus back to the button that opened it.
  */
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Popover } from "./surfaces/Popover.js";
 import { ShareLinks, shareWords } from "./share/ShareLinks.js";
 import { appStatus, initials, personColor, type ProjectFacts } from "./session.js";
 import { toolTargets } from "./present/targets.js";
 import { useCommands, useDoc, useSession, useView, useViewApi } from "./stores.js";
-import type { Popover } from "./view.js";
+import type { Popover as PopoverName } from "./view.js";
 
 /** Which island button opens each popover, to give focus back to it. */
-const TRIGGER: Record<Popover, string> = {
+const TRIGGER: Record<PopoverName, string> = {
   menu: "editor-mark",
   project: "editor-project",
   status: "editor-app-state",
@@ -41,39 +42,12 @@ const CLOUD = "Needs inspa Cloud";
 
 export function Popovers() {
   const popover = useView((s) => s.popover);
-  const view = useViewApi();
   /** The popover open before this one: a swap shows the new one in place, with no animation. */
-  const last = useRef<Popover | null>(null);
+  const last = useRef<PopoverName | null>(null);
   const swapped = popover !== null && last.current !== null && last.current !== popover;
   useEffect(() => {
     last.current = popover;
   }, [popover]);
-
-  useEffect(() => {
-    if (!popover) return;
-    const trigger = () => document.querySelector<HTMLElement>(`[data-testid="${TRIGGER[popover]}"]`);
-    const close = (refocus: boolean) => {
-      view.getState().open(null);
-      if (refocus) trigger()?.focus();
-    };
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      close(true);
-    };
-    const onDown = (e: PointerEvent) => {
-      const t = e.target as Element | null;
-      // The islands' own buttons toggle it themselves.
-      if (t?.closest(".ed-pop, .ed-isl")) return;
-      close(false);
-    };
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("pointerdown", onDown, true);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("pointerdown", onDown, true);
-    };
-  }, [popover, view]);
 
   const animate = !swapped;
   switch (popover) {
@@ -92,7 +66,7 @@ export function Popovers() {
   }
 }
 
-/** A kit floating panel under an island that slides in from its pose on mount (unless `animate` is off). */
+/** An island's popover: the SF-2 primitive, anchored to the island button that opened it. */
 function Pop({
   label,
   role,
@@ -110,47 +84,24 @@ function Pop({
   side?: "l" | "r";
   children: ReactNode;
 }) {
-  const ref = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el || !animate) return;
-    el.setAttribute("data-starting-style", "");
-    // Two frames: the pose is drawn once before it is let go, so the transition runs from it.
-    let second = 0;
-    const first = requestAnimationFrame(() => {
-      second = requestAnimationFrame(() => el.removeAttribute("data-starting-style"));
-    });
-    return () => {
-      cancelAnimationFrame(first);
-      cancelAnimationFrame(second);
-    };
-  }, [animate]);
-  // Focus goes in, to the first thing that can act.
-  useEffect(() => {
-    const el = ref.current;
-    const target = el?.querySelector<HTMLElement>("[data-autofocus]") ?? el?.querySelector<HTMLElement>("button:not([aria-disabled]), input, [tabindex='0']");
-    (target ?? el)?.focus();
-  }, []);
-  const onKey = (e: KeyboardEvent) => {
-    if (role !== "menu" || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return;
-    e.preventDefault();
-    const items = [...(ref.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
-    const at = items.indexOf(document.activeElement as HTMLElement);
-    const next = (at + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
-    items[next]?.focus();
-  };
+  const popover = useView((s) => s.popover);
+  const view = useViewApi();
+  const anchor = useCallback(() => (popover ? document.querySelector<HTMLElement>(`[data-testid="${TRIGGER[popover]}"]`) : null), [popover]);
+  const onClose = useCallback(() => view.getState().open(null), [view]);
   return (
-    <section
-      ref={ref}
-      tabIndex={-1}
-      className={`e-panel e-panel--${side} ed-pop ${className ?? ""}`}
+    <Popover
+      anchor={anchor}
+      label={label}
       role={role}
-      aria-label={label}
-      data-testid={testId}
-      onKeyDown={onKey}
+      animate={animate}
+      onClose={onClose}
+      side={side}
+      testId={testId}
+      {...(className ? { className } : {})}
+      keepOpenOn=".ed-isl"
     >
       {children}
-    </section>
+    </Popover>
   );
 }
 

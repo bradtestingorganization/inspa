@@ -67,8 +67,11 @@ describe("agent edit commands", () => {
       ],
       plan: { steps: ["Raise the header weight"], answers: [{ question: "Which?", answer: "All" }] },
       view: { width: 1280, height: 800, theme: "dark" },
+      fromHeldStep: "c4e6a82e-6666-41f7-af7e-efd46dc64e47",
     };
     expect(run.request.safeParse(full).success).toBe(true);
+    expect(run.request.safeParse({ selection, prompt: "x", fromHeldStep: "../x" }).success, "not a run id").toBe(false);
+    expect(run.request.safeParse({ selection, prompt: "x", fromHeldStep: "" }).success, "blank run id").toBe(false);
     expect(run.request.safeParse({ ...full, marks: null }).success).toBe(true);
 
     expect(run.request.safeParse({ prompt: "bolder" }).success, "no selection").toBe(false);

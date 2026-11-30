@@ -13,6 +13,7 @@ import { memo, useEffect, useMemo, useRef, type RefObject } from "react";
 import type { Box, Camera } from "./doc.js";
 import { centreOn, clipToMap, fromMap, MAP_INNER, mapFit, panByMap, toMap, viewBoxOf, type MapFit } from "./map-geometry.js";
 import { useDoc, useSession, useViewApi } from "./stores.js";
+import { tip } from "./surfaces/tips.js";
 
 /** A teammate's view on the map: their camera's box in canvas px, in their place in the kit's colours. */
 export interface MapView {
@@ -196,7 +197,7 @@ export function Minimap({
                 key={v.id}
                 className="ed-map-view"
                 data-person={v.color}
-                title={v.name}
+                {...tip(v.name)}
                 data-testid="editor-minimap-peer"
                 style={{ transform: `translate(${b.x}px, ${b.y}px)`, width: b.w, height: b.h }}
               />

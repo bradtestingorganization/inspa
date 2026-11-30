@@ -23,6 +23,23 @@ describe("runs pill (RN-1)", () => {
   });
 });
 
+describe("run card Edit (RN-3)", () => {
+  it("changes a queued run's prompt, trimmed, and nothing else", () => {
+    const store = createRunsStore({ runs: [run("a", "running"), run("b", "queued"), run("c", "queued")] });
+    store.getState().rename("b", "  Denser stat cards, 8 px gaps ");
+    expect(store.getState().runs.map((r) => r.prompt)).toEqual(["prompt a", "Denser stat cards, 8 px gaps", "prompt c"]);
+    expect(store.getState().runs.map((r) => r.id)).toEqual(["a", "b", "c"]);
+  });
+  it("leaves a run that has started, and an empty prompt, alone", () => {
+    const store = createRunsStore({ runs: [run("a", "running"), run("b", "queued")] });
+    const before = store.getState().runs;
+    store.getState().rename("a", "new words");
+    store.getState().rename("b", "   ");
+    store.getState().rename("missing", "new words");
+    expect(store.getState().runs).toBe(before);
+  });
+});
+
 describe("runs tray (RN-2)", () => {
   it("groups runs and filters to mine", () => {
     const now = Date.now();

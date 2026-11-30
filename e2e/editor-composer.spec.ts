@@ -6,6 +6,8 @@
 //      the canvas shows the hand in the active tool's slot until it is let go.
 //   3. CM-6 sketch marks: a ring drawn on the frame reads "1 mark" in the composer; a prompt on the screen sends it as
 //      a context line ("Sketch: a ring ...") with the edit, and the mark leaves the canvas.
+//   4. CM-7 ×3: off by default (↵ sends one edit, as CM-6 shows); ⌘↵ asks `/api/variants` for three options, the path
+//      RN-8's option frames are drawn from (editor-runs.spec.ts).
 // Screenshots (the tools at rest and sketching, the marks chip, both themes) go to the test's output folder (the
 // polish pass); INSPA_E2E_VIDEO=1 also records a video.
 import type { ChildProcess } from "node:child_process";
@@ -112,7 +114,9 @@ test("CM-2 Sketch: the button turns OV-12's Sketch on in ink, Select turns it of
     const composer = page.getByTestId("composer");
     const select = page.getByTestId("composer-tool-select");
     const sketch = page.getByTestId("composer-tool-sketch");
-    await expect(sketch).toHaveAttribute("title", "Sketch (P)");
+    await expect(sketch).toHaveAttribute("data-tip", "Sketch");
+    await expect(sketch).toHaveAttribute("data-tip-key", "P");
+    await expect(sketch).not.toHaveAttribute("title");
     await expect(sketch).toHaveAttribute("aria-checked", "false");
     // E10's order: Select, Interact, Draft frame (when the host can make one), Sketch, Comment (when it can comment).
     const ids = await page
@@ -342,7 +346,8 @@ test("CM-2 Comment C opens Comments with the field focused, like C; Space held s
   for (const theme of ["light", "dark"] as const) {
     await open(page, theme);
     const comment = page.getByTestId("composer-tool-comment");
-    await expect(comment).toHaveAttribute("title", "Comment (C)");
+    await expect(comment).toHaveAttribute("data-tip", "Comment");
+    await expect(comment).toHaveAttribute("data-tip-key", "C");
     await expect(comment).toHaveAttribute("aria-label", "Comment");
     await comment.click();
     await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-panel", "comments");
@@ -359,7 +364,8 @@ test("CM-2 Comment C opens Comments with the field focused, like C; Space held s
     await page.keyboard.down("Space");
     await expect(select).toHaveAttribute("data-hand", "");
     await expect(select).toHaveAttribute("aria-label", "Hand");
-    await expect(select).toHaveAttribute("title", "Hand (hold Space)");
+    await expect(select).toHaveAttribute("data-tip", "Hand");
+    await expect(select).toHaveAttribute("data-tip-key", "Hold Space");
     expect(await select.boundingBox()).toEqual(before);
     await page.screenshot({
       path: info.outputPath(`composer-hand-${theme}.png`),
@@ -412,4 +418,36 @@ test("CM-11 places with thumbnails: a Go to row shows its screen's snapshot tile
       path: info.outputPath(`composer-places-sugg-${theme}.png`),
     });
   }
+});
+
+// CM-7 (E10; Decisions 29 Nov, Defaults: one result by default, ×3 is a choice): the ×3 toggle is off, and ⌘↵ sends the
+// prompt as ×3, to `/api/variants` (three options), not `/api/edit`. The options themselves, as frames beside the
+// original, are RN-8's (editor-runs.spec.ts); here the request is answered with an error so no options are left over.
+test("CM-7: ×3 is off by default; ⌘↵ asks for three options", async ({ page }) => {
+  test.setTimeout(120_000);
+  await withRouter(page);
+  await open(page);
+  await page.keyboard.press("ControlOrMeta+p");
+  await page.keyboard.type("Invoices");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("composer-target")).toHaveText("Invoices");
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(page.getByTestId("composer-input")).toBeFocused();
+  await expect(page.getByTestId("composer-x3")).toHaveAttribute("aria-pressed", "false");
+  const edits: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.url().endsWith("/api/edit")) edits.push(r.url());
+  });
+  await page.route("**/api/variants", (r) =>
+    r.request().method() === "POST" ? r.fulfill({ status: 503, json: { error: "not in this test" } }) : r.continue(),
+  );
+  await page.keyboard.type("Three takes on the header");
+  const variants = page.waitForRequest((r) => r.url().endsWith("/api/variants") && r.method() === "POST");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  const body = (await variants).postDataJSON() as { prompt?: string };
+  expect(JSON.stringify(body)).toContain("Three takes on the header");
+  await expect(page.getByTestId("composer-input")).toHaveValue("");
+  expect(edits).toEqual([]);
+  // ⌘↵ is this prompt only: the toggle stays off.
+  await expect(page.getByTestId("composer-x3")).toHaveAttribute("aria-pressed", "false");
 });

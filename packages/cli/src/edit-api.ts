@@ -19,8 +19,13 @@
  *   `asset?: { name, mediaType: "image/svg+xml" | "image/png" | "image/jpeg" | "image/webp", data: <base64> }`
  *   (#296, "Use here"): a dropped icon/image. It is checked (2 MB cap, no scripts in SVGs), written
  *   into the assets folder under a new name as part of this edit, and the agent gets its path.
+ *   `oneFix?: true` (#443, RN-10 "The agent tries one fix itself first"): when the agent's step fails, it is sent
+ *   back once with the error, in the same step, before the failure card; a fix that fails too says `triedFix`.
  *   `plan?: { steps: string[], answers?: [{ question, answer }] }` (#736, Plan first): the plan the
  *   designer approved after `POST /api/edit-plan`; the agent carries it out as this one edit.
+ *   `fromHeldStep?: <runId>` (#443, RN-10 `fix`): start from the step that failed run held back, once the designer
+ *   picked `fix` on its failure card (`POST /api/runs/resolve`); 409 `not-fixed` otherwise. The held step's files are
+ *   written first (refused, nothing written, when one changed since); if this run fails too they go back again.
  *
  * `route` (here and on /api/text-edit and /api/prop-edit, #264) is the app path the
  * designer was on; the session step records it so History can reopen that page.
@@ -377,6 +382,8 @@ export function createEditApi(opts: EditApiOptions) {
     } catch (e) {
       return sendJson(res, 400, { ok: false, error: (e as Error).message, reason: "invalid-request" });
     }
+    // RN-10 `fix`: a guest never starts from the host's held step.
+    if (guest && input.fromHeldStep) return sendJson(res, 400, { ok: false, error: "A guest run can't start from a held step.", reason: "invalid-request" });
     // Make token (#409): refuse a duplicate name or a missing tokens file before a job starts.
     if (input.token) {
       try {
@@ -405,6 +412,19 @@ export function createEditApi(opts: EditApiOptions) {
     } catch (e) {
       return sendJson(res, ...failure(e, { ok: false, error: (e as Error).message, reason: "agent-failed" }));
     }
+    // RN-10 `fix`: only after the designer picked fix on that run's failure card, and once (taken after the busy check,
+    // so a busy answer does not use the pick up).
+    let fix: { runId: string; error?: string } | undefined;
+    if (input.fromHeldStep) {
+      const picked = desk.takeFix(input.fromHeldStep);
+      if (!picked)
+        return sendJson(res, 409, {
+          ok: false,
+          error: "Pick fix on that run's failure card first: only then does an edit start from its held step.",
+          reason: "not-fixed",
+        });
+      fix = { runId: input.fromHeldStep, ...picked };
+    }
 
     // Snapshot the tree first so this edit can be undone. A new edit replaces the
     // previous undo point. If the snapshot fails (e.g. not a git repo), the edit
@@ -425,9 +445,18 @@ export function createEditApi(opts: EditApiOptions) {
       ...(images.length ? { images } : {}),
     });
     try {
-      const { asset: _upload, ...rest } = input;
+      const { asset: _upload, fromHeldStep: _held, ...rest } = input;
       const as = guest ? { author: guest.author, sandbox: guest.sandbox, onJob: guest.onJob } : {};
-      const landed = await runJob(req, res, { ...rest, images, ...(asset ? { asset } : {}), ...as }, agent, controller, session, entry.id, queuedAt);
+      const landed = await runJob(
+        req,
+        res,
+        { ...rest, images, ...(asset ? { asset } : {}), ...(fix ? { fix } : {}), ...as },
+        agent,
+        controller,
+        session,
+        entry.id,
+        queuedAt,
+      );
       // #361 (#305): an edit to a screen's take (A, or a more-takes letter #138) refreshes that take's shot, once the run's files are on disk.
       const screen = selectionScreenTake(opts.root, input.selection.src);
       if (screen && landed) shootTake(screen.slug, screen.take, thread.get(entry.id)?.status);
@@ -558,6 +587,8 @@ export function createEditApi(opts: EditApiOptions) {
       author?: GuestStart["author"];
       sandbox?: GuestStart["sandbox"];
       onJob?: GuestStart["onJob"];
+      /** RN-10 `fix` (#443): start from this failed run's held step (the desk had a fix pick for it). */
+      fix?: { runId: string; error?: string };
     },
     agent: AgentAdapter,
     controller: AbortController,
@@ -634,6 +665,7 @@ export function createEditApi(opts: EditApiOptions) {
       ...(input.token ? { token: input.token } : {}),
       ...(input.marks?.length ? { marks: input.marks } : {}),
       ...(input.plan ? { plan: input.plan } : {}),
+      ...(input.oneFix ? { oneFix: true } : {}),
       ...(input.asset
         ? {
             asset: {
@@ -644,6 +676,7 @@ export function createEditApi(opts: EditApiOptions) {
           }
         : {}),
       ...(input.seed ? { seed: input.seed } : {}),
+      ...(input.fix ? { fromHeldStep: input.fix } : {}),
       queuedAt,
       ...(input.sandbox ? { sandbox: input.sandbox } : {}),
       onSplit: (x) => (split = x),
@@ -708,7 +741,14 @@ export function createEditApi(opts: EditApiOptions) {
       // RN-10: a step held back has a failure card; the designer picks on it with runs.resolve.
       // A card pushed out by newer ones can't be picked on any more: its held step goes (RN-10 cleanup).
       if (last.type === "error" && last.failure)
-        for (const gone of desk.failed(job.id, last.failure.choices)) void dropHeldEditStep(opts.root, gone).catch(() => false);
+        for (const gone of desk.failed(job.id, last.failure.choices, last.failure.error.message)) void dropHeldEditStep(opts.root, gone).catch(() => false);
+      // RN-10 `fix`: a run from a held step that landed (or was held for approval, or held back again as its own step)
+      // takes the place of that held step, so it goes. One that stopped with nothing held (refused, cancelled) leaves
+      // it, and the fix pick stands for the next try.
+      if (input.fix && (last.type === "done" || last.type === "error")) {
+        if (last.type === "done" || last.failure) void dropHeldEditStep(opts.root, input.fix.runId).catch(() => false);
+        else desk.keepFix(input.fix.runId, input.fix.error ? { error: input.fix.error } : {});
+      }
       if (last.type === "done" || last.type === "error") {
         thread.finish(threadId, last);
         // #1371: the designer is likely to send another edit: keep (or get) an agent warm for it.

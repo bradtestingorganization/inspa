@@ -36,8 +36,11 @@ export interface FrameCommands {
   addSized?: (id: string, w: number, h: number) => void;
   /** FR-6: the app's theme in this frame (never inspa's own, SY-4). */
   setTheme?: (id: string, theme: FrameTheme) => void;
-  /** FR-11 and FR-19 */
-  makeReal?: (id: string) => void;
+  /**
+   * FR-11 and FR-19: Make it real. On an explore draft, `to` is where it lands (E15: "into inspa/drafts/ or onto a
+   * route"); a proposal has one place and leaves it out.
+   */
+  makeReal?: (id: string, to?: "draft" | "route") => void;
   /** #838: pick this take of a screen draft (the frame's id is the take's). Never removes the others. */
   pickTake?: (id: string) => void;
   /** #236: a blank draft frame takes Library components, arranges them freely, and makes code from them. */

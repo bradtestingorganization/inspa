@@ -2,7 +2,20 @@ import { describe, expect, it } from "vitest";
 import type { Step } from "../session.js";
 import { createViewStore } from "../view.js";
 import { landedText } from "./LandedToast.js";
-import { checkLabel, dayLabel, entriesOf, entryAt, fileLine, filterEntries, followUpTarget, groupByDay, hereIndex, historySummary } from "./turns.js";
+import {
+  changeViews,
+  checkLabel,
+  dayLabel,
+  entriesOf,
+  entryAt,
+  fileLine,
+  filterEntries,
+  followUpTarget,
+  framesChanged,
+  groupByDay,
+  hereIndex,
+  historySummary,
+} from "./turns.js";
 
 const result = { attempt: 1, passed: true, findings: [], rendered: true, score: { tokens: 3, components: 0, raw: 0, share: 1 }, durationMs: 400 };
 const passedCheck: NonNullable<Step["check"]> = { result, retried: false, marked: false };
@@ -202,5 +215,37 @@ describe("followUpTarget", () => {
   it("is the whole screen when the turn was made on no element", () => {
     const t = followUpTarget(entry({ route: "/invoices" }), frames);
     expect(t).toEqual({ frameId: "a", name: "Invoices" });
+  });
+});
+
+describe("one change opened's views (C11)", () => {
+  it("repo files: Side by side, Slider and Code", () => {
+    expect(changeViews(true).map((v) => v.label)).toEqual(["Side by side", "Slider", "Code"]);
+  });
+  it("a draft: no Code view (Decisions › Files, not modes)", () => {
+    expect(changeViews(false).map((v) => v.id)).toEqual(["side", "slider"]);
+  });
+});
+
+describe("hovering an entry outlines the frames it changed (C11)", () => {
+  const frames = [
+    { id: "f1", name: "Invoices", route: "/invoices" },
+    { id: "f2", name: "Dashboard", route: "/" },
+    { id: "d1", name: "Idea", route: "/invoices", draft: true },
+  ];
+  it("the app's frames on the screens its steps were made on, never a draft", () => {
+    const steps: Step[] = [
+      { n: 1, label: "a", route: "/invoices" },
+      { n: 2, label: "b", route: "/invoices" },
+    ];
+    const [e] = entriesOf(
+      steps.map((s) => ({ ...s, kind: "prompt", prompt: "p", runId: "r" })),
+      2,
+    );
+    expect(framesChanged(e!, frames)).toEqual(["f1"]);
+  });
+  it("a step with no screen outlines nothing", () => {
+    const [e] = entriesOf([{ n: 1, label: "a" }], 1);
+    expect(framesChanged(e!, frames)).toEqual([]);
   });
 });

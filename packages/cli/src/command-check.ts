@@ -23,8 +23,12 @@
 import type { IncomingMessage } from "node:http";
 import { findCommand, type Command, type HttpMethod } from "@inspa/protocol";
 import type { MiddlewareHandler } from "hono";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { JSON_HEADERS, type NodeEnv } from "./guard.js";
+import { HOME_FOLDER_REFUSALS } from "./home-api.js";
 import { stashBody, type StashedBody } from "./http.js";
+import { DRAFTS_LOCATION_REFUSALS } from "./routes/drafts-location.js";
+import { RECIPE_REFUSALS } from "./routes/recipes.js";
 
 /** The session writes on {@link CHECKED_WRITES}: session-state.ts reads an empty body of each as `{}`. */
 const SESSION_WRITES = [
@@ -53,12 +57,11 @@ const SESSION_WRITES = [
  * its schema accepts every body its tests send. Not yet here: bodies over the cap (assets, fonts, images, scratch
  * images, the agent edit), areas whose schema is stricter than the route's own reply, which need a decision per
  * area (`handoff.fileTicket`, whose draft schema is stricter than core on purpose: core cuts a long field and keeps the
- * first 30 findings, so the check would refuse a ticket that files today; recipes and drafts-location, whose routes
- * answer a bad value in their own words, which drafts-sync.test.ts and recipes-api.integration.test.ts pin; the
- * proposals, whose PascalCase name would turn core's 422 `invalid-name` into this 400; the blank drafts, whose routes
+ * first 30 findings, so the check would refuse a ticket that files today; the proposals, whose PascalCase name would turn core's 422 `invalid-name` into this 400; the blank drafts, whose routes
  * answer `invalid-name`, `invalid-placement` and `too-many` themselves), and the writes whose schema has a record
  * keyed by what was sent, where a refusal would name a sent key (#1572): `edit.insert`'s `props`, a blank draft's
- * `props`, a new explore draft's `files` (also up to 100 MB, over the cap) and an explore pick's `reasons`.
+ * `props`, a new explore draft's `files` (also up to 100 MB, over the cap), an explore pick's `reasons` and a shared
+ * selection's `revs` (`presence.select`, file → hash; its handler answers a bad one in one fixed sentence).
  */
 export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   "project.saveSettings",
@@ -106,18 +109,55 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   // bodies are refused with the same 400 `invalid-request`. Only the words change, to the check's
   // `handoff.startFromTicket: invalid request: …`. The editor sends the issue's own number, title and url.
   "handoff.startFromTicket",
+  // Home folders (#12): make one, rename one or file an item (home-api.ts reads with edit-routes/shared.ts `readBody`,
+  // which takes the stash). A refusal is the route's own, through ROUTE_REFUSALS. The DELETE takes its `id` from the
+  // query, so it is not here.
+  "project.createHomeFolder",
+  "project.updateHomeFolder",
+  // Saving a recipe and where drafts live (#12): routes/recipes.ts and routes/drafts-location.ts read with http.ts
+  // `readJsonBody`. A refusal is the route's own, through ROUTE_REFUSALS, so the bodies drafts-sync.test.ts and
+  // recipes-api.integration.test.ts send get the same replies. POST to drafts-location, the route's alias, is no command.
+  "project.saveRecipe",
+  "project.saveDraftsLocation",
   // The design session's history actions and notes writes (session-state.ts `readJson`, now on http.ts `readBody`)
   // (#12). Their schemas hold the handlers' rules, so the same bodies are refused with the same 400
   // `invalid-request`; the words become the check's (`session.goto: invalid request: …`). A few values the handlers
   // used to ignore are refused now: a non-string `name` on new and fork, `id` on rename and fork, and `component` on
   // a note. No client sends one. A range the schema can't know (a step past the last one) is still the handler's.
   ...SESSION_WRITES,
+  // Saying where you are in the presence room (routes/presence.ts reads with http.ts `readJsonBody`, 20,000 bytes,
+  // empty as `{}`) (#12). The schema is stricter than the relay on purpose (protocol's presence.ts): a malformed
+  // `cursor`, `view` or `focus`, which the relay passed on for Cloud to ignore, is now refused 400; and a body without
+  // a `relay` string (an empty one, `{}`, `null`), which the relay answered 410 "reconnect", is now the check's 400.
+  // The UI posts only once `hello` gave it a relay, with the shapes the schema describes. An unknown relay is still
+  // the relay's 410.
+  "presence.update",
+  // Publishing a share-link snapshot (share-snapshot-api.ts reads with http.ts `readJsonBody`, 256 KiB, then parses
+  // with this same schema), so only the words change, from `share.snapshot.publish: …` to the check's (#12).
+  "share.snapshot.publish",
 ]);
 
 /**
+ * A route's own refusal of a body its command's schema refused: the reply to give, or `undefined` when the route
+ * answers that body itself (the check then hands it on like a valid one). For the routes that already refuse in their
+ * own words, which their clients and tests read: with an entry here, a checked write refuses the same bodies with the
+ * same reply as before the check.
+ */
+export type RouteRefusal = (body: unknown) => { status: ContentfulStatusCode; body: unknown } | undefined;
+
+/**
+ * The checked writes that refuse in their route's words: Home folders (home-api.ts `HOME_FOLDER_REFUSALS`: 400
+ * `{ ok: false, error: "invalid-request", reason: <sentence> }`, and a body with `context` left to the route's 422
+ * `context-on-folder`), recipes (routes/recipes.ts `RECIPE_REFUSALS`: 400 `{ error: '"name" is required' }` or the
+ * prompt's, and a bad `scope` or `checks` left to core's words) and where drafts live (routes/drafts-location.ts
+ * `DRAFTS_LOCATION_REFUSALS`: 400 `{ error: "Pick where drafts live: …" }`).
+ */
+export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([...HOME_FOLDER_REFUSALS, ...RECIPE_REFUSALS, ...DRAFTS_LOCATION_REFUSALS]);
+
+/**
  * The checked writes whose handlers read an empty (or whitespace-only) body as `{}` (http.ts `readJsonBody` with
- * `empty: {}`: routes/settings.ts, routes/controls.ts, routes/workspace.ts, routes/tickets.ts; session-state.ts
- * `readJson` for the session writes). The check judges their
+ * `empty: {}`: routes/settings.ts, routes/controls.ts, routes/workspace.ts, routes/tickets.ts, routes/presence.ts;
+ * session-state.ts `readJson` for the session writes). The check judges their
  * empty body as `{}`, so an empty `PUT /api/workspace` is refused like any body without `screens`. A command whose
  * handler starts or stops reading an empty body as `{}` joins or leaves this list in the same change.
  */
@@ -126,7 +166,14 @@ export const EMPTY_AS_OBJECT: ReadonlySet<string> = new Set([
   "project.saveControls",
   "project.saveWorkspace",
   "handoff.startFromTicket",
+  // home-api.ts `jsonBody` reads an empty body as `{}`.
+  "project.createHomeFolder",
+  "project.updateHomeFolder",
+  // routes/recipes.ts and routes/drafts-location.ts read with `readJsonBody(…, { empty: {} })`.
+  "project.saveRecipe",
+  "project.saveDraftsLocation",
   ...SESSION_WRITES,
+  "presence.update",
 ]);
 
 /**
@@ -157,9 +204,17 @@ function decodedPath(url: URL): string | undefined {
   }
 }
 
-/** One line naming what the schema refused, `"name": Too small: …`. */
-export function describeIssues(error: { issues: ReadonlyArray<{ path: readonly PropertyKey[]; message: string }> }): string {
-  return error.issues.map((issue) => (issue.path.length ? `"${issue.path.map(String).join(".")}": ${issue.message}` : issue.message)).join("; ");
+/**
+ * One line naming what the schema refused, `"name": Too small: …`. A strict schema's unknown keys are not named: they
+ * are what was sent (#1572).
+ */
+export function describeIssues(error: { issues: ReadonlyArray<{ path: readonly PropertyKey[]; message: string; code?: string }> }): string {
+  return error.issues
+    .map((issue) => {
+      const message = issue.code === "unrecognized_keys" ? "An unknown key" : issue.message;
+      return issue.path.length ? `"${issue.path.map(String).join(".")}": ${message}` : message;
+    })
+    .join("; ");
 }
 
 /**
@@ -256,6 +311,20 @@ export interface CommandCheckOptions {
   maxBody?: number;
   /** The writes whose empty body is checked as `{}`; {@link EMPTY_AS_OBJECT} by default. */
   emptyAsObject?: ReadonlySet<string>;
+  /** The writes that refuse in their route's words; {@link ROUTE_REFUSALS} by default. */
+  refusals?: ReadonlyMap<string, RouteRefusal>;
+}
+
+/** The body as {@link checkBody} judged it: empty as `{}`, else its JSON (only called for a body it refused). */
+function judgedValue(body: StashedBody): unknown {
+  if (body.over) return undefined;
+  const text = body.bytes.toString("utf8");
+  if (!text.trim()) return {};
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
 }
 
 const refusal = (error: string): string => JSON.stringify({ ok: false, error, reason: "invalid-request" });
@@ -265,6 +334,7 @@ export function commandCheck(opts: CommandCheckOptions = {}): MiddlewareHandler<
   const writes = opts.writes ?? CHECKED_WRITES;
   const maxBody = opts.maxBody ?? MAX_CHECKED_BODY;
   const emptyAsObject = opts.emptyAsObject ?? EMPTY_AS_OBJECT;
+  const refusals = opts.refusals ?? ROUTE_REFUSALS;
   return async (c, next) => {
     const url = new URL(c.req.url);
     const refused = checkQuery(c.req.method, url);
@@ -273,7 +343,13 @@ export function commandCheck(opts: CommandCheckOptions = {}): MiddlewareHandler<
     if (command) {
       const body = await collectBody(c.env.incoming, maxBody);
       const error = checkBody(command, body, emptyAsObject);
-      if (error) return c.body(refusal(error), 400, JSON_HEADERS);
+      if (error) {
+        const own = refusals.get(command.name);
+        if (!own) return c.body(refusal(error), 400, JSON_HEADERS);
+        const reply = own(judgedValue(body));
+        // undefined: the route answers this body itself, so it gets the bytes like any other.
+        if (reply) return c.body(JSON.stringify(reply.body), reply.status, JSON_HEADERS);
+      }
       stashBody(c.env.incoming, body);
     }
     await next();

@@ -178,6 +178,44 @@ test("the Flows panel lists the flow; picking it expands its steps, a step flies
   await expect(panel(page).getByTestId("flows-step")).toHaveCount(0);
 });
 
+test("SF-3: a Flows row has its own menu with the row's verbs; ↵ picks, ⇧F10 opens it, Play runs from it, Esc gives focus back", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("ControlOrMeta+2");
+  const row = panel(page).getByTestId("flows-row");
+  await expect(row).toHaveCount(1);
+  await row.click({ button: "right" });
+  const menu = page.getByTestId("editor-context-menu");
+  await expect(menu).toHaveAttribute("data-target", "flows-row");
+  await expect(menu).toHaveAccessibleName("Flow menu");
+  await expect(menu.getByRole("menuitem")).toHaveText(["Pick↵", "Play", "Report"]);
+  expect(await menu.innerText()).not.toMatch(/\b(commit|branch|PR|pull|push|main|merge)\b/i);
+  // Typing filters; ↵ runs the item: the same as the row's click.
+  await page.keyboard.type("pic");
+  await expect(menu.getByRole("menuitem")).toHaveText(["Pick↵"]);
+  // The "p" typed into the menu is the menu's: it doesn't also turn on Sketch (P).
+  await expect(page.getByTestId("composer-tool-sketch")).toHaveAttribute("aria-checked", "false");
+  await page.keyboard.press("Enter");
+  await expect(menu).toHaveCount(0);
+  await expect(row).toHaveAttribute("aria-pressed", "true");
+
+  // Keyboard only: ⇧F10 on the focused row; Esc closes only the menu and focus goes back to the row.
+  await row.focus();
+  await page.keyboard.press("Shift+F10");
+  await expect(menu).toBeFocused();
+  await expect(menu.getByRole("menuitem").first()).toHaveText("Put down↵");
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(row).toBeFocused();
+  await expect(panel(page)).toHaveAttribute("data-panel", "flows");
+
+  // Play from the menu walks the flow, as the Play button does.
+  await row.click({ button: "right" });
+  await menu.getByRole("menuitem", { name: "Play" }).click();
+  await expect(page.getByTestId("flow-play-step")).toHaveText("1 of 3 · Dashboard");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("flow-play")).toHaveCount(0);
+});
+
 test("a row's click flies to its frame and selects it; Find a screen filters and marks the hit", async ({ page }) => {
   await open(page);
   await page.keyboard.press("ControlOrMeta+1");

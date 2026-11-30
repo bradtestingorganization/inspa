@@ -12,7 +12,9 @@ import { FAKE_STUBBORN_HINT, FakeAgent } from "../agent/fake.js";
 import type { EditResult, EditTask, RunOptions } from "../agent/types.js";
 import type { CheckRenderer } from "./check-pass.js";
 import type { EditEvent } from "./events.js";
-import { runEdit, type RunEditOptions } from "./run.js";
+import { editRequests, makeSelectionToken, newEditRequest, resolveSelection } from "../source-resolve.js";
+import { findMoved } from "./landing.js";
+import { movedSelection, runEdit, type RunEditOptions } from "./run.js";
 import { applyRunEvent, editRunEvents } from "./run-events.js";
 
 const FIXTURE = fileURLToPath(new URL("../../test/fixtures/basic", import.meta.url));
@@ -290,6 +292,34 @@ describe("runEdit with the check pass", () => {
       });
     });
 
+    it("counts a v3 config's theme.extend classes (bg-brand, p-gutter) as tokens", async () => {
+      class BrandAgent extends CountingAgent {
+        override async run(task: EditTask, opts: RunOptions): Promise<EditResult> {
+          const result = await super.run(task, opts);
+          const app = join(dir, "src/App.tsx");
+          opts.beforeWrite?.(app);
+          await writeFile(app, (await readFile(app, "utf8")).replace("<h1 ", '<h1 className="bg-brand p-gutter rounded-md flex" '), "utf8");
+          opts.afterWrite?.(app);
+          return result;
+        }
+      }
+      await writeFile(
+        join(dir, "tailwind.config.js"),
+        `module.exports = { content: ["./src/**/*.tsx"], theme: { extend: { colors: { brand: "${hex("ff3366")}" }, spacing: { gutter: "20px" } } } };\n`,
+        "utf8",
+      );
+      git("add", ".");
+      git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "tailwind v3");
+      const { agent, done, app } = await edit(prompt, {}, new BrandAgent());
+      expect(app).toContain('className="bg-brand p-gutter rounded-md flex"');
+      expect(agent.tasks).toHaveLength(1);
+      // var(--color-accent), bg-brand, p-gutter and rounded-md: before the config was read, bg-brand and p-gutter counted neither way.
+      expect(StepCheckSchema.parse(done.check)).toMatchObject({
+        retried: false,
+        result: { passed: true, score: { tokens: 4, components: 0, raw: 0, share: 1 } },
+      });
+    });
+
     it("does not count class names in a project without Tailwind", async () => {
       const { done } = await edit(prompt, {}, new ClassesAgent());
       expect(StepCheckSchema.parse(done.check).result.score).toEqual({ tokens: 1, components: 0, raw: 0, share: 1 });
@@ -409,5 +439,114 @@ describe("runEdit with the check pass", () => {
     expect(types.indexOf("run.check")).toBeLessThan(types.indexOf("run.state"));
     const [card] = runEvents.reduce(applyRunEvent, [] as readonly RunCard[]);
     expect(card).toMatchObject({ state: "landed", check: { attempt: 2, passed: true, blocking: 0 }, score: { tokens: 1, components: 0, raw: 0, share: 1 } });
+  });
+
+  describe("when the first write moved the selected element", () => {
+    /** Its first write adds a line above the title and paints the title a raw hex; its retry uses the token. */
+    class MovingAgent extends CountingAgent {
+      override async run(task: EditTask, opts: RunOptions): Promise<EditResult> {
+        this.tasks.push(task);
+        const app = join(dir, "src/App.tsx");
+        const was = await readFile(app, "utf8");
+        const text = task.check
+          ? was.replace(`color: "${hex("4f46e6")}"`, 'color: "var(--color-accent)"')
+          : was.replace("<h1>Invoices</h1>", `<p>Due this week</p>\n      <h1 style={{ color: "${hex("4f46e6")}" }}>Invoices</h1>`);
+        opts.beforeWrite?.(app, { text });
+        await writeFile(app, text, "utf8");
+        opts.afterWrite?.(app);
+        opts.onEvent?.({ type: "file-changed", message: "Edited src/App.tsx", file: "src/App.tsx" });
+        return { changedFiles: ["src/App.tsx"], summary: task.check ? "Used the token." : "Added a line and painted the title.", announced: true };
+      }
+    }
+
+    it("finds it again and sends the agent back to where it now is, and lands on-system", async () => {
+      const { agent, done, app } = await edit("make the title red", {}, new MovingAgent());
+      expect(agent.tasks).toHaveLength(2);
+      expect(agent.tasks[0]!.context.target).toMatchObject({ file: "src/App.tsx", line: 6, column: 7 });
+      // Line 6 is now the added <p>: the retry is about the title, on line 7.
+      expect(agent.tasks[1]!.context.target).toMatchObject({ file: "src/App.tsx", line: 7, column: 7 });
+      expect(agent.tasks[1]!.check).toMatchObject({ attempt: 2, findings: [{ kind: "off-token", line: 7, blocking: true }] });
+      expect(app).toContain('<h1 style={{ color: "var(--color-accent)" }}>Invoices</h1>');
+      expect(StepCheckSchema.parse(done.check)).toMatchObject({ retried: true, marked: false, result: { attempt: 2, passed: true } });
+    });
+
+    it("in a multi-select across files, sends the call whose element moved back to where it now is", async () => {
+      /** The App call moves its title and paints it a raw hex (as MovingAgent); the Button call writes a token. */
+      class MovingPartAgent extends MovingAgent {
+        override run(task: EditTask, opts: RunOptions): Promise<EditResult> {
+          if (task.part?.index === 0) return super.run(task, opts);
+          this.tasks.push(task);
+          return FakeAgent.prototype.run.call(this, { ...task, prompt: task.prompt.replace(hex("4f46e6"), "var(--color-accent)") }, opts);
+        }
+      }
+      const both = { ...selection, also: [{ src: "src/Button.tsx:2:10", component: "Button" }] };
+      const { agent, done, app } = await edit(`make these red\n- color: ${hex("4f46e6")}`, { selection: both }, new MovingPartAgent());
+      expect(agent.tasks).toHaveLength(3);
+      const retry = agent.tasks[2]!;
+      expect(retry.part?.index).toBe(0);
+      expect(retry.context.target).toMatchObject({ file: "src/App.tsx", line: 7, column: 7 });
+      expect(app).toContain('<h1 style={{ color: "var(--color-accent)" }}>Invoices</h1>');
+      expect(StepCheckSchema.parse(done.check)).toMatchObject({ retried: true, marked: false, result: { attempt: 2, passed: true } });
+    });
+
+    const before = `export const A = () => (\n  <main>\n    <h1>Invoices</h1>\n    <p>Due</p>\n  </main>\n);\n`;
+
+    it("finds the element by its source, or by its tag's place when the write changed it too", () => {
+      const moved = before.replace("<main>\n", "<main>\n    <span>New</span>\n");
+      expect(findMoved(before, moved, "A.tsx", 3, 5)).toEqual({ line: 4, column: 5 });
+      const changed = before.replace("    <h1>Invoices</h1>", '    <p>Intro</p>\n    <h1 className="x">Invoices</h1>');
+      expect(findMoved(before, changed, "A.tsx", 3, 5)).toEqual({ line: 4, column: 5 });
+    });
+
+    it("cannot tell when the write added another element with the same tag and changed this one", () => {
+      const twice = before.replace("    <h1>Invoices</h1>", '    <h1>Hello</h1>\n    <h1 className="x">Invoices</h1>');
+      expect(findMoved(before, twice, "A.tsx", 3, 5)).toBeUndefined();
+      expect(findMoved(before, before, "A.tsx", 1, 1)).toBeUndefined(); // not an element
+    });
+
+    it("moves the selection's src, and makes a new token for a src that carried one", () => {
+      const now = before.replace("<main>\n", "<main>\n    <span>New</span>\n");
+      const target = { file: "A.tsx", line: 3, column: 5 };
+      expect(movedSelection(target, { src: "A.tsx:3:5", component: "A" }, before, now)).toEqual({
+        target: { file: "A.tsx", line: 4, column: 5 },
+        selection: { src: "A.tsx:4:5", component: "A" },
+      });
+      const token = makeSelectionToken("A.tsx:3:5", before, 3, 5)!;
+      expect(token).toBeTruthy();
+      const out = movedSelection(target, { src: token }, before, now);
+      expect(out.selection.src).toBe(makeSelectionToken("A.tsx:4:5", now, 4, 5));
+      expect(out.selection.src).not.toBe(token);
+      // Not moved, nothing to read, or can't be told: unchanged.
+      const same = { src: "A.tsx:3:5" };
+      expect(movedSelection(target, same, before, before.replace("Due", "Late")).selection).toBe(same);
+      expect(movedSelection(target, same, undefined, now).selection).toBe(same);
+      expect(movedSelection(target, same, before, null).selection).toBe(same);
+    });
+
+    it("gives a token-bearing selection a token the strict edit request proves at the new place", async () => {
+      const now = before.replace("<main>\n", "<main>\n    <span>New</span>\n");
+      await writeFile(join(dir, "A.tsx"), now, "utf8");
+      const target = { file: "A.tsx", line: 3, column: 5 };
+      const old = makeSelectionToken("A.tsx:3:5", before, 3, 5)!;
+      // Its own token, inside the location.
+      const own = movedSelection(target, { src: old }, before, now);
+      expect(resolveSelection(dir, own.selection).at).toMatchObject({ file: "A.tsx", line: 4, column: 5, proven: true });
+      // A token the request carries (how the editor sends it): the old one is stale after the first write.
+      const request = newEditRequest(new Map([["A.tsx:3:5", old]]), true);
+      editRequests.run(request, () => {
+        expect(() => resolveSelection(dir, { src: "A.tsx:3:5" })).toThrow();
+        const carried = movedSelection(target, { src: "A.tsx:3:5" }, before, now);
+        expect(carried.selection.src).toBe("A.tsx:4:5");
+        expect(resolveSelection(dir, carried.selection).at).toMatchObject({ line: 4, column: 5, proven: true });
+      });
+      // Not moved but carried: the same place gets a token for the new text.
+      const edited = before.replace("<p>Due</p>", "<p>Late</p>");
+      await writeFile(join(dir, "A.tsx"), edited, "utf8");
+      editRequests.run(newEditRequest(new Map([["A.tsx:3:5", old]]), true), () => {
+        const kept = movedSelection(target, { src: "A.tsx:3:5" }, before, edited);
+        expect(kept.selection.src).toBe("A.tsx:3:5");
+        expect(resolveSelection(dir, kept.selection).at).toMatchObject({ line: 3, proven: true });
+      });
+    });
   });
 });

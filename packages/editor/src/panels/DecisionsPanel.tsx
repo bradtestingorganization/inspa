@@ -13,6 +13,8 @@ import type { Decision } from "@inspa/protocol";
 import type { DecisionLink, DecisionQuery, EditorCommands } from "../stores.js";
 import { PanelHeader } from "./PanelHeader.js";
 import { SearchGlyph } from "./icons.js";
+import { registerMenu, type MenuItem } from "../surfaces/menu.js";
+import { openMenu } from "../surfaces/Surfaces.js";
 
 /** Loading rows show only after 300 ms (kit .v-pstate). */
 export const SKELETON_DELAY_MS = 300;
@@ -49,6 +51,29 @@ function shortWhen(when?: string): string | undefined {
   const d = new Date(when);
   if (Number.isNaN(d.getTime())) return undefined;
   return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+}
+
+/**
+ * A decision row's short menu (E12 SF-3: rail rows have their own short menus with the same verbs as their buttons):
+ * the row's links (the draft, the step) and each losing option's chip. Without `open` (no host to open them) it is empty.
+ */
+export function decisionRowItems(d: Decision, open?: (link: DecisionLink, d: Decision) => void): MenuItem[] {
+  if (!open) return [];
+  const items: MenuItem[] = [];
+  const draft = d.links.draft;
+  const step = d.links.step;
+  if (draft) items.push({ id: "draft", label: "Open the draft", run: () => open({ kind: "draft", draft }, d) });
+  if (step !== undefined) items.push({ id: "step", label: `Open step ${step}`, run: () => open({ kind: "step", step, session: d.links.session }, d) });
+  d.losers.forEach((l, i) =>
+    items.push({
+      id: `loser-${l.letter}`,
+      label: `Open option ${l.letter}`,
+      group: i === 0 && items.length > 0,
+      run: () =>
+        open(l.lives.kind === "explore-draft" ? { kind: "explore-draft", id: l.lives.id } : { kind: "draft", draft: l.lives.draft, letter: l.letter }, d),
+    }),
+  );
+  return items;
 }
 
 function whoLabel(who: Decision["who"]): string | undefined {
@@ -111,6 +136,17 @@ export function DecisionsPanel({ title, load, open, onClose }: DecisionsPanelPro
 
   const filtered = !!(query.trim() || screen || component);
   const list = result.state === "ready" ? result.decisions : [];
+  // The row menu reads the latest list and host when it opens, so it is registered once per panel.
+  const rows = useRef({ list, open });
+  rows.current = { list, open };
+  useEffect(
+    () =>
+      registerMenu("decision-row", (id) => {
+        const d = rows.current.list.find((x) => x.id === id);
+        return d ? decisionRowItems(d, rows.current.open) : [];
+      }),
+    [],
+  );
 
   return (
     <>
@@ -207,7 +243,22 @@ function DecisionRow({ d, open }: { d: Decision; open?: EditorCommands["openDeci
   const about = d.about.component ?? d.about.screen;
   const chosen = d.chosen.letter === "mix" ? "Mix" : d.chosen.letter;
   return (
-    <article className="v-dec" role="listitem" aria-label={`${d.name}: picked ${chosen}`} data-testid="decision-row" data-id={d.id}>
+    <article
+      className="v-dec"
+      role="listitem"
+      aria-label={`${d.name}: picked ${chosen}`}
+      data-testid="decision-row"
+      data-id={d.id}
+      onContextMenu={(e) => {
+        if (openMenu("decision-row", e.clientX, e.clientY, d.id)) e.preventDefault();
+      }}
+      onKeyDown={(e) => {
+        // The keyboard's way to the row's menu (the menu key, or Shift+F10) from any of its links, at the row's corner.
+        if (e.key !== "ContextMenu" && !(e.key === "F10" && e.shiftKey)) return;
+        const r = e.currentTarget.getBoundingClientRect();
+        if (openMenu("decision-row", r.left + 16, r.top + 28, d.id)) e.preventDefault();
+      }}
+    >
       <div className="t">
         <span className="v-thumb" aria-hidden="true" />
         <b>

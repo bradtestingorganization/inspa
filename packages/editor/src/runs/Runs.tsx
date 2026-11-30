@@ -430,6 +430,8 @@ function OptionsCard({ run, commands }: { run: Run; commands: RunsCommands }) {
   const o = run.options!;
   const [mix, setMix] = useState<string[]>([]);
   const [why, setWhy] = useState("");
+  // Only options still on the card count (a Mix replaces the set with the combined option added).
+  const mixed = mix.filter((id) => o.items.some((i) => i.id === id && !i.failed));
   const view = useViewApi();
   const doc = useDocApi();
   // Look: fly to the option (full size); Side by side: fly to it and the original together (Compare).
@@ -504,6 +506,25 @@ function OptionsCard({ run, commands }: { run: Run; commands: RunsCommands }) {
           )}
         </div>
       ))}
+      {/* RN-8 Mix: the ticked options' changes as one more option, which is then picked as one step. */}
+      {!o.picked && commands.combine && mixed.length >= 2 && (
+        <button
+          type="button"
+          className="v-act"
+          data-testid="run-option-mix-go"
+          disabled={o.busy}
+          onClick={() => {
+            commands.combine?.(run.id, mixed);
+            setMix([]);
+          }}
+        >
+          Mix{" "}
+          {o.items
+            .filter((i) => mixed.includes(i.id))
+            .map((i) => i.letter)
+            .join(" + ")}
+        </button>
+      )}
       {!o.picked && commands.pick && (
         <label className="e">
           Why (optional)
@@ -699,6 +720,14 @@ function PlainRunCard({ run, host, you }: { run: Run; host: RunsHost; you: strin
   const { store, commands } = host;
   const [errorShown, setErrorShown] = useState(false);
   const [feed, setFeed] = useState(false);
+  // RN-3: Edit (a queued run's prompt) or Follow up (a new run on what this one changed) opens a line on the card.
+  const [line, setLine] = useState<"edit" | "follow" | null>(null);
+  const card = useRef<HTMLDivElement>(null);
+  // The line closes and focus goes back to the button that opened it.
+  const closeLine = (from: "edit" | "follow") => {
+    setLine(null);
+    requestAnimationFrame(() => card.current?.querySelector<HTMLElement>(`[data-testid="${from === "edit" ? "run-edit" : "run-follow-up"}"]`)?.focus());
+  };
   const shipCode = useView((s) => s.shipCode);
   // A draft file's card: no file, step, cost or place in the queue, and no drag (SY-3, E11 RN-3 Simple).
   const simple = useView((s) => s.depth === "simple");
@@ -731,6 +760,7 @@ function PlainRunCard({ run, host, you }: { run: Run; host: RunsHost; you: strin
   return (
     <div
       className={`v-run${run.needs ? " v-run--need" : ""}${dim ? " v-run--dim" : ""}`}
+      ref={card}
       data-testid="run-card"
       data-run={run.id}
       data-state={run.state}
@@ -746,6 +776,12 @@ function PlainRunCard({ run, host, you }: { run: Run; host: RunsHost; you: strin
         </b>
         {queued && !simple && <span className="tag">#{position}</span>}
         {run.state === "waiting" && <span className="tag">Waiting</span>}
+        {/* CM-9: landed flagged (Auto), or allowed; a held step shows the flag on its approval card. */}
+        {run.behaviour && (
+          <span className="tag" data-testid="run-behaviour-flag">
+            Behaviour change
+          </span>
+        )}
         {!queued && run.state !== "waiting" && cost && <span className="v-cost">{cost}</span>}
         {run.check && <Score run={run} simple={simple} />}
       </div>
@@ -793,8 +829,91 @@ function PlainRunCard({ run, host, you }: { run: Run; host: RunsHost; you: strin
           )}
         </div>
       ) : null}
-      <Actions run={run} commands={commands} onError={() => setErrorShown(!errorShown)} errorShown={errorShown} simple={simple} />
+      {line === "edit" && queued && (
+        <PromptLine
+          label="Edit the prompt"
+          initial={run.prompt}
+          action="Save"
+          testid="run-edit-line"
+          onDone={(text) => {
+            if (text !== null) store.getState().rename(run.id, text);
+            closeLine("edit");
+          }}
+        />
+      )}
+      {line === "follow" && run.state === "landed" && commands.followUp && (
+        <PromptLine
+          label="Follow up"
+          initial=""
+          placeholder="tighter"
+          action="Send"
+          testid="run-follow-line"
+          onDone={(text) => {
+            if (text !== null) commands.followUp!(run.id, text);
+            closeLine("follow");
+          }}
+        />
+      )}
+      <Actions
+        run={run}
+        commands={commands}
+        onError={() => setErrorShown(!errorShown)}
+        errorShown={errorShown}
+        simple={simple}
+        line={line}
+        onLine={(l) => setLine(line === l ? null : l)}
+      />
     </div>
+  );
+}
+
+/**
+ * RN-3's one-line prompt on a card: Edit a queued run's prompt, or Follow up a landed one ("tighter"). ↵ sends, Esc
+ * leaves it as it was; an empty line sends nothing.
+ */
+function PromptLine({
+  label,
+  initial,
+  placeholder,
+  action,
+  testid,
+  onDone,
+}: {
+  label: string;
+  initial: string;
+  placeholder?: string;
+  action: string;
+  testid: string;
+  onDone: (text: string | null) => void;
+}) {
+  const [text, setText] = useState(initial);
+  const send = () => onDone(text.trim() ? text.trim() : null);
+  return (
+    <form
+      className="e ed-run-line"
+      data-testid={testid}
+      onSubmit={(e) => {
+        e.preventDefault();
+        send();
+      }}
+    >
+      <input
+        aria-label={label}
+        value={text}
+        placeholder={placeholder}
+        autoFocus
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape") return;
+          e.preventDefault();
+          e.stopPropagation();
+          onDone(null);
+        }}
+      />
+      <button type="submit" className="v-act v-act--primary" disabled={!text.trim()}>
+        {action}
+      </button>
+    </form>
   );
 }
 
@@ -864,16 +983,20 @@ function Actions({
   onError,
   errorShown,
   simple,
+  line,
+  onLine,
 }: {
   run: Run;
   commands: RunsCommands;
   onError: () => void;
   errorShown: boolean;
   simple: boolean;
+  line: "edit" | "follow" | null;
+  onLine: (line: "edit" | "follow") => void;
 }) {
   const view = useViewApi();
-  const act = (label: string, fn: (() => void) | undefined, primary = false, testid?: string) => (
-    <button type="button" className={`v-act${primary ? " v-act--primary" : ""}`} disabled={!fn} onClick={fn} data-testid={testid}>
+  const act = (label: string, fn: (() => void) | undefined, primary = false, testid?: string, expanded?: boolean) => (
+    <button type="button" className={`v-act${primary ? " v-act--primary" : ""}`} disabled={!fn} onClick={fn} data-testid={testid} aria-expanded={expanded}>
       {label}
     </button>
   );
@@ -886,6 +1009,8 @@ function Actions({
               ⋮⋮
             </span>
           )}
+          {/* A draft file's tray has no queue controls (SY-3). */}
+          {!simple && act("Edit", () => onLine("edit"), false, "run-edit", line === "edit")}
           {act("Cancel", commands.cancel && (() => commands.cancel!(run.id)), false, "run-cancel")}
         </div>
       );
@@ -899,6 +1024,7 @@ function Actions({
         <div className="a">
           {run.stepN !== undefined && act("See changes", () => view.getState().openHistory(run.stepN), true, "run-see-changes")}
           {act("Undo", commands.undo && (() => commands.undo!(run.id)), false, "run-undo")}
+          {commands.followUp && canResend(commands, run.id) && act("Follow up", () => onLine("follow"), false, "run-follow-up", line === "follow")}
         </div>
       );
     case "failed":
