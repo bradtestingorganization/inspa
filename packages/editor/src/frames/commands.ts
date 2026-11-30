@@ -52,7 +52,8 @@ export interface FrameCommands {
   setCanvasFidelity?: (level: "lo-fi" | "mid" | "real") => void;
   reload?: (id: string) => void;
   copyUrl?: (id: string) => void;
-  openInChrome?: (id: string) => void;
+  /** #235: open these frames (the frame, or the whole selection it is in) in Chrome, one window each, in this order. Call it in the click's own task. */
+  openInChrome?: (ids: readonly string[]) => void;
   compareWithMain?: (id: string) => void;
   duplicateAsDraft?: (id: string) => void;
   lockFromAgents?: (id: string) => void;

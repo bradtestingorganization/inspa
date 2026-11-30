@@ -40,6 +40,13 @@ export interface OverlayFeed<T> {
   subscribe(listener: () => void): () => void;
 }
 
+/** A notice's one action button (the kit's `.v-banner > button`): its words, and what it does. */
+export interface NoticeOffer {
+  label: string;
+  /** Resolves with what happened, for the notice and the live region. */
+  run: () => Promise<string>;
+}
+
 export interface OverlayCommands {
   /** OV-6, OV-7: write style values (Tailwind classes or CSS) on the element; one call is one step in History. */
   setStyle?(target: OverlayTarget, values: Readonly<Record<string, string | null>>): Promise<void>;
@@ -60,8 +67,10 @@ export interface OverlayCommands {
   /**
    * Is this element's text a literal in the source (so it can be edited in place)? `at` is where, for the commit.
    * `text` is the element's words on the page, which lets the host find a literal passed in as a prop.
+   * `offer`: when it can't be typed in place, the one thing the notice offers instead (OV-9: text that comes from
+   * data "offers the fixture"); `run` resolves with what happened.
    */
-  readText?(frameId: string, src: string, usage?: string, text?: string): Promise<{ editable: boolean; message?: string; at?: string }>;
+  readText?(frameId: string, src: string, usage?: string, text?: string): Promise<{ editable: boolean; message?: string; at?: string; offer?: NoticeOffer }>;
   /** Commits an in-place text edit: a deterministic code edit, no agent. Resolves with the step's description. */
   editText?(frameId: string, req: { src: string; usage?: string; text: string; before: string; at?: string }): Promise<string>;
   /** Duplicate or delete elements (no agent). Resolves with the step's description. */

@@ -36,7 +36,7 @@
 
 import { z } from "zod";
 import { AgentUsageSchema } from "./commands/agent-edit.js";
-import { NeedsApprovalSchema, RunFailureChoiceSchema, RunIdSchema, RunQuestionIdSchema } from "./commands/runs.js";
+import { NeedsApprovalSchema, RunFailureSchema, RunIdSchema, RunQuestionIdSchema } from "./commands/runs.js";
 import { SourceLocationSchema } from "./commands/shapes.js";
 import { RunAuthorSchema, RunSandboxSchema, RunStateSchema } from "./run.js";
 import { CheckResultSchema, MAX_CHECK_ATTEMPTS, OnSystemScoreSchema } from "./check.js";
@@ -142,27 +142,7 @@ export const RunMergeSchema = z.object({
   theirs: RunMergeVersionSchema,
 });
 
-/** A step that broke the build (RN-10): held back from the session, with the error. */
-export const RunFailureSchema = z.object({
-  /** The plan step held back, 1-based. */
-  step: z.number().int().positive(),
-  error: z.object({
-    /** "TypeError". */
-    kind: LineSchema.optional(),
-    message: TextSchema(2000),
-    /** Where it broke: `InvoiceTable.tsx:42`. */
-    location: SourceLocationSchema.optional(),
-  }),
-  /** The agent already tried one fix itself (Simple says so). */
-  triedFix: z.boolean(),
-  /** What the card offers; `retry-from-last-good` only when an earlier step landed. */
-  choices: z
-    .array(RunFailureChoiceSchema)
-    .min(1)
-    .refine((c) => new Set(c).size === c.length, "each choice once"),
-  /** Where the held step is kept (`refs/inspa/held-steps/<id>`, core `heldStepRef`), when it is. */
-  ref: z.string().min(1).optional(),
-});
+/** RN-10's failure detail lives in `commands/runs.ts` (`RunFailureSchema`), so the edit stream's `error` can carry it too. */
 
 const RunEventBase = {
   runId: RunIdSchema,
