@@ -114,10 +114,14 @@ type Pending = Omit<PromptDetail, "prompt"> & {
   fromHeldStep?: string;
 };
 
-/** A refused start from a held step (409 `not-fixed`, 400 `invalid-request`: the step is stale or the element moved). */
+/**
+ * A refused start from a held step: 409 `not-fixed` (no fix pick), or `invalid-request` (a 400 before the job, or the
+ * stream's last line when a file changed since or the held step moved the element). Keyed on the reason alone, since a
+ * streamed refusal comes back as a 500.
+ */
 export function heldStepRefused(err: unknown): boolean {
-  const { status, reason } = err as { status?: unknown; reason?: unknown };
-  return (status === 409 && reason === "not-fixed") || (status === 400 && reason === "invalid-request");
+  const { reason } = err as { reason?: unknown };
+  return reason === "not-fixed" || reason === "invalid-request";
 }
 
 /** What a fix card says when it couldn't start from the step that broke; Retry goes from the last good step. */

@@ -6,9 +6,12 @@
 // Since #443 the server sends the broken step back to the agent once (`POST /api/edit { oneFix: true }`), so the host
 // sends one edit only. The fix that works (one edit, the same card lands) is covered where it happens, in core's
 // one-fix.test.ts and cli's edit-one-fix-route.test.ts, and on the host in hostRuns.fix.test.ts: the fake agent can't be
-// made to crash on the first call and not the second inside one server-side edit.
+// made to crash on the first call and not the second inside one server-side edit (the tray shows no activity line to
+// time the fail file's removal on).
 //   1. The fix fails too: one edit with oneFix, and the failure card says the agent tried one fix by itself, in plain
-//      words, from the server's `failure.triedFix`.
+//      words. The fake agent crashes before it writes anything, so nothing is held back and the stream's `error`
+//      carries no `failure`: the card knows from the server's "The step failed. The agent tries one fix itself." line.
+//      `failure.triedFix` (a step that wrote files) is covered in hostRuns.fix.test.ts.
 // Screenshots go to the test's output folder for the polish pass.
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";

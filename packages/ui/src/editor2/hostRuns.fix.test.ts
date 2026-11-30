@@ -231,6 +231,8 @@ describe("Fix it on a step the server held back starts from that step (#443)", (
   it("heldStepRefused: only the server's two refusals of a held step", () => {
     expect(heldStepRefused(new ApiError("x", 409, "not-fixed"))).toBe(true);
     expect(heldStepRefused(new ApiError("x", 400, "invalid-request"))).toBe(true);
+    // Streamed: a file changed since the step failed, or the held step moved the element (core's last line).
+    expect(heldStepRefused(new ApiError("src/a.tsx changed since run r1 failed", 500, "invalid-request"))).toBe(true);
     expect(heldStepRefused(new ApiError("busy", 409, "busy"))).toBe(false);
     expect(heldStepRefused(broke())).toBe(false);
   });
