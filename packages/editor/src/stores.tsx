@@ -7,7 +7,7 @@ import { createContext, useContext } from "react";
 import { useStore } from "zustand";
 import type { Decision } from "@inspa/protocol";
 import type { DocState, DocStore } from "./doc.js";
-import type { CanvasNote } from "./flow/flows.js";
+import type { CanvasNote, Flow } from "./flow/flows.js";
 import type { SessionState, SessionStore } from "./session.js";
 import type { ViewState, ViewStore } from "./view.js";
 
@@ -100,6 +100,11 @@ export interface EditorCommands {
   addNote?: (note: CanvasNote) => void;
   editNote?: (id: string, text: string) => void;
   removeNote?: (id: string) => void;
+  /**
+   * Flows (E05 FR-14): saves a new flow in `inspa/canvas.json`, shared with the team. Without it the Screens panel's
+   * + New is held disabled.
+   */
+  newFlow?: (flow: Flow) => void;
 }
 
 /** What the Decisions panel sends: a word from a reason, and the screen or component filter. */

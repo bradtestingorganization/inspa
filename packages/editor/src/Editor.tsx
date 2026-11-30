@@ -10,6 +10,7 @@
  * view store, and asks the host for every change through `commands`. Styles: the inspa tokens, the kit's islands
  * (@inspa/kit/islands.css) and its controls, then this package's own layout (editor.css).
  */
+import { FlowPlay } from "./flow/FlowPlay.js";
 import { useEffect, useMemo, useState } from "react";
 import "@inspa/kit/tokens.css";
 import "@inspa/kit/islands.css";
@@ -107,6 +108,7 @@ export function Editor({
               <Popovers />
               <Sheets settingsSections={settingsSections} />
               <Surfaces />
+              <FlowPlay />
               {runs && <Runs host={runs} />}
             </div>
           </InspectorProvider>

@@ -56,6 +56,10 @@ export interface ViewData {
   selectedConnector: string | null;
   /** Connectors hidden from the canvas (E05 › Delete: a code link can only be hidden); the canvas menu brings them back. */
   hiddenConnectors: readonly string[];
+  /** The picked flow (E05 FR-14): other frames dim to 30%, its steps get ink numbers, the Screens list narrows to it. */
+  flow: string | null;
+  /** A flow being played full-window (FR-14 › Play): which flow and the step on screen. */
+  playing: { flow: string; at: number } | null;
 }
 
 export interface ViewState extends ViewData {
@@ -87,6 +91,10 @@ export interface ViewState extends ViewData {
   hideConnector: (id: string) => void;
   /** Brings every hidden connector back. */
   showHiddenConnectors: () => void;
+  /** Picks a flow, or none. Picking the picked one again puts it down. */
+  pickFlow: (id: string | null) => void;
+  /** Plays a flow from step `at`, moves to another step, or (null) stops playing. */
+  play: (p: { flow: string; at: number } | null) => void;
 }
 
 export type ViewStore = StoreApi<ViewState>;
@@ -118,6 +126,8 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     dragging: null,
     selectedConnector: null,
     hiddenConnectors: [],
+    flow: null,
+    playing: null,
     ...init,
     open: (p) => set((s) => (s.popover === p ? s : { popover: p })),
     toggle: (p) => set((s) => ({ popover: s.popover === p ? null : p })),
@@ -151,5 +161,7 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
         selectedConnector: s.selectedConnector === id ? null : s.selectedConnector,
       })),
     showHiddenConnectors: () => set((s) => (s.hiddenConnectors.length ? { hiddenConnectors: [] } : s)),
+    pickFlow: (id) => set((s) => ({ flow: id === s.flow ? null : id })),
+    play: (p) => set((s) => (p === null ? (s.playing ? { playing: null } : s) : { playing: { ...p }, flow: p.flow })),
   }));
 }
