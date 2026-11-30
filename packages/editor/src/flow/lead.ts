@@ -57,12 +57,7 @@ const norm = (t: string) => t.replace(/\s+/g, " ").trim();
  * The box of the element that navigates, from the frame's boxes (and its layers tree, for a link whose line is shared
  * or is not an element's), or null when it is not one sure element on the page.
  */
-export function elementBoxFor(
-  boxes: readonly MarkBox[],
-  source: { file: string; line: number },
-  text?: string,
-  tree?: readonly LayerNode[],
-): MarkBox | null {
+export function elementBoxFor(boxes: readonly MarkBox[], source: { file: string; line: number }, text?: string, tree?: readonly LayerNode[]): MarkBox | null {
   const exact = boxes.filter((b) => writtenAt(b.src, source) || writtenAt(b.usage, source));
   if (exact.length === 1) return exact[0] as MarkBox;
   if (!text || !tree) return null;
@@ -70,7 +65,8 @@ export function elementBoxFor(
   if (!want) return null;
   const flat = flatten(tree);
   // The elements with the link's text: written at its line when that is an element's, else anywhere in its file.
-  const near = (n: LayerNode) => (exact.length ? writtenAt(n.src, source) || writtenAt(n.usage, source) : inFile(n.src, source.file) || inFile(n.usage, source.file));
+  const near = (n: LayerNode) =>
+    exact.length ? writtenAt(n.src, source) || writtenAt(n.usage, source) : inFile(n.src, source.file) || inFile(n.usage, source.file);
   // The tree keeps the first ~40 characters of an element's text.
   const says = (t: string | undefined) => {
     const s = t === undefined ? "" : norm(t);

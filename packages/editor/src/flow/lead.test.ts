@@ -48,7 +48,14 @@ describe("elementBoxFor", () => {
   const A = "src/layout/Sidebar.tsx:34:17";
   const LI = "src/layout/Sidebar.tsx:33:15";
   const items = ["Dashboard", "Invoices", "Customers", "Settings"];
-  const tree = [node("src/layout/Sidebar.tsx:26:5", "Ledgerly Dashboard Invoices", items.map((t) => node(LI, t, [node(A, t)], { tag: "li" })), { tag: "aside" })];
+  const tree = [
+    node(
+      "src/layout/Sidebar.tsx:26:5",
+      "Ledgerly Dashboard Invoices",
+      items.map((t) => node(LI, t, [node(A, t)], { tag: "li" })),
+      { tag: "aside" },
+    ),
+  ];
   const boxes = [box("src/layout/Sidebar.tsx:26:5", 0), ...items.flatMap((_, i) => [box(LI, i * 10, { tag: "li" }), box(A, i * 100)])];
 
   it("a nav list's item: the innermost element in the file with the link's text, the nth of its source", () => {

@@ -219,8 +219,10 @@ const ConnectorPath = memo(function ConnectorPath({
 
 /**
  * The hovered connector's element in its source frame (FR-12's hover lead), asked of the frame's overlay: its visible
- * boxes, and its layers tree when the line alone can't say which element (lead.ts). Only a live frame can answer; a
- * draft, a snapshot or a frame without a page draws no lead. A reply for a connector no longer hovered is dropped.
+ * boxes, and its layers tree when the line alone can't say which element (lead.ts). Only a live frame can answer. A
+ * frame showing its snapshot tile (15 to 40% zoom, SH-3) is a picture of its last load, so the element found there
+ * while it was live is kept (`seenLeads`) and drawn on the picture. A draft or a frame without a page draws no lead. A
+ * reply for a connector no longer hovered is dropped.
  */
 function useElementLead(c: ConnectorLayout | undefined, frames: readonly Frame[]): { id: string; box: MarkBox } | null {
   const [found, setFound] = useState<{ id: string; box: MarkBox } | null>(null);
@@ -233,7 +235,13 @@ function useElementLead(c: ConnectorLayout | undefined, frames: readonly Frame[]
   useEffect(() => {
     if (!id || !from || !file || !line || !frameSrc) return;
     const origin = frameOrigin(frameSrc, location.href);
-    if (!origin || !iframeOf(from)?.contentWindow) return;
+    if (!origin) return;
+    const key = `${from}|${frameSrc}|${id}`;
+    if (!iframeOf(from)?.contentWindow) {
+      const seen = seenLeads.get(key);
+      if (seen) setFound({ id, box: seen });
+      return;
+    }
     const bridge = createBridge(window, () => iframeOf(from)?.contentWindow, origin);
     let live = true;
     const source = { file, line };
@@ -251,12 +259,19 @@ function useElementLead(c: ConnectorLayout | undefined, frames: readonly Frame[]
             off();
             done(msg);
           });
-          if (!bridge.post({ type: "inspa:get-tree", version: PROTOCOL_VERSION })) (clearTimeout(timer), off(), done(null));
+          if (!bridge.post({ type: "inspa:get-tree", version: PROTOCOL_VERSION })) {
+            clearTimeout(timer);
+            off();
+            done(null);
+          }
         });
         if (!live || !tree) return;
         box = elementBoxFor(m.boxes, source, text, tree.nodes);
       }
-      if (live && box) setFound({ id, box });
+      if (!live || !box) return;
+      if (seenLeads.size >= MAX_SEEN_LEADS) seenLeads.clear();
+      seenLeads.set(key, box);
+      setFound({ id, box });
     })();
     return () => {
       live = false;
@@ -265,6 +280,10 @@ function useElementLead(c: ConnectorLayout | undefined, frames: readonly Frame[]
   }, [id, from, file, line, text, frameSrc]);
   return found;
 }
+
+/** The element each connector's lead last found in its live source frame, by frame, page and connector. */
+const seenLeads = new Map<string, MarkBox>();
+const MAX_SEEN_LEADS = 500;
 
 const noSubscribe = () => () => undefined;
 /** The step of the headers' scale at `zoom`: 1 from 100%, 2 from 50%, 3 from 33%... */
