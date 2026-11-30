@@ -2,7 +2,20 @@ import { describe, expect, it } from "vitest";
 import type { Step } from "../session.js";
 import { createViewStore } from "../view.js";
 import { landedText } from "./LandedToast.js";
-import { changeViews, checkLabel, dayLabel, entriesOf, entryAt, fileLine, filterEntries, followUpTarget, framesChanged, groupByDay, hereIndex, historySummary } from "./turns.js";
+import {
+  changeViews,
+  checkLabel,
+  dayLabel,
+  entriesOf,
+  entryAt,
+  fileLine,
+  filterEntries,
+  followUpTarget,
+  framesChanged,
+  groupByDay,
+  hereIndex,
+  historySummary,
+} from "./turns.js";
 
 const result = { attempt: 1, passed: true, findings: [], rendered: true, score: { tokens: 3, components: 0, raw: 0, share: 1 }, durationMs: 400 };
 const passedCheck: NonNullable<Step["check"]> = { result, retried: false, marked: false };
@@ -225,7 +238,10 @@ describe("hovering an entry outlines the frames it changed (C11)", () => {
       { n: 1, label: "a", route: "/invoices" },
       { n: 2, label: "b", route: "/invoices" },
     ];
-    const [e] = entriesOf(steps.map((s) => ({ ...s, kind: "prompt", prompt: "p", runId: "r" })), 2);
+    const [e] = entriesOf(
+      steps.map((s) => ({ ...s, kind: "prompt", prompt: "p", runId: "r" })),
+      2,
+    );
     expect(framesChanged(e!, frames)).toEqual(["f1"]);
   });
   it("a step with no screen outlines nothing", () => {

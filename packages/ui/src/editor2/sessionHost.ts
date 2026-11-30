@@ -63,7 +63,10 @@ export function sessionCommands(
 }
 
 /** Switch session, History › compare and one change's Code view over `/api/session/list`, `/switch`, `/shots` and `/diff?step`. */
-export function sessionViewCommands(api: InspaApi, store: SessionStore): Pick<EditorCommands, "listSessions" | "switchSessionTo" | "loadStepShots" | "stepDiff"> {
+export function sessionViewCommands(
+  api: InspaApi,
+  store: SessionStore,
+): Pick<EditorCommands, "listSessions" | "switchSessionTo" | "loadStepShots" | "stepDiff"> {
   return {
     ...(api.listSessions
       ? {
