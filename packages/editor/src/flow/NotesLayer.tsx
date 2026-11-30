@@ -27,6 +27,23 @@ export function NotesLayer({ frames }: { frames: readonly Frame[] }) {
   );
 }
 
+/** The note that takes the keyboard as soon as it is drawn (a new one from N or Add a note), so no key is lost. */
+let focusOnMount: string | null = null;
+export function focusNoteWhenDrawn(id: string): void {
+  focusOnMount = id;
+}
+
+function fitHeight(el: HTMLTextAreaElement | null): void {
+  if (!el) return;
+  if (el.dataset.noteId && el.dataset.noteId === focusOnMount) {
+    focusOnMount = null;
+    el.focus();
+  }
+  el.style.height = "auto";
+  el.style.height = `${el.scrollHeight}px`;
+  el.scrollTop = 0;
+}
+
 const NoteView = memo(function NoteView({ note, frame }: { note: CanvasNote; frame: Frame | undefined }) {
   const commands = useCommands();
   const at = notePosition(note, frame ? [frame] : []);
@@ -39,6 +56,10 @@ const NoteView = memo(function NoteView({ note, frame }: { note: CanvasNote; fra
         defaultValue={note.text}
         readOnly={!commands.editNote}
         rows={3}
+        data-note-id={note.id}
+        // As tall as its text: it grows while typed into, and it never scrolls.
+        ref={fitHeight}
+        onInput={(e) => fitHeight(e.currentTarget)}
         onBlur={(e) => {
           const text = e.currentTarget.value;
           if (!text.trim() && commands.removeNote) commands.removeNote(note.id);

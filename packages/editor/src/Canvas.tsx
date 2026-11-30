@@ -45,7 +45,7 @@ import { FrameHeader } from "./frames/FrameHeader.js";
 import { Guides } from "./frames/Guides.js";
 import { ConnectorLayer } from "./flow/ConnectorLayer.js";
 import { addNote } from "./flow/flows.js";
-import { NotesLayer } from "./flow/NotesLayer.js";
+import { focusNoteWhenDrawn, NotesLayer } from "./flow/NotesLayer.js";
 
 /** A press that moves less than this is a click (select), not a pan or a marquee. */
 const CLICK_SLOP = 4;
@@ -116,9 +116,9 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
       const cam = view.getState().camera;
       const at = pointer.current ?? (el ? toCanvas(cam, el.clientWidth / 2, el.clientHeight / 2) : { x: 0, y: 0 });
       const id = `note-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+      // The new note takes the keyboard as soon as React draws it, so the keys typed after N land in it.
+      focusNoteWhenDrawn(id);
       add(addNote(id, { x: Math.round(at.x), y: Math.round(at.y) }, framesRef.current));
-      // The new note takes the keyboard, once React has drawn it.
-      requestAnimationFrame(() => requestAnimationFrame(() => root.current?.querySelector<HTMLTextAreaElement>(`[data-note="${id}"] textarea`)?.focus()));
     };
   }, [commands, view]);
 
