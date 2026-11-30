@@ -136,6 +136,35 @@ describe("useHostFrames writes", () => {
     expect(byId.s2).toEqual([30, 40]);
   });
 
+  it("each frame takes its own anchored notes when an arrange swaps two frames' places (FR-16)", async () => {
+    const withNotes: WorkspaceDoc = {
+      ...WS,
+      scratch: [
+        ...WS.scratch!,
+        { id: "n1", kind: "note", x: 40, y: 40, w: 240, h: 120, text: "On Dashboard" },
+        { id: "n2", kind: "note", x: 1480, y: 40, w: 240, h: 120, text: "On Invoices" },
+      ],
+    };
+    let saved: WorkspaceDoc = withNotes;
+    const getWorkspace = vi.fn(async () => ({ workspace: saved }));
+    const saveWorkspace = vi.fn(async (d: WorkspaceDoc) => (saved = d));
+    const doc: DocStore = createDocStore(docOf(withNotes, "http://localhost:5173"));
+    expect(doc.getState().notes.map((n) => [n.id, n.anchor?.frame])).toEqual([
+      ["n1", "s1"],
+      ["n2", "s2"],
+    ]);
+    const { result } = renderHook(() => useHostFrames({ getWorkspace, saveWorkspace } as unknown as InspaApi, doc, async () => DEFAULT_VIEWPORTS));
+    act(() => {
+      // s1 lands on s2's old place first, so s2 then moves with n1 under its old place too: only n2 is s2's.
+      result.current.commands!.move!("s1", 1440, 0);
+      result.current.commands!.move!("s2", 0, 0);
+    });
+    await waitFor(() => expect(saveWorkspace).toHaveBeenCalledTimes(2));
+    const at = (id: string) => saved.scratch!.find((d) => d.id === id)!;
+    expect([at("n1").x, at("n1").y]).toEqual([1480, 40]);
+    expect([at("n2").x, at("n2").y]).toEqual([40, 40]);
+  });
+
   it("offers no commands when the host can't read and write the layout", () => {
     const { result } = setup({});
     expect(result.current.commands).toEqual({});
