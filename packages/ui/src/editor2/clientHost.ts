@@ -14,9 +14,7 @@ import type { WorkspacesApi, WorkspacesInfo } from "../api.js";
  * in one line. Null when the server has no workspaces (404) or the project is under none: nothing is drawn.
  */
 export function clientOf(info: WorkspacesInfo | null): ClientInfo | null {
-  const w = info?.current
-    ? info.workspaces.find((x) => x.id === info.current)
-    : undefined;
+  const w = info?.current ? info.workspaces.find((x) => x.id === info.current) : undefined;
   if (!w) return null;
   const agent = [w.provider, w.model].filter(Boolean).join(" · ");
   return {
@@ -44,15 +42,10 @@ export function clientsInfo(w: WorkspacesInfo): ClientsInfo {
 
 /** The sentence a refused pick shows: the daemon's own one line (an ApiError carries its `error`) when it sends one. */
 function reason(e: unknown): string {
-  return e instanceof Error && e.message.trim()
-    ? e.message
-    : "Couldn't change the client. Try again.";
+  return e instanceof Error && e.message.trim() ? e.message : "Couldn't change the client. Try again.";
 }
 
-export function clientCommands(
-  api: WorkspacesApi,
-  mirror: (patch: { client: ClientInfo | null }) => void,
-): Pick<EditorCommands, "loadClients" | "pickClient"> {
+export function clientCommands(api: WorkspacesApi, mirror: (patch: { client: ClientInfo | null }) => void): Pick<EditorCommands, "loadClients" | "pickClient"> {
   const { getWorkspaces, setCurrentWorkspace } = api;
   if (!getWorkspaces || !setCurrentWorkspace) return {};
   return {

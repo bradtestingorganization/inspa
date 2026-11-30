@@ -9,14 +9,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ShortcutList } from "../sheets/ShortcutsSheet.js";
 import { Sheet } from "../sheets/Sheet.js";
-import {
-  useCommands,
-  useSession,
-  useView,
-  useViewApi,
-  type ClientsInfo,
-  type ConnectionsInfo,
-} from "../stores.js";
+import { useCommands, useSession, useView, useViewApi, type ClientsInfo, type ConnectionsInfo } from "../stores.js";
 import type { SettingsSection } from "../view.js";
 import { writeShipCode } from "./shipCode.js";
 import { THEMES, readTheme, writeTheme, type Theme } from "./theme.js";
@@ -44,15 +37,7 @@ const NAV: Array<{ id: SettingsSection; label: string }> = [
   { id: "shortcuts", label: "Keyboard shortcuts" },
 ];
 
-export function SettingsSheet({
-  onClose,
-  closing,
-  extra = [],
-}: {
-  onClose: () => void;
-  closing?: boolean;
-  extra?: ExtraSettingsSection[];
-}) {
+export function SettingsSheet({ onClose, closing, extra = [] }: { onClose: () => void; closing?: boolean; extra?: ExtraSettingsSection[] }) {
   const section = useView((s) => s.settingsSection);
   const view = useViewApi();
   const nav = [...NAV, ...extra.map(({ id, label }) => ({ id, label }))];
@@ -111,10 +96,7 @@ function General() {
       <label className="ed-set-row">
         <span className="ed-set-n">
           <b>I ship code</b>
-          <span className="ed-set-d">
-            Shows code words, Open pull request, Push and the terminal. For
-            design and frontend engineers.
-          </span>
+          <span className="ed-set-d">Shows code words, Open pull request, Push and the terminal. For design and frontend engineers.</span>
         </span>
         <input
           type="checkbox"
@@ -145,10 +127,7 @@ function Appearance() {
   return (
     <section className="ed-set-sec">
       <h3 className="ed-set-h">
-        Theme{" "}
-        <span className="ed-set-hd">
-          The editor's chrome. Your app keeps its own colours
-        </span>
+        Theme <span className="ed-set-hd">The editor's chrome. Your app keeps its own colours</span>
       </h3>
       <div
         className="v-set-themes"
@@ -156,22 +135,13 @@ function Appearance() {
         aria-label="Theme"
         data-testid="editor-settings-theme"
         onKeyDown={(e) => {
-          const step =
-            e.key === "ArrowRight" || e.key === "ArrowDown"
-              ? 1
-              : e.key === "ArrowLeft" || e.key === "ArrowUp"
-                ? -1
-                : 0;
+          const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
           if (!step) return;
           e.preventDefault();
           const i = THEMES.findIndex((t) => t.id === theme);
           const next = THEMES[(i + step + THEMES.length) % THEMES.length]!.id;
           pick(next);
-          (
-            e.currentTarget.querySelector(
-              `[data-theme-id="${next}"]`,
-            ) as HTMLElement | null
-          )?.focus();
+          (e.currentTarget.querySelector(`[data-theme-id="${next}"]`) as HTMLElement | null)?.focus();
         }}
       >
         {THEMES.map((t) => (
@@ -192,10 +162,7 @@ function Appearance() {
                 <span className="v-set-sw e-dark" />
               </span>
             ) : (
-              <span
-                className={`v-set-sw ${t.id === "dark" ? "e-dark" : "e-neutral"}`}
-                aria-hidden="true"
-              />
+              <span className={`v-set-sw ${t.id === "dark" ? "e-dark" : "e-neutral"}`} aria-hidden="true" />
             )}
             {t.label}
           </button>
@@ -205,11 +172,7 @@ function Appearance() {
   );
 }
 
-function useConnections(): {
-  info: ConnectionsInfo | null;
-  failed: boolean;
-  reload: () => void;
-} {
+function useConnections(): { info: ConnectionsInfo | null; failed: boolean; reload: () => void } {
   const c = useCommands();
   const [info, setInfo] = useState<ConnectionsInfo | null>(null);
   const [failed, setFailed] = useState(false);
@@ -252,11 +215,7 @@ function Agents() {
             ? `Set by ${client.name}. Pick None under Client to choose your own.`
             : "Which agent runs your prompts by default. You can pick another per prompt."}
         </p>
-        <div
-          role="radiogroup"
-          aria-label="Default agent"
-          className="ed-set-list"
-        >
+        <div role="radiogroup" aria-label="Default agent" className="ed-set-list">
           {(info?.agents ?? []).map((a) => (
             <button
               key={a.id}
@@ -266,13 +225,7 @@ function Agents() {
               className="ed-set-row ed-press"
               data-testid={`editor-settings-agent-${a.id}`}
               aria-disabled={locked || !a.connected || undefined}
-              title={
-                client
-                  ? `Set by ${client.name}`
-                  : c.saveSettings
-                    ? undefined
-                    : NOT_YET
-              }
+              title={client ? `Set by ${client.name}` : c.saveSettings ? undefined : NOT_YET}
               onClick={() => {
                 if (locked || !c.saveSettings || !a.connected) return;
                 setChosen(a.id);
@@ -282,9 +235,7 @@ function Agents() {
               <span className="ed-set-n">
                 <b>{a.name}</b>
               </span>
-              {a.id === current ? (
-                <span className="ed-set-tag">Default</span>
-              ) : null}
+              {a.id === current ? <span className="ed-set-tag">Default</span> : null}
             </button>
           ))}
         </div>
@@ -331,32 +282,17 @@ function ClientSection({ onPicked }: { onPicked: () => void }) {
       },
       (e: unknown) => {
         setBusy(false);
-        setError(
-          e instanceof Error && e.message
-            ? e.message
-            : "Couldn't change the client",
-        );
+        setError(e instanceof Error && e.message ? e.message : "Couldn't change the client");
       },
     );
   };
-  const choices: Array<{ id: string | null; name: string }> = [
-    ...info.clients,
-    { id: null, name: NO_CLIENT },
-  ];
+  const choices: Array<{ id: string | null; name: string }> = [...info.clients, { id: null, name: NO_CLIENT }];
   return (
     <section className="ed-set-sec" data-testid="editor-settings-client">
       <h3 className="ed-set-h">
-        Client{" "}
-        <span className="ed-set-hd">
-          Its agent and house rules replace this project's
-        </span>
+        Client <span className="ed-set-hd">Its agent and house rules replace this project's</span>
       </h3>
-      <div
-        role="radiogroup"
-        aria-label="Client"
-        className="ed-set-list"
-        aria-busy={busy || undefined}
-      >
+      <div role="radiogroup" aria-label="Client" className="ed-set-list" aria-busy={busy || undefined}>
         {choices.map((x) => (
           <button
             key={x.id ?? "none"}
@@ -371,18 +307,12 @@ function ClientSection({ onPicked }: { onPicked: () => void }) {
             <span className="ed-set-n">
               <b>{x.name}</b>
             </span>
-            {x.id === info.current ? (
-              <span className="ed-set-tag ed-set-tag--on">In use</span>
-            ) : null}
+            {x.id === info.current ? <span className="ed-set-tag ed-set-tag--on">In use</span> : null}
           </button>
         ))}
       </div>
       {error ? (
-        <p
-          className="ed-set-d"
-          role="alert"
-          data-testid="editor-settings-client-error"
-        >
+        <p className="ed-set-d" role="alert" data-testid="editor-settings-client-error">
           {error}
         </p>
       ) : null}
@@ -391,18 +321,14 @@ function ClientSection({ onPicked }: { onPicked: () => void }) {
           <div className="ed-set-row ed-set-row--sub">
             <span className="ed-set-n">
               <b>Agent</b>
-              <span className="ed-set-d">
-                {current.agent ?? "This project's agent"}
-              </span>
+              <span className="ed-set-d">{current.agent ?? "This project's agent"}</span>
             </span>
             <span className="ed-set-tag">Set by {current.name}</span>
           </div>
           <div className="ed-set-row ed-set-row--sub">
             <span className="ed-set-n">
               <b>House rules</b>
-              <span className="ed-set-d">
-                {current.rules ?? "This project's house rules"}
-              </span>
+              <span className="ed-set-d">{current.rules ?? "This project's house rules"}</span>
             </span>
             <span className="ed-set-tag">Set by {current.name}</span>
           </div>
@@ -419,27 +345,16 @@ function Connections() {
     <>
       <section className="ed-set-sec" data-testid="editor-conn-agents">
         <h3 className="ed-set-h">
-          Agents{" "}
-          <span className="ed-set-hd">
-            They drive inspa and run your prompts
-          </span>
+          Agents <span className="ed-set-hd">They drive inspa and run your prompts</span>
         </h3>
-        {failed ? (
-          <p className="ed-set-d">
-            Couldn't read your agents. Close Settings and open it again.
-          </p>
-        ) : null}
+        {failed ? <p className="ed-set-d">Couldn't read your agents. Close Settings and open it again.</p> : null}
         {!c.loadConnections ? (
           <p className="ed-set-d" title={NOT_YET}>
             Agents show here once the host lists them.
           </p>
         ) : null}
         {(info?.agents ?? []).map((a) => (
-          <div
-            key={a.id}
-            className="ed-set-row"
-            data-testid={`editor-conn-agent-${a.id}`}
-          >
+          <div key={a.id} className="ed-set-row" data-testid={`editor-conn-agent-${a.id}`}>
             <span className="ed-set-av" aria-hidden="true">
               {a.name.slice(0, 2)}
             </span>
@@ -447,28 +362,15 @@ function Connections() {
               <b>{a.name}</b>
               {a.detail ? <span className="ed-set-d">{a.detail}</span> : null}
             </span>
-            <span
-              className={
-                a.connected ? "ed-set-tag ed-set-tag--on" : "ed-set-tag"
-              }
-            >
-              {a.connected ? "Connected" : "Not connected"}
-            </span>
+            <span className={a.connected ? "ed-set-tag ed-set-tag--on" : "ed-set-tag"}>{a.connected ? "Connected" : "Not connected"}</span>
           </div>
         ))}
         <div className="ed-set-row">
           <span className="ed-set-n">
             <b>No CLI? Sign in to Claude</b>
-            <span className="ed-set-d">
-              Or Bedrock, Vertex, Azure under your company's contract
-            </span>
+            <span className="ed-set-d">Or Bedrock, Vertex, Azure under your company's contract</span>
           </span>
-          <button
-            type="button"
-            className="ed-btn ed-press"
-            aria-disabled="true"
-            title={NOT_YET}
-          >
+          <button type="button" className="ed-btn ed-press" aria-disabled="true" title={NOT_YET}>
             Sign in
           </button>
         </div>
@@ -477,21 +379,12 @@ function Connections() {
 
       <section className="ed-set-sec" data-testid="editor-conn-mcp">
         <h3 className="ed-set-h">
-          inspa as an MCP server{" "}
-          <span className="ed-set-hd">For agents outside inspa</span>
+          inspa as an MCP server <span className="ed-set-hd">For agents outside inspa</span>
         </h3>
         <div className="ed-set-row">
           <span className="ed-set-n">
-            <b>
-              {info?.mcp === "running"
-                ? "Running"
-                : info?.mcp === "stopped"
-                  ? "Stopped"
-                  : "Status unknown"}
-            </b>
-            <span className="ed-set-d">
-              stdio · inspa mcp · tools from @inspa/protocol
-            </span>
+            <b>{info?.mcp === "running" ? "Running" : info?.mcp === "stopped" ? "Stopped" : "Status unknown"}</b>
+            <span className="ed-set-d">stdio · inspa mcp · tools from @inspa/protocol</span>
           </span>
         </div>
         <CopyRow text={MCP_COMMAND} />
@@ -499,57 +392,29 @@ function Connections() {
 
       <section className="ed-set-sec">
         <h3 className="ed-set-h">
-          Bring work in, one way{" "}
-          <span className="ed-set-hd">
-            In only. Nothing goes back out or syncs
-          </span>
+          Bring work in, one way <span className="ed-set-hd">In only. Nothing goes back out or syncs</span>
         </h3>
-        <SoonRow
-          name="Figma"
-          detail="Frames in as explore drafts, variables in as token proposals"
-          action="Connect"
-        />
-        <SoonRow
-          name="Paper"
-          detail="Frames in as references"
-          action="Connect"
-        />
+        <SoonRow name="Figma" detail="Frames in as explore drafts, variables in as token proposals" action="Connect" />
+        <SoonRow name="Paper" detail="Frames in as references" action="Connect" />
       </section>
 
       <section className="ed-set-sec">
         <h3 className="ed-set-h">Builders, assets and data</h3>
-        <SoonRow
-          name="v0, Lovable, Bolt, Replit, Figma Make"
-          detail="Import an app into a real project"
-          action="Import"
-        />
-        <SoonRow
-          name="Storybook"
-          detail="Stories become frames"
-          action="Connect"
-        />
-        <SoonRow
-          name="Any MCP server"
-          detail="Your APIs, your data, your tools"
-          action="Add server"
-        />
+        <SoonRow name="v0, Lovable, Bolt, Replit, Figma Make" detail="Import an app into a real project" action="Import" />
+        <SoonRow name="Storybook" detail="Stories become frames" action="Connect" />
+        <SoonRow name="Any MCP server" detail="Your APIs, your data, your tools" action="Add server" />
       </section>
 
       <section className="ed-set-sec" data-testid="editor-conn-extensions">
         <h3 className="ed-set-h">
-          Extensions{" "}
-          <span className="ed-set-hd">
-            {info ? `${info.extensions.length} in this project` : ""}
-          </span>
+          Extensions <span className="ed-set-hd">{info ? `${info.extensions.length} in this project` : ""}</span>
         </h3>
         <div className="ed-set-row">
           <span className="ed-set-n">
             <b>
               From <code>inspa/extensions/</code>
             </b>
-            <span className="ed-set-d">
-              Critics, checks, house rules, reviewed like code
-            </span>
+            <span className="ed-set-d">Critics, checks, house rules, reviewed like code</span>
           </span>
           <button
             type="button"
@@ -579,14 +444,7 @@ function CostCaps({ info }: { info: ConnectionsInfo }) {
       {info.agents
         .filter((a) => a.connected)
         .map((a) => (
-          <CostCap
-            key={a.id}
-            agent={a.id}
-            name={a.name}
-            spent={a.spentToday}
-            cap={info.costCaps[a.id]}
-            save={c.saveSettings}
-          />
+          <CostCap key={a.id} agent={a.id} name={a.name} spent={a.spentToday} cap={info.costCaps[a.id]} save={c.saveSettings} />
         ))}
     </>
   );
@@ -603,16 +461,12 @@ function CostCap({
   name: string;
   spent?: number;
   cap?: number;
-  save?: (p: {
-    costCap: { agent: string; dollars: number | null };
-  }) => Promise<void>;
+  save?: (p: { costCap: { agent: string; dollars: number | null } }) => Promise<void>;
 }) {
   const [value, setValue] = useState(cap !== undefined ? cap.toFixed(2) : "");
   // The cap as saved now. Emptying the field removes it; emptying it again does nothing.
   const [saved, setSaved] = useState(cap);
-  const [state, setState] = useState<
-    "idle" | "saved" | "removed" | "bad" | "failed"
-  >("idle");
+  const [state, setState] = useState<"idle" | "saved" | "removed" | "bad" | "failed">("idle");
   const [reason, setReason] = useState("");
   const commit = () => {
     if (!save) return;
@@ -630,9 +484,7 @@ function CostCap({
         setState(dollars === null ? "removed" : "saved");
       },
       (e: unknown) => {
-        setReason(
-          e instanceof Error && e.message ? e.message : "Couldn't save it",
-        );
+        setReason(e instanceof Error && e.message ? e.message : "Couldn't save it");
         setState("failed");
       },
     );
@@ -646,10 +498,7 @@ function CostCap({
         </label>
         <span className="ed-set-d">
           {spent !== undefined ? `$${spent.toFixed(2)} today` : "Per agent"}
-          <span
-            role={state === "failed" ? "alert" : undefined}
-            data-testid={`editor-conn-cap-state-${agent}`}
-          >
+          <span role={state === "failed" ? "alert" : undefined} data-testid={`editor-conn-cap-state-${agent}`}>
             {state === "saved"
               ? " · Saved"
               : state === "removed"
@@ -692,13 +541,7 @@ function CopyRow({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="v-copy">
-      <input
-        className="u"
-        readOnly
-        value={text}
-        aria-label="MCP command"
-        data-testid="editor-conn-mcp-cmd"
-      />
+      <input className="u" readOnly value={text} aria-label="MCP command" data-testid="editor-conn-mcp-cmd" />
       <button
         type="button"
         data-testid="editor-conn-mcp-copy"
@@ -715,27 +558,14 @@ function CopyRow({ text }: { text: string }) {
   );
 }
 
-function SoonRow({
-  name,
-  detail,
-  action,
-}: {
-  name: string;
-  detail: string;
-  action: string;
-}) {
+function SoonRow({ name, detail, action }: { name: string; detail: string; action: string }) {
   return (
     <div className="ed-set-row">
       <span className="ed-set-n">
         <b>{name}</b>
         <span className="ed-set-d">{detail}</span>
       </span>
-      <button
-        type="button"
-        className="ed-btn ed-press"
-        aria-disabled="true"
-        title={NOT_YET}
-      >
+      <button type="button" className="ed-btn ed-press" aria-disabled="true" title={NOT_YET}>
         {action}
       </button>
     </div>

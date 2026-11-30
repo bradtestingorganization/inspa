@@ -27,10 +27,7 @@ export interface EditorCommands {
    * through its shell and calls `onClick` when it is clicked, after bringing the window forward. Without it a browser
    * host uses the web Notification API.
    */
-  notify?: (
-    note: { title: string; body: string; tag: string },
-    onClick: () => void,
-  ) => void;
+  notify?: (note: { title: string; body: string; tag: string }, onClick: () => void) => void;
   /** The mark's menu: back to your projects (the launcher). */
   home?: () => void;
   /** The mark's menu (SH-8): Connections, Settings, Keyboard shortcuts, What's new, Send feedback, Quit. */
@@ -56,24 +53,16 @@ export interface EditorCommands {
   renameSession?: () => void;
   switchSession?: () => void;
   /** The session menu's Switch session list, and the switch (`POST /api/session/switch`). */
-  listSessions?: () => Promise<
-    Array<{ id: string; name: string; steps: number; current: boolean }>
-  >;
+  listSessions?: () => Promise<Array<{ id: string; name: string; steps: number; current: boolean }>>;
   switchSessionTo?: (id: string) => void;
   /** History › compare: a step's picture before and after it. */
-  loadStepShots?: (
-    n: number,
-  ) => Promise<{ before?: string; after?: string; why?: string }>;
+  loadStepShots?: (n: number) => Promise<{ before?: string; after?: string; why?: string }>;
   /** History › one change opened, Code view (repo files only): what step `n` changed, as unified hunks per file (`# file` then the hunks). */
   stepDiff?: (n: number) => Promise<string>;
   resetToMain?: () => void;
   /** Sessions overview (E12 SF-10): every session of the repo as a card, and Open / Rename / Fork / Discard on one. */
   sessionCards?: () => Promise<SessionCardView[]>;
-  sessionAct?: (
-    action: "switch" | "rename" | "fork" | "discard",
-    id: string,
-    name?: string,
-  ) => Promise<void>;
+  sessionAct?: (action: "switch" | "rename" | "fork" | "discard", id: string, name?: string) => Promise<void>;
   /** History (SH-12, SF-10): scrub to a step, Undo and Redo (⌘Z, ⌘⇧Z). Steps after the current one stay and redo brings them back. */
   gotoStep?: (n: number) => void;
   /**
@@ -110,10 +99,7 @@ export interface EditorCommands {
   loadHandoff?: () => Promise<HandoffInfo>;
   loadHandoffCheck?: (exclude: number[]) => Promise<HandoffCheck>;
   sendHandoff?: (req: HandoffRequest) => Promise<HandoffResult>;
-  draftTicket?: (
-    title: string,
-    note: string,
-  ) => Promise<{ number: number; url: string }>;
+  draftTicket?: (title: string, note: string) => Promise<{ number: number; url: string }>;
   /** The people island: Send to dev (⌘⇧↵), when there is no sheet. */
   handOff?: () => void;
   /** The empty canvas (SH-6): Add a preview URL, Start a draft, Point at a route. */
@@ -125,10 +111,7 @@ export interface EditorCommands {
   figmaConnect?: (token: string) => Promise<void>;
   figmaFrames?: (link: string) => Promise<FigmaFileFrames>;
   /** Frames of a file as lo-fi explore drafts mapped to the repo's components. */
-  figmaImportFrames?: (
-    fileKey: string,
-    ids: readonly string[],
-  ) => Promise<FigmaImported[]>;
+  figmaImportFrames?: (fileKey: string, ids: readonly string[]) => Promise<FigmaImported[]>;
   figmaTokens?: (link: string) => Promise<TokenProposalRow[]>;
   figmaAcceptTokens?: (link: string, names: readonly string[]) => Promise<void>;
   /** An AI-builder project (v0, Lovable, Bolt, Replit, Figma Make): brought in through inspa home (clone or open a folder). */
@@ -162,10 +145,7 @@ export interface EditorCommands {
   createFolder?: (name: string) => Promise<HomeFolderListing>;
   renameFolder?: (id: string, name: string) => Promise<HomeFolderListing>;
   /** Files a design or draft into a folder, or back to Unfiled with null. Never changes code. */
-  fileItem?: (
-    item: HomeItem,
-    folder: string | null,
-  ) => Promise<HomeFolderListing>;
+  fileItem?: (item: HomeItem, folder: string | null) => Promise<HomeFolderListing>;
   /** Opens a design or draft from Home. */
   openItem?: (item: HomeItem) => void;
   /** Home › Start something new. */
@@ -174,10 +154,7 @@ export interface EditorCommands {
    * Home › Add context (`/api/context` POST): saved to the project's inspa/context/ (or with a draft), readable by
    * every agent run. Resolves to the new Context · N.
    */
-  addContext?: (
-    project: string,
-    input: ContextInput,
-  ) => Promise<{ count: number }>;
+  addContext?: (project: string, input: ContextInput) => Promise<{ count: number }>;
   /**
    * The Decisions panel (E15 › PN-10, ⌘7): `GET /api/decisions?q=&screen=&component=` (protocol
    * `listDecisionsCommand`), newest first. Sent on every key; the daemon searches its cached index.
@@ -279,9 +256,7 @@ export type DecisionLink =
   | { kind: "step"; step: number; session?: string };
 
 /** A design or a draft on Home, as `/api/home/folders` names it: `project` is the folder that holds it. */
-export type HomeItem =
-  | { kind: "design"; project: string; design: string }
-  | { kind: "draft"; project: string; draft: string };
+export type HomeItem = { kind: "design"; project: string; design: string } | { kind: "draft"; project: string; draft: string };
 
 export interface HomeFolder {
   id: string;
@@ -305,12 +280,7 @@ export interface HomeProject {
   detail?: string;
   /** Context · N: what is in its inspa/context/. */
   context: number;
-  designs: Array<{
-    id: string;
-    name: string;
-    detail?: string;
-    lastOpened?: string;
-  }>;
+  designs: Array<{ id: string; name: string; detail?: string; lastOpened?: string }>;
 }
 
 /** A draft: a canvas not linked to a repo. */
@@ -333,12 +303,7 @@ export type StartKind = "blank" | "prompt" | "import" | "open";
 /** What Add context sends (protocol `addContextCommand`). */
 export type ContextInput =
   | { kind: "link"; name: string; url: string; draft?: string }
-  | {
-      kind: "transcript" | "doc";
-      name: string;
-      content: string;
-      draft?: string;
-    }
+  | { kind: "transcript" | "doc"; name: string; content: string; draft?: string }
   | { kind: "file"; name: string; contentBase64: string; draft?: string };
 
 /** One agent inspa can drive (C10): Claude Code, Codex, Cursor. */
@@ -409,9 +374,7 @@ export interface SnapshotRequest {
 }
 
 /** A published snapshot's link (null until Pages is on, with `note` saying what's left), or why it didn't publish. */
-export type SnapshotResult =
-  | { ok: true; url: string | null; note?: string }
-  | { ok: false; message: string; needsNotice?: boolean; notice?: string };
+export type SnapshotResult = { ok: true; url: string | null; note?: string } | { ok: false; message: string; needsNotice?: boolean; notice?: string };
 
 export interface SettingsPatch {
   /** One agent's daily cost cap; `dollars: null` removes that agent's cap. */
@@ -487,11 +450,7 @@ export interface FigmaFileFrames {
 export interface FigmaImported {
   draft: string;
   name: string;
-  mapped: Array<{
-    name: string;
-    component: string;
-    via: "code-connect" | "component" | "component-set" | "layer-name";
-  }>;
+  mapped: Array<{ name: string; component: string; via: "code-connect" | "component" | "component-set" | "layer-name" }>;
   unmapped: Array<{ name: string; type: string }>;
   score: number;
 }

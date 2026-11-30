@@ -48,10 +48,7 @@ describe("clientCommands", () => {
 
   it("a refused pick rejects with the daemon's sentence and mirrors nothing", async () => {
     const mirror = vi.fn();
-    const c = clientCommands(
-      { getWorkspaces: async () => ACME, setCurrentWorkspace: () => Promise.reject(new Error("No client called gone")) },
-      mirror,
-    );
+    const c = clientCommands({ getWorkspaces: async () => ACME, setCurrentWorkspace: () => Promise.reject(new Error("No client called gone")) }, mirror);
     await expect(c.pickClient!("gone")).rejects.toThrow("No client called gone");
     expect(mirror).not.toHaveBeenCalled();
   });
