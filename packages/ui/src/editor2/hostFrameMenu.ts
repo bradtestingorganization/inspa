@@ -65,7 +65,8 @@ export function frameMenuCommands(doc: DocStore, clipboard: Pick<Clipboard, "wri
       : {}),
     reload: (id: string) => void reloadFrame(root, id),
     // Fill with sample data: the daemon copies the recorded shapes with invented values, then the frame reloads on them.
-    fillSampleData: (id: string) => void fillSampleData(root, id).catch((e: unknown) => window.alert(e instanceof Error ? e.message : "Couldn't make sample data")),
+    fillSampleData: (id: string) =>
+      void fillSampleData(root, id).catch((e: unknown) => window.alert(e instanceof Error ? e.message : "Couldn't make sample data")),
   };
 }
 

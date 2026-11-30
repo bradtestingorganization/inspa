@@ -605,7 +605,10 @@ test("OV-9: text from data offers the fixture: Fill with sample data makes one, 
   // The code-editor link is recorded, not followed.
   await page.addInitScript(() => {
     (window as unknown as { __opened: string[] }).__opened = [];
-    window.open = ((url: string) => void (window as unknown as { __opened: string[] }).__opened.push(String(url))) as typeof window.open;
+    window.open = (url?: string | URL) => {
+      (window as unknown as { __opened: string[] }).__opened.push(String(url));
+      return null;
+    };
   });
   try {
     await open(page);

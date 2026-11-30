@@ -70,12 +70,7 @@ export interface OverlayCommands {
    * `offer`: when it can't be typed in place, the one thing the notice offers instead (OV-9: text that comes from
    * data "offers the fixture"); `run` resolves with what happened.
    */
-  readText?(
-    frameId: string,
-    src: string,
-    usage?: string,
-    text?: string,
-  ): Promise<{ editable: boolean; message?: string; at?: string; offer?: NoticeOffer }>;
+  readText?(frameId: string, src: string, usage?: string, text?: string): Promise<{ editable: boolean; message?: string; at?: string; offer?: NoticeOffer }>;
   /** Commits an in-place text edit: a deterministic code edit, no agent. Resolves with the step's description. */
   editText?(frameId: string, req: { src: string; usage?: string; text: string; before: string; at?: string }): Promise<string>;
   /** Duplicate or delete elements (no agent). Resolves with the step's description. */
