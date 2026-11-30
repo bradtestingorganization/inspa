@@ -186,3 +186,15 @@ describe("hostRuns failure (RN-10)", () => {
     expect(queued.left).toBeUndefined();
   });
 });
+
+describe("hostRuns canRetry (#609's refusals)", () => {
+  it("can send again only the runs it sent; the composer's refusals and unknown ids can't", async () => {
+    const c = createRunsController(apiDone({}), createSessionStore(), undefined, { approve: async () => {}, reject: async () => {} });
+    const id = c.send({ prompt: "tint the row", selection });
+    await new Promise((r) => setTimeout(r, 0));
+    c.store.getState().add({ id: "run-fail-1", prompt: "three ways", state: "failed", by: "you", at: 1, endedAt: 1, error: "Turn ×3 off" });
+    expect(c.commands.canRetry?.(id)).toBe(true);
+    expect(c.commands.canRetry?.("run-fail-1")).toBe(false);
+    expect(c.commands.canRetry?.("nope")).toBe(false);
+  });
+});

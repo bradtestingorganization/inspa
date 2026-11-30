@@ -277,6 +277,9 @@ test("a screen the project only links to fails as a card that says why, and send
   const card = page.getByTestId("runs-tray").getByTestId("run-failure");
   await expect(card).toContainText("Calmer header");
   await expect(card.getByTestId("run-failure-error")).toContainText("Couldn't tell which file draws Dashboard (/dashboard), so nothing was changed.");
+  // The host never sent it, so there is nothing to send again: no Fix it, no Retry (#610's canRetry).
+  await expect(card.getByTestId("run-fix")).toHaveCount(0);
+  await expect(card.getByTestId("run-retry")).toHaveCount(0);
   expect(edits).toBe(0);
 });
 

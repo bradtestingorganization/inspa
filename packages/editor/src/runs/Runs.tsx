@@ -13,7 +13,7 @@ import "@inspa/kit/shell.css";
 import "@inspa/kit/runs.css";
 import "./runs.css";
 import { useSession, useView } from "../stores.js";
-import { pillCounts, pillParts, pillShown, runCost, runGroups, runMeta, SOLO, STATE_WORD, type Run, type RunsCommands, type RunsStore } from "./store.js";
+import { canResend, pillCounts, pillParts, pillShown, runCost, runGroups, runMeta, SOLO, STATE_WORD, type Run, type RunsCommands, type RunsStore } from "./store.js";
 import { checkRows, checkWord, scoreMiss, scoreText } from "./check.js";
 import { allowLabel, approvalRule, approvalSummary, approvalTitle } from "./approval.js";
 import { errorLine, failureTitle, failureWhere } from "./failure.js";
@@ -312,6 +312,7 @@ export function FailureCard({ run, commands, you }: { run: Run; commands: RunsCo
   const meta = runMeta(run, you);
   const line = errorLine(run.error);
   const whole = (run.error ?? "").trim();
+  const again = canResend(commands, run.id);
   return (
     <div className="v-card v-card--fail ed-failure" data-testid="run-failure" data-run={run.id} data-state="failed" role="group" aria-label={failureTitle(run)}>
       <div className="t">
@@ -337,12 +338,16 @@ export function FailureCard({ run, commands, you }: { run: Run; commands: RunsCo
         </pre>
       )}
       <div className="a">
-        <button type="button" className="v-act v-act--primary" data-testid="run-fix" disabled={!commands.fix} onClick={() => commands.fix?.(run.id)}>
-          Fix it
-        </button>
-        <button type="button" className="v-act" data-testid="run-retry" disabled={!commands.retry} onClick={() => commands.retry?.(run.id)}>
-          Retry from last good step
-        </button>
+        {again && (
+          <button type="button" className="v-act v-act--primary" data-testid="run-fix" disabled={!commands.fix} onClick={() => commands.fix?.(run.id)}>
+            Fix it
+          </button>
+        )}
+        {again && (
+          <button type="button" className="v-act" data-testid="run-retry" disabled={!commands.retry} onClick={() => commands.retry?.(run.id)}>
+            Retry from last good step
+          </button>
+        )}
         {!!run.left?.length && (
           <button type="button" className="v-act" data-testid="run-undo-step" disabled={!commands.undo} onClick={() => commands.undo?.(run.id)}>
             Undo the step
@@ -499,6 +504,7 @@ function Actions({ run, commands, onError, errorShown }: { run: Run; commands: R
         </div>
       );
     case "stopped":
+      if (!canResend(commands, run.id)) return null;
       return <div className="a">{act("Resume", commands.resume && (() => commands.resume!(run.id)), true, "run-resume")}</div>;
     default:
       return null;

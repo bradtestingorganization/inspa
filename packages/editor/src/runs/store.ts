@@ -69,6 +69,17 @@ export interface RunsCommands {
   skip?: (id: string) => void;
   /** Open the run in the inspector (RN-3 click); the run inspector is a later part of #610. */
   open?: (id: string) => void;
+  /**
+   * Whether the host can send run `id` again (Fix it, Retry, Resume). False for runs it never sent, such as the
+   * composer's refusals (×3, no target) and steps held before this tab opened: their cards hide those buttons. Left out,
+   * every run counts as one it can send again.
+   */
+  canRetry?: (id: string) => boolean;
+}
+
+/** Whether Fix it, Retry and Resume belong on run `id`'s card: the host has the command and can send the run again. */
+export function canResend(commands: RunsCommands, id: string): boolean {
+  return commands.canRetry ? commands.canRetry(id) : true;
 }
 
 export interface RunsData {
