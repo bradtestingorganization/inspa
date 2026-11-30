@@ -346,7 +346,7 @@ export function runMeta(r: Run, you: string | null, simple = false): string {
 /** A draft file's tray (SY-3, E11 RN-2 Simple): one list, newest first, of what the grouped tray would show. */
 export function simpleList(runs: readonly Run[], filter: RunsFilter, you: string | null, now: number): Run[] {
   const g = runGroups(runs, filter, you, now);
-  return [...g.needs, ...g.running, ...g.queued, ...g.ended].sort((a, b) => b.at - a.at);
+  return [...g.needs, ...g.running, ...g.queued, ...g.failed, ...g.ended].sort((a, b) => b.at - a.at);
 }
 
 /** "$0.04", or null when the engine sent no cost. */

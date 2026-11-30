@@ -518,7 +518,7 @@ ${p.context}`
     store.getState().say(`${run.prompt}: ${items.length} options ready`);
   };
 
-  const queue = ({ prompt, ...rest }: PromptDetail): string => {
+  const queue = ({ prompt, ...rest }: PromptDetail & Pick<Pending, "isFix">): string => {
     const { selection } = rest;
     const id = `run-${Date.now().toString(36)}-${++seq}`;
     const me = you();

@@ -27,9 +27,11 @@ describe("draft file runs (SY-3)", () => {
       run("old-landed", "landed", { at: now - 5000, endedAt: now - 4000 }),
       run("queued", "queued", { at: now - 1000 }),
       run("running", "running", { at: now - 3000 }),
+      // A run that didn't land is in the list too: its card is where Fix it and Undo are.
+      run("failed", "failed", { at: now - 2000, endedAt: now - 1500 }),
       run("yesterday", "landed", { at: now - 86_400_000 * 2, endedAt: now - 86_400_000 * 2 }),
     ];
-    expect(simpleList(runs, "everyone", "me", now).map((r) => r.id)).toEqual(["queued", "running", "old-landed"]);
+    expect(simpleList(runs, "everyone", "me", now).map((r) => r.id)).toEqual(["queued", "failed", "running", "old-landed"]);
     expect(simpleList(runs, "mine", "someone else", now)).toEqual([]);
   });
   it("cards name who and the agent, never the file, step or cost", () => {
