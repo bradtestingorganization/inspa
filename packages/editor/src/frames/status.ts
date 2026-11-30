@@ -7,7 +7,12 @@
  */
 
 import type { Depth } from "../session.js";
-import type { FrameStatusFact } from "./facts.js";
+import type { FrameFix, FrameStatusFact } from "./facts.js";
+
+/** What a crashed draft frame says while the agent tries its one fix by itself (E04 FR-8 Simple). */
+export const FIXING_LINE = "Trying one fix by itself…";
+/** What it says once that fix didn't bring the screen back (the runs' own words, E11 RN-10). */
+export const FIX_TRIED_LINE = "It tried one fix by itself, and that didn't work either.";
 
 /** A card action. `slot` names the `FrameCommands` slot it calls; the frame disables it when the host lacks it. */
 export interface StatusAction {
@@ -52,15 +57,17 @@ export function snapshotAge(takenAt: string | number, now: number = Date.now()):
 }
 
 /** The card drawn over a frame's body for its status, or null when it shows live content (live, loading). */
-export function statusCard(status: FrameStatusFact, depth: Depth = "pro"): StatusCard | null {
+export function statusCard(status: FrameStatusFact, depth: Depth = "pro", fix?: FrameFix): StatusCard | null {
   const simple = depth === "simple";
   switch (status.kind) {
     case "crashed": {
       if (simple) {
+        // A draft file: the agent tries one fix by itself before the designer is asked (E04 FR-8, Simple column).
+        if (fix === "trying") return { kind: "crashed", title: "This screen ran into a problem", body: FIXING_LINE, actions: [] };
         return {
           kind: "crashed",
           title: "This screen ran into a problem",
-          body: "Something in the app stopped this screen from showing.",
+          body: fix === "tried" ? FIX_TRIED_LINE : "Something in the app stopped this screen from showing.",
           actions: [{ slot: "fixError", label: "Try to fix it", primary: true }],
         };
       }
@@ -90,10 +97,11 @@ export function statusCard(status: FrameStatusFact, depth: Depth = "pro"): Statu
 }
 
 /** The header chip for a status: "Crashed" in danger, "Sign in", "Snapshot · 2 h". None for live or loading. */
-export function statusChip(status: FrameStatusFact, depth: Depth = "pro", now: number = Date.now()): StatusChip | null {
+export function statusChip(status: FrameStatusFact, depth: Depth = "pro", now: number = Date.now(), fix?: FrameFix): StatusChip | null {
   const simple = depth === "simple";
   switch (status.kind) {
     case "crashed":
+      if (simple && fix === "trying") return { label: "Working…", tone: "off" };
       return { label: simple ? "Problem" : "Crashed", tone: "err" };
     case "sign-in":
       return { label: "Sign in", tone: "off" };

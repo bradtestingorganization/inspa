@@ -157,6 +157,7 @@ export {
   type AppViewports,
   type FrameCommands,
   type FrameFacts,
+  type FrameFix,
   type FramesData,
   type FramesProp,
   type FramesStore,

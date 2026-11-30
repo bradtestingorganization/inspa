@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FrameStatusFact } from "./facts.js";
 import { SKELETON_MS, showSkeleton } from "../lod.js";
-import { buildBannerText, snapshotAge, sourceLabel, statusAnnouncement, statusCard, statusChip } from "./status.js";
+import { buildBannerText, FIX_TRIED_LINE, FIXING_LINE, snapshotAge, sourceLabel, statusAnnouncement, statusCard, statusChip } from "./status.js";
 
 const CRASH: FrameStatusFact = {
   kind: "crashed",
@@ -114,5 +114,24 @@ describe("source label and build banner", () => {
   it("the Simple banner has no build words", () => {
     expect(buildBannerText("pro")).toContain("build is broken");
     expect(buildBannerText("simple")).not.toMatch(/build|compile/i);
+  });
+});
+
+describe("a draft file's one fix by itself (FR-8 Simple)", () => {
+  it("while the agent tries: a plain sentence, no button and no stack", () => {
+    const card = statusCard(CRASH, "simple", "trying");
+    expect(card).toEqual({ kind: "crashed", title: "This screen ran into a problem", body: FIXING_LINE, actions: [] });
+    expect(statusChip(CRASH, "simple", NOW, "trying")).toEqual({ label: "Working…", tone: "off" });
+  });
+  it("once it tried: says so in plain words and hands Try to fix it to the designer", () => {
+    const card = statusCard(CRASH, "simple", "tried");
+    expect(card?.body).toBe(FIX_TRIED_LINE);
+    expect(card?.detail).toBeUndefined();
+    expect(card?.actions).toEqual([{ slot: "fixError", label: "Try to fix it", primary: true }]);
+    expect(statusChip(CRASH, "simple", NOW, "tried")).toEqual({ label: "Problem", tone: "err" });
+  });
+  it("a repo file (Pro) keeps its own card whatever the mark", () => {
+    expect(statusCard(CRASH, "pro", "trying")).toEqual(statusCard(CRASH, "pro"));
+    expect(statusChip(CRASH, "pro", NOW, "trying")).toEqual({ label: "Crashed", tone: "err" });
   });
 });

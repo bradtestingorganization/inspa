@@ -40,11 +40,12 @@ export function useShowsSnapshot(id: string): boolean {
 
 /** The card over a frame's body, and its live-region line. Nothing while the frame is live or loading. */
 export function FrameStatus({ frame: f }: { frame: Frame }) {
-  const status = useFrameFacts(f.id)?.status ?? LIVE;
+  const facts = useFrameFacts(f.id);
+  const status = facts?.status ?? LIVE;
   const depth = useView((s) => s.depth);
   const commands = useFrameCommands();
   const said = useAnnouncement(f.name, status, depth);
-  const card = statusCard(status, depth);
+  const card = statusCard(status, depth, facts?.fix);
   return (
     <>
       <span className="ed-fstat-live" role="status" aria-live="polite" data-testid="editor-frame-status-live">
@@ -56,6 +57,7 @@ export function FrameStatus({ frame: f }: { frame: Frame }) {
           role={card.kind === "crashed" ? "alert" : "group"}
           aria-label={card.title}
           data-status={card.kind}
+          data-fix={facts?.fix}
           data-testid="editor-frame-status"
         >
           <b>{card.title}</b>
@@ -110,9 +112,10 @@ function useAnnouncement(name: string, status: FrameStatusFact, depth: "simple" 
 
 /** The status chip in the frame's header: "Crashed" in danger, "Sign in", "Snapshot · 2 h". */
 function StatusChipView({ frame: f }: { frame: Frame }) {
-  const status = useFrameFacts(f.id)?.status ?? LIVE;
+  const facts = useFrameFacts(f.id);
+  const status = facts?.status ?? LIVE;
   const depth = useView((s) => s.depth);
-  const chip = statusChip(status, depth);
+  const chip = statusChip(status, depth, undefined, facts?.fix);
   if (!chip) return null;
   return (
     <span className={chip.tone === "err" ? "v-chip v-chip--err" : "v-chip"} data-testid="editor-frame-status-chip">

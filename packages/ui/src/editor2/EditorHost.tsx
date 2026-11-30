@@ -67,7 +67,8 @@ import { useHostFidelity } from "./hostFidelity.js";
 import { useHostViewports } from "./hostViewports.js";
 import { useHostLocks } from "./hostLocks.js";
 import { useHostRuns } from "./hostRuns.js";
-import { type AgentSetup, useHostComposer } from "./hostComposer.js";
+import { type AgentSetup, agentConnected, useHostComposer } from "./hostComposer.js";
+import { useHostFrameFix } from "./hostFrameFix.js";
 import { decisionsCommands } from "./decisionsHost.js";
 import { panelsCommands } from "./panelsHost.js";
 import { systemCommands } from "./hostSystem.js";
@@ -485,6 +486,8 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   const imports = useMemo(() => importCommands(refreshDrafts, go), [refreshDrafts, go]);
   const editorCommands = useMemo(() => ({ ...commands, ...imports, ...ops.commands, showRejected: setShowRejected }), [commands, imports, ops.commands]);
   useHostFrameStatus(frames.store);
+  // FR-8 Simple: on a draft file a crashed frame gets one fix by itself before the card asks the designer.
+  useHostFrameFix(frames.store, runs.store, frames.commands?.fixError, depth === "simple", agentConnected(agentSetup));
   const snapshots = useMemo(() => snapshotsFor(query, doc, frames.store), [query, doc, frames.store]);
   const breakpoints = useBreakpoints(api);
   const overlay = useHostEdits(api, doc, useHostMeasure(api, useHostLocks(api)));
