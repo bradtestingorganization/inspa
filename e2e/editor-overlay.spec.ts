@@ -255,7 +255,9 @@ test("OV-3: the chip's label crossfades when its words change, and a click on th
   expect(await page.evaluate(() => (window as unknown as { __out: string[] }).__out)).toEqual(["◇ StatusPill"]);
   await expect(page.locator("[data-testid=editor-selchip] .k-label-out")).toHaveCount(0);
   // SY-2: the selection is announced with its frame's size and theme, and with how many are like this.
-  await expect(page.getByTestId("editor-overlay-live")).toHaveText(new RegExp(`^2 selected: StatusPill, component, on Invoices, ${sizeWord}, system theme\\. \\d+ like this\\.$`));
+  await expect(page.getByTestId("editor-overlay-live")).toHaveText(
+    new RegExp(`^2 selected: StatusPill, component, on Invoices, ${sizeWord}, system theme\\. \\d+ like this\\.$`),
+  );
 
   await expect(page.getByTestId("editor-panel")).toHaveCount(0);
   // The pills sit at the inspector's edge here: pan the chip clear of it first (the wheel pans).
