@@ -331,7 +331,7 @@ export function ProposalPanel({ proposal, actions, onClose }: { proposal: Propos
           <span className="ip-kind-badge ip-badge--scratch">Proposal</span>
         </div>
         <span className="ip-cp-src">
-          From the &lt;{proposal.tag}&gt; in {proposal.file.split("/").pop()} · Promote writes {proposal.target}
+          From the &lt;{proposal.tag}&gt; in {proposal.file.split("/").pop()} · Make it real writes {proposal.target}
         </span>
       </div>
       <DraftImportsNote raw={(proposal as ProposalInfo & { draftImports?: unknown }).draftImports} />
@@ -382,7 +382,7 @@ export function ProposalPanel({ proposal, actions, onClose }: { proposal: Propos
       </div>
       {spots && (
         <div className="ip-cp-section" data-testid="proposal-matches">
-          <div className="ip-cp-title">Promote</div>
+          <div className="ip-cp-title">Make it real</div>
           <span className="ip-cp-note">
             Writes {proposal.target} and uses &lt;{proposal.name} /&gt; in place of the &lt;{proposal.tag}&gt; it came from, as one step.
             {spots.list.length ? " The same markup is also here; tick the spots to swap too:" : " No other spot has the same markup."}
@@ -416,7 +416,7 @@ export function ProposalPanel({ proposal, actions, onClose }: { proposal: Propos
           {spots ? (
             <>
               <button type="button" className="ip-submit ip-cp-grow" data-testid="proposal-promote-confirm" disabled={!!busy} onClick={() => void promote()}>
-                {busy === "promote" ? "Promoting…" : spots.on.size ? `Promote and swap ${spots.on.size + 1} spots` : "Promote"}
+                {busy === "promote" ? "Making it real…" : spots.on.size ? `Make it real and swap ${spots.on.size + 1} spots` : "Make it real"}
               </button>
               <button type="button" className="ip-toggle" disabled={!!busy} onClick={() => setSpots(null)}>
                 Cancel
@@ -425,7 +425,7 @@ export function ProposalPanel({ proposal, actions, onClose }: { proposal: Propos
           ) : (
             <>
               <button type="button" className="ip-submit ip-cp-grow" data-testid="proposal-promote" disabled={!!busy} onClick={() => void startPromote()}>
-                Promote…
+                Make it real…
               </button>
               <button
                 type="button"
@@ -439,7 +439,7 @@ export function ProposalPanel({ proposal, actions, onClose }: { proposal: Propos
             </>
           )}
         </div>
-        <span className="ip-cp-note">Nothing in your repo changes until Promote. Discard removes the proposal; the screen never changed.</span>
+        <span className="ip-cp-note">Nothing in your repo changes until Make it real. Discard removes the proposal; the screen never changed.</span>
         <button type="button" className="ip-link-btn" onClick={onClose}>
           Back to the session
         </button>
