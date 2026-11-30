@@ -13,7 +13,9 @@
 import { useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { Frame } from "../doc.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
+import { stepNumbers } from "../flow/flows.js";
 import type { PanelCamera } from "./flights.js";
+import { FlowsSection } from "./FlowsSection.js";
 import { flyTarget, focusTarget } from "./geometry.js";
 import { SearchGlyph } from "./icons.js";
 import { canvasSize, PanelHeader } from "./PanelHeader.js";
@@ -40,6 +42,9 @@ export function ScreensPanel({
   const arrows = useDoc((s) => s.arrows);
   const loaded = useDoc((s) => s.loaded);
   const selected = useView((s) => s.selected);
+  const flows = useDoc((s) => s.flows);
+  const pickedId = useView((s) => s.flow);
+  const picked = flows.find((f) => f.id === pickedId) ?? null;
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<ScreenFilter>("all");
   const [active, setActive] = useState<string | null>(null);
@@ -48,7 +53,10 @@ export function ScreensPanel({
 
   const rows = useMemo(() => screenRows(frames, arrows, simple), [frames, arrows, simple]);
   const counts = useMemo(() => filterCounts(rows), [rows]);
-  const shown = useMemo(() => visibleRows(rows, filter, query), [rows, filter, query]);
+  // A picked flow (FR-14) narrows the list to its steps, in step order, each with its number.
+  const nums = useMemo(() => stepNumbers(picked), [picked]);
+  const flowRows = useMemo(() => (picked ? picked.steps.flatMap((id) => rows.filter((r) => r.frame.id === id)) : rows), [picked, rows]);
+  const shown = useMemo(() => visibleRows(flowRows, filter, query), [flowRows, filter, query]);
   // The listbox's one tab stop: the row last focused, else the selected one, else the first.
   const stop = shown.find((r) => r.frame.id === active)?.frame.id ?? shown.find((r) => r.frame.id === selected)?.frame.id ?? shown[0]?.frame.id;
 
@@ -102,7 +110,11 @@ export function ScreensPanel({
   };
 
   const groups: { id: ScreenRow["group"]; label: string; rows: ScreenRow[] }[] = [
-    { id: "screens", label: simple ? "All pages" : "All screens · flow order", rows: shown.filter((r) => r.group === "screens") },
+    {
+      id: "screens",
+      label: picked ? `${picked.name} · ${picked.steps.length} steps` : simple ? "All pages" : "All screens · flow order",
+      rows: shown.filter((r) => r.group === "screens"),
+    },
     { id: "drafts", label: "Drafts", rows: shown.filter((r) => r.group === "drafts") },
   ];
   const what = simple ? "page" : "screen";
@@ -143,6 +155,7 @@ export function ScreensPanel({
           );
         })}
       </div>
+      {loaded && frames.length > 0 && <FlowsSection simple={simple} />}
       {!loaded ? (
         <div className="v-list" role="listbox" aria-label={title} aria-busy="true" id={`${uid}-list`} data-testid="screens-loading">
           {SKELETON.map((w, i) => (
@@ -187,6 +200,7 @@ export function ScreensPanel({
                       key={r.frame.id}
                       row={r}
                       query={query}
+                      step={nums.get(r.frame.id)}
                       selected={r.frame.id === selected}
                       tabStop={r.frame.id === stop}
                       onFocus={() => setActive(r.frame.id)}
@@ -220,6 +234,7 @@ function Marked({ text, query }: { text: string; query: string }) {
 function ScreenOption({
   row,
   query,
+  step,
   selected,
   tabStop,
   onFocus,
@@ -228,6 +243,8 @@ function ScreenOption({
 }: {
   row: ScreenRow;
   query: string;
+  /** Its number in the picked flow (FR-14). */
+  step?: number;
   selected: boolean;
   tabStop: boolean;
   onFocus: () => void;
@@ -249,7 +266,13 @@ function ScreenOption({
       onClick={onClick}
       onDoubleClick={onDoubleClick}
     >
-      <span className={thumb} aria-hidden="true" />
+      {step !== undefined ? (
+        <span className="d-num ed-step-num" data-testid="screens-step">
+          {step}
+        </span>
+      ) : (
+        <span className={thumb} aria-hidden="true" />
+      )}
       <span className="ed-pan-name">
         <Marked text={f.name} query={query} />
       </span>

@@ -1,0 +1,60 @@
+import { createDocStore } from "@inspa/editor";
+import { describe, expect, it, vi } from "vitest";
+import type { InspaApi } from "../api.js";
+import type { WorkspaceDoc } from "../canvasModel.js";
+import { docOf } from "./EditorHost.js";
+import { flowsCommands, flowsOf, withFlow } from "./hostFlows.js";
+
+const WS = {
+  schemaVersion: 2,
+  screens: [
+    { id: "a", route: "/a", label: "A", viewport: "desktop", x: 0, y: 0, w: 1000, h: 600 },
+    { id: "b", route: "/b", label: "B", viewport: "desktop", x: 1200, y: 0, w: 1000, h: 600 },
+    { id: "c", route: "/c", label: "C", viewport: "desktop", x: 2400, y: 0, w: 1000, h: 600 },
+  ],
+  flows: [{ id: "get-paid", name: "Get paid", screens: ["b", "gone", "a"] }],
+  scratch: [{ id: "d1", kind: "draft", x: 0, y: 900, w: 800, h: 500, name: "Draft", blocks: [] }],
+} as unknown as WorkspaceDoc;
+
+describe("flows, host side (FR-14)", () => {
+  it("reads the layout's flows into the doc, steps for screens that are gone dropped", () => {
+    expect(flowsOf(WS)).toEqual([{ id: "get-paid", name: "Get paid", steps: ["b", "a"] }]);
+    expect(docOf(WS, null).flows).toEqual([{ id: "get-paid", name: "Get paid", steps: ["b", "a"] }]);
+  });
+
+  it("adds a flow as core's WorkspaceFlow, keeping only screens (a draft is not in the app yet)", () => {
+    const next = withFlow(WS, { id: "onboard", name: "Onboard", steps: ["c", "d1", "a"] });
+    expect(next.flows).toEqual([
+      { id: "get-paid", name: "Get paid", screens: ["b", "gone", "a"] },
+      { id: "onboard", name: "Onboard", screens: ["c", "a"] },
+    ]);
+    // The same id replaces it.
+    expect(withFlow(next, { id: "onboard", name: "Onboarding", steps: ["a"] }).flows?.map((f) => f.name)).toEqual(["Get paid", "Onboarding"]);
+  });
+
+  it("newFlow mirrors at once, saves through the layout, and puts the flows back when the save fails", async () => {
+    const doc = createDocStore(docOf(WS, null));
+    const saved: WorkspaceDoc[] = [];
+    const api = {
+      getWorkspace: vi.fn(async () => ({ workspace: WS })),
+      saveWorkspace: vi.fn(async (ws: WorkspaceDoc) => void saved.push(ws)),
+    } as unknown as InspaApi;
+    flowsCommands(api, doc).newFlow!({ id: "x", name: "X", steps: ["c", "d1", "b"] });
+    expect(doc.getState().flows.at(-1)).toEqual({ id: "x", name: "X", steps: ["c", "b"] });
+    await vi.waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]!.flows?.at(-1)).toEqual({ id: "x", name: "X", screens: ["c", "b"] });
+
+    const failing = {
+      getWorkspace: vi.fn(async () => ({ workspace: WS })),
+      saveWorkspace: vi.fn(async () => Promise.reject(new Error("no"))),
+    } as unknown as InspaApi;
+    const doc2 = createDocStore(docOf(WS, null));
+    flowsCommands(failing, doc2).newFlow!({ id: "y", name: "Y", steps: ["a", "b"] });
+    expect(doc2.getState().flows).toHaveLength(2);
+    await vi.waitFor(() => expect(doc2.getState().flows).toHaveLength(1));
+  });
+
+  it("offers no flow command without a layout to save to", () => {
+    expect(flowsCommands({} as InspaApi, createDocStore())).toEqual({});
+  });
+});

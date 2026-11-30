@@ -355,3 +355,113 @@ test.describe("Arrange by flow (FR-15)", () => {
     });
   });
 });
+
+test.describe("Flows (FR-14)", () => {
+  // Four screens in a row and no flow yet: the flow is made on the canvas.
+  const WORKSPACE = {
+    schemaVersion: 2,
+    screens: [
+      { id: "s1", route: "/dashboard", label: "Dashboard", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 },
+      { id: "s2", route: "/invoices", label: "Invoices", viewport: "desktop", x: 1360, y: 0, w: 1280, h: 800 },
+      { id: "s3", route: "/customers", label: "Customers", viewport: "desktop", x: 2720, y: 0, w: 1280, h: 800 },
+      { id: "s4", route: "/settings", label: "Settings", viewport: "desktop", x: 4080, y: 0, w: 1280, h: 800 },
+    ],
+    sections: [],
+  };
+
+  let app = "";
+  let inspa: ChildProcess | undefined;
+  let baseUrl = "";
+
+  test.beforeAll(async () => {
+    test.setTimeout(120_000);
+    app = makeDemoCopy(".e2e-editor-flows-");
+    seedWorkspace(app, WORKSPACE);
+    const started = await startInspa(app, { INSPA_EDITOR: "2" });
+    inspa = started.child;
+    baseUrl = started.url;
+  });
+
+  test.afterAll(async () => {
+    if (inspa) await killTree(inspa);
+    if (app) await removeDir(app);
+    expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
+  });
+
+  test("Flows: New flow from frames selected in order, pick it (dimming, numbers, narrowed list), Play with → ←, saved", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(new URL("/?editor=2", baseUrl).toString());
+    await expect(page.getByTestId("editor-frame")).toHaveCount(4, { timeout: 30_000 });
+    await page.keyboard.press("ControlOrMeta+1");
+    await expect(page.getByTestId("screens-flows")).toBeVisible();
+    // Nothing selected: + New says what to do first.
+    await expect(page.getByTestId("flows-new")).toHaveAttribute("aria-disabled", "true");
+    // The panel is closed while frames are clicked: it sits over Dashboard's header.
+    await page.keyboard.press("ControlOrMeta+1");
+    await expect(page.getByTestId("screens-flows")).toHaveCount(0);
+
+    // Select Customers, then ⇧ Dashboard, then ⇧ Invoices: the flow walks them in that order.
+    const header = (id: string) => page.locator(`[data-frame="${id}"]`).getByTestId("editor-frame-header");
+    await header("s3").click({ position: { x: 30, y: 8 } });
+    await header("s1").click({ position: { x: 30, y: 8 }, modifiers: ["Shift"] });
+    await header("s2").click({ position: { x: 30, y: 8 }, modifiers: ["Shift"] });
+    await expect(page.locator("[data-testid=editor-frame][data-selected]")).toHaveCount(3);
+    await page.keyboard.press("ControlOrMeta+1");
+    await expect(page.getByTestId("flows-new")).not.toHaveAttribute("aria-disabled", "true");
+    await page.getByTestId("flows-new").click();
+    await page.getByTestId("flows-name").fill("Get paid");
+    await page.getByTestId("flows-name").press("Enter");
+
+    // The new flow is picked: its row with 3 steps, the fourth frame dimmed to 30%, ink numbers in step order.
+    const row = page.getByTestId("flows-row");
+    await expect(row).toHaveCount(1);
+    await expect(row).toHaveAttribute("aria-pressed", "true");
+    await expect(row).toContainText("Get paid");
+    await expect(row).toContainText("3");
+    await expect(page.locator("[data-testid=editor-frame][data-dim]")).toHaveCount(1);
+    await expect(page.locator('[data-frame="s4"]')).toHaveCSS("opacity", "0.3");
+    await expect(page.locator('[data-frame="s3"]').getByTestId("editor-step")).toHaveText("1");
+    await expect(page.locator('[data-frame="s1"]').getByTestId("editor-step")).toHaveText("2");
+    await expect(page.locator('[data-frame="s2"]').getByTestId("editor-step")).toHaveText("3");
+    // The Screens list narrows to the flow, in step order, numbered.
+    const rows = page.getByTestId("screens-row");
+    await expect(rows).toHaveCount(3);
+    expect(await rows.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.frameId))).toEqual(["s3", "s1", "s2"]);
+    await expect(page.getByTestId("screens-step")).toHaveText(["1", "2", "3"]);
+
+    // Saved in inspa/canvas.json, shared with the team.
+    await expect
+      .poll(async () => {
+        const r = await fetch(new URL("/api/workspace", baseUrl));
+        const { workspace } = (await r.json()) as { workspace: { flows?: { name: string; screens: string[] }[] } };
+        return workspace.flows?.map((f) => [f.name, f.screens]);
+      })
+      .toEqual([["Get paid", ["s3", "s1", "s2"]]]);
+
+    // Play: full-window, → and ← step (held at the ends), Escape goes back with the flow still picked.
+    await page.getByTestId("flows-play").click();
+    const play = page.getByTestId("flow-play");
+    await expect(play).toBeVisible();
+    const step = page.getByTestId("flow-play-step");
+    await expect(step).toHaveText("1 of 3 · Customers");
+    await expect(page.getByTestId("flow-play-frame")).toHaveAttribute("src", /\/customers$/);
+    await page.keyboard.press("ArrowRight");
+    await expect(step).toHaveText("2 of 3 · Dashboard");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await expect(step).toHaveText("3 of 3 · Invoices");
+    await page.keyboard.press("ArrowLeft");
+    await expect(step).toHaveText("2 of 3 · Dashboard");
+    const box = (await play.boundingBox())!;
+    expect([box.width, box.height]).toEqual([1440, 900]);
+    await page.keyboard.press("Escape");
+    await expect(play).toHaveCount(0);
+    await expect(row).toHaveAttribute("aria-pressed", "true");
+
+    // Picking it again puts it down: no dimming, no numbers, the whole list.
+    await row.click();
+    await expect(page.locator("[data-testid=editor-frame][data-dim]")).toHaveCount(0);
+    await expect(page.getByTestId("editor-step")).toHaveCount(0);
+    await expect(rows).toHaveCount(4);
+  });
+});

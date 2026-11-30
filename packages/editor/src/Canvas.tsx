@@ -44,7 +44,7 @@ import { DraftEmpty, FrameEdges } from "./frames/FrameEdges.js";
 import { FrameHeader } from "./frames/FrameHeader.js";
 import { Guides } from "./frames/Guides.js";
 import { ConnectorLayer } from "./flow/ConnectorLayer.js";
-import { addNote } from "./flow/flows.js";
+import { addNote, stepNumbers } from "./flow/flows.js";
 import { focusNoteWhenDrawn, NotesLayer } from "./flow/NotesLayer.js";
 import { useArrange } from "./flow/useArrange.js";
 import { useFrameCommands } from "./frames/facts.js";
@@ -59,6 +59,10 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   const frames = useDoc((s) => s.frames);
   const arrows = useDoc((s) => s.arrows);
   const loaded = useDoc((s) => s.loaded);
+  // The picked flow (E05 FR-14): the other frames dim to 30% and its steps get ink numbers.
+  const flows = useDoc((s) => s.flows);
+  const pickedId = useView((s) => s.flow);
+  const nums = useMemo(() => stepNumbers(flows.find((f) => f.id === pickedId) ?? null), [flows, pickedId]);
   const project = useSession((s) => s.project);
   const root = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
@@ -160,7 +164,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
       <div ref={world} className="ed-world" data-testid="editor-world">
         <LodProvider value={lod}>
           {frames.map((f) => (
-            <FrameView key={f.id} frame={f} />
+            <FrameView key={f.id} frame={f} step={nums.get(f.id)} dim={nums.size > 0 && !nums.has(f.id)} />
           ))}
         </LodProvider>
         {/* Above the frames, so the source dot sits on the edge; routes stay 16 px clear of every frame. */}
@@ -177,7 +181,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
 }
 
 /** One screen: its header above it, and under it the frame at its level of detail. Renders only when it or its selection changes. */
-const FrameView = memo(function FrameView({ frame: f }: { frame: Frame }) {
+const FrameView = memo(function FrameView({ frame: f, step, dim }: { frame: Frame; step?: number; dim?: boolean }) {
   const selected = useView((s) => s.selected === f.id || s.selection.includes(f.id));
   const view = useViewApi();
   return (
@@ -187,6 +191,8 @@ const FrameView = memo(function FrameView({ frame: f }: { frame: Frame }) {
       aria-label={f.draft ? `${f.name}, draft` : `${f.name}, ${f.route}`}
       data-frame={f.id}
       data-selected={selected ? "" : undefined}
+      data-dim={dim ? "" : undefined}
+      data-step={step}
       data-testid="editor-frame"
       style={{ left: f.x, top: f.y, width: f.w, height: f.h, ["--ed-w" as string]: f.w }}
       // The hovered frame's connectors are at full strength (E05 FR-12).
@@ -199,6 +205,11 @@ const FrameView = memo(function FrameView({ frame: f }: { frame: Frame }) {
       <FrameBody frame={f} />
       {f.draft && <DraftEmpty />}
       <FrameEdges frame={f} />
+      {step !== undefined && (
+        <span className="ed-stepn" aria-label={`Step ${step}`} data-testid="editor-step">
+          {step}
+        </span>
+      )}
     </div>
   );
 });
@@ -343,7 +354,12 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
       const button = e.button ?? 0;
       if (button === 0 && frame && !space) {
         // The overlay selected an element in the frame (and the frame with it).
-        if (!overlayHandled(e)) view.getState().select(frame);
+        // ⇧-click adds the frame to the selection (or takes it out), in the order clicked: New flow walks it so (FR-14).
+        if (!overlayHandled(e)) {
+          const sel = view.getState().selection;
+          if (e.shiftKey) view.getState().selectMany(sel.includes(frame) ? sel.filter((id) => id !== frame) : [...sel, frame]);
+          else view.getState().select(frame);
+        }
         return;
       }
       if (button !== 0 && button !== 1) return;

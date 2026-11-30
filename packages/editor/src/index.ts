@@ -83,7 +83,7 @@ export {
   type DocStore,
   type Frame,
 } from "./doc.js";
-export { addNote, anchoredNote, frameUnder, NOTE_H, NOTE_W, notePosition, type CanvasNote } from "./flow/flows.js";
+export { addNote, anchoredNote, frameUnder, NOTE_H, NOTE_W, notePosition, readFlows, writeFlow, type CanvasNote, type Flow } from "./flow/flows.js";
 export { createDetailStore, type DetailClock, type DetailStore } from "./detail.js";
 export {
   BLOCK_BELOW,

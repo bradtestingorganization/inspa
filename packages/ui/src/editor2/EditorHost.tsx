@@ -50,6 +50,7 @@ import { withoutEditorParam, writeNewEditorSetting } from "./flag.js";
 import { useHostFrameMenu } from "./hostFrameMenu.js";
 import { useHostMeasure } from "./hostMeasure.js";
 import { useHostFrames } from "./hostFrames.js";
+import { flowsCommands, flowsOf } from "./hostFlows.js";
 import { notesCommands, notesOf } from "./hostNotes.js";
 import { useHostFrameStatus } from "./hostFrameStatus.js";
 import { useHostStates } from "./hostStates.js";
@@ -93,7 +94,7 @@ function frameSrc(appUrl: string | null, route: string): string | null {
  * in turn, then the screens in no flow, then the drafts. Sections are dropped (no screen groups), and so is
  * everything else that is not a screen, a draft or a note (sketches, component nodes) until the slices that draw them.
  */
-export function docOf(ws: WorkspaceDoc, appUrl: string | null): Pick<DocData, "frames" | "arrows" | "notes"> {
+export function docOf(ws: WorkspaceDoc, appUrl: string | null): Pick<DocData, "frames" | "arrows" | "notes" | "flows"> {
   const byId = new Map(ws.screens.map((s) => [s.id, s]));
   const order: string[] = [];
   const seen = new Set<string>();
@@ -122,7 +123,8 @@ export function docOf(ws: WorkspaceDoc, appUrl: string | null): Pick<DocData, "f
     }
   }
   // Canvas notes (FR-16), each anchored to the frame its corner is on.
-  return { frames, arrows, notes: notesOf(ws, frames) };
+  // Flows (FR-14): the Screens panel lists them first; picking one dims the rest and numbers its steps.
+  return { frames, arrows, notes: notesOf(ws, frames), flows: flowsOf(ws) };
 }
 
 /**
@@ -183,7 +185,7 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   useEffect(() => {
     let live = true;
     void Promise.all([resolveAppUrl(api, query), api.getWorkspace ? api.getWorkspace().then((r) => r.workspace) : Promise.resolve(null)]).then(
-      ([url, ws]) => live && doc.getState().mirror({ ...(ws ? docOf(ws, url) : { frames: [], arrows: [], notes: [] }), loaded: true }),
+      ([url, ws]) => live && doc.getState().mirror({ ...(ws ? docOf(ws, url) : { frames: [], arrows: [], notes: [], flows: [] }), loaded: true }),
       () => live && doc.getState().mirror({ loaded: true }),
     );
     return () => {
@@ -284,6 +286,7 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
       ...decisionsCommands(),
       // Canvas notes (FR-16): the layout's Scratch notes.
       ...notesCommands(api, doc),
+      ...flowsCommands(api, doc),
       ...composer,
       // The inspector's Design tab (#547): the project's tokens, and a field's write as a direct style edit.
       ...(api.getTokens ? { getTokens: () => designTokens(api) } : {}),
