@@ -38,6 +38,11 @@ export interface Run {
   hint?: string;
   /** The files a failed run had changed before it stopped (the edit's `error.files`): what Undo the step puts back. */
   left?: string[];
+  /**
+   * The agent already tried one fix itself before this failure showed (`@inspa/protocol` `RunFailure.triedFix`). A
+   * draft file's run does that on its first failure (E11 RN-10 and E04 FR-8, Simple; Decisions › Reliability).
+   */
+  triedFix?: boolean;
   /** What waits on the designer: today only an approval held by the house rules (RN-5, the edit's `done.needsApproval`). */
   needs?: Approval;
   /** Why the last answer to what it needs didn't go through ("Another run is going"). */

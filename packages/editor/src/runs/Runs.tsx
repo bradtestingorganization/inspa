@@ -33,7 +33,7 @@ import {
 import { checkRows, checkWord, scoreMiss, scoreText } from "./check.js";
 import { allowLabel, approvalRule, approvalSummary, approvalTitle } from "./approval.js";
 import { closeCompare, openCompare } from "../surfaces/compare.js";
-import { errorLine, failureTitle, failureWhere } from "./failure.js";
+import { errorLine, failureTitle, failureWhere, triedFixLine } from "./failure.js";
 import { useRunsKeys } from "./useRunsKeys.js";
 import { useComposerAnchor } from "../composer/anchor.js";
 
@@ -349,7 +349,7 @@ export function ApprovalCard({ run, commands, you }: { run: Run; commands: RunsC
 /**
  * RN-10 the failure card: what didn't land, the error in mono, where the session is now, and Fix it (a new run with
  * the error attached) · Retry from last good step · Undo the step (only when the run changed files before it
- * stopped) · See error. The agent's own one fix comes with the engine's run events (#443).
+ * stopped) · See error. On a draft file the host tries one fix first; the card then says so (`triedFix`).
  */
 export function FailureCard({ run, commands, you }: { run: Run; commands: RunsCommands; you: string | null }) {
   const [shown, setShown] = useState(false);
@@ -376,6 +376,7 @@ export function FailureCard({ run, commands, you }: { run: Run; commands: RunsCo
         </div>
       )}
       {run.hint && <div data-testid="run-failure-hint">{run.hint}</div>}
+      {triedFixLine(run) && <div data-testid="run-failure-tried">{triedFixLine(run)}</div>}
       <div data-testid="run-failure-where">{failureWhere(run, simple)}</div>
       {shown && (
         <pre className="e ed-failure-whole" data-testid="run-failure-whole">

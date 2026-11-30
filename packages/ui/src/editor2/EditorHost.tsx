@@ -37,7 +37,7 @@ import {
   type SnapshotSource,
   type Step,
 } from "@inspa/editor";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { inspectorCommands, writeDesign } from "./hostInspector.js";
 import "../tokens.css";
 import "../kit.css";
@@ -361,7 +361,11 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
     if (!!store.getState().banners?.relayLost !== relayLost) store.getState().mirror({ banners: { ...store.getState().banners, relayLost } });
   }, [presence.off, store]);
 
-  const runs = useHostRuns(api, store, doc);
+  // A draft file's failed run tries one fix by itself first (E11 RN-10 Simple); the controller reads the depth live.
+  const depthRef = useRef(depth);
+  depthRef.current = depth;
+  const draftFile = useCallback(() => depthRef.current === "simple", []);
+  const runs = useHostRuns(api, store, doc, draftFile);
   // The composer (#609, CM-10): prompts into the runs queue while an agent is connected, and the @ list's tokens.
   // "Check again" after signing in: read the setup fresh (GET /api/setup) and let the composer connect.
   const recheckAgent = useCallback(

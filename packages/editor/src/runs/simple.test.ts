@@ -1,7 +1,7 @@
 // SY-3: a draft file's runs (master doc › E11 Runs, the Simple column; E14 SY-3 Runs row): the pill says "Working…"
 // and "Needs you", the tray is one list newest first, cards and the hold chip name no file, step or cost.
 import { describe, expect, it } from "vitest";
-import { failureWhere } from "./failure.js";
+import { failureWhere, TRIED_FIX_LINE, triedFixLine, TRYING_FIX } from "./failure.js";
 import { holdChip } from "./hold-geometry.js";
 import { canResend, pillCounts, pillParts, runMeta, simpleList, type Run } from "./store.js";
 
@@ -42,6 +42,11 @@ describe("draft file runs (SY-3)", () => {
     expect(failureWhere(r, true)).toBe("It changed part of the page before it stopped.");
     expect(failureWhere(r)).toContain("InvoiceTable.tsx");
     expect(failureWhere({}, true)).toBe("Nothing changed. You're still on the last good step.");
+  });
+  it("after the agent's own one fix, the failure card says so in one plain sentence", () => {
+    expect(triedFixLine({ triedFix: true })).toBe(TRIED_FIX_LINE);
+    expect(triedFixLine({})).toBeNull();
+    expect(`${TRIED_FIX_LINE} ${TRYING_FIX}`).not.toMatch(GIT_WORDS);
   });
   it("the hold chip says Working on the element, with no file or step", () => {
     const r = run("a", "running", { agent: "Claude Code", file: "InvoiceTable.tsx", step: 2, parts: 3 });
