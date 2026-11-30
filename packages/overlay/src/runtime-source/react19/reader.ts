@@ -67,7 +67,17 @@
  */
 import { committedHost, componentName, createPageLookup, domProps, instanceRootOf, isObject, type FiberLike, type ReadHints } from "../fibers.js";
 import type { SourceMark } from "../hash.js";
-import { carriedMap, carriedMapReady, createServedTextLoader, isBundled, needsServedText, versionText, type ServedTextLoader, type VersionText } from "../bundled.js";
+import {
+  carriedMap,
+  carriedMapReady,
+  createServedTextLoader,
+  isBundled,
+  needsServedText,
+  versionText,
+  type ServedTextLoader,
+  type VersionText,
+} from "../bundled.js";
+import { noteOutside } from "../build-root.js";
 import { fileBaseName, outsideFile, relativeToRoot } from "../paths.js";
 import type { DefinedIn, MissReason, NoUsage, RuntimeSource, SourceLocation, SourceReader, StaleSource, UsageMemo, UsageSource } from "../types.js";
 import { nearestUsage } from "../usage.js";
@@ -141,8 +151,18 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
   }
   /** Per module URL: the decoded map, null when it has none, `"loading"` until that is known. */
   const maps = new Map<string, DecodedSourceMap | null | "loading">();
-  /** What a captured element resolved to, once that can no longer change. */
-  const settled = new WeakMap<object, OriginalPosition | MissReason>();
+  /**
+   * What a captured element resolved to, once that can no longer change for the root it was read against. A deployed
+   * preview's root changes once (#851: the folder it was built in, ../build-root.ts), and its elements are read again.
+   */
+  const settledByRoot = new WeakMap<object, { root: string; outcome: OriginalPosition | MissReason }>();
+  const settled = {
+    get: (element: object, root: string) => {
+      const known = settledByRoot.get(element);
+      return known && known.root === root ? known.outcome : undefined;
+    },
+    set: (element: object, root: string, outcome: OriginalPosition | MissReason) => void settledByRoot.set(element, { root, outcome }),
+  };
   const listeners = new Set<() => void>();
   let waiting = false;
   /** Read again once the page has loaded (what waits for it: ../bundled.ts, `carriedMapReady`). */
@@ -194,7 +214,7 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
   /** Where the JSX of a captured element is, as the source map of its own module version names it. */
   function locate(call: CapturedCall, root: string): Outcome {
     const element = call.element;
-    const known = settled.get(element);
+    const known = settled.get(element, root);
     if (known) return known;
     let outcome: Outcome;
     const holder = (element as { _debugStack?: unknown })._debugStack;
@@ -209,7 +229,7 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
       if (map === undefined || map === "loading") return "pending";
       outcome = (map && positionIn(map, frame.line, frame.column)) || "no-map";
     }
-    settled.set(element, outcome);
+    settled.set(element, root, outcome);
     return outcome;
   }
 
@@ -229,7 +249,6 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
     if (text === undefined) known.set(key, (text = versionText(map, file, root, line, column)));
     return text;
   }
-
 
   /** The source argument of a call as a place in a file of the project, or null when it is not one. */
   function argumentOf(call: CapturedCall, root: string): { fileName: string; file: string; line: number; column: number } | null {
@@ -261,7 +280,7 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
   function locateUnproven(call: CapturedCall, frame: StackFrame | null, root: string): Outcome {
     const element = call.element;
     const settle = (outcome: OriginalPosition | MissReason): Outcome => {
-      settled.set(element, outcome);
+      settled.set(element, root, outcome);
       return outcome;
     };
     const module = call.module as CapturedModule | undefined;
@@ -281,7 +300,8 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
         if (argument) {
           let proof = argumentProof.get(module);
           if (!proof) argumentProof.set(module, (proof = { agree: new Set(), disagree: 0 }));
-          if (relativeToRoot(at.source, root) === argument.file && at.line === argument.line && at.column === argument.column) proof.agree.add(`${at.line}:${at.column}`);
+          if (relativeToRoot(at.source, root) === argument.file && at.line === argument.line && at.column === argument.column)
+            proof.agree.add(`${at.line}:${at.column}`);
           else proof.disagree++;
         }
         return settle(at);
@@ -304,10 +324,10 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
   /** Where a call from a webpack or Turbopack module version was written: its source argument, checked against the version's text. */
   function locateByArgument(call: CapturedCall, root: string): Outcome {
     const element = call.element;
-    const known = settled.get(element);
+    const known = settled.get(element, root);
     if (known) return known;
     const outcome = argumentOutcome(call, root);
-    if (outcome !== "pending") settled.set(element, outcome);
+    if (outcome !== "pending") settled.set(element, root, outcome);
     return outcome;
   }
 
@@ -315,7 +335,15 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
     const source = call.source as { fileName?: unknown; lineNumber?: unknown; columnNumber?: unknown } | null | undefined;
     const line = isObject(source) ? source.lineNumber : undefined;
     const column = isObject(source) ? source.columnNumber : undefined;
-    if (!isObject(source) || typeof source.fileName !== "string" || !source.fileName || !Number.isInteger(line) || !Number.isInteger(column) || (line as number) < 1 || (column as number) < 1) {
+    if (
+      !isObject(source) ||
+      typeof source.fileName !== "string" ||
+      !source.fileName ||
+      !Number.isInteger(line) ||
+      !Number.isInteger(column) ||
+      (line as number) < 1 ||
+      (column as number) < 1
+    ) {
       return "no-argument";
     }
     const position = { source: source.fileName, line: line as number, column: column as number };
@@ -323,7 +351,8 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
     // One answer per call site of a module version: a list of 3,000 rows is one lookup, not 3,000.
     let sites = isBundled(module) ? bySite.get(module) : undefined;
     if (isBundled(module) && !sites) bySite.set(module, (sites = new Map()));
-    const key = `${source.fileName}:${position.line}:${position.column}`;
+    // The root is in the key: once a deployed preview's build folder is known (#851) the same site is in the project.
+    const key = `${root}|${source.fileName}:${position.line}:${position.column}`;
     const known = sites?.get(key);
     if (known) return known;
     const file = relativeToRoot(source.fileName, root);
@@ -384,7 +413,11 @@ export function createReact19Reader(options: React19ReaderOptions = {}): SourceR
   /** `at` as a place in the project, if the text it was worked out against is the file's text now. */
   function check(at: OriginalPosition, root: string, versions: SourceVersions | null): Checked {
     const file = relativeToRoot(at.source, root);
-    if (!file) return null;
+    if (!file) {
+      // A deployed preview built elsewhere (#851): the proxy can tell where from this name (../build-root.ts).
+      noteOutside(at.source, root);
+      return null;
+    }
     if (versions?.available) {
       const now = versions.current(file);
       if (now === undefined) return "pending";
