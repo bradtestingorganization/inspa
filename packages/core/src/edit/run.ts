@@ -42,6 +42,7 @@ import { applyHouseRules, readHouseRules } from "../rules.js";
 import { listContextFiles } from "../context-files.js";
 import { describeControls, lockedAmong, readAgentControls } from "../controls.js";
 import { applyRules, checkRulesFor } from "../guardrails/rules.js";
+import { criticsCheck } from "./check-critics.js";
 import type { BehaviourChange } from "../guardrails/visual-only.js";
 import { behaviourChangeOf } from "./behaviour.js";
 import { diffSnapshots, snapshotTree, type TreeSnapshot } from "./git.js";
@@ -676,8 +677,9 @@ async function execute(
     }
     // House rules (#1380): `.inspa/rules.md` goes into the prompt and filters the Design Check below.
     const houseRules = readHouseRules(root);
-    // The check pass (#444): on when the caller asks for it.
-    const checkPass: CheckPassOptions | undefined = opts.checkPass === true ? {} : opts.checkPass || undefined;
+    // The check pass (#444): on when the caller asks for it, with #455's critics unless the caller names its own (`[]`: none).
+    const asked: CheckPassOptions | undefined = opts.checkPass === true ? {} : opts.checkPass || undefined;
+    const checkPass: CheckPassOptions | undefined = asked && !asked.critics ? { ...asked, critics: [criticsCheck()] } : asked;
     /** The check pass's failed first look, when the agent was sent back with it. */
     let firstCheck: CheckResult | undefined;
     /** What the check pass adds to the step's summary. */
