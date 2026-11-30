@@ -336,8 +336,11 @@ test("SF-8: an image dropped on empty canvas becomes an image note where it land
   await expect(page.getByTestId("composer-attachment")).toHaveCount(0);
 
   // Saved in the layout, outside the repo: a reload draws it again.
-  const saved = JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as { scratch?: { kind: string; image?: string }[] };
-  expect(saved.scratch?.filter((d) => d.kind === "image")).toHaveLength(1);
+  const images = () =>
+    (JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as { scratch?: { kind: string }[] }).scratch?.filter((d) => d.kind === "image")
+      .length ?? 0;
+  // The save follows the upload, so it can land a moment after the note is drawn.
+  await expect.poll(images).toBe(1);
   await page.reload();
   await expect(page.getByTestId("editor-frame").first()).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('[data-testid="editor-note"]:has([data-testid="editor-note-image"])')).toHaveCount(1);
@@ -348,13 +351,7 @@ test("SF-8: an image dropped on empty canvas becomes an image note where it land
   await page.mouse.click(c.x + c.width / 2, c.y + c.height / 2, { button: "right" });
   await page.getByRole("menuitem", { name: /Remove from canvas/ }).click();
   await expect(again).toHaveCount(0);
-  await expect
-    .poll(
-      () =>
-        (JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as { scratch?: { kind: string }[] }).scratch?.filter((d) => d.kind === "image")
-          .length ?? 0,
-    )
-    .toBe(0);
+  await expect.poll(images).toBe(0);
 });
 
 for (const [width, height] of [
