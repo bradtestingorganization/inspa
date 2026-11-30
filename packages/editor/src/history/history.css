@@ -89,7 +89,7 @@
 /* A turn's person (C11): a 20 px avatar before their name. */
 .ed-hist-who .v-av { width: 20px; height: 20px; font-size: 8px; box-shadow: none; flex: none; }
 /* A step's time opens the app as it was then (SF-10). */
-.ed-hist-who .tm { border: 0; padding: 0 4px; border-radius: 4px; background: none; color: inherit; cursor: pointer; transition: background var(--dur-1, 100ms) ease-out, color var(--dur-1, 100ms) ease-out; }
+.ed-hist-who button.tm { display: inline-flex; align-items: center; min-height: 24px; margin: -4px 0; border: 0; padding: 0 4px; border-radius: 4px; background: none; color: inherit; cursor: pointer; transition: background var(--dur-1, 100ms) ease-out, color var(--dur-1, 100ms) ease-out; }
 .ed-hist-who .tm:hover { background: var(--fill); color: var(--ink); }
 .ed-hist-who .tm:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--sel); }
 

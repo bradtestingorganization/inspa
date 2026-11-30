@@ -252,7 +252,7 @@ function Entry({
   const person = e.mine ? (you ?? e.who) : e.who;
   // Clicking the time shows the app as it was after the entry's newest step (SF-10), when it made one.
   const last = e.steps[e.steps.length - 1];
-  const viewAt = last && e.at !== undefined ? () => view.getState().viewStep({ n: last.n, at: timeOf(last.at ?? e.at) }) : undefined;
+  const viewAt = last && e.at !== undefined ? () => view.getState().viewStep({ n: last.n, at: timeOf(e.at) }) : undefined;
   const cost = costLabel(e.cost);
   const check = checkLabel(e.check);
   const score =
@@ -286,6 +286,7 @@ function Entry({
           <button
             type="button"
             className="tm"
+            tabIndex={selected ? 0 : -1}
             title={`Show the app as it was at ${timeOf(e.at)}`}
             aria-label={`Show the app as it was at ${timeOf(e.at)}`}
             onClick={(ev) => {

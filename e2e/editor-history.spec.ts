@@ -194,6 +194,10 @@ test("a step's time shows the app as it was, read-only, with Viewing HH:MM and B
   const time = entries.first().getByTestId("history-view-at");
   const at = (await time.textContent())!.trim();
   expect(at).toMatch(/^\d\d:\d\d$/);
+  // A 24 px hit target (docs/polish.md), and only the selected entry's time is in the Tab order (roving, like entries).
+  expect((await time.boundingBox())!.height).toBeGreaterThanOrEqual(24);
+  await expect(time).toHaveAttribute("tabindex", "0");
+  await expect(entries.nth(1).getByTestId("history-view-at")).toHaveAttribute("tabindex", "-1");
   await time.click();
   await expect(sheet).toHaveCount(0);
   const banner = page.getByTestId("editor-banner");
