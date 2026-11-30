@@ -1,15 +1,20 @@
 /**
- * Per-frame states (#314, master doc › Canvas screens › E00 Editor overhaul, and PANEL-Actions › P0-2 "States are
- * frames"): each frame on the canvas reports its own states, so its header can switch them one frame at a time and
- * stack the others behind it. This replaces the one global Data / Empty / Error switch (`useDataStates`, #291).
+ * Per-frame states (#314, #440; master doc › Canvas screens › E04 Frames › FR-3 State chip and menu, FR-10 Pinned
+ * state; IDs from E02 Inventory): each frame on the canvas reports its own states, so its state chip ("Data 6") can
+ * show the one it shows and how many there are, and its menu can switch them one frame at a time. This replaces the
+ * one global Data / Empty / Error switch (`useDataStates`, #291).
  *
  * Where a state comes from (`FrameStateSource`):
  * - `live`: the app's own data, nothing replayed.
  * - `fixtures`: one fixtures file (`inspa/fixtures/<name>.json`, #242) replayed for this frame only. Its kind
- *   (Data, Empty or Error) is read from its fixtures (`fixturesStateKind` in `@inspa/core`).
+ *   (Data, Empty, Loading or Error) is read from its fixtures (`fixturesStateKind` in `@inspa/core`).
  * - `declared`: a data state the app declared itself (`inspa({ dataStates })`, #291), shown with its query value.
- * - `pinned`: an open modal, drawer or wizard step the designer pinned as a named state, reopened by replaying the
- *   clicks that opened it over a base state.
+ * - `pinned`: an open modal, drawer or wizard step the designer pinned with ⌘⇧S (FR-10), reopened by replaying its
+ *   recipe (the route, the state it ran over, the clicks and keys since load: `StateRecipeSchema`) over a base state.
+ *
+ * A pinned state that can't be reached (its base state is gone, or its replay failed) stays in the report with
+ * `reachable: false` and the reason, so the editor shows "Couldn't reach this state" with Re-record instead of
+ * losing the pin.
  *
  * This file is the contract only. How a frame's report is built (a fixtures file's kind, the order, the names) is
  * engine policy: `frameStatesFromFixtures` in `@inspa/core`, served by the daemon's `frames.states` route.
@@ -19,21 +24,32 @@
  */
 
 import { z } from "zod";
+import { FrameStateIdSchema, MAX_PIN_STEPS } from "./frame-state-id.js";
 import { FixturesNameSchema } from "./fixtures.js";
-import { ThreadAnchorSchema } from "./overlay/anchors.js";
+import { RESTORE_FAILURES, StateRecipeSchema } from "./overlay/state-recipe.js";
 
-/** The kinds the frame header and the Screens list filter on (Data / Empty / Error / Modal). */
-export const FRAME_STATE_KINDS = ["data", "empty", "error", "modal"] as const;
+export { FrameStateIdSchema, MAX_PIN_STEPS };
+
+/**
+ * The kinds the state menu and the Screens list tell apart (E04's menu: Data, Empty, Loading and Error from
+ * fixtures; modal and drawer for pinned states).
+ */
+export const FRAME_STATE_KINDS = ["data", "empty", "loading", "error", "modal", "drawer"] as const;
 export const FrameStateKindSchema = z.enum(FRAME_STATE_KINDS);
 export type FrameStateKind = z.infer<typeof FrameStateKindSchema>;
 
+/** The kinds a pinned state has, and only a pinned state has. */
+export const PINNED_STATE_KINDS = ["modal", "drawer"] as const;
+export const PinnedStateKindSchema = z.enum(PINNED_STATE_KINDS);
+export type PinnedStateKind = z.infer<typeof PinnedStateKindSchema>;
+/** Whether a kind is a pinned one (modal or drawer). */
+export function isPinnedStateKind(kind: FrameStateKind): kind is PinnedStateKind {
+  return (PINNED_STATE_KINDS as readonly string[]).includes(kind);
+}
+
 /** Most states one frame keeps (the header's switcher stays one short row). */
 export const MAX_FRAME_STATES = 12;
-/** Most clicks a pinned state replays to reopen its modal (wizard step 3 is three or four). */
-export const MAX_PIN_STEPS = 8;
 
-/** A state id, unique within its frame: `default`, `empty`, `pin-new-invoice`. */
-export const FrameStateIdSchema = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/);
 /** A frame id: the canvas screen's id. */
 export const FrameIdSchema = z.string().min(1).max(128);
 /** The name in the header: "Data", "Empty", "New invoice modal". One line. */
@@ -43,31 +59,27 @@ export const FrameStateNameSchema = z
   .max(40)
   .regex(/^[^\n\r]*$/);
 
-/** The element a pinned state opens or clicks: the #178 anchor rules (src, then component, then text). */
-export const StateAnchorSchema = ThreadAnchorSchema.pick({ src: true, component: true, cssPath: true, text: true }).refine(
-  (a) => a.src !== null || a.component !== null || a.cssPath !== null || a.text !== null,
-  { message: "an anchor needs at least one of src, component, cssPath or text" },
-);
-export type StateAnchor = z.infer<typeof StateAnchorSchema>;
-
 export const FrameStateSourceSchema = z.discriminatedUnion("from", [
   z.object({ from: z.literal("live") }),
   z.object({ from: z.literal("fixtures"), name: FixturesNameSchema }),
   z.object({ from: z.literal("declared"), query: z.string().regex(/^[\w.-]{1,64}$/), value: z.string().regex(/^[\w.-]{1,64}$/) }),
   z.object({
     from: z.literal("pinned"),
-    /** The state the modal opens over (a non-modal state of the same frame). */
+    /** The state the modal or drawer opens over: a state of the same frame that is not itself pinned. */
     base: FrameStateIdSchema,
-    /** The clicks that reopen it, in order. */
-    open: z
-      .array(z.object({ action: z.literal("click"), target: StateAnchorSchema }))
-      .min(1)
-      .max(MAX_PIN_STEPS),
-    /** The modal's own root element, outlined in the frame. */
-    root: StateAnchorSchema,
+    /** What the overlay replays to reopen it (FR-10): the route, the state it ran over, the clicks and keys. */
+    recipe: StateRecipeSchema,
   }),
 ]);
 export type FrameStateSource = z.infer<typeof FrameStateSourceSchema>;
+
+/**
+ * Why a pinned state can't be reached: `missing-base` (the state it opens over is gone, e.g. its fixtures file was
+ * deleted), or the overlay's restore failure (`unreachable` with the step, `timeout`, `invalid`).
+ */
+export const UNREACHABLE_REASONS = ["missing-base", ...RESTORE_FAILURES] as const;
+export const UnreachableReasonSchema = z.enum(UNREACHABLE_REASONS);
+export type UnreachableReason = z.infer<typeof UnreachableReasonSchema>;
 
 export const FrameStateSchema = z
   .object({
@@ -75,13 +87,30 @@ export const FrameStateSchema = z
     name: FrameStateNameSchema,
     kind: FrameStateKindSchema,
     source: FrameStateSourceSchema,
+    /** Absent: reachable. `false`: the frame says "Couldn't reach this state" with Re-record. Pinned states only. */
+    reachable: z.literal(false).optional(),
+    reason: UnreachableReasonSchema.optional(),
+    /** With `reason: "unreachable"`: the recipe step whose element was gone. */
+    step: z
+      .number()
+      .int()
+      .min(0)
+      .max(MAX_PIN_STEPS - 1)
+      .optional(),
   })
-  .refine((s) => (s.kind === "modal") === (s.source.from === "pinned"), {
-    message: "a modal state is pinned, and a pinned state is a modal",
+  .refine((s) => isPinnedStateKind(s.kind) === (s.source.from === "pinned"), {
+    message: "a modal or drawer state is pinned, and a pinned state is a modal or drawer",
+  })
+  .refine((s) => (s.reachable === false) === (s.reason !== undefined), {
+    message: "an unreachable state says why, and only an unreachable one has a reason",
+  })
+  .refine((s) => s.reachable === undefined || s.source.from === "pinned", { message: "only a pinned state can be unreachable" })
+  .refine((s) => (s.step !== undefined) === (s.reason === "unreachable"), {
+    message: "an unreachable replay says which step, and only it has a step index",
   });
 export type FrameState = z.infer<typeof FrameStateSchema>;
 
-/** What one frame reports: its states in header order and the one it shows. */
+/** What one frame reports: its states in menu order and the one it shows. The chip's count is `states.length`. */
 export const FrameStatesSchema = z
   .object({
     frameId: FrameIdSchema,
@@ -95,9 +124,12 @@ export const FrameStatesSchema = z
     if (!ids.includes(f.current)) ctx.addIssue({ code: "custom", message: "current is not one of the states", path: ["current"] });
     for (const [i, s] of f.states.entries()) {
       if (s.source.from !== "pinned") continue;
-      const base = f.states.find((b) => b.id === (s.source as { base: string }).base);
-      if (!base || base.kind === "modal")
-        ctx.addIssue({ code: "custom", message: "a pinned state opens over a non-modal state of its frame", path: ["states", i, "source", "base"] });
+      const baseId = s.source.base;
+      const base = f.states.find((b) => b.id === baseId);
+      // A pin whose base is gone is still reported, as unreachable (`missing-base`), never dropped.
+      if (!base && s.reason === "missing-base") continue;
+      if (!base || isPinnedStateKind(base.kind))
+        ctx.addIssue({ code: "custom", message: "a pinned state opens over an unpinned state of its frame", path: ["states", i, "source", "base"] });
     }
   });
 export type FrameStates = z.infer<typeof FrameStatesSchema>;
@@ -107,7 +139,7 @@ const FrameRefSchema = z.object({ frameId: FrameIdSchema });
 /** The frame-state commands (RPC names; routes follow with the daemon). Every answer is the frame's whole report. */
 export const FRAME_STATE_COMMANDS = {
   "frames.states": {
-    summary: "One frame's states (from fixtures, the app's declared data states and its pinned modals) and the one it shows.",
+    summary: "One frame's states (from fixtures, the app's declared data states and its pinned modals and drawers) and the one it shows.",
     request: FrameRefSchema,
     response: FrameStatesSchema,
   },
@@ -117,15 +149,15 @@ export const FRAME_STATE_COMMANDS = {
     response: FrameStatesSchema,
   },
   "frames.state.pin": {
-    summary: "Pin the modal, drawer or wizard step open in a frame as a named state, reopened by replaying its clicks.",
+    summary: "Pin the modal, drawer or wizard step open in a frame as a named state, reopened by replaying its recipe.",
+    /**
+     * `recipe` is the overlay's `inspa:state-captured` answer. The pin opens over the state the recipe ran over
+     * (`recipe.state`, or `live` when it is null).
+     */
     request: FrameRefSchema.extend({
       name: FrameStateNameSchema,
-      base: FrameStateIdSchema,
-      open: z
-        .array(z.object({ action: z.literal("click"), target: StateAnchorSchema }))
-        .min(1)
-        .max(MAX_PIN_STEPS),
-      root: StateAnchorSchema,
+      kind: PinnedStateKindSchema.default("modal"),
+      recipe: StateRecipeSchema.refine((r) => r.steps.length > 0, { message: "a pinned state replays at least one step" }),
     }),
     response: FrameStatesSchema,
   },
