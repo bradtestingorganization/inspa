@@ -54,6 +54,7 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
     // row) and ask for the text edit (`text-ask`). Its answer (`text-request`) carries the words on the page, which
     // let the host find where they are written (a `{title}` prop's literal at its call site); then begin.
     let asked = false;
+    let answered = false;
     const off = b.onMessage((m) => {
       if (m.type === "inspa:tree" && !asked) {
         const find = (nodes: readonly LayerNode[]): LayerNode | undefined => {
@@ -71,6 +72,7 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
         // The overlay selects on its next frame; ask once it has.
         setTimeout(() => b.post({ type: "inspa:text-ask", version: PROTOCOL_VERSION, src }), 120);
       } else if (m.type === "inspa:text-request" && m.src === src) {
+        answered = true;
         off();
         void read(frameId, src, usage ?? m.usage, m.text).then(
           (info) => {
@@ -83,7 +85,15 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
         );
       }
     });
-    setTimeout(off, 4000);
+    setTimeout(() => {
+      off();
+      if (!asked || answered) return;
+      // The frame didn't offer the text for editing (it isn't plain static text there): say why, from the host.
+      void read(frameId, src, usage).then(
+        (info) => notify(info.editable ? "This text can't be typed in place here; use the prompt." : (info.message ?? "This text isn't written in one place in the code; ask in the prompt."), true),
+        (e) => notify(`Couldn't read the text's source: ${reason(e)}`, true),
+      );
+    }, 4000);
     // Page text goes only to a window that said hello.
     b.post({ type: "inspa:hello", version: PROTOCOL_VERSION });
     b.post({ type: "inspa:get-tree", version: PROTOCOL_VERSION });

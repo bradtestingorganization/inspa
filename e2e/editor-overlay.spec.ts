@@ -509,7 +509,7 @@ test("OV-9: double-click text that comes from data says so, and nothing becomes 
   const before = source();
   // The first row's amount is rendered from the invoices data (`{formatAmount(inv.amountCents)}`), not written in the JSX.
   await doubleClickText(page, "InvoiceTable", "tbody tr td.invoice-table__num");
-  await expect(page.getByTestId("editor-edit-notice")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId("editor-edit-notice")).toContainText("can't find a literal for this text", { timeout: 10_000 });
   await expect(page.frameLocator("iframe.ed-app").locator("[contenteditable]")).toHaveCount(0);
   expect(source()).toBe(before);
 });
