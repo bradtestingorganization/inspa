@@ -319,6 +319,72 @@ test("a landed card shows its check pass rows and on-system score", async ({ pag
   }
 });
 
+// RN-12 in History and Send to dev: the score comes from the session's steps (`check`, #444). The fake agent's edits
+// change no values to score, so this sets the newest prompt step's check (3 tokens, 1 raw value: 75%) on the polled
+// `/api/session` and drops the others', as the RN-11 test above sets the `done` line's.
+test("RN-12: the landed step shows its on-system score in History and in Send to dev's summary", async ({ page }) => {
+  test.setTimeout(120_000);
+  hold!.release();
+  const check = {
+    result: { attempt: 1, passed: true, findings: [], rendered: true, score: { tokens: 3, components: 0, raw: 1, share: 0.75 }, durationMs: 700 },
+    retried: false,
+    marked: false,
+  };
+  await page.route(
+    (u) => u.pathname === "/api/session",
+    async (route) => {
+      const res = await route.fetch();
+      const body = (await res.json()) as { session?: { steps: Array<{ n: number; kind: string; check?: unknown }> } | null };
+      const steps = body.session?.steps ?? [];
+      const newest = Math.max(0, ...steps.filter((s) => s.kind === "prompt").map((s) => s.n));
+      for (const s of steps) {
+        if (s.n === newest) s.check = check;
+        else delete s.check;
+      }
+      await route.fulfill({ response: res, json: body });
+    },
+  );
+  await open(page);
+  await send(page, "Overdue rows louder");
+  const pill = page.getByTestId("runs-pill");
+  await expect(pill).toHaveText("✓ 1 landed", { timeout: 60_000 });
+
+  await page.keyboard.press("Shift+H");
+  const sheet = page.getByTestId("history-sheet");
+  await expect(sheet).toBeVisible();
+  const newest = sheet.locator('[data-testid="history-entry"]').first();
+  await expect(newest.getByTestId("history-score")).toHaveText("On-system 75%", { timeout: 15_000 });
+  await expect(newest.getByTestId("history-score")).toHaveClass(/v-score--miss/);
+  await expect(newest.getByTestId("history-score")).toHaveAttribute("title", "Checked");
+  // Only the checked step carries a score: the entries before it show none.
+  await expect(sheet.locator('[data-testid="history-entry"] [data-testid="history-score"]')).toHaveCount(1);
+  await newest.click();
+  await expect(sheet.locator('[data-testid="history-change"]').first().getByTestId("history-score")).toHaveText("On-system 75%");
+  if (process.env.INSPA_SHOTS) {
+    await sheet.screenshot({ path: `${process.env.INSPA_SHOTS}/rn12-history-light.png` });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await sheet.screenshot({ path: `${process.env.INSPA_SHOTS}/rn12-history-dark.png` });
+    await page.emulateMedia({ colorScheme: "light" });
+  }
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+
+  await page.getByTestId("editor-handoff").click();
+  const handoff = page.getByTestId("handoff-sheet");
+  await expect(handoff.getByTestId("handoff-score")).toHaveText("On-system 75%", { timeout: 30_000 });
+  await expect(handoff.getByTestId("handoff-onsystem")).toContainText("1 checked step");
+  expect(await handoff.innerText()).not.toMatch(GIT_WORDS);
+  if (process.env.INSPA_SHOTS) {
+    await handoff.screenshot({ path: `${process.env.INSPA_SHOTS}/rn12-handoff-light.png` });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await handoff.screenshot({ path: `${process.env.INSPA_SHOTS}/rn12-handoff-dark.png` });
+  }
+  // Unticking the checked step takes its score out of the summary.
+  const boxes = handoff.getByTestId("handoff-step");
+  for (let i = 0; i < (await boxes.count()); i++) await boxes.nth(i).uncheck();
+  await expect(handoff.getByTestId("handoff-onsystem")).toHaveCount(0);
+});
+
 test("the tray caps at 50% under 760 px tall", async ({ page }) => {
   hold!.hold();
   await open(page, 700);

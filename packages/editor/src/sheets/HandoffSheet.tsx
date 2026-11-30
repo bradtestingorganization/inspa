@@ -6,7 +6,8 @@
  * (branch, PR, commit) show only with "I ship code" (Decisions, 29 Nov). A change can also be filed as a ticket.
  */
 import { useEffect, useState } from "react";
-import { useCommands, useView } from "../stores.js";
+import { handoffScore } from "../runs/check.js";
+import { useCommands, useSession, useView } from "../stores.js";
 import type { HandoffCheck, HandoffInfo, HandoffResult } from "../stores.js";
 import { Sheet } from "./Sheet.js";
 
@@ -15,6 +16,7 @@ type Load = { s: "loading" } | { s: "failed"; why: string } | { s: "ready"; info
 export function HandoffSheet({ onClose, closing }: { onClose: () => void; closing: boolean }) {
   const c = useCommands();
   const ship = useView((s) => s.shipCode);
+  const sessionSteps = useSession((s) => s.steps);
   const [load, setLoad] = useState<Load>({ s: "loading" });
   const [off, setOff] = useState<Set<number>>(new Set());
   const [notes, setNotes] = useState("");
@@ -90,6 +92,12 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
       setTicket(e instanceof Error && e.message ? e.message : "The ticket wasn't filed");
     }
   };
+  // RN-12: the ticked steps' on-system score, summed (the check pass's result lives on the session's steps).
+  const checkOf = new Map(sessionSteps.map((s) => [s.n, s.check]));
+  const score = handoffScore(
+    ticked.map((s) => checkOf.get(s.n)),
+    !!info.draft,
+  );
   const verb = info.draft ? "Download zip" : ship ? "Open pull request" : "Send to dev";
   const n = ticked.length;
   return (
@@ -165,6 +173,14 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
             <span className="ed-quiet" data-testid="handoff-files">
               {files.length === 1 ? "1 file changes" : `${files.length} files change`}
               {ship ? `: ${files.join(", ")}` : ""}
+            </span>
+          )}
+          {score && (
+            <span className="ed-row" data-testid="handoff-onsystem">
+              <span className={`v-score${score.chip.miss ? " v-score--miss" : ""}`} data-testid="handoff-score" title={score.chip.title}>
+                {score.chip.text}
+              </span>
+              <span className="ed-quiet">{score.line}</span>
             </span>
           )}
           {info.shots && (info.shots.before || info.shots.after) && (

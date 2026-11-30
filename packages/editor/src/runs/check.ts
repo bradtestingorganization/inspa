@@ -80,3 +80,59 @@ export function checkRows(check: StepCheck, file?: string): CheckRow[] {
 export function checkWord(check: StepCheck): string {
   return check.marked ? "Needs a look" : "Checked";
 }
+
+/** A score chip as History and Send to dev draw it (the kit's .v-score; `miss` adds .v-score--miss). */
+export interface ScoreChip {
+  text: string;
+  miss: boolean;
+  /** The plain word ("Checked", "Needs a look") for the chip's title when the text is a number. */
+  title?: string;
+}
+
+/**
+ * RN-12 on a step in History: "On-system 92%", in the miss colours under 100% or when it landed still failing. A draft
+ * file (SY-3, `simple`) says "Checked" or "Needs a look", no score. A step that changed no values shows "Needs a look"
+ * when marked and nothing otherwise; a step the check pass never saw shows nothing.
+ */
+export function stepScoreChip(check: StepCheck | undefined, simple: boolean): ScoreChip | null {
+  if (!check) return null;
+  if (simple) return { text: checkWord(check), miss: check.marked };
+  const score = scoreText(check.result.score);
+  if (!score) return check.marked ? { text: checkWord(check), miss: true } : null;
+  return { text: score, miss: check.marked || scoreMiss(check.result.score), title: checkWord(check) };
+}
+
+/** The on-system counts of several steps added up, never their shares averaged (as the PR body's line, core's `onSystemLines`). */
+export function sumScores(scores: readonly OnSystemScore[]): OnSystemScore {
+  const sum = { tokens: 0, components: 0, raw: 0 };
+  for (const s of scores) {
+    sum.tokens += s.tokens;
+    sum.components += s.components;
+    sum.raw += s.raw;
+  }
+  const total = sum.tokens + sum.components + sum.raw;
+  return total ? { ...sum, share: (sum.tokens + sum.components) / total } : sum;
+}
+
+/** RN-12 in Send to dev's summary: the ticked steps' score summed, how many were checked and how many need a look. */
+export interface HandoffScore {
+  chip: ScoreChip;
+  /** "3 checked steps · 1 needs a look". */
+  line: string;
+}
+
+const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** Nothing when no ticked step was checked. A draft file (SY-3) gets "Checked" or "Needs a look", no score. */
+export function handoffScore(checks: readonly (StepCheck | undefined)[], simple: boolean): HandoffScore | null {
+  const checked = checks.filter((c): c is StepCheck => !!c);
+  if (!checked.length) return null;
+  const marked = checked.filter((c) => c.marked).length;
+  const line = [count(checked.length, "checked step"), ...(marked ? [`${marked} need${marked === 1 ? "s" : ""} a look`] : [])].join(" · ");
+  const word = marked ? "Needs a look" : "Checked";
+  if (simple) return { chip: { text: word, miss: marked > 0 }, line };
+  const sum = sumScores(checked.map((c) => c.result.score));
+  const score = scoreText(sum);
+  if (!score) return { chip: { text: word, miss: marked > 0 }, line };
+  return { chip: { text: score, miss: marked > 0 || scoreMiss(sum), title: word }, line };
+}

@@ -231,6 +231,7 @@ export function stepOf(s: SessionInfo["steps"][number]): Step {
     ...(s.model ? { agent: s.model } : {}),
     ...(typeof cost === "number" ? { cost } : {}),
     ...(s.direct ? { direct: true } : {}),
+    ...(s.check ? { check: s.check } : {}),
   };
 }
 

@@ -1,7 +1,7 @@
 import type { CheckResult, StepCheck } from "@inspa/protocol";
 import { StepCheckSchema } from "@inspa/protocol";
 import { describe, expect, it } from "vitest";
-import { checkRows, checkWord, findingsLine, scoreMiss, scoreText } from "./check.js";
+import { checkRows, checkWord, findingsLine, handoffScore, scoreMiss, scoreText, stepScoreChip, sumScores } from "./check.js";
 
 const score = (tokens: number, raw: number) => ({ tokens, components: 0, raw, share: tokens + raw ? tokens / (tokens + raw) : undefined });
 const result = (attempt: 1 | 2, findings: CheckResult["findings"], s = score(4, 0)): CheckResult => ({
@@ -58,5 +58,44 @@ describe("on-system score (RN-12)", () => {
     expect(scoreMiss(score(3, 0))).toBe(false);
     expect(scoreText({ tokens: 0, components: 0, raw: 0 })).toBeNull();
     expect(scoreText(undefined)).toBeNull();
+  });
+});
+
+describe("on-system score in History and Send to dev (RN-12)", () => {
+  const passed = (s: ReturnType<typeof score>) => StepCheckSchema.parse({ result: result(1, [], s), retried: false, marked: false });
+  const marked = (s: ReturnType<typeof score>) =>
+    StepCheckSchema.parse({ first: result(1, [offToken]), result: result(2, [offToken], s), retried: true, marked: true });
+
+  it("a step: its score, a miss under 100% or when marked; a draft file says Checked or Needs a look", () => {
+    expect(stepScoreChip(passed(score(4, 0)), false)).toEqual({ text: "On-system 100%", miss: false, title: "Checked" });
+    expect(stepScoreChip(passed(score(3, 1)), false)).toEqual({ text: "On-system 75%", miss: true, title: "Checked" });
+    expect(stepScoreChip(marked(score(4, 0)), false)).toEqual({ text: "On-system 100%", miss: true, title: "Needs a look" });
+    expect(stepScoreChip(passed(score(3, 1)), true)).toEqual({ text: "Checked", miss: false });
+    expect(stepScoreChip(marked(score(3, 1)), true)).toEqual({ text: "Needs a look", miss: true });
+  });
+
+  it("a step with nothing to score: Needs a look when marked, else nothing; an unchecked step shows nothing", () => {
+    expect(stepScoreChip(passed(score(0, 0)), false)).toBeNull();
+    expect(stepScoreChip(marked(score(0, 0)), false)).toEqual({ text: "Needs a look", miss: true });
+    expect(stepScoreChip(undefined, false)).toBeNull();
+  });
+
+  it("sums counts, never averages shares: 3 of 4 and 1 of 1 is 80%, not 87.5%", () => {
+    expect(sumScores([score(3, 1), score(1, 0)])).toEqual({ tokens: 4, components: 0, raw: 1, share: 0.8 });
+    expect(sumScores([score(0, 0)])).toEqual({ tokens: 0, components: 0, raw: 0 });
+  });
+
+  it("Send to dev: the ticked steps' summed score, how many were checked and how many need a look", () => {
+    expect(handoffScore([passed(score(3, 1)), undefined, passed(score(1, 0))], false)).toEqual({
+      chip: { text: "On-system 80%", miss: true, title: "Checked" },
+      line: "2 checked steps",
+    });
+    expect(handoffScore([passed(score(2, 0)), marked(score(2, 0))], false)).toEqual({
+      chip: { text: "On-system 100%", miss: true, title: "Needs a look" },
+      line: "2 checked steps · 1 needs a look",
+    });
+    expect(handoffScore([passed(score(3, 1))], true)).toEqual({ chip: { text: "Checked", miss: false }, line: "1 checked step" });
+    expect(handoffScore([undefined], false)).toBeNull();
+    expect(handoffScore([], false)).toBeNull();
   });
 });

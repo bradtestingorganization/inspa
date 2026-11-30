@@ -1,5 +1,6 @@
 // The design session: history steps, diff, design check, screenshots, prompt thread and handoff (`/api/session/*`).
 import type { ContrastFinding } from "@inspa/core/contrast";
+import { StepCheckSchema, type StepCheck } from "@inspa/protocol";
 import { parseEditTiming, type EditTiming } from "@inspa/core/timing";
 import type { HandoffInfo } from "../variantsApi.js";
 import { parseThread, type ThreadEntry } from "../threadModel.js";
@@ -190,7 +191,8 @@ export function parseSessionCards(v: unknown): SessionCard[] {
     const starred: SessionCard["starred"] = [];
     for (const x of Array.isArray(r.starred) ? (r.starred as unknown[]) : []) {
       const o = x as Record<string, unknown> | null;
-      if (o && typeof o.n === "number" && typeof o.reason === "string") starred.push({ n: o.n, title: typeof o.title === "string" ? o.title : `Change ${o.n}`, reason: o.reason });
+      if (o && typeof o.n === "number" && typeof o.reason === "string")
+        starred.push({ n: o.n, title: typeof o.title === "string" ? o.title : `Change ${o.n}`, reason: o.reason });
     }
     out.push({
       ...base,
@@ -282,6 +284,8 @@ export interface SessionStep {
   timing?: EditTiming;
   /** Files the step changed. */
   files?: string[];
+  /** The check pass the step landed with (#444, RN-11/RN-12): its last look, on-system score and "needs a look". */
+  check?: StepCheck;
   /** ISO time. */
   at: string;
 }
@@ -325,6 +329,8 @@ export function parseSession(v: unknown): SessionInfo | null {
     if (typeof r.n !== "number" || typeof r.kind !== "string") continue;
     const also = parseAlso(r.also);
     const timing = parseEditTiming(r.timing);
+    // A check that doesn't hold together (a share with no values, a retry with no first look) is dropped, not drawn.
+    const check = r.check === undefined ? undefined : StepCheckSchema.safeParse(r.check);
     steps.push({
       n: r.n,
       kind: r.kind,
@@ -341,6 +347,7 @@ export function parseSession(v: unknown): SessionInfo | null {
       ...(r.direct === true ? { direct: true } : {}),
       ...(timing ? { timing } : {}),
       ...(Array.isArray(r.files) ? { files: strings(r.files) } : {}),
+      ...(check?.success ? { check: check.data } : {}),
       at: typeof r.at === "string" ? r.at : "",
     });
   }
@@ -392,7 +399,10 @@ export interface SessionApi {
    * `busy`, `nothing-to-undo`, `nothing-to-redo`, …) when nothing changed. `revert` ({ n } or { steps }) undoes
    * earlier steps without losing later ones, as one new `revert` step (`conflict` when a later step changed the same lines).
    */
-  sessionAction?(action: SessionAction, body?: { n?: number; steps?: number[]; name?: string; id?: string; reason?: string | null }): Promise<SessionActionResult>;
+  sessionAction?(
+    action: SessionAction,
+    body?: { n?: number; steps?: number[]; name?: string; id?: string; reason?: string | null },
+  ): Promise<SessionActionResult>;
   /** Fork session (#493): the repo's sessions to switch between (`GET /api/session/list`). */
   listSessions?(): Promise<SessionSummary[]>;
   /** Sessions view (#1378): every session with its status read from the handoff and the PR (`GET /api/session/overview`). */
