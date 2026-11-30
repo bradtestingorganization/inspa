@@ -108,7 +108,11 @@ test("P0-8: a Component edit of StatusPill shows the screens it changes before i
   // Each thumbnail is the screen's snapshot; no file paths in Used on.
   await expect(usedOn.getByTestId("editor-usedon-thumb")).toHaveCount(2);
   await expect(usedOn).not.toContainText(".tsx");
-  await page.screenshot({ path: test.info().outputPath("blast-radius-strip.png") });
+  await usedOn.scrollIntoViewIfNeeded();
+  await inspector.screenshot({ path: test.info().outputPath("blast-radius-light.png") });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await inspector.screenshot({ path: test.info().outputPath("blast-radius-dark.png") });
+  await page.emulateMedia({ colorScheme: "light" });
 
   // A click flies to that screen and selects it.
   await usedOn.locator('[data-frame-id="s2"]').click();
