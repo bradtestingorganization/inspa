@@ -19,13 +19,18 @@ GROUPS = [("SH", "Shell", 17), ("FR", "Frames and flow", 16), ("OV", "Overlay", 
           ("PP", "People", 10), ("SY", "System rules", 7)]
 
 
-def inventory_html(groups=GROUPS) -> str:
-    """E02's inventory markup, as the master doc writes it."""
+CLOUD = {"SH-14", "PN-9"} | {f"PP-{i}" for i in range(1, 11)}
+
+
+def inventory_html(groups=GROUPS, cloud=frozenset()) -> str:
+    """E02's inventory markup, as the master doc writes it; IDs in `cloud` get class="cloud"."""
     out = []
     for key, name, n in groups:
         out.append(f'<div class="d-card"><div class="s-h"><span class="s-id">{key}</span><b style="font-size: 13px">{name}</b>'
                    f'<span class="d-num">E03</span></div><ul>')
-        out.extend(f"<li><span>{key}-{i}</span>Part {i} of {name} &amp; co</li>" for i in range(1, n + 1))
+        for i in range(1, n + 1):
+            li = '<li class="cloud">' if f"{key}-{i}" in cloud else "<li>"
+            out.append(f"{li}<span>{key}-{i}</span>Part {i} of {name} &amp; co</li>")
         out.append("</ul></div>")
     return "".join(out)
 
@@ -56,7 +61,16 @@ class Parsing(unittest.TestCase):
         self.assertEqual([g["key"] for g in inv], [k for k, _, _ in GROUPS])
         self.assertEqual(sum(len(g["items"]) for g in inv), 119)
         self.assertEqual(inv[0]["name"], "Shell")
-        self.assertEqual(inv[0]["items"][0], {"id": "SH-1", "label": "Part 1 of Shell & co"})
+        self.assertEqual(inv[0]["items"][0], {"id": "SH-1", "label": "Part 1 of Shell & co", "cloud": False})
+
+    def test_inventory_cloud_class(self):
+        text = inventory_html(cloud=CLOUD)
+        self.assertIn('<li class="cloud"><span>PP-1</span>', text)
+        inv = pb.parse_inventory(text)
+        self.assertEqual(sum(len(g["items"]) for g in inv), 119)  # the total still counts every item
+        self.assertEqual({it["id"] for g in inv for it in g["items"] if it["cloud"]}, CLOUD)
+        sh14 = next(it for it in inv[0]["items"] if it["id"] == "SH-14")
+        self.assertEqual(sh14, {"id": "SH-14", "label": "Part 14 of Shell & co", "cloud": True})
 
     def test_short_inventory_is_an_error(self):
         with self.assertRaises(pb.BoardError):
@@ -176,6 +190,89 @@ class Data(unittest.TestCase):
         lanes = [r["lane"] for r in data["bugs"]]
         self.assertEqual(len(lanes), len(set(lanes)))
         self.assertEqual(lanes[:5], pb.LANE_ORDER)
+
+
+class CloudData(unittest.TestCase):
+    def inv(self):
+        return pb.parse_inventory(inventory_html(cloud=CLOUD))
+
+    def status(self, groups, cid):
+        return next(c["status"] for g in groups for c in g["cells"] if c["id"] == cid)
+
+    def test_main_board_leaves_cloud_components_out(self):
+        data = pb.build_data(self.inv(), pb.parse_panel(panel_html()), [pr(1, "cursors (PP-1)", "closed", "2026-11-29T01:00:00Z")], NOW)
+        self.assertEqual(pb.tally(data["overhaul"]), (0, 107))
+        self.assertFalse({c["id"] for g in data["overhaul"] for c in g["cells"]} & CLOUD)
+        self.assertNotIn("PP", [g["key"] for g in data["overhaul"]])  # a group left empty is dropped
+        self.assertEqual(data["cloud_components"], 12)
+        page = pb.render(data, NOW, "abc")
+        self.assertIn("107 local components shipped (0). 12 Cloud components are tracked on the Cloud board.", page)
+        self.assertNotIn("<b>PP</b>", page)
+
+    def test_no_cloud_items_keeps_the_old_data(self):
+        data = pb.build_data(pb.parse_inventory(inventory_html()), pb.parse_panel(panel_html()), [], NOW)
+        self.assertNotIn("cloud_components", data)
+        self.assertIn("of the editor overhaul&#x27;s 119 components shipped (0).", pb.render(data, NOW, "abc"))
+
+    def test_cloud_tickets_are_split_off_the_main_board(self):
+        issues = [
+            issue(20, "editor thing", labels=("lane:editor",)),
+            issue(21, "relay", labels=("lane:platform", "cloud", "in-progress")),
+            issue(22, "relay bug", labels=("lane:platform", "cloud", "bug")),
+            pr(30, "relay server", "closed", "2026-11-29T02:00:00Z", ("lane:platform", "cloud")),
+            pr(31, "editor pr", "closed", "2026-11-29T02:00:00Z", ("lane:editor",)),
+        ]
+        data = pb.build_data(self.inv(), pb.parse_panel(panel_html()), issues, NOW)
+        self.assertEqual([[c["id"] for c in g["cells"]] for g in data["tickets"]], [["#20"]])
+        self.assertEqual(sum(r["n"] for r in data["bugs"]), 0)
+        self.assertEqual({r["lane"]: r["n"] for r in data["merged24"] if r["n"]}, {"editor": 1})
+        cloud = pb.build_cloud_data(self.inv(), issues, NOW)
+        self.assertEqual([(g["key"], [(c["id"], c["status"]) for c in g["cells"]]) for g in cloud["tickets"]],
+                         [("inspa", [("#21", "progress"), ("#22", "todo")])])
+        self.assertEqual(cloud["merged24"], [{"lane": "inspa", "n": 1}])
+
+    def test_cloud_board_counts(self):
+        here = [
+            pr(1, "cursors (PP-1)", "closed", "2026-11-29T01:00:00Z"),
+            pr(2, "follow mode (PP-4)"),
+            pr(3, "kit: pins (PP-5)", "closed", "2026-11-28T01:00:00Z", ("lane:kit",)),
+            pr(4, "editor: SH-2", "closed", "2026-11-29T01:00:00Z"),
+            issue(5, "Comments", labels=("cloud",), state="closed", reason="completed"),
+            issue(6, "Not cloud"),
+        ]
+        there = [
+            pr(1, "presence avatars (SH-14)", "closed", "2026-11-29T02:00:00Z"),
+            pr(2, "roles (PP-10)"),
+            pr(3, "old", "closed", "2026-11-20T02:00:00Z"),
+            issue(4, "Billing"),
+            issue(5, "Dropped", "closed", reason="not_planned"),
+        ]
+        cloud = pb.build_cloud_data(self.inv(), here, NOW, "o/inspa", there, "o/inspa-cloud")
+        comps = cloud["components"]
+        self.assertEqual([g["key"] for g in comps], ["SH", "PN", "PP"])
+        self.assertEqual(pb.tally(comps), (2, 12))
+        self.assertEqual(self.status(comps, "PP-1"), "done")
+        self.assertEqual(self.status(comps, "SH-14"), "done")
+        self.assertEqual(self.status(comps, "PP-4"), "review")
+        self.assertEqual(self.status(comps, "PP-10"), "review")
+        self.assertEqual(self.status(comps, "PP-5"), "progress")
+        self.assertEqual(self.status(comps, "PN-9"), "todo")
+        sh14 = next(c for g in comps for c in g["cells"] if c["id"] == "SH-14")
+        self.assertEqual(sh14["refs"], ["inspa-cloud#1"])  # numbers from the two repos don't collide
+        self.assertEqual([(g["key"], [c["id"] for c in g["cells"]]) for g in cloud["tickets"]],
+                         [("inspa", ["#5"]), ("inspa-cloud", ["inspa-cloud#4"])])
+        self.assertEqual(pb.tally(cloud["tickets"]), (1, 2))
+        self.assertEqual(cloud["merged24"], [{"lane": "inspa", "n": 1}, {"lane": "inspa-cloud", "n": 1}])
+        page = pb.render_cloud(cloud, NOW, "abc")
+        self.assertIn("<title>inspa Cloud progress</title>", page)
+        self.assertEqual(page.count('class="pg-c '), 12 + 2)
+        self.assertIn('title="SH-14 Part 14 of Shell &amp; co: Shipped (inspa-cloud#1)"', page)
+        self.assertIn('"$preview":{"width":%d,"height":%d}' % (pb.CLOUD_W, pb.CLOUD_H), page)
+
+    def test_many_cloud_tickets_still_pack(self):
+        many = [issue(n, f"t{n}", labels=("cloud",)) for n in range(1, 1500)]
+        cloud = pb.build_cloud_data(self.inv(), many, NOW)
+        self.assertEqual(pb.render_cloud(cloud, NOW, "abc").count('class="pg-c '), 12 + 1499)
 
 
 class Layout(unittest.TestCase):
@@ -307,6 +404,74 @@ class Main(unittest.TestCase):
             raise pb.urllib.error.URLError("proxy refused")
         with self.assertRaises(pb.BoardError):
             pb.gh_issues("o/r", run=refused, opener=down)
+
+class CloudMain(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.inv = os.path.join(self.dir, "E02.html")
+        self.panel = os.path.join(self.dir, "PANEL.html")
+        self.out = os.path.join(self.dir, "PROG.dc.html")
+        self.cloud_out = os.path.join(self.dir, "CLOUD.dc.html")
+        with open(self.inv, "w") as f:
+            f.write(inventory_html(cloud=CLOUD))
+        with open(self.panel, "w") as f:
+            f.write(panel_html())
+        self.repos = {
+            "o/inspa": [pr(1, "cursors (PP-1)", "closed", "2026-11-29T01:00:00Z", ("lane:editor",)),
+                        issue(2, "relay", labels=("lane:platform", "cloud"))],
+            "o/inspa-cloud": [pr(1, "roles (PP-10)")],
+        }
+        self.fetched = []
+
+    def fetch(self, repo):
+        self.fetched.append(repo)
+        if repo not in self.repos:
+            raise pb.BoardError("GitHub page 1 failed through gh and the public API: HTTP Error 404: Not Found")
+        return self.repos[repo]
+
+    def run_main(self, *extra):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = pb.main(["--inventory", self.inv, "--panel", self.panel, "--out", self.out, "--repo", "o/inspa",
+                            "--cloud-out", self.cloud_out, *extra], fetch=self.fetch, now=NOW)
+        return code, buf.getvalue()
+
+    def last2(self, out):
+        return out.strip().splitlines()[-2:]
+
+    def test_two_result_lines_then_unchanged(self):
+        code, out = self.run_main("--cloud-repo", "o/inspa-cloud")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.last2(out), [f"RESULT: wrote {self.out}", f"RESULT: wrote {self.cloud_out}"])
+        self.assertEqual(self.fetched, ["o/inspa", "o/inspa-cloud"])
+        with open(self.cloud_out) as f:
+            page = f.read()
+        self.assertIn("PP-10 Part 10 of People &amp; co: In review (inspa-cloud#1)", page)
+        self.assertNotIn('class="pg-note"', page)
+        with open(self.out) as f:
+            self.assertNotIn("relay", f.read())
+        more = ("--cloud-repo", "o/inspa-cloud", "--current", self.out, "--cloud-current", self.cloud_out)
+        code, out = self.run_main(*more)
+        self.assertEqual(self.last2(out), [f"RESULT: unchanged {self.out}", f"RESULT: unchanged {self.cloud_out}"])
+        self.repos["o/inspa-cloud"].append(issue(2, "new cloud ticket"))
+        code, out = self.run_main(*more)
+        self.assertEqual(self.last2(out), [f"RESULT: unchanged {self.out}", f"RESULT: wrote {self.cloud_out}"])
+
+    def test_unreadable_cloud_repo_is_a_note_not_a_failure(self):
+        code, out = self.run_main("--cloud-repo", "o/private")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.last2(out), [f"RESULT: wrote {self.out}", f"RESULT: wrote {self.cloud_out}"])
+        with open(self.cloud_out) as f:
+            page = f.read()
+        self.assertIn('<p class="pg-note">Couldn&#x27;t read o/private, so this board counts only o/inspa', page)
+        self.assertIn("PP-1 Part 1 of People &amp; co: Shipped (#1)", page)
+
+    def test_a_failed_main_repo_still_writes_nothing(self):
+        self.repos.pop("o/inspa")
+        code, out = self.run_main("--cloud-repo", "o/inspa-cloud")
+        self.assertEqual(code, 1)
+        self.assertFalse(os.path.exists(self.out) or os.path.exists(self.cloud_out))
+
 
 if __name__ == "__main__":
     unittest.main()
