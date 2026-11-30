@@ -5,18 +5,21 @@
 //     on the token the finding suggests (var(--color-danger)). The reply carries the check: retried, not marked,
 //     on-system 100%; the first look scored 0%.
 //  2. A prompt the fake agent won't fix (`fake:stubborn`) is retried once and lands marked: "needs a look".
+//     Its frame has a second state on the canvas (`broken`): the check renders the step in both (RN-11 › Render: states).
 //     The step is rendered at every size the canvas shows its route in (RN-11 › Render): the run's own frame (1280×800)
 //     and a phone frame the canvas asked a snapshot of (390×844, dark), one screenshot each under .inspa/check/.
 //  3. Send to dev's summary sums the on-system score over the hand-off's steps (RN-12) and names the marked step.
 //  4. A multi-select across two files (one call per file, #1367): each call is sent back once with its own finding.
+//  5. States on a proxied app (`--proxy`, which answers a frame state from its fixtures): the step rendered in `broken`,
+//     a fixtures file whose invoices request fails, is not the step rendered in the app's own data.
 // The unit-level cases (on-system step not sent back, off by default, the streamed done line, run.check events) are in
 // packages/cli/src/edit-check-pass.test.ts and packages/core/src/edit/run-check.test.ts.
-import { type ChildProcess } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { type ChildProcess, spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, startInspa } from "./helpers";
-import { demo } from "./inspa-process";
+import { cliBin, demo } from "./inspa-process";
 
 const REL = "src/components/StateMessage.tsx";
 const LINE =
@@ -49,14 +52,20 @@ interface Reply {
   check?: {
     retried: boolean;
     marked: boolean;
-    first?: { attempt: number; passed: boolean; score: { share: number }; durationMs?: number };
+    first?: {
+      attempt: number;
+      passed: boolean;
+      score: { share: number };
+      durationMs?: number;
+      shots?: Array<{ frame: string; state?: string; size?: string; path: string }>;
+    };
     result: {
       durationMs?: number;
       attempt: number;
       passed: boolean;
       score: { share: number };
       findings: Array<{ kind: string; value?: string }>;
-      shots?: Array<{ frame: string; size?: string; path: string }>;
+      shots?: Array<{ frame: string; state?: string; size?: string; path: string }>;
     };
   };
 }
@@ -68,8 +77,8 @@ test("a raw hex is checked, sent back once, and lands on-system; a step that sti
   const headers = { origin: new URL(started.url).origin };
   const url = (path: string) => new URL(path, started.url).toString();
   const read = () => readFileSync(join(app, REL), "utf8");
-  const edit = async (prompt: string): Promise<Reply> => {
-    const res = await request.post(url("/api/edit"), { headers, data: { prompt, selection: SELECTION, view: { width: 1280, height: 800 } }, timeout: 120_000 });
+  const edit = async (prompt: string, view: Record<string, unknown> = { width: 1280, height: 800 }): Promise<Reply> => {
+    const res = await request.post(url("/api/edit"), { headers, data: { prompt, selection: SELECTION, view }, timeout: 120_000 });
     expect(res.status(), await res.text()).toBe(200);
     return (await res.json()) as Reply;
   };
@@ -102,8 +111,17 @@ test("a raw hex is checked, sent back once, and lands on-system; a step that sti
   expect(read()).toContain("var(--color-danger)");
   expect(read()).not.toContain(RED);
 
-  const stubborn = await edit(`make the title red again fake:stubborn\n- color: ${RED}`);
+  // RN-11 › Render, states: the request names the frame's other states on the canvas (a pin is left out for now).
+  const stubborn = await edit(`make the title red again fake:stubborn\n- color: ${RED}`, { width: 1280, height: 800, states: ["broken", "pin-x"] });
   expect(stubborn.check).toMatchObject({ retried: true, marked: true, result: { attempt: 2, passed: false, score: { share: 0 } } });
+  // The first look (the retry wrote nothing new, so it isn't rendered again): the frame in its own data first, then in
+  // `broken` at the same size (the pin is left out), then the phone frame.
+  const stateShots = stubborn.check!.first?.shots ?? [];
+  expect(stateShots.map((s) => [s.size, s.state ?? null])).toEqual([
+    ["1280×800", null],
+    ["1280×800", "broken"],
+    ["390×844 · dark", null],
+  ]);
   expect(stubborn.check!.result.findings).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "off-token", value: RED })]));
   expect(stubborn.message).toContain("Landed marked: needs a look.");
   expect(read()).toContain(RED);
@@ -155,4 +173,66 @@ test("a raw hex is checked, sent back once, and lands on-system; a step that sti
   expect(read()).not.toContain(BLUE);
   expect(readFileSync(join(app, PILL), "utf8")).not.toContain(BLUE);
   expect(readFileSync(join(app, PILL), "utf8")).toContain("var(--");
+});
+
+test("the check renders the frame's states on a proxied app, each as that state shows it", async ({ request }) => {
+  test.setTimeout(180_000);
+  if (inspa) await killTree(inspa);
+  inspa = undefined;
+  const copy = makeDemoCopy(".e2e-check-pass-states-");
+  let child: ChildProcess | undefined;
+  try {
+    // `broken`: a fixtures state whose invoices request fails, so the Invoices page shows its error state.
+    mkdirSync(join(copy, "inspa", "fixtures"), { recursive: true });
+    const failing = { method: "GET", urlPattern: "/api/invoices", status: 500, headers: { "content-type": "application/json" }, body: { error: "down" } };
+    const fixtures = { version: 1, name: "broken", fixtures: [{ ...failing, recordedAt: new Date().toISOString(), from: "e2e" }] };
+    writeFileSync(join(copy, "inspa", "fixtures", "broken.json"), JSON.stringify(fixtures));
+    // The proxy answers a frame state from its fixtures; Ledgerly's Vite plugin alone would not, so ask for it.
+    child = spawn(process.execPath, [cliBin, "--no-open", "--port", "0", "--proxy"], {
+      cwd: copy,
+      env: { ...process.env, INSPA_AGENT: "fake", INSPA_CHECK_PASS: "1", NO_COLOR: "1", FORCE_COLOR: "0", INSPA_SKIP_BROWSER_CHECK: "1" },
+      stdio: ["ignore", "pipe", "pipe"],
+      detached: process.platform !== "win32",
+      windowsHide: true,
+    });
+    let log = "";
+    const base = await new Promise<string>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`inspa did not start in 90s:\n${log}`)), 90_000);
+      const onData = (buf: Buffer) => {
+        log += buf.toString();
+        const m = /Inspa is running at (http:\/\/\S+)/.exec(log);
+        if (m) {
+          clearTimeout(timer);
+          resolve(m[1]!);
+        }
+      };
+      child!.stdout!.on("data", onData);
+      child!.stderr!.on("data", onData);
+      child!.once("exit", (code) => reject(new Error(`inspa exited (code ${code}):\n${log}`)));
+    });
+    const headers = { origin: new URL(base).origin };
+    const url = (path: string) => new URL(path, base).toString();
+    // A frame's first snapshot starts the screenshot browser the check pass renders with.
+    const frame = url("/api/frames/main/snapshot?route=/&w=1280&h=800");
+    await expect.poll(async () => (await request.get(frame)).status(), { timeout: 60_000 }).toBe(200);
+
+    const res = await request.post(url("/api/edit"), {
+      headers,
+      data: { prompt: `make the title red\n- color: ${RED}`, selection: SELECTION, view: { width: 1280, height: 800, states: ["broken"] } },
+      timeout: 120_000,
+    });
+    expect(res.status(), await res.text()).toBe(200);
+    const reply = (await res.json()) as Reply;
+    const shots = reply.check!.first?.shots ?? [];
+    expect(shots.map((s) => [s.size, s.state ?? null])).toEqual([
+      ["1280×800", null],
+      ["1280×800", "broken"],
+    ]);
+    // The state was really rendered: the page in `broken` is not the page in the app's own data.
+    const [own, broken] = shots.map((s) => readFileSync(join(copy, s.path)));
+    expect(own!.equals(broken!), "the broken state's shot should differ from the app's own data").toBe(false);
+  } finally {
+    if (child) await killTree(child);
+    await removeDir(copy);
+  }
 });
