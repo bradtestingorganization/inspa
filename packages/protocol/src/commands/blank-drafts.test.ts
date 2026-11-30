@@ -15,8 +15,17 @@ describe("blank draft commands", () => {
     expect(findCommand("POST", "/api/drafts/blank")?.name).toBe("edit.newBlankDraft");
     expect(findCommand("GET", "/api/drafts/welcome/arrangement")?.name).toBe("edit.blankArrangement");
     expect(findCommand("PUT", "/api/drafts/welcome/arrangement")?.name).toBe("edit.arrangeBlankDraft");
+    expect(findCommand("GET", "/api/drafts/file")?.name).toBe("edit.draftFileDepth");
     expect(findCommand("GET", "/api/drafts")).toBeUndefined();
     expect(findCommand("POST", "/api/drafts/welcome/arrangement")).toBeUndefined();
+  });
+
+  it("check the file depth answer: repoLinked is a boolean", () => {
+    const { response } = cmd("GET", "/api/drafts/file");
+    expect(response.safeParse({ repoLinked: true }).success).toBe(true);
+    expect(response.safeParse({ repoLinked: false }).success).toBe(true);
+    expect(response.safeParse({ repoLinked: "yes" }).success).toBe(false);
+    expect(response.safeParse({}).success).toBe(false);
   });
 
   it("check a new draft: an optional draft name, and the answer", () => {

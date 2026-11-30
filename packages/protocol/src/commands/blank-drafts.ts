@@ -8,6 +8,8 @@
  *   `{ placements }` (core `DraftPlacement`) or the editor's layout `{ draft, items }` (`draftLayout` in
  *   packages/ui/src/blankDraftModel.ts); the route maps both in one place (`parseBlankPlacements`).
  * - `GET /api/drafts/:name/arrangement` answers the stored placements.
+ * - `GET /api/drafts/file` answers the canvas's file depth: `{ repoLinked }`, whether the canvas is linked to a repo
+ *   (cli `projectRepoLinked`, #722). The editor's depth follows it; nobody picks it.
  *
  * Each write is one session step (`step` is its number when a session made it). Refusals are
  * {@link ErrorReplySchema} with `ok: false` and a `reason`: 400 `invalid-request`, `invalid-name`,
@@ -170,5 +172,15 @@ export const arrangeBlankDraftCommand = defineCommand({
   }),
 });
 
+export const draftFileDepthCommand = defineCommand({
+  name: "edit.draftFileDepth",
+  group: "edit",
+  method: "GET",
+  path: "/api/drafts/file",
+  summary: "Whether the canvas is linked to a repo (a repo file) or not (a draft): the fact the editor's depth follows.",
+  request: NoRequestSchema,
+  response: z.object({ repoLinked: z.boolean() }),
+});
+
 /** The blank-canvas draft commands, for `COMMANDS`. */
-export const blankDraftsCommands = [newBlankDraftCommand, blankArrangementCommand, arrangeBlankDraftCommand];
+export const blankDraftsCommands = [newBlankDraftCommand, blankArrangementCommand, arrangeBlankDraftCommand, draftFileDepthCommand];
