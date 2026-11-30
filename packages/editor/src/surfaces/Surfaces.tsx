@@ -21,6 +21,7 @@ import { pickBanner, sessionSignals } from "./banners.js";
 import { filterItems, menuItems, stepIndex, withSeparators, type MenuItem, type MenuTarget } from "./menu.js";
 import { createSurfaceStack } from "./stack.js";
 import { toasts } from "./toasts.js";
+import { TOASTS_BOTTOM, toastsBottom } from "./toastPlace.js";
 import { ConfirmDialog, DropOverlay, SystemNotifications } from "./Overlays.js";
 import { Tooltips } from "./Tooltips.js";
 
@@ -78,9 +79,12 @@ function BannerSlot() {
 
 function Toasts() {
   const list = useSyncExternalStore(toasts.subscribe, toasts.list, toasts.list);
+  const ref = useRef<HTMLDivElement>(null);
+  useClearOfComposer(ref, list.length > 0);
   if (!list.length) return null;
   return (
     <div
+      ref={ref}
       className="v-toasts ed-toasts"
       role="status"
       aria-live="polite"
@@ -105,6 +109,49 @@ function Toasts() {
       ))}
     </div>
   );
+}
+
+/**
+ * SF-4: the stack never sits over the composer. The composer grows upward as it expands (an attachment, a target chip,
+ * more lines, its suggestions list), and moves when panels open, so its box, its wrap (which grows when the list
+ * mounts), the stack and the window are watched; when the stack shares columns with the box or the list it rises above
+ * them (toastPlace.ts). Observers only: no per-frame loop.
+ */
+function useClearOfComposer(ref: { current: HTMLDivElement | null }, shown: boolean) {
+  useLayoutEffect(() => {
+    const stack = ref.current;
+    if (!shown || !stack) return;
+    const host = (stack.offsetParent as HTMLElement | null) ?? stack.parentElement;
+    if (!host) return;
+    const place = () => {
+      // The box and, while it shows, its suggestions list above it: both are the composer.
+      const parts = ["composer", "composer-sugg"]
+        .map((id) => host.querySelector<HTMLElement>(`[data-testid="${id}"]`)?.getBoundingClientRect())
+        .filter((r): r is DOMRect => !!r && r.width > 0);
+      const s = stack.getBoundingClientRect();
+      const bottom = toastsBottom({
+        hostBottom: host.getBoundingClientRect().bottom,
+        stack: { left: s.left, right: s.right },
+        composer: parts.length
+          ? { left: Math.min(...parts.map((r) => r.left)), right: Math.max(...parts.map((r) => r.right)), top: Math.min(...parts.map((r) => r.top)) }
+          : null,
+      });
+      // A lift by transform, so the move animates without layout (docs/polish.md).
+      stack.style.setProperty("--ed-toasts-lift", `${bottom - TOASTS_BOTTOM}px`);
+    };
+    place();
+    const watch = typeof ResizeObserver === "function" ? new ResizeObserver(place) : null;
+    watch?.observe(stack);
+    for (const id of ["composer", "composer-wrap"]) {
+      const el = host.querySelector(`[data-testid="${id}"]`);
+      if (el) watch?.observe(el);
+    }
+    window.addEventListener("resize", place);
+    return () => {
+      watch?.disconnect();
+      window.removeEventListener("resize", place);
+    };
+  }, [ref, shown]);
 }
 
 const MENU_LABEL: Record<string, string> = {

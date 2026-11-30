@@ -16,8 +16,10 @@
 .ed-toasts {
   position: absolute;
   left: 12px;
-  bottom: 72px; /* above the composer capsule, never over it */
+  bottom: 72px; /* above the composer capsule */
   z-index: 45;
+  /* Never over the composer: Surfaces.tsx lifts the stack above the composer's box when that expands under it. */
+  transform: translateY(calc(-1 * var(--ed-toasts-lift, 0px)));
 }
 
 /* SF-3: the context menu, at the pointer. */
@@ -34,6 +36,7 @@
 .ed-ctx .v-li { justify-content: flex-start; }
 
 @media (prefers-reduced-motion: no-preference) {
+  .ed-toasts { transition: transform var(--dur-2) var(--ease-out); }
   .ed-toast { animation: ed-toast-in var(--dur-3) var(--ease-out); }
   .ed-banner-slot > .v-banner { animation: ed-banner-in var(--dur-3) var(--ease-out); }
 }

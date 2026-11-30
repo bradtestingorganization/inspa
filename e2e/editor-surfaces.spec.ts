@@ -277,6 +277,56 @@ test("SF-8: a file dropped on the canvas attaches to the prompt, as the overlay 
   await expect(page.getByTestId("editor-toast")).toHaveCount(0);
 });
 
+for (const [width, height] of [
+  [1024, 768],
+  [1440, 900],
+] as const) {
+  test(`SF-4: at ${width} wide, a toast stays bottom left and never over the expanded composer's box`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto(new URL("/", baseUrl).toString());
+    await expect(page.getByTestId("editor-frame").first()).toBeVisible({ timeout: 30_000 });
+    // The first-run welcome toast (C01) is the widest one the editor shows.
+    await expect(page.getByTestId("editor-toast")).toHaveCount(1);
+    // A file dropped on a frame attaches to the prompt; focused, the composer expands and grows upward (#1017).
+    const frame = page.getByTestId("editor-frame").first();
+    const f = await box(frame);
+    await drag(page, "dragenter", f.x + f.width / 2, f.y + f.height / 2);
+    await drag(page, "drop", f.x + f.width / 2, f.y + f.height / 2);
+    await expect(page.getByTestId("composer-attachment")).toHaveCount(1);
+    await page.getByTestId("composer").locator("textarea").focus();
+    await expect(page.getByTestId("composer")).toHaveAttribute("data-open", "");
+    // The pointer rests on the stack, so the toast doesn't expire while it's measured (SF-4: paused on hover).
+    const stack = await box(page.getByTestId("editor-toasts"));
+    await page.mouse.move(stack.x + 10, stack.y + stack.height - 6);
+    // The composer is its box and, while it shows, its suggestions list above it.
+    const overlaps = async () => {
+      const hits: string[] = [];
+      for (const part of await page.locator('[data-testid="composer"], [data-testid="composer-sugg"]').all()) {
+        const c = await box(part);
+        for (const t of await page.getByTestId("editor-toast").all()) {
+          const b = await box(t);
+          const apart = b.x + b.width <= c.x || c.x + c.width <= b.x || b.y + b.height <= c.y || c.y + c.height <= b.y;
+          if (!apart)
+            hits.push(
+              `toast ${Math.round(b.x)},${Math.round(b.y)} ${Math.round(b.width)}x${Math.round(b.height)} over ${await part.getAttribute("data-testid")} ${Math.round(c.x)},${Math.round(c.y)} ${Math.round(c.width)}x${Math.round(c.height)}`,
+            );
+        }
+      }
+      return hits;
+    };
+    await expect.poll(overlaps).toEqual([]);
+    // Typing a second line grows the box further; the stack stays clear of it.
+    await page.keyboard.type("make the totals louder");
+    await page.keyboard.press("Shift+Enter");
+    await page.keyboard.type("and the overdue rows red");
+    await expect.poll(overlaps).toEqual([]);
+    await expect(page.getByTestId("editor-toast")).toHaveCount(1);
+    // Still bottom left: the stack starts 12 px in from the editor's left edge.
+    expect(Math.round((await box(page.getByTestId("editor-toasts"))).x)).toBe(12);
+    await page.screenshot({ path: test.info().outputPath(`sf4-toast-composer-${width}.png`) });
+  });
+}
+
 test("SF-8: a dropped folder opens as a project (openFolder: this host goes to the launcher)", async ({ page }) => {
   await open(page);
   let asked = 0;
