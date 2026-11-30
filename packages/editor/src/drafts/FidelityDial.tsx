@@ -4,18 +4,20 @@
  * (Lo-fi → Mid → Real) and so does the frame menu's Fidelity row. The levels and the cycle are @inspa/kit/fidelity's.
  * The host draws the level into the frame (`setFidelity`, through the overlay's `inspa:fidelity`).
  */
-import { FIDELITIES, FIDELITY_ARIA_SHORTCUT, FIDELITY_LABELS, fidelityForKey, fidelityOf, isFidelityShortcut, nextFidelity } from "@inspa/kit/fidelity";
+import { FIDELITIES, FIDELITY_ARIA_SHORTCUT, FIDELITY_LABELS, fidelityForKey, isFidelityShortcut } from "@inspa/kit/fidelity";
 import { useEffect } from "react";
 import type { Frame } from "../doc.js";
 import { useFrameCommands, useFrameFacts, useFramesStore } from "../frames/facts.js";
+import { canvasFidelity, cycleFidelity, shownFidelity, useCanvasFidelity } from "../frames/fidelity.js";
 import { registerFrameChip, type FrameChip } from "../frames/FrameHeader.js";
 import { useViewApi } from "../stores.js";
 
 export function FidelityDial({ frame }: { frame: Frame }) {
   const facts = useFrameFacts(frame.id);
   const set = useFrameCommands().setFidelity;
+  const canvas = useCanvasFidelity();
   if (!set || !facts) return null;
-  const level = fidelityOf(facts.fidelity);
+  const level = shownFidelity(facts.fidelity, canvas);
   if (level === "real" && facts.kind === "route") return null;
   return (
     <span
@@ -50,23 +52,30 @@ export function FidelityDial({ frame }: { frame: Frame }) {
   );
 }
 
-/** ⇧F: the selected frames take the next level, each from its own. */
+/** ⇧F: the selected frames take the next level, each from the one it shows; with nothing selected, the whole canvas. */
 export function useFidelityKey(): void {
   const view = useViewApi();
   const store = useFramesStore();
-  const set = useFrameCommands().setFidelity;
+  const { setFidelity: set, setCanvasFidelity: setCanvas } = useFrameCommands();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!isFidelityShortcut(e)) return;
+      if (e.defaultPrevented || !isFidelityShortcut(e)) return;
       const { selection, selected } = view.getState();
-      const ids = selection.length ? selection : selected ? [selected] : [];
-      if (!set || !ids.length) return;
+      const next = cycleFidelity(selection, selected, (id) => store.getState().frames[id]?.fidelity, canvasFidelity.getState().level);
+      if ("canvas" in next) {
+        if (!setCanvas) return;
+        e.preventDefault();
+        canvasFidelity.getState().set(next.canvas);
+        setCanvas(next.canvas);
+        return;
+      }
+      if (!set) return;
       e.preventDefault();
-      for (const id of ids) set(id, nextFidelity(fidelityOf(store.getState().frames[id]?.fidelity)));
+      for (const [id, level] of Object.entries(next.frames)) set(id, level);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [view, store, set]);
+  }, [view, store, set, setCanvas]);
 }
 
 export const FIDELITY_CHIP: FrameChip = { id: "fidelity", order: 25, kind: "other", Chip: FidelityDial };
