@@ -188,6 +188,10 @@ test.describe("connectors (FR-12, FR-13)", () => {
     await expect.poll(() => page.evaluate(() => (window as unknown as { __opened?: string }).__opened ?? "")).toMatch(/^vscode:\/\/file\//);
     const opened = await page.evaluate(() => (window as unknown as { __opened: string }).__opened);
     expect(opened.endsWith(`/${label}`)).toBe(true);
+    // It names a real file of the project: the path is absolute, from the daemon's root.
+    const file = "/" + opened.slice("vscode://file/".length).replace(/:\d+(:\d+)?$/, "");
+    expect(file.startsWith(app), `${file} is in the project`).toBe(true);
+    expect(existsSync(file), `${file} exists`).toBe(true);
     // The connector is the selection: no frame is selected with it.
     await expect(page.locator("[data-frame][data-selected]")).toHaveCount(0);
 
