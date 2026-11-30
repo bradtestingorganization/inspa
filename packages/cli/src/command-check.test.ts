@@ -185,6 +185,16 @@ describe("checkBody (#11 part 3): a write's body against its command schema", ()
     for (const route of ["https://elsewhere.example/", "//x", "invoices", 7])
       expect(checkBody(textEdit, bytes(JSON.stringify({ src: "src/App.tsx:3:5", text: "Hi", route }))), String(route)).toBeUndefined();
     expect(checkBody(textEdit, bytes(JSON.stringify({ src: 5, text: "Hi", route: "//x" })))).toMatch(/^edit\.textEdit: invalid request: "src": .*; "route": /);
+    // A required field is never let through for being named `route`: only a body that passes without it goes on.
+    const requiredRoute = {
+      safeParse: (v: { route?: unknown }) =>
+        typeof v.route === "string" && v.route.startsWith("/")
+          ? { success: true, data: v }
+          : { success: false, error: { issues: [{ path: ["route"], message: "Required" }] } },
+    };
+    const needsRoute = { ...textEdit, request: requiredRoute as unknown as typeof textEdit.request };
+    expect(checkBody(needsRoute, bytes(JSON.stringify({ route: "x" })))).toMatch(/"route": /);
+    expect(checkBody(needsRoute, bytes(JSON.stringify({})))).toMatch(/"route": /);
   });
 
   it("checks an empty body as {} for a write whose handler reads it as {} (#12 item 2)", () => {
