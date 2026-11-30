@@ -93,6 +93,11 @@ function Toasts() {
               Undo
             </button>
           ) : null}
+          {t.action ? (
+            <button type="button" onClick={() => toasts.act(t.id)} data-testid="editor-toast-action">
+              {t.action.label}
+            </button>
+          ) : null}
         </span>
       ))}
     </div>

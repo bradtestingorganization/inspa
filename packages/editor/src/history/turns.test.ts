@@ -1,0 +1,103 @@
+import { describe, expect, it } from "vitest";
+import type { Step } from "../session.js";
+import { createViewStore } from "../view.js";
+import { landedText } from "./LandedToast.js";
+import { dayLabel, entriesOf, entryAt, fileLine, filterEntries, groupByDay, hereIndex, historySummary } from "./turns.js";
+
+const NOW = new Date(2026, 10, 30, 14, 10).getTime();
+const at = (d: number, h: number, m = 0) => new Date(2026, 10, 30 - d, h, m).getTime();
+
+const STEPS: Step[] = [
+  { n: 1, label: "Option B for Empty states", kind: "pick", at: at(1, 17, 40) },
+  { n: 2, label: "Padding on StatusPill", kind: "inspector", component: "StatusPill", src: "src/StatusPill.tsx:12:5", at: at(0, 13, 30) },
+  { n: 3, label: "Denser stat cards", kind: "prompt", prompt: "Denser stat cards, keep the numbers big", author: "Maya", component: "StatCard", agent: "Codex", at: at(0, 13, 48) },
+  {
+    n: 4,
+    label: "Overdue rows tinted",
+    kind: "prompt",
+    prompt: "Make overdue rows impossible to miss",
+    summary: "Tinted overdue rows and bolded their amount",
+    component: "InvoiceTable",
+    src: "src/InvoiceTable.tsx:42:7",
+    agent: "Claude Code",
+    cost: 0.05,
+    at: at(0, 14, 2),
+  },
+];
+
+describe("History and changes: the conversation (C11)", () => {
+  it("lays the steps out newest first: prompts as turns, picks and direct edits as their own entries", () => {
+    const e = entriesOf(STEPS, 4);
+    expect(e.map((x) => [x.id, x.kind])).toEqual([
+      [4, "prompt"],
+      [3, "prompt"],
+      [2, "edit"],
+      [1, "pick"],
+    ]);
+    expect(e[0]).toMatchObject({ who: "You", mine: true, agent: "Claude Code", prompt: "Make overdue rows impossible to miss", target: "InvoiceTable", line: "Tinted overdue rows and bolded their amount", cost: 0.05 });
+    expect(e[1]).toMatchObject({ who: "Maya", mine: false, agent: "Codex" });
+  });
+
+  it("filters by Mine, Agents and Direct edits, and search finds a prompt or an element", () => {
+    const e = entriesOf(STEPS, 4);
+    expect(filterEntries(e, "mine").map((x) => x.id)).toEqual([4, 2, 1]);
+    expect(filterEntries(e, "agents").map((x) => x.id)).toEqual([4, 3]);
+    expect(filterEntries(e, "direct").map((x) => x.id)).toEqual([2]);
+    expect(filterEntries(e, "all", "overdue").map((x) => x.id)).toEqual([4]);
+    expect(filterEntries(e, "all", "statcard").map((x) => x.id)).toEqual([3]);
+    expect(filterEntries(e, "agents", "statuspill")).toEqual([]);
+  });
+
+  it("groups by day, Today then Yesterday", () => {
+    const g = groupByDay(entriesOf(STEPS, 4), NOW);
+    expect(g.map((x) => [x.day, x.entries.map((e) => e.id)])).toEqual([
+      ["Today", [4, 3, 2]],
+      ["Yesterday", [1]],
+    ]);
+    expect(dayLabel(undefined, NOW)).toBe("Earlier");
+  });
+
+  it("You are here sits above the newest entry the files are at; undone entries are over it", () => {
+    expect(hereIndex(entriesOf(STEPS, 4))).toBe(0);
+    const undone = entriesOf(STEPS, 2);
+    expect(undone.filter((e) => e.undone).map((e) => e.id)).toEqual([4, 3]);
+    expect(hereIndex(undone)).toBe(2);
+  });
+
+  it("opens on the entry that holds a step, or the newest", () => {
+    const e = entriesOf(STEPS, 4);
+    expect(entryAt(e, 2)?.id).toBe(2);
+    expect(entryAt(e, null)?.id).toBe(4);
+    expect(entryAt(e, 99)?.id).toBe(4);
+    expect(entryAt([], null)).toBeNull();
+  });
+
+  it("the header's one line counts the steps since the session started and what is not sent to dev", () => {
+    expect(historySummary(STEPS, 3, NOW)).toBe("4 steps since yesterday · 3 changes not sent to dev");
+    expect(historySummary([], 0, NOW)).toBe("No steps yet");
+  });
+
+  it("the File line drops the column", () => {
+    expect(fileLine("src/InvoiceTable.tsx:42:7")).toBe("src/InvoiceTable.tsx:42");
+    expect(fileLine(undefined)).toBeNull();
+  });
+
+  it("the landed toast names the prompt in a line", () => {
+    expect(landedText("Overdue rows louder")).toBe("Overdue rows louder landed");
+    expect(landedText("x".repeat(80))).toMatch(/^x{47}… landed$/);
+  });
+});
+
+describe("History and changes: the ways in (SH-12)", () => {
+  it("openHistory opens the sheet on a step and marks History seen; ⇧H toggles it", () => {
+    const view = createViewStore({ reducedMotion: true, historySeenAt: 0 });
+    view.getState().open("session");
+    view.getState().openHistory(3);
+    expect(view.getState()).toMatchObject({ sheet: "history", historyAt: 3, popover: null });
+    expect(view.getState().historySeenAt).toBeGreaterThan(0);
+    view.getState().toggleHistory();
+    expect(view.getState().sheet).toBeNull();
+    view.getState().toggleHistory();
+    expect(view.getState()).toMatchObject({ sheet: "history", historyAt: null });
+  });
+});

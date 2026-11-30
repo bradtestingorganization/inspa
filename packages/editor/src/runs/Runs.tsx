@@ -825,6 +825,7 @@ function Actions({
   errorShown: boolean;
   simple: boolean;
 }) {
+  const view = useViewApi();
   const act = (label: string, fn: (() => void) | undefined, primary = false, testid?: string) => (
     <button type="button" className={`v-act${primary ? " v-act--primary" : ""}`} disabled={!fn} onClick={fn} data-testid={testid}>
       {label}
@@ -847,7 +848,13 @@ function Actions({
     case "landing":
       return <div className="a">{act("Stop", commands.stop && (() => commands.stop!([run.id])), false, "run-stop")}</div>;
     case "landed":
-      return <div className="a">{act("Undo", commands.undo && (() => commands.undo!(run.id)), false, "run-undo")}</div>;
+      // C11: See changes opens History and changes on the turn this run landed as.
+      return (
+        <div className="a">
+          {run.stepN !== undefined && act("See changes", () => view.getState().openHistory(run.stepN), true, "run-see-changes")}
+          {act("Undo", commands.undo && (() => commands.undo!(run.id)), false, "run-undo")}
+        </div>
+      );
     case "failed":
       return (
         <div className="a">
