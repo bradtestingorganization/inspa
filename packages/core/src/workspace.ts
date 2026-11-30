@@ -270,7 +270,9 @@ function parseComponents(v: unknown): WorkspaceComponent[] {
         const row = r as Record<string, unknown>;
         const prop = row.prop;
         if (typeof prop !== "string" || !prop || rows.some((x) => x.prop === prop)) continue;
-        const values = [...new Set((Array.isArray(row.values) ? row.values : []).filter((x): x is string => typeof x === "string" && x.length > 0 && x.length <= 200))];
+        const values = [
+          ...new Set((Array.isArray(row.values) ? row.values : []).filter((x): x is string => typeof x === "string" && x.length > 0 && x.length <= 200)),
+        ];
         if (values.length) rows.push({ prop: prop.slice(0, 200), values: values.slice(0, MAX_COMPONENT_ROWS) });
       }
       node.rows = rows.slice(0, MAX_COMPONENT_ROWS);
@@ -367,7 +369,14 @@ function parseScratch(v: unknown): WorkspaceScratch[] {
   for (const raw of v.slice(0, MAX_SCRATCH)) {
     if (!raw || typeof raw !== "object") continue;
     const o = raw as Record<string, unknown>;
-    if (typeof o.id !== "string" || !o.id || ids.has(o.id) || (o.kind !== "note" && o.kind !== "draft" && o.kind !== "image" && o.kind !== "sketch" && o.kind !== "proposal") || !box(o)) continue;
+    if (
+      typeof o.id !== "string" ||
+      !o.id ||
+      ids.has(o.id) ||
+      (o.kind !== "note" && o.kind !== "draft" && o.kind !== "image" && o.kind !== "sketch" && o.kind !== "proposal") ||
+      !box(o)
+    )
+      continue;
     // A component proposal's sheet (./proposals.ts): its file is `inspa/drafts/<kebab-name>/<name>.tsx` (#28).
     if (o.kind === "proposal" && !(typeof o.name === "string" && /^[A-Z][A-Za-z0-9]{0,79}$/.test(o.name))) continue;
     if (o.kind === "image" && !(typeof o.image === "string" && SCRATCH_IMAGE_NAME.test(o.image))) continue;
@@ -388,7 +397,14 @@ function parseScratch(v: unknown): WorkspaceScratch[] {
         if (!b || typeof b !== "object") continue;
         const r = b as Record<string, unknown>;
         if (typeof r.id !== "string" || !r.id || blocks.some((x) => x.id === r.id) || !box(r)) continue;
-        blocks.push({ id: r.id.slice(0, 100), label: typeof r.label === "string" ? r.label.slice(0, 120) : "", x: r.x as number, y: r.y as number, w: r.w as number, h: r.h as number });
+        blocks.push({
+          id: r.id.slice(0, 100),
+          label: typeof r.label === "string" ? r.label.slice(0, 120) : "",
+          x: r.x as number,
+          y: r.y as number,
+          w: r.w as number,
+          h: r.h as number,
+        });
       }
       item.blocks = blocks;
     }
@@ -399,7 +415,10 @@ function parseScratch(v: unknown): WorkspaceScratch[] {
 
 /** The prompt that builds a draft (Ink v8): its name and its blocks, top to bottom, as the agent should lay them out. */
 export function draftPrompt(d: Pick<WorkspaceScratch, "name" | "blocks">): string {
-  const blocks = [...(d.blocks ?? [])].sort((a, b) => a.y - b.y || a.x - b.x).map((b) => b.label.trim()).filter(Boolean);
+  const blocks = [...(d.blocks ?? [])]
+    .sort((a, b) => a.y - b.y || a.x - b.x)
+    .map((b) => b.label.trim())
+    .filter(Boolean);
   const name = d.name?.trim() || "New screen";
   return blocks.length
     ? `${name}: a new screen with, from top to bottom: ${blocks.join("; ")}. Use the app's existing components and tokens.`
@@ -443,7 +462,16 @@ function parseBlankDrafts(v: unknown): WorkspaceBlankDraft[] {
       const i = r as Record<string, unknown>;
       if (typeof i.id !== "string" || !i.id || items.some((x) => x.id === i.id)) continue;
       if (typeof i.component !== "string" || !i.component || typeof i.import !== "string" || !i.import || !box(i)) continue;
-      items.push({ id: i.id, component: i.component, import: i.import, props: parseBlankDraftProps(i.props), x: i.x as number, y: i.y as number, w: i.w as number, h: i.h as number });
+      items.push({
+        id: i.id,
+        component: i.component,
+        import: i.import,
+        props: parseBlankDraftProps(i.props),
+        x: i.x as number,
+        y: i.y as number,
+        w: i.w as number,
+        h: i.h as number,
+      });
     }
     out.push({ id: o.id, draft: o.draft, x: o.x as number, y: o.y as number, w: o.w as number, h: o.h as number, items });
   }
@@ -496,7 +524,17 @@ function parseSections(v: unknown, screenIds: Set<string>, componentIds: Set<str
       takenNodes.add(m);
       nodes.push(m);
     }
-    out.push({ id: o.id, name, x: o.x, y: o.y, w: o.w, h: o.h, screens: members, ...(nodes.length ? { components: nodes } : {}), ...(typeof o.kind === "string" && SECTION_KINDS.includes(o.kind) ? { kind: o.kind as WorkspaceSectionKind } : {}) });
+    out.push({
+      id: o.id,
+      name,
+      x: o.x,
+      y: o.y,
+      w: o.w,
+      h: o.h,
+      screens: members,
+      ...(nodes.length ? { components: nodes } : {}),
+      ...(typeof o.kind === "string" && SECTION_KINDS.includes(o.kind) ? { kind: o.kind as WorkspaceSectionKind } : {}),
+    });
   }
   return out;
 }
