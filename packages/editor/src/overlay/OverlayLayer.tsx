@@ -20,7 +20,7 @@ import { BoundaryMark } from "./Boundary.js";
 import { boundaryAnnounce, boundaryOf, canEnter, confine, insideChip } from "./boundary-geometry.js";
 import { createBridge, frameOrigin, type Bridge } from "./bridge.js";
 import { type NoticeOffer, useOverlayCommands } from "./commands.js";
-import { buildTree, chipPlacement, EMPTY_TREE, hitTest, isInstance, nameOf, type BoxTree } from "./hit.js";
+import { buildTree, chipPlacement, EMPTY_TREE, hitTest, refOf, type BoxTree } from "./hit.js";
 import {
   announceText,
   chipText,
@@ -64,22 +64,6 @@ const GLIDE_MS = 160;
 interface FrameBoxes {
   tree: BoxTree;
   asked: number;
-}
-
-function refOf(frameId: string, tree: BoxTree, i: number): ElementRef {
-  const n = tree.nodes[i]!;
-  const b = n.box;
-  let nth = 0;
-  for (let k = 0; k < i; k++) if (tree.nodes[k]!.box.src === b.src) nth++;
-  return {
-    frameId,
-    src: b.src,
-    nth,
-    box: { x: b.x, y: b.y, width: b.width, height: b.height },
-    name: nameOf(tree, n),
-    isComponent: isInstance(tree, n),
-    ...(b.usage ? { usage: b.usage } : {}),
-  };
 }
 
 /** The same element in a new tree (after a hot update or a reload): the `nth` element written at its source. */

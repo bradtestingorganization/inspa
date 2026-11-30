@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MarkBox } from "@inspa/protocol";
-import { buildTree, childOf, chipPlacement, hitTest, nameOf, parentOf, sameSource, siblingOf } from "./hit.js";
+import { buildTree, childOf, chipPlacement, hitTest, nameOf, parentOf, refOf, sameSource, siblingOf } from "./hit.js";
 
 const box = (src: string, x: number, y: number, width: number, height: number, extra: Partial<MarkBox> = {}): MarkBox => ({
   src,
@@ -52,6 +52,24 @@ describe("hitTest", () => {
   });
   it("misses outside every box", () => {
     expect(hitTest(t, 500, 500)).toBeNull();
+  });
+});
+
+describe("refOf", () => {
+  const t = buildTree(BOXES);
+  it("names the instance as the code does and counts which of its source's elements it is", () => {
+    const second = refOf("f1", t, hitTest(t, 310, 148)!.i);
+    expect(second).toEqual({
+      frameId: "f1",
+      src: "StatusPill.tsx:3:10",
+      nth: 1,
+      box: { x: 300, y: 140, width: 60, height: 20 },
+      name: "StatusPill",
+      isComponent: true,
+      usage: "Table.tsx:9:7",
+    });
+    expect(refOf("f1", t, 0)).toMatchObject({ name: "InvoiceTable", nth: 0, isComponent: true });
+    expect(refOf("f1", t, 0)).not.toHaveProperty("usage");
   });
 });
 

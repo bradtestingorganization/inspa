@@ -3,7 +3,12 @@
  * the browser only says "Files"; whether one is a folder is known at the drop). Free of React so it is tested alone.
  */
 
-export type DropTarget = { kind: "composer" } | { kind: "element"; name: string; frame?: string } | { kind: "canvas" };
+import type { ElementRef } from "../overlay/selection.js";
+
+export type DropTarget =
+  | { kind: "composer" }
+  | { kind: "element"; name: string; frame?: string; el?: ElementRef }
+  | { kind: "canvas" };
 
 /**
  * What is under the pointer: the composer takes files itself; a frame's element gets them as a reference. `frame` is
@@ -23,9 +28,21 @@ export function dropTarget(el: Element | null): DropTarget {
   return { kind: "canvas" };
 }
 
-/** Two aims at the same target (the overlay keeps the same object, so moving within one frame re-renders nothing). */
+/**
+ * The frame target narrowed to the element under the pointer (found on the frame's box tree, as hover finds it): the
+ * overlay says its name ("Drop on InvoiceTable") and the drop makes it the prompt's target. No element: the frame.
+ */
+export function onElement(target: DropTarget, el: ElementRef | null): DropTarget {
+  if (target.kind !== "element" || !target.frame || !el || el.frameId !== target.frame) return target;
+  return { kind: "element", name: el.name, frame: target.frame, el };
+}
+
+const sameEl = (a?: ElementRef, b?: ElementRef): boolean => a === b || (!!a && !!b && a.src === b.src && a.nth === b.nth);
+
+/** Two aims at the same target (the overlay keeps the same object, so moving within one element re-renders nothing). */
 export const sameTarget = (a: DropTarget, b: DropTarget): boolean =>
-  a.kind === b.kind && (a.kind !== "element" || (b.kind === "element" && a.name === b.name && a.frame === b.frame));
+  a.kind === b.kind &&
+  (a.kind !== "element" || (b.kind === "element" && a.name === b.name && a.frame === b.frame && sameEl(a.el, b.el)));
 
 /**
  * The overlay's two lines: where it lands, then what the drop does (a folder always opens as a project). `images`:
