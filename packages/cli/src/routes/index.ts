@@ -2,6 +2,7 @@ import { createAgentProviderRoutes } from "./agent-provider.js";
 import { createAppRoutesRoutes } from "./app-routes.js";
 import { createAppViewportsRoutes } from "./app-viewports.js";
 import { createComponentsRoutes } from "./components.js";
+import { createConnectorsRoutes } from "./connectors.js";
 import { createCloudRoutes } from "./cloud.js";
 import { createControlsRoutes } from "./controls.js";
 import { createDirectSupportRoutes } from "./direct-support.js";
@@ -53,6 +54,7 @@ export const ROUTES: readonly RouteFactory[] = [
   createAppViewportsRoutes, // GET /api/app/viewports (#441: breakpoints and dark mode for the size and theme chips)
   createDraftsLocationRoutes, // GET/PUT /api/settings/drafts-location (#431: where drafts live, #393)
   createStaticExportRoutes, // GET/POST /api/static/export (#381: HTML/CSS projects: Export → Zip and the other targets)
+  createConnectorsRoutes, // GET /api/connectors (#314 FR-12: links and redirects in the code, for the editor's connectors)
 ];
 
 /** Instantiate every registered route and return one handler that tries each in order. */

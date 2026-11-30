@@ -37,6 +37,7 @@ import { staticExportCommands } from "./static-export.js";
 import { decisionsCommands } from "./decisions.js";
 import { fixturesCommands } from "./fixtures.js";
 import { homeCommands } from "./home.js";
+import { connectorsCommands } from "./connectors.js";
 import { blankDraftsCommands } from "./blank-drafts.js";
 import { exploreDraftsCommands } from "./explore-drafts.js";
 
@@ -78,6 +79,7 @@ export * from "./home.js";
 export * from "./blank-drafts.js";
 export * from "./explore-drafts.js";
 export * from "./decisions.js";
+export * from "./connectors.js";
 export * from "./fixtures.js";
 
 export const COMMANDS: readonly Command[] = [
@@ -112,6 +114,7 @@ export const COMMANDS: readonly Command[] = [
   ...sketchDraftsCommands,
   ...staticExportCommands,
   ...homeCommands,
+  ...connectorsCommands,
   ...blankDraftsCommands,
   ...exploreDraftsCommands,
   ...decisionsCommands,
