@@ -189,7 +189,8 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
           Draft
         </span>
       )}
-      {f.recipe !== undefined && (
+      {/* A pinned frame (FR-10); a screen showing one of its pins through the state chip is still its screen. */}
+      {f.recipe !== undefined && f.stateOf && (
         <span className="v-chip v-chip--pin" data-testid="editor-frame-pinned">
           Pinned
         </span>

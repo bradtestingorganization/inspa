@@ -10,7 +10,7 @@
 import { chromeCheckFor, openCompare, type DocStore, type EditorCommands, type FrameCommands, type FramesProp, type SessionStore } from "@inspa/editor";
 import { useMemo, useRef } from "react";
 import type { InspaApi } from "../api.js";
-import { MAX_SCREEN_STATES, pinState, removeScreen, setScreenStates, type Screen, type WorkspaceDoc } from "../canvasModel.js";
+import { isPinId, MAX_SCREEN_STATES, pinState, removeScreen, setScreenStates, type Screen, type WorkspaceDoc } from "../canvasModel.js";
 import { addDraft, removeItem } from "../scratchModel.js";
 import { captureState, type StateRecipe } from "../stateRecipe.js";
 import { docOf, frameSrc } from "./EditorHost.js";
@@ -75,10 +75,12 @@ export function useHostFrameOps(
       return run;
     };
     const screen = (ws: WorkspaceDoc, id: string): Screen | undefined => ws.screens.find((s) => s.id === screenOf(id));
+    // The data states Spread fans out: the fixture states only. A pinned state (FR-10) already has its own frame.
     const states = (id: string) =>
       store
         .getState()
-        .frames[id]?.states.map((s) => s.id)
+        .frames[id]?.states.filter((s) => s.kind === "fixture")
+        .map((s) => s.id)
         .filter(Boolean) ?? [];
 
     let captured: { id: string; recipe: StateRecipe; route: string } | null = null;
@@ -152,8 +154,10 @@ export function useHostFrameOps(
       // back where the file has it.
       spreadStates: (id) => void view(id, () => states(id).slice(0, MAX_SCREEN_STATES)),
       collapseStates: (id) => void view(id, () => []),
+      // ⌥-pick: a fixture state as its own frame. A pinned state already is one, so it is never saved as a data state.
       openState: (id, state) =>
         void save((ws) => {
+          if (isPinId(state)) return null;
           const s = screen(ws, id);
           // An ⌥-picked state is a saved frame; if this person has Spread or folded this screen, it shows for them too.
           const mine = s && readSpread()[s.id];
