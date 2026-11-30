@@ -4,6 +4,7 @@
  * running pages. Pure, so it's unit-tested (canvasModel.test.ts). The geometry rules (title bars,
  * section padding, gaps) are canvasModel's.
  */
+import { arrangeByFlow } from "@inspa/editor/pure";
 import {
   boundsOf,
   componentBox,
@@ -17,6 +18,7 @@ import {
   nextFlowName,
   removeScreen,
   removeSection,
+  flowArrows,
   type Screen,
   SCREEN_GAP,
   SCREEN_VIEWPORTS,
@@ -139,6 +141,19 @@ const scratchArea = (i: ScratchItem): Bounds => {
   return { x: b.x - SECTION_PAD, y: b.y - SECTION_PAD, w: b.w + SECTION_PAD * 2, h: b.h + SECTION_PAD * 2 };
 };
 
+/** These screens left to right in navigation order from the entry route (the editor's rule, `arrangeByFlow`), from (0, 0). */
+function arrangedByFlow(screens: Screen[], links: { from: string; to: string }[]): Screen[] {
+  const place = arrangeByFlow(
+    screens.map((s) => ({ id: s.id, route: s.route, x: s.x, y: s.y, w: extentWidth(s), h: s.h + TITLE_BAR })),
+    links,
+    { everything: true },
+  );
+  return screens.map((s) => {
+    const at = place.get(s.id);
+    return at ? { ...s, x: at.x, y: at.y + TITLE_BAR } : s;
+  });
+}
+
 /** A grid of these screens from (0, 0), in this order: rows of `SECTION_COLUMNS`, each row as tall as its tallest screen. */
 export function gridScreens(screens: Screen[]): Screen[] {
   const out: Screen[] = [];
@@ -196,8 +211,10 @@ export function tidyCanvas(doc: WorkspaceDoc, routes: RouteRef[], opts: TidyOpti
   });
   const loose = doc.screens.filter((s) => !inSection.has(s.id));
   if (loose.length) {
-    // No screen groups (E00): the screens are free frames, arranged in route order.
-    const screens = gridScreens(byRoute(loose));
+    // No screen groups (E00): the screens are free frames. Arrange by flow (E05 FR-15): left to right in navigation order from
+    // the entry route, one column per depth, 80 px between frames; a doc with no flows lines up in route order instead.
+    const links = flowArrows(doc).map((l) => ({ from: l.from, to: l.to }));
+    const screens = links.length ? arrangedByFlow(loose, links) : gridScreens(byRoute(loose));
     blocks.push({ section: null, screens, nodes: [], scratch: [], box: boundsOf(screens)!, order: -1 });
   }
   blocks.sort((a, b) => a.order - b.order);

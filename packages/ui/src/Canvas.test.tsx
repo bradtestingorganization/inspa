@@ -941,21 +941,25 @@ describe("First run and Tidy (#1374)", () => {
     expect(screen.queryByTestId("outline-needs-example")).toBeNull();
   });
 
-  it("Tidy puts sections in route order and removes empty ones; Shift also lines up the screens inside", () => {
+  it("Arrange by flow lines the screens up in navigation order, one column per step, 80 px apart; one Undo puts them back", () => {
     const onSave = vi.fn();
-    const messy: WorkspaceDoc = { ...sectioned(), sections: [...sectioned().sections!, { id: "sec2", name: "Empty", x: 9000, y: 0, w: 1600, h: 1000, screens: [] }] };
+    const messy: WorkspaceDoc = {
+      schemaVersion: 2,
+      screens: [
+        { id: "a", route: "/", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 },
+        { id: "b", route: "/invoices", viewport: "desktop", x: 5000, y: 3000, w: 1280, h: 800 },
+        { id: "c", route: "/invoices/new", viewport: "desktop", x: 100, y: 4000, w: 1280, h: 800 },
+      ],
+      flows: [{ id: "f1", name: "Get paid", screens: ["a", "b", "c"] }],
+    };
     render(<Board initial={messy} onSave={onSave} />);
-    expect(screen.getAllByTestId("canvas-section")).toHaveLength(2);
-    fireEvent.click(screen.getByRole("button", { name: "Tidy" }));
-    let saved = onSave.mock.lastCall![0] as WorkspaceDoc;
-    expect(saved.sections!.map((s) => s.name)).toEqual(["Invoices"]);
-    const gap = (d: WorkspaceDoc) => d.screens.find((s) => s.id === "c")!.x - d.screens.find((s) => s.id === "b")!.x;
-    expect(gap(saved)).toBe(1600);
-    fireEvent.click(screen.getByRole("button", { name: "Tidy" }), { shiftKey: true });
-    saved = onSave.mock.lastCall![0] as WorkspaceDoc;
-    expect(gap(saved)).toBe(1280 + 120);
+    fireEvent.click(screen.getByRole("button", { name: "Arrange by flow" }));
+    const saved = onSave.mock.lastCall![0] as WorkspaceDoc;
+    const at = (id: string) => saved.screens.find((s) => s.id === id)!;
+    expect(at("b").x - at("a").x).toBe(1280 + 80);
+    expect(at("c").x - at("b").x).toBe(1280 + 80);
+    expect(at("a").y).toBe(at("b").y);
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-    expect(screen.getAllByTestId("canvas-section")).toHaveLength(2);
+    expect((onSave.mock.lastCall![0] as WorkspaceDoc).screens.find((s) => s.id === "b")!.x).toBe(5000);
   });
 });

@@ -2262,7 +2262,7 @@ export function Canvas({
   };
 
   // ---- Auto layout (#1374): Tidy, the pages not on the canvas yet, routes that need an example ----
-  /** Tidy: sections in route order, empty ones removed; with Shift the screens inside each section too. */
+  /** Arrange by flow (E05 FR-15): the screens in navigation order, no overlaps; one canvas step. */
   const tidy = (reset: boolean) => {
     const next = tidyCanvas(doc, routes, { reset });
     // Already tidy: nothing to undo.
@@ -3165,10 +3165,10 @@ export function Canvas({
                     data-testid="canvas-tidy"
                     disabled={!doc.screens.length}
                     onClick={(e) => tidy(e.shiftKey)}
-                    title="Put the sections in the order of your routes, without overlaps, and remove empty sections. Screens keep their places inside a section; hold Shift to line those up too."
+                    title="Arrange the screens left to right in the order a person goes through them, one column per step, 80 px apart. One Undo puts them back."
                   >
                     <Icon name="grid" />
-                    <span>Tidy</span>
+                    <span>Arrange by flow</span>
                   </button>
                 </div>
               </ShellMenu>
