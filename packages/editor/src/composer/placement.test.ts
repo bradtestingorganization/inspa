@@ -1,0 +1,30 @@
+import { describe, expect, it } from "vitest";
+import { FOCUSED_PAIR, placeComposer } from "./placement.js";
+
+describe("placeComposer (CM-1: centred, never under a panel, the navigator or the minimap)", () => {
+  it("with no islands, centres between the open panels", () => {
+    expect(placeComposer({ width: 1440, panelLeft: 316, panelRight: 308, islandsLeft: null })).toEqual({ left: 316, right: 308 });
+  });
+
+  it("ignores islands under the inspector: its edge already bounds the pair", () => {
+    expect(placeComposer({ width: 1440, panelLeft: 0, panelRight: 308, islandsLeft: 1240 })).toEqual({ left: 0, right: 308 });
+  });
+
+  it("stays centred on the canvas area when the focused pair fits beside the islands", () => {
+    expect(placeComposer({ width: 1920, panelLeft: 0, panelRight: 0, islandsLeft: 1554 })).toEqual({ left: 0, right: 0 });
+  });
+
+  it("moves to the free band left of the islands when it would reach under them", () => {
+    // 1440 wide, the navigator 354 px at 12 px from the edge: centred, the focused pair would end past its left edge.
+    expect(720 + FOCUSED_PAIR / 2).toBeGreaterThan(1074);
+    expect(placeComposer({ width: 1440, panelLeft: 0, panelRight: 0, islandsLeft: 1074 })).toEqual({ left: 0, right: 366 });
+  });
+
+  it("keeps clear of the open rail panel while it moves", () => {
+    expect(placeComposer({ width: 1440, panelLeft: 316, panelRight: 0, islandsLeft: 1074 })).toEqual({ left: 316, right: 366 });
+  });
+
+  it("stays centred when only the minimap's edge is near and the pair clears it", () => {
+    expect(placeComposer({ width: 1440, panelLeft: 0, panelRight: 0, islandsLeft: 1196 })).toEqual({ left: 0, right: 0 });
+  });
+});

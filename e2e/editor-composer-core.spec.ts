@@ -496,3 +496,53 @@ test("⇧Tab cycles the permission mode in the input only; an Auto run lifts the
   await page.keyboard.press("ControlOrMeta+k");
   await expect(mode).toHaveAttribute("data-mode", "visual");
 });
+
+// CM-1 "never under a panel", for the bottom-right islands too (#609 part 13): the navigator (SH-4) and the minimap
+// (SH-5) share the composer's band. Focused, with and without an agent and with the minimap open, the pair keeps 12 px
+// clear of both, stays 720 px wide, and its bottom edge stays 12 px up.
+async function clearOfIslands(page: Page) {
+  const pair = await box(page.getByTestId("composer"));
+  const tools = page.locator(".ed-tisl");
+  const left = (await tools.count()) ? Math.min(pair.x, (await box(tools)).x) : pair.x;
+  const nav = await box(page.getByTestId("editor-navigator"));
+  expect(pair.x + pair.width).toBeLessThanOrEqual(nav.x - 12 + 0.5);
+  const map = page.getByTestId("editor-minimap");
+  if (await map.isVisible()) {
+    const m = await box(map);
+    if (pair.y < m.y + m.height) expect(pair.x + pair.width).toBeLessThanOrEqual(m.x - 12 + 0.5);
+  }
+  expect(Math.round(900 - (pair.y + pair.height))).toBe(12);
+  return { left, right: pair.x + pair.width };
+}
+
+for (const theme of ["light", "dark"] as const) {
+  test(`focused, the composer never sits under the navigator or the minimap (${theme})`, async ({ page }, info) => {
+    await open(page, theme, { noAgent: theme === "dark" });
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(page.getByTestId("composer")).toHaveAttribute("data-open", "");
+    await expect.poll(async () => Math.round((await box(page.locator(".ed-comp .v-cbox"))).width)).toBe(720);
+    await clearOfIslands(page);
+    await page.screenshot({ path: info.outputPath(`composer-focused-navigator-${theme}.png`) });
+    await page.keyboard.press("Escape");
+
+    await page.keyboard.press("m");
+    await expect(page.getByTestId("editor-minimap")).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.keyboard.type("Make overdue rows impossible to miss");
+    await expect(page.getByTestId("composer")).toHaveAttribute("data-open", "");
+    await expect
+      .poll(async () => {
+        const pair = await box(page.getByTestId("composer"));
+        const m = await box(page.getByTestId("editor-minimap"));
+        return pair.x + pair.width <= m.x - 12 + 0.5;
+      })
+      .toBe(true);
+    const { left, right } = await clearOfIslands(page);
+    // At 1440 the focused pair doesn't fit centred beside the navigator, so it centres on the free band left of it,
+    // still 720 px wide.
+    const nav = await box(page.getByTestId("editor-navigator"));
+    expect(Math.abs((left + right) / 2 - nav.x / 2)).toBeLessThanOrEqual(2);
+    expect(Math.round((await box(page.locator(".ed-comp .v-cbox"))).width)).toBe(720);
+    await page.screenshot({ path: info.outputPath(`composer-focused-minimap-${theme}.png`) });
+  });
+}
