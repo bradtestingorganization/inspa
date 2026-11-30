@@ -61,7 +61,8 @@ async function agent(name: string) {
   return {
     client,
     call,
-    claim: async (files: string[], elements?: string[]) => ClaimScopeOutputSchema.parse(JSON.parse(text(await call("claim_scope", { files, ...(elements ? { elements } : {}) })))),
+    claim: async (files: string[], elements?: string[]) =>
+      ClaimScopeOutputSchema.parse(JSON.parse(text(await call("claim_scope", { files, ...(elements ? { elements } : {}) })))),
     runs: async () => ListRunsOutputSchema.parse(JSON.parse(text(await call("list_runs")))).runs,
   };
 }
@@ -106,7 +107,12 @@ describe("MCP coordination tools on the run scheduler (#199)", () => {
 
     // Both show, with owner agent, scope and state; both are external runs.
     let runs = await b.runs();
-    expect(runs.find((r) => r.runId === ca.leaseId)).toMatchObject({ agent: "agent-a", scope: { files: ["src/A.tsx"], elements: ["src/A.tsx:2:10"] }, state: "running", external: true });
+    expect(runs.find((r) => r.runId === ca.leaseId)).toMatchObject({
+      agent: "agent-a",
+      scope: { files: ["src/A.tsx"], elements: ["src/A.tsx:2:10"] },
+      state: "running",
+      external: true,
+    });
     expect(runs.find((r) => r.runId === cb.leaseId)).toMatchObject({ agent: "agent-b", scope: { files: ["src/A.tsx"] }, state: "queued", external: true });
 
     // B may not give back A's lease.
@@ -129,7 +135,10 @@ describe("MCP coordination tools on the run scheduler (#199)", () => {
     expect(readFileSync(path.join(root, "src", "A.tsx"), "utf8")).toContain('"a pop"');
 
     runs = await a.runs();
-    expect(runs.find((r) => r.runId === ca.leaseId)).toMatchObject({ state: "landed", progress: { status: "working", step: "Editing A", plan: ["Make A pop"] } });
+    expect(runs.find((r) => r.runId === ca.leaseId)).toMatchObject({
+      state: "landed",
+      progress: { status: "working", step: "Editing A", plan: ["Make A pop"] },
+    });
     expect(runs.find((r) => r.runId === cb.leaseId)).toMatchObject({ state: "running", agent: "agent-b" });
 
     await b.call("release_scope", { leaseId: cb.leaseId });

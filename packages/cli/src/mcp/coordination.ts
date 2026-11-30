@@ -47,7 +47,11 @@ export class ScopeCoordinator {
     const locks = new Set(readAgentControls(this.opts.root).locks);
     const locked = elements.filter((e) => locks.has(lineOf(e)));
     if (locked.length) {
-      return { status: "refused", reason: `${locked.length === 1 ? "That element is" : "Those elements are"} locked from agents. Ask the designer to unlock it in Inspa.`, locked };
+      return {
+        status: "refused",
+        reason: `${locked.length === 1 ? "That element is" : "Those elements are"} locked from agents. Ask the designer to unlock it in Inspa.`,
+        locked,
+      };
     }
     const wanted = [...new Set(files)].sort();
     // Asking again for the same files: how that claim stands now.
