@@ -1,6 +1,6 @@
 // The Design tab's data (#547): computed values read as tokens, padding from its longhands, and what a write puts in CSS.
 import { describe, expect, it } from "vitest";
-import { asField, boxSides, cssOf, normColour, paddingFrom, sharedStyles, tokensOf } from "./designModel.js";
+import { asField, boxFour, boxFrom, boxSides, boxUsed, cssOf, normColour, paddingFrom, sharedStyles, sideChange, tokensOf, uneven } from "./designModel.js";
 import { MIXED, type Token } from "./fieldModel.js";
 
 const TOKENS: Token[] = [
@@ -9,6 +9,34 @@ const TOKENS: Token[] = [
   { name: "--radius-pill", value: "12px" },
   { name: "--color-danger", value: "#dc2626" },
 ];
+
+describe("IN-7 four sides and margin", () => {
+  const longhands = { "margin-top": "0px", "margin-right": "4px", "margin-bottom": "12px", "margin-left": "4px" };
+  it("reads a box's four sides from its shorthand or its longhands", () => {
+    expect(boxFour({ padding: "4px 12px" }, "padding")).toEqual({ top: "4px", right: "12px", bottom: "4px", left: "12px" });
+    expect(boxFour({ padding: "1px 2px 3px" }, "padding")).toEqual({ top: "1px", right: "2px", bottom: "3px", left: "2px" });
+    expect(boxFour(longhands, "margin")).toEqual({ top: "0px", right: "4px", bottom: "12px", left: "4px" });
+    expect(boxFour({}, "margin")).toEqual({ top: "0px", right: "0px", bottom: "0px", left: "0px" });
+  });
+  it("checks the shortest from, and knows when X and Y can't say the box", () => {
+    expect(boxFrom(longhands, "margin")).toBe("0px 4px 12px 4px");
+    expect(boxFrom({ "margin-top": "4px", "margin-right": "0px", "margin-bottom": "4px", "margin-left": "0px" }, "margin")).toBe("4px 0px");
+    expect(uneven(longhands, "margin")).toBe(true);
+    expect(uneven({ "padding-top": "4px", "padding-right": "12px", "padding-bottom": "4px", "padding-left": "12px" }, "padding")).toBe(false);
+    expect(boxUsed(longhands, "margin")).toBe(true);
+    expect(boxUsed({ "margin-top": "0px", "margin-right": "0px", "margin-bottom": "0px", "margin-left": "0px" }, "margin")).toBe(false);
+  });
+  it("writes one side as the shorthand, keeping the other sides' tokens, and previews the declared values", () => {
+    const s = { "padding-top": "4px", "padding-right": "12px", "padding-bottom": "4px", "padding-left": "12px" };
+    expect(sideChange(s, "padding", "bottom", { token: TOKENS[1]! }, TOKENS)).toEqual({
+      prop: "padding",
+      value: "var(--space-1) var(--space-3) var(--space-3) var(--space-3)",
+      from: "4px 12px",
+      preview: "4px 12px 12px 12px",
+    });
+    expect(sideChange(longhands, "margin", "top", { raw: "8px" }, TOKENS)).toMatchObject({ prop: "margin", value: "8px var(--space-1) var(--space-3) var(--space-1)", from: "0px 4px 12px 4px" });
+  });
+});
 
 describe("design data", () => {
   it("keeps the tokens that fit a field", () => {
