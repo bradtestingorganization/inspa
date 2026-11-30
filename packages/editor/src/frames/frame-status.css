@@ -8,6 +8,9 @@
 .ed-frame > .v-fstat { z-index: 2; pointer-events: auto; }
 .ed-fstat-line { display: block; overflow-wrap: anywhere; }
 
+/* RN-8, FR-9: an option that lost a pick is drawn at 60%, as a snapshot is; its header and Rejected chip stay full. */
+.ed-frame.ed-frame--rejected { opacity: 0.6; }
+
 /* Opacity only, 120 ms linear, so going to or from Snapshot or Build broken crossfades; at once with reduced motion. */
 @media (prefers-reduced-motion: no-preference) {
   .ed-frame { transition: opacity 120ms linear; }

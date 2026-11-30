@@ -74,6 +74,14 @@ describe("rows", () => {
     expect(filterCounts(rows)).toEqual({ all: 4, states: 0, drafts: 1, explore: 0, problems: 1 });
   });
 
+  it("Drafts lists explore drafts too, the kind a rejected option is (RN-8)", () => {
+    const withExplore = screenRows([...frames, frame("explore:plans-a", { route: "inspa/drafts/plans-a/A.tsx" })], [], false, (id) =>
+      id.startsWith("explore:") ? { states: 0, explore: true } : null,
+    );
+    expect(ids(visibleRows(withExplore, "drafts", "").map((r) => r.frame))).toEqual(["explore:plans-a", "idea"]);
+    expect(filterCounts(withExplore)).toMatchObject({ drafts: 2, explore: 1 });
+  });
+
   it("search finds the name or the route, any case, and combines with the filter", () => {
     expect(ids(visibleRows(rows, "all", "  INV ").map((r) => r.frame))).toEqual(["invoices"]);
     expect(ids(visibleRows(rows, "all", "/invo").map((r) => r.frame))).toEqual(["invoices"]);

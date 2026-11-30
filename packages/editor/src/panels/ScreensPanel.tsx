@@ -17,6 +17,9 @@ import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import { stepNumbers } from "../flow/flows.js";
 import { useFramesStore } from "../frames/facts.js";
 import type { PanelCamera } from "./flights.js";
+import { useStore } from "zustand";
+import { createStore } from "zustand/vanilla";
+import type { PanelStore } from "./store.js";
 import { FlowsSection } from "./FlowsSection.js";
 import { flyTarget, focusTarget } from "./geometry.js";
 import { SearchGlyph } from "./icons.js";
@@ -34,6 +37,8 @@ import {
 } from "./screens.js";
 
 const SKELETON = ["58%", "44%", "66%", "50%", "40%"];
+/** Read when the panel is drawn on its own (tests, stories): the filter is then the panel's own state. */
+const NO_PANELS = createStore(() => ({ screensFilter: "all" as ScreenFilter }));
 
 export function ScreensPanel({
   title,
@@ -41,12 +46,15 @@ export function ScreensPanel({
   width,
   camera,
   onClose,
+  panels,
 }: {
   title: string;
   simple: boolean;
   width: number;
   camera: PanelCamera;
   onClose: () => void;
+  /** Where the filter is kept, so it outlives the panel: Drafts also shows the rejected options on the canvas (RN-8). */
+  panels?: PanelStore;
 }) {
   const view = useViewApi();
   const { addPreviewUrl } = useCommands();
@@ -58,7 +66,10 @@ export function ScreensPanel({
   const pickedId = useView((s) => s.flow);
   const picked = flows.find((f) => f.id === pickedId) ?? null;
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<ScreenFilter>("all");
+  const [localFilter, setLocalFilter] = useState<ScreenFilter>("all");
+  const keptFilter = useStore(panels ?? NO_PANELS, (s) => s.screensFilter);
+  const filter = panels ? keptFilter : localFilter;
+  const setFilter = (f: ScreenFilter) => (panels ? panels.getState().setScreensFilter(f) : setLocalFilter(f));
   const [active, setActive] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const uid = useId();

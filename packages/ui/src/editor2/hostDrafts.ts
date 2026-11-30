@@ -81,6 +81,8 @@ export function withDrafts(
   exploreSrc: Readonly<Record<string, string | null>> = {},
   blanks: readonly BlankDraft[] = [],
   proposals: readonly ProposalInfo[] = [],
+  /** Screens › Drafts is on: the options that lost a pick join the explore row, at 60% with their Rejected chip (RN-8). */
+  showRejected = false,
 ): DraftsDoc {
   const facts: Record<string, FrameFacts> = {};
   const frames: Frame[] = [];
@@ -125,7 +127,7 @@ export function withDrafts(
   const bottom = frames.reduce((m, f) => Math.max(m, f.y + f.h), 0);
   const left = frames.reduce((m, f) => Math.min(m, f.x), 0);
   let x = left;
-  for (const r of shownDraftFrames(explore.map((e) => exploreDraftFrame(e, { showDrafts: false, src: exploreSrc[e.id] ?? null })))) {
+  for (const r of shownDraftFrames(explore.map((e) => exploreDraftFrame(e, { showDrafts: showRejected, src: exploreSrc[e.id] ?? null })))) {
     const id = r.id;
     frames.push({ id, name: r.name, route: r.facts.file, x, y: bottom + TAKE_GAP + 32, w: EXPLORE_W, h: EXPLORE_H, src: r.src });
     const rec = explore.find((e) => `explore:${e.id}` === id);
@@ -136,9 +138,18 @@ export function withDrafts(
     facts[id] = {
       ...blank("explore", r.facts.file),
       viewport: EXPLORE_W,
-      ...(rec?.rejected || peers.length
-        ? { pick: { rejected: !!rec?.rejected, ...(rec?.rejected?.reasons[0] ? { why: rec.rejected.reasons[0] } : {}), peers } }
-        : {}),
+      ...(r.rejected
+        ? {
+            pick: {
+              rejected: true,
+              ...(r.rejected.reasons.length ? { why: r.rejected.reasons.join("; ") } : {}),
+              ...(r.rejected.metrics.length ? { metrics: r.rejected.metrics } : {}),
+              peers: [],
+            },
+          }
+        : peers.length
+          ? { pick: { rejected: false, peers } }
+          : {}),
     };
     x += EXPLORE_W + TAKE_GAP;
   }
@@ -315,7 +326,7 @@ function blankCommands(api: InspaApi, facts: FramesStore, refresh: () => void): 
  * keeps the originals it swapped out (`swapped`) to rebuild from. The facts it adds are put back whenever the layout's
  * own facts replace the store's frames (a move saves and re-feeds them).
  */
-export function useHostDrafts(api: InspaApi, doc: DocStore, facts: FramesStore, appUrl: () => Promise<string | null>): () => void {
+export function useHostDrafts(api: InspaApi, doc: DocStore, facts: FramesStore, appUrl: () => Promise<string | null>, showRejected = false): () => void {
   const [tick, setTick] = useState(0);
   const mine = useRef<Record<string, FrameFacts>>({});
   const swapped = useRef(new Map<string, Frame>());
@@ -344,7 +355,7 @@ export function useHostDrafts(api: InspaApi, doc: DocStore, facts: FramesStore, 
         }
       }
       for (const f of base) swapped.current.set(f.id, f);
-      const d = withDrafts(base, read.prototypes, read.explore, url, read.exploreSrc, ws ? blankDraftsOf(ws) : [], read.proposals);
+      const d = withDrafts(base, read.prototypes, read.explore, url, read.exploreSrc, ws ? blankDraftsOf(ws) : [], read.proposals, showRejected);
       mine.current = d.facts;
       doc.getState().mirror({ frames: withBoxes(d.frames) });
       facts.getState().mirror({ frames: { ...facts.getState().frames, ...d.facts } });
@@ -362,7 +373,7 @@ export function useHostDrafts(api: InspaApi, doc: DocStore, facts: FramesStore, 
       off();
       offFacts();
     };
-  }, [api, doc, facts, appUrl, tick]);
+  }, [api, doc, facts, appUrl, tick, showRejected]);
   // Another host part changed what the drafts are (the runs' Pick keeps the losing options as explore drafts, RN-8).
   useEffect(() => {
     const on = () => setTick((t) => t + 1);

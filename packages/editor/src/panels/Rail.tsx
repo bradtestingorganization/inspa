@@ -51,6 +51,7 @@ import { DecisionsPanel } from "./DecisionsPanel.js";
 import { ChecksPanel } from "./ChecksPanel.js";
 import { CommentsPanel } from "./CommentsPanel.js";
 import { LibraryPanel } from "./LibraryPanel.js";
+import { showsRejected } from "./screens.js";
 import { createPanelStore, PANEL_MAX, PANEL_MIN, panelDef, panelLabel, panelsFor, type PanelId, type PanelStore } from "./store.js";
 
 /** The panel's element id, for the rail buttons' aria-controls. */
@@ -119,6 +120,14 @@ export function Rail() {
   const commands = useContext(EditorContext)!.commands;
   const commandsRef = useRef(commands);
   commandsRef.current = commands;
+  // RN-8: the Screens filter decides whether the options that lost a pick are on the canvas; the host draws them.
+  useEffect(
+    () =>
+      store.subscribe((s, prev) => {
+        if (showsRejected(s.screensFilter) !== showsRejected(prev.screensFilter)) commandsRef.current.showRejected?.(showsRejected(s.screensFilter));
+      }),
+    [store],
+  );
   const counts = useStore(railCounts, (s) => s);
   // The comments badge is known before the panel is first opened.
   useEffect(() => {
@@ -257,7 +266,7 @@ function PanelFrame({
     >
       <PanelBoundary key={id} title={title} onClose={close}>
         {id === "screens" ? (
-          <ScreensPanel title={title} simple={depth === "simple"} width={width} camera={camera} onClose={close} />
+          <ScreensPanel title={title} simple={depth === "simple"} width={width} camera={camera} onClose={close} panels={store} />
         ) : id === "layers" ? (
           <LayersPanel title={title} onClose={close} />
         ) : id === "decisions" ? (

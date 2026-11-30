@@ -443,7 +443,9 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   const base = useHostStates(useHostViewports(useHostFrameMenu(useHostFrames(api, doc), doc), api, doc), api, doc);
   // Drafts (#838, #446): screen drafts' takes with Pick, and the explore drafts as frames with Make it real.
   const appUrl = useCallback(() => resolveAppUrl(api, query), [api, query]);
-  const refreshDrafts = useHostDrafts(api, doc, base.store, appUrl);
+  // RN-8: the options that lost a pick are on the canvas only while Screens › Drafts (or Explore) is on.
+  const [showRejected, setShowRejected] = useState(false);
+  const refreshDrafts = useHostDrafts(api, doc, base.store, appUrl, showRejected);
   const fidelity = useHostFidelity(base.store);
   const drafted = useMemo(
     () => ({ ...base, commands: { ...base.commands, ...fidelity, ...draftCommands(base.store, refreshDrafts, api, base.commands) } }),
@@ -453,7 +455,7 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   const frames = ops.frames;
   useEffect(() => void readSampleData(), []);
   const imports = useMemo(() => importCommands(refreshDrafts, go), [refreshDrafts, go]);
-  const editorCommands = useMemo(() => ({ ...commands, ...imports, ...ops.commands }), [commands, imports, ops.commands]);
+  const editorCommands = useMemo(() => ({ ...commands, ...imports, ...ops.commands, showRejected: setShowRejected }), [commands, imports, ops.commands]);
   useHostFrameStatus(frames.store);
   const snapshots = useMemo(() => snapshotsFor(query, doc, frames.store), [query, doc, frames.store]);
   const breakpoints = useBreakpoints(api);
