@@ -37,7 +37,8 @@ export async function locksTouchedBetween(
   const changed = new Map<string, ChangedFile>();
   for (const f of files) {
     if (!lockedFiles.has(f)) continue;
-    const before = await git(root, ["show", `${base}:${f}`]);
+    // `./`: relative to the project root, which may be a folder inside the repository (paths and locks are).
+    const before = await git(root, ["show", `${base}:./${f}`]);
     const diff = await git(root, ["diff", "--no-color", "--no-ext-diff", "-U0", base, ...(head ? [head] : []), "--", f]);
     const at = diff.out.indexOf("\n@@");
     changed.set(f, { before: before.ok ? before.out : null, hunks: diff.ok && at >= 0 ? diff.out.slice(at + 1) : null });
@@ -63,7 +64,8 @@ export async function locksTouchedSinceStep(root: string, locks: readonly string
   if (!locks.length) return [];
   const base = await lastStep(root);
   if (!base) return [];
-  const names = await git(root, ["diff", "--name-only", "--no-renames", base]);
+  // `--relative`: project-relative paths, only inside the project (it may be a folder inside the repository).
+  const names = await git(root, ["diff", "--name-only", "--no-renames", "--relative", base]);
   if (!names.ok) return [];
   return locksTouchedBetween(root, base, null, names.out.split("\n").filter(Boolean), locks);
 }

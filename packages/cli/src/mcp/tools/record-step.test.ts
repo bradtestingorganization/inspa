@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { checkpoint, createSession, writeAgentControls } from "@inspa/core";
 import { lockedRefusal } from "../locks.js";
 import { createServer, type IncomingMessage, type Server } from "node:http";
@@ -140,6 +140,25 @@ describe("MCP record_step (#990)", () => {
     const ok = await tool.run({ summary: "Note copy" }, { root });
     expect(ok.isError, text(ok)).toBeFalsy();
     expect(seen).toHaveLength(1);
+  });
+
+  it("guardrails: a project in a folder of its repository is checked too (#143)", async () => {
+    const repo = tmpRoot();
+    const root = path.join(repo, "apps", "web");
+    mkdirSync(root, { recursive: true });
+    const sh = (...a: string[]) => execFileSync("git", a, { cwd: repo, stdio: "ignore" });
+    sh("init", "-q", "-b", "main");
+    sh("config", "user.email", "test@example.com");
+    sh("config", "user.name", "Test");
+    sh("config", "commit.gpgsign", "false");
+    writeFileSync(path.join(root, "App.tsx"), "export const App = () => <h1>Hi</h1>;\n");
+    sh("add", ".");
+    sh("commit", "-q", "-m", "init");
+    writeAgentControls(root, { lock: "App.tsx:1" });
+    writeFileSync(path.join(root, "App.tsx"), "export const App = () => <h1>Hello</h1>;\n");
+    const r = await tool.run({ summary: "Say hello" }, { root });
+    expect(r.isError).toBe(true);
+    expect(text(r)).toMatch(/^Your edits change a locked element \(App\.tsx:1\)/);
   });
 });
 

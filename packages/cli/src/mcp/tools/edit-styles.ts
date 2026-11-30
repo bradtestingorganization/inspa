@@ -57,6 +57,7 @@ export function editStylesTool(deps: StylesToolDeps): McpTool {
       "Change an element's styles through Inspa, so the edit lands in the element's own CSS rule as one step the designer " +
       'can undo in History. `src` is its data-inspa-src (file:line:col, from get_selection); `styles` the CSS properties to set, e.g. ' +
       '{"padding-top": "var(--space-3)", "color": "var(--color-accent)"}. Prefer token values (list_tokens). Needs Inspa running. ' +
+        "Pass `url`, the dev server page showing the element (e.g. http://localhost:5173/invoices). " +
       "When Inspa can't write it directly (the rule isn't certain), it says why and changes nothing: edit the source then, and call record_step.",
     async run(args, ctx) {
       const src = args.src.trim();
