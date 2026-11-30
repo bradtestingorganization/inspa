@@ -1,12 +1,10 @@
-export { DEPTHS, DEPTH_KEY, createDepthStore, depthFlags, depthStore, isDepth, projectDepth } from "./depth.js";
+export { DEPTHS, createDepthStore, depthFlags, depthStore, isDepth, projectDepth } from "./depth.js";
 export type { Depth, DepthFlags, DepthStore } from "./depth.js";
 export { BLANK_DRAFTS_API, DRAFT_CODEGEN_UNREACHABLE, httpDraftCodegen } from "./draftCodegen.js";
 export type { HttpDraftCodegenResult } from "./draftCodegen.js";
 export { draftImportNotice, draftImportText, readDraftImports } from "./draftImports.js";
 export type { DraftImportNotice, DraftImportsReply } from "./draftImports.js";
 export { DepthGate, useDepth, useDepthFlags, useFileDepth, useShipsCode } from "./DepthSwitch.js";
-export { EXPLORE_PROJECT_COPY, ExploreProject } from "./ExploreProject.js";
-export type { ExploreDesignSystemSummary, ExploreProjectProps } from "./ExploreProject.js";
 export {
   DRAFT_NAME_MAX,
   REJECTED_LABEL,
@@ -33,10 +31,6 @@ export {
   runExport,
 } from "./exportMenu.js";
 export type { ExportMenu, ExportMenuInput, ExportMenuItem, ExportMenuTarget, ExportOutcome, RunExportOptions } from "./exportMenu.js";
-export { MAKE_IT_REAL_TITLE, MakeItReal } from "./MakeItReal.js";
-export type { MakeItRealProps } from "./MakeItReal.js";
-export { MADE_REAL_COPY, MadeReal } from "./MadeReal.js";
-export type { MadeRealProps } from "./MadeReal.js";
 export { LEAVING_OUTCOMES, leavingCopy } from "./leaving.js";
 export type { LeavingCopy, LeavingOutcome } from "./leaving.js";
 export {
