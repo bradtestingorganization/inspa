@@ -8,12 +8,14 @@ const e2e = fileURLToPath(new URL(".", import.meta.url));
 
 describe("e2e/projects.mjs", () => {
   it("one project per spec file, named after it (overrides aside)", () => {
-    const specs = readdirSync(e2e).filter((f) => f.endsWith(".spec.ts")).sort();
+    const specs = readdirSync(e2e)
+      .filter((f) => f.endsWith(".spec.ts"))
+      .sort();
     const projects = playwrightProjects({ devPort: 1, prodPort: 2, env: {} });
     expect(projects.map((p) => p.testMatch)).toEqual(specs.map((f) => `**/${f}`));
     const names = projects.map((p) => p.name);
     expect(new Set(names).size).toBe(names.length);
-    expect(names).toContain("box-model");
+    expect(names).toContain("check-pass");
   });
 
   it("a new spec becomes a project with no config edit", () => {
@@ -23,12 +25,10 @@ describe("e2e/projects.mjs", () => {
     ]);
   });
 
-  it("dev/prod get their servers' base URLs, full-loop records video only when asked", () => {
+  it("dev/prod get their servers' base URLs", () => {
     const by = (env) => Object.fromEntries(playwrightProjects({ devPort: 1, prodPort: 2, env }).map((p) => [p.name, p]));
     expect(by({}).dev.use).toEqual({ baseURL: "http://127.0.0.1:1" });
     expect(by({}).prod.use).toEqual({ baseURL: "http://127.0.0.1:2" });
-    expect(by({})["full-loop"].use).toEqual({});
-    expect(by({ INSPA_E2E_VIDEO: "1" })["full-loop"].use.video.mode).toBe("on");
   });
 
   it("a run that names no --project shares one project, except specs with their own use (#977)", () => {
@@ -38,12 +38,11 @@ describe("e2e/projects.mjs", () => {
     const all = playwrightProjects({ devPort: 1, prodPort: 2, env: {} });
     const one = playwrightProjects({ devPort: 1, prodPort: 2, env: {}, oneProject: true });
     // perf keeps its own project: it turns trace off so recording does not land in the measured window (#794).
-    expect(one.map((p) => p.name)).toEqual(["full-loop", "dev", "perf", "prod", "e2e"]);
+    const own = ["dev", "perf", "prod"].filter((n) => readdirSync(e2e).includes(`${n}.spec.ts`));
+    expect(one.map((p) => p.name)).toEqual([...own, "e2e"]);
     const shared = one.find((p) => p.name === "e2e").testMatch;
     // Every spec still runs exactly once.
-    expect([...shared, ...one.filter((p) => p.name !== "e2e").map((p) => p.testMatch)].sort()).toEqual(
-      all.map((p) => p.testMatch).sort(),
-    );
+    expect([...shared, ...one.filter((p) => p.name !== "e2e").map((p) => p.testMatch)].sort()).toEqual(all.map((p) => p.testMatch).sort());
   });
 
   it("playwright.config.ts has no hand-written project list", () => {

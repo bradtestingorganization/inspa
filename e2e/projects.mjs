@@ -21,11 +21,6 @@ export const OVERRIDES = {
   // Speed budgets (#742, #794): no trace. Recording one snapshots the whole DOM of both pages around every
   // action, inside the measured window (select read 80–260 ms with it, ~25 without).
   perf: { use: { trace: "off" } },
-  // INSPA_E2E_VIDEO=1 records a video of the whole loop (`npm run e2e:record`).
-  "full-loop": {
-    use: ({ env }) =>
-      env.INSPA_E2E_VIDEO ? { video: { mode: "on", size: { width: 1280, height: 720 } }, launchOptions: { slowMo: 250 } } : {},
-  },
 };
 
 /** [{ name, spec: "e2e/<file>" }] for every e2e/*.spec.ts, sorted by file name. */
@@ -54,7 +49,7 @@ export function oneProjectRun(argv) {
 
 /**
  * Playwright `projects` entries. With `oneProject`, every spec without a `use` override goes into one
- * project named `e2e`; specs with their own `use` (dev, prod, full-loop) stay separate.
+ * project named `e2e`; specs with their own `use` (dev, prod, perf) stay separate.
  */
 export function playwrightProjects({ devPort, prodPort, env = process.env, oneProject = false } = {}) {
   const projects = specProjects().map(({ name, spec, base }) => {
@@ -66,7 +61,5 @@ export function playwrightProjects({ devPort, prodPort, env = process.env, onePr
   if (!oneProject) return projects;
   const own = projects.filter((p) => p.use);
   const shared = projects.filter((p) => !p.use);
-  // full-loop first: the longest single test, so it never runs alone at the tail of a run.
-  own.sort((a, b) => (b.name === "full-loop") - (a.name === "full-loop"));
   return [...own, { name: "e2e", testMatch: shared.map((p) => p.testMatch) }];
 }

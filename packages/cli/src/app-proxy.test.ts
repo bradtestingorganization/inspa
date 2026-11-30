@@ -81,10 +81,16 @@ describe("choosing between the plugin and the proxy", () => {
   });
 
   it("finds the plugin in CommonJS and Next configs, and ignores one that is commented out", () => {
-    expect(pluginConfigured(project({ "vite.config.cjs": `const inspa = require('@inspa/vite-plugin');\nmodule.exports = { plugins: [inspa()] };\n` }))).toBe(true);
+    expect(pluginConfigured(project({ "vite.config.cjs": `const inspa = require('@inspa/vite-plugin');\nmodule.exports = { plugins: [inspa()] };\n` }))).toBe(
+      true,
+    );
     expect(pluginConfigured(project({ "next.config.mjs": `import withInspa from "@inspa/next";\nexport default withInspa({});\n` }))).toBe(true);
     expect(pluginConfigured(project({ "next.config.mjs": `export default {};\n` }))).toBe(false);
-    expect(pluginConfigured(project({ "vite.config.ts": `// import inspa from "@inspa/vite-plugin";\n/* import x from "@inspa/vite-plugin"; */\n${WITHOUT_PLUGIN}` }))).toBe(false);
+    expect(
+      pluginConfigured(
+        project({ "vite.config.ts": `// import inspa from "@inspa/vite-plugin";\n/* import x from "@inspa/vite-plugin"; */\n${WITHOUT_PLUGIN}` }),
+      ),
+    ).toBe(false);
     expect(pluginConfigured(project({}))).toBe(false);
   });
 
@@ -175,7 +181,13 @@ describe("openApp", () => {
 
     // A server nobody stopped: close() takes its proxy down too.
     const other = await fakeDevServer();
-    const app2 = await opened({ cwd, devUrl: dev.url, out: () => {}, overlayDir: overlayDir(), startDevServer: async () => ({ url: other.url, stop: other.stop }) });
+    const app2 = await opened({
+      cwd,
+      devUrl: dev.url,
+      out: () => {},
+      overlayDir: overlayDir(),
+      startDevServer: async () => ({ url: other.url, stop: other.stop }),
+    });
     const left = await app2.startDevServer!({ cwd: worktree, port: 0 });
     await app2.close();
     expect(await reachable(left.url)).toBe(false);
@@ -184,13 +196,16 @@ describe("openApp", () => {
   it("falls back to the direct URL, saying why, when the proxy can't serve the app; --proxy makes that an error", async () => {
     const cwd = project({ "vite.config.ts": WITHOUT_PLUGIN });
     const out: string[] = [];
-    const https = await opened({ cwd, devUrl: "https://localhost:5173", out: (t) => out.push(t), overlayDir: overlayDir() });
-    expect(https).toMatchObject({ url: "https://localhost:5173", proxied: false });
+    const ftp = await opened({ cwd, devUrl: "ftp://localhost:5173", out: (t) => out.push(t), overlayDir: overlayDir() });
+    expect(ftp).toMatchObject({ url: "ftp://localhost:5173", proxied: false });
     expect(out.join("")).toContain("http:");
+    // #851: an https URL (a deployed preview) is not a fallback any more: it goes through the proxy.
+    const https = await opened({ cwd, devUrl: "https://localhost:5173", out: () => {}, overlayDir: overlayDir() });
+    expect(https.proxied).toBe(true);
     const dev = await fakeDevServer();
     const unbuilt = await opened({ cwd, devUrl: dev.url, out: (t) => out.push(t), overlayDir: join(cwd, "missing") });
     expect(unbuilt.proxied).toBe(false);
-    await expect(openApp({ cwd, devUrl: "https://localhost:5173", proxy: true, out: () => {}, overlayDir: overlayDir() })).rejects.toThrow(/--proxy/);
+    await expect(openApp({ cwd, devUrl: "ftp://localhost:5173", proxy: true, out: () => {}, overlayDir: overlayDir() })).rejects.toThrow(/--proxy/);
     expect(proxyObstacle(dev.url, overlayDir())).toBeUndefined();
     // #51: an overlay build without client.bundle.js is not built (the browser runs only the bundle).
     const unbundled = overlayDir();

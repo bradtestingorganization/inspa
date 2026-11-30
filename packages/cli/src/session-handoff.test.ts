@@ -65,8 +65,7 @@ async function start(basePreview?: BasePreviewFn) {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
 
-const post = (p: string, body: unknown) =>
-  fetch(base + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const post = (p: string, body: unknown) => fetch(base + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
 /** Make step n: write `file` and checkpoint it as a prompt step. */
 async function step(file: string, text: string, prompt: string) {
@@ -245,10 +244,13 @@ describe("POST /api/session/handoff (#221)", () => {
 describe("designer notes API → session handoff (#290)", () => {
   it("adds, edits, syncs and deletes notes; ticked notes go to the handoff, unticked ones don't", async () => {
     await start();
-    expect(await (await fetch(base + "/api/session/notes")).json()).toEqual({ notes: [] });
+    expect(await (await fetch(base + "/api/session/notes")).json()).toEqual({ notes: [], you: "T" }); // you: the git user (user.name "T")
     await step("src/App.tsx", "export const App = () => <h1>One</h1>;\n", "make the title one");
 
-    const a = (await (await post("/api/session/notes", { src: "src/App.tsx:1:22", component: "App", route: "/", text: "kept it short" })).json()) as { ok: boolean; note: { id: string; n: number } };
+    const a = (await (await post("/api/session/notes", { src: "src/App.tsx:1:22", component: "App", route: "/", text: "kept it short" })).json()) as {
+      ok: boolean;
+      note: { id: string; n: number };
+    };
     expect(a).toMatchObject({ ok: true, note: { n: 1 } });
     const b = (await (await post("/api/session/notes", { src: "src/Button.tsx:1:1", text: "leave out" })).json()) as { note: { id: string } };
     expect((await post("/api/session/notes", { src: "src/App.tsx:1:1", text: "" })).status).toBe(400);
@@ -273,7 +275,7 @@ describe("designer notes API → session handoff (#290)", () => {
 
     // A new session starts with no notes.
     await post("/api/session/new", { name: "Next" });
-    expect(await (await fetch(base + "/api/session/notes")).json()).toEqual({ notes: [] });
+    expect(await (await fetch(base + "/api/session/notes")).json()).toEqual({ notes: [], you: "T" }); // you: the git user (user.name "T")
   });
 });
 
@@ -327,9 +329,7 @@ describe("GET /api/session/check (#452)", () => {
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({
       check: {
-        contrast: [
-          { file: "src/App.tsx", line: 4, foreground: "#aaaaaa", background: "#ffffff", ratio: 2.32, required: 4.5, src: "src/App.tsx:2" },
-        ],
+        contrast: [{ file: "src/App.tsx", line: 4, foreground: "#aaaaaa", background: "#ffffff", ratio: 2.32, required: 4.5, src: "src/App.tsx:2" }],
       },
     });
   });

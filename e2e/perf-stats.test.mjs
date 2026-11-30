@@ -112,7 +112,8 @@ describe("e2e/perf-stats.mjs: a metric is the median of its rounds against the b
   });
 
   it("no perf spec retries, and none scales its budget", () => {
-    for (const spec of ["perf", "canvas-perf", "startup-perf"]) {
+    // canvas-perf.spec.ts measured the classic shell's canvas and was deleted with it (#312).
+    for (const spec of ["perf", "startup-perf"]) {
       const text = readFileSync(new URL(`./${spec}.spec.ts`, import.meta.url), "utf8");
       expect(text, spec).toContain("test.describe.configure({ retries: 0 });");
       expect(text, spec).toContain('from "./perf-fitness"');

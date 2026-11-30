@@ -218,9 +218,11 @@ export class ClaudeAgent implements AgentAdapter {
 
   private async startWarm(cwd: string, primer?: () => SessionPrimer): Promise<void> {
     const env = this.childEnv();
-    const sdk = await loadSdk().catch(() => undefined);
+    // An injected startup (tests) prepares the pool in this same tick, before any await: a run that
+    // follows prepare() at once must find the session (#1371). Only the real SDK is loaded here.
+    const sdk = this.options.startup ? undefined : await loadSdk();
     const startup = this.options.startup ?? sdk?.startup;
-    const hasAsk = !!sdk?.tool && !!sdk.createSdkMcpServer && !this.options.startup;
+    const hasAsk = !!sdk?.tool && !!sdk.createSdkMcpServer;
     if (typeof startup !== "function") return; // an SDK without startup(): every edit runs cold
     this.pool.prepare({
       cwd,
