@@ -18,7 +18,6 @@
  * kit's controls (kit.css, the buttons and avatars the islands hold) with the Ink aliases they use.
  */
 import {
-  type ClientInfo,
   createDocStore,
   createFakeSnapshotSource,
   createSessionStore,
@@ -42,10 +41,26 @@ import { inspectorCommands, writeDesign } from "./hostInspector.js";
 import "../tokens.css";
 import "../kit.css";
 import { setupNotices } from "../api/setup.js";
-import { createApi, resolveAppUrl, type InspaApi, type SessionInfo, type WorkspacesInfo } from "../api.js";
-import { presenceRoom, usePeople, type PresenceRoom, type PresenceState } from "../app/usePresence.js";
+import {
+  createApi,
+  resolveAppUrl,
+  type InspaApi,
+  type SessionInfo,
+} from "../api.js";
+import {
+  presenceRoom,
+  usePeople,
+  type PresenceRoom,
+  type PresenceState,
+} from "../app/usePresence.js";
 import { harnessUrl } from "../components.js";
-import { pinnedFrames, screenRoute, screenTitle, stateFrames, type WorkspaceDoc } from "../canvasModel.js";
+import {
+  pinnedFrames,
+  screenRoute,
+  screenTitle,
+  stateFrames,
+  type WorkspaceDoc,
+} from "../canvasModel.js";
 import { stepTitle } from "../History.js";
 import { requestLauncher } from "../shell/InspaHome.js";
 import { importCommands, readSampleData } from "./importHost.js";
@@ -67,7 +82,11 @@ import { useHostFidelity } from "./hostFidelity.js";
 import { useHostViewports } from "./hostViewports.js";
 import { useHostLocks } from "./hostLocks.js";
 import { useHostRuns } from "./hostRuns.js";
-import { type AgentSetup, agentConnected, useHostComposer } from "./hostComposer.js";
+import {
+  type AgentSetup,
+  agentConnected,
+  useHostComposer,
+} from "./hostComposer.js";
 import { useHostFrameFix } from "./hostFrameFix.js";
 import { decisionsCommands } from "./decisionsHost.js";
 import { panelsCommands } from "./panelsHost.js";
@@ -75,6 +94,9 @@ import { systemCommands } from "./hostSystem.js";
 import { homeCommands } from "./homeHost.js";
 import { cloudShareCommands, shareCommands } from "./shareHost.js";
 import { connectionsCommands } from "./connectionsHost.js";
+import { clientCommands, clientOf } from "./clientHost.js";
+
+export { clientOf };
 import { sourceCommands } from "./hostSource.js";
 import { sessionCommands, sessionViewCommands } from "./sessionHost.js";
 import { leftoverCommands, useBranchFacts } from "./leftoversHost.js";
@@ -114,13 +136,20 @@ export function frameSrc(appUrl: string | null, route: string): string | null {
  * in turn, then the screens in no flow, then the drafts. Sections are dropped (no screen groups), and so is
  * everything else that is not a screen, a draft or a note (sketches, component nodes) until the slices that draw them.
  */
-export function docOf(file: WorkspaceDoc, appUrl: string | null, mainUrl: string | null = null): Pick<DocData, "frames" | "arrows" | "notes" | "flows"> {
+export function docOf(
+  file: WorkspaceDoc,
+  appUrl: string | null,
+  mainUrl: string | null = null,
+): Pick<DocData, "frames" | "arrows" | "notes" | "flows"> {
   // Spread is this person's view (FR-7): the rows they spread are composed here, never saved in the layout.
   const ws = withSpread(file);
   const byId = new Map(ws.screens.map((s) => [s.id, s]));
   const order: string[] = [];
   const seen = new Set<string>();
-  for (const id of [...(ws.flows ?? []).flatMap((f) => f.screens), ...ws.screens.map((s) => s.id)]) {
+  for (const id of [
+    ...(ws.flows ?? []).flatMap((f) => f.screens),
+    ...ws.screens.map((s) => s.id),
+  ]) {
     if (seen.has(id) || !byId.has(id)) continue;
     seen.add(id);
     order.push(id);
@@ -176,12 +205,31 @@ export function docOf(file: WorkspaceDoc, appUrl: string | null, mainUrl: string
   frames.splice(0, frames.length, ...withBoxes(withRows));
   for (const d of ws.scratch ?? []) {
     if (d.kind !== "draft") continue;
-    frames.push({ id: d.id, name: d.name?.trim() || "New screen", route: "", x: d.x, y: d.y, w: d.w, h: d.h, src: null, draft: true });
+    frames.push({
+      id: d.id,
+      name: d.name?.trim() || "New screen",
+      route: "",
+      x: d.x,
+      y: d.y,
+      w: d.w,
+      h: d.h,
+      src: null,
+      draft: true,
+    });
   }
   // Components placed from the Design system sheet: one live render of the component, through the app's harness page.
   for (const c of ws.components ?? []) {
     const src = appUrl ? harnessUrl(appUrl, c) : null;
-    frames.push({ id: c.id, name: c.name, route: "", x: c.x, y: c.y, w: c.w, h: c.h, src: src ? `${src}&single=1` : null });
+    frames.push({
+      id: c.id,
+      name: c.name,
+      route: "",
+      x: c.x,
+      y: c.y,
+      w: c.w,
+      h: c.h,
+      src: src ? `${src}&single=1` : null,
+    });
   }
   // No arrows from the layout: a connector is a link the engine found (hostConnectors, FR-12). A flow orders screens
   // (FR-14) but draws no arrow of its own, so a flow between screens that do not link shows no connector.
@@ -189,17 +237,6 @@ export function docOf(file: WorkspaceDoc, appUrl: string | null, mainUrl: string
   // Canvas notes (FR-16), each anchored to the frame its corner is on.
   // Flows (FR-14): the Screens panel lists them first; picking one dims the rest and numbers its steps.
   return { frames, arrows, notes: notesOf(ws, frames), flows: flowsOf(ws) };
-}
-
-/**
- * The client this project runs under (#278), from `GET /api/workspaces`: its name, the agent it sets and its house rules
- * in one line. Null when the server has no workspaces (404) or the project is under none: nothing is drawn.
- */
-export function clientOf(info: WorkspacesInfo | null): ClientInfo | null {
-  const w = info?.current ? info.workspaces.find((x) => x.id === info.current) : undefined;
-  if (!w) return null;
-  const agent = [w.provider, w.model].filter(Boolean).join(" · ");
-  return { name: w.name, ...(agent ? { agent } : {}), ...(w.rulesSummary ? { rules: w.rulesSummary } : {}) };
 }
 
 /** The window event that tells the host an agent started or stopped working here (until run events, #18). */
@@ -241,23 +278,44 @@ export function stepOf(s: SessionInfo["steps"][number]): Step {
 }
 
 /** The session's steps as the editor's History shows them (step 0, the session's start, is not a step). */
-export function stepsOf(session: SessionInfo | null): Pick<SessionData, "steps" | "cur" | "session" | "handoff"> {
-  if (!session) return { steps: [], cur: 0, session: null, handoff: { ready: 0, available: false } };
+export function stepsOf(
+  session: SessionInfo | null,
+): Pick<SessionData, "steps" | "cur" | "session" | "handoff"> {
+  if (!session)
+    return {
+      steps: [],
+      cur: 0,
+      session: null,
+      handoff: { ready: 0, available: false },
+    };
   const steps: Step[] = session.steps.filter((s) => s.n > 0).map(stepOf);
-  return { steps, cur: session.cur, session: session.name || null, handoff: { ready: session.cur, available: true } };
+  return {
+    steps,
+    cur: session.cur,
+    session: session.name || null,
+    handoff: { ready: session.cur, available: true },
+  };
 }
 
 /** The presence room as the editor's people: you first, then the others, in the kit's four colours by order. */
-export function peopleOf(presence: PresenceState): Pick<SessionData, "you" | "people"> {
-  const you: Person | null = presence.you ? { id: presence.you.id, name: presence.you.name } : null;
+export function peopleOf(
+  presence: PresenceState,
+): Pick<SessionData, "you" | "people"> {
+  const you: Person | null = presence.you
+    ? { id: presence.you.id, name: presence.you.name }
+    : null;
   return {
     you,
     people: presence.peers.map((p) => ({
       id: p.id,
       name: p.name,
-      ...(presence.moved.get(p.id) ? { lastActive: presence.moved.get(p.id)! } : {}),
+      ...(presence.moved.get(p.id)
+        ? { lastActive: presence.moved.get(p.id)! }
+        : {}),
       // A pointer on the canvas is in canvas px (this editor sends it so); one inside a screen is not drawn here.
-      ...(!p.view && p.cursor ? { cursor: { x: p.cursor.x, y: p.cursor.y } } : {}),
+      ...(!p.view && p.cursor
+        ? { cursor: { x: p.cursor.x, y: p.cursor.y } }
+        : {}),
       // The screen they are on and what they have selected there (E13 PP-3).
       ...(p.view?.url ? { route: p.view.url } : {}),
       ...(p.focus ? { focus: { src: p.focus.src, label: p.focus.label } } : {}),
@@ -270,12 +328,24 @@ export function peopleOf(presence: PresenceState): Pick<SessionData, "you" | "pe
  * none, so a frame outside the live budget is a white block with its name. `?snapshots=fake` paints a fake tile for
  * every frame instead (e2e and demos of the level of detail): never the default, so nobody mistakes it for their app.
  */
-export function snapshotsFor(search: string, doc?: DocStore, frames?: FramesStore): SnapshotSource {
-  if (new URLSearchParams(search).get("snapshots") === "fake") return createFakeSnapshotSource();
+export function snapshotsFor(
+  search: string,
+  doc?: DocStore,
+  frames?: FramesStore,
+): SnapshotSource {
+  if (new URLSearchParams(search).get("snapshots") === "fake")
+    return createFakeSnapshotSource();
   return doc ? createDaemonSnapshots(doc, frames) : NO_SNAPSHOTS;
 }
 
-export function EditorHost({ api: apiProp, search, go = (url) => window.location.assign(url), room, store: storeProp, doc: docProp }: EditorHostProps) {
+export function EditorHost({
+  api: apiProp,
+  search,
+  go = (url) => window.location.assign(url),
+  room,
+  store: storeProp,
+  doc: docProp,
+}: EditorHostProps) {
   const api = useMemo(() => apiProp ?? createApi(), [apiProp]);
   const [own] = useState(() => storeProp ?? createSessionStore());
   const store = storeProp ?? own;
@@ -287,8 +357,22 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   // The canvas layout, once the app's URL is known (the frames load the app).
   useEffect(() => {
     let live = true;
-    void Promise.all([resolveAppUrl(api, query), api.getWorkspace ? api.getWorkspace().then((r) => r.workspace) : Promise.resolve(null)]).then(
-      ([url, ws]) => live && doc.getState().mirror({ ...(ws ? docOf(ws, url) : { frames: [], arrows: [], notes: [], flows: [] }), loaded: true }),
+    void Promise.all([
+      resolveAppUrl(api, query),
+      api.getWorkspace
+        ? api.getWorkspace().then((r) => r.workspace)
+        : Promise.resolve(null),
+    ]).then(
+      ([url, ws]) =>
+        live &&
+        doc
+          .getState()
+          .mirror({
+            ...(ws
+              ? docOf(ws, url)
+              : { frames: [], arrows: [], notes: [], flows: [] }),
+            loaded: true,
+          }),
       () => live && doc.getState().mirror({ loaded: true }),
     );
     return () => {
@@ -300,17 +384,37 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
     let live = true;
     const facts = () => store.getState().facts;
     api.getConfig?.().then(
-      (c) => live && store.getState().mirror({ project: c.project ?? null, facts: { ...facts(), framework: c.framework ?? null, styling: c.styling ?? null } }),
+      (c) =>
+        live &&
+        store
+          .getState()
+          .mirror({
+            project: c.project ?? null,
+            facts: {
+              ...facts(),
+              framework: c.framework ?? null,
+              styling: c.styling ?? null,
+            },
+          }),
       () => undefined,
     );
     api.getSetup?.().then(
       (s) => {
         if (!live) return;
-        store.getState().mirror({ facts: { ...facts(), agent: s.agent || null } });
+        store
+          .getState()
+          .mirror({ facts: { ...facts(), agent: s.agent || null } });
         // The composer's connected state (#609) comes from this one request, not a second one of its own.
         setAgentSetup({ agent: s.agent, signIn: s.signIn });
         // Setup notices (SF-6): the screenshot browser downloading or missing.
-        store.getState().mirror({ banners: { ...store.getState().banners, setup: setupNotices(s)[0]?.text ?? null } });
+        store
+          .getState()
+          .mirror({
+            banners: {
+              ...store.getState().banners,
+              setup: setupNotices(s)[0]?.text ?? null,
+            },
+          });
       },
       () => undefined,
     );
@@ -323,7 +427,10 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
         live &&
         store
           .getState()
-          .mirror({ app: url ? { state: "running", url } : { state: "none", url: null }, facts: { ...facts(), devServer: url ? hostOf(url) : null } }),
+          .mirror({
+            app: url ? { state: "running", url } : { state: "none", url: null },
+            facts: { ...facts(), devServer: url ? hostOf(url) : null },
+          }),
     );
     return () => {
       live = false;
@@ -335,7 +442,8 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   useEffect(() => {
     const on = (e: Event) => {
       const d = (e as CustomEvent<unknown>).detail;
-      if (d === "working" || d === "idle") store.getState().mirror({ agent: d });
+      if (d === "working" || d === "idle")
+        store.getState().mirror({ agent: d });
     };
     window.addEventListener(AGENT_EVENT, on);
     return () => window.removeEventListener(AGENT_EVENT, on);
@@ -377,11 +485,17 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   }, [api]);
 
   const presence = usePeople(room ?? presenceRoom());
-  useEffect(() => store.getState().mirror(peopleOf(presence)), [presence, store]);
+  useEffect(
+    () => store.getState().mirror(peopleOf(presence)),
+    [presence, store],
+  );
   // The room's relay is down (SF-6): edits stay saved here. Signed out or no workspace is not an outage.
   useEffect(() => {
     const relayLost = presence.off?.reason === "error";
-    if (!!store.getState().banners?.relayLost !== relayLost) store.getState().mirror({ banners: { ...store.getState().banners, relayLost } });
+    if (!!store.getState().banners?.relayLost !== relayLost)
+      store
+        .getState()
+        .mirror({ banners: { ...store.getState().banners, relayLost } });
   }, [presence.off, store]);
 
   // A draft file's failed run tries one fix by itself first (E11 RN-10 Simple); the controller reads the depth live.
@@ -415,17 +529,27 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
       openFolder: () => void requestLauncher().then(go, () => undefined),
       startNew: () => void requestLauncher().then(go, () => undefined),
       openItem: (item) => {
-        if (item.project !== store.getState().project) void requestLauncher().then(go, () => undefined);
+        if (item.project !== store.getState().project)
+          void requestLauncher().then(go, () => undefined);
       },
       // Presence: your pointer on the canvas goes to the room (E13 PP-2); following a person toggles (PP-4).
-      pointer: (at) => (room ?? presenceRoom()).pointer(at ? { x: at.x, y: at.y } : null),
-      follow: (id) => store.getState().mirror({ following: store.getState().following === id ? null : id }),
+      pointer: (at) =>
+        (room ?? presenceRoom()).pointer(at ? { x: at.x, y: at.y } : null),
+      follow: (id) =>
+        store
+          .getState()
+          .mirror({ following: store.getState().following === id ? null : id }),
       unfollow: () => store.getState().mirror({ following: null }),
       // Presence: the screen you are on and the element you picked, for their selection outline on your screen (PP-3).
-      where: (route, focus) => (room ?? presenceRoom()).where(route, focus ? { src: focus.src, label: focus.label ?? "" } : null),
+      where: (route, focus) =>
+        (room ?? presenceRoom()).where(
+          route,
+          focus ? { src: focus.src, label: focus.label ?? "" } : null,
+        ),
       copyPreviewUrl: () => {
         const url = store.getState().app.url;
-        if (url) void navigator.clipboard?.writeText(url).catch(() => undefined);
+        if (url)
+          void navigator.clipboard?.writeText(url).catch(() => undefined);
       },
       // Share › Snapshot link (FR-17) over /api/share/snapshot.
       ...shareCommands(),
@@ -445,6 +569,8 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
       ...composer,
       // Settings › Connections (C10) and History / the session menu (SH-11, SH-12) over the daemon.
       ...connectionsCommands(api),
+      // Settings › Agents › Client (#278): the island, its popover and the Agents rows follow the pick.
+      ...clientCommands(api, (patch) => store.getState().mirror(patch)),
       ...sessionCommands(api, store),
       ...sessionViewCommands(api, store),
       ...leftoverCommands(api, store),
@@ -460,38 +586,82 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
       // IN-2 and E05's Go to source: a file and line opened in the editor app.
       ...sourceCommands(),
       // IN-4 Applies to: Component's count, the component's uses across the app.
-      ...(api.usages ? { getUses: (component: string) => api.usages!(component) } : {}),
+      ...(api.usages
+        ? { getUses: (component: string) => api.usages!(component) }
+        : {}),
       ...(api.styleEdit || api.tailwindEdit
         ? {
-            writeStyle: (req: DesignWrite) => writeDesign(api, store.getState().facts.styling, req),
+            writeStyle: (req: DesignWrite) =>
+              writeDesign(api, store.getState().facts.styling, req),
           }
         : {}),
     }),
     [go, store, api, composer, doc, pages],
   );
 
-  const base = useHostStates(useHostViewports(useHostFrameMenu(useHostFrames(api, doc), doc), api, doc), api, doc);
+  const base = useHostStates(
+    useHostViewports(useHostFrameMenu(useHostFrames(api, doc), doc), api, doc),
+    api,
+    doc,
+  );
   // Drafts (#838, #446): screen drafts' takes with Pick, and the explore drafts as frames with Make it real.
   const appUrl = useCallback(() => resolveAppUrl(api, query), [api, query]);
   // RN-8: the options that lost a pick are on the canvas only while Screens › Drafts (or Explore) is on.
   const [showRejected, setShowRejected] = useState(false);
-  const refreshDrafts = useHostDrafts(api, doc, base.store, appUrl, showRejected);
+  const refreshDrafts = useHostDrafts(
+    api,
+    doc,
+    base.store,
+    appUrl,
+    showRejected,
+  );
   const fidelity = useHostFidelity(base.store);
   const drafted = useMemo(
-    () => ({ ...base, commands: { ...base.commands, ...fidelity, ...draftCommands(base.store, refreshDrafts, api, base.commands) } }),
+    () => ({
+      ...base,
+      commands: {
+        ...base.commands,
+        ...fidelity,
+        ...draftCommands(base.store, refreshDrafts, api, base.commands),
+      },
+    }),
     [base, refreshDrafts, api, fidelity],
   );
   const ops = useHostFrameOps(drafted, api, doc, store, appUrl, refreshDrafts);
   const frames = ops.frames;
   useEffect(() => void readSampleData(), []);
-  const imports = useMemo(() => importCommands(refreshDrafts, go), [refreshDrafts, go]);
-  const editorCommands = useMemo(() => ({ ...commands, ...imports, ...ops.commands, showRejected: setShowRejected }), [commands, imports, ops.commands]);
+  const imports = useMemo(
+    () => importCommands(refreshDrafts, go),
+    [refreshDrafts, go],
+  );
+  const editorCommands = useMemo(
+    () => ({
+      ...commands,
+      ...imports,
+      ...ops.commands,
+      showRejected: setShowRejected,
+    }),
+    [commands, imports, ops.commands],
+  );
   useHostFrameStatus(frames.store);
   // FR-8 Simple: on a draft file a crashed frame gets one fix by itself before the card asks the designer.
-  useHostFrameFix(frames.store, runs.store, frames.commands?.fixError, depth === "simple", agentConnected(agentSetup));
-  const snapshots = useMemo(() => snapshotsFor(query, doc, frames.store), [query, doc, frames.store]);
+  useHostFrameFix(
+    frames.store,
+    runs.store,
+    frames.commands?.fixError,
+    depth === "simple",
+    agentConnected(agentSetup),
+  );
+  const snapshots = useMemo(
+    () => snapshotsFor(query, doc, frames.store),
+    [query, doc, frames.store],
+  );
   const breakpoints = useBreakpoints(api);
-  const overlay = useHostEdits(api, doc, useHostMeasure(api, useHostLocks(api)));
+  const overlay = useHostEdits(
+    api,
+    doc,
+    useHostMeasure(api, useHostLocks(api)),
+  );
 
   return (
     <Editor
@@ -513,7 +683,9 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
  * Undefined until they arrive or when the API can't say: the chip then uses Tailwind's default screens.
  */
 function useBreakpoints(api: InspaApi): readonly number[] | undefined {
-  const [widths, setWidths] = useState<readonly number[] | undefined>(undefined);
+  const [widths, setWidths] = useState<readonly number[] | undefined>(
+    undefined,
+  );
   useEffect(() => {
     let live = true;
     api.getBreakpoints?.("").then(
