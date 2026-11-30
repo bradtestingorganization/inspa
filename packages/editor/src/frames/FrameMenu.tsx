@@ -258,9 +258,9 @@ function FrameMenu({
   };
 
   // FR-18: a level from the Fidelity row's dial. The menu stays open, so the person sees the frame change under it.
-  const pickFidelity = (level: Fidelity) => {
-    if (level !== shownLevel) commands.setFidelity?.(frame.id, level);
-  };
+  // Like the header's dial, a pick is the frame's own level even when it equals the canvas's, so it stays put when
+  // the canvas dial moves.
+  const pickFidelity = (level: Fidelity) => commands.setFidelity?.(frame.id, level);
   // ← → move between the dial's levels (wrapping); ↵ and Space pick, as the buttons' own click.
   const onDialKey = (e: ReactKeyboardEvent<HTMLSpanElement>) => {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
