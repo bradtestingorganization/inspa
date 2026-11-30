@@ -1,6 +1,6 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { createDepthStore, projectDepth } from "./depth.js";
+import { createDepthStore } from "./depth.js";
 import { DepthGate, useDepthFlags, useFileDepth } from "./DepthSwitch.js";
 import { createShipsCodeStore } from "./fileDepth.js";
 
@@ -21,8 +21,8 @@ function Options({ store }: { store: ReturnType<typeof createDepthStore> }) {
 describe("the depth flags (no Simple/Pro switch: Decisions › Files, not modes)", () => {
   afterEach(cleanup);
 
-  it("gates panels by the depth the file has: Pro shows the terminal and layers, Simple keeps layers and hides the terminal", () => {
-    const store = createDepthStore(memory());
+  it("gates panels by the file: a repo file shows the terminal and layers, a draft keeps layers and hides the terminal", () => {
+    const store = createDepthStore();
     render(
       <>
         <DepthGate flag="terminal" store={store}>
@@ -37,8 +37,8 @@ describe("the depth flags (no Simple/Pro switch: Decisions › Files, not modes)
     expect(screen.queryByRole("group", { name: "Depth" })).toBeNull();
     expect(screen.queryByTestId("terminal")).not.toBeNull();
     expect(screen.getByTestId("options").textContent).toBe("×1");
-    act(() => store.setProjectDefault("simple"));
-    // The project's default is a fact of the file; there is no switch to change it.
+    // Not linked to a repo: a fact of the file; there is no switch to change it.
+    act(() => store.setRepoLinked(false));
     expect(screen.queryByTestId("terminal")).toBeNull();
     // Layers stay: designers expect layers in every file (master doc › MODE-Drafts, 29 Nov; #722).
     expect(screen.queryByTestId("layers")).not.toBeNull();
@@ -54,16 +54,15 @@ function FileDepthOf({ store, ships }: { store: ReturnType<typeof createDepthSto
 describe("useFileDepth (#722: depth from facts, Decisions › Files, not modes)", () => {
   afterEach(cleanup);
 
-  it("a project with no library is a draft; a repo file is repo; I ship code makes it repo+code, only on a repo file", () => {
-    const store = createDepthStore(memory());
+  it("a draft is draft; linking it to a repo makes it repo; I ship code makes it repo+code, only on a repo file", () => {
+    const store = createDepthStore({ repoLinked: false });
     const ships = createShipsCodeStore(memory());
     render(<FileDepthOf store={store} ships={ships} />);
     const shown = () => screen.getByTestId("file-depth").textContent;
-    act(() => store.setProjectDefault(projectDepth({ componentLibrary: false })));
     expect(shown()).toBe("draft");
     act(() => ships.set(true));
     expect(shown()).toBe("draft"); // a draft has no code: "I ship code" adds nothing
-    act(() => store.setProjectDefault(projectDepth({ componentLibrary: true })));
+    act(() => store.setRepoLinked(true));
     expect(shown()).toBe("repo+code");
     act(() => ships.set(false));
     expect(shown()).toBe("repo");

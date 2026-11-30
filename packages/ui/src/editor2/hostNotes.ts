@@ -1,8 +1,9 @@
 /**
  * Canvas notes, host side (#742; master doc › E05 Flow, FR-16): the new editor's notes are the layout's Scratch notes
  * (`scratch`, kind `note`), in the shared doc and never in the code. The layout keeps a note's corner, not its anchor,
- * so the anchor is found again from it (`anchoredNote`: the topmost frame its corner is on), and a frame's move takes
- * its notes with it in the same save (`notesFollow`, called from hostFrames' `withFrame`).
+ * so the anchor is found again from it on load (`anchoredNote`: the topmost frame its corner is on), and a frame's move
+ * takes exactly the notes the doc store anchors to it in the same save (`notesFollow`, called from hostFrames'
+ * `withFrame`).
  *
  * Writes go through `api.saveWorkspace` like the frames' (hostFrames.ts): the doc store is mirrored at once, each write
  * reads the layout fresh, and the writes go one after another; a failed one puts the notes back.
@@ -34,19 +35,25 @@ export function notesOf(ws: WorkspaceDoc, frames: readonly Box[] = frameBoxes(ws
 }
 
 /**
- * `after` is `before` with frame `id` moved: the notes anchored to it in `before` move by the same amount, so a reload
- * finds them on it again. Nothing else changes.
+ * `after` is `before` with frame `id` moved: the notes anchored to it move by the same amount, so a reload finds them
+ * on it again. Nothing else changes.
+ *
+ * `anchored` names those notes: the ids whose anchor in the editor's doc store is this frame. The editor anchors a note
+ * once and keeps it, so this is the truth; working it out again from the layout (the topmost frame under the note's
+ * corner) goes wrong once frames overlap, e.g. a frame dropped over another frame's note, or an arrange moving frames
+ * onto each other's old places. Left out (no doc store to ask), the anchor is worked out from `before` as on load.
  */
-export function notesFollow(before: WorkspaceDoc, after: WorkspaceDoc, id: string): WorkspaceDoc {
+export function notesFollow(before: WorkspaceDoc, after: WorkspaceDoc, id: string, anchored?: readonly string[]): WorkspaceDoc {
   const was = frameBoxes(before);
   const from = was.find((f) => f.id === id);
   const to = frameBoxes(after).find((f) => f.id === id);
   if (!from || !to || (from.x === to.x && from.y === to.y) || !after.scratch?.some((d) => d.kind === "note")) return after;
   const dx = to.x - from.x;
   const dy = to.y - from.y;
+  const follows = anchored ? (d: { id: string }) => anchored.includes(d.id) : (d: { x: number; y: number }) => frameUnder({ x: d.x, y: d.y }, was)?.id === id;
   return {
     ...after,
-    scratch: after.scratch.map((d) => (d.kind === "note" && frameUnder({ x: d.x, y: d.y }, was)?.id === id ? { ...d, x: d.x + dx, y: d.y + dy } : d)),
+    scratch: after.scratch.map((d) => (d.kind === "note" && follows(d) ? { ...d, x: d.x + dx, y: d.y + dy } : d)),
   };
 }
 

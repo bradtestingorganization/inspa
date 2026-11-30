@@ -1,8 +1,9 @@
 /**
- * Simple and Pro (#31; `docs/architecture.md`, "Simple and Pro, and drafts"): two depths of one app, switched per
- * person in the top bar. Same canvas, same files; the switch only changes what is visible. Built as visibility flags
- * on one set of panels: a panel asks `depthFlags(depth)` (or `useDepthFlags()`) whether to show itself, it never
- * forks into a Simple screen and a Pro screen.
+ * What a file shows (#31, #722; master doc › Decisions › "Files, not modes"): depth follows the file, and there is no
+ * Simple/Pro switch. A draft shows the design set (the `simple` flags), a file linked to a repo adds the code features
+ * (the `pro` flags). Same canvas, same files; only what is visible changes. Built as visibility flags on one set of
+ * panels: a panel asks `depthFlags(depth)` (or `useDepthFlags()`) whether to show itself, it never forks into two
+ * screens. The words of the way out follow the file depth (`leavingCopy`, `fileDepth`), not these flags.
  */
 export type Depth = "simple" | "pro";
 export const DEPTHS: readonly Depth[] = ["simple", "pro"];
@@ -25,16 +26,11 @@ export interface DepthFlags {
   tokenNames: boolean;
   /** How many takes the omnibar asks for by default: one result everywhere (Decisions › Defaults, P1-9); ×3 is a tap away. */
   defaultOptions: 1 | 3;
-  /**
-   * The way out of a session (master doc, "What each depth shows": Leaving): Simple's top bar says "Make it real"
-   * (`MakeItReal`), Pro's keeps Hand off. Both open the same hand-off flow.
-   */
-  leaving: "make-it-real" | "hand-off";
 }
 
 const FLAGS: Readonly<Record<Depth, Readonly<DepthFlags>>> = {
-  simple: { layers: true, terminal: false, diff: false, filePaths: false, tokenNames: false, defaultOptions: 1, leaving: "make-it-real" },
-  pro: { layers: true, terminal: true, diff: true, filePaths: true, tokenNames: true, defaultOptions: 1, leaving: "hand-off" },
+  simple: { layers: true, terminal: false, diff: false, filePaths: false, tokenNames: false, defaultOptions: 1 },
+  pro: { layers: true, terminal: true, diff: true, filePaths: true, tokenNames: true, defaultOptions: 1 },
 };
 
 export function depthFlags(depth: Depth): Readonly<DepthFlags> {
@@ -46,95 +42,48 @@ export function isDepth(v: unknown): v is Depth {
 }
 
 /**
- * The depth a project opens in when the person has not picked one: Pro for a repo with a component library, Simple
- * for HTML/CSS and new projects.
+ * The depth a file shows, from a fact of the file (#722; Decisions › "Files, not modes"): a file linked to a repo shows
+ * the code features (`pro`'s flags), a draft (any canvas not linked to a repo) the design set (`simple`'s flags). No
+ * person chooses it: there is no Simple/Pro switch. The flag sets keep their old keys; "Simple" and "Pro" are never
+ * shown.
  */
-export function projectDepth(project: { componentLibrary: boolean }): Depth {
-  return project.componentLibrary ? "pro" : "simple";
-}
-
-/** Where the person's choice is kept. Per browser profile until people have accounts in the editor. */
-export const DEPTH_KEY = "inspa:depth";
-
-type Storage = Pick<globalThis.Storage, "getItem" | "setItem" | "removeItem">;
-
-export interface DepthStore {
-  /** The depth to show: the person's choice, else the project's default. */
-  get(): Depth;
-  /** The person's own choice, if they ever made one. */
-  chosen(): Depth | undefined;
-  /** The person switches: shown at once and remembered. */
-  set(depth: Depth): void;
-  /** The open project's default (`projectDepth`), used only while the person has no choice of their own. */
-  setProjectDefault(depth: Depth): void;
-  subscribe(listener: () => void): () => void;
-}
-
-function defaultStorage(): Storage | undefined {
-  try {
-    return globalThis.localStorage ?? undefined;
-  } catch {
-    return undefined;
-  }
+export function projectDepth(facts: { repoLinked: boolean }): Depth {
+  return facts.repoLinked ? "pro" : "simple";
 }
 
 /**
- * A depth store over `storage` (localStorage by default). Storage can be missing or blocked; then the choice lasts
- * until the page reloads. Before the editor tells it the project's default it answers Pro, which is what the editor
- * shows today, so nothing disappears until a project says it should.
+ * The open file's depth: only facts. The host says whether the canvas is linked to a repo (`setRepoLinked`); nothing
+ * here is remembered or chosen by a person ("I ship code", the one per-person part, is `shipsCodeStore`).
  */
-export function createDepthStore(storage: Storage | undefined = defaultStorage()): DepthStore {
-  const read = (): Depth | undefined => {
-    try {
-      const v = storage?.getItem(DEPTH_KEY);
-      return isDepth(v) ? v : undefined;
-    } catch {
-      return undefined;
-    }
-  };
-  let choice = read();
-  let fallback: Depth = "pro";
+export interface DepthStore {
+  /** The depth the open file shows (`projectDepth` of its facts). */
+  get(): Depth;
+  /** Whether the open canvas is linked to a repo. */
+  repoLinked(): boolean;
+  /** The host learned whether the canvas is linked to a repo (a file opened from a repo, or Make it real). */
+  setRepoLinked(linked: boolean): void;
+  subscribe(listener: () => void): () => void;
+}
+
+/**
+ * A depth store for one open file. Before the host says otherwise the canvas counts as linked to a repo, which is what
+ * the editor opens today (a project), so nothing disappears until the file says it should.
+ */
+export function createDepthStore(initial: { repoLinked: boolean } = { repoLinked: true }): DepthStore {
+  let linked = initial.repoLinked === true;
   const listeners = new Set<() => void>();
-  const emit = () => {
-    for (const l of [...listeners]) l();
-  };
   return {
-    get: () => choice ?? fallback,
-    chosen: () => choice,
-    set(depth) {
-      if (!isDepth(depth)) return;
-      const before = choice ?? fallback;
-      choice = depth;
-      try {
-        storage?.setItem(DEPTH_KEY, depth);
-      } catch {
-        /* storage blocked: the choice holds for this page */
-      }
-      if (before !== depth) emit();
-    },
-    setProjectDefault(depth) {
-      if (!isDepth(depth)) return;
-      const before = choice ?? fallback;
-      fallback = depth;
-      if (before !== (choice ?? fallback)) emit();
+    get: () => projectDepth({ repoLinked: linked }),
+    repoLinked: () => linked,
+    setRepoLinked(next) {
+      const v = next === true;
+      if (v === linked) return;
+      linked = v;
+      for (const l of [...listeners]) l();
     },
     subscribe(listener) {
       listeners.add(listener);
-      // Another window of the editor switched: follow it.
-      const onStorage = (e: StorageEvent) => {
-        if (e.key !== DEPTH_KEY) return;
-        const next = read();
-        if (next === choice) return;
-        const before = choice ?? fallback;
-        choice = next;
-        if (before !== (choice ?? fallback)) emit();
-      };
-      const win = typeof window === "undefined" ? undefined : window;
-      win?.addEventListener("storage", onStorage);
-      return () => {
-        listeners.delete(listener);
-        win?.removeEventListener("storage", onStorage);
-      };
+      return () => void listeners.delete(listener);
     },
   };
 }

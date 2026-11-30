@@ -44,6 +44,22 @@ describe("canvas notes, host side (FR-16)", () => {
     expect(notesFollow(WS, withFrame(WS, "a", { name: "Home" })!, "a").scratch).toEqual(WS.scratch);
   });
 
+  it("moves exactly the notes the doc store anchors to the frame, even when another frame lies over them", () => {
+    // n1 is anchored to A. B is dropped over n1's corner (B draws above A), then A moves: n1 goes with A, not B.
+    const bOver = withFrame(WS, "b", { x: 40, y: 50 })!;
+    const anchoredToA = notesOf(WS).flatMap((n) => (n.anchor?.frame === "a" ? [n.id] : []));
+    expect(anchoredToA).toEqual(["n1"]);
+    const aAway = withFrame(bOver, "a", { x: 3000, y: 0 }, anchoredToA)!;
+    expect(aAway.scratch!.find((d) => d.id === "n1")).toMatchObject({ x: 3050, y: 60 });
+    // Re-inferred from the layout instead, n1 would have stayed behind under B (the 00:33 bug on #742).
+    expect(withFrame(bOver, "a", { x: 3000, y: 0 })!.scratch!.find((d) => d.id === "n1")).toMatchObject({ x: 50, y: 60 });
+
+    // A free note with a frame dropped on it stays put when that frame moves away: nothing is anchored to B.
+    const onFree = withFrame(WS, "b", { x: -450, y: -10 }, [])!;
+    const bAway = withFrame(onFree, "b", { x: 1200, y: 0 }, [])!;
+    expect(bAway.scratch!.find((d) => d.id === "n2")).toMatchObject({ x: -400, y: 0 });
+  });
+
   it("adds, edits and removes a note in the layout, with a height the layout keeps", () => {
     const added = withNote(WS, { id: "n9", text: "", x: 5, y: 5, w: 240 });
     expect(added.scratch!.at(-1)).toEqual({ id: "n9", kind: "note", x: 5, y: 5, w: 240, h: 120, text: "" });
