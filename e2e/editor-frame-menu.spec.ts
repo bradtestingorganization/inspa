@@ -6,10 +6,12 @@
 //   4. ⇧F on a selected frame cycles it Real → Lo-fi → Mid → Real (@inspa/kit/fidelity's order), grey in pixels at
 //      Lo-fi and Mid and in colour at Real, its neighbour untouched, and `git status` unchanged;
 //   5. with nothing selected, ⇧F and the navigator's canvas dial set every frame, and `git status` is unchanged.
-// Not here yet (#560 is landing in parts): the Explore filter in the Screens panel; the Explore badge and Make it real
-// have their own specs (editor-explore-frame, editor-make-it-real).
+//   6. an explore draft (FR-19) shows the Explore badge and is listed by Screens › Explore; `git status` doesn't hold it.
+//      Its frame menu offers Make it real in Drafts and on a page; in Drafts writes inspa/drafts/<name>/, and the
+//      explore frame and its Explore row are gone.
 import type { ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { git, killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
@@ -235,4 +237,60 @@ test("with nothing selected, ⇧F and the canvas dial set every frame; git statu
   for (const id of ["s1", "s2"]) await expect(appRoot(page, id)).not.toHaveAttribute("data-inspa-fidelity", /.*/);
   await expect.poll(async () => chroma(scratch, await pill(page).screenshot())).toBeGreaterThan(30);
   expect(status(app)).toBe(before);
+});
+
+test("an explore draft: Explore badge, Screens › Explore lists it, Make it real in Drafts moves it out of Explore", async ({ page, request }, info) => {
+  test.setTimeout(120_000);
+  const before = status(app);
+  const made = await request.post(new URL("/api/explore-drafts", baseUrl).toString(), {
+    headers: { origin: new URL(baseUrl).origin },
+    data: {
+      name: "plans",
+      intent: { asked: "Plans page" },
+      files: { "A.tsx": "export default function PlansDraft() { return <main>Plans</main>; }\n" },
+    },
+  });
+  expect(made.status(), await made.text()).toBe(200);
+  // An explore draft lives outside the files until Make it real (E15).
+  expect(status(app)).toBe(before);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(new URL("/?editor=2", baseUrl).toString());
+  const draft = frame(page, "explore:plans");
+  await expect(draft).toHaveCount(1, { timeout: 30_000 });
+  await expect(draft.getByTestId("editor-frame-explore")).toHaveText("Explore");
+
+  // Screens › Explore lists it, and only it.
+  await page.mouse.click(720, 880);
+  await page.keyboard.press("ControlOrMeta+1");
+  const panel = page.getByTestId("editor-panel");
+  await expect(panel).toHaveAttribute("data-panel", "screens");
+  await panel.getByTestId("screens-filter-explore").click();
+  await expect(panel.getByTestId("screens-filter-explore")).toHaveAttribute("aria-pressed", "true");
+  await expect(panel.getByTestId("screens-row")).toHaveCount(1);
+  await expect(panel.getByTestId("screens-row")).toContainText("plans");
+  await info.attach("explore-filter.png", { body: await page.screenshot(), contentType: "image/png" });
+
+  // The frame menu offers both places, with no git words. (The panel closes first: it covers the explore row.)
+  await page.keyboard.press("ControlOrMeta+1");
+  await expect(panel).toHaveCount(0);
+  await draft.scrollIntoViewIfNeeded();
+  await draft.getByTestId("editor-frame-header").click({ button: "right", position: { x: 8, y: 10 } });
+  await expect(menu(page)).toBeVisible();
+  const real = menu(page).locator('[data-item="makeReal"]');
+  await expect(real).toHaveText("Make it real in Drafts");
+  await expect(menu(page).locator('[data-item="makeRealPage"]')).toHaveText("Make it real on a page");
+  await info.attach("explore-menu.png", { body: await page.screenshot(), contentType: "image/png" });
+  await real.click();
+
+  // It lands in inspa/drafts/plans/, leaves the explore row and the Explore filter.
+  await expect.poll(() => existsSync(join(app, "inspa", "drafts", "plans")), { timeout: 30_000 }).toBe(true);
+  expect(readdirSync(join(app, "inspa", "drafts", "plans"))).toContain("A.tsx");
+  await expect(draft).toHaveCount(0, { timeout: 30_000 });
+  await page.keyboard.press("ControlOrMeta+1");
+  await expect(panel).toHaveAttribute("data-panel", "screens");
+  await panel.getByTestId("screens-filter-explore").click();
+  await expect(panel.getByTestId("screens-filter-explore")).toHaveAttribute("aria-pressed", "true");
+  await expect(panel.getByTestId("screens-row")).toHaveCount(0);
+  await info.attach("explore-made-real.png", { body: await page.screenshot(), contentType: "image/png" });
 });

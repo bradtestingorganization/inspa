@@ -138,7 +138,7 @@ export function createFigmaApi(opts: FigmaApiOptions) {
       const ref = link(body);
       const s = await opts.session.ensure();
       const r = await importFigmaFrame(opts.root, s.id, ref, { token: t, image: true, fetch: doFetch as never });
-      return sendJson(res, 200, { ok: true, draft: r.draft, mapping: r.mapping });
+      return sendJson(res, 200, { ok: true, draft: r.draft, mapping: r.mapping, onSystem: r.onSystem });
     }
     if (rest === "tokens" || rest === "tokens/accept") {
       const t = need();
