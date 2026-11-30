@@ -38,11 +38,24 @@ describe("layoutShift", () => {
     expect(layoutShift(before, moved)).toEqual({ share: 0, elements: [] });
   });
 
-  it("clips to the viewport", () => {
+  it("counts only what changed in the frame", () => {
+    // A footer below the fold grew: nothing in the frame changed.
     const below: LayoutBox = ["2", "footer", 0, 900, 1000, 100];
-    const shift = layoutShift(capture(base([300, 400, 300], [below])), capture(base([300, 400, 300], [["2", "footer", 0, 900, 1000, 400]])));
-    expect(shift!.share).toBe(0);
-    expect(shift!.elements).toEqual(["footer"]);
+    expect(layoutShift(capture(base([300, 400, 300], [below])), capture(base([300, 400, 300], [["2", "footer", 0, 900, 1000, 400]])))).toEqual({
+      share: 0,
+      elements: [],
+    });
+    // A full-height sidebar grew taller because the page did: the part in the frame is the same.
+    const side: LayoutBox = ["3", "aside.sidebar", 0, 0, 200, 1200];
+    expect(layoutShift(capture(base([300, 400, 300], [side])), capture(base([300, 400, 300], [["3", "aside.sidebar", 0, 0, 200, 1500]])))).toEqual({
+      share: 0,
+      elements: [],
+    });
+    // A box crossing the fold that grew wider: only its part in the frame counts.
+    const panel: LayoutBox = ["4", "div.panel", 0, 700, 400, 400];
+    const shift = layoutShift(capture(base([300, 400, 300], [panel])), capture(base([300, 400, 300], [["4", "div.panel", 0, 700, 500, 400]])));
+    expect(shift!.share).toBeCloseTo((500 * 100) / (1000 * 800));
+    expect(shift!.elements).toEqual(["div.panel"]);
   });
 
   it("does not compare pages it can't: no selection, another viewport, or most elements not found again", () => {

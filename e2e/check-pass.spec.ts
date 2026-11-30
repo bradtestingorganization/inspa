@@ -15,6 +15,9 @@
 //     a fixtures file whose invoices request fails, is not the step rendered in the app's own data.
 //  6. Pinned states (FR-10, `view.states` naming `pin-…`): each is rendered by replaying its recipe from the canvas
 //     workspace; a pin the page can't be put back in is a non-blocking finding; an unknown pin is left out.
+//  7. A layout shift outside the selection (RN-11 › Look): against a baseline of the run's frame taken when the edit
+//     starts, wider status pills make the table's other columns give way (advice over 2% of the frame); a colour
+//     change on the same pills is no shift.
 // The unit-level cases (on-system step not sent back, off by default, the streamed done line, run.check events) are in
 // packages/cli/src/edit-check-pass.test.ts and packages/core/src/edit/run-check.test.ts.
 import { type ChildProcess, spawn } from "node:child_process";
@@ -364,8 +367,7 @@ test("a step that changes the layout outside the selection is advice on the step
     expect(recolour.check).toMatchObject({ retried: false, marked: false, result: { passed: true } });
     expect(shifts(recolour)).toEqual([]);
 
-    // Wider pills (on tokens, so nothing else is found): the status column grows, and the table's other columns and
-    // the sidebar give way.
+    // Wider pills (on tokens, so nothing else is found): the status column grows and the table's other columns give way.
     const wider = await edit("make the pill roomier\n- padding-left: var(--space-7)\n- padding-right: var(--space-7)");
     expect(readFileSync(join(copy, PILL), "utf8")).toContain("var(--space-7)");
     // Advice, not a failed check: never sent back for it, never marked.

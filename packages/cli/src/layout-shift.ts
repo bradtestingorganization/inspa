@@ -6,8 +6,9 @@
  * - elements are matched by DOM path (the edit shifts line numbers, so `data-inspa-src` can't match them), and only
  *   when their tag and class are the same in both, so a sibling the edit added doesn't pair two different elements;
  * - the selection's subtree and its ancestors are left out (they are meant to change);
- * - only elements whose size changed count (a pure move is reflow from the selection growing), and only the outermost
- *   of them (a changed column's cells are the column's change);
+ * - only elements whose size changed count (a pure move is reflow from the selection growing), in the frame too (a
+ *   column that only grew below the fold looks the same), and only the outermost of them (a changed column's cells
+ *   are the column's change);
  * - their area in the frame (clipped to the viewport) over the viewport's is the shift; over 2% is a finding.
  *
  * Pages that don't compare (the selection isn't on the baseline, or most elements don't match, as when the app's data
@@ -81,12 +82,14 @@ export interface LayoutShift {
 
 const within = (p: string, root: string) => p === root || p.startsWith(root + "/");
 
-/** The area of a box inside the viewport. */
-function clippedArea(b: LayoutBox, vw: number, vh: number): number {
+/** The size of the part of a box inside the viewport ([0, 0] when none of it is). */
+function clipped(b: LayoutBox, vw: number, vh: number): [number, number] {
   const w = Math.min(b[2] + b[4], vw) - Math.max(b[2], 0);
   const h = Math.min(b[3] + b[5], vh) - Math.max(b[3], 0);
-  return w > 0 && h > 0 ? w * h : 0;
+  return w > 0 && h > 0 ? [w, h] : [0, 0];
 }
+
+const resized = (a: readonly [number, number], b: readonly [number, number]) => Math.abs(a[0] - b[0]) > SIZE_EPSILON || Math.abs(a[1] - b[1]) > SIZE_EPSILON;
 
 /**
  * The shift between `before` (the baseline, with the selection's paths) and `after` (the step's page), or undefined when
@@ -107,8 +110,13 @@ export function layoutShift(before: LayoutCapture, after: LayoutCapture): Layout
     const a = now.get(b[0]);
     if (!a || a[1] !== b[1]) continue;
     matched++;
-    if (Math.abs(a[4] - b[4]) <= SIZE_EPSILON && Math.abs(a[5] - b[5]) <= SIZE_EPSILON) continue;
-    changed.push({ path: b[0], key: b[1], area: Math.max(clippedArea(b, before.vw, before.vh), clippedArea(a, after.vw, after.vh)) });
+    // Its size changed (a pure move is not a shift), and so did the part of it in the frame (a full-height column that
+    // only grew below the fold, because the page got taller, looks the same).
+    if (!resized([a[4], a[5]], [b[4], b[5]])) continue;
+    const was = clipped(b, before.vw, before.vh);
+    const is = clipped(a, after.vw, after.vh);
+    if (!resized(was, is)) continue;
+    changed.push({ path: b[0], key: b[1], area: Math.max(was[0] * was[1], is[0] * is[1]) });
   }
   if (!compared || matched / compared < MIN_MATCHED) return undefined;
   // Only the outermost changed elements: a changed element inside another is part of that one's change.
