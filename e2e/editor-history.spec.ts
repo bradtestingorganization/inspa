@@ -1,0 +1,191 @@
+// Playwright project `editor-history` (derived from this file, see e2e/projects.mjs): History and changes (#880; master
+// doc › Canvas screens › C11 · A run lands, C11 · History and changes, C11 · One change opened; E12 SF-10, E07 SH-12)
+// on a copy of Ledgerly with the fake agent:
+//   1. A run lands: the landed toast and the run card both offer See changes, the History button gets its blue dot,
+//      and each way in opens the sheet on that turn.
+//   2. The conversation: the prompt turn (prompt bubble, target chip, the agent's reply) and the direct edit as its own
+//      entry, grouped by day; the filters and search narrow it.
+//   3. Selecting a turn shows its changes; opening one shows before and after; Revert this change adds one entry.
+//   6. Keyboard only: ⇧H opens it, arrows move, ↵ opens a change, Esc goes back, then closes; focus returns to History.
+// Screenshots go to the test's output folder for the polish pass.
+import type { ChildProcess } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+
+const WORKSPACE = {
+  schemaVersion: 2,
+  screens: [{ id: "s1", route: "/invoices", label: "Invoices", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 }],
+  flows: [],
+};
+const REL = "src/components/StateMessage.tsx";
+
+let app = "";
+let inspa: ChildProcess | undefined;
+let baseUrl = "";
+let original = "";
+
+test.describe.configure({ mode: "serial" });
+
+test.beforeAll(async ({ request }) => {
+  test.setTimeout(120_000);
+  app = makeDemoCopy(".e2e-editor-history-");
+  seedWorkspace(app, WORKSPACE);
+  const started = await startInspa(app);
+  inspa = started.child;
+  baseUrl = started.url;
+  original = readFileSync(join(app, REL), "utf8");
+  // A direct edit made outside the agent, recorded as one step (the MCP record_step path). The first call starts the
+  // session from the files as they are (nothing to record yet); the second records the edit.
+  const checkpoint = () =>
+    request.post(new URL("/api/session/checkpoint", baseUrl).toString(), {
+      headers: { origin: new URL(baseUrl).origin },
+      data: { summary: "Letter spacing on the empty state's title" },
+    });
+  await checkpoint();
+  writeFileSync(join(app, "src", "history-e2e.css"), ".state-message__title { letter-spacing: 0.01em; }\n");
+  const res = await checkpoint();
+  expect(res.status(), await res.text()).toBe(200);
+});
+
+test.afterAll(async () => {
+  if (inspa) await killTree(inspa);
+  if (app) await removeDir(app);
+  expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
+});
+
+async function open(page: Page) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(new URL("/", baseUrl).toString());
+  await expect(page.getByTestId("editor-rail")).toBeVisible({ timeout: 30_000 });
+  await page.mouse.click(720, 450);
+}
+
+test("a run lands: toast, run card and the History dot each open the sheet on that turn", async ({ page }, info) => {
+  test.setTimeout(120_000);
+  await open(page);
+  const history = page.getByTestId("editor-steps");
+  await expect(history).not.toHaveAttribute("data-new", "");
+
+  const line = original.split(/\r?\n/).findIndex((l) => l.includes('className="state-message__title"')) + 1;
+  await page.evaluate(
+    ({ src }) =>
+      window.dispatchEvent(
+        new CustomEvent("inspa:prompt", {
+          detail: { prompt: "make the empty title red\n- color: var(--color-danger)", selection: { src, component: "StateMessage", tag: "p" } },
+        }),
+      ),
+    { src: `${REL}:${line}:7` },
+  );
+
+  // 1. The landed toast offers See changes, and the History button has its dot.
+  const toastAction = page.getByTestId("editor-toast-action");
+  await expect(toastAction).toHaveText("See changes", { timeout: 60_000 });
+  await expect(history).toHaveAttribute("data-new", "", { timeout: 15_000 });
+  await page.screenshot({ path: info.outputPath("landed-toast.png") });
+  await toastAction.click();
+  const sheet = page.getByTestId("history-sheet");
+  await expect(sheet).toBeVisible();
+  const selected = sheet.locator('[data-testid="history-entry"][aria-selected="true"]');
+  await expect(selected).toHaveAttribute("data-kind", "prompt");
+  await expect(selected).toContainText("make the empty title red");
+  await expect(selected.locator(".i-chip")).toHaveText("◇ StateMessage");
+  await expect(history).not.toHaveAttribute("data-new", "");
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: info.outputPath("history-sheet.png") });
+
+  // Esc closes it, and focus goes back to the History button.
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  await expect(history).toBeFocused();
+
+  // The run card's See changes opens it on the same turn.
+  await page.getByTestId("runs-pill").click();
+  const seeChanges = page.getByTestId("run-see-changes").first();
+  if (!(await seeChanges.isVisible())) await page.getByTestId("runs-group-ended").click();
+  await seeChanges.click();
+  await expect(sheet.locator('[data-testid="history-entry"][aria-selected="true"]')).toContainText("make the empty title red");
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+
+  // The History button opens it on the latest entry.
+  await history.click();
+  await expect(sheet.locator('[data-testid="history-entry"][aria-selected="true"]')).toHaveAttribute("data-kind", "prompt");
+  await page.keyboard.press("Escape");
+});
+
+test("the conversation: the turn and the direct edit by day; filters and search narrow it", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("Shift+H");
+  const sheet = page.getByTestId("history-sheet");
+  await expect(sheet).toBeVisible();
+  const entries = sheet.getByTestId("history-entry");
+  await expect(entries).toHaveCount(2);
+  await expect(sheet.locator(".ed-hist-day").first()).toHaveText("Today");
+  await expect(sheet.getByTestId("history-here")).toHaveCount(1);
+  await expect(entries.nth(1)).toHaveAttribute("data-kind", "edit");
+  await expect(entries.nth(1)).toContainText("Letter spacing");
+
+  await sheet.getByTestId("history-filter-direct").click();
+  await expect(entries).toHaveCount(1);
+  await expect(entries.first()).toContainText("Letter spacing");
+  await sheet.getByTestId("history-filter-agents").click();
+  await expect(entries).toHaveCount(1);
+  await expect(entries.first()).toHaveAttribute("data-kind", "prompt");
+  await sheet.getByTestId("history-filter-all").click();
+  await sheet.getByTestId("history-search").fill("letter");
+  await expect(entries).toHaveCount(1);
+  await sheet.getByTestId("history-search").fill("nothing like this");
+  await expect(sheet.getByTestId("history-empty")).toHaveText("Nothing matches");
+  await sheet.getByTestId("history-search").fill("");
+  await expect(entries).toHaveCount(2);
+});
+
+test("keyboard only: ⇧H, arrows, ↵ opens a change, Esc back then closed, focus back on History", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("Shift+H");
+  const sheet = page.getByTestId("history-sheet");
+  await expect(sheet).toBeVisible();
+  const entries = sheet.getByTestId("history-entry");
+  await entries.first().focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(entries.nth(1)).toHaveAttribute("aria-selected", "true");
+  await expect(entries.nth(1)).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(entries.first()).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Enter");
+  await expect(sheet.getByTestId("history-change-opened")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(sheet.getByTestId("history-change-opened")).toHaveCount(0);
+  await expect(sheet).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByTestId("editor-steps")).toBeFocused();
+});
+
+test("a turn's changes: open one for before and after, Revert this change adds one entry", async ({ page }, info) => {
+  test.setTimeout(60_000);
+  await open(page);
+  await page.keyboard.press("Shift+H");
+  const sheet = page.getByTestId("history-sheet");
+  const entries = sheet.getByTestId("history-entry");
+  await expect(entries).toHaveCount(2);
+  await entries.first().click();
+  await expect(sheet.getByTestId("history-change")).toHaveCount(1);
+  await expect(sheet.getByTestId("history-file").first()).toContainText("StateMessage.tsx");
+  await sheet.getByTestId("history-open-change").click();
+  const opened = sheet.getByTestId("history-change-opened");
+  await expect(opened.getByTestId("history-before-after")).toBeVisible();
+  await expect(opened.getByText("Before", { exact: true })).toBeVisible();
+  await expect(opened.getByText("After", { exact: true })).toBeVisible();
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: info.outputPath("change-opened.png") });
+
+  const changed = readFileSync(join(app, REL), "utf8");
+  expect(changed).not.toBe(original);
+  await opened.getByTestId("history-revert-change").click();
+  await expect(entries).toHaveCount(3, { timeout: 20_000 });
+  await expect(entries.first()).toHaveAttribute("data-kind", "revert");
+  await expect.poll(() => readFileSync(join(app, REL), "utf8"), { timeout: 10_000 }).toBe(original);
+});

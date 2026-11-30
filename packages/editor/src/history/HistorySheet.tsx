@@ -53,8 +53,7 @@ export function HistorySheet({ onClose, closing }: { onClose: () => void; closin
   // A way in that names a step (a run card, the landed toast) selects its entry, each time.
   useEffect(() => {
     if (at !== null) setSelId(entryAt(all, at)?.id ?? null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [at]);
+  }, [at]); // only on a new way in, not on every poll of the steps
   // A step that lands while the sheet is open is seen.
   useEffect(() => view.setState({ historySeenAt: Date.now() }), [steps.length, view]);
   const sel = shown.find((e) => e.id === selId) ?? shown[0] ?? null;
