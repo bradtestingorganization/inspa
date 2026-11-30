@@ -116,7 +116,7 @@ describe("run events for the cards that need the designer (#443, RN-5, RN-6, RN-
     expect(resolve.safeParse({ kind: "merge", runId: "r1", choice: "fix" }).success).toBe(false);
     expect(resolve.safeParse({ kind: "failure", runId: "r1", choice: "keep-ours" }).success).toBe(false);
     expect(resolve.safeParse({ runId: "r1", choice: "fix" }).success).toBe(false);
-    // Not routed yet: they join COMMANDS with their daemon routes.
-    expect(COMMANDS.some((c) => c.name === "runs.answer" || c.name === "runs.resolve")).toBe(false);
+    // Routed by the CLI's run desk, so both are in COMMANDS.
+    expect(COMMANDS.filter((c) => c.name === "runs.answer" || c.name === "runs.resolve").map((c) => c.path)).toEqual(["/api/runs/answer", "/api/runs/resolve"]);
   });
 });

@@ -1,0 +1,165 @@
+// The run desk's routes as the documented commands (#443, protocol `runs.answer` and `runs.resolve`): a fake agent run
+// asks the designer (RN-6) through the edit runner's `ask`, waits for `POST /api/runs/answer`, then lands. The routes
+// refuse what the command schemas refuse (a blank answer, an unknown choice) with 400 before touching any run, and a
+// failure card's pick stays 409 `not-failed` while the edit path holds no failed step back.
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { FakeAgent, type AgentAdapter } from "@inspa/core";
+import { answerRunCommand, RunEventSchema, resolveRunCommand, type DaemonEvent } from "@inspa/protocol";
+import { createEditApi } from "./edit-api.js";
+import { createEventBus } from "./event-bus.js";
+
+const TABLE = `export function InvoiceTable() {
+  return (
+    <table className="invoice-table">
+      <tbody />
+    </table>
+  );
+}
+`;
+const REL = "src/InvoiceTable.tsx";
+const TABLE_EL = { src: `${REL}:3:5`, component: "InvoiceTable", tag: "table" };
+
+const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+
+/** The fake agent, but it asks the designer first and writes the answer into its prompt. */
+function askingAgent(): AgentAdapter & { answers: string[] } {
+  const fake = new FakeAgent();
+  const answers: string[] = [];
+  return {
+    name: fake.name,
+    answers,
+    async run(task, opts) {
+      const answer = await opts.ask!({ text: "Every tab, or only All?", quickAnswers: ["Every tab", "Only All"], target: TABLE_EL.src });
+      answers.push(answer);
+      return fake.run(task, opts);
+    },
+  };
+}
+
+let dir: string;
+let repo: string;
+let server: Server;
+let base: string;
+let seen: DaemonEvent[];
+let agent: ReturnType<typeof askingAgent>;
+let stop: () => void;
+
+const post = (p: string, body: unknown) =>
+  fetch(`${base}${p}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+async function until<T>(get: () => T | undefined, ms = 10_000): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = get();
+    if (v !== undefined) return v;
+    if (Date.now() > end) throw new Error("timed out");
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
+beforeEach(async () => {
+  dir = await mkdtemp(path.join(tmpdir(), "inspa-runs-answer-"));
+  repo = path.join(dir, "repo");
+  await mkdir(path.join(repo, "src"), { recursive: true });
+  await writeFile(path.join(repo, REL), TABLE);
+  await writeFile(path.join(repo, ".gitignore"), ".inspa/\n");
+  git(repo, "init", "-q", "-b", "main");
+  git(repo, "config", "user.email", "t@example.com");
+  git(repo, "config", "user.name", "T");
+  git(repo, "add", "-A");
+  git(repo, "commit", "-q", "-m", "init");
+  const events = createEventBus();
+  seen = [];
+  stop = events.subscribe((f) => void seen.push(f.event));
+  agent = askingAgent();
+  const handle = createEditApi({ root: repo, agent: () => agent, events });
+  server = createServer((req, res) => {
+    const url = new URL(req.url ?? "/", "http://x");
+    if (!handle(req, res, url.pathname)) res.writeHead(404).end();
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+afterEach(async () => {
+  stop();
+  if (server?.listening) await new Promise<void>((r) => server.close(() => r()));
+  await rm(dir, { recursive: true, force: true });
+});
+
+describe("runs.answer and runs.resolve routes (#443, RN-6, RN-7)", () => {
+  it("a run that asks waits for runs.answer, refuses what the command refuses, then lands", async () => {
+    const edit = post("/api/edit", { selection: TABLE_EL, prompt: "tint the table" });
+    const q = await until(() => seen.find((e) => e.type === "run.question"));
+    expect(RunEventSchema.safeParse(q).success).toBe(true);
+    if (q.type !== "run.question") throw new Error("not a question");
+    expect(q).toMatchObject({ text: "Every tab, or only All?", quickAnswers: ["Every tab", "Only All"], target: TABLE_EL.src });
+    const { runId, questionId } = q;
+
+    // Open for a tab that comes later.
+    const open = (await (await fetch(`${base}/api/runs/questions`)).json()) as { questions: Array<{ runId: string; questionId: string }> };
+    expect(open.questions).toEqual([expect.objectContaining({ runId, questionId })]);
+
+    // What the command refuses, the route refuses, and the run keeps waiting.
+    for (const bad of [
+      { runId, questionId, answer: "   " },
+      { runId, questionId },
+      { runId: "../x", questionId, answer: "Every tab" },
+      { runId, questionId: "", answer: "Every tab" },
+    ]) {
+      expect(answerRunCommand.request.safeParse(bad).success).toBe(false);
+      const res = await post("/api/runs/answer", bad);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ ok: false, reason: "invalid-request" });
+    }
+    expect(agent.answers).toEqual([]);
+    expect(seen.some((e) => e.type === "run.state" && e.runId === runId)).toBe(false);
+
+    // Not that question, or not a run: refused, still waiting.
+    expect((await post("/api/runs/answer", { runId, questionId: "q999", answer: "Every tab" })).status).toBe(409);
+    expect((await post("/api/runs/answer", { runId: "no-such-run", questionId, answer: "Every tab" })).status).toBe(404);
+    // A run asking a question has no clash and no failure card.
+    const notConflict = await post("/api/runs/resolve", { kind: "merge", runId, choice: "keep-ours" });
+    expect(notConflict.status).toBe(409);
+    expect(await notConflict.json()).toMatchObject({ reason: "not-conflict" });
+
+    const ok = await post("/api/runs/answer", { runId, questionId, answer: "Every tab" });
+    expect(ok.status).toBe(200);
+    const body = await ok.json();
+    expect(body).toEqual({ ok: true, runId, questionId });
+    expect(answerRunCommand.response.safeParse(body).success).toBe(true);
+
+    const done = await edit;
+    expect(done.status).toBe(200);
+    expect(await done.json()).toMatchObject({ ok: true, jobId: runId });
+    expect(agent.answers).toEqual(["Every tab"]);
+    expect(seen.find((e) => e.type === "run.state" && e.runId === runId && e.state === "running")).toBeDefined();
+    expect(seen.findLast((e) => e.type === "run.state" && e.runId === runId)).toMatchObject({ state: "landed" });
+  });
+
+  it("runs.resolve refuses a choice the card does not offer with 400, and a failure pick with 409 not-failed", async () => {
+    for (const bad of [
+      { kind: "merge", runId: "r1", choice: "undo-step" },
+      { kind: "failure", runId: "r1", choice: "keep-ours" },
+      { kind: "other", runId: "r1", choice: "fix" },
+      { kind: "merge", choice: "keep-ours" },
+    ]) {
+      expect(resolveRunCommand.request.safeParse(bad).success).toBe(false);
+      const res = await post("/api/runs/resolve", bad);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ ok: false, reason: "invalid-request" });
+    }
+    const failure = await post("/api/runs/resolve", { kind: "failure", runId: "r1", choice: "undo-step" });
+    expect(failure.status).toBe(409);
+    expect(await failure.json()).toMatchObject({ ok: false, reason: "not-failed" });
+    const missing = await post("/api/runs/resolve", { kind: "merge", runId: "r1", choice: "keep-ours" });
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toMatchObject({ ok: false, reason: "not-found" });
+  });
+});

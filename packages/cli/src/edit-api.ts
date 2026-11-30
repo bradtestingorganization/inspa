@@ -80,9 +80,10 @@
  * plain 400 JSON response, and a busy root is always 409, in both modes.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { EditStreamItem } from "@inspa/protocol";
+import { AnswerRunRequestSchema, ResolveRunRequestSchema, type EditStreamItem } from "@inspa/protocol";
 import type { EventBus } from "./event-bus.js";
 import { pageRenderer } from "./check-render.js";
+import { describeIssues } from "./command-check.js";
 import { RunDesk, type DeskItem } from "./runs-desk.js";
 import type { SessionState } from "./session-state.js";
 import { progressLine, Thread } from "./thread.js";
@@ -967,10 +968,12 @@ export function createEditApi(opts: EditApiOptions) {
           });
           return sendJson(res, 200, { ok: true, runId, answer });
         }
-        const runId = str(b.runId, "runId", 64);
+        // The documented commands (protocol `runs.answer`, `runs.resolve`): the route refuses what they refuse.
         if (path === "/api/runs/answer") {
-          const questionId = str(b.questionId, "questionId", 64);
-          const r = desk.answer(runId, questionId, str(b.answer, "answer"));
+          const asked = AnswerRunRequestSchema.safeParse(b);
+          if (!asked.success) throw new BadRequest(describeIssues(asked.error));
+          const { runId, questionId, answer } = asked.data;
+          const r = desk.answer(runId, questionId, answer);
           return r === "ok"
             ? sendJson(res, 200, { ok: true, runId, questionId })
             : sendJson(res, r === "not-found" ? 404 : 409, {
@@ -979,10 +982,13 @@ export function createEditApi(opts: EditApiOptions) {
                 reason: r,
               });
         }
-        if (b.kind !== "merge") return sendJson(res, 409, { ok: false, error: "Only merge cards are answered here.", reason: "not-failed" });
-        const choice = str(b.choice, "choice", 20);
-        if (!["keep-ours", "keep-theirs", "combine", "send-back"].includes(choice)) throw new BadRequest("choice is not one the merge card offers");
-        const r = desk.resolve(runId, choice as "combine");
+        const picked = ResolveRunRequestSchema.safeParse(b);
+        if (!picked.success) throw new BadRequest(describeIssues(picked.error));
+        const pick = picked.data;
+        const { runId } = pick;
+        // RN-10: the edit path does not hold a failed step back yet (#443), so no run has a failure card to pick on.
+        if (pick.kind !== "merge") return sendJson(res, 409, { ok: false, error: "Only merge cards are answered here.", reason: "not-failed" });
+        const r = desk.resolve(runId, pick.choice);
         return r === "ok"
           ? sendJson(res, 200, { ok: true, runId })
           : sendJson(res, r === "not-found" ? 404 : 409, {
