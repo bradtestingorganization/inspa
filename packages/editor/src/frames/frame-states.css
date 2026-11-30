@@ -5,3 +5,31 @@
 .ed-statemenu { display: contents; }
 .ed-chipmenu:has(.ed-statemenu) { width: 290px; }
 img.v-tn { object-fit: cover; object-position: top left; }
+
+/*
+ * The state stack (FR-4): the kit's .v-behind sheets and .v-stackn pill, in the frame's box. The 6 px steps and the pill
+ * are kept at screen size like the header (down to 25%), so the stack still reads when zoomed out. A sheet is a button:
+ * no button chrome, the kit focus ring.
+ */
+.ed-fr > .ed-sheet {
+  --sk-s: calc(1 / max(var(--k-zoom, 1), 0.25));
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+  translate: calc(var(--e-i, 1) * 6px * var(--sk-s)) calc(var(--e-i, 1) * 6px * var(--sk-s));
+}
+.ed-fr > .ed-sheet:hover { box-shadow: 0 0 0 var(--ed-px, 1px) var(--line-strong), var(--sh-1); }
+.ed-fr > .ed-sheet:focus-visible { outline: none; box-shadow: 0 0 0 var(--ed-px, 1px) var(--paper), 0 0 0 calc(3 * var(--ed-px, 1px)) var(--sel); }
+.ed-fr > .ed-sheet:disabled { cursor: default; }
+.ed-fr > .ed-stackn {
+  --sk-s: calc(1 / max(var(--k-zoom, 1), 0.25));
+  left: calc(100% - 12px * var(--sk-s));
+  top: calc(100% + 4px * var(--sk-s));
+  transform: scale(var(--sk-s));
+  transform-origin: 0 0;
+}
+.ed-canvas[data-lod="block"] .ed-fr > :is(.ed-sheet, .ed-stackn) { visibility: hidden; }

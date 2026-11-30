@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FrameStateFact } from "./facts.js";
-import { chipText, cycleState, fixtureStates, menuStates, orderedStates, simpleLabel, stateHint } from "./states.js";
+import { chipText, cycleState, fixtureStates, menuStates, orderedStates, simpleLabel, stackOf, stateHint } from "./states.js";
 
 const fx = (id: string, label: string): FrameStateFact => ({ id, label, kind: "fixture", count: 0 });
 const pin = (id: string, label: string): FrameStateFact => ({ id, label, kind: "pinned", count: 0 });
@@ -54,5 +54,41 @@ describe("frame states (FR-3)", () => {
       "failed",
       "pinned",
     ]);
+  });
+});
+
+describe("the state stack (FR-4)", () => {
+  const five = fixtureStates({ query: "state", values: ["empty", "error"] });
+
+  it("puts the next two states behind the frame and counts the rest", () => {
+    const { sheets, more } = stackOf({ states: five, current: null });
+    expect(sheets.map((s) => s.id)).toEqual(["empty", "error"]);
+    expect(more).toBe(2);
+  });
+
+  it("wraps round after the last state, so the old state tucks behind", () => {
+    const { sheets, more } = stackOf({ states: five, current: "request-error" });
+    expect(sheets.map((s) => s.id)).toEqual(["", "empty"]);
+    expect(more).toBe(2);
+    // Bringing Empty forward from Data puts Data at the back of the stack.
+    expect(stackOf({ states: five, current: "empty" }).sheets.map((s) => s.id)).toEqual(["error", "loading"]);
+  });
+
+  it("stacks pinned states after the fixtures", () => {
+    const states = [pin("p1", "Send reminder"), fx("", "Data"), fx("empty", "Empty")];
+    expect(stackOf({ states, current: "empty" }).sheets.map((s) => s.id)).toEqual(["p1", ""]);
+  });
+
+  it("has one sheet and no count for two states, and nothing for one or none", () => {
+    expect(stackOf({ states: [fx("", "Data"), fx("empty", "Empty")], current: null })).toEqual({ sheets: [fx("empty", "Empty")], more: 0 });
+    expect(stackOf({ states: [fx("", "Data")], current: null })).toEqual({ sheets: [], more: 0 });
+    expect(stackOf({ states: [], current: null })).toEqual({ sheets: [], more: 0 });
+  });
+
+  it("counts the rows Simple shows: the held request error folds into Problem", () => {
+    const simple = stackOf({ states: five, current: null }, true);
+    expect(simple.sheets.map(simpleLabel)).toEqual(["Empty", "Problem"]);
+    expect(simple.more).toBe(1);
+    expect(stackOf({ states: five, current: "request-error" }, true).sheets.map(simpleLabel)).toEqual(["Loading", "Normal"]);
   });
 });
