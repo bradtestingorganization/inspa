@@ -169,6 +169,8 @@ function ComponentsTab() {
     };
     const drop = (e: DragEvent) => {
       if (!e.dataTransfer?.types.includes(CARD_MIME)) return;
+      // A blank draft takes the drop itself (drafts/BlankDraft.tsx).
+      if ((e.target as Element | null)?.closest?.('[data-testid="editor-blank-draft"]')) return setDragging(null);
       e.preventDefault();
       const r = canvas.getBoundingClientRect();
       const at = frameAt(doc.getState().frames, view.getState().camera, r, e.clientX, e.clientY);
@@ -240,7 +242,7 @@ function ComponentsTab() {
                       data-name={c.name}
                       draggable={!!panels?.insertComponent}
                       onDragStart={(e) => {
-                        e.dataTransfer.setData(CARD_MIME, c.name);
+                        e.dataTransfer.setData(CARD_MIME, JSON.stringify({ name: c.name, file: c.file }));
                         e.dataTransfer.setData("text/plain", `<${c.name} />`);
                         e.dataTransfer.effectAllowed = "copy";
                         setDragging(c);

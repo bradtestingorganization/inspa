@@ -90,12 +90,12 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
       setTicket(e instanceof Error && e.message ? e.message : "The ticket wasn't filed");
     }
   };
-  const verb = info.draft ? "Download zip" : ship ? "Open draft PR" : "Send to dev";
+  const verb = info.draft ? "Download zip" : ship ? "Open pull request" : "Send to dev";
   const n = ticked.length;
   return (
     <Sheet
       size="md"
-      title="Send to dev"
+      title={ship && !info.draft ? "Open pull request" : "Send to dev"}
       subtitle={`${n} of ${info.steps.length} ${info.steps.length === 1 ? "change" : "changes"} will go`}
       onClose={onClose}
       closing={closing}

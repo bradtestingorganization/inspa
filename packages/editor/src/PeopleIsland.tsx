@@ -107,7 +107,8 @@ function HandOff() {
   const view = useViewApi();
   const can = (!!commands.handOff || !!commands.loadHandoff) && available && ready > 0;
   // Decisions, 29 Nov: the button says Send to dev (Hand off is a retired term).
-  const word = simple ? "Make it real" : "Send to dev";
+  const ship = useView((s) => s.shipCode);
+  const word = simple ? "Make it real" : ship ? "Open pull request" : "Send to dev";
   const why =
     ready <= 0
       ? "Nothing to send yet: make a change first"
