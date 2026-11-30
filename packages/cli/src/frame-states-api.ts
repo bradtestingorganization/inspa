@@ -39,6 +39,7 @@ import {
   type WorkspaceScreen,
 } from "@inspa/core";
 import { type DaemonEvent, FRAME_STATE_COMMANDS, type FrameState, type FrameStates, type RestoreFailure } from "@inspa/protocol";
+import type { ReplayOutcome } from "./canvas-shot-api.js";
 import { describeIssues } from "./command-check.js";
 import type { EventBus } from "./event-bus.js";
 import { bodyErrorStatus, readJsonBody, sendJson } from "./http.js";
@@ -64,9 +65,6 @@ export interface FrameStatesApi {
   /** A pin's replay worked or failed (the shot API's `onReplay`): its report says "Couldn't reach this state" or not. */
   replayed(id: string, outcome: ReplayOutcome): Promise<void>;
 }
-
-/** How a pinned state's replay went. */
-export type ReplayOutcome = { ok: true } | { ok: false; reason: RestoreFailure; step?: number };
 
 /** The project's fixtures files, by name, as `frameStatesFromFixtures` reads them. Unreadable files are skipped. */
 async function readFixturesFiles(root: string) {

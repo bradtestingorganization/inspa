@@ -45,7 +45,7 @@ import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from "node:
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { loadWorkspace, ScreenshotsUnavailableError, sharedScreenshotBrowser } from "@inspa/core";
-import { FRAME_STATE_PARAM, RESTORE_FAILURES, type RestoreFailure, type StateRecipe } from "@inspa/protocol";
+import { FRAME_STATE_PARAM, FrameStateIdSchema, RESTORE_FAILURES, type RestoreFailure, type StateRecipe } from "@inspa/protocol";
 import { shotUrl } from "./edit-api.js";
 import { routePath } from "./frame-status.js";
 
@@ -62,6 +62,9 @@ export interface CanvasShotRequest {
   /** A pinned state's recipe (#440): replayed in the page after it loads, before the shot. */
   recipe?: StateRecipe;
 }
+
+/** How a pinned state's replay went in a shot (the frame-states API reports a failed one as unreachable). */
+export type ReplayOutcome = { ok: true } | { ok: false; reason: RestoreFailure; step?: number };
 
 /** A pinned state's replay failed in the headless page: the shot answers 409 with the reason (and the step). */
 export class StateReplayError extends Error {
@@ -88,7 +91,7 @@ export interface CanvasShotApiOptions {
    */
   pinnedState?: (id: string) => Promise<StateRecipe | undefined>;
   /** A pinned state's replay in a shot worked (`ok`) or failed (the frame-states API reports it unreachable). */
-  onReplay?: (id: string, outcome: { ok: true } | { ok: false; reason: RestoreFailure; step?: number }) => void;
+  onReplay?: (id: string, outcome: ReplayOutcome) => void;
   /** Injected in tests; default {@link playwrightCanvasShooter}. */
   shoot?: CanvasShooter;
   /** How many shots to keep in memory (default 64). */
@@ -144,8 +147,6 @@ export const MAX_SHOT_SIDE = 4000;
 const THEME_RE = /^[A-Za-z0-9_-]{1,64}$/;
 /** A variant id: `dense-pill-a` (core `slugify` plus a letter). */
 const OPTION_RE = /^[A-Za-z0-9_-]{1,128}$/;
-/** A frame state id (`FrameStateIdSchema`). */
-const STATE_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 /** Shots kept on disk; the oldest go past this. */
 export const MAX_DISK_SHOTS = 300;
 /** The disk cache's folder under the project. */
@@ -190,7 +191,7 @@ export function parseShotQuery(params: URLSearchParams): ParsedShot | { error: s
   if (option !== null && !OPTION_RE.test(option)) return { error: `"option" is not an option id` };
   if (option !== null && b !== null) return { error: `"option" and "branch" can't both be given` };
   const state = params.get("state") || null;
-  if (state !== null && !STATE_RE.test(state)) return { error: `"state" is not a state id` };
+  if (state !== null && !FrameStateIdSchema.safeParse(state).success) return { error: `"state" is not a state id` };
   if (state !== null && (b !== null || option !== null)) return { error: `"state" can't be given with "branch" or "option"` };
   return {
     ...(state !== null ? { state } : {}),
@@ -666,7 +667,7 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
         const msg = JSON.stringify({ type: "inspa:restore-state", version: PROTOCOL_VERSION, id, recipe });
         const answer = (await page.evaluate(
           `new Promise((resolve) => {
-            const t = setTimeout(() => resolve({ ok: false, reason: "timeout" }), ${REPLAY_TIMEOUT_MS});
+            const t = setTimeout(() => resolve({ ok: false, noAnswer: true }), ${REPLAY_TIMEOUT_MS});
             addEventListener("message", function on(e) {
               const d = e.data;
               if (!d || d.type !== "inspa:state-restored" || d.id !== ${JSON.stringify(id)}) return;
@@ -676,7 +677,9 @@ export function createPlaywrightCanvasShooter(idleMs = 60_000, pages = 1): { sho
             });
             window.postMessage(${msg}, "*");
           })`,
-        )) as { ok: boolean; reason?: string; step?: number };
+        )) as { ok: boolean; reason?: string; step?: number; noAnswer?: true };
+        // No answer is not the pin's fault (no overlay in the page, say): a plain error (502), never "unreachable".
+        if (answer.noAnswer) throw new Error("The page never answered the state replay (is the inspa overlay in it?)");
         if (!answer.ok) {
           const reason = (RESTORE_FAILURES as readonly string[]).includes(answer.reason ?? "") ? (answer.reason as RestoreFailure) : "invalid";
           throw new StateReplayError(reason, typeof answer.step === "number" ? answer.step : undefined);
