@@ -254,6 +254,15 @@ export class RunDesk {
     });
   }
 
+  /**
+   * The edit from the held step is over, whatever happened to it. If nothing ended its fix ({@link fixDone} or
+   * {@link keepFix}: its setup threw before the job's stream ran, or the stream stopped with no last event), that is
+   * {@link keepFix} with what stopped it, so the card does not stay parked; otherwise nothing.
+   */
+  fixStopped(runId: string, error?: string): void {
+    if (this.fixing.has(runId)) this.keepFix(runId, error);
+  }
+
   /** The run that holds `src` (same file and line) and is going, not waiting on the designer: a second run on it would clash. */
   holder(src: string): string | undefined {
     const at = (s: string) => s.replace(/:\d+$/, "");

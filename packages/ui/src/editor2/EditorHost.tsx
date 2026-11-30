@@ -472,8 +472,8 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   const refreshDrafts = useHostDrafts(api, doc, base.store, appUrl, showRejected);
   const fidelity = useHostFidelity(base.store);
   const drafted = useMemo(
-    () => ({ ...base, commands: { ...base.commands, ...fidelity, ...draftCommands(base.store, refreshDrafts, api, base.commands) } }),
-    [base, refreshDrafts, api, fidelity],
+    () => ({ ...base, commands: { ...base.commands, ...fidelity, ...draftCommands(base.store, refreshDrafts, api, base.commands, { doc, appUrl }) } }),
+    [base, refreshDrafts, api, fidelity, doc, appUrl],
   );
   const ops = useHostFrameOps(drafted, api, doc, store, appUrl, refreshDrafts);
   const frames = ops.frames;
