@@ -1274,7 +1274,17 @@ test("SY-3: a draft file's runs say Working…, list newest first, name no file,
   await page.screenshot({ path: info.outputPath("draft-tray-landed.png") });
   await tray.press("Escape");
 
-  // A behaviour change on a draft file asks in plain words, with no step and no file (E11 RN-5 Simple).
+  // A behaviour change on a draft file asks in plain words, with no step and no file (E11 RN-5 Simple). The fake adds
+  // its sort line once: take out any earlier one (RN-5, CM-9) so this run's sort is new logic again.
+  const sortLine = "const fakeOverdueFirst = ";
+  const src = readFileSync(join(app, REL), "utf8");
+  writeFileSync(
+    join(app, REL),
+    src
+      .split("\n")
+      .filter((l) => !l.startsWith(sortLine))
+      .join("\n"),
+  );
   await send(page, "Draft sort overdue first fake:sort");
   await expect(pill).toHaveText(/Needs you/, { timeout: 60_000 });
   await page.keyboard.press("ControlOrMeta+j");
@@ -1295,4 +1305,22 @@ test("SY-3: a draft file's runs say Working…, list newest first, name no file,
   // Skip it, so the session is left as it was.
   await card.getByTestId("run-skip").click();
   await expect(tray.getByTestId("run-approval")).toHaveCount(0, { timeout: 30_000 });
+  await tray.press("Escape");
+
+  // ×3 when asked: each option says "Pick this one" (E11 RN-8 Simple); its name for a screen reader keeps the letter.
+  const prompt = "Draft header three ways";
+  await page.evaluate(
+    ([prompt, selection]) => window.dispatchEvent(new CustomEvent("inspa:prompt", { detail: { prompt, selection, route: "/", x3: true } })),
+    [prompt, selection] as const,
+  );
+  await expect(page.getByTestId("runs-live")).toHaveText(`${prompt}: 3 options ready`, { timeout: 180_000 });
+  await page.keyboard.press("ControlOrMeta+j");
+  const options = tray.getByTestId("run-options");
+  const picks = options.getByTestId("run-pick");
+  await expect(picks).toHaveText(["Pick this one", "Pick this one", "Pick this one"]);
+  await expect(options.getByRole("button", { name: "Pick this one, option B" })).toBeVisible();
+  expect(await options.innerText()).not.toMatch(GIT_WORDS);
+  await page.screenshot({ path: info.outputPath("draft-options.png") });
+  await options.getByRole("button", { name: "Pick this one, option B" }).click();
+  await expect(options.locator(".t")).toHaveText("Picked B", { timeout: 90_000 });
 });
