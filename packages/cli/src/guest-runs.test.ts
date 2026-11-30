@@ -254,6 +254,29 @@ describe("guest runs on host files (#198) through POST /api/guest/command", () =
     expect(await readFile(path.join(repo, REL), "utf8")).toContain('<p className="lede">plain</p>');
   });
 
+  it.each([
+    ["edit.move", { src: LEDE.src, target: `${REL}:4:7`, where: "before" }],
+    ["edit.wrap", { items: [{ src: LEDE.src }] }],
+    ["edit.unwrap", { src: `${REL}:3:5` }],
+    ["edit.link", { src: `${REL}:4:7`, href: "/invoices" }],
+    ["edit.insert", { target: `${REL}:4:7`, where: "after", component: { name: "Nope", from: "./Nope" } }],
+  ])("%s goes to its route and its answer comes back (never a hang or a 500); a step it lands is the guest's", async (name, input) => {
+    writeAgentControls(repo, { guests: { approveEachRun: true } });
+    const res = await Promise.race([
+      guest("editor", name, input),
+      new Promise<never>((_, no) => setTimeout(() => no(new Error(`${name}: no answer`)), 10_000)),
+    ]);
+    expect(res.status).toBeLessThan(500);
+    expect(typeof res.body["ok"]).toBe("boolean");
+    if (res.status === 200) {
+      expect(await readFile(path.join(repo, REL), "utf8")).not.toBe(CARD);
+      expect(steps().at(-1)?.author).toEqual({ person: GUEST });
+    } else {
+      expect(await readFile(path.join(repo, REL), "utf8")).toBe(CARD);
+      expect(steps()).toHaveLength(0);
+    }
+  });
+
   it("a write admission can't foresee is still refused at write time: the text lives on a locked line elsewhere", async () => {
     // The h2's text is the constant on line 1, which also holds the locked <i>. Admission sees only the h2 (line 3).
     const TITLE = `const LABEL = "Card"; export const Mark = () => <i>mark</i>;\nexport function Title() {\n  return <h2>{LABEL}</h2>;\n}\n`;
