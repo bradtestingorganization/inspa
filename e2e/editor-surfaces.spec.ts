@@ -296,6 +296,40 @@ test("SF-3: a Screens row has its own menu with the row's verbs; typing filters,
   await expect(zoom).toHaveText(focused);
 });
 
+test("SF-3: a Layers row has its own menu with the row's verbs; ⇧F10 opens it, ↵ runs, Esc gives focus back", async ({ page }) => {
+  await open(page);
+  // Screens first, to pick a frame; then Layers shows its tree.
+  await page.mouse.click(720, 450);
+  await page.keyboard.press("ControlOrMeta+1");
+  const screen = page.getByTestId("screens-row").first();
+  await screen.click();
+  await page.keyboard.press("ControlOrMeta+3");
+  const row = page.getByTestId("layers-row").nth(1);
+  await expect(row).toBeVisible({ timeout: 15_000 });
+
+  await row.click({ button: "right" });
+  const menu = page.getByTestId("editor-context-menu");
+  await expect(menu).toHaveAttribute("data-target", "layers-row");
+  await expect(menu).toHaveAccessibleName("Layer menu");
+  const labels = await menu.getByRole("menuitem").allInnerTexts();
+  expect(labels[0]).toMatch(/^Select\s*↵$/);
+  expect(labels.join(" ")).toMatch(/Hide|Show/);
+  expect(await menu.innerText()).not.toMatch(GIT_WORDS);
+  await page.keyboard.type("sel");
+  await page.keyboard.press("Enter");
+  await expect(menu).toHaveCount(0);
+  await expect(row).toHaveAttribute("aria-selected", "true", { timeout: 5_000 });
+
+  await row.focus();
+  await page.keyboard.press("Shift+F10");
+  await expect(menu).toBeVisible();
+  await expect(menu).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(row).toBeFocused();
+  await expect(page.getByTestId("layers-tree")).toBeVisible();
+});
+
 type Front = { __front?: boolean; __notes: Array<{ title: string; body?: string; tag?: string; click: () => void }> };
 
 test("SF-9: a run that lands while inspa is in the background notifies once; the click returns to that turn", async ({ page }) => {
