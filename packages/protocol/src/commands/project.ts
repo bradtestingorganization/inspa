@@ -35,6 +35,16 @@ export const AgentNameSchema = z.enum(["claude", "openai", "fake"]);
 /** Core `MODEL_ID`: `default`, `sonnet`, `claude-sonnet-5`. */
 export const ModelIdSchema = z.string().regex(/^[A-Za-z0-9][\w.:@/-]{0,99}$/);
 
+/** A daily cost cap in dollars (#314, C10 Settings › Connections). Core `MAX_COST_CAP` is the ceiling. */
+export const CostCapSchema = z.number().positive().max(10_000);
+
+/**
+ * One cap per agent (core `AgentSettings.costCaps`). A plain object, not a record keyed by `AgentNameSchema`: a record
+ * would answer an unknown agent with "Unrecognized key: <the key>", quoting the request back (#1572). Core refuses an
+ * unknown agent itself, with a sentence that names only the agents it knows.
+ */
+const costCapsOf = <T extends z.ZodType>(cap: T) => z.object({ claude: cap.optional(), openai: cap.optional(), fake: cap.optional() });
+
 /** `.inspa/settings.json` (core `AgentSettings`). A field left out is the provider's default. */
 export const AgentSettingsSchema = z.object({
   schemaVersion: z.literal(1),
@@ -42,8 +52,8 @@ export const AgentSettingsSchema = z.object({
   model: ModelIdSchema.optional(),
   optionsModel: ModelIdSchema.optional(),
   planModel: ModelIdSchema.optional(),
-  /** Daily cost cap per agent in dollars (#314, C10 Settings › Connections). Core `MAX_COST_CAP` is the ceiling. */
-  costCaps: z.partialRecord(AgentNameSchema, z.number().positive().max(10_000)).optional(),
+  /** Daily cost cap per agent in dollars (#314, C10 Settings › Connections). */
+  costCaps: costCapsOf(CostCapSchema).optional(),
 });
 
 /** What each agent call runs on after the environment, the file and the defaults (core `ResolvedAgentSettings`). */
@@ -107,7 +117,7 @@ export const putSettingsCommand = defineCommand({
     optionsModel: z.union([ModelIdSchema, reset]).optional(),
     planModel: z.union([ModelIdSchema, reset]).optional(),
     /** Merged per agent: `{ claude: 5 }` sets one cap, `{ claude: null }` removes it, `null` removes them all. */
-    costCaps: z.union([z.partialRecord(AgentNameSchema, z.union([z.number().positive().max(10_000), z.null()])), z.null()]).optional(),
+    costCaps: z.union([costCapsOf(z.union([CostCapSchema, z.null()])), z.null()]).optional(),
   }),
   response: AgentSettingsReplySchema,
 });

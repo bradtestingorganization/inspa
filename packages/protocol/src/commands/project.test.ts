@@ -57,7 +57,9 @@ describe("project commands", () => {
 
     // #314 (C10): a daily cost cap per agent.
     expect(get.response.safeParse({ ...reply, settings: { schemaVersion: 1, costCaps: { claude: 5, openai: 2.5 } } }).success).toBe(true);
-    expect(get.response.safeParse({ ...reply, settings: { schemaVersion: 1, costCaps: { gemini: 5 } } }).success).toBe(false);
+    // An unknown agent is not described (core refuses it without quoting it back, #1572); the schema drops it.
+    const unknownAgent = get.response.safeParse({ ...reply, settings: { schemaVersion: 1, costCaps: { gemini: 5 } } });
+    expect(unknownAgent.success && unknownAgent.data.settings.costCaps).toEqual({});
     expect(get.response.safeParse({ ...reply, settings: { schemaVersion: 1, costCaps: { claude: 0 } } }).success).toBe(false);
     expect(put.request.safeParse({ costCaps: { claude: 5 } }).success).toBe(true);
     expect(put.request.safeParse({ costCaps: { claude: null } }).success).toBe(true);
