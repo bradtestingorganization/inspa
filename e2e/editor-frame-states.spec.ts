@@ -361,7 +361,10 @@ test("a pin is listed under Pinned in its screen's state menu; picking it restor
 
     // ⌥-picking the pin asks for no new frame: it already is one, and it never lands in the screen's saved states.
     await c.click();
-    await page.getByTestId("editor-frame-state-menu").locator(`[data-item="${pinId}"]`).click({ modifiers: ["Alt"] });
+    await page
+      .getByTestId("editor-frame-state-menu")
+      .locator(`[data-item="${pinId}"]`)
+      .click({ modifiers: ["Alt"] });
     await page.waitForTimeout(500);
     expect(savedScreen("s2").states ?? []).not.toContain(pinId);
     await expect(page.locator('[data-frame^="s2~state-pin"]')).toHaveCount(0);
