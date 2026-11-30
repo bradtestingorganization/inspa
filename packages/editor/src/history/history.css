@@ -46,6 +46,9 @@
 .ed-hist-back:focus-visible { box-shadow: 0 0 0 2px var(--sel); }
 .ed-hist-list { display: flex; flex-direction: column; gap: 8px; padding: 0 20px 16px; }
 .ed-hist-ch { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 10px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); }
+/* C11: a skipped behaviour change reads quieter, and its "after" is a hatch: it was not made. */
+.ed-hist-ch--off > .ed-hist-ba, .ed-hist-ch--off > .ed-hist-tx { opacity: 0.7; }
+.ed-hist-ba i.ed-hist-none { background: repeating-linear-gradient(135deg, var(--fill) 0 4px, var(--paper) 4px 8px); }
 .ed-hist-tx { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .ed-hist-tx .n { font-size: 13px; font-weight: 600; color: var(--ink); }
 .ed-hist-tx .d { font-size: 12px; color: var(--ink-2); }
