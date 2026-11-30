@@ -112,6 +112,12 @@ test("P0-8: a Component edit of StatusPill shows the screens it changes before i
   await page.emulateMedia({ colorScheme: "dark" });
   await inspector.screenshot({ path: test.info().outputPath("blast-radius-dark.png") });
   await page.emulateMedia({ colorScheme: "light" });
+  // Keyboard focus on a thumbnail shows a ring over its picture.
+  await tiles.nth(1).focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(tiles.nth(1)).toBeFocused();
+  await inspector.screenshot({ path: test.info().outputPath("blast-radius-focus.png") });
 
   // A click flies to that screen and selects it.
   await usedOn.locator('[data-frame-id="s2"]').click();
