@@ -30,6 +30,7 @@
     "test": "vitest run --root ../.. packages/agents"
   },
   "dependencies": {
-    "@inspa/protocol": "0.2.0"
+    "@inspa/protocol": "0.2.0",
+    "zod": "^4.6.7"
   }
 }
