@@ -23,9 +23,11 @@ import type { Screen, WorkspaceDoc } from "../canvasModel.js";
 import { pinnedFrames, SCREEN_VIEWPORTS, stateFrames } from "../canvasModel.js";
 import { blankDraftsOf, renameDraft, withBlankDrafts } from "../blankDraftModel.js";
 import { notesFollow } from "./hostNotes.js";
+import { withSpread } from "./hostSpread.js";
 
-/** The frames' facts as the layout says them: a route frame per screen, a draft per scratch draft. */
-export function factsOf(ws: WorkspaceDoc): Record<string, FrameFacts> {
+/** The frames' facts as the layout says them, with this person's Spread (FR-7): a route frame per screen, a draft per scratch draft. */
+export function factsOf(file: WorkspaceDoc): Record<string, FrameFacts> {
+  const ws = withSpread(file);
   const out: Record<string, FrameFacts> = {};
   for (const s of ws.screens) {
     out[s.id] = { states: [], current: s.dataState || null, viewport: s.w, theme: themeOf(s.theme), status: { kind: "live" }, kind: "route" };
