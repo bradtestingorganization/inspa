@@ -1051,10 +1051,13 @@ function useAnchor(ref: React.RefObject<HTMLDivElement | null>, hidden: boolean,
     const write = () => {
       const c = comp.getBoundingClientRect();
       const h = host.getBoundingClientRect();
+      // Two islands (#883): E01 draws the runs pill over the pair's left edge, the tools island's, when it is there.
+      const tools = ref.current?.querySelector<HTMLElement>(".ed-tisl")?.getBoundingClientRect();
+      const left = tools ? Math.min(tools.left, c.left) : c.left;
       setComposerRect({
-        left: Math.round(c.left - h.left),
+        left: Math.round(left - h.left),
         top: Math.round(c.top - h.top),
-        width: Math.round(c.width),
+        width: Math.round(c.right - left),
         height: Math.round(c.height),
       });
     };

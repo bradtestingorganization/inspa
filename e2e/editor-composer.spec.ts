@@ -258,7 +258,7 @@ test("#883 picking a tool while expanded keeps the draft and gives the keys back
   await expect(island).toHaveAttribute("data-folded", "");
   await expect(page.getByTestId("composer-tool-interact")).toHaveAttribute("aria-checked", "true");
 
-  // Tool keys belong to the canvas: with the composer folded-but-left (text kept), V and P still switch tools.
+  // Tool keys belong to the canvas (E10 CM-2: whenever no text field has focus): with the input left, text kept, V and P switch tools.
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("composer-input")).not.toBeFocused();
   await page.keyboard.press("v");
