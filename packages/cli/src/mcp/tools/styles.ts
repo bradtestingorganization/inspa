@@ -241,9 +241,53 @@ function propertyList(v: unknown): string[] | string {
 
 class ElementMissing extends Error {}
 
-export function createStylesTool(deps: StylesToolDeps): McpTool {
+/**
+ * Open `url` in a browser from `deps` and read the computed value of each of `props` on `[data-inspa-src=<src>]`
+ * (shared by `get_styles` and `edit_styles`). A refusal comes back as an error result.
+ */
+export async function readComputedStyles(
+  deps: StylesToolDeps,
+  url: URL,
+  src: string,
+  props: string[],
+): Promise<{ computed: Record<string, string> } | { error: McpToolResult }> {
   const elementTimeoutMs = deps.elementTimeoutMs ?? 5_000;
   const navigationTimeoutMs = deps.navigationTimeoutMs ?? 30_000;
+  let browser: StyleBrowser;
+  try {
+    browser = await deps.launch();
+  } catch (e) {
+    return { error: error(`No browser available to render the page (${clip(shortError(e))}). ${SCREENSHOT_BROWSER_FIX}`) };
+  }
+  try {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
+    await page.goto(url.href, { waitUntil: "load", timeout: navigationTimeoutMs });
+    await page.waitForLoadState("networkidle", { timeout: 3_000 }).catch(() => undefined);
+    const el = page.locator(srcSelector(src)).first();
+    try {
+      await el.waitFor({ state: "attached", timeout: elementTimeoutMs });
+    } catch {
+      throw new ElementMissing(notFoundMessage(src));
+    }
+    const computed = await el.evaluate((node, names: string[]) => {
+      // Runs in the page; the CLI's tsconfig has no DOM lib.
+      const g = globalThis as unknown as { getComputedStyle(el: unknown): { getPropertyValue(n: string): string } };
+      const cs = g.getComputedStyle(node);
+      const res: Record<string, string> = {};
+      for (const n of names) res[n] = cs.getPropertyValue(n).trim();
+      return res;
+    }, props);
+    return { computed };
+  } catch (e) {
+    if (e instanceof ElementMissing) return { error: error(e.message) };
+    return { error: error(`Couldn't load ${clip(url.href, QUOTE_MAX)}: ${clip(shortError(e))}. Is the dev server running?`) };
+  } finally {
+    await browser.close().catch(() => undefined);
+  }
+}
+
+export function createStylesTool(deps: StylesToolDeps): McpTool {
   return {
     name: "get_styles",
     description:
@@ -296,40 +340,10 @@ export function createStylesTool(deps: StylesToolDeps): McpTool {
         tokenNote = `Couldn't read the project's tokens: ${clip(shortError(e))}`;
       }
 
-      let browser: StyleBrowser;
-      try {
-        browser = await deps.launch();
-      } catch (e) {
-        return error(`No browser available to render the page (${clip(shortError(e))}). ${SCREENSHOT_BROWSER_FIX}`);
-      }
-      let computed: Record<string, string>;
-      try {
-        const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-        const page = await context.newPage();
-        await page.goto(url.href, { waitUntil: "load", timeout: navigationTimeoutMs });
-        await page.waitForLoadState("networkidle", { timeout: 3_000 }).catch(() => undefined);
-        const el = page.locator(srcSelector(srcValue)).first();
-        try {
-          await el.waitFor({ state: "attached", timeout: elementTimeoutMs });
-        } catch {
-          throw new ElementMissing(notFoundMessage(srcValue));
-        }
-        computed = await el.evaluate((node, names: string[]) => {
-          // Runs in the page; the CLI's tsconfig has no DOM lib.
-          const g = globalThis as unknown as { getComputedStyle(el: unknown): { getPropertyValue(n: string): string } };
-          const cs = g.getComputedStyle(node);
-          const res: Record<string, string> = {};
-          for (const n of names) res[n] = cs.getPropertyValue(n).trim();
-          return res;
-        }, props);
-      } catch (e) {
-        if (e instanceof ElementMissing) return error(e.message);
-        return error(`Couldn't load ${clip(url.href, QUOTE_MAX)}: ${clip(shortError(e))}. Is the dev server running?`);
-      } finally {
-        await browser.close().catch(() => undefined);
-      }
+      const read = await readComputedStyles(deps, url, srcValue, props);
+      if ("error" in read) return read.error;
 
-      const styles = matchTokens(computed, indexTokens(tokens));
+      const styles = matchTokens(read.computed, indexTokens(tokens));
       const result = { src: clip(srcValue, QUOTE_MAX), url: clip(url.href, QUOTE_MAX), styles, ...(tokenNote ? { note: tokenNote } : {}) };
       return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
     },

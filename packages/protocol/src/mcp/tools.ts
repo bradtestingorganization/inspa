@@ -3,8 +3,8 @@
  * one zod input and output schema per tool. The CLI's MCP server is to register each tool with
  * {@link mcpToolJsonSchema} and check its arguments with {@link mcpToolInput}, so there is one shape per tool.
  *
- * Inputs mirror the arguments the CLI's tools take today (`packages/cli/src/mcp/tools/`), renamed to the set;
- * `edit_styles` and `reply_comment` have no tool behind them yet. Outputs are the MCP tool result every tool
+ * Inputs mirror the arguments the CLI's tools take (`packages/cli/src/mcp/tools/`), renamed to the set; the CLI
+ * serves all of them. Outputs are the MCP tool result every tool
  * returns (text and image content), since none returns structured content yet.
  */
 
@@ -21,8 +21,8 @@ export const SCREENSHOT_MAX_WIDTHS = 4;
 export const MAKE_OPTIONS_MIN = 1;
 export const MAKE_OPTIONS_MAX = 4;
 export const MAKE_OPTIONS_DEFAULT = 3;
-/** Most CSS properties one `edit_styles` call may set (the cap cli `styles.ts` reads with). */
-export const EDIT_STYLES_MAX = 60;
+/** Most CSS properties one `edit_styles` call may set (what one direct style write takes, core `parseStyleRuleEdit`). */
+export const EDIT_STYLES_MAX = 20;
 
 const NoInput = z.strictObject({});
 
