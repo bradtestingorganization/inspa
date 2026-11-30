@@ -29,7 +29,12 @@ export function flowsCommands(api: InspaApi, doc: DocStore): Pick<EditorCommands
   return {
     newFlow: (f) => {
       const back = doc.getState().flows;
-      const screens = new Set(doc.getState().frames.filter((fr) => !fr.draft).map((fr) => fr.id));
+      const screens = new Set(
+        doc
+          .getState()
+          .frames.filter((fr) => !fr.draft)
+          .map((fr) => fr.id),
+      );
       doc.getState().mirror({ flows: [...back.filter((x) => x.id !== f.id), { ...f, steps: f.steps.filter((id) => screens.has(id)) }] });
       queue = queue.then(async () => {
         try {

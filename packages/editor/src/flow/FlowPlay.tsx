@@ -62,7 +62,14 @@ export function FlowPlay() {
           >
             →
           </button>
-          <button ref={close} type="button" className="v-tb" title="Back to the canvas (Esc)" data-testid="flow-play-close" onClick={() => view.getState().play(null)}>
+          <button
+            ref={close}
+            type="button"
+            className="v-tb"
+            title="Back to the canvas (Esc)"
+            data-testid="flow-play-close"
+            onClick={() => view.getState().play(null)}
+          >
             Close
           </button>
         </span>

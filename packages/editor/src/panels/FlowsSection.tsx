@@ -43,7 +43,11 @@ export function FlowsSection({ simple }: { simple: boolean }) {
   const steps = flowSteps(selection, frames);
   const what = simple ? "pages" : "screens";
   const canNew = !!newFlow && steps.length >= 2;
-  const newTitle = !newFlow ? "Coming in the new editor" : canNew ? `New flow from the ${steps.length} selected ${what}` : `Select ${what} on the canvas in order first`;
+  const newTitle = !newFlow
+    ? "Coming in the new editor"
+    : canNew
+      ? `New flow from the ${steps.length} selected ${what}`
+      : `Select ${what} on the canvas in order first`;
 
   const save = () => {
     const f = makeFlow(flowId(name.trim() || "New flow", flows), name, steps);
