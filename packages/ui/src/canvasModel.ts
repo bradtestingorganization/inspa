@@ -1523,8 +1523,8 @@ export function presentRoute(s: Screen, decl: DataStates | null): string {
 
 /** How much smaller a state frame is drawn than its screen. */
 export const STATE_SCALE = 0.5;
-/** Space between a screen and its first state frame, and between state frames, in canvas px. */
-export const STATE_GAP = 60;
+/** Space between a screen and its first state frame, and between state frames, in canvas px (E04 FR-7: 80 px). */
+export const STATE_GAP = 80;
 /** Most state frames one screen shows. */
 export const MAX_SCREEN_STATES = 8;
 
