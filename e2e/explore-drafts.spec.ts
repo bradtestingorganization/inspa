@@ -33,6 +33,16 @@ test.afterAll(async () => {
 });
 
 const git = (...args: string[]) => execFileSync("git", args, { cwd: tmp, encoding: "utf8" }).trim();
+/** The design's history (refs/inspa/sessions/*): every draft path any of its commits touched, and its head commits' trees. */
+const designHistory = () => {
+  const refs = git("for-each-ref", "--format=%(refname)", "refs/inspa/sessions/").split("\n").filter(Boolean);
+  if (!refs.length) return { refs, touched: "", tree: "" };
+  return {
+    refs,
+    touched: git("log", "--format=", "--name-only", ...refs, "--", "inspa/drafts"),
+    tree: refs.map((r) => git("ls-tree", "-r", "--name-only", r, "--", "inspa/drafts")).join("\n"),
+  };
+};
 
 /** Words the app never shows a designer unless "I ship code" is on (master doc › Terms). */
 const GIT_WORDS = /\b(?:git|commits?|branch(?:es)?|push(?:ed)?|pull(?:ed)?|merges?|rebase|diffs?|refs?|HEAD|PRs?|pull requests?)\b/i;
@@ -125,6 +135,10 @@ test("gate 6, drafts half: make this, x3, pick with a reason, Make it real, Undo
     const session = await send(page, "GET", "/api/session");
     expect(session.status).toBe(200);
     expect(JSON.stringify(session.body)).not.toMatch(/plans-[abc]/);
+    // No commit of the design's history holds an explore draft (Decisions › Losing options: outside the branch).
+    const history = designHistory();
+    expect(history.touched).not.toMatch(/plans-[abc]|pricing/);
+    expect(history.tree).not.toMatch(/plans-[abc]|pricing/);
   });
 
   await test.step("pick B with a reason: A and C stay on the ref, Rejected with theirs", async () => {
@@ -153,6 +167,13 @@ test("gate 6, drafts half: make this, x3, pick with a reason, Make it real, Undo
     const changed = git("status", "--porcelain", "--untracked-files=all", "--", "inspa/drafts");
     expect(changed).toMatch(/plans-b\/A\.tsx/);
     expect(changed).not.toMatch(/plans-[ac]|pricing/);
+    // The design's history gains the pick and nothing of the losers or the untouched draft, in any commit.
+    const history = designHistory();
+    expect(history.refs.length, "Make it real is a step in the design's history").toBeGreaterThan(0);
+    expect(history.tree).toMatch(/inspa\/drafts\/plans-b\/A\.tsx/);
+    expect(history.touched).toMatch(/inspa\/drafts\/plans-b\//);
+    expect(history.touched).not.toMatch(/plans-[ac]\/|pricing\//);
+    expect(history.tree).not.toMatch(/plans-[ac]\/|pricing\//);
     const after: Record<string, string> = {};
     for (const f of ["A.tsx", "A.module.css", "A.css"]) if (existsSync(join(dir, f))) after[`inspa/drafts/plans-b/${f}`] = readFileSync(join(dir, f), "utf8");
     const tokens = discoverTokens(tmp, loadConfig(tmp)).tokens;
