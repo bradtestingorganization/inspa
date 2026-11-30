@@ -13,7 +13,7 @@ import { COMING_SOON } from "./commands.js";
 import { useFrameCommands } from "./facts.js";
 import { collapseLabel, SPREAD_LIFT, spreadLabel, spreadRows } from "./spread.js";
 
-export function Spread() {
+export function SpreadBracket() {
   const frames = useDoc((d) => d.frames);
   const simple = useView((s) => s.depth === "simple");
   const commands = useFrameCommands();
