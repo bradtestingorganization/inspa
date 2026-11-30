@@ -2,20 +2,31 @@
  * The composer (master doc › E10 Composer; #609, part 1): one input at the bottom of the canvas for commands (/),
  * going to a screen (⌘P) and prompting the agent (⌘K). Built so far: the frame (CM-1), the input with its control
  * row (CM-3), / commands (CM-3b, built-ins plus `registerCommand`), the permission mode (CM-3e), the target chip for
- * the selected frames (CM-4), ×3 (CM-7), the agent's name (CM-8, plain ink), Send (CM-10), the suggestions (CM-11)
+ * the selected elements or frames (CM-4), ×3 (CM-7), the agent's name (CM-8, plain ink), Send (CM-10), the suggestions (CM-11)
  * and the no-agent state. The +, @ and voice menus, attachments, the agent picker and the element chip are part 2.
  *
  * It holds no project state: it reads the doc and view stores and sends through the host's `prompt` command, one
  * prompt per target. Without `prompt` (no agent connected), commands and Go to still work and the prompt row says how
  * to connect, in place. Classes are the kit's (@inspa/kit/composer.css); composer.css only places it.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import { useStore } from "zustand";
 import "@inspa/kit/composer.css";
 import "./composer.css";
 import type { Frame } from "../doc.js";
 import { createPanelCamera } from "../panels/flights.js";
 import { flyTarget } from "../panels/geometry.js";
+import { OverlayContext, type ElementRef } from "../overlay/selection.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import type { EditorCommands } from "../stores.js";
 import { commandList, onCommandsChange, type ComposerCommand } from "./commands.js";
@@ -30,10 +41,12 @@ export { registerCommand, type ComposerCommand } from "./commands.js";
 export { useComposerAnchor, type ComposerRect } from "./anchor.js";
 export type { Mention, MentionKind } from "./mentions.js";
 
-/** One target of a prompt: a frame, or the whole screen when the chip was removed. */
+/** One target of a prompt: an element on a frame (CM-4), a frame, or the whole screen when the chip was removed. */
 export interface PromptTarget {
   frameId: string | null;
   name: string;
+  /** The selected element, when the target is one: where it is written, as the overlay found it. */
+  element?: Pick<ElementRef, "src" | "name" | "isComponent" | "usage" | "box">;
 }
 
 /** What the composer sends for one target. Several targets send one each (#559, "one prompt over many targets"). */
@@ -89,18 +102,32 @@ function useCommandList(): readonly ComposerCommand[] {
   return useSyncExternalStore(subscribe, () => ref.current);
 }
 
-/** The targets: the selected frames, each by its screen name. */
-export function targetsFor(selection: readonly string[], frames: readonly Frame[]): PromptTarget[] {
-  return selection.flatMap((id) => {
+/**
+ * The targets (CM-4): the selected elements, each by its name, else the selected frames, each by its screen name.
+ * Selecting an element selects its frame too, so the elements replace their frames rather than add to them. With
+ * `screens`, the element chip was taken off (⌫): the prompt goes to the screens the elements are on.
+ */
+export function targetsFor(selection: readonly string[], frames: readonly Frame[], elements: readonly ElementRef[] = [], screens = false): PromptTarget[] {
+  const live = elements.filter((e) => frames.some((f) => f.id === e.frameId));
+  if (live.length && !screens) {
+    return live.map((e) => ({
+      frameId: e.frameId,
+      name: e.name,
+      element: { src: e.src, name: e.name, isComponent: e.isComponent, box: e.box, ...(e.usage ? { usage: e.usage } : {}) },
+    }));
+  }
+  const ids = live.length ? [...new Set(live.map((e) => e.frameId))] : selection;
+  return ids.flatMap((id) => {
     const f = frames.find((x) => x.id === id);
     return f ? [{ frameId: f.id, name: f.name }] : [];
   });
 }
 
-/** CM-4: one frame reads its screen name; several read the count. */
+/** CM-4: one target reads its name; several read the count ("3 elements", "2 screens"). */
 export function chipLabel(targets: readonly PromptTarget[]): string {
   if (!targets.length) return "";
-  return targets.length === 1 ? targets[0]!.name : `${targets.length} screens`;
+  if (targets.length === 1) return targets[0]!.name;
+  return `${targets.length} ${targets.every((t) => t.element) ? "elements" : "screens"}`;
 }
 
 /** State 1 and 2: the placeholder names what will change. */
@@ -108,6 +135,15 @@ export function placeholderFor(targets: readonly PromptTarget[], canPrompt: bool
   if (!canPrompt) return "Go to a screen, or type / for commands";
   if (!targets.length) return "Describe a change, or type / for commands";
   return targets.length === 1 ? `Describe a change to ${targets[0]!.name}` : "Describe a change to these";
+}
+
+const NO_ELEMENTS: readonly ElementRef[] = Object.freeze([]);
+const noSubscribe = () => () => {};
+
+/** CM-4: the overlay's selected elements, without re-rendering on hover. None when no overlay store is above. */
+function useElementSelection(): readonly ElementRef[] {
+  const overlay = useContext(OverlayContext);
+  return useSyncExternalStore(overlay ? overlay.subscribe : noSubscribe, () => overlay?.getState().selection ?? NO_ELEMENTS);
 }
 
 export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
@@ -131,8 +167,12 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
   const leftAt = useRef<{ at: number; first: Event } | null>(null);
 
   const canPrompt = !!commands.prompt;
-  const selected = useMemo(() => targetsFor(selection, frames), [selection, frames]);
-  const targets = s.targetCleared ? [] : selected;
+  const elements = useElementSelection();
+  // ⌫ on an element chip sends the prompt to its screen; on a screen chip, to no target.
+  const targets = useMemo(
+    () => (s.targetCleared && !elements.length ? [] : targetsFor(selection, frames, elements, s.targetCleared)),
+    [selection, frames, elements, s.targetCleared],
+  );
   const atWord = s.open && !s.goTo ? mentionQuery(s.text, caret) : null;
   const mq = atWord && atWord.start !== dismissed ? atWord : null;
   const hostMentions = commands.mentionables;
@@ -149,7 +189,9 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
   const mentionActive = mention ? Math.min(Math.max(s.active, 0), Math.max(mention.rows.length - 1, 0)) : -1;
 
   // A new selection brings its chip back.
-  useEffect(() => store.getState().setTargetCleared(false), [selection, store]);
+  // Keyed on which elements, not the array: a hot reload finding the same ones again keeps the chip off.
+  const elementKey = elements.map((e) => `${e.frameId} ${e.src} ${e.nth}`).join("\n");
+  useEffect(() => store.getState().setTargetCleared(false), [selection, elementKey, store]);
 
   const focus = useCallback(() => {
     store.getState().setOpen(true);
@@ -348,7 +390,7 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
         } else if (st.mentions.length) {
           e.preventDefault();
           st.removeMention(st.mentions[st.mentions.length - 1]!);
-        } else if (targets.length) {
+        } else if (targets.length && !st.targetCleared) {
           e.preventDefault();
           st.setTargetCleared(true);
         }

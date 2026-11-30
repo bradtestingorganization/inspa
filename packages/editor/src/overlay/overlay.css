@@ -33,3 +33,10 @@
 /* OV-10: the boundary's clip is the frame's rect, its edge the instance's box inside it (both placed by the layer). */
 .ed-ov .k-boundary-clip { position: absolute; }
 .ed-ov .k-boundary { position: absolute; left: 0; top: 0; }
+/* OV-3: the chip is the "Show in Layers" button when a rail is there; the kit draws it, this only takes the pointer. */
+.ed-ov .ed-selchip-btn {
+  margin: 0;
+  border: 0;
+  cursor: pointer;
+  pointer-events: auto;
+}
