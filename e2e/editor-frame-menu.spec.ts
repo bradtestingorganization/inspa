@@ -8,7 +8,8 @@
 //   5. with nothing selected, ⇧F and the navigator's canvas dial set every frame, and `git status` is unchanged.
 //   6. an explore draft (FR-19) shows the Explore badge and is listed by Screens › Explore; `git status` doesn't hold it.
 //      Its frame menu offers Make it real in Drafts and on a page; in Drafts writes inspa/drafts/<name>/, and the
-//      explore frame and its Explore row are gone.
+//      explore frame and its Explore row are gone, and a Draft frame of inspa/drafts/plans/A.tsx is where it was (it
+//      survives a reload). Undo brings the explore draft back and takes the Draft frame off the canvas.
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -304,4 +305,13 @@ test("an explore draft: Explore badge, Screens › Explore lists it, Make it rea
   await expect(panel.getByTestId("screens-filter-explore")).toHaveAttribute("aria-pressed", "true");
   await expect(panel.getByTestId("screens-row")).toHaveCount(0);
   await info.attach("explore-made-real.png", { body: await page.screenshot(), contentType: "image/png" });
+  // Undo takes the step back: the explore draft returns and the Draft frame leaves the canvas (nothing points at a
+  // folder that is gone). History's Undo is this same call.
+  const undo = await request.post(new URL("/api/session/undo", baseUrl).toString(), { headers: { origin: new URL(baseUrl).origin }, data: {} });
+  expect(undo.status(), await undo.text()).toBe(200);
+  expect(existsSync(join(app, "inspa", "drafts", "plans"))).toBe(false);
+  await page.reload();
+  await expect(draft).toHaveCount(1, { timeout: 30_000 });
+  await expect(page.locator('[data-testid="editor-frame"][aria-label$="/__inspa/proto/plans"]')).toHaveCount(0);
+  await expect(drafted).toHaveCount(0);
 });

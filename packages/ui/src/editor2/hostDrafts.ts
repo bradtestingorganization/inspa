@@ -88,6 +88,8 @@ export function withDrafts(
   proposals: readonly ProposalInfo[] = [],
   /** Screens › Drafts is on: the options that lost a pick join the explore row, at 60% with their Rejected chip (RN-8). */
   showRejected = false,
+  /** The frames' facts so far (the layout's: theme, data state): a one-take screen draft keeps them as a Draft frame. */
+  known: Readonly<Record<string, FrameFacts>> = {},
 ): DraftsDoc {
   const facts: Record<string, FrameFacts> = {};
   const frames: Frame[] = [];
@@ -99,7 +101,7 @@ export function withDrafts(
       frames.push(f);
       // A one-take screen draft (`inspa/drafts/<slug>/A.tsx`, served at /__inspa/proto/<slug>) is a Draft frame (FR-9):
       // its header shows the draft's file. An explore draft made real into Drafts lands as one (FR-19).
-      if (proto) facts[f.id] = { ...blank("draft", proto.file), viewport: f.w };
+      if (proto) facts[f.id] = { ...blank("draft", proto.file), viewport: f.w, ...known[f.id], kind: "draft", file: proto.file };
       continue;
     }
     const picked = proto.picked && letters.includes(proto.picked) ? proto.picked : undefined;
@@ -186,16 +188,38 @@ export async function readDrafts(
   listPrototypes: (() => Promise<PrototypeInfo[]>) | undefined,
   fetchImpl: typeof fetch = (...a) => fetch(...a),
   listProposals?: () => Promise<ProposalInfo[]>,
-): Promise<{ prototypes: PrototypeInfo[]; explore: ExploreDraftRecord[]; exploreSrc: Record<string, string | null>; proposals: ProposalInfo[] }> {
+): Promise<{
+  prototypes: PrototypeInfo[];
+  /** The prototypes were read: an empty list then means there are none (not that the read failed). */
+  listed: boolean;
+  explore: ExploreDraftRecord[];
+  exploreSrc: Record<string, string | null>;
+  proposals: ProposalInfo[];
+}> {
   const api = exploreApi({ base: "", fetchImpl });
-  const [prototypes, explore] = await Promise.all([listPrototypes?.().catch(() => []) ?? [], api.listExploreDrafts().catch(() => [])]);
+  let listed = false;
+  const [prototypes, explore] = await Promise.all([
+    listPrototypes?.().then(
+      (p) => ((listed = true), p),
+      () => [],
+    ) ?? [],
+    api.listExploreDrafts().catch(() => []),
+  ]);
   const exploreSrc: Record<string, string | null> = {};
   await Promise.all(
     explore.map(async (e) => {
       exploreSrc[e.id] = await api.exploreDraftPage(e.id).catch(() => null);
     }),
   );
-  return { prototypes, explore, exploreSrc, proposals: (await listProposals?.().catch(() => [])) ?? [] };
+  return { prototypes, listed, explore, exploreSrc, proposals: (await listProposals?.().catch(() => [])) ?? [] };
+}
+
+/** The frames showing a screen draft (`/__inspa/proto/<slug>`) that is no longer in inspa/drafts/. */
+export function goneDrafts(frames: readonly Frame[], prototypes: readonly PrototypeInfo[]): Frame[] {
+  return frames.filter((f) => {
+    const slug = prototypeSlugOf(f.route);
+    return !!slug && !prototypes.some((p) => p.slug === slug);
+  });
 }
 
 async function post(path: string, body: unknown): Promise<unknown> {
@@ -399,6 +423,24 @@ function blankCommands(api: InspaApi, facts: FramesStore, refresh: () => void): 
 }
 
 /**
+ * The drafts' facts a re-feed of the layout's facts (`factsOf`, after a move or a size change) took away: the ones it
+ * dropped (takes, explore drafts), and the kind and file of a one-take Draft frame it turned back into a route frame,
+ * keeping what the layout says of it (theme, data state). Null when nothing was lost.
+ */
+export function restoredFacts(
+  now: Readonly<Record<string, FrameFacts>>,
+  mine: Readonly<Record<string, FrameFacts>>,
+): Record<string, FrameFacts> | null {
+  const back: Record<string, FrameFacts> = {};
+  for (const [id, f] of Object.entries(mine)) {
+    const cur = now[id];
+    if (!cur) back[id] = f;
+    else if (cur.kind !== f.kind) back[id] = { ...cur, kind: f.kind, ...(f.file !== undefined ? { file: f.file } : {}) };
+  }
+  return Object.keys(back).length ? back : null;
+}
+
+/**
  * Feeds the drafts into the doc and the frame facts once the layout has loaded, and again after `refresh()`. The layout
  * is the host's (`useHostFrames` writes it); this only swaps screen drafts for their takes and adds explore frames, so it
  * keeps the originals it swapped out (`swapped`) to rebuild from. The facts it adds are put back whenever the layout's
@@ -408,6 +450,7 @@ export function useHostDrafts(api: InspaApi, doc: DocStore, facts: FramesStore, 
   const [tick, setTick] = useState(0);
   const mine = useRef<Record<string, FrameFacts>>({});
   const swapped = useRef(new Map<string, Frame>());
+  const hidden = useRef(new Map<string, Frame>());
   useEffect(() => {
     let live = true;
     const run = async () => {
@@ -432,8 +475,12 @@ export function useHostDrafts(api: InspaApi, doc: DocStore, facts: FramesStore, 
           if (was) base.push({ ...was, x: f.x, y: f.y });
         }
       }
+      for (const f of hidden.current.values()) if (!base.some((b) => b.id === f.id)) base.push(f);
       for (const f of base) swapped.current.set(f.id, f);
-      const d = withDrafts(base, read.prototypes, read.explore, url, read.exploreSrc, ws ? blankDraftsOf(ws) : [], read.proposals, showRejected);
+      // A screen draft whose folder is gone (its Make it real undone) waits off the canvas; a redo brings it back.
+      const gone = read.listed ? goneDrafts(base, read.prototypes) : [];
+      hidden.current = new Map(gone.map((f) => [f.id, f]));
+      const d = withDrafts(gone.length ? base.filter((f) => !gone.includes(f)) : base, read.prototypes, read.explore, url, read.exploreSrc, ws ? blankDraftsOf(ws) : [], read.proposals, showRejected, facts.getState().frames);
       mine.current = d.facts;
       doc.getState().mirror({ frames: withBoxes(d.frames) });
       facts.getState().mirror({ frames: { ...facts.getState().frames, ...d.facts } });
@@ -443,8 +490,8 @@ export function useHostDrafts(api: InspaApi, doc: DocStore, facts: FramesStore, 
       if (s.loaded && !prev.loaded) void run();
     });
     const offFacts = facts.subscribe((s) => {
-      const lost = Object.keys(mine.current).some((id) => !s.frames[id]);
-      if (lost) facts.getState().mirror({ frames: { ...s.frames, ...mine.current } });
+      const back = restoredFacts(s.frames, mine.current);
+      if (back) facts.getState().mirror({ frames: { ...s.frames, ...back } });
     });
     return () => {
       live = false;

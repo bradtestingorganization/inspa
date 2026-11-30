@@ -2,7 +2,8 @@
 // inspa/drafts/ lands as a Draft frame where the explore frame was, and onto a page as that page's frame.
 import { describe, expect, it } from "vitest";
 import type { WorkspaceDoc } from "../canvasModel.js";
-import { madeRealRoute, withDrafts, withMadeReal } from "./hostDrafts.js";
+import type { FrameFacts } from "@inspa/editor";
+import { goneDrafts, madeRealRoute, readDrafts, restoredFacts, withDrafts, withMadeReal } from "./hostDrafts.js";
 
 const ws = (screens: WorkspaceDoc["screens"] = []): WorkspaceDoc => ({ schemaVersion: 2, screens });
 const invoices = { id: "s1", route: "/invoices", viewport: "desktop" as const, x: 0, y: 0, w: 1280, h: 800 };
@@ -48,8 +49,50 @@ describe("withDrafts: a one-take screen draft is a Draft frame (FR-9)", () => {
     expect(d.facts.s2?.take).toBeUndefined();
   });
 
+  it("keeps the layout's theme and data state", () => {
+    const known: Record<string, FrameFacts> = {
+      s2: { states: [], current: "empty", viewport: 640, theme: "dark", status: { kind: "live" }, kind: "route" },
+    };
+    const d = withDrafts([frame], [proto], [], null, {}, [], [], false, known);
+    expect(d.facts.s2).toMatchObject({ kind: "draft", file: "inspa/drafts/plans/A.tsx", theme: "dark", current: "empty" });
+  });
+
   it("leaves a route frame alone", () => {
     const d = withDrafts([{ ...frame, id: "s1", route: "/invoices" }], [proto], [], null);
     expect(d.facts.s1).toBeUndefined();
+  });
+});
+
+describe("restoredFacts", () => {
+  const route: FrameFacts = { states: [], current: null, viewport: 640, theme: "dark", status: { kind: "live" }, kind: "route" };
+  const draft: FrameFacts = { ...route, theme: "system", kind: "draft", file: "inspa/drafts/plans/A.tsx" };
+  const explore: FrameFacts = { ...route, kind: "explore", file: "inspa/drafts/x/A.tsx" };
+
+  it("is null when the drafts' facts are all there", () => {
+    expect(restoredFacts({ s2: { ...route, kind: "draft", file: draft.file }, "explore:x": explore }, { s2: draft, "explore:x": explore })).toBeNull();
+  });
+
+  it("puts back a dropped one, and a Draft frame's kind and file over the layout's facts", () => {
+    expect(restoredFacts({ s2: route }, { s2: draft, "explore:x": explore })).toEqual({
+      s2: { ...route, kind: "draft", file: "inspa/drafts/plans/A.tsx" },
+      "explore:x": explore,
+    });
+  });
+});
+
+describe("goneDrafts: a screen draft whose folder is gone (its Make it real undone) waits off the canvas", () => {
+  const plans = { id: "s3", name: "plans", route: "/__inspa/proto/plans", x: 0, y: 0, w: 640, h: 480, src: null };
+  const page = { ...plans, id: "s1", route: "/invoices" };
+
+  it("names the frames of drafts that are no longer listed, never a route frame", () => {
+    expect(goneDrafts([page, plans], [])).toEqual([plans]);
+    expect(goneDrafts([page, plans], [{ slug: "plans", file: "inspa/drafts/plans/A.tsx", route: "/__inspa/proto/plans", takes: ["A"] }])).toEqual([]);
+  });
+
+  it("is only trusted when the prototypes were read", async () => {
+    const empty = (async () => new Response("[]", { status: 404 })) as typeof fetch;
+    expect((await readDrafts(async () => [], empty)).listed).toBe(true);
+    expect((await readDrafts(() => Promise.reject(new Error("down")), empty)).listed).toBe(false);
+    expect((await readDrafts(undefined, empty)).listed).toBe(false);
   });
 });
