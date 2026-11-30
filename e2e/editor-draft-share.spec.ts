@@ -172,7 +172,10 @@ test("3. polish: the draft file's Share popover in light and dark, at 1x and 2x,
     await page.waitForTimeout(300);
     await page.screenshot({ path: join(out, `link-${r.name}.png`) });
     const long = await page.evaluate(() => (window as unknown as { __long: number[] }).__long);
-    expect(long.filter((d) => d > 50), `long tasks while sharing (${r.name})`).toEqual([]);
+    expect(
+      long.filter((d) => d > 50),
+      `long tasks while sharing (${r.name})`,
+    ).toEqual([]);
     // Hit targets: every row is at least 24 px tall (docs/polish.md).
     for (const id of ["editor-share-live", "editor-share-snapshot"]) {
       const box = await page.getByTestId(id).boundingBox();
