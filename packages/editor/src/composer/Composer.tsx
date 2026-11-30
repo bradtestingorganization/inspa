@@ -38,7 +38,7 @@ import { attachmentProblem, createComposerStore, PERMISSION_LABEL, promptAgent, 
 import { activeIndex, suggestions, type Suggestion } from "./suggest.js";
 import { inputKey, useComposerKeys } from "./useComposerKeys.js";
 import { setComposerRect } from "./anchor.js";
-import { onComposerAttach, withAttached } from "./attach.js";
+import { onComposerAttach, onComposerFiles, withAttached } from "./attach.js";
 import { agentName, dropQuery, mentionables, mentionQuery, mentionRows, type Mention } from "./mentions.js";
 import { AgentMenu, MentionChip, MentionMenu, ModeMenu, PlusMenu, type PlusItem } from "./menus.js";
 import { ComposerTools } from "./tools.js";
@@ -444,6 +444,15 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
       }
     },
     [store],
+  );
+  // E12 SF-8: files dropped elsewhere on the window come here, as if dropped on the composer.
+  useEffect(
+    () =>
+      onComposerFiles((files) => {
+        (commands.attach ?? attachFiles)(files);
+        focus();
+      }),
+    [commands, attachFiles, focus],
   );
   const pickFiles = useCallback(() => fileRef.current?.click(), []);
 

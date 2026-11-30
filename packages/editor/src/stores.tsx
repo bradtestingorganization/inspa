@@ -31,9 +31,12 @@ export interface EditorCommands {
   whatsNew?: () => void;
   feedback?: () => void;
   quit?: () => void;
-  /** The project popover (SH-9): switch to a recent project, open a folder. */
+  /**
+   * The project popover (SH-9): switch to a recent project, open a folder. A folder dropped on the window (E12 SF-8)
+   * passes what the drop knows: its name, and its path when the host's File carries one; with no path the host asks.
+   */
   switchProject?: (id: string) => void;
-  openFolder?: () => void;
+  openFolder?: (folder?: { name: string; path?: string }) => void;
   /** The app status popover (SH-10): start a stopped app, restart the dev server, open it in a terminal. */
   startApp?: () => void;
   restartApp?: () => void;
