@@ -302,3 +302,46 @@ test("double-click renames the canvas label; the draft has its chip; hover and s
   const before = gitBefore.split("\n").filter(Boolean);
   expect(after.filter((l) => !before.includes(l) && !l.includes("inspa/"))).toEqual([]);
 });
+
+test("⇧S spreads a frame's states under a bracket with its label; Collapse folds them back (FR-7)", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("Shift+!");
+  await settle(page);
+  await frame(page, "s2").getByTestId("editor-frame-header").locator("b").click();
+  await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
+  await page.keyboard.press("Shift+S");
+  const spread = page.locator('[data-frame^="s2~state-"]');
+  await expect.poll(() => spread.count(), { timeout: 15_000 }).toBeGreaterThan(1);
+  // The row shows every state: Invoices in its own, then one frame per other state, so the label counts the chip's states.
+  const n = await spread.count();
+  const chip = frame(page, "s2").getByTestId("editor-frame-state");
+  await expect(chip).toContainText(String(n + 1));
+  const bracket = page.getByTestId("editor-spread");
+  await expect(bracket).toHaveCount(1);
+  await expect(bracket).toHaveAttribute("data-spread", "s2");
+  await expect(bracket.locator(".t")).toHaveText(`Spread · Invoices · ${n + 1} states`);
+  await expect(bracket.getByTestId("editor-spread-collapse")).toHaveText("Collapse⇧S");
+  // Fit the whole row in the window with nothing selected (no inspector), so Collapse is clear of the islands.
+  await page.keyboard.press("Escape");
+  await expect(frame(page, "s2")).not.toHaveAttribute("data-selected", "");
+  await page.keyboard.press("Shift+!");
+  await settle(page);
+  // The bracket spans the screen and its row of states, and sits above every header in the row.
+  const b = await box(bracket);
+  const first = await box(frame(page, "s2").locator(".ed-frame"));
+  const rights = await spread.locator(".ed-frame").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().right));
+  expect(Math.abs(b.x - first.x)).toBeLessThan(2);
+  expect(Math.abs(b.x + b.width - Math.max(...rights))).toBeLessThan(2);
+  const label = await box(bracket.locator(".t"));
+  const heads = await page
+    .locator('[data-frame^="s2"] [data-testid="editor-frame-header"]')
+    .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top));
+  expect(label.y + label.height).toBeLessThanOrEqual(Math.min(...heads));
+  expect(b.y + b.height).toBeLessThanOrEqual(Math.min(...heads));
+  if (process.env.INSPA_SHOTS) await page.screenshot({ path: join(process.env.INSPA_SHOTS, "spread-bracket.png") });
+
+  await bracket.getByTestId("editor-spread-collapse").click();
+  await expect(spread).toHaveCount(0);
+  await expect(bracket).toHaveCount(0);
+  await expect(page.getByTestId("editor-frame")).toHaveCount(3);
+});

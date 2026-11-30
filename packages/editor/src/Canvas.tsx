@@ -50,6 +50,7 @@ import { BlankDraft } from "./drafts/BlankDraft.js";
 import { FrameEdges } from "./frames/FrameEdges.js";
 import { FrameHeader } from "./frames/FrameHeader.js";
 import { Guides } from "./frames/Guides.js";
+import { Spread } from "./frames/Spread.js";
 import { ConnectorLayer } from "./flow/ConnectorLayer.js";
 import { createConnectorZoom, type ConnectorZoom } from "./flow/connectorZoom.js";
 import { addNote, stepNumbers } from "./flow/flows.js";
@@ -193,6 +194,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
         <ConnectorLayer frames={frames} arrows={arrows} zoom={connectorZoom} />
         <NotesLayer frames={frames} />
         <Guides />
+        <Spread />
         <PeerCursors />
       </div>
       <OverlayLayer />

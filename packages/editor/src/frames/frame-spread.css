@@ -1,0 +1,4 @@
+/* Spread's bracket (FR-7, Spread.tsx): the kit's .v-spread draws the line, the label and Collapse; this only puts it
+   in the world layer above the frames and their headers, and lets the line itself pass clicks to the canvas. */
+.ed-spread { z-index: 3; pointer-events: none; }
+.ed-spread > button { pointer-events: auto; }
