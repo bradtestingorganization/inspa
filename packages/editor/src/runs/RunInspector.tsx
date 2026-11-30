@@ -7,7 +7,7 @@
  * A section shows only what the run carried (`runInspector`). Esc or Close shuts it and gives focus back to whatever
  * opened it; a run that goes closes it too (the store's `remove`).
  */
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useStore } from "zustand";
 import "@inspa/kit/inspector.css";
 import "@inspa/kit/islands.css";
@@ -32,6 +32,16 @@ export function RunInspector({ host }: { host: RunsHost }) {
   const panel = useRef<HTMLElement>(null);
   // Whatever had focus when it opened (the card's title, the hold chip) gets it back on close.
   const opener = useRef<HTMLElement | null>(null);
+
+  // It slides in from the kit's pose (`.v-insp[data-starting-style]`, IN-1 motion) before the first paint.
+  useLayoutEffect(() => {
+    const node = panel.current;
+    if (!id || !node) return;
+    node.setAttribute("data-starting-style", "");
+    void node.offsetWidth;
+    const raf = requestAnimationFrame(() => node.removeAttribute("data-starting-style"));
+    return () => cancelAnimationFrame(raf);
+  }, [id]);
 
   useEffect(() => {
     if (!id) return;

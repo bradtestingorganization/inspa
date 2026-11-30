@@ -875,6 +875,9 @@ test("RN-3: the hold chip and a card's title open the run inspector; Esc closes 
     const insp = page.getByTestId("run-inspector");
     await expect(insp).toBeVisible();
     await expect(insp).toHaveAttribute("data-state", "running");
+    // It slid in from the kit's starting pose and settled fully opaque (IN-1 motion).
+    await expect(insp).not.toHaveAttribute("data-starting-style");
+    await expect.poll(() => insp.evaluate((n) => getComputedStyle(n).opacity)).toBe("1");
     await expect(page.getByTestId("run-inspector-title")).toHaveText("Inspect this run");
     await expect(page.getByTestId("run-inspector-src")).toHaveText(/^Run · fake · Running$/);
     await expect(page.getByTestId("run-inspector-stop")).toBeVisible();
