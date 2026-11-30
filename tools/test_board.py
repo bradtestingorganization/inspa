@@ -605,10 +605,10 @@ class OverlapRule(unittest.TestCase):
         self.assertEqual(board.unit_of("scripts/pack/x.mjs", {}, got), "scripts/pack")
 
     def test_a_script_overlaps_the_e2e_specs_that_import_it(self):
-        self.assertIn("e2e/inline-pick.spec.ts", board.script_readers()["scripts/compat"])
+        self.assertIn("e2e/proxy-webpack-hmr.spec.ts", board.script_readers()["scripts/compat"])
         prepare = ["scripts/compat/lib/prepare.mjs"]
-        self.assertEqual(self.hits(prepare, ["e2e/inline-pick.spec.ts"]), {"e2e/inline-pick.spec.ts"})
-        self.assertEqual(self.hits(["e2e/inline-pick.spec.ts"], prepare), {"e2e/inline-pick.spec.ts"})
+        self.assertEqual(self.hits(prepare, ["e2e/proxy-webpack-hmr.spec.ts"]), {"e2e/proxy-webpack-hmr.spec.ts"})
+        self.assertEqual(self.hits(["e2e/proxy-webpack-hmr.spec.ts"], prepare), {"e2e/proxy-webpack-hmr.spec.ts"})
         self.assertEqual(self.hits(prepare, ["e2e/canvas.spec.ts", "packages/ui/src/a.ts"]), set())
         self.assertEqual(self.hits(prepare, ["scripts/compat-matrix.test.mjs"]), {"scripts/compat"})
         # Workspaces that read it by a relative path: next's RSC audit test imports scripts/compat/lib/, the CLI's

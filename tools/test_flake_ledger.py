@@ -267,8 +267,9 @@ class Part3(unittest.TestCase):
 
     def test_the_real_spec_lanes(self):
         specs = fl.spec_lanes()
-        self.assertEqual(specs.get("canvas-tone"), "editor")
-        self.assertEqual(specs.get("editor-shell"), "editor")
+        # canvas-tone and editor-shell went with the classic editor (#885); two specs that remain.
+        self.assertEqual(specs.get("editor-panels"), "editor")
+        self.assertEqual(specs.get("editor-connectors"), "editor")
 
     def test_normalize_rekeys_old_rows_and_unions_their_runs(self):
         tbl = fl.ownership_table(OWNERSHIP + "| **editor** | `packages/ui/src/` |\n")
