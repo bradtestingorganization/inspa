@@ -153,7 +153,11 @@ describe("pinned states in the overlay (#440, FR-10)", () => {
     const onPop = () => pops.push(window.location.pathname + window.location.search);
     window.addEventListener("popstate", onPop);
     try {
-      const r = await restore({ route: "/invoices?tab=paid", state: "empty", steps: [{ action: "click", target: { selector: '[data-testid="new-invoice"]', src: null } }] });
+      const r = await restore({
+        route: "/invoices?tab=paid",
+        state: "empty",
+        steps: [{ action: "click", target: { selector: '[data-testid="new-invoice"]', src: null } }],
+      });
       expect(r.ok).toBe(true);
       expect(pops).toEqual(["/invoices?tab=paid&__inspa_state=empty"]);
       expect(document.querySelector("[role=dialog]")).not.toBeNull();
