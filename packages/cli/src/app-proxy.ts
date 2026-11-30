@@ -108,13 +108,15 @@ export function readCaFile(file: string): CaFile {
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
     const why = code === "ENOENT" ? "no such file" : code === "EISDIR" ? "it is a folder" : (e as Error).message;
-    throw new Error(`Can't read the --ca file ${file}: ${why}`);
+    throw new Error(`Can't read the --ca file ${file}: ${why}`, { cause: e });
   }
   let cert: X509Certificate;
   try {
     cert = new X509Certificate(bytes);
-  } catch {
-    throw new Error(`The --ca file ${file} is not a certificate. Pass the CA's certificate (the .pem or .crt file your IT team gives out), not a key or a page.`);
+  } catch (e) {
+    throw new Error(`The --ca file ${file} is not a certificate. Pass the CA's certificate (the .pem or .crt file your IT team gives out), not a key or a page.`, {
+      cause: e,
+    });
   }
   const text = bytes.toString("utf8");
   return { pem: text.includes("-----BEGIN ") ? text : cert.toString(), subject: cert.subject.replace(/\n/g, ", ") };
