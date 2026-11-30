@@ -109,8 +109,8 @@ const ROWS: readonly Row[] = [
   { id: "makeReal", label: "Make it real" },
   { id: "makeRealPage", label: "Make it real on a page" },
   { id: "fidelity", label: "Fidelity", keys: "⇧F" },
-  // The board's ⌘R hint comes with its key binding (not bound yet: the browser's own ⌘R reloads the whole editor).
-  { id: "reload", label: "Reload", page: true },
+  // ⌘R reloads the selected frame only (`isReloadKey`, FrameMenu.tsx); with no frame selected it stays the browser's.
+  { id: "reload", label: "Reload", keys: "⌘R", page: true },
   // OV-11 on the frame's root element (overlay/frame-lock.ts): it needs the page's elements, so a live page.
   { id: "lockFromAgents", label: "Lock from agents", keys: "L", sep: true, page: true },
   { id: "remove", label: "Remove from canvas", danger: true },
@@ -163,6 +163,11 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
     });
   }
   return out;
+}
+
+/** ⌘R (Ctrl+R off the Mac), no ⇧ or ⌥, not repeating: the frame menu's Reload for the selected frame. */
+export function isReloadKey(e: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "repeat">): boolean {
+  return (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && !e.repeat && (e.code === "KeyR" || e.key === "r" || e.key === "R");
 }
 
 /** The ⋯ chip's accessible name. */

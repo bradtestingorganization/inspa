@@ -14,16 +14,18 @@
  */
 import { fidelityOf, nextFidelity } from "@inspa/kit/fidelity";
 import { canvasFidelity } from "./fidelity.js";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import type { Frame } from "../doc.js";
 import { useFrameLock } from "../overlay/frame-lock.js";
+import { OverlayContext } from "../overlay/selection.js";
 import { useCommands, useView, useViewApi } from "../stores.js";
 import { useFrameCommands, useFrameFacts } from "./facts.js";
 import { registerFrameChip, type FrameChip } from "./FrameHeader.js";
-import { FRAME_MENU_LABEL, frameMenuItems, type FrameMenuItem, type FrameMenuItemId } from "./menuItems.js";
+import { isTextField } from "../keys.js";
+import { FRAME_MENU_LABEL, frameMenuItems, isReloadKey, type FrameMenuItem, type FrameMenuItemId } from "./menuItems.js";
 
 export { frameMenuItems, type FrameMenuItem };
 import "@inspa/kit/menu.css";
@@ -97,6 +99,24 @@ export function FrameMenuHost({ frame }: { frame: Frame }) {
     head.addEventListener("contextmenu", onContext);
     return () => head.removeEventListener("contextmenu", onContext);
   }, [id]);
+  // ⌘R (the menu's Reload) reloads this frame alone when it is the one selected frame and the keyboard is free (not
+  // a text field, not another menu). Otherwise the key stays the browser's.
+  const view = useViewApi();
+  const reload = useFrameCommands().reload;
+  const live = !!frame.src;
+  useEffect(() => {
+    if (!reload || !live) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || !isReloadKey(e) || isTextField(e.target)) return;
+      if ((e.target as Element | null)?.closest?.('[role="menu"], [role="dialog"]')) return;
+      const v = view.getState();
+      if (v.selected !== id || v.selection.length !== 1) return;
+      e.preventDefault();
+      reload(id);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [id, live, reload, view]);
   // A header that goes away takes its open menu with it.
   useEffect(
     () => () => {
@@ -142,6 +162,9 @@ function FrameMenu({
   const view = useViewApi();
   const menu = useRef<HTMLDivElement>(null);
   const hostCommands = useCommands();
+  // OV-14: Interact is the overlay store's (the editor provides it above the canvas). A canvas mounted without one has
+  // no Interact, so the row stays disabled there.
+  const overlay = useContext(OverlayContext);
   const items = frameMenuItems(commands, {
     simple,
     ship: shipCode,
@@ -150,6 +173,7 @@ function FrameMenu({
     live: !!frame.src,
     exportImage: !!hostCommands.tools?.exportImage,
     locked,
+    interact: !!overlay,
   });
 
   // Keep the menu on screen: flip it left or up when it would run off the window.
@@ -197,6 +221,11 @@ function FrameMenu({
         view.getState().select(id);
         fly();
       },
+      // OV-14: Interact on this frame. Select it first, so ⌘⇧S (FR-10) and the banner's V act on the frame the menu was for.
+      interact: () => {
+        view.getState().select(id);
+        overlay?.getState().setInteract(true);
+      },
       // FR-17: the Share popover for this frame; a frame in the selection shares the whole selection.
       shareLink: () => {
         if (!view.getState().selection.includes(id)) view.getState().select(id);
@@ -217,7 +246,8 @@ function FrameMenu({
       lockFromAgents: () => commands.lockFromAgents?.(id),
       remove: () => commands.remove?.(id),
     };
-    onClose(item.id !== "focus");
+    // Focus and Interact hand the keyboard to the canvas (F's flight; V back to Select), so focus doesn't go back to ⋯.
+    onClose(item.id !== "focus" && item.id !== "interact");
     act[item.id]?.();
   };
 

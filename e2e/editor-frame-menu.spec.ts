@@ -3,7 +3,7 @@
 //   1. hovering a header shows ⋯; right-clicking the header opens the same menu; Esc closes it and focus returns to ⋯;
 //      zoomed out until the header drops its menu chip (under 260 px of frame on screen), a right-click still opens it;
 //   2. Copy URL puts the frame's URL on the clipboard;
-//   3. Reload reloads only that frame;
+//   3. Reload reloads only that frame; Interact (I) selects that frame and turns Interact mode on (OV-14), V turns it off;
 //   4. ⇧F on a selected frame cycles it Real → Lo-fi → Mid → Real (@inspa/kit/fidelity's order), grey in pixels at
 //      Lo-fi and Mid and in colour at Real, its neighbour untouched, and `git status` unchanged;
 //   5. with nothing selected, ⇧F and the navigator's canvas dial set every frame, and `git status` is unchanged.
@@ -185,6 +185,56 @@ test("Reload reloads only that frame", async ({ page }) => {
   await expect(frame(page, "s2").frameLocator("iframe").getByRole("heading", { name: "Invoices" }).first()).toBeVisible({ timeout: 30_000 });
   expect(await marked(page, "s1")).toBe(true);
   await expect(page.getByTestId("editor-frame")).toHaveCount(2);
+});
+
+test("⌘R reloads only the selected frame, not its neighbour or the editor", async ({ page }) => {
+  await open(page);
+  await mark(page, "s1");
+  await mark(page, "s2");
+  await page.evaluate(() => ((window as unknown as { __editor: number }).__editor = 1));
+  await header(page, "s2").hover();
+  await more(page, "s2").click();
+  await expect(menu(page).locator('[data-item="reload"]')).toContainText("⌘R");
+  await page.keyboard.press("Escape");
+  // Select the frame on its name (the header's middle can be a chip, which opens its own menu instead).
+  const h = await header(page, "s2").boundingBox();
+  await header(page, "s2").click({ position: { x: 8, y: h!.height / 2 } });
+  await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
+  await page.locator("body").focus();
+  // The editor takes the key (so the browser never reloads the editor): a later listener sees it prevented.
+  await page.evaluate(() =>
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "KeyR") (window as unknown as { __prevented?: boolean }).__prevented = e.defaultPrevented;
+    }),
+  );
+  await page.keyboard.press("ControlOrMeta+r");
+  expect(await page.evaluate(() => (window as unknown as { __prevented?: boolean }).__prevented)).toBe(true);
+  await expect.poll(() => marked(page, "s2"), { timeout: 30_000 }).toBe(false);
+  await expect(frame(page, "s2").frameLocator("iframe").getByRole("heading", { name: "Invoices" }).first()).toBeVisible({ timeout: 30_000 });
+  expect(await marked(page, "s1")).toBe(true);
+  expect(await page.evaluate(() => (window as unknown as { __editor?: number }).__editor)).toBe(1);
+});
+
+test("Interact in the frame menu selects that frame and turns Interact on; V turns it off", async ({ page }) => {
+  await open(page);
+  await expect(page.getByTestId("editor-interact-banner")).toHaveCount(0);
+  await header(page, "s2").hover();
+  await more(page, "s2").click();
+  const row = menu(page).locator('[data-item="interact"]');
+  await expect(row).not.toHaveAttribute("aria-disabled", "true");
+  await expect(row).toContainText("I");
+  await row.click();
+  await expect(menu(page)).toHaveCount(0);
+  await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
+  await expect(frame(page, "s1")).not.toHaveAttribute("data-selected", "");
+  const banner = page.getByTestId("editor-interact-banner");
+  await expect(banner).toBeVisible();
+  await expect(banner).toContainText("Interact · clicks go to the app · ⌘-click selects");
+  await expect(page.getByTestId("editor-canvas")).toHaveAttribute("data-interact", "");
+  // V (SY-1) goes back to Select.
+  await page.keyboard.press("v");
+  await expect(banner).toHaveCount(0);
+  await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-interact", "");
 });
 
 /** The most colourful pixel of a PNG (max - min channel; 0 for a pure grey), decoded in a blank page. */
