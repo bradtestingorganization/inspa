@@ -75,6 +75,7 @@ import { systemCommands } from "./hostSystem.js";
 import { homeCommands } from "./homeHost.js";
 import { cloudShareCommands, shareCommands } from "./shareHost.js";
 import { connectionsCommands } from "./connectionsHost.js";
+import { sourceCommands } from "./hostSource.js";
 import { sessionCommands, sessionViewCommands } from "./sessionHost.js";
 import { leftoverCommands, useBranchFacts } from "./leftoversHost.js";
 import { handoffCommands } from "./handoffHost.js";
@@ -451,6 +452,8 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
       ...propsCommands(api),
       // The inspector's actions (Add label, Reset element, Create component, Detach) and the Code tab's diff.
       ...inspectorCommands(api),
+      // IN-2 and E05's Go to source: a file and line opened in the editor app.
+      ...sourceCommands(),
       // IN-4 Applies to: Component's count, the component's uses across the app.
       ...(api.usages ? { getUses: (component: string) => api.usages!(component) } : {}),
       ...(api.styleEdit || api.tailwindEdit

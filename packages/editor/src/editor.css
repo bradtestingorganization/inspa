@@ -443,6 +443,8 @@
 .ed-conn-pop-spec dt { color: var(--muted); }
 .ed-conn-pop-spec dd { margin: 0; min-width: 0; overflow-wrap: anywhere; color: var(--ink); }
 .ed-conn-pop-code { font-family: var(--mono); font-size: 11.5px; }
+/* From's second line: the link's file and line, muted (E05 › Select). */
+.ed-conn-pop-at { display: block; color: var(--muted); }
 .ed-conn-pop-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .ed-conn-pop-btn {
   height: 28px;
