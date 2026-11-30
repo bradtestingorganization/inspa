@@ -5,7 +5,8 @@
 //   2. SF-8 drop: files dragged over the window say where they land (the canvas, a named frame) and what the drop
 //      does, with no git words; leaving the window takes the overlay away; a dropped folder opens as a project
 //      (`openFolder`, which this host sends to the launcher).
-//   3. SF-9 system notifications: a run that lands while inspa is in the background shows one notification, with no
+//   3. SF-3 rail-row menus: a Screens row opens its own menu (right-click or ⇧F10) with the row's verbs and keys.
+//   4. SF-9 system notifications: a run that lands while inspa is in the background shows one notification, with no
 //      git words, and clicking it opens History and changes on that turn.
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -205,6 +206,37 @@ test("SF-8: a dropped folder opens as a project (openFolder: this host goes to t
   await expect.poll(() => asked, { timeout: 5_000 }).toBe(1);
   // Nothing attached to the prompt for a folder.
   await expect(page.getByTestId("editor-toast")).toHaveCount(0);
+});
+
+test("SF-3: a Screens row has its own menu with the row's verbs; typing filters, ↵ runs, Esc gives focus back", async ({ page }) => {
+  await open(page);
+  await page.mouse.click(720, 450);
+  await page.keyboard.press("ControlOrMeta+1");
+  const row = page.getByTestId("screens-row").first();
+  await expect(row).toBeVisible();
+  const id = await row.getAttribute("data-frame-id");
+
+  await row.click({ button: "right" });
+  const menu = page.getByTestId("editor-context-menu");
+  await expect(menu).toHaveAttribute("data-target", "rail-row");
+  await expect(menu).toHaveAccessibleName("Screen menu");
+  await expect(menu.getByRole("menuitem")).toHaveText(["Go to↵", "FocusF", /^(Add to|Remove from) selection⇧ Click$/]);
+  expect(await menu.innerText()).not.toMatch(GIT_WORDS);
+  await page.keyboard.type("foc");
+  await expect(menu.getByRole("menuitem")).toHaveText(["FocusF"]);
+  await page.keyboard.press("Enter");
+  await expect(menu).toHaveCount(0);
+  await expect(page.locator(`[data-frame="${id}"]`)).toHaveAttribute("data-selected", /.*/);
+
+  // Keyboard only: ⇧F10 on the focused row opens it; Esc closes only the menu and focus goes back to the row.
+  await row.focus();
+  await page.keyboard.press("Shift+F10");
+  await expect(menu).toBeVisible();
+  await expect(menu).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(row).toBeFocused();
+  await expect(page.getByTestId("screens-list")).toBeVisible();
 });
 
 type Front = { __front?: boolean; __notes: Array<{ title: string; body?: string; tag?: string; click: () => void }> };

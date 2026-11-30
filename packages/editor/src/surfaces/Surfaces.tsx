@@ -107,6 +107,7 @@ function Toasts() {
   );
 }
 
+const MENU_LABEL: Record<string, string> = { canvas: "Canvas menu", "rail-row": "Screen menu", note: "Note menu" };
 const MENU_W = 248;
 const MENU_ROW = 28;
 
@@ -218,7 +219,7 @@ function MenuBody({ open, animate }: { open: OpenMenu; animate: boolean }) {
       ref={ref}
       className="v-menu ed-ctx"
       role="menu"
-      aria-label="Canvas menu"
+      aria-label={MENU_LABEL[open.target] ?? "Menu"}
       tabIndex={-1}
       data-testid="editor-context-menu"
       data-target={open.target}
