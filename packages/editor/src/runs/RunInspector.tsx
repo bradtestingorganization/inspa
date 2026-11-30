@@ -156,7 +156,13 @@ export function RunInspector({ host }: { host: RunsHost }) {
             </div>
             {m.terminal && (
               <>
-                <button type="button" className="v-act ed-run-insp-term" data-testid="run-inspector-terminal-toggle" aria-expanded={terminal} onClick={() => setTerminal(!terminal)}>
+                <button
+                  type="button"
+                  className="v-act ed-run-insp-term"
+                  data-testid="run-inspector-terminal-toggle"
+                  aria-expanded={terminal}
+                  onClick={() => setTerminal(!terminal)}
+                >
                   {terminal ? "Hide terminal" : "Show terminal"}
                 </button>
                 {terminal && (

@@ -54,7 +54,7 @@
 /* RN-3 the run inspector (C05): the element inspector's place on the right, above it while open. */
 .ed-run-insp { position: absolute; top: 64px; right: 12px; bottom: 64px; z-index: 2; }
 .ed-run-insp:focus { outline: none; }
-.ed-run-insp-title { flex: 1 1 auto; min-width: 0; overflow: hidden; font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; }
+.ed-run-insp .v-ih .t > .ed-run-insp-title { flex: 1 1 auto; min-width: 0; overflow: hidden; font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; }
 .ed-run-insp .v-ih .src { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ed-run-insp-close { width: 26px; height: 26px; }
 .ed-run-insp-body { flex: 1; min-height: 0; overflow: auto; }
