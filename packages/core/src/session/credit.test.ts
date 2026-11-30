@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeAgent } from "../agent/fake.js";
 import { runEdit } from "../edit/run.js";
-import { applyStep, checkpoint, createSession, dropStep, hostPerson, loadSession, revertSteps, stepAuthor } from "./session.js";
+import { applyStep, checkpoint, createSession, creditStepsTo, dropStep, hostPerson, loadSession, revertSteps, stepAuthor } from "./session.js";
 
 const FIXTURE = fileURLToPath(new URL("../../test/fixtures/basic", import.meta.url));
 
@@ -56,7 +56,13 @@ describe("credit on every step (#141)", () => {
     if (done.type !== "done") return;
     expect(done.author?.agent).toBe("fake");
 
-    const cp = await checkpoint(s, { kind: "prompt", prompt: "make it pop", model: "haiku", author: done.author!, ...(done.usage ? { usage: done.usage } : {}) });
+    const cp = await checkpoint(s, {
+      kind: "prompt",
+      prompt: "make it pop",
+      model: "haiku",
+      author: done.author!,
+      ...(done.usage ? { usage: done.usage } : {}),
+    });
     expect(cp.author?.agent).toBe("fake");
     expect(cp.author?.person).toBe("Bea Host");
     // The fake agent reports its own model, which wins over the one it was asked for.
@@ -76,6 +82,28 @@ describe("credit on every step (#141)", () => {
     expect(stepAuthor(cp)).toEqual({ person: "Bea Host" });
   });
 
+  it("#198: steps recorded inside creditStepsTo name the guest, never the host; the host's own hand edits keep the host", async () => {
+    const s = await createSession(root, { name: "Credit" });
+    const file = join(root, "src/App.tsx");
+    const was = readFileSync(file, "utf8");
+    const [manual, direct] = await creditStepsTo({ person: "Maya Guest" }, async () => {
+      writeFileSync(file, was + "\n// the host's hand edit\n");
+      const m = await checkpoint(s, { kind: "manual", summary: "Edits made outside Inspa" });
+      writeFileSync(file, was + "\n// the host's hand edit\n// the guest's text edit\n");
+      // Inside a further async hop, as an edit route records it.
+      const d = await new Promise<Awaited<ReturnType<typeof checkpoint>>>((resolve, reject) => {
+        setImmediate(() => checkpoint(s, { kind: "inspector", prompt: "text", direct: true }).then(resolve, reject));
+      });
+      return [m, d] as const;
+    });
+    expect(manual.author).toEqual({ person: "Bea Host" });
+    expect(direct.author).toEqual({ person: "Maya Guest" });
+    expect(JSON.stringify(direct)).not.toContain("Bea Host");
+    // Outside the scope, the host again.
+    writeFileSync(file, was);
+    expect((await checkpoint(s, { kind: "inspector", prompt: "back", direct: true })).author).toEqual({ person: "Bea Host" });
+  });
+
   it("keeps a person the caller named, and credits picked options and reverts too", async () => {
     const s = await createSession(root, { name: "Credit" });
     const file = join(root, "src/App.tsx");
@@ -86,7 +114,15 @@ describe("credit on every step (#141)", () => {
 
     // A picked option lands through applyStep, with the agent that made it.
     const patch = Buffer.from(
-      ["diff --git a/src/index.css b/src/index.css", "new file mode 100644", "--- /dev/null", "+++ b/src/index.css", "@@ -0,0 +1 @@", "+.x { color: red; }", ""].join("\n"),
+      [
+        "diff --git a/src/index.css b/src/index.css",
+        "new file mode 100644",
+        "--- /dev/null",
+        "+++ b/src/index.css",
+        "@@ -0,0 +1 @@",
+        "+.x { color: red; }",
+        "",
+      ].join("\n"),
     );
     const picked = await applyStep(s, patch, { kind: "variant", prompt: "option b", author: { agent: "fake" }, vote: { votes: 2, of: 3 } });
     expect(picked.author).toEqual({ agent: "fake", person: "Bea Host" });

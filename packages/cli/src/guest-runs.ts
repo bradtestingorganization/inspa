@@ -20,9 +20,16 @@
  *   POST /api/guest/host-left: the host left the shared session. Every guest run stops (a waiting one is dropped) and
  *        keeps its ref `refs/inspa/runs/guest-<id>` (see below).
  *
- * Direct edits from guests (`edit.*`) are refused here for now (`unknown-command`). Admission already refuses one
- * that would change a locked element it doesn't name (core `guestEditTouchedLock`: deleting or moving a locked
- * element's parent); what is left is handing an admitted one to its edit route with the guest's credit on the step.
+ * A guest's direct edit (`edit.insert`, `edit.move`, `edit.structure`, `edit.textEdit`, `edit.wrap`, `edit.unwrap`,
+ * `edit.link`) goes to its own route, the one protocol names for it (`POST /api/structure`, ...), exactly as the host's
+ * editor would send it, and answers what that route answers. It is never held for the host (`approveEachRun` is about
+ * agent runs). Two lock checks: admission refuses one that names a locked element or would change one it doesn't name
+ * (core `guestEditTouchedLock`), and the route runs inside core `runGuestDirectEdit`, which checks each write's real
+ * diff before it reaches the disk; a write that touches a lock is refused, the edit's earlier writes are put back, and
+ * the guest gets 403 `{ code: "locked", lock }` (nothing written, the route's own answer dropped). Its step is credited
+ * to the guest (core `creditStepsTo`), never the host's git identity. The routes are the daemon's composed edit routes
+ * (edit-routes.ts `createEditRoutes` registers them with {@link serveGuestDirectEdits}); without them (a bare
+ * `createEditApi`) direct edits are refused (`unknown-command`), failing closed.
  *
  * Refs: every guest run that starts gets `refs/inspa/runs/guest-<id>` at the commit it started from (the session's
  * current step, else HEAD), so a stopped run's ref still exists. A stopped edit puts its files back (core `runEdit`),
@@ -30,10 +37,22 @@
  */
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import type { IncomingMessage, ServerResponse } from "node:http";
+import { EventEmitter } from "node:events";
+import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
+import { Readable } from "node:stream";
 import { promisify } from "node:util";
-import { GuestCommandEnvelopeSchema } from "@inspa/protocol";
-import { admitGuestCommand, readAgentControls, type EditJob, type GuestAdmission, type GuestAuthor, type GuestCommandEnvelope } from "@inspa/core";
+import { COMMANDS, GuestCommandEnvelopeSchema } from "@inspa/protocol";
+import {
+  admitGuestCommand,
+  creditStepsTo,
+  GuestLockedError,
+  readAgentControls,
+  runGuestDirectEdit,
+  type EditJob,
+  type GuestAdmission,
+  type GuestAuthor,
+  type GuestCommandEnvelope,
+} from "@inspa/core";
 import { BadRequest, MAX_EDIT_BODY, readBody, sendJson } from "./edit-routes/shared.js";
 import type { SessionState } from "./session-state.js";
 
@@ -72,6 +91,106 @@ export interface GuestRunsOptions {
   busy?: () => boolean;
   /** edit-api.ts `handleEdit` with a guest start. */
   start: (req: IncomingMessage, res: ServerResponse, guest: GuestStart) => Promise<void>;
+  /** The daemon's composed edit routes, for a guest's direct edit (see the header); none: direct edits are refused. */
+  routes?: () => DirectEditRoute | undefined;
+}
+
+/** A composed edit-route handler (edit-routes.ts `EditRoute`): true when it took the request. */
+export type DirectEditRoute = (req: IncomingMessage, res: ServerResponse, path: string) => boolean;
+
+const composedRoutes = new WeakMap<object, DirectEditRoute>();
+
+/** Register the daemon's composed edit routes, built from `opts`, as the ones a guest's direct edit goes to. */
+export function serveGuestDirectEdits(opts: object, route: DirectEditRoute): void {
+  composedRoutes.set(opts, route);
+}
+
+/** The routes {@link serveGuestDirectEdits} registered for `opts`. */
+export const guestDirectEditRoutes = (opts: object): DirectEditRoute | undefined => composedRoutes.get(opts);
+
+/** A POST of `body` to `path`, as the host's editor would send it, with no selection tokens. */
+function directEditRequest(path: string, body: string): IncomingMessage {
+  const bytes = Buffer.from(body, "utf8");
+  const req = new Readable({ read() {} });
+  req.push(bytes);
+  req.push(null);
+  return Object.assign(req, {
+    method: "POST",
+    url: path,
+    headers: { "content-type": "application/json", "content-length": String(bytes.length) },
+    httpVersion: "1.1",
+    complete: true,
+    aborted: false,
+  }) as unknown as IncomingMessage;
+}
+
+/** A response the route writes into, held until the edit settles (its answer is dropped when a write hit a lock). */
+class HeldResponse extends EventEmitter {
+  statusCode = 200;
+  headersSent = false;
+  writableEnded = false;
+  destroyed = false;
+  private readonly headers = new Map<string, number | string | string[]>();
+  private readonly chunks: Buffer[] = [];
+  private ended: () => void = () => {};
+  readonly done = new Promise<void>((r) => {
+    this.ended = r;
+  });
+
+  setHeader(name: string, value: number | string | string[]) {
+    this.headers.set(name.toLowerCase(), value);
+    return this;
+  }
+  getHeader(name: string) {
+    return this.headers.get(name.toLowerCase());
+  }
+  hasHeader(name: string) {
+    return this.headers.has(name.toLowerCase());
+  }
+  getHeaderNames() {
+    return [...this.headers.keys()];
+  }
+  getHeaders(): OutgoingHttpHeaders {
+    return Object.fromEntries(this.headers);
+  }
+  removeHeader(name: string) {
+    this.headers.delete(name.toLowerCase());
+  }
+  writeHead(status: number, a?: unknown, b?: unknown) {
+    this.statusCode = status;
+    const headers = typeof a === "string" ? b : a;
+    if (headers && typeof headers === "object" && !Array.isArray(headers)) {
+      for (const [k, v] of Object.entries(headers)) if (v !== undefined) this.setHeader(k, v as string);
+    }
+    this.headersSent = true;
+    return this;
+  }
+  flushHeaders() {
+    this.headersSent = true;
+  }
+  write(chunk: unknown, ...rest: unknown[]) {
+    this.headersSent = true;
+    if (chunk !== undefined && chunk !== null && typeof chunk !== "function") this.chunks.push(Buffer.from(chunk as string));
+    (rest.find((x) => typeof x === "function") as (() => void) | undefined)?.();
+    return true;
+  }
+  end(...args: unknown[]) {
+    if (this.writableEnded) return this;
+    const chunk = args[0];
+    if (chunk !== undefined && chunk !== null && typeof chunk !== "function") this.chunks.push(Buffer.from(chunk as string));
+    this.headersSent = true;
+    this.writableEnded = true;
+    (args.find((x) => typeof x === "function") as (() => void) | undefined)?.();
+    this.emit("finish");
+    this.emit("close");
+    this.ended();
+    return this;
+  }
+  /** Pass what the route answered on to `res`. */
+  forward(res: ServerResponse) {
+    res.writeHead(this.statusCode, this.getHeaders());
+    res.end(Buffer.concat(this.chunks));
+  }
 }
 
 type Refusal = Extract<GuestAdmission, { ok: false }>;
@@ -85,12 +204,7 @@ export function createGuestRuns(opts: GuestRunsOptions) {
   /** Admission against the host's controls as saved now. Never throws: an input too large to check is refused. */
   const admit = (envelope: GuestCommandEnvelope): GuestAdmission => {
     try {
-      const admitted = admitGuestCommand(opts.root, readAgentControls(opts.root), envelope);
-      // Direct edits wait for their route to credit the guest on the step (see the header).
-      if (admitted.ok && envelope.command.name !== "runs.enqueue") {
-        return { ok: false, code: "unknown-command", reason: "Direct edits from guests aren't available yet. Prompt an agent instead." };
-      }
-      return admitted;
+      return admitGuestCommand(opts.root, readAgentControls(opts.root), envelope);
     } catch (e) {
       return { ok: false, code: "unknown-command", reason: `This command can't be checked against the host's locks: ${(e as Error).message}.` };
     }
@@ -126,6 +240,30 @@ export function createGuestRuns(opts: GuestRunsOptions) {
     }
   };
 
+  /** An admitted guest direct edit, through its own route, inside the host's locks, credited to the guest (see the header). */
+  async function directEdit(res: ServerResponse, envelope: GuestCommandEnvelope, author: GuestAuthor): Promise<void> {
+    const route = opts.routes?.();
+    const command = COMMANDS.find((c) => c.name === envelope.command.name);
+    if (!route || !command || command.method !== "POST") {
+      return refuse(res, { ok: false, code: "unknown-command", reason: "This direct edit isn't available on the host's Inspa. Prompt an agent instead." });
+    }
+    const held = new HeldResponse();
+    const body = JSON.stringify(envelope.command.input ?? {});
+    try {
+      await creditStepsTo({ person: author.person }, () =>
+        runGuestDirectEdit(opts.root, readAgentControls(opts.root).locks, async () => {
+          const out = held as unknown as ServerResponse;
+          if (!route(directEditRequest(command.path, body), out, command.path)) sendJson(out, 404, { ok: false, error: `No route for ${command.name}` });
+          await held.done;
+        }),
+      );
+    } catch (e) {
+      if (e instanceof GuestLockedError) return refuse(res, { ok: false, code: "locked", lock: e.lock, reason: e.message });
+      throw e;
+    }
+    held.forward(res);
+  }
+
   async function handleCommand(req: IncomingMessage, res: ServerResponse): Promise<void> {
     let envelope: GuestCommandEnvelope;
     try {
@@ -137,6 +275,7 @@ export function createGuestRuns(opts: GuestRunsOptions) {
     }
     const admitted = admit(envelope);
     if (!admitted.ok) return refuse(res, admitted);
+    if (envelope.command.name !== "runs.enqueue") return directEdit(res, envelope, admitted.author);
     const g: GuestRun = { id: randomUUID(), state: "waiting", envelope, author: admitted.author, at: new Date().toISOString() };
     if (admitted.needsApproval === "host") {
       runs.set(g.id, g);
