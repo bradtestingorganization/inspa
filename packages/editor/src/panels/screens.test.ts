@@ -93,6 +93,20 @@ describe("rows", () => {
     expect(filterCounts(withExplore)).toMatchObject({ drafts: 2, explore: 1 });
   });
 
+  it("Explore lists only the frames whose facts say kind explore, and drops one once it is made real", () => {
+    const all = [...frames, frame("explore:plans-a", { route: "inspa/drafts/plans-a/A.tsx" })];
+    let explore = new Set(["explore:plans-a"]);
+    const facts = (id: string) => ({ states: 0, explore: explore.has(id) });
+    expect(ids(visibleRows(screenRows(all, [], false, facts), "explore", "").map((r) => r.frame))).toEqual(["explore:plans-a"]);
+    // A plain draft ("idea") is not an explore draft, so Explore leaves it out.
+    expect(ids(visibleRows(screenRows(all, [], false, facts), "explore", "").map((r) => r.frame))).not.toContain("idea");
+    // Make it real turns it into a draft frame: its facts no longer say explore, and the filter is empty.
+    explore = new Set();
+    const after = screenRows(all, [], false, facts);
+    expect(visibleRows(after, "explore", "")).toEqual([]);
+    expect(filterCounts(after).explore).toBe(0);
+  });
+
   it("search finds the name or the route, any case, and combines with the filter", () => {
     expect(ids(visibleRows(rows, "all", "  INV ").map((r) => r.frame))).toEqual(["invoices"]);
     expect(ids(visibleRows(rows, "all", "/invo").map((r) => r.frame))).toEqual(["invoices"]);
