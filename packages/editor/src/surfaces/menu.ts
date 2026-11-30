@@ -67,6 +67,8 @@ export function emptyCanvasItems(h: {
   addNote?: () => void;
   arrange?: () => void;
   rearrange?: () => void;
+  /** Crit deck… (P1-6): a review page of the selected screens, the picked flow's, or all. */
+  critDeck?: () => void;
   showConnectors?: () => void;
   showHidden?: () => void;
   fitAll?: () => void;
@@ -77,6 +79,7 @@ export function emptyCanvasItems(h: {
     { id: "note", label: "Add a note", keys: "N", run: h.addNote },
     { id: "arrange", label: "Arrange by flow", group: true, run: h.arrange },
     { id: "rearrange", label: "Rearrange everything", run: h.rearrange },
+    { id: "crit", label: "Crit deck…", run: h.critDeck },
     { id: "connectors", label: "Show all connectors", keys: "⇧C", run: h.showConnectors },
     { id: "hidden", label: "Show hidden connectors", run: h.showHidden },
     { id: "fit", label: "Fit all", keys: "⇧1", run: h.fitAll },

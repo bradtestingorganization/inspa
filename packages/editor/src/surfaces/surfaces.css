@@ -42,3 +42,17 @@
 @keyframes ed-toast-in { from { opacity: 0; transform: translateY(12px); } }
 @keyframes ed-banner-in { from { opacity: 0; transform: translateY(-8px); } }
 @keyframes ed-fade-in { from { opacity: 0; } }
+
+/* SF-5: the confirm dialog, centred over a scrim; SF-8: the drop overlay covers the window and takes no input. */
+.ed-confirm-scrim { position: absolute; inset: 0; z-index: 70; display: grid; place-items: center; }
+.ed-confirm-box { width: min(420px, calc(100% - 32px)); }
+.ed-drop { position: absolute; inset: 8px; z-index: 65; display: grid; place-items: center; pointer-events: none; border: 2px dashed var(--sel); border-radius: var(--r-4); background: var(--sel-wash, transparent); }
+
+/* E14 SY-5: window sizes. The stores set the widths inline, so the narrower sizes win with !important. */
+.ed { min-width: 1024px; min-height: 640px; }
+.ed[data-size="mid"] .ed-insp,
+.ed[data-size="tight"] .ed-insp { width: 280px !important; }
+.ed[data-size="mid"] .ed-panel-frame,
+.ed[data-size="mid"] [style*="--v-pan-w"],
+.ed[data-size="tight"] [style*="--v-pan-w"] { --v-pan-w: 248px !important; }
+.ed[data-size="tight"][data-panel] .ed-insp { display: none; }

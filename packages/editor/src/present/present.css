@@ -13,3 +13,28 @@
 .ed-play-notes h2 { margin: 0 0 6px; font-size: 12px; font-weight: var(--fw-semibold); color: var(--ink); }
 .ed-play-notes ol { margin: 0; padding-left: 18px; }
 @media (prefers-reduced-motion: reduce) { .ed-play-dot { transition: none; } }
+
+/* Changed chip and Peek before */
+.ed-changed-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--sel); flex: none; }
+.ed-peek { position: absolute; inset: 0; z-index: 2; overflow: hidden; border-radius: 4px; background: var(--white); pointer-events: none; animation: ed-peek-in var(--dur-1, 100ms) var(--ease-out) both; }
+.ed-peek-img { display: block; width: 100%; height: auto; max-width: none; user-select: none; -webkit-user-drag: none; }
+.ed-peek-tag { position: absolute; left: 8px; top: 8px; transform: scale(var(--ed-chrome, 1)); transform-origin: 0 0; padding: 4px 8px; border-radius: 6px; background: var(--ink); color: var(--on-ink, var(--white)); font: var(--fw-semibold) 11px / 1 var(--sans); }
+@keyframes ed-peek-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .ed-peek { animation: none; } }
+
+/* Tool sheets: Crit deck, Export, Flow report */
+.ed-tool { gap: 12px; margin: 0; }
+.ed-tool-label { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-small); font-weight: var(--fw-semibold); color: var(--ink-2); }
+.ed-tool-label > :is(input, textarea) { font-weight: var(--fw-regular, 400); }
+.ed-tool-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.ed-tool-slide { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 8px; background: var(--fill); }
+.ed-tool-slide[data-off] { opacity: 0.6; }
+.ed-tool-grow { flex: 1 1 auto; min-width: 0; }
+.ed-report { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.ed-report th, .ed-report td { padding: 8px 10px; text-align: left; border-top: 1px solid var(--line); white-space: nowrap; }
+.ed-report thead th { border-top: 0; color: var(--muted); font-size: 11px; font-weight: var(--fw-semibold); }
+.ed-report tbody th { font-weight: var(--fw-semibold); white-space: normal; }
+.ed-report-cell { padding: 3px 8px; border: 0; border-radius: 6px; background: var(--fill); color: var(--ink); font: inherit; cursor: pointer; }
+.ed-report-cell:hover { background: var(--fill-hover); }
+.ed-report-cell:focus-visible { outline: 2px solid var(--sel); outline-offset: 1px; }
+span.ed-report-cell { background: none; color: var(--muted); cursor: default; }

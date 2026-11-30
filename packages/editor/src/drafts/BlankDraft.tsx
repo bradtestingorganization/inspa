@@ -12,6 +12,14 @@ import { useViewApi } from "../stores.js";
 import { COMPONENT_DRAG_TYPE, deleteItem, moveItem, resizeItem, type BlankItem } from "./blank.js";
 import "./blank-draft.css";
 
+function parseDrag(raw: string): { name?: string; file?: string } | null {
+  try {
+    return JSON.parse(raw || "null");
+  } catch {
+    return null;
+  }
+}
+
 type Grab = { kind: "move" | "resize"; id: string; sx: number; sy: number; dx: number; dy: number };
 
 export function BlankDraft({ frame }: { frame: Frame }) {
@@ -63,12 +71,7 @@ export function BlankDraft({ frame }: { frame: Frame }) {
     e.stopPropagation();
     const r = e.currentTarget.getBoundingClientRect();
     const k = r.width > 0 ? r.width / frame.w : 1;
-    let c: { name?: string; file?: string } | null = null;
-    try {
-      c = JSON.parse(e.dataTransfer.getData(COMPONENT_DRAG_TYPE) || "null");
-    } catch {
-      c = null;
-    }
+    const c = parseDrag(e.dataTransfer.getData(COMPONENT_DRAG_TYPE));
     if (c?.name && c.file) void cmd?.drop?.(frame.id, { name: c.name, file: c.file }, { x: (e.clientX - r.left) / k, y: (e.clientY - r.top) / k });
   };
   const remove = (id: string) => {

@@ -10,6 +10,7 @@
  * Its states (PN-2): skeleton rows while the document loads (shown only after 300 ms, the kit's), "No screens yet"
  * with Add a preview URL when there are none, and a line saying so when the filter or search keeps none.
  */
+import { useChangedIds } from "../present/changed.js";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { Frame } from "../doc.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
@@ -20,7 +21,7 @@ import { FlowsSection } from "./FlowsSection.js";
 import { flyTarget, focusTarget } from "./geometry.js";
 import { SearchGlyph } from "./icons.js";
 import { canvasSize, PanelHeader } from "./PanelHeader.js";
-import { filterCounts, markSegments, noRowsText, SCREEN_FILTERS, screenRows, visibleRows, type ScreenFilter, type ScreenRow } from "./screens.js";
+import { CHANGED_FILTER, filterCounts, markSegments, noRowsText, SCREEN_FILTERS, screenRows, visibleRows, type ScreenFilter, type ScreenRow } from "./screens.js";
 
 const SKELETON = ["58%", "44%", "66%", "50%", "40%"];
 
@@ -53,6 +54,7 @@ export function ScreensPanel({
   const uid = useId();
 
   const facts = useFramesStore();
+  const changedIds = useChangedIds();
   const [factsAt, setFactsAt] = useState(0);
   useEffect(() => facts.subscribe((s, p) => s.frames !== p.frames && setFactsAt((n) => n + 1)), [facts]);
   // Each frame's state count and whether it is an explore draft come from the host's frame facts.
@@ -60,12 +62,11 @@ export function ScreensPanel({
     () =>
       screenRows(frames, arrows, simple, (id) => {
         const f = facts.getState().frames[id];
-        return f ? { states: f.states.length, explore: f.kind === "explore" } : null;
+        return f ? { states: f.states.length, explore: f.kind === "explore", changed: changedIds.has(id) } : null;
       }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- factsAt re-reads the facts store
-    [frames, arrows, simple, facts, factsAt],
+    [frames, arrows, simple, facts, factsAt, changedIds],
   );
-  const counts = useMemo(() => filterCounts(rows), [rows]);
+  const counts = useMemo(() => ({ ...filterCounts(rows), changed: rows.filter((r) => r.changed).length }), [rows]);
   // A picked flow (FR-14) narrows the list to its steps, in step order, each with its number.
   const nums = useMemo(() => stepNumbers(picked), [picked]);
   const flowRows = useMemo(() => (picked ? picked.steps.flatMap((id) => rows.filter((r) => r.frame.id === id)) : rows), [picked, rows]);
@@ -151,7 +152,7 @@ export function ScreensPanel({
         />
       </label>
       <div className="v-filters" role="group" aria-label="Show">
-        {SCREEN_FILTERS.map((f) => {
+        {(counts.changed > 0 || filter === "changed" ? [...SCREEN_FILTERS, CHANGED_FILTER] : SCREEN_FILTERS).map((f) => {
           const n = f.id === "all" ? 0 : counts[f.id];
           return (
             <button

@@ -10,7 +10,7 @@
  */
 import type { Arrow, Frame } from "../doc.js";
 
-export type ScreenFilter = "all" | "states" | "drafts" | "explore" | "problems";
+export type ScreenFilter = "all" | "states" | "drafts" | "explore" | "problems" | "changed";
 
 export const SCREEN_FILTERS: readonly { id: ScreenFilter; label: string }[] = Object.freeze([
   { id: "all", label: "All" },
@@ -19,6 +19,12 @@ export const SCREEN_FILTERS: readonly { id: ScreenFilter; label: string }[] = Ob
   { id: "explore", label: "Explore" },
   { id: "problems", label: "Problems" },
 ]);
+
+/**
+ * "Only changed" (PN-3, #1378): the screens whose page the session changed. It is not one of the pills until something
+ * has changed (the panel adds it then), so the row of filters stays the board's.
+ */
+export const CHANGED_FILTER: { id: ScreenFilter; label: string } = { id: "changed", label: "Changed" };
 
 export interface ScreenRow {
   frame: Frame;
@@ -31,6 +37,8 @@ export interface ScreenRow {
   states: number;
   /** An explore draft (FR-19): kept outside the files until Make it real. */
   explore: boolean;
+  /** The session changed this screen's page (present/changed.ts); set only when it did. */
+  changed?: boolean;
 }
 
 /**
@@ -84,13 +92,13 @@ function detailOf(f: Frame, simple: boolean): { detail: string; problem: boolean
 }
 
 /** What the host's frame facts say of a frame, for the rows: how many states it has, and whether it is an explore draft. */
-export type RowFacts = (id: string) => { states: number; explore: boolean } | null;
+export type RowFacts = (id: string) => { states: number; explore: boolean; changed?: boolean } | null;
 
 export function screenRows(frames: readonly Frame[], arrows: readonly Arrow[], simple = false, facts?: RowFacts): ScreenRow[] {
   const { screens, drafts } = screenOrder(frames, arrows);
   const row = (frame: Frame, group: ScreenRow["group"]): ScreenRow => {
     const f = facts?.(frame.id);
-    return { frame, group, states: f?.states ?? 0, explore: f?.explore ?? false, ...detailOf(frame, simple) };
+    return { frame, group, states: f?.states ?? 0, explore: f?.explore ?? false, ...(f?.changed ? { changed: true } : {}), ...detailOf(frame, simple) };
   };
   return [...screens.map((f) => row(f, "screens")), ...drafts.map((f) => row(f, "drafts"))];
 }
@@ -105,6 +113,8 @@ export function matchesFilter(r: ScreenRow, filter: ScreenFilter): boolean {
       return r.explore;
     case "problems":
       return r.problem;
+    case "changed":
+      return !!r.changed;
     default:
       return true;
   }
@@ -124,8 +134,8 @@ export function visibleRows(rows: readonly ScreenRow[], filter: ScreenFilter, qu
 }
 
 /** How many rows each filter keeps (the pills' counts: "Drafts 3", "Problems 1"). */
-export function filterCounts(rows: readonly ScreenRow[]): Record<ScreenFilter, number> {
-  const c: Record<ScreenFilter, number> = { all: rows.length, states: 0, drafts: 0, explore: 0, problems: 0 };
+export function filterCounts(rows: readonly ScreenRow[]): Record<Exclude<ScreenFilter, "changed">, number> {
+  const c: Record<Exclude<ScreenFilter, "changed">, number> = { all: rows.length, states: 0, drafts: 0, explore: 0, problems: 0 };
   for (const r of rows) {
     if (matchesFilter(r, "states")) c.states++;
     if (matchesFilter(r, "drafts")) c.drafts++;
@@ -169,6 +179,8 @@ export function noRowsText(filter: ScreenFilter, query: string, simple = false):
       return { title: "No explore drafts", body: "Takes you explore show here." };
     case "problems":
       return { title: "No problems", body: `Every ${simple ? "page" : "screen"} loads.` };
+    case "changed":
+      return { title: `No ${what} changed`, body: "Screens this session changed show here." };
     default:
       return { title: `No ${what} yet`, body: "" };
   }

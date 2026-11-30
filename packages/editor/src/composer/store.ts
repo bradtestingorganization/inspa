@@ -55,6 +55,8 @@ export function attachmentProblem(file: { name?: string; type: string; size: num
 export interface ComposerData {
   /** CM-6: images attached to the next prompt. */
   attachments: Attachment[];
+  /** Plan first (#736): the agent proposes a plan and asks before it edits; off by default. */
+  plan: boolean;
   text: string;
   open: boolean;
   /** ⌘P: a "Go to" chip, and only places are offered. */
@@ -88,6 +90,7 @@ export interface ComposerState extends ComposerData {
   cycleMode: () => void;
   setMode: (mode: PermissionMode) => void;
   toggleX3: () => void;
+  togglePlan: () => void;
   setTargetCleared: (on: boolean) => void;
   setActive: (i: number) => void;
   /** Sending clears the input and remembers the prompt. */
@@ -136,6 +139,7 @@ export function createComposerStore(init: Partial<ComposerData> = {}): ComposerS
     stash: "",
     mentions: [],
     attachments: [],
+    plan: false,
     agent: "claude",
     menu: null,
     dropping: false,
@@ -148,6 +152,7 @@ export function createComposerStore(init: Partial<ComposerData> = {}): ComposerS
     cycleMode: () => set((s) => ({ mode: nextMode(s.mode) })),
     setMode: (mode) => set({ mode }),
     toggleX3: () => set((s) => ({ x3: !s.x3 })),
+    togglePlan: () => set((s) => ({ plan: !s.plan })),
     setTargetCleared: (targetCleared) => set({ targetCleared }),
     setActive: (active) => set({ active }),
     sent: (prompt) => set({ text: "", lastPrompt: prompt, goTo: false, stash: "", active: -1, targetCleared: false, mentions: [], attachments: [], menu: null }),

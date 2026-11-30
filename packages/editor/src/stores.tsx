@@ -48,6 +48,8 @@ export interface EditorCommands {
   gotoStep?: (n: number) => void;
   undo?: () => void;
   redo?: () => void;
+  /** Presence: where your pointer is on the canvas, in canvas px (null: it left). Throttled by the editor. */
+  pointer?: (at: { x: number; y: number } | null) => void;
   /** Presence (SH-14): follow someone (PP-4). */
   follow?: (id: string) => void;
   /** Share (SH-16). */

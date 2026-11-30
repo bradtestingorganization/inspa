@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import type { Frame } from "../doc.js";
-import { useView, useViewApi } from "../stores.js";
+import { useCommands, useView, useViewApi } from "../stores.js";
 import { useFrameCommands, useFrameFacts } from "./facts.js";
 import { registerFrameChip, type FrameChip } from "./FrameHeader.js";
 import { FRAME_MENU_LABEL, frameMenuItems, type FrameMenuItem, type FrameMenuItemId } from "./menuItems.js";
@@ -108,7 +108,8 @@ function FrameMenu({
   const simple = useView((s) => s.depth === "simple");
   const view = useViewApi();
   const menu = useRef<HTMLDivElement>(null);
-  const items = frameMenuItems(commands, { simple, explore: facts?.kind === "explore", live: !!frame.src });
+  const hostCommands = useCommands();
+  const items = frameMenuItems(commands, { simple, explore: facts?.kind === "explore", live: !!frame.src, exportImage: !!hostCommands.tools?.exportImage });
 
   // Keep the menu on screen: flip it left or up when it would run off the window.
   const [pos, setPos] = useState(at);
@@ -142,6 +143,11 @@ function FrameMenu({
     };
   }, [onClose, opener]);
 
+  const inSelection = (id: string): string[] => {
+    const sel = view.getState().selection;
+    return sel.includes(id) ? [...sel] : [id];
+  };
+
   const run = (item: FrameMenuItem) => {
     if (item.disabled) return;
     const id = frame.id;
@@ -153,6 +159,9 @@ function FrameMenu({
       openInChrome: () => commands.openInChrome?.(id),
       copyUrl: () => commands.copyUrl?.(id),
       compareWithMain: () => commands.compareWithMain?.(id),
+      // A frame in the selection takes the whole selection with it; any other frame goes alone.
+      critDeck: () => view.getState().openTool({ kind: "crit", ids: inSelection(id) }),
+      exportImage: () => view.getState().openTool({ kind: "export", ids: inSelection(id) }),
       duplicateAsDraft: () => commands.duplicateAsDraft?.(id),
       reload: () => commands.reload?.(id),
       makeReal: () => commands.makeReal?.(id),

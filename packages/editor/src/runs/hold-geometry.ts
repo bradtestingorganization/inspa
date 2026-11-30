@@ -17,8 +17,8 @@ import { washTargets } from "./landed.js";
 import type { Run } from "./store.js";
 
 /** A run holds what it works on while it runs or lands; one waiting on you has let go (the queue moves on). */
-export function holdsNow(r: Pick<Run, "state" | "needs" | "options">): boolean {
-  return (r.state === "running" || r.state === "landing") && !r.needs && !r.options;
+export function holdsNow(r: Pick<Run, "state" | "needs" | "options" | "plan">): boolean {
+  return (r.state === "running" || r.state === "landing") && !r.needs && !r.options && !r.plan;
 }
 
 export interface Hold {

@@ -5,6 +5,7 @@
  * row that does nothing.
  */
 import { useEffect } from "react";
+import { toast } from "./surfaces/toasts.js";
 import { registerCommand } from "./composer/commands.js";
 import { openHandoff } from "./keys.js";
 import type { SessionStore } from "./session.js";
@@ -30,4 +31,19 @@ export function useShellCommands(view: ViewStore, session: SessionStore, command
     const off = list.map(registerCommand);
     return () => off.forEach((f) => f());
   }, [view, session, commands]);
+}
+
+const WELCOME_KEY = "inspa.editor.welcomed";
+
+/** First run (C01): once per browser, one toast that says where to start. Never again after it. */
+export function useFirstRun(): void {
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(WELCOME_KEY)) return;
+      localStorage.setItem(WELCOME_KEY, "1");
+    } catch {
+      return;
+    }
+    toast("Welcome to inspa: press ⌘K to describe a change, ? for every key");
+  }, []);
 }

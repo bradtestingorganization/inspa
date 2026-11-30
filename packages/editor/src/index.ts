@@ -3,6 +3,7 @@
  * host mounts `<Editor session={store} commands={...} />` and feeds `store` from the daemon.
  */
 export { Editor, type EditorProps } from "./Editor.js";
+export type { BeforeShot, ExportImageRequest, ToolsHost } from "./present/host.js";
 export type {
   AgentConnection,
   ConnectionsInfo,
@@ -43,7 +44,9 @@ export {
   runGroups,
   SOLO,
   type Run,
+  type ApprovedRunPlan,
   type RunOption,
+  type RunPlan,
   type RunsCommands,
   type RunsStore,
   type RunState,
@@ -240,3 +243,4 @@ export {
 export type { OverlayCommands, OverlayFeed, OverlayRect, OverlayRedline, OverlayTarget } from "./overlay/commands.js";
 export { sketchOf, takeSketchMarks, useSketchMarks, type SketchMark } from "./overlay/sketch-marks.js";
 export type { SystemApi, SystemFix, SystemFixPlan } from "./system/commands.js";
+export { confirm, type ConfirmOptions } from "./surfaces/Overlays.js";

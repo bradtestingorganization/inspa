@@ -7,6 +7,7 @@
  * Controls that can't act yet stay in the Tab order with `aria-disabled` and a tooltip that says why.
  */
 import { useRef, type KeyboardEvent } from "react";
+import { useSizeClass } from "./windowSize.js";
 import { canHandOff, openHandoff } from "./keys.js";
 import { initials, isIdle, personColor, personLine, presence, type Person } from "./session.js";
 import { useCommands, useSession, useSessionApi, useView, useViewApi } from "./stores.js";
@@ -75,6 +76,8 @@ function ShareButton() {
   const popover = useView((s) => s.popover);
   const view = useViewApi();
   const { share } = useCommands();
+  // SY-5: under 1280 px Share folds into the island's ⋯.
+  const tight = useSizeClass() === "tight";
   return (
     <button
       type="button"
@@ -83,9 +86,10 @@ function ShareButton() {
       aria-expanded={popover === "share"}
       title="Share this project"
       data-testid="editor-share"
+      aria-label={tight ? "More: Share this project" : undefined}
       onClick={() => (share ? share() : view.getState().toggle("share"))}
     >
-      Share
+      {tight ? "⋯" : "Share"}
     </button>
   );
 }

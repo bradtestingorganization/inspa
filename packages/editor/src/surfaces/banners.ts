@@ -14,9 +14,11 @@ export interface BannerSignals {
   viewing?: string | null;
   /** A new version of inspa is ready to install. */
   updateReady?: boolean;
+  /** A setup notice (E12 SF-6): the screenshot browser downloading or missing; sign-in is asked at the first prompt. */
+  setup?: string | null;
 }
 
-export type BannerKind = "build" | "relay" | "following" | "viewing" | "update";
+export type BannerKind = "build" | "relay" | "following" | "viewing" | "update" | "setup";
 
 export interface Banner {
   kind: BannerKind;
@@ -26,7 +28,7 @@ export interface Banner {
 }
 
 /** Highest first. */
-export const BANNER_ORDER: readonly BannerKind[] = ["build", "relay", "following", "viewing", "update"];
+export const BANNER_ORDER: readonly BannerKind[] = ["build", "relay", "following", "viewing", "update", "setup"];
 
 /** Every banner that is true, highest priority first; the editor shows only the first. */
 export function banners(s: BannerSignals): Banner[] {
@@ -36,6 +38,7 @@ export function banners(s: BannerSignals): Banner[] {
   if (s.following) out.push({ kind: "following", text: `Following ${s.following}`, tone: "live" });
   if (s.viewing) out.push({ kind: "viewing", text: `Viewing ${s.viewing}`, tone: "quiet" });
   if (s.updateReady) out.push({ kind: "update", text: "An update is ready", tone: "quiet" });
+  if (s.setup) out.push({ kind: "setup", text: s.setup, tone: "quiet" });
   return out;
 }
 

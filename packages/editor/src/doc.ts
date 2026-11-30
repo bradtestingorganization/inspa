@@ -50,6 +50,8 @@ export interface Arrow {
   kind?: "link" | "redirect" | "opens" | "seen";
   text?: string;
   at?: { x: number; y: number; w: number; h: number };
+  /** Where the link is in the code, for Go to source. */
+  source?: { file: string; line: number };
 }
 
 export interface DocData {

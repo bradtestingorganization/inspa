@@ -44,11 +44,28 @@ export interface Run {
   needsError?: string;
   /** The check pass the step landed with (RN-11) and its on-system score (RN-12), only when the engine ran it (#444). */
   check?: StepCheck;
+  /** Plan first (#736): the plan the agent proposed, waiting for Run plan; nothing is edited until then. */
+  plan?: RunPlan;
   /** RN-8: the options a ×3 run made, waiting for a pick. */
   options?: RunOptions;
   /** When it was sent and when it ended (ms). */
   at: number;
   endedAt?: number;
+}
+
+/** The agent's plan for a prompt: steps to edit, what it would touch, and what it wants to know first. */
+export interface RunPlan {
+  steps: string[];
+  files: string[];
+  components: string[];
+  tokens: string[];
+  questions: string[];
+}
+
+/** What the designer approved: edited steps and the answers given. */
+export interface ApprovedRunPlan {
+  steps: string[];
+  answers?: Array<{ question: string; answer: string }>;
 }
 
 /** RN-8 one option of a ×3 run: its letter, and the frame beside the original that shows it. */
@@ -87,6 +104,8 @@ export interface RunsCommands {
   undo?: (id: string) => void;
   /** RN-10 Fix it: a new run on the same element with the failed run's error attached. */
   fix?: (id: string) => void;
+  /** Plan first: run the approved plan of run `id`. */
+  runPlan?: (id: string, plan: ApprovedRunPlan) => void;
   /** RN-8: pick option `optionId` of run `id`; the others stay as rejected drafts. */
   pick?: (id: string, optionId: string) => void;
   /** RN-5: land the held step (`/api/runs/approve`) or drop it (`/api/runs/reject`). */
@@ -173,7 +192,7 @@ export function isLive(r: Run): boolean {
 }
 
 export function needsYou(r: Run): boolean {
-  return !!r.needs || r.state === "conflict" || (!!r.options && !r.options.picked);
+  return !!r.needs || r.state === "conflict" || (!!r.options && !r.options.picked) || !!r.plan;
 }
 
 export interface PillCounts {

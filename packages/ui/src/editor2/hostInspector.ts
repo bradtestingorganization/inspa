@@ -43,7 +43,12 @@ export function inspectorCommands(api: InspectorHostApi): Partial<EditorCommands
   if (a.sessionDiff) {
     out.fileDiff = async (file) => {
       const diffs = await a.sessionDiff!({ exclude: [] });
-      return diffs.find((d) => d.file === file)?.diff ?? "";
+      // The component's own files too: a style edit lands in `PageHeader.css` beside `PageHeader.tsx`.
+      const stem = (f: string) => f.replace(/\.[^./]+$/, "");
+      return diffs
+        .filter((d) => stem(d.file) === stem(file))
+        .map((d) => `# ${d.file}\n${d.diff}`)
+        .join("\n");
     };
   }
   return out;

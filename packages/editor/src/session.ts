@@ -44,6 +44,8 @@ export interface Person {
   working?: boolean;
   /** When they last did something (ms since the epoch): idle, at 60%, after five minutes. */
   lastActive?: number;
+  /** Their pointer on the canvas, in canvas px, and whether they are on the canvas (not inside one screen). */
+  cursor?: { x: number; y: number } | null;
 }
 
 /** The project popover's facts (SH-9). A fact the session doesn't have is null and reads "not found". */
@@ -113,6 +115,8 @@ export interface SessionData {
   agent: "idle" | "working";
   /** What the top-centre banner says is true now (E12 SF-6): build broken, relay lost, following, update ready. */
   banners?: BannerSignals;
+  /** The id of the person you follow (PP-4): the camera goes where their pointer goes. Esc stops. */
+  following?: string | null;
 }
 
 export interface SessionState extends SessionData {

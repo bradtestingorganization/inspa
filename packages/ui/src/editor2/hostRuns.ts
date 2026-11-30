@@ -47,6 +47,10 @@ export interface PromptDetail {
   mode?: "ask" | "visual" | "auto";
   /** CM-6: the reference images attached to the prompt. */
   images?: EditRequest["images"];
+  /** Plan first: ask the agent for a plan and wait for the designer's Run plan before anything is edited. */
+  plan?: boolean;
+  /** The plan the designer approved; the agent carries it out. */
+  approved?: { steps: string[]; answers?: Array<{ question: string; answer: string }> };
   /** CM-7: ask for three options (`/api/variants`) instead of one edit. */
   x3?: boolean;
 }
@@ -164,6 +168,21 @@ export function createRunsController(
     patch(run.id, { state: "running", error: undefined, activity: undefined, check: undefined, at: Date.now(), endedAt: undefined });
     const agent = session.getState().facts.agent ?? undefined;
     if (agent) patch(run.id, { agent });
+    if (p.plan && !p.approved) {
+      // Plan first (#736): the agent proposes, nothing is edited. The card waits for Run plan (or Cancel).
+      patch(run.id, { activity: "Planning the change…" });
+      try {
+        const plan = await variants.planEdit!({ prompt: p.context ? `${run.prompt}\n\n${p.context}` : run.prompt, selection: p.selection });
+        patch(run.id, { plan, activity: undefined });
+        store.getState().say(`${run.prompt} needs you`);
+      } catch (err) {
+        patch(run.id, { state: "failed", endedAt: Date.now(), activity: undefined, error: `Couldn't plan the change: ${(err as Error).message}` });
+      } finally {
+        current = null;
+        pump();
+      }
+      return;
+    }
     let approval = null as Approval | null;
     const restore = await leash(p.mode);
     try {
@@ -172,7 +191,7 @@ export function createRunsController(
         return;
       }
       await api.edit(
-        { prompt: p.context ? `${run.prompt}\n\n${p.context}` : run.prompt, selection: p.selection, ...(p.route ? { route: p.route } : {}), ...(p.images?.length ? { images: p.images } : {}) },
+        { prompt: p.context ? `${run.prompt}\n\n${p.context}` : run.prompt, selection: p.selection, ...(p.route ? { route: p.route } : {}), ...(p.images?.length ? { images: p.images } : {}), ...(p.approved ? { plan: p.approved } : {}) },
         {
           onEvent: (e) => {
             const a = activityOf(e);
@@ -228,7 +247,7 @@ export function createRunsController(
   const makeOptions = async (run: Run, p: Pending) => {
     const set = await variants.create({ prompt: p.context ? `${run.prompt}
 
-${p.context}` : run.prompt, selection: p.selection, n: 3 });
+${p.context}` : run.prompt, selection: p.selection, n: 3, ...(p.approved ? { plan: p.approved } : {}) });
     const orig = doc?.getState().frames.find((f) => f.route && f.route === p.route);
     const items: RunOption[] = set.map((v, i) => ({
       id: v.id,
@@ -281,14 +300,26 @@ ${p.context}` : run.prompt, selection: p.selection, n: 3 });
   const commands: RunsCommands = {
     stop: (ids) => {
       for (const id of ids) {
-        if (id !== current) continue;
+        // Stop my runs (⌘.) also drops the ones still waiting in the queue.
+        if (id !== current) {
+          if (store.getState().runs.find((x) => x.id === id)?.state === "queued") commands.cancel?.(id);
+          continue;
+        }
         stopping.add(id);
         void api.cancelEdit?.().catch(() => undefined);
       }
     },
+    runPlan: (id, approved) => {
+      const r = store.getState().runs.find((x) => x.id === id);
+      const p = pending.get(id);
+      if (!r?.plan || !p) return;
+      pending.set(id, { ...p, approved });
+      patch(id, { plan: undefined });
+      requeue(id);
+    },
     cancel: (id) => {
       const r = store.getState().runs.find((x) => x.id === id);
-      if (r?.state !== "queued") return;
+      if (r?.state !== "queued" && !r?.plan) return;
       store.getState().remove(id);
       pending.delete(id);
     },
@@ -420,6 +451,7 @@ export function useHostRuns(api: InspaApi, session: SessionStore, doc?: Pick<Doc
         ...(typeof d.route === "string" && d.route.startsWith("/") ? { route: d.route } : {}),
         ...(d.mode === "ask" || d.mode === "visual" || d.mode === "auto" ? { mode: d.mode } : {}),
         ...(d.x3 ? { x3: true } : {}),
+        ...(d.plan ? { plan: true } : {}),
         ...(Array.isArray(d.images) && d.images.length ? { images: d.images } : {}),
       });
     };

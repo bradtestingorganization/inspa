@@ -17,7 +17,7 @@ export function diffLines(diff: string): Array<{ text: string; cls: "a" | "r" | 
   return diff
     .split("\n")
     .filter((l, i, all) => l !== "" || i < all.length - 1)
-    .map((text) => ({ text, cls: text.startsWith("@@") ? "p" : text.startsWith("+") ? "a" : text.startsWith("-") ? "r" : "" }));
+    .map((text) => ({ text, cls: text.startsWith("@@") || text.startsWith("# ") ? "p" : text.startsWith("+") ? "a" : text.startsWith("-") ? "r" : "" }));
 }
 
 export function CodeTab({ els }: { els: readonly ElementRef[] }) {

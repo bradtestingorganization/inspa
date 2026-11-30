@@ -62,6 +62,8 @@ export interface ComposerPrompt {
   agent: string;
   /** CM-5: the picked mentions, sent as context. */
   mentions: Mention[];
+  /** Plan first: propose a plan and ask before editing. */
+  plan?: boolean;
   /** CM-6: the attached reference images, base64. */
   images?: Array<{ mediaType: string; data: string; name?: string }>;
 }
@@ -245,6 +247,7 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
       // Frozen now, one per target: a queued prompt keeps the selection, mode and agent it was sent with.
       const ps: ComposerPrompt[] = to.map((target) => ({ text, target, mode: st.mode, x3: x3 || st.x3, agent: promptAgent(st),
         mentions: st.mentions,
+        ...(st.plan ? { plan: true } : {}),
         images: st.attachments.flatMap((a) => (a.status === "attached" && a.data && a.mediaType ? [{ mediaType: a.mediaType, data: a.data, name: a.name }] : [])),
       }));
       st.sent(text);
@@ -676,6 +679,16 @@ export function Composer({ store: storeProp }: { store?: ComposerStore } = {}) {
                 onClick={() => store.getState().toggleX3()}
               >
                 ×3
+              </button>
+              <button
+                type="button"
+                className={`v-mod${s.plan ? " v-mod--on" : ""}`}
+                aria-pressed={s.plan}
+                data-testid="composer-plan"
+                title="Plan first: the agent shows a plan and asks before it edits"
+                onClick={() => store.getState().togglePlan()}
+              >
+                Plan
               </button>
               <span className="v-csp" />
               {(commands.offline || s.queued.length > 0) && (

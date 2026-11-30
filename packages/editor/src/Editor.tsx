@@ -23,7 +23,8 @@ import { Inspector } from "./inspector/Inspector.js";
 import { InspectorProvider } from "./inspector/InspectorProvider.js";
 import { type OverlayCommands, OverlayCommandsContext } from "./overlay/commands.js";
 import { useEditorKeys } from "./keys.js";
-import { useShellCommands } from "./shellCommands.js";
+import { useFirstRun, useShellCommands } from "./shellCommands.js";
+import { useWindowSize } from "./windowSize.js";
 import { Rail } from "./panels/Rail.js";
 import { PeopleIsland } from "./PeopleIsland.js";
 import { Popovers } from "./popovers.js";
@@ -37,6 +38,7 @@ import type { Depth, SessionStore } from "./session.js";
 import { readShipCode } from "./settings/shipCode.js";
 import type { ExtraSettingsSection } from "./settings/SettingsSheet.js";
 import { Sheets } from "./sheets/Sheets.js";
+import { Tools } from "./present/Tools.js";
 import type { SnapshotSource } from "./snapshots.js";
 import { EditorContext, type EditorCommands } from "./stores.js";
 import { FramesProvider, type FramesProp } from "./frames/facts.js";
@@ -89,6 +91,8 @@ export function Editor({
   const value = useMemo(() => ({ session, doc, view, commands }), [session, doc, view, commands]);
   useEditorKeys(view, session, commands);
   useShellCommands(view, session, commands);
+  useWindowSize(view);
+  useFirstRun();
   useDepthMemory(session, view, depth);
   return (
     <EditorContext.Provider value={value}>
@@ -109,6 +113,7 @@ export function Editor({
               <Popovers />
               <Sheets settingsSections={settingsSections} />
               <Surfaces />
+              <Tools />
               <FlowPlay />
               {runs && <Runs host={runs} />}
             </div>

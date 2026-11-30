@@ -428,7 +428,65 @@ function OptionsCard({ run, commands }: { run: Run; commands: RunsCommands }) {
   );
 }
 
+/** Plan first: the agent's plan before it edits. Change the steps, answer what it asks, then Run plan. */
+function PlanCard({ run, commands }: { run: Run; commands: RunsCommands }) {
+  const plan = run.plan!;
+  const [steps, setSteps] = useState<string[]>(() => [...plan.steps]);
+  const [answers, setAnswers] = useState<string[]>(() => plan.questions.map(() => ""));
+  const kept = steps.map((x) => x.trim()).filter(Boolean);
+  const answered = plan.questions.map((question, i) => ({ question, answer: (answers[i] ?? "").trim() })).filter((a) => a.answer);
+  const touches = [...plan.files, ...plan.components, ...plan.tokens];
+  return (
+    <div className="v-card v-card--need ed-approval" data-testid="run-plan" data-run={run.id} role="group" aria-label="Plan">
+      <div className="t">Plan, nothing has been edited yet</div>
+      <div className="ed-approval-prompt" title={run.prompt}>
+        {run.prompt}
+      </div>
+      {steps.map((x, i) => (
+        <div key={i} className="e">
+          <input
+            aria-label={`Plan step ${i + 1}`}
+            data-testid="run-plan-step"
+            value={x}
+            onChange={(e) => setSteps((all) => all.map((v, k) => (k === i ? e.target.value : v)))}
+          />
+          <button type="button" className="v-act" aria-label={`Remove step ${i + 1}`} disabled={steps.length <= 1} onClick={() => setSteps((all) => all.filter((_, k) => k !== i))}>
+            ×
+          </button>
+        </div>
+      ))}
+      <div className="a">
+        <button type="button" className="v-act" onClick={() => setSteps((all) => [...all, ""])}>
+          + Add a step
+        </button>
+      </div>
+      {touches.length > 0 && <div className="e">Touches {touches.join(", ")}</div>}
+      {plan.questions.map((q, i) => (
+        <label key={i} className="e">
+          {q}
+          <input aria-label={`Answer: ${q}`} placeholder="Your answer (optional)" value={answers[i] ?? ""} onChange={(e) => setAnswers((all) => all.map((v, k) => (k === i ? e.target.value : v)))} />
+        </label>
+      ))}
+      <div className="a">
+        <button
+          type="button"
+          className="v-act v-act--primary"
+          data-testid="run-plan-run"
+          disabled={!kept.length || !commands.runPlan}
+          onClick={() => commands.runPlan?.(run.id, { steps: kept, ...(answered.length ? { answers: answered } : {}) })}
+        >
+          Run plan
+        </button>
+        <button type="button" className="v-act" data-testid="run-plan-cancel" disabled={!commands.cancel} onClick={() => commands.cancel?.(run.id)}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function RunCard({ run, host, you }: { run: Run; host: RunsHost; you: string | null }) {
+  if (run.plan) return <PlanCard run={run} commands={host.commands} />;
   if (run.options) return <OptionsCard run={run} commands={host.commands} />;
   if (run.needs?.kind === "approval") return <ApprovalCard run={run} commands={host.commands} you={you} />;
   if (run.state === "failed") return <FailureCard run={run} commands={host.commands} you={you} />;

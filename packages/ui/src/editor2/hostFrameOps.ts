@@ -99,7 +99,7 @@ export function useHostFrameOps(
         const win = frameIframe(document, id)?.contentWindow;
         const fail = (reason: string) => doc.getState().mirror({ pin: { frameId: id, status: "failed", name: "", reason } });
         doc.getState().mirror({ pin: { frameId: id, status: "capturing", name: "" } });
-        if (!win) return fail("This screen isn't live yet: wait for it to load, then pin again.");
+        if (!win) return fail("This screen isn't live yet: zoom in on it or wait for it to load, then pin again.");
         void captureState(win).then((r) => {
           if (doc.getState().pin?.frameId !== id) return;
           if (!r.ok) return fail(r.reason);

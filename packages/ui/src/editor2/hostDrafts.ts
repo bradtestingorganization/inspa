@@ -13,7 +13,8 @@ import { useEffect, useRef, useState } from "react";
 import type { InspaApi } from "../api.js";
 import type { ExploreDraftRecord } from "@inspa/protocol";
 import type { PrototypeInfo } from "../api/prototypes.js";
-import { addBlankDraft, BLANK_DRAFT_SIZE, blankDraftsOf, draftLayout, removeDraft, withBlankDrafts, type BlankDraft } from "../blankDraftModel.js";
+import { addBlankDraft, blankDraftsOf, draftLayout, removeDraft, withBlankDrafts, type BlankDraft } from "../blankDraftModel.js";
+import type { WorkspaceDoc } from "../canvasModel.js";
 import { takeRoute } from "../CanvasProposals.js";
 import { initialProps, libraryUrl } from "../library.js";
 import { httpDraftCodegen } from "../modes/draftCodegen.js";
@@ -154,10 +155,10 @@ export function draftCommands(facts: FramesStore, refresh: () => void, api?: Ins
  */
 function blankCommands(api: InspaApi, facts: FramesStore, refresh: () => void): NonNullable<FrameCommands["blank"]> & { removeDraft: (id: string) => void } {
   let queue: Promise<unknown> = Promise.resolve();
-  const edit = <T,>(f: (drafts: BlankDraft[]) => { drafts: BlankDraft[]; out: T }): Promise<T> => {
+  const edit = <T,>(f: (drafts: BlankDraft[], ws: WorkspaceDoc) => { drafts: BlankDraft[]; out: T }): Promise<T> => {
     const run = queue.then(async () => {
       const { workspace } = await api.getWorkspace!();
-      const r = f(blankDraftsOf(workspace));
+      const r = f(blankDraftsOf(workspace), workspace);
       await api.saveWorkspace!(withBlankDrafts(workspace, r.drafts));
       return r.out;
     });
@@ -187,8 +188,15 @@ function blankCommands(api: InspaApi, facts: FramesStore, refresh: () => void): 
     },
     create: async (at) => {
       try {
-        const id = await edit((drafts) => {
+        const id = await edit((drafts, ws) => {
           const r = addBlankDraft(drafts, at);
+          const mine = r.drafts[r.drafts.length - 1]!;
+          // Over a frame already: below everything instead, so a new draft never lands on another.
+          const others = [...ws.screens, ...(ws.scratch ?? []), ...drafts];
+          if (others.some((o) => mine.x < o.x + o.w && o.x < mine.x + mine.w && mine.y < o.y + o.h && o.y < mine.y + mine.h)) {
+            mine.x = Math.min(...others.map((o) => o.x));
+            mine.y = Math.max(...others.map((o) => o.y + o.h)) + TAKE_GAP;
+          }
           return { drafts: r.drafts, out: r.id };
         });
         refresh();

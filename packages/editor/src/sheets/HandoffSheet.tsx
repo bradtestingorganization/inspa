@@ -33,7 +33,6 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
     return () => {
       live = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const exclude = [...off].sort((a, b) => a - b);
@@ -49,7 +48,6 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
     return () => {
       live = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, load.s]);
 
   if (load.s !== "ready") {

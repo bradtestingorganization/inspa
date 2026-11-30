@@ -85,6 +85,11 @@ export function elementSelection(el: NonNullable<ComposerPrompt["target"]["eleme
   );
 }
 
+/** What rides with a prompt beside its target: the leash, the reference images, ×3 and Plan first. */
+function promptExtras(p: ComposerPrompt): Partial<PromptDetail> {
+  return { mode: p.mode, ...(p.images?.length ? { images: p.images as NonNullable<PromptDetail["images"]> } : {}), ...(p.x3 ? { x3: true } : {}), ...(p.plan ? { plan: true } : {}) };
+}
+
 let failSeq = 0;
 
 export interface ComposerHostDeps {
@@ -123,10 +128,10 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
     if (frame.draft || !frame.route) return fail(p.text, `${frame.name} isn't in the app yet, so there's no code to change.`);
     // CM-4: an element is edited where it is written; no route lookup.
     const el = p.target.element;
-    if (el) return dispatch({ prompt: p.text, selection: elementSelection(el), context: promptContext(frame, p.mentions), route: frame.route, mode: p.mode, ...(p.images?.length ? { images: p.images as NonNullable<PromptDetail["images"]> } : {}), ...(p.x3 ? { x3: true } : {}) });
+    if (el) return dispatch({ prompt: p.text, selection: elementSelection(el), context: promptContext(frame, p.mentions), route: frame.route, ...promptExtras(p) });
     const src = routeSrc(await routeList(), frame.route);
     if (!src) return fail(p.text, `Couldn't tell which file draws ${frame.name} (${frame.route}), so nothing was changed.`);
-    dispatch({ prompt: p.text, selection: screenSelection(src, frame), context: promptContext(frame, p.mentions), route: frame.route, mode: p.mode, ...(p.x3 ? { x3: true } : {}) });
+    dispatch({ prompt: p.text, selection: screenSelection(src, frame), context: promptContext(frame, p.mentions), route: frame.route, ...promptExtras(p) });
   };
 }
 

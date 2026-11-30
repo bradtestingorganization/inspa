@@ -22,7 +22,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ShareLinks } from "./share/ShareLinks.js";
 import { appStatus, historyLabel, initials, personColor, type ProjectFacts } from "./session.js";
-import { useCommands, useSession, useView, useViewApi } from "./stores.js";
+import { toolTargets } from "./present/targets.js";
+import { useCommands, useDoc, useSession, useView, useViewApi } from "./stores.js";
 import type { Popover } from "./view.js";
 
 /** Which island button opens each popover, to give focus back to it. */
@@ -555,6 +556,8 @@ function SharePop({ animate }: { animate: boolean }) {
   const you = useSession((s) => s.you);
   const people = useSession((s) => s.people);
   const c = useCommands();
+  const view = useViewApi();
+  const frames = useDoc((d) => d.frames);
   const [email, setEmail] = useState("");
   const everyone = [...(you ? [you] : []), ...people.filter((p) => !p.agent)];
   const invite = c.invite && email.includes("@") ? () => c.invite!(email) : undefined;
@@ -596,6 +599,18 @@ function SharePop({ animate }: { animate: boolean }) {
       )}
       <span className="ed-hr" />
       <ShareLinks />
+      <span className="ed-hr" />
+      <Item role={undefined} cmd={() => view.getState().openTool({ kind: "crit", ids: toolTargets(view.getState().selection, frames) })} testId="editor-share-crit">
+        Crit deck…
+      </Item>
+      <Item
+        role={undefined}
+        cmd={c.tools?.exportImage ? () => view.getState().openTool({ kind: "export", ids: toolTargets(view.getState().selection, frames) }) : undefined}
+        testId="editor-share-export"
+        title="Needs the inspa CLI"
+      >
+        Export as PNG…
+      </Item>
       <span className="ed-hr" />
       <Item role={undefined} cmd={c.sessionRules} title={CLOUD} right={<span className="ed-cloud">Cloud</span>}>
         Session rules

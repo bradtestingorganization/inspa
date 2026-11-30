@@ -16,7 +16,7 @@ export function PinDialog() {
       input.current?.select();
     }
     // The offered name arrives once, when the capture is ready.
-  }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ready]);
   if (!pin) return null;
   const submit = () => name.trim() && commands.pinConfirm?.(name.trim());
   return (

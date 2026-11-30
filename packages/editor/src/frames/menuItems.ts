@@ -19,6 +19,8 @@ export type FrameMenuItemId =
   | "shareLink"
   | "copyUrl"
   | "compareWithMain"
+  | "critDeck"
+  | "exportImage"
   | "duplicateAsDraft"
   | "reload"
   | "makeReal"
@@ -61,6 +63,8 @@ export interface MenuContext {
   live: boolean;
   /** Interact mode (#487) is wired: the editor gives its toggle. */
   interact?: boolean;
+  /** The host can shoot the app for Export as PNG (EditorCommands.tools.exportImage). */
+  exportImage?: boolean;
 }
 
 interface Row {
@@ -84,6 +88,9 @@ const ROWS: readonly Row[] = [
   { id: "shareLink", label: "Share link…" },
   { id: "copyUrl", label: "Copy URL", pro: true, page: true },
   { id: "compareWithMain", label: "Compare with main", pro: true, page: true },
+  // The Crit deck and Export as PNG are the editor's own sheets (present/Tools.tsx); both need a live page to shoot.
+  { id: "critDeck", label: "Crit deck…", page: true },
+  { id: "exportImage", label: "Export as PNG…", page: true },
   { id: "duplicateAsDraft", label: "Duplicate as draft", sep: true },
   { id: "makeReal", label: "Make it real" },
   { id: "fidelity", label: "Fidelity", keys: "⇧F" },
@@ -102,6 +109,8 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
     let live: boolean;
     if (r.id === "focus") live = true;
     else if (r.id === "interact") live = !!ctx.interact;
+    else if (r.id === "critDeck") live = ctx.live;
+    else if (r.id === "exportImage") live = ctx.live && !!ctx.exportImage;
     else if (!SLOT[r.id]) live = false;
     else live = !!commands[SLOT[r.id]!] && (!r.page || ctx.live);
     const label = ctx.simple && r.simpleLabel ? r.simpleLabel : r.label;
@@ -110,7 +119,9 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
       label,
       ...(r.keys ? { keys: r.keys } : {}),
       disabled: !live,
-      ...(live ? {} : { title: r.page && !ctx.live && commands[SLOT[r.id]!] ? "This frame has no page yet" : COMING_SOON }),
+      ...(live
+        ? {}
+        : { title: r.id === "critDeck" || r.id === "exportImage" ? (ctx.live ? "Needs the inspa CLI" : "This frame has no page yet") : r.page && !ctx.live && commands[SLOT[r.id]!] ? "This frame has no page yet" : COMING_SOON }),
       ...(r.sep ? { sep: true } : {}),
       ...(r.danger ? { danger: true } : {}),
     });

@@ -42,6 +42,7 @@ import { tailwindChanges } from "./designWrites.js";
 import { inspectorCommands } from "./hostInspector.js";
 import "../tokens.css";
 import "../kit.css";
+import { setupNotices } from "../api/setup.js";
 import { createApi, resolveAppUrl, type InspaApi, type SessionInfo, type WorkspacesInfo } from "../api.js";
 import { presenceRoom, usePeople, type PresenceRoom, type PresenceState } from "../app/usePresence.js";
 import { harnessUrl } from "../components.js";
@@ -55,6 +56,7 @@ import { useHostFrames } from "./hostFrames.js";
 import { createDaemonSnapshots } from "./hostSnapshots.js";
 import { flowsCommands, flowsOf } from "./hostFlows.js";
 import { usePagesHost } from "./hostPages.js";
+import { useHostConnectors } from "./hostConnectors.js";
 import { useHostFrameOps } from "./hostFrameOps.js";
 import { notesCommands, notesOf } from "./hostNotes.js";
 import { useHostFrameStatus } from "./hostFrameStatus.js";
@@ -72,6 +74,7 @@ import { cloudShareCommands, shareCommands } from "./shareHost.js";
 import { connectionsCommands } from "./connectionsHost.js";
 import { sessionCommands, sessionViewCommands } from "./sessionHost.js";
 import { handoffCommands } from "./handoffHost.js";
+import { toolsCommands } from "./hostPresent.js";
 import { propsCommands } from "./hostProps.js";
 
 /** How often the session is read again while the tab is visible, in ms (until session events, #18). */
@@ -191,7 +194,16 @@ export function stepsOf(session: SessionInfo | null): Pick<SessionData, "steps" 
 /** The presence room as the editor's people: you first, then the others, in the kit's four colours by order. */
 export function peopleOf(presence: PresenceState): Pick<SessionData, "you" | "people"> {
   const you: Person | null = presence.you ? { id: presence.you.id, name: presence.you.name } : null;
-  return { you, people: presence.peers.map((p) => ({ id: p.id, name: p.name })) };
+  return {
+    you,
+    people: presence.peers.map((p) => ({
+      id: p.id,
+      name: p.name,
+      ...(presence.moved.get(p.id) ? { lastActive: presence.moved.get(p.id)! } : {}),
+      // A pointer on the canvas is in canvas px (this editor sends it so); one inside a screen is not drawn here.
+      ...(!p.view && p.cursor ? { cursor: { x: p.cursor.x, y: p.cursor.y } } : {}),
+    })),
+  };
 }
 
 /**
@@ -238,6 +250,8 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
         store.getState().mirror({ facts: { ...facts(), agent: s.agent || null } });
         // The composer's connected state (#609) comes from this one request, not a second one of its own.
         setAgentSetup({ agent: s.agent, signIn: s.signIn });
+        // Setup notices (SF-6): the screenshot browser downloading or missing.
+        store.getState().mirror({ banners: { ...store.getState().banners, setup: setupNotices(s)[0]?.text ?? null } });
       },
       () => undefined,
     );
@@ -305,17 +319,34 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
 
   const presence = usePeople(room ?? presenceRoom());
   useEffect(() => store.getState().mirror(peopleOf(presence)), [presence, store]);
+  // The room's relay is down (SF-6): edits stay saved here. Signed out or no workspace is not an outage.
+  useEffect(() => {
+    const relayLost = presence.off?.reason === "error";
+    if (!!store.getState().banners?.relayLost !== relayLost) store.getState().mirror({ banners: { ...store.getState().banners, relayLost } });
+  }, [presence.off, store]);
 
   const runs = useHostRuns(api, store, doc);
   // The composer (#609, CM-10): prompts into the runs queue while an agent is connected, and the @ list's tokens.
   const composer = useHostComposer(api, doc, runs, agentSetup);
 
   const pages = usePagesHost(api, doc, query);
+  useHostConnectors(doc);
   const commands = useMemo<EditorCommands>(
     () => ({
       home: () => {
         requestLauncher().then(go, () => undefined);
       },
+      // Projects live in the launcher (recents, open a folder, new project): the project popover, Home's
+      // "Start something new" and another project's design all go there. This project's own design opens in place.
+      switchProject: () => void requestLauncher().then(go, () => undefined),
+      openFolder: () => void requestLauncher().then(go, () => undefined),
+      startNew: () => void requestLauncher().then(go, () => undefined),
+      openItem: (item) => {
+        if (item.project !== store.getState().project) void requestLauncher().then(go, () => undefined);
+      },
+      // Presence: your pointer on the canvas goes to the room (E13 PP-2); following a person toggles (PP-4).
+      pointer: (at) => (room ?? presenceRoom()).pointer(at ? { x: at.x, y: at.y } : null),
+      follow: (id) => store.getState().mirror({ following: store.getState().following === id ? null : id }),
       copyPreviewUrl: () => {
         const url = store.getState().app.url;
         if (url) void navigator.clipboard?.writeText(url).catch(() => undefined);
@@ -341,6 +372,8 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
       ...sessionCommands(api, store),
       ...sessionViewCommands(api, store),
       ...handoffCommands(api, store),
+      // Export as PNG and the Changed chip's before shots (E12, E04).
+      ...toolsCommands(api, store),
       // The inspector's Design tab (#547): the project's tokens, and a field's write as a direct style edit.
       ...(api.getTokens ? { getTokens: () => designTokens(api) } : {}),
       // IN-5 Props: the instance's props from its types and its call site, each edit a direct prop edit.

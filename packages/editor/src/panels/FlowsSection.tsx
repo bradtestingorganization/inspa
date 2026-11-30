@@ -129,6 +129,11 @@ export function FlowsSection({ simple }: { simple: boolean }) {
                 Play
               </button>
             )}
+            {on && f.steps.length > 0 && (
+              <button type="button" className="v-tb v-tb--fill ed-flow-play" data-testid="flows-report" onClick={() => view.getState().openTool({ kind: "report", flow: f.id })}>
+                Report
+              </button>
+            )}
           </div>
         );
       })}

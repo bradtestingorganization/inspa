@@ -24,6 +24,7 @@
  *
  * The camera is this person's, saved per project in this browser (canvasCamera.ts), never in the canvas document.
  */
+import { targetsNow } from "./present/targets.js";
 import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { chromeScale, fitCamera, frameBounds, zoomAt, type Camera, type Frame } from "./doc.js";
 import { ChromeNotice } from "./frames/ChromeNotice.js";
@@ -43,6 +44,7 @@ import type { ViewStore } from "./view.js";
 import { boxesInMarquee, gridSpacing, stepCamera, toCanvas, zoomCameraTo } from "./camera.js";
 import { createCameraMotion, listenPinch, useCameraMemory, type CameraMotion } from "./canvasCamera.js";
 import { isTextField } from "./keys.js";
+import { PeerCursors } from "./PeerCursors.js";
 import { BlankDraft } from "./drafts/BlankDraft.js";
 import { FrameEdges } from "./frames/FrameEdges.js";
 import { FrameHeader } from "./frames/FrameHeader.js";
@@ -160,12 +162,13 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
           addNote: placeNote,
           arrange,
           rearrange,
+          critDeck: () => view.getState().openTool({ kind: "crit", ids: targetsNow(view, docApi) }),
           showConnectors: () => view.getState().toggleConnectors(),
           showHidden: () => view.getState().showHiddenConnectors(),
           fitAll: personFit,
         }),
       ),
-    [arrange, rearrange, personFit, placeNote, view],
+    [arrange, rearrange, personFit, placeNote, view, docApi],
   );
   useCanvasInput({ view, root, marquee, frames: framesRef, fit, motion, touched, openMenu: openCanvasMenu, pointer, placeNote });
   useCanvasArrival(root);
@@ -183,6 +186,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
         <ConnectorLayer frames={frames} arrows={arrows} />
         <NotesLayer frames={frames} />
         <Guides />
+        <PeerCursors />
       </div>
       <OverlayLayer />
       <BuildBanner />
