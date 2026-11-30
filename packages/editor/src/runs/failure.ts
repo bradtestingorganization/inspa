@@ -5,7 +5,8 @@
  *
  * What a failure carries today is what `POST /api/edit`'s `error` line carries: the message, a one-line fix for an
  * agent that couldn't run (`hint`), and the files the agent had changed before it stopped (`files`). The engine's
- * run events (#443) add the step that broke and the agent's own one fix; until then the card names no step.
+ * run events (#443) add the step that broke; until then the card names no step. A draft file's run tries one fix by
+ * itself first (the host's `triesOneFix`), and the card says so.
  */
 import type { Run } from "./store.js";
 
@@ -41,6 +42,17 @@ export function failureWhere(r: Pick<Run, "left">, simple = false): string {
   const names = left.slice(0, 2).map(base).join(", ");
   const more = left.length > 2 ? ` and ${left.length - 2} more` : "";
   return `It changed ${names}${more} before it stopped.`;
+}
+
+/** A draft file's run that failed again after the agent's own one fix (E11 RN-10 Simple): one plain sentence. */
+export const TRIED_FIX_LINE = "It tried one fix by itself, and that didn't work either.";
+
+/** What a run says while the agent tries its one fix (the card's activity line). */
+export const TRYING_FIX = "Trying one fix…";
+
+/** The card's line about the agent's own fix, or null when it didn't try one. */
+export function triedFixLine(r: Pick<Run, "triedFix">): string | null {
+  return r.triedFix ? TRIED_FIX_LINE : null;
 }
 
 /** Fix it: a new run on the same element with the error attached (RN-10, "Fix it, with the error attached"). */
