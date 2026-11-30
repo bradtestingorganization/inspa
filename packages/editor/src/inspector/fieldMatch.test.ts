@@ -20,7 +20,8 @@ describe("Field Match (IN-9)", () => {
   it("names the nearest token and offers Match for an off-token length", () => {
     const html = render({});
     expect(html).toContain('data-testid="f-match"');
-    expect(html).toContain('Nearest <span class="tk">--space-2</span>');
+    expect(html).toContain('<span class="tk">--space-2</span>');
+    expect(html).toContain("Nearest token");
     expect(html).toContain('aria-label="Match --space-2"');
     expect(html).toContain("v-f--warn");
   });

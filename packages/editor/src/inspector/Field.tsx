@@ -276,8 +276,9 @@ export function Field({ label, name, value, tokens = [], unit, onPreview, onComm
       </label>
       {match && onMatch && (
         <p className="ed-f-match" data-testid={testId ? `${testId}-match` : undefined}>
-          <span className="ed-f-match-n">
-            Nearest <span className="tk">{match.name}</span>
+          <span className="ed-f-match-n" title={`Nearest token: ${match.name}`}>
+            <span className="ed-f-vh">Nearest token </span>
+            <span className="tk">{match.name}</span>
           </span>
           <button type="button" className="v-tb v-tb--sm" aria-label={`Match ${match.name}`} onClick={() => onMatch(match)}>
             Match

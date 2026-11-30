@@ -191,10 +191,14 @@ test("IN-9: an off-token value warns with the nearest token, and Match writes it
   await expect(field).toHaveAttribute("data-state", "off-token", { timeout: 15_000 });
   await expect(field).toHaveClass(/v-f--warn/);
   await expect(size).toHaveValue("23px");
-  await expect(match).toContainText("Nearest --font-size-xl");
+  await expect(match).toContainText("Nearest token --font-size-xl");
   if (process.env.INSPA_POLISH_DIR) {
     await page.waitForTimeout(300);
-    await inspector(page).screenshot({ path: `${process.env.INSPA_POLISH_DIR}/inspector-off-token-match.png` });
+    await inspector(page).screenshot({ path: `${process.env.INSPA_POLISH_DIR}/inspector-off-token-match-light.png` });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.waitForTimeout(300);
+    await inspector(page).screenshot({ path: `${process.env.INSPA_POLISH_DIR}/inspector-off-token-match-dark.png` });
+    await page.emulateMedia({ colorScheme: "light" });
   }
 
   // Match: the token goes to the frame and the file, and the warning goes away.
