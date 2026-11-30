@@ -21,6 +21,21 @@ describe("frame menu: Share link (FR-17)", () => {
   });
 });
 
+describe("frame menu: Interact (FR-11, OV-14)", () => {
+  it("is live with its I key once the editor gives Interact, in Pro and Simple", () => {
+    for (const simple of [false, true]) {
+      const row = frameMenuItems({}, { simple, explore: false, live: true, interact: true }).find((i) => i.id === "interact");
+      expect(row).toMatchObject({ label: "Interact", keys: "I", disabled: false });
+      expect(row?.title).toBeUndefined();
+    }
+  });
+
+  it("stays disabled with the tooltip where there is no Interact (a canvas mounted alone)", () => {
+    const row = frameMenuItems({}, { simple: false, explore: false, live: true }).find((i) => i.id === "interact");
+    expect(row).toMatchObject({ disabled: true, title: "Coming in the new editor" });
+  });
+});
+
 describe("frame menu: Check in Chrome (#235)", () => {
   const open = () => undefined;
   it("is live on a live frame when the host offers it, in Pro and in Simple, in plain words", () => {

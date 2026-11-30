@@ -14,12 +14,13 @@
  */
 import { fidelityOf, nextFidelity } from "@inspa/kit/fidelity";
 import { canvasFidelity } from "./fidelity.js";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import type { Frame } from "../doc.js";
 import { useFrameLock } from "../overlay/frame-lock.js";
+import { OverlayContext } from "../overlay/selection.js";
 import { useCommands, useView, useViewApi } from "../stores.js";
 import { useFrameCommands, useFrameFacts } from "./facts.js";
 import { registerFrameChip, type FrameChip } from "./FrameHeader.js";
@@ -142,6 +143,9 @@ function FrameMenu({
   const view = useViewApi();
   const menu = useRef<HTMLDivElement>(null);
   const hostCommands = useCommands();
+  // OV-14: Interact is the overlay store's (the editor provides it above the canvas). A canvas mounted without one has
+  // no Interact, so the row stays disabled there.
+  const overlay = useContext(OverlayContext);
   const items = frameMenuItems(commands, {
     simple,
     ship: shipCode,
@@ -150,6 +154,7 @@ function FrameMenu({
     live: !!frame.src,
     exportImage: !!hostCommands.tools?.exportImage,
     locked,
+    interact: !!overlay,
   });
 
   // Keep the menu on screen: flip it left or up when it would run off the window.
@@ -197,6 +202,11 @@ function FrameMenu({
         view.getState().select(id);
         fly();
       },
+      // OV-14: Interact on this frame. Select it first, so ⌘⇧S (FR-10) and the banner's V act on the frame the menu was for.
+      interact: () => {
+        view.getState().select(id);
+        overlay?.getState().setInteract(true);
+      },
       // FR-17: the Share popover for this frame; a frame in the selection shares the whole selection.
       shareLink: () => {
         if (!view.getState().selection.includes(id)) view.getState().select(id);
@@ -217,7 +227,8 @@ function FrameMenu({
       lockFromAgents: () => commands.lockFromAgents?.(id),
       remove: () => commands.remove?.(id),
     };
-    onClose(item.id !== "focus");
+    // Focus and Interact hand the keyboard to the canvas (F's flight; V back to Select), so focus doesn't go back to ⋯.
+    onClose(item.id !== "focus" && item.id !== "interact");
     act[item.id]?.();
   };
 
