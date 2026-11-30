@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { attachFilesToComposer } from "../composer/attach.js";
 import type { RunsStore } from "../runs/store.js";
 import { useCommands, useSession, useViewApi } from "../stores.js";
-import { dropTarget, dropText, droppedFolder, type DropTarget } from "./drop.js";
+import { dropTarget, dropText, droppedFolder, sameTarget, type DropTarget } from "./drop.js";
 import { browserNotify, inBackground, runNotes, type NotifyCommand } from "./notify.js";
 import { toast } from "./toasts.js";
 
@@ -118,7 +118,21 @@ export function ConfirmDialog() {
 }
 
 const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
-const sameTarget = (a: DropTarget, b: DropTarget) => a.kind === b.kind && (a.kind !== "element" || (b.kind === "element" && a.name === b.name));
+
+/** Where the box goes over a frame: that frame's box, in the overlay's own coordinates; null for a centred box. */
+function boxOver(over: DropTarget | null, layer: HTMLElement | null): { left: number; top: number; width: number; height: number } | null {
+  if (over?.kind !== "element" || !over.frame || !layer) return null;
+  const frame = document.querySelector<HTMLElement>(`[data-frame="${CSS.escape(over.frame)}"]`);
+  if (!frame) return null;
+  const f = frame.getBoundingClientRect();
+  const l = layer.getBoundingClientRect();
+  // Kept inside the overlay, so a frame partly off screen still shows its whole message.
+  const left = Math.max(f.left, l.left) - l.left;
+  const top = Math.max(f.top, l.top) - l.top;
+  const width = Math.min(f.right, l.right) - l.left - left;
+  const height = Math.min(f.bottom, l.bottom) - l.top - top;
+  return width > 0 && height > 0 ? { left, top, width, height } : null;
+}
 
 type DropCommands = {
   attach?: (files?: readonly File[]) => void;
@@ -128,9 +142,20 @@ type DropCommands = {
 export function DropOverlay() {
   // The composer's host command (CM-6) and the project popover's (SH-9); the host may leave either out.
   const { attach, openFolder } = useCommands() as DropCommands;
+  const view = useViewApi();
   const [over, setOver] = useState<DropTarget | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
+  const [rect, setRect] = useState<ReturnType<typeof boxOver>>(null);
   useEnter(box, over !== null);
+  // The drag shield lives exactly as long as the overlay: on with the first file drag, off at the drop or the leave.
+  const dragging = over !== null;
+  useEffect(() => {
+    if (!dragging) return;
+    document.documentElement.setAttribute("data-ed-dropping", "");
+    return () => document.documentElement.removeAttribute("data-ed-dropping");
+  }, [dragging]);
+  useLayoutEffect(() => setRect(boxOver(over, layer.current)), [over]);
   useEffect(() => {
     let depth = 0;
     // Says where it lands as the pointer moves; the same target keeps the same object, so nothing re-renders.
@@ -167,27 +192,40 @@ export function DropOverlay() {
       }
       const files = Array.from(e.dataTransfer?.files ?? []);
       if (!files.length) return;
+      const target = dropTarget(e.target as Element | null);
       // Over the composer, it takes them itself.
-      if ((e.target as Element | null)?.closest?.('[data-testid="composer"]')) return;
+      if (target.kind === "composer") return;
+      // On a frame, a reference for a prompt about it: the frame becomes the prompt's target (CM-4 follows the
+      // selection), then the files attach as for any drop.
+      if (target.kind === "element" && target.frame) view.getState().select(target.frame);
       if (attach) attach(files);
       else if (!attachFilesToComposer(files)) toast("Drop files on the composer to attach them");
+    };
+    // A drag that ends without a drop or a last leave (it went back to another app): the next pointer move clears it.
+    const settle = () => {
+      depth = 0;
+      setOver(null);
     };
     document.addEventListener("dragenter", enter);
     document.addEventListener("dragleave", leave);
     document.addEventListener("dragover", dragover);
     document.addEventListener("drop", drop);
+    document.addEventListener("dragend", settle);
+    document.addEventListener("pointermove", settle);
     return () => {
       document.removeEventListener("dragenter", enter);
       document.removeEventListener("dragleave", leave);
       document.removeEventListener("dragover", dragover);
       document.removeEventListener("drop", drop);
+      document.removeEventListener("dragend", settle);
+      document.removeEventListener("pointermove", settle);
     };
-  }, [attach, openFolder]);
+  }, [attach, openFolder, view]);
   if (!over) return null;
   const text = dropText(over);
   return (
-    <div className="ed-drop" data-testid="editor-drop" data-target={over.kind}>
-      <div ref={box} className="v-drop ed-drop-box" role="status">
+    <div ref={layer} className="ed-drop" data-testid="editor-drop" data-target={over.kind}>
+      <div ref={box} className="v-drop ed-drop-box" role="status" style={rect ?? undefined} data-testid="editor-drop-box">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
           <path d="M8 3v10M3 8h10" />
         </svg>
