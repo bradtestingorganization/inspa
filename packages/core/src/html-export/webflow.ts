@@ -412,7 +412,7 @@ function webflowReadme(o: {
     "   Webflow variable type).",
     "2. Build each page from its HTML with the same class names: every selector in the stylesheet is one Webflow class",
     "   (combo classes where an element has several), with its styles in `css/site.css`.",
-    "3. Add what is listed under \"What Webflow will not keep\" as custom code.",
+    '3. Add what is listed under "What Webflow will not keep" as custom code.',
     "4. Upload the files in `images/` to the Assets panel.",
     "",
     "No CMS collections and no interactions are made: inspa isn't a site builder.",

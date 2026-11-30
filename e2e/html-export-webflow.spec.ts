@@ -38,7 +38,10 @@ test.beforeAll(async () => {
     }
   };
   fill(project);
-  for (const [name, flags] of [["plain", []], ["webflow", ["--webflow"]]] as const) {
+  for (const [name, flags] of [
+    ["plain", []],
+    ["webflow", ["--webflow"]],
+  ] as const) {
     const zipFile = path.join(tmp, `${name}.zip`);
     const out = execFileSync(process.execPath, [EXPORT_CLI, project, zipFile, ...flags]).toString();
     expect(out).not.toContain("warning:");

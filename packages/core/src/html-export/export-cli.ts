@@ -22,11 +22,7 @@ export function runExportCli(argv: readonly string[], log: (line: string) => voi
     return 2;
   }
   try {
-    const { zip, files, warnings } = shopify
-      ? exportShopifyZip(project)
-      : webflow
-        ? exportWebflowZip(project)
-        : exportSiteZip(project, { webComponents });
+    const { zip, files, warnings } = shopify ? exportShopifyZip(project) : webflow ? exportWebflowZip(project) : exportSiteZip(project, { webComponents });
     writeFileSync(out, zip);
     for (const f of files) log(f.path);
     for (const w of warnings) log(`warning: ${w}`);
