@@ -29,6 +29,7 @@ import { chmod, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { ensureScratchDir, onSourceCommit, SCRATCH_DIR, splitSelectionToken, STALE_SOURCE_ERROR, type StaleWhy } from "@inspa/core";
+import { putSelectionCommand } from "@inspa/protocol";
 import { BadJsonError, BodyTooLargeError, readJsonBody, sendJson } from "./http.js";
 import { carryOver, holdLocation, proveHeld, type FileReads, type HeldLocation } from "./selection-proof.js";
 
@@ -113,6 +114,31 @@ export function parseSharedSelection(
   }
   return { selection: parseSelection(raw, now), tokens, revs };
 }
+
+/**
+ * The route's 400 for a body its parser refuses (a {@link SelectionBodyError}), else undefined: the route answers
+ * that body itself.
+ */
+function selectionRefusal(body: unknown): { status: 400; body: { ok: false; error: string } } | undefined {
+  try {
+    parseSharedSelection(body);
+    return undefined;
+  } catch (e) {
+    if (e instanceof SelectionBodyError) return { status: 400, body: { ok: false, error: e.message } };
+    return undefined;
+  }
+}
+
+/**
+ * Sharing a selection refuses in the route's own words, for the router's command check (command-check.ts
+ * `ROUTE_REFUSALS`, #12): a body the schema refuses gets this route's 400 `{ ok: false, error }`, the same sentence the
+ * route gives it. The schema's `revs` is a record keyed by the file names sent, and the check's own words would name
+ * the refused key (#1572); the route's sentences never quote the body. A body the schema refuses but the route takes
+ * (a call site whose selection token puts it just over 2,048 characters) is left to the route, as before.
+ */
+export const SELECTION_REFUSALS: ReadonlyMap<string, (body: unknown) => { status: 400; body: unknown } | undefined> = new Map([
+  [putSelectionCommand.name, selectionRefusal],
+]);
 
 function parseSelection(raw: unknown, now: () => Date): SharedSelection | null {
   if (raw === null) return null;
