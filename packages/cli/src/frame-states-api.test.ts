@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { type Fixture, serializeFixturesFile } from "@inspa/core";
 import { type DaemonEvent, DaemonEventSchema, FrameStatesSchema } from "@inspa/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { type CanvasShotRequest, StateReplayError } from "./canvas-shot-api.js";
 import { createEventBus } from "./event-bus.js";
 import { createFrameStatesApi, type FrameStatesApi } from "./frame-states-api.js";
 import { startInspaServer, type InspaServer } from "./server.js";
@@ -15,6 +16,8 @@ let root: string;
 let server: InspaServer;
 let api: FrameStatesApi;
 let events: DaemonEvent[];
+let shots: CanvasShotRequest[];
+let replayFails = false;
 
 const fixture = (status: number, body: unknown): Fixture => ({
   method: "GET",
@@ -50,7 +53,22 @@ beforeEach(async () => {
   events = [];
   bus.subscribe((f) => events.push(f.event));
   api = createFrameStatesApi({ root, events: bus });
-  server = await startInspaServer({ uiDir: fakeUi, appUrl: "http://x/", port: 0, projectRoot: root, events: bus, api: (req, res) => api(req, res) });
+  shots = [];
+  replayFails = false;
+  const canvasShooter = async (r: CanvasShotRequest) => {
+    shots.push(r);
+    if (r.recipe && replayFails) throw new StateReplayError("unreachable", 1);
+    return Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+  };
+  server = await startInspaServer({
+    uiDir: fakeUi,
+    appUrl: "http://127.0.0.1:5173/",
+    port: 0,
+    projectRoot: root,
+    events: bus,
+    canvasShooter,
+    api: (req, res) => api(req, res),
+  });
 });
 
 afterEach(async () => {
@@ -117,5 +135,30 @@ describe("frame states over the local API (FR-3, FR-10, #440)", () => {
     const ninth = await post("pin", { frameId: "invoices", name: "Pin 9", recipe });
     expect(ninth.status).toBe(409);
     expect(await ninth.json()).toMatchObject({ ok: false, reason: "full" });
+  });
+
+  it("a state's thumbnail: state=<pinId> shoots the pin's route over its base and hands the shooter its recipe", async () => {
+    const pin = FrameStatesSchema.parse(await (await post("pin", { frameId: "invoices", name: "New invoice", recipe })).json()).states[2]!;
+    const shot = (q: string) => fetch(new URL(`/api/canvas/shot?route=/invoices&w=1280&h=800&${q}`, server.url).href);
+    const res = await shot(`state=${pin.id}`);
+    expect(res.status).toBe(200);
+    expect(shots).toHaveLength(1);
+    expect(shots[0]!.recipe).toEqual(recipe);
+    expect(new URL(shots[0]!.url).searchParams.get("__inspa_state")).toBe("default");
+
+    // A fixture state goes on the URL, with no recipe.
+    expect((await shot("state=no-invoices")).status).toBe(200);
+    expect(shots[1]!.recipe).toBeUndefined();
+    expect(new URL(shots[1]!.url).searchParams.get("__inspa_state")).toBe("no-invoices");
+
+    // A replay that fails answers 409 with the reason and the step.
+    replayFails = true;
+    await post("pin", { frameId: "invoices", name: "Gone", recipe: { ...recipe, route: "/invoices/new" } });
+    const gone = FrameStatesSchema.parse(await (await get("frameId=invoices")).json()).states.at(-1)!;
+    const failed = await shot(`state=${gone.id}`);
+    expect(failed.status).toBe(409);
+    expect(await failed.json()).toMatchObject({ reason: "unreachable", step: 1 });
+
+    expect((await shot("state=Not%20an%20id")).status).toBe(400);
   });
 });
