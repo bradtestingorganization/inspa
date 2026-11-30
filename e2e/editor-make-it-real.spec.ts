@@ -6,6 +6,8 @@
 //   2. Picking the other project links the draft to it: the draft is written there with the wireframe Button swapped
 //      for the project's own Button, and the draft's context moves into that project's inspa/context/.
 //   3. A toast says so with no git words, and the canvas is not moved.
+//   4. On a draft canvas (no repo linked), the people island's Make it real opens the same picker, never the hand-off
+//      (Terms › Make it real: "people island in drafts").
 import type { ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -68,6 +70,30 @@ test.afterAll(async () => {
   if (inspa) await killTree(inspa);
   for (const d of [app, other]) if (d) await removeDir(d);
   if (config) rmSync(config, { recursive: true, force: true });
+});
+
+test("on a draft canvas the people island's Make it real opens the draft's repo picker, not the hand-off", async ({ page }, info) => {
+  test.setTimeout(120_000);
+  // The canvas is a draft (no repo linked: Decisions › "Files, not modes"); the demo copy itself sits in a work tree.
+  await page.route("**/api/drafts/file", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ repoLinked: false }) }),
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(new URL("/", baseUrl).toString());
+  await expect(page.getByTestId("editor-rail")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-frame="bd:d1"]')).toHaveCount(1, { timeout: 30_000 });
+
+  const button = page.getByTestId("editor-handoff");
+  await expect(button).toHaveText("Make it real");
+  await expect(button).toHaveAttribute("title", "Make it real: link this draft to a repo");
+  await expect(page.getByTestId("editor-handoff-behaviour")).toHaveCount(0);
+  await button.click();
+  const picker = page.getByTestId("editor-make-real-picker");
+  await expect(picker).toBeVisible();
+  await expect(picker).toContainText("Link to a repo");
+  await expect(page.getByTestId("editor-make-real-target")).toHaveCount(2);
+  expect(await picker.innerText()).not.toMatch(GIT_WORDS);
+  await info.attach("people-island-make-real.png", { body: await page.screenshot(), contentType: "image/png" });
 });
 
 test("Make it real links a blank draft to a repo: its components, its context, no git words", async ({ page }, info) => {
