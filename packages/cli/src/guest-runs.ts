@@ -12,7 +12,11 @@
  *          too large to check against the locks)
  *        → 202 { ok: true, id, state: "waiting", needsApproval: "host" }: `guests.approveEachRun` (default on) holds it
  *          before it starts; nothing runs until the host approves it
- *        → otherwise the run's answer, exactly as `/api/edit` gives it (JSON, or NDJSON with that `Accept`)
+ *        → 400 { ok: false, reason: "invalid-request" }: not an envelope, or `command.agent` names an agent the host's
+ *          Inspa can't run (core `AGENT_NAMES`)
+ *        → otherwise the run's answer, exactly as `/api/edit` gives it (JSON, or NDJSON with that `Accept`). The run
+ *          runs on the agent the guest chose (`command.agent`, core `getGuestAgent`: `INSPA_AGENT` pins it), else the
+ *          host's, and its step is credited to the adapter that ran
  *   GET  /api/guest/runs → { runs: [{ id, state: "waiting" | "running", person, prompt, at }] }
  *   POST /api/runs/approve|reject { id }: the host's verbs, shared with Ask first (#142); a waiting guest run's id
  *        starts it (approve; admission runs again, so a lock set meanwhile still wins) or drops it (reject). A guest
@@ -47,7 +51,9 @@ import { promisify } from "node:util";
 import { COMMANDS, GuestCommandEnvelopeSchema } from "@inspa/protocol";
 import {
   admitGuestCommand,
+  AGENT_NAMES,
   creditStepsTo,
+  isAgentName,
   GuestLockedError,
   readAgentControls,
   runGuestDirectEdit,
@@ -309,6 +315,12 @@ export function createGuestRuns(opts: GuestRunsOptions) {
     const admitted = admit(envelope);
     if (!admitted.ok) return refuse(res, admitted);
     if (envelope.command.name !== "runs.enqueue") return directEdit(res, envelope, admitted.author);
+    // The guest's run runs on the agent they chose (edit-api.ts `resolveGuestAgent`): one the host can't run is a bad
+    // request now, not a run that waits for the host's approval only to fail.
+    const chosen = envelope.command.agent;
+    if (chosen !== undefined && !isAgentName(chosen)) {
+      return sendJson(res, 400, { ok: false, error: `The host's Inspa can't run the agent "${chosen}". Pick one of: ${AGENT_NAMES.join(", ")}.`, reason: "invalid-request" });
+    }
     const g: GuestRun = { id: randomUUID(), state: "waiting", envelope, author: admitted.author, at: new Date().toISOString() };
     if (admitted.needsApproval === "host") {
       runs.set(g.id, g);

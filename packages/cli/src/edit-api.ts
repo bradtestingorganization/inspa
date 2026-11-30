@@ -137,6 +137,7 @@ import {
   isDraftName,
   screenDraftSlugs,
   getAgentFor,
+  getGuestAgent,
   DEFAULT_MODEL,
   historyStep,
   isEditRunning,
@@ -201,6 +202,12 @@ export interface EditApiOptions {
   root: string;
   /** The agent, or a factory called per edit. Defaults to `getAgentFor(root, "edit")` (#524: `.inspa/settings.json` + env). */
   agent?: AgentAdapter | (() => AgentAdapter);
+  /**
+   * #198: the adapter for a guest's run, from the agent the guest chose (`command.agent`). Default: core
+   * `getGuestAgent` (that agent on the host's machine; `INSPA_AGENT` pins it), or `agent` when one was given here
+   * (an injected agent runs every edit, guests' too). A guest run that names no agent runs the host's.
+   */
+  guestAgent?: (name: string) => AgentAdapter;
   /** Passed to `runEdit` (default 5 minutes). */
   timeoutMs?: number;
   /**
@@ -321,6 +328,13 @@ export function createEditApi(opts: EditApiOptions) {
   st.guestsLeave = guests.hostLeaves;
 
   const resolveAgent = (): AgentAdapter => (typeof opts.agent === "function" ? opts.agent() : (opts.agent ?? getAgentFor(opts.root, "edit"))); // #524: settings, read per edit
+  /** #198: a guest run's adapter: the agent the guest chose (see `EditApiOptions.guestAgent`), else the host's. */
+  const resolveGuestAgent = (guest: GuestStart): AgentAdapter => {
+    const name = guest.author.agent;
+    if (!name) return resolveAgent();
+    if (opts.guestAgent) return opts.guestAgent(name);
+    return opts.agent ? resolveAgent() : getGuestAgent(opts.root, name);
+  };
 
   /**
    * `POST /api/edit`, and a guest's admitted `runs.enqueue` (#198, guest-runs.ts): `guest` then gives the request body
@@ -379,7 +393,7 @@ export function createEditApi(opts: EditApiOptions) {
       });
     }
     try {
-      agent = resolveAgent();
+      agent = guest ? resolveGuestAgent(guest) : resolveAgent();
     } catch (e) {
       return sendJson(res, ...failure(e, { ok: false, error: (e as Error).message, reason: "agent-failed" }));
     }
