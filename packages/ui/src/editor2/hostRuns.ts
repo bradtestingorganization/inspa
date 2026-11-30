@@ -632,6 +632,16 @@ ${p.context}`
       const { fixing: _f, ...rest } = p;
       queue({ ...rest, prompt: fixPrompt(r), isFix: true });
     },
+    // RN-3 Follow up ("tighter"): a new run on the same element and route as the landed run, with the new words only.
+    // A plain edit: the landed run's ×3, plan, approved plan and fix don't carry over.
+    followUp: (id, prompt) => {
+      const r = store.getState().runs.find((x) => x.id === id);
+      const p = pending.get(id);
+      const text = prompt.trim();
+      if (r?.state !== "landed" || !p || !text) return;
+      const { fixing: _f, isFix: _i, x3: _x, plan: _p, approved: _a, ...rest } = p;
+      queue({ ...rest, prompt: text });
+    },
     // RN-8 Combine (#472): the chosen options' changes as one more option. Whole options for now, every change of each.
     combine: (id, optionIds) => {
       const r = store.getState().runs.find((x) => x.id === id);
