@@ -100,6 +100,22 @@ test("two selected frames: Check in Chrome opens two pages at their frames' URLs
   for (const p of seen) await p.close();
 });
 
+test("the ⋯ chip keeps the selection: two pages open", async ({ page, context }) => {
+  await open(page);
+  await header(page, "s1").click({ position: { x: 30, y: 8 } });
+  await header(page, "s2").click({ position: { x: 30, y: 8 }, modifiers: ["Shift"] });
+  await header(page, "s1").hover();
+  await frame(page, "s1").getByTestId("editor-frame-menu-chip").click();
+  await expect(page.getByTestId("editor-frame-menu")).toBeVisible();
+  const seen = popups(context);
+  await page.getByTestId("editor-frame-menu").locator('[data-item="openInChrome"]').click();
+  const urls = await opened(seen, 2);
+  expect(urls.map((u) => u.pathname)).toEqual(["/dashboard", "/invoices"]);
+  await page.waitForTimeout(500);
+  expect(seen).toHaveLength(2);
+  for (const p of seen) await p.close();
+});
+
 test("a frame outside the selection goes alone", async ({ page, context }) => {
   await open(page);
   await header(page, "s2").click({ position: { x: 30, y: 8 } });
