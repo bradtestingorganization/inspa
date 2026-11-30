@@ -21,10 +21,7 @@ const SOURCES: ReadonlyArray<[SkillInfo["source"], string]> = [
 ];
 
 /** `name:` and `description:` from a SKILL.md's frontmatter (one line each, optionally quoted). */
-export function parseSkill(
-  text: string,
-  fallback: string,
-): { name: string; description: string } {
+export function parseSkill(text: string, fallback: string): { name: string; description: string } {
   const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? "";
   const field = (k: string) =>
     new RegExp(`^${k}:\\s*(.*)$`, "m")
@@ -58,10 +55,7 @@ export function listSkills(root: string): SkillInfo[] {
 }
 
 export function createSkillsApi(root: string) {
-  return async (
-    req: IncomingMessage,
-    res: ServerResponse,
-  ): Promise<boolean> => {
+  return async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
     let p: string;
     try {
       p = new URL(req.url ?? "/", "http://x").pathname;

@@ -68,7 +68,11 @@ export function withChains(ws: WorkspaceDoc, chains: string[][]): WorkspaceDoc {
 export function arrangedByChains(ws: WorkspaceDoc, chains: string[][]): WorkspaceDoc {
   if (!chains.length) return ws;
   const links = chains.flatMap((c) => c.slice(1).map((to, i) => ({ from: c[i]!, to })));
-  const place = arrangeByFlow(ws.screens.map((s) => ({ id: s.id, route: s.route, x: s.x, y: s.y, w: s.w, h: s.h })), links, { everything: true });
+  const place = arrangeByFlow(
+    ws.screens.map((s) => ({ id: s.id, route: s.route, x: s.x, y: s.y, w: s.w, h: s.h })),
+    links,
+    { everything: true },
+  );
   return { ...ws, screens: ws.screens.map((s) => ({ ...s, ...(place.get(s.id) ?? {}) })) };
 }
 
@@ -141,7 +145,14 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
         const { workspace } = await api.getWorkspace!();
         const next = change(workspace);
         const saved = next === workspace ? workspace : await api.saveWorkspace!(next);
-        doc.getState().mirror({ ...docOf(saved, appUrl), pages: { missing: missingPages(saved.screens, routes), needExample: routesNeedingExample(saved.screens, routes), fit: (doc.getState().pages.fit ?? 0) + (refit ? 1 : 0) } });
+        doc.getState().mirror({
+          ...docOf(saved, appUrl),
+          pages: {
+            missing: missingPages(saved.screens, routes),
+            needExample: routesNeedingExample(saved.screens, routes),
+            fit: (doc.getState().pages.fit ?? 0) + (refit ? 1 : 0),
+          },
+        });
       });
       return queue;
     };
@@ -164,7 +175,10 @@ export function usePagesHost(api: InspaApi, doc: DocStore, query: string): Pick<
       if (!live) return;
       await save(
         (ws) => {
-          const withEx = withPages(ws, examplesFromLinks(ws.screens, routes, scanned).map((e) => e.path));
+          const withEx = withPages(
+            ws,
+            examplesFromLinks(ws.screens, routes, scanned).map((e) => e.path),
+          );
           const joined = new Set((withEx.flows ?? []).flatMap((f) => f.screens.slice(1).map((s, i) => `${f.screens[i]}>${s}`)));
           const chains = chainsFromLinks(withEx.screens, scanned, joined);
           return arrangedByChains(withChains(withEx, chains), chains);

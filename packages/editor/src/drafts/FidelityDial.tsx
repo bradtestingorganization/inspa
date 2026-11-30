@@ -18,7 +18,14 @@ export function FidelityDial({ frame }: { frame: Frame }) {
   const level = fidelityOf(facts.fidelity);
   if (level === "real" && facts.kind === "route") return null;
   return (
-    <span className="v-dial" role="radiogroup" aria-label="Fidelity" aria-keyshortcuts={FIDELITY_ARIA_SHORTCUT} data-testid="editor-frame-dial" onPointerDown={(e) => e.stopPropagation()}>
+    <span
+      className="v-dial"
+      role="radiogroup"
+      aria-label="Fidelity"
+      aria-keyshortcuts={FIDELITY_ARIA_SHORTCUT}
+      data-testid="editor-frame-dial"
+      onPointerDown={(e) => e.stopPropagation()}
+    >
       {FIDELITIES.map((l) => (
         <button
           key={l}

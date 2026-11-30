@@ -141,11 +141,20 @@ function Thread({ note: n }: { note: PinNote }) {
   };
   /** The thread, as the agent reads it. */
   const context = (extra: string) =>
-    [`Comment ${n.n} on ${n.component || "an element"} (${n.src}):`, `${n.author ?? "Someone"}: ${n.text}`, ...(n.replies ?? []).map((r) => `${r.author}: ${r.text}`), ...(extra ? [`${you}: ${extra}`] : [])].join("\n");
+    [
+      `Comment ${n.n} on ${n.component || "an element"} (${n.src}):`,
+      `${n.author ?? "Someone"}: ${n.text}`,
+      ...(n.replies ?? []).map((r) => `${r.author}: ${r.text}`),
+      ...(extra ? [`${you}: ${extra}`] : []),
+    ].join("\n");
   const runAgent = (extra: string) =>
     commands.prompt?.({
       text: context(extra.replace(/(^|\s)@agent\b/gi, " ").trim()),
-      target: { frameId: frame?.id ?? null, name: n.component || "Element", element: { src: n.src, name: n.component || "Element", isComponent: !!n.component, box: { x: 0, y: 0, width: 0, height: 0 } } },
+      target: {
+        frameId: frame?.id ?? null,
+        name: n.component || "Element",
+        element: { src: n.src, name: n.component || "Element", isComponent: !!n.component, box: { x: 0, y: 0, width: 0, height: 0 } },
+      },
       mode: "ask",
       x3: false,
       agent: "claude",
@@ -163,7 +172,15 @@ function Thread({ note: n }: { note: PinNote }) {
         if (!wantsAgent) return;
         if (can(role, "prompt") && commands.prompt) void runAgent(t);
         else if (can(role, "propose")) {
-          await peopleApi.ask({ from: you, role: role[0]!.toUpperCase() + role.slice(1), text: t, noteId: n.id, src: n.src, ...(n.component ? { component: n.component } : {}), ...(n.route ? { route: n.route } : {}) });
+          await peopleApi.ask({
+            from: you,
+            role: role[0]!.toUpperCase() + role.slice(1),
+            text: t,
+            noteId: n.id,
+            src: n.src,
+            ...(n.component ? { component: n.component } : {}),
+            ...(n.route ? { route: n.route } : {}),
+          });
           await reload();
         }
       })(),
@@ -217,7 +234,16 @@ function Thread({ note: n }: { note: PinNote }) {
         ))}
         <div ref={end} />
       </div>
-      {can(role, "comment") && <MentionField value={text} onChange={setText} onSend={send} disabled={busy} label="Reply" placeholder={can(role, "prompt") ? "Reply, or @agent to run it" : "Reply, or @agent to propose a run"} />}
+      {can(role, "comment") && (
+        <MentionField
+          value={text}
+          onChange={setText}
+          onSend={send}
+          disabled={busy}
+          label="Reply"
+          placeholder={can(role, "prompt") ? "Reply, or @agent to run it" : "Reply, or @agent to propose a run"}
+        />
+      )}
       {err && (
         <div role="alert" className="ed-ppl-err">
           {err}

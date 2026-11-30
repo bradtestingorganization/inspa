@@ -115,13 +115,31 @@ export function BlankDraft({ frame }: { frame: Frame }) {
           {...handlers("move", i.id)}
           onKeyDown={onKey(i)}
         >
-          {isWireframe(i) ? <WireframeItem item={i} /> : i.src ? <iframe className="ed-bd-render" src={i.src} title={`${i.component} render`} tabIndex={-1} sandbox="allow-scripts allow-same-origin" /> : <span className="ed-bd-name">{i.component}</span>}
+          {isWireframe(i) ? (
+            <WireframeItem item={i} />
+          ) : i.src ? (
+            <iframe className="ed-bd-render" src={i.src} title={`${i.component} render`} tabIndex={-1} sandbox="allow-scripts allow-same-origin" />
+          ) : (
+            <span className="ed-bd-name">{i.component}</span>
+          )}
           {selected === i.id && (
             <>
-              <button type="button" className="ed-bd-x" aria-label={`Delete ${i.component} from the draft`} onPointerDown={(e) => e.stopPropagation()} onClick={() => remove(i.id)}>
+              <button
+                type="button"
+                className="ed-bd-x"
+                aria-label={`Delete ${i.component} from the draft`}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => remove(i.id)}
+              >
                 ×
               </button>
-              <button type="button" className="ed-bd-grip" data-testid="editor-blank-resize" aria-label={`Resize ${i.component}`} {...handlers("resize", i.id)} />
+              <button
+                type="button"
+                className="ed-bd-grip"
+                data-testid="editor-blank-resize"
+                aria-label={`Resize ${i.component}`}
+                {...handlers("resize", i.id)}
+              />
             </>
           )}
         </div>

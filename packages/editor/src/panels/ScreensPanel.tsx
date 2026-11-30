@@ -21,7 +21,17 @@ import { FlowsSection } from "./FlowsSection.js";
 import { flyTarget, focusTarget } from "./geometry.js";
 import { SearchGlyph } from "./icons.js";
 import { canvasSize, PanelHeader } from "./PanelHeader.js";
-import { CHANGED_FILTER, filterCounts, markSegments, noRowsText, SCREEN_FILTERS, screenRows, visibleRows, type ScreenFilter, type ScreenRow } from "./screens.js";
+import {
+  CHANGED_FILTER,
+  filterCounts,
+  markSegments,
+  noRowsText,
+  SCREEN_FILTERS,
+  screenRows,
+  visibleRows,
+  type ScreenFilter,
+  type ScreenRow,
+} from "./screens.js";
 
 const SKELETON = ["58%", "44%", "66%", "50%", "40%"];
 

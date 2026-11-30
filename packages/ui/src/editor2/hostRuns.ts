@@ -32,11 +32,7 @@ import { StepCheckSchema } from "@inspa/protocol";
 import { useEffect, useMemo, useState } from "react";
 import type { EditRequest, EditStreamEvent, InspaApi } from "../api.js";
 import { optionHunks } from "../combine.js";
-import {
-  createVariantsClient,
-  type VariantInfo,
-  type VariantsClient,
-} from "../variantsApi.js";
+import { createVariantsClient, type VariantInfo, type VariantsClient } from "../variantsApi.js";
 
 /** The window event a prompt arrives on until the composer sends it (#609). */
 export const PROMPT_EVENT = "inspa:prompt";
@@ -76,10 +72,7 @@ export function modeControls(mode: NonNullable<PromptDetail["mode"]>): {
 }
 
 /** Sets the controls for a run and gives back the way to restore them. A server without `/api/controls` changes nothing. */
-async function leash(
-  mode: PromptDetail["mode"],
-  fetchImpl: typeof fetch = (...a) => fetch(...a),
-): Promise<() => Promise<void>> {
+async function leash(mode: PromptDetail["mode"], fetchImpl: typeof fetch = (...a) => fetch(...a)): Promise<() => Promise<void>> {
   const none = async () => undefined;
   if (!mode) return none;
   try {
@@ -127,10 +120,7 @@ class HeldRunError extends Error {
 }
 
 /** The held-run calls over `fetch`, same origin as the rest of the editor's API. */
-export function fetchHeldRuns(
-  base = "",
-  fetchImpl: typeof fetch = (...a) => fetch(...a),
-): HeldRunsApi {
+export function fetchHeldRuns(base = "", fetchImpl: typeof fetch = (...a) => fetch(...a)): HeldRunsApi {
   const post = async (path: string, id: string) => {
     const res = await fetchImpl(`${base}${path}`, {
       method: "POST",
@@ -142,10 +132,7 @@ export function fetchHeldRuns(
       error?: unknown;
       reason?: unknown;
     };
-    throw new HeldRunError(
-      typeof body.error === "string" ? body.error : `${res.status}`,
-      typeof body.reason === "string" ? body.reason : undefined,
-    );
+    throw new HeldRunError(typeof body.error === "string" ? body.error : `${res.status}`, typeof body.reason === "string" ? body.reason : undefined);
   };
   const list = async () => {
     const res = await fetchImpl(`${base}/api/runs/held`);
@@ -163,10 +150,8 @@ export function fetchHeldRuns(
 /** A refused Allow or Skip in the card's words; no git words. */
 function heldErrorText(err: unknown): string {
   const reason = (err as { reason?: string }).reason;
-  if (reason === "busy")
-    return "Another run is going. Try again when it lands.";
-  if (reason === "conflict")
-    return "Its files changed since. Skip it and ask again.";
+  if (reason === "busy") return "Another run is going. Try again when it lands.";
+  if (reason === "conflict") return "Its files changed since. Skip it and ask again.";
   if (reason === "not-found") return "This step is no longer held.";
   return (err as Error).message || "That didn't go through.";
 }
@@ -198,8 +183,7 @@ function metricsOf(raw: unknown): {
 } {
   if (!raw || typeof raw !== "object") return {};
   const o = raw as Record<string, unknown>;
-  const n = (k: string) =>
-    typeof o[k] === "number" ? { [k]: o[k] as number } : {};
+  const n = (k: string) => (typeof o[k] === "number" ? { [k]: o[k] as number } : {});
   const metrics = {
     ...n("onSystem"),
     ...n("contrastIssues"),
@@ -219,8 +203,7 @@ let seq = 0;
 
 /** A progress event as the card's activity line, or null. */
 function activityOf(e: EditStreamEvent): string | null {
-  if (e.type === "agent-output" && typeof e.event?.message === "string")
-    return e.event.message.split("\n")[0]!.slice(0, 120);
+  if (e.type === "agent-output" && typeof e.event?.message === "string") return e.event.message.split("\n")[0]!.slice(0, 120);
   if (e.type === "started") return "Started";
   return null;
 }
@@ -236,7 +219,7 @@ export function createRunsController(
   const pending = new Map<string, Pending>();
   /** The runs going. One at a time, except that a run waiting on the designer (RN-6, RN-7) lets the next one start. */
   const going = new Set<string>();
-  const idle = () => [...going].every((id) => ['waiting', 'conflict'].includes(store.getState().runs.find((r) => r.id === id)?.state ?? ''));
+  const idle = () => [...going].every((id) => ["waiting", "conflict"].includes(store.getState().runs.find((r) => r.id === id)?.state ?? ""));
   let disposed = false;
   const stopping = new Set<string>();
   /** The daemon's id for each run that is going (it names the run in `/api/runs/answer` and `/resolve`). */
@@ -297,9 +280,7 @@ export function createRunsController(
     const stepsBefore = await lastStep(api);
     if (p.mode)
       patch(run.id, {
-        leash: { ask: "Ask before edits", visual: "Visual only", auto: "Auto" }[
-          p.mode
-        ],
+        leash: { ask: "Ask before edits", visual: "Visual only", auto: "Auto" }[p.mode],
       });
     try {
       if (p.x3) {
@@ -318,8 +299,7 @@ export function createRunsController(
           onEvent: (e) => {
             const a = activityOf(e);
             if (a) {
-              const log =
-                store.getState().runs.find((x) => x.id === run.id)?.log ?? [];
+              const log = store.getState().runs.find((x) => x.id === run.id)?.log ?? [];
               patch(run.id, { activity: a, log: [...log, a].slice(-200) });
             }
             // Decisions > Context: the context files the run was told about, listed on its card.
@@ -332,7 +312,12 @@ export function createRunsController(
               patch(run.id, {
                 state: "waiting",
                 activity: undefined,
-                question: { id: e.questionId, text: e.text, ...(e.quickAnswers?.length ? { quickAnswers: e.quickAnswers } : {}), ...(e.target ? { target: e.target } : {}) },
+                question: {
+                  id: e.questionId,
+                  text: e.text,
+                  ...(e.quickAnswers?.length ? { quickAnswers: e.quickAnswers } : {}),
+                  ...(e.target ? { target: e.target } : {}),
+                },
               });
               store.getState().say(`${run.prompt} needs you`);
             }
@@ -345,27 +330,15 @@ export function createRunsController(
               patch(run.id, {
                 changed: e.files.filter((f) => typeof f === "string"),
               });
-            if (e.type === "files-changed" && e.files?.length === 1)
-              patch(run.id, { file: e.files[0]!.split("/").pop()! });
+            if (e.type === "files-changed" && e.files?.length === 1) patch(run.id, { file: e.files[0]!.split("/").pop()! });
             // RN-11 / RN-12: the check pass the step lands with, when the server ran it (#444); a malformed one is dropped.
             if (e.type === "done") {
-              const check = StepCheckSchema.safeParse(
-                (e as { check?: unknown }).check,
-              );
+              const check = StepCheckSchema.safeParse((e as { check?: unknown }).check);
               if (check.success) patch(run.id, { check: check.data });
-              approval = parseApproval(
-                (e as { needsApproval?: unknown }).needsApproval,
-              );
+              approval = parseApproval((e as { needsApproval?: unknown }).needsApproval);
               // The held record names no files or summary today; the `done` it rides on does (what would change).
-              if (approval && !approval.files && e.files?.length)
-                approval.files = e.files.filter((f) => typeof f === "string");
-              if (
-                approval &&
-                !approval.summary &&
-                typeof e.summary === "string" &&
-                e.summary.trim()
-              )
-                approval.summary = e.summary;
+              if (approval && !approval.files && e.files?.length) approval.files = e.files.filter((f) => typeof f === "string");
+              if (approval && !approval.summary && typeof e.summary === "string" && e.summary.trim()) approval.summary = e.summary;
             }
           },
         },
@@ -408,9 +381,7 @@ export function createRunsController(
       } else {
         // RN-10: the error, the agent's one-line fix when it couldn't run, and what it changed before it stopped.
         const { hint, files } = err as { hint?: unknown; files?: unknown };
-        const left = Array.isArray(files)
-          ? files.filter((f): f is string => typeof f === "string")
-          : [];
+        const left = Array.isArray(files) ? files.filter((f): f is string => typeof f === "string") : [];
         patch(run.id, {
           state: "failed",
           endedAt: Date.now(),
@@ -435,11 +406,7 @@ export function createRunsController(
   /** The sets of options by run, for Combine. */
   const sets = new Map<string, VariantInfo[]>();
   /** Draws a run's options as frames right of the original (replacing the ones drawn before) and returns the card's items. */
-  const showOptions = (
-    runId: string,
-    set: VariantInfo[],
-    route: string | undefined,
-  ): RunOption[] => {
+  const showOptions = (runId: string, set: VariantInfo[], route: string | undefined): RunOption[] => {
     sets.set(runId, set);
     const items: RunOption[] = set.map((v, i) => ({
       id: v.id,
@@ -451,9 +418,7 @@ export function createRunsController(
       ...(v.state === "failed" ? { failed: v.error ?? "it failed" } : {}),
       ...metricsOf((v as { metrics?: unknown }).metrics),
     }));
-    const orig = doc
-      ?.getState()
-      .frames.find((f) => f.route && f.route === route);
+    const orig = doc?.getState().frames.find((f) => f.route && f.route === route);
     if (orig && doc) {
       const mine = new Set(items.map((it) => it.frameId));
       const frames = items
@@ -467,16 +432,10 @@ export function createRunsController(
           y: orig.y,
           w: orig.w,
           h: orig.h,
-          src: new URL(
-            orig.route,
-            v.url.endsWith("/") ? v.url : `${v.url}/`,
-          ).toString(),
+          src: new URL(orig.route, v.url.endsWith("/") ? v.url : `${v.url}/`).toString(),
         }));
       doc.getState().mirror({
-        frames: [
-          ...doc.getState().frames.filter((f) => !mine.has(f.id)),
-          ...frames,
-        ],
+        frames: [...doc.getState().frames.filter((f) => !mine.has(f.id)), ...frames],
       });
     }
     return items;
@@ -553,10 +512,7 @@ ${p.context}`
       for (const id of ids) {
         // Stop my runs (⌘.) also drops the ones still waiting in the queue.
         if (!going.has(id)) {
-          if (
-            store.getState().runs.find((x) => x.id === id)?.state === "queued"
-          )
-            commands.cancel?.(id);
+          if (store.getState().runs.find((x) => x.id === id)?.state === "queued") commands.cancel?.(id);
           continue;
         }
         stopping.add(id);
@@ -605,12 +561,7 @@ ${p.context}`
     },
     resume: requeue,
     // A card for a prompt the composer refused has no pending entry: the composer sends that prompt again.
-    retry: (id) =>
-      pending.has(id)
-        ? requeue(id)
-        : void window.dispatchEvent(
-            new CustomEvent("inspa:retry-prompt", { detail: { id } }),
-          ),
+    retry: (id) => (pending.has(id) ? requeue(id) : void window.dispatchEvent(new CustomEvent("inspa:retry-prompt", { detail: { id } }))),
     // RN-10 Fix it: a new run on the same element, its prompt carrying the error; the failed card stays as it was.
     fix: (id) => {
       const r = store.getState().runs.find((x) => x.id === id);
@@ -623,14 +574,11 @@ ${p.context}`
       const r = store.getState().runs.find((x) => x.id === id);
       const o = r?.options;
       const set = sets.get(id);
-      if (!r || !o || o.picked || o.busy || !set || optionIds.length < 2)
-        return;
+      if (!r || !o || o.picked || o.busy || !set || optionIds.length < 2) return;
       patch(id, { options: { ...o, busy: true, error: undefined } });
       const picks = optionIds.map((oid) => ({
         id: oid,
-        hunks: optionHunks(set.find((v) => v.id === oid) ?? {}).map(
-          (h) => h.key,
-        ),
+        hunks: optionHunks(set.find((v) => v.id === oid) ?? {}).map((h) => h.key),
       }));
       variants.combine!(picks).then(
         (res) => {
@@ -697,9 +645,7 @@ ${p.context}`
             // The option frames go: the winner is in the files now, the losers are explore drafts (the drafts reload).
             const fs = doc?.getState();
             fs?.mirror({
-              frames: fs.frames.filter(
-                (f) => !o.items.some((i) => i.frameId === f.id),
-              ),
+              frames: fs.frames.filter((f) => !o.items.some((i) => i.frameId === f.id)),
             });
             window.dispatchEvent(new Event("inspa:drafts-changed"));
             if (held) {
@@ -792,13 +738,10 @@ ${p.context}`
         );
         return;
       }
-      const newest = runs
-        .filter((x) => x.state === "landed" && !x.options)
-        .sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))[0];
+      const newest = runs.filter((x) => x.state === "landed" && !x.options).sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))[0];
       if (!r || r.state !== "landed" || newest?.id !== id) {
         patch(id, {
-          needsError:
-            "This change has no step to undo. It may not have changed any file.",
+          needsError: "This change has no step to undo. It may not have changed any file.",
         });
         return;
       }
@@ -832,8 +775,7 @@ ${p.context}`
         const approval = parseApproval(h);
         const o = h as { prompt?: unknown; at?: unknown };
         if (!approval || typeof o.prompt !== "string") continue;
-        if (store.getState().runs.some((r) => r.needs?.id === approval.id))
-          continue;
+        if (store.getState().runs.some((r) => r.needs?.id === approval.id)) continue;
         const at = typeof o.at === "string" ? Date.parse(o.at) : NaN;
         store.getState().add({
           id: `held-${approval.id}`,
@@ -859,43 +801,21 @@ ${p.context}`
 }
 
 /** The host's runs for `<Editor runs>`: one controller per mount, fed by {@link PROMPT_EVENT}. */
-export function useHostRuns(
-  api: InspaApi,
-  session: SessionStore,
-  doc?: Pick<DocStore, "getState">,
-): RunsHost {
-  const [controller] = useState(() =>
-    createRunsController(api, session, undefined, undefined, doc),
-  );
+export function useHostRuns(api: InspaApi, session: SessionStore, doc?: Pick<DocStore, "getState">): RunsHost {
+  const [controller] = useState(() => createRunsController(api, session, undefined, undefined, doc));
   useEffect(() => {
     const on = (e: Event) => {
-      const d = (e as CustomEvent<unknown>)
-        .detail as Partial<PromptDetail> | null;
-      if (
-        !d ||
-        typeof d.prompt !== "string" ||
-        !d.prompt.trim() ||
-        !d.selection ||
-        typeof d.selection.src !== "string"
-      )
-        return;
+      const d = (e as CustomEvent<unknown>).detail as Partial<PromptDetail> | null;
+      if (!d || typeof d.prompt !== "string" || !d.prompt.trim() || !d.selection || typeof d.selection.src !== "string") return;
       controller.send({
         prompt: d.prompt.trim(),
         selection: d.selection,
-        ...(typeof d.context === "string" && d.context
-          ? { context: d.context }
-          : {}),
-        ...(typeof d.route === "string" && d.route.startsWith("/")
-          ? { route: d.route }
-          : {}),
-        ...(d.mode === "ask" || d.mode === "visual" || d.mode === "auto"
-          ? { mode: d.mode }
-          : {}),
+        ...(typeof d.context === "string" && d.context ? { context: d.context } : {}),
+        ...(typeof d.route === "string" && d.route.startsWith("/") ? { route: d.route } : {}),
+        ...(d.mode === "ask" || d.mode === "visual" || d.mode === "auto" ? { mode: d.mode } : {}),
         ...(d.x3 ? { x3: true } : {}),
         ...(d.plan ? { plan: true } : {}),
-        ...(Array.isArray(d.images) && d.images.length
-          ? { images: d.images }
-          : {}),
+        ...(Array.isArray(d.images) && d.images.length ? { images: d.images } : {}),
       });
     };
     window.addEventListener(PROMPT_EVENT, on);
@@ -903,8 +823,5 @@ export function useHostRuns(
   }, [controller]);
   // No dispose on unmount: StrictMode's double mount would leave the kept controller disposed. Its subscription is to
   // its own store, so both go together.
-  return useMemo(
-    () => ({ store: controller.store, commands: controller.commands }),
-    [controller],
-  );
+  return useMemo(() => ({ store: controller.store, commands: controller.commands }), [controller]);
 }

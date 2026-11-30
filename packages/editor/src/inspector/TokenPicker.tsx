@@ -188,8 +188,19 @@ export function TokenPicker({ anchor, name, value, tokens, kind, swatches, onPre
               onMake!(tokenName.trim(), makeValue).catch((err: unknown) => setMakeNote(err instanceof Error ? err.message : String(err)));
             }}
           >
-            <input autoFocus aria-label={`Name for the new token (${makeValue})`} placeholder="--color-brand" spellCheck={false} value={tokenName} onChange={(e) => setTokenName(e.target.value)} />
-            {makeNote && <p className="ed-tokpick-none" role="status">{makeNote}</p>}
+            <input
+              autoFocus
+              aria-label={`Name for the new token (${makeValue})`}
+              placeholder="--color-brand"
+              spellCheck={false}
+              value={tokenName}
+              onChange={(e) => setTokenName(e.target.value)}
+            />
+            {makeNote && (
+              <p className="ed-tokpick-none" role="status">
+                {makeNote}
+              </p>
+            )}
           </form>
         ) : (
           option({ kind: "propose" }, makeValue !== null ? "Make a token…" : "Propose a new token…", "", { dim: true, testId: "editor-tokpick-propose" })

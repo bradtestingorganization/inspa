@@ -104,7 +104,8 @@ const hit = (a: Bounds, b: Bounds) => a.x < b.x + b.w && b.x < a.x + a.w && a.y 
 /** No two screens (title bars included) overlap. */
 function expectNoOverlap(screens: Screen[], extra: Bounds[] = []) {
   const boxes = [...screens.map(boxOf), ...extra];
-  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) expect(hit(boxes[i]!, boxes[j]!), `boxes ${i} and ${j} overlap`).toBe(false);
+  for (let i = 0; i < boxes.length; i++)
+    for (let j = i + 1; j < boxes.length; j++) expect(hit(boxes[i]!, boxes[j]!), `boxes ${i} and ${j} overlap`).toBe(false);
 }
 const scr = (id: string, x: number, y: number, w = 1280, h = 800): Screen => ({ id, route: `/${id}`, viewport: "custom", x, y, w, h });
 
@@ -132,7 +133,11 @@ describe("placement (#522): new boxes never overlap screens or sections", () => 
   });
 
   it("stays clear of sections too", () => {
-    const doc: WorkspaceDoc = { schemaVersion: 2, screens: [scr("a", 0, 0)], sections: [{ id: "sec1", name: "S", x: D - 50, y: -500, w: 3000, h: 3000, screens: [] }] };
+    const doc: WorkspaceDoc = {
+      schemaVersion: 2,
+      screens: [scr("a", 0, 0)],
+      sections: [{ id: "sec1", name: "S", x: D - 50, y: -500, w: 3000, h: 3000, screens: [] }],
+    };
     const p = placeScreen(doc, { w: 1280, h: 800 }, doc.screens[0]!);
     expect(isFree(boxOf(scr("new", p.x, p.y)), [...doc.screens.map(boxOf), doc.sections![0]!])).toBe(true);
     const r = duplicateScreen(doc, "a")!;
@@ -150,7 +155,7 @@ describe("placement (#522): new boxes never overlap screens or sections", () => 
 
   it("property: over random crowded layouts, placed boxes never overlap anything (and keep the gap)", () => {
     let seed = 522;
-    const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+    const rnd = () => (seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31;
     for (let run = 0; run < 200; run++) {
       const screens: Screen[] = [];
       const n = 1 + Math.floor(rnd() * 12);
@@ -159,7 +164,8 @@ describe("placement (#522): new boxes never overlap screens or sections", () => 
         const h = 300 + Math.floor(rnd() * 1000);
         screens.push(scr(`s${i}`, Math.floor(rnd() * 6000) - 3000, Math.floor(rnd() * 6000) - 3000, w, h)); // may overlap each other: placement mustn't care
       }
-      const sections = rnd() < 0.5 ? [{ id: "sec", name: "S", x: Math.floor(rnd() * 4000) - 2000, y: Math.floor(rnd() * 4000) - 2000, w: 2000, h: 1500, screens: [] }] : [];
+      const sections =
+        rnd() < 0.5 ? [{ id: "sec", name: "S", x: Math.floor(rnd() * 4000) - 2000, y: Math.floor(rnd() * 4000) - 2000, w: 2000, h: 1500, screens: [] }] : [];
       const doc: WorkspaceDoc = { schemaVersion: 2, screens, ...(sections.length ? { sections } : {}) };
       const anchor = screens[Math.floor(rnd() * n)]!;
       const k = 1 + Math.floor(rnd() * 4);
@@ -498,7 +504,9 @@ describe("flows (#331)", () => {
   it("parses flows from the workspace file and round-trips them", () => {
     const { doc } = createFlow(three(), "Checkout", ["a", "b"]);
     expect(parseDoc(JSON.parse(JSON.stringify(doc)))).toEqual(doc);
-    expect(parseDoc({ ...doc, flows: [{ id: "x", name: "", screens: ["a", "ghost", "a"] }, { id: "x", screens: [] }, { screens: ["a"] }] }).flows).toEqual([{ id: "x", name: "Flow", screens: ["a"] }]);
+    expect(parseDoc({ ...doc, flows: [{ id: "x", name: "", screens: ["a", "ghost", "a"] }, { id: "x", screens: [] }, { screens: ["a"] }] }).flows).toEqual([
+      { id: "x", name: "Flow", screens: ["a"] },
+    ]);
   });
 
   it("draws arrows between consecutive screens, edge to edge, following a drag", () => {
@@ -531,7 +539,19 @@ describe("titles keep one size on screen (#1366)", () => {
 
 describe("canvas auto layout (#1374)", () => {
   const route = (path: string): RouteRef => ({ path, dynamic: /(^|\/)(:|\*)/.test(path) });
-  const APP = ["/", "/invoices", "/invoices/new", "/invoices/:id", "/invoices/:id/edit", "/customers", "/customers/:id", "/settings", "/settings/billing", "/settings/team", "/docs/*"].map(route);
+  const APP = [
+    "/",
+    "/invoices",
+    "/invoices/new",
+    "/invoices/:id",
+    "/invoices/:id/edit",
+    "/customers",
+    "/customers/:id",
+    "/settings",
+    "/settings/billing",
+    "/settings/team",
+    "/docs/*",
+  ].map(route);
 
   it("matches real URLs to route patterns and names sections from the first path segment", () => {
     expect(matchRoute("/invoices/:id", "/invoices/1042")).toBe(true);
@@ -629,7 +649,13 @@ describe("canvas auto layout (#1374)", () => {
     const menu = ["/a", "/b", "/c", "/d"];
     const pages: PageLinks = Object.fromEntries(menu.map((p) => [p, { links: menu, nav: [] }]));
     expect(flowsFromLinks(doc, pages).flows).toBe(0);
-    const linked = flowsFromLinks(doc, { ...pages, "/a": { links: menu, nav: [] }, "/b": { links: menu, nav: [] }, "/c": { links: ["/a", "/b"], nav: [] }, "/d": { links: ["/a", "/b"], nav: [] } });
+    const linked = flowsFromLinks(doc, {
+      ...pages,
+      "/a": { links: menu, nav: [] },
+      "/b": { links: menu, nav: [] },
+      "/c": { links: ["/a", "/b"], nav: [] },
+      "/d": { links: ["/a", "/b"], nav: [] },
+    });
     // /c and /d are linked from /a and /b only: content links. /a and /b are on every page: navigation.
     expect(flowsOf(linked.doc).map((f) => f.screens)).toEqual([
       [id("/a"), id("/c")],
@@ -652,7 +678,10 @@ describe("canvas auto layout (#1374)", () => {
     // The first run's layout, from the canvas's current top-left corner.
     const at = (d: WorkspaceDoc, id: string) => d.screens.find((s) => s.id === id)!;
     const first = layoutFromRoutes(APP)!.doc;
-    expect([at(tidy, settings.id).x - at(tidy, billing.id).x, at(tidy, settings.id).y - at(tidy, billing.id).y]).toEqual([at(first, settings.id).x - at(first, billing.id).x, at(first, settings.id).y - at(first, billing.id).y]);
+    expect([at(tidy, settings.id).x - at(tidy, billing.id).x, at(tidy, settings.id).y - at(tidy, billing.id).y]).toEqual([
+      at(first, settings.id).x - at(first, billing.id).x,
+      at(first, settings.id).y - at(first, billing.id).y,
+    ]);
     expect(tidyCanvas(tidy, APP)).toEqual(tidy);
   });
 
@@ -713,14 +742,37 @@ describe("workspace schema version 2 (#1375, #1377)", () => {
         { id: "sec2", name: "Other", x: 0, y: 0, w: 10, h: 10, screens: [], components: ["c1"] },
       ],
       components: [
-        { id: "c1", name: "Button", file: "src/components/Button.tsx", x: 10, y: 20, w: 700, h: 400, rows: [{ prop: "variant", values: ["primary", "primary", "secondary"] }, { prop: "size", values: [] }] },
+        {
+          id: "c1",
+          name: "Button",
+          file: "src/components/Button.tsx",
+          x: 10,
+          y: 20,
+          w: 700,
+          h: 400,
+          rows: [
+            { prop: "variant", values: ["primary", "primary", "secondary"] },
+            { prop: "size", values: [] },
+          ],
+        },
         { id: "c1", name: "Dup", file: "src/Dup.tsx", x: 0, y: 0, w: 1, h: 1 },
         { id: "c2", name: "Card", file: "", x: 0, y: 0, w: 1, h: 1 },
         { id: "c3", name: "Pill", file: "src/Pill.tsx", x: 0, y: 0, w: 0, h: 1 },
       ],
     });
     expect(doc.screens[0]!.states).toEqual(["empty", "loading"]);
-    expect(doc.components).toEqual([{ id: "c1", name: "Button", file: "src/components/Button.tsx", x: 10, y: 20, w: 700, h: 400, rows: [{ prop: "variant", values: ["primary", "secondary"] }] }]);
+    expect(doc.components).toEqual([
+      {
+        id: "c1",
+        name: "Button",
+        file: "src/components/Button.tsx",
+        x: 10,
+        y: 20,
+        w: 700,
+        h: 400,
+        rows: [{ prop: "variant", values: ["primary", "secondary"] }],
+      },
+    ]);
     expect(sectionsOf(doc).map((s) => s.components)).toEqual([["c1"], undefined]);
     // Round trip.
     expect(parseDoc(JSON.parse(JSON.stringify(doc)))).toEqual(doc);
@@ -767,7 +819,9 @@ describe("states beside a screen (#1375)", () => {
     const row = stateFrames(a);
     expect(row.every((f) => f.x + f.w <= b.x)).toBe(true);
     const added = addScreen(doc, "/new", "desktop").doc.screens.at(-1)!;
-    expect(isFree({ x: added.x, y: added.y - TITLE_BAR, w: added.w, h: added.h + TITLE_BAR }, [{ x: a.x, y: -TITLE_BAR, w: extentWidth(a), h: 800 + TITLE_BAR }], 0)).toBe(true);
+    expect(
+      isFree({ x: added.x, y: added.y - TITLE_BAR, w: added.w, h: added.h + TITLE_BAR }, [{ x: a.x, y: -TITLE_BAR, w: extentWidth(a), h: 800 + TITLE_BAR }], 0),
+    ).toBe(true);
   });
 
   it("the frames follow the screen when it moves and go when the control is turned off or the screen is removed", () => {
@@ -828,7 +882,10 @@ describe("component nodes (#1377)", () => {
 
   it("saves the rows the designer confirmed, resizes the card, and removes a node from its section too", () => {
     const r = addComponent(base(), button, size, { x: 2200, y: 0 });
-    const rows = [{ prop: "variant", values: ["primary", "secondary", "secondary"] }, { prop: "size", values: [] }];
+    const rows = [
+      { prop: "variant", values: ["primary", "secondary", "secondary"] },
+      { prop: "size", values: [] },
+    ];
     const next = setComponentRows(r.doc, r.id, rows, componentNodeSize(2, 3));
     expect(componentsOf(next)[0]!.rows).toEqual([{ prop: "variant", values: ["primary", "secondary"] }]);
     expect(resizeComponent(next, r.id, componentNodeSize(2, 3))).toBe(next);
@@ -843,7 +900,10 @@ describe("component nodes (#1377)", () => {
 });
 
 describe("Tidy and component nodes (#1377)", () => {
-  const routes = [{ path: "/a", dynamic: false }, { path: "/b", dynamic: false }];
+  const routes = [
+    { path: "/a", dynamic: false },
+    { path: "/b", dynamic: false },
+  ];
   const doc = (): WorkspaceDoc => ({
     schemaVersion: 2,
     screens: [
@@ -876,7 +936,12 @@ describe("Tidy and component nodes (#1377)", () => {
     expect(c2!.x + c2!.w + SECTION_PAD).toBeLessThanOrEqual(secS.x + secS.w);
     expect(c3).toEqual(doc().components![2]);
     // No two sections overlap.
-    for (const [p, q] of [[secA, secB], [secA, secS], [secB, secS]] as const) expect(isFree(p, [q], 0)).toBe(true);
+    for (const [p, q] of [
+      [secA, secB],
+      [secA, secS],
+      [secB, secS],
+    ] as const)
+      expect(isFree(p, [q], 0)).toBe(true);
     // Tidy twice is the same canvas.
     expect(tidyCanvas(tidy, routes)).toEqual(tidy);
   });
@@ -916,7 +981,19 @@ describe("resolution presets", () => {
     expect(DEVICE_GROUPS.map((g) => g.label)).toEqual(["Desktop", "Laptop", "Tablet", "Mobile"]);
     expect(new Set(RESOLUTION_PRESETS.map((p) => p.id)).size).toBe(RESOLUTION_PRESETS.length);
     const size = (id: string) => RESOLUTION_PRESETS.find((p) => p.id === id)!;
-    expect([size("desktop-1440"), size("desktop-1920"), size("laptop-1366"), size("ipad"), size("ipad-pro-13"), size("iphone-15"), size("iphone-se"), size("pixel-8"), size("android-small")].map((p) => `${p.group} ${p.w}×${p.h}`)).toEqual([
+    expect(
+      [
+        size("desktop-1440"),
+        size("desktop-1920"),
+        size("laptop-1366"),
+        size("ipad"),
+        size("ipad-pro-13"),
+        size("iphone-15"),
+        size("iphone-se"),
+        size("pixel-8"),
+        size("android-small"),
+      ].map((p) => `${p.group} ${p.w}×${p.h}`),
+    ).toEqual([
       "desktop 1440×900",
       "desktop 1920×1080",
       "laptop 1366×768",
@@ -998,6 +1075,12 @@ describe("resolution presets", () => {
         { id: "f", route: "/", viewport: "iphone-15", x: 0, y: 0, w: 393, h: 852 },
       ],
     };
-    expect(parseDoc(saved).screens.map((s) => `${s.id} ${s.viewport} ${s.w}×${s.h}`)).toEqual(["a desktop 1280×800", "b tablet 768×1024", "c phone 390×844", "d custom 1000×600", "e phone 852×393"]);
+    expect(parseDoc(saved).screens.map((s) => `${s.id} ${s.viewport} ${s.w}×${s.h}`)).toEqual([
+      "a desktop 1280×800",
+      "b tablet 768×1024",
+      "c phone 390×844",
+      "d custom 1000×600",
+      "e phone 852×393",
+    ]);
   });
 });

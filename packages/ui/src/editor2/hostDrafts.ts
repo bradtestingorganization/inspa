@@ -8,7 +8,18 @@
  * SY-3), the screen-group "Section draft" and Make it real as a hand-off button (it is a frame menu row now, and means
  * promoting a draft into the repo only).
  */
-import { dropBlankItem, isWireframe, WIREFRAME_FILE, wireframeLibrary, type BlankItem, type DocStore, type Frame, type FrameCommands, type FrameFacts, type FramesStore } from "@inspa/editor";
+import {
+  dropBlankItem,
+  isWireframe,
+  WIREFRAME_FILE,
+  wireframeLibrary,
+  type BlankItem,
+  type DocStore,
+  type Frame,
+  type FrameCommands,
+  type FrameFacts,
+  type FramesStore,
+} from "@inspa/editor";
 import { useEffect, useRef, useState } from "react";
 import type { InspaApi } from "../api.js";
 import type { ExploreDraftRecord } from "@inspa/protocol";
@@ -84,7 +95,14 @@ export function withDrafts(
     const picked = proto.picked && letters.includes(proto.picked) ? proto.picked : undefined;
     letters.forEach((letter, i) => {
       const id = takeId(f.id, letter);
-      frames.push({ ...f, id, name: `${f.name} · ${letter}`, route: proto.file, x: f.x + i * (f.w + TAKE_GAP), src: abs(appUrl, takeRoute(proto.slug, letter)) });
+      frames.push({
+        ...f,
+        id,
+        name: `${f.name} · ${letter}`,
+        route: proto.file,
+        x: f.x + i * (f.w + TAKE_GAP),
+        src: abs(appUrl, takeRoute(proto.slug, letter)),
+      });
       facts[id] = { ...blank("draft", proto.file), viewport: f.w, take: { slug: proto.slug, letter, picked: picked === letter, decided: !!picked } };
     });
   }
@@ -95,7 +113,13 @@ export function withDrafts(
     facts[id] = {
       ...blank("draft", `inspa/drafts/${d.draft}/A.tsx`),
       viewport: d.w,
-      blank: { draft: d.draft, items: d.items.map((i) => ({ ...i, src: isWireframe({ import: i.import }) ? null : libraryUrl(appUrl, { name: i.component, file: i.import }, i.props, null) })) },
+      blank: {
+        draft: d.draft,
+        items: d.items.map((i) => ({
+          ...i,
+          src: isWireframe({ import: i.import }) ? null : libraryUrl(appUrl, { name: i.component, file: i.import }, i.props, null),
+        })),
+      },
     };
   }
   const bottom = frames.reduce((m, f) => Math.max(m, f.y + f.h), 0);
@@ -105,11 +129,16 @@ export function withDrafts(
     const id = r.id;
     frames.push({ id, name: r.name, route: r.facts.file, x, y: bottom + TAKE_GAP + 32, w: EXPLORE_W, h: EXPLORE_H, src: r.src });
     const rec = explore.find((e) => `explore:${e.id}` === id);
-    const peers = rec && !rec.rejected ? explore.filter((e) => e !== rec && !e.rejected && JSON.stringify(e.parent) === JSON.stringify(rec.parent)).map((e) => `explore:${e.id}`) : [];
+    const peers =
+      rec && !rec.rejected
+        ? explore.filter((e) => e !== rec && !e.rejected && JSON.stringify(e.parent) === JSON.stringify(rec.parent)).map((e) => `explore:${e.id}`)
+        : [];
     facts[id] = {
       ...blank("explore", r.facts.file),
       viewport: EXPLORE_W,
-      ...(rec?.rejected || peers.length ? { pick: { rejected: !!rec?.rejected, ...(rec?.rejected?.reasons[0] ? { why: rec.rejected.reasons[0] } : {}), peers } } : {}),
+      ...(rec?.rejected || peers.length
+        ? { pick: { rejected: !!rec?.rejected, ...(rec?.rejected?.reasons[0] ? { why: rec.rejected.reasons[0] } : {}), peers } }
+        : {}),
     };
     x += EXPLORE_W + TAKE_GAP;
   }
@@ -117,7 +146,16 @@ export function withDrafts(
   const under = frames.reduce((m, f) => Math.max(m, f.y + f.h), bottom) + TAKE_GAP + 32;
   proposals.forEach((p, i) => {
     const id = proposalFrameId(p.name);
-    frames.push({ id, name: p.name, route: p.proposalFile, x: left + i * (EXPLORE_W + TAKE_GAP), y: under, w: EXPLORE_W, h: EXPLORE_H, src: abs(appUrl, p.route) });
+    frames.push({
+      id,
+      name: p.name,
+      route: p.proposalFile,
+      x: left + i * (EXPLORE_W + TAKE_GAP),
+      y: under,
+      w: EXPLORE_W,
+      h: EXPLORE_H,
+      src: abs(appUrl, p.route),
+    });
     facts[id] = { ...blank("draft", p.proposalFile), viewport: EXPLORE_W, proposal: { name: p.name } };
   });
   return { frames, facts };
@@ -150,7 +188,12 @@ async function post(path: string, body: unknown): Promise<void> {
  * `status: picked B` and keeps every take) and Make it real on an explore draft (`POST /api/explore-drafts/<id>/make-real`
  * into the repo's pages). Both reload the canvas through `refresh` after the daemon answers.
  */
-export function draftCommands(facts: FramesStore, refresh: () => void, api?: InspaApi, prev?: FrameCommands): Pick<FrameCommands, "pickTake" | "pickExplore" | "makeReal" | "blank" | "remove"> {
+export function draftCommands(
+  facts: FramesStore,
+  refresh: () => void,
+  api?: InspaApi,
+  prev?: FrameCommands,
+): Pick<FrameCommands, "pickTake" | "pickExplore" | "makeReal" | "blank" | "remove"> {
   const blank = api?.getWorkspace && api.saveWorkspace ? blankCommands(api, facts, refresh) : undefined;
   return {
     ...(blank ? { blank } : {}),
@@ -183,7 +226,6 @@ export function draftCommands(facts: FramesStore, refresh: () => void, api?: Ins
   };
 }
 
-
 /**
  * Blank drafts' commands (#236): each write reads the layout fresh, changes the one draft's `blankDrafts` entry and
  * saves, one after another (the same queue as the frame writes). The facts are mirrored at once so a move or a delete
@@ -191,7 +233,7 @@ export function draftCommands(facts: FramesStore, refresh: () => void, api?: Ins
  */
 function blankCommands(api: InspaApi, facts: FramesStore, refresh: () => void): NonNullable<FrameCommands["blank"]> & { removeDraft: (id: string) => void } {
   let queue: Promise<unknown> = Promise.resolve();
-  const edit = <T,>(f: (drafts: BlankDraft[], ws: WorkspaceDoc) => { drafts: BlankDraft[]; out: T }): Promise<T> => {
+  const edit = <T>(f: (drafts: BlankDraft[], ws: WorkspaceDoc) => { drafts: BlankDraft[]; out: T }): Promise<T> => {
     const run = queue.then(async () => {
       const { workspace } = await api.getWorkspace!();
       const r = f(blankDraftsOf(workspace), workspace);
@@ -221,7 +263,10 @@ function blankCommands(api: InspaApi, facts: FramesStore, refresh: () => void): 
     setItems: (frameId, items: readonly BlankItem[]) => {
       const f = facts.getState().frames[frameId];
       if (f?.blank) facts.getState().mirror({ frames: { ...facts.getState().frames, [frameId]: { ...f, blank: { ...f.blank, items } } } });
-      void edit((drafts) => ({ drafts: drafts.map((d) => (d.id === key(frameId) ? { ...d, items: items.map(({ src: _src, ...i }) => i) } : d)), out: null })).then(refresh, refresh);
+      void edit((drafts) => ({
+        drafts: drafts.map((d) => (d.id === key(frameId) ? { ...d, items: items.map(({ src: _src, ...i }) => i) } : d)),
+        out: null,
+      })).then(refresh, refresh);
     },
     exploreProject: async () => {
       try {
@@ -278,7 +323,14 @@ export function useHostDrafts(api: InspaApi, doc: DocStore, facts: FramesStore, 
     let live = true;
     const run = async () => {
       if (!doc.getState().loaded) return;
-      const [url, read, ws] = await Promise.all([appUrl(), readDrafts(api.listPrototypes?.bind(api), undefined, api.listProposals?.bind(api)), api.getWorkspace?.().then((r) => r.workspace, () => null) ?? null]);
+      const [url, read, ws] = await Promise.all([
+        appUrl(),
+        readDrafts(api.listPrototypes?.bind(api), undefined, api.listProposals?.bind(api)),
+        api.getWorkspace?.().then(
+          (r) => r.workspace,
+          () => null,
+        ) ?? null,
+      ]);
       if (!live) return;
       // Back to the layout's own frames: takes become their draft, explore frames go.
       const base: Frame[] = [];

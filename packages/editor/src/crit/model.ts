@@ -102,7 +102,10 @@ export function buildCritDeck({
   const slides: CritSlide[] = [];
   for (const s of screens) {
     const name = s.label?.trim() || s.route || "/";
-    const screenNotes = notes.filter((n) => !n.resolved && pagePath(n.route) === pagePath(s.route)).map((n) => n.text.trim()).filter(Boolean);
+    const screenNotes = notes
+      .filter((n) => !n.resolved && pagePath(n.route) === pagePath(s.route))
+      .map((n) => n.text.trim())
+      .filter(Boolean);
     const base = { screenId: s.id, route: s.route, ...(s.dataState ? { dataState: s.dataState } : {}) };
     slides.push({ key: s.id, kind: "screen", title: unique(name), ...base, notes: screenNotes });
     const set = options[s.id];
@@ -236,7 +239,8 @@ export function reviewPageHtml(deck: CritDeck, shots: CritShots = {}, asks: Read
       }
       if (s.prompt) parts.push(`<p class="prompt"><b>Asked:</b> ${esc(s.prompt)}</p>`);
       parts.push(`<div class="tiles">${tiles.join("")}</div>`);
-      if (s.leftOut) parts.push(`<p class="left">${s.leftOut} option${s.leftOut === 1 ? " was" : "s were"} not ready and ${s.leftOut === 1 ? "is" : "are"} left out.</p>`);
+      if (s.leftOut)
+        parts.push(`<p class="left">${s.leftOut} option${s.leftOut === 1 ? " was" : "s were"} not ready and ${s.leftOut === 1 ? "is" : "are"} left out.</p>`);
     }
     if (s.notes.length) parts.push(`<div class="notes"><b>Notes from the designer</b><ul>${s.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul></div>`);
     parts.push(`<label class="c">Your comment<textarea data-crit-comment rows="3" placeholder="What works, what doesn't"></textarea></label>`);

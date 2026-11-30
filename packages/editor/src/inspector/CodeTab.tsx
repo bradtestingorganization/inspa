@@ -67,7 +67,9 @@ export function CodeTab({ els }: { els: readonly ElementRef[] }) {
         </span>
         {load.kind === "loading" && <p className="v-note">Reading the changes…</p>}
         {load.kind === "error" && <p className="v-note">Couldn't read the changes.</p>}
-        {load.kind === "ok" && !lines.length && <p className="v-note">{fileDiff ? "Nothing in this file has changed yet." : "Changes aren't available here."}</p>}
+        {load.kind === "ok" && !lines.length && (
+          <p className="v-note">{fileDiff ? "Nothing in this file has changed yet." : "Changes aren't available here."}</p>
+        )}
       </div>
       {lines.length > 0 && (
         <>

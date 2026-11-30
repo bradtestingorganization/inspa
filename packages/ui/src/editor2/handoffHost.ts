@@ -29,11 +29,20 @@ export function handoffCommands(api: InspaApi, store: SessionStore): Pick<Editor
         pr = {
           label: card.label,
           ...(card.branch ? { branch: card.branch } : {}),
-          ...(card.pr ? { number: card.pr.number, ...(card.pr.url ? { url: card.pr.url } : {}), ...(card.pr.checks ? { checks: card.pr.checks.state } : {}) } : {}),
+          ...(card.pr
+            ? { number: card.pr.number, ...(card.pr.url ? { url: card.pr.url } : {}), ...(card.pr.checks ? { checks: card.pr.checks.state } : {}) }
+            : {}),
           ...(card.changesSinceHandoff ? { changesSince: card.changesSinceHandoff } : {}),
         };
       }
-      return { steps, draft, ...(shots?.compare.before || shots?.compare.after ? { shots: { ...(shots.compare.before ? { before: shots.compare.before } : {}), ...(shots.compare.after ? { after: shots.compare.after } : {}) } } : {}), ...(pr ? { pr } : {}) };
+      return {
+        steps,
+        draft,
+        ...(shots?.compare.before || shots?.compare.after
+          ? { shots: { ...(shots.compare.before ? { before: shots.compare.before } : {}), ...(shots.compare.after ? { after: shots.compare.after } : {}) } }
+          : {}),
+        ...(pr ? { pr } : {}),
+      };
     },
     ...(api.sessionCheck
       ? {
@@ -64,7 +73,10 @@ export function handoffCommands(api: InspaApi, store: SessionStore): Pick<Editor
       ? {
           draftTicket: async (title: string, note: string) => {
             const session = store.getState().session ?? undefined;
-            const r = await api.createTicket!({ draft: { title, ...(note ? { note } : {}), ...(session ? { session } : {}) }, ...(session ? { session } : {}) });
+            const r = await api.createTicket!({
+              draft: { title, ...(note ? { note } : {}), ...(session ? { session } : {}) },
+              ...(session ? { session } : {}),
+            });
             return { number: r.ticket.number, url: r.ticket.url };
           },
         }

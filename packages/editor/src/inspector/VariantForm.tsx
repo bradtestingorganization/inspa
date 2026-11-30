@@ -58,7 +58,15 @@ export function VariantForm({ component, rows, route, onDone }: { component: str
       )}
       <label className="v-f">
         <span className="k">Name</span>
-        <input autoFocus aria-label="New variant name" placeholder="danger" spellCheck={false} value={name} disabled={busy} onChange={(e) => setName(e.target.value)} />
+        <input
+          autoFocus
+          aria-label="New variant name"
+          placeholder="danger"
+          spellCheck={false}
+          value={name}
+          disabled={busy}
+          onChange={(e) => setName(e.target.value)}
+        />
       </label>
       <label className="v-f">
         <span className="k">Start</span>

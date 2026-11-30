@@ -7,7 +7,21 @@ import { applyMention, mentionAt, mentionOptions } from "./mentions.js";
 import { useSession } from "../stores.js";
 import { authorsOf, useThreads } from "./threads.js";
 
-export function MentionField({ value, onChange, onSend, placeholder, label, disabled }: { value: string; onChange: (v: string) => void; onSend: () => void; placeholder: string; label: string; disabled?: boolean }) {
+export function MentionField({
+  value,
+  onChange,
+  onSend,
+  placeholder,
+  label,
+  disabled,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  onSend: () => void;
+  placeholder: string;
+  label: string;
+  disabled?: boolean;
+}) {
   const people = useSession((s) => s.people);
   const notes = useThreads((s) => s.notes);
   const you = useThreads((s) => s.you);
@@ -71,7 +85,16 @@ export function MentionField({ value, onChange, onSend, placeholder, label, disa
       {open && (
         <div className="v-menu ed-men" role="listbox" aria-label="Mention" data-testid="mention-list">
           {options.map((o, i) => (
-            <button key={o.word} type="button" role="option" aria-selected={i === on} className={`v-li${i === on ? " v-li--on" : ""}`} data-testid="mention-option" onMouseDown={(e) => e.preventDefault()} onClick={() => pick(o.word)}>
+            <button
+              key={o.word}
+              type="button"
+              role="option"
+              aria-selected={i === on}
+              className={`v-li${i === on ? " v-li--on" : ""}`}
+              data-testid="mention-option"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => pick(o.word)}
+            >
               <span>@{o.word}</span>
               {o.role && <span className="r">{o.agent ? o.role : o.role}</span>}
             </button>

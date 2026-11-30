@@ -116,9 +116,7 @@ export function FrameRows({ frame }: { frame: Frame }) {
       </Row>
       {!frame.draft && (
         <Row label="Data" id="fixture">
-          <span className="val">
-            {curState ? `${curState.label}${curState.count ? ` · ${curState.count}` : ""}` : "Live data"}
-          </span>
+          <span className="val">{curState ? `${curState.label}${curState.count ? ` · ${curState.count}` : ""}` : "Live data"}</span>
         </Row>
       )}
       {out.length > 0 && (
@@ -127,13 +125,7 @@ export function FrameRows({ frame }: { frame: Frame }) {
             Links out<span className="n">{out.length}</span>
           </span>
           {out.map((a, i) => (
-            <button
-              key={`${a.to}-${i}`}
-              type="button"
-              className="v-f"
-              data-testid="editor-inspector-frame-link"
-              onClick={() => view.getState().select(a.to)}
-            >
+            <button key={`${a.to}-${i}`} type="button" className="v-f" data-testid="editor-inspector-frame-link" onClick={() => view.getState().select(a.to)}>
               <span className="k">{a.text || "Link"}</span>
               <span className="val">{nameOf(a.to)}</span>
             </button>

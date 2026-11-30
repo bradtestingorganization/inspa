@@ -346,11 +346,22 @@ export function DesignSections({ frame, els, appliesTo }: { frame: Frame | null;
         const c = hit.spec.change(v, style);
         if (c.from !== "" && c.value !== c.from) byProp.set(c.prop, { prop: c.prop, value: c.value, from: c.from });
       }
-      if (pad !== null && paddingFrom(style) !== "" && pad !== paddingFrom(style)) byProp.set("padding", { prop: "padding", value: pad, from: paddingFrom(style) });
+      if (pad !== null && paddingFrom(style) !== "" && pad !== paddingFrom(style))
+        byProp.set("padding", { prop: "padding", value: pad, from: paddingFrom(style) });
       const changes = [...byProp.values()];
       if (!changes.length) continue;
       const ok = await commands
-        .writeStyle({ src: e.src, changes, name: e.name, isComponent: e.isComponent, ...(e.usage ? { usage: e.usage } : {}), ...(appliesTo ? { appliesTo } : {}), ...(frame?.route ? { route: frame.route } : {}), ...(plain ? {} : { states: scope.states }), ...cssFields })
+        .writeStyle({
+          src: e.src,
+          changes,
+          name: e.name,
+          isComponent: e.isComponent,
+          ...(e.usage ? { usage: e.usage } : {}),
+          ...(appliesTo ? { appliesTo } : {}),
+          ...(frame?.route ? { route: frame.route } : {}),
+          ...(plain ? {} : { states: scope.states }),
+          ...cssFields,
+        })
         .catch(() => false);
       if (ok === false) return fail("pad-x");
     }
@@ -433,7 +444,13 @@ export function DesignSections({ frame, els, appliesTo }: { frame: Frame | null;
         <span className="v-sh">
           Colour
           {eyedropper && (
-            <button type="button" className="n" title="Pick a colour from the screen into Fill" data-testid="editor-design-eyedropper" onClick={() => void eyedrop(fillSpec)}>
+            <button
+              type="button"
+              className="n"
+              title="Pick a colour from the screen into Fill"
+              data-testid="editor-design-eyedropper"
+              onClick={() => void eyedrop(fillSpec)}
+            >
               Pick
             </button>
           )}

@@ -958,7 +958,11 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
             return { status: 200, body: { ok: true, notes: await core.listNotes(s) } };
           }
           if (op === "reply") {
-            const note = await core.replyNote(s, body.id, { text: body.text as string, ...(typeof body.author === "string" ? { author: body.author } : core.gitUserName(root) ? { author: core.gitUserName(root)! } : {}), ...(Array.isArray(body.mentions) ? { mentions: body.mentions as string[] } : {}) });
+            const note = await core.replyNote(s, body.id, {
+              text: body.text as string,
+              ...(typeof body.author === "string" ? { author: body.author } : core.gitUserName(root) ? { author: core.gitUserName(root)! } : {}),
+              ...(Array.isArray(body.mentions) ? { mentions: body.mentions as string[] } : {}),
+            });
             return { status: 200, body: { ok: true, note, notes: await core.listNotes(s) } };
           }
           const note = await core.updateNote(s, body.id, {

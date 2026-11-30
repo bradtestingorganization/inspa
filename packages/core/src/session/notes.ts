@@ -128,7 +128,11 @@ export async function addNote(s: Pick<Session, "root" | "id">, input: NoteInput)
 }
 
 /** Add a reply to a pin's thread (PP-6). */
-export async function replyNote(s: Pick<Session, "root" | "id">, id: string, input: { text: string; author?: string; mentions?: string[] }): Promise<DesignerNote> {
+export async function replyNote(
+  s: Pick<Session, "root" | "id">,
+  id: string,
+  input: { text: string; author?: string; mentions?: string[] },
+): Promise<DesignerNote> {
   const notes = await listNotes(s);
   const note = notes.find((x) => x.id === id);
   if (!note) throw new NoteError(`No note ${id} in this session.`);
@@ -136,7 +140,13 @@ export async function replyNote(s: Pick<Session, "root" | "id">, id: string, inp
   const mentions = cleanMentions(input.mentions);
   note.replies = [
     ...(note.replies ?? []),
-    { id: randomBytes(6).toString("hex"), author: cleanName(input.author) ?? "Someone", text: cleanText(input.text), ...(mentions ? { mentions } : {}), at: new Date().toISOString() },
+    {
+      id: randomBytes(6).toString("hex"),
+      author: cleanName(input.author) ?? "Someone",
+      text: cleanText(input.text),
+      ...(mentions ? { mentions } : {}),
+      at: new Date().toISOString(),
+    },
   ];
   note.updatedAt = new Date().toISOString();
   await saveNotes(s, notes);

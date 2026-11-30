@@ -43,7 +43,11 @@ export interface FlowReport {
 /** The state each column opens on a frame whose facts list `states`; null when it has none (Error falls back to a failed request). */
 export function columnStates(facts: Pick<FrameFacts, "states"> | null): Record<ReportColumn, string | null> {
   const has = (id: string) => !!facts?.states.some((s) => s.id === id);
-  return { loading: has("loading") ? "loading" : null, empty: has("empty") ? "empty" : null, error: has("error") ? "error" : has("request-error") ? "request-error" : null };
+  return {
+    loading: has("loading") ? "loading" : null,
+    empty: has("empty") ? "empty" : null,
+    error: has("error") ? "error" : has("request-error") ? "request-error" : null,
+  };
 }
 
 export function buildFlowReport(input: {
@@ -90,7 +94,9 @@ export function flowReportMarkdown(r: FlowReport): string {
     "",
     "| Step | Live | Loading | Empty | Error | Changed |",
     "| --- | --- | --- | --- | --- | --- |",
-    ...r.steps.map((s) => `| ${s.n}. ${md(s.title)} | ${s.live} | ${s.cells.loading} | ${s.cells.empty} | ${s.cells.error} | ${s.changed ? "in this session" : "-"} |`),
+    ...r.steps.map(
+      (s) => `| ${s.n}. ${md(s.title)} | ${s.live} | ${s.cells.loading} | ${s.cells.empty} | ${s.cells.error} | ${s.changed ? "in this session" : "-"} |`,
+    ),
     "",
     "_open: the screen can show that state. n/a: the app has no such state._",
   ].join("\n");

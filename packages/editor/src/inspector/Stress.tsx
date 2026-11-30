@@ -66,7 +66,9 @@ export function StressSection({ frame }: { frame: Frame }) {
   };
   const hover = (row: StressBroken | null) =>
     bridge.current?.post(
-      row ? { type: "inspa:highlight", version: PROTOCOL_VERSION, src: row.src, component: row.component, tag: row.tag } : { type: "inspa:highlight", version: PROTOCOL_VERSION, src: null },
+      row
+        ? { type: "inspa:highlight", version: PROTOCOL_VERSION, src: row.src, component: row.component, tag: row.tag }
+        : { type: "inspa:highlight", version: PROTOCOL_VERSION, src: null },
     );
   return (
     <div className="v-sec" data-testid="editor-inspector-stress">
@@ -76,7 +78,14 @@ export function StressSection({ frame }: { frame: Frame }) {
       </span>
       <div className="v-acts ed-insp-actions" role="group" aria-label="Stress modes">
         {STRESS_MODES.map((m) => (
-          <button key={m} type="button" className="ip-kit-btn ip-kit-btn--sm" aria-pressed={modes.includes(m)} data-testid={`editor-stress-${m}`} onClick={() => toggle(m)}>
+          <button
+            key={m}
+            type="button"
+            className="ip-kit-btn ip-kit-btn--sm"
+            aria-pressed={modes.includes(m)}
+            data-testid={`editor-stress-${m}`}
+            onClick={() => toggle(m)}
+          >
             {STRESS_LABELS[m]}
           </button>
         ))}

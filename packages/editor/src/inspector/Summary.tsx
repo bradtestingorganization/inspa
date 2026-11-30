@@ -80,7 +80,12 @@ export function Summary() {
           <div className="ed-insp-check">
             <p className="ed-insp-note">{raw.length ? checkSentence(raw) : "Every value in your app uses your tokens."}</p>
             {raw.length > 0 && (
-              <button type="button" className="ip-kit-btn ip-kit-btn--sm" data-testid="editor-summary-review" onClick={() => panelLink(view)?.getState().setOpen("checks")}>
+              <button
+                type="button"
+                className="ip-kit-btn ip-kit-btn--sm"
+                data-testid="editor-summary-review"
+                onClick={() => panelLink(view)?.getState().setOpen("checks")}
+              >
                 Review
               </button>
             )}

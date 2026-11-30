@@ -60,7 +60,14 @@ export function TextSection({ el, frame, onDone }: { el: ElementRef; frame: Fram
   const commit = async () => {
     if (text === info.text) return;
     try {
-      await editText({ src: el.src, ...(el.usage ? { usage: el.usage } : {}), text, expect: info.text, ...(info.at ? { at: info.at } : {}), ...(frame?.route ? { route: frame.route } : {}) });
+      await editText({
+        src: el.src,
+        ...(el.usage ? { usage: el.usage } : {}),
+        text,
+        expect: info.text,
+        ...(info.at ? { at: info.at } : {}),
+        ...(frame?.route ? { route: frame.route } : {}),
+      });
       setNote(null);
       setVersion((v) => v + 1);
       onDone();
@@ -112,7 +119,11 @@ export function ImageSection({ el, onDone }: { el: ElementRef; onDone: () => voi
   if (!isImg || !panels?.replaceImage || !panels.loadAssets) return null;
   const show = () => {
     setOpen((o) => !o);
-    if (!assets) void panels.loadAssets!().then((r) => setAssets(r.assets), () => setAssets([]));
+    if (!assets)
+      void panels.loadAssets!().then(
+        (r) => setAssets(r.assets),
+        () => setAssets([]),
+      );
   };
   const pick = async (a: LibAsset) => {
     try {
@@ -208,7 +219,14 @@ export function SwapSection({ el, frame, onDone }: { el: ElementRef; frame: Fram
           {list
             .filter((c) => c.name !== el.name)
             .map((c) => (
-              <button key={`${c.file}:${c.name}`} type="button" role="option" aria-selected={chosen?.name === c.name} className="ed-insp-pick-row" onClick={() => void choose(c)}>
+              <button
+                key={`${c.file}:${c.name}`}
+                type="button"
+                role="option"
+                aria-selected={chosen?.name === c.name}
+                className="ed-insp-pick-row"
+                onClick={() => void choose(c)}
+              >
                 <span>{c.name}</span>
               </button>
             ))}
@@ -299,12 +317,22 @@ export function SlotsSection({ site, route, version, onDone }: { site: string; r
                   </button>
                 )}
                 {i > 0 && (
-                  <button type="button" className="ed-insp-link" aria-label="Move up" onClick={() => void run({ op: "move", slot: s.name, index: i, to: i - 1 })}>
+                  <button
+                    type="button"
+                    className="ed-insp-link"
+                    aria-label="Move up"
+                    onClick={() => void run({ op: "move", slot: s.name, index: i, to: i - 1 })}
+                  >
                     ↑
                   </button>
                 )}
                 {i < s.items.length - 1 && (
-                  <button type="button" className="ed-insp-link" aria-label="Move down" onClick={() => void run({ op: "move", slot: s.name, index: i, to: i + 1 })}>
+                  <button
+                    type="button"
+                    className="ed-insp-link"
+                    aria-label="Move down"
+                    onClick={() => void run({ op: "move", slot: s.name, index: i, to: i + 1 })}
+                  >
                     ↓
                   </button>
                 )}
@@ -315,7 +343,12 @@ export function SlotsSection({ site, route, version, onDone }: { site: string; r
             ))}
           {s.editable && (
             <div className="v-acts ed-insp-actions">
-              <button type="button" className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm" aria-expanded={adding === s.name} onClick={() => setAdding(adding === s.name ? null : s.name)}>
+              <button
+                type="button"
+                className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm"
+                aria-expanded={adding === s.name}
+                onClick={() => setAdding(adding === s.name ? null : s.name)}
+              >
                 {s.items.length ? "Add component…" : "Fill with…"}
               </button>
               {s.items.length > 0 && !s.required && (

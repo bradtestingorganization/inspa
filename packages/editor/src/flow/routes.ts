@@ -76,7 +76,13 @@ export type PageLinks = Record<string, PageLinkSet>;
 
 /** A real URL for each route that needs one: the first link that fits the pattern and is not a page of its own. */
 export function examplesFromLinks(have: readonly { route: string }[], routes: readonly RouteRef[], pages: PageLinks): Array<{ pattern: string; path: string }> {
-  const links = [...new Set(Object.values(pages).flatMap((p) => [...p.links, ...p.nav]).map(routePath))];
+  const links = [
+    ...new Set(
+      Object.values(pages)
+        .flatMap((p) => [...p.links, ...p.nav])
+        .map(routePath),
+    ),
+  ];
   const out: Array<{ pattern: string; path: string }> = [];
   for (const pattern of routesNeedingExample(have, routes)) {
     const path = links.find((l) => routeFor(routes, l)?.path === pattern);
@@ -96,7 +102,8 @@ export function chainsFromLinks(screens: readonly { id: string; route: string }[
   const scanned = Object.keys(pages).map(routePath);
   const marksNav = Object.values(pages).some((p) => p.nav.length > 0);
   const linkedFrom = new Map<string, number>();
-  for (const [page, { links }] of Object.entries(pages)) for (const l of new Set(links.map(routePath))) if (l !== routePath(page)) linkedFrom.set(l, (linkedFrom.get(l) ?? 0) + 1);
+  for (const [page, { links }] of Object.entries(pages))
+    for (const l of new Set(links.map(routePath))) if (l !== routePath(page)) linkedFrom.set(l, (linkedFrom.get(l) ?? 0) + 1);
   const isNav = (t: string) => !marksNav && scanned.length >= 3 && (linkedFrom.get(t) ?? 0) >= scanned.length - 1;
   const edges = new Map<string, string[]>();
   for (const [page, { links }] of Object.entries(pages)) {

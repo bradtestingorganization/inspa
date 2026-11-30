@@ -36,7 +36,11 @@ export function createAppControlApi(control: AppControl) {
       return true;
     }
     if (!control.managed()) {
-      sendJson(res, 409, { ok: false, reason: "not-managed", error: "inspa didn't start this app, so it can't start or restart it. Use the terminal you started it in." });
+      sendJson(res, 409, {
+        ok: false,
+        reason: "not-managed",
+        error: "inspa didn't start this app, so it can't start or restart it. Use the terminal you started it in.",
+      });
       return true;
     }
     try {

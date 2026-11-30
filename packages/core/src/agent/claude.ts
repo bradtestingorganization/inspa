@@ -236,7 +236,8 @@ export class ClaudeAgent implements AgentAdapter {
 
   /** One run of the agent in the given mode: on the warm session when there is one, else cold. */
   private async attempt(task: EditTask, attempt: ModeAttempt, opts: RunOptions): Promise<EditResult> {
-    const maxTurns = attempt.mode === "scoped" ? Math.min(SCOPED_MAX_TURNS, this.options.maxTurns ?? SCOPED_MAX_TURNS) : (this.options.maxTurns ?? OPEN_MAX_TURNS);
+    const maxTurns =
+      attempt.mode === "scoped" ? Math.min(SCOPED_MAX_TURNS, this.options.maxTurns ?? SCOPED_MAX_TURNS) : (this.options.maxTurns ?? OPEN_MAX_TURNS);
     // Options run cold in their own worktrees; a Figma MCP server is loaded per run, which a warm process cannot do.
     // A guest's run (#240) runs cold too: its process gets the guest env, which a kept-alive process does not have.
     const warmable = this.warmEnabled && task.variant === undefined && !task.figma?.mcp && task.sandbox === undefined;
@@ -303,7 +304,8 @@ export class ClaudeAgent implements AgentAdapter {
     // RN-6: a run that can ask the designer (an editor run) gets the in-process ask_designer tool.
     if (opts.ask && task.sandbox === undefined && !this.options.query) {
       const sdk = await loadSdk();
-      if (sdk.tool && sdk.createSdkMcpServer) options.mcpServers = { ...(options.mcpServers as object | undefined), inspa: askServer(sdk as AskSdk, () => opts.ask) };
+      if (sdk.tool && sdk.createSdkMcpServer)
+        options.mcpServers = { ...(options.mcpServers as object | undefined), inspa: askServer(sdk as AskSdk, () => opts.ask) };
     }
 
     const prompt: EditPromptOptions = { ...(scope ? { scopedFiles: scope.files } : {}), ...(attempt.retry ? { retry: attempt.retry } : {}) };

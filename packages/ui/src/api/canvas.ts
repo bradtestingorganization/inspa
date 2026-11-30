@@ -95,7 +95,11 @@ export function canvasApi({ base, call }: Http): CanvasApi {
     async getWorkspace() {
       const body = await call<{ warning?: unknown; fresh?: unknown }>("/api/workspace");
       // `fresh` (#1374): no layout saved yet, so the canvas may lay itself out from the app's routes.
-      return { workspace: withoutScreenGroups(parseDoc(body)), ...(typeof body.warning === "string" ? { warning: body.warning } : {}), ...(body.fresh === true ? { fresh: true as const } : {}) };
+      return {
+        workspace: withoutScreenGroups(parseDoc(body)),
+        ...(typeof body.warning === "string" ? { warning: body.warning } : {}),
+        ...(body.fresh === true ? { fresh: true as const } : {}),
+      };
     },
     async saveWorkspace(doc) {
       return withoutScreenGroups(

@@ -28,13 +28,29 @@ export function Tools() {
   // The composer's /crit, /export and /present (E10 CM-3b): the same verbs as the menus, on the same targets.
   useEffect(() => {
     const offs = [
-      registerCommand({ name: "crit", description: "a review page of the selected screens or the picked flow", run: () => view.getState().openTool({ kind: "crit", ids: targetsNow(view, doc) }) }),
-      registerCommand({ name: "present", description: "play the picked flow, full window", run: () => {
-        const v = view.getState();
-        const flow = v.flow ?? doc.getState().flows[0]?.id;
-        if (flow) v.play({ flow, at: 0 });
-      } }),
-      ...(canExport ? [registerCommand({ name: "export", description: "the selected screens or element as a PNG", run: () => view.getState().openTool({ kind: "export", ids: targetsNow(view, doc) }) })] : []),
+      registerCommand({
+        name: "crit",
+        description: "a review page of the selected screens or the picked flow",
+        run: () => view.getState().openTool({ kind: "crit", ids: targetsNow(view, doc) }),
+      }),
+      registerCommand({
+        name: "present",
+        description: "play the picked flow, full window",
+        run: () => {
+          const v = view.getState();
+          const flow = v.flow ?? doc.getState().flows[0]?.id;
+          if (flow) v.play({ flow, at: 0 });
+        },
+      }),
+      ...(canExport
+        ? [
+            registerCommand({
+              name: "export",
+              description: "the selected screens or element as a PNG",
+              run: () => view.getState().openTool({ kind: "export", ids: targetsNow(view, doc) }),
+            }),
+          ]
+        : []),
     ];
     return () => offs.forEach((off) => off());
   }, [view, doc, canExport]);
@@ -42,7 +58,8 @@ export function Tools() {
   useEffect(() => {
     if (tool) {
       // The button or menu row that opened it is read before the sheet takes focus.
-      if (!opener.current) opener.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+      if (!opener.current)
+        opener.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
       return;
     }
     const back = opener.current;

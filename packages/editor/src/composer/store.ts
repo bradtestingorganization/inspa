@@ -20,18 +20,13 @@ export type ComposerMenu = "plus" | "mention" | "agent" | "mode" | null;
 /** CM-3e: the run's leash. Visual only is the default (P0-3). */
 export type PermissionMode = "ask" | "visual" | "auto";
 
-export const PERMISSION_MODES: readonly PermissionMode[] = Object.freeze([
-  "ask",
-  "visual",
-  "auto",
-] as const);
+export const PERMISSION_MODES: readonly PermissionMode[] = Object.freeze(["ask", "visual", "auto"] as const);
 
-export const PERMISSION_LABEL: Readonly<Record<PermissionMode, string>> =
-  Object.freeze({
-    ask: "Ask before edits",
-    visual: "Visual only",
-    auto: "Auto",
-  });
+export const PERMISSION_LABEL: Readonly<Record<PermissionMode, string>> = Object.freeze({
+  ask: "Ask before edits",
+  visual: "Visual only",
+  auto: "Auto",
+});
 
 /** CM-6: a reference image attached to the prompt: uploading, attached, or failed with why. */
 export interface Attachment {
@@ -50,16 +45,10 @@ export const MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024;
 export const ATTACHMENT_TYPES = ["image/png", "image/jpeg", "image/webp"];
 
 /** Why `file` can't be attached (words for the designer), or null. */
-export function attachmentProblem(
-  file: { name?: string; type: string; size: number },
-  attached: number,
-): string | null {
-  if (attached >= MAX_ATTACHMENTS)
-    return `You can attach up to ${MAX_ATTACHMENTS} images to one prompt.`;
-  if (!ATTACHMENT_TYPES.includes(file.type))
-    return "Only PNG, JPEG or WebP images can be attached.";
-  if (file.size > MAX_ATTACHMENT_BYTES)
-    return `That image is ${(file.size / 1048576).toFixed(1)} MB; the most is ${MAX_ATTACHMENT_BYTES / 1048576} MB.`;
+export function attachmentProblem(file: { name?: string; type: string; size: number }, attached: number): string | null {
+  if (attached >= MAX_ATTACHMENTS) return `You can attach up to ${MAX_ATTACHMENTS} images to one prompt.`;
+  if (!ATTACHMENT_TYPES.includes(file.type)) return "Only PNG, JPEG or WebP images can be attached.";
+  if (file.size > MAX_ATTACHMENT_BYTES) return `That image is ${(file.size / 1048576).toFixed(1)} MB; the most is ${MAX_ATTACHMENT_BYTES / 1048576} MB.`;
   return null;
 }
 
@@ -130,11 +119,8 @@ export interface ComposerState extends ComposerData {
 export type ComposerStore = StoreApi<ComposerState>;
 
 /** CM-3c: an @agent chip runs this prompt with that agent (the last one wins); otherwise the picker's agent. */
-export function promptAgent(
-  s: Pick<ComposerData, "agent" | "mentions">,
-): string {
-  for (let i = s.mentions.length - 1; i >= 0; i--)
-    if (s.mentions[i]!.kind === "agent") return s.mentions[i]!.id;
+export function promptAgent(s: Pick<ComposerData, "agent" | "mentions">): string {
+  for (let i = s.mentions.length - 1; i >= 0; i--) if (s.mentions[i]!.kind === "agent") return s.mentions[i]!.id;
   return s.agent;
 }
 
@@ -143,9 +129,7 @@ export function nextMode(mode: PermissionMode): PermissionMode {
   return PERMISSION_MODES[(i + 1) % PERMISSION_MODES.length]!;
 }
 
-export function createComposerStore(
-  init: Partial<ComposerData> = {},
-): ComposerStore {
+export function createComposerStore(init: Partial<ComposerData> = {}): ComposerStore {
   return createStore<ComposerState>((set) => ({
     text: "",
     open: false,
@@ -168,18 +152,11 @@ export function createComposerStore(
     setText: (text) => set((s) => (s.text === text ? s : { text, active: -1 })),
     setOpen: (open) => set((s) => (s.open === open ? s : { open })),
     setGoTo: (goTo) =>
-      set((s) =>
-        s.goTo === goTo
-          ? s
-          : goTo
-            ? { goTo, active: -1, stash: s.text, text: "" }
-            : { goTo, active: -1, text: s.stash, stash: "" },
-      ),
+      set((s) => (s.goTo === goTo ? s : goTo ? { goTo, active: -1, stash: s.text, text: "" } : { goTo, active: -1, text: s.stash, stash: "" })),
     cycleMode: () => set((s) => ({ mode: nextMode(s.mode) })),
     setMode: (mode) => set({ mode }),
     toggleX3: () => set((s) => ({ x3: !s.x3 })),
-    setSkill: (skill) =>
-      set((s) => (s.skill === skill ? s : { skill, text: "", active: -1 })),
+    setSkill: (skill) => set((s) => (s.skill === skill ? s : { skill, text: "", active: -1 })),
     togglePlan: () => set((s) => ({ plan: !s.plan })),
     setTargetCleared: (targetCleared) => set({ targetCleared }),
     setActive: (active) => set({ active }),
@@ -197,39 +174,22 @@ export function createComposerStore(
         menu: null,
       }),
     afterRun: () => set((s) => (s.mode === "auto" ? { mode: "visual" } : s)),
-    clear: () =>
-      set((s) =>
-        s.goTo
-          ? { goTo: false, text: s.stash, stash: "", active: -1 }
-          : { text: "", active: -1 },
-      ),
+    clear: () => set((s) => (s.goTo ? { goTo: false, text: s.stash, stash: "", active: -1 } : { text: "", active: -1 })),
     addAttachment: (a) => set((s) => ({ attachments: [...s.attachments, a] })),
     patchAttachment: (id, p) =>
       set((s) => ({
-        attachments: s.attachments.map((a) =>
-          a.id === id ? { ...a, ...p } : a,
-        ),
+        attachments: s.attachments.map((a) => (a.id === id ? { ...a, ...p } : a)),
       })),
-    removeAttachment: (id) =>
-      set((s) => ({ attachments: s.attachments.filter((a) => a.id !== id) })),
-    addMention: (m) =>
-      set((s) =>
-        s.mentions.some((x) => x.kind === m.kind && x.id === m.id)
-          ? s
-          : { mentions: [...s.mentions, m] },
-      ),
+    removeAttachment: (id) => set((s) => ({ attachments: s.attachments.filter((a) => a.id !== id) })),
+    addMention: (m) => set((s) => (s.mentions.some((x) => x.kind === m.kind && x.id === m.id) ? s : { mentions: [...s.mentions, m] })),
     removeMention: (m) =>
       set((s) => ({
-        mentions: s.mentions.filter(
-          (x) => !(x.kind === m.kind && x.id === m.id),
-        ),
+        mentions: s.mentions.filter((x) => !(x.kind === m.kind && x.id === m.id)),
       })),
     setAgent: (agent) => set({ agent }),
     setMenu: (menu) => set((s) => (s.menu === menu ? s : { menu, active: -1 })),
-    setDropping: (dropping) =>
-      set((s) => (s.dropping === dropping ? s : { dropping })),
-    enqueue: (ps) =>
-      set((s) => (ps.length ? { queued: [...s.queued, ...ps] } : s)),
+    setDropping: (dropping) => set((s) => (s.dropping === dropping ? s : { dropping })),
+    enqueue: (ps) => set((s) => (ps.length ? { queued: [...s.queued, ...ps] } : s)),
     takeQueued: () => {
       let out: QueuedPrompt[] = [];
       set((s) => {

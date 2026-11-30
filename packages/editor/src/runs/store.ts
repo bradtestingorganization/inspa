@@ -11,15 +11,7 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 import type { Approval } from "./approval.js";
 
 /** The run states of `@inspa/protocol` (RunStateSchema); "needs you" is a flag on a live card, not a state. */
-export type RunState =
-  | "queued"
-  | "waiting"
-  | "running"
-  | "landing"
-  | "landed"
-  | "conflict"
-  | "failed"
-  | "stopped";
+export type RunState = "queued" | "waiting" | "running" | "landing" | "landed" | "conflict" | "failed" | "stopped";
 
 export interface Run {
   id: string;
@@ -146,10 +138,7 @@ export interface RunsCommands {
   /** RN-6: answer run `id`'s question. */
   answer?: (id: string, questionId: string, answer: string) => void;
   /** RN-7: pick on run `id`'s clash card. */
-  resolve?: (
-    id: string,
-    choice: "keep-ours" | "keep-theirs" | "combine" | "send-back",
-  ) => void;
+  resolve?: (id: string, choice: "keep-ours" | "keep-theirs" | "combine" | "send-back") => void;
   /** Plan first: run the approved plan of run `id`. */
   runPlan?: (id: string, plan: ApprovedRunPlan) => void;
   /** RN-8 Combine: one more option made from options `optionIds` of run `id`. */
@@ -249,13 +238,7 @@ export function isLive(r: Run): boolean {
 }
 
 export function needsYou(r: Run): boolean {
-  return (
-    !!r.needs ||
-    r.state === "conflict" ||
-    (!!r.options && !r.options.picked) ||
-    !!r.plan ||
-    !!r.question
-  );
+  return !!r.needs || r.state === "conflict" || (!!r.options && !r.options.picked) || !!r.plan || !!r.question;
 }
 
 export interface PillCounts {
@@ -268,10 +251,7 @@ export interface PillCounts {
 }
 
 /** The pill's counts at `now` (RN-1): landings within the last 10 s; failures until the pill goes idle. */
-export function pillCounts(
-  data: Pick<RunsData, "runs" | "paused">,
-  now: number,
-): PillCounts {
+export function pillCounts(data: Pick<RunsData, "runs" | "paused">, now: number): PillCounts {
   const c: PillCounts = {
     running: 0,
     needs: 0,
@@ -284,13 +264,8 @@ export function pillCounts(
     if (needsYou(r)) c.needs++;
     else if (isLive(r)) c.running++;
     else if (r.state === "queued") c.queued++;
-    else if (
-      r.state === "landed" &&
-      now - (r.endedAt ?? r.at) < LANDED_SHOWN_MS
-    )
-      c.landed++;
-    else if (r.state === "failed" && now - (r.endedAt ?? r.at) < PILL_IDLE_MS)
-      c.failed++;
+    else if (r.state === "landed" && now - (r.endedAt ?? r.at) < LANDED_SHOWN_MS) c.landed++;
+    else if (r.state === "failed" && now - (r.endedAt ?? r.at) < PILL_IDLE_MS) c.failed++;
   }
   return c;
 }
@@ -304,16 +279,12 @@ export function pillShown(c: PillCounts): boolean {
  * The pill's words, in order; "needs you" is always last (RN-1). On a draft file (`simple`, SY-3) the pill says
  * "Working…" and "Needs you", with no counts or queue (E11 RN-1, Simple).
  */
-export function pillParts(
-  c: PillCounts,
-  simple = false,
-): { key: string; text: string }[] {
+export function pillParts(c: PillCounts, simple = false): { key: string; text: string }[] {
   const parts: { key: string; text: string }[] = [];
   if (simple) {
     if (c.running || c.queued) parts.push({ key: "running", text: "Working…" });
     if (c.failed) parts.push({ key: "failed", text: "! Didn't land" });
-    if (c.landed && !c.running && !c.queued && !c.needs)
-      parts.push({ key: "landed", text: "✓ Landed" });
+    if (c.landed && !c.running && !c.queued && !c.needs) parts.push({ key: "landed", text: "✓ Landed" });
     if (c.needs) parts.push({ key: "needs", text: "Needs you" });
     return parts;
   }
@@ -324,8 +295,7 @@ export function pillParts(
       text: `${c.queued} queued${c.paused ? ", paused" : ""}`,
     });
   if (c.failed) parts.push({ key: "failed", text: `! ${c.failed} failed` });
-  if (c.landed && !c.running && !c.queued && !c.needs)
-    parts.push({ key: "landed", text: `✓ ${c.landed} landed` });
+  if (c.landed && !c.running && !c.queued && !c.needs) parts.push({ key: "landed", text: `✓ ${c.landed} landed` });
   if (c.needs) parts.push({ key: "needs", text: `${c.needs} needs you` });
   return parts;
 }
@@ -345,12 +315,7 @@ function sameDay(a: number, b: number): boolean {
 }
 
 /** The tray's groups (RN-2) for the filter: Needs you, Running, Queued (queue order), and today's ended runs. */
-export function runGroups(
-  runs: readonly Run[],
-  filter: RunsFilter,
-  you: string | null,
-  now: number,
-): RunGroups {
+export function runGroups(runs: readonly Run[], filter: RunsFilter, you: string | null, now: number): RunGroups {
   const shown = filter === "mine" ? runs.filter((r) => r.by === you) : runs;
   const g: RunGroups = { needs: [], running: [], queued: [], failed: [], ended: [] };
   for (const r of shown) {
@@ -367,24 +332,16 @@ export function runGroups(
 /** The muted line under a card's title: who, agent, file, step; only what is known. A draft file's: who and agent (SY-3). */
 export function runMeta(r: Run, you: string | null, simple = false): string {
   const who = r.by === you ? "You" : (r.byName ?? "");
-  const step =
-    !simple && r.step && r.parts ? `step ${r.step} of ${r.parts}` : "";
+  const step = !simple && r.step && r.parts ? `step ${r.step} of ${r.parts}` : "";
   const parts = [who, r.agent, simple ? "" : r.file, step].filter(Boolean);
   if (!parts.length && r.activity) return r.activity;
   return parts.join(" · ");
 }
 
 /** A draft file's tray (SY-3, E11 RN-2 Simple): one list, newest first, of what the grouped tray would show. */
-export function simpleList(
-  runs: readonly Run[],
-  filter: RunsFilter,
-  you: string | null,
-  now: number,
-): Run[] {
+export function simpleList(runs: readonly Run[], filter: RunsFilter, you: string | null, now: number): Run[] {
   const g = runGroups(runs, filter, you, now);
-  return [...g.needs, ...g.running, ...g.queued, ...g.ended].sort(
-    (a, b) => b.at - a.at,
-  );
+  return [...g.needs, ...g.running, ...g.queued, ...g.ended].sort((a, b) => b.at - a.at);
 }
 
 /** "$0.04", or null when the engine sent no cost. */

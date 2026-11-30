@@ -18,7 +18,14 @@ describe("session store", () => {
 
   it("mirror sets what the daemon says and keeps the fields it leaves out", () => {
     const store = createSessionStore({ project: "Ledgerly" });
-    store.getState().mirror({ cur: 3, steps: [{ n: 1, label: "a" }, { n: 2, label: "b" }, { n: 3, label: "c" }] });
+    store.getState().mirror({
+      cur: 3,
+      steps: [
+        { n: 1, label: "a" },
+        { n: 2, label: "b" },
+        { n: 3, label: "c" },
+      ],
+    });
     const s = store.getState();
     expect(s.project).toBe("Ledgerly");
     expect(s.cur).toBe(3);

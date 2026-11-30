@@ -19,7 +19,18 @@ export function ShortcutList() {
               <div key={r.label} className="ed-set-row">
                 <dt className="ed-set-n">{r.label}</dt>
                 <dd>
-                  {r.keys.map((k, i) => (k === "to" ? <span key={i} className="ed-quiet"> to </span> : <kbd key={i} className="ed-kbd">{show(k)}</kbd>))}
+                  {r.keys.map((k, i) =>
+                    k === "to" ? (
+                      <span key={i} className="ed-quiet">
+                        {" "}
+                        to{" "}
+                      </span>
+                    ) : (
+                      <kbd key={i} className="ed-kbd">
+                        {show(k)}
+                      </kbd>
+                    ),
+                  )}
                 </dd>
               </div>
             ))}

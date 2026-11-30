@@ -90,7 +90,10 @@ declare module "../stores.js" {
     /** IN-5 + variant: add a value to a variant prop of `component`; an agent run on its definition (`/api/add-variant`). */
     addVariant?: (req: { component: string; prop: string; value: string; base: string; description: string; route?: string }) => Promise<void>;
     /** Swap component: what swapping the instance at `target` to `component` keeps and drops, nothing written (`/api/swap`). */
-    planSwap?: (target: string, component: { name: string; file: string }) => Promise<{ kept: string[]; dropped: string[]; missing: string[]; childrenHidden: boolean }>;
+    planSwap?: (
+      target: string,
+      component: { name: string; file: string },
+    ) => Promise<{ kept: string[]; dropped: string[]; missing: string[]; childrenHidden: boolean }>;
     /** Swap component: do it as one step (`POST /api/swap`). Rejects with the reason. */
     swapComponent?: (req: { target: string; component: { name: string; file: string }; route?: string }) => Promise<{ message: string }>;
     /** Replace text: the element's static text and where it lives (`/api/text`); `editable: false` says why. */

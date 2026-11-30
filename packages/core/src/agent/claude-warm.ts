@@ -31,7 +31,16 @@ import { resolve } from "node:path";
 import { formatSourceLabel } from "../source.js";
 import { StartMarks } from "./claude-marks.js";
 import { followUpContext } from "./follow-up.js";
-import { DISALLOWED_TOOLS, EditGuard, claudeUserMessage, describeTool, preToolUseHooks, type SdkMessage, type SdkUserMessage, type ToolDecision } from "./claude-tools.js";
+import {
+  DISALLOWED_TOOLS,
+  EditGuard,
+  claudeUserMessage,
+  describeTool,
+  preToolUseHooks,
+  type SdkMessage,
+  type SdkUserMessage,
+  type ToolDecision,
+} from "./claude-tools.js";
 import { splitHeadline } from "@inspa/agents";
 import { SCOPED_TOOLS, ScopedRunIncomplete, WIDER_MARKER, type ModeAttempt } from "./mode.js";
 import type { EditPromptOptions } from "./prompt.js";
@@ -298,7 +307,14 @@ export class WarmClaudeSession {
     const emit = opts.onEvent ?? (() => {});
     const scope = attempt.mode === "scoped" && attempt.files ? { tools: SCOPED_TOOLS, files: attempt.files } : undefined;
     let over = false;
-    const guard = new EditGuard({ cwd: opts.cwd, emit, stopped: () => over || !!opts.signal?.aborted, scope, beforeWrite: opts.beforeWrite, afterWrite: opts.afterWrite });
+    const guard = new EditGuard({
+      cwd: opts.cwd,
+      emit,
+      stopped: () => over || !!opts.signal?.aborted,
+      scope,
+      beforeWrite: opts.beforeWrite,
+      afterWrite: opts.afterWrite,
+    });
     this.guard = guard;
     this.ask = opts.ask;
     const onAbort = () => this.close();

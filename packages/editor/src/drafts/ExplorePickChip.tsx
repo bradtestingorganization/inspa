@@ -13,13 +13,24 @@ export function ExplorePickChip({ frame }: { frame: Frame }) {
   if (!pick) return null;
   if (pick.rejected) {
     return (
-      <span className="v-chip" data-testid="editor-frame-rejected" title={pick.why ? `Lost the pick: ${pick.why}` : "Lost a pick; kept so you can make it real later"}>
+      <span
+        className="v-chip"
+        data-testid="editor-frame-rejected"
+        title={pick.why ? `Lost the pick: ${pick.why}` : "Lost a pick; kept so you can make it real later"}
+      >
         Rejected
       </span>
     );
   }
   return (
-    <button type="button" className="v-chip" data-testid="editor-frame-pick-explore" aria-disabled={commands.pickExplore ? undefined : true} onPointerDown={(e) => e.stopPropagation()} onClick={() => commands.pickExplore?.(frame.id)}>
+    <button
+      type="button"
+      className="v-chip"
+      data-testid="editor-frame-pick-explore"
+      aria-disabled={commands.pickExplore ? undefined : true}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={() => commands.pickExplore?.(frame.id)}
+    >
       Pick
     </button>
   );

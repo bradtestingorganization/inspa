@@ -7,14 +7,32 @@ import { useOverlay, type OverlayStore } from "./selection.js";
 import type { OverlayCommands } from "./commands.js";
 import type { DirectEdit } from "./useDirectEdit.js";
 
-export function ElementBar({ store, commands, edit, locked, onLock }: { store: OverlayStore; commands: OverlayCommands; edit: DirectEdit; locked: boolean; onLock: () => void }) {
+export function ElementBar({
+  store,
+  commands,
+  edit,
+  locked,
+  onLock,
+}: {
+  store: OverlayStore;
+  commands: OverlayCommands;
+  edit: DirectEdit;
+  locked: boolean;
+  onLock: () => void;
+}) {
   const sel = useOverlay((s) => s.selection);
   const interact = useOverlay((s) => s.interact);
   const first = sel[0];
   if (!first || interact) return null;
   const btn = (label: string, keys: string, run: (() => void) | undefined) =>
     run && (
-      <button type="button" className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm ed-pop" title={`${label} ${keys}`.trim()} onClick={run} data-testid={`editor-elbar-${label.toLowerCase().replace(/ /g, "-")}`}>
+      <button
+        type="button"
+        className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm ed-pop"
+        title={`${label} ${keys}`.trim()}
+        onClick={run}
+        data-testid={`editor-elbar-${label.toLowerCase().replace(/ /g, "-")}`}
+      >
         {label}
       </button>
     );

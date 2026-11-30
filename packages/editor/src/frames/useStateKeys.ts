@@ -11,7 +11,13 @@ import { useViewApi } from "../stores.js";
 import type { FrameFacts } from "./facts.js";
 import { cycleState } from "./states.js";
 
-export function useStateKeys(id: string, facts: FrameFacts | null, simple: boolean, switchState: ((id: string, state: string) => void) | undefined, toggleSpread?: () => void) {
+export function useStateKeys(
+  id: string,
+  facts: FrameFacts | null,
+  simple: boolean,
+  switchState: ((id: string, state: string) => void) | undefined,
+  toggleSpread?: () => void,
+) {
   const view = useViewApi();
   const latest = useRef({ facts, simple, switchState, toggleSpread });
   latest.current = { facts, simple, switchState, toggleSpread };

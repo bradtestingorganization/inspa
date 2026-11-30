@@ -181,7 +181,13 @@ export function ModeMenu({ mode, onPick }: { mode: PermissionMode; onPick: (m: P
         </button>
       ))}
       {asking && (
-        <div className="v-mnote" style={{ background: "var(--warn-soft)", color: "var(--warn-text)" }} role="alertdialog" aria-label="Allow Auto?" data-testid="composer-auto-ask">
+        <div
+          className="v-mnote"
+          style={{ background: "var(--warn-soft)", color: "var(--warn-text)" }}
+          role="alertdialog"
+          aria-label="Allow Auto?"
+          data-testid="composer-auto-ask"
+        >
           Auto lets the agent change files without asking. It asks only this once.
           <button
             type="button"

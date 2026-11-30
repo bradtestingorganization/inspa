@@ -621,7 +621,13 @@ async function execute(
       throw new EditFailure("context-failed", `Could not build context: ${errMessage(err)}`);
     }
     if (opts.marks?.length) context.marks = opts.marks;
-    emit({ type: "context", jobId, summary: parts.length ? summarizeParts(parts, context) : summarize(context), context, ...(contextFiles.length ? { used: contextFiles } : {}) });
+    emit({
+      type: "context",
+      jobId,
+      summary: parts.length ? summarizeParts(parts, context) : summarize(context),
+      context,
+      ...(contextFiles.length ? { used: contextFiles } : {}),
+    });
     throwIfCancelled(signal);
 
     if (opts.asset) {

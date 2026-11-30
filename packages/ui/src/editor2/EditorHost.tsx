@@ -123,7 +123,16 @@ export function docOf(ws: WorkspaceDoc, appUrl: string | null, mainUrl: string |
   const frames: Frame[] = order.map((id) => {
     const s = byId.get(id)!;
     const main = s.branch === "main";
-    return { id: s.id, name: main ? `main · ${screenTitle(s)}` : screenTitle(s), route: s.route, x: s.x, y: s.y, w: s.w, h: s.h, src: frameSrc(main ? mainUrl : appUrl, screenRoute(s, null)) };
+    return {
+      id: s.id,
+      name: main ? `main · ${screenTitle(s)}` : screenTitle(s),
+      route: s.route,
+      x: s.x,
+      y: s.y,
+      w: s.w,
+      h: s.h,
+      src: frameSrc(main ? mainUrl : appUrl, screenRoute(s, null)),
+    };
   });
   // Spread states (FR-7) and pinned states (FR-10) sit in a row right of their screen, and move with it.
   const withRows: Frame[] = [];
@@ -132,10 +141,31 @@ export function docOf(ws: WorkspaceDoc, appUrl: string | null, mainUrl: string |
     const s = byId.get(f.id);
     if (!s) continue;
     for (const r of stateFrames(s)) {
-      withRows.push({ id: `${s.id}~state-${r.state}`, name: r.label, route: s.route, x: r.x, y: r.y, w: r.w, h: r.h, src: frameSrc(appUrl, screenRoute({ ...s, dataState: r.state }, null)), stateOf: s.id });
+      withRows.push({
+        id: `${s.id}~state-${r.state}`,
+        name: r.label,
+        route: s.route,
+        x: r.x,
+        y: r.y,
+        w: r.w,
+        h: r.h,
+        src: frameSrc(appUrl, screenRoute({ ...s, dataState: r.state }, null)),
+        stateOf: s.id,
+      });
     }
     for (const r of pinnedFrames(s)) {
-      withRows.push({ id: `${s.id}~pin-${r.pin.id}`, name: r.pin.name, route: r.pin.route, x: r.x, y: r.y, w: r.w, h: r.h, src: frameSrc(appUrl, r.pin.route), stateOf: s.id, recipe: r.pin.recipe });
+      withRows.push({
+        id: `${s.id}~pin-${r.pin.id}`,
+        name: r.pin.name,
+        route: r.pin.route,
+        x: r.x,
+        y: r.y,
+        w: r.w,
+        h: r.h,
+        src: frameSrc(appUrl, r.pin.route),
+        stateOf: s.id,
+        recipe: r.pin.recipe,
+      });
     }
   }
   frames.splice(0, frames.length, ...withBoxes(withRows));
@@ -334,7 +364,14 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   const runs = useHostRuns(api, store, doc);
   // The composer (#609, CM-10): prompts into the runs queue while an agent is connected, and the @ list's tokens.
   // "Check again" after signing in: read the setup fresh (GET /api/setup) and let the composer connect.
-  const recheckAgent = useCallback(() => void api.getSetup?.().then((r) => setAgentSetup({ agent: r.agent, signIn: r.signIn }), () => undefined), [api]);
+  const recheckAgent = useCallback(
+    () =>
+      void api.getSetup?.().then(
+        (r) => setAgentSetup({ agent: r.agent, signIn: r.signIn }),
+        () => undefined,
+      ),
+    [api],
+  );
   const composer = useHostComposer(api, doc, runs, agentSetup, recheckAgent);
 
   const pages = usePagesHost(api, doc, query);
@@ -408,7 +445,10 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   const appUrl = useCallback(() => resolveAppUrl(api, query), [api, query]);
   const refreshDrafts = useHostDrafts(api, doc, base.store, appUrl);
   const fidelity = useHostFidelity(base.store);
-  const drafted = useMemo(() => ({ ...base, commands: { ...base.commands, ...fidelity, ...draftCommands(base.store, refreshDrafts, api, base.commands) } }), [base, refreshDrafts, api, fidelity]);
+  const drafted = useMemo(
+    () => ({ ...base, commands: { ...base.commands, ...fidelity, ...draftCommands(base.store, refreshDrafts, api, base.commands) } }),
+    [base, refreshDrafts, api, fidelity],
+  );
   const ops = useHostFrameOps(drafted, api, doc, store, appUrl, refreshDrafts);
   const frames = ops.frames;
   useEffect(() => void readSampleData(), []);
@@ -419,7 +459,19 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   const breakpoints = useBreakpoints(api);
   const overlay = useHostEdits(api, doc, useHostMeasure(api, useHostLocks(api)));
 
-  return <Editor depth={depth} session={store} doc={doc} commands={editorCommands} frames={frames} snapshots={snapshots} breakpoints={breakpoints} runs={runs} overlay={overlay} />;
+  return (
+    <Editor
+      depth={depth}
+      session={store}
+      doc={doc}
+      commands={editorCommands}
+      frames={frames}
+      snapshots={snapshots}
+      breakpoints={breakpoints}
+      runs={runs}
+      overlay={overlay}
+    />
+  );
 }
 
 /**

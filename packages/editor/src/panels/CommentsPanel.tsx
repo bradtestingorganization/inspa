@@ -60,7 +60,12 @@ export function CommentsPanel({ title, width, camera, onClose }: { title: string
   const selected = useView((s) => s.selected);
   const store = useThreads();
   const notes = {
-    state: store.status === "ready" ? ({ status: "ready", data: store.notes } as const) : store.status === "error" ? ({ status: "error", message: store.message } as const) : ({ status: store.status } as const),
+    state:
+      store.status === "ready"
+        ? ({ status: "ready", data: store.notes } as const)
+        : store.status === "error"
+          ? ({ status: "error", message: store.message } as const)
+          : ({ status: store.status } as const),
     set: store.set,
     reload: () => void store.load(),
   };
@@ -127,7 +132,11 @@ export function CommentsPanel({ title, width, camera, onClose }: { title: string
     const text = [r.text.replace(/(^|\s)@agent\b/gi, " ").trim(), ...(thread ? [`(Comment ${thread.n}: ${thread.text})`] : [])].join("\n");
     void commands.prompt?.({
       text,
-      target: { frameId: target?.id ?? null, name: r.component || "Element", ...(r.src ? { element: { src: r.src, name: r.component || "Element", isComponent: !!r.component, box: { x: 0, y: 0, width: 0, height: 0 } } } : {}) },
+      target: {
+        frameId: target?.id ?? null,
+        name: r.component || "Element",
+        ...(r.src ? { element: { src: r.src, name: r.component || "Element", isComponent: !!r.component, box: { x: 0, y: 0, width: 0, height: 0 } } } : {}),
+      },
       mode: "ask",
       x3: false,
       agent: "claude",
@@ -137,7 +146,8 @@ export function CommentsPanel({ title, width, camera, onClose }: { title: string
   };
 
   const body = () => {
-    if (notes.state.status === "none") return <PanelState title="Comments aren't available here" body="This project can't list its comments yet." testid="comments-none" />;
+    if (notes.state.status === "none")
+      return <PanelState title="Comments aren't available here" body="This project can't list its comments yet." testid="comments-none" />;
     if (notes.state.status === "loading") return <Skeleton label={title} thumb={false} />;
     if (notes.state.status === "error") return <PanelError title="Comments didn't load" message={notes.state.message} onRetry={notes.reload} />;
     if (!all.length && !runs.length) {
@@ -162,14 +172,30 @@ export function CommentsPanel({ title, width, camera, onClose }: { title: string
                 <span className="a">
                   {declining === r.id ? (
                     <>
-                      <input className="v-thread-f" autoFocus value={reason} placeholder="Why? It goes back to the thread" aria-label="Reason for declining" data-testid="comments-decline-reason" onChange={(e) => setReason(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void decide(r, "declined", reason)} />
+                      <input
+                        className="v-thread-f"
+                        autoFocus
+                        value={reason}
+                        placeholder="Why? It goes back to the thread"
+                        aria-label="Reason for declining"
+                        data-testid="comments-decline-reason"
+                        onChange={(e) => setReason(e.target.value)}
+                        onKeyDown={(e) => e.key === "Enter" && void decide(r, "declined", reason)}
+                      />
                       <button type="button" className="v-tb v-tb--sm" data-testid="comments-decline-send" onClick={() => void decide(r, "declined", reason)}>
                         Decline
                       </button>
                     </>
                   ) : (
                     <>
-                      <button type="button" className="v-tb v-tb--sm v-tb--primary" disabled={!can(role, "prompt") || !commands.prompt} title={can(role, "prompt") ? undefined : "Only an editor can run it"} data-testid="comments-run" onClick={() => runIt(r)}>
+                      <button
+                        type="button"
+                        className="v-tb v-tb--sm v-tb--primary"
+                        disabled={!can(role, "prompt") || !commands.prompt}
+                        title={can(role, "prompt") ? undefined : "Only an editor can run it"}
+                        data-testid="comments-run"
+                        onClick={() => runIt(r)}
+                      >
                         Run it
                       </button>
                       <button
@@ -198,7 +224,14 @@ export function CommentsPanel({ title, width, camera, onClose }: { title: string
         ) : (
           shown.map((n) => (
             <div key={n.id} role="group" aria-label={`Pin ${n.n}`}>
-              <button type="button" className={`v-thr${open === n.id ? " v-thr--on" : ""}`} aria-pressed={open === n.id} data-testid="comments-row" data-note={n.id} onClick={() => fly(n)}>
+              <button
+                type="button"
+                className={`v-thr${open === n.id ? " v-thr--on" : ""}`}
+                aria-pressed={open === n.id}
+                data-testid="comments-row"
+                data-note={n.id}
+                onClick={() => fly(n)}
+              >
                 <span className="t">
                   <span className="v-thr-pin">{n.n}</span>
                   <b>{n.component || "Element"}</b>
@@ -215,7 +248,12 @@ export function CommentsPanel({ title, width, camera, onClose }: { title: string
               {open === n.id && (
                 <div className="ed-lib-actions">
                   {can(role, "comment") && (
-                    <button type="button" className="v-tb v-tb--sm" data-testid="comments-resolve" onClick={() => void act(peopleApi.resolve(n.id, !n.resolved, you))}>
+                    <button
+                      type="button"
+                      className="v-tb v-tb--sm"
+                      data-testid="comments-resolve"
+                      onClick={() => void act(peopleApi.resolve(n.id, !n.resolved, you))}
+                    >
                       {n.resolved ? "Reopen" : "Resolve"}
                     </button>
                   )}
@@ -240,7 +278,14 @@ export function CommentsPanel({ title, width, camera, onClose }: { title: string
       <PanelSearch value={query} onChange={setQuery} label="Find a comment" testid="comments-search" />
       <div className="v-filters" role="group" aria-label="Show">
         {FILTERS.map((f) => (
-          <button key={f.id} type="button" className="v-filter" aria-pressed={filter === f.id} data-testid={`comments-filter-${f.id}`} onClick={() => setFilter(f.id)}>
+          <button
+            key={f.id}
+            type="button"
+            className="v-filter"
+            aria-pressed={filter === f.id}
+            data-testid={`comments-filter-${f.id}`}
+            onClick={() => setFilter(f.id)}
+          >
             {f.label}
             {counts[f.id] > 0 && notes.state.status === "ready" ? ` ${counts[f.id]}` : ""}
           </button>
@@ -296,7 +341,17 @@ function useSelectedElement(): ElementRef | null {
 }
 
 /** Add a comment (C): pins it to the selected element, as the classic Note tool did. @ names someone. */
-function Compose({ focusKey, frameRoute, onPosted, onError }: { focusKey: number; frameRoute: string | undefined; onPosted: (notes: PinNote[]) => void; onError: (m: string | null) => void }) {
+function Compose({
+  focusKey,
+  frameRoute,
+  onPosted,
+  onError,
+}: {
+  focusKey: number;
+  frameRoute: string | undefined;
+  onPosted: (notes: PinNote[]) => void;
+  onError: (m: string | null) => void;
+}) {
   const el = useSelectedElement();
   const you = useYou();
   const notes = useThreads((s) => s.notes);
@@ -311,7 +366,14 @@ function Compose({ focusKey, frameRoute, onPosted, onError }: { focusKey: number
     setBusy(true);
     onError(null);
     peopleApi
-      .addNote({ src: el.src, text: text.trim(), author: you, mentions: mentionsIn(text, authorsOf(notes)), ...(el.isComponent ? { component: el.name } : {}), ...(frameRoute ? { route: frameRoute } : {}) })
+      .addNote({
+        src: el.src,
+        text: text.trim(),
+        author: you,
+        mentions: mentionsIn(text, authorsOf(notes)),
+        ...(el.isComponent ? { component: el.name } : {}),
+        ...(frameRoute ? { route: frameRoute } : {}),
+      })
       .then(
         (next) => {
           setText("");
@@ -323,7 +385,14 @@ function Compose({ focusKey, frameRoute, onPosted, onError }: { focusKey: number
   };
   return (
     <div ref={wrap} className="ed-lib-form ed-comment-compose" data-testid="comments-compose">
-      <MentionField value={text} onChange={setText} onSend={post} label="Add a comment" placeholder={el ? `Comment on ${el.name}` : "Select an element, then write"} disabled={busy} />
+      <MentionField
+        value={text}
+        onChange={setText}
+        onSend={post}
+        label="Add a comment"
+        placeholder={el ? `Comment on ${el.name}` : "Select an element, then write"}
+        disabled={busy}
+      />
       <button type="button" className="v-tb v-tb--sm v-tb--fill" disabled={!el || !text.trim() || busy} data-testid="comments-post" onClick={post}>
         Post
       </button>

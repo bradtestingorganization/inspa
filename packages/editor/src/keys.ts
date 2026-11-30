@@ -26,11 +26,20 @@ export function canHandOff(session: SessionStore, commands: EditorCommands): boo
   return (!!commands.handOff || !!commands.loadHandoff) && handoff.available && handoff.ready > 0;
 }
 
-const REGIONS = ['[data-testid="project-island"]', '[data-testid="editor-rail"]', '[data-testid="editor-canvas"]', '[data-testid="editor-inspector"]', '[data-testid="composer"]', '[data-testid="people-island"]'];
+const REGIONS = [
+  '[data-testid="project-island"]',
+  '[data-testid="editor-rail"]',
+  '[data-testid="editor-canvas"]',
+  '[data-testid="editor-inspector"]',
+  '[data-testid="composer"]',
+  '[data-testid="people-island"]',
+];
 
 /** F6: focus moves to the next region that is on screen; a region with no focusable child takes focus itself. */
 function cycleRegion(step: 1 | -1): void {
-  const els = REGIONS.map((q) => document.querySelector<HTMLElement>(q)).filter((el): el is HTMLElement => !!el && !el.hasAttribute("inert") && el.offsetParent !== null);
+  const els = REGIONS.map((q) => document.querySelector<HTMLElement>(q)).filter(
+    (el): el is HTMLElement => !!el && !el.hasAttribute("inert") && el.offsetParent !== null,
+  );
   if (els.length === 0) return;
   const at = els.findIndex((el) => el.contains(document.activeElement));
   const next = els[(at + step + els.length) % els.length]!;

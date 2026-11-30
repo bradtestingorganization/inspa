@@ -22,7 +22,8 @@ async function readBranch(store: SessionStore) {
     if (!r.ok) return;
     const b = (await r.json()) as { from: string | null; behind: number; conflict: boolean };
     const was = store.getState().branch;
-    if (was.from !== b.from || was.behind !== b.behind || was.conflict !== b.conflict) store.getState().mirror({ branch: { from: b.from, behind: b.behind, conflict: b.conflict } });
+    if (was.from !== b.from || was.behind !== b.behind || was.conflict !== b.conflict)
+      store.getState().mirror({ branch: { from: b.from, behind: b.behind, conflict: b.conflict } });
   } catch {
     /* the chip keeps what it had */
   }
@@ -46,7 +47,10 @@ export function useBranchFacts(store: SessionStore): void {
   }, [store]);
 }
 
-export function leftoverCommands(api: InspaApi, store: SessionStore): Pick<EditorCommands, "whatsNew" | "feedback" | "quit" | "catchUp" | "sessionCards" | "sessionAct"> {
+export function leftoverCommands(
+  api: InspaApi,
+  store: SessionStore,
+): Pick<EditorCommands, "whatsNew" | "feedback" | "quit" | "catchUp" | "sessionCards" | "sessionAct"> {
   const closeWindow = (window as unknown as TauriWindow).__TAURI__?.window?.getCurrentWindow;
   return {
     whatsNew: () => open(`${REPO}/releases`),

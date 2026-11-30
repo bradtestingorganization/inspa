@@ -21,7 +21,15 @@ export function boxesInside(tree: BoxTree, x1: number, y1: number, x2: number, y
   return tree.nodes.filter((n) => held(n.i) && !(n.parent !== null && held(n.parent))).map((n) => n.i);
 }
 
-export function ElementMarquee({ store, treeOf, refOf }: { store: OverlayStore; treeOf: (frameId: string) => BoxTree | undefined; refOf: (frameId: string, tree: BoxTree, i: number) => ElementRef }) {
+export function ElementMarquee({
+  store,
+  treeOf,
+  refOf,
+}: {
+  store: OverlayStore;
+  treeOf: (frameId: string) => BoxTree | undefined;
+  refOf: (frameId: string, tree: BoxTree, i: number) => ElementRef;
+}) {
   const view = useViewApi();
   const frames = useDoc((s) => s.frames);
   const framesRef = useRef(frames);

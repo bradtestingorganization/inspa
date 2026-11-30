@@ -31,8 +31,10 @@ export function factsOf(ws: WorkspaceDoc): Record<string, FrameFacts> {
     out[s.id] = { states: [], current: s.dataState || null, viewport: s.w, theme: themeOf(s.theme), status: { kind: "live" }, kind: "route" };
   }
   for (const s of ws.screens) {
-    for (const r of stateFrames(s)) out[`${s.id}~state-${r.state}`] = { states: [], current: r.state, viewport: r.w, theme: themeOf(s.theme), status: { kind: "live" }, kind: "route" };
-    for (const r of pinnedFrames(s)) out[`${s.id}~pin-${r.pin.id}`] = { states: [], current: null, viewport: r.w, theme: themeOf(s.theme), status: { kind: "live" }, kind: "pinned" };
+    for (const r of stateFrames(s))
+      out[`${s.id}~state-${r.state}`] = { states: [], current: r.state, viewport: r.w, theme: themeOf(s.theme), status: { kind: "live" }, kind: "route" };
+    for (const r of pinnedFrames(s))
+      out[`${s.id}~pin-${r.pin.id}`] = { states: [], current: null, viewport: r.w, theme: themeOf(s.theme), status: { kind: "live" }, kind: "pinned" };
   }
   for (const d of ws.scratch ?? []) {
     if (d.kind !== "draft") continue;
@@ -73,7 +75,14 @@ export function withFrame(ws: WorkspaceDoc, id: string, c: Change): WorkspaceDoc
   const k = (ws.components ?? []).findIndex((x) => x.id === id);
   if (k >= 0) {
     const { x, y, w, h } = c;
-    return { ...ws, components: ws.components!.map((n, m) => (m === k ? { ...n, ...(x !== undefined ? { x } : {}), ...(y !== undefined ? { y } : {}), ...(w !== undefined ? { w } : {}), ...(h !== undefined ? { h } : {}) } : n)) };
+    return {
+      ...ws,
+      components: ws.components!.map((n, m) =>
+        m === k
+          ? { ...n, ...(x !== undefined ? { x } : {}), ...(y !== undefined ? { y } : {}), ...(w !== undefined ? { w } : {}), ...(h !== undefined ? { h } : {}) }
+          : n,
+      ),
+    };
   }
   const scratch = ws.scratch ?? [];
   const j = scratch.findIndex((d) => d.id === id && d.kind === "draft");

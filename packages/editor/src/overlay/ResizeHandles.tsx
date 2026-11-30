@@ -13,7 +13,19 @@ import { PROTOCOL_VERSION, type UiToOverlayMessage } from "@inspa/protocol";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import { createBridge, frameOrigin, type Bridge } from "./bridge.js";
-import { handleRects, hugChanges, isHug, RESIZE_EDGES, cursorOf, resizeChanges, resizeLabel, resizeSize, type ResizeEdge, type SizeChange, type SizeProp } from "./resize.js";
+import {
+  handleRects,
+  hugChanges,
+  isHug,
+  RESIZE_EDGES,
+  cursorOf,
+  resizeChanges,
+  resizeLabel,
+  resizeSize,
+  type ResizeEdge,
+  type SizeChange,
+  type SizeProp,
+} from "./resize.js";
 import { markHandled, useOverlay, type ElementRef } from "./selection.js";
 
 interface Drag {
@@ -26,7 +38,12 @@ interface Drag {
   pointer: number;
 }
 
-const targetOf = (e: ElementRef) => ({ src: e.src, component: e.isComponent ? e.name : "", tag: e.isComponent ? "" : e.name, ...(e.usage ? { usage: e.usage } : {}) });
+const targetOf = (e: ElementRef) => ({
+  src: e.src,
+  component: e.isComponent ? e.name : "",
+  tag: e.isComponent ? "" : e.name,
+  ...(e.usage ? { usage: e.usage } : {}),
+});
 
 export function ResizeHandles() {
   const view = useViewApi();

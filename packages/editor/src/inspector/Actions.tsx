@@ -209,7 +209,15 @@ export function ElementActions({ el, frame, onDone }: { el: ElementRef; frame: F
         >
           <label className="v-f">
             <span className="k">Name</span>
-            <input autoFocus aria-label="Component name" placeholder="StatusPill" spellCheck={false} value={name} disabled={busy} onChange={(e) => setName(e.target.value)} />
+            <input
+              autoFocus
+              aria-label="Component name"
+              placeholder="StatusPill"
+              spellCheck={false}
+              value={name}
+              disabled={busy}
+              onChange={(e) => setName(e.target.value)}
+            />
           </label>
           <button type="submit" className="ip-kit-btn ip-kit-btn--sm" disabled={busy || invalid} data-testid="editor-create-apply">
             Create

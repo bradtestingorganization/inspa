@@ -139,7 +139,8 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     bridge: (id) => bridges.current.get(id)?.bridge,
     tree: (id) => trees.current.get(id)?.tree,
     iframe: (id) => {
-      for (const f of layer.current?.parentElement?.querySelectorAll<HTMLElement>("[data-frame]") ?? []) if (f.dataset.frame === id) return f.querySelector("iframe");
+      for (const f of layer.current?.parentElement?.querySelectorAll<HTMLElement>("[data-frame]") ?? [])
+        if (f.dataset.frame === id) return f.querySelector("iframe");
       return null;
     },
     inside: () => boundary.getState().inside,
@@ -560,7 +561,9 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       const hit = at(e, false);
       if (!hit || hit.frameId !== sel[0]!.frameId || hit.src !== sel[0]!.src || hit.nth !== sel[0]!.nth) return;
       // A leaf that is not a component is text: edit it in place.
-      const node = trees.current.get(hit.frameId)?.tree.nodes.find((n) => n.box.src === hit.src && n.box.x === hit.box.x && n.box.y === hit.box.y && n.box.width === hit.box.width);
+      const node = trees.current
+        .get(hit.frameId)
+        ?.tree.nodes.find((n) => n.box.src === hit.src && n.box.x === hit.box.x && n.box.y === hit.box.y && n.box.width === hit.box.width);
       if (node && !node.children.length && directRef.current.isText(sel[0]!)) {
         markHandled(e);
         directRef.current.editText(hit.frameId, hit.src, hit.usage);
@@ -654,10 +657,20 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         commands={commands}
         edit={directEdit}
         locked={chipLocked}
-        onLock={() => first && void commands.setLock?.(first.src, !chipLocked).then(() => announceLock(lockAnnounce(first.name, !chipLocked)), () => announceLock("Couldn't change the lock"))}
+        onLock={() =>
+          first &&
+          void commands.setLock?.(first.src, !chipLocked).then(
+            () => announceLock(lockAnnounce(first.name, !chipLocked)),
+            () => announceLock("Couldn't change the lock"),
+          )
+        }
       />
       {notice && (
-        <div className={`v-banner v-banner--quiet ed-edit-notice${notice.failed ? " ed-edit-notice--failed" : ""}`} role={notice.failed ? "alert" : "status"} data-testid="editor-edit-notice">
+        <div
+          className={`v-banner v-banner--quiet ed-edit-notice${notice.failed ? " ed-edit-notice--failed" : ""}`}
+          role={notice.failed ? "alert" : "status"}
+          data-testid="editor-edit-notice"
+        >
           {notice.text}
         </div>
       )}

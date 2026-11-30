@@ -185,7 +185,15 @@ export function ChecksPanel({ title, onClose }: { title: string; onClose: () => 
                     Off-token<span className="r">{off.length}</span>
                   </span>
                   {off.map((r) => (
-                    <CheckItem key={r.id} row={r} screen={screen} busy={busy} canFix={!!writeStyle && fixable(r)} onSelect={() => select(r.src)} onFix={() => void writeFixes([r])} />
+                    <CheckItem
+                      key={r.id}
+                      row={r}
+                      screen={screen}
+                      busy={busy}
+                      canFix={!!writeStyle && fixable(r)}
+                      onSelect={() => select(r.src)}
+                      onFix={() => void writeFixes([r])}
+                    />
                   ))}
                 </div>
               )}
@@ -206,7 +214,14 @@ export function ChecksPanel({ title, onClose }: { title: string; onClose: () => 
             <span className="v-gh">Stress test</span>
             <div className="v-filters" role="group" aria-label="Stress modes">
               {STRESS.map((s) => (
-                <button key={s.id} type="button" className="v-filter" aria-pressed={modes.includes(s.id)} data-testid={`checks-stress-${s.id}`} onClick={() => setStress(s.id)}>
+                <button
+                  key={s.id}
+                  type="button"
+                  className="v-filter"
+                  aria-pressed={modes.includes(s.id)}
+                  data-testid={`checks-stress-${s.id}`}
+                  onClick={() => setStress(s.id)}
+                >
                   {s.label}
                 </button>
               ))}
@@ -214,8 +229,23 @@ export function ChecksPanel({ title, onClose }: { title: string; onClose: () => 
             {modes.length > 0 &&
               (broken.length ? (
                 broken.map((b) => (
-                  <div key={b.id} className="v-chk" role="option" aria-selected={false} tabIndex={0} onClick={() => bridge?.post({ type: "inspa:stress-select", version: PROTOCOL_VERSION, id: b.id })}>
-                    <svg className="v-sev v-sev--warn" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+                  <div
+                    key={b.id}
+                    className="v-chk"
+                    role="option"
+                    aria-selected={false}
+                    tabIndex={0}
+                    onClick={() => bridge?.post({ type: "inspa:stress-select", version: PROTOCOL_VERSION, id: b.id })}
+                  >
+                    <svg
+                      className="v-sev v-sev--warn"
+                      viewBox="0 0 16 16"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.5"
+                      strokeLinecap="round"
+                      aria-hidden="true"
+                    >
                       <path d="M8 3v6M8 12v.5" />
                     </svg>
                     <span className="t">
@@ -243,7 +273,21 @@ export function ChecksPanel({ title, onClose }: { title: string; onClose: () => 
   );
 }
 
-function CheckItem({ row, screen, busy, canFix, onSelect, onFix }: { row: CheckRow; screen: string; busy: boolean; canFix: boolean; onSelect: () => void; onFix: () => void }) {
+function CheckItem({
+  row,
+  screen,
+  busy,
+  canFix,
+  onSelect,
+  onFix,
+}: {
+  row: CheckRow;
+  screen: string;
+  busy: boolean;
+  canFix: boolean;
+  onSelect: () => void;
+  onFix: () => void;
+}) {
   const on = row.component || row.tag;
   const contrast = row.kind === "contrast";
   const second = contrast
@@ -265,7 +309,11 @@ function CheckItem({ row, screen, busy, canFix, onSelect, onFix }: { row: CheckR
         }
       }}
     >
-      {isColour(row.from) ? <span className="v-sw" style={{ ["--v-c" as string]: row.from, background: row.from }} aria-hidden="true" /> : <span className="v-sev v-sev--warn" aria-hidden="true" />}
+      {isColour(row.from) ? (
+        <span className="v-sw" style={{ ["--v-c" as string]: row.from, background: row.from }} aria-hidden="true" />
+      ) : (
+        <span className="v-sev v-sev--warn" aria-hidden="true" />
+      )}
       <span className="t">
         <code>{row.from}</code>
         {row.kind === "off-token" ? ` ${row.prop}` : ""} on {on}
@@ -290,7 +338,6 @@ function CheckItem({ row, screen, busy, canFix, onSelect, onFix }: { row: CheckR
   );
 }
 
-
 /** A screen with fixture states but no Empty one: a suggestion (it doesn't count toward the badge). */
 export function missingEmpty(states: readonly { id: string; label: string }[]): boolean {
   return states.length > 0 && !states.some((s) => /empty|no data|none/i.test(`${s.id} ${s.label}`));
@@ -310,7 +357,15 @@ function Suggestions() {
         Suggestions<span className="r">{rows.length}</span>
       </span>
       {rows.map((f) => (
-        <div key={f.id} className="v-chk" role="option" aria-selected={false} tabIndex={0} data-testid="checks-suggestion" onClick={() => view.getState().select(f.id)}>
+        <div
+          key={f.id}
+          className="v-chk"
+          role="option"
+          aria-selected={false}
+          tabIndex={0}
+          data-testid="checks-suggestion"
+          onClick={() => view.getState().select(f.id)}
+        >
           <span className="v-sev" aria-hidden="true" />
           <span className="t">
             {f.name} has no Empty state

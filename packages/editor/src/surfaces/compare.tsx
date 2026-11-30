@@ -24,7 +24,12 @@ const set = (c: CompareTarget | null) => {
 
 export const openCompare = (c: CompareTarget) => set(c);
 export const closeCompare = () => set(null);
-export const useCompare = () => useSyncExternalStore((cb) => (listeners.add(cb), () => listeners.delete(cb)), () => current, () => current);
+export const useCompare = () =>
+  useSyncExternalStore(
+    (cb) => (listeners.add(cb), () => listeners.delete(cb)),
+    () => current,
+    () => current,
+  );
 
 export function CompareSlider({ frameId }: { frameId: string }) {
   const cmp = useCompare();
@@ -48,7 +53,11 @@ function Slider({ w, h, src, before, after }: { w: number; h: number; src: strin
   return (
     <div ref={box} className="ed-cmp" data-testid="compare-slider" onPointerDown={(e) => e.stopPropagation()}>
       <div className="ed-cmp-pane" style={{ clipPath: `inset(0 ${(1 - at) * 100}% 0 0)` }}>
-        {src ? <iframe className="ed-cmp-app" src={src} title={`${before} (before)`} tabIndex={-1} width={w} height={h} /> : <span className="ed-cmp-none">No page to compare with</span>}
+        {src ? (
+          <iframe className="ed-cmp-app" src={src} title={`${before} (before)`} tabIndex={-1} width={w} height={h} />
+        ) : (
+          <span className="ed-cmp-none">No page to compare with</span>
+        )}
       </div>
       <span className="ed-cmp-tag ed-cmp-tag--a">{before}</span>
       <span className="ed-cmp-tag ed-cmp-tag--b">{after}</span>

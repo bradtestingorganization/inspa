@@ -464,8 +464,21 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
                   void sendPrompt();
                 }}
               >
-                <textarea aria-label="What to design" rows={3} placeholder="A billing page with a table of invoices and a status filter" value={promptText} onChange={(e) => setPromptText(e.target.value)} data-testid="editor-home-prompt" />
-                <button type="submit" className="ed-home-chip ed-press" disabled={!promptText.trim() || !c.startFromPrompt || starting !== null} title={c.startFromPrompt ? undefined : "Needs an agent"} data-testid="editor-home-prompt-go">
+                <textarea
+                  aria-label="What to design"
+                  rows={3}
+                  placeholder="A billing page with a table of invoices and a status filter"
+                  value={promptText}
+                  onChange={(e) => setPromptText(e.target.value)}
+                  data-testid="editor-home-prompt"
+                />
+                <button
+                  type="submit"
+                  className="ed-home-chip ed-press"
+                  disabled={!promptText.trim() || !c.startFromPrompt || starting !== null}
+                  title={c.startFromPrompt ? undefined : "Needs an agent"}
+                  data-testid="editor-home-prompt-go"
+                >
                   {starting === "prompt" ? "Starting…" : "Draft it"}
                 </button>
               </form>
@@ -478,7 +491,12 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
                 <button type="button" className="ed-home-chip ed-press" onClick={() => view.getState().openSheet("route")} data-testid="editor-home-open-route">
                   Point at a route
                 </button>
-                <button type="button" className="ed-home-chip ed-press" onClick={() => view.getState().openSheet("preview")} data-testid="editor-home-open-preview">
+                <button
+                  type="button"
+                  className="ed-home-chip ed-press"
+                  onClick={() => view.getState().openSheet("preview")}
+                  data-testid="editor-home-open-preview"
+                >
                   Add a preview URL
                 </button>
               </div>

@@ -511,7 +511,18 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
         ...opts.edit,
       },
       api: async (req, res) =>
-        (await frameStatusApi(req, res)) || (await appControlApi(req, res)) || (await skillsApi(req, res)) || (await agentAsksApi(req, res)) || (await branchApi(req, res)) || (await sampleDataApi(req, res)) || (await fixturesApi(req, res)) || (await shareSnapshotApi(req, res)) || (await handleHomeApi(req, res, { root: opts.cwd })) || (await figmaApi(req, res)) || (await importProjectApi(req, res)) || variantsApi.handle(req, res),
+        (await frameStatusApi(req, res)) ||
+        (await appControlApi(req, res)) ||
+        (await skillsApi(req, res)) ||
+        (await agentAsksApi(req, res)) ||
+        (await branchApi(req, res)) ||
+        (await sampleDataApi(req, res)) ||
+        (await fixturesApi(req, res)) ||
+        (await shareSnapshotApi(req, res)) ||
+        (await handleHomeApi(req, res, { root: opts.cwd })) ||
+        (await figmaApi(req, res)) ||
+        (await importProjectApi(req, res)) ||
+        variantsApi.handle(req, res),
       setup: setup.info,
       mainUrl: () => variantsApi.compareBase()?.url,
       // Option screenshots (#331): `GET /api/canvas/shot?option=<id>` shoots that option's own dev server.

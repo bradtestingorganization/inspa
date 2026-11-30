@@ -9,7 +9,11 @@ import { createHttp } from "../api/http.js";
 
 interface FrameReply {
   draft: { id: string; name?: string };
-  mapping: { mapped: Array<{ name: string; component: string; via: FigmaImported["mapped"][number]["via"] }>; unmapped: Array<{ name: string; type: string }>; score: number };
+  mapping: {
+    mapped: Array<{ name: string; component: string; via: FigmaImported["mapped"][number]["via"] }>;
+    unmapped: Array<{ name: string; type: string }>;
+    score: number;
+  };
 }
 
 /** A repository address is cloned; anything else is a folder or .zip on this computer. */
@@ -29,7 +33,12 @@ export function readSampleData(fetchImpl: typeof fetch = (...a) => fetch(...a)):
   );
 }
 
-export function importCommands(refresh: () => void, go: (url: string) => void, base = "", fetchImpl: typeof fetch = (...a) => fetch(...a)): Partial<EditorCommands> {
+export function importCommands(
+  refresh: () => void,
+  go: (url: string) => void,
+  base = "",
+  fetchImpl: typeof fetch = (...a) => fetch(...a),
+): Partial<EditorCommands> {
   const http = createHttp(base, fetchImpl);
   return {
     figmaStatus: () => http.call<{ connected: boolean }>("/api/figma"),

@@ -36,7 +36,12 @@ class ImportError extends Error {
   }
 }
 
-const slug = (s: string) => s.toLowerCase().replace(/\.git$/, "").replace(/[^a-z0-9._-]+/g, "-").replace(/^[-.]+|[-.]+$/g, "") || "project";
+const slug = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/\.git$/, "")
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/^[-.]+|[-.]+$/g, "") || "project";
 
 /** An empty folder under `root` named after `base`; `-2`, `-3` when taken. */
 function freshDir(root: string, base: string): string {
@@ -77,7 +82,8 @@ export function createImportProjectApi(opts: ImportProjectOptions = {}) {
       const r = run("git", ["clone", "--depth", "1", "--", location, dir]);
       if (!r.ok) throw new ImportError(422, "Couldn't download that repository. Check the address, and that it is public or you are signed in to GitHub.");
     } else if (source === "folder") {
-      if (!path.isAbsolute(location) || !existsSync(location)) throw new ImportError(422, `There is nothing at ${location}. Give the full path of the folder or .zip.`);
+      if (!path.isAbsolute(location) || !existsSync(location))
+        throw new ImportError(422, `There is nothing at ${location}. Give the full path of the folder or .zip.`);
       if (statSync(location).isDirectory()) dir = location;
       else if (/\.zip$/i.test(location)) {
         dir = freshDir(projects(), slug(name ?? path.basename(location, path.extname(location))));

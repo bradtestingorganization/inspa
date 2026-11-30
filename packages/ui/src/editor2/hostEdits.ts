@@ -22,7 +22,17 @@ function withEdits<T extends OverlayCommands>(api: InspaApi, doc: DocStore, base
       const info = await api.readText!(src, usage);
       return info.editable ? { editable: true, ...(info.at ? { at: info.at } : {}) } : { editable: false, message: info.message };
     };
-    out.editText = async (frameId, req) => (await api.editText!({ src: req.src, ...(req.usage ? { usage: req.usage } : {}), text: req.text, expect: req.before, ...(req.at ? { at: req.at } : {}), ...route(frameId) })).message;
+    out.editText = async (frameId, req) =>
+      (
+        await api.editText!({
+          src: req.src,
+          ...(req.usage ? { usage: req.usage } : {}),
+          text: req.text,
+          expect: req.before,
+          ...(req.at ? { at: req.at } : {}),
+          ...route(frameId),
+        })
+      ).message;
   }
   if (api.structureEdit) out.structure = async (frameId, op, srcs) => (await api.structureEdit!({ op, srcs: [...srcs], ...route(frameId) })).message;
   if (api.moveElement) out.reorder = async (frameId, src, target, where) => (await api.moveElement!({ src, target, where, ...route(frameId) })).message;

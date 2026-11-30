@@ -32,7 +32,20 @@ import { PanelHeader } from "../panels/PanelHeader.js";
 import { PROTOCOL_VERSION } from "@inspa/protocol";
 import { matchingCount } from "./matchingCount.js";
 import { onOverlayLink, overlayLink, type OverlayLink } from "./overlayLink.js";
-import { flatten, markParts, moveRequest, nodeOfRef, pathTo, refOfNode, rowName, rowText, searchTree, stepRequest, type LayerRow, type MoveRequest } from "./tree.js";
+import {
+  flatten,
+  markParts,
+  moveRequest,
+  nodeOfRef,
+  pathTo,
+  refOfNode,
+  rowName,
+  rowText,
+  searchTree,
+  stepRequest,
+  type LayerRow,
+  type MoveRequest,
+} from "./tree.js";
 
 /** How long the frame has to answer `inspa:get-tree` before the panel says it didn't. */
 export const TREE_TIMEOUT_MS = 4000;

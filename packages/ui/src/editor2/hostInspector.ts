@@ -19,7 +19,12 @@ export function inspectorCommands(api: InspectorHostApi): Partial<EditorCommands
   if (a.attrInfo && a.setAttr) {
     out.attrInfo = async (target, name) => {
       const i = await a.attrInfo!(target, name);
-      return { editable: i.editable, ...(i.reason ? { reason: i.reason } : {}), ...(i.suggestion ? { suggestion: i.suggestion } : {}), ...(i.current ? { current: i.current.value } : {}) };
+      return {
+        editable: i.editable,
+        ...(i.reason ? { reason: i.reason } : {}),
+        ...(i.suggestion ? { suggestion: i.suggestion } : {}),
+        ...(i.current ? { current: i.current.value } : {}),
+      };
     };
     out.setAttr = async (req) => void (await a.setAttr!(req));
   }
@@ -62,7 +67,11 @@ export function inspectorCommands(api: InspectorHostApi): Partial<EditorCommands
 /** The scope chip's reach in words, for the agent (a Tailwind variant list or a CSS media query and themes). */
 function scopeLine(req: DesignWrite): string | null {
   const states = (req.states ?? []).filter(Boolean);
-  const parts = [...(states.length ? [`Tailwind variants ${states.join(", ")}`] : []), ...(req.media ? [`media ${req.media}`] : []), ...(req.themes?.length ? [`themes ${req.themes.join(", ")}`] : [])];
+  const parts = [
+    ...(states.length ? [`Tailwind variants ${states.join(", ")}`] : []),
+    ...(req.media ? [`media ${req.media}`] : []),
+    ...(req.themes?.length ? [`themes ${req.themes.join(", ")}`] : []),
+  ];
   return parts.length ? `Only at: ${parts.join("; ")}.` : null;
 }
 
@@ -79,7 +88,17 @@ function sendToAgent(req: DesignWrite): void {
     changes: req.changes.map((c) => ({ prop: c.prop, value: c.value, ...(c.token ? { token: c.token } : {}) })),
   };
   const lead = [reach, scopeLine(req)].filter(Boolean).join(" ");
-  const sel = { src: req.src, source: null, component: group.component, tag: group.tag, props: {}, rect: { x: 0, y: 0, width: 0, height: 0 }, label: name, text: "", ...(req.usage ? { usage: req.usage } : {}) } as unknown as Selection;
+  const sel = {
+    src: req.src,
+    source: null,
+    component: group.component,
+    tag: group.tag,
+    props: {},
+    rect: { x: 0, y: 0, width: 0, height: 0 },
+    label: name,
+    text: "",
+    ...(req.usage ? { usage: req.usage } : {}),
+  } as unknown as Selection;
   const detail: PromptDetail = {
     prompt: designPrompt([group], { ...(req.appliesTo === "component" ? { component: { key: group.key } } : {}), ...(lead ? { lead } : {}) }),
     selection: editTarget(sel, req.appliesTo === "component" ? "component" : "instance"),

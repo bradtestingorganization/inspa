@@ -46,13 +46,24 @@ export function installStateRecipe(ctx: OverlayContext): OverlayFeature {
     if (!replaying && steps.length < MAX_STEPS + 1) steps.push(s);
   };
   const onClick = (e: Event) => {
-    const el = (e.target as Element | null)?.closest ? ((e.target as Element).closest("button, a, [role=button], [role=tab], [role=menuitem], input, select, label, [data-testid]") ?? (e.target as Element)) : null;
+    const el = (e.target as Element | null)?.closest
+      ? ((e.target as Element).closest("button, a, [role=button], [role=tab], [role=menuitem], input, select, label, [data-testid]") ?? (e.target as Element))
+      : null;
     if (el) push({ action: "click", target: targetOf(el) });
   };
   const onKey = (e: KeyboardEvent) => {
     if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) return; // typed text is not a step
     if (["Shift", "Control", "Alt", "Meta"].includes(e.key)) return;
-    const mods = Object.fromEntries(([["alt", e.altKey], ["ctrl", e.ctrlKey], ["meta", e.metaKey], ["shift", e.shiftKey]] as const).filter(([, v]) => v));
+    const mods = Object.fromEntries(
+      (
+        [
+          ["alt", e.altKey],
+          ["ctrl", e.ctrlKey],
+          ["meta", e.metaKey],
+          ["shift", e.shiftKey],
+        ] as const
+      ).filter(([, v]) => v),
+    );
     const el = doc.activeElement && doc.activeElement !== doc.body ? doc.activeElement : null;
     push({ action: "key", key: e.key, ...(Object.keys(mods).length ? { mods } : {}), target: el ? targetOf(el) : null });
   };
@@ -69,7 +80,8 @@ export function installStateRecipe(ctx: OverlayContext): OverlayFeature {
     const route = win.location.pathname + win.location.search + win.location.hash;
     const recipe = { route, state: null, steps: steps.slice() };
     const base = { type: "inspa:state-captured" as const, version: PROTOCOL_VERSION, id };
-    if (steps.length > MAX_STEPS) return ctx.post({ ...base, ok: false, reason: "That is too many steps since the page loaded to pin: reload the screen and open the state again." });
+    if (steps.length > MAX_STEPS)
+      return ctx.post({ ...base, ok: false, reason: "That is too many steps since the page loaded to pin: reload the screen and open the state again." });
     if (JSON.stringify(recipe).length > MAX_BYTES) return ctx.post({ ...base, ok: false, reason: "This state is too big to keep." });
     const t = title();
     ctx.post({ ...base, ok: true, recipe, ...(t ? { title: t } : {}), url: String(win.location.href) });
@@ -101,7 +113,15 @@ export function installStateRecipe(ctx: OverlayContext): OverlayFeature {
         if (!el) return ctx.post({ ...out, ok: false, reason: "unreachable", step: i });
         if (s.action === "click") (el as HTMLElement).click();
         else {
-          const init = { key: s.key, bubbles: true, cancelable: true, altKey: !!s.mods?.alt, ctrlKey: !!s.mods?.ctrl, metaKey: !!s.mods?.meta, shiftKey: !!s.mods?.shift };
+          const init = {
+            key: s.key,
+            bubbles: true,
+            cancelable: true,
+            altKey: !!s.mods?.alt,
+            ctrlKey: !!s.mods?.ctrl,
+            metaKey: !!s.mods?.meta,
+            shiftKey: !!s.mods?.shift,
+          };
           (el as HTMLElement).focus?.();
           el.dispatchEvent(new KeyboardEvent("keydown", init));
           el.dispatchEvent(new KeyboardEvent("keyup", init));

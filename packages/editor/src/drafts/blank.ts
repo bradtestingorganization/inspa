@@ -74,13 +74,18 @@ export function dropItem(
   return { items: [...items, { id, component: c.component, import: c.import, props: { ...c.props }, ...box }], id };
 }
 
-const patch = (items: readonly BlankItem[], id: string, f: (i: BlankItem) => BlankItem | null): BlankItem[] => items.flatMap((i) => (i.id === id ? (f(i) ?? []) : [i]));
+const patch = (items: readonly BlankItem[], id: string, f: (i: BlankItem) => BlankItem | null): BlankItem[] =>
+  items.flatMap((i) => (i.id === id ? (f(i) ?? []) : [i]));
 
 export const moveItem = (items: readonly BlankItem[], frame: { w: number; h: number }, id: string, dx: number, dy: number) =>
   patch(items, id, (i) => ({ ...i, ...clampBox({ x: i.x + dx, y: i.y + dy, w: i.w, h: i.h }, frame.w, frame.h) }));
 
 /** Resize from the top-left corner: at least `MIN_ITEM`, never past the frame's edge. */
 export const resizeItem = (items: readonly BlankItem[], frame: { w: number; h: number }, id: string, size: { w: number; h: number }) =>
-  patch(items, id, (i) => ({ ...i, w: Math.round(Math.min(Math.max(size.w, MIN_ITEM), frame.w - i.x)), h: Math.round(Math.min(Math.max(size.h, MIN_ITEM), frame.h - i.y)) }));
+  patch(items, id, (i) => ({
+    ...i,
+    w: Math.round(Math.min(Math.max(size.w, MIN_ITEM), frame.w - i.x)),
+    h: Math.round(Math.min(Math.max(size.h, MIN_ITEM), frame.h - i.y)),
+  }));
 
 export const deleteItem = (items: readonly BlankItem[], id: string) => patch(items, id, () => null);

@@ -67,7 +67,11 @@ export interface DocData {
   /** "Pin this state" (FR-10): asking the app what is open in a frame, then for a name. Null when no dialog is open. */
   pin: null | { frameId: string; status: "capturing" | "ready" | "failed"; name: string; reason?: string };
   /** Pages of the app with no frame yet ("Add N more"), and routes with parameters that need an example URL. */
-  pages: { missing: readonly string[]; needExample: readonly string[]; /** Bumped when the first run lays the frames out: the camera fits them again unless the person moved it. */ fit?: number };
+  pages: {
+    missing: readonly string[];
+    needExample: readonly string[] /** Bumped when the first run lays the frames out: the camera fits them again unless the person moved it. */;
+    fit?: number;
+  };
 }
 
 export interface DocState extends DocData {

@@ -205,7 +205,8 @@ function ComponentsTab() {
     setPlacing((p) => (p?.name === c.name && p.file === c.file ? null : c));
   };
 
-  if (state.status === "none") return <PanelState title="Library isn't available here" body="This project can't list its components yet." testid="library-none" />;
+  if (state.status === "none")
+    return <PanelState title="Library isn't available here" body="This project can't list its components yet." testid="library-none" />;
   if (state.status === "loading") return <Skeleton label="Components" thumb={false} />;
   if (state.status === "error") return <PanelError title="Components didn't load" message={state.message} onRetry={reload} />;
   const { components, harness } = state.data;
@@ -233,35 +234,43 @@ function ComponentsTab() {
                   const line = variantLine(c);
                   return (
                     <div key={`${c.file}#${c.name}`} className="ed-lib-cell">
-                    <button
-                      type="button"
-                      className={`v-libc${on ? " v-libc--lift" : ""}`}
-                      aria-pressed={on}
-                      title={c.description ?? `${c.name}, ${c.file}:${c.line}`}
-                      data-testid="library-card"
-                      data-name={c.name}
-                      draggable={!!panels?.insertComponent}
-                      onDragStart={(e) => {
-                        e.dataTransfer.setData(CARD_MIME, JSON.stringify({ name: c.name, file: c.file }));
-                        e.dataTransfer.setData("text/plain", `<${c.name} />`);
-                        e.dataTransfer.effectAllowed = "copy";
-                        setDragging(c);
-                      }}
-                      onDragEnd={() => setDragging(null)}
-                      disabled={!panels?.insertComponent}
-                      onClick={() => pick(c)}
-                    >
-                      <span className="pv" aria-hidden="true">
-                        {url && <iframe src={url} title="" loading="lazy" tabIndex={-1} className="ed-lib-pv" />}
-                      </span>
-                      <b>
-                        <Marked text={c.name} query={query} />
-                      </b>
-                      <small>{[line, c.uses ? `used on ${c.uses}` : ""].filter(Boolean).join(" · ") || g.folder}</small>
-                    </button>
-                    <button type="button" className="ed-lib-info" aria-label={`About ${c.name}`} aria-pressed={detail === c} title="Props and variants" data-testid="library-info" onClick={() => setDetail(detail === c ? null : c)}>
-                      i
-                    </button>
+                      <button
+                        type="button"
+                        className={`v-libc${on ? " v-libc--lift" : ""}`}
+                        aria-pressed={on}
+                        title={c.description ?? `${c.name}, ${c.file}:${c.line}`}
+                        data-testid="library-card"
+                        data-name={c.name}
+                        draggable={!!panels?.insertComponent}
+                        onDragStart={(e) => {
+                          e.dataTransfer.setData(CARD_MIME, JSON.stringify({ name: c.name, file: c.file }));
+                          e.dataTransfer.setData("text/plain", `<${c.name} />`);
+                          e.dataTransfer.effectAllowed = "copy";
+                          setDragging(c);
+                        }}
+                        onDragEnd={() => setDragging(null)}
+                        disabled={!panels?.insertComponent}
+                        onClick={() => pick(c)}
+                      >
+                        <span className="pv" aria-hidden="true">
+                          {url && <iframe src={url} title="" loading="lazy" tabIndex={-1} className="ed-lib-pv" />}
+                        </span>
+                        <b>
+                          <Marked text={c.name} query={query} />
+                        </b>
+                        <small>{[line, c.uses ? `used on ${c.uses}` : ""].filter(Boolean).join(" · ") || g.folder}</small>
+                      </button>
+                      <button
+                        type="button"
+                        className="ed-lib-info"
+                        aria-label={`About ${c.name}`}
+                        aria-pressed={detail === c}
+                        title="Props and variants"
+                        data-testid="library-info"
+                        onClick={() => setDetail(detail === c ? null : c)}
+                      >
+                        i
+                      </button>
                     </div>
                   );
                 })}
@@ -284,7 +293,15 @@ function ComponentsTab() {
 }
 
 /** A component's props, and Add variant: a new value for a union prop, started from an existing one. */
-function ComponentDetail({ component: c, all, onNote }: { component: LibComponent; all: readonly LibComponent[]; onNote: (text: string, err?: boolean) => void }) {
+function ComponentDetail({
+  component: c,
+  all,
+  onNote,
+}: {
+  component: LibComponent;
+  all: readonly LibComponent[];
+  onNote: (text: string, err?: boolean) => void;
+}) {
   const addVariant = useCommands().panels?.addVariant;
   const unions = c.props.filter((p) => p.values && p.values.length > 1);
   const [prop, setProp] = useState(unions[0]?.name ?? "");
@@ -292,7 +309,15 @@ function ComponentDetail({ component: c, all, onNote }: { component: LibComponen
   const [look, setLook] = useState("");
   const [busy, setBusy] = useState(false);
   const chosen = unions.find((p) => p.name === prop) ?? unions[0];
-  const problem = !name.trim() ? "Give the new variant a name" : !/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(name.trim()) ? "Letters, digits, - or _, starting with a letter" : chosen?.values?.includes(name.trim()) ? `There already is a "${name.trim()}" variant` : !look.trim() ? "Describe how it should look" : null;
+  const problem = !name.trim()
+    ? "Give the new variant a name"
+    : !/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(name.trim())
+      ? "Letters, digits, - or _, starting with a letter"
+      : chosen?.values?.includes(name.trim())
+        ? `There already is a "${name.trim()}" variant`
+        : !look.trim()
+          ? "Describe how it should look"
+          : null;
   return (
     <div className="ed-lib-detail" data-testid="library-detail">
       <p className="ed-lib-line">
@@ -327,7 +352,13 @@ function ComponentDetail({ component: c, all, onNote }: { component: LibComponen
               data-testid="library-variant-add"
               onClick={() => {
                 setBusy(true);
-                addVariant({ component: componentKey(c, all), prop: chosen.name, value: name.trim(), base: chosen.default ?? chosen.values![0]!, description: look.trim() })
+                addVariant({
+                  component: componentKey(c, all),
+                  prop: chosen.name,
+                  value: name.trim(),
+                  base: chosen.default ?? chosen.values![0]!,
+                  description: look.trim(),
+                })
                   .then(
                     (r) => {
                       onNote(r.message);
@@ -386,7 +417,8 @@ function TokensTab() {
     audit.reload();
   };
 
-  if (tokens.state.status === "none") return <PanelState title="Tokens aren't available here" body="This project can't list its tokens yet." testid="library-tokens-none" />;
+  if (tokens.state.status === "none")
+    return <PanelState title="Tokens aren't available here" body="This project can't list its tokens yet." testid="library-tokens-none" />;
   if (tokens.state.status === "loading") return <Skeleton label="Tokens" thumb={false} />;
   if (tokens.state.status === "error") return <PanelError title="Tokens didn't load" message={tokens.state.message} onRetry={tokens.reload} />;
   const all = tokens.state.data.tokens;
@@ -417,7 +449,11 @@ function TokensTab() {
         />
       )}
       {!all.length ? (
-        <PanelState title="No tokens yet" body="inspa reads the Tailwind theme, CSS variables or a tokens file. Add one with + New token." testid="library-tokens-empty" />
+        <PanelState
+          title="No tokens yet"
+          body="inspa reads the Tailwind theme, CSS variables or a tokens file. Add one with + New token."
+          testid="library-tokens-empty"
+        />
       ) : !shown.length ? (
         <PanelState title={`No tokens match "${query.trim()}"`} />
       ) : (
@@ -462,7 +498,14 @@ function NewToken({ onAdd }: { onAdd: (name: string, value: string) => void }) {
   return (
     <div className="ed-lib-form" data-testid="library-token-form">
       <input aria-label="Token name" value={name} spellCheck={false} onChange={(e) => setName(e.target.value)} onKeyDown={onKey} />
-      <input aria-label="Token value" value={value} placeholder="A colour, or a size like 12px" spellCheck={false} onChange={(e) => setValue(e.target.value)} onKeyDown={onKey} />
+      <input
+        aria-label="Token value"
+        value={value}
+        placeholder="A colour, or a size like 12px"
+        spellCheck={false}
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={onKey}
+      />
       <button type="button" className="v-tb v-tb--sm v-tb--fill" disabled={!ok} onClick={submit}>
         Add
       </button>
@@ -497,7 +540,15 @@ function TokenRow({
   const spacing = px !== null && /space|spacing|gap|pad|margin|inset|gutter/.test(token.name);
   return (
     <>
-      <button type="button" className={spacing ? "v-sp" : sw ? "v-tok" : "v-li"} aria-expanded={open} title={`${token.name}: ${token.value}`} data-testid="library-token" data-name={token.name} onClick={onToggle}>
+      <button
+        type="button"
+        className={spacing ? "v-sp" : sw ? "v-tok" : "v-li"}
+        aria-expanded={open}
+        title={`${token.name}: ${token.value}`}
+        data-testid="library-token"
+        data-name={token.name}
+        onClick={onToggle}
+      >
         <span className={sw || spacing ? "n" : "ed-pan-name"}>
           <Marked text={label} query={query} />
         </span>
@@ -516,7 +567,15 @@ function TokenRow({
   );
 }
 
-function TokenDetail({ token, bridge, onChanged }: { token: LibToken; bridge: ReturnType<typeof useFrameBridge>["bridge"]; onChanged: (text: string, err?: boolean) => void }) {
+function TokenDetail({
+  token,
+  bridge,
+  onChanged,
+}: {
+  token: LibToken;
+  bridge: ReturnType<typeof useFrameBridge>["bridge"];
+  onChanged: (text: string, err?: boolean) => void;
+}) {
   const panels = useCommands().panels;
   const refs = useLoad<{ refs: LibTokenRef[]; truncated: boolean }>(panels?.tokenRefs ? () => panels.tokenRefs!(token.name) : undefined);
   // Modes: a token that a theme overrides has a value per mode (base, dark, ...), each edited on its own.
@@ -556,7 +615,11 @@ function TokenDetail({ token, bridge, onChanged }: { token: LibToken; bridge: Re
   return (
     <div className="ed-lib-detail" data-testid="library-token-detail">
       <p className="ed-lib-line">
-        {refs.state.status === "loading" ? "Looking for uses…" : refs.state.status === "error" ? refs.state.message : radius ?? "Where it is used isn't known here."}
+        {refs.state.status === "loading"
+          ? "Looking for uses…"
+          : refs.state.status === "error"
+            ? refs.state.message
+            : (radius ?? "Where it is used isn't known here.")}
         {refs.state.status === "ready" && refs.state.data.truncated && " or more"}
       </p>
       {refs.state.status === "ready" && refs.state.data.refs.filter((r) => !r.definition).length > 0 && (
@@ -578,7 +641,16 @@ function TokenDetail({ token, bridge, onChanged }: { token: LibToken; bridge: Re
           disabled={!bridge}
           title={bridge ? undefined : "Select a screen first"}
           data-testid="library-token-select"
-          onClick={() => bridge?.post({ type: "inspa:token-usage", version: PROTOCOL_VERSION, name: token.name, value: token.value, properties: usageProperties(token), select: true })}
+          onClick={() =>
+            bridge?.post({
+              type: "inspa:token-usage",
+              version: PROTOCOL_VERSION,
+              name: token.name,
+              value: token.value,
+              properties: usageProperties(token),
+              select: true,
+            })
+          }
         >
           {matched !== null ? `Select ${matched} on this screen` : "Select every use"}
         </button>
@@ -600,14 +672,25 @@ function TokenDetail({ token, bridge, onChanged }: { token: LibToken; bridge: Re
               ))}
             </select>
           )}
-          <input aria-label={`Value of ${token.name}`} value={value} spellCheck={false} onChange={(e) => preview(e.target.value)} data-testid="library-token-value" />
+          <input
+            aria-label={`Value of ${token.name}`}
+            value={value}
+            spellCheck={false}
+            onChange={(e) => preview(e.target.value)}
+            data-testid="library-token-value"
+          />
           <button
             type="button"
             className="v-tb v-tb--sm v-tb--fill"
             disabled={busy || !value.trim() || value === current}
             title={radius ? `Changes ${radius}` : undefined}
             data-testid="library-token-keep"
-            onClick={() => run(() => panels!.setTokenValue!(token.name, value.trim(), modes.length > 1 ? mode : undefined), `${token.name}${modes.length > 1 ? ` (${mode})` : ""} is now ${value.trim()}`)}
+            onClick={() =>
+              run(
+                () => panels!.setTokenValue!(token.name, value.trim(), modes.length > 1 ? mode : undefined),
+                `${token.name}${modes.length > 1 ? ` (${mode})` : ""} is now ${value.trim()}`,
+              )
+            }
           >
             Keep{radius ? ` · ${radius}` : ""}
           </button>
@@ -641,7 +724,13 @@ function TokenDetail({ token, bridge, onChanged }: { token: LibToken; bridge: Re
               Rename…
             </button>
           ) : (
-            <button type="button" className="v-tb v-tb--sm v-tb--fill" disabled={busy} data-testid="library-token-rename-go" onClick={() => run(() => panels.renameToken!(token.name, rename), `Renamed ${token.name} to ${rename}`)}>
+            <button
+              type="button"
+              className="v-tb v-tb--sm v-tb--fill"
+              disabled={busy}
+              data-testid="library-token-rename-go"
+              onClick={() => run(() => panels.renameToken!(token.name, rename), `Renamed ${token.name} to ${rename}`)}
+            >
               Rename everywhere · {plan}
             </button>
           )}
@@ -688,7 +777,8 @@ function AssetsTab() {
     );
   };
 
-  if (state.status === "none") return <PanelState title="Assets aren't available here" body="This project can't list its images yet." testid="library-assets-none" />;
+  if (state.status === "none")
+    return <PanelState title="Assets aren't available here" body="This project can't list its images yet." testid="library-assets-none" />;
   if (state.status === "loading") return <Skeleton label="Assets" thumb={false} />;
   if (state.status === "error") return <PanelError title="Assets didn't load" message={state.message} onRetry={reload} />;
   return (
@@ -728,7 +818,14 @@ function AssetsTab() {
             <button type="button" className="v-tb v-tb--sm" onClick={() => input.current?.click()}>
               Add a file
             </button>
-            <input ref={input} type="file" accept="image/svg+xml,image/png,image/jpeg,image/webp" multiple hidden onChange={(e) => void add([...(e.target.files ?? [])]).then(() => (e.target.value = ""))} />
+            <input
+              ref={input}
+              type="file"
+              accept="image/svg+xml,image/png,image/jpeg,image/webp"
+              multiple
+              hidden
+              onChange={(e) => void add([...(e.target.files ?? [])]).then(() => (e.target.value = ""))}
+            />
           </div>
         )}
         {panels?.searchFonts && <Fonts onNote={(text, err) => setNote({ text, ...(err ? { err } : {}) })} />}
@@ -745,7 +842,14 @@ function Fonts({ onNote }: { onNote: (text: string, err?: boolean) => void }) {
   useEffect(() => {
     if (!q.trim()) return setFound([]);
     let live = true;
-    const t = setTimeout(() => panels.searchFonts!(q.trim()).then((f) => live && setFound(f.slice(0, 6)), () => live && setFound([])), 200);
+    const t = setTimeout(
+      () =>
+        panels.searchFonts!(q.trim()).then(
+          (f) => live && setFound(f.slice(0, 6)),
+          () => live && setFound([]),
+        ),
+      200,
+    );
     return () => {
       live = false;
       clearTimeout(t);
@@ -755,7 +859,16 @@ function Fonts({ onNote }: { onNote: (text: string, err?: boolean) => void }) {
     <>
       <span className="v-gh">Fonts</span>
       <label className="v-search">
-        <input type="text" value={q} placeholder="Add a font" aria-label="Add a font" autoComplete="off" spellCheck={false} onChange={(e) => setQ(e.target.value)} data-testid="library-font-search" />
+        <input
+          type="text"
+          value={q}
+          placeholder="Add a font"
+          aria-label="Add a font"
+          autoComplete="off"
+          spellCheck={false}
+          onChange={(e) => setQ(e.target.value)}
+          data-testid="library-font-search"
+        />
       </label>
       {found.map((f) => (
         <div key={f.family} className="v-li" data-testid="library-font">

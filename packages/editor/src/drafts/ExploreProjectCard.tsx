@@ -27,7 +27,12 @@ export function ExploreProjectCard() {
     <div className="ed-empty-explore" data-testid="editor-explore-project">
       <span className="ed-empty-t">Explore project</span>
       <span>{from}. Nothing in your project changes until you choose Make it real.</span>
-      <button type="button" className="ip-kit-btn ip-kit-btn--sm" data-testid="editor-explore-start" onClick={() => void blank.create!({ x: 0, y: 0 }).then((id) => id && view.getState().select(id))}>
+      <button
+        type="button"
+        className="ip-kit-btn ip-kit-btn--sm"
+        data-testid="editor-explore-start"
+        onClick={() => void blank.create!({ x: 0, y: 0 }).then((id) => id && view.getState().select(id))}
+      >
         Start exploring
       </button>
     </div>

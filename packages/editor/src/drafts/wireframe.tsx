@@ -17,7 +17,16 @@ export const isWireframe = (i: Pick<BlankItem, "import">): boolean => i.import =
 
 /** The kit as Library components: name, the file to drag with it, and what it is. */
 export function wireframeLibrary(): LibComponent[] {
-  return WIREFRAME_COMPONENTS.map((c) => ({ name: c.name, file: WIREFRAME_FILE, line: 0, folder: WIREFRAME_FOLDER, shared: true, props: [], description: c.description, uses: 0 }));
+  return WIREFRAME_COMPONENTS.map((c) => ({
+    name: c.name,
+    file: WIREFRAME_FILE,
+    line: 0,
+    folder: WIREFRAME_FOLDER,
+    shared: true,
+    props: [],
+    description: c.description,
+    uses: 0,
+  }));
 }
 
 /** Where a part first lands: the manifest's default size (a null height follows the content). */

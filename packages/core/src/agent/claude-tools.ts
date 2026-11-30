@@ -35,9 +35,7 @@ export function disallowedToolsFor(scoped: boolean, sandbox?: RunSandbox): strin
 /** Tool input keys that carry a filesystem path. */
 const PATH_KEYS = ["file_path", "path", "notebook_path"] as const;
 
-export type ToolDecision =
-  | { behavior: "allow"; updatedInput: Record<string, unknown> }
-  | { behavior: "deny"; message: string };
+export type ToolDecision = { behavior: "allow"; updatedInput: Record<string, unknown> } | { behavior: "deny"; message: string };
 
 /** Scoped mode (#1370): the only tools and files (root-relative, forward slashes) a run may use. */
 export interface ToolScope {
@@ -246,9 +244,7 @@ export interface SdkUserMessage {
   parent_tool_use_id: null;
 }
 
-export type ClaudeContentBlock =
-  | { type: "text"; text: string }
-  | { type: "image"; source: { type: "base64"; media_type: string; data: string } };
+export type ClaudeContentBlock = { type: "text"; text: string } | { type: "image"; source: { type: "base64"; media_type: string; data: string } };
 
 /**
  * Reference images (#269): the content blocks Claude receives, the images first (as image
@@ -285,14 +281,14 @@ export interface SdkMessage {
   duration_api_ms?: unknown;
   num_turns?: unknown;
   /** On `assistant`, `usage` is what that model call was sent and returned (#1701). */
-  message?: { content?: Array<{ type: string; text?: string; name?: string; input?: Record<string, unknown>; id?: string; tool_use_id?: string }>; usage?: unknown };
+  message?: {
+    content?: Array<{ type: string; text?: string; name?: string; input?: Record<string, unknown>; id?: string; tool_use_id?: string }>;
+    usage?: unknown;
+  };
 }
 
 /** The subset of the SDK's `query()` that ClaudeAgent uses. */
-export type QueryFn = (params: {
-  prompt: string | AsyncIterable<SdkUserMessage>;
-  options: Record<string, unknown>;
-}) => AsyncIterable<SdkMessage>;
+export type QueryFn = (params: { prompt: string | AsyncIterable<SdkUserMessage>; options: Record<string, unknown> }) => AsyncIterable<SdkMessage>;
 
 /** `Read src/App.tsx` for a progress line. */
 export function describeTool(name: string, input: Record<string, unknown> | undefined, cwd: string): string {

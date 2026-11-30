@@ -104,7 +104,18 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
           {f.name}
         </span>
       )}
-      {snap && <img className="ed-snap" src={snap} alt="" draggable={false} decoding="async" data-testid="editor-snapshot" onError={(e) => (e.currentTarget.style.display = "none")} onLoad={(e) => (e.currentTarget.style.display = "")} />}
+      {snap && (
+        <img
+          className="ed-snap"
+          src={snap}
+          alt=""
+          draggable={false}
+          decoding="async"
+          data-testid="editor-snapshot"
+          onError={(e) => (e.currentTarget.style.display = "none")}
+          onLoad={(e) => (e.currentTarget.style.display = "")}
+        />
+      )}
       {detail === "live" && f.src && !stopped && <LiveApp key={f.src} frame={f} src={f.src} snapshot={!!snap} />}
       {detail !== "block" && <FrameStatus frame={f} />}
     </div>

@@ -97,7 +97,11 @@ export function parseUsageOf(v: unknown): InspaUsageOf | undefined {
     ...(o.from === "outside" && short(o.definedIn) ? { definedIn: o.definedIn } : {}),
     ...(o.from === "package" && short(o.package) ? { package: o.package } : {}),
     ...(o.from === "unknown" && o.reason === "unread-stack" ? { reason: "unread-stack" as const } : {}),
-    ...(o.from === "unknown" && o.reason === "unread-stack" && (o.engine === "chromium" || o.engine === "firefox" || o.engine === "webkit" || o.engine === "unknown") ? { engine: o.engine } : {}),
+    ...(o.from === "unknown" &&
+    o.reason === "unread-stack" &&
+    (o.engine === "chromium" || o.engine === "firefox" || o.engine === "webkit" || o.engine === "unknown")
+      ? { engine: o.engine }
+      : {}),
   };
 }
 

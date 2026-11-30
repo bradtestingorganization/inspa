@@ -111,7 +111,8 @@ export function ReportSheet({ flow: flowId, onClose, closing }: { flow: string; 
             </tbody>
           </table>
           <p className="ed-quiet" style={{ marginTop: 12 }}>
-            The report only reads what the canvas knows; it changes nothing. <b>open</b> means the screen can show that state: click to see it. <b>n/a</b> means your app has no such state.
+            The report only reads what the canvas knows; it changes nothing. <b>open</b> means the screen can show that state: click to see it. <b>n/a</b> means
+            your app has no such state.
           </p>
         </>
       )}
@@ -125,7 +126,16 @@ function Cell({ cell, label, col, onOpen }: { cell: "open" | "n/a"; label: strin
       n/a
     </span>
   ) : (
-    <button type="button" className="ed-report-cell" data-testid="flow-report-cell" data-col={col} data-cell={cell} aria-label={`${label}: open the screen in this state`} title="Open the screen in this state" onClick={onOpen}>
+    <button
+      type="button"
+      className="ed-report-cell"
+      data-testid="flow-report-cell"
+      data-col={col}
+      data-cell={cell}
+      aria-label={`${label}: open the screen in this state`}
+      title="Open the screen in this state"
+      onClick={onOpen}
+    >
       open
     </button>
   );

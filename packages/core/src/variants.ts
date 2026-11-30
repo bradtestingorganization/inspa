@@ -853,7 +853,8 @@ export interface HoldOptionOptions extends Pick<ContinueOptions, "session" | "va
  */
 export async function holdOption(opts: HoldOptionOptions): Promise<NeedsApproval> {
   const { session, variant } = opts;
-  if (!variant.behaviourChange && !holdsForFiles(opts.rules, variant.changedFiles)) throw new Error("Only an option that changes behaviour or more files than the ask-first rules allow is held.");
+  if (!variant.behaviourChange && !holdsForFiles(opts.rules, variant.changedFiles))
+    throw new Error("Only an option that changes behaviour or more files than the ask-first rules allow is held.");
   const patch = await variantPatch(session.root, variant);
   const held = await holdBehaviourStep({
     root: session.root,

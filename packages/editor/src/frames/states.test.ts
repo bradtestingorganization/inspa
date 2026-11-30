@@ -56,4 +56,3 @@ describe("frame states (FR-3)", () => {
     ]);
   });
 });
-

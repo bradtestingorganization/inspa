@@ -60,7 +60,14 @@ export function ConfirmDialog() {
   if (!p) return null;
   return (
     <div className="e-scrim ed-confirm-scrim" onPointerDown={() => settle(false)}>
-      <div className="e-sheet e-sheet--md ed-confirm-box" role="alertdialog" aria-modal="true" aria-label={p.title} data-testid="editor-confirm" onPointerDown={(e) => e.stopPropagation()}>
+      <div
+        className="e-sheet e-sheet--md ed-confirm-box"
+        role="alertdialog"
+        aria-modal="true"
+        aria-label={p.title}
+        data-testid="editor-confirm"
+        onPointerDown={(e) => e.stopPropagation()}
+      >
         <div className="e-sheet-b ed-col">
           <b>{p.title}</b>
           {p.body && <span className="ed-quiet">{p.body}</span>}
@@ -68,7 +75,12 @@ export function ConfirmDialog() {
             <button type="button" className="ip-kit-btn ip-kit-btn--ghost" onClick={() => settle(false)} data-autofocus autoFocus>
               Cancel
             </button>
-            <button type="button" className={p.danger ? "ip-kit-btn ip-kit-btn--danger" : "ip-kit-btn ip-kit-btn--primary"} onClick={() => settle(true)} data-testid="editor-confirm-ok">
+            <button
+              type="button"
+              className={p.danger ? "ip-kit-btn ip-kit-btn--danger" : "ip-kit-btn ip-kit-btn--primary"}
+              onClick={() => settle(true)}
+              data-testid="editor-confirm-ok"
+            >
               {p.action}
             </button>
           </div>

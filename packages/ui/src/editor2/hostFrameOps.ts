@@ -56,11 +56,18 @@ export function useHostFrameOps(
       return run;
     };
     const screen = (ws: WorkspaceDoc, id: string): Screen | undefined => ws.screens.find((s) => s.id === screenOf(id));
-    const states = (id: string) => store.getState().frames[id]?.states.map((s) => s.id).filter(Boolean) ?? [];
+    const states = (id: string) =>
+      store
+        .getState()
+        .frames[id]?.states.map((s) => s.id)
+        .filter(Boolean) ?? [];
 
     let captured: { id: string; recipe: unknown; route: string } | null = null;
     const commands: FrameCommands = {
-      remove: (id) => void save((ws) => (ws.scratch?.some((d) => d.id === id) ? { ...ws, scratch: removeItem(ws.scratch, id) } : screen(ws, id) ? removeScreen(ws, id) : null)),
+      remove: (id) =>
+        void save((ws) =>
+          ws.scratch?.some((d) => d.id === id) ? { ...ws, scratch: removeItem(ws.scratch, id) } : screen(ws, id) ? removeScreen(ws, id) : null,
+        ),
       duplicateAsDraft: (id) =>
         void save((ws) => {
           const f = doc.getState().frames.find((x) => x.id === id);
@@ -104,13 +111,15 @@ export function useHostFrameOps(
         const src = store.getState().frames[id]?.status;
         if (src?.kind !== "crashed" || !src.source) return;
         const at = src.source;
-        void fetch("/api/config").then((r) => r.json() as Promise<{ root?: string }>).then(
-          (c) => {
-            const abs = at.file.startsWith("/") || /^[A-Za-z]:/.test(at.file) ? at.file : `${c.root ?? ""}/${at.file}`;
-            window.open(`vscode://file/${abs.split(String.fromCharCode(92)).join("/")}:${at.line}`, "_self");
-          },
-          () => undefined,
-        );
+        void fetch("/api/config")
+          .then((r) => r.json() as Promise<{ root?: string }>)
+          .then(
+            (c) => {
+              const abs = at.file.startsWith("/") || /^[A-Za-z]:/.test(at.file) ? at.file : `${c.root ?? ""}/${at.file}`;
+              window.open(`vscode://file/${abs.split(String.fromCharCode(92)).join("/")}:${at.line}`, "_self");
+            },
+            () => undefined,
+          );
       },
       signIn: (id) => {
         unshielded.add(id);

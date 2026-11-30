@@ -66,7 +66,8 @@ export function StateChip({ frame }: { frame: Frame }) {
   const simple = useView((s) => s.depth === "simple");
   const { chip, at, toggle, close } = useChipMenu();
   const spreadOut = useDoc((d) => d.frames.some((f) => f.stateOf === frame.id && f.id.startsWith(`${frame.id}~state-`)));
-  const toggleSpread = (spreadOut ? commands.collapseStates : commands.spreadStates) && (() => (spreadOut ? commands.collapseStates : commands.spreadStates)!(frame.id));
+  const toggleSpread =
+    (spreadOut ? commands.collapseStates : commands.spreadStates) && (() => (spreadOut ? commands.collapseStates : commands.spreadStates)!(frame.id));
   useStateKeys(frame.id, facts, simple, commands.switchState, toggleSpread);
   if (frame.draft || !facts) return null;
   const text = chipText(facts, simple);

@@ -61,7 +61,11 @@ export function useContextPicker(): { input: ReactElement | null; pick: (() => v
           onChange={(e) => {
             const f = e.target.files?.[0];
             e.target.value = "";
-            if (f) addContextFile((i) => addContext(project ?? "", i), f).then(() => setError(null), (err) => setError(err instanceof Error ? err.message : "Couldn't add it"));
+            if (f)
+              addContextFile((i) => addContext(project ?? "", i), f).then(
+                () => setError(null),
+                (err) => setError(err instanceof Error ? err.message : "Couldn't add it"),
+              );
           }}
         />
         {error ? (

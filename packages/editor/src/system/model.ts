@@ -46,7 +46,11 @@ export function variantRows(c: Pick<LibComponent, "props">): VariantRow[] {
 
 /** The columns: Default and Hover, and Disabled when the component takes `disabled`. */
 export function variantColumns(c: Pick<LibComponent, "props">): Array<{ id: "hover" | "disabled" | null; label: string }> {
-  return [{ id: null, label: "Default" }, { id: "hover", label: "Hover" }, ...(c.props.some((p) => p.name === "disabled") ? [{ id: "disabled" as const, label: "Disabled" }] : [])];
+  return [
+    { id: null, label: "Default" },
+    { id: "hover", label: "Hover" },
+    ...(c.props.some((p) => p.name === "disabled") ? [{ id: "disabled" as const, label: "Disabled" }] : []),
+  ];
 }
 
 /** The props one cell renders with: required props at their first value, the row's variant on top. */

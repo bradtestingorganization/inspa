@@ -89,7 +89,8 @@ export function createFigmaApi(opts: FigmaApiOptions) {
     };
     const list: Array<{ id: string; name: string; page: string; thumb?: string }> = [];
     for (const page of f.document?.children ?? [])
-      for (const n of page.children ?? []) if (n.type === "FRAME" || n.type === "COMPONENT" || n.type === "SECTION") list.push({ id: n.id, name: n.name, page: page.name });
+      for (const n of page.children ?? [])
+        if (n.type === "FRAME" || n.type === "COMPONENT" || n.type === "SECTION") list.push({ id: n.id, name: n.name, page: page.name });
     const shown = list.slice(0, 60);
     if (shown.length) {
       try {
@@ -117,7 +118,8 @@ export function createFigmaApi(opts: FigmaApiOptions) {
       if (method !== "POST") return sendJson(res, 405, { ok: false, error: "That isn't something the Figma token can do", reason: "method-not-allowed" });
       const b = parse(await readBody(req));
       const t = String(b.token ?? "").trim();
-      if (!t || t.length > 500 || /\s/.test(t)) return sendJson(res, 400, { ok: false, error: "Paste your Figma personal access token", reason: "invalid-request" });
+      if (!t || t.length > 500 || /\s/.test(t))
+        return sendJson(res, 400, { ok: false, error: "Paste your Figma personal access token", reason: "invalid-request" });
       mkdirSync(path.dirname(file), { recursive: true });
       writeFileSync(file, `${JSON.stringify({ token: t })}\n`, { mode: 0o600 });
       try {

@@ -98,7 +98,21 @@ export {
   type Frame,
 } from "./doc.js";
 export { addNote, anchoredNote, frameUnder, NOTE_H, NOTE_W, notePosition, readFlows, writeFlow, type CanvasNote, type Flow } from "./flow/flows.js";
-export { AUTO_LAYOUT_CAP, chainsFromLinks, examplesFromLinks, gridAt, matchRoute, missingPages, nameForRoute, pagesOf, routePath, routesNeedingExample, type PageLinks, type PageLinkSet, type RouteRef } from "./flow/routes.js";
+export {
+  AUTO_LAYOUT_CAP,
+  chainsFromLinks,
+  examplesFromLinks,
+  gridAt,
+  matchRoute,
+  missingPages,
+  nameForRoute,
+  pagesOf,
+  routePath,
+  routesNeedingExample,
+  type PageLinks,
+  type PageLinkSet,
+  type RouteRef,
+} from "./flow/routes.js";
 export { PagesBar } from "./flow/PagesBar.js";
 export { chromeCheckFor } from "./frames/chromeCheck.js";
 export { createDetailStore, type DetailClock, type DetailStore } from "./detail.js";
@@ -156,7 +170,16 @@ export { isWireframe, wireframeLibrary, WIREFRAME_FILE } from "./drafts/wirefram
 export { ExplorePickChip } from "./drafts/ExplorePickChip.js";
 export { ExploreProjectCard } from "./drafts/ExploreProjectCard.js";
 export { MakeCodeChip } from "./drafts/MakeCodeChip.js";
-export { BLANK_DRAFT_SIZE, COMPONENT_DRAG_TYPE, deleteItem as deleteBlankItem, dropItem as dropBlankItem, type BlankCommands, type BlankDraftFact, type BlankItem, type BlankProps } from "./drafts/blank.js";
+export {
+  BLANK_DRAFT_SIZE,
+  COMPONENT_DRAG_TYPE,
+  deleteItem as deleteBlankItem,
+  dropItem as dropBlankItem,
+  type BlankCommands,
+  type BlankDraftFact,
+  type BlankItem,
+  type BlankProps,
+} from "./drafts/blank.js";
 export { FrameMenuChip, frameMenuItems, type FrameMenuItem } from "./frames/FrameMenu.js";
 export { SizeChip, ThemeChip } from "./frames/ThemeChip.js";
 export { setSampleData, SampleChip } from "./frames/SampleChip.js";

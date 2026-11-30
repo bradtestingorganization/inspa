@@ -66,7 +66,7 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
               return undefined;
             };
             const node = find(m.nodes);
-            if (!node) return off(), notify("Couldn't find that element in the page to edit its text.", true);
+            if (!node) return (off(), notify("Couldn't find that element in the page to edit its text.", true));
             b.post({ type: "inspa:select-node", version: PROTOCOL_VERSION, id: node.id });
             // The overlay selects on its next frame; ask once it has.
             setTimeout(() => b.post({ type: "inspa:text-ask", version: PROTOCOL_VERSION, src }), 120);
@@ -101,14 +101,18 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
   };
 
   const srcOf = (el: { usage?: string; src: string }) => el.usage ?? el.src;
-  const nodeOf = (t: BoxTree | undefined, first: ElementRef) => t?.nodes.find((n) => n.box.src === first.src && n.box.x === first.box.x && n.box.y === first.box.y && n.box.width === first.box.width);
+  const nodeOf = (t: BoxTree | undefined, first: ElementRef) =>
+    t?.nodes.find((n) => n.box.src === first.src && n.box.x === first.box.x && n.box.y === first.box.y && n.box.width === first.box.width);
   /** Duplicate or delete the selection. */
   const structure = (op: "duplicate" | "delete") => {
     const { store, commands, notify } = d.current;
     const sel = store.getState().selection;
     if (!sel.length || !commands.structure) return;
     const done = op === "delete" ? "Deleted" : "Duplicated";
-    void commands.structure(sel[0]!.frameId, op, sel.map(srcOf)).then((m) => notify(m || done), (x) => notify(`Couldn't ${op}: ${reason(x)}`, true));
+    void commands.structure(sel[0]!.frameId, op, sel.map(srcOf)).then(
+      (m) => notify(m || done),
+      (x) => notify(`Couldn't ${op}: ${reason(x)}`, true),
+    );
   };
   /** Move the selected element before its previous sibling (`up`) or after its next one. */
   const reorder = (up: boolean) => {
@@ -123,7 +127,10 @@ export function useDirectEdit(deps: DirectEditDeps): DirectEdit {
     if (!sib) return notify(up ? "Already first" : "Already last");
     // Items rendered from a list share one source: the order is the data's, not the JSX's.
     if (srcOf(sib.box) === srcOf(node.box)) return notify("These are the same item repeated from a list: reorder the data, or ask in the prompt.", true);
-    void commands.reorder(first.frameId, srcOf(node.box), srcOf(sib.box), up ? "before" : "after").then((m) => notify(m || "Moved"), (x) => notify(`Couldn't move: ${reason(x)}`, true));
+    void commands.reorder(first.frameId, srcOf(node.box), srcOf(sib.box), up ? "before" : "after").then(
+      (m) => notify(m || "Moved"),
+      (x) => notify(`Couldn't move: ${reason(x)}`, true),
+    );
   };
   /** Whether the selection is text: a leaf that is not a component. */
   const isText = (first: ElementRef) => {

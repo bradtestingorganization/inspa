@@ -48,7 +48,12 @@ export function fetchFromTarget(target: URL, maxBytes = MAX_BYTES, timeoutMs = T
   return (pathAndQuery) =>
     new Promise((resolve) => {
       const req = (target.protocol === "https:" ? https : http).get(
-        { hostname: target.hostname.replace(/^\[|\]$/g, ""), port: target.port || (target.protocol === "https:" ? 443 : 80), path: pathAndQuery, headers: { "accept-encoding": "identity", host: target.host } },
+        {
+          hostname: target.hostname.replace(/^\[|\]$/g, ""),
+          port: target.port || (target.protocol === "https:" ? 443 : 80),
+          path: pathAndQuery,
+          headers: { "accept-encoding": "identity", host: target.host },
+        },
         (res) => {
           if (res.statusCode !== 200 || Number(res.headers["content-length"] ?? 0) > maxBytes) {
             res.resume();

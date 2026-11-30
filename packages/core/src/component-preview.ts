@@ -253,7 +253,8 @@ function previewStep(preview: ComponentPreview): CheckpointInput & { kind: "prom
 export async function holdComponentPreview(opts: KeepPreviewOptions & { rules: AskFirstRules }): Promise<NeedsApproval> {
   const { session, preview } = opts;
   const behaviourChange = preview.variant.behaviourChange;
-  if (!behaviourChange && !holdsForFiles(opts.rules, preview.variant.changedFiles)) throw new Error("Only a preview that changes behaviour or more files than the ask-first rules allow is held.");
+  if (!behaviourChange && !holdsForFiles(opts.rules, preview.variant.changedFiles))
+    throw new Error("Only a preview that changes behaviour or more files than the ask-first rules allow is held.");
   const held = await holdBehaviourStep({
     root: session.root,
     patch: await variantPatch(session.root, preview.variant),

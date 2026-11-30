@@ -21,7 +21,11 @@ const subscribe = (l: () => void) => {
 
 /** The window's size class, live. */
 export function useSizeClass(): SizeClass {
-  return useSyncExternalStore(subscribe, () => sizeClass(window.innerWidth), () => "wide" as SizeClass);
+  return useSyncExternalStore(
+    subscribe,
+    () => sizeClass(window.innerWidth),
+    () => "wide" as SizeClass,
+  );
 }
 
 export function useWindowSize(view: ViewStore): void {

@@ -64,7 +64,9 @@ export function shareCommands(base = "", fetchImpl: typeof fetch = (...a) => fet
  * review page, where people comment for free. Signed out, it says how to sign in. There is no daemon route for a
  * Cloud-kept snapshot yet (engine), so Private opens the workspace.
  */
-export function cloudShareCommands(api: { getCloud?: (fresh?: boolean) => Promise<{ signedIn: boolean; cloud?: string; workspaces?: Array<{ slug: string }> }> }): Pick<EditorCommands, "liveLink" | "privateLink"> {
+export function cloudShareCommands(api: {
+  getCloud?: (fresh?: boolean) => Promise<{ signedIn: boolean; cloud?: string; workspaces?: Array<{ slug: string }> }>;
+}): Pick<EditorCommands, "liveLink" | "privateLink"> {
   if (!api.getCloud) return {};
   const link = async () => {
     const info = await api.getCloud!();

@@ -82,7 +82,9 @@ export function sectionNameFor(path: string): string {
   const first = segments(path)[0];
   if (!first) return "Home";
   if (first.startsWith(":") || first.startsWith("*")) return "Pages";
-  const words = decodeSegment(first).replace(/[-_.]+/g, " ").trim();
+  const words = decodeSegment(first)
+    .replace(/[-_.]+/g, " ")
+    .trim();
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : "Pages";
 }
 
@@ -276,7 +278,9 @@ export function withoutScreenGroups(doc: WorkspaceDoc): WorkspaceDoc {
 
 /** Drop sections with no screens (#1137), no component nodes (#1377) and no Scratch items. */
 export function withoutEmptySections(doc: WorkspaceDoc): WorkspaceDoc {
-  const keep = sectionsOf(doc).filter((s) => keepsItsPlace(s) || s.screens.some((id) => doc.screens.some((x) => x.id === id)) || !!s.components?.length || !!s.scratch?.length);
+  const keep = sectionsOf(doc).filter(
+    (s) => keepsItsPlace(s) || s.screens.some((id) => doc.screens.some((x) => x.id === id)) || !!s.components?.length || !!s.scratch?.length,
+  );
   if (keep.length === sectionsOf(doc).length) return doc;
   const { sections: _old, ...rest } = doc;
   return keep.length ? { ...rest, sections: keep } : rest;
@@ -378,7 +382,13 @@ export type PageLinks = Record<string, PageLinkSet>;
  */
 export function examplesFromLinks(doc: WorkspaceDoc, routes: RouteRef[], pages: PageLinks): Array<{ pattern: string; path: string }> {
   const out: Array<{ pattern: string; path: string }> = [];
-  const links = [...new Set(Object.values(pages).flatMap((p) => [...p.links, ...p.nav]).map(routePath))];
+  const links = [
+    ...new Set(
+      Object.values(pages)
+        .flatMap((p) => [...p.links, ...p.nav])
+        .map(routePath),
+    ),
+  ];
   for (const pattern of routesNeedingExample(doc, routes)) {
     const path = links.find((l) => routeFor(routes, l)?.path === pattern);
     if (path) out.push({ pattern, path });

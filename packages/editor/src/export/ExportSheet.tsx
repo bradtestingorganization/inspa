@@ -110,10 +110,22 @@ export function ExportSheet({ ids, onClose, closing }: { ids: readonly string[];
       testId="export-image"
       footer={
         <>
-          <button type="button" className="ip-kit-btn" data-testid="export-copy" disabled={!!running || none || !tools?.exportImage} onClick={() => void run("copy")}>
+          <button
+            type="button"
+            className="ip-kit-btn"
+            data-testid="export-copy"
+            disabled={!!running || none || !tools?.exportImage}
+            onClick={() => void run("copy")}
+          >
             {running === "copy" ? "Copying…" : "Copy image"}
           </button>
-          <button type="button" className="ip-kit-btn ip-kit-btn--primary" data-testid="export-download" disabled={!!running || none || !tools?.exportImage} onClick={() => void run("download")}>
+          <button
+            type="button"
+            className="ip-kit-btn ip-kit-btn--primary"
+            data-testid="export-download"
+            disabled={!!running || none || !tools?.exportImage}
+            onClick={() => void run("download")}
+          >
             {running === "download" ? "Exporting…" : "Download PNG"}
           </button>
         </>
@@ -121,10 +133,25 @@ export function ExportSheet({ ids, onClose, closing }: { ids: readonly string[];
     >
       <div className="ed-col ed-tool">
         <div className="ed-row" role="group" aria-label="What to export">
-          <button type="button" className="v-tb v-tb--fill" aria-pressed={what === "elements"} disabled={!hasElements} title={hasElements ? undefined : "Select an element on a screen first"} data-testid="export-target-selection" onClick={() => setChosen("elements")}>
+          <button
+            type="button"
+            className="v-tb v-tb--fill"
+            aria-pressed={what === "elements"}
+            disabled={!hasElements}
+            title={hasElements ? undefined : "Select an element on a screen first"}
+            data-testid="export-target-selection"
+            onClick={() => setChosen("elements")}
+          >
             Selection{hasElements ? ` · ${picked.length}` : ""}
           </button>
-          <button type="button" className="v-tb v-tb--fill" aria-pressed={what === "screens"} disabled={screens.length === 0} data-testid="export-target-screen" onClick={() => setChosen("screens")}>
+          <button
+            type="button"
+            className="v-tb v-tb--fill"
+            aria-pressed={what === "screens"}
+            disabled={screens.length === 0}
+            data-testid="export-target-screen"
+            onClick={() => setChosen("screens")}
+          >
             {screens.length > 1 ? `${screens.length} screens` : "Whole screen"}
           </button>
         </div>

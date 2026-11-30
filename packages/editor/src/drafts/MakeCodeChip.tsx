@@ -20,7 +20,10 @@ export function MakeCodeChip({ frame }: { frame: Frame }) {
     try {
       const r = await make(frame.id);
       const n = `${r.items} component${r.items === 1 ? "" : "s"}`;
-      setStatus({ kind: "done", text: r.offToken ? `Code for ${n}: ${r.file}, with ${r.offToken} value${r.offToken === 1 ? "" : "s"} off your tokens` : `Code for ${n}: ${r.file}` });
+      setStatus({
+        kind: "done",
+        text: r.offToken ? `Code for ${n}: ${r.file}, with ${r.offToken} value${r.offToken === 1 ? "" : "s"} off your tokens` : `Code for ${n}: ${r.file}`,
+      });
     } catch (e) {
       setStatus({ kind: "error", text: `Couldn't make code: ${e instanceof Error ? e.message : String(e)}` });
     }

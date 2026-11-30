@@ -7,7 +7,10 @@ import { toast, type EditorCommands, type SessionStore } from "@inspa/editor";
 import type { InspaApi } from "../api.js";
 import { stepsOf } from "./EditorHost.js";
 
-export function sessionCommands(api: InspaApi, store: SessionStore): Pick<EditorCommands, "undo" | "redo" | "gotoStep" | "forkSession" | "renameSession" | "resetToMain" | "startApp" | "restartApp"> {
+export function sessionCommands(
+  api: InspaApi,
+  store: SessionStore,
+): Pick<EditorCommands, "undo" | "redo" | "gotoStep" | "forkSession" | "renameSession" | "resetToMain" | "startApp" | "restartApp"> {
   // Start / Restart app (SH-10) over /api/app/*: only a dev server inspa started itself; a 409 says so.
   const app = (path: "start" | "restart") => async () => {
     const was = store.getState().app;
@@ -25,7 +28,11 @@ export function sessionCommands(api: InspaApi, store: SessionStore): Pick<Editor
   };
   const appCommands = { startApp: app("start"), restartApp: app("restart") };
   if (!api.sessionAction) return appCommands;
-  const act = async (action: Parameters<NonNullable<InspaApi["sessionAction"]>>[0], body?: Parameters<NonNullable<InspaApi["sessionAction"]>>[1], done?: string) => {
+  const act = async (
+    action: Parameters<NonNullable<InspaApi["sessionAction"]>>[0],
+    body?: Parameters<NonNullable<InspaApi["sessionAction"]>>[1],
+    done?: string,
+  ) => {
     try {
       const r = await api.sessionAction!(action, body);
       store.getState().mirror(stepsOf(r.session));

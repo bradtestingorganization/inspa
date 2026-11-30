@@ -53,7 +53,10 @@ const stores = new WeakMap<SessionStore, BeforeStore>();
 function beforeStore(session: SessionStore): BeforeStore {
   let s = stores.get(session);
   if (!s) {
-    s = createStore<BeforeState>((set) => ({ before: {}, set: (before) => set((cur) => (JSON.stringify(cur.before) === JSON.stringify(before) ? cur : { before })) }));
+    s = createStore<BeforeState>((set) => ({
+      before: {},
+      set: (before) => set((cur) => (JSON.stringify(cur.before) === JSON.stringify(before) ? cur : { before })),
+    }));
     stores.set(session, s);
   }
   return s;

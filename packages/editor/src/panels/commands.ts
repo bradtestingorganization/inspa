@@ -135,7 +135,13 @@ export interface PanelsApi {
   /** Library › Components. `harness` is false when the app can't draw a component alone (a Next app). */
   loadComponents?: () => Promise<{ components: LibComponent[]; harness: boolean }>;
   /** Library › Components: write the component's JSX (and its import) before, after or inside an element (`POST /api/insert`). */
-  insertComponent?: (req: { target: string; where: "before" | "after" | "inside"; component: { name: string; file: string }; props?: Record<string, string | number | boolean>; route?: string }) => Promise<{ message: string; src: string }>;
+  insertComponent?: (req: {
+    target: string;
+    where: "before" | "after" | "inside";
+    component: { name: string; file: string };
+    props?: Record<string, string | number | boolean>;
+    route?: string;
+  }) => Promise<{ message: string; src: string }>;
   /** Library › Components › Add variant: asks the agent to add `value` to a union prop, starting from `base` (`GET /api/add-variant`, then the run). */
   addVariant?: (req: { component: string; prop: string; value: string; base: string; description: string }) => Promise<{ message: string }>;
   /** Library › Tokens. */

@@ -252,13 +252,7 @@ function Body({ what, canvas }: { what: Exclude<Inspected, { kind: "none" }>; ca
   return <SelectionContext what={what} canvas={canvas} />;
 }
 
-function SelectionContext({
-  what,
-  canvas,
-}: {
-  what: Exclude<Inspected, { kind: "none" | "frame" }>;
-  canvas: () => HTMLElement | null;
-}) {
+function SelectionContext({ what, canvas }: { what: Exclude<Inspected, { kind: "none" | "frame" }>; canvas: () => HTMLElement | null }) {
   const commands = useCommands();
   const tab = useInspector((s) => s.tab);
   const store = useInspectorApi();
@@ -299,7 +293,7 @@ function SelectionContext({
           <SourceLine src={el.src} frame={frame} open={commands.openSource} />
         )}
       </div>
-      {(
+      {
         <div className="v-tabs" role="tablist" aria-label="Inspector tabs" onKeyDown={onTabKey}>
           {tabs.map((t) => (
             <button
@@ -318,7 +312,7 @@ function SelectionContext({
             </button>
           ))}
         </div>
-      )}
+      }
       <div className="ed-insp-body" role="tabpanel" id={`${ids}-panel`} aria-labelledby={`${ids}-${current}`}>
         {current === "code" ? (
           <CodeTab els={multi ? what.els : [what.el]} />
@@ -584,7 +578,7 @@ function UsedOnSection({ el, els, edit, canvas }: { el: ElementRef; els?: readon
         Used on
         <span className="n">{u.screens.length === 1 ? "1 screen" : `${u.screens.length} screens`}</span>
       </span>
-      {(
+      {
         <div className="v-blast">
           {shown.map((f) => {
             const hit = u.changes.includes(f.id);
@@ -607,7 +601,7 @@ function UsedOnSection({ el, els, edit, canvas }: { el: ElementRef; els?: readon
             </span>
           )}
         </div>
-      )}
+      }
     </div>
   );
 }

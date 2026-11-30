@@ -95,7 +95,14 @@ export const ConnectorLayer = memo(function ConnectorLayer({ frames, arrows }: {
             </span>
           ) : null,
         )}
-      {picked && !straightLines && <ConnectorPopover c={picked} frames={frames} onHide={() => view.getState().hideConnector(picked.id)} onPlay={() => view.getState().play({ flow: FROM_PREFIX + picked.from, at: 0 })} />}
+      {picked && !straightLines && (
+        <ConnectorPopover
+          c={picked}
+          frames={frames}
+          onHide={() => view.getState().hideConnector(picked.id)}
+          onPlay={() => view.getState().play({ flow: FROM_PREFIX + picked.from, at: 0 })}
+        />
+      )}
     </>
   );
 });

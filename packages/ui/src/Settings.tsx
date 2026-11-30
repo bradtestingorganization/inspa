@@ -39,7 +39,12 @@ export function runLabel(letter: string | undefined, model: string | undefined, 
 type Field = "model" | "optionsModel" | "planModel";
 const FIELDS: Array<{ field: Field; label: string; help: string; env: string }> = [
   { field: "model", label: "Single-edit model", help: "Runs each prompt you send on the selection.", env: "INSPA_MODEL" },
-  { field: "optionsModel", label: "Options model", help: "Runs every option of “Give me N options” in parallel: a smaller model is quicker.", env: "INSPA_OPTIONS_MODEL" },
+  {
+    field: "optionsModel",
+    label: "Options model",
+    help: "Runs every option of “Give me N options” in parallel: a smaller model is quicker.",
+    env: "INSPA_OPTIONS_MODEL",
+  },
   { field: "planModel", label: "Plan model", help: "Plans the directions for “Review directions first”.", env: "INSPA_PLAN_MODEL" },
 ];
 const CUSTOM = "__custom";
@@ -63,7 +68,14 @@ export function useSettingsSheet(api: Pick<InspaApi, "getSettings" | "saveSettin
     run: () => setOpen(true),
   };
   const gear = available ? (
-    <button type="button" className="ip-toggle ip-settings-gear" aria-label="Settings" title="Settings: agent provider and models" data-testid="settings-open" onClick={() => setOpen(true)}>
+    <button
+      type="button"
+      className="ip-toggle ip-settings-gear"
+      aria-label="Settings"
+      title="Settings: agent provider and models"
+      data-testid="settings-open"
+      onClick={() => setOpen(true)}
+    >
       ⚙
     </button>
   ) : null;

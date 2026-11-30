@@ -178,7 +178,10 @@ export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[])
       if (bridge.current === b) bridge.current = null;
     };
   }, [id, src]);
-  const targets = useMemo(() => els.map((e) => ({ src: e.src, ...(e.usage ? { usage: e.usage } : {}), component: e.isComponent ? e.name : "", tag: e.isComponent ? "" : e.name })), [key]);
+  const targets = useMemo(
+    () => els.map((e) => ({ src: e.src, ...(e.usage ? { usage: e.usage } : {}), component: e.isComponent ? e.name : "", tag: e.isComponent ? "" : e.name })),
+    [key],
+  );
   useEffect(() => {
     const b = bridge.current;
     if (!b || !targets.length) return;

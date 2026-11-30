@@ -18,21 +18,8 @@
  * The permission mode and ×3 ride with each prompt: hostRuns sets `.inspa/controls.json` for the run (visualOnly,
  * approval.maxFiles) and puts the project's own back after; ×3 goes to `/api/variants` and draws the options as frames.
  */
-import {
-  SOLO,
-  type ComposerCommands,
-  type ComposerPrompt,
-  type DocStore,
-  type Mention,
-  type RunsHost,
-} from "@inspa/editor";
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { SOLO, type ComposerCommands, type ComposerPrompt, type DocStore, type Mention, type RunsHost } from "@inspa/editor";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { AppRoute, InspaApi } from "../api.js";
 import { editTarget } from "../protocol.js";
 import { PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
@@ -56,13 +43,8 @@ export function composerAgentOf(agent: string): string | undefined {
  * only. A route known only from a link to it (`source: "link"`) gives nothing: that line is the link (a nav item), not
  * the screen, and an edit scoped to it would change the link.
  */
-export function routeSrc(
-  routes: readonly AppRoute[],
-  route: string,
-): string | null {
-  const r = routes.find(
-    (x) => x.path === route && x.file && x.source !== "link",
-  );
+export function routeSrc(routes: readonly AppRoute[], route: string): string | null {
+  const r = routes.find((x) => x.path === route && x.file && x.source !== "link");
   return r ? `${r.file}:${Math.max(1, r.line || 1)}` : null;
 }
 
@@ -70,22 +52,15 @@ export function routeSrc(
  * What the agent reads after the prompt (the run card shows only the prompt): the screen it is about, since the source
  * location is where its route is declared and not the screen itself, and CM-5's picked mentions (not @agent).
  */
-export function promptContext(
-  screen: { name: string; route: string },
-  mentions: readonly Mention[],
-): string {
+export function promptContext(screen: { name: string; route: string }, mentions: readonly Mention[]): string {
   const ctx = mentions.filter((m) => m.kind !== "agent");
   const lines = [`Screen: ${screen.name} (${screen.route})`];
-  if (ctx.length)
-    lines.push(`Context: ${ctx.map((m) => `${m.kind} ${m.id}`).join(", ")}`);
+  if (ctx.length) lines.push(`Context: ${ctx.map((m) => `${m.kind} ${m.id}`).join(", ")}`);
   return lines.join("\n");
 }
 
 /** A whole screen as the edit's selection: its route's source location, no element (the server reads only `src`). */
-export function screenSelection(
-  src: string,
-  screen: { name: string; w: number; h: number },
-): PromptDetail["selection"] {
+export function screenSelection(src: string, screen: { name: string; w: number; h: number }): PromptDetail["selection"] {
   return {
     src,
     source: null,
@@ -102,9 +77,7 @@ export function screenSelection(
  * CM-4: a selected element as the edit's selection, where the overlay found it written. A component instance the page
  * stamped with its use is edited at that use, this one only (`scope: "instance"`); the definition rides along.
  */
-export function elementSelection(
-  el: NonNullable<ComposerPrompt["target"]["element"]>,
-): PromptDetail["selection"] {
+export function elementSelection(el: NonNullable<ComposerPrompt["target"]["element"]>): PromptDetail["selection"] {
   return editTarget(
     {
       src: el.src,
@@ -130,9 +103,7 @@ export function elementSelection(
 function promptExtras(p: ComposerPrompt): Partial<PromptDetail> {
   return {
     mode: p.mode,
-    ...(p.images?.length
-      ? { images: p.images as NonNullable<PromptDetail["images"]> }
-      : {}),
+    ...(p.images?.length ? { images: p.images as NonNullable<PromptDetail["images"]> } : {}),
     ...(p.x3 ? { x3: true } : {}),
     ...(p.plan ? { plan: true } : {}),
   };
@@ -152,17 +123,10 @@ export interface ComposerHostDeps {
 }
 
 /** The composer's `prompt` for a connected agent. */
-export function createPrompt({
-  api,
-  doc,
-  runs,
-  dispatch = sendEvent,
-}: ComposerHostDeps): NonNullable<ComposerCommands["prompt"]> {
+export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerHostDeps): NonNullable<ComposerCommands["prompt"]> {
   let routes: Promise<readonly AppRoute[]> | null = null;
   const routeList = () =>
-    (routes ??= (
-      api.getRoutes?.() ?? Promise.resolve({ routes: [] as AppRoute[] })
-    ).then(
+    (routes ??= (api.getRoutes?.() ?? Promise.resolve({ routes: [] as AppRoute[] })).then(
       (l) => l.routes,
       () => {
         routes = null;
@@ -184,16 +148,9 @@ export function createPrompt({
   };
 
   const send = async (p: ComposerPrompt): Promise<void> => {
-    const frame = p.target.frameId
-      ? doc.getState().frames.find((f) => f.id === p.target.frameId)
-      : undefined;
+    const frame = p.target.frameId ? doc.getState().frames.find((f) => f.id === p.target.frameId) : undefined;
     if (!frame) return fail(p.text, "Select a screen to change first.", p);
-    if (frame.draft || !frame.route)
-      return fail(
-        p.text,
-        `${frame.name} isn't in the app yet, so there's no code to change.`,
-        p,
-      );
+    if (frame.draft || !frame.route) return fail(p.text, `${frame.name} isn't in the app yet, so there's no code to change.`, p);
     // CM-4: an element is edited where it is written; no route lookup.
     const el = p.target.element;
     if (el)
@@ -205,12 +162,7 @@ export function createPrompt({
         ...promptExtras(p),
       });
     const src = routeSrc(await routeList(), frame.route);
-    if (!src)
-      return fail(
-        p.text,
-        `Couldn't tell which file draws ${frame.name} (${frame.route}), so nothing was changed.`,
-        p,
-      );
+    if (!src) return fail(p.text, `Couldn't tell which file draws ${frame.name} (${frame.route}), so nothing was changed.`, p);
     dispatch({
       prompt: p.text,
       selection: screenSelection(src, frame),
@@ -227,20 +179,13 @@ function sendEvent(detail: PromptDetail): void {
 }
 
 /** CM-8: today's agent spend, the dollars the session's steps recorded today (`usage.costUsd`); null when the agent reports none. */
-export function spendToday(
-  steps: ReadonlyArray<{ at?: string; usage?: { costUsd?: number } }>,
-  now = new Date(),
-): number | null {
+export function spendToday(steps: ReadonlyArray<{ at?: string; usage?: { costUsd?: number } }>, now = new Date()): number | null {
   const day = now.toDateString();
   let sum = 0;
   let any = false;
   for (const s of steps) {
     const c = s.usage?.costUsd;
-    if (
-      typeof c === "number" &&
-      s.at &&
-      new Date(s.at).toDateString() === day
-    ) {
+    if (typeof c === "number" && s.at && new Date(s.at).toDateString() === day) {
       sum += c;
       any = true;
     }
@@ -251,9 +196,7 @@ export function spendToday(
 /** CM-11 / CM-3b: the project's skills (`GET /api/skills`), listed after the commands when / is typed. */
 export async function hostSkills(
   fetchImpl: typeof fetch = (...a) => fetch(...a),
-): Promise<
-  Array<{ name: string; description: string; source: "project" | "team" }>
-> {
+): Promise<Array<{ name: string; description: string; source: "project" | "team" }>> {
   try {
     const res = await fetchImpl("/api/skills");
     if (!res.ok) return [];
@@ -271,9 +214,7 @@ export async function hostSkills(
 }
 
 /** CM-3c: the project's tokens and components, for the @ list. */
-export async function hostMentionables(
-  api: ComposerHostDeps["api"],
-): Promise<Mention[]> {
+export async function hostMentionables(api: ComposerHostDeps["api"]): Promise<Mention[]> {
   const [tokens, components] = await Promise.all([
     api.getTokens
       ? api.getTokens().then(
@@ -281,30 +222,28 @@ export async function hostMentionables(
           () => [],
         )
       : Promise.resolve([]),
-    api.getComponents
-      ? api.getComponents().catch(() => [])
-      : Promise.resolve([]),
+    api.getComponents ? api.getComponents().catch(() => []) : Promise.resolve([]),
   ]);
   return [
-    ...tokens.map((t): Mention => ({
-      kind: "token",
-      id: t.name,
-      label: t.name,
-    })),
-    ...components.map((c): Mention => ({
-      kind: "component",
-      id: c.name,
-      label: c.name,
-    })),
+    ...tokens.map(
+      (t): Mention => ({
+        kind: "token",
+        id: t.name,
+        label: t.name,
+      }),
+    ),
+    ...components.map(
+      (c): Mention => ({
+        kind: "component",
+        id: c.name,
+        label: c.name,
+      }),
+    ),
   ];
 }
 
 /** CM-1 / CM-10: whether the browser says it is offline. A host without `navigator` (tests, SSR) is online. */
-export function isOffline(
-  nav: { onLine?: boolean } | undefined = typeof navigator === "undefined"
-    ? undefined
-    : navigator,
-): boolean {
+export function isOffline(nav: { onLine?: boolean } | undefined = typeof navigator === "undefined" ? undefined : navigator): boolean {
   return nav?.onLine === false;
 }
 
@@ -337,13 +276,7 @@ export interface AgentSetup {
  * (null until it arrives): the hook never asks a second time, so the composer flips to connected in the render that
  * learns the agent, not in a later one of its own.
  */
-export function useHostComposer(
-  api: InspaApi,
-  doc: DocStore,
-  runs: RunsHost,
-  setup: AgentSetup | null,
-  recheck?: () => void,
-): ComposerCommands {
+export function useHostComposer(api: InspaApi, doc: DocStore, runs: RunsHost, setup: AgentSetup | null, recheck?: () => void): ComposerCommands {
   // Kept in a ref, read when the @ list opens: their arrival re-renders nothing (the editor's commands stay the same
   // object, so nothing under them churns while the canvas loads).
   const mentions = useRef<readonly Mention[]>([]);
@@ -358,14 +291,9 @@ export function useHostComposer(
   }, [api]);
   const connected = agentConnected(setup);
   const agent = setup ? composerAgentOf(setup.agent) : undefined;
-  const prompt = useMemo(
-    () => (connected ? createPrompt({ api, doc, runs }) : undefined),
-    [connected, api, doc, runs],
-  );
+  const prompt = useMemo(() => (connected ? createPrompt({ api, doc, runs }) : undefined), [connected, api, doc, runs]);
   const offline = useOffline();
-  const [skills, setSkills] = useState<Awaited<ReturnType<typeof hostSkills>>>(
-    [],
-  );
+  const [skills, setSkills] = useState<Awaited<ReturnType<typeof hostSkills>>>([]);
   const [spend, setSpend] = useState<number | null>(null);
   useEffect(() => {
     let live = true;
@@ -384,11 +312,7 @@ export function useHostComposer(
     let live = true;
     void fetch("/api/session")
       .then((r) => (r.ok ? r.json() : null))
-      .then(
-        (
-          b: { session?: { steps?: Parameters<typeof spendToday>[0] } } | null,
-        ) => live && setSpend(spendToday(b?.session?.steps ?? [])),
-      )
+      .then((b: { session?: { steps?: Parameters<typeof spendToday>[0] } } | null) => live && setSpend(spendToday(b?.session?.steps ?? [])))
       .catch(() => undefined);
     return () => {
       live = false;
@@ -408,8 +332,7 @@ export function useHostComposer(
     window.addEventListener(RETRY_EVENT, on);
     return () => window.removeEventListener(RETRY_EVENT, on);
   }, [prompt, runs]);
-  const signInFix =
-    setup?.signIn && !setup.signIn.signedIn ? setup.signIn.fix : undefined;
+  const signInFix = setup?.signIn && !setup.signIn.signedIn ? setup.signIn.fix : undefined;
   return useMemo<ComposerCommands>(
     () => ({
       ...(prompt ? { prompt } : {}),
@@ -423,13 +346,8 @@ export function useHostComposer(
       // CM-3a: the selection as rendered, shot by the daemon's screenshot browser (`POST /api/export-image`).
       ...(api.exportImage
         ? {
-            screenshot: (t: {
-              frameId: string | null;
-              element?: { src: string; usage?: string };
-            }) => {
-              const f = t.frameId
-                ? doc.getState().frames.find((x) => x.id === t.frameId)
-                : undefined;
+            screenshot: (t: { frameId: string | null; element?: { src: string; usage?: string } }) => {
+              const f = t.frameId ? doc.getState().frames.find((x) => x.id === t.frameId) : undefined;
               return api.exportImage!({
                 scale: 1,
                 ...(f?.route ? { route: f.route } : {}),

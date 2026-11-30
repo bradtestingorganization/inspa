@@ -22,9 +22,12 @@ export function pageRenderer(root: string, pageUrl: string, frame: string): Chec
       try {
         const page = await b.newPage({ viewport: { width: 1280, height: 800 } });
         const findings: CheckFinding[] = [];
-        page.on("pageerror", (e) => findings.push({ kind: "console", message: `Uncaught error: ${String(e.message).split("\n")[0]}`.slice(0, 200), frame, blocking: true }));
+        page.on("pageerror", (e) =>
+          findings.push({ kind: "console", message: `Uncaught error: ${String(e.message).split("\n")[0]}`.slice(0, 200), frame, blocking: true }),
+        );
         page.on("console", (m) => {
-          if (m.type() === "error") findings.push({ kind: "console", message: `Console error: ${m.text().split("\n")[0]}`.slice(0, 200), frame, blocking: false });
+          if (m.type() === "error")
+            findings.push({ kind: "console", message: `Console error: ${m.text().split("\n")[0]}`.slice(0, 200), frame, blocking: false });
         });
         await page.goto(pageUrl, { waitUntil: "load" });
         await page.waitForTimeout(SETTLE_MS);

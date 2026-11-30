@@ -124,7 +124,8 @@ export function SessionsSheet({ onClose, closing }: { onClose: () => void; closi
                 {discarding === card.id ? (
                   <div className="ed-confirm" role="group" aria-label="Discard?">
                     <span>
-                      Discard “{card.name}”? {card.changes > 0 ? `Its ${plural(card.changes, "change")} are deleted and can't be brought back.` : "It has no changes."}
+                      Discard “{card.name}”?{" "}
+                      {card.changes > 0 ? `Its ${plural(card.changes, "change")} are deleted and can't be brought back.` : "It has no changes."}
                     </span>
                     <div className="ed-row">
                       <button type="button" className="ip-kit-btn ip-kit-btn--sm" disabled={busy === card.id} onClick={() => void act("discard", card)}>
@@ -149,7 +150,12 @@ export function SessionsSheet({ onClose, closing }: { onClose: () => void; closi
                     <button type="button" className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm" onClick={() => setRenaming({ id: card.id, name: card.name })}>
                       Rename
                     </button>
-                    <button type="button" className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm" disabled={busy === card.id} onClick={() => void act("fork", card)}>
+                    <button
+                      type="button"
+                      className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm"
+                      disabled={busy === card.id}
+                      onClick={() => void act("fork", card)}
+                    >
                       Fork
                     </button>
                     <button type="button" className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm" onClick={() => setDiscarding(card.id)}>

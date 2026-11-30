@@ -53,4 +53,10 @@ export function why(role: Role, ability: Ability): string {
   return `${who} can't do that`;
 }
 
-export const ROLE_LABEL: Readonly<Record<Role, string>> = { host: "Host", editor: "Editor", contributor: "Contributor", reviewer: "Reviewer", viewer: "Viewer" };
+export const ROLE_LABEL: Readonly<Record<Role, string>> = {
+  host: "Host",
+  editor: "Editor",
+  contributor: "Contributor",
+  reviewer: "Reviewer",
+  viewer: "Viewer",
+};

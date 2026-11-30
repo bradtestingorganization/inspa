@@ -33,7 +33,14 @@ export function useShellCommands(view: ViewStore, session: SessionStore, command
       ...(commands.undo ? [{ name: "undo", description: "the last step", key: "⌘Z", run: () => commands.undo!() }] : []),
       ...(commands.redo ? [{ name: "redo", description: "the step you undid", key: "⌘⇧Z", run: () => commands.redo!() }] : []),
       ...(commands.handOff || commands.loadHandoff
-        ? [{ name: "send-to-dev", description: "your changes to the engineers", key: "⌘⇧↵", run: () => session.getState().handoff.ready > 0 && openHandoff(view, commands) }]
+        ? [
+            {
+              name: "send-to-dev",
+              description: "your changes to the engineers",
+              key: "⌘⇧↵",
+              run: () => session.getState().handoff.ready > 0 && openHandoff(view, commands),
+            },
+          ]
         : []),
     ];
     const off = list.map(registerCommand);

@@ -128,7 +128,16 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
       disabled: !live,
       ...(live
         ? {}
-        : { title: r.id === "critDeck" || r.id === "exportImage" ? (ctx.live ? "Needs the inspa CLI" : "This frame has no page yet") : r.page && !ctx.live && commands[SLOT[r.id]!] ? "This frame has no page yet" : COMING_SOON }),
+        : {
+            title:
+              r.id === "critDeck" || r.id === "exportImage"
+                ? ctx.live
+                  ? "Needs the inspa CLI"
+                  : "This frame has no page yet"
+                : r.page && !ctx.live && commands[SLOT[r.id]!]
+                  ? "This frame has no page yet"
+                  : COMING_SOON,
+          }),
       ...(r.sep ? { sep: true } : {}),
       ...(r.danger ? { danger: true } : {}),
     });

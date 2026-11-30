@@ -112,7 +112,13 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
                 Write a ticket
               </button>
             )}
-            <button type="button" className="ip-kit-btn ip-kit-btn--primary" aria-disabled={busy || n === 0 || undefined} onClick={() => void send()} data-testid="handoff-send">
+            <button
+              type="button"
+              className="ip-kit-btn ip-kit-btn--primary"
+              aria-disabled={busy || n === 0 || undefined}
+              onClick={() => void send()}
+              data-testid="handoff-send"
+            >
               {busy ? "Sending…" : verb}
             </button>
           </>
@@ -134,7 +140,14 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
           {info.pr && <PrCard pr={info.pr} ship={ship} />}
           <label className="ed-col">
             <b>Summary</b>
-            <textarea className="ip-kit-input" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="What should the engineer know?" data-testid="handoff-notes" />
+            <textarea
+              className="ip-kit-input"
+              rows={3}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="What should the engineer know?"
+              data-testid="handoff-notes"
+            />
           </label>
           <b>Changes</b>
           <ul className="ed-col" aria-label="Changes">
@@ -205,7 +218,9 @@ function PrCard({ pr, ship }: { pr: NonNullable<HandoffInfo["pr"]>; ship: boolea
         </a>
       ) : null}
       {ship && pr.branch ? <span className="ed-quiet ed-mono">{pr.branch}</span> : null}
-      {pr.checks ? <span className="ed-quiet">{pr.checks === "passing" ? "Checks passing" : pr.checks === "failing" ? "Checks failing" : "Checks running"}</span> : null}
+      {pr.checks ? (
+        <span className="ed-quiet">{pr.checks === "passing" ? "Checks passing" : pr.checks === "failing" ? "Checks failing" : "Checks running"}</span>
+      ) : null}
       {pr.changesSince ? <span className="ed-quiet">{pr.changesSince} new changes since it was sent</span> : null}
     </div>
   );

@@ -43,14 +43,26 @@ export function reorderDrop(siblings: readonly Box[], from: number, px: number, 
   const hi = Math.max(...across.map((a) => a[1]!));
   const line = column ? { x: lo, y: pos, length: hi - lo, vertical: false } : { x: pos, y: lo, length: hi - lo, vertical: true };
   const same = index === others.filter((o) => o.i < from).length;
-  const target = same ? null : index < others.length ? { i: others[index]!.i, where: "before" as const } : { i: others[others.length - 1]!.i, where: "after" as const };
+  const target = same
+    ? null
+    : index < others.length
+      ? { i: others[index]!.i, where: "before" as const }
+      : { i: others[others.length - 1]!.i, where: "after" as const };
   return { index, target, line };
 }
 
 const THRESHOLD = 5;
 const srcOf = (b: { usage?: string; src: string }) => b.usage ?? b.src;
 
-export function ReorderDrag({ store, treeOf, notify }: { store: OverlayStore; treeOf: (frameId: string) => BoxTree | undefined; notify: (text: string, failed?: boolean) => void }) {
+export function ReorderDrag({
+  store,
+  treeOf,
+  notify,
+}: {
+  store: OverlayStore;
+  treeOf: (frameId: string) => BoxTree | undefined;
+  notify: (text: string, failed?: boolean) => void;
+}) {
   const view = useViewApi();
   const commands = useOverlayCommands();
   const frames = useDoc((s) => s.frames);
@@ -81,7 +93,17 @@ export function ReorderDrag({ store, treeOf, notify }: { store: OverlayStore; tr
       cand = null;
       const sel = store.getState().selection;
       const t = e.target as Element | null;
-      if (e.button !== 0 || sel.length !== 1 || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || !t?.closest?.(".ed-frame") || root.dataset.space !== undefined) return;
+      if (
+        e.button !== 0 ||
+        sel.length !== 1 ||
+        e.shiftKey ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        !t?.closest?.(".ed-frame") ||
+        root.dataset.space !== undefined
+      )
+        return;
       const ref = sel[0]!;
       const tree = treeOf(ref.frameId);
       const p = toFrame(e, ref.frameId);

@@ -32,7 +32,17 @@ function noteFor(frame: Frame, n: number, text: string): CanvasNote {
   return { id: `crit-${Date.now().toString(36)}-${frame.id}-${n}`, text, x: frame.x + dx, y: frame.y + dy, w: NOTE_W, anchor: { frame: frame.id, dx, dy } };
 }
 
-export function CritSheet({ ids, title: given, onClose, closing }: { ids: readonly string[]; title?: string | undefined; onClose: () => void; closing: boolean }) {
+export function CritSheet({
+  ids,
+  title: given,
+  onClose,
+  closing,
+}: {
+  ids: readonly string[];
+  title?: string | undefined;
+  onClose: () => void;
+  closing: boolean;
+}) {
   const commands = useCommands();
   const tools = commands.tools;
   const frames = useDoc((s) => s.frames);
@@ -112,7 +122,9 @@ export function CritSheet({ ids, title: given, onClose, closing }: { ids: readon
     // Titles come back as the reviewer saw them: the slides of this deck, by title.
     const { notes: back, unmatched } = parseCritComments(pasted, deck);
     if (!back.length) {
-      setPasteResult(unmatched.length ? `No slide here is called ${unmatched.map((t) => `“${t}”`).join(", ")}.` : "No comments found. Paste what Copy comments gave you.");
+      setPasteResult(
+        unmatched.length ? `No slide here is called ${unmatched.map((t) => `“${t}”`).join(", ")}.` : "No comments found. Paste what Copy comments gave you.",
+      );
       return;
     }
     if (!commands.addNote) {
@@ -137,7 +149,14 @@ export function CritSheet({ ids, title: given, onClose, closing }: { ids: readon
     if (skipped.length) parts.push(`${skipped.length} couldn't be placed and ${skipped.length === 1 ? "is" : "are"} still below`);
     setPasteResult(parts.join("; ") + ".");
     // What could not be placed stays in the box, alone, so a second Add never adds the others twice.
-    setPasted(skipped.length ? critCommentsMarkdown(deck.title, skipped.map((c) => ({ title: c.slideTitle, text: c.text }))) : "");
+    setPasted(
+      skipped.length
+        ? critCommentsMarkdown(
+            deck.title,
+            skipped.map((c) => ({ title: c.slideTitle, text: c.text })),
+          )
+        : "",
+    );
   };
 
   return (
@@ -153,7 +172,13 @@ export function CritSheet({ ids, title: given, onClose, closing }: { ids: readon
           <button type="button" className="ip-kit-btn" onClick={onClose} disabled={busy}>
             Close
           </button>
-          <button type="button" className="ip-kit-btn ip-kit-btn--primary" disabled={busy || kept.length === 0} onClick={() => void download()} data-testid="crit-download">
+          <button
+            type="button"
+            className="ip-kit-btn ip-kit-btn--primary"
+            disabled={busy || kept.length === 0}
+            onClick={() => void download()}
+            data-testid="crit-download"
+          >
             {busy ? "Making the page…" : "Download review page"}
           </button>
         </>
@@ -184,10 +209,22 @@ export function CritSheet({ ids, title: given, onClose, closing }: { ids: readon
                       </span>
                     )}
                   </label>
-                  <button type="button" className="ip-kit-btn ip-kit-btn--ghost" onClick={() => move(s.key, i - 1)} disabled={i === 0} aria-label={`Move ${s.title} up`}>
+                  <button
+                    type="button"
+                    className="ip-kit-btn ip-kit-btn--ghost"
+                    onClick={() => move(s.key, i - 1)}
+                    disabled={i === 0}
+                    aria-label={`Move ${s.title} up`}
+                  >
                     ↑
                   </button>
-                  <button type="button" className="ip-kit-btn ip-kit-btn--ghost" onClick={() => move(s.key, i + 1)} disabled={i === slides.length - 1} aria-label={`Move ${s.title} down`}>
+                  <button
+                    type="button"
+                    className="ip-kit-btn ip-kit-btn--ghost"
+                    onClick={() => move(s.key, i + 1)}
+                    disabled={i === slides.length - 1}
+                    aria-label={`Move ${s.title} down`}
+                  >
                     ↓
                   </button>
                 </div>

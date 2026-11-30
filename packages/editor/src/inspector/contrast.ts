@@ -64,5 +64,11 @@ export function contrastOf(f: A11yLite): Contrast | null {
 /** `rgb(r, g, b)` as `#rrggbb`, or null. */
 export function toHex(v: string): string | null {
   const c = parseRgb(v);
-  return c ? "#" + c.slice(0, 3).map((n) => Math.round(n).toString(16).padStart(2, "0")).join("") : null;
+  return c
+    ? "#" +
+        c
+          .slice(0, 3)
+          .map((n) => Math.round(n).toString(16).padStart(2, "0"))
+          .join("")
+    : null;
 }

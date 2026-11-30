@@ -366,7 +366,9 @@ export function createEditApi(opts: EditApiOptions) {
       const holder = desk.holder(input.selection.src);
       return sendJson(res, 409, {
         ok: false,
-        error: holder ? "Another run is changing this element right now. Ask again when it lands." : "Another edit is still running. Wait for it to finish or cancel it.",
+        error: holder
+          ? "Another run is changing this element right now. Ask again when it lands."
+          : "Another edit is still running. Wait for it to finish or cancel it.",
         reason: holder ? "clash" : "busy",
         ...(holder ? { holder } : {}),
       });
@@ -588,7 +590,9 @@ export function createEditApi(opts: EditApiOptions) {
     let split: EditSplit | undefined;
     // RN-11: the check pass, with the page the run was made on rendered when a screenshot browser is ready.
     const render = opts.checkPass && opts.shots?.url ? pageRenderer(opts.root, shotUrl(opts.shots.url, input.route), input.route ?? "Page") : undefined;
-    const checkPass: CheckPassOptions | undefined = opts.checkPass ? { ...(opts.checkPass === true ? {} : opts.checkPass), ...(render && !(opts.checkPass !== true && opts.checkPass.render) ? { render } : {}) } : undefined;
+    const checkPass: CheckPassOptions | undefined = opts.checkPass
+      ? { ...(opts.checkPass === true ? {} : opts.checkPass), ...(render && !(opts.checkPass !== true && opts.checkPass.render) ? { render } : {}) }
+      : undefined;
     const job = runEdit({
       root: opts.root,
       selection: input.selection,
@@ -924,20 +928,36 @@ export function createEditApi(opts: EditApiOptions) {
           const runId = typeof b.runId === "string" ? b.runId : desk.find(typeof b.target === "string" ? b.target : undefined);
           if (!runId) return sendJson(res, 409, { ok: false, error: "No Inspa run is going to ask for.", reason: "no-run" });
           const quick = Array.isArray(b.quickAnswers) ? b.quickAnswers.filter((x): x is string => typeof x === "string" && !!x.trim()).slice(0, 6) : [];
-          const answer = await desk.ask(runId, { text: str(b.text, "text", 1000), ...(quick.length ? { quickAnswers: quick } : {}), ...(typeof b.target === "string" ? { target: b.target } : {}) });
+          const answer = await desk.ask(runId, {
+            text: str(b.text, "text", 1000),
+            ...(quick.length ? { quickAnswers: quick } : {}),
+            ...(typeof b.target === "string" ? { target: b.target } : {}),
+          });
           return sendJson(res, 200, { ok: true, runId, answer });
         }
         const runId = str(b.runId, "runId", 64);
         if (path === "/api/runs/answer") {
           const questionId = str(b.questionId, "questionId", 64);
           const r = desk.answer(runId, questionId, str(b.answer, "answer"));
-          return r === "ok" ? sendJson(res, 200, { ok: true, runId, questionId }) : sendJson(res, r === "not-found" ? 404 : 409, { ok: false, error: r === "not-found" ? "No such run." : "That run isn't waiting on that question.", reason: r });
+          return r === "ok"
+            ? sendJson(res, 200, { ok: true, runId, questionId })
+            : sendJson(res, r === "not-found" ? 404 : 409, {
+                ok: false,
+                error: r === "not-found" ? "No such run." : "That run isn't waiting on that question.",
+                reason: r,
+              });
         }
         if (b.kind !== "merge") return sendJson(res, 409, { ok: false, error: "Only merge cards are answered here.", reason: "not-failed" });
         const choice = str(b.choice, "choice", 20);
         if (!["keep-ours", "keep-theirs", "combine", "send-back"].includes(choice)) throw new BadRequest("choice is not one the merge card offers");
         const r = desk.resolve(runId, choice as "combine");
-        return r === "ok" ? sendJson(res, 200, { ok: true, runId }) : sendJson(res, r === "not-found" ? 404 : 409, { ok: false, error: r === "not-found" ? "No such run." : "That run has no clash to resolve.", reason: r === "not-found" ? r : "not-conflict" });
+        return r === "ok"
+          ? sendJson(res, 200, { ok: true, runId })
+          : sendJson(res, r === "not-found" ? 404 : 409, {
+              ok: false,
+              error: r === "not-found" ? "No such run." : "That run has no clash to resolve.",
+              reason: r === "not-found" ? r : "not-conflict",
+            });
       } catch (e) {
         if (e instanceof BadRequest || e instanceof SyntaxError) return fail(e);
         return sendJson(res, 500, { ok: false, error: (e as Error).message });
@@ -1079,19 +1099,24 @@ export function createEditApi(opts: EditApiOptions) {
       }
       if (path === "/api/edit/cancel") {
         // `{ runId }` (the job id, from the stream's `started`) stops that run; without it, the newest one.
-        readBody(req, MAX_EDIT_BODY).then((raw) => {
-          let want: unknown;
-          try {
-            want = (JSON.parse(raw || "{}") as { runId?: unknown }).runId;
-          } catch {
-            want = undefined;
-          }
-          const job = (typeof want === "string" ? [...live].find((j) => j.id === want) : undefined) ?? (typeof want === "string" ? undefined : (current ?? [...live].at(-1)));
-          if (typeof want === "string" && !job) return sendJson(res, 404, { ok: false, error: "That run isn't going.", reason: "not-found" });
-          job?.cancel("Cancelled from the Inspa UI");
-          if (!job) setup?.abort(new Error("Cancelled from the Inspa UI"));
-          sendJson(res, 200, { ok: true, cancelled: job ? job.id : null });
-        }, (e: unknown) => sendJson(res, 400, { ok: false, error: (e as Error).message }));
+        readBody(req, MAX_EDIT_BODY).then(
+          (raw) => {
+            let want: unknown;
+            try {
+              want = (JSON.parse(raw || "{}") as { runId?: unknown }).runId;
+            } catch {
+              want = undefined;
+            }
+            const job =
+              (typeof want === "string" ? [...live].find((j) => j.id === want) : undefined) ??
+              (typeof want === "string" ? undefined : (current ?? [...live].at(-1)));
+            if (typeof want === "string" && !job) return sendJson(res, 404, { ok: false, error: "That run isn't going.", reason: "not-found" });
+            job?.cancel("Cancelled from the Inspa UI");
+            if (!job) setup?.abort(new Error("Cancelled from the Inspa UI"));
+            sendJson(res, 200, { ok: true, cancelled: job ? job.id : null });
+          },
+          (e: unknown) => sendJson(res, 400, { ok: false, error: (e as Error).message }),
+        );
         return true;
       }
       handleEdit(req, res).catch((e: unknown) => {

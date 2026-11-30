@@ -92,7 +92,12 @@ export class RunDesk {
     const run = this.runs.get(runId);
     if (!run) throw new Error("This run is not going.");
     const at = new Date().toISOString();
-    const question: DeskQuestion = { questionId: q.questionId ?? `q${++this.n}`, text: q.text, ...(q.quickAnswers?.length ? { quickAnswers: q.quickAnswers } : {}), ...(q.target ? { target: q.target } : {}) };
+    const question: DeskQuestion = {
+      questionId: q.questionId ?? `q${++this.n}`,
+      text: q.text,
+      ...(q.quickAnswers?.length ? { quickAnswers: q.quickAnswers } : {}),
+      ...(q.target ? { target: q.target } : {}),
+    };
     const answer = await new Promise<string>((ok) => {
       run.question = { ...question, answer: ok };
       this.publish({ type: "run.question", runId, at, ...question });
@@ -105,7 +110,11 @@ export class RunDesk {
     const file = run.src.replace(/:\d+(:\d+)?$/, "");
     const ours = elementSnippet(file, run.text, run.src);
     const theirs = elementSnippet(file, now, run.src);
-    const merge: DeskMerge = { element: theirs.element, ours: { who: "your run", runId, source: ours.source, location: ours.location }, theirs: { who: "the change on the page", source: theirs.source, location: theirs.location } };
+    const merge: DeskMerge = {
+      element: theirs.element,
+      ours: { who: "your run", runId, source: ours.source, location: ours.location },
+      theirs: { who: "the change on the page", source: theirs.source, location: theirs.location },
+    };
     this.publish({ type: "run.state", runId, at: new Date().toISOString(), state: "conflict", merge });
     this.emit(runId, { type: "merge", runId, merge });
     const choice = await new Promise<MergeChoice>((ok) => {
@@ -143,7 +152,19 @@ export class RunDesk {
 
   /** The open questions, for a tab that opened after they were asked. */
   open(): Array<{ runId: string } & DeskQuestion> {
-    return [...this.runs].flatMap(([runId, r]) => (r.question ? [{ runId, questionId: r.question.questionId, text: r.question.text, ...(r.question.quickAnswers ? { quickAnswers: r.question.quickAnswers } : {}), ...(r.question.target ? { target: r.question.target } : {}) }] : []));
+    return [...this.runs].flatMap(([runId, r]) =>
+      r.question
+        ? [
+            {
+              runId,
+              questionId: r.question.questionId,
+              text: r.question.text,
+              ...(r.question.quickAnswers ? { quickAnswers: r.question.quickAnswers } : {}),
+              ...(r.question.target ? { target: r.question.target } : {}),
+            },
+          ]
+        : [],
+    );
   }
 
   /** The run `ask_designer` speaks for when the agent doesn't say which: the one on `target`'s file, else the only one. */

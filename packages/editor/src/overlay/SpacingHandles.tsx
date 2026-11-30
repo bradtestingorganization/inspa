@@ -29,7 +29,12 @@ interface Drag {
 
 /** A zero band still has this many screen px to grab. */
 const MIN_HIT = 6;
-const targetOf = (e: ElementRef) => ({ src: e.src, component: e.isComponent ? e.name : "", tag: e.isComponent ? "" : e.name, ...(e.usage ? { usage: e.usage } : {}) });
+const targetOf = (e: ElementRef) => ({
+  src: e.src,
+  component: e.isComponent ? e.name : "",
+  tag: e.isComponent ? "" : e.name,
+  ...(e.usage ? { usage: e.usage } : {}),
+});
 
 /** The value a drag of a space gives: the nearest token on the scale, or any whole px with ⇧ (or with no scale). */
 export function snapSpace(px: number, scale: readonly Token[], free: boolean): Value {
@@ -60,9 +65,21 @@ export function spacingRegions(box: Box, s: Record<string, string>, kids: readon
     const below = b.y - (a.y + a.height);
     const right = b.x - (a.x + a.width);
     if (below > 0.5 && b.x < a.x + a.width && a.x < b.x + b.width && gapPx.y > 0) {
-      out.push({ key: `gap${i}`, kind: "gap", axis: "y", box: { x: Math.min(a.x, b.x), y: a.y + a.height, width: Math.max(a.width, b.width), height: below }, px: gapPx.y });
+      out.push({
+        key: `gap${i}`,
+        kind: "gap",
+        axis: "y",
+        box: { x: Math.min(a.x, b.x), y: a.y + a.height, width: Math.max(a.width, b.width), height: below },
+        px: gapPx.y,
+      });
     } else if (right > 0.5 && b.y < a.y + a.height && a.y < b.y + b.height && gapPx.x > 0) {
-      out.push({ key: `gap${i}`, kind: "gap", axis: "x", box: { x: a.x + a.width, y: Math.min(a.y, b.y), width: right, height: Math.max(a.height, b.height) }, px: gapPx.x });
+      out.push({
+        key: `gap${i}`,
+        kind: "gap",
+        axis: "x",
+        box: { x: a.x + a.width, y: Math.min(a.y, b.y), width: right, height: Math.max(a.height, b.height) },
+        px: gapPx.x,
+      });
     }
   });
   // A zero band has nothing to drag (and would sit on the resize edge): the inspector's fields set the first value.
@@ -182,7 +199,8 @@ export function SpacingHandles({ treeOf }: { treeOf: (frameId: string) => BoxTre
       else delete n.dataset.zero;
     }
     const lab = el.querySelector<HTMLElement>("[data-testid=editor-spacing-label]");
-    if (lab) lab.style.transform = `translate(${x + (frame.x + sel.box.x + sel.box.width / 2) * zoom}px, ${y + (frame.y + sel.box.y) * zoom - 28}px) translateX(-50%)`;
+    if (lab)
+      lab.style.transform = `translate(${x + (frame.x + sel.box.x + sel.box.width / 2) * zoom}px, ${y + (frame.y + sel.box.y) * zoom - 28}px) translateX(-50%)`;
   };
   useLayoutEffect(() => {
     let raf = 0;
@@ -196,7 +214,8 @@ export function SpacingHandles({ treeOf }: { treeOf: (frameId: string) => BoxTre
     };
   });
 
-  const preview = (changes: { prop: string; value: string }[]) => sel && bridge.current?.post({ type: "inspa:style-preview", version: PROTOCOL_VERSION, ...targetOf(sel), changes });
+  const preview = (changes: { prop: string; value: string }[]) =>
+    sel && bridge.current?.post({ type: "inspa:style-preview", version: PROTOCOL_VERSION, ...targetOf(sel), changes });
   const discard = () => bridge.current?.post({ type: "inspa:discard-preview", version: PROTOCOL_VERSION });
 
   useEffect(() => {
@@ -234,7 +253,9 @@ export function SpacingHandles({ treeOf }: { treeOf: (frameId: string) => BoxTre
     const delta = r.side === "top" ? dy : r.side === "bottom" ? -dy : r.side === "left" ? dx : r.side === "right" ? -dx : r.axis === "y" ? dy : dx;
     d.value = snapSpace(r.px + delta, scale, e.shiftKey);
     setLabel(spaceLabel(d.value));
-    preview(r.kind === "pad" ? [{ prop: `padding-${r.side}`, value: `${d.value.px}px` }] : [{ prop: "gap", value: gapValue(styles!, r.axis!, `${d.value.px}px`) }]);
+    preview(
+      r.kind === "pad" ? [{ prop: `padding-${r.side}`, value: `${d.value.px}px` }] : [{ prop: "gap", value: gapValue(styles!, r.axis!, `${d.value.px}px`) }],
+    );
     draw();
   };
   const up = (e: ReactPointerEvent<HTMLElement>) => {
@@ -244,13 +265,22 @@ export function SpacingHandles({ treeOf }: { treeOf: (frameId: string) => BoxTre
     delete e.currentTarget.dataset.drag;
     setLabel(null);
     const s = styles!;
-    if (!d.value || d.value.px === d.region.px) return discard(), draw();
+    if (!d.value || d.value.px === d.region.px) return (discard(), draw());
     const css = d.value.token ? `var(${d.value.token.name})` : `${d.value.px}px`;
     const change =
       d.region.kind === "pad"
-        ? (({ prop, value, from }) => ({ prop, value, from }))(sideChange(s, "padding", d.region.side!, d.value.token ? { token: d.value.token } : { raw: css }, tokens))
+        ? (({ prop, value, from }) => ({ prop, value, from }))(
+            sideChange(s, "padding", d.region.side!, d.value.token ? { token: d.value.token } : { raw: css }, tokens),
+          )
         : { prop: "gap", value: gapValue(s, d.region.axis!, css), from: s.gap ?? "0px" };
-    void write({ src: sel.src, changes: [change], name: sel.name, isComponent: sel.isComponent, ...(sel.usage ? { usage: sel.usage } : {}), ...(frame.route ? { route: frame.route } : {}) }).then(
+    void write({
+      src: sel.src,
+      changes: [change],
+      name: sel.name,
+      isComponent: sel.isComponent,
+      ...(sel.usage ? { usage: sel.usage } : {}),
+      ...(frame.route ? { route: frame.route } : {}),
+    }).then(
       (ok) => (ok === false ? discard() : void setTimeout(() => setTick((n) => n + 1), 700)),
       () => discard(),
     );

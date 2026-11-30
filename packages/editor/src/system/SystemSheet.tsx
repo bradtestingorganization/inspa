@@ -17,7 +17,20 @@ import { filterComponents, filterTokens, groupByFolder, groupTokens, KIND_LABELS
 import { Sheet } from "../sheets/Sheet.js";
 import { useCommands } from "../stores.js";
 import type { SystemFix, SystemFixPlan } from "./commands.js";
-import { cellProps, healthLabel, heat, KIND_WORDS, modesOf, rawGroups, snapFix, unusedTokens, usesOf, variantColumns, variantRows, type RawGroup } from "./model.js";
+import {
+  cellProps,
+  healthLabel,
+  heat,
+  KIND_WORDS,
+  modesOf,
+  rawGroups,
+  snapFix,
+  unusedTokens,
+  usesOf,
+  variantColumns,
+  variantRows,
+  type RawGroup,
+} from "./model.js";
 import "./system.css";
 
 type Tab = "tokens" | "components" | "health";
@@ -65,7 +78,15 @@ export function SystemSheet({ onClose, closing }: { onClose: () => void; closing
       <div className="ed-sys">
         <div className="ed-sys-tabs" role="tablist" aria-label="Design system">
           {(["tokens", "components", "health"] as const).map((t) => (
-            <button key={t} type="button" role="tab" aria-selected={tab === t} className="ed-sys-tab ed-press" data-testid={`system-tab-${t}`} onClick={() => setTab(t)}>
+            <button
+              key={t}
+              type="button"
+              role="tab"
+              aria-selected={tab === t}
+              className="ed-sys-tab ed-press"
+              data-testid={`system-tab-${t}`}
+              onClick={() => setTab(t)}
+            >
               {t === "tokens" ? "Tokens" : t === "components" ? "Components" : "Health"}
               {t === "health" && health && health !== "On system" ? <span className="ed-sys-badge">{health.split(" ")[0]}</span> : null}
             </button>
@@ -105,7 +126,14 @@ function TokensTab({ data, onChanged }: { data: Data; onChanged: () => void }) {
   return (
     <div className="ed-sys-split">
       <div className="ed-sys-list">
-        <input className="ip-kit-input" type="search" placeholder="Find a token" aria-label="Find a token" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input
+          className="ip-kit-input"
+          type="search"
+          placeholder="Find a token"
+          aria-label="Find a token"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
         {!shown.length ? <p className="ed-empty">{query ? `No tokens match “${query}”.` : "No tokens in this project yet."}</p> : null}
         {shown.map((g) => (
           <section key={g.kind} aria-label={KIND_LABELS[g.kind]}>
@@ -118,7 +146,13 @@ function TokensTab({ data, onChanged }: { data: Data; onChanged: () => void }) {
                 const n = usesOf(data.audit, t.name);
                 return (
                   <li key={t.name}>
-                    <button type="button" className="ed-sys-tok ed-press" aria-current={name === t.name ? "true" : undefined} data-testid="system-token" onClick={() => setName(t.name)}>
+                    <button
+                      type="button"
+                      className="ed-sys-tok ed-press"
+                      aria-current={name === t.name ? "true" : undefined}
+                      data-testid="system-token"
+                      onClick={() => setName(t.name)}
+                    >
                       {g.kind === "color" ? (
                         <span className="ed-sys-pair" title={sw ? "Light · dark" : undefined}>
                           <i className="ed-sys-sw" style={sw ? { background: sw.light } : undefined} />
@@ -141,7 +175,11 @@ function TokensTab({ data, onChanged }: { data: Data; onChanged: () => void }) {
         ))}
       </div>
       <aside className="ed-sys-detail" aria-label="Token">
-        {token ? <TokenDetail key={token.name} token={token} all={data.tokens} audit={data.audit} onChanged={onChanged} /> : <p className="ed-empty">Select a token to edit its values and see where it is used.</p>}
+        {token ? (
+          <TokenDetail key={token.name} token={token} all={data.tokens} audit={data.audit} onChanged={onChanged} />
+        ) : (
+          <p className="ed-empty">Select a token to edit its values and see where it is used.</p>
+        )}
       </aside>
     </div>
   );
@@ -188,7 +226,12 @@ function TokenDetail({ token, all, audit, onChanged }: { token: LibToken; all: r
     <div className="ed-sys-token" data-testid="system-token-detail">
       <h3 className="ed-sys-title">{token.name}</h3>
       <p className="ed-sys-meta">
-        {n === null ? "Uses unknown" : n === 0 ? "Not used yet" : `${n} use${n === 1 ? "" : "s"}${audit?.uses[token.name] ? ` in ${audit.uses[token.name]!.files.length} file${audit.uses[token.name]!.files.length === 1 ? "" : "s"}` : ""}`} · {token.file}
+        {n === null
+          ? "Uses unknown"
+          : n === 0
+            ? "Not used yet"
+            : `${n} use${n === 1 ? "" : "s"}${audit?.uses[token.name] ? ` in ${audit.uses[token.name]!.files.length} file${audit.uses[token.name]!.files.length === 1 ? "" : "s"}` : ""}`}{" "}
+        · {token.file}
       </p>
       {modes.map((m) => {
         const v = draft[m.mode] ?? m.value;
@@ -196,7 +239,14 @@ function TokenDetail({ token, all, audit, onChanged }: { token: LibToken; all: r
           <label key={m.mode} className="ed-sys-mode">
             <span>{m.label}</span>
             <Swatch value={resolveValue(v, all) ?? v} all={all} />
-            <input className="ip-kit-input" value={v} spellCheck={false} disabled={!panels?.setTokenValue || busy} aria-label={`${token.name} ${m.label}`} onChange={(e) => setDraft({ ...draft, [m.mode]: e.target.value })} />
+            <input
+              className="ip-kit-input"
+              value={v}
+              spellCheck={false}
+              disabled={!panels?.setTokenValue || busy}
+              aria-label={`${token.name} ${m.label}`}
+              onChange={(e) => setDraft({ ...draft, [m.mode]: e.target.value })}
+            />
           </label>
         );
       })}
@@ -206,7 +256,13 @@ function TokenDetail({ token, all, audit, onChanged }: { token: LibToken; all: r
         </p>
       ) : null}
       <div className="ed-sys-actions">
-        <button type="button" className="ip-kit-btn ip-kit-btn--sm ip-kit-btn--primary" disabled={!dirty.length || busy} onClick={keep} data-testid="system-token-keep">
+        <button
+          type="button"
+          className="ip-kit-btn ip-kit-btn--sm ip-kit-btn--primary"
+          disabled={!dirty.length || busy}
+          onClick={keep}
+          data-testid="system-token-keep"
+        >
           {busy ? "Writing…" : "Keep"}
         </button>
         <button type="button" className="ip-kit-btn ip-kit-btn--sm" disabled={!dirty.length || busy} onClick={() => setDraft({})}>
@@ -252,7 +308,10 @@ function ComponentsTab({ data }: { data: Data }) {
   const c = data.components.find((x) => key(x) === pick) ?? data.components.find((x) => x.shared) ?? data.components[0] ?? null;
 
   useEffect(() => {
-    system?.onCanvas?.().then((l) => setOnCanvas(new Set(l)), () => undefined);
+    system?.onCanvas?.().then(
+      (l) => setOnCanvas(new Set(l)),
+      () => undefined,
+    );
   }, [system]);
 
   const place = async (comp: LibComponent) => {
@@ -269,7 +328,14 @@ function ComponentsTab({ data }: { data: Data }) {
   return (
     <div className="ed-sys-split">
       <div className="ed-sys-list">
-        <input className="ip-kit-input" type="search" placeholder="Find a component" aria-label="Find a component" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input
+          className="ip-kit-input"
+          type="search"
+          placeholder="Find a component"
+          aria-label="Find a component"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
         {!groups.length ? <p className="ed-empty">{query ? `No components match “${query}”.` : "No components yet."}</p> : null}
         {groups.map((g) => (
           <section key={g.folder} aria-label={g.folder}>
@@ -279,7 +345,13 @@ function ComponentsTab({ data }: { data: Data }) {
             <ul className="ed-sys-rows">
               {g.components.map((x) => (
                 <li key={key(x)}>
-                  <button type="button" className="ed-sys-tok ed-press" aria-current={c && key(c) === key(x) ? "true" : undefined} data-testid="system-component" onClick={() => setPick(key(x))}>
+                  <button
+                    type="button"
+                    className="ed-sys-tok ed-press"
+                    aria-current={c && key(c) === key(x) ? "true" : undefined}
+                    data-testid="system-component"
+                    onClick={() => setPick(key(x))}
+                  >
                     <span className="ed-sys-name">{x.name}</span>
                     <span className="ed-sys-val">{variantLine(x)}</span>
                     <span className="ed-sys-uses">
@@ -313,7 +385,11 @@ function ComponentsTab({ data }: { data: Data }) {
                 {onCanvas.has(key(c)) ? "On the canvas" : "Add to canvas"}
               </button>
             </div>
-            {note ? <p className="ed-sys-meta" role="status">{note}</p> : null}
+            {note ? (
+              <p className="ed-sys-meta" role="status">
+                {note}
+              </p>
+            ) : null}
             {!data.harness ? (
               <p className="ed-empty" data-testid="system-not-in-next">
                 Component previews are not in Next yet. They need the component harness, which only Vite projects have for now.
@@ -347,7 +423,15 @@ function VariantGrid({ c }: { c: LibComponent }) {
           {cols.map((col) => {
             const url = system?.cellUrl?.(c, cellProps(c, row), col.id) ?? null;
             return url ? (
-              <iframe key={col.label} className="ed-sys-cell" src={url} title={`${c.name} ${row.label} ${col.label}`} loading="lazy" sandbox="allow-scripts allow-same-origin" tabIndex={-1} />
+              <iframe
+                key={col.label}
+                className="ed-sys-cell"
+                src={url}
+                title={`${c.name} ${row.label} ${col.label}`}
+                loading="lazy"
+                sandbox="allow-scripts allow-same-origin"
+                tabIndex={-1}
+              />
             ) : (
               <span key={col.label} className="ed-sys-cell ed-sys-cell--none">
                 Start the app to see it
@@ -377,7 +461,9 @@ function HealthTab({ data, groups, unused, onChanged }: { data: Data; groups: Ra
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const snap = snapFix(groups);
-  const byKind = (["color", "spacing", "radius", "font-size"] as const).map((k) => ({ k, groups: groups.filter((g) => g.kind === k) })).filter((x) => x.groups.length);
+  const byKind = (["color", "spacing", "radius", "font-size"] as const)
+    .map((k) => ({ k, groups: groups.filter((g) => g.kind === k) }))
+    .filter((x) => x.groups.length);
 
   const preview = async (title: string, fix: SystemFix) => {
     if (!system?.fix) return;
@@ -422,7 +508,13 @@ function HealthTab({ data, groups, unused, onChanged }: { data: Data; groups: Ra
           <b>{data.audit.files}</b>
           <span>files read</span>
         </div>
-        <button type="button" className="ip-kit-btn ip-kit-btn--sm ip-kit-btn--primary" disabled={!snap || !system?.fix || busy} onClick={() => snap && void preview("Snap every matching value to its token", snap)} data-testid="system-snap-all">
+        <button
+          type="button"
+          className="ip-kit-btn ip-kit-btn--sm ip-kit-btn--primary"
+          disabled={!snap || !system?.fix || busy}
+          onClick={() => snap && void preview("Snap every matching value to its token", snap)}
+          data-testid="system-snap-all"
+        >
           Snap all to tokens
         </button>
       </div>
@@ -475,7 +567,12 @@ function HealthTab({ data, groups, unused, onChanged }: { data: Data; groups: Ra
                   {g.sites.length}× · {g.sites[0]!.file.split("/").pop()}
                 </span>
                 {g.token ? (
-                  <button type="button" className="ip-kit-btn ip-kit-btn--sm" disabled={!system?.fix || busy} onClick={() => void preview(`Snap ${g.value} to ${g.token}`, snapFix([g])!)}>
+                  <button
+                    type="button"
+                    className="ip-kit-btn ip-kit-btn--sm"
+                    disabled={!system?.fix || busy}
+                    onClick={() => void preview(`Snap ${g.value} to ${g.token}`, snapFix([g])!)}
+                  >
                     Snap to {tokenLabel(g.token)}
                   </button>
                 ) : (
@@ -496,7 +593,12 @@ function HealthTab({ data, groups, unused, onChanged }: { data: Data; groups: Ra
               <li key={t.name} className="ed-sys-hrow">
                 <span className="ed-sys-name">{t.name}</span>
                 <span className="ed-sys-meta">{t.value}</span>
-                <button type="button" className="ip-kit-btn ip-kit-btn--sm" disabled={!system?.fix || busy} onClick={() => void preview(`Remove ${t.name}`, { kind: "remove", name: t.name })}>
+                <button
+                  type="button"
+                  className="ip-kit-btn ip-kit-btn--sm"
+                  disabled={!system?.fix || busy}
+                  onClick={() => void preview(`Remove ${t.name}`, { kind: "remove", name: t.name })}
+                >
                   Remove
                 </button>
               </li>

@@ -207,7 +207,8 @@ function MainMenu({ animate }: { animate: boolean }) {
   const c = useCommands();
   const view = useViewApi();
   // Connections live in Settings (Decisions, 29 Nov): the editor opens its own sheet, on the right section.
-  const sheet = (section: "general" | "connections" | "shortcuts") => () => (section === "shortcuts" ? view.getState().openSheet("shortcuts") : view.getState().openSheet("settings", section));
+  const sheet = (section: "general" | "connections" | "shortcuts") => () =>
+    section === "shortcuts" ? view.getState().openSheet("shortcuts") : view.getState().openSheet("settings", section);
   return (
     <Pop label="inspa menu" role="menu" animate={animate} testId="editor-menu" className="ed-menu">
       <Item cmd={() => view.getState().openSheet("home")} kbd="⌘⇧H" testId="editor-menu-home">
@@ -391,7 +392,11 @@ function SessionPop({ animate }: { animate: boolean }) {
   const facts = [
     branch.from ? `Started from ${branch.from}.` : null,
     `${cur === 1 ? "1 step" : `${Math.max(0, cur)} steps`}, ${ready} ready to hand off.`,
-    branch.behind > 0 ? (ship ? `main is ${branch.behind === 1 ? "1 commit" : `${branch.behind} commits`} ahead.` : `The original has ${branch.behind === 1 ? "1 change" : `${branch.behind} changes`} since.`) : `Up to date with ${orig}.`,
+    branch.behind > 0
+      ? ship
+        ? `main is ${branch.behind === 1 ? "1 commit" : `${branch.behind} commits`} ahead.`
+        : `The original has ${branch.behind === 1 ? "1 change" : `${branch.behind} changes`} since.`
+      : `Up to date with ${orig}.`,
     branch.conflict ? `It conflicts with ${orig}.` : null,
   ].filter(Boolean);
   return (
@@ -509,10 +514,20 @@ function History({ animate }: { animate: boolean }) {
         <span className="ed-small" data-testid="editor-history-count">
           {historyLabel(cur, steps.length)}
         </span>
-        <button type="button" className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm" aria-disabled={!undo || cur <= 0 || undefined} onClick={() => cur > 0 && undo?.()}>
+        <button
+          type="button"
+          className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm"
+          aria-disabled={!undo || cur <= 0 || undefined}
+          onClick={() => cur > 0 && undo?.()}
+        >
           Undo
         </button>
-        <button type="button" className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm" aria-disabled={!redo || cur >= steps.length || undefined} onClick={() => cur < steps.length && redo?.()}>
+        <button
+          type="button"
+          className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm"
+          aria-disabled={!redo || cur >= steps.length || undefined}
+          onClick={() => cur < steps.length && redo?.()}
+        >
           Redo
         </button>
       </div>
@@ -611,26 +626,30 @@ function SharePop({ animate }: { animate: boolean }) {
       <ShareLinks />
       <span className="ed-hr" />
       <div className="ed-share-group">
-      <Item role={undefined} cmd={() => view.getState().openTool({ kind: "crit", ids: toolTargets(view.getState().selection, frames) })} testId="editor-share-crit">
-        Crit deck…
-      </Item>
-      <Item
-        role={undefined}
-        cmd={c.tools?.exportImage ? () => view.getState().openTool({ kind: "export", ids: toolTargets(view.getState().selection, frames) }) : undefined}
-        testId="editor-share-export"
-        title="Needs the inspa CLI"
-      >
-        Export as PNG…
-      </Item>
+        <Item
+          role={undefined}
+          cmd={() => view.getState().openTool({ kind: "crit", ids: toolTargets(view.getState().selection, frames) })}
+          testId="editor-share-crit"
+        >
+          Crit deck…
+        </Item>
+        <Item
+          role={undefined}
+          cmd={c.tools?.exportImage ? () => view.getState().openTool({ kind: "export", ids: toolTargets(view.getState().selection, frames) }) : undefined}
+          testId="editor-share-export"
+          title="Needs the inspa CLI"
+        >
+          Export as PNG…
+        </Item>
       </div>
       <span className="ed-hr" />
       <div className="ed-share-group">
-      <Item role={undefined} cmd={c.sessionRules} title={CLOUD} right={<span className="ed-cloud">Cloud</span>}>
-        Session rules
-      </Item>
-      <Item role={undefined} cmd={c.copyPreviewUrl} testId="editor-share-copy">
-        Copy local preview URL
-      </Item>
+        <Item role={undefined} cmd={c.sessionRules} title={CLOUD} right={<span className="ed-cloud">Cloud</span>}>
+          Session rules
+        </Item>
+        <Item role={undefined} cmd={c.copyPreviewUrl} testId="editor-share-copy">
+          Copy local preview URL
+        </Item>
       </div>
     </Pop>
   );

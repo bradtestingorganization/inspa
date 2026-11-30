@@ -28,7 +28,10 @@ export function useHostFidelity(store: FramesStore): Pick<FrameCommands, "setFid
     // The layout's own facts replace the store's frames after a move or a save: put the levels back.
     const off = store.subscribe((s) => {
       const lost = [...levels.current].filter(([id, l]) => s.frames[id] && s.frames[id]!.fidelity !== l);
-      if (lost.length) s.mirror({ frames: Object.fromEntries(Object.entries(s.frames).map(([id, f]) => [id, levels.current.has(id) ? { ...f, fidelity: levels.current.get(id)! } : f])) });
+      if (lost.length)
+        s.mirror({
+          frames: Object.fromEntries(Object.entries(s.frames).map(([id, f]) => [id, levels.current.has(id) ? { ...f, fidelity: levels.current.get(id)! } : f])),
+        });
     });
     return off;
   }, [store]);

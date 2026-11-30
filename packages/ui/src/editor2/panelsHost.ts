@@ -25,12 +25,8 @@ function base64Of(file: File): Promise<string> {
 export function panelsCommands(api: InspaApi): Pick<EditorCommands, "panels"> {
   return {
     panels: {
-      ...(api.moveElement
-        ? { moveElement: async (req) => ({ message: (await api.moveElement!(req)).message }) }
-        : {}),
-      ...(api.getComponentLibrary
-        ? { loadComponents: async () => api.getComponentLibrary!() }
-        : {}),
+      ...(api.moveElement ? { moveElement: async (req) => ({ message: (await api.moveElement!(req)).message }) } : {}),
+      ...(api.getComponentLibrary ? { loadComponents: async () => api.getComponentLibrary!() } : {}),
       ...(api.insert
         ? {
             insertComponent: async (req) => {
@@ -44,7 +40,11 @@ export function panelsCommands(api: InspaApi): Pick<EditorCommands, "panels"> {
             // The classic Add variant: a structured prompt on the component's own definition, run as one agent edit.
             addVariant: async (req) => {
               const plan = await api.addVariantPlan!(req);
-              const detail: PromptDetail = { prompt: plan.prompt, selection: screenSelection(plan.src, { name: plan.component, w: 0, h: 0 }), context: `Component: ${plan.component} (${plan.file})` };
+              const detail: PromptDetail = {
+                prompt: plan.prompt,
+                selection: screenSelection(plan.src, { name: plan.component, w: 0, h: 0 }),
+                context: `Component: ${plan.component} (${plan.file})`,
+              };
               window.dispatchEvent(new CustomEvent(PROMPT_EVENT, { detail }));
               return { message: `Adding ${req.value} to ${plan.component}` };
             },

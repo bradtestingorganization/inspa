@@ -200,7 +200,8 @@ export function createSampleDataApi(opts: SampleDataOptions) {
       sendJson(res, 422, {
         ok: false,
         reason: "nothing-to-copy",
-        error: "inspa couldn't find this app's API addresses or their types, and nothing is recorded. Record the app's data once (Settings > Connections > Data), then fill with sample data.",
+        error:
+          "inspa couldn't find this app's API addresses or their types, and nothing is recorded. Record the app's data once (Settings > Connections > Data), then fill with sample data.",
       });
       return true;
     }

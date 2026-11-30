@@ -26,7 +26,12 @@ const TICK = (
     <path d="M2.5 6.5l2.2 2.2L9.5 3.5" />
   </svg>
 );
-const VIA = { "code-connect": ["cc", "Code Connect"], component: ["name", "By name"], "component-set": ["name", "By name"], "layer-name": ["name", "By name"] } as const;
+const VIA = {
+  "code-connect": ["cc", "Code Connect"],
+  component: ["name", "By name"],
+  "component-set": ["name", "By name"],
+  "layer-name": ["name", "By name"],
+} as const;
 
 type Tab = "builder" | "figma";
 
@@ -48,7 +53,10 @@ export function ImportSheet({ onClose, closing }: { onClose: () => void; closing
 
   useEffect(() => {
     if (!c.figmaStatus) return setConnected(false);
-    void c.figmaStatus().then((r) => setConnected(r.connected), () => setConnected(false));
+    void c.figmaStatus().then(
+      (r) => setConnected(r.connected),
+      () => setConnected(false),
+    );
   }, []);
 
   const run = async (what: NonNullable<typeof busy>, f: () => Promise<void>) => {
@@ -117,7 +125,16 @@ export function ImportSheet({ onClose, closing }: { onClose: () => void; closing
       <div className="v-imp" data-testid="import-body">
         <div className="ed-home-modes" role="tablist" aria-label="Import from">
           {(["figma", "builder"] as const).map((t) => (
-            <button key={t} type="button" role="tab" aria-selected={tab === t} aria-pressed={tab === t} className="ed-home-chip ed-press" onClick={() => setTab(t)} data-testid={`import-tab-${t}`}>
+            <button
+              key={t}
+              type="button"
+              role="tab"
+              aria-selected={tab === t}
+              aria-pressed={tab === t}
+              className="ed-home-chip ed-press"
+              onClick={() => setTab(t)}
+              data-testid={`import-tab-${t}`}
+            >
               {t === "figma" ? "From Figma" : "An AI-built app"}
             </button>
           ))}
@@ -127,7 +144,14 @@ export function ImportSheet({ onClose, closing }: { onClose: () => void; closing
           <>
             <div className="ed-home-start">
               {BUILDERS.map((b) => (
-                <button key={b.id} type="button" className="ed-home-card ed-press" aria-pressed={builder === b.id} onClick={() => setBuilder(b.id)} data-testid={`import-builder-${b.id}`}>
+                <button
+                  key={b.id}
+                  type="button"
+                  className="ed-home-card ed-press"
+                  aria-pressed={builder === b.id}
+                  onClick={() => setBuilder(b.id)}
+                  data-testid={`import-builder-${b.id}`}
+                >
                   <b>{b.name}</b>
                   <span className="ed-home-card-d">{b.how}</span>
                 </button>
@@ -136,7 +160,8 @@ export function ImportSheet({ onClose, closing }: { onClose: () => void; closing
             {builder ? (
               <div className="v-imp-hint v-card" data-testid="import-builder-steps">
                 <p>
-                  <b>{BUILDERS.find((b) => b.id === builder)!.name}</b> exports to a GitHub repo. Paste its address and inspa downloads it, installs it, finds the app and opens it as a real project. Or give the folder or .zip if it is already on this computer.
+                  <b>{BUILDERS.find((b) => b.id === builder)!.name}</b> exports to a GitHub repo. Paste its address and inspa downloads it, installs it, finds
+                  the app and opens it as a real project. Or give the folder or .zip if it is already on this computer.
                 </p>
                 <form
                   className="ed-home-form"
@@ -145,10 +170,18 @@ export function ImportSheet({ onClose, closing }: { onClose: () => void; closing
                     if (!where.trim() || !c.importProject) return;
                     setBusy("import");
                     setError(null);
-                    c.importProject({ builder, location: where.trim() }).catch((err) => setError(why(err, "That couldn't be brought in"))).finally(() => setBusy(null));
+                    c.importProject({ builder, location: where.trim() })
+                      .catch((err) => setError(why(err, "That couldn't be brought in")))
+                      .finally(() => setBusy(null));
                   }}
                 >
-                  <input aria-label="Repository address or folder" placeholder="https://github.com/you/your-app, or a folder or .zip on this computer" value={where} onChange={(e) => setWhere(e.target.value)} data-testid="import-where" />
+                  <input
+                    aria-label="Repository address or folder"
+                    placeholder="https://github.com/you/your-app, or a folder or .zip on this computer"
+                    value={where}
+                    onChange={(e) => setWhere(e.target.value)}
+                    data-testid="import-where"
+                  />
                   <button type="submit" className="v-sb p" disabled={!where.trim() || !c.importProject || busy !== null} data-testid="import-bring-project">
                     {busy === "import" ? "Bringing it in…" : "Bring it in"}
                   </button>
@@ -165,7 +198,8 @@ export function ImportSheet({ onClose, closing }: { onClose: () => void; closing
         ) : connected === false ? (
           <div className="v-imp-hint v-card" data-testid="import-connect">
             <p>
-              <b>Connect Figma in Settings › Connections.</b> Paste a personal access token (Figma › Settings › Security). It stays on this computer and is only used to read.
+              <b>Connect Figma in Settings › Connections.</b> Paste a personal access token (Figma › Settings › Security). It stays on this computer and is only
+              used to read.
             </p>
             <form
               className="ed-home-form"
@@ -174,7 +208,15 @@ export function ImportSheet({ onClose, closing }: { onClose: () => void; closing
                 if (token.trim()) void connect();
               }}
             >
-              <input type="password" autoComplete="off" aria-label="Figma token" placeholder="Figma personal access token" value={token} onChange={(e) => setToken(e.target.value)} data-testid="import-token" />
+              <input
+                type="password"
+                autoComplete="off"
+                aria-label="Figma token"
+                placeholder="Figma personal access token"
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+                data-testid="import-token"
+              />
               <button type="submit" className="v-sb p" disabled={!c.figmaConnect || !token.trim() || busy === "connect"}>
                 Connect
               </button>
@@ -190,12 +232,25 @@ export function ImportSheet({ onClose, closing }: { onClose: () => void; closing
               }}
             >
               <label className="v-imp-link" style={{ flex: 1 }}>
-                <input type="url" aria-label="Figma link" placeholder="Paste a Figma frame or file link" value={link} onChange={(e) => setLink(e.target.value)} data-testid="import-link" />
+                <input
+                  type="url"
+                  aria-label="Figma link"
+                  placeholder="Paste a Figma frame or file link"
+                  value={link}
+                  onChange={(e) => setLink(e.target.value)}
+                  data-testid="import-link"
+                />
               </label>
               <button type="submit" className="v-sb" disabled={!linkOk || busy !== null || !c.figmaFrames} data-testid="import-look">
                 Look
               </button>
-              <button type="button" className="v-sb" disabled={!linkOk || busy !== null || !c.figmaTokens} onClick={() => void variables()} data-testid="import-variables">
+              <button
+                type="button"
+                className="v-sb"
+                disabled={!linkOk || busy !== null || !c.figmaTokens}
+                onClick={() => void variables()}
+                data-testid="import-variables"
+              >
                 Bring in variables
               </button>
             </form>
@@ -228,7 +283,9 @@ export function ImportSheet({ onClose, closing }: { onClose: () => void; closing
                   <section key={page}>
                     <div className="v-imp-sec">
                       {page}
-                      <span className="c">{file.frames.filter((f) => f.page === page && picked.has(f.id)).length} of {file.frames.filter((f) => f.page === page).length}</span>
+                      <span className="c">
+                        {file.frames.filter((f) => f.page === page && picked.has(f.id)).length} of {file.frames.filter((f) => f.page === page).length}
+                      </span>
                     </div>
                     <div className="v-imp-grid">
                       {file.frames
@@ -246,7 +303,9 @@ export function ImportSheet({ onClose, closing }: { onClose: () => void; closing
                           >
                             <span className="v-thumb">{f.thumb ? <img src={f.thumb} alt="" /> : null}</span>
                             <span className="n">{f.name}</span>
-                            <span className="tick" aria-hidden="true">{TICK}</span>
+                            <span className="tick" aria-hidden="true">
+                              {TICK}
+                            </span>
                           </button>
                         ))}
                     </div>
@@ -260,13 +319,17 @@ export function ImportSheet({ onClose, closing }: { onClose: () => void; closing
                 <div className="v-imp-sum">
                   <b>{r.name}</b> is an explore draft now.
                   <span className="n">{Math.round(r.score * 100)}% on your components</span>
-                  <span className="n">{r.mapped.length} mapped, {r.unmapped.length} plain markup</span>
+                  <span className="n">
+                    {r.mapped.length} mapped, {r.unmapped.length} plain markup
+                  </span>
                 </div>
                 <div className="v-imp-map">
                   {r.mapped.map((m, i) => (
                     <div key={`m${i}`} className="v-imp-map-row" style={{ ["--i" as string]: i }}>
                       <span className="l">{m.name}</span>
-                      <span className="ar" aria-hidden="true">→</span>
+                      <span className="ar" aria-hidden="true">
+                        →
+                      </span>
                       <span className="v-imp-comp">◇ {m.component}</span>
                       <span className={`v-imp-chip v-imp-chip--${VIA[m.via][0]}`}>{VIA[m.via][1]}</span>
                     </div>
@@ -274,7 +337,9 @@ export function ImportSheet({ onClose, closing }: { onClose: () => void; closing
                   {r.unmapped.map((m, i) => (
                     <div key={`u${i}`} className="v-imp-map-row v-imp-map-row--unmapped" style={{ ["--i" as string]: r.mapped.length + i }}>
                       <span className="l">{m.name}</span>
-                      <span className="ar" aria-hidden="true">→</span>
+                      <span className="ar" aria-hidden="true">
+                        →
+                      </span>
                       <span className="v-imp-comp">plain markup</span>
                       <span className="v-imp-chip v-imp-chip--unmapped">Unmapped</span>
                     </div>
@@ -291,7 +356,13 @@ export function ImportSheet({ onClose, closing }: { onClose: () => void; closing
                   <div className="v-tokprop-h">
                     Token proposals <span className="c">{open.length} left</span>
                     {fresh.length ? (
-                      <button type="button" className="v-sb" disabled={busy !== null} onClick={() => void accept(fresh.map((p) => p.name))} data-testid="import-accept-new">
+                      <button
+                        type="button"
+                        className="v-sb"
+                        disabled={busy !== null}
+                        onClick={() => void accept(fresh.map((p) => p.name))}
+                        data-testid="import-accept-new"
+                      >
                         Accept all new
                       </button>
                     ) : null}
@@ -302,8 +373,15 @@ export function ImportSheet({ onClose, closing }: { onClose: () => void; closing
                       const h = handled[p.name];
                       const color = /^(#|rgb|hsl)/i.test(p.value);
                       return (
-                        <div key={p.name} className={`v-tokprop-row${h ? ` v-tokprop-row--done${h === "skipped" ? " v-tokprop-row--skip" : ""}` : ""}`} style={{ ["--i" as string]: i }}>
-                          <span className={`v-tokprop-sw ${color ? "v-tokprop-sw--color" : "v-tokprop-sw--space"}`} style={color ? { ["--v-sw" as string]: p.value } : undefined} />
+                        <div
+                          key={p.name}
+                          className={`v-tokprop-row${h ? ` v-tokprop-row--done${h === "skipped" ? " v-tokprop-row--skip" : ""}` : ""}`}
+                          style={{ ["--i" as string]: i }}
+                        >
+                          <span
+                            className={`v-tokprop-sw ${color ? "v-tokprop-sw--color" : "v-tokprop-sw--space"}`}
+                            style={color ? { ["--v-sw" as string]: p.value } : undefined}
+                          />
                           <span className="fn">{p.figma}</span>
                           <span className="tk">{p.name}</span>
                           <span className="v">
@@ -320,7 +398,13 @@ export function ImportSheet({ onClose, closing }: { onClose: () => void; closing
                           </span>
                           <span className="a">
                             {p.status !== "conflict" ? (
-                              <button type="button" className="v-sb" disabled={busy !== null} onClick={() => void accept([p.name])} data-testid={`import-accept-${p.name}`}>
+                              <button
+                                type="button"
+                                className="v-sb"
+                                disabled={busy !== null}
+                                onClick={() => void accept([p.name])}
+                                data-testid={`import-accept-${p.name}`}
+                              >
                                 Accept
                               </button>
                             ) : null}
@@ -335,11 +419,7 @@ export function ImportSheet({ onClose, closing }: { onClose: () => void; closing
                         </div>
                       );
                     })}
-                  {!open.length ? (
-                    <p className="v-tokprop-ok">
-                      {TICK} All handled
-                    </p>
-                  ) : null}
+                  {!open.length ? <p className="v-tokprop-ok">{TICK} All handled</p> : null}
                 </div>
               )
             ) : null}

@@ -107,7 +107,9 @@ export function PropsPanel({ el, route, getProps, setProp }: PropsPanelProps) {
       {props.map((p) => (
         <PropField key={`${p.name}:${version}`} row={pending[p.name] ?? p} ro={readOnly(p, site) || !setProp} onSet={(input) => void set(p, input)} />
       ))}
-      {adding && variantProps.length > 0 && <VariantForm component={el.name} rows={variantProps} {...(route ? { route } : {})} onDone={() => setAdding(false)} />}
+      {adding && variantProps.length > 0 && (
+        <VariantForm component={el.name} rows={variantProps} {...(route ? { route } : {})} onDone={() => setAdding(false)} />
+      )}
       {note && (
         <p className="v-note" role="status" data-testid="editor-props-note">
           {note}

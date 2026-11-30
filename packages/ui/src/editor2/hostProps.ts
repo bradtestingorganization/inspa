@@ -88,7 +88,17 @@ function structureCommands(api: PropsHostApi): Partial<EditorCommands> {
     out.addVariant = async ({ component, prop, value, base, description, route }) => {
       const plan = await api.addVariantPlan!({ component, prop, value, base, description });
       // The server writes the prompt; it runs as an ordinary agent edit on the component's definition.
-      const selection = { src: plan.src, source: null, component: plan.component, tag: "", props: {}, rect: { x: 0, y: 0, width: 0, height: 0 }, label: plan.component, text: "", scope: "component" } as unknown as PromptDetail["selection"];
+      const selection = {
+        src: plan.src,
+        source: null,
+        component: plan.component,
+        tag: "",
+        props: {},
+        rect: { x: 0, y: 0, width: 0, height: 0 },
+        label: plan.component,
+        text: "",
+        scope: "component",
+      } as unknown as PromptDetail["selection"];
       window.dispatchEvent(new CustomEvent(PROMPT_EVENT, { detail: { prompt: plan.prompt, selection, ...(route ? { route } : {}) } satisfies PromptDetail }));
     };
   }
