@@ -28,7 +28,7 @@ describe("workspace shell (#209)", () => {
   it("has a top bar, a left sidebar, the canvas and a right panel with tabs", async () => {
     await renderApp();
     expect(screen.getByTestId("session-name").textContent).toBe("Untitled session");
-    expect(screen.getByRole("button", { name: "Hand off" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Send to dev" })).toHaveProperty("disabled", true);
     expect(screen.getByRole("button", { name: "Redo" })).toHaveProperty("disabled", true);
     const left = screen.getByRole("tablist", { name: "Sidebar" });
     expect(

@@ -65,7 +65,7 @@ import {
 import { useCanvasSketch } from "./CanvasSketch.js"; // Ink v8 H3: drawing on the empty canvas
 import type { SketchAttachment } from "./sketchImage.js";
 import { CanvasSections } from "./CanvasSections.js"; // sections (the Canvas grouping docs page)
-import { addToScratch, groupByKind } from "./canvasGroupsModel.js"; // Ink v8 B2
+import { addToScratch } from "./canvasGroupsModel.js"; // Ink v8 B2
 import { Icon } from "./Icon.js";
 import { type FullBox, fullBoxIn, fullScreenFit, sameBox } from "./focusFull.js"; // full screen in focus
 import {
@@ -173,7 +173,6 @@ import {
   type AlignMode,
   alignScreens,
   type Camera,
-  createSection,
   drawSection,
   EMPTY_SECTION,
   fitSection,
@@ -1741,20 +1740,6 @@ export function Canvas({
   const selIds = doc.screens.filter((s) => sel.includes(s.id)).map((s) => s.id);
   const align = (mode: AlignMode) => change(alignScreens(doc, selIds, mode));
   const distribute = (axis: DistributeAxis) => change(distributeScreens(doc, selIds, axis));
-  const addSection = () => {
-    const c = toCanvas((host.current?.getBoundingClientRect().left ?? 0) + size.w / 2, (host.current?.getBoundingClientRect().top ?? 0) + size.h / 2);
-    const r = createSection(doc, selIds, "Section", c);
-    change(r.doc);
-    setSel([]);
-    setSelSection(r.id);
-    setRenamingSection(r.id);
-  };
-  const toggleSectionTool = () => {
-    setSectionTool((on) => !on);
-    setSectionDraft(null);
-    sketch.setTool(null);
-  };
-
   const onKeyDown = (e: ReactKeyboardEvent) => {
     // Focused: the editor over the canvas has the keyboard.
     if (hostId) return;
@@ -1762,16 +1747,6 @@ export function Canvas({
     const sel = doc.screens.find((s) => s.id === selected);
     if (e.key === "Escape" && linkFrom) {
       setLinkFrom(null);
-    } else if (e.key === "Escape" && sectionTool) {
-      setSectionTool(false);
-      setSectionDraft(null);
-    } else if ((e.metaKey || e.ctrlKey) && e.altKey && (e.code === "KeyG" || e.key.toLowerCase() === "g")) {
-      // Wrap in section (Figma's Ctrl/⌘+Alt+G wraps in a frame; here the selected screens go in a new section).
-      e.preventDefault();
-      if (selIds.length) addSection();
-    } else if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "s") {
-      e.preventDefault();
-      toggleSectionTool();
     } else if (e.key === "Escape" && (selIds.length > 1 || selSection)) {
       setSel([]);
       setSelSection(null);
@@ -1947,13 +1922,6 @@ export function Canvas({
       run: addBlank,
     },
     { id: "zoom-fit", title: "Zoom to fit", group: "Canvas", run: () => zoomToFit() },
-    {
-      id: "group-by-kind",
-      title: "Group by kind",
-      group: "Canvas",
-      keywords: "groups sections route areas system scratch arrange tidy",
-      run: () => groupKinds(),
-    },
     // The wheel's Open, for the keyboard (#1360): into the selected screen, or up to every session.
     {
       id: "open-screen",
@@ -2174,16 +2142,9 @@ export function Canvas({
     if (JSON.stringify(next) !== JSON.stringify(doc)) change(next);
     fitTo(next);
   };
-  /** B2 (./canvasGroupsModel.ts): every screen into its route area, nodes into System, Scratch under them; then laid out. */
-  const groupKinds = () => {
-    const next = groupByKind(doc, routes);
-    if (JSON.stringify(next) !== JSON.stringify(doc)) change(next);
-    fitTo(next);
-  };
   const missing = missingPages(doc, routes);
   const needsExample = routesNeedingExample(doc, routes);
-  // New screens go into the section for their path, which grows; the canvas is then tidied so the
-  // grown section doesn't cover its neighbours (screens keep their places inside their sections).
+  // New screens go after the others, on their top line.
   const addMissing = () => {
     const next = addRoutesGrouped(doc, missing, routes);
     change(next);
@@ -2200,8 +2161,8 @@ export function Canvas({
   };
   const changed = new Set(changedRoutes?.length ? doc.screens.filter((s) => !s.branch && changedRoutes.includes(routePath(s.route))).map((s) => s.id) : []);
 
-  // The first run's link scan: real URLs for routes with parameters become screens (in their
-  // section), and links between screens become arrows. One change, so one Undo takes it back.
+  // The first run's link scan: real URLs for routes with parameters become screens (free
+  // frames), and links between screens become arrows. One change, so one Undo takes it back.
   const scanning = firstRun?.scan === "pending" && !!appUrl;
   const [scanPaths] = useState(() => [...new Set(doc.screens.map((s) => routePath(s.route)))]);
   const onScanned = (pages: PageLinks) => {
@@ -2475,7 +2436,6 @@ export function Canvas({
           onAddAll={addAll}
           canAddAll={canAddAll}
           {...(canNewScreen && onAsk ? { onNewScreen: askSession } : {})}
-          onAddSection={addSection}
           onAddMissing={addMissing}
           onAddExample={addExample}
           onSelect={showScreen}
@@ -2967,22 +2927,11 @@ export function Canvas({
                 <Icon name="draw" />
                 <span className="ip-sr-only">Sketch</span>
               </button>
-              <button
-                type="button"
-                className="ip-toggle ip-tool-btn"
-                data-testid="canvas-section-tool"
-                aria-pressed={sectionTool}
-                title="Section: drag on the canvas to draw a section; what is inside joins it (Shift+S). With screens selected, Ctrl/⌘+Alt+G wraps them in one."
-                onClick={toggleSectionTool}
-              >
-                <Icon name="section" />
-                <span className="ip-sr-only">Section</span>
-              </button>
               <ShellMenu
                 label="Insert"
                 testId="canvas-insert"
                 triggerClass="ip-toggle ip-tool-btn"
-                title="Insert: a screen from a page, every page, a new screen, a section, a component or an image"
+                title="Insert: a screen from a page, every page, a new screen, a component or an image"
                 value={<Icon name="plus" />}
                 plain
               >
@@ -3031,16 +2980,6 @@ export function Canvas({
                     type="button"
                     className="ip-live-pop-item"
                     data-menu-close=""
-                    onClick={addSection}
-                    title={selIds.length ? "Put the selected screens in a new section" : "Add an empty section in the middle of the view"}
-                  >
-                    <Icon name="section" />
-                    <span>+ Section</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="ip-live-pop-item"
-                    data-menu-close=""
                     data-testid="canvas-add-blank-draft"
                     title="An empty draft: drag components into it, arrange them, then Make code"
                     onClick={addBlank}
@@ -3073,18 +3012,6 @@ export function Canvas({
                     <Icon name="grid" />
                     <span>Tidy</span>
                   </button>
-                  <button
-                    type="button"
-                    className="ip-live-pop-item"
-                    data-menu-close=""
-                    data-testid="canvas-group-by-kind"
-                    disabled={!doc.screens.length && !componentsOf(doc).length && !doc.scratch?.length}
-                    onClick={groupKinds}
-                    title="Put every screen in the group for its route area, components in System and Scratch under them, then lay the groups out in route order"
-                  >
-                    <Icon name="section" />
-                    <span>Group by kind</span>
-                  </button>
                 </div>
               </ShellMenu>
               {/* #1377: components on the canvas. */}
@@ -3109,15 +3036,6 @@ export function Canvas({
                   </button>
                   <button type="button" className="ip-toggle" onClick={() => distribute("vertical")} title="Even vertical spacing">
                     Distribute vertically
-                  </button>
-                  <button
-                    type="button"
-                    className="ip-toggle"
-                    data-testid="canvas-wrap-section"
-                    onClick={addSection}
-                    title="Put the selected screens in a new section (Ctrl/⌘+Alt+G)"
-                  >
-                    Wrap in section
                   </button>
                 </span>
               )}

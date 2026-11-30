@@ -238,7 +238,7 @@ describe("Canvas (#327)", () => {
     expect(screen.getByTestId("canvas-screen-title").textContent).toContain("main");
   });
 
-  it("sections and multi-select (#330): shift-click two screens, align, wrap in a named section, drag the section", async () => {
+  it("multi-select (#330): shift-click two screens and align them; there is no section to wrap them in", () => {
     const onSave = vi.fn();
     const initial: WorkspaceDoc = {
       schemaVersion: 2,
@@ -256,33 +256,10 @@ describe("Canvas (#327)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Align top" }));
     expect((onSave.mock.lastCall![0] as WorkspaceDoc).screens.map((s) => s.y)).toEqual([0, 0]);
 
-    fireEvent.click(screen.getByRole("button", { name: "+ Section" }));
-    const name = screen.getByLabelText("Section name");
-    fireEvent.change(name, { target: { value: "Onboarding" } });
-    fireEvent.blur(name);
-    const saved = onSave.mock.lastCall![0] as WorkspaceDoc;
-    expect(saved.sections).toEqual([expect.objectContaining({ name: "Onboarding", screens: ["a", "b"] })]);
-    expect(screen.getByTestId("canvas-section").dataset.name).toBe("Onboarding");
-    expect(screen.getByTestId("canvas-section").textContent).toContain("2 screens");
-
-    // Drag the section by its label (zoom 0.5: 50px on screen = 100 canvas px).
-    const label = screen.getByTestId("canvas-section-label");
-    fireEvent.pointerDown(label, { button: 0, clientX: 10, clientY: 10 });
-    fireEvent.pointerMove(screen.getByTestId("canvas-space"), { clientX: 60, clientY: 35 });
-    fireEvent.pointerUp(screen.getByTestId("canvas-space"), { clientX: 60, clientY: 35 });
-    const after = onSave.mock.lastCall![0] as WorkspaceDoc;
-    expect(after.screens.map((s) => [s.x, s.y])).toEqual([
-      [100, 50],
-      [1600, 50],
-    ]);
-    expect(after.sections![0]!.x).toBe(saved.sections![0]!.x + 100);
-
-    // Ungroup keeps the screens; Undo brings the section back.
-    await pickMenu("Section actions: Onboarding", "Ungroup");
+    // Screen groups are gone (master doc › E00): nothing wraps the selection.
+    expect(screen.queryByRole("button", { name: "+ Section" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Wrap in section" })).toBeNull();
     expect(screen.queryByTestId("canvas-section")).toBeNull();
-    expect(screen.getAllByTestId("canvas-screen")).toHaveLength(2);
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-    expect(screen.getByTestId("canvas-section")).toBeTruthy();
   });
 });
 
@@ -725,12 +702,12 @@ describe("Screens sidebar (#1365)", () => {
     expect(rows()).toEqual(["screen:a", "section:sec1", "screen:b", "example:/invoices/:id"]);
   });
 
-  it("Add opens the canvas tools' choices: a screen from a page and viewport, all pages, a new screen, a section", async () => {
+  it("Add opens the canvas tools' choices: a screen from a page and viewport, all pages, or a new screen", async () => {
     const onSave = vi.fn();
     render(<Board initial={sectioned()} onSave={onSave} newScreen />);
     fireEvent.click(screen.getByRole("button", { name: "Add to the canvas" }));
     await screen.findByRole("menu", { name: "Add to the canvas" });
-    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Screen from a page…", "All pages", "New screen…", "Section"]);
+    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Screen from a page…", "All pages", "New screen…"]);
     fireEvent.click(screen.getAllByRole("menuitem")[0]!);
     const form = await screen.findByRole("form", { name: "Add a screen from a page" });
     await pickOption("Page for the screen", "/settings");
@@ -761,8 +738,10 @@ describe("Screens sidebar (#1365)", () => {
     const omnibar = within(await screen.findByRole("dialog", { name: "Command palette" })).getByRole("combobox");
     expect(omnibar.getAttribute("placeholder")).toMatch(/^Describe a new screen/);
     fireEvent.keyDown(omnibar, { key: "Escape" });
-    await pickMenu("Add to the canvas", "Section");
-    expect(await screen.findByLabelText("Section name")).toBeTruthy();
+    // Screen groups are gone: the menu has no Section.
+    fireEvent.click(screen.getByRole("button", { name: "Add to the canvas" }));
+    await screen.findByRole("menu", { name: "Add to the canvas" });
+    expect(screen.queryByRole("menuitem", { name: "Section" })).toBeNull();
   });
 
   it("Flows is its own tab: the flows with Present, Report and + Flow", () => {
@@ -887,8 +866,8 @@ describe("First run and Tidy (#1374)", () => {
   it("says what it laid out, lists routes that need an example and offers nothing silently; Undo goes back", async () => {
     const onSave = vi.fn();
     render(<Board initial={laid().doc} firstRun={{ ...info(), scan: "done" }} onSave={onSave} />);
-    expect(screen.getByTestId("canvas-first-run").textContent).toContain("Laid out 4 screens in 3 sections from your routes.");
-    expect(screen.getAllByTestId("canvas-section").map((s) => s.dataset.name)).toEqual(["Dashboard", "Invoices", "Settings"]);
+    expect(screen.getByTestId("canvas-first-run").textContent).toContain("Laid out 4 screens from your routes.");
+    expect(screen.queryAllByTestId("canvas-section")).toHaveLength(0);
     expect(screen.getAllByTestId("outline-needs-example").map((r) => r.textContent)).toEqual(["/invoices/:idneeds an example"]);
     expect(screen.queryByTestId("outline-add-more")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Undo the layout" }));
@@ -899,7 +878,7 @@ describe("First run and Tidy (#1374)", () => {
     expect(screen.getByTestId("outline-add-more").textContent).toBe("Add 4 more");
     fireEvent.click(screen.getByTestId("outline-add-more"));
     expect(screen.getAllByTestId("canvas-screen")).toHaveLength(5);
-    expect(screen.getAllByTestId("canvas-section").map((s) => s.dataset.name)).toEqual(["Dashboard", "Invoices", "Settings"]);
+    expect(screen.queryAllByTestId("canvas-section")).toHaveLength(0);
   });
 
   it("asks each page for its links: a real URL for a route with parameters becomes a screen, links become arrows", async () => {
@@ -917,8 +896,8 @@ describe("First run and Tidy (#1374)", () => {
     await waitFor(() => expect(screen.getByTestId("canvas-first-run").dataset.scan).toBe("done"));
     const saved = onSave.mock.lastCall![0] as WorkspaceDoc;
     const id = (route: string) => saved.screens.find((s) => s.route === route)!.id;
-    // The example went into the Invoices section, and it was asked for its links too.
-    expect(saved.sections!.find((s) => s.name === "Invoices")!.screens).toEqual([id("/invoices"), id("/invoices/1042")]);
+    // The example became a screen, and it was asked for its links too.
+    expect(saved.screens.some((s) => s.route === "/invoices/1042")).toBe(true);
     expect(saved.flows!.map((f) => [f.name, f.screens])).toEqual([
       ["Invoices", [id("/invoices"), id("/invoices/1042")]],
       ["Settings", [id("/settings"), id("/settings/billing")]],
@@ -955,7 +934,7 @@ describe("First run and Tidy (#1374)", () => {
     fireEvent.change(field, { target: { value: "/invoices/1042" } });
     fireEvent.keyDown(field, { key: "Enter" });
     const saved = onSave.mock.lastCall![0] as WorkspaceDoc;
-    expect(saved.sections!.find((s) => s.name === "Invoices")!.screens).toHaveLength(2);
+    expect(saved.screens.filter((s) => s.route.startsWith("/invoices"))).toHaveLength(2);
     expect(screen.queryByTestId("outline-needs-example")).toBeNull();
   });
 

@@ -24,7 +24,6 @@ import {
   type Section,
   SECTION_PAD,
   sectionBoxFor,
-  sectionOf,
   sectionsOf,
   scratchItemBox,
   TITLE_BAR,
@@ -197,7 +196,8 @@ export function tidyCanvas(doc: WorkspaceDoc, routes: RouteRef[], opts: TidyOpti
   });
   const loose = doc.screens.filter((s) => !inSection.has(s.id));
   if (loose.length) {
-    const screens = opts.reset ? gridScreens(byRoute(loose)) : loose;
+    // No screen groups (E00): the screens are free frames, arranged in route order.
+    const screens = gridScreens(byRoute(loose));
     blocks.push({ section: null, screens, nodes: [], scratch: [], box: boundsOf(screens)!, order: -1 });
   }
   blocks.sort((a, b) => a.order - b.order);
@@ -246,6 +246,17 @@ export function tidyCanvas(doc: WorkspaceDoc, routes: RouteRef[], opts: TidyOpti
 /** Scratch and Options groups (B2) are never emptied or moved by Tidy: their contents are not screens. */
 const keepsItsPlace = (s: Section) => s.kind === "scratch" || s.kind === "options";
 
+/**
+ * Screen groups are gone (master doc › Decisions, E00): a layout saved with route sections reads without them, and its
+ * screens keep their places. Scratch, Options and System groups (the drafts lane's) stay.
+ */
+export function withoutScreenGroups(doc: WorkspaceDoc): WorkspaceDoc {
+  const keep = sectionsOf(doc).filter((s) => s.kind === "scratch" || s.kind === "options" || s.kind === "system");
+  if (keep.length === sectionsOf(doc).length) return doc;
+  const { sections: _old, ...rest } = doc;
+  return keep.length ? { ...rest, sections: keep } : rest;
+}
+
 /** Drop sections with no screens (#1137), no component nodes (#1377) and no Scratch items. */
 export function withoutEmptySections(doc: WorkspaceDoc): WorkspaceDoc {
   const keep = sectionsOf(doc).filter((s) => keepsItsPlace(s) || s.screens.some((id) => doc.screens.some((x) => x.id === id)) || !!s.components?.length || !!s.scratch?.length);
@@ -274,13 +285,6 @@ export function removeSectionAndScreens(doc: WorkspaceDoc, id: string): Workspac
 
 // ---- Screens from routes ----
 
-function newSectionId(sections: Section[]): string {
-  const ids = new Set(sections.map((s) => s.id));
-  let n = ids.size + 1;
-  while (ids.has(`sec${n}`)) n++;
-  return `sec${n}`;
-}
-
 /**
  * Add one desktop screen per path, each in the section named for its first path segment (made
  * when there is none), then Tidy so nothing overlaps. Paths already on the canvas are skipped.
@@ -292,29 +296,17 @@ export function addRoutesGrouped(doc: WorkspaceDoc, paths: string[], routes: Rou
   const { w, h } = sizeOf(viewport);
   const have = new Set(doc.screens.map((s) => routePath(s.route)));
   let screens = [...doc.screens];
-  let sections = sectionsOf(doc).map((s) => ({ ...s }));
   for (const raw of paths) {
     const path = routePath(raw);
     if (!path.startsWith("/") || have.has(path)) continue;
     have.add(path);
-    const name = sectionNameFor(routeFor(routes, path)?.path ?? path);
-    let sec = sections.find((s) => s.name === name);
-    const members = sec ? screens.filter((s) => sec!.screens.includes(s.id)) : [];
-    // Right of the section's screens, on their top line; Tidy then makes room around the section.
-    const b = boundsOf(members);
+    // Screens are free frames (E00: no screen groups): a new one goes right of the others, on their top line.
     const all = boundsOf(screens);
-    const at = b ? { x: b.x + b.w + SCREEN_GAP, y: b.y + TITLE_BAR } : { x: all ? all.x + all.w + SECTION_GAP * 2 : 0, y: all ? all.y + TITLE_BAR : 0 };
-    const screen: Screen = { id: newId(screens), route: path, viewport, ...at, w, h };
-    screens = [...screens, screen];
-    if (!sec) {
-      sec = { id: newSectionId(sections), name, x: 0, y: 0, w: 1, h: 1, screens: [] };
-      sections = [...sections, sec];
-    }
-    sec.screens = [...sec.screens, screen.id];
-    Object.assign(sec, sectionBoxFor(screens.filter((s) => sec!.screens.includes(s.id)))!);
+    const at = all ? { x: all.x + all.w + SCREEN_GAP, y: all.y } : { x: 0, y: 0 };
+    screens = [...screens, { id: newId(screens), route: path, viewport, ...at, w, h }];
   }
   if (screens.length === doc.screens.length) return doc;
-  return tidyCanvas({ ...doc, screens, sections }, routes, opts);
+  return opts.reset ? tidyCanvas({ ...doc, screens }, routes, opts) : { ...doc, screens };
 }
 
 export interface RouteLayout {
@@ -438,7 +430,7 @@ export function flowsFromLinks(doc: WorkspaceDoc, pages: PageLinks): LinkFlows {
         at = next;
       }
       if (chain.length < 2) break;
-      const base = sectionOf(cur, s.id)?.name ?? nextFlowName(cur);
+      const base = s.route ? sectionNameFor(s.route) : nextFlowName(cur);
       const names = new Set(flows.map((f) => f.name));
       let name = base;
       for (let n = 2; names.has(name); n++) name = `${base} ${n}`;

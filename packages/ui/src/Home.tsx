@@ -34,6 +34,7 @@ import { scratchLeftOut } from "./scratchModel.js";
 import { SessionHandoffSheet } from "./SessionHandoff.js";
 import { SessionsSheet } from "./SessionsView.js";
 import { changedRoutesOf } from "./sessionScreens.js";
+import { useHideChrome } from "./app/useHideChrome.js";
 import { Canvas, type HostedFrame } from "./Canvas.js";
 import { readFullScreen, writeFullScreen } from "./focusFull.js";
 import { layoutFromRoutes } from "./canvasAutoLayout.js";
@@ -141,6 +142,7 @@ function FocusedApp(props: Omit<AppProps, "hostZoom">) {
 }
 
 function HomeView({ api: apiProp, search, variantsClient: variantsProp }: HomeProps) {
+  useHideChrome();
   const api = useMemo(() => apiProp ?? createApi(), [apiProp]);
   const variantsClient = useMemo(() => variantsProp ?? createVariantsClient(), [variantsProp]);
   /** Each screen's options board (#521), by screen id; in memory only, never saved with the layout. */

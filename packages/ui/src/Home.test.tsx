@@ -127,8 +127,7 @@ describe("first run (#1374)", () => {
     });
     render(<Home api={a} search="" />);
     await waitFor(() => expect(screen.getAllByTestId("canvas-screen").map((s) => s.dataset.route)).toEqual(["/dashboard", "/invoices", "/settings"]));
-    expect(screen.getAllByTestId("canvas-section").map((s) => s.dataset.name)).toEqual(["Dashboard", "Invoices", "Settings"]);
-    expect(screen.getByTestId("canvas-first-run").textContent).toContain("Laid out 3 screens in 3 sections from your routes.");
+    expect(screen.getByTestId("canvas-first-run").textContent).toContain("Laid out 3 screens from your routes.");
     expect(screen.getAllByTestId("outline-needs-example").map((r) => r.dataset.route)).toEqual(["/invoices/:id"]);
     await waitFor(() => expect(a.saveWorkspace).toHaveBeenCalledWith(expect.objectContaining({ screens: expect.arrayContaining([expect.objectContaining({ route: "/settings" })]) })));
     // Only the steps the files are at count: /invoices changed, /settings (undone) did not.

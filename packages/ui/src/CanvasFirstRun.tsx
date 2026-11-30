@@ -30,9 +30,9 @@ export interface FirstRunInfo {
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-/** "Laid out 9 screens in 3 sections from your routes." and what the link scan added. */
+/** "Laid out 9 screens from your routes." and what the link scan added. */
 export function firstRunText(info: FirstRunInfo): string {
-  const laid = `Laid out ${count(info.screens, "screen")} in ${count(info.sections, "section")} from your routes.`;
+  const laid = `Laid out ${count(info.screens, "screen")} from your routes.`;
   if (info.scan === "pending") return `${laid} Looking for links between them…`;
   const added = [info.examples ? `added ${count(info.examples, "screen")} from links` : "", info.arrows ? `drew ${count(info.arrows, "arrow")} from links` : ""].filter(Boolean).join(" and ");
   return added ? `${laid} Then ${added}.` : laid;

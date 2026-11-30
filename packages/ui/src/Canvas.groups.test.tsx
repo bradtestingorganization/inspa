@@ -70,7 +70,7 @@ describe("sections on the canvas", () => {
     expect(within(within(outline).getByTestId("outline-loose")).getAllByTestId("outline-screen").map((s) => s.dataset.screen)).toEqual(["a", "b", "c"]);
   });
 
-  it("Ctrl+Alt+G wraps the selection in a hugging section; Undo takes it back", () => {
+  it("Ctrl+Alt+G does nothing: screen groups are gone (master doc › E00), so nothing wraps the selection", () => {
     const onSave = vi.fn();
     render(<Harness initial={loose()} onSave={onSave} />);
     fireEvent.pointerDown(title("a"), { button: 0 });
@@ -78,10 +78,8 @@ describe("sections on the canvas", () => {
     fireEvent.pointerDown(title("b"), { button: 0, shiftKey: true });
     fireEvent.pointerUp(space());
     fireEvent.keyDown(space(), { key: "g", code: "KeyG", ctrlKey: true, altKey: true });
-    const saved = last(onSave);
-    expect(saved.sections).toEqual([expect.objectContaining({ screens: ["a", "b"], hug: true })]);
-    expect(section("Section").textContent).toContain("2 screens · 2 states");
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("canvas-wrap-section")).toBeNull();
     expect(screen.queryByTestId("canvas-section")).toBeNull();
   });
 
@@ -180,21 +178,16 @@ describe("sections on the canvas", () => {
     expect(last(onSave).sections![0]!.screens).toEqual(["a", "b"]);
   });
 
-  it("the Section tool (Shift+S) draws a section; what is inside joins it", () => {
+  it("there is no Section tool: no button, and Shift+S draws nothing", () => {
     const onSave = vi.fn();
     render(<Harness initial={loose()} onSave={onSave} />);
+    expect(screen.queryByTestId("canvas-section-tool")).toBeNull();
     fireEvent.keyDown(space(), { key: "S", shiftKey: true });
-    expect(screen.getByTestId("canvas-section-tool").getAttribute("aria-pressed")).toBe("true");
     fireEvent.pointerDown(space(), { button: 0, clientX: -50, clientY: -50 });
     fireEvent.pointerMove(space(), { clientX: 1500, clientY: 500 });
-    expect(screen.getByTestId("section-draft")).toBeTruthy();
     fireEvent.pointerUp(space());
-    const s = last(onSave).sections![0]!;
-    // Drawn from (-100, -100); it grew up to keep a's title bar inside its padding.
-    expect(s).toMatchObject({ x: -100, y: -40 - SECTION_PAD, w: 3100, h: 1100 + 20, screens: ["a", "b"] });
-    expect(screen.getByTestId("canvas-section-tool").getAttribute("aria-pressed")).toBe("false");
-    // It starts renaming, as a new section does.
-    expect(screen.getByLabelText("Section name")).toBeTruthy();
+    expect(screen.queryByTestId("section-draft")).toBeNull();
+    expect(onSave).not.toHaveBeenCalled();
   });
 
   it("the sidebar: sections are parents with their screens; a screen row dropped on a section moves it in", () => {
@@ -219,17 +212,8 @@ describe("sections on the canvas", () => {
     expect(c.y).toBe(0);
   });
 
-  it("Group by kind makes the route areas sections in route order; Undo goes back", () => {
-    const onSave = vi.fn();
-    render(<Harness initial={{ ...loose(), scratch: [{ id: "n1", kind: "note", x: 0, y: 2000, w: 320, h: 220, text: "" }] }} onSave={onSave} />);
-    fireEvent.click(screen.getByRole("button", { name: "Group by kind" }));
-    expect(last(onSave).sections!.map((s) => [s.name, s.kind, s.screens, s.scratch ?? []])).toEqual([
-      ["Invoices", "pages", ["a", "b"], []],
-      ["Customers", "pages", ["c"], []],
-      ["Scratch", "scratch", [], ["n1"]],
-    ]);
-    expect(section("Scratch").textContent).toContain("Not in repo");
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-    expect(screen.queryByTestId("canvas-section")).toBeNull();
+  it("there is no Group by kind: screens stay free frames", () => {
+    render(<Harness initial={loose()} onSave={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Group by kind" })).toBeNull();
   });
 });

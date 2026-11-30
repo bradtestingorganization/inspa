@@ -81,26 +81,17 @@ describe("Canvas view state in the view store (#15)", () => {
     expect(screen.queryByTestId("canvas-linking")).toBeNull();
   });
 
-  it("the Section tool's draft is drawn from the store and makes the section on release", () => {
+  it("there is no Section tool: Shift+S and a drag leave no draft in the store", () => {
     const store = createViewStore({ camera: { x: 0, y: 0, zoom: 0.5 } });
     render(<Harness store={store} />);
     const space = screen.getByTestId("canvas-space");
     fireEvent.keyDown(space, { key: "S", shiftKey: true });
-    expect(screen.queryByTestId("section-draft")).toBeNull();
-
-    // Zoom 0.5: screen px (100, 100) → (50, 300) is canvas (200, 200) → (100, 600).
     fireEvent.pointerDown(space, { button: 0, clientX: 100, clientY: 100 });
     fireEvent.pointerMove(space, { clientX: 50, clientY: 300 });
-    expect(store.getState().sectionDraft).toEqual({ x: 200, y: 200, w: -100, h: 400 });
-    const box = screen.getByTestId("section-draft");
-    expect([box.style.left, box.style.top, box.style.width, box.style.height]).toEqual(["100px", "200px", "100px", "400px"]);
-
-    fireEvent.pointerUp(space, { clientX: 50, clientY: 300 });
     expect(store.getState().sectionDraft).toBeNull();
     expect(screen.queryByTestId("section-draft")).toBeNull();
-    expect(screen.getByTestId("canvas-section-tool").getAttribute("aria-pressed")).toBe("false");
-    // A new section starts renaming.
-    expect(screen.getByLabelText("Section name")).toBeTruthy();
+    fireEvent.pointerUp(space, { clientX: 50, clientY: 300 });
+    expect(screen.queryByTestId("canvas-section-tool")).toBeNull();
   });
 
   it("Esc cancels a Link wherever focus is, but not while a field is being typed in (QA on #90)", () => {

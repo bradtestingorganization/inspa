@@ -58,7 +58,6 @@ export interface CanvasOutlineProps {
   canAddAll: boolean;
   /** Omitted = no agent to make a new screen. */
   onNewScreen?: () => void;
-  onAddSection: () => void;
   onAddMissing: () => void;
   onAddExample: (pattern: string, path: string) => void;
 
@@ -465,7 +464,7 @@ export function CanvasOutline(p: CanvasOutlineProps) {
           align="end"
           aria-label="Add to the canvas"
           trigger={
-            <button type="button" className="ip-icon-btn" aria-label="Add to the canvas" title="Add a screen, all pages, a new screen or a section" data-testid="outline-add">
+            <button type="button" className="ip-icon-btn" aria-label="Add to the canvas" title="Add a screen, all pages or a new screen" data-testid="outline-add">
               <Icon name="plus" />
             </button>
           }
@@ -473,7 +472,6 @@ export function CanvasOutline(p: CanvasOutlineProps) {
             { label: "Screen from a page…", onSelect: afterMenu(() => setAdding(true)) },
             { label: "All pages", onSelect: p.onAddAll, disabled: !p.canAddAll },
             ...(p.onNewScreen ? [{ label: "New screen…", onSelect: afterMenu(p.onNewScreen) }] : []),
-            { label: "Section", onSelect: afterMenu(p.onAddSection) },
           ]}
         />
         <button type="button" className="ip-icon-btn" aria-label="Hide screens sidebar" title="Hide screens sidebar ([)" onClick={() => setPrefs({ collapsed: true })}>

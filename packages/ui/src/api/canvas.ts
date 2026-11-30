@@ -1,4 +1,5 @@
 // Canvas home view: workspace layout, screenshots, routes, compare with main.
+import { withoutScreenGroups } from "../canvasAutoLayout.js";
 import { parseDoc, type WorkspaceDoc } from "../canvasModel.js";
 import { canvasShotPath, type CanvasShotQuery } from "../CanvasShot.js";
 import { ApiError, type Http } from "./http.js";
@@ -94,11 +95,11 @@ export function canvasApi({ base, call }: Http): CanvasApi {
     async getWorkspace() {
       const body = await call<{ warning?: unknown; fresh?: unknown }>("/api/workspace");
       // `fresh` (#1374): no layout saved yet, so the canvas may lay itself out from the app's routes.
-      return { workspace: parseDoc(body), ...(typeof body.warning === "string" ? { warning: body.warning } : {}), ...(body.fresh === true ? { fresh: true as const } : {}) };
+      return { workspace: withoutScreenGroups(parseDoc(body)), ...(typeof body.warning === "string" ? { warning: body.warning } : {}), ...(body.fresh === true ? { fresh: true as const } : {}) };
     },
     async saveWorkspace(doc) {
-      return parseDoc(
-        await call<unknown>("/api/workspace", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(doc) }),
+      return withoutScreenGroups(
+        parseDoc(await call<unknown>("/api/workspace", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(doc) })),
       );
     },
     async getRoutes() {
