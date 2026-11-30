@@ -11,7 +11,7 @@ import { composerRect, setComposerRect } from "./anchor.js";
 import { chipLabel, marksFor, marksLabel, offlineNote, placeholderFor, targetsFor, type ComposerPrompt } from "./Composer.js";
 import type { SketchMark } from "../overlay/sketch-marks.js";
 import type { ElementRef } from "../overlay/selection.js";
-import { activeTool, TOOLS, visibleTools } from "./tools.js";
+import { activeTool, FOLD_AFTER_MS, OPEN_AFTER_MS, TOOLS, visibleTools } from "./tools.js";
 
 const frame = (id: string, name: string, route = `/${id}`): Frame => ({ id, name, route, x: 0, y: 0, w: 100, h: 100, src: null });
 const FRAMES = [frame("inv", "Invoices"), frame("ovd", "Invoices · Overdue"), frame("set", "Settings")];
@@ -304,10 +304,15 @@ describe("tools (CM-2)", () => {
     expect(visibleTools(TOOLS, activeTool(false, true), true).map((t) => t.id)).toEqual(["sketch"]);
   });
 
-  it("show every tool at rest and collapse to the active one while typing", () => {
+  it("show every tool at rest or open, and fold to the active one while the composer is expanded (#883)", () => {
     expect(visibleTools(TOOLS, "select", false).map((t) => t.id)).toEqual(["select", "interact", "sketch"]);
     expect(visibleTools(TOOLS, "select", true).map((t) => t.id)).toEqual(["select"]);
     expect(visibleTools(TOOLS, "interact", true).map((t) => t.id)).toEqual(["interact"]);
+  });
+
+  it("open after 120 ms of hover and fold 300 ms after the pointer leaves (E10 state 8)", () => {
+    expect(OPEN_AFTER_MS).toBe(120);
+    expect(FOLD_AFTER_MS).toBe(300);
   });
 });
 
