@@ -24,6 +24,7 @@ import { buildTree, chipPlacement, EMPTY_TREE, hitTest, isInstance, nameOf, type
 import { announceText, chipText, createOverlayStore, markHandled, OverlayContext, useOverlay, type ElementRef, type OverlayStore } from "./selection.js";
 import { HoverLockChip, LockLabel } from "./LockMark.js";
 import { Measure } from "./Measure.js";
+import { ResizeHandles } from "./ResizeHandles.js";
 import { isLocked, lockChip } from "./locks.js";
 import { useBoundaryKeys } from "./useBoundaryKeys.js";
 import { INTERACT_BANNER, useInteractAttr } from "./interact.js";
@@ -515,6 +516,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         <BoundaryMark inside={simple ? null : inside} />
         <HoverLockChip />
         <Measure treeOf={treeOf} />
+        <ResizeHandles />
         {selection.length > 0 &&
           (chipLocked && !chipInside ? (
             <div className="k-selchip k-selchip--lock ed-ov-at" data-testid="editor-selchip" data-locked="">
