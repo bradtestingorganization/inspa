@@ -5,7 +5,7 @@
 //   2. OV-3 / OV-4: a click selects it and the chip reads "◇ StatusPill"; ⇧-click adds a second, "2 · StatusPill".
 //   3. SY-6: moving the pointer across 20 elements runs no main-thread task over 50 ms.
 //   4. OV-3: the chip's label crossfades (.k-label-out) when its words change, a click on the chip opens Layers to the
-//      selection, and SY-2 announces "N like this".
+//      selection, and SY-2 announces the frame's size and theme and "N like this".
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
@@ -248,8 +248,11 @@ test("OV-3: the chip's label crossfades when its words change, and a click on th
   await expect(page.getByTestId("editor-selchip")).toHaveText("2 · StatusPill");
   expect(await page.evaluate(() => (window as unknown as { __out: string[] }).__out)).toEqual(["◇ StatusPill"]);
   await expect(page.locator("[data-testid=editor-selchip] .k-label-out")).toHaveCount(0);
-  // SY-2: the selection is announced with how many are like this.
-  await expect(page.getByTestId("editor-overlay-live")).toHaveText(/^2 selected: StatusPill, component, on Invoices\. \d+ like this\.$/);
+  // SY-2: the selection is announced with its frame's size and theme, in the header chips' words (Ledgerly has no
+  // breakpoints, so the 1280 frame is "1280 px"; it has a dark mode, so the theme chip shows and reads System), and
+  // with how many are like this.
+  await expect(page.getByTestId("editor-frame-theme")).toHaveAttribute("data-theme-value", "system");
+  await expect(page.getByTestId("editor-overlay-live")).toHaveText(/^2 selected: StatusPill, component, on Invoices, 1280 px, system theme\. \d+ like this\.$/);
 
   await expect(page.getByTestId("editor-panel")).toHaveCount(0);
   // The pills sit at the inspector's edge here: pan the chip clear of it first (the wheel pans).
