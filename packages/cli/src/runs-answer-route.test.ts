@@ -1,9 +1,9 @@
 // The run desk's routes as the documented commands (#443, protocol `runs.answer` and `runs.resolve`): a fake agent run
 // asks the designer (RN-6) through the edit runner's `ask`, waits for `POST /api/runs/answer`, then lands. The routes
-// refuse what the command schemas refuse (a blank answer, an unknown choice) with 400 before touching any run, and a
-// failure card's pick stays 409 `not-failed` while the edit path holds no failed step back.
+// refuse what the command schemas refuse (a blank answer, an unknown choice) with 400 before touching any run. A run whose
+// step failed is held back (RN-10): its failure card takes one pick; a run with no card answers 409 `not-failed`.
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -161,5 +161,50 @@ describe("runs.answer and runs.resolve routes (#443, RN-6, RN-7)", () => {
     const missing = await post("/api/runs/resolve", { kind: "merge", runId: "r1", choice: "keep-ours" });
     expect(missing.status).toBe(404);
     expect(await missing.json()).toMatchObject({ ok: false, reason: "not-found" });
+  });
+
+  it("RN-10: a failed run's step is held back, and runs.resolve picks on its failure card once", async () => {
+    const BROKEN = TABLE.replace('className="invoice-table"', "className={broken.");
+    agent = {
+      name: "breaking",
+      answers: [],
+      async run(_task, opts) {
+        await opts.beforeWrite?.(REL);
+        await writeFile(path.join(repo, REL), BROKEN);
+        await opts.afterWrite?.(REL);
+        opts.onEvent?.({ type: "file-changed", message: `Edited ${REL}`, file: REL });
+        await new Promise((r) => setTimeout(r, 60));
+        throw new Error("TypeError: broken is not defined");
+      },
+    };
+    await post("/api/edit", { selection: TABLE_EL, prompt: "tint the table" });
+    const failed = await until(() => seen.find((e) => e.type === "run.state" && e.state === "failed"));
+    expect(RunEventSchema.safeParse(failed).success).toBe(true);
+    if (failed.type !== "run.state" || !failed.failure) throw new Error("no failure card");
+    const runId = failed.runId;
+    const ref = `refs/inspa/held-steps/${runId}`;
+    expect(failed.failure).toMatchObject({ step: 1, triedFix: false, choices: ["fix", "undo-step"], ref });
+    // The session never moves onto broken code: the file is back, the broken step is kept.
+    expect(await readFile(path.join(repo, REL), "utf8")).toBe(TABLE);
+    expect(git(repo, "show", `${ref}:${REL}`)).toBe(BROKEN.trim());
+
+    // A choice the card does not offer: 409, the card stands.
+    const notOffered = await post("/api/runs/resolve", { kind: "failure", runId, choice: "retry-from-last-good" });
+    expect(notOffered.status).toBe(409);
+    expect(await notOffered.json()).toMatchObject({ ok: false, reason: "not-offered" });
+    // A merge pick on it: it has no clash.
+    expect((await post("/api/runs/resolve", { kind: "merge", runId, choice: "keep-ours" })).status).toBe(404);
+
+    const undo = await post("/api/runs/resolve", { kind: "failure", runId, choice: "undo-step" });
+    expect(undo.status).toBe(200);
+    const undone = await undo.json();
+    expect(undone).toEqual({ ok: true, runId });
+    expect(resolveRunCommand.response.safeParse(undone).success).toBe(true);
+    expect(() => git(repo, "rev-parse", "--verify", "-q", ref)).toThrow();
+    expect(await readFile(path.join(repo, REL), "utf8")).toBe(TABLE);
+    // Picked once: the card is gone.
+    const again = await post("/api/runs/resolve", { kind: "failure", runId, choice: "undo-step" });
+    expect(again.status).toBe(409);
+    expect(await again.json()).toMatchObject({ reason: "not-failed" });
   });
 });

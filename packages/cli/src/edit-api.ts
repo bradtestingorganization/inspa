@@ -124,6 +124,7 @@ import {
   HeldRunError,
   landHeldRun,
   listHeldRuns,
+  dropHeldEditStep,
   type CheckpointInput,
   promotionTarget,
   EditHistory,
@@ -698,6 +699,8 @@ export function createEditApi(opts: EditApiOptions) {
       if (line) thread.progress(threadId, line);
       // #1372: a hot reload seen from the first write on belongs to this edit.
       if (last.type === "agent-output" && last.event.type === "file-changed") st.timings.wrote(tracked);
+      // RN-10: a step held back has a failure card; the designer picks on it with runs.resolve.
+      if (last.type === "error" && last.failure) desk.failed(job.id, last.failure.choices);
       if (last.type === "done" || last.type === "error") {
         thread.finish(threadId, last);
         // #1371: the designer is likely to send another edit: keep (or get) an agent warm for it.
@@ -1004,8 +1007,19 @@ export function createEditApi(opts: EditApiOptions) {
         if (!picked.success) throw new BadRequest(describeIssues(picked.error));
         const pick = picked.data;
         const { runId } = pick;
-        // RN-10: the edit path does not hold a failed step back yet (#443), so no run has a failure card to pick on.
-        if (pick.kind !== "merge") return sendJson(res, 409, { ok: false, error: "Only merge cards are answered here.", reason: "not-failed" });
+        // RN-10: a failed run whose step was held back. `undo-step` drops the held step (its files are already back);
+        // `fix` and `retry-from-last-good` keep it for the run the editor starts next, as a merge pick does.
+        if (pick.kind === "failure") {
+          const r = desk.pickOnFailure(runId, pick.choice);
+          if (r !== "ok")
+            return sendJson(res, 409, {
+              ok: false,
+              error: r === "not-failed" ? "That run has no failure card: nothing of it was held back." : "That run's failure card does not offer that.",
+              reason: r,
+            });
+          if (pick.choice === "undo-step") await dropHeldEditStep(opts.root, runId).catch(() => false);
+          return sendJson(res, 200, { ok: true, runId });
+        }
         const r = desk.resolve(runId, pick.choice);
         return r === "ok"
           ? sendJson(res, 200, { ok: true, runId })
