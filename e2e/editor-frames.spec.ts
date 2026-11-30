@@ -347,6 +347,10 @@ test("⇧S spreads a frame's states under a bracket with its label; Collapse fol
 
   // Spreading Dashboard: its row sits 80 px apart, Invoices (in the way) moves aside, and Collapse brings it back.
   const s2Before = savedScreen("s2");
+  // Fit again first: the camera is still on the spread row's fit (about 24% on a fresh workspace), where Dashboard's
+  // header chips leave its name 0 px wide, so there is no name to click.
+  await page.keyboard.press("Shift+!");
+  await settle(page);
   await frame(page, "s1").getByTestId("editor-frame-header").locator("b").click();
   await page.keyboard.press("Shift+S");
   const row = page.locator('[data-frame^="s1~state-"]');
@@ -365,4 +369,117 @@ test("⇧S spreads a frame's states under a bracket with its label; Collapse fol
   await expect(row).toHaveCount(0);
   await expect.poll(() => savedScreen("s2").x).toBe(s2Before.x);
   await expect.poll(() => savedScreen("s2").y).toBe(s2Before.y);
+});
+
+// OV-13 alignment guides while a frame is dragged by its header (#561, master doc › E06 Overlay), restored from the
+// editor-measure-guides spec #885 folded away. Each drag starts from wherever an earlier test left the frame.
+const savedAny = (id: string) => {
+  const doc = JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as {
+    screens: Array<{ id: string; x: number; y: number; w: number }>;
+    scratch?: Array<{ id: string; x: number; y: number; w: number }>;
+  };
+  return [...doc.screens, ...(doc.scratch ?? [])].find((s) => s.id === id)!;
+};
+
+/** The camera's zoom, from the world layer's transform. */
+const zoomOf = (page: Page) => page.getByTestId("editor-world").evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a);
+
+/** Fits the canvas, presses `id`'s header (selecting it), lets the camera settle, and returns where to grab it. */
+async function grab(page: Page, id: string) {
+  await open(page);
+  await page.keyboard.press("Shift+!");
+  await settle(page);
+  const head = frame(page, id).getByTestId("editor-frame-header");
+  const h = await box(head);
+  await page.mouse.click(h.x + 20, h.y + 11);
+  await expect(frame(page, id)).toHaveAttribute("data-selected", "");
+  await settle(page);
+  const h2 = await box(head);
+  return { x: h2.x + 20, y: h2.y + 11 };
+}
+
+test("OV-13: a frame dragged to about 80 px beside another snaps to the house gap, with a gap line and an 80 label, and is saved there", async ({ page }) => {
+  const at = await grab(page, "s2");
+  const zoom = await zoomOf(page);
+  // The 80 gap after s1's right edge, from where s1 is now: an earlier test in this worker may have resized it.
+  const s1 = savedAny("s1");
+  const snapped = s1.x + s1.w + 80;
+  // To 3 canvas px past it, within SNAP_PX on screen.
+  const dx = (snapped + 3 - savedAny("s2").x) * zoom;
+  await page.evaluate(() => {
+    const w = window as unknown as { __long: string[] };
+    w.__long = [];
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) w.__long.push(`${Math.round(e.duration)} ms (${e.name})`);
+    }).observe({ type: "longtask" });
+  });
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(at.x + dx, at.y + 1, { steps: 12 });
+  // Mid-drag: the gap guide and its label, and the frame drawn at the snapped place.
+  const gap = page.getByTestId("editor-guide-gap");
+  await expect(gap).toHaveText("80");
+  await expect(page.locator('[data-testid="editor-guide"][data-gap="80"]')).toHaveCount(1);
+  await expect(frame(page, "s2")).toHaveCSS("left", `${snapped}px`);
+  // The label reads at screen size whatever the zoom (16 px tall), and the line is one device pixel.
+  expect(Math.abs((await box(gap)).height - 16)).toBeLessThan(1);
+  const line = await box(page.locator('[data-testid="editor-guide"][data-gap="80"]'));
+  expect(line.height).toBeLessThan(1.5);
+  // Its two ends are the two frames' facing edges, on screen.
+  const [a, b] = [await box(frame(page, "s1").locator(".ed-frame")), await box(frame(page, "s2").locator(".ed-frame"))];
+  expect(Math.abs(line.x - (a.x + a.width))).toBeLessThan(1.5);
+  expect(Math.abs(line.x + line.width - b.x)).toBeLessThan(1.5);
+  await page.screenshot({ path: test.info().outputPath("guides-gap-mid-drag.png") });
+  await page.mouse.up();
+  await expect(page.getByTestId("editor-guides")).toHaveCount(0);
+  await expect.poll(() => savedAny("s2").x).toBe(snapped);
+  const long = await page.evaluate(() => (window as unknown as { __long: string[] }).__long);
+  expect(long, `long tasks: ${long.join(", ")}`).toEqual([]);
+  await page.reload();
+  await expect(page.getByTestId("editor-frame")).toHaveCount(3, { timeout: 30_000 });
+  await expect(frame(page, "s2")).toHaveCSS("left", `${snapped}px`);
+});
+
+test("OV-13: a frame's left edge snaps to another's left edge, with a vertical guide on it", async ({ page }) => {
+  const start = savedAny("d1").x;
+  const at = await grab(page, "d1");
+  const zoom = await zoomOf(page);
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  // Out past the slop first, then to 3 canvas px right of s1's left edge (0).
+  await page.mouse.move(at.x + 40, at.y, { steps: 4 });
+  await page.mouse.move(at.x + (3 - start) * zoom, at.y, { steps: 10 });
+  await expect(page.locator('[data-testid="editor-guide"][data-axis="x"][data-at="0"]')).toHaveCount(1);
+  await expect(frame(page, "d1")).toHaveCSS("left", "0px");
+  await page.screenshot({ path: test.info().outputPath("guides-edge-mid-drag.png") });
+  await page.mouse.up();
+  await expect(page.getByTestId("editor-guides")).toHaveCount(0);
+  await expect.poll(() => savedAny("d1").x).toBe(0);
+});
+
+test("OV-13: with ⌘ (Ctrl) held, the same drag does not snap and shows no guide; letting go snaps again", async ({ page }) => {
+  const start = savedAny("d1").x;
+  const at = await grab(page, "d1");
+  const zoom = await zoomOf(page);
+  const to = at.x + (3 - start) * zoom;
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(at.x + 40, at.y, { steps: 4 });
+  await page.keyboard.down("Control");
+  await page.mouse.move(to, at.y, { steps: 6 });
+  await expect(page.getByTestId("editor-guides")).toHaveCount(0);
+  const left = () => frame(page, "d1").evaluate((el) => parseFloat(el.style.left));
+  expect(Math.abs((await left()) - 3)).toBeLessThanOrEqual(1);
+  // Letting go of ⌘ mid-drag snaps again on the next move.
+  await page.keyboard.up("Control");
+  await page.mouse.move(to, at.y + 2);
+  await expect(page.locator('[data-testid="editor-guide"][data-axis="x"][data-at="0"]')).toHaveCount(1);
+  expect(await left()).toBe(0);
+  // ⌘ again, and the release saves the unsnapped place.
+  await page.keyboard.down("Control");
+  await page.mouse.move(to, at.y);
+  await expect(page.getByTestId("editor-guides")).toHaveCount(0);
+  await page.mouse.up();
+  await page.keyboard.up("Control");
+  await expect.poll(() => Math.abs(savedAny("d1").x - 3)).toBeLessThanOrEqual(1);
 });
