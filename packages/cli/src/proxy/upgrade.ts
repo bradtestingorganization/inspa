@@ -160,7 +160,12 @@ export function forwardUpgrades(
 
     const host = target.hostname.replace(/^\[|\]$/g, "");
     const upstream: Socket = secure
-      ? tls.connect({ host, port: Number(target.port) || 443, ...(net.isIP(host) ? {} : { servername: host }), ...(ca ? { ca: [...tls.rootCertificates, ca] } : {}) })
+      ? tls.connect({
+          host,
+          port: Number(target.port) || 443,
+          ...(net.isIP(host) ? {} : { servername: host }),
+          ...(ca ? { ca: [...tls.rootCertificates, ca] } : {}),
+        })
       : net.connect({ host, port: Number(target.port) || 80 });
     track(upstream);
     let connected = false;

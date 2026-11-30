@@ -57,7 +57,8 @@ export function recordedOutside(doc: Document, root: string, limit = 500): strin
  */
 export async function findBuildRoot(win: Window, doc: Document): Promise<boolean> {
   const meta = (win as unknown as { __INSPA__?: Meta }).__INSPA__;
-  if (!meta || typeof meta.root !== "string" || !meta.root || typeof meta.buildRootPath !== "string" || !meta.buildRootPath.startsWith("/") || meta.buildRoot) return false;
+  if (!meta || typeof meta.root !== "string" || !meta.root || typeof meta.buildRootPath !== "string" || !meta.buildRootPath.startsWith("/") || meta.buildRoot)
+    return false;
   const outside = recordedOutside(doc, meta.root);
   if (!outside) return false;
   try {

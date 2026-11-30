@@ -6,7 +6,10 @@ import { findBuildRoot, recordedOutside, sourceRoot } from "./build-root.js";
 /** An element with a React 18 fiber whose parent fiber's `_debugSource` names `fileName`. */
 function rendered(fileName: string): HTMLElement {
   const el = document.createElement("h1");
-  (el as unknown as Record<string, unknown>)["__reactFiber$abc"] = { _debugSource: null, return: { _debugSource: { fileName, lineNumber: 3, columnNumber: 7 } } };
+  (el as unknown as Record<string, unknown>)["__reactFiber$abc"] = {
+    _debugSource: null,
+    return: { _debugSource: { fileName, lineNumber: 3, columnNumber: 7 } },
+  };
   document.body.appendChild(el);
   return el;
 }

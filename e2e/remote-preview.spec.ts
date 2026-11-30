@@ -140,7 +140,8 @@ interface Received {
   [key: string]: unknown;
 }
 const received = (page: Page, type: string) => page.evaluate((t) => (window as unknown as { received: Received[] }).received.filter((m) => m.type === t), type);
-const sendToApp = (page: Page, message: Record<string, unknown>) => page.evaluate((m) => (window as unknown as { sendToApp(m: unknown): void }).sendToApp(m), message);
+const sendToApp = (page: Page, message: Record<string, unknown>) =>
+  page.evaluate((m) => (window as unknown as { sendToApp(m: unknown): void }).sendToApp(m), message);
 
 test("inspa --url https://… in a clone: no dev server, the proxy fronts the preview, a selection resolves to file:line in the clone", async ({ page }) => {
   test.setTimeout(90_000);
@@ -155,23 +156,26 @@ test("inspa --url https://… in a clone: no dev server, the proxy fronts the pr
   expect(appUrl, "the app is opened through the local proxy, not the https URL").toMatch(/^http:\/\/127\.0\.0\.1:\d+/);
 
   // A page of the Inspa UI's origin frames the app, as the canvas does, and answers the overlay's hello.
-  await page.evaluate((src) => {
-    document.documentElement.innerHTML = "<head><title>Host</title></head><body style='margin:0'></body>";
-    const frame = document.createElement("iframe");
-    frame.id = "app";
-    frame.title = "Your app";
-    frame.style.cssText = "width:900px;height:600px;border:0";
-    const w = window as unknown as { received: unknown[]; sendToApp(m: unknown): void };
-    w.received = [];
-    w.sendToApp = (message) => frame.contentWindow!.postMessage({ version: 1, ...(message as object) }, "*");
-    window.addEventListener("message", (e) => {
-      if (e.source !== frame.contentWindow || !e.data || typeof e.data.type !== "string") return;
-      w.received.push(e.data);
-      if (e.data.type === "inspa:ready") w.sendToApp({ type: "inspa:hello" });
-    });
-    frame.src = src;
-    document.body.appendChild(frame);
-  }, `${appUrl.replace(/\/$/, "")}/`);
+  await page.evaluate(
+    (src) => {
+      document.documentElement.innerHTML = "<head><title>Host</title></head><body style='margin:0'></body>";
+      const frame = document.createElement("iframe");
+      frame.id = "app";
+      frame.title = "Your app";
+      frame.style.cssText = "width:900px;height:600px;border:0";
+      const w = window as unknown as { received: unknown[]; sendToApp(m: unknown): void };
+      w.received = [];
+      w.sendToApp = (message) => frame.contentWindow!.postMessage({ version: 1, ...(message as object) }, "*");
+      window.addEventListener("message", (e) => {
+        if (e.source !== frame.contentWindow || !e.data || typeof e.data.type !== "string") return;
+        w.received.push(e.data);
+        if (e.data.type === "inspa:ready") w.sendToApp({ type: "inspa:hello" });
+      });
+      frame.src = src;
+      document.body.appendChild(frame);
+    },
+    `${appUrl.replace(/\/$/, "")}/`,
+  );
 
   const app = page.frameLocator("#app");
   const heading = app.getByRole("heading", { name: "Invoices" });
@@ -184,16 +188,20 @@ test("inspa --url https://… in a clone: no dev server, the proxy fronts the pr
   await expect(heading).toHaveAttribute("data-inspa-src", `src/App.tsx:${h1.line}:${h1.column}`);
   // The preview's build recorded paths on its build machine (here the fixture folder, not the clone): the proxy found
   // that folder from them, and the locations are read against it, which makes them paths in the clone.
-  expect(await app.locator("body").evaluate(() => (window as unknown as { __INSPA__: { buildRoot?: string } }).__INSPA__.buildRoot)).toBe(appRoot.replace(/\\/g, "/"));
+  expect(await app.locator("body").evaluate(() => (window as unknown as { __INSPA__: { buildRoot?: string } }).__INSPA__.buildRoot)).toBe(
+    appRoot.replace(/\\/g, "/"),
+  );
 
   await sendToApp(page, { type: "inspa:mode", on: true });
   const add = app.getByRole("button", { name: "Add a client" });
   await add.click();
-  await expect.poll(async () => (await received(page, "inspa:select")).at(-1)).toMatchObject({
-    source: { file: "src/ui/Button.tsx", line: button.line, column: button.column },
-    component: "Button",
-    tag: "button",
-  });
+  await expect
+    .poll(async () => (await received(page, "inspa:select")).at(-1))
+    .toMatchObject({
+      source: { file: "src/ui/Button.tsx", line: button.line, column: button.column },
+      component: "Button",
+      tag: "button",
+    });
   // That file:line is in the clone, and it is where the element is written.
   expect(readFileSync(join(clone, "src/ui/Button.tsx"), "utf8").split(/\r?\n/)[button.line - 1]).toContain("<button");
 
