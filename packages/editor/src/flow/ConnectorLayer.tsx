@@ -50,6 +50,8 @@ export const ConnectorLayer = memo(function ConnectorLayer({ frames, arrows }: {
     const at = hoveredConnector ? layouts.findIndex((c) => c.id === hoveredConnector) : -1;
     return at < 0 ? layouts : [...layouts.slice(0, at), ...layouts.slice(at + 1), layouts[at] as ConnectorLayout];
   }, [layouts, hoveredConnector]);
+  // Each connector's arrowhead marker id: its place in the layout, so the hovered one drawn last keeps its own.
+  const headIds = useMemo(() => new Map(layouts.map((c, i) => [c.id, i])), [layouts]);
   if (!layouts.length) return null;
   /** The connector the pointer is nearest, from a pointer event over any hit stroke (canvas px from the SVG's CTM). */
   const nearest = (e: React.PointerEvent<SVGPathElement>, fallback: string) => {
@@ -63,23 +65,31 @@ export const ConnectorLayer = memo(function ConnectorLayer({ frames, arrows }: {
   return (
     <>
       <svg className="ed-conn" aria-hidden="true" data-testid="editor-connectors" data-all={showAll ? "" : undefined}>
-        <defs>
-          {/* The arrowhead, in units of the stroke width, so it keeps its size on screen at any zoom. */}
-          <marker id="ed-conn-head" viewBox="0 0 6 8" refX="6" refY="4" markerWidth="4" markerHeight="5.33" orient="auto" markerUnits="strokeWidth">
-            <path className="ed-conn-head" d="M0 0 L6 4 L0 8 Z" />
-          </marker>
-          <marker id="ed-conn-head-sel" viewBox="0 0 6 8" refX="6" refY="4" markerWidth="4" markerHeight="5.33" orient="auto" markerUnits="strokeWidth">
-            <path className="ed-conn-head ed-conn-head--sel" d="M0 0 L6 4 L0 8 Z" />
-          </marker>
-        </defs>
         {drawn.map((c) => {
           const isSel = c.id === selectedConnector;
           // Strength needs only from, to and kind; an arrow without a kind is a flow step, as strong as a link.
           const strength = isSel || c.id === hoveredConnector ? 1 : strengthOf({ ...c, kind: c.kind ?? "link" }, ctx);
           const start = c.points[0];
+          const head = `ed-conn-head-${headIds.get(c.id)}`;
+          // The strength is --ed-s, read as the stroke and fill opacity of the line, dot and head (editor.css), not an
+          // `opacity` on the group: each such group would be a composited layer of its own over the live frames.
           return (
-            <g key={c.id} className="ed-conn-c" data-kind={c.kind ?? undefined} data-selected={isSel ? "" : undefined} style={{ opacity: strength }}>
-              <path className="ed-conn-line" d={c.d} data-testid="editor-flow" data-from={c.from} data-to={c.to} data-strength={strength} />
+            <g key={c.id} className="ed-conn-c" data-kind={c.kind ?? undefined} data-selected={isSel ? "" : undefined} style={{ ["--ed-s" as string]: strength }}>
+              {/* Its own arrowhead, in units of the stroke width so it keeps its size on screen at any zoom, inside the
+                  group so it takes the group's strength and, when selected, its blue (a marker inherits from where it
+                  is, not from the line that uses it). */}
+              <marker id={head} viewBox="0 0 6 8" refX="6" refY="4" markerWidth="4" markerHeight="5.33" orient="auto" markerUnits="strokeWidth">
+                <path className="ed-conn-head" d="M0 0 L6 4 L0 8 Z" />
+              </marker>
+              <path
+                className="ed-conn-line"
+                d={c.d}
+                markerEnd={`url(#${head})`}
+                data-testid="editor-flow"
+                data-from={c.from}
+                data-to={c.to}
+                data-strength={strength}
+              />
               {start && !straightLines && <circle className="ed-conn-dot" cx={start.x} cy={start.y} />}
               {/* A wider, invisible stroke to hover and press: the line itself is 1.5 px. */}
               <path

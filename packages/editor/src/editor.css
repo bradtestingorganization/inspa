@@ -363,14 +363,20 @@
   overflow: visible;
   pointer-events: none;
 }
-.ed-conn-c { transition: opacity var(--dur-2, 160ms) var(--ease-out, ease-out); }
+/* A connector's strength (--ed-s, ConnectorLayer.tsx) is the stroke and fill opacity of its line, dot and head, never
+   the group's `opacity`: an opacity group over the live frames' layers is a composited layer of its own, and a canvas
+   with a hundred links found in code then drew a hundred canvas-sized layers on every camera frame (SY-6). */
+.ed-conn-c > :is(.ed-conn-line, .ed-conn-dot), .ed-conn-c .ed-conn-head {
+  stroke-opacity: var(--ed-s, 1);
+  fill-opacity: var(--ed-s, 1);
+  transition: stroke-opacity var(--dur-2, 160ms) var(--ease-out, ease-out), fill-opacity var(--dur-2, 160ms) var(--ease-out, ease-out);
+}
 .ed-conn-line {
   fill: none;
   stroke: var(--muted);
   stroke-width: calc(1.5 * var(--ed-px, 1px));
   stroke-linecap: round;
   stroke-linejoin: round;
-  marker-end: url(#ed-conn-head);
 }
 .ed-conn-head { fill: var(--muted); }
 .ed-conn-c[data-kind="redirect"] .ed-conn-line { stroke-dasharray: calc(6 * var(--ed-px, 1px)) calc(4 * var(--ed-px, 1px)); }
@@ -402,9 +408,9 @@
 }
 [data-panning] .ed-conn-hit, [data-space] .ed-conn-hit, [data-moving] ~ .ed-conn .ed-conn-hit { pointer-events: none; }
 /* The selected connector is the selection: blue, its dot and head too. */
-.ed-conn-c[data-selected] .ed-conn-line { stroke: var(--sel); marker-end: url(#ed-conn-head-sel); }
+.ed-conn-c[data-selected] .ed-conn-line { stroke: var(--sel); }
 .ed-conn-c[data-selected] .ed-conn-dot { stroke: var(--sel); }
-.ed-conn-head--sel { fill: var(--sel); }
+.ed-conn-c[data-selected] .ed-conn-head { fill: var(--sel); }
 .ed-conn-label[data-selected] { box-shadow: var(--sh-1), inset 0 0 0 1px var(--sel); color: var(--sel-text); }
 /* Its popover, below the label, the same size on screen at any zoom. */
 .ed-conn-pop {
