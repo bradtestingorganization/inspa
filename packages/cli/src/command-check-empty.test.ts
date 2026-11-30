@@ -61,9 +61,11 @@ const HANDLER_BAD_JSON = [BAD_JSON_MESSAGE, "Body must be a JSON object"];
 /**
  * Checked writes this server does not mount: the frame-status route is wired by index.ts's daemon, not by
  * startInspaServer. Its handler (frame-status-api.ts) reads its body with readJsonBody and no `empty`, so an empty
- * body is its own 400 there too.
+ * body is its own 400 there too. The share-link snapshot is mounted through `api` (index.ts), which this server leaves
+ * out; its handler (share-snapshot-api.ts) also reads with readJsonBody and no `empty` (command-check-presence.test.ts
+ * covers it mounted).
  */
-const NOT_MOUNTED: ReadonlySet<string> = new Set(["canvas.frame-status.report"]);
+const NOT_MOUNTED: ReadonlySet<string> = new Set(["canvas.frame-status.report", "share.snapshot.publish"]);
 
 /**
  * Checked writes whose handler reads an empty body as a request of its own (explore-drafts-api.ts

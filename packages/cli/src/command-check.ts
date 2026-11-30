@@ -112,12 +112,28 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   // used to ignore are refused now: a non-string `name` on new and fork, `id` on rename and fork, and `component` on
   // a note. No client sends one. A range the schema can't know (a step past the last one) is still the handler's.
   ...SESSION_WRITES,
+  // Sharing the selection (selection-api.ts reads with http.ts `readJsonBody`, 64 KiB) (#12). Its schema holds the
+  // handler's rules (a `file:line[:column]` location with or without its selection token, at most 2048 characters per
+  // name, `revs` of at most 102 file → hash), so the same bodies are refused with the same 400; the reply gains
+  // `reason: "invalid-request"` and the words become the check's. `null` still clears it. Only PUT is described: the
+  // route's POST alias stays unchecked.
+  "presence.select",
+  // Saying where you are in the presence room (routes/presence.ts reads with http.ts `readJsonBody`, 20,000 bytes,
+  // empty as `{}`) (#12). The schema is stricter than the relay on purpose (protocol's presence.ts): a malformed
+  // `cursor`, `view` or `focus`, which the relay passed on for Cloud to ignore, is now refused 400; and a body without
+  // a `relay` string (an empty one, `{}`, `null`), which the relay answered 410 "reconnect", is now the check's 400.
+  // The UI posts only once `hello` gave it a relay, with the shapes the schema describes. An unknown relay is still
+  // the relay's 410.
+  "presence.update",
+  // Publishing a share-link snapshot (share-snapshot-api.ts reads with http.ts `readJsonBody`, 256 KiB, then parses
+  // with this same schema), so only the words change, from `share.snapshot.publish: …` to the check's (#12).
+  "share.snapshot.publish",
 ]);
 
 /**
  * The checked writes whose handlers read an empty (or whitespace-only) body as `{}` (http.ts `readJsonBody` with
- * `empty: {}`: routes/settings.ts, routes/controls.ts, routes/workspace.ts, routes/tickets.ts; session-state.ts
- * `readJson` for the session writes). The check judges their
+ * `empty: {}`: routes/settings.ts, routes/controls.ts, routes/workspace.ts, routes/tickets.ts, routes/presence.ts;
+ * session-state.ts `readJson` for the session writes). The check judges their
  * empty body as `{}`, so an empty `PUT /api/workspace` is refused like any body without `screens`. A command whose
  * handler starts or stops reading an empty body as `{}` joins or leaves this list in the same change.
  */
@@ -127,6 +143,7 @@ export const EMPTY_AS_OBJECT: ReadonlySet<string> = new Set([
   "project.saveWorkspace",
   "handoff.startFromTicket",
   ...SESSION_WRITES,
+  "presence.update",
 ]);
 
 /**
