@@ -354,7 +354,12 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
       const button = e.button ?? 0;
       if (button === 0 && frame && !space) {
         // The overlay selected an element in the frame (and the frame with it).
-        if (!overlayHandled(e)) view.getState().select(frame);
+        // ⇧-click adds the frame to the selection (or takes it out), in the order clicked: New flow walks it so (FR-14).
+        if (!overlayHandled(e)) {
+          const sel = view.getState().selection;
+          if (e.shiftKey) view.getState().selectMany(sel.includes(frame) ? sel.filter((id) => id !== frame) : [...sel, frame]);
+          else view.getState().select(frame);
+        }
         return;
       }
       if (button !== 0 && button !== 1) return;
