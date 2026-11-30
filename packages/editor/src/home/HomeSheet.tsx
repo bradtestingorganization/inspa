@@ -561,7 +561,7 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
                   {explore === "loading"
                     ? "Reading your design system…"
                     : explore
-                      ? `${exploreFrom(explore)}. Nothing in your project changes until you choose Make it real.`
+                      ? `${openProject ? `In ${openProject}: ` : ""}${exploreFrom(explore)}. Nothing in your project changes until you choose Make it real.`
                       : "Open your app first: an explore project starts from its design system."}
                 </span>
                 <button

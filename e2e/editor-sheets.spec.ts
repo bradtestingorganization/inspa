@@ -335,6 +335,8 @@ test.describe("sheets: Settings, Connections, Home, Add context, Share (#586)", 
     const from = page.getByTestId("editor-home-explore-from");
     await expect(from).toContainText(/from your design system|The inspa starter kit/, { timeout: 15_000 });
     await expect(from).toContainText("Nothing in your project changes until you choose Make it real");
+    // It names the project it starts in, like Add context's "Saved to …".
+    await expect(from).toHaveText(/^In \S.*: /);
     await noGitWords(home);
     await page.getByTestId("editor-home-explore-start").click();
     await expect(home).toHaveCount(0);
