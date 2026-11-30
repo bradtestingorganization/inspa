@@ -199,7 +199,14 @@ test("⌘R reloads only the selected frame, not its neighbour or the editor", as
   await header(page, "s2").click();
   await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
   await page.locator("body").focus();
+  // The editor takes the key (so the browser never reloads the editor): a later listener sees it prevented.
+  await page.evaluate(() =>
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "KeyR") (window as unknown as { __prevented?: boolean }).__prevented = e.defaultPrevented;
+    }),
+  );
   await page.keyboard.press("ControlOrMeta+r");
+  expect(await page.evaluate(() => (window as unknown as { __prevented?: boolean }).__prevented)).toBe(true);
   await expect.poll(() => marked(page, "s2"), { timeout: 30_000 }).toBe(false);
   await expect(frame(page, "s2").frameLocator("iframe").getByRole("heading", { name: "Invoices" }).first()).toBeVisible({ timeout: 30_000 });
   expect(await marked(page, "s1")).toBe(true);
