@@ -1073,6 +1073,7 @@ test("RN-3: Edit changes a queued run's prompt before it starts; Follow up on a 
     await line.press("Escape");
     await expect(queued.getByTestId("run-edit-line")).toHaveCount(0);
     await expect(tray).toBeVisible();
+    await expect(queued.getByTestId("run-edit")).toBeFocused();
     await expect(queued.getByTestId("run-open")).toHaveText("Denser stat cards");
     // ↵ saves the new words; the card keeps its place in the queue.
     await queued.getByTestId("run-edit").click();
@@ -1085,6 +1086,11 @@ test("RN-3: Edit changes a queued run's prompt before it starts; Follow up on a 
   } finally {
     hold!.release();
   }
+  // The agent is asked with the new words, not the old ones.
+  const edited = await page.waitForRequest((r) => r.url().includes("/api/edit") && (r.postData() ?? "").includes("Denser stat cards, 8 px gaps"), {
+    timeout: 60_000,
+  });
+  expect(edited.method()).toBe("POST");
 
   // Both land; the edited run went with its new words.
   const ended = page.getByTestId("runs-group-ended");
@@ -1105,9 +1111,15 @@ test("RN-3: Edit changes a queued run's prompt before it starts; Follow up on a 
   await page.screenshot({ path: test.info().outputPath("run-card-follow-up.png") });
   hold!.hold();
   try {
+    const asked = page.waitForRequest((r) => r.url().includes("/api/edit") && (r.postData() ?? "").includes("tighter"), { timeout: 10_000 });
     await follow.fill("tighter");
     await follow.press("Enter");
     await expect(followLine).toHaveCount(0);
+    await expect(first.getByTestId("run-follow-up")).toBeFocused();
+    // On the same element the landed run changed.
+    const body = JSON.parse((await asked).postData() ?? "{}") as { prompt?: string; selection?: { src?: string } };
+    expect(body.prompt).toMatch(/^tighter/);
+    expect(body.selection?.src).toBe(selection.src);
     await expect(cards.filter({ hasText: "tighter" })).toHaveAttribute("data-state", "running", { timeout: 5000 });
     // The landed run stays as it was.
     await expect(first).toHaveAttribute("data-state", "landed");

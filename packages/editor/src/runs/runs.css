@@ -68,3 +68,20 @@
 .ed-run-open { all: unset; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; border-radius: var(--r-1); }
 .ed-run-open:hover { text-decoration: underline; text-underline-offset: 2px; }
 .ed-run-open:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+/* RN-3 Edit / Follow up: one line on the card, a field and its button, on kit tokens. */
+.ed-run-line { display: flex; align-items: center; gap: 6px; }
+.ed-run-line input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-1);
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-ui);
+}
+.ed-run-line input::placeholder { color: var(--muted); }
+.ed-run-line input:focus-visible { outline: none; box-shadow: var(--focus-ring); }

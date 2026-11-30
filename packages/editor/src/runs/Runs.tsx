@@ -722,6 +722,12 @@ function PlainRunCard({ run, host, you }: { run: Run; host: RunsHost; you: strin
   const [feed, setFeed] = useState(false);
   // RN-3: Edit (a queued run's prompt) or Follow up (a new run on what this one changed) opens a line on the card.
   const [line, setLine] = useState<"edit" | "follow" | null>(null);
+  const card = useRef<HTMLDivElement>(null);
+  // The line closes and focus goes back to the button that opened it.
+  const closeLine = (from: "edit" | "follow") => {
+    setLine(null);
+    requestAnimationFrame(() => card.current?.querySelector<HTMLElement>(`[data-testid="${from === "edit" ? "run-edit" : "run-follow-up"}"]`)?.focus());
+  };
   const shipCode = useView((s) => s.shipCode);
   // A draft file's card: no file, step, cost or place in the queue, and no drag (SY-3, E11 RN-3 Simple).
   const simple = useView((s) => s.depth === "simple");
@@ -754,6 +760,7 @@ function PlainRunCard({ run, host, you }: { run: Run; host: RunsHost; you: strin
   return (
     <div
       className={`v-run${run.needs ? " v-run--need" : ""}${dim ? " v-run--dim" : ""}`}
+      ref={card}
       data-testid="run-card"
       data-run={run.id}
       data-state={run.state}
@@ -824,7 +831,7 @@ function PlainRunCard({ run, host, you }: { run: Run; host: RunsHost; you: strin
           testid="run-edit-line"
           onDone={(text) => {
             if (text !== null) store.getState().rename(run.id, text);
-            setLine(null);
+            closeLine("edit");
           }}
         />
       )}
@@ -837,7 +844,7 @@ function PlainRunCard({ run, host, you }: { run: Run; host: RunsHost; you: strin
           testid="run-follow-line"
           onDone={(text) => {
             if (text !== null) commands.followUp!(run.id, text);
-            setLine(null);
+            closeLine("follow");
           }}
         />
       )}
@@ -982,8 +989,15 @@ function Actions({
   onLine: (line: "edit" | "follow") => void;
 }) {
   const view = useViewApi();
-  const act = (label: string, fn: (() => void) | undefined, primary = false, testid?: string) => (
-    <button type="button" className={`v-act${primary ? " v-act--primary" : ""}`} disabled={!fn} onClick={fn} data-testid={testid}>
+  const act = (label: string, fn: (() => void) | undefined, primary = false, testid?: string, expanded?: boolean) => (
+    <button
+      type="button"
+      className={`v-act${primary ? " v-act--primary" : ""}`}
+      disabled={!fn}
+      onClick={fn}
+      data-testid={testid}
+      aria-expanded={expanded}
+    >
       {label}
     </button>
   );
@@ -996,7 +1010,8 @@ function Actions({
               ⋮⋮
             </span>
           )}
-          {line !== "edit" && act("Edit", () => onLine("edit"), false, "run-edit")}
+          {/* A draft file's tray has no queue controls (SY-3). */}
+          {!simple && act("Edit", () => onLine("edit"), false, "run-edit", line === "edit")}
           {act("Cancel", commands.cancel && (() => commands.cancel!(run.id)), false, "run-cancel")}
         </div>
       );
@@ -1010,7 +1025,7 @@ function Actions({
         <div className="a">
           {run.stepN !== undefined && act("See changes", () => view.getState().openHistory(run.stepN), true, "run-see-changes")}
           {act("Undo", commands.undo && (() => commands.undo!(run.id)), false, "run-undo")}
-          {commands.followUp && canResend(commands, run.id) && line !== "follow" && act("Follow up", () => onLine("follow"), false, "run-follow-up")}
+          {commands.followUp && canResend(commands, run.id) && act("Follow up", () => onLine("follow"), false, "run-follow-up", line === "follow")}
         </div>
       );
     case "failed":
