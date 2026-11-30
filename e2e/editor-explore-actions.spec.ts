@@ -62,8 +62,21 @@ async function open(page: Page, id: string) {
   await expect(frame(page, id)).toHaveCount(1, { timeout: 30_000 });
 }
 
-async function menuItem(page: Page, id: string, item: string) {
+/**
+ * A header under 260 px on screen hides its chips, the frame menu too (FR-2). Made-real drafts now stay on the canvas
+ * where they were (#1022), so the fit zoom drops: zoom to the frame (⇧2) first when it is that narrow.
+ */
+async function wideEnough(page: Page, id: string) {
   await frame(page, id).scrollIntoViewIfNeeded();
+  if (((await frame(page, id).boundingBox())?.width ?? 0) >= 280) return;
+  await frame(page, id).getByTestId("editor-frame-header").click();
+  await page.keyboard.press("Shift+@");
+  await expect(frame(page, id).getByTestId("editor-frame-menu-chip")).toHaveCount(1);
+  await frame(page, id).scrollIntoViewIfNeeded();
+}
+
+async function menuItem(page: Page, id: string, item: string) {
+  await wideEnough(page, id);
   await frame(page, id).getByTestId("editor-frame-header").click({ button: "right" });
   await expect(menu(page)).toBeVisible();
   await menu(page).locator(`[data-item="${item}"]`).click();
@@ -95,6 +108,8 @@ test("Make it real on a page puts an explore draft onto a page and says its rout
   await expect(t).toBeVisible({ timeout: 15_000 });
   await page.screenshot({ path: info.outputPath("made-real-toast.png") });
   await expect(frame(page, "plans")).toHaveCount(0, { timeout: 15_000 });
+  // It lands on the canvas where the explore frame was, as the page's frame (#1022).
+  await expect(page.getByRole("group", { name: "plans page, /plans" })).toHaveCount(1, { timeout: 15_000 });
   expect(git(app, "status", "--porcelain", "-uall")).toMatch(/src\/pages\/.*plans/i);
 });
 
@@ -110,6 +125,7 @@ test("a draft that can't go onto a page says why, and Keep as a draft moves it i
   await t.getByTestId("editor-toast-action").click();
   await expect(toast(page).filter({ hasText: "Made calm real as the draft calm" })).toBeVisible({ timeout: 15_000 });
   await expect(frame(page, "calm")).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.getByRole("group", { name: "calm page, /__inspa/proto/calm" })).toHaveCount(1, { timeout: 15_000 });
   expect(existsSync(path.join(app, "inspa", "drafts", "calm", "A.tsx"))).toBe(true);
   expect(existsSync(path.join(app, "inspa", "drafts", "calm", "split.css"))).toBe(true);
 });
@@ -149,7 +165,7 @@ test("polish: Remove and its Undo toast in light and dark, at 1x and 2x, with re
       w.__long = [];
       new PerformanceObserver((l) => l.getEntries().forEach((e) => w.__long.push(e.duration))).observe({ type: "longtask", buffered: false });
     });
-    await frame(page, "pricing").scrollIntoViewIfNeeded();
+    await wideEnough(page, "pricing");
     await page.waitForTimeout(1500);
     await page.screenshot({ path: path.join(out, `before-${r.name}.png`) });
     // Long tasks are counted from each click until its result shows (and the 300 ms after), never during a screenshot.
