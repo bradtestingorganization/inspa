@@ -62,6 +62,7 @@ import { NO_SNAPSHOTS, type SnapshotSource } from "../snapshots.js";
 import { ThumbsContext, useThumb } from "./thumbs.js";
 import { viewingNote } from "../history/readOnly.js";
 import { useLiquid } from "../useLiquid.js";
+import { useFoldOrder } from "../windowSize.js";
 import { liquid } from "@inspa/kit/motion";
 
 export interface InspectorProps {
@@ -100,6 +101,8 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
   // V3-07: the sheet is there only while something is selected; with nothing it leaves and the canvas gets the room.
   const selectedNow = isOpen(what, false);
   const open = selectedNow && !chromeHidden;
+  // V3-12 fold order: from 1024 to 1279 the inspector opening folds the rail panel, and closing brings it back.
+  useFoldOrder(view, selectedNow);
   // V3-05 MO-ISL-2/3: ⌘\ hides it with the other islands (data-hidden, inert, its exit fade) but keeps it mounted, so
   // ⌘\ again brings the same sheet back; only an empty selection takes it away.
   const { shown: present, closing } = usePresence(selectedNow ? true : null);

@@ -89,7 +89,8 @@ export function Rail() {
       if (s.open === prev.open) return;
       try {
         if (s.open) localStorage.setItem("inspa:open-panel", s.open);
-        else localStorage.removeItem("inspa:open-panel");
+        // A panel the fold order put away is still the person's open panel.
+        else if (!s.folded) localStorage.removeItem("inspa:open-panel");
       } catch {
         // Private window.
       }
@@ -138,6 +139,7 @@ export function Rail() {
     );
   }, [commands]);
   const open = useStore(store, (s) => s.open);
+  const folded = useStore(store, (s) => (s.open ? null : s.folded));
   useBackgroundChecks(open);
   const width = useStore(store, (s) => s.width);
   const depth = useView((s) => s.depth);
@@ -232,7 +234,21 @@ export function Rail() {
           }}
         />
       </div>
-      {shown && <PanelFrame id={shown} closing={closing} width={width} depth={depth} store={store} camera={camera} />}
+      {/* V3-12 DOM contract: the island's panel part, with data-folded-by while the fold order has put it away. It lays
+          out as its panel alone (display: contents), so the panel still sits right after the rail. */}
+      <div
+        className="ed-rail-panel"
+        data-testid="rail-panel"
+        data-state={open ? "open" : "closed"}
+        data-panel={open ?? folded ?? undefined}
+        data-folded-by={folded ? "inspector" : undefined}
+      >
+        {shown && <PanelFrame id={shown} closing={closing} width={width} depth={depth} store={store} camera={camera} />}
+      </div>
+      {/* V3-12 › Announcements: the fold says what it did and how to undo it. */}
+      <span className="ed-sr" role="status" aria-live="polite" data-testid="rail-fold-note">
+        {folded ? `${panelLabel(panelDef(folded), depth)} panel hidden to make room. Close the inspector to bring it back.` : ""}
+      </span>
       <RailSlotPanel open={cloudOpen && !open} />
     </nav>
   );
