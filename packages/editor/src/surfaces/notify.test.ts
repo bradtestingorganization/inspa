@@ -1,6 +1,19 @@
 import { describe, expect, it } from "vitest";
 import type { Run } from "../runs/store.js";
-import { inBackground, runNotes } from "./notify.js";
+import { inBackground, prNote, runNotes } from "./notify.js";
+
+describe("prNote (SF-9: a PR opens)", () => {
+  const sent = { text: "Sent 3 changes", url: "https://example.test/pulls/7" };
+  it("says a pull request opened only with I ship code on", () => {
+    expect(prNote(sent, "pr", true)).toEqual({ title: "Pull request opened", body: "Sent 3 changes", tag: "inspa-pr-https://example.test/pulls/7" });
+    // No git words for everyone else (Decisions 29 Nov): no note at all.
+    expect(prNote(sent, "pr", false)).toBeNull();
+  });
+  it("says nothing when no pull request opened (a zip, or no link back)", () => {
+    expect(prNote(sent, "zip", true)).toBeNull();
+    expect(prNote({ text: "Saved the steps to follow" }, "pr", true)).toBeNull();
+  });
+});
 
 const run = (id: string, over: Partial<Run> = {}): Run => ({ id, prompt: "Make the overdue rows louder", state: "running", by: "p1", at: 1, ...over });
 

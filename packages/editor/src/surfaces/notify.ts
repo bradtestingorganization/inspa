@@ -5,7 +5,8 @@
  * a browser host without one falls back to the web Notification API.
  *
  * Not here: mentions are Cloud (Decisions 30 Nov, Cloud code: comments live there), and the Cloud bundle can call the
- * same host command. "A PR opens" from the board is left out under No git words (Decisions 29 Nov).
+ * same host command. "A PR opens" ({@link prNote}) is said only to people with "I ship code" on (No git words,
+ * Decisions 29 Nov): the hand-off sheet sends it when its pull request opens while inspa is in the background.
  */
 import { landedText } from "../history/LandedToast.js";
 import { newlyLanded } from "../runs/landed.js";
@@ -57,6 +58,16 @@ export function runNotes(runs: readonly Run[], prev: readonly Run[]): SystemNote
     out.push({ title: `${line(r.prompt)} needs you`, body: needsWhat(r), tag: `inspa-needs-${r.id}`, to: { kind: "needs", runId: r.id } });
   }
   return out;
+}
+
+/**
+ * SF-9 "a PR opens": the note for a hand-off that opened a pull request, only for people with "I ship code" on (No git
+ * words, Decisions 29 Nov). Everyone else gets none: "Sent to dev" is their own click, not news. Null when nothing
+ * opened (a zip, or no link back).
+ */
+export function prNote(result: { text: string; url?: string }, kind: "pr" | "zip", ship: boolean): { title: string; body: string; tag: string } | null {
+  if (!ship || kind !== "pr" || !result.url) return null;
+  return { title: "Pull request opened", body: result.text, tag: `inspa-pr-${result.url}` };
 }
 
 /** inspa is in the background: its window is hidden or another app has the focus. */
