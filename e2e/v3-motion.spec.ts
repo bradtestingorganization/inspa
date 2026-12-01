@@ -177,9 +177,10 @@ const COMPOSITOR = new Set(["transform", "opacity", "clip-path", "clipPath"]);
 test.describe("motion on", () => {
   test.use({ reducedMotion: "no-preference" });
 
+  // V3-06 (#1089 P4): the rail and its panel are one island, editor-side, which carries the DOM contract.
   test("T-MO-05: the rail panel opens to data-state=open on glide, compositor-only", async ({ page }) => {
     await open(page);
-    const sampling = sampleOpening(page, '[data-testid="editor-panel"]');
+    const sampling = sampleOpening(page, '[data-testid="editor-side"]');
     await page.getByTestId("rail-screens").click();
     const samples = await sampling;
     expect(samples.length, "the panel was sampled").toBeGreaterThan(0);
@@ -195,7 +196,57 @@ test.describe("motion on", () => {
     // Any animation CSS still runs on it is timed on the glide spring, never an ease-out one-off.
     const easings = new Set(samples.flatMap((s) => s.easings));
     for (const e of easings) expect(e.startsWith("linear(")).toBe(true);
-    await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-state", "open");
+    await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
+  });
+
+  test("T-LS-14: opening Screens animates clip-path on editor-side with --spring-glide, never width", async ({ page }) => {
+    await open(page);
+    const seen = page.evaluate(
+      () =>
+        new Promise<{ props: string[]; easings: string[]; widths: number[] }>((resolve) => {
+          const props = new Set<string>();
+          const easings = new Set<string>();
+          const widths: number[] = [];
+          const t0 = performance.now();
+          const tick = () => {
+            const el = document.querySelector<HTMLElement>('[data-testid="editor-side"]');
+            if (el) {
+              widths.push(Math.round(el.getBoundingClientRect().width));
+              for (const a of el.getAnimations()) {
+                const eff = a.effect as KeyframeEffect | null;
+                easings.add(String(eff?.getTiming().easing ?? ""));
+                for (const k of eff?.getKeyframes() ?? [])
+                  for (const p of Object.keys(k)) if (!["offset", "easing", "composite", "computedOffset"].includes(p)) props.add(p);
+              }
+              if (el.dataset.state === "open" && performance.now() - t0 > 50) return resolve({ props: [...props], easings: [...easings], widths });
+            }
+            if (performance.now() - t0 > 3000) return resolve({ props: [...props], easings: [...easings], widths });
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }),
+    );
+    await page.getByTestId("rail-screens").click();
+    const { props, easings, widths } = await seen;
+    expect(props).toContain("clipPath");
+    expect(props).not.toContain("width");
+    const glide = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--spring-glide").trim());
+    // linear() as its output values (a browser may serialize the stops with percentages).
+    const values = (s: string) =>
+      s
+        .slice(s.indexOf("(") + 1, s.lastIndexOf(")"))
+        .split(",")
+        .map((p) => Number.parseFloat(p.trim()));
+    const want = values(glide);
+    const matches = easings
+      .filter((e) => e.startsWith("linear("))
+      .some((e) => {
+        const v = values(e);
+        return v.length === want.length && v.every((x, i) => Math.abs(x - want[i]!) < 0.002);
+      });
+    expect(matches, `an easing equal to --spring-glide (${glide}) among ${easings.join(" | ")}`).toBe(true);
+    // The island is laid out at its full width from the first frame: the clip grows, the box never does.
+    expect(new Set(widths.filter((w) => w > 50)).size).toBe(1);
   });
 
   test("T-MO-05: the inspector opens to data-state=open on glide, compositor-only, and leaves on the fade", async ({ page }) => {
@@ -369,17 +420,19 @@ test.describe("reduced motion", () => {
 
   test("T-MO-07: the rail panel still reaches open, with no transform and nothing over 120 ms", async ({ page }) => {
     await open(page);
-    const sampling = sampleOpening(page, '[data-testid="editor-panel"]');
+    // V3-06 (T-LS-14 reduced): the island reaches open with only an opacity animation of at most 120 ms.
+    const sampling = sampleOpening(page, '[data-testid="editor-side"]');
     await page.getByTestId("rail-screens").click();
     const samples = await sampling;
     expect(samples.at(-1)?.state).toBe("open");
     for (const s of samples) {
       expect(s.motion).toBe("fade");
       expect(s.transformKeyframe, "no transform keyframe under reduced motion").toBe(false);
+      expect(s.props.filter((p) => p !== "opacity")).toEqual([]);
       for (const d of s.durations) expect(d).toBeLessThanOrEqual(120);
     }
     // No slide: the panel's inline transform stays empty all the way.
-    await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-state", "open");
+    await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
     const transform = await page.getByTestId("editor-panel").evaluate((el) => getComputedStyle(el).transform);
     expect(transform).toBe("none");
   });

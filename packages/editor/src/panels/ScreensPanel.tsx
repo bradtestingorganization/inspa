@@ -11,6 +11,7 @@
  * Its states (PN-2): skeleton rows while the document loads (shown only after 300 ms, the kit's), "No screens yet"
  * with Add a preview URL when there are none, and a line saying so when the filter or search keeps none.
  */
+import { GlideHover } from "../surfaces/GlideHover.js";
 import { useChangedIds } from "../present/changed.js";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { Frame } from "../doc.js";
@@ -262,6 +263,7 @@ export function ScreensPanel({
         </div>
       ) : (
         <div ref={list} className="v-list" role="listbox" aria-label={title} id={`${uid}-list`} data-testid="screens-list" onKeyDown={onListKey}>
+          <GlideHover rows='[data-testid="screens-row"]' />
           {groups.map(
             (g) =>
               g.rows.length > 0 && (

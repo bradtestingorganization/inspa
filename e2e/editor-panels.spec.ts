@@ -129,7 +129,7 @@ test("the rail: seven buttons at 12 / 64; ⌘1 opens Screens with every frame, �
 
 test("⌘1 to ⌘6 each open one panel, in rail order, and ⌘2 is Flows (#881)", async ({ page }) => {
   await open(page);
-  const ids = ["screens", "flows", "layers", "library", "checks", "comments"];
+  const ids = ["screens", "flows", "layers", "library", "checks", "decisions"];
   for (const [i, id] of ids.entries()) {
     await page.keyboard.press(`ControlOrMeta+${i + 1}`);
     await expect(panel(page)).toHaveCount(1);

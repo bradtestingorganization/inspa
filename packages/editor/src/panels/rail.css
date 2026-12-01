@@ -16,6 +16,67 @@
 }
 .ed-rail[data-open] { bottom: 12px; }
 
+/*
+ * V3-06: the rail and its panel are ONE island (editor-side): left 12, top 64, bottom 12, radius 14, on the float
+ * ground. Closed it is the 44 px rail; open, the rail, a 1 px hairline and the panel (248 by default), so 293. The
+ * panel is laid out at its full width and revealed by the island's clip-path (Rail.tsx useSideMorph, MO-LS-1, 2);
+ * nothing here animates width.
+ */
+.ed-side { bottom: 12px; border-radius: 14px; background: var(--float); }
+.ed-side .v-railcol { position: relative; width: 44px; padding: 6px; }
+.ed-side .v-railcol > .v-ib { position: relative; z-index: 1; }
+/* The open panel's fill rides on one marker (data-glide=rail-active) that glides between the buttons (MO-LS-3). */
+.ed-rail-hl {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  width: 32px;
+  height: 32px;
+  z-index: 0;
+  border-radius: 9px;
+  background: var(--fill-on);
+  opacity: 0;
+  pointer-events: none;
+}
+.ed-rail-hl[data-on] { opacity: 1; }
+.ed-side .v-railcol > .v-ib[aria-expanded="true"] { background: transparent; color: var(--ink); }
+/* The hairline sits outside the panel's box, so the panel is exactly its width. */
+.ed-side .v-railcol + .v-pan { border-left: 0; margin-left: 1px; }
+.ed-side .v-pan::before { content: ""; position: absolute; left: -1px; top: 0; bottom: 0; width: 1px; background: var(--line); }
+/* M5: the shape leads, the content follows: it rises 6 px and fades in, 40 ms after (each open and each switch). */
+@keyframes v3-pan-in { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: no-preference) {
+  .ed-side .v-pan > :not(.v-pan-edge) { animation: v3-pan-in var(--dur-glide) var(--spring-glide) 40ms backwards; }
+  .ed-side[data-state="closing"] .v-pan > :not(.v-pan-edge) { opacity: 0; transition: opacity var(--dur-1) var(--ease-exit); }
+}
+.ed-ph-t { display: flex; flex: 1; min-width: 0; margin: 0; font: inherit; }
+
+/* M7 / MO-LS-5: one highlight per list (GlideHover, data-glide=list-hover) glides to the row under the pointer or
+   focus; rows keep no hover fill of their own. Selected rows keep theirs. */
+.ed-side .v-list { position: relative; }
+.ed-side .v-list .v-li { position: relative; z-index: 1; }
+.ed-side :is(button, a, [role^="menuitem"], [role="option"]).v-li:not(.v-li--on, .v-li--sel):hover,
+.ed-side .v-li[data-highlighted]:not(.v-li--on, .v-li--sel) { background: transparent; }
+.ed-list-hl {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: 0;
+  height: var(--row, 28px);
+  z-index: 0;
+  border-radius: 6px;
+  background: var(--fill-hover);
+  opacity: 0;
+  pointer-events: none;
+}
+.ed-list-hl[data-on] { opacity: 1; }
+
+/* PN-10, V3-06 state 7: a decision is its pick, its reason and when · who · where. */
+.ed-dec-row { flex-direction: column; align-items: flex-start; gap: 2px; height: auto; padding-top: 6px; padding-bottom: 6px; white-space: normal; }
+.ed-dec-row b { font-weight: var(--fw-medium); }
+.ed-dec-why { color: var(--ink-2); font-size: 12px; }
+.ed-dec-meta { color: var(--muted); font: var(--fw-regular) 11px var(--mono); }
+
 /* ⌘\ hides it with the islands (the kit's [data-hidden] pose on .e-isl, which the dock can't wear: its padding and
    alignment are an island row's): it slides 8 px toward its edge, fades, and takes no input. */
 .ed-rail[data-hidden] { opacity: 0; transform: translateX(-8px); visibility: hidden; pointer-events: none; }

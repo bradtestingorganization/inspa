@@ -29,6 +29,8 @@ let inspa: ChildProcess | undefined;
 let baseUrl = "";
 
 test.describe.configure({ mode: "default" });
+// The motion this board specifies is on (the config's default is reduced motion); T-LS-14's reduced run is in v3-motion.
+test.use({ reducedMotion: "no-preference" });
 
 test.beforeAll(async () => {
   test.setTimeout(120_000);

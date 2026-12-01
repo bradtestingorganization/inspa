@@ -5,7 +5,20 @@ import { describe, expect, it } from "vitest";
 import { createViewStore } from "../view.js";
 import { panelKeyAction } from "./panelKeys.js";
 import { showsRejected } from "./screens.js";
-import { clampWidth, createPanelStore, loadWidth, PANEL_MAX, PANEL_MIN, PANEL_WIDTH, panelLabel, panelsFor, PANELS, saveWidth, snapWidth, WIDTH_KEY } from "./store.js";
+import {
+  clampWidth,
+  createPanelStore,
+  loadWidth,
+  PANEL_MAX,
+  PANEL_MIN,
+  PANEL_WIDTH,
+  panelLabel,
+  panelsFor,
+  PANELS,
+  saveWidth,
+  snapWidth,
+  WIDTH_KEY,
+} from "./store.js";
 
 function memory() {
   const m = new Map<string, string>();

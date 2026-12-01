@@ -2,7 +2,8 @@
  * Where the rail sits and where the camera goes from it (master doc › E02 Inventory, Geometry; E08 PN-2, PN-3), pure
  * so it can be tested without a DOM:
  *
- * - The rail is 12 px from the left and 64 px from the top, 40 px wide; an open panel adds its width beside it.
+ * - The side island is 12 px from the left and 64 px from the top: the 44 px rail, and with a panel open a 1 px
+ *   hairline and the panel beside it (V3-06 › Anatomy).
  * - A row's click flies the camera to its frame: the frame centred in the canvas left clear of the panel, at the
  *   zoom you're at unless it doesn't fit there, when the camera zooms out until it does.
  * - A row's double-click focuses the frame, as F does (SH-2): the frame fitted at most at 100%.
@@ -16,7 +17,9 @@ import { HEADER_ROOM } from "../doc.js";
 
 export const RAIL_LEFT = 12;
 export const RAIL_TOP = 64;
-export const RAIL_WIDTH = 40;
+export const RAIL_WIDTH = 44;
+/** The hairline between the rail and an open panel. */
+export const RAIL_HAIRLINE = 1;
 /** How far a moved camera keeps a frame from the panel's edge (E02: "the overlap plus 24 px"). */
 export const CLEAR = 24;
 /** The open dock reaches down to 12 px from the bottom. */
@@ -25,9 +28,32 @@ export const RAIL_BOTTOM = 12;
 /** The canvas edges the camera keeps a flown-to frame inside, with no panel open (as fit, doc.ts FIT_INSETS). */
 const BASE_INSETS: Insets = { top: 72, right: 48, bottom: 88, left: 48 };
 
-/** The screen x of the panel's right edge, with the panel `width` px wide (border-box, so its hairline is inside). */
+/** The screen x of the side island's right edge, with the panel `width` px wide. */
 export function panelRight(width: number): number {
-  return RAIL_LEFT + RAIL_WIDTH + width;
+  return RAIL_LEFT + RAIL_WIDTH + RAIL_HAIRLINE + width;
+}
+
+/** The gap V3-06's safe area keeps from the inspector's edge (T-LS-02: 1440 - 12 - 296 - 16 = 1116). */
+export const INSPECTOR_GAP = 16;
+
+/**
+ * V3-06 › Safe area: the window's x span left for the canvas, minus every open island: right of the side island (the
+ * rail alone when no panel is open) and left of the inspector (or the window's 12 px edge).
+ */
+export function safeArea(open: { panel: number | null; inspector: number | null }, vw: number): { left: number; right: number } {
+  const left = open.panel == null ? RAIL_LEFT + RAIL_WIDTH : panelRight(open.panel);
+  const right = open.inspector == null ? vw - RAIL_LEFT : vw - RAIL_LEFT - open.inspector - INSPECTOR_GAP;
+  return { left, right };
+}
+
+/**
+ * MO-LS-4: the x pan that brings a frame (its screen span) fully inside the safe area; 0 when it is inside already. A
+ * frame wider than the safe area has its left edge brought in.
+ */
+export function cameraNudge(frame: { left: number; right: number }, safe: { left: number; right: number }): number {
+  if (frame.left < safe.left) return safe.left - frame.left;
+  if (frame.right > safe.right) return Math.max(safe.right - frame.right, safe.left - frame.left);
+  return 0;
 }
 
 /** The canvas left for the frames: under the islands, and right of the open panel by CLEAR, if one is open. */

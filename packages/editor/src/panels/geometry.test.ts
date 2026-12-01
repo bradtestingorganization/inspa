@@ -8,7 +8,20 @@ import { HEADER_ROOM } from "../doc.js";
 import { createViewStore } from "../view.js";
 import { createPanelCamera } from "./flights.js";
 import { CAMERA_SHIFT_MS, cameraShiftProgress } from "../camera.js";
-import { cameraNudge, clearOfPanel, CLEAR, easeInOut, flyTarget, focusTarget, frameBox, insetsFor, panelRight, safeArea, SHIFT_MS, shiftFlight } from "./geometry.js";
+import {
+  cameraNudge,
+  clearOfPanel,
+  CLEAR,
+  easeInOut,
+  flyTarget,
+  focusTarget,
+  frameBox,
+  insetsFor,
+  panelRight,
+  safeArea,
+  SHIFT_MS,
+  shiftFlight,
+} from "./geometry.js";
 
 const VW = 1440;
 const VH = 900;
