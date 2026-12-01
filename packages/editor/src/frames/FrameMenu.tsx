@@ -29,6 +29,7 @@ import { commentTargetOf } from "../people/target.js";
 import { useRole } from "../people/useRole.js";
 import { usePresence } from "../sheets/Sheet.js";
 import { useLiquid } from "../useLiquid.js";
+import { GlideHover } from "../surfaces/GlideHover.js";
 import { FRAME_MENU_LABEL, frameMenuItems, isReloadKey, type FrameMenuItem, type FrameMenuItemId } from "./menuItems.js";
 
 export { frameMenuItems, type FrameMenuItem };
@@ -303,6 +304,7 @@ function FrameMenu({
       role="menu"
       aria-label={`${frame.name} menu`}
       data-testid="editor-frame-menu"
+      data-surface="menu"
       inert={closing || undefined}
       style={{ left: pos.x, top: pos.y }}
       onKeyDown={onKeyDown}
@@ -315,6 +317,8 @@ function FrameMenu({
         e.stopPropagation();
       }}
     >
+      {/* V3-11 SF-2, M7: one highlight that glides between the rows (rows keep no hover fill of their own). */}
+      <GlideHover rows="[role=menuitem]" name="menu-hover" />
       {items.map((item) => (
         <div key={item.id} role="none" className="ed-fmenu-row">
           {item.sep && <div className="v-sep" role="separator" />}

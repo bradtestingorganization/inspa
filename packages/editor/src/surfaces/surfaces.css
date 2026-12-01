@@ -129,6 +129,32 @@
   position: fixed;
   z-index: 90;
 }
+/* MO-SF-6: a hidden tooltip stays for the warm window, faded and inert, so the next one glides out of it. */
+.ed-tip[data-leaving] { opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .ed-tip[data-leaving] { transition: opacity var(--dur-1) var(--ease-exit); }
+}
+
+/*
+ * M7 (V3-01; V3-06 MO-LS-5; V3-11 MO-SF-2): one highlight per list or menu (GlideHover, data-glide=list-hover or
+ * menu-hover) that glides to the row under the pointer or focus. Rows keep no hover fill of their own and draw over it.
+ */
+.ed-list-hl {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: 0;
+  height: var(--row, 28px);
+  z-index: 0;
+  border-radius: 6px;
+  background: var(--fill-hover);
+  opacity: 0;
+  pointer-events: none;
+}
+.ed-list-hl[data-on] { opacity: 1; }
+.v-menu:has(> .ed-list-hl) .v-li { position: relative; z-index: 1; }
+.v-menu:has(> .ed-list-hl) :is(button, a, [role^="menuitem"]).v-li:hover,
+.v-menu:has(> .ed-list-hl) .v-li[data-highlighted] { background: transparent; }
 @media (prefers-reduced-motion: no-preference) {
   .ed-confirm-scrim {
     animation: k-fade var(--dur-fade) linear;

@@ -58,19 +58,6 @@
 .ed-side .v-list:has(> .ed-list-hl) .v-li { position: relative; z-index: 1; }
 .ed-side :is(button, a, [role^="menuitem"], [role="option"]).v-li:not(.v-li--on, .v-li--sel):hover,
 .ed-side .v-li[data-highlighted]:not(.v-li--on, .v-li--sel) { background: transparent; }
-.ed-list-hl {
-  position: absolute;
-  left: 6px;
-  right: 6px;
-  top: 0;
-  height: var(--row, 28px);
-  z-index: 0;
-  border-radius: 6px;
-  background: var(--fill-hover);
-  opacity: 0;
-  pointer-events: none;
-}
-.ed-list-hl[data-on] { opacity: 1; }
 
 /* MO-LS-15: a filter row's one ink marker (FilterThumb, data-glide=filter) carries the pressed filter's fill. */
 .ed-side .v-filters:has(> .ed-filter-hl) { position: relative; }

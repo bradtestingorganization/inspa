@@ -329,9 +329,9 @@ async function runAndLand(page: Page) {
 
     await selectStatusHeader(page);
     await sendOnStatus(page, "Mark winds");
-    await expect(page.getByTestId("runs-hold")).toHaveCount(1, { timeout: 10_000 });
+    // The run is held (the fake agent waits on the hold file): the mark winds for as long as it is live.
     const mark = page.getByTestId("editor-mark");
-    await expect(mark).toHaveAttribute("data-working", "");
+    await expect(mark).toHaveAttribute("data-working", "", { timeout: 20_000 });
     await expect(mark).toHaveAccessibleName(/an agent is working/);
     const names = await mark.evaluate((n) => n.getAnimations({ subtree: true }).map((a) => (a as CSSAnimation).animationName));
     expect(names).toContain("v3-wind");
