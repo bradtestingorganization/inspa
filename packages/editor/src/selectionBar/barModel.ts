@@ -60,17 +60,57 @@ export interface Placement {
   visible: boolean;
 }
 
+/** The canvas's safe area as edges in screen px (V3-02): the bar stays inside it. */
+export interface SafeRect {
+  top: number;
+  left: number;
+  right: number;
+  bottom: number;
+}
+
+export interface PlaceOptions {
+  /** The safe area's edges; the window less EDGE when omitted. */
+  safe?: SafeRect;
+  /** The frame's box on screen: the bar is centred and clamped to its visible width. */
+  frame?: Rect;
+  /** The frame's header lane on screen (V3-02): the bar never lands on it. */
+  header?: Rect;
+}
+
+const meets = (a: Rect, b: Rect) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+
 /**
- * The bar's top-left, in the canvas's own screen px. `anchor` is the selection's box on screen; centred on it, 8 px above;
- * below it when there is less than 44 px above; slid in from the window's edge rather than leaving the screen.
+ * The bar's top-left, in the canvas's own screen px. `anchor` is the selection's box on screen. The bar sits 8 px above
+ * it, centred; below it when there is less than 44 px above (or, given the safe area, when above would leave it); and
+ * never on the frame's header lane (V3-02 T-CV-03, T-CV-06): where above would cover the header, it goes below. x is
+ * clamped to the frame's visible width and the safe area, then kept inside the window. (V3-03 moves the default below
+ * the selection with the rest of its selection model, part 3 of #1089.)
  */
-export function placeBar(anchor: Rect, bar: { w: number; h: number }, win: { w: number; h: number }, zoom: number): Placement {
-  const room = win.w - bar.w - EDGE;
+export function placeBar(anchor: Rect, bar: { w: number; h: number }, win: { w: number; h: number }, zoom: number, opts: PlaceOptions = {}): Placement {
+  const safe = opts.safe ?? { top: EDGE, left: EDGE, right: win.w - EDGE, bottom: win.h - EDGE };
+  // x: centred on the selection, then inside the frame's visible width (when it is wide enough), the safe area and the window.
   const wantX = anchor.x + anchor.w / 2 - bar.w / 2;
-  const x = Math.max(EDGE, Math.min(wantX, Math.max(EDGE, room)));
-  const below = anchor.y < FLIP_BELOW;
-  const wantY = below ? anchor.y + anchor.h + GAP : anchor.y - GAP - bar.h;
-  const y = Math.max(EDGE, Math.min(wantY, Math.max(EDGE, win.h - bar.h - EDGE)));
+  let lo = safe.left;
+  let hi = safe.right - bar.w;
+  if (opts.frame && opts.frame.w >= bar.w) {
+    lo = Math.max(lo, opts.frame.x);
+    hi = Math.min(hi, opts.frame.x + opts.frame.w - bar.w);
+  }
+  let x = Math.min(Math.max(wantX, lo), Math.max(lo, hi));
+  x = Math.max(EDGE, Math.min(x, Math.max(EDGE, win.w - bar.w - EDGE)));
+  // y: above by default; below with no room above (under 44 px, or out of the safe area when one is given), or where
+  // above would land on the frame's header lane.
+  const belowY = anchor.y + anchor.h + GAP;
+  const aboveY = anchor.y - GAP - bar.h;
+  const onHeader = (y: number) => !!opts.header && meets({ x, y, w: bar.w, h: bar.h }, opts.header);
+  let below = anchor.y < FLIP_BELOW || (!!opts.safe && aboveY < safe.top) || onHeader(aboveY);
+  let y = below ? belowY : aboveY;
+  // Nowhere outside the selection: stay on screen (and inside the safe area) over the selection's lower part.
+  y = Math.max(EDGE, Math.min(y, Math.max(EDGE, Math.min(safe.bottom, win.h - EDGE) - bar.h)));
+  if (onHeader(y) && opts.header) {
+    y = opts.header.y + opts.header.h + GAP;
+    below = true;
+  }
   return { x, y, below, clamped: x !== wantX, visible: zoom >= MIN_ZOOM };
 }
 

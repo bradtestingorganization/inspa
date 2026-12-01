@@ -25,11 +25,37 @@ describe("placeBar", () => {
     expect(placeBar({ x: 300, y: 43, w: 200, h: 100 }, bar, win, 1)).toMatchObject({ y: 151, below: true });
     expect(placeBar({ x: 300, y: 44, w: 200, h: 100 }, bar, win, 1).below).toBe(false);
   });
+  // V3-02 T-CV-03 / T-CV-06: the bar stays in the canvas's safe area and never lands on a frame's header lane.
+  it("goes below when above would leave the safe area", () => {
+    const safe = { top: 80, left: 76, right: 1364, bottom: 806 };
+    const big = { w: 1440, h: 900 };
+    expect(placeBar({ x: 300, y: 130, w: 200, h: 100 }, bar, big, 1, { safe })).toMatchObject({ y: 86, below: false });
+    expect(placeBar({ x: 300, y: 120, w: 200, h: 100 }, bar, big, 1, { safe })).toMatchObject({ y: 228, below: true });
+  });
+  it("is centred and clamped inside the frame's visible box and the safe area", () => {
+    const safe = { top: 80, left: 76, right: 1364, bottom: 806 };
+    const big = { w: 1440, h: 900 };
+    const frame = { x: 400, y: 120, w: 600, h: 400 };
+    expect(placeBar({ x: 380, y: 200, w: 40, h: 20 }, bar, big, 1, { safe, frame })).toMatchObject({ x: 400, clamped: true });
+    expect(placeBar({ x: 990, y: 200, w: 40, h: 20 }, bar, big, 1, { safe, frame })).toMatchObject({ x: 600, clamped: true });
+    expect(placeBar({ x: 600, y: 200, w: 200, h: 20 }, bar, big, 1, { safe, frame })).toMatchObject({ x: 500, clamped: false });
+    expect(placeBar({ x: 40, y: 200, w: 40, h: 20 }, bar, big, 1, { safe }).x).toBe(76);
+  });
+  it("never lands on the frame's header lane: where above would cover it, it goes below", () => {
+    const big = { w: 1000, h: 800 };
+    const header = { x: 100, y: 152, w: 400, h: 24 };
+    // A selection at the frame's top (180): above (136 to 172) would cover the header, so the bar is below.
+    const p = placeBar({ x: 150, y: 180, w: 200, h: 100 }, bar, big, 1, { header });
+    expect(p).toMatchObject({ y: 288, below: true });
+    // Even pressed against the safe area's bottom, it is never on the lane.
+    const q = placeBar({ x: 150, y: 180, w: 200, h: 380 }, bar, big, 1, { safe: { top: 80, left: 0, right: 1000, bottom: 500 }, header });
+    expect(q.y + bar.h <= header.y || q.y >= header.y + header.h).toBe(true);
+  });
   it("slides in from the window edge instead of leaving it", () => {
     expect(placeBar({ x: -50, y: 300, w: 100, h: 50 }, bar, win, 1)).toMatchObject({ x: 8, clamped: true });
     expect(placeBar({ x: 950, y: 300, w: 100, h: 50 }, bar, win, 1)).toMatchObject({ x: 592, clamped: true });
   });
-  it("stays on screen when there is no room below either", () => {
+  it("stays on screen when there is no room below or above", () => {
     expect(placeBar({ x: 300, y: 10, w: 200, h: 900 }, bar, win, 1).y).toBe(656);
   });
   it("hides under 15% zoom", () => {

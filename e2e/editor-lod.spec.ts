@@ -226,7 +226,7 @@ test("from 40%: the frames in reach are live iframes, never more than 8", async 
   expect(live).toBe(8);
   // A live frame is the app at its route: a live Invoices screen shows the Invoices page.
   const invoices = page
-    .locator('[role=group][aria-label^="Invoices"]')
+    .locator('[role=listitem][aria-label^="Invoices"]')
     .filter({ has: page.locator("iframe") })
     .first();
   await expect(invoices.frameLocator("iframe").getByRole("heading", { name: "Invoices" }).first()).toBeVisible({ timeout: 30_000 });

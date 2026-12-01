@@ -582,11 +582,12 @@ test("OV-9: double-click the page title and type: the source string changes, ⌘
   await expect(app2.locator("h1[contenteditable]")).toHaveCount(1, { timeout: 10_000 });
   // No handles while typing, and the chip says so (E06 OV-9).
   await expect(page.getByTestId("editor-selchip")).toHaveText("Editing text · ↵ keeps");
-  // The chip sits on the title's box (its left edge, just above it), not at the window's corner.
+  // The chip sits on the title's box (its left edge), not at the window's corner: just above it, or, the title being at
+  // the frame's top, tucked inside its top-left so the frame's header lane stays clear (V3-02 T-CV-06).
   await expect
     .poll(async () => {
       const [c, s] = [await rectOf(page, "editor-selchip"), await rectOf(page, "editor-sel")];
-      return Math.abs(c.x - s.x) <= 2 && Math.abs(c.y + c.height - s.y) <= 8;
+      return Math.abs(c.x - s.x) <= 2 && (Math.abs(c.y + c.height - s.y) <= 8 || (c.y >= s.y && c.y - s.y <= 6));
     })
     .toBe(true);
   await expect(page.getByTestId("editor-resize-handle")).toHaveCount(0);
@@ -1029,6 +1030,12 @@ async function selectHeader(page: Page) {
 
 /** ⌘-click (Ctrl) the first table header cell, the deepest element there: literal text, not an instance. */
 async function selectTh(page: Page) {
+  // A selection at the frame's top (the PageHeader) has its bar below it, on the table's header row: its header lane
+  // is never covered (V3-02 T-CV-06). Clear the selection first so the press reaches the cell.
+  if (await page.getByTestId("editor-selbar").isVisible()) {
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("editor-selbar")).toBeHidden();
+  }
   const th = center((await inApp(page, "th")).screen);
   await page.mouse.move(th.x, th.y);
   await page.keyboard.down("Control");

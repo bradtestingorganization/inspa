@@ -121,6 +121,130 @@ export function fitBox(box: Box, vw: number, vh: number, insets: Insets = NO_INS
   };
 }
 
+// ---- The safe area (V3-02 Canvas › Anatomy, "Safe area"; T-CV-01, T-CV-02) ----
+
+/** The margin the safe area keeps inside the chrome, in screen px. */
+export const SAFE_MARGIN = 24;
+/** The bottom of the top islands (12 px from the top, 44 px tall). */
+export const ISLANDS_BOTTOM = 56;
+/** A frame's header lane on screen: 24 px tall and 4 px above the frame (V3-02 › Header lane). */
+export const HEADER_LANE = 28;
+
+/** The open chrome a safe area is cut from, in the canvas's screen px. */
+export interface Chrome {
+  vw: number;
+  vh: number;
+  /** The side island (rail, and the panel when it is open): its right edge. */
+  left: { open: boolean; right: number };
+  /** The inspector: its left edge; a closed inspector takes no room. */
+  inspector: { open: boolean; left: number };
+  /** The top of the composer stack (the composer and the run stack above it). */
+  composerTop: number;
+  /** The lowest top edge of chrome along the top (the islands, or a bar under them); the islands' 56 when omitted. */
+  top?: number;
+}
+
+/**
+ * The safe area: what fit, focus and first open aim at. The canvas minus the top islands, the side island (rail or
+ * rail and panel), the inspector when it is open and the composer stack, plus 24 px, as insets from the window's
+ * edges. Computed here only; the canvas reads the chrome's rects and passes this to fitBox everywhere.
+ */
+export function safeArea(c: Chrome): Insets {
+  return {
+    top: Math.max(0, c.top ?? ISLANDS_BOTTOM) + SAFE_MARGIN,
+    left: Math.max(0, c.left.right) + SAFE_MARGIN,
+    right: (c.inspector.open ? Math.max(0, c.vw - c.inspector.left) : 0) + SAFE_MARGIN,
+    bottom: Math.max(0, c.vh - c.composerTop) + SAFE_MARGIN,
+  };
+}
+
+/**
+ * The camera that shows `frames` whole in the safe area `insets`, with each frame's 28 px header lane above it (the
+ * lane is screen-sized, so it is room on screen, not canvas px), centred, at most at `maxZoom`.
+ */
+export function fitFrames(frames: readonly Box[], vw: number, vh: number, insets: Insets, maxZoom = 1): Camera {
+  const box = unionBox(frames);
+  if (!box) return { x: vw / 2, y: vh / 2, zoom: 1 };
+  return fitBox(box, vw, vh, { ...insets, top: insets.top + HEADER_LANE }, maxZoom);
+}
+
+// ---- The camera spring (V3-02 MO-CV-1; V3-01 M2 "springs, not timers") ----
+
+export interface CameraSpring {
+  /** A new target: the camera bends toward it from where it is, keeping its velocity. */
+  retarget: (to: Camera) => void;
+  /** Advances `ms` (any length: it integrates in small fixed steps) and returns the camera. */
+  step: (ms: number) => Camera;
+  camera: () => Camera;
+  target: () => Camera;
+  /** At rest on the target. */
+  done: () => boolean;
+}
+
+/** The integration step: small enough that a 16 ms frame and three 5.33 ms ones land in the same place. */
+const SPRING_DT_S = 1 / 1000;
+
+/**
+ * springs.camera (260 / 32, mass 1; no overshoot) on the camera, retargetable: the window's centre travels in canvas px
+ * and the zoom in log space (so a zoom in and a zoom out feel the same), each on the same spring. Time-based, so a
+ * dropped frame never bends the path. With reduced motion it jumps.
+ */
+export function createCameraSpring(
+  from: Camera,
+  vw: number,
+  vh: number,
+  reducedMotion = false,
+  spring: { stiffness: number; damping: number } = SPRING_CAMERA,
+): CameraSpring {
+  const { stiffness: k, damping: d } = spring;
+  const centre = (c: Camera) => toCanvas(c, vw / 2, vh / 2);
+  let cur = { ...from };
+  let goal = { ...from };
+  let p = { ...centre(from), lz: Math.log(from.zoom) };
+  let v = { x: 0, y: 0, lz: 0 };
+  let t = { ...p };
+  let rest = true;
+  const settle = () => {
+    cur = { ...goal };
+    p = { ...centre(goal), lz: Math.log(goal.zoom) };
+    v = { x: 0, y: 0, lz: 0 };
+    rest = true;
+  };
+  return {
+    retarget: (to) => {
+      goal = { ...to };
+      t = { ...centre(to), lz: Math.log(to.zoom) };
+      rest = false;
+      if (reducedMotion) settle();
+    },
+    step: (ms) => {
+      if (rest) return cur;
+      let left = Math.max(0, ms) / 1000;
+      while (left > 1e-9) {
+        const h = Math.min(SPRING_DT_S, left);
+        left -= h;
+        // Semi-implicit Euler: velocity first, then position.
+        v.x += (-k * (p.x - t.x) - d * v.x) * h;
+        v.y += (-k * (p.y - t.y) - d * v.y) * h;
+        v.lz += (-k * (p.lz - t.lz) - d * v.lz) * h;
+        p.x += v.x * h;
+        p.y += v.y * h;
+        p.lz += v.lz * h;
+      }
+      const zoom = clampCameraZoom(Math.exp(p.lz));
+      cur = { zoom, x: vw / 2 - p.x * zoom, y: vh / 2 - p.y * zoom };
+      // At rest when everything is within a quarter pixel on screen and still.
+      const off = Math.max(Math.abs(cur.x - goal.x), Math.abs(cur.y - goal.y), Math.abs(cur.zoom - goal.zoom) * Math.max(vw, vh));
+      const speed = Math.max(Math.abs(v.x), Math.abs(v.y)) * zoom + Math.abs(v.lz) * Math.max(vw, vh);
+      if (off < 0.25 && speed < 5) settle();
+      return cur;
+    },
+    camera: () => cur,
+    target: () => goal,
+    done: () => rest,
+  };
+}
+
 /** The box round `boxes`, or null when there are none. */
 export function unionBox(boxes: readonly Box[]): Box | null {
   if (!boxes.length) return null;

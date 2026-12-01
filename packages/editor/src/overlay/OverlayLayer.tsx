@@ -345,7 +345,11 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       const chip = el.querySelector<HTMLElement>("[data-testid=editor-selchip]");
       if (chip && first) {
         const r = first as { x: number; y: number; width: number; height: number };
-        const p = chipPlacement(r, chip.offsetHeight || 20);
+        // The frame's top on screen: a selection near it wears the chip inside, off the header lane (V3-02 T-CV-06).
+        const frameTop = s.selection[0] ? toScreen(s.selection[0].frameId, { x: 0, y: 0, width: 0, height: 0 })?.y : undefined;
+        const p = chipPlacement(r, chip.offsetHeight || 20, 0, 4, frameTop);
+        if (p.inside) chip.dataset.inside = "";
+        else delete chip.dataset.inside;
         // The ring's tab rides with it, on the same glide (V3-01 snap: "the selection ring and its tab").
         if (!one) chip.style.transform = `translate(${r.x}px, ${p.y}px)`;
         else if (follows || camMoved || !ring.flying(chip)) ring.to(chip, r.x, p.y, follows, reduced);
