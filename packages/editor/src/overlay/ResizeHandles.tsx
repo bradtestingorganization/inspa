@@ -50,7 +50,7 @@ export function ResizeHandles() {
   const view = useViewApi();
   const commands = useCommands();
   const write = commands.writeStyle;
-  const simple = useView((s) => s.depth === "simple");
+  const simple = useView((s) => s.depth === "draft");
   const selection = useOverlay((s) => s.selection);
   const interact = useOverlay((s) => s.interact);
   const unsized = useOverlay((s) => s.unsized);

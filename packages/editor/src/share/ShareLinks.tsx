@@ -129,7 +129,7 @@ export function ShareLinks() {
   const frames = useDoc((d) => d.frames);
   const selection = useView((v) => v.selection);
   const shipCode = useView((v) => v.shipCode);
-  const draft = useView((v) => v.depth === "simple");
+  const draft = useView((v) => v.depth === "draft");
   const words = shareWords(draft);
   const [snap, setSnap] = useState<Snap>({ at: "idle" });
   const [live, setLive] = useState<string | null>(null);

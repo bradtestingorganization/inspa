@@ -9,9 +9,9 @@ import type { Decision } from "@inspa/protocol";
 import type { DocState, DocStore } from "./doc.js";
 import type { CanvasNote, Flow } from "./flow/flows.js";
 import type { ToolsHost } from "./present/host.js";
-import type { SessionData, SessionReader, SessionStore } from "./session.js";
+import { fileDepth, type FileDepth, type SessionData, type SessionReader, type SessionStore } from "./session.js";
 import type { ViewState, ViewStore } from "./view.js";
-import type { SkippedRun } from "./history/turns.js";
+import type { SkippedRun, StepShotsView } from "./history/turns.js";
 
 /**
  * What the editor asks the host to do. The editor holds no project state, so every change goes out as a command;
@@ -56,8 +56,8 @@ export interface EditorCommands {
   /** The session menu's Switch session list, and the switch (`POST /api/session/switch`). */
   listSessions?: () => Promise<Array<{ id: string; name: string; steps: number; current: boolean }>>;
   switchSessionTo?: (id: string) => void;
-  /** History › compare: a step's picture before and after it. */
-  loadStepShots?: (n: number) => Promise<{ before?: string; after?: string; why?: string }>;
+  /** History › compare: a step's picture before and after it (the screen, the element close-up pair, what it was shot in). */
+  loadStepShots?: (n: number) => Promise<StepShotsView>;
   /** History › one change opened, Code view (repo files only): what step `n` changed, as unified hunks per file (`# file` then the hunks). */
   stepDiff?: (n: number) => Promise<string>;
   /** History and changes (C11, #879): the behaviour changes the designer skipped, oldest first (`GET /api/session/history`). */
@@ -447,6 +447,11 @@ export function useDoc<U>(selector: (s: DocState) => U): U {
 /** A slice of the view state. */
 export function useView<U>(selector: (s: ViewState) => U): U {
   return useStore(useEditorContext().view, selector);
+}
+
+/** The open file's depth (E14 SY-3): its repo fact plus the person's "I ship code" setting. */
+export function useFileDepth(): FileDepth {
+  return useView((s) => fileDepth(s.depth, s.shipCode));
 }
 
 /** The session store's reading half, to read it from handlers without subscribing. It has no writer (#16). */

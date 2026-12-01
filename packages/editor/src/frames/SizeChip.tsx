@@ -17,7 +17,7 @@ import { toast } from "../surfaces/toasts.js";
 import { COMING_SOON } from "./commands.js";
 import { useAppViewports, useFrameCommands, useFrameFacts } from "./facts.js";
 import { registerFrameChip, type FrameChip } from "./FrameHeader.js";
-import { currentRow, parseCustomWidth, sizeLabel, sizeRows, sizeText, CUSTOM_MAX, CUSTOM_MIN } from "./sizes.js";
+import { currentRow, parseCustomWidth, sizeLabel, sizeRows, sizeText, spreadSizeWidths, CUSTOM_MAX, CUSTOM_MIN } from "./sizes.js";
 import "@inspa/kit/menu.css";
 import "./frame-chips.css";
 
@@ -178,10 +178,32 @@ export function ChipRow({
   );
 }
 
+/** An action row of a chip menu (not a choice): Spread sizes, Spread themes. */
+export function ChipAction({ id, label, hint, run }: { id: string; label: string; hint?: string | null; run: () => void }) {
+  return (
+    <div
+      role="menuitem"
+      tabIndex={-1}
+      className="v-li"
+      data-item={id}
+      onClick={run}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          run();
+        }
+      }}
+    >
+      <span>{label}</span>
+      {hint && <span className="r">{hint}</span>}
+    </div>
+  );
+}
+
 export function SizeChip({ frame }: { frame: Frame }) {
   const facts = useFrameFacts(frame.id);
   const viewports = useAppViewports();
-  const simple = useView((s) => s.depth === "simple");
+  const simple = useView((s) => s.depth === "draft");
   const { chip, at, toggle, close } = useChipMenu();
   const width = facts?.viewport ?? frame.w;
   const label = sizeLabel(width, viewports, simple);
@@ -240,6 +262,10 @@ function SizeRows({ frame, width, simple, close }: { frame: Frame; width: number
   const applyCustom = (alt: boolean) => {
     if (customW !== null && customH !== null) apply(customW, alt, customH);
   };
+  // FR-7: Spread sizes fans this screen out at every breakpoint (Simple: the three devices), as its own row. A spread or
+  // pinned frame (`stateOf`) is part of a row already, so only a screen's own frame offers it.
+  const spreadWidths = spreadSizeWidths(rows);
+  const spreadable = !!commands.spreadSizes && !frame.stateOf && spreadWidths.length > 1;
   return (
     <div title={disabled ? COMING_SOON : undefined} aria-disabled={disabled ? true : undefined} className="ed-chipmenu-body">
       {groups
@@ -252,6 +278,20 @@ function SizeRows({ frame, width, simple, close }: { frame: Frame; width: number
             ))}
           </div>
         ))}
+      {spreadable && (
+        <>
+          <div className="v-sep" role="separator" />
+          <ChipAction
+            id="spread-sizes"
+            label={simple ? "Show all sizes" : "Spread sizes"}
+            hint={simple ? null : `${spreadWidths.length}`}
+            run={() => {
+              close(true);
+              commands.spreadSizes?.(frame.id, spreadWidths);
+            }}
+          />
+        </>
+      )}
       {!simple && (
         <>
           <div className="v-sep" role="separator" />

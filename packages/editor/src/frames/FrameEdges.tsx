@@ -17,7 +17,7 @@ import "./frame-parts.css";
 export function FrameEdges({ frame: f }: { frame: Frame }) {
   const commands = useFrameCommands();
   const viewports = useAppViewports();
-  const simple = useView((s) => s.depth === "simple");
+  const simple = useView((s) => s.depth === "draft");
   const view = useViewApi();
   const [label, setLabel] = useState<string | null>(null);
   useAltScroll();

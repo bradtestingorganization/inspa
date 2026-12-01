@@ -44,6 +44,7 @@ import { ChecksPanel } from "./ChecksPanel.js";
 import { CommentsPanel } from "./CommentsPanel.js";
 import { LibraryPanel } from "./LibraryPanel.js";
 import { showsRejected } from "./screens.js";
+import { RailSlotButton, RailSlotPanel } from "../cloud/SlotHosts.js";
 import { createPanelStore, PANEL_MAX, PANEL_MIN, panelDef, panelLabel, panelsFor, type PanelId, type PanelStore } from "./store.js";
 
 /** The panel's element id, for the rail buttons' aria-controls. */
@@ -126,6 +127,11 @@ export function Rail() {
   const depth = useView((s) => s.depth);
   const hidden = useView((s) => s.chromeHidden);
   const { shown, closing } = usePanelPresence(open);
+  // The Cloud bundle's panel (SY-8): one panel open at a time, so opening one of the editor's closes it.
+  const [cloudOpen, setCloudOpen] = useState(false);
+  useEffect(() => {
+    if (open) setCloudOpen(false);
+  }, [open]);
 
   // E02 Geometry: "Selection never under chrome. When a panel opens over it, the camera eases it clear."
   useEffect(
@@ -182,8 +188,17 @@ export function Rail() {
             </button>
           );
         })}
+        {/* SY-8: the Cloud bundle's rail button, after the editor's own so nothing moves when it comes or goes (#953). */}
+        <RailSlotButton
+          open={cloudOpen}
+          onToggle={() => {
+            if (!cloudOpen) store.getState().close();
+            setCloudOpen(!cloudOpen);
+          }}
+        />
       </div>
       {shown && <PanelFrame id={shown} closing={closing} width={width} depth={depth} store={store} camera={camera} />}
+      <RailSlotPanel open={cloudOpen && !open} />
     </nav>
   );
 }
@@ -240,9 +255,9 @@ function PanelFrame({
     >
       <PanelBoundary key={id} title={title} onClose={close}>
         {id === "screens" ? (
-          <ScreensPanel title={title} simple={depth === "simple"} width={width} camera={camera} onClose={close} panels={store} />
+          <ScreensPanel title={title} simple={depth === "draft"} width={width} camera={camera} onClose={close} panels={store} />
         ) : id === "flows" ? (
-          <FlowsPanel title={title} simple={depth === "simple"} width={width} camera={camera} onClose={close} />
+          <FlowsPanel title={title} simple={depth === "draft"} width={width} camera={camera} onClose={close} />
         ) : id === "layers" ? (
           <LayersPanel title={title} onClose={close} />
         ) : id === "library" ? (

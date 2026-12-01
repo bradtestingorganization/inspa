@@ -37,7 +37,7 @@ export function ProjectIsland() {
   const client = useSession((s) => s.client?.name ?? null);
   const working = useSession((s) => s.agent === "working");
   const hidden = useView((s) => s.chromeHidden);
-  const simple = useView((s) => s.depth === "simple");
+  const simple = useView((s) => s.depth === "draft");
   const menu = usePopoverButton("menu");
   const name = usePopoverButton("project");
   return (

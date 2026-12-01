@@ -19,7 +19,7 @@ import { PROMPT_EVENT, type PromptDetail } from "./hostRuns.js";
 import { factsOf } from "./hostFrames.js";
 import { frameIframe, openInCodeEditor } from "./hostFrameMenu.js";
 import { unshielded } from "./hostFrameStatus.js";
-import { readSpread, setSpread } from "./hostSpread.js";
+import { readAxes, readSpread, setAxes, setSpread } from "./hostSpread.js";
 
 /** The screen a frame id stands for: a spread or pinned state frame is its screen's (`<screen>~state-x`, `~pin-p1`). */
 export const screenOf = (id: string) => id.split("~")[0]!;
@@ -60,12 +60,14 @@ export function useHostFrameOps(
       return run;
     };
     // A change to this person's view only (FR-7 Spread): records it, then re-feeds the doc from the layout as it is.
-    const view = (id: string, spread: () => string[]): Promise<boolean> => {
+    // `spread` gives the screen's spread states, or null to leave them as they are (a size or theme spread).
+    const view = (id: string, spread: () => string[] | null): Promise<boolean> => {
       const run = queue.then(async () => {
         try {
           const { workspace } = await api.getWorkspace!();
           if (!screen(workspace, id)) return false;
-          setSpread(screenOf(id), spread());
+          const states = spread();
+          if (states) setSpread(screenOf(id), states);
           const d = docOf(workspace, await appUrl(), main.current);
           doc.getState().mirror({ frames: d.frames, arrows: d.arrows, flows: d.flows });
           store.getState().mirror({ frames: { ...store.getState().frames, ...factsOf(workspace) } });
@@ -170,7 +172,18 @@ export function useHostFrameOps(
       // (`withSpread`, in `docOf` and `factsOf`); the layout file is never written, so Collapse puts every neighbour
       // back where the file has it.
       spreadStates: (id) => void view(id, () => states(id).slice(0, MAX_SCREEN_STATES)),
-      collapseStates: (id) => void view(id, () => []),
+      // Collapse folds the whole row back: its states, and any sizes or themes spread beside it.
+      // Folding the states is recorded only when a state row shows; a sizes or themes only spread leaves the states to the
+      // layout, so a state row a teammate saves later still shows.
+      collapseStates: (id) =>
+        void view(id, () => {
+          const s = screenOf(id);
+          setAxes(s, null);
+          return doc.getState().frames.some((f) => f.stateOf === s && f.id.startsWith(`${s}~state-`)) ? [] : null;
+        }),
+      // Sizes and themes spread the same way, your view only: the screen at each width, or in Light and Dark.
+      spreadSizes: (id, widths) => void view(id, () => (setAxes(screenOf(id), { ...readAxes()[screenOf(id)], sizes: [...widths] }), null)),
+      spreadThemes: (id) => void view(id, () => (setAxes(screenOf(id), { ...readAxes()[screenOf(id)], themes: ["light", "dark"] }), null)),
       // ⌥-pick: a fixture state as its own frame. A pinned state already is one, so it is never saved as a data state.
       openState: (id, state) =>
         void save((ws) => {

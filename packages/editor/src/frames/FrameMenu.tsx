@@ -161,7 +161,7 @@ function FrameMenu({
   const { commands, locked } = useFrameLock(useFrameCommands(), frame.id, frame.name);
   const facts = useFrameFacts(frame.id);
   const slow = useFrameSlow(frame.id);
-  const simple = useView((s) => s.depth === "simple");
+  const simple = useView((s) => s.depth === "draft");
   const shipCode = useView((s) => s.shipCode);
   const view = useViewApi();
   const menu = useRef<HTMLDivElement>(null);

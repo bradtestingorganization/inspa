@@ -71,6 +71,15 @@ export function sizeLabel(width: number, v: AppViewports, simple: boolean): stri
   return at?.name ? `${at.name} · ${width}` : String(width);
 }
 
+/**
+ * The widths Spread sizes fans a frame out to (FR-7: "sizes (every breakpoint)"): each breakpoint the menu lists,
+ * narrowest first; with none (an app without breakpoints, or Simple), the device presets. Each width once.
+ */
+export function spreadSizeWidths(rows: readonly SizeRow[]): number[] {
+  const bps = rows.filter((r) => r.group === "breakpoints");
+  return [...new Set((bps.length ? bps : rows.filter((r) => r.group === "presets")).map((r) => r.width))].sort((a, b) => a - b);
+}
+
 /** The row a frame of `width` is on now, to mark it in the menu. */
 export function currentRow(rows: readonly SizeRow[], width: number): string | null {
   return rows.find((r) => r.width === width)?.id ?? null;

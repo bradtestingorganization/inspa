@@ -26,6 +26,7 @@ import {
   compose,
   type Arrow,
   type DocData,
+  type Depth,
   type DesignWrite,
   type DocStore,
   type FramesStore,
@@ -82,10 +83,11 @@ import { sourceCommands } from "./hostSource.js";
 import { sessionCommands, sessionViewCommands } from "./sessionHost.js";
 import { leftoverCommands, useBranchFacts } from "./leftoversHost.js";
 import { handoffCommands } from "./handoffHost.js";
+import { watchUpdateReady } from "./hostUpdate.js";
 import { exportCommands } from "./exportHost.js";
 import { toolsCommands } from "./hostPresent.js";
 import { propsCommands } from "./hostProps.js";
-import { withSpread } from "./hostSpread.js";
+import { axisFrames, readAxes, withSpread } from "./hostSpread.js";
 
 /** How often the session is read again while the tab is visible, in ms (until session events, #18). */
 export const SESSION_POLL_MS = 3000;
@@ -120,7 +122,8 @@ export function frameSrc(appUrl: string | null, route: string): string | null {
  */
 export function docOf(file: WorkspaceDoc, appUrl: string | null, mainUrl: string | null = null): Pick<DocData, "frames" | "arrows" | "notes" | "flows"> {
   // Spread is this person's view (FR-7): the rows they spread are composed here, never saved in the layout.
-  const ws = withSpread(file);
+  const axes = readAxes();
+  const ws = withSpread(file, undefined, axes);
   const byId = new Map(ws.screens.map((s) => [s.id, s]));
   const order: string[] = [];
   const seen = new Set<string>();
@@ -176,6 +179,9 @@ export function docOf(file: WorkspaceDoc, appUrl: string | null, mainUrl: string
         recipe: r.pin.recipe,
       });
     }
+    // Spread sizes and themes (FR-7), right of the states and pins: the screen at each width, or in each theme.
+    for (const r of axisFrames(s, axes[s.id]))
+      withRows.push({ id: r.id, name: r.label, route: s.route, x: r.x, y: r.y, w: r.w, h: r.h, src: f.src, stateOf: s.id });
   }
   frames.splice(0, frames.length, ...withBoxes(withRows));
   for (const d of ws.scratch ?? []) {
@@ -378,13 +384,13 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
     };
   }, [api, store]);
 
-  // Depth follows the file (Decisions › "Files, not modes"; E14 SY-3): a canvas linked to a repo is a repo file (Pro),
-  // any other a draft (Simple). The daemon reports the fact (GET /api/drafts/file); nobody picks it.
-  const [depth, setDepth] = useState<"simple" | "pro">("pro");
+  // Depth follows the file (Decisions › "Files, not modes"; E14 SY-3): a canvas linked to a repo is a repo file,
+  // any other a draft. The daemon reports the fact (GET /api/drafts/file); nobody picks it.
+  const [depth, setDepth] = useState<Depth>("repo");
   useEffect(() => {
     let live = true;
     readRepoLinked().then(
-      (linked) => live && linked !== null && setDepth(linked ? "pro" : "simple"),
+      (linked) => live && linked !== null && setDepth(linked ? "repo" : "draft"),
       () => undefined,
     );
     return () => {
@@ -394,6 +400,14 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
 
   const presence = usePeople(room ?? presenceRoom());
   useEffect(() => store.getState().mirror(peopleOf(presence)), [presence, store]);
+  // A new version of inspa is ready (SF-6, the lowest banner): the desktop shell's word (hostUpdate.ts).
+  useEffect(
+    () =>
+      watchUpdateReady((updateReady) => {
+        if (!!store.getState().banners?.updateReady !== updateReady) store.getState().mirror({ banners: { ...store.getState().banners, updateReady } });
+      }),
+    [store],
+  );
   // The room's relay is down (SF-6): edits stay saved here. Signed out or no workspace is not an outage.
   useEffect(() => {
     const relayLost = presence.off?.reason === "error";
@@ -403,7 +417,7 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   // A draft file's failed run tries one fix by itself first (E11 RN-10 Simple); the controller reads the depth live.
   const depthRef = useRef(depth);
   depthRef.current = depth;
-  const draftFile = useCallback(() => depthRef.current === "simple", []);
+  const draftFile = useCallback(() => depthRef.current === "draft", []);
   const runs = useHostRuns(api, store, doc, draftFile);
   // The composer (#609, CM-10): prompts into the runs queue while an agent is connected, and the @ list's tokens.
   // "Check again" after signing in: read the setup fresh (GET /api/setup) and let the composer connect.
@@ -542,7 +556,7 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   useHostDataGaps();
   useHostFrameUpdates(frames.store);
   // FR-8 Simple: on a draft file a crashed frame gets one fix by itself before the card asks the designer.
-  useHostFrameFix(frames.store, runs.store, frames.commands?.fixError, depth === "simple", agentConnected(agentSetup));
+  useHostFrameFix(frames.store, runs.store, frames.commands?.fixError, depth === "draft", agentConnected(agentSetup));
   const snapshots = useMemo(() => snapshotsFor(query, doc, frames.store), [query, doc, frames.store]);
   const breakpoints = useBreakpoints(api);
   const overlay = useHostEdits(api, doc, useHostMeasure(api, useHostLocks(api)));

@@ -15,7 +15,7 @@ import { collapseLabel, SPREAD_LIFT, spreadLabel, spreadRows } from "./spread.js
 
 export function SpreadBracket() {
   const frames = useDoc((d) => d.frames);
-  const simple = useView((s) => s.depth === "simple");
+  const simple = useView((s) => s.depth === "draft");
   const commands = useFrameCommands();
   const rows = useMemo(() => spreadRows(frames), [frames]);
   if (!rows.length) return null;

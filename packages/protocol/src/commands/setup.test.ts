@@ -9,6 +9,8 @@ describe("setup.config frameUpdates (#851)", () => {
     expect(configCommand.response.parse({ ...base, frameUpdates: redeploy })).toEqual({ ...base, frameUpdates: redeploy });
     const local = { ...redeploy, via: "local", command: "npm run dev" };
     expect(configCommand.response.parse({ ...base, frameUpdates: local })).toEqual({ ...base, frameUpdates: local });
+    const running = { ...local, local: { url: "http://127.0.0.1:5180" } };
+    expect(configCommand.response.parse({ ...base, frameUpdates: running })).toEqual({ ...base, frameUpdates: running });
   });
 
   it("is left out for a dev server, and refuses an unknown way", () => {

@@ -27,7 +27,7 @@ export function BuildBanner() {
   return (
     <div className="v-banner v-banner--err ed-build-banner" role="alert" data-testid="editor-build-banner">
       {buildBannerText(depth)}
-      {depth !== "simple" && build.source && <span className="ed-build-where">{sourceLabel(build.source)}</span>}
+      {depth !== "draft" && build.source && <span className="ed-build-where">{sourceLabel(build.source)}</span>}
     </div>
   );
 }

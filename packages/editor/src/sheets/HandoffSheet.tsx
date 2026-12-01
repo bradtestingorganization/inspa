@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { handoffScore } from "../runs/check.js";
 import { useCommands, useSession, useView } from "../stores.js";
 import type { HandoffCheck, HandoffInfo, HandoffResult } from "../stores.js";
+import { browserNotify, inBackground, prNote, type NotifyCommand } from "../surfaces/notify.js";
 import { Sheet } from "./Sheet.js";
 
 type Load = { s: "loading" } | { s: "failed"; why: string } | { s: "ready"; info: HandoffInfo };
@@ -76,7 +77,12 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
     setBusy(true);
     setError(null);
     try {
-      setResult(await c.sendHandoff({ exclude, notes: notes.trim(), kind }));
+      const r = await c.sendHandoff({ exclude, notes: notes.trim(), kind });
+      setResult(r);
+      // SF-9: opening a pull request takes a while; one that opens while inspa is in the background says so (only
+      // with "I ship code" on). The click brings the window back to this sheet, which still shows the result.
+      const note = prNote(r, kind, ship);
+      if (note && inBackground()) ((c as { notify?: NotifyCommand }).notify ?? browserNotify)(note, () => window.focus());
     } catch (e) {
       setError(e instanceof Error && e.message ? e.message : "Sending didn't work");
     } finally {

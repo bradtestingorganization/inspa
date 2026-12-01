@@ -52,7 +52,7 @@ import { EventEmitter } from "node:events";
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { promisify } from "node:util";
-import { COMMANDS, GuestCommandEnvelopeSchema } from "@inspa/protocol";
+import { COMMANDS, guestCommandCommand, GuestCommandEnvelopeSchema } from "@inspa/protocol";
 import {
   admitGuestCommand,
   AGENT_NAMES,
@@ -68,11 +68,32 @@ import {
   type GuestCommandEnvelope,
   type GuestHostRefusal,
 } from "@inspa/core";
+import type { RouteRefusal } from "./command-check.js";
 import { BadRequest, MAX_EDIT_BODY, readBody, sendJson } from "./edit-routes/shared.js";
 import { keepStoppedWork } from "./guest-run-ref.js";
 import type { SessionState } from "./session-state.js";
 
 const run = promisify(execFile);
+
+/** The route's 400 for a body it can't read as a guest envelope. */
+const badEnvelope = (error: string) => ({ ok: false, code: "bad-envelope", error, reason: "invalid-request" });
+
+/** The route's words for a JSON body that is no guest envelope: the first rule it broke, never the value sent. */
+const notAGuestCommand = (error: { issues: ReadonlyArray<{ message: string }> }) => `Not a guest command: ${error.issues[0]?.message ?? "bad shape"}`;
+
+/**
+ * `POST /api/guest/command`'s refusal of a JSON body that is no guest envelope (protocol `GuestCommandEnvelopeSchema`),
+ * or `undefined` when it is one. The route and the router's command check (command-check.ts `ROUTE_REFUSALS`) answer
+ * with the same words, so a refused envelope gets the same 400 whichever refuses it (#12). `input` is a record keyed by
+ * what was sent, but any string key passes, so a refusal never names one (#1572).
+ */
+export function guestEnvelopeRefusal(body: unknown): ReturnType<RouteRefusal> {
+  const parsed = GuestCommandEnvelopeSchema.safeParse(body);
+  return parsed.success ? undefined : { status: 400, body: badEnvelope(notAGuestCommand(parsed.error)) };
+}
+
+/** The guest route's refusals, for the command check (command-check.ts `ROUTE_REFUSALS`). */
+export const GUEST_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([[guestCommandCommand.name, guestEnvelopeRefusal]]);
 
 /** The sandbox a guest run asks for (`@inspa/agents` `RunSandbox`, through core's admission). */
 type RunSandbox = NonNullable<Extract<GuestAdmission, { ok: true }>["sandbox"]>;
@@ -353,15 +374,10 @@ export function createGuestRuns(opts: GuestRunsOptions) {
     let envelope: GuestCommandEnvelope;
     try {
       const parsed = GuestCommandEnvelopeSchema.safeParse(JSON.parse((await readBody(req, MAX_EDIT_BODY)) || "{}"));
-      if (!parsed.success) throw new BadRequest(`Not a guest command: ${parsed.error.issues[0]?.message ?? "bad shape"}`);
+      if (!parsed.success) throw new BadRequest(notAGuestCommand(parsed.error));
       envelope = parsed.data as GuestCommandEnvelope;
     } catch (e) {
-      return sendJson(res, 400, {
-        ok: false,
-        code: "bad-envelope",
-        error: e instanceof BadRequest ? e.message : "Body must be JSON: { from, command }",
-        reason: "invalid-request",
-      });
+      return sendJson(res, 400, badEnvelope(e instanceof BadRequest ? e.message : "Body must be JSON: { from, command }"));
     }
     const admitted = admit(envelope);
     if (!admitted.ok) return refuse(res, admitted);

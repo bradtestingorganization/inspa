@@ -60,7 +60,7 @@ export function createInspectorStore(view: ViewStore, init: Partial<InspectorDat
     setClip: (clip) => set({ clip }),
   }));
   view.subscribe((v, prev) => {
-    if (v.depth !== prev.depth && v.depth === "simple") store.getState().setTab("design");
+    if (v.depth !== prev.depth && v.depth === "draft") store.getState().setTab("design");
   });
   return store;
 }

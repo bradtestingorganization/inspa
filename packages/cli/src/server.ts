@@ -56,7 +56,7 @@ export interface InspaServerOptions {
   /** First-run setup status for `GET /api/setup` (sign-in, screenshot browser; #184). */
   setup?: () => unknown;
   /** How the frame shows an edit when the app is a deployed preview, for `GET /api/config` (#851). */
-  frameUpdates?: FrameUpdates;
+  frameUpdates?: () => FrameUpdates | undefined;
   /** Canvas screenshots (#415): the base branch's app URL while Compare with main runs. */
   mainUrl?: () => string | undefined;
   /** Canvas screenshots of an option (#331, `option=<id>`): the current set's option by id. */

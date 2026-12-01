@@ -161,6 +161,31 @@ test("SF-2: an island popover sits 8 px from its opener, one at a time; Esc give
   await expect(sp).toHaveCount(0);
 });
 
+test("SF-2: a popover wears sh-3 and closes when its anchor scrolls away", async ({ page }) => {
+  await open(page);
+  const project = page.getByTestId("editor-project");
+  await project.click();
+  const pop = page.getByTestId("editor-project-pop");
+  await expect(pop).toBeVisible();
+  // sh-3: the kit's shadow token, the same value the popover's box-shadow computes to.
+  const shadow = await pop.evaluate((el) => {
+    const probe = document.createElement("div");
+    probe.style.boxShadow = "var(--sh-3)";
+    el.parentElement!.appendChild(probe);
+    const want = getComputedStyle(probe).boxShadow;
+    probe.remove();
+    return { got: getComputedStyle(el).boxShadow, want };
+  });
+  expect(shadow.want).not.toBe("none");
+  expect(shadow.got).toBe(shadow.want);
+  // Its anchor scrolled out of the window (here: no longer drawn), then a scroll: the popover goes with it.
+  await project.evaluate((el) => {
+    (el as HTMLElement).style.display = "none";
+    document.dispatchEvent(new Event("scroll"));
+  });
+  await expect(pop).toHaveCount(0);
+});
+
 /**
  * Fires a drag event at the element under (x, y), carrying a file: a PDF brief, or the PNG whose base64 bytes are
  * `png` (an image the canvas keeps as an image note); a folder entry instead when `folder` is set.
@@ -324,7 +349,12 @@ test("SF-8: a file dropped on an element attaches as a reference for a prompt ab
 
   await drag(page, "drop", x, y);
   await expect(page.getByTestId("editor-drop")).toHaveCount(0);
-  await expect(page.getByTestId("composer-attachment")).toHaveCount(1);
+  // A PDF isn't an image the composer attaches (CM-6), so it is saved to the project's context, which every run reads,
+  // and the prompt names it: a reference for that element, with no refusal chip (#585 AC6).
+  await expect(page.getByTestId("editor-toast").filter({ hasText: /^Added brief(-\d+)?\.pdf to the project's context/ })).toHaveCount(1);
+  await expect(page.getByTestId("composer-attachment")).toHaveCount(0);
+  await expect(page.getByTestId("composer-input")).toHaveValue(/Use brief(-\d+)?\.pdf from the project's context\./);
+  await expect(page.getByTestId("composer-context")).toContainText(/Context · \d+/);
   // The prompt is about that element: it is selected, and the composer's chip names it.
   await expect(page.getByTestId("editor-selchip")).toContainText(picked);
   await expect(page.getByTestId("composer-target")).toContainText(picked);
@@ -339,8 +369,23 @@ test("SF-8: a file dropped on the canvas attaches to the prompt, as the overlay 
   await expect(page.getByTestId("editor-drop-does")).toContainText("to attach to your prompt");
   await drag(page, "drop", at.x, at.y);
   await expect(page.getByTestId("editor-drop")).toHaveCount(0);
+  // A PDF goes to the project's context and the prompt names it (CM-6 attaches only PNG, JPEG or WebP).
+  await expect(page.getByTestId("editor-toast").filter({ hasText: "to the project's context" })).toHaveCount(1);
+  await expect(page.getByTestId("composer-input")).toHaveValue(/from the project's context\./);
+  await expect(page.getByTestId("composer-attachment")).toHaveCount(0);
+});
+
+test("SF-8: an image dropped on an element still attaches to the prompt itself", async ({ page }) => {
+  await open(page);
+  const frame = page.getByTestId("editor-frame").first();
+  const { x, y } = await onTable(frame);
+  const png = tinyPng();
+  await drag(page, "dragenter", x, y, undefined, png);
+  await drag(page, "dragover", x, y, undefined, png);
+  await expect(page.getByTestId("editor-drop-does")).toHaveText("to attach as a reference");
+  await drag(page, "drop", x, y, undefined, png);
   await expect(page.getByTestId("composer-attachment")).toHaveCount(1);
-  await expect(page.getByTestId("editor-toast")).toHaveCount(0);
+  await expect(page.getByTestId("editor-toast").filter({ hasText: "context" })).toHaveCount(0);
 });
 
 /** Fires a drag event at the element under (x, y) carrying a link, as a browser tab's address dragged in does (no files). */
@@ -465,11 +510,12 @@ for (const [width, height] of [
     await expect(page.getByTestId("editor-frame").first()).toBeVisible({ timeout: 30_000 });
     // The first-run welcome toast (C01) is the widest one the editor shows.
     await expect(page.getByTestId("editor-toast")).toHaveCount(1);
-    // A file dropped on a frame attaches to the prompt; focused, the composer expands and grows upward (#1017).
+    // An image dropped on a frame attaches to the prompt; focused, the composer expands and grows upward (#1017).
     const frame = page.getByTestId("editor-frame").first();
     const f = await box(frame);
-    await drag(page, "dragenter", f.x + f.width / 2, f.y + f.height / 2);
-    await drag(page, "drop", f.x + f.width / 2, f.y + f.height / 2);
+    const png = tinyPng();
+    await drag(page, "dragenter", f.x + f.width / 2, f.y + f.height / 2, undefined, png);
+    await drag(page, "drop", f.x + f.width / 2, f.y + f.height / 2, undefined, png);
     await expect(page.getByTestId("composer-attachment")).toHaveCount(1);
     await page.getByTestId("composer").locator("textarea").focus();
     await expect(page.getByTestId("composer")).toHaveAttribute("data-open", "");
@@ -599,6 +645,24 @@ test("SF-3: a Layers row has its own menu with the row's verbs; ⇧F10 opens it,
   await expect(menu).toHaveCount(0);
   await expect(row).toBeFocused();
   await expect(page.getByTestId("layers-tree")).toBeVisible();
+});
+
+test("SF-6: the desktop shell's update-ready word shows the update banner, and takes it away again", async ({ page }) => {
+  // What the shell's updater evaluates in the window (hostUpdate.ts); a page loaded after it reads the flag.
+  await page.addInitScript(() => {
+    (window as { __INSPA_UPDATE_READY__?: boolean }).__INSPA_UPDATE_READY__ = true;
+  });
+  await open(page);
+  const banner = page.getByTestId("editor-banner");
+  await expect(banner).toHaveCount(1);
+  await expect(banner).toHaveAttribute("data-kind", "update");
+  await expect(banner).toHaveText("An update is ready");
+  expect(await banner.innerText()).not.toMatch(GIT_WORDS);
+  await page.evaluate(() => {
+    (window as { __INSPA_UPDATE_READY__?: boolean }).__INSPA_UPDATE_READY__ = false;
+    window.dispatchEvent(new Event("inspa:update-ready"));
+  });
+  await expect(banner).toHaveCount(0);
 });
 
 type Front = { __front?: boolean; __notes: Array<{ title: string; body?: string; tag?: string; click: () => void }> };

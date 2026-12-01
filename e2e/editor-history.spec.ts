@@ -513,6 +513,82 @@ test("one change opened: Side by side, Slider and Code views", async ({ page }, 
   await expect(sheet).toBeVisible();
 });
 
+// The e2e runs without a screenshot browser, so the daemon's shots are stood in for here (`GET /api/session/shots`,
+// core's session/shots.ts shape): pending first, then a screen and an element close-up on each side.
+const SHOT_SVG = (fill: string, label: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="120"><rect width="320" height="120" fill="${fill}"/><text x="16" y="64" font-size="20" font-family="sans-serif">${label}</text></svg>`;
+
+test("before and after: a skeleton while the after picture is taken, then the element close-ups and what they were shot in", async ({ page }, info) => {
+  test.setTimeout(60_000);
+  // The after picture is "taken" when the test says so, so the sheet must ask again on its own to show it.
+  let ready = false;
+  await page.route("**/__e2e-shot/**", (route) => {
+    const name = new URL(route.request().url()).pathname.split("/").pop() ?? "";
+    const [side, of] = name.replace(".svg", "").split("-");
+    route.fulfill({ status: 200, contentType: "image/svg+xml", body: SHOT_SVG(side === "before" ? "#eef" : "#efe", `${side} ${of}`) });
+  });
+  await page.route("**/api/session/shots**", (route) => {
+    const steps = Array.from({ length: 40 }, (_, i) => ({
+      n: i + 1,
+      before: { page: "/__e2e-shot/before-page.svg", element: "/__e2e-shot/before-element.svg" },
+      ...(ready ? { after: { page: "/__e2e-shot/after-page.svg", element: "/__e2e-shot/after-element.svg" } } : { pending: true }),
+      conditions: { width: 1280, height: 800, theme: "dark", route: "/invoices" },
+    }));
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ session: "s", cur: 40, steps, compare: {} }) });
+  });
+  await open(page);
+  await page.keyboard.press("Shift+H");
+  const sheet = page.getByTestId("history-sheet");
+  await sheet.locator('[data-testid="history-entry"][data-kind="prompt"]').first().click();
+  await sheet.getByTestId("history-open-change").first().click();
+  const opened = sheet.getByTestId("history-change-opened");
+  const ba = opened.getByTestId("history-before-after");
+  // The after picture is still being taken: its slot breathes, and the before close-up already shows.
+  await expect(ba.locator('[data-testid^="history-shot-pending-"]')).toBeVisible();
+  await expect(ba.locator("img")).toHaveCount(1);
+  await expect(ba.locator("img").first()).toHaveAttribute("src", /before-element\.svg$/);
+  await page.screenshot({ path: info.outputPath("change-shot-pending.png") });
+  ready = true;
+  // The sheet asks again (every 1.5 s): the element close-ups on both sides (editor 1's ChangeShots, #1369), and what
+  // both were shot in, by frame name.
+  await expect(ba.locator('[data-testid^="history-shot-pending-"]')).toHaveCount(0, { timeout: 5_000 });
+  await expect(ba).toHaveAttribute("data-of", "element");
+  await expect(ba.locator("img")).toHaveCount(2);
+  await expect(ba.locator("img").first()).toHaveAttribute("src", /before-element\.svg$/);
+  await expect(ba.locator("img").nth(1)).toHaveAttribute("src", /after-element\.svg$/);
+  await expect(opened.getByTestId("history-shot-in")).toHaveText("Shot at 1280 × 800 · dark theme · Invoices");
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: info.outputPath("change-element-shots.png") });
+  // The Slider compares the same pair.
+  await opened.getByTestId("history-view-slider").click();
+  const slider = opened.getByTestId("history-slider");
+  await expect(slider.locator("img").first()).toHaveAttribute("src", /before-element\.svg$/);
+  await expect(slider.locator("img").nth(1)).toHaveAttribute("src", /after-element\.svg$/);
+  await page.keyboard.press("Escape");
+  await expect(opened).toHaveCount(0);
+});
+
+test("before and after with no screenshot browser: the opened change says why, with the fix", async ({ page }) => {
+  test.setTimeout(60_000);
+  const fix = "Install Microsoft Edge or Google Chrome.";
+  await page.route("**/api/session/shots**", (route) => {
+    const steps = Array.from({ length: 40 }, (_, i) => ({
+      n: i + 1,
+      before: { skipped: "no screenshot browser (offline)" },
+      after: { skipped: "no screenshot browser (offline)" },
+    }));
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ session: "s", cur: 40, steps, compare: {}, fix }) });
+  });
+  await open(page);
+  await page.keyboard.press("Shift+H");
+  const sheet = page.getByTestId("history-sheet");
+  await sheet.locator('[data-testid="history-entry"][data-kind="prompt"]').first().click();
+  await sheet.getByTestId("history-open-change").first().click();
+  const opened = sheet.getByTestId("history-change-opened");
+  await expect(opened.getByTestId("history-shots-why")).toHaveText(`No before and after: no screenshot browser (offline). ${fix}`);
+  await expect(opened.getByTestId("history-shot-in")).toHaveCount(0);
+});
+
 // What a draft never shows (Decisions › Files, not modes; Terms › Words the app doesn't use).
 const FILE_PATH = /[\w-]+\.(tsx?|jsx?|css|html?|json)\b|\bsrc\//;
 const GIT_WORDS = /\b(PRs?|branch(es)?|commits?|pull|push|merge|rebase|diffs?|main)\b/i;

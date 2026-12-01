@@ -23,10 +23,11 @@ import { Popover } from "./surfaces/Popover.js";
 import { ShareLinks, shareWords } from "./share/ShareLinks.js";
 import { appStatus, initials, personColor, type ProjectFacts } from "./session.js";
 import { toolTargets } from "./present/targets.js";
-import { useCommands, useDoc, useSession, useView, useViewApi } from "./stores.js";
+import { useCommands, useDoc, useFileDepth, useSession, useView, useViewApi } from "./stores.js";
 import type { Popover as PopoverName } from "./view.js";
 import { exportMenuStore, exportTarget } from "./export/ExportMenu.js";
 import { useStore } from "zustand";
+import { guarded, MenuSlotItems, useSlot } from "./cloud/SlotHosts.js";
 
 /** Which island button opens each popover, to give focus back to it. */
 const TRIGGER: Record<PopoverName, string> = {
@@ -181,6 +182,14 @@ function MainMenu({ animate }: { animate: boolean }) {
       </Item>
       <Item cmd={c.whatsNew}>What's new</Item>
       <Item cmd={c.feedback}>Send feedback</Item>
+      {/* SY-8: the Cloud bundle's menu items, when it is mounted (#953). */}
+      <MenuSlotItems
+        render={(m) => (
+          <Item key={m.id} cmd={m.run} testId={`slot-menu-${m.id}`}>
+            {m.label}
+          </Item>
+        )}
+      />
       {c.quit ? (
         <>
           <span className="ed-sep" role="separator" />
@@ -207,7 +216,7 @@ function ProjectPop({ animate }: { animate: boolean }) {
   const facts = useSession((s) => s.facts);
   const recent = useSession((s) => s.recent);
   const client = useSession((s) => s.client);
-  const simple = useView((s) => s.depth === "simple");
+  const simple = useView((s) => s.depth === "draft");
   const { switchProject, openFolder } = useCommands();
   const view = useViewApi();
   return (
@@ -294,7 +303,7 @@ function StatusPop({ animate }: { animate: boolean }) {
   const app = useSession((s) => s.app);
   const depth = useView((s) => s.depth);
   // The terminal comes with "I ship code" in a repo file (Decisions › Files, not modes; MODE-Drafts › Terminal).
-  const terminal = useView((s) => s.depth === "pro" && s.shipCode);
+  const terminal = useFileDepth() === "repo+code";
   const { startApp, restartApp, openTerminal } = useCommands();
   const status = appStatus(app, depth);
   return (
@@ -468,8 +477,10 @@ function SharePop({ animate }: { animate: boolean }) {
   const view = useViewApi();
   const frames = useDoc((d) => d.frames);
   // A draft file's Share is a link only (SY-3): no Session rules row (shareWords).
-  const words = shareWords(useView((v) => v.depth === "simple"));
+  const words = shareWords(useView((v) => v.depth === "draft"));
   const [email, setEmail] = useState("");
+  // SY-8: the Cloud bundle's Share button (Private link and the like), when it is mounted (#953).
+  const shareSlot = useSlot("shareButton");
   const everyone = [...(you ? [you] : []), ...people.filter((p) => !p.agent)];
   const invite = c.invite && email.includes("@") ? () => c.invite!(email) : undefined;
   return (
@@ -551,6 +562,11 @@ function SharePop({ animate }: { animate: boolean }) {
         <Item role={undefined} cmd={c.copyPreviewUrl} testId="editor-share-copy">
           Copy local preview URL
         </Item>
+        {shareSlot && (
+          <Item role={undefined} cmd={guarded(shareSlot.run)} testId="slot-share-button">
+            {shareSlot.label}
+          </Item>
+        )}
       </div>
     </Pop>
   );

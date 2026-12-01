@@ -61,14 +61,9 @@ export function findFigmaMcpServer(root: string): { server: string; config: Reco
   return null;
 }
 
-/**
- * True for a read-only tool of the given Figma MCP server (`mcp__<server>__get_*`, e.g.
- * `get_design_context`, `get_screenshot`, `get_variable_defs`). Anything else stays denied.
- */
-export function isFigmaReadTool(toolName: string, server: string): boolean {
-  const prefix = `mcp__${server}__`;
-  return toolName.startsWith(prefix) && /^get_[a-z0-9_]+$/.test(toolName.slice(prefix.length));
-}
+// Moved to @inspa/agents (#200, part 2): the Figma server's read-only tools (src/figma-tools.ts), which the moved
+// claude-tools.ts reads. Part 3 drops this re-export once core's callers import @inspa/agents themselves.
+export { isFigmaReadTool } from "@inspa/agents";
 
 /** Most components listed in the agent prompt; the rest are summarised. */
 export const INVENTORY_CAP = 60;

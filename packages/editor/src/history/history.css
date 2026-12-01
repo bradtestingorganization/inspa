@@ -60,6 +60,13 @@
 .ed-hist-ba figcaption { font-size: 11px; font-weight: 600; color: var(--muted); }
 .ed-hist-ba img, .ed-hist-ba i { display: block; width: 100%; height: 236px; object-fit: contain; object-position: top left; border-radius: 8px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .ed-hist-ba--sm { gap: 4px; padding: 0; }
+/* #1369: what both sides were shot in, or why there is no picture, under the large pair. */
+.ed-hist-shots { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ed-hist-shot-in { font-size: 11.5px; }
+/* The after picture is still being taken: its slot breathes (polish.md: opacity 65→100%, 1.8 s alternate), still with reduced motion. */
+.ed-hist-ba i.ed-hist-pending { background: var(--fill); animation: ed-hist-pulse 1.8s ease-in-out infinite alternate; }
+@keyframes ed-hist-pulse { from { opacity: 0.65; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .ed-hist-ba i.ed-hist-pending { animation: none; } }
 .ed-hist-ba--sm figcaption { font: 9.5px var(--mono); text-align: center; order: 2; }
 .ed-hist-ba--sm img, .ed-hist-ba--sm i { height: 50px; border-radius: 4px; }
 .ed-hist-views { flex: none; width: 240px; }

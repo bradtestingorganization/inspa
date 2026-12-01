@@ -17,7 +17,7 @@ describe("frame status card (FR-8)", () => {
     expect(statusCard({ kind: "loading" })).toBeNull();
   });
   it("crashed in Pro: the title, the message, then file:line, with Fix it and Open file", () => {
-    const card = statusCard(CRASH, "pro");
+    const card = statusCard(CRASH, "repo");
     expect(card?.title).toBe("This screen crashed");
     expect(card?.detail).toEqual(["TypeError: items is undefined", "InvoiceTable.tsx:42"]);
     expect(card?.actions.map((a) => [a.slot, a.label])).toEqual([
@@ -31,7 +31,7 @@ describe("frame status card (FR-8)", () => {
     expect(card?.actions.map((a) => a.slot)).toEqual(["fixError"]);
   });
   it("crashed in Simple: plain sentences, no file path, no stack, Try to fix it", () => {
-    const card = statusCard(CRASH, "simple");
+    const card = statusCard(CRASH, "draft");
     expect(card?.detail).toBeUndefined();
     const text = JSON.stringify(card);
     expect(text).not.toContain("InvoiceTable");
@@ -47,19 +47,19 @@ describe("frame status card (FR-8)", () => {
   it("snapshot names why in Pro and says Paused in Simple", () => {
     expect(statusCard({ kind: "snapshot", reason: "app-stopped" })?.title).toBe("App stopped");
     expect(statusCard({ kind: "snapshot", reason: "relay-lost" })?.title).toBe("Relay lost");
-    expect(statusCard({ kind: "snapshot", reason: "relay-lost" }, "simple")?.title).toBe("Paused");
+    expect(statusCard({ kind: "snapshot", reason: "relay-lost" }, "draft")?.title).toBe("Paused");
   });
 });
 
 describe("frame status chip", () => {
   it("crashed is a danger chip", () => {
     expect(statusChip(CRASH)).toEqual({ label: "Crashed", tone: "err" });
-    expect(statusChip(CRASH, "simple")).toEqual({ label: "Problem", tone: "err" });
+    expect(statusChip(CRASH, "draft")).toEqual({ label: "Problem", tone: "err" });
   });
   it("snapshot carries its age", () => {
     const at = new Date(NOW - 2 * 3600_000).toISOString();
-    expect(statusChip({ kind: "snapshot", reason: "app-stopped", at }, "pro", NOW)?.label).toBe("Snapshot · 2 h");
-    expect(statusChip({ kind: "snapshot", reason: "app-stopped" }, "pro", NOW)?.label).toBe("Snapshot");
+    expect(statusChip({ kind: "snapshot", reason: "app-stopped", at }, "repo", NOW)?.label).toBe("Snapshot · 2 h");
+    expect(statusChip({ kind: "snapshot", reason: "app-stopped" }, "repo", NOW)?.label).toBe("Snapshot");
   });
   it("live and loading have no chip", () => {
     expect(statusChip({ kind: "live" })).toBeNull();
@@ -97,7 +97,7 @@ describe("status announcements (SY-2)", () => {
   it("announces a crash once", () => {
     expect(statusAnnouncement("Invoices", CRASH, "live")).toBe("Invoices crashed");
     expect(statusAnnouncement("Invoices", CRASH, "crashed")).toBeNull();
-    expect(statusAnnouncement("Invoices", CRASH, "live", "simple")).toBe("Invoices ran into a problem");
+    expect(statusAnnouncement("Invoices", CRASH, "live", "draft")).toBe("Invoices ran into a problem");
   });
   it("announces coming back, but not the first load", () => {
     expect(statusAnnouncement("Invoices", { kind: "live" }, "crashed")).toBe("Invoices is back");
@@ -112,26 +112,26 @@ describe("source label and build banner", () => {
     expect(sourceLabel({ file: "App.tsx", line: 1 })).toBe("App.tsx:1");
   });
   it("the Simple banner has no build words", () => {
-    expect(buildBannerText("pro")).toContain("build is broken");
-    expect(buildBannerText("simple")).not.toMatch(/build|compile/i);
+    expect(buildBannerText("repo")).toContain("build is broken");
+    expect(buildBannerText("draft")).not.toMatch(/build|compile/i);
   });
 });
 
 describe("a draft file's one fix by itself (FR-8 Simple)", () => {
   it("while the agent tries: a plain sentence, no button and no stack", () => {
-    const card = statusCard(CRASH, "simple", "trying");
+    const card = statusCard(CRASH, "draft", "trying");
     expect(card).toEqual({ kind: "crashed", title: "This screen ran into a problem", body: FIXING_LINE, actions: [] });
-    expect(statusChip(CRASH, "simple", NOW, "trying")).toEqual({ label: "Working…", tone: "off" });
+    expect(statusChip(CRASH, "draft", NOW, "trying")).toEqual({ label: "Working…", tone: "off" });
   });
   it("once it tried: says so in plain words and hands Try to fix it to the designer", () => {
-    const card = statusCard(CRASH, "simple", "tried");
+    const card = statusCard(CRASH, "draft", "tried");
     expect(card?.body).toBe(FIX_TRIED_LINE);
     expect(card?.detail).toBeUndefined();
     expect(card?.actions).toEqual([{ slot: "fixError", label: "Try to fix it", primary: true }]);
-    expect(statusChip(CRASH, "simple", NOW, "tried")).toEqual({ label: "Problem", tone: "err" });
+    expect(statusChip(CRASH, "draft", NOW, "tried")).toEqual({ label: "Problem", tone: "err" });
   });
   it("a repo file (Pro) keeps its own card whatever the mark", () => {
-    expect(statusCard(CRASH, "pro", "trying")).toEqual(statusCard(CRASH, "pro"));
-    expect(statusChip(CRASH, "pro", NOW, "trying")).toEqual({ label: "Crashed", tone: "err" });
+    expect(statusCard(CRASH, "repo", "trying")).toEqual(statusCard(CRASH, "repo"));
+    expect(statusChip(CRASH, "repo", NOW, "trying")).toEqual({ label: "Crashed", tone: "err" });
   });
 });

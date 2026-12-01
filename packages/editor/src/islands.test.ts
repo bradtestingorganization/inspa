@@ -16,29 +16,29 @@ describe("app status (SH-10)", () => {
   });
 
   it("all seven states, in Pro words and tones", () => {
-    expect(appStatus(at("running"), "pro", T)).toMatchObject({ state: "running", label: "Running", tone: "live" });
-    expect(appStatus(at("starting", T - 4200), "pro", T)).toMatchObject({ state: "starting", label: "Starting · 4 s", tone: "off" });
-    expect(appStatus(at("reloading", T - 500), "pro", T)).toMatchObject({ state: "reloading", label: "Reloading", tone: "sel" });
-    expect(appStatus(at("broken"), "pro", T)).toMatchObject({ state: "broken", label: "Build broken", tone: "err" });
-    expect(appStatus(at("stopped"), "pro", T)).toMatchObject({ state: "stopped", label: "Stopped", tone: "off" });
-    expect(appStatus(at("preview", undefined, "staging"), "pro", T)).toMatchObject({
+    expect(appStatus(at("running"), "repo", T)).toMatchObject({ state: "running", label: "Running", tone: "live" });
+    expect(appStatus(at("starting", T - 4200), "repo", T)).toMatchObject({ state: "starting", label: "Starting · 4 s", tone: "off" });
+    expect(appStatus(at("reloading", T - 500), "repo", T)).toMatchObject({ state: "reloading", label: "Reloading", tone: "sel" });
+    expect(appStatus(at("broken"), "repo", T)).toMatchObject({ state: "broken", label: "Build broken", tone: "err" });
+    expect(appStatus(at("stopped"), "repo", T)).toMatchObject({ state: "stopped", label: "Stopped", tone: "off" });
+    expect(appStatus(at("preview", undefined, "staging"), "repo", T)).toMatchObject({
       state: "preview",
       label: "Preview · staging",
       hint: "Edits show after deploy",
     });
-    expect(appStatus(at("relay-lost"), "pro", T)).toMatchObject({ state: "relay-lost", label: "Relay lost · reconnecting", tone: "warn" });
-    expect(appStatus({ state: "none", url: null }, "pro", T).label).toBe("No app");
+    expect(appStatus(at("relay-lost"), "repo", T)).toMatchObject({ state: "relay-lost", label: "Relay lost · reconnecting", tone: "warn" });
+    expect(appStatus({ state: "none", url: null }, "repo", T).label).toBe("No app");
   });
 
   it("a reload shows only once it takes over 400 ms", () => {
-    expect(appStatus(at("reloading", T - 100), "pro", T).label).toBe("Running");
-    expect(appStatus(at("reloading", T - RELOAD_SHOW_MS), "pro", T).label).toBe("Running");
-    expect(appStatus(at("reloading", T - RELOAD_SHOW_MS - 1), "pro", T).label).toBe("Reloading");
-    expect(appStatus(at("starting"), "pro", T).label).toBe("Starting");
+    expect(appStatus(at("reloading", T - 100), "repo", T).label).toBe("Running");
+    expect(appStatus(at("reloading", T - RELOAD_SHOW_MS), "repo", T).label).toBe("Running");
+    expect(appStatus(at("reloading", T - RELOAD_SHOW_MS - 1), "repo", T).label).toBe("Reloading");
+    expect(appStatus(at("starting"), "repo", T).label).toBe("Starting");
   });
 
   it("Simple says Ready, Starting, Something broke, Paused", () => {
-    const simple = (state: AppState, since?: number) => appStatus(at(state, since), "simple", T).label;
+    const simple = (state: AppState, since?: number) => appStatus(at(state, since), "draft", T).label;
     expect(simple("running")).toBe("Ready");
     expect(simple("reloading", T - 900)).toBe("Ready");
     expect(simple("preview")).toBe("Ready");
@@ -83,14 +83,14 @@ describe("view store: chrome and depth", () => {
 
   it("depth starts Pro unless told, and setDepth with the same value changes nothing", () => {
     const view = createViewStore({ reducedMotion: false });
-    expect(view.getState().depth).toBe("pro");
+    expect(view.getState().depth).toBe("repo");
     const listener = vi.fn();
     view.subscribe(listener);
-    view.getState().setDepth("pro");
+    view.getState().setDepth("repo");
     expect(listener).not.toHaveBeenCalled();
-    view.getState().setDepth("simple");
-    expect(view.getState().depth).toBe("simple");
-    expect(createViewStore({ depth: "simple" }).getState().depth).toBe("simple");
+    view.getState().setDepth("draft");
+    expect(view.getState().depth).toBe("draft");
+    expect(createViewStore({ depth: "draft" }).getState().depth).toBe("draft");
   });
 });
 

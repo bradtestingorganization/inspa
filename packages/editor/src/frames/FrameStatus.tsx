@@ -11,6 +11,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import type { Frame } from "../doc.js";
+import type { Depth } from "../session.js";
 import { useView } from "../stores.js";
 import { COMING_SOON } from "./commands.js";
 import { useBuildFact, useFrameCommands, useFrameFacts, type FrameStatusFact } from "./facts.js";
@@ -99,7 +100,7 @@ export function FrameStatus({ frame: f }: { frame: Frame }) {
 }
 
 /** The live-region line for the latest change of kind, kept until the next one. */
-function useAnnouncement(name: string, status: FrameStatusFact, depth: "simple" | "pro"): string {
+function useAnnouncement(name: string, status: FrameStatusFact, depth: Depth): string {
   const prev = useRef<FrameStatusFact["kind"] | null>(null);
   const [said, setSaid] = useState("");
   useEffect(() => {
