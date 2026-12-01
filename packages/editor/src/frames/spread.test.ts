@@ -33,6 +33,25 @@ describe("Spread's bracket (FR-7)", () => {
     expect(isSpreadOf({ id: "inv~state-empty", stateOf: "other" }, "other")).toBe(false);
   });
 
+  it("spans and counts a size and theme row too, and labels what it spreads", () => {
+    const frames = [
+      frame("inv", 0, { name: "Invoices" }),
+      frame("inv~state-empty", 460, { stateOf: "inv" }),
+      frame("inv~size-640", 940, { stateOf: "inv", w: 640 }),
+      frame("inv~size-768", 1660, { stateOf: "inv", w: 768 }),
+      frame("inv~theme-dark", 2508, { stateOf: "inv" }),
+    ];
+    const [row] = spreadRows(frames);
+    expect(row).toEqual({ screen: "inv", name: "Invoices", count: 2, sizes: 2, themes: 1, x: 0, y: 100, w: 2908 });
+    expect(spreadLabel(row!, false)).toBe("Spread · Invoices · 2 states · 2 sizes · 1 theme");
+    const sizesOnly = spreadRows([frame("inv", 0, { name: "Invoices" }), frame("inv~size-640", 480, { stateOf: "inv" })])[0]!;
+    expect(spreadLabel(sizesOnly, false)).toBe("Spread · Invoices · 1 size");
+    expect(spreadLabel({ name: "Invoices", count: 1, themes: 2 }, false)).toBe("Spread · Invoices · 2 themes");
+    expect(spreadLabel(sizesOnly, true)).toBe("All looks · Invoices");
+    expect(isSpreadOf({ id: "inv~size-640", stateOf: "inv" }, "inv")).toBe(true);
+    expect(isSpreadOf({ id: "inv~theme-dark", stateOf: "inv" }, "inv")).toBe(true);
+  });
+
   it("labels the bracket, plainly in Simple (SY-3)", () => {
     expect(spreadLabel({ name: "Invoices", count: 4 }, false)).toBe("Spread · Invoices · 4 states");
     expect(spreadLabel({ name: "Invoices", count: 1 }, false)).toBe("Spread · Invoices · 1 state");

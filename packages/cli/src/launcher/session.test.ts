@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { LIFELINE_IMPORT } from "./owned.js";
-import { checkProjectFolder, createProjectSessions, defaultSessionCommand, descendants, OpenError, type ProjectSessions } from "./session.js";
+import { checkProjectFolder, createProjectSessions, defaultSessionCommand, descendants, OpenError, type ProjectSessions, sessionAnswers } from "./session.js";
 
 const tmp = realpathSync(mkdtempSync(path.join(tmpdir(), "inspa-launcher-")));
 const open: ProjectSessions[] = [];
@@ -28,7 +28,7 @@ process.on("exit", () => rmSync(tmp, { recursive: true, force: true }));
 /**
  * The fixture. Modes (argv[2]): `ok` exits on SIGTERM and leaves its grandchild to the launcher;
  * `stubborn` ignores SIGTERM and puts the grandchild in its own process group, as the CLI's dev server is;
- * `fail` prints a reason and exits 1; `silent` never prints a URL.
+ * `fail` prints a reason and exits 1; `silent` never prints a URL; `slow` prints it after 600ms.
  */
 const FIXTURE = path.join(tmp, "fake-inspa.mjs");
 writeFileSync(
@@ -40,7 +40,9 @@ if (mode === "fail") { process.stderr.write("inspa: Another Inspa is already ope
 const dev = spawn(process.execPath, ["-e", mode === "stubborn" ? "process.on('SIGTERM',()=>{});setInterval(()=>{},1000)" : "setInterval(()=>{},1000)"], { stdio: "ignore", detached: mode === "stubborn" });
 if (mode === "stubborn") process.on("SIGTERM", () => {});
 writeFileSync("pids.json", JSON.stringify({ self: process.pid, dev: dev.pid, args: process.argv.slice(3) }));
-if (mode !== "silent") process.stdout.write("Dev server running at http://localhost:5173/\\n\\nInspa is running at http://127.0.0.1:" + (40000 + (process.pid % 1000)) + "/\\nPress Ctrl+C to stop.\\n");
+const ready = () => process.stdout.write("Dev server running at http://localhost:5173/\\n\\nInspa is running at http://127.0.0.1:" + (40000 + (process.pid % 1000)) + "/\\nPress Ctrl+C to stop.\\n");
+if (mode === "slow") setTimeout(ready, 600);
+else if (mode !== "silent") ready();
 setInterval(() => {}, 1000);
 `,
 );
@@ -54,7 +56,7 @@ function project(name: string, config = true): string {
 
 function sessions(mode: string, extra: { startTimeoutMs?: number; killTimeoutMs?: number } = {}): ProjectSessions {
   const s = createProjectSessions({
-    command: (_root, url) => ({ cmd: process.execPath, args: [FIXTURE, mode, ...(url ? ["--url", url] : [])] }),
+    command: (_root, url, ca) => ({ cmd: process.execPath, args: [FIXTURE, mode, ...(url ? ["--url", url] : []), ...(ca ? ["--ca", ca] : [])] }),
     killTimeoutMs: 3000,
     ...extra,
   });
@@ -134,7 +136,12 @@ describe("project sessions", () => {
     expect(pids(a).args).toEqual(["--url", "http://localhost:5173"]);
     expect(pids(b).self).toBe(sb.pid);
     expect(sa.pid).not.toBe(sb.pid);
-    expect(s.list().map((x) => x.root).sort()).toEqual([a, b]);
+    expect(
+      s
+        .list()
+        .map((x) => x.root)
+        .sort(),
+    ).toEqual([a, b]);
   });
 
   it("reuses the running session when the same folder is opened again", async () => {
@@ -205,5 +212,82 @@ describe("project sessions", () => {
     const second = await s.open(a);
     expect(second.pid).not.toBe(first.pid);
     pids(a);
+  });
+
+  // #851: a session started for one address (or without a company CA) is not the answer to an open that names another.
+  it("restarts the session when it is opened again with another url, and keeps it for no url or the same one", async () => {
+    const s = sessions("ok");
+    const a = project("other-url");
+    const first = await s.open(a, "https://preview-1.example.test");
+    const old = pids(a);
+    expect((await s.open(a)).pid).toBe(first.pid);
+    expect((await s.open(a, "https://preview-1.example.test/")).pid).toBe(first.pid);
+
+    const second = await s.open(a, "https://preview-2.example.test");
+    expect(second.pid).not.toBe(first.pid);
+    expect(pids(a).args).toEqual(["--url", "https://preview-2.example.test"]);
+    expect(await gone(old.self)).toBe(true);
+    expect(await gone(old.dev)).toBe(true);
+    expect(s.list().map((x) => x.pid)).toEqual([second.pid]);
+  });
+
+  it("restarts a session that does not trust the CA an open sends, and keeps it when an open drops the CA", async () => {
+    const s = sessions("ok");
+    const a = project("other-ca");
+    const url = "https://staging.example.test";
+    const ca = path.join(tmp, "company-ca.pem");
+    const untrusting = await s.open(a, url);
+    const trusting = await s.open(a, url, ca);
+    expect(trusting.pid).not.toBe(untrusting.pid);
+    expect(pids(a).args).toEqual(["--url", url, "--ca", ca]);
+    expect(await gone(untrusting.pid)).toBe(true);
+    expect((await s.open(a, url, ca)).pid).toBe(trusting.pid);
+    expect((await s.open(a, url)).pid).toBe(trusting.pid);
+    expect((await s.open(a)).pid).toBe(trusting.pid);
+    expect(s.list()).toHaveLength(1);
+  });
+
+  it("tells a caller still waiting on a start that was replaced, and starts only one child for racing opens", async () => {
+    const s = sessions("slow");
+    const a = project("racing");
+    const first = s.open(a, "https://preview-1.example.test");
+    const [err, second, third] = await Promise.all([
+      first.catch((e: unknown) => e),
+      s.open(a, "https://preview-2.example.test"),
+      s.open(a, "https://preview-2.example.test"),
+    ]);
+    expect(err).toBeInstanceOf(OpenError);
+    expect((err as OpenError).status).toBe(409);
+    expect((err as OpenError).message).toBe(`${a} was opened again with https://preview-2.example.test, so Inspa restarted its session.`);
+    expect(third.pid).toBe(second.pid);
+    expect(pids(a).args).toEqual(["--url", "https://preview-2.example.test"]);
+    expect(s.list().map((x) => x.pid)).toEqual([second.pid]);
+  });
+
+  it("stops a session that is being restarted only after the restart, so it stays stopped", async () => {
+    const s = sessions("ok");
+    const a = project("restart-stop");
+    await s.open(a, "https://preview-1.example.test");
+    const reopening = s.open(a, "https://preview-2.example.test").catch((e: unknown) => e);
+    expect(await s.stop(a)).toBe(true);
+    const { self, dev } = pids(a);
+    await reopening;
+    expect(await gone(self)).toBe(true);
+    expect(await gone(dev)).toBe(true);
+    expect(s.list()).toEqual([]);
+  });
+});
+
+describe("sessionAnswers", () => {
+  it("answers an open with no url whatever runs, and one with a url only for that url and a CA it trusts", () => {
+    expect(sessionAnswers({}, undefined)).toBe(true);
+    expect(sessionAnswers({ url: "https://a.test" }, undefined)).toBe(true);
+    expect(sessionAnswers({}, "http://localhost:5173")).toBe(false);
+    expect(sessionAnswers({ url: "https://a.test" }, "https://a.test/")).toBe(true);
+    expect(sessionAnswers({ url: "https://a.test" }, "https://b.test")).toBe(false);
+    expect(sessionAnswers({ url: "https://a.test" }, "https://a.test", "/ca.pem")).toBe(false);
+    expect(sessionAnswers({ url: "https://a.test", ca: "/ca.pem" }, "https://a.test", "/ca.pem")).toBe(true);
+    expect(sessionAnswers({ url: "https://a.test", ca: "/ca.pem" }, "https://a.test", "/other.pem")).toBe(false);
+    expect(sessionAnswers({ url: "https://a.test", ca: "/ca.pem" }, "https://a.test")).toBe(true);
   });
 });

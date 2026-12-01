@@ -5,6 +5,7 @@
  * `aria-disabled` and the "Coming in the new editor" tooltip, as slice 1 does.
  */
 import type { BlankCommands } from "../drafts/blank.js";
+import type { SketchDraftMark } from "../drafts/sketchDraft.js";
 import type { FrameTheme } from "./facts.js";
 
 /** The tooltip on a frame control whose command the host does not offer yet. */
@@ -25,8 +26,12 @@ export interface FrameCommands {
   addFixtureState?: (id: string) => void;
   /** FR-7: "Spread states ⇧S" in the state menu. */
   spreadStates?: (id: string) => void;
-  /** FR-7: "Collapse states": fold the spread state frames back into this frame. */
+  /** FR-7: "Collapse": fold the spread state, size and theme frames back into this frame. */
   collapseStates?: (id: string) => void;
+  /** FR-7: "Spread sizes" in the size menu: this frame at each of these widths (every breakpoint), side by side. */
+  spreadSizes?: (id: string, widths: readonly number[]) => void;
+  /** FR-7: "Spread themes" in the theme menu: this frame in Light and in Dark, side by side. */
+  spreadThemes?: (id: string) => void;
   /** FR-10: pin the app's current state as a frame. */
   pinState?: (id: string) => void;
   /** FR-10: the pin dialog's Pin (with the name) and Cancel. */
@@ -49,6 +54,12 @@ export interface FrameCommands {
   fillSampleData?: (id: string) => void;
   /** FR-19: pick this explore draft over its peers; they stay as explore drafts, marked Rejected with the reason. */
   pickExplore?: (id: string) => void;
+  /**
+   * P0-12 (PF-Explore, "Sketch to lo-fi draft"): Make this on a frame's sketch marks. One lo-fi explore draft built from
+   * the project's components (the starter kit when it has none), beside the frame; no agent run. Resolves true when it
+   * was made (the marks can leave the canvas), false when the host said why it couldn't.
+   */
+  makeSketch?: (id: string, marks: readonly SketchDraftMark[]) => Promise<boolean>;
   /** FR-18: draw this frame at Lo-fi, Mid or Real. A view only: the code never changes. */
   setFidelity?: (id: string, level: "lo-fi" | "mid" | "real") => void;
   /** FR-18: draw every frame without a level of its own at this level (the whole-canvas dial). A view only. */

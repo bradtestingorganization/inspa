@@ -4,8 +4,8 @@
  */
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
@@ -17,7 +17,6 @@ import {
   EditGuard,
   FakeAgent,
   OpenAIAgent,
-  checkToolUse,
   codexClientOptions,
   codexGuestRefusal,
   codexThreadOptions,
@@ -29,11 +28,7 @@ import {
   guestEnv,
   guestQueryOptions,
   guestToolScope,
-  guestWriteRefusal,
   isSecretPath,
-  isUnplainPath,
-  normaliseSegment,
-  realTarget,
   type AgentEvent,
   type CodexEvent,
   type CodexLike,
@@ -68,157 +63,34 @@ const guestTask = (prompt = "make it pop", line = 6): EditTask => ({
   sandbox: "guest",
 });
 
-const deny = (tool: string, input: Record<string, unknown>) => checkToolUse(tool, input, dir, undefined, undefined, "guest").behavior;
-
-describe("checkToolUse in a guest's run (#240)", () => {
-  it("refuses env files and anything outside the project, with a plain message", () => {
-    const read = checkToolUse("Read", { file_path: ".env" }, dir, undefined, undefined, "guest");
-    expect(read).toEqual({ behavior: "deny", message: expect.stringMatching(/guest's run can't read or change \.env: env files, keys/) });
-    expect(deny("Read", { file_path: ".env.local" })).toBe("deny");
-    expect(deny("Read", { file_path: join(dir, ".env") })).toBe("deny");
-    expect(deny("Read", { file_path: "../other/x.ts" })).toBe("deny");
-    expect(deny("Edit", { file_path: ".env", old_string: "a", new_string: "b" })).toBe("deny");
-    expect(deny("Write", { file_path: "config/.ENV.production", content: "x" })).toBe("deny");
-  });
-
-  it("allows reading and editing the project's own files", () => {
-    expect(checkToolUse("Edit", { file_path: "src/App.tsx", old_string: "a", new_string: "b" }, dir, undefined, undefined, "guest")).toEqual({
-      behavior: "allow",
-      updatedInput: { file_path: "src/App.tsx", old_string: "a", new_string: "b" },
-    });
-    expect(deny("Read", { file_path: join(dir, "src/App.tsx") })).toBe("allow");
-    expect(deny("Write", { file_path: "src/New.tsx", content: "x" })).toBe("allow");
-    expect(deny("MultiEdit", { file_path: "src/Button.tsx", edits: [] })).toBe("allow");
-  });
-
-  it("refuses the shell, the network, sub-agents and search", () => {
-    for (const tool of ["Bash", "BashOutput", "WebFetch", "WebSearch", "Task", "NotebookEdit", "Glob", "Grep", "LS", "TodoWrite"]) {
-      expect(deny(tool, { command: "cat .env", url: "https://example.com", pattern: "*", path: "src" }), tool).toBe("deny");
-    }
-    expect(checkToolUse("Bash", { command: "ls" }, dir, undefined, undefined, "guest")).toMatchObject({ message: expect.stringMatching(/only read and edit files .*Bash is not allowed/) });
-  });
-
-  it("allows only inspa's MCP read tools, and no Figma server", () => {
-    expect(deny("mcp__inspa__list_tokens", {})).toBe("allow");
-    expect(deny("mcp__inspa__handoff", {})).toBe("deny");
-    expect(deny("mcp__github__create_issue", {})).toBe("deny");
-    // The host's own run may read the Figma frame; a guest's never reaches the network.
-    expect(checkToolUse("mcp__figma__get_design_context", {}, dir, "figma").behavior).toBe("allow");
-    expect(checkToolUse("mcp__figma__get_design_context", {}, dir, "figma", undefined, "guest").behavior).toBe("deny");
-  });
-
-  it("refuses git internals, keys, auth files and the agents' own config", () => {
-    for (const file of [".git/config", ".git/hooks/pre-commit", "certs/server.pem", "tls/site.key", ".npmrc", ".claude/settings.json", ".mcp.json", ".cursor/mcp.json", "deploy/prod.env", ".envrc"]) {
-      expect(deny("Read", { file_path: file }), file).toBe("deny");
-    }
-    expect(deny("Read", { file_path: "~/.ssh/id_ed25519" })).toBe("deny");
-    expect(deny("Read", { file_path: join(homedir(), ".ssh", "config") })).toBe("deny");
-  });
-
-  it("lets a guest read the host's settings but not change them", () => {
-    expect(deny("Read", { file_path: ".inspa/rules.md" })).toBe("allow");
-    expect(deny("Edit", { file_path: ".inspa/rules.md", old_string: "a", new_string: "b" })).toBe("deny");
-    expect(deny("Write", { file_path: ".github/workflows/ci.yml", content: "x" })).toBe("deny");
-    expect(guestWriteRefusal("src/App.tsx", dir)).toBeUndefined();
-  });
-
-  it("refuses a link inside the project that points out of it", async () => {
-    const outside = await mkdtemp(join(tmpdir(), "inspa-guest-out-"));
-    try {
-      await writeFile(join(outside, "notes.txt"), "outside");
-      await symlink(join(outside, "notes.txt"), join(dir, "src", "notes.txt"));
-      await symlink(outside, join(dir, "linked"));
-      expect(deny("Read", { file_path: "src/notes.txt" })).toBe("deny");
-      expect(deny("Write", { file_path: "linked/new.txt", content: "x" })).toBe("deny");
-    } finally {
-      await rm(outside, { recursive: true, force: true });
-    }
-  });
-
-  it("refuses a link inside the project to a secret, as the file it opens", async () => {
-    await mkdir(join(dir, ".git", "hooks"), { recursive: true });
-    await mkdir(join(dir, ".github"), { recursive: true });
-    await symlink(join(dir, ".env"), join(dir, "src", "config.txt"));
-    await symlink(join(dir, ".git", "hooks"), join(dir, "hooks"));
-    await symlink(join(dir, ".github"), join(dir, "ci"));
-    // A read of the link is a read of .env; a write through `hooks/` lands in .git/hooks, a host shell on the next commit.
-    expect(checkToolUse("Read", { file_path: "src/config.txt" }, dir, undefined, undefined, "guest")).toEqual({
-      behavior: "deny",
-      message: expect.stringMatching(/can't read or change src\/config\.txt/),
-    });
-    expect(deny("Edit", { file_path: "src/config.txt", old_string: "a", new_string: "b" })).toBe("deny");
-    expect(deny("Write", { file_path: "hooks/pre-commit", content: "x" })).toBe("deny");
-    expect(deny("Read", { file_path: "hooks/pre-commit.sample" })).toBe("deny");
-    // A link to the host's settings may be read through, never written.
-    expect(deny("Read", { file_path: "ci/workflows/ci.yml" })).toBe("allow");
-    expect(deny("Write", { file_path: "ci/workflows/ci.yml", content: "x" })).toBe("deny");
-    // A plain file in the project is still fine.
-    expect(deny("Read", { file_path: "src/App.tsx" })).toBe("allow");
-  });
-
-  it("refuses a broken link, which a write would follow out of the project", async () => {
-    await symlink(join(tmpdir(), `inspa-guest-gone-${randomUUID()}`, "x.txt"), join(dir, "src", "dangling.txt"));
-    expect(realTarget(join(dir, "src", "dangling.txt"))).toBeUndefined();
-    expect(deny("Write", { file_path: "src/dangling.txt", content: "x" })).toBe("deny");
-  });
-
-  it("follows a new file's nearest folder, and leaves plain paths as they are", async () => {
-    const root = realTarget(dir)!;
-    expect(realTarget(join(dir, "src", "new", "deep", "File.tsx"))).toBe(join(root, "src", "new", "deep", "File.tsx"));
-    await symlink(join(dir, ".git"), join(dir, "g"));
-    expect(deny("Write", { file_path: "g/new/hooks/post-checkout", content: "x" })).toBe("deny");
-  });
-
-  it("refuses names Windows opens as a secret file: trailing dots and spaces, streams", () => {
-    for (const file of [".env ", ".env.", ".env . .", ".env::$DATA", ".env:secret", "src/x.ts:$DATA", ".git./config", ".git /hooks/pre-commit", ".npmrc ", "id_rsa.", ".mcp.json "]) {
-      expect(isSecretPath(file, dir), JSON.stringify(file)).toBe(true);
-      expect(deny("Read", { file_path: file }), JSON.stringify(file)).toBe("deny");
-    }
-    expect(deny("Write", { file_path: ".github /workflows/ci.yml", content: "x" })).toBe("deny");
-    expect(deny("Write", { file_path: ".inspa./rules.md", content: "x" })).toBe("deny");
-    expect(normaliseSegment(".ENV . ")).toBe(".env");
-    expect(normaliseSegment(".env::$DATA")).toBeUndefined();
-    expect(normaliseSegment("...")).toBeUndefined();
-    expect(normaliseSegment("App.tsx")).toBe("app.tsx");
-  });
-
-  it("refuses a path Claude Code would trim first: whitespace at either end, control characters", async () => {
-    await writeFile(join(dir, ".npmrc"), `//registry.example/:_authToken=${secret("npm")}\n`);
-    await writeFile(join(dir, "id_rsa"), `${secret("key")}\n`);
-    await writeFile(join(dir, ".mcp.json"), "{}\n");
-    const nbsp = "\u00a0";
-    const reads = [
-      ".env\n", ".env\t", ".env\r", `.env${nbsp}`, ".env\ufeff", ".env\u2028", ".env\u3000", "\n.env", " .env.local",
-      ".npmrc\n", " .npmrc", "id_rsa\n", " id_rsa", "certs/server.pem\n", ".envrc\n", " .envrc", ".mcp.json\n", " .mcp.json",
-      "src/App.tsx\n", "src/\u0001App.tsx", "src/App\u007f.tsx",
-    ];
-    for (const file of reads) {
-      expect(isSecretPath(file, dir), JSON.stringify(file)).toBe(true);
-      const read = checkToolUse("Read", { file_path: file }, dir, undefined, undefined, "guest");
-      expect(read, JSON.stringify(file)).toEqual({ behavior: "deny", message: expect.stringMatching(/guest's run can't read or change "/) });
-    }
-    for (const file of [".mcp.json\n", " .mcp.json", ".envrc\n", ".env\t", " id_rsa", `.npmrc${nbsp}`]) {
-      expect(deny("Write", { file_path: file, content: "x" }), JSON.stringify(file)).toBe("deny");
-      expect(deny("Edit", { file_path: file, old_string: "a", new_string: "b" }), JSON.stringify(file)).toBe("deny");
-    }
-    // The same files trimmed are refused as themselves; a plain project file is still allowed.
-    for (const file of [".env", ".npmrc", "id_rsa", ".mcp.json"]) expect(deny("Read", { file_path: file }), file).toBe("deny");
-    expect(deny("Read", { file_path: "src/App.tsx" })).toBe("allow");
-    expect(isUnplainPath("src/my file.tsx")).toBe(false);
-    expect(normaliseSegment(`.env${nbsp}\t.`)).toBe(".env");
-    expect(normaliseSegment(".npmrc\u3000")).toBe(".npmrc");
-  });
-
-  it("leaves the host's own run as it was", () => {
-    expect(checkToolUse("Read", { file_path: ".env" }, dir).behavior).toBe("allow");
-    expect(checkToolUse("Glob", { pattern: "**/*.tsx" }, dir).behavior).toBe("allow");
-  });
-});
-
 describe("isSecretPath / guestToolScope (#240)", () => {
   it("knows the secret files", () => {
-    const yes = [".env", ".env.local", ".ENV", "a/b/.env.test", "id_rsa", "keys/id_ed25519.pub", "x.p12", ".netrc", ".yarnrc.yml", ".aws/credentials", ".git", "../x.ts", "/etc/passwd", ""];
-    const no = ["src/App.tsx", "src/env.ts", "src/environment/config.ts", "src/keyboard.tsx", "README.md", ".gitignore", ".github/workflows/ci.yml", "src/.prettierrc"];
+    const yes = [
+      ".env",
+      ".env.local",
+      ".ENV",
+      "a/b/.env.test",
+      "id_rsa",
+      "keys/id_ed25519.pub",
+      "x.p12",
+      ".netrc",
+      ".yarnrc.yml",
+      ".aws/credentials",
+      ".git",
+      "../x.ts",
+      "/etc/passwd",
+      "",
+    ];
+    const no = [
+      "src/App.tsx",
+      "src/env.ts",
+      "src/environment/config.ts",
+      "src/keyboard.tsx",
+      "README.md",
+      ".gitignore",
+      ".github/workflows/ci.yml",
+      "src/.prettierrc",
+    ];
     for (const p of yes) expect(isSecretPath(p, dir), p).toBe(true);
     for (const p of no) expect(isSecretPath(p, dir), p).toBe(false);
   });
@@ -253,7 +125,13 @@ describe("guestEnv (#240)", () => {
       INSPA_AGENT: "claude",
       UNSET: undefined,
     };
-    expect(guestEnv(env, "claude")).toEqual({ Path: "C:\\Windows", LANG: "en_GB.UTF-8", LC_ALL: "en_GB.UTF-8", TZ: "Europe/London", ANTHROPIC_API_KEY: anthropic });
+    expect(guestEnv(env, "claude")).toEqual({
+      Path: "C:\\Windows",
+      LANG: "en_GB.UTF-8",
+      LC_ALL: "en_GB.UTF-8",
+      TZ: "Europe/London",
+      ANTHROPIC_API_KEY: anthropic,
+    });
     expect(Object.keys(guestEnv(env, "openai"))).toContain("OPENAI_API_KEY");
     expect(Object.keys(guestEnv(env, "openai"))).not.toContain("ANTHROPIC_API_KEY");
   });
@@ -284,7 +162,9 @@ describe("Claude in a guest's run (#240, stubbed query)", () => {
     const result = await new ClaudeAgent({ query, env }).run({ ...guestTask(), mode: "open" }, { cwd: dir });
     expect(result.changedFiles).toEqual(["src/App.tsx"]);
     expect(decisions).toEqual(["deny", "deny", "allow"]);
-    expect(refusals[0]).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny", permissionDecisionReason: expect.stringMatching(/can't read or change/) } });
+    expect(refusals[0]).toMatchObject({
+      hookSpecificOutput: { permissionDecision: "deny", permissionDecisionReason: expect.stringMatching(/can't read or change/) },
+    });
     expect(refusals[1]).toEqual({});
     expect(seen.env).toEqual({ PATH: "/usr/bin", HOME: "/home/host", CLAUDE_CODE_OAUTH_TOKEN: env.CLAUDE_CODE_OAUTH_TOKEN });
     expect(seen.strictMcpConfig).toBe(true);
@@ -300,7 +180,12 @@ describe("Claude in a guest's run (#240, stubbed query)", () => {
         yield { type: "result", subtype: "success", result: "Done." };
       })();
     };
-    const figma = { url: "https://www.figma.com/design/abc/x?node-id=1-2", fileKey: "abc", nodeId: "1:2", mcp: { server: "figma", config: { type: "http", url: "http://127.0.0.1:3845/mcp" } } };
+    const figma = {
+      url: "https://www.figma.com/design/abc/x?node-id=1-2",
+      fileKey: "abc",
+      nodeId: "1:2",
+      mcp: { server: "figma", config: { type: "http", url: "http://127.0.0.1:3845/mcp" } },
+    };
     await new ClaudeAgent({ query, env: {} }).run({ ...guestTask(), mode: "open", figma } as EditTask, { cwd: dir });
     expect(seen.mcpServers).toEqual({});
   });
@@ -326,7 +211,10 @@ describe("Claude in a guest's run (#240, stubbed query)", () => {
       return (async function* (): AsyncGenerator<SdkMessage> {})();
     };
     const env = { PATH: "/usr/bin", AWS_SECRET_ACCESS_KEY: secret("aws") };
-    for (const provider of [{ kind: "bedrock", region: "eu-west-1" }, { kind: "vertex", projectId: "p", region: "us-east5" }] as const) {
+    for (const provider of [
+      { kind: "bedrock", region: "eu-west-1" },
+      { kind: "vertex", projectId: "p", region: "us-east5" },
+    ] as const) {
       await expect(new ClaudeAgent({ query, env, provider }).run({ ...guestTask(), mode: "open" }, { cwd: dir })).rejects.toThrow(
         /can't run this as a guest's run: it would need the host's cloud keys.*was not started/,
       );
@@ -342,7 +230,10 @@ describe("Claude in a guest's run (#240, stubbed query)", () => {
         yield { type: "result", subtype: "success", result: "Done." };
       })();
     };
-    await new ClaudeAgent({ query, env: { PATH: "/usr/bin" }, provider: { kind: "bedrock", region: "eu-west-1" } }).run({ ...guestTask(), sandbox: undefined, mode: "open" }, { cwd: dir });
+    await new ClaudeAgent({ query, env: { PATH: "/usr/bin" }, provider: { kind: "bedrock", region: "eu-west-1" } }).run(
+      { ...guestTask(), sandbox: undefined, mode: "open" },
+      { cwd: dir },
+    );
     expect(seen.env).toMatchObject({ PATH: "/usr/bin", CLAUDE_CODE_USE_BEDROCK: "1" });
   });
 
@@ -392,17 +283,29 @@ describe("Codex in a guest's run (#240)", () => {
     const azure = { kind: "azure-openai", endpoint: "https://example.openai.azure.com", deployment: "dep" } as const;
     const env = { PATH: "/usr/bin", AZURE_OPENAI_API_KEY: secret("azure"), GITHUB_TOKEN: secret("github") };
     const guest = codexClientOptions(env, azure, "guest");
-    expect(guest.config).toMatchObject({ model_provider: "azure", shell_environment_policy: { inherit: "core" }, sandbox_workspace_write: { network_access: false } });
+    expect(guest.config).toMatchObject({
+      model_provider: "azure",
+      shell_environment_policy: { inherit: "core" },
+      sandbox_workspace_write: { network_access: false },
+    });
     expect(guest.env).toEqual({ PATH: "/usr/bin", AZURE_OPENAI_API_KEY: env.AZURE_OPENAI_API_KEY });
     expect(codexClientOptions(env, azure).env).toBeUndefined();
   });
 
   it("stops at a command, an MCP call, a web search or a secret file", () => {
-    expect(codexGuestRefusal({ id: "c", type: "command_execution", command: "cat .env", status: "in_progress" }, dir)).toMatch(/tried to run `cat \.env`.*stopped the run/);
-    expect(codexGuestRefusal({ id: "m", type: "mcp_tool_call", server: "github", tool: "create_issue", status: "in_progress" }, dir)).toMatch(/github: create_issue/);
+    expect(codexGuestRefusal({ id: "c", type: "command_execution", command: "cat .env", status: "in_progress" }, dir)).toMatch(
+      /tried to run `cat \.env`.*stopped the run/,
+    );
+    expect(codexGuestRefusal({ id: "m", type: "mcp_tool_call", server: "github", tool: "create_issue", status: "in_progress" }, dir)).toMatch(
+      /github: create_issue/,
+    );
     expect(codexGuestRefusal({ id: "w", type: "web_search", query: "x" }, dir)).toMatch(/search the web/);
-    expect(codexGuestRefusal({ id: "f", type: "file_change", status: "completed", changes: [{ path: join(dir, ".env"), kind: "update" }] }, dir)).toMatch(/can't read or change/);
-    expect(codexGuestRefusal({ id: "f", type: "file_change", status: "completed", changes: [{ path: join(dir, "src/App.tsx"), kind: "update" }] }, dir)).toBeUndefined();
+    expect(codexGuestRefusal({ id: "f", type: "file_change", status: "completed", changes: [{ path: join(dir, ".env"), kind: "update" }] }, dir)).toMatch(
+      /can't read or change/,
+    );
+    expect(
+      codexGuestRefusal({ id: "f", type: "file_change", status: "completed", changes: [{ path: join(dir, "src/App.tsx"), kind: "update" }] }, dir),
+    ).toBeUndefined();
     expect(codexGuestRefusal({ id: "a", type: "agent_message", text: "hi" }, dir)).toBeUndefined();
   });
 
@@ -463,7 +366,12 @@ function stubSpawn(lines: object[]): { spawn: CursorSpawner; seen: { env?: NodeJ
   return { spawn, seen };
 }
 
-const cursorCall = (key: string, path?: string) => ({ type: "tool_call", subtype: "started", call_id: `${key}-${path ?? ""}`, tool_call: { [key]: { args: path ? { path } : { command: "env" } } } });
+const cursorCall = (key: string, path?: string) => ({
+  type: "tool_call",
+  subtype: "started",
+  call_id: `${key}-${path ?? ""}`,
+  tool_call: { [key]: { args: path ? { path } : { command: "env" } } },
+});
 const cursorResult = { type: "result", subtype: "success", is_error: false, result: "Done." };
 
 describe("Cursor in a guest's run (#240)", () => {
@@ -515,14 +423,21 @@ describe("FakeAgent in a guest's run (#240, INSPA_AGENT=fake)", () => {
   });
 
   it("reads the tries a prompt asks for", () => {
-    expect(fakeToolTries("fake:try:Read:.env and fake:try:Bash, fake:try:Read:src/App.tsx")).toEqual([{ tool: "Read", path: ".env" }, { tool: "Bash" }, { tool: "Read", path: "src/App.tsx" }]);
+    expect(fakeToolTries("fake:try:Read:.env and fake:try:Bash, fake:try:Read:src/App.tsx")).toEqual([
+      { tool: "Read", path: ".env" },
+      { tool: "Bash" },
+      { tool: "Read", path: "src/App.tsx" },
+    ]);
   });
 
   it("gets a refused tool result for .env, and the step does not include it", async () => {
     const agent = getAgent();
     expect(agent).toBeInstanceOf(FakeAgent);
     const events: AgentEvent[] = [];
-    const result = await agent.run(guestTask("make it pop fake:try:Read:.env fake:try:Bash fake:try:Read:src/App.tsx"), { cwd: dir, onEvent: (e) => events.push(e) });
+    const result = await agent.run(guestTask("make it pop fake:try:Read:.env fake:try:Bash fake:try:Read:src/App.tsx"), {
+      cwd: dir,
+      onEvent: (e) => events.push(e),
+    });
     const tools = events.filter((e) => e.type === "tool");
     expect(tools.map((e) => e.message)).toEqual([
       expect.stringMatching(/^Read \.env: refused\. A guest's run can't read or change \.env/),

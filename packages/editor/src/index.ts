@@ -174,6 +174,7 @@ export { FidelityDial } from "./drafts/FidelityDial.js";
 export { canvasFidelity, useCanvasFidelity } from "./frames/fidelity.js";
 export { ProposalChip } from "./drafts/ProposalChip.js";
 export { MakeThisChip } from "./drafts/MakeThisChip.js";
+export { hasBox, sketchDraftName, toSketchDraftMarks, type SketchDraftMark } from "./drafts/sketchDraft.js";
 export { isWireframe, wireframeLibrary, WIREFRAME_FILE } from "./drafts/wireframe.js";
 export { ExplorePickChip } from "./drafts/ExplorePickChip.js";
 export { ExploreProjectCard } from "./drafts/ExploreProjectCard.js";
@@ -263,7 +264,7 @@ export {
   type ToastOptions,
   type ToastQueue,
 } from "./surfaces/toasts.js";
-export { entriesOf, filterEntries, groupByDay, historySummary, type HistoryEntry, type HistoryFilter } from "./history/turns.js";
+export { entriesOf, filterEntries, groupByDay, historySummary, type HistoryEntry, type HistoryFilter, type StepShotsView } from "./history/turns.js";
 export { BANNER_ORDER, banners, pickBanner, sessionSignals, type Banner, type BannerKind, type BannerSignals } from "./surfaces/banners.js";
 export { emptyCanvasItems, filterItems, menuItems, registerMenu, type MenuItem, type MenuItems, type MenuTarget } from "./surfaces/menu.js";
 export { createSurfaceStack, type OpenSurface, type SurfaceKind, type SurfaceStack } from "./surfaces/stack.js";
@@ -303,3 +304,7 @@ export { sketchOf, takeSketchMarks, useSketchMarks, type SketchMark } from "./ov
 export type { SystemApi, SystemFix, SystemFixPlan } from "./system/commands.js";
 export { confirm, type ConfirmOptions } from "./surfaces/Overlays.js";
 export { inBackground, runNotes, type NoteTarget, type NotifyCommand, type SystemNote } from "./surfaces/notify.js";
+// SY-8 UI surface (#953): the slot API Cloud's signed bundle is mounted with, and what the host passes to load it.
+export { SLOT_API_VERSION, type MenuItemFill, type MountFn, type RailPanelFill, type ShareButtonFill, type SlotApi } from "./cloud/slots.js";
+export { cloudStatusText, signedBytes, verifyBundle, type BundleCache, type BundleMount, type CloudStatus, type SignedBundle } from "./cloud/loader.js";
+export type { CloudHost } from "./cloud/useCloud.js";

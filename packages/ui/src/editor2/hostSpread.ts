@@ -9,7 +9,7 @@
  * A screen's entry is its spread states; an empty list means "folded in my view" (it also hides a row of states an
  * older layout saved). No entry means the layout decides.
  */
-import { setScreenStates, type WorkspaceDoc } from "../canvasModel.js";
+import { extentWidth, screenTitle, setScreenStates, STATE_GAP, type Screen, type WorkspaceDoc } from "../canvasModel.js";
 
 const KEY = "inspa.editor.spread";
 
@@ -38,8 +38,121 @@ export function setSpread(screen: string, states: readonly string[]): void {
 }
 
 /** The layout as this person sees it: each spread screen with its row of states, made room for; each folded one without. */
-export function withSpread(ws: WorkspaceDoc, spread: SpreadRecord = readSpread()): WorkspaceDoc {
+export function withSpread(ws: WorkspaceDoc, spread: SpreadRecord = readSpread(), axes: Record<string, SpreadAxes> = readAxes()): WorkspaceDoc {
   let out = ws;
   for (const [id, states] of Object.entries(spread)) out = setScreenStates(out, id, states);
+  return withAxesRoom(out, axes);
+}
+
+// ---- Spread sizes and themes (FR-7: it "fans the selected frame's states, sizes (every breakpoint) or themes out") ----
+
+const AXES_KEY = "inspa.editor.spread.axes";
+
+/** The app themes a frame can be spread into (System is whichever of these the person's machine picks). */
+export type SpreadTheme = "light" | "dark";
+
+/** A screen spread by size (each width in CSS px) or by theme, in this person's view. */
+export interface SpreadAxes {
+  sizes?: number[];
+  themes?: SpreadTheme[];
+}
+
+/** This person's size and theme spreads, by screen id. Empty when storage is blocked or holds something else. */
+export function readAxes(): Record<string, SpreadAxes> {
+  try {
+    const v = JSON.parse(localStorage.getItem(AXES_KEY) ?? "{}") as unknown;
+    if (!v || typeof v !== "object" || Array.isArray(v)) return {};
+    const out: Record<string, SpreadAxes> = {};
+    for (const [id, a] of Object.entries(v as Record<string, unknown>)) {
+      if (!a || typeof a !== "object") continue;
+      const { sizes, themes } = a as SpreadAxes;
+      const s = Array.isArray(sizes) ? [...new Set(sizes.filter((w) => Number.isInteger(w) && w > 0))] : [];
+      const t = Array.isArray(themes) ? [...new Set(themes.filter((x) => x === "light" || x === "dark"))] : [];
+      if (s.length || t.length) out[id] = { ...(s.length ? { sizes: s } : {}), ...(t.length ? { themes: t } : {}) };
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/** Spread `screen` by these sizes or themes in this person's view, or drop its size and theme spread (`null`). */
+export function setAxes(screen: string, axes: SpreadAxes | null): void {
+  try {
+    const all = readAxes();
+    if (axes && (axes.sizes?.length || axes.themes?.length)) all[screen] = axes;
+    else delete all[screen];
+    localStorage.setItem(AXES_KEY, JSON.stringify(all));
+  } catch {
+    /* kept for nobody: the view stays as the layout says */
+  }
+}
+
+/** One frame of a size or theme spread: the screen at `viewport` px wide, in `theme`. `x`/`y`/`w`/`h` in canvas px. */
+export interface AxisFrame {
+  id: string;
+  screen: string;
+  label: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  viewport: number;
+  theme: "light" | "dark" | "system";
+}
+
+const themeName = (t: SpreadTheme) => (t === "dark" ? "Dark" : "Light");
+
+/**
+ * Screen `s`'s size and theme frames: a row to the right of its states and pins (`extentWidth`), 80 px apart and
+ * top-aligned. A size frame is the screen at that width (one per breakpoint); a theme frame is the screen at its own
+ * width in that theme. Their ids are `<screen>~size-<w>` and `<screen>~theme-<t>`, so they move and go with the screen.
+ */
+export function axisFrames(s: Screen, axes: SpreadAxes | undefined): AxisFrame[] {
+  if (!axes) return [];
+  const out: AxisFrame[] = [];
+  let x = s.x + extentWidth(s) + STATE_GAP;
+  const theme = s.theme === "light" || s.theme === "dark" ? s.theme : "system";
+  for (const w of axes.sizes ?? []) {
+    out.push({ id: `${s.id}~size-${w}`, screen: s.id, label: `${screenTitle(s)} · ${w}`, x, y: s.y, w, h: s.h, viewport: w, theme });
+    x += w + STATE_GAP;
+  }
+  for (const t of axes.themes ?? []) {
+    out.push({ id: `${s.id}~theme-${t}`, screen: s.id, label: `${screenTitle(s)} · ${themeName(t)}`, x, y: s.y, w: s.w, h: s.h, viewport: s.w, theme: t });
+    x += s.w + STATE_GAP;
+  }
   return out;
 }
+
+/**
+ * The layout with room made for each size or theme row, in this person's view only: a screen the row covers moves
+ * right, past it, and so on for what that one then covers, left to right. Collapse drops the record, so they are back.
+ */
+export function withAxesRoom(ws: WorkspaceDoc, axes: Record<string, SpreadAxes>): WorkspaceDoc {
+  let screens = ws.screens;
+  for (const [id, a] of Object.entries(axes)) {
+    const s = screens.find((x) => x.id === id);
+    const row = s ? axisFrames(s, a) : [];
+    if (!s || !row.length) continue;
+    const last = row[row.length - 1]!;
+    const fixed: Box[] = [{ x: s.x, y: s.y, w: last.x + last.w - s.x, h: Math.max(s.h, ...row.map((r) => r.h)) }];
+    for (const o of screens.filter((x) => x.id !== id && x.x + extentWidth(x) > s.x).sort((p, q) => p.x - q.x)) {
+      let cur = o;
+      for (let guard = 0; guard <= fixed.length; guard++) {
+        const hit = fixed.find((f) => overlap(boxOf(cur), f));
+        if (!hit) break;
+        cur = { ...cur, x: Math.round(hit.x + hit.w + STATE_GAP) };
+      }
+      if (cur !== o) {
+        const at = cur;
+        screens = screens.map((x) => (x.id === o.id ? at : x));
+      }
+      fixed.push(boxOf(cur));
+    }
+  }
+  return screens === ws.screens ? ws : { ...ws, screens };
+}
+
+type Box = { x: number; y: number; w: number; h: number };
+const boxOf = (s: Screen): Box => ({ x: s.x, y: s.y, w: extentWidth(s), h: s.h });
+const overlap = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;

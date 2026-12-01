@@ -14,7 +14,8 @@
  *   packages are not installed). The frame shows edits after the preview is deployed again.
  * - `local`: the clone could run its own dev server (`command`). The frame still fronts the preview in this run; to see
  *   edits at once, open the folder without the preview URL (the dev server's API calls then go through the fixtures,
- *   #242). Switching a running session over to a local dev server is not done yet (left on #851).
+ *   #242), or start it from this run with `POST /api/frame-updates/local` (./local-frame.ts): it runs behind its own
+ *   proxy beside the preview's, and `local.url` names it.
  *
  * Only an `https:` URL given with `--url` counts as a deployed preview: a local dev server is `http:` (and one that is
  * found or started is never a preview). Loopback hosts are not excluded: a staging build served on this machine over
@@ -25,7 +26,10 @@ import { dirname, join } from "node:path";
 import type { DetectedProject } from "../detect/index.js";
 import { devCommand } from "./start.js";
 
-export type FrameUpdates = { via: "redeploy"; preview: string; message: string } | { via: "local"; preview: string; command: string; message: string };
+export type FrameUpdates =
+  | { via: "redeploy"; preview: string; message: string }
+  /** `local.url`: the clone's dev server, once started with `POST /api/frame-updates/local` (./local-frame.ts). */
+  | { via: "local"; preview: string; command: string; message: string; local?: { url: string } };
 
 export interface FrameUpdatesInput {
   /** The app's address as connected (`--url`, found or started). */
