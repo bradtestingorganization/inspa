@@ -121,7 +121,7 @@ async function sheetTexts(insp: Locator): Promise<string[]> {
       const t = n.textContent?.trim();
       if (t) out.push(t);
     }
-    for (const i of root.querySelectorAll("input, textarea")) {
+    for (const i of Array.from(root.querySelectorAll("input, textarea"))) {
       const v = (i as HTMLInputElement).value.trim();
       if (v) out.push(v);
     }
