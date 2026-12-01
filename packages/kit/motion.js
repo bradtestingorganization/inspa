@@ -174,8 +174,8 @@ const kebab = (/** @type {string} */ k) => k.replace(/[A-Z]/g, (c) => `-${c.toLo
 const DUR_ORDER = /** @type {const} */ (["instant", 1, 2, 3, 4, "settle", "snap", "glide", "soft", "camera", "fade"]);
 
 /**
- * The IN-14 token picker's options for the Motion section: every duration token (--dur-instant to --dur-settle, in ms)
- * and every easing (--ease-out, --ease-in-out, --ease-exit as CSS curves, then spring.camera, spring.cursor and
+ * The IN-14 token picker's options for the Motion section: every duration token (--dur-instant to --dur-settle, then
+ * --dur-snap, --dur-glide, --dur-soft, --dur-camera and --dur-fade, in ms) and every easing (--ease-out, --ease-in-out, --ease-exit as CSS curves, then spring.camera, spring.cursor and
  * spring.pick). A value that matches none of them is off-token, flagged like any other field (.v-f--warn).
  * @type {{ readonly duration: readonly MotionDurationToken[], readonly easing: readonly MotionEasingToken[] }}
  */
