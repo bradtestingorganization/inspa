@@ -401,7 +401,12 @@ export class RunScheduler {
     this.root = resolve(opts.root);
     this.maxRuns = Math.max(1, Math.floor(opts.maxRuns ?? DEFAULT_MAX_RUNS));
     this.maxLanes = opts.lanes ? Math.max(0, Math.floor(opts.lanes.max ?? DEFAULT_MAX_LANES)) : 0;
-    this.laneSweep = this.maxLanes ? cleanupLanes(this.root).then(() => undefined, () => undefined) : Promise.resolve();
+    this.laneSweep = this.maxLanes
+      ? cleanupLanes(this.root).then(
+          () => undefined,
+          () => undefined,
+        )
+      : Promise.resolve();
     this.leases = new LeaseTable({ ttlMs: opts.leaseTtlMs, now: opts.now, isDesignSystemFile: opts.isDesignSystemFile });
     if (opts.onChange) this.listeners.add(opts.onChange);
     const every = opts.sweepMs ?? Math.min(1000, Math.max(10, Math.floor(this.leases.ttlMs / 3)));
@@ -996,7 +1001,10 @@ export class RunScheduler {
         // lost, so it is a conflict instead (never a silent overwrite).
         const files = run.scope.files.map((f) => prefix + f);
         if ((await diskTree(top, tip, files)) !== (await text(top, ["rev-parse", `${tip}^{tree}`]))) {
-          this.end(e, "conflict", { conflict: { files: [...run.scope.files] }, error: "A file it changed was edited in the project since; both versions are kept." });
+          this.end(e, "conflict", {
+            conflict: { files: [...run.scope.files] },
+            error: "A file it changed was edited in the project since; both versions are kept.",
+          });
           return;
         }
       }

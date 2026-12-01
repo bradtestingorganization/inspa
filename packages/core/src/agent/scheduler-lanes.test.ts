@@ -117,9 +117,7 @@ function fakeDevServers(): { start: (o: StartDevServerOptions) => Promise<{ url:
       new Promise((ok) => {
         started.push(o);
         const srv: Server = createServer((_q, r) => r.end("lane"));
-        srv.listen(o.port, "127.0.0.1", () =>
-          ok({ url: `http://127.0.0.1:${o.port}`, stop: () => new Promise<void>((done) => srv.close(() => done())) }),
-        );
+        srv.listen(o.port, "127.0.0.1", () => ok({ url: `http://127.0.0.1:${o.port}`, stop: () => new Promise<void>((done) => srv.close(() => done())) }));
       }),
   };
 }
@@ -142,7 +140,12 @@ describe("RunScheduler lanes (#144)", () => {
     const g2 = gate();
     let laneRoot = "";
     const first = s.submit(ask(3, fakeWork(3, 0, g1.promise)));
-    const second = s.submit(ask(13, fakeWork(13, 1, g2.promise, (r) => (laneRoot = r))));
+    const second = s.submit(
+      ask(
+        13,
+        fakeWork(13, 1, g2.promise, (r) => (laneRoot = r)),
+      ),
+    );
     await until(() => s.list().every((r) => r.state === "running") && !!laneRoot, "both runs running");
 
     // Both go at once; the second in its lane, which shares the package store and has its own dev server.
