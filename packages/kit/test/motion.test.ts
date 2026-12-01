@@ -5,19 +5,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import {
-  agent,
-  dur,
-  ease,
-  flipTo,
-  prefersReducedMotion,
-  sampleSpring,
-  settleMs,
-  spring,
-  springLinear,
-  springs,
-  stagger,
-} from "../motion.js";
+import { agent, dur, ease, flipTo, prefersReducedMotion, sampleSpring, settleMs, spring, springLinear, springs, stagger } from "../motion.js";
 
 const kit = join(dirname(fileURLToPath(import.meta.url)), "..");
 const tokensCss = readFileSync(join(kit, "tokens.css"), "utf8");
@@ -333,4 +321,3 @@ describe("V3 springs and the fade (V3-01)", () => {
     expect(reduceBlock).not.toMatch(/--spring-/);
   });
 });
-
