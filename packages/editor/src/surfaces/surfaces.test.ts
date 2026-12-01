@@ -1,7 +1,7 @@
 // E12 Surfaces (#585): SF-5 tooltip timing and placement, SF-8 drop targets, words and folders, and the surfaces rule
 // (one of each kind, Esc closes only the top one, focus goes back to its opener).
 import { describe, expect, it, vi } from "vitest";
-import { allImages, droppedFolder, droppedLinks, dropTarget, dropText, IMAGE_STEP, imageAt, isLinkDrag, onElement, sameTarget, splitImages } from "./drop.js";
+import { allImages, droppedFolder, droppedLinks, dropTarget, dropText, IMAGE_STEP, imageAt, isLinkDrag, onElement, sameTarget, splitImages, splitReferences, contextToast } from "./drop.js";
 import { createSurfaceStack } from "./stack.js";
 import { parseSide, placeTip, tip, TIP_DELAY, TIP_WARM, tipDelay } from "./tips.js";
 
@@ -152,6 +152,22 @@ describe("SF-8 image notes", () => {
   it("no git words in the image note's line", () => {
     const t = dropText({ kind: "canvas" }, true);
     expect(`${t.where} ${t.does}`).not.toMatch(/\b(commit|branch|PR|pull|push|main|merge)\b/i);
+  });
+});
+
+describe("SF-8 non-image references", () => {
+  it("attaches the images the composer takes and sends the rest to the project's context", () => {
+    const png = { name: "a.png", type: "image/png" };
+    const pdf = { name: "brief.pdf", type: "application/pdf" };
+    const gif = { name: "loop.gif", type: "image/gif" };
+    expect(splitReferences([png, pdf, gif])).toEqual({ attach: [png], context: [pdf, gif] });
+    expect(splitReferences([pdf])).toEqual({ attach: [], context: [pdf] });
+  });
+
+  it("says what was added in past tense, with no full stop", () => {
+    expect(contextToast(["brief.pdf"])).toBe("Added brief.pdf to the project's context");
+    expect(contextToast(["a.pdf", "b.docx"])).toBe("Added 2 files to the project's context");
+    expect(contextToast(["brief.pdf"])).not.toMatch(/\.$/);
   });
 });
 
