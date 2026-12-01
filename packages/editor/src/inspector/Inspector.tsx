@@ -155,7 +155,9 @@ function InspectorSheet({
     <section
       ref={root}
       className="v-insp ed-insp"
+      role="complementary"
       aria-label="Inspector"
+      data-region="inspector"
       data-testid="editor-inspector"
       data-tenant="inspect"
       data-context={content.kind}

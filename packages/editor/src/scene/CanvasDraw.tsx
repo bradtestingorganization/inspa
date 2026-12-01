@@ -390,7 +390,8 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         eat();
         v.toggleDrawLock();
       } else {
-        const key: Tool | undefined = k === "l" && e.shiftKey ? "arrow" : k === "p" && e.shiftKey ? "pencil" : !e.shiftKey ? TOOL_KEYS[k] : undefined;
+        // V3-04 › Keys: P is Sketch (the pencil), with or without ⇧ (⇧P was its key before V3).
+        const key: Tool | undefined = k === "l" && e.shiftKey ? "arrow" : k === "p" ? "pencil" : !e.shiftKey ? TOOL_KEYS[k] : undefined;
         // With an element selected, L is its lock, not the Line tool (from inside draw mode it is still the tool).
         const element = key === "line" && v.draw === null && !!overlayStore?.getState().selection.length;
         if (key && !element && !(key === "frame" && v.draw === null && v.selected)) {
