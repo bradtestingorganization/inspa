@@ -128,6 +128,8 @@ test.describe("connectors (FR-12, FR-13)", () => {
 
   test("connectors: hover, live re-route on drag, select with its popover, Hide and Show hidden from the canvas menu", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
+    // The first-run welcome toast sits over the canvas's bottom-left corner, where this test right-clicks the canvas.
+    await page.addInitScript(() => localStorage.setItem("inspa.editor.welcomed", "1"));
     await page.goto(new URL("/", baseUrl).toString());
     await expect(page.getByTestId("editor-frame")).toHaveCount(3, { timeout: 30_000 });
     const line = flowLine(page);

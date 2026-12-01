@@ -70,6 +70,8 @@ test("pin Invoices' current state: a named frame beside it, kept by the daemon a
   const restores = () => page.evaluate(() => (window as unknown as { __restores: Array<{ ok: boolean }> }).__restores);
   await open(page);
 
+  // V3-02 T-CV-07: a frame's chips show on hover (hidden at rest).
+  await page.locator('[data-frame="s2"]').getByTestId("editor-frame-header").hover({ position: { x: 4, y: 12 } });
   await page.locator('[data-frame="s2"]').getByTestId("editor-frame-state").click();
   await page.getByTestId("editor-frame-state-menu").getByText("Pin the app's current state").click();
   const dialog = page.getByTestId("editor-pin-dialog");

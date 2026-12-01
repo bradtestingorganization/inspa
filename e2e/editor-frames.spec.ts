@@ -137,7 +137,7 @@ async function wheelTo(page: Page, lo: number, hi: number): Promise<number> {
 
 const frame = (page: Page, id: string) => page.locator(`[data-frame="${id}"]`);
 
-test("the header is 22 px tall, 6 px above its frame, at 20%, 25%, 100% and 200%; under 15% the block carries the name", async ({ page }) => {
+test("the header lane is 24 px tall, 4 px above its frame (V3-02), at 20%, 25%, 100% and 200%; under 15% the block carries the name", async ({ page }) => {
   await open(page);
   for (const want of [100, 200, 25, 20]) {
     // The zoom keys step 25 → 10, so 20% (between --ed-chrome's 25% floor and SH-3's 15%) is a ⌃-wheel zoom.
@@ -148,8 +148,8 @@ test("the header is 22 px tall, 6 px above its frame, at 20%, 25%, 100% and 200%
     expect(at).toBeGreaterThanOrEqual(15);
     const f = await box(frame(page, "s1").locator(".ed-frame"));
     const h = await box(frame(page, "s1").getByTestId("editor-frame-header"));
-    expect(Math.abs(h.height - 22), `header height at ${at}%`).toBeLessThan(0.6);
-    expect(Math.abs(f.y - (h.y + h.height) - 6), `header gap at ${at}%`).toBeLessThan(0.6);
+    expect(Math.abs(h.height - 24), `header height at ${at}%`).toBeLessThan(0.6);
+    expect(Math.abs(f.y - (h.y + h.height) - 4), `header gap at ${at}%`).toBeLessThan(0.6);
   }
   // Under 15% only the name shows: in the frame's block at screen size (SH-3, #454), in place of the header.
   const at = await zoomTo(page, 10);

@@ -45,6 +45,12 @@ test.afterAll(async () => {
 });
 
 const layers = (page: Page) => page.locator("[data-layer]");
+/** A click on the empty canvas between the two frames, at y 575 (where the fit puts the gap depends on the safe area, V3-02). */
+async function clickGap(page: Page) {
+  const [a, b] = [await page.locator('[data-frame="s1"]').boundingBox(), await page.locator('[data-frame="s2"]').boundingBox()];
+  if (!a || !b) throw new Error("no frames");
+  await page.mouse.click((a.x + a.width + b.x) / 2, 575);
+}
 const chips = (page: Page) => page.getByTestId("composer-draw-chip");
 const mode = (page: Page) => page.getByTestId("editor-canvas").getAttribute("data-draw");
 
@@ -75,7 +81,7 @@ test.beforeEach(async ({ page, request }) => {
 
 test("the strip is Frame, Note, then the shapes, with Pencil and no Move", async ({ page }) => {
   await open(page);
-  await page.mouse.click(700, 575);
+  await clickGap(page);
   await page.keyboard.press("r");
   const strip = page.getByTestId("composer-draw-strip");
   await expect(strip).toBeVisible();
@@ -87,7 +93,7 @@ test("the strip is Frame, Note, then the shapes, with Pencil and no Move", async
 
 test("a Pencil stroke leaves its layer selected, with a chip and no box; the tool stays; V leaves draw mode", async ({ page }) => {
   await open(page);
-  await page.mouse.click(700, 575);
+  await clickGap(page);
   await page.keyboard.press("Shift+P");
   await drag(page, [460, 550], [680, 590]);
   await expect(layers(page)).toHaveCount(1);
@@ -107,7 +113,7 @@ test("a Pencil stroke leaves its layer selected, with a chip and no box; the too
 
 test("a one-shot tool ends with its gesture, back in select mode, with the layer selected; a locked tool stays", async ({ page }) => {
   await open(page);
-  await page.mouse.click(700, 575);
+  await clickGap(page);
   await page.keyboard.press("r");
   await drag(page, [460, 550], [540, 595]);
   expect(await mode(page)).toBeNull();
@@ -145,7 +151,7 @@ test("a drawn shape is clickable, movable and deletable in select mode, also ove
   const f = await page.locator('[data-frame="s1"]').boundingBox();
   const cx = f!.x + f!.width / 2;
   const cy = f!.y + f!.height / 2;
-  await page.mouse.click(700, 575);
+  await clickGap(page);
   await page.keyboard.press("r");
   await drag(page, [cx - 40, cy - 30], [cx + 40, cy + 30]);
   await page.keyboard.press("Escape"); // clear the selection
@@ -163,7 +169,7 @@ test("a drawn shape is clickable, movable and deletable in select mode, also ove
 
 test("a note drawn over a frame stays top level", async ({ page }) => {
   await open(page);
-  await page.mouse.click(700, 575);
+  await clickGap(page);
   await page.keyboard.press("f");
   await drag(page, [450, 545], [900, 600]);
   await page.keyboard.press("n");
@@ -178,7 +184,7 @@ test("a note drawn over a frame stays top level", async ({ page }) => {
 
 test("⌘Z undoes one stroke", async ({ page }) => {
   await open(page);
-  await page.mouse.click(700, 575);
+  await clickGap(page);
   await page.keyboard.press("Shift+P");
   await drag(page, [460, 550], [680, 590]);
   await drag(page, [460, 590], [680, 555]);
@@ -189,7 +195,7 @@ test("⌘Z undoes one stroke", async ({ page }) => {
 
 test("the drawing is kept in the canvas document across a reload", async ({ page }) => {
   await open(page);
-  await page.mouse.click(700, 575);
+  await clickGap(page);
   await page.keyboard.press("r");
   await drag(page, [460, 550], [540, 595]);
   await expect
@@ -208,29 +214,36 @@ test("the drawing is kept in the canvas document across a reload", async ({ page
 
 test("a marquee picks drawn layers with the frames it touches; ⇧ adds", async ({ page }) => {
   await open(page);
-  await page.mouse.click(700, 575);
+  await clickGap(page);
+  // Under the frames, whatever the fit's zoom (V3-02 fits them in the safe area): the shapes start 20 px below them.
+  const fb = await page.locator('[data-frame="s1"]').boundingBox();
+  if (!fb) throw new Error("no frame");
+  const y = Math.round(fb.y + fb.height) + 20;
   await page.keyboard.press("r");
-  await drag(page, [460, 550], [540, 595]);
+  await drag(page, [460, y], [540, y + 45]);
+  // Clear it first: its selection bar can sit where the second drag starts.
+  await page.keyboard.press("Escape");
   await page.keyboard.press("r");
-  await drag(page, [800, 550], [880, 595]);
+  await drag(page, [800, y], [880, y + 45]);
   await page.keyboard.press("Escape"); // clear
   await expect(chips(page)).toHaveCount(0);
+  await expect(layers(page)).toHaveCount(2);
   // a marquee over both shapes picks both
-  await drag(page, [440, 540], [900, 605]);
+  await drag(page, [440, y - 10], [900, y + 55]);
   await expect(chips(page)).toHaveCount(2);
   // a marquee over one, then ⇧ and a marquee over the other, picks both
   await page.keyboard.press("Escape");
-  await drag(page, [440, 540], [560, 605]);
+  await drag(page, [440, y - 10], [560, y + 55]);
   await expect(chips(page)).toHaveCount(1);
   await page.keyboard.down("Shift");
-  await drag(page, [780, 540], [900, 605]);
+  await drag(page, [780, y - 10], [900, y + 55]);
   await page.keyboard.up("Shift");
   await expect(chips(page)).toHaveCount(2);
 });
 
 test("the Layers panel lists the drawn layers and picks them; ⇧ adds", async ({ page }) => {
   await open(page);
-  await page.mouse.click(700, 575);
+  await clickGap(page);
   await page.keyboard.press("r");
   await drag(page, [700, 550], [780, 595]);
   await page.keyboard.press("o");
