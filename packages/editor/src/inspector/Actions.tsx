@@ -62,7 +62,7 @@ export function AccessibilitySection({ el, frame, a11y, onDone }: { el: ElementR
     <div className="v-sec" data-testid="editor-design-a11y">
       <span className="v-sh">Accessibility</span>
       {contrast && (
-        <div className={`v-f v-f--ro${contrast.pass ? "" : " v-f--warn"}`} aria-readonly="true" data-testid="editor-a11y-contrast" data-pass={contrast.pass}>
+        <div className={`v-f v-f--ro${contrast.pass ? "" : " v-f--warn"}`} data-testid="editor-a11y-contrast" data-pass={contrast.pass}>
           <span className="k">Contrast</span>
           <span className="val">
             {contrast.approximate ? "about " : ""}
@@ -72,7 +72,7 @@ export function AccessibilitySection({ el, frame, a11y, onDone }: { el: ElementR
         </div>
       )}
       {missing && !open && (
-        <div className="v-f v-f--warn v-f--ro" aria-readonly="true" data-testid="editor-a11y-missing">
+        <div className="v-f v-f--warn v-f--ro" data-testid="editor-a11y-missing">
           <span className="k">Name</span>
           <span className="val">Missing label</span>
           {c.setAttr && (
@@ -183,7 +183,7 @@ export function ElementActions({ el, frame, onDone }: { el: ElementRef; frame: F
       )}
       {canCreate && (
         <button type="button" className="ip-kit-btn ip-kit-btn--sm" disabled={busy} data-testid="editor-action-create" onClick={() => setNaming((n) => !n)}>
-          Create component…
+          Create component
         </button>
       )}
       {canDetach && (

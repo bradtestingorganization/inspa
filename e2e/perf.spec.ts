@@ -1243,7 +1243,8 @@ test("T-MO-08: opening and closing each liquid surface five times runs no main-t
         },
         close: async () => {
           await page.keyboard.press("Escape");
-          await expect(insp).toHaveAttribute("data-state", "closed");
+          // V3-07 (T-INS-06): the sheet leaves on the fade and is then removed, not kept closed.
+          await expect(insp).toHaveCount(0);
         },
       },
       {

@@ -94,6 +94,9 @@ test("P0-8: a Component edit of StatusPill shows the screens it changes before i
   await expect(component).toHaveAttribute("aria-checked", "true");
 
   // Change Fill: the value is previewed on the frame, and Used on says what it will change, with no confirm step.
+  // V3-07 Sections: Colour folds by default, so open it first.
+  const colour = page.getByTestId("editor-design-colour-head");
+  if ((await colour.getAttribute("aria-expanded")) !== "true") await colour.click();
   const fill = inspector.getByRole("textbox", { name: "Fill" });
   await fill.fill("#fde68a");
   const usedOn = page.getByTestId("editor-inspector-usedon");

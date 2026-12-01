@@ -1,6 +1,7 @@
 // The scope chip (#545, master doc › E09 Inspector IN-3; Designer panel P1-5): the frame's breakpoint and theme, the
 // menu's rows and the prefixes they write.
 import { describe, expect, it } from "vitest";
+import { createScrub, fieldText, type Token } from "./fieldModel.js";
 import { BASE, defaultScope, isTailwind, namedBreakpoints, scopeText, sizeAt, sizeOptions, TAILWIND_SCREENS, themeOptions, validScope } from "./scope.js";
 
 describe("breakpoints", () => {
@@ -83,5 +84,46 @@ describe("the menu (IN-3)", () => {
     expect(isTailwind("Tailwind CSS")).toBe(true);
     expect(isTailwind(null)).toBe(true);
     expect(isTailwind("CSS")).toBe(false);
+  });
+});
+
+// T-INS-04 (master doc › V3-07 Inspector › Scrub): drag a number field horizontally, 1 token step per 12 px; ⌥ drags
+// raw px, 1 px a step; Esc puts back the value the drag started from.
+describe("T-INS-04 scrub", () => {
+  const SPACE: Token[] = [
+    { name: "--space-1", value: "4px" },
+    { name: "--space-2", value: "8px" },
+    { name: "--space-3", value: "12px" },
+    { name: "--space-4", value: "16px" },
+    { name: "--space-5", value: "24px" },
+  ];
+  const start = { token: SPACE[1]! };
+
+  it("12 px of drag is one token step", () => {
+    const s = createScrub(start, SPACE);
+    expect(fieldText(s.move(11))).toBe("--space-2");
+    expect(fieldText(s.move(12))).toBe("--space-3");
+    expect(fieldText(s.move(24))).toBe("--space-4");
+    expect(fieldText(s.move(-12))).toBe("--space-1");
+    expect(fieldText(s.move(-60))).toBe("--space-1");
+    expect(fieldText(s.move(200))).toBe("--space-5");
+    expect(s.step(24)).toBe(2);
+  });
+
+  it("⌥ switches to raw px, 1 px a step", () => {
+    const s = createScrub(start, SPACE);
+    expect(s.move(4, true)).toEqual({ raw: "10px" });
+    expect(s.move(-6, true)).toEqual({ raw: "5px" });
+  });
+
+  it("Esc gives back the start value", () => {
+    const s = createScrub(start, SPACE);
+    s.move(36);
+    expect(s.cancel()).toEqual(start);
+  });
+
+  it("a field with no scale scrubs px", () => {
+    const s = createScrub({ raw: "10px" }, []);
+    expect(s.move(12)).toEqual({ raw: "16px" });
   });
 });

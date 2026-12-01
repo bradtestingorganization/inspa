@@ -2,7 +2,7 @@
 // value, the raw and Propose rows, and the keyboard's moves.
 import { describe, expect, it } from "vitest";
 import { MIXED, type Token } from "./fieldModel.js";
-import { colourDistance, moveRow, pickerModel, rowValue, searchTokens, startRow, suggestFor } from "./tokenPickerModel.js";
+import { colourDistance, moveRow, moveSwatch, pickerModel, rowValue, searchTokens, startRow, suggestFor, swatchAt, swatchGrid } from "./tokenPickerModel.js";
 
 const COLOUR: Token[] = [
   { name: "--color-danger", value: "#b42318", group: "Colour", uses: 3 },
@@ -85,5 +85,39 @@ describe("keyboard", () => {
     expect(rowValue(m.rows[0]!)).toEqual({ token: SPACE[0] });
     expect(rowValue({ kind: "raw", value: "9px" })).toEqual({ raw: "9px" });
     expect(rowValue({ kind: "propose" })).toBeNull();
+  });
+});
+
+// T-INS-03 (master doc › V3-07 Inspector › Token picker): a colour field's tokens as swatches, 8 to a row; ← → move
+// by 1, ↑ ↓ by a row of 8 (holding at the ends); a search filters the grid; ↵ gives the focused token.
+describe("T-INS-03 swatch grid", () => {
+  const MANY: Token[] = [
+    ...["danger", "danger-bg", "danger-subtle"].map((n, i) => ({ name: `--color-${n}`, value: `#b4231${i}` })),
+    ...Array.from({ length: 15 }, (_, i) => ({ name: `--color-ink-${i}`, value: `#1010${(10 + i).toString(16)}` })),
+  ];
+  it("lays the swatches out 8 to a row", () => {
+    const g = swatchGrid(MANY, "");
+    expect(g.rows.map((r) => r.length)).toEqual([8, 8, 2]);
+    expect(g.flat).toHaveLength(18);
+  });
+  it("arrows move by 1 and by 8, and hold at the ends", () => {
+    const n = 18;
+    expect(moveSwatch(0, "ArrowRight", n)).toBe(1);
+    expect(moveSwatch(1, "ArrowLeft", n)).toBe(0);
+    expect(moveSwatch(0, "ArrowLeft", n)).toBe(0);
+    expect(moveSwatch(2, "ArrowDown", n)).toBe(10);
+    expect(moveSwatch(10, "ArrowUp", n)).toBe(2);
+    expect(moveSwatch(2, "ArrowUp", n)).toBe(2);
+    expect(moveSwatch(12, "ArrowDown", n)).toBe(17);
+    expect(moveSwatch(17, "ArrowRight", n)).toBe(17);
+    expect(moveSwatch(3, "Tab", n)).toBe(3);
+  });
+  it("filtering 'dang' keeps the danger tokens", () => {
+    expect(swatchGrid(MANY, "dang").flat.map((t) => t.name)).toEqual(["--color-danger", "--color-danger-bg", "--color-danger-subtle"]);
+  });
+  it("↵ returns the focused token", () => {
+    const g = swatchGrid(MANY, "dang");
+    expect(swatchAt(g, moveSwatch(0, "ArrowRight", g.flat.length))?.name).toBe("--color-danger-bg");
+    expect(swatchAt(g, 99)).toBeNull();
   });
 });
