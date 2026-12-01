@@ -72,12 +72,14 @@ export interface StartOptions {
    * shots and image export still find the browser themselves when they need it.
    */
   screenshots?: boolean;
+  /** More command line arguments, e.g. `["--url", "http://127.0.0.1:5199", "--proxy"]` to attach to a dev server of the spec's own. */
+  args?: string[];
 }
 
 /** Start `inspa --no-open --port 0` in `cwd` and wait for its URL. */
 export function startInspa(cwd: string, env: NodeJS.ProcessEnv = {}, opts: StartOptions = {}): Promise<Inspa> {
   let log = "";
-  const child = spawn(process.execPath, [cliBin, "--no-open", "--port", "0"], {
+  const child = spawn(process.execPath, [cliBin, "--no-open", "--port", "0", ...(opts.args ?? [])], {
     cwd,
     env: {
       ...process.env,

@@ -19,6 +19,7 @@
       "types": "./dist/node.d.ts",
       "import": "./dist/node.js"
     },
+    "./sw": "./dist/sw.bundle.js",
     "./package.json": "./package.json"
   },
   "files": [
@@ -26,7 +27,7 @@
     "!dist/**/*.map"
   ],
   "scripts": {
-    "build": "node ../../scripts/tsc-cached.mjs -p tsconfig.json",
+    "build": "node ../../scripts/tsc-cached.mjs -p tsconfig.json && node scripts/build-sw.mjs",
     "typecheck": "node ../../scripts/tsc-cached.mjs -p tsconfig.json --noEmit",
     "test": "vitest run --root ../.. packages/data"
   },

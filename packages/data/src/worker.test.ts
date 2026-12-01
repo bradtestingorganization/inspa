@@ -1,0 +1,167 @@
+import { FRAME_STATE_PARAM } from "@inspa/protocol/overlay/constants";
+import { describe, expect, it, vi } from "vitest";
+import { createFixtureSet, type FixtureFile } from "./match.js";
+import { FRAME_STATE, FIXTURES_PATH, TOKEN_HEADER } from "./worker-constants.js";
+import { installDataWorker, REFRESH_MS, type WorkerScope } from "./worker.js";
+
+const f = (state: string, name: string, content: unknown): FixtureFile => ({ state, name, content });
+const SET = createFixtureSet([
+  f("data", "GET api.invoices.json", [{ id: 1 }]),
+  f("empty", "GET api.invoices.json", []),
+  f("error", "GET api.invoices.json", { status: 500, headers: { "x-why": "boom" }, body: { message: "down" } }),
+  f("loading", "GET api.invoices.json", []),
+  f("data", "gql.GetCustomers.json", { customers: [] }),
+  f("data", "GET api.slow.json", { delay: 300, body: { ok: true } }),
+]);
+
+interface Setup {
+  fire(type: string, event: unknown): void;
+  fetchCalls: string[];
+  unregistered: () => boolean;
+  fixturesFetches: () => number;
+  /** What the fixtures endpoint answers next. */
+  endpoint: { status: number; set: unknown; fail: boolean };
+  setClient(url: string | undefined): void;
+  clock: { now: number };
+}
+
+function setup(href = "http://127.0.0.1:4000/__inspa/data/sw.js?t=tok"): Setup {
+  const handlers = new Map<string, (e: unknown) => void>();
+  const fetchCalls: string[] = [];
+  let fixtures = 0;
+  let dead = false;
+  let client: string | undefined;
+  const endpoint = { status: 200, set: SET as unknown, fail: false };
+  const clock = { now: 1000 };
+  const scope: WorkerScope = {
+    location: { href, origin: new URL(href).origin },
+    registration: { unregister: async () => ((dead = true), true) },
+    clients: { claim: async () => {}, get: async () => (client ? { url: client } : undefined) },
+    skipWaiting: async () => {},
+    addEventListener: (t, l) => void handlers.set(t, l as (e: unknown) => void),
+    fetch: async (input, init) => {
+      const url = typeof input === "string" ? input : input.url;
+      fetchCalls.push(url);
+      if (url.endsWith(FIXTURES_PATH)) {
+        fixtures++;
+        expect((init?.headers as Record<string, string>)[TOKEN_HEADER]).toBe("tok");
+        if (endpoint.fail) throw new TypeError("down");
+        return new Response(endpoint.status === 200 ? JSON.stringify(endpoint.set) : null, { status: endpoint.status, headers: { etag: '"v1"' } });
+      }
+      return new Response("from the network", { status: 200 });
+    },
+  };
+  installDataWorker(scope, () => clock.now);
+  return { fire: (t, e) => handlers.get(t)?.(e), fetchCalls, unregistered: () => dead, fixturesFetches: () => fixtures, endpoint, setClient: (u) => void (client = u), clock };
+}
+
+/** Fires a fetch event; resolves to the response the worker gave, or "passed" when it did not respondWith. */
+async function request(s: Setup, url: string, init: { method?: string; destination?: string; body?: string; headers?: Record<string, string> } = {}): Promise<Response | "passed"> {
+  let response: Promise<Response> | undefined;
+  const body = init.body;
+  const req = {
+    url,
+    method: init.method ?? "GET",
+    destination: init.destination ?? "",
+    headers: new Headers(init.headers),
+    referrer: "",
+    clone: () => ({ text: async () => body ?? "" }),
+  };
+  s.fire("fetch", { request: req, clientId: "c1", respondWith: (p: Promise<Response>) => void (response = p) });
+  return response ? response : "passed";
+}
+
+describe("data service worker", () => {
+  it("shares the state parameter name with the protocol", () => {
+    expect(FRAME_STATE).toBe(FRAME_STATE_PARAM);
+  });
+
+  it("answers a fetch to any host from the fixtures, with status, headers and the frame's state", async () => {
+    const s = setup();
+    s.setClient("http://127.0.0.1:4000/invoices");
+    const data = (await request(s, "https://api.ledgerly.com/api/invoices?x=1")) as Response;
+    expect(data.status).toBe(200);
+    expect(await data.json()).toEqual([{ id: 1 }]);
+    expect(data.headers.get("content-type")).toBe("application/json");
+
+    s.setClient(`http://127.0.0.1:4000/invoices?${FRAME_STATE}=empty`);
+    expect(await ((await request(s, "/api/invoices".replace(/^/, "http://127.0.0.1:4000"))) as Response).json()).toEqual([]);
+
+    s.setClient(`http://127.0.0.1:4000/invoices?${FRAME_STATE}=error`);
+    const err = (await request(s, "http://127.0.0.1:4000/api/invoices")) as Response;
+    expect(err.status).toBe(500);
+    expect(err.headers.get("x-why")).toBe("boom");
+    expect(await err.json()).toEqual({ message: "down" });
+
+    // the x-inspa-state header wins over the page's URL
+    const viaHeader = (await request(s, "http://127.0.0.1:4000/api/invoices", { headers: { "x-inspa-state": "empty" } })) as Response;
+    expect(await viaHeader.json()).toEqual([]);
+  });
+
+  it("passes unmatched requests, assets and the daemon's own URLs through untouched", async () => {
+    const s = setup();
+    const miss = (await request(s, "http://127.0.0.1:4000/api/other")) as Response;
+    expect(await miss.text()).toBe("from the network");
+    expect(await request(s, "http://127.0.0.1:4000/src/main.tsx", { destination: "script" })).toBe("passed");
+    expect(await request(s, "http://127.0.0.1:4000/__inspa/client.js")).toBe("passed");
+    expect(await request(s, "chrome-extension://x/api/invoices")).toBe("passed");
+  });
+
+  it("holds a request in the loading state, never answering it", async () => {
+    const s = setup();
+    s.setClient(`http://127.0.0.1:4000/?${FRAME_STATE}=loading`);
+    const held = request(s, "http://127.0.0.1:4000/api/invoices");
+    const raced = await Promise.race([held, new Promise((r) => setTimeout(() => r("still held"), 50))]);
+    expect(raced).toBe("still held");
+  });
+
+  it("honours a fixture's delay and reads a GraphQL body", async () => {
+    vi.useFakeTimers();
+    try {
+      const s = setup();
+      let done = false;
+      const slow = request(s, "http://x.test/api/slow").then((r) => ((done = true), r));
+      await vi.advanceTimersByTimeAsync(100);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(250);
+      expect(await ((await slow) as Response).json()).toEqual({ ok: true });
+      const p = request(s, "http://x.test/graphql", { method: "POST", body: JSON.stringify({ operationName: "GetCustomers", query: "query GetCustomers { a }" }) });
+      await vi.advanceTimersByTimeAsync(10);
+      expect(await ((await p) as Response).json()).toEqual({ data: { customers: [] } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("re-reads the fixtures after REFRESH_MS, with a 304 keeping the set", async () => {
+    const s = setup();
+    await request(s, "http://x.test/api/invoices");
+    await request(s, "http://x.test/api/invoices");
+    expect(s.fixturesFetches()).toBe(1);
+    s.clock.now += REFRESH_MS + 1;
+    s.endpoint.status = 304;
+    const again = (await request(s, "http://x.test/api/invoices")) as Response;
+    expect(s.fixturesFetches()).toBe(2);
+    expect(await again.json()).toEqual([{ id: 1 }]);
+    s.clock.now += REFRESH_MS + 1;
+    s.endpoint.status = 200;
+    s.endpoint.set = createFixtureSet([f("data", "GET api.invoices.json", [{ id: 2 }])]);
+    expect(await ((await request(s, "http://x.test/api/invoices")) as Response).json()).toEqual([{ id: 2 }]);
+  });
+
+  it.each([403, 404])("unregisters itself and passes through when the daemon answers %i (another session)", async (status) => {
+    const s = setup();
+    s.endpoint.status = status;
+    const res = (await request(s, "http://x.test/api/invoices")) as Response;
+    expect(await res.text()).toBe("from the network");
+    expect(s.unregistered()).toBe(true);
+    expect(await request(s, "http://x.test/api/invoices")).toBe("passed");
+  });
+
+  it("unregisters itself when the daemon is unreachable", async () => {
+    const s = setup();
+    s.endpoint.fail = true;
+    expect(await ((await request(s, "http://x.test/api/invoices")) as Response).text()).toBe("from the network");
+    expect(s.unregistered()).toBe(true);
+  });
+});
