@@ -15,7 +15,7 @@
 //      A video of it goes to the test's output folder.
 // Screenshots go to the test's output folder for the polish pass.
 import type { ChildProcess } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
@@ -253,6 +253,115 @@ test("a step's time shows the app as it was, read-only, with Viewing HH:MM and B
   await expect(page.getByTestId("editor-banner")).toHaveAttribute("data-kind", "viewing");
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("editor-banner")).toHaveCount(0);
+});
+
+/** Every source file of the demo copy, to prove a step's viewing wrote nothing. */
+function srcSnapshot(): string {
+  const out: string[] = [];
+  const walk = (dir: string) => {
+    for (const name of readdirSync(dir).sort()) {
+      const p = join(dir, name);
+      if (statSync(p).isDirectory()) walk(p);
+      else out.push(`${p}\n${readFileSync(p, "utf8")}`);
+    }
+  };
+  walk(join(app, "src"));
+  return out.join("\n");
+}
+
+/** Hovers the first `sel` of frame s1 until the overlay names it `name`, then clicks it. */
+async function selectInFrame(page: Page, sel: string, name: string) {
+  const frame = page.locator(`[data-frame="s1"] iframe.ed-app`);
+  await expect(frame).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+  await expect(page.frameLocator(`[data-frame="s1"] iframe.ed-app`).locator(sel).first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
+  await expect(async () => {
+    const f = await frame.evaluate((el: HTMLIFrameElement) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+    });
+    const r = await page
+      .frameLocator(`[data-frame="s1"] iframe.ed-app`)
+      .locator(sel)
+      .first()
+      .evaluate((el) => {
+        const b = el.getBoundingClientRect();
+        return { x: b.left + 12, y: b.top + b.height / 2 };
+      });
+    await page.mouse.move(5, 5);
+    await page.mouse.move(f.x + r.x * f.k, f.y + r.y * f.k);
+    await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", name, { timeout: 1000 });
+  }).toPass({ timeout: 20_000 });
+  await page.mouse.down();
+  await page.mouse.up();
+}
+
+test("viewing a step is read-only everywhere: the inspector says so and writes nothing, the canvas's edit keys do nothing, the composer holds its prompt; Back to now edits again", async ({
+  page,
+}, info) => {
+  test.setTimeout(120_000);
+  await open(page);
+  // Something selected before viewing stays selected, so the inspector and the element bar are what could still write.
+  await selectInFrame(page, ".invoice-table .pill", "StatusPill");
+  const inspector = page.getByTestId("editor-inspector");
+  await expect(inspector).toHaveAttribute("data-context", /element|instance|component/, { timeout: 15_000 });
+  await expect(page.getByTestId("editor-elbar-delete")).toBeVisible();
+  await expect(page.getByTestId("inspector-viewing")).toHaveCount(0);
+
+  await page.keyboard.press("Shift+H");
+  const sheet = page.getByTestId("history-sheet");
+  const entries = sheet.getByTestId("history-entry");
+  await expect(entries).toHaveCount(2);
+  const time = entries.nth(1).getByTestId("history-view-at");
+  const at = (await time.textContent())!.trim();
+  await time.click();
+  await expect(page.getByTestId("editor-banner")).toHaveAttribute("data-kind", "viewing");
+  const before = srcSnapshot();
+
+  // The inspector: one line says it's read-only, and the element's write buttons are gone.
+  const note = page.getByTestId("inspector-viewing");
+  await expect(note).toHaveText(`Viewing ${at} · read-only. Back to now to edit`);
+  await expect(page.getByTestId("editor-elbar-delete")).toHaveCount(0);
+  await expect(page.getByTestId("editor-elbar-duplicate")).toHaveCount(0);
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: info.outputPath("viewing-read-only.png") });
+
+  // The canvas's direct-edit keys on the selection write nothing (Delete, ⌘D).
+  await page.mouse.move(5, 400);
+  await page.keyboard.press("Delete");
+  await page.keyboard.press("ControlOrMeta+d");
+
+  // The composer: it says why, keeps what you type, and ↵ doesn't send.
+  const input = page.getByTestId("composer-input");
+  await expect(input).toHaveAttribute("placeholder", `Viewing ${at} · Back to now to ask the agent`);
+  await input.click();
+  await input.fill("make the pill rounder");
+  await expect(page.getByTestId("composer-send")).toHaveAttribute("aria-disabled", "true");
+  await expect(page.getByTestId("composer-hint")).toHaveText("Back to now to send");
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: info.outputPath("viewing-composer.png") });
+  await page.keyboard.press("Enter");
+  await expect(input).toHaveValue("make the pill rounder");
+  await page.waitForTimeout(1500);
+  await expect(page.getByTestId("runs-pill")).toHaveCount(0);
+  expect(srcSnapshot()).toBe(before);
+
+  // Back to now: the note goes, the element bar's writes come back, and the kept prompt can be sent.
+  await page.getByTestId("history-back-to-now").click();
+  await expect(page.getByTestId("editor-banner")).toHaveCount(0);
+  await expect(note).toHaveCount(0);
+  await expect(input).toHaveValue("make the pill rounder");
+  await input.click();
+  await expect(page.getByTestId("composer-send")).toHaveAttribute("aria-disabled", "false");
+  await expect(page.getByTestId("composer-hint")).not.toHaveText("Back to now to send");
+  await input.fill("");
+  await expect(input).not.toHaveAttribute("placeholder", /Viewing/);
+  await page.keyboard.press("Escape");
+  await selectInFrame(page, ".invoice-table .pill", "StatusPill");
+  await expect(page.getByTestId("editor-elbar-delete")).toBeVisible();
+  // History still has its two entries: viewing added none.
+  await page.keyboard.press("Shift+H");
+  await expect(entries).toHaveCount(2);
 });
 
 test("a turn's changes: open one for before and after, Revert this change adds one entry", async ({ page }, info) => {

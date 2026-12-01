@@ -6,6 +6,9 @@ import { readdirSync } from "node:fs";
 import path from "node:path";
 import { DESIGN_DIR } from "./design-workspace.js";
 
+/** Moved to `@inspa/agents` (#200) with the edit prompt, which builds on it. */
+export { describeContextFiles } from "@inspa/agents";
+
 /** Most files a run's prompt names. */
 export const MAX_CONTEXT_IN_PROMPT = 30;
 
@@ -20,14 +23,4 @@ export function listContextFiles(root: string): string[] {
   } catch {
     return [];
   }
-}
-
-/** Prompt lines naming the context files, empty when there are none. */
-export function describeContextFiles(files: readonly string[] | undefined): string[] {
-  if (!files?.length) return [];
-  return [
-    "",
-    "The designer saved context for this project (briefs, research, links, transcripts). Read what is relevant to this request before you edit; do not copy it into the code:",
-    ...files.map((f) => `- ${f}`),
-  ];
 }

@@ -44,11 +44,53 @@ export const sameTarget = (a: DropTarget, b: DropTarget): boolean =>
  * The overlay's two lines: where it lands, then what the drop does (a folder always opens as a project). `images`:
  * every dragged item is an image and the host can put one on the canvas, so a drop on empty canvas makes image notes.
  */
-export function dropText(target: DropTarget, images = false): { where: string; does: string } {
-  if (target.kind === "composer") return { where: "Drop on the composer", does: "to attach to your prompt" };
+export function dropText(target: DropTarget, images = false, link = false): { where: string; does: string } {
+  if (target.kind === "composer") return { where: "Drop on the composer", does: link ? "to attach the link to your prompt" : "to attach to your prompt" };
   if (target.kind === "element") return { where: `Drop on ${target.name}`, does: "to attach as a reference" };
+  // A link is never a folder or an image note (its bytes are another site's): it goes to the prompt. The link itself
+  // isn't shown, since an address can carry any word.
+  if (link) return { where: "Drop on the canvas", does: "to attach the link to your prompt" };
   if (images) return { where: "Drop on the canvas", does: "to make an image note" };
   return { where: "Drop on the canvas", does: "to attach to your prompt · a folder opens as a project" };
+}
+
+/**
+ * A link dragged in from another app or a browser tab: it carries `text/uri-list` and no files (a browser's image drag
+ * carries both, and then the files win). A drag that began inside the editor (a Library card, a Layers row, a link in
+ * the chrome) is the editor's own, never a drop: `internal` says one is under way.
+ */
+export function isLinkDrag(types: ArrayLike<string> | null | undefined, internal = false): boolean {
+  const list = Array.from(types ?? []);
+  return !internal && !list.includes("Files") && list.includes("text/uri-list");
+}
+
+/**
+ * The web links a drop carries, one per line: `text/uri-list` (its `#` lines are comments), else `text/plain`. Only
+ * http and https: a `javascript:` or `file:` address is never put in a prompt. Empty when none is left.
+ */
+export function droppedLinks(data: { getData(type: string): string } | null | undefined): string[] {
+  if (!data) return [];
+  const read = (type: string) => {
+    try {
+      return data.getData(type) ?? "";
+    } catch {
+      return "";
+    }
+  };
+  const lines = (read("text/uri-list") || read("text/plain"))
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith("#"));
+  const out: string[] = [];
+  for (const l of lines) {
+    try {
+      const u = new URL(l);
+      if ((u.protocol === "http:" || u.protocol === "https:") && !out.includes(u.href)) out.push(u.href);
+    } catch {
+      // Not an address: plain text dragged in.
+    }
+  }
+  return out;
 }
 
 /** Image types the canvas keeps as image notes (the layout's stored images: PNG, JPEG, WebP, GIF). */

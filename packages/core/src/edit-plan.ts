@@ -18,6 +18,9 @@ export type { EditPlan };
 /** Moved to `@inspa/agents` (#200) with the adapter interface, which names them. */
 export type { ApprovedPlan, EditPlanRequest };
 
+/** Moved to `@inspa/agents` (#200) with the edit prompt, which builds on it. */
+export { describeApprovedPlan } from "@inspa/agents";
+
 export const MAX_PLAN_STEPS = 12;
 export const MAX_PLAN_QUESTIONS = 3;
 export const MAX_PLAN_LINE = 240;
@@ -107,21 +110,6 @@ export function buildEditPlanPrompt(req: EditPlanRequest): string {
     "Reply with JSON only, no prose, in this shape:",
     '{"steps":["Raise the header weight to 600 (--font-weight-strong)","…"],"files":["src/…"],"components":["…"],"tokens":["--…"],"questions":["…?"]}',
   ].join("\n");
-}
-
-/** The prompt lines that tell an edit run to carry out the approved plan (#736). */
-export function describeApprovedPlan(plan: ApprovedPlan | undefined): string[] {
-  if (!plan?.steps.length) return [];
-  const lines = [
-    "",
-    "The designer reviewed and approved this plan. Carry it out, all of it, in this one edit, and nothing beyond it:",
-    ...plan.steps.map((s, i) => `${i + 1}. ${s}`),
-  ];
-  if (plan.answers?.length) {
-    lines.push("The designer's answers to your questions:");
-    for (const a of plan.answers) lines.push(`- Q: ${a.question}`, `  A: ${a.answer}`);
-  }
-  return lines;
 }
 
 /** Words that make a prompt read as broad: the whole page/app, several screens, a vibe. */
