@@ -68,7 +68,7 @@ describe("FakeAgent", () => {
     const events: AgentEvent[] = [];
     const result = await new FakeAgent().run(task(6), { cwd: dir, onEvent: (e) => events.push(e) });
     const src = await readFile(join(dir, "src/App.tsx"), "utf8");
-    expect(src.split("\n")[5]).toBe(
+    expect(src.split(/\r?\n/)[5]).toBe(
       `      <h1 data-inspa-edit="a" style={{ backgroundColor: "var(--inspa-fake-a, #fde68a)" }}>Invoices</h1>`,
     );
     expect(result.changedFiles).toEqual(["src/App.tsx"]);
@@ -84,7 +84,7 @@ describe("FakeAgent", () => {
 
   it("keeps an existing style object on a multi-line tag", async () => {
     await new FakeAgent().run(task(7, 1), { cwd: dir });
-    const lines = (await readFile(join(dir, "src/App.tsx"), "utf8")).split("\n");
+    const lines = (await readFile(join(dir, "src/App.tsx"), "utf8")).split(/\r?\n/);
     expect(lines[6]).toBe(`      <section data-inspa-edit="b"`);
     expect(lines[8]).toBe(
       `        style={{ ...({ padding: "var(--space-2)" }), backgroundColor: "var(--inspa-fake-b, #bfdbfe)" }}`,

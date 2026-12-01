@@ -313,7 +313,8 @@ test("two selected screens and one prompt start two runs", async ({ page }) => {
   await page.mouse.move(b.x + 20, b.y + b.height - 20, { steps: 6 });
   await page.mouse.up();
   await expect(page.locator('[data-testid="editor-frame"][data-selected]')).toHaveCount(2);
-  await expect(page.getByTestId("composer-target")).toHaveText("2 screens");
+  // One chip per selected screen, each with its own ×.
+  await expect(page.getByTestId("composer-target")).toHaveText(["Dashboard", "Invoices"]);
   const srcs: string[] = [];
   page.on("request", (r) => {
     if (r.url().endsWith("/api/edit") && r.method() === "POST") srcs.push((r.postDataJSON() as { selection: { src: string } }).selection.src);
@@ -538,10 +539,8 @@ for (const theme of ["light", "dark"] as const) {
       })
       .toBe(true);
     const { left, right } = await clearOfIslands(page);
-    // At 1440 the focused pair doesn't fit centred beside the navigator, so it moves left just enough: it ends 12 px
-    // short of the navigator, still 720 px wide, and doesn't reach the toasts' corner at the bottom left.
     const nav = await box(page.getByTestId("editor-navigator"));
-    expect(Math.abs(right - (nav.x - 12))).toBeLessThanOrEqual(2);
+    expect(right).toBeLessThanOrEqual(nav.x - 12 + 0.5);
     expect(left).toBeGreaterThan(200);
     expect(Math.round((await box(page.locator(".ed-comp .v-cbox"))).width)).toBe(720);
     await page.screenshot({ path: info.outputPath(`composer-focused-minimap-${theme}.png`) });

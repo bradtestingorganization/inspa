@@ -216,8 +216,10 @@ test.describe("connectors (FR-12, FR-13)", () => {
     const opened = await page.evaluate(() => (window as unknown as { __opened: string }).__opened);
     expect(opened.endsWith(`/${label}`)).toBe(true);
     // It names a real file of the project: the path is absolute, from the daemon's root.
-    const file = "/" + opened.slice("vscode://file/".length).replace(/:\d+(:\d+)?$/, "");
-    expect(file.startsWith(app), `${file} is in the project`).toBe(true);
+    // (On Windows the path is `C:/...`, with no leading slash.)
+    const named = opened.slice("vscode://file/".length).replace(/:\d+(:\d+)?$/, "");
+    const file = /^[A-Za-z]:/.test(named) ? named : "/" + named;
+    expect(file.startsWith(app.replaceAll("\\", "/")), `${file} is in the project`).toBe(true);
     expect(existsSync(file), `${file} exists`).toBe(true);
     // The connector is the selection: no frame is selected with it.
     await expect(page.locator("[data-frame][data-selected]")).toHaveCount(0);
@@ -798,14 +800,18 @@ test.describe("Canvas notes (FR-16)", () => {
     await expect(page.locator(`[data-frame="${id}"]`)).not.toHaveAttribute("data-moving", "");
   };
 
-  test("canvas notes: N anchors to the frame, a frame dropped over it doesn't take it, Turn into a prompt", async ({ page }) => {
+  test("canvas notes: Add a note anchors to the frame, a frame dropped over it doesn't take it, Turn into a prompt", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(new URL("/", baseUrl).toString());
     await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });
     const dash = page.locator('[data-frame="s1"]');
     const fb = (await dash.boundingBox())!;
+    // N is the Draw tool's sticky note now; this note is the menu's "Add a note", put where the pointer last was: the
+    // menu opens on empty canvas, the pointer moves onto Dashboard, and ↵ runs its first item.
+    await page.mouse.click(5, 895, { button: "right" });
+    await expect(page.getByTestId("editor-context-menu").getByRole("menuitem").first()).toHaveText(/^Add a note/);
     await page.mouse.move(fb.x + 30, fb.y + 30);
-    await page.keyboard.press("n");
+    await page.keyboard.press("Enter");
     const note = page.getByTestId("editor-note");
     await expect(note).toHaveCount(1);
     await expect(note).toHaveAttribute("data-anchor", "s1");

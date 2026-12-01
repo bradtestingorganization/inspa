@@ -103,7 +103,13 @@ export function HistorySheet({ onClose, closing }: { onClose: () => void; closin
     if (at !== null) setSelId(entryAt(all, at)?.id ?? null);
   }, [at]); // only on a new way in, not on every poll of the steps
   // Hovering an entry outlines the frames it changed; nothing stays outlined once the sheet is gone.
-  const hover = useCallback((e: HistoryEntry | null) => view.getState().setHistoryHover(e ? framesChanged(e, frames) : []), [view, frames]);
+  // It follows the entry and the frames, not the moment of the pointer: an entry hovered before the frames or steps arrive is outlined once they do.
+  const [hoverId, setHoverId] = useState<number | null>(null);
+  const hover = useCallback((e: HistoryEntry | null) => setHoverId(e ? e.id : null), []);
+  useEffect(() => {
+    const e = hoverId === null ? undefined : all.find((x) => x.id === hoverId);
+    view.getState().setHistoryHover(e ? framesChanged(e, frames) : []);
+  }, [hoverId, all, frames, view]);
   useEffect(() => () => view.getState().setHistoryHover([]), [view]);
   // A step that lands while the sheet is open is seen.
   useEffect(() => view.setState({ historySeenAt: Date.now() }), [steps.length, view]);
