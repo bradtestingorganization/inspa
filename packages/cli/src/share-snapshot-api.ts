@@ -73,6 +73,7 @@ import { describeIssues } from "./command-check.js";
 import { bodyErrorStatus, readJsonBody, sendJson } from "./http.js";
 import { askpassPath } from "./launcher/clone.js";
 import { githubAuthPath, githubEndpoints, readGithubAuth } from "./launcher/github-auth.js";
+import { buildSnapshotData } from "./share-snapshot-data.js";
 
 export const SHARE_SNAPSHOT_PATH = "/api/share/snapshot";
 /** The git remote a snapshot is pushed to. */
@@ -361,6 +362,7 @@ export function createShareSnapshotApi(opts: ShareSnapshotApiOptions) {
       if (!support.ok && !("canPublish" in support && support.canPublish))
         return sendJson(res, 200, { ok: false, reason: "unsupported", support, message: support.message });
       const fixtures = readSnapshotFixtures(opts.root);
+      const sample = buildSnapshotData(opts.root);
       const open = wantOptions === false || !opts.shootOption ? [] : (opts.options?.() ?? []);
       const options = open.length ? await shootOptions(open, opts.shootOption!, optionShotSpec(frames[0]!)) : null;
       const result = await publish({
@@ -370,11 +372,12 @@ export function createShareSnapshotApi(opts: ShareSnapshotApiOptions) {
         // A Next export needs the site's address before it builds; GitHub's default for this repo when unknown.
         ...(repo ? { repo } : {}),
         fixtures: fixtures.synthetic,
+        ...(sample.data ? { data: sample.data } : {}),
         ...(options?.shots.length ? { options: options.shots } : {}),
         gitEnv: snapshotGitEnv(url, token(), env),
       });
       const optionCounts = options ? { options: options.shots.length, optionsLeftOut: options.leftOut } : {};
-      sendJson(res, 200, result.ok ? { ...(await turnPagesOn(result, repo)), fixturesLeftOut: fixtures.recorded, ...optionCounts } : result);
+      sendJson(res, 200, result.ok ? { ...(await turnPagesOn(result, repo)), fixturesLeftOut: fixtures.recorded + sample.leftOut, ...(sample.data ? { sampleData: { fixtures: sample.data.fixtures, states: sample.data.states } } : {}), ...optionCounts } : result);
     } catch (e) {
       const known = e instanceof SnapshotBuildError || e instanceof PagesPushError || e instanceof SnapshotRefusedError;
       const reason =
