@@ -1,14 +1,19 @@
 /**
- * "Make this" (#449; master doc › PF-Explore, "Sketch to lo-fi draft"): a draft frame with sketch marks on it can be
- * built from them. The sketch becomes a picture attached to the composer's prompt (the composer takes images from a
- * paste, so this hands it one the way a person would), with a one-result prompt written for it; the person sends it.
- * Marks and words go with the run as for any other sketch (OV-12). Joins the header at order 8 on draft frames only.
+ * "Make this" (#449, #775, P0-12; master doc › PF-Explore, "Sketch to lo-fi draft"): a frame with a sketch on it can be
+ * built from it. When the host makes sketch drafts (`makeSketch`), a draft frame or a screen with a ring on it gets one
+ * lo-fi explore draft from the project's own components, beside it, with no agent run (Decisions › Defaults: one
+ * result); the marks leave the canvas once it is made. Otherwise, on a draft frame, the sketch becomes a picture
+ * attached to the composer's prompt (the composer takes images from a paste, so this hands it one the way a person
+ * would), with a one-result prompt written for it; the person sends it. Joins the header at order 8.
  */
+import { useContext, useState } from "react";
 import type { Frame } from "../doc.js";
-import { useFrameFacts } from "../frames/facts.js";
+import { useFrameCommands, useFrameFacts } from "../frames/facts.js";
 import { registerFrameChip, type FrameChip } from "../frames/FrameHeader.js";
-import { useSketchMarks } from "../overlay/sketch-marks.js";
+import { takeSketchMarks, useSketchMarks, type SketchMark } from "../overlay/sketch-marks.js";
+import { OverlayContext } from "../overlay/selection.js";
 import { renderSketchPng, sketchPrompt } from "./sketchImage.js";
+import { hasBox, toSketchDraftMarks } from "./sketchDraft.js";
 
 /** Put `text` and the picture in the composer, as typed and pasted. False when there is no composer to take them. */
 export function handToComposer(text: string, image: File | null): boolean {
@@ -27,18 +32,38 @@ export function handToComposer(text: string, image: File | null): boolean {
 
 export function MakeThisChip({ frame }: { frame: Frame }) {
   const facts = useFrameFacts(frame.id);
+  const { makeSketch } = useFrameCommands();
+  const overlay = useContext(OverlayContext);
+  const [busy, setBusy] = useState(false);
   const marks = useSketchMarks().filter((m) => m.frameId === frame.id);
-  if (!frame.draft || facts?.kind !== "draft" || !marks.length) return null;
+  if (!marks.length) return null;
+  const isDraft = !!frame.draft && facts?.kind === "draft";
+  // A lo-fi draft needs a ring (a box) to lay out; a screen takes one too (#775). Else the composer path, drafts only.
+  const lofi = !!makeSketch && (isDraft || facts?.kind === "route") && hasBox(marks);
+  if (!lofi && !isDraft) return null;
+  const toComposer = (ms: readonly SketchMark[]) =>
+    void renderSketchPng([...ms], frame, `${frame.name}-sketch.png`).then((img) => handToComposer(sketchPrompt(frame.name, ms), img));
+  const run = () => {
+    if (!lofi || !makeSketch) return toComposer(marks);
+    setBusy(true);
+    void makeSketch(frame.id, toSketchDraftMarks(marks))
+      .then((made) => {
+        if (made && overlay) takeSketchMarks(overlay, [frame.id]);
+      })
+      .finally(() => setBusy(false));
+  };
   return (
     <button
       type="button"
       className="v-chip v-chip--on"
       data-testid="editor-frame-make-this"
-      title="Build a draft from this sketch: the picture goes into the composer"
+      aria-busy={busy || undefined}
+      disabled={busy}
+      title={lofi ? "Make a lo-fi draft from this sketch, with your components" : "Build a draft from this sketch: the picture goes into the composer"}
       onPointerDown={(e) => e.stopPropagation()}
-      onClick={() => void renderSketchPng(marks, frame, `${frame.name}-sketch.png`).then((img) => handToComposer(sketchPrompt(frame.name, marks), img))}
+      onClick={run}
     >
-      Make this
+      {busy ? "Making…" : "Make this"}
     </button>
   );
 }

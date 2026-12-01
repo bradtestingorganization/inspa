@@ -172,6 +172,7 @@ export { FidelityDial } from "./drafts/FidelityDial.js";
 export { canvasFidelity, useCanvasFidelity } from "./frames/fidelity.js";
 export { ProposalChip } from "./drafts/ProposalChip.js";
 export { MakeThisChip } from "./drafts/MakeThisChip.js";
+export { hasBox, sketchDraftName, toSketchDraftMarks, type SketchDraftMark } from "./drafts/sketchDraft.js";
 export { isWireframe, wireframeLibrary, WIREFRAME_FILE } from "./drafts/wireframe.js";
 export { ExplorePickChip } from "./drafts/ExplorePickChip.js";
 export { ExploreProjectCard } from "./drafts/ExploreProjectCard.js";
