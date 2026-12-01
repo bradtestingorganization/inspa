@@ -621,6 +621,24 @@ test("SF-3: a Layers row has its own menu with the row's verbs; ⇧F10 opens it,
   await expect(page.getByTestId("layers-tree")).toBeVisible();
 });
 
+test("SF-6: the desktop shell's update-ready word shows the update banner, and takes it away again", async ({ page }) => {
+  // What the shell's updater evaluates in the window (hostUpdate.ts); a page loaded after it reads the flag.
+  await page.addInitScript(() => {
+    (window as { __INSPA_UPDATE_READY__?: boolean }).__INSPA_UPDATE_READY__ = true;
+  });
+  await open(page);
+  const banner = page.getByTestId("editor-banner");
+  await expect(banner).toHaveCount(1);
+  await expect(banner).toHaveAttribute("data-kind", "update");
+  await expect(banner).toHaveText("An update is ready");
+  expect(await banner.innerText()).not.toMatch(GIT_WORDS);
+  await page.evaluate(() => {
+    (window as { __INSPA_UPDATE_READY__?: boolean }).__INSPA_UPDATE_READY__ = false;
+    window.dispatchEvent(new Event("inspa:update-ready"));
+  });
+  await expect(banner).toHaveCount(0);
+});
+
 type Front = { __front?: boolean; __notes: Array<{ title: string; body?: string; tag?: string; click: () => void }> };
 
 test("SF-9: a run that lands while inspa is in the background notifies once; the click returns to that turn", async ({ page }) => {
