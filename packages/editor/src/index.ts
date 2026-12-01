@@ -202,6 +202,7 @@ export {
   type MentionKind,
   type PromptTarget,
 } from "./composer/Composer.js";
+export { compose } from "./composer/compose.js";
 export { Field, type FieldProps } from "./inspector/Field.js";
 export { TokenPicker, type TokenPickerProps } from "./inspector/TokenPicker.js";
 export { AppliesTo, type AppliesToProps } from "./inspector/AppliesTo.js";

@@ -158,6 +158,8 @@ export interface EditorCommands {
   loadHome?: () => Promise<HomeInfo>;
   createFolder?: (name: string) => Promise<HomeFolderListing>;
   renameFolder?: (id: string, name: string) => Promise<HomeFolderListing>;
+  /** Deletes the folder grouping only: its designs and drafts go back to Unfiled, nothing on disk is touched. */
+  deleteFolder?: (id: string) => Promise<HomeFolderListing>;
   /** Files a design or draft into a folder, or back to Unfiled with null. Never changes code. */
   fileItem?: (item: HomeItem, folder: string | null) => Promise<HomeFolderListing>;
   /** Opens a design or draft from Home. */

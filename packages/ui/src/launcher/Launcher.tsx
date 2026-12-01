@@ -12,26 +12,11 @@ import { createLauncherApi, type LauncherApi } from "./api.js";
 import { FAILURE_ID, LauncherContext, type LauncherContextValue, type LauncherFailure } from "./context.js";
 import { COUNT_ID, OpenProgress } from "./OpenProgress.js";
 import { openProject, stepCount, type OpenProgress as Progress, type StepReport } from "./open-project.js";
+import { launcherIntent, nativeFolderPicker } from "../shell/launcherLink.js";
 import { screens as foundScreens, type LauncherScreen } from "./screens/index.js";
 import { steps as foundSteps, type LauncherStep } from "./steps/index.js";
 
-interface TauriGlobal {
-  dialog?: { open?: (options: object) => Promise<unknown> };
-  core?: { invoke?: (cmd: string, args: object) => Promise<unknown> };
-}
-
-/** The desktop app's native folder dialog (Tauri's dialog plugin), or null in a browser. */
-export function nativeFolderPicker(win: object = window): (() => Promise<string | null>) | null {
-  const tauri = (win as { __TAURI__?: TauriGlobal }).__TAURI__;
-  const open = tauri?.dialog?.open;
-  const invoke = tauri?.core?.invoke;
-  if (!open && !invoke) return null;
-  return async () => {
-    const options = { directory: true, multiple: false, title: "Open a folder" };
-    const picked = open ? await open(options) : await invoke!("plugin:dialog|open", { options });
-    return typeof picked === "string" && picked ? picked : null;
-  };
-}
+export { nativeFolderPicker };
 
 /** The editor's address with `build=<prompt>` (Ink v8): the editor asks the agent for that first screen once. */
 export function withBuild(editorUrl: string, prompt: string): string {
@@ -193,6 +178,24 @@ export function Launcher({ screens = foundScreens, steps = foundSteps, api: give
     window.addEventListener("pageshow", restored);
     return () => window.removeEventListener("pageshow", restored);
   }, [cancel]);
+
+  // The editor's Open folder / Switch project / Start something new arrive here with an intent (shell/launcherLink.ts):
+  // a folder to open (resolved fresh, as any open), or the screen to land on.
+  const arrived = useRef(false);
+  useEffect(() => {
+    if (arrived.current) return;
+    arrived.current = true;
+    const intent = launcherIntent(window.location.search);
+    if (!intent) return;
+    if ("open" in intent) return open(intent.open);
+    const section = { open: "launcher-open", new: "launcher-new", recent: "launcher-recents" }[intent.focus];
+    // After the screens' own autofocus has run.
+    setTimeout(() => {
+      const el = home.current?.querySelector<HTMLElement>(`[data-testid="${section}"] :is(input, textarea, button)`);
+      el?.focus();
+      el?.scrollIntoView?.({ block: "center" });
+    }, 0);
+  }, [open]);
 
   const phase = progress?.phase ?? "checking";
   const inSetup = opening !== null;

@@ -31,6 +31,28 @@ describe("Starting from zero", () => {
     expect(navigate).toHaveBeenCalledWith("http://127.0.0.1:4557/?build=A+habit+tracker");
   });
 
+  it("a blank draft is a new named project with an empty canvas, saved in ~/Inspa/<name>, and opens with no prompt", async () => {
+    window.history.pushState(null, "", "/?focus=new&draft=blank");
+    try {
+      const post = vi.fn(async () => ({ path: "/home/me/Inspa/Sketch", name: "Sketch", prompt: "" }));
+      const open = vi.fn(async () => ({ editorUrl: "http://127.0.0.1:4557/" }));
+      const navigate = vi.fn();
+      const api = { get: vi.fn(), post, open } as unknown as LauncherApi;
+      render(<Launcher screens={[newProject]} steps={[]} api={api} navigate={navigate} pickFolder={null} />);
+      expect(screen.getByText("New draft")).toBeTruthy();
+      fireEvent.change(screen.getByLabelText("Name this draft"), { target: { value: "Sketch" } });
+      expect(screen.getByText(/saved in ~\/Inspa\/Sketch/)).toBeTruthy();
+      expect(screen.getByRole("radio", { name: "Blank" }).getAttribute("aria-checked")).toBe("true");
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Start" }));
+      });
+      await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith("http://127.0.0.1:4557/"));
+      expect(post).toHaveBeenCalledWith("/api/launcher/new", { name: "Sketch", kit: "blank" });
+    } finally {
+      window.history.pushState(null, "", "/");
+    }
+  });
+
   it("starts an HTML/CSS project when that kit is picked (the HTML/CSS workflow docs page)", async () => {
     const post = vi.fn(async () => ({ path: "/home/me/Inspa/landing", name: "Landing", prompt: "A landing page", kind: "html" }));
     const open = vi.fn(async () => ({ editorUrl: "http://127.0.0.1:4557/" }));
