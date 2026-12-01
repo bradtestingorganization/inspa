@@ -17,6 +17,14 @@ const px = (v: ValueRef | undefined): string | undefined => {
   return r && /^-?\d+(\.\d+)?$/.test(r) ? `${r}px` : r;
 };
 
+/** The kinds that are only a stroke: no box, no fill, no outline on their layer; the colour and width go on the line itself. */
+export const STROKE_ONLY: ReadonlySet<string> = new Set(["pencil", "path", "line", "arrow"]);
+
+/** A stroke's colour and width for the svg (the layer's own tokens; the editor's ink by default). */
+function strokeOf(s: Style | undefined): { stroke: string; strokeWidth: number } {
+  return { stroke: ref(s?.stroke) ?? "var(--ink)", strokeWidth: s?.strokeWidth ?? 1.5 };
+}
+
 function paint(s: Style | undefined): CSSProperties {
   if (!s) return {};
   return {
@@ -65,22 +73,46 @@ function Body({ layer }: { layer: Layer }) {
       return <img src={layer.src} alt={layer.alt ?? ""} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />;
     case "path":
       return (
-        <svg width="100%" height="100%" viewBox={`0 0 ${layer.box.w} ${layer.box.h}`} fill="none" stroke="currentColor" aria-hidden="true">
+        <svg
+          width="100%"
+          height="100%"
+          viewBox={`0 0 ${layer.box.w} ${layer.box.h}`}
+          fill="none"
+          {...strokeOf(layer.style)}
+          aria-hidden="true"
+          overflow="visible"
+        >
           <path d={layer.d} />
         </svg>
       );
     case "pencil":
       return (
-        <svg width="100%" height="100%" viewBox={`0 0 ${layer.box.w} ${layer.box.h}`} fill="none" stroke="currentColor" aria-hidden="true">
-          <polyline points={layer.points.map((p) => p.join(",")).join(" ")} />
+        <svg
+          width="100%"
+          height="100%"
+          viewBox={`0 0 ${layer.box.w} ${layer.box.h}`}
+          fill="none"
+          {...strokeOf(layer.style)}
+          aria-hidden="true"
+          overflow="visible"
+        >
+          <polyline strokeLinecap="round" strokeLinejoin="round" points={layer.points.map((p) => p.join(",")).join(" ")} />
         </svg>
       );
     case "line":
     case "arrow": {
       const [a, b] = layer.points;
       return (
-        <svg width="100%" height="100%" viewBox={`0 0 ${layer.box.w} ${layer.box.h}`} fill="none" stroke="currentColor" aria-hidden="true" overflow="visible">
-          <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} />
+        <svg
+          width="100%"
+          height="100%"
+          viewBox={`0 0 ${layer.box.w} ${layer.box.h}`}
+          fill="none"
+          {...strokeOf(layer.style)}
+          aria-hidden="true"
+          overflow="visible"
+        >
+          <line strokeLinecap="round" x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} />
           {layer.kind === "arrow" && <polyline points={`${b[0] - 6},${b[1] - 6} ${b[0]},${b[1]} ${b[0] - 6},${b[1] + 6}`} />}
         </svg>
       );
@@ -114,7 +146,9 @@ const Node = memo(function Node({ store, id, inFlow }: { store: HostStore; id: s
   const flow = layer.kind === "frame" && !!layer.layout && layer.layout.mode !== "free";
   const style: CSSProperties = {
     ...place(layer, inFlow),
-    ...paint(layer.kind === "note" ? { fill: { value: NOTE_FILL[layer.color ?? "yellow"] }, ...layer.style } : layer.style),
+    ...(STROKE_ONLY.has(layer.kind)
+      ? {}
+      : paint(layer.kind === "note" ? { fill: { value: NOTE_FILL[layer.color ?? "yellow"] }, ...layer.style } : layer.style)),
     ...layout(layer),
     ...(layer.kind === "ellipse" ? { borderRadius: "50%" } : {}),
     ...(layer.kind === "frame" && layer.clip ? { overflow: "hidden" } : {}),

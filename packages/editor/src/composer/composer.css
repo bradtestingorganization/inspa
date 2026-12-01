@@ -130,3 +130,7 @@
 .v-chip2 .ed-chip-x:hover { opacity: 1; background: var(--sel-soft); }
 .v-chip2 .ed-chip-x:focus-visible { opacity: 1; box-shadow: var(--focus-ring); }
 .ed-tbar--draw .ed-draw-mode[aria-pressed="true"] { color: var(--on-sel); }
+
+/* A locked tool: a small dot in the corner of its key. */
+.ed-tbar--draw .v-ib[data-locked] { position: relative; }
+.ed-tbar--draw .v-ib[data-locked]::after { content: ""; position: absolute; right: 4px; top: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--on-ink); box-shadow: 0 0 0 1px var(--ink); }

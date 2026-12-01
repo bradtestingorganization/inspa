@@ -246,9 +246,11 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   const elements = useElementSelection();
   const overlay = useContext(OverlayContext);
   // ⌫ on an element chip sends the prompt to its screen; on a screen chip, to no target.
+  // In draw mode the composer shows only the drawn layers' chips: no screen or element targets.
+  const drawing = useView((v) => v.draw !== null);
   const targets = useMemo(
-    () => (s.targetCleared && !elements.length ? [] : targetsFor(selection, frames, elements, s.targetCleared)),
-    [selection, frames, elements, s.targetCleared],
+    () => (drawing || (s.targetCleared && !elements.length) ? [] : targetsFor(selection, frames, elements, s.targetCleared)),
+    [selection, frames, elements, s.targetCleared, drawing],
   );
   // The reviewer's note answers one send: new words or a new selection put the live hint back.
   useEffect(() => setReviewNote(null), [s.text, targets]);
@@ -283,6 +285,39 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   // Keyed on which elements, not the array: a hot reload finding the same ones again keeps the chip off.
   const elementKey = elements.map((e) => `${e.frameId} ${e.src} ${e.nth}`).join("\n");
   useEffect(() => store.getState().setTargetCleared(false), [selection, elementKey, store]);
+
+  // Entering draw mode puts the composer and the selection aside: they are kept as they were, the selection cleared and the
+  // composer collapsed and blurred. Leaving restores both, unless a layer was drawn: then the layers are the selection.
+  const aside = useRef<{
+    open: boolean;
+    targetCleared: boolean;
+    selection: readonly string[];
+    selected: string | null;
+    elements: readonly ElementRef[];
+  } | null>(null);
+  useEffect(() => {
+    const st = store.getState();
+    if (drawing && !aside.current) {
+      aside.current = { open: st.open, targetCleared: st.targetCleared, selection: view.getState().selection, selected: view.getState().selected, elements };
+      view.setState({ selection: [], selected: null });
+      overlay?.getState().setSelection([]);
+      st.setOpen(false);
+      st.setGoTo(false);
+      st.setMenu(null);
+      (document.activeElement as HTMLElement | null)?.blur?.();
+    } else if (!drawing && aside.current) {
+      const was = aside.current;
+      aside.current = null;
+      if (view.getState().drawSelection.length) return;
+      view.setState({ selection: [...was.selection], selected: was.selected });
+      overlay?.getState().setSelection(was.elements);
+      // A selection brings the chip back (the effect above); the chip taken off stays off, and the box as it was.
+      setTimeout(() => {
+        store.getState().setTargetCleared(was.targetCleared);
+        if (was.open) store.getState().setOpen(true);
+      }, 0);
+    }
+  }, [drawing]);
 
   const focus = useCallback(() => {
     store.getState().setOpen(true);

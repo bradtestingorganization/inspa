@@ -5,14 +5,14 @@ import { drawOps } from "./scene/CanvasDraw.js";
 import { emptyScene, applySceneOps } from "@inspa/protocol";
 
 describe("draw mode and the picked layers live in the view store (E16)", () => {
-  it("setDraw enters and leaves; leaving clears the picked layers", () => {
+  it("setDraw enters and leaves; leaving keeps the picked layers (only the person clears a selection)", () => {
     const v = createViewStore();
     expect(v.getState().draw).toBeNull();
     v.getState().setDraw("rect");
     v.getState().setDrawSelection([{ id: "a", name: "Rectangle", kind: "rect", box: { x: 0, y: 0, w: 10, h: 10 } }]);
     expect(v.getState().draw).toBe("rect");
     v.getState().setDraw(null);
-    expect(v.getState().drawSelection).toEqual([]);
+    expect(v.getState().drawSelection).toHaveLength(1);
   });
 
   it("picked images are cleared by selecting a frame, and picking images clears the frames", () => {

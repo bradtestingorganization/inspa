@@ -5,8 +5,6 @@ import type { DrawTool } from "../view.js";
 const stroke = { fill: "none", stroke: "currentColor", strokeWidth: 1.4, strokeLinecap: "round", strokeLinejoin: "round" } as const;
 
 const GLYPH: Record<DrawTool | "draw", ReactElement> = {
-  // A pointer arrow, filled: pick and move.
-  move: <path d="M4 2.5l8 5.2-3.6.8 2 3.9-1.6.8-2-3.9L4 11.6z" fill="currentColor" stroke="currentColor" strokeWidth={0.8} strokeLinejoin="round" />,
   // A frame: the corner marks of an artboard.
   frame: <path d="M5.5 2v12M10.5 2v12M2 5.5h12M2 10.5h12" {...stroke} />,
   rect: <rect x="2.5" y="3.5" width="11" height="9" rx="1.5" {...stroke} />,

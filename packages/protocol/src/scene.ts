@@ -193,6 +193,31 @@ const isUnder = (scene: SceneLookup, id: string, ancestor: string): boolean => {
   return false;
 };
 
+/** A layer's top-left in the canvas: its box plus every parent's. */
+export function absoluteOrigin(scene: SceneLookup, parent: string | null): { x: number; y: number } {
+  let x = 0;
+  let y = 0;
+  for (let l = parent ? scene.layers[parent] : undefined; l; l = l.parent ? scene.layers[l.parent] : undefined) {
+    x += l.box.x;
+    y += l.box.y;
+  }
+  return { x, y };
+}
+
+/**
+ * The scene's invariants an op is held to before it is checked: a note is always top level (it is a note on the canvas, never
+ * part of a frame). A note created or moved into a frame is made top level instead, where it sits on the canvas: its box
+ * becomes absolute. Every implementation of the ops calls this first.
+ */
+export function normalizeSceneOp(scene: SceneLookup, op: SceneOp): SceneOp {
+  if (op.op === "create" && op.layer.kind === "note" && op.layer.parent !== null) {
+    const o = absoluteOrigin(scene, op.layer.parent);
+    return { ...op, layer: { ...op.layer, parent: null, box: { ...op.layer.box, x: op.layer.box.x + o.x, y: op.layer.box.y + o.y } } };
+  }
+  if (op.op === "move" && op.parent !== null && scene.layers[op.id]?.kind === "note") return { ...op, parent: null };
+  return op;
+}
+
 const clamp = (i: number | undefined, len: number) => (i === undefined ? len : Math.min(i, len));
 
 /** Checks an op against a scene and throws `SceneError`; every implementation of the ops calls it first. */
@@ -233,7 +258,8 @@ export interface SceneLookup {
 
 /** Applies one op to a scene this call owns (a copy), in place. Child lists are copied when they change, so a list a
  * caller kept from an earlier scene is never changed. */
-function applyMut(scene: Scene, op: SceneOp): void {
+function applyMut(scene: Scene, rawOp: SceneOp): void {
+  const op = normalizeSceneOp(scene, rawOp);
   checkSceneOp(scene, op);
   const { layers, children } = scene;
   const detach = (id: string) => {

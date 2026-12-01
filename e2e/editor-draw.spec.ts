@@ -1,50 +1,41 @@
-// Playwright project `editor-draw` (derived from this file, see e2e/projects.mjs): drawing on a draft (master doc ›
-// E16 "Draw anywhere", DR-2, DR-7), in the editor over the real daemon on examples/ledgerly:
-//   1. a blank draft is a surface you draw on, drawn by the draft host (a sandboxed iframe) from the scene: no dashed
-//      "drag components here" area and no Draft chip;
-//   2. the toolbar and the keys V F R O L ⇧L T N pick a tool; a drag draws a rectangle, an ellipse, a frame, a line and a
-//      note as one scene op each; Text takes typing;
-//   3. the host iframe is never reloaded while drawing, a draw is one undo step (⌘Z, ⇧⌘Z), Move selects and drags, and
-//      Delete removes the selection;
-//   4. nothing is written into the project's files while drawing.
+// Playwright project `editor-draw` (derived from this file, see e2e/projects.mjs): draw anywhere on the canvas (master doc ›
+// E16, DR-1, DR-7) in the editor over the real daemon on examples/ledgerly, with the fake agent. There is no Move tool: select
+// mode owns the layers.
+//   1. the strip is Frame, Note, then the shapes, with Pencil, and has no Move;
+//   2. a Pencil stroke is a layer with no box that is left selected, with its chip; the tool stays (Pencil is sticky); V leaves;
+//   3. a one-shot tool (Rectangle) ends with its gesture, back in select mode with the new layer selected; a locked tool stays;
+//   4. entering draw with a frame selected and composer text, then Esc, restores both;
+//   5. a drawn shape is clickable, movable and deletable in select mode, also over an app frame;
+//   6. a note drawn over a frame stays top level;
+//   7. ⌘Z undoes one stroke;
+//   8. the drawing is kept in the canvas document across a reload.
 import type { ChildProcess } from "node:child_process";
-import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { expect, test, type FrameLocator, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+
+const WORKSPACE = {
+  schemaVersion: 2,
+  screens: [
+    { id: "s1", route: "/dashboard", label: "Dashboard", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 },
+    { id: "s2", route: "/invoices", label: "Invoices", viewport: "desktop", x: 1440, y: 0, w: 1280, h: 800 },
+  ],
+};
+
+// One server and one canvas document for all of them: they run one after another.
+test.describe.configure({ mode: "serial" });
 
 let app = "";
 let inspa: ChildProcess | undefined;
 let baseUrl = "";
-let gitBefore = "";
 
-const git = (args: string[]) => {
-  try {
-    return execFileSync("git", args, { cwd: app, encoding: "utf8" });
-  } catch {
-    return "";
-  }
-};
-
-test.beforeAll(async ({ request }) => {
+test.beforeAll(async () => {
   test.setTimeout(120_000);
   app = makeDemoCopy(".e2e-editor-draw-");
-  seedWorkspace(app, {
-    schemaVersion: 2,
-    screens: [{ id: "s1", route: "/invoices", label: "Invoices", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 }],
-    flows: [],
-    blankDrafts: [{ id: "d1", draft: "sketch", x: 1400, y: 0, w: 800, h: 600, items: [] }],
-  });
-  gitBefore = git(["status", "--porcelain"]);
+  seedWorkspace(app, WORKSPACE);
   const started = await startInspa(app);
   inspa = started.child;
   baseUrl = started.url;
-  const made = await request.post(new URL("/api/drafts/blank", baseUrl).toString(), {
-    headers: { origin: new URL(baseUrl).origin },
-    data: { name: "sketch" },
-  });
-  expect(made.status(), await made.text()).toBe(200);
-  gitBefore = git(["status", "--porcelain"]);
 });
 
 test.afterAll(async () => {
@@ -53,120 +44,162 @@ test.afterAll(async () => {
   expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
-async function open(page: Page): Promise<{ canvas: Locator; host: FrameLocator; layers: Locator; surface: Locator }> {
-  await page.setViewportSize({ width: 1440, height: 900 });
+const layers = (page: Page) => page.locator("[data-layer]");
+const chips = (page: Page) => page.getByTestId("composer-draw-chip");
+const mode = (page: Page) => page.getByTestId("editor-canvas").getAttribute("data-draw");
+
+async function open(page: Page) {
   await page.goto(new URL("/", baseUrl).toString());
-  await expect(page.getByTestId("editor-rail")).toBeVisible({ timeout: 30_000 });
-  const canvas = page.locator('[data-frame="bd:d1"]').getByTestId("editor-draft-canvas");
-  await expect(canvas).toHaveCount(1, { timeout: 30_000 });
-  const host = canvas.frameLocator("iframe");
-  // The host page has loaded once its (empty) scene root is there.
-  await expect(host.locator("[data-scene]")).toHaveCount(1, { timeout: 30_000 });
-  return { canvas, host, layers: host.locator("[data-layer]"), surface: canvas.locator(".ed-dc-surface") };
+  await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });
 }
 
-/** Drag on the surface from (x0, y0) to (x1, y1), in fractions of its size. */
-async function dragOn(page: Page, surface: Locator, [x0, y0]: [number, number], [x1, y1]: [number, number]) {
-  const b = (await surface.boundingBox())!;
-  await page.mouse.move(b.x + b.width * x0, b.y + b.height * y0);
+/** A drag on the canvas, in a few steps so the draw handler sees it as one gesture. */
+async function drag(page: Page, a: [number, number], b: [number, number]) {
+  await page.mouse.move(a[0], a[1]);
   await page.mouse.down();
-  await page.mouse.move(b.x + b.width * ((x0 + x1) / 2), b.y + b.height * ((y0 + y1) / 2), { steps: 4 });
-  await page.mouse.move(b.x + b.width * x1, b.y + b.height * y1, { steps: 4 });
+  await page.mouse.move((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, { steps: 4 });
+  await page.mouse.move(b[0], b[1], { steps: 4 });
   await page.mouse.up();
 }
 
-test("a draft is a surface you draw on: no dashed area and no Draft chip", async ({ page }, info) => {
-  test.setTimeout(120_000);
-  const { canvas } = await open(page);
-  const frame = page.locator('[data-frame="bd:d1"]');
-  await expect(frame.getByTestId("editor-frame-draft")).toHaveCount(0);
-  await expect(frame.getByTestId("editor-frame-draft-empty")).toHaveCount(0);
-  await expect(canvas.getByRole("toolbar", { name: "Draw tools" }).getByRole("button")).toHaveCount(8);
-  expect(await canvas.locator("iframe").getAttribute("sandbox")).toBe("allow-scripts");
-  await info.attach("draft-empty.png", { body: await page.screenshot(), contentType: "image/png" });
+test.beforeEach(async ({ page, request }) => {
+  // a clean canvas for each test: the scene is part of the workspace
+  const r = await request.get(new URL("/api/workspace", baseUrl).toString());
+  const ws = ((await r.json()) as { workspace: Record<string, unknown> }).workspace;
+  delete ws.scene;
+  await request.put(new URL("/api/workspace", baseUrl).toString(), { data: ws });
+  await page.addInitScript(() => localStorage.removeItem("inspa:canvas-scene"));
 });
 
-test("tools draw one scene op each, in the host, with no reload and no files written", async ({ page }, info) => {
-  test.setTimeout(120_000);
-  const { canvas, host, layers, surface } = await open(page);
-  // Count the host page's loads: it loads once, and drawing never loads it again.
-  let loads = 0;
-  page.on("framenavigated", (f) => f.url().endsWith("/draft-host.html") && loads++);
-  const frameHandle = await canvas.locator("iframe").elementHandle();
-
-  await canvas.getByRole("button", { name: "Frame (F)" }).click();
-  await dragOn(page, surface, [0.08, 0.1], [0.6, 0.7]);
-  await expect(layers).toHaveCount(1);
-  await expect(host.locator('[data-kind="frame"]')).toHaveCount(1);
-
-  // The keys pick tools too: R draws a rectangle inside the frame, O an ellipse.
-  await surface.click({ position: { x: 4, y: 4 } }); // a click on the surface focuses the draft, so its keys work
+test("the strip is Frame, Note, then the shapes, with Pencil and no Move", async ({ page }) => {
+  await open(page);
+  await page.mouse.click(700, 575);
   await page.keyboard.press("r");
-  await dragOn(page, surface, [0.12, 0.2], [0.3, 0.4]);
-  await expect(host.locator('[data-kind="rect"]')).toHaveCount(1);
-  await page.keyboard.press("o");
-  await dragOn(page, surface, [0.35, 0.2], [0.5, 0.4]);
-  await expect(host.locator('[data-kind="ellipse"]')).toHaveCount(1);
-  await page.keyboard.press("l");
-  await dragOn(page, surface, [0.12, 0.5], [0.5, 0.6]);
-  await expect(host.locator('[data-kind="line"]')).toHaveCount(1);
-  await page.keyboard.press("Shift+L");
-  await dragOn(page, surface, [0.12, 0.62], [0.5, 0.66]);
-  await expect(host.locator('[data-kind="arrow"]')).toHaveCount(1);
-
-  // A note off the frame is canvas-only; typing sets its text.
-  await page.keyboard.press("n");
-  await dragOn(page, surface, [0.65, 0.1], [0.92, 0.35]);
-  await expect(host.locator('[data-kind="note"]')).toHaveCount(1);
-  await page.keyboard.type("Empty state?");
-  await page.keyboard.press("Control+Enter");
-  await expect(host.locator('[data-kind="note"]')).toHaveText("Empty state?");
-
-  // Text takes a click, then typing.
-  await surface.click({ position: { x: 4, y: 4 } }); // a click on the surface focuses the draft, so its keys work
-  await page.keyboard.press("t");
-  const b = (await surface.boundingBox())!;
-  await page.mouse.click(b.x + b.width * 0.15, b.y + b.height * 0.8);
-  await page.keyboard.type("Hello");
-  await page.keyboard.press("Enter");
-  await expect(host.locator('[data-kind="text"]')).toHaveText("Hello");
-  await expect(layers).toHaveCount(7);
-
-  // The iframe element is the one we started with: nothing reloaded it.
-  expect(await frameHandle!.evaluate((el) => el.isConnected)).toBe(true);
-  expect(loads, "the draft host page loaded after the first drawing").toBe(0);
-  await info.attach("draft-drawn.png", { body: await page.screenshot(), contentType: "image/png" });
-
-  // Drawing writes nothing into the project (the scene is in the canvas document until Make it real).
-  expect(git(["status", "--porcelain"])).toBe(gitBefore);
+  const strip = page.getByTestId("composer-draw-strip");
+  await expect(strip).toBeVisible();
+  const ids = await strip.locator("button[data-testid^=composer-draw-]").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.testid));
+  expect(ids.slice(0, 2)).toEqual(["composer-draw-frame", "composer-draw-note"]);
+  expect(ids).toContain("composer-draw-pencil");
+  expect(ids).not.toContain("composer-draw-move");
 });
 
-test("a draw is one undo step; Move selects and drags; Delete removes", async ({ page }) => {
-  test.setTimeout(120_000);
-  const { host, layers, surface } = await open(page);
-  const before = await layers.count();
-  await surface.click({ position: { x: 4, y: 4 } }); // a click on the surface focuses the draft, so its keys work
-  await page.keyboard.press("r");
-  await dragOn(page, surface, [0.7, 0.55], [0.9, 0.75]);
-  await expect(layers).toHaveCount(before + 1);
-
-  await page.keyboard.press("Control+z");
-  await expect(layers).toHaveCount(before);
-  await page.keyboard.press("Control+Shift+z");
-  await expect(layers).toHaveCount(before + 1);
-
-  // Move: the new rectangle is picked (outlined by the host), then dragged.
+test("a Pencil stroke leaves its layer selected, with a chip and no box; the tool stays; V leaves draw mode", async ({ page }) => {
+  await open(page);
+  await page.mouse.click(700, 575);
+  await page.keyboard.press("Shift+P");
+  await drag(page, [460, 550], [680, 590]);
+  await expect(layers(page)).toHaveCount(1);
+  await expect(chips(page)).toHaveCount(1);
+  await expect(page.locator("[data-layer][data-selected]")).toHaveCount(1);
+  const bg = await layers(page)
+    .first()
+    .evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(bg).toBe("rgba(0, 0, 0, 0)");
+  // Pencil is sticky: the next stroke is another layer
+  expect(await mode(page)).toBe("pencil");
+  await drag(page, [460, 590], [680, 555]);
+  await expect(layers(page)).toHaveCount(2);
   await page.keyboard.press("v");
-  const b = (await surface.boundingBox())!;
-  await page.mouse.click(b.x + b.width * 0.8, b.y + b.height * 0.65);
-  const picked = host.locator("[data-selected]");
-  await expect(picked).toHaveCount(1);
-  const at = (await picked.boundingBox())!;
-  await dragOn(page, surface, [0.8, 0.65], [0.6, 0.65]);
-  await expect.poll(async () => (await picked.boundingBox())!.x).toBeLessThan(at.x - 20);
+  expect(await mode(page)).toBeNull();
+});
 
-  await page.keyboard.press("Delete");
-  await expect(layers).toHaveCount(before);
+test("a one-shot tool ends with its gesture, back in select mode, with the layer selected; a locked tool stays", async ({ page }) => {
+  await open(page);
+  await page.mouse.click(700, 575);
+  await page.keyboard.press("r");
+  await drag(page, [460, 550], [540, 595]);
+  expect(await mode(page)).toBeNull();
+  await expect(page.locator("[data-layer][data-selected]")).toHaveCount(1);
+  await page.keyboard.press("r");
+  await page.getByTestId("composer-draw-ellipse").dblclick();
+  await drag(page, [600, 550], [660, 595]);
+  expect(await mode(page)).toBe("ellipse");
+  await drag(page, [700, 550], [760, 595]);
+  await expect(layers(page)).toHaveCount(3);
+  await page.keyboard.press("Escape"); // drops the lock
+  await expect.poll(() => mode(page)).toBe("ellipse");
+  await page.keyboard.press("Escape"); // ends the tool
+  await expect.poll(() => mode(page)).toBeNull();
+});
+
+test("drawing with a frame selected and composer text, then Esc, restores both", async ({ page }) => {
+  await open(page);
+  const f = await page.locator('[data-frame="s1"]').boundingBox();
+  await page.mouse.click(f!.x + f!.width / 2, f!.y + f!.height / 2);
+  await expect(page.locator("[data-frame][data-selected]")).toHaveCount(1);
+  const input = page.getByTestId("composer-input");
+  await input.click();
+  await input.fill("tighten the header");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("r");
+  await expect(page.locator("[data-frame][data-selected]")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("[data-frame][data-selected]")).toHaveCount(1);
+  await expect(input).toHaveValue("tighten the header");
+});
+
+test("a drawn shape is clickable, movable and deletable in select mode, also over an app frame", async ({ page }) => {
+  await open(page);
+  const f = await page.locator('[data-frame="s1"]').boundingBox();
+  const cx = f!.x + f!.width / 2;
+  const cy = f!.y + f!.height / 2;
+  await page.mouse.click(700, 575);
+  await page.keyboard.press("r");
+  await drag(page, [cx - 40, cy - 30], [cx + 40, cy + 30]);
+  await page.keyboard.press("Escape"); // clear the selection
+  await expect(chips(page)).toHaveCount(0);
+  await page.mouse.click(cx, cy);
+  await expect(chips(page)).toHaveCount(1);
+  const before = await layers(page).first().boundingBox();
+  await drag(page, [cx, cy], [cx + 120, cy + 80]);
+  const after = await layers(page).first().boundingBox();
+  expect(Math.round(after!.x - before!.x)).toBeGreaterThan(40);
+  await page.keyboard.press("Backspace");
+  await expect(layers(page)).toHaveCount(0);
+  await expect(page.getByTestId("editor-frame")).toHaveCount(2);
+});
+
+test("a note drawn over a frame stays top level", async ({ page }) => {
+  await open(page);
+  await page.mouse.click(700, 575);
+  await page.keyboard.press("f");
+  await drag(page, [450, 545], [900, 600]);
+  await page.keyboard.press("n");
+  await drag(page, [500, 548], [600, 596]);
+  await page.keyboard.type("hello");
+  await page.keyboard.press("Control+Enter");
+  const nested = await layers(page).evaluateAll((els) =>
+    els.map((e) => ({ kind: (e as HTMLElement).dataset.kind, nested: !!e.parentElement?.closest("[data-layer]") })),
+  );
+  expect(nested.find((p) => p.kind === "note")?.nested).toBe(false);
+});
+
+test("⌘Z undoes one stroke", async ({ page }) => {
+  await open(page);
+  await page.mouse.click(700, 575);
+  await page.keyboard.press("Shift+P");
+  await drag(page, [460, 550], [680, 590]);
+  await drag(page, [460, 590], [680, 555]);
+  await expect(layers(page)).toHaveCount(2);
   await page.keyboard.press("Control+z");
-  await expect(layers).toHaveCount(before + 1);
+  await expect(layers(page)).toHaveCount(1);
+});
+
+test("the drawing is kept in the canvas document across a reload", async ({ page }) => {
+  await open(page);
+  await page.mouse.click(700, 575);
+  await page.keyboard.press("r");
+  await drag(page, [460, 550], [540, 595]);
+  await expect
+    .poll(
+      async () =>
+        ((await (await page.request.get(new URL("/api/workspace", baseUrl).toString())).json()) as { workspace?: { scene?: { layers?: unknown[] } } }).workspace
+          ?.scene?.layers?.length ?? 0,
+      {
+        timeout: 10_000,
+      },
+    )
+    .toBeGreaterThan(0);
+  await page.reload();
+  await expect(layers(page)).toHaveCount(1, { timeout: 15_000 });
 });

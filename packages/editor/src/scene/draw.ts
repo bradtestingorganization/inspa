@@ -11,18 +11,17 @@ export const COMPONENT_DRAG_TYPE = "application/x-inspa-component";
 export type Tool = DrawTool;
 
 /** Key → tool (E16 tools table); ⇧L is the arrow. */
-export const TOOL_KEYS: Readonly<Record<string, Tool>> = { v: "move", f: "frame", r: "rect", o: "ellipse", l: "line", t: "text", n: "note" };
+export const TOOL_KEYS: Readonly<Record<string, Tool>> = { f: "frame", n: "note", r: "rect", o: "ellipse", l: "line", t: "text" };
 
 export const TOOLS: ReadonlyArray<{ tool: Tool; label: string; key: string }> = [
-  { tool: "move", label: "Move", key: "V" },
   { tool: "frame", label: "Frame", key: "F" },
+  { tool: "note", label: "Sticky note", key: "N" },
   { tool: "rect", label: "Rectangle", key: "R" },
   { tool: "ellipse", label: "Ellipse", key: "O" },
   { tool: "line", label: "Line", key: "L" },
   { tool: "arrow", label: "Arrow", key: "⇧L" },
   { tool: "pencil", label: "Pencil", key: "⇧P" },
   { tool: "text", label: "Text", key: "T" },
-  { tool: "note", label: "Sticky note", key: "N" },
 ];
 
 /** What a prompt says of the drawn layers it is about (E16: "Make this" reads them). */
@@ -55,17 +54,19 @@ export function absOrigin(scene: Scene, id: string): Pt {
 const contains = (r: Rect, p: Pt) => p.x >= r.x && p.y >= r.y && p.x <= r.x + r.w && p.y <= r.y + r.h;
 
 /** The topmost layer under `p` (the last child wins; a layer's children are checked before it). Hidden layers are skipped. */
-export function hitTest(scene: Scene, p: Pt, within: string | null = null, origin: Pt = { x: 0, y: 0 }): string | null {
+export function hitTest(scene: Scene, p: Pt, within: string | null = null, origin: Pt = { x: 0, y: 0 }, pad = 0): string | null {
   const kids = scene.children[within ?? ""] ?? [];
   for (let i = kids.length - 1; i >= 0; i--) {
     const l = scene.layers[kids[i]!];
     if (!l || l.hidden) continue;
     const r = { x: origin.x + l.box.x, y: origin.y + l.box.y, w: l.box.w, h: l.box.h };
     if (l.kind === "frame") {
-      const inner = hitTest(scene, p, l.id, r);
+      const inner = hitTest(scene, p, l.id, r, pad);
       if (inner) return inner;
     }
-    if (contains(r, p)) return l.id;
+    // A thin stroke is hard to hit: its box is padded.
+    const g = pad && (l.kind === "pencil" || l.kind === "line" || l.kind === "arrow" || l.kind === "path") ? pad : 0;
+    if (contains({ x: r.x - g, y: r.y - g, w: r.w + 2 * g, h: r.h + 2 * g }, p)) return l.id;
   }
   return null;
 }
@@ -91,7 +92,6 @@ export const rectBetween = (a: Pt, b: Pt): Rect => ({ x: Math.min(a.x, b.x), y: 
 
 /** A click without a drag draws this size (E16: any size, by drag). */
 export const CLICK_SIZE: Readonly<Record<Tool, { w: number; h: number }>> = {
-  move: { w: 0, h: 0 },
   frame: { w: 390, h: 300 },
   rect: { w: 120, h: 80 },
   ellipse: { w: 100, h: 100 },
@@ -103,7 +103,6 @@ export const CLICK_SIZE: Readonly<Record<Tool, { w: number; h: number }>> = {
 };
 
 const NAMES: Record<Tool, string> = {
-  move: "",
   frame: "Frame",
   rect: "Rectangle",
   ellipse: "Ellipse",
@@ -123,7 +122,7 @@ export const newLayerId = (): string => `l${Date.now().toString(36)}${(counter++
  * parent's top-left in the draft. Colours are the editor's tokens, which the host page carries, so a draft follows the
  * theme; the project's own tokens are picked in the inspector (DR-6).
  */
-export function createFor(tool: Exclude<Tool, "move">, a: Pt, b: Pt, parent: string | null, origin: Pt, id = newLayerId()): SceneOp {
+export function createFor(tool: Tool, a: Pt, b: Pt, parent: string | null, origin: Pt, id = newLayerId()): SceneOp {
   const drag = Math.abs(a.x - b.x) > 3 || Math.abs(a.y - b.y) > 3;
   const r = drag ? rectBetween(a, b) : { x: a.x, y: a.y, ...CLICK_SIZE[tool] };
   const box = { x: Math.round(r.x - origin.x), y: Math.round(r.y - origin.y), w: Math.round(r.w), h: Math.round(r.h) };
@@ -214,4 +213,18 @@ export function pencilOp(path: readonly Pt[], parent: string | null, origin: Pt,
       style: { stroke: { token: "--ink" }, strokeWidth: 2 },
     },
   };
+}
+
+/**
+ * The layer a click picks: inside `scope` (null is the canvas) the top layer under the pointer, so clicking a child of a
+ * frame picks the frame until the frame is entered. `deep` (⌘-click) picks the layer actually under the pointer.
+ */
+export function pickInScope(scene: Scene, hit: string, scope: string | null, deep: boolean): string {
+  if (deep) return hit;
+  for (let id = hit; ; ) {
+    const l = scene.layers[id];
+    if (!l) return hit;
+    if ((l.parent ?? null) === scope || !l.parent) return id;
+    id = l.parent;
+  }
 }

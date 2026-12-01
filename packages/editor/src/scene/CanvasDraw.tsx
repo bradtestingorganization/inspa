@@ -13,8 +13,9 @@
  * Not here yet (DR-3…DR-6, DR-8, DR-9): resize handles and snapping, the layer tree, Stack and Grid, the inspector's Draw
  * section, pen, pencil and image, the project's own components, and Make this from a drawing into code.
  */
-import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { OverlayContext } from "../overlay/selection.js";
 import type { Layer, Scene, SceneOp } from "@inspa/protocol";
 import { toCanvas } from "../camera.js";
 import { isTextField } from "../keys.js";
@@ -23,18 +24,20 @@ import { useRole } from "../people/useRole.js";
 import { useCommands, useView, useViewApi } from "../stores.js";
 import type { DrawnRef } from "../view.js";
 import { CANVAS_ORIGIN, bindSceneStorage, canvasScene } from "./canvasScene.js";
-import { TOOL_KEYS, absOrigin, createFor, frameAt, pencilOp, rectBetween, type Pt, type Rect, type Tool } from "./draw.js";
+import { TOOL_KEYS, absOrigin, createFor, frameAt, hitTest, pencilOp, pickInScope, rectBetween, type Pt, type Rect, type Tool } from "./draw.js";
+import { escStep, pressTarget } from "./mode.js";
 import { createHostStore } from "./hostStore.js";
 import { SceneView } from "./SceneView.js";
 import { TextEdit } from "./TextEdit.js";
 import { applyOp, readScene } from "./yscene.js";
 import "./draw-layer.css";
 
-type Drag = { kind: "draw"; tool: Exclude<Tool, "move">; a: Pt; b: Pt; path?: Pt[] } | { kind: "move"; ids: string[]; a: Pt; d: Pt };
+type Drag = { kind: "draw"; tool: Tool; a: Pt; b: Pt; path?: Pt[] } | { kind: "move"; ids: string[]; a: Pt; d: Pt };
 
 /** The ops of drawing a layer: the layer, and for a frame drawn on the canvas the top-level layers it covers move into it. */
-export function drawOps(scene: Scene, tool: Exclude<Tool, "move">, a: Pt, b: Pt, id?: string, path?: readonly Pt[]): SceneOp[] {
-  const parent = frameAt(scene, a);
+export function drawOps(scene: Scene, tool: Tool, a: Pt, b: Pt, id?: string, path?: readonly Pt[]): SceneOp[] {
+  // A note is always top level, a note on the canvas, never part of a frame; everything else starts in the frame under it.
+  const parent = tool === "note" ? null : frameAt(scene, a);
   if (tool === "pencil") {
     // Freehand: the stroke the pointer made, a path layer in the scene (canvas-only like the rest of a drawing).
     const op = pencilOp(path ?? [a, b], parent, parent ? absOrigin(scene, parent) : { x: 0, y: 0 }, id);
@@ -48,7 +51,7 @@ export function drawOps(scene: Scene, tool: Exclude<Tool, "move">, a: Pt, b: Pt,
     // A frame wraps what was drawn under it: every top-level layer wholly inside moves in, keeping its place on the canvas.
     for (const kid of scene.children[""] ?? []) {
       const l = scene.layers[kid];
-      if (!l || l.hidden) continue;
+      if (!l || l.hidden || l.kind === "note") continue; // a frame never takes a note in
       const inside = l.box.x >= f.box.x && l.box.y >= f.box.y && l.box.x + l.box.w <= f.box.x + f.box.w && l.box.y + l.box.h <= f.box.y + f.box.h;
       if (!inside) continue;
       ops.push({ op: "move", id: kid, parent: f.id });
@@ -85,6 +88,9 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
   const [layers, setLayers] = useState(() => readScene(doc));
   const dragRef = useRef<Drag | null>(null);
   const wasOn = useRef(false);
+  const [scope, setScope] = useState<string | null>(null);
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
   const toolRef = useRef(tool);
   toolRef.current = tool;
   const selRef = useRef(selection);
@@ -149,6 +155,27 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
     }
   }, [root, tool]);
 
+  // One selection at a time: picking frames or elements lets go of the drawn layers (and the other way round, in the dispatcher).
+  const overlayStore = useContext(OverlayContext);
+  useEffect(
+    () =>
+      view.subscribe((s, p) => {
+        if (s.drawSelection.length && (s.selected !== p.selected || s.selection !== p.selection) && (s.selected || s.selection.length))
+          view.setState({ drawSelection: [] });
+      }),
+    [view],
+  );
+  useEffect(() => {
+    if (!selection.length) return;
+    view.getState().select(null);
+    view.getState().setSelectedNotes([]);
+    overlayStore?.getState().setSelection([]);
+  }, [selection, view, overlayStore]);
+  // The scope goes when the layer entered does.
+  useEffect(() => {
+    if (scope && !layers.layers[scope]) setScope(null);
+  }, [layers, scope]);
+
   const setDragBoth = useCallback((d: Drag | null) => {
     dragRef.current = d;
     setDrag(d);
@@ -164,6 +191,9 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
 
   const run = useCallback((ops: SceneOp[]) => doc.transact(() => ops.forEach((op) => applyOp(doc, op, CANVAS_ORIGIN)), CANVAS_ORIGIN), [doc]);
 
+  // Select mode and draw mode share one dispatcher on the canvas root, in the capture phase, so the canvas's own press (pan,
+  // marquee, a frame, an element) only ever sees what this left. Priority: chrome > the draw tool in hand > a scene layer >
+  // (the overlay's element, then the frame: the canvas's own) > the empty canvas.
   useEffect(() => {
     const el = root.current;
     if (!el || !editable) return;
@@ -171,30 +201,38 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       const r = el.getBoundingClientRect();
       return toCanvas(view.getState().camera, e.clientX - r.left, e.clientY - r.top);
     };
+    const stop = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
     const onMove = (e: PointerEvent) => {
       const d = dragRef.current;
       if (!d) return;
       const p = at(e);
       setDragBoth(d.kind === "draw" ? { ...d, b: p, ...(d.path ? { path: [...d.path, p] } : {}) } : { ...d, d: { x: p.x - d.a.x, y: p.y - d.a.y } });
     };
-    const onUp = () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
+    const onUp = (e: PointerEvent) => {
+      stop();
+      // The click that ends this press is ours too: it must not select the frame or element under it.
+      const eat = (ev: Event) => ev.stopPropagation();
+      window.addEventListener("click", eat, true);
+      setTimeout(() => window.removeEventListener("click", eat, true), 0);
       const d = dragRef.current;
       setDragBoth(null);
-      if (!d) return;
+      if (!d) return; // Esc ended the gesture
       if (d.kind === "draw") {
         const ops = drawOps(readScene(doc), d.tool, d.a, d.b, undefined, d.path);
         if (!ops.length) return;
-        run(ops);
+        run(ops); // one transaction: one undo step
         const first = ops[0]!;
         const made = first.op === "create" ? first.layer : null;
         if (made) {
           select([made.id]);
           if (made.kind === "text" || made.kind === "note") setEditing(made.id);
         }
-        view.getState().setDraw("move");
+        // A one-shot tool is done and the new layer is selected; Pencil and locked tools stay; ⇧ held keeps the tool.
+        view.getState().endGesture(e.shiftKey);
         return;
       }
       if (Math.abs(d.d.x) < 2 && Math.abs(d.d.y) < 2) return;
@@ -208,44 +246,76 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         }),
       );
     };
+    // By geometry, not by what is under the pointer: a drawn layer wins over a live app frame under it.
+    const layerAt = (e: { clientX: number; clientY: number }): string | undefined =>
+      hitTest(readScene(doc), at(e), null, { x: 0, y: 0 }, 8 / view.getState().camera.zoom) ?? undefined;
     const onDown = (e: PointerEvent) => {
-      const t = toolRef.current;
-      if (t === null || e.button !== 0 || el.dataset.space !== undefined || editing) return;
+      if (!el.contains(e.target as Node)) return;
+      if (e.button !== 0 || el.dataset.space !== undefined || editing || dragRef.current) return;
       const target = e.target as Element | null;
-      if (!target || target.closest("button, input, textarea, select, a, [role=menu], [role=dialog], .ed-nav, .ed-minimap, .ed-pages, .ed-dc-edit")) return;
-      const p = at(e);
-      if (t === "move") {
-        const hit = target.closest<HTMLElement>("[data-layer]")?.dataset.layer;
-        if (!hit) return void (selRef.current.length && select([]));
-        e.stopPropagation();
-        const cur = selRef.current.map((r) => r.id);
-        const next = e.shiftKey ? (cur.includes(hit) ? cur.filter((i) => i !== hit) : [...cur, hit]) : cur.includes(hit) ? cur : [hit];
-        select(next);
-        setDragBoth({ kind: "move", ids: next, a: p, d: { x: 0, y: 0 } });
-      } else {
+      if (!target) return;
+      const chrome = !!target.closest("button, input, textarea, select, a, [role=menu], [role=dialog], .ed-nav, .ed-minimap, .ed-pages, .ed-dc-edit, .ed-icom");
+      const hit = chrome ? undefined : layerAt(e);
+      const t = toolRef.current;
+      const press = pressTarget({ chrome, tool: t !== null, layer: !!hit, element: false, frame: false });
+      if (press === "chrome") return;
+      if (press === "tool") {
         e.stopPropagation();
         e.preventDefault();
-        setDragBoth({ kind: "draw", tool: t, a: p, b: p, ...(t === "pencil" ? { path: [p] } : {}) });
+        const p = at(e);
+        setDragBoth({ kind: "draw", tool: t!, a: p, b: p, ...(t === "pencil" ? { path: [p] } : {}) });
+      } else if (press === "layer") {
+        // Scene layers win over what is under them (an app frame, its elements). A click picks the top layer in the current
+        // scope (⌘-click the deepest); ⇧ adds; dragging a picked layer moves it.
+        e.stopPropagation();
+        e.preventDefault(); // no mousedown after it: the frame under the layer is not picked
+        const scene = readScene(doc);
+        const id = pickInScope(scene, hit!, scopeRef.current, e.metaKey || e.ctrlKey);
+        const cur = selRef.current.map((r) => r.id);
+        const next = e.shiftKey ? (cur.includes(id) ? cur.filter((i) => i !== id) : [...cur, id]) : cur.includes(id) ? cur : [id];
+        select(next);
+        if (!scene.layers[id]?.locked) setDragBoth({ kind: "move", ids: next, a: at(e), d: { x: 0, y: 0 } });
+      } else {
+        // The empty canvas: the person's click clears the drawn selection (and the canvas's own press goes on).
+        if (!target.closest("[data-frame], .ed-note, [data-connector]") && selRef.current.length) select([]);
+        return;
       }
       window.addEventListener("pointermove", onMove);
       window.addEventListener("pointerup", onUp);
       window.addEventListener("pointercancel", onUp);
     };
-    // Capture: the canvas's own press (pan, marquee, select a frame) never sees a press the drawing took.
-    el.addEventListener("pointerdown", onDown, true);
+    // Double-click: a frame is entered (its children are picked from then on), text and notes are edited; Esc goes back up.
+    const onDbl = (e: MouseEvent) => {
+      if (!el.contains(e.target as Node)) return;
+      const hit = layerAt(e);
+      if (!hit || toolRef.current !== null || editing) return;
+      e.stopPropagation();
+      e.preventDefault();
+      const scene = readScene(doc);
+      const top = pickInScope(scene, hit, scopeRef.current, false);
+      const l = scene.layers[top];
+      if (l?.kind === "text" || l?.kind === "note") return void setEditing(top);
+      if (l?.kind === "frame") {
+        setScope(top);
+        select([pickInScope(scene, hit, top, false)]);
+      }
+    };
+    // On the window, capturing: ahead of every listener of the canvas and the overlay (which also take presses in the capture phase).
+    window.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("dblclick", onDbl, true);
     return () => {
-      el.removeEventListener("pointerdown", onDown, true);
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("dblclick", onDbl, true);
+      stop();
     };
   }, [root, view, doc, editable, editing, run, select, setDragBoth]);
 
-  // The keys. Out of draw mode a tool key enters it (F keeps flying to a selected frame); in it they pick tools.
+  // The keys. A tool key (F N R O L ⇧L ⇧P T) enters draw mode with that tool (F keeps flying to a selected frame); V leaves it;
+  // Q locks the tool; Esc is a ladder. Tool keys are ignored in a text field (the composer's too), while editing text and mid-gesture.
   useEffect(() => {
     if (!editable) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || isTextField(e.target) || editing) return;
+      if (e.defaultPrevented || e.isComposing) return;
       const v = view.getState();
       if (v.sheet || v.historyViewing) return;
       const k = e.key.toLowerCase();
@@ -254,38 +324,57 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         e.preventDefault();
         e.stopPropagation();
       };
-      const key: Tool | undefined =
-        !mod && !e.altKey ? (k === "l" && e.shiftKey ? "arrow" : k === "p" && e.shiftKey ? "pencil" : !e.shiftKey ? TOOL_KEYS[k] : undefined) : undefined;
-      if (v.draw === null) {
-        // V is the select tool already; F stays the flight to a selected frame.
-        if (key && key !== "move" && !(key === "frame" && v.selected)) {
-          eat();
-          v.setDraw(key);
-        }
+      // Esc: the composer's own first (a text field has it), then a menu, then the ladder.
+      if (e.key === "Escape") {
+        if (isTextField(e.target) || editing || v.popover || document.querySelector("[role=menu]")) return;
+        const step = escStep(v, { gesture: !!dragRef.current, scope: scopeRef.current, selection: v.drawSelection.length });
+        if (step === "none") return;
+        eat();
+        if (step === "gesture") setDragBoth(null);
+        else if (step === "drop-lock") view.setState({ drawLocked: false });
+        else if (step === "end-tool") v.leaveDraw();
+        else if (step === "up-scope") {
+          const up = layers.layers[scopeRef.current!]?.parent ?? null;
+          setScope(up);
+          select(up ? [up] : []);
+        } else if (step === "clear-selection") select([]);
         return;
       }
+      if (isTextField(e.target) || editing) return;
+      // ⌘Z and ⇧⌘Z undo and redo the drawing whenever it has something to undo (one stroke, one step; the selection is left as it is).
       if (mod && (k === "z" || k === "y")) {
-        if (!undo.undoStack.length && !undo.redoStack.length) return;
+        const redo = k === "y" || e.shiftKey;
+        if (!(redo ? undo.redoStack.length : undo.undoStack.length)) return;
         eat();
-        if (k === "y" || e.shiftKey) undo.redo();
+        if (redo) undo.redo();
         else undo.undo();
-      } else if (key) {
-        eat();
-        v.setDraw(key);
-      } else if ((e.key === "Delete" || e.key === "Backspace") && v.drawSelection.length) {
+        return;
+      }
+      if ((e.key === "Delete" || e.key === "Backspace") && !mod && v.drawSelection.length) {
         eat();
         const scene = readScene(doc);
         run(v.drawSelection.filter((r) => scene.layers[r.id]).map((r) => ({ op: "delete" as const, id: r.id })));
         select([]);
-      } else if (e.key === "Escape") {
+        return;
+      }
+      if (mod || e.altKey || dragRef.current) return;
+      if (k === "v" && !e.shiftKey && v.draw !== null) {
         eat();
-        if (v.drawSelection.length) select([]);
-        else v.setDraw(null);
+        v.leaveDraw();
+      } else if (k === "q" && !e.shiftKey && v.draw !== null) {
+        eat();
+        v.toggleDrawLock();
+      } else {
+        const key: Tool | undefined = k === "l" && e.shiftKey ? "arrow" : k === "p" && e.shiftKey ? "pencil" : !e.shiftKey ? TOOL_KEYS[k] : undefined;
+        if (key && !(key === "frame" && v.draw === null && v.selected)) {
+          eat();
+          v.setDraw(key);
+        }
       }
     };
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
-  }, [view, doc, undo, editable, editing, run, select]);
+  }, [view, doc, undo, editable, editing, layers, run, select, setDragBoth]);
 
   const first = drag?.kind === "move" ? layers.layers[drag.ids[0]!] : undefined;
   const ghost: Rect | null =

@@ -8,6 +8,7 @@
  */
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { Camera } from "./doc.js";
+import { endGesture, enterComment, enterDraw, leaveDraw, toggleLock } from "./scene/mode.js";
 import type { Depth } from "./session.js";
 
 /** A popover hung off an island (master doc › E07 Islands), or the navigator's zoom menu (E03 SH-4). One at a time. */
@@ -33,8 +34,8 @@ function writeConnectors(on: boolean): void {
   }
 }
 
-/** The draw tools (E16): move picks drawn layers, the rest draw one. */
-export type DrawTool = "move" | "frame" | "rect" | "ellipse" | "line" | "arrow" | "pencil" | "text" | "note";
+/** The draw tools (E16). There is no Move tool: select mode picks, drags and deletes the layers. */
+export type DrawTool = "frame" | "note" | "rect" | "ellipse" | "line" | "arrow" | "pencil" | "text";
 
 /** A drawn layer as the composer and the prompt see it. */
 export interface DrawnRef {
@@ -131,7 +132,15 @@ export interface ViewState extends ViewData {
   setCommenting: (on: boolean) => void;
   /** Draw mode (E16 "Draw anywhere"): the tool in hand, or null when the canvas is in select mode. */
   draw: DrawTool | null;
-  setDraw: (tool: DrawTool | null) => void;
+  /** The tool stays after a gesture (Pencil, or any tool locked with a double-click, ⇧ or Q). */
+  drawLocked: boolean;
+  /** One gesture made its layer: a one-shot tool goes back to select (`keep`: ⇧ held, the tool stays). */
+  endGesture: (keep?: boolean) => void;
+  /** Leave draw mode (V, Esc, the strip's Draw key). */
+  leaveDraw: () => void;
+  /** Q: lock the tool in hand, or let the lock go. */
+  toggleDrawLock: () => void;
+  setDraw: (tool: DrawTool | null, locked?: boolean) => void;
   /** The drawn layers selected (E16): they ride to the composer as chips, like a selected element. */
   drawSelection: readonly DrawnRef[];
   setDrawSelection: (refs: readonly DrawnRef[]) => void;
@@ -194,12 +203,18 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     focusedFrame: null,
     selectedNotes: [],
     commenting: false,
-    setCommenting: (on) => set((s) => (s.commenting === on ? s : { commenting: on, ...(on ? { draw: null } : {}) })),
+    setCommenting: (on) => set((s) => (s.commenting === on ? s : on ? enterComment(s) : { commenting: false })),
     setSelectedNotes: (ids, keepFrames = false) =>
       set(() => (ids.length && !keepFrames ? { selectedNotes: ids, selected: null, selection: [] } : { selectedNotes: ids })),
     draw: null,
+    drawLocked: false,
     drawSelection: [],
-    setDraw: (tool) => set((s) => (s.draw === tool ? s : { draw: tool, ...(tool === null ? { drawSelection: [] } : { commenting: false }) })),
+    // Every change of mode goes through scene/mode.ts. Leaving draw mode keeps the selection (the layer a gesture made
+    // stays selected); only the person clears it.
+    setDraw: (tool, locked) => set((s) => (tool === null ? leaveDraw(s) : enterDraw(s, tool, locked))),
+    endGesture: (keep) => set((s) => endGesture(s, keep)),
+    leaveDraw: () => set((s) => leaveDraw(s)),
+    toggleDrawLock: () => set((s) => toggleLock(s)),
     setDrawSelection: (refs) => set({ drawSelection: refs }),
     reducedMotion: readReducedMotion(),
     minimap: false,

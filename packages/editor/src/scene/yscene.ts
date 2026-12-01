@@ -9,7 +9,19 @@
  * front. The same op through `applySceneOp` (protocol) and `applyOp` here gives the same scene (yscene.test.ts).
  */
 import * as Y from "yjs";
-import { ROOT, type Layer, type Scene, type SceneJson, type SceneOp, checkSceneOp, descendants, emptyScene, sceneFromJson, sceneToJson } from "@inspa/protocol";
+import {
+  ROOT,
+  type Layer,
+  type Scene,
+  type SceneJson,
+  type SceneOp,
+  checkSceneOp,
+  descendants,
+  emptyScene,
+  normalizeSceneOp,
+  sceneFromJson,
+  sceneToJson,
+} from "@inspa/protocol";
 
 const layersOf = (doc: Y.Doc) => doc.getMap<Y.Map<unknown>>("scene.layers");
 const childrenOf = (doc: Y.Doc) => doc.getMap<Y.Array<string>>("scene.children");
@@ -54,8 +66,9 @@ const lazyScene = (doc: Y.Doc): Scene => {
  * anything changes. `origin` names who made it: the undo manager and observers tell people apart by it. It reads only
  * the layers the op names (and, for a delete, that subtree), so it costs the same at 2,000 layers as at 20.
  */
-export function applyOp(doc: Y.Doc, op: SceneOp, origin?: unknown): void {
+export function applyOp(doc: Y.Doc, rawOp: SceneOp, origin?: unknown): void {
   const scene = lazyScene(doc);
+  const op = normalizeSceneOp(scene, rawOp);
   checkSceneOp(scene, op);
   const parentOf = (id: string) => (layersOf(doc).get(id)!.get("parent") as string | null) ?? ROOT;
   doc.transact(() => {

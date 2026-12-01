@@ -121,6 +121,7 @@ export function ComposerTools({ folded: foldedIn }: { folded: boolean }) {
   const canDraw = can(role, "edit");
   const view = useViewApi();
   const draw = useView((st) => st.draw);
+  const drawLocked = useView((st) => st.drawLocked);
   // The Draw strip is the whole row: never folded to one tool.
   const folded = foldedIn && draw === null;
   const startComment = useStore(railCounts, (s) => s.startComment);
@@ -221,7 +222,7 @@ export function ComposerTools({ folded: foldedIn }: { folded: boolean }) {
             {...tip("Leave Draw", "Esc")}
             data-testid="composer-tool-draw"
             onMouseDown={keepComposer}
-            onClick={() => view.getState().setDraw(null)}
+            onClick={() => view.getState().leaveDraw()}
           >
             <DrawIcon tool="draw" />
           </button>
@@ -237,6 +238,9 @@ export function ComposerTools({ folded: foldedIn }: { folded: boolean }) {
               data-testid={`composer-draw-${t}`}
               onMouseDown={keepComposer}
               onClick={() => view.getState().setDraw(t)}
+              // A double-click locks the tool (Q or ⇧ at the end of a gesture do too); the dot says it is locked.
+              onDoubleClick={() => view.getState().setDraw(t, true)}
+              data-locked={draw === t && drawLocked ? "" : undefined}
             >
               <DrawIcon tool={t} />
             </button>
