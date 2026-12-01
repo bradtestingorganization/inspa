@@ -8,7 +8,7 @@ import { HEADER_ROOM } from "../doc.js";
 import { createViewStore } from "../view.js";
 import { createPanelCamera } from "./flights.js";
 import { CAMERA_SHIFT_MS, cameraShiftProgress } from "../camera.js";
-import { clearOfPanel, CLEAR, easeInOut, flyTarget, focusTarget, frameBox, insetsFor, panelRight, SHIFT_MS, shiftFlight } from "./geometry.js";
+import { cameraNudge, clearOfPanel, CLEAR, easeInOut, flyTarget, focusTarget, frameBox, insetsFor, panelRight, safeArea, SHIFT_MS, shiftFlight } from "./geometry.js";
 
 const VW = 1440;
 const VH = 900;
@@ -23,10 +23,27 @@ const screenBox = (cam: Camera, f = frame) => {
   };
 };
 
+describe("T-LS-02: the canvas safe area and the camera nudge (V3-06 › Safe area)", () => {
+  it("safeArea({panel: 248, inspector: 296}) at 1440 × 900 runs x 305 → 1116", () => {
+    expect(safeArea({ panel: 248, inspector: 296 }, VW)).toEqual({ left: 305, right: 1116 });
+    // Closed: the rail alone (44 wide); no inspector: the right window edge's 12 px.
+    expect(safeArea({ panel: null, inspector: null }, VW)).toEqual({ left: 12 + 44, right: VW - 12 });
+  });
+
+  it("cameraNudge brings a covered frame fully inside, and is 0 when it is inside already", () => {
+    const safe = { left: 305, right: 1116 };
+    expect(cameraNudge({ left: 400, right: 900 }, safe)).toBe(0);
+    expect(cameraNudge({ left: 200, right: 700 }, safe)).toBe(105);
+    expect(cameraNudge({ left: 900, right: 1200 }, safe)).toBe(-84);
+    // Wider than the safe area: its left edge comes in, the rest runs under the inspector.
+    expect(cameraNudge({ left: 100, right: 1400 }, safe)).toBe(205);
+  });
+});
+
 describe("rail geometry", () => {
-  it("the panel's edge is 12 + 40 + its width; the free canvas starts 24 px past it", () => {
-    expect(panelRight(264)).toBe(316);
-    expect(insetsFor(264).left).toBe(316 + CLEAR);
+  it("the panel's edge is 12 + 44 + 1 + its width (V3-06); the free canvas starts 24 px past it", () => {
+    expect(panelRight(248)).toBe(305);
+    expect(insetsFor(248).left).toBe(305 + CLEAR);
     expect(insetsFor(null).left).toBe(48);
     expect(frameBox(frame)).toEqual({
       x: 1000,
