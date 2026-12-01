@@ -151,7 +151,7 @@ test.describe("sheets: Settings, Connections, Home, Add context, Share (#586)", 
     await expect(home).toHaveClass(/e-sheet--full/);
     // Home is its own top level: nothing of the loaded project shows through (its name, Share, Send to dev, the composer,
     // the runs, History, the frames and their headers, pins).
-    for (const id of ["editor-project", "editor-share", "editor-handoff", "editor-steps", "composer-wrap", "runs-pill", "editor-rail", "editor-inspector"]) {
+    for (const id of ["editor-project", "editor-share", "editor-handoff", "editor-steps", "composer-wrap", "runs-stack", "editor-rail", "editor-inspector"]) {
       await expect(page.getByTestId(id), id).toBeHidden();
     }
     await expect(page.getByTestId("editor-frame").first()).toBeHidden();

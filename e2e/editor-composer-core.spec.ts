@@ -266,8 +266,8 @@ test("a prompt on a selected screen sends one edit and the runs pill shows it wi
   const edit = page.waitForRequest((r) => r.url().endsWith("/api/edit") && r.method() === "POST");
   const t0 = Date.now();
   await page.keyboard.press("Enter");
-  const pill = page.getByTestId("runs-pill");
-  await expect(pill).toBeVisible({ timeout: 1000 });
+  const stack = page.getByTestId("runs-stack");
+  await expect(stack.getByTestId("run-card").first()).toBeVisible({ timeout: 1000 });
   expect(Date.now() - t0).toBeLessThan(1500);
   await expect(page.getByTestId("composer-input")).toHaveValue("");
   const body = (await edit).postDataJSON() as { prompt: string; selection: { src: string }; route?: string };
@@ -275,8 +275,8 @@ test("a prompt on a selected screen sends one edit and the runs pill shows it wi
   expect(body.selection.src).toBe(src);
   expect(body.route).toBe("/invoices");
   expect((await leash).postDataJSON()).toMatchObject({ visualOnly: true });
-  await expect(page.getByTestId("runs-pill")).not.toContainText("Screen:");
-  await expect(pill).toHaveText(/1 landed/, { timeout: 60_000 });
+  await expect(stack).not.toContainText("Screen:");
+  await expect(stack).toHaveAttribute("data-landed", "1", { timeout: 60_000 });
 });
 
 test("a screen the project only links to fails as a card that says why, and sends nothing", async ({ page }) => {
@@ -289,18 +289,16 @@ test("a screen the project only links to fails as a card that says why, and send
   await page.keyboard.press("ControlOrMeta+k");
   await page.keyboard.type("Calmer header");
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("runs-pill")).toHaveText(/1 failed/, { timeout: 1000 });
-  await page.keyboard.press("Escape");
-  await page.keyboard.press("ControlOrMeta+j");
-  await page.getByTestId("runs-group-ended").click();
-  // RN-10's failure card (#824) shows the prompt and the reason without opening the error.
-  const card = page.getByTestId("runs-tray").getByTestId("run-failure");
+  await expect(page.getByTestId("runs-stack")).toHaveAttribute("data-failed", "1", { timeout: 1000 });
+  // RN-10's failure card (#824), the line grown into its card (V3-09 MO-RN-14), shows the prompt and the reason
+  // without opening the error.
+  const card = page.getByTestId("runs-stack").getByTestId("run-failure");
   await expect(card).toContainText("Calmer header");
   await expect(card.getByTestId("run-failure-error")).toContainText("Couldn't tell which file draws Dashboard (/dashboard), so nothing was changed.");
   // The composer keeps the prompt it refused, so the card can send it again (hostComposer's retry, canRetry for
   // `run-fail-` cards, since #927).
   await expect(card.getByTestId("run-fix")).toBeVisible();
-  if (process.env.INSPA_SHOTS) await page.getByTestId("runs-tray").screenshot({ path: `${process.env.INSPA_SHOTS}/refusal-card.png` });
+  if (process.env.INSPA_SHOTS) await page.getByTestId("runs-stack").screenshot({ path: `${process.env.INSPA_SHOTS}/refusal-card.png` });
   expect(edits).toBe(0);
 });
 
@@ -325,8 +323,8 @@ test("two selected screens and one prompt start two runs", async ({ page }) => {
   await page.keyboard.press("ControlOrMeta+k");
   await page.keyboard.type("Denser stat cards");
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("runs-pill")).toBeVisible({ timeout: 1000 });
-  await expect(page.getByTestId("runs-pill")).toHaveText(/2 landed/, { timeout: 120_000 });
+  await expect(page.getByTestId("runs-stack").getByTestId("run-card").first()).toBeVisible({ timeout: 1000 });
+  await expect(page.getByTestId("runs-stack")).toHaveAttribute("data-landed", "2", { timeout: 120_000 });
   expect(srcs).toHaveLength(2);
 });
 
@@ -367,7 +365,7 @@ for (const theme of ["light", "dark"] as const) {
     const edit = page.waitForRequest((q) => q.url().endsWith("/api/edit") && q.method() === "POST");
     const t0 = Date.now();
     await page.keyboard.press("Enter");
-    await expect(page.getByTestId("runs-pill")).toBeVisible({ timeout: 1000 });
+    await expect(page.getByTestId("runs-stack").getByTestId("run-card").first()).toBeVisible({ timeout: 1000 });
     expect(Date.now() - t0).toBeLessThan(1500);
     const body = (await edit).postDataJSON() as {
       prompt: string;
@@ -384,7 +382,7 @@ for (const theme of ["light", "dark"] as const) {
     expect(body.selection.component).toBe("StatusPill");
     expect(body.route).toBe("/invoices");
     expect(body.prompt).toBe("Softer pill\n\nScreen: Invoices (/invoices)");
-    await expect(page.getByTestId("runs-pill")).toHaveText(/1 landed/, { timeout: 60_000 });
+    await expect(page.getByTestId("runs-stack")).toHaveAttribute("data-landed", "1", { timeout: 60_000 });
     // ⌫ at the start of an empty input: the element chip goes, the screen is the target.
     await page.keyboard.press("ControlOrMeta+k");
     await page.keyboard.press("Backspace");
@@ -440,18 +438,18 @@ test("offline, prompts queue locally and go in order once the connection is back
   await page.emulateMedia({ colorScheme: "light" });
   await page.waitForTimeout(300);
   expect(edits).toHaveLength(0);
-  await expect(page.getByTestId("runs-pill")).toHaveText("Runs");
+  await expect(page.getByTestId("runs-stack").getByTestId("run-card")).toHaveCount(0);
 
   await setOnline(page, true);
   await expect(composer).not.toHaveAttribute("data-offline", "");
   await expect(page.getByTestId("composer-offline-rest")).toHaveCount(0);
-  await expect(page.getByTestId("runs-pill")).toBeVisible({ timeout: 2000 });
+  await expect(page.getByTestId("runs-stack").getByTestId("run-card").first()).toBeVisible({ timeout: 2000 });
   await expect.poll(() => edits.length, { timeout: 60_000 }).toBe(2);
   expect(edits.map((e) => [e.prompt.split("\n")[0], e.route])).toEqual([
     ["Overdue rows louder", "/invoices"],
     ["Calmer header", "/dashboard"],
   ]);
-  await expect(page.getByTestId("runs-pill")).toHaveText(/2 landed/, { timeout: 90_000 });
+  await expect(page.getByTestId("runs-stack")).toHaveAttribute("data-landed", "2", { timeout: 90_000 });
 });
 
 // CM-3e (acceptance criterion 7): ⇧Tab cycles the permission mode only while the input has focus (off it, ⇧Tab is the
@@ -490,9 +488,9 @@ test("⇧Tab cycles the permission mode in the input only; an Auto run lifts the
   });
   await page.keyboard.type("Overdue rows louder");
   await page.keyboard.press("Enter");
-  const pill = page.getByTestId("runs-pill");
-  await expect(pill).toBeVisible({ timeout: 1000 });
-  await expect(pill).toHaveText(/1 landed/, { timeout: 60_000 });
+  const stack = page.getByTestId("runs-stack");
+  await expect(stack.getByTestId("run-card").first()).toBeVisible({ timeout: 1000 });
+  await expect(stack).toHaveAttribute("data-landed", "1", { timeout: 60_000 });
   // The run's leash first, then the project's own controls back (Visual only by default).
   await expect.poll(() => puts.length, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
   expect(puts[0]).toMatchObject({ visualOnly: false });

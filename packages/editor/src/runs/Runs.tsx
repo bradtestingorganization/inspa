@@ -41,6 +41,7 @@ import { closeCompare, openCompare } from "../surfaces/compare.js";
 import { errorLine, failureTitle, failureWhere, triedFixLine } from "./failure.js";
 import { useRunsKeys } from "./useRunsKeys.js";
 import { createLineLife, newlyEnded, type LineLife } from "./landed.js";
+import { useLiquid } from "../useLiquid.js";
 
 export interface RunsHost {
   store: RunsStore;
@@ -151,6 +152,9 @@ export function Runs({ host }: { host: RunsHost }) {
       data-folded={stack.folded && !open ? "" : undefined}
       data-expanded={expanded ? "" : undefined}
       data-empty={stack.all.length || expanded ? undefined : ""}
+      // What the session's runs came to, readable without opening the stack (the E11 pill's counts).
+      data-landed={runs.filter((r) => r.state === "landed").length}
+      data-failed={runs.filter((r) => r.state === "failed").length}
       data-hidden={hidden || undefined}
       data-anchored={at ? "" : undefined}
       style={style}
@@ -204,7 +208,7 @@ function StackList({ runs, host, you, simple, life }: { runs: Run[]; host: RunsH
     rects.current = next;
   });
   return (
-    <ul ref={list} className="ed-stack-list" role="list">
+    <ul ref={list} className="ed-stack-list" role="list" data-testid="runs-lines">
       {runs.map((r) => (
         <RunLine key={r.id} run={r} host={host} you={you} simple={simple} life={life} />
       ))}
@@ -287,6 +291,28 @@ function RunLine({ run, host, you, simple, life }: { run: Run; host: RunsHost; y
   const pause = ended ? () => life.pause(run.id) : undefined;
   const resume = ended ? () => life.resume(run.id) : undefined;
   const word = lineWord(run, simple);
+  // A queued line is dragged to reorder the queue (RN-3); its place in the queue is on the line ("Queued · #2").
+  const { store } = host;
+  const position = useStore(store, (s) => s.runs.filter((r) => r.state === "queued").findIndex((r) => r.id === run.id) + 1);
+  const drag =
+    status === "queued" && !simple
+      ? {
+          draggable: true,
+          onDragStart: (e: DragEvent) => {
+            e.dataTransfer.setData(DRAG_TYPE, run.id);
+            e.dataTransfer.effectAllowed = "move";
+          },
+          onDragOver: (e: DragEvent) => {
+            if (e.dataTransfer.types.includes(DRAG_TYPE)) e.preventDefault();
+          },
+          onDrop: (e: DragEvent) => {
+            const id = e.dataTransfer.getData(DRAG_TYPE);
+            if (!id) return;
+            e.preventDefault();
+            store.getState().reorder(id, run.id);
+          },
+        }
+      : {};
 
   return (
     <li
@@ -299,6 +325,7 @@ function RunLine({ run, host, you, simple, life }: { run: Run; host: RunsHost; y
       data-open={open ? "" : undefined}
       aria-label={`${word}, ${run.prompt}`}
       tabIndex={0}
+      {...drag}
       onPointerEnter={pause}
       onPointerLeave={resume}
       onFocus={pause}
@@ -338,7 +365,13 @@ function RunLine({ run, host, you, simple, life }: { run: Run; host: RunsHost; y
           </button>
           {frameName && !ended && <span className="ed-line-where">{frameName}</span>}
           <Segments run={run} simple={simple} />
-          <LineActions run={run} commands={commands} word={word} onOpen={() => toggle(true)} onLeave={() => life.leave(run.id)} />
+          <LineActions
+            run={run}
+            commands={commands}
+            word={status === "queued" && !simple ? `${word} · #${position}` : word}
+            onOpen={() => toggle(true)}
+            onLeave={() => life.leave(run.id)}
+          />
         </div>
       )}
     </li>
@@ -481,13 +514,16 @@ function StackControls({ host, you, showing }: { host: RunsHost; you: string | n
   const paused = useStore(store, (s) => s.paused);
   const simple = useView((s) => s.depth === "draft");
   const [landedOpen, setLandedOpen] = useState(false);
+  const ctl = useRef<HTMLDivElement>(null);
+  // The expanded stack's controls rise out of the stack on the glide spring (V3-01 › enter); liquid sets data-state.
+  useLiquid(ctl, false, { spring: "glide", origin: "50% 100%" });
   const now = Date.now();
   const mine = runs.filter((r) => r.by === you && (r.state === "running" || r.state === "waiting" || r.state === "landing")).map((r) => r.id);
   const ended = (simple ? simpleList(runs, filter, you, now) : runGroups(runs, filter, you, now).ended).filter(
     (r) => (r.state === "landed" || r.state === "stopped") && !showing.has(r.id),
   );
   return (
-    <div className="ed-stack-ctl" data-testid="runs-controls" role="group" aria-label="Run controls">
+    <div ref={ctl} className="ed-stack-ctl" data-testid="runs-controls" role="group" aria-label="Run controls">
       <div className="ed-stack-ctl-row">
         <div className="v-seg" role="group" aria-label="Whose runs">
           <button type="button" aria-pressed={filter === "everyone"} data-testid="runs-everyone" onClick={() => store.getState().setFilter("everyone")}>
@@ -527,7 +563,7 @@ function StackControls({ host, you, showing }: { host: RunsHost; you: string | n
               data-status={lineStatus(r)}
               aria-label={`${lineWord(r, simple)}, ${r.prompt}`}
             >
-              <PlainRunCard run={r} host={host} you={you} />
+              {r.options ? <OptionsCard run={r} commands={commands} /> : <PlainRunCard run={r} host={host} you={you} />}
             </li>
           ))}
         </ul>

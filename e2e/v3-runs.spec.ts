@@ -20,9 +20,9 @@ let hold: FakeHold | undefined;
 let failFile = "";
 let selection: { src: string; component: string; tag: string; text: string };
 
-test.describe.configure({ mode: "serial" });
-
-test.beforeAll(async () => {
+// Each test has its own copy of the demo and its own server: a server stays busy for a while after a run's line says
+// Landed or Stopped, and a test's first edit must not be refused as busy because of the test before it (#1089).
+test.beforeEach(async () => {
   test.setTimeout(120_000);
   app = makeDemoCopy(".e2e-v3-runs-");
   seedWorkspace(app);
@@ -39,7 +39,7 @@ test.beforeAll(async () => {
   baseUrl = started.url;
 });
 
-test.afterAll(async () => {
+test.afterEach(async () => {
   hold?.release();
   if (inspa) await killTree(inspa);
   hold?.remove();
@@ -63,15 +63,23 @@ async function send(page: Page, prompt: string) {
   ] as const);
 }
 
-/** The line of the run whose prompt has `text`. */
+/** The line of the run whose prompt has `text` (by its name, which a line grown into a card keeps). */
 function line(page: Page, text: string): Locator {
-  return page.getByTestId("runs-stack").getByTestId("run-card").filter({ hasText: text });
+  return page.getByTestId("runs-stack").locator(`[data-testid="run-card"][aria-label*=${JSON.stringify(text)}]`);
 }
 
 async function box(l: Locator) {
   const b = await l.boundingBox();
   expect(b, "a box").toBeTruthy();
   return b!;
+}
+
+/** ⌘. stops my running run (the server gets its cancel) and drops the queued ones: no line is left working. */
+async function stopMine(page: Page) {
+  const cancelled = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/edit/cancel");
+  await page.keyboard.press("ControlOrMeta+Period");
+  expect((await cancelled).ok()).toBe(true);
+  await expect(page.getByTestId("runs-stack").locator('[data-status="running"], [data-status="queued"]')).toHaveCount(0, { timeout: 30_000 });
 }
 
 const GIT_WORDS = /\b(merge|branch|commit|ref|pull|push|PR)\b/i;
@@ -117,6 +125,47 @@ test("T-RN-06: a sent prompt shows one stack line within 1 s, 8 px above the com
   // No landed toast: the line says it.
   await expect(page.getByTestId("editor-toast").filter({ hasText: "landed" })).toHaveCount(0);
   await expect(l).toHaveCount(0, { timeout: 8000 });
+});
+
+test("T-RN-12: ⌘. stops my run: the line says Stopped with Resume and leaves after 4 s; a failing step grows into run-failure with Fix it", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await open(page);
+  hold!.hold();
+  const posted = page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname === "/api/edit");
+  await send(page, "Tighter table rows");
+  const l = line(page, "Tighter table rows");
+  await expect(l).toHaveAttribute("data-status", "running");
+  await posted;
+  const cancelled = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/edit/cancel");
+  await page.keyboard.press("ControlOrMeta+Period");
+  await cancelled;
+  hold!.release();
+  await expect(l).toHaveAttribute("data-status", "stopped", { timeout: 30_000 });
+  await expect(l).toContainText("Stopped · Tighter table rows");
+  await expect(l.getByTestId("run-resume")).toBeVisible();
+  await page.mouse.move(5, 450);
+  await expect(l).toHaveCount(0, { timeout: 8000 });
+
+  writeFileSync(failFile, "crash");
+  try {
+    await send(page, "Break the table");
+    const f = line(page, "Break the table");
+    await expect(f).toHaveAttribute("data-status", "failed", { timeout: 60_000 });
+    // It opens as its failure card (MO-RN-14), danger-ringed, and stays.
+    const card = f.getByTestId("run-failure");
+    await expect(card).toBeVisible();
+    await expect(card).toHaveAttribute("data-state", /open|opening/);
+    await expect(card).toContainText("This step didn't land");
+    await expect(card.getByTestId("run-fix")).toBeVisible();
+    await expect(card.getByTestId("run-failure-where")).toHaveText("Nothing changed. You're still on the last good step.");
+    expect(await card.innerText()).not.toMatch(GIT_WORDS);
+    await f.getByTestId("run-dismiss").click();
+    await expect(f).toHaveCount(0);
+  } finally {
+    rmSync(failFile, { force: true });
+  }
 });
 
 test("T-RN-02 (e2e): hovering a landed line keeps it; leaving lets its 4 s run out; See changes removes it at once", async ({ page }) => {
@@ -205,28 +254,6 @@ test("T-RN-07: a behaviour step's line leads with data-need; ↵ grows it into r
   );
 });
 
-test("T-RN-08: run-question opens from its line; a quick answer lets the run go on; focus returns to the line", async ({ page }) => {
-  test.setTimeout(180_000);
-  await open(page);
-  await send(page, "Bolder header ask: Bold or caps?");
-  const l = line(page, "Bolder header");
-  await expect(l).toHaveAttribute("data-need", "", { timeout: 60_000 });
-  await expect(l.getByTestId("run-line-open")).toHaveText("Answer");
-  await l.getByTestId("run-line-open").click();
-  const q = l.getByTestId("run-question");
-  await expect(q).toHaveAttribute("data-state", "open");
-  await expect(q.getByTestId("run-question-text")).toHaveText("Bold or caps?");
-  await expect(q.getByTestId("run-quick-answer")).toHaveText(["Yes", "No"]);
-  await q.getByTestId("run-quick-answer").filter({ hasText: "Yes" }).click();
-  await expect(l.getByTestId("run-question")).toHaveCount(0, { timeout: 5000 });
-  // Folded back into a line that has focus; the run goes on.
-  await expect(l).toBeFocused();
-  await expect(l).not.toHaveAttribute("data-status", "need", { timeout: 30_000 });
-  // The fake agent asks again on its check-pass retry (reported on #610); stop it so the next test starts clean.
-  await page.keyboard.press("ControlOrMeta+Period");
-  await expect(l).toHaveAttribute("data-status", /stopped|need|landed/, { timeout: 30_000 });
-});
-
 test("T-RN-09: four held runs fold into one summary line; ⌘J expands it, Esc folds it; hover expands and leaving folds after 600 ms", async ({ page }) => {
   test.setTimeout(180_000);
   await open(page);
@@ -256,54 +283,9 @@ test("T-RN-09: four held runs fold into one summary line; ⌘J expands it, Esc f
     await page.mouse.move(5, 450);
     await expect(summary).toBeVisible({ timeout: 3000 });
     expect(Date.now() - left).toBeGreaterThanOrEqual(550);
+    await stopMine(page);
   } finally {
     hold!.release();
-  }
-  await expect(
-    page.getByTestId("runs-stack").locator('[data-testid="run-card"][data-status="running"], [data-testid="run-card"][data-status="queued"]'),
-  ).toHaveCount(0, {
-    timeout: 120_000,
-  });
-});
-
-test("T-RN-12: ⌘. stops my run: the line says Stopped with Resume and leaves after 4 s; a failing step grows into run-failure with Fix it", async ({
-  page,
-}) => {
-  test.setTimeout(180_000);
-  await open(page);
-  hold!.hold();
-  const posted = page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname === "/api/edit");
-  await send(page, "Tighter table rows");
-  const l = line(page, "Tighter table rows");
-  await expect(l).toHaveAttribute("data-status", "running");
-  await posted;
-  const cancelled = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/edit/cancel");
-  await page.keyboard.press("ControlOrMeta+Period");
-  await cancelled;
-  hold!.release();
-  await expect(l).toHaveAttribute("data-status", "stopped", { timeout: 30_000 });
-  await expect(l).toContainText("Stopped · Tighter table rows");
-  await expect(l.getByTestId("run-resume")).toBeVisible();
-  await page.mouse.move(5, 450);
-  await expect(l).toHaveCount(0, { timeout: 8000 });
-
-  writeFileSync(failFile, "crash");
-  try {
-    await send(page, "Break the table");
-    const f = line(page, "Break the table");
-    await expect(f).toHaveAttribute("data-status", "failed", { timeout: 60_000 });
-    // It opens as its failure card (MO-RN-14), danger-ringed, and stays.
-    const card = f.getByTestId("run-failure");
-    await expect(card).toBeVisible();
-    await expect(card).toHaveAttribute("data-state", /open|opening/);
-    await expect(card).toContainText("This step didn't land");
-    await expect(card.getByTestId("run-fix")).toBeVisible();
-    await expect(card.getByTestId("run-failure-where")).toHaveText("Nothing changed. You're still on the last good step.");
-    expect(await card.innerText()).not.toMatch(GIT_WORDS);
-    await f.getByTestId("run-dismiss").click();
-    await expect(f).toHaveCount(0);
-  } finally {
-    rmSync(failFile, { force: true });
   }
 });
 
@@ -359,8 +341,28 @@ test("T-RN-14 (axe half): axe finds nothing on the stack with a line, a grown ca
     await page.mouse.move(5, 450);
     await expect(page.getByTestId("runs-summary")).toBeVisible({ timeout: 5000 });
     await scan();
+    await stopMine(page);
   } finally {
     hold!.release();
   }
-  await expect(page.getByTestId("runs-stack").locator('[data-status="running"], [data-status="queued"]')).toHaveCount(0, { timeout: 120_000 });
+});
+
+test("T-RN-08: run-question opens from its line; a quick answer lets the run go on; focus returns to the line", async ({ page }) => {
+  test.setTimeout(180_000);
+  await open(page);
+  await send(page, "Bolder header ask: Bold or caps?");
+  const l = line(page, "Bolder header");
+  await expect(l).toHaveAttribute("data-need", "", { timeout: 60_000 });
+  await expect(l.getByTestId("run-line-open")).toHaveText("Answer");
+  await l.getByTestId("run-line-open").click();
+  const q = l.getByTestId("run-question");
+  await expect(q).toHaveAttribute("data-state", "open");
+  await expect(q.getByTestId("run-question-text")).toHaveText("Bold or caps?");
+  await expect(q.getByTestId("run-quick-answer")).toHaveText(["Yes", "No"]);
+  await q.getByTestId("run-quick-answer").filter({ hasText: "Yes" }).click();
+  await expect(l.getByTestId("run-question")).toHaveCount(0, { timeout: 5000 });
+  // Folded back into a line that has focus; the run goes on.
+  await expect(l).toBeFocused();
+  await expect(l).not.toHaveAttribute("data-status", "need", { timeout: 30_000 });
+  // Not asserted: the landing. The fake agent asks again on its check-pass retry (reported on #610).
 });

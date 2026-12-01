@@ -1203,7 +1203,7 @@ test("T-MO-08: opening and closing each liquid surface five times runs no main-t
     });
     const panel = page.getByTestId("editor-panel");
     const insp = page.getByTestId("editor-inspector");
-    const tray = page.getByTestId("runs-tray");
+    const tray = page.getByTestId("runs-controls");
     const card = page.getByTestId("composer-box");
     const surfaces: Array<{
       name: string;
@@ -1248,13 +1248,14 @@ test("T-MO-08: opening and closing each liquid surface five times runs no main-t
         },
       },
       {
+        // V3-09: ⌘J expands the run stack; its controls row rises on liquid.enter (glide), and ⌘J folds it again.
         name: "run stack",
         open: async () => {
-          await page.getByTestId("runs-pill").click();
+          await page.keyboard.press("ControlOrMeta+j");
           await expect(tray).toHaveAttribute("data-state", "open");
         },
         close: async () => {
-          await page.keyboard.press("Escape");
+          await page.keyboard.press("ControlOrMeta+j");
           await expect(tray).toHaveCount(0);
         },
       },
