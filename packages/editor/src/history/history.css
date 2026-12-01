@@ -64,7 +64,7 @@
 .ed-hist-shots { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .ed-hist-shot-in { font-size: 11.5px; }
 /* The after picture is still being taken: its slot breathes (polish.md: opacity 65→100%, 1.8 s alternate), still with reduced motion. */
-.ed-hist-ba i.ed-hist-pending { background: var(--fill); animation: ed-hist-pulse 1.8s ease-in-out infinite alternate; }
+.ed-hist-ba i.ed-hist-pending { background: var(--fill); animation: ed-hist-pulse 1.8s var(--ease-in-out) infinite alternate; }
 @keyframes ed-hist-pulse { from { opacity: 0.65; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .ed-hist-ba i.ed-hist-pending { animation: none; } }
 .ed-hist-ba--sm figcaption { font: 9.5px var(--mono); text-align: center; order: 2; }
