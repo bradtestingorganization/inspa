@@ -1508,3 +1508,50 @@ test("RN-11: an edit from the composer names its frame's size and its spread sta
     await expect(spread).toHaveCount(0, { timeout: 15_000 });
   }
 });
+
+// ⌘. on a ×3 run (SY-1 "⌘. stops your runs"): ×3 has no edit on the server, so the stop posts no `/api/edit/cancel`
+// (without a run's name the server stops its newest edit, which can be another run's). The card ends Stopped when the
+// options come back, and none are drawn.
+test("⌘. on a ×3 run stops it without cancelling any edit; no options are drawn", async ({ page }) => {
+  test.setTimeout(240_000);
+  hold!.release();
+  await open(page);
+  await selectHeader(page);
+  const cancels: unknown[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && new URL(r.url()).pathname === "/api/edit/cancel") cancels.push(r.postDataJSON());
+  });
+  // Hold the options back until ⌘. is pressed, then let the server make them as usual.
+  let asked!: () => void;
+  const posted = new Promise<void>((ok) => (asked = ok));
+  let go!: () => void;
+  const stopped = new Promise<void>((ok) => (go = ok));
+  let made!: () => void;
+  const answered = new Promise<void>((ok) => (made = ok));
+  await page.route("**/api/variants", async (r) => {
+    if (r.request().method() !== "POST") return r.continue();
+    asked();
+    await stopped;
+    const res = await r.fetch({ timeout: 180_000 });
+    await r.fulfill({ response: res });
+    made();
+  });
+  const prompt = "Three quieter headers";
+  await page.evaluate(([prompt, selection]) => window.dispatchEvent(new CustomEvent("inspa:prompt", { detail: { prompt, selection, route: "/", x3: true } })), [
+    prompt,
+    selection,
+  ] as const);
+  await posted;
+  await expect(page.getByTestId("runs-pill")).toHaveText(/1 running/);
+  await page.keyboard.press("ControlOrMeta+Period");
+  go();
+  await answered;
+  await page.keyboard.press("ControlOrMeta+j");
+  await page.getByTestId("runs-group-ended").click();
+  const card = page.getByTestId("runs-tray").getByTestId("run-card").filter({ hasText: prompt });
+  await expect(card).toHaveAttribute("data-state", "stopped", { timeout: 30_000 });
+  await expect(card.getByTestId("run-resume")).toBeVisible();
+  await expect(page.locator("[data-frame^='option-']")).toHaveCount(0);
+  expect(cancels).toEqual([]);
+  await page.unroute("**/api/variants");
+});
