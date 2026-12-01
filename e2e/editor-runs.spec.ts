@@ -209,7 +209,10 @@ test("⌘. stops my run and the stopped card offers Resume", async ({ page }) =>
   const pill = page.getByTestId("runs-pill");
   await expect(pill).toHaveText(/1 running/);
   await posted;
+  // The agent stays held until the server has the cancel, so the stop lands before it writes anything.
+  const cancelled = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/edit/cancel");
   await page.keyboard.press("ControlOrMeta+Period");
+  await cancelled;
   hold!.release();
   await page.keyboard.press("ControlOrMeta+j");
   const card = page.getByTestId("runs-tray").getByTestId("run-card");
