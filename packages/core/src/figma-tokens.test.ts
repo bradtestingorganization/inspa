@@ -280,8 +280,9 @@ describe("Figma modes as theme values (#557)", () => {
       modes: { dark: { value: "#dddddd", current: "#eeeeee" } },
     });
     expect(by("--color-line")).toMatchObject({ status: "new", value: "#e5e5e5", modes: { dark: { value: "#333333" } } });
-    // The repo has a dark theme but no dark --space-2: Figma's dark 8px is proposed as a dark value.
-    expect(by("--space-2")).toMatchObject({ status: "changed", modes: { dark: { value: "8px" } } });
+    // No dark --space-2 in the repo, so dark inherits the base; Figma's dark equals its base, so nothing changes.
+    expect(by("--space-2")).toMatchObject({ status: "same" });
+    expect(by("--space-2")!.modes).toBeUndefined();
   });
 
   it("a repo with no dark theme ignores Figma's other modes", () => {

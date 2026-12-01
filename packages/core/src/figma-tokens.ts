@@ -217,6 +217,8 @@ export function diffTokenCandidates(candidates: readonly TokenCandidate[], repoT
     for (const [theme, v] of Object.entries(c.modes ?? {})) {
       if (!themes.has(theme)) continue;
       const cur = have?.themes?.[theme];
+      // No override in the repo means the theme inherits the base: a Figma mode equal to Figma's base is no change.
+      if (cur === undefined && norm(v) === norm(value)) continue;
       modes[theme] = cur === undefined ? { value: v } : { value: v, current: cur };
       if (cur === undefined || norm(cur) !== norm(v)) modeDiffers = true;
     }
