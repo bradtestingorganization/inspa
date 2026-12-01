@@ -1,9 +1,8 @@
-// Scoped mode (#1370) in the edit prompt. The rest of mode's tests moved with mode.ts to @inspa/agents (#200); these two
-// stay here until prompt.ts moves too.
+// Scoped mode (#1370) in the edit prompt. The rest of mode's tests are in mode.test.ts; these two moved here with prompt.ts (#200).
 import { describe, expect, it } from "vitest";
+import type { EditTask } from "./adapter.js";
 import { scopedInstructions, WIDER_MARKER } from "./mode.js";
 import { buildEditPrompt } from "./prompt.js";
-import type { EditTask } from "./types.js";
 
 const task = (over: Partial<EditTask> = {}, context: Partial<EditTask["context"]> = {}): EditTask => ({
   prompt: "more padding",
