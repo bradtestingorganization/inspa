@@ -115,6 +115,7 @@ function BannerSlot() {
           className={`v-banner v-banner--${b.tone}`}
           role={closing ? undefined : "status"}
           data-testid={closing ? "editor-banner-leaving" : "editor-banner"}
+          data-surface="banner"
           data-kind={b.kind}
         >
           {b.text}
@@ -152,6 +153,7 @@ function Soft({
   role?: string | undefined;
   "data-testid": string;
   "data-kind"?: string;
+  "data-surface": "toast" | "banner";
 }) {
   const ref = useRef<HTMLSpanElement>(null);
   useLiquid(ref, closing, { spring: "soft" });
@@ -179,7 +181,7 @@ function Toasts() {
       onPointerLeave={() => toasts.resume()}
     >
       {list.map(({ item: t, closing }) => (
-        <Soft key={t.id} closing={closing} className="v-toast ed-toast" data-testid={closing ? "editor-toast-leaving" : "editor-toast"}>
+        <Soft key={t.id} closing={closing} className="v-toast ed-toast" data-surface="toast" data-testid={closing ? "editor-toast-leaving" : "editor-toast"}>
           {t.text}
           {t.undo ? (
             <button type="button" onClick={() => toasts.undo(t.id)}>
