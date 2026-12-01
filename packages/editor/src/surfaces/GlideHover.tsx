@@ -5,7 +5,34 @@
  * with the rows.
  */
 import { useLayoutEffect, useRef } from "react";
-import { useGlidePill } from "./useGlidePill.js";
+import { glideTo, useGlidePill } from "./useGlidePill.js";
+
+/**
+ * V3-06 MO-LS-15: a filter row's ONE ink marker (`[data-glide=filter]`): it sits under the pressed filter and glides
+ * to the next one on snap when another is pressed; the pressed button draws no fill of its own (rail.css). Drop it into
+ * the filter row (its parent).
+ */
+export function FilterThumb() {
+  const thumb = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const m = thumb.current;
+    const row = m?.parentElement;
+    if (!m || !row) return;
+    const place = (instant: boolean) => {
+      const on = row.querySelector<HTMLElement>('[aria-pressed="true"]');
+      if (!on) {
+        delete m.dataset.on;
+        return;
+      }
+      glideTo(m, on, instant);
+    };
+    place(true);
+    const mo = new MutationObserver(() => place(false));
+    mo.observe(row, { subtree: true, attributes: true, attributeFilter: ["aria-pressed"], childList: true });
+    return () => mo.disconnect();
+  }, []);
+  return <span ref={thumb} className="ed-filter-hl" data-glide="filter" aria-hidden="true" />;
+}
 
 export function GlideHover({ rows, name = "list-hover" }: { rows: string; name?: string }) {
   const pill = useRef<HTMLSpanElement>(null);

@@ -40,7 +40,7 @@ const SKELETON = ["58%", "44%", "66%", "50%", "40%"];
 /** The loading state: skeleton rows, shown only after 300 ms (the kit's). */
 export function Skeleton({ label, thumb = true }: { label: string; thumb?: boolean }) {
   return (
-    <div className="v-list" aria-busy="true" aria-label={label} data-testid="panel-loading">
+    <div className="v-list" role="status" aria-busy="true" aria-label={label} data-testid="panel-loading">
       {SKELETON.map((w, i) => (
         <div key={i} className="v-li v-li--skel" aria-hidden="true">
           {thumb && <span className="v-thumb" />}

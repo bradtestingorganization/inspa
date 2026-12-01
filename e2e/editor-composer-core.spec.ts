@@ -81,7 +81,8 @@ async function open(page: Page, theme: "light" | "dark" = "light", opts: { noAge
 test("⌘K focuses the composer, it grows upward with its bottom fixed, Esc keeps the draft", async ({ page }, info) => {
   const composer = await open(page);
   const idle = await box(composer);
-  expect(idle.height).toBe(48);
+  // V3-08 Anatomy: the capsule is 52 px.
+  expect(idle.height).toBe(52);
   expect(Math.round(900 - (idle.y + idle.height))).toBe(12);
   await page.screenshot({ path: info.outputPath("composer-idle-light.png") });
 
@@ -91,13 +92,15 @@ test("⌘K focuses the composer, it grows upward with its bottom fixed, Esc keep
   const focused = await box(composer);
   expect(focused.height).toBeGreaterThan(idle.height);
   expect(Math.abs(focused.y + focused.height - (idle.y + idle.height))).toBeLessThanOrEqual(1);
-  expect(Math.round((await box(page.locator(".ed-comp .v-cbox"))).width)).toBe(720);
+  // V3-08: the card is the capsule (520) plus 60: 580 wide.
+  expect(Math.round((await box(composer)).width)).toBe(580);
 
   await page.keyboard.type("Make overdue rows impossible to miss");
   await page.keyboard.press("Escape");
   await expect(composer).not.toHaveAttribute("data-open", "");
   await expect(page.getByTestId("composer-input")).toHaveValue("Make overdue rows impossible to miss");
-  expect((await box(composer)).height).toBe(48);
+  // V3-08 Anatomy: back to the 52 px capsule.
+  expect((await box(composer)).height).toBe(52);
 });
 
 test("a screen's name offers Go to and ↵ selects it; ⌘P opens Go to mode", async ({ page }, info) => {
@@ -253,7 +256,7 @@ test("a prompt on a selected screen sends one edit and the runs pill shows it wi
   await selectByName(page, "Invoices");
   await page.keyboard.press("ControlOrMeta+k");
   await expect(page.getByTestId("composer-noagent")).toHaveCount(0);
-  await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change to Invoices");
+  await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change");
   await page.keyboard.type("Overdue rows louder");
   await expect(page.getByTestId("composer-row-prompt")).toBeVisible();
   await page.screenshot({ path: info.outputPath("composer-send-ready.png") });
@@ -358,7 +361,7 @@ for (const theme of ["light", "dark"] as const) {
     await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-name", "StatusPill");
     await expect(page.getByTestId("composer-target")).toHaveText("StatusPill");
     await page.keyboard.press("ControlOrMeta+k");
-    await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change to StatusPill");
+    await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change");
     await page.keyboard.type("Softer pill");
     await page.screenshot({ path: info.outputPath(`composer-element-chip-${theme}.png`) });
     const edit = page.waitForRequest((q) => q.url().endsWith("/api/edit") && q.method() === "POST");
@@ -386,7 +389,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.keyboard.press("ControlOrMeta+k");
     await page.keyboard.press("Backspace");
     await expect(page.getByTestId("composer-target")).toHaveText("Invoices");
-    await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change to Invoices");
+    await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change");
   });
 }
 
@@ -505,7 +508,8 @@ test("⇧Tab cycles the permission mode in the input only; an Auto run lifts the
 async function clearOfIslands(page: Page) {
   const pair = await box(page.getByTestId("composer"));
   const tools = page.locator(".ed-tisl");
-  const left = (await tools.count()) ? Math.min(pair.x, (await box(tools)).x) : pair.x;
+  // V3-08: the tools are the capsule's own first segment (hidden inside the card), so the capsule's edge is the pair's.
+  const left = (await tools.isVisible()) ? Math.min(pair.x, (await box(tools)).x) : pair.x;
   await expect(page.getByTestId("editor-navigator")).toHaveCount(0);
   const map = page.getByTestId("editor-minimap");
   if (await map.isVisible()) {
@@ -523,7 +527,8 @@ for (const theme of ["light", "dark"] as const) {
     await open(page, theme, { noAgent: theme === "dark" });
     await page.keyboard.press("ControlOrMeta+k");
     await expect(page.getByTestId("composer")).toHaveAttribute("data-open", "");
-    await expect.poll(async () => Math.round((await box(page.locator(".ed-comp .v-cbox"))).width)).toBe(720);
+    // V3-08: the card is the capsule (520) plus 60: 580 wide.
+    await expect.poll(async () => Math.round((await box(page.getByTestId("composer"))).width)).toBe(580);
     const before = await clearOfIslands(page);
     await page.screenshot({ path: info.outputPath(`composer-focused-${theme}.png`) });
     await page.keyboard.press("Escape");
@@ -538,7 +543,7 @@ for (const theme of ["light", "dark"] as const) {
     expect(Math.round(left)).toBe(Math.round(before.left));
     expect(Math.round(right)).toBe(Math.round(before.right));
     expect(left).toBeGreaterThan(200);
-    expect(Math.round((await box(page.locator(".ed-comp .v-cbox"))).width)).toBe(720);
+    expect(Math.round((await box(page.getByTestId("composer"))).width)).toBe(580);
     await page.screenshot({ path: info.outputPath(`composer-focused-minimap-${theme}.png`) });
   });
 }
@@ -560,12 +565,13 @@ test("at 1280 and 1024 wide, the focused composer stays inside the window, centr
       })
       .toBe(true);
     const pair = await box(page.getByTestId("composer"));
-    const tools = await box(page.locator(".ed-tisl"));
-    // Nothing pushes it sideways any more (no navigator in its band, V3-05): the pair is centred in the window.
-    const left = Math.min(pair.x, tools.x);
+    // Nothing pushes it sideways any more (no navigator in its band, V3-05): V3-08 centres it in the free canvas, right
+    // of the rail; the tools are inside the capsule (hidden in the card), so its edge is the pair's.
+    const rail = await box(page.locator(".ed-rail"));
+    const left = pair.x;
     const right = pair.x + pair.width;
-    expect(left).toBeGreaterThanOrEqual(12);
-    expect(Math.abs(left - (w - right))).toBeLessThanOrEqual(2);
+    expect(left).toBeGreaterThanOrEqual(rail.x + rail.width + 12);
+    expect(Math.abs(left - (rail.x + rail.width) - (w - right))).toBeLessThanOrEqual(2);
     expect(Math.round(h - (pair.y + pair.height))).toBe(12);
     expect((await box(page.locator(".ed-comp .v-cbox"))).width).toBeGreaterThanOrEqual(280);
     await page.screenshot({ path: info.outputPath(`composer-focused-${w}.png`) });
