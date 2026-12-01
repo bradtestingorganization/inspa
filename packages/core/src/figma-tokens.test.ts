@@ -9,6 +9,7 @@ import {
   fetchFigmaTokenCandidates,
   fetchFigmaVariables,
   figmaCandidateProposalsFor,
+  figmaModeToThemeId,
   figmaStyleCandidates,
   figmaTokenProposalsFor,
   figmaVariableToCssName,
@@ -210,5 +211,121 @@ describe("Figma styles as token proposals (#557, P1-1)", () => {
   it("a refused token still says so when styles fail too", async () => {
     const fetch: FigmaFetch = async () => ({ ok: false, status: 403, json: async () => ({}), arrayBuffer: async () => new ArrayBuffer(0) });
     await expect(fetchFigmaTokenCandidates("AbC123xyz", { token: TOKEN, fetch })).rejects.toThrow(/refused the token reading the file's styles/);
+  });
+});
+
+const THEMED_CSS = `:root {
+  --color-bg: #ffffff;
+  --color-ink: #1c1b18;
+  --space-2: 8px;
+}
+
+[data-theme="dark"] {
+  --color-bg: #111111;
+  --color-ink: #eeeeee;
+}
+`;
+
+/** Four variables in a Light / Dark collection (Light is the default). */
+function themedVariables(): FigmaVariablesResponse {
+  const defs: Array<[string, "COLOR" | "FLOAT", unknown, unknown]> = [
+    ["color/bg", "COLOR", rgb("#ffffff"), rgb("#111111")], // same in both modes
+    ["color/ink", "COLOR", rgb("#1c1b18"), rgb("#dddddd")], // only dark differs
+    ["color/line", "COLOR", rgb("#e5e5e5"), rgb("#333333")], // new, with a dark value
+    ["space/2", "FLOAT", 8, 8], // same base; the repo has no dark --space-2
+  ];
+  const variables: FigmaVariablesResponse["meta"]["variables"] = {};
+  defs.forEach(([name, resolvedType, light, dark], i) => {
+    variables[`v:${i}`] = { id: `v:${i}`, name, resolvedType, variableCollectionId: "c:1", valuesByMode: { "m:l": light as never, "m:d": dark as never } };
+  });
+  return {
+    meta: {
+      variables,
+      variableCollections: {
+        "c:1": {
+          id: "c:1",
+          name: "Theme",
+          defaultModeId: "m:l",
+          modes: [
+            { modeId: "m:l", name: "Light" },
+            { modeId: "m:d", name: "Dark" },
+          ],
+        },
+      },
+    },
+  };
+}
+
+describe("Figma modes as theme values (#557)", () => {
+  const useThemed = () => {
+    writeFileSync(path.join(root, "src/tokens.css"), THEMED_CSS);
+    sh(root, "commit", "--quiet", "-am", "themed tokens");
+  };
+
+  it("names a mode as a theme id", () => {
+    expect(figmaModeToThemeId("Dark")).toBe("dark");
+    expect(figmaModeToThemeId(" High Contrast ")).toBe("high-contrast");
+    expect(figmaModeToThemeId("🌙")).toBe("");
+  });
+
+  it("a token whose dark value differs is changed; matching modes stay the same", () => {
+    useThemed();
+    const proposals = figmaTokenProposalsFor(root, themedVariables());
+    const by = (name: string) => proposals.find((p) => p.name === name);
+    expect(by("--color-bg")).toMatchObject({ status: "same", modes: { dark: { value: "#111111", current: "#111111" } } });
+    expect(by("--color-ink")).toMatchObject({
+      status: "changed",
+      value: "#1c1b18",
+      current: "#1c1b18",
+      modes: { dark: { value: "#dddddd", current: "#eeeeee" } },
+    });
+    expect(by("--color-line")).toMatchObject({ status: "new", value: "#e5e5e5", modes: { dark: { value: "#333333" } } });
+    // The repo has a dark theme but no dark --space-2: Figma's dark 8px is proposed as a dark value.
+    expect(by("--space-2")).toMatchObject({ status: "changed", modes: { dark: { value: "8px" } } });
+  });
+
+  it("a repo with no dark theme ignores Figma's other modes", () => {
+    const vars = tenVariables();
+    vars.meta.variableCollections["c:1"]!.modes = [
+      { modeId: "m:light", name: "Light" },
+      { modeId: "m:dark", name: "Dark" },
+    ];
+    const proposals = figmaTokenProposalsFor(root, vars);
+    const count = (status: string) => proposals.filter((p) => p.status === status).length;
+    expect([count("new"), count("changed"), count("conflict"), count("same")]).toEqual([3, 2, 1, 4]);
+    expect(proposals.every((p) => p.modes === undefined)).toBe(true);
+  });
+
+  it("accepting a dark-only change writes exactly the dark line; a new token gets its dark value too", async () => {
+    useThemed();
+    const proposals = figmaTokenProposalsFor(root, themedVariables());
+    const before = readFileSync(path.join(root, "src/tokens.css"), "utf8").split("\n");
+    const res = await acceptTokenProposals(s, proposals, ["--color-ink", "--color-line"]);
+    const text = readFileSync(path.join(root, "src/tokens.css"), "utf8");
+    const after = text.split("\n");
+    expect(res.files).toEqual(["src/tokens.css"]);
+    expect(res.skippedModes).toEqual([]);
+    expect(before.filter((l) => !after.includes(l))).toEqual(["  --color-ink: #eeeeee;"]);
+    expect(after.filter((l) => !before.includes(l)).sort()).toEqual(["  --color-ink: #dddddd;", "  --color-line: #333333;", "  --color-line: #e5e5e5;"]);
+    // Base in :root, dark in the dark block.
+    const cut = text.indexOf('[data-theme="dark"]');
+    expect(text.slice(cut)).toContain("--color-ink: #dddddd;");
+    expect(text.slice(cut)).toContain("--color-line: #333333;");
+    expect(text.slice(0, cut)).toContain("--color-line: #e5e5e5;");
+  });
+
+  it("writes a dark value into a separate dark tokens file", async () => {
+    writeFileSync(path.join(root, "src/tokens.css"), ":root {\n  --color-ink: #1c1b18;\n}\n");
+    writeFileSync(path.join(root, "src/tokens-dark.css"), '[data-theme="dark"] {\n  --color-ink: #eeeeee;\n}\n');
+    writeFileSync(path.join(root, "inspa.config.json"), JSON.stringify({ tokens: ["src/tokens.css", "src/tokens-dark.css"] }));
+    sh(root, "add", ".");
+    sh(root, "commit", "--quiet", "-m", "split tokens");
+    const proposals = figmaTokenProposalsFor(root, themedVariables());
+    expect(proposals.find((p) => p.name === "--color-ink")).toMatchObject({ status: "changed", modes: { dark: { value: "#dddddd", current: "#eeeeee" } } });
+    const res = await acceptTokenProposals(s, proposals, ["--color-ink"]);
+    expect(res.files).toEqual(["src/tokens-dark.css"]);
+    expect(res.skippedModes).toEqual([]);
+    expect(readFileSync(path.join(root, "src/tokens.css"), "utf8")).toBe(":root {\n  --color-ink: #1c1b18;\n}\n");
+    expect(readFileSync(path.join(root, "src/tokens-dark.css"), "utf8")).toBe('[data-theme="dark"] {\n  --color-ink: #dddddd;\n}\n');
   });
 });

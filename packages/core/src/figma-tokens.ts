@@ -17,7 +17,7 @@ import path from "node:path";
 import { writeFileAtomic } from "./atomic-write.js";
 import { discoverTokens, loadConfig } from "./context.js";
 import { assertInDesignerScope } from "./designer-scope.js";
-import { setTokenValueInCss, tokenValueFile } from "./edit/token-value.js";
+import { setTokenModeValueInCss, setTokenValueInCss, TokenValueError, tokenValueFile } from "./edit/token-value.js";
 import { FIGMA_API, FigmaImportError, type FigmaFetch } from "./figma-import.js";
 import { checkpoint, type Checkpoint, type Session } from "./session/session.js";
 import { addTokenToCss, tokensWriteFile } from "./tokens-write.js";
@@ -44,7 +44,7 @@ export interface FigmaVariablesResponse {
         remote?: boolean;
       }
     >;
-    variableCollections: Record<string, { id: string; name: string; defaultModeId: string }>;
+    variableCollections: Record<string, { id: string; name: string; defaultModeId: string; modes?: Array<{ modeId: string; name: string }> }>;
   };
 }
 
@@ -64,6 +64,19 @@ export async function fetchFigmaVariables(fileKey: string, opts: { token: string
 }
 
 export type TokenProposalStatus = "new" | "changed" | "conflict" | "same";
+
+/** One non-default mode of a proposal (a theme id such as `dark`): Figma's value and the repo's, if it has one. */
+export interface TokenModeProposal {
+  value: string;
+  current?: string;
+}
+
+/** A repo token as the diff reads it: the base value and its theme values. */
+export interface RepoToken {
+  name: string;
+  value: string;
+  themes?: Record<string, string>;
+}
 type Kind = "color" | "dimension" | "other";
 
 export interface TokenProposal {
@@ -77,6 +90,11 @@ export interface TokenProposal {
   current?: string;
   /** Why it is a conflict, for the designer. */
   reason?: string;
+  /**
+   * Figma's other modes, by repo theme id (`Dark` → `dark`), only for themes the repo already has. `value` above is
+   * the collection's default mode, which lands as the base (`:root`) value.
+   */
+  modes?: Record<string, TokenModeProposal>;
 }
 
 /** `color/Brand Primary` → `--color-brand-primary`. */
@@ -123,18 +141,42 @@ export interface TokenCandidate {
   figma: string;
   name: string;
   value: string;
+  /** Values in the variable's other modes, by theme id (`Dark` → `dark`). Styles have none. */
+  modes?: Record<string, string>;
 }
 
-/** Each variable (its collection's default mode) as a candidate. Booleans and remote (library) variables are skipped. */
+/** A Figma mode name as a repo theme id: `Dark` → `dark`, `High Contrast` → `high-contrast`. Empty when nothing is left. */
+export function figmaModeToThemeId(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+/**
+ * Each variable as a candidate: its collection's default mode is the value, and every other named mode (the
+ * collection's `modes`) goes in `modes` by theme id. Booleans and remote (library) variables are skipped.
+ */
 export function figmaVariableCandidates(vars: FigmaVariablesResponse): TokenCandidate[] {
   const all = Object.values(vars.meta.variables).filter((v) => !v.remote && v.resolvedType !== "BOOLEAN");
   const byId = new Map(all.map((v) => [v.id, figmaVariableToCssName(v.name)]));
   const out: TokenCandidate[] = [];
   for (const v of all) {
-    const mode = vars.meta.variableCollections[v.variableCollectionId]?.defaultModeId;
+    const coll = vars.meta.variableCollections[v.variableCollectionId];
+    const mode = coll?.defaultModeId;
     const raw = mode !== undefined ? v.valuesByMode[mode] : Object.values(v.valuesByMode)[0];
     const value = raw === undefined ? null : cssValue(raw, v.resolvedType, byId);
-    if (value !== null) out.push({ figma: v.name, name: byId.get(v.id)!, value });
+    if (value === null) continue;
+    const modes: Record<string, string> = {};
+    for (const m of coll?.modes ?? []) {
+      const theme = figmaModeToThemeId(m.name);
+      if (m.modeId === mode || !theme || theme === "base" || theme === "all" || theme in modes) continue;
+      const other = v.valuesByMode[m.modeId];
+      const css = other === undefined ? null : cssValue(other, v.resolvedType, byId);
+      if (css !== null) modes[theme] = css;
+    }
+    out.push({ figma: v.name, name: byId.get(v.id)!, value, ...(Object.keys(modes).length ? { modes } : {}) });
   }
   return out;
 }
@@ -143,24 +185,44 @@ export function figmaVariableCandidates(vars: FigmaVariablesResponse): TokenCand
  * Every Figma variable (its collection's default mode) as a token proposal, diffed against the repo's tokens.
  * Booleans and remote (library) variables are skipped.
  */
-export function figmaTokenProposals(vars: FigmaVariablesResponse, repoTokens: ReadonlyArray<{ name: string; value: string }>): TokenProposal[] {
+export function figmaTokenProposals(vars: FigmaVariablesResponse, repoTokens: readonly RepoToken[]): TokenProposal[] {
   return diffTokenCandidates(figmaVariableCandidates(vars), repoTokens);
 }
 
-/** Diff candidates (variables, styles or both; the first of a name wins) against the repo's tokens. */
-export function diffTokenCandidates(candidates: readonly TokenCandidate[], repoTokens: ReadonlyArray<{ name: string; value: string }>): TokenProposal[] {
-  const repo = new Map<string, string>();
-  for (const t of repoTokens) if (!repo.has(t.name)) repo.set(t.name, t.value);
+/**
+ * Diff candidates (variables, styles or both; the first of a name wins) against the repo's tokens.
+ *
+ * Modes: a Figma mode counts only when some repo token has that theme, so a repo with no dark block never sees
+ * Figma's Dark (it can't turn every token `changed`, and accepting couldn't write it anyway). A token whose base
+ * matches but whose dark value differs, or is missing in the repo, is `changed`. Conflicts are judged on the base
+ * value only.
+ */
+export function diffTokenCandidates(candidates: readonly TokenCandidate[], repoTokens: readonly RepoToken[]): TokenProposal[] {
+  const repo = new Map<string, RepoToken>();
+  const themes = new Set<string>();
+  for (const t of repoTokens) {
+    if (!repo.has(t.name)) repo.set(t.name, t);
+    for (const k of Object.keys(t.themes ?? {})) themes.add(k);
+  }
   const out: TokenProposal[] = [];
   const seen = new Set<string>();
   for (const c of candidates) {
     if (seen.has(c.name)) continue;
     seen.add(c.name);
     const { name, value } = c;
-    const current = repo.get(name);
-    const base = { figma: c.figma, name, value };
+    const have = repo.get(name);
+    const current = have?.value;
+    const modes: Record<string, TokenModeProposal> = {};
+    let modeDiffers = false;
+    for (const [theme, v] of Object.entries(c.modes ?? {})) {
+      if (!themes.has(theme)) continue;
+      const cur = have?.themes?.[theme];
+      modes[theme] = cur === undefined ? { value: v } : { value: v, current: cur };
+      if (cur === undefined || norm(cur) !== norm(v)) modeDiffers = true;
+    }
+    const base = { figma: c.figma, name, value, ...(Object.keys(modes).length ? { modes } : {}) };
     if (current === undefined) out.push({ ...base, status: "new" });
-    else if (norm(current) === norm(value)) out.push({ ...base, status: "same", current });
+    else if (norm(current) === norm(value) && !modeDiffers) out.push({ ...base, status: "same", current });
     else if (/^var\(/.test(current.trim()) && !/^var\(/.test(value))
       out.push({ ...base, status: "conflict", current, reason: `${name} is an alias in the repo (${current}); change it in code` });
     else if (kindOf(current) !== kindOf(value))
@@ -170,7 +232,7 @@ export function diffTokenCandidates(candidates: readonly TokenCandidate[], repoT
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-function repoTokensOf(root: string): Array<{ name: string; value: string }> {
+function repoTokensOf(root: string): RepoToken[] {
   try {
     return discoverTokens(root, loadConfig(root)).tokens;
   } catch {
@@ -298,6 +360,8 @@ export interface AcceptedTokens {
   accepted: TokenProposal[];
   files: string[];
   step: Checkpoint;
+  /** Modes no tokens file had a block for (`--color-bg: dark`): nothing was written for them. */
+  skippedModes: Array<{ name: string; mode: string }>;
 }
 
 /**
@@ -318,15 +382,58 @@ export async function acceptTokenProposals(s: Session, proposals: readonly Token
   if (!accepted.length) throw new FigmaImportError("not-found", "Pick at least one new or changed token");
   const texts = new Map<string, string>();
   const read = async (file: string) => texts.get(file) ?? (await readFile(path.join(s.root, file), "utf8"));
+  const skippedModes: AcceptedTokens["skippedModes"] = [];
   for (const p of accepted) {
     const file = p.status === "new" ? tokensWriteFile(s.root) : tokenValueFile(s.root, p.name);
     const css = await read(file);
-    texts.set(file, p.status === "new" ? addTokenToCss(css, { name: p.name, value: p.value }) : setTokenValueInCss(css, p.name, p.value));
+    if (p.status === "new") texts.set(file, addTokenToCss(css, { name: p.name, value: p.value }));
+    else if (norm(p.current ?? "") !== norm(p.value)) texts.set(file, setTokenValueInCss(css, p.name, p.value));
+    for (const [mode, m] of Object.entries(p.modes ?? {})) {
+      if (m.current !== undefined && norm(m.current) === norm(m.value)) continue;
+      if (!(await writeMode(s.root, texts, read, file, p.name, m.value, mode))) skippedModes.push({ name: p.name, mode });
+    }
   }
+  if (!texts.size) throw new FigmaImportError("not-found", "No tokens file has a place for those values; nothing was written");
   const abs = [...texts.keys()].map((f) => path.join(s.root, f));
   assertInDesignerScope(s.root, abs);
   for (const [file, text] of texts) await writeFileAtomic(path.join(s.root, file), text, "utf8");
   const summary = `Tokens from Figma: ${accepted.map((p) => p.name).join(", ")}`;
   const step = await checkpoint(s, { kind: "manual", summary, direct: true });
-  return { accepted, files: [...texts.keys()], step };
+  return { accepted, files: [...texts.keys()], step, skippedModes };
+}
+
+/**
+ * Write one mode's value of a token: in the token's own file when it has a block for that mode (or already declares
+ * it there), else in the first other CSS tokens file that does (a separate `tokens-dark.css`). False when none can.
+ */
+async function writeMode(
+  root: string,
+  texts: Map<string, string>,
+  read: (file: string) => Promise<string>,
+  own: string,
+  name: string,
+  value: string,
+  mode: string,
+): Promise<boolean> {
+  let others: string[] = [];
+  try {
+    others = discoverTokens(root, loadConfig(root)).files.filter((f) => f.endsWith(".css") && f !== own);
+  } catch {
+    // Only the token's own file.
+  }
+  for (const file of [own, ...others]) {
+    let css: string;
+    try {
+      css = await read(file);
+    } catch {
+      continue;
+    }
+    try {
+      texts.set(file, setTokenModeValueInCss(css, name, value, mode));
+      return true;
+    } catch (e) {
+      if (!(e instanceof TokenValueError)) throw e;
+    }
+  }
+  return false;
 }
