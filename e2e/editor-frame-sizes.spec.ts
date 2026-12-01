@@ -294,7 +294,14 @@ test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
     expect(await sizes.evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.frame))).toEqual(bps.map((w) => `s1~size-${w}`));
     for (const w of bps) {
       await expect
-        .poll(() => frame(page, `s1~size-${w}`).frameLocator("iframe").locator("html").evaluate(() => window.innerWidth), { timeout: 30_000 })
+        .poll(
+          () =>
+            frame(page, `s1~size-${w}`)
+              .frameLocator("iframe")
+              .locator("html")
+              .evaluate(() => window.innerWidth),
+          { timeout: 30_000 },
+        )
         .toBe(w);
     }
     await expect(sizeChip(page, `s1~size-${bps[0]}`)).toHaveText(new RegExp(`${bps[0]}`));
@@ -302,7 +309,9 @@ test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
     await expect(bracket).toHaveAttribute("data-spread", "s1");
     await expect(bracket.locator(".t")).toHaveText(`Spread · Dashboard · ${bps.length} sizes`);
     // 80 px apart, in canvas px, and the neighbour in the way moved aside.
-    const lefts = await sizes.evaluateAll((els) => els.map((el) => [Number.parseFloat((el as HTMLElement).style.left), Number.parseFloat((el as HTMLElement).style.width)]));
+    const lefts = await sizes.evaluateAll((els) =>
+      els.map((el) => [Number.parseFloat((el as HTMLElement).style.left), Number.parseFloat((el as HTMLElement).style.width)]),
+    );
     for (let i = 1; i < lefts.length; i++) expect(lefts[i]![0]! - (lefts[i - 1]![0]! + lefts[i - 1]![1]!)).toBe(80);
     await expect.poll(s2Left).toBeGreaterThan(s2Before.x);
     expect(layout()).toBe(fileBefore);
