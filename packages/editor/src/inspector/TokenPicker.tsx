@@ -16,12 +16,11 @@
  *   the field. Applying the value the field already has only closes: no write, no run.
  */
 import "./tokenPicker.css";
-import { liquid } from "@inspa/kit/motion";
+import { liquid, prefersReducedMotion } from "@inspa/kit/motion";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isMixed, resolvedText, sameValue, tokenLabel, type FieldValue, type Token } from "./fieldModel.js";
 import { placeThumb } from "./segThumb.js";
 import { canLand, moveRow, moveSwatch, pickerModel, rowValue, startRow, swatchAt, swatchGrid, type PickerRow } from "./tokenPickerModel.js";
-import { useView } from "../stores.js";
 
 export interface TokenPickerProps {
   /** The field it opened from: the picker grows out of it and focus goes back to it. */
@@ -58,12 +57,13 @@ export function TokenPicker({ anchor, name, value, tokens, kind, swatches, closi
   const box = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const grid = useRef<HTMLDivElement>(null);
-  const reduced = useView((s) => s.reducedMotion);
+  const reduced = prefersReducedMotion();
   const [query, setQuery] = useState("");
   const model = useMemo(() => pickerModel(tokens, value, query, kind), [tokens, value, query, kind]);
   const sw = useMemo(() => (swatches ? swatchGrid(tokens, query) : null), [swatches, tokens, query]);
   const current = !isMixed(value) && "token" in value ? value.token.name : null;
-  const startSwatch = (g: typeof sw) => Math.max(0, g?.flat.findIndex((t) => t.name === current) ?? 0);
+  // Focus starts on the current token; for an off-token value, on the nearest one (the field says "Nearest is …" too).
+  const startSwatch = (g: typeof sw) => Math.max(0, g?.flat.findIndex((t) => t.name === (current ?? model.suggested?.name)) ?? 0);
   const [at, setAt] = useState(() => (sw ? startSwatch(sw) : startRow(model.rows, value)));
   const [pos, setPos] = useState<{ left: number; top: number; above: boolean } | null>(null);
 

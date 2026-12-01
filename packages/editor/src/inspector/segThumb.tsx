@@ -8,9 +8,8 @@
  * (the sheet entering, the body scrolling) never puts the thumb off its item. The first placement, a resize and
  * reduced motion place it at once.
  */
-import { liquid } from "@inspa/kit/motion";
+import { liquid, prefersReducedMotion } from "@inspa/kit/motion";
 import { type RefObject, useLayoutEffect, useRef } from "react";
-import { useView } from "../stores.js";
 
 type Box = { left: number; top: number; width: number; height: number };
 const bases = new WeakMap<HTMLElement, Box>();
@@ -50,7 +49,7 @@ export function placeThumb(thumb: HTMLElement, on: HTMLElement, animate: boolean
  * current item changes, and follows a resize of the track at once.
  */
 export function useSegThumb(track: RefObject<HTMLElement | null>, current: string | null): void {
-  const reduced = useView((s) => s.reducedMotion);
+  const reduced = prefersReducedMotion();
   const last = useRef<string | null | undefined>(undefined);
   const seen = useRef("");
   useLayoutEffect(() => {

@@ -9,9 +9,8 @@
  * velocity. The body keeps data-state (opening | open | closing | closed). Reduced motion: no clip, a 120 ms fade of
  * the body.
  */
-import { dur, liquid, springAt, springs } from "@inspa/kit/motion";
+import { dur, liquid, prefersReducedMotion, springAt, springs } from "@inspa/kit/motion";
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
-import { useView } from "../stores.js";
 
 type Rect = { left: number; top: number; width: number; height: number };
 
@@ -50,7 +49,7 @@ export interface FoldProps {
 
 export function Fold({ section, title, summary, open, onToggle, actions, children }: FoldProps) {
   const id = useId();
-  const reduced = useView((s) => s.reducedMotion);
+  const reduced = prefersReducedMotion();
   const root = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const reveal = useRef<Reveal>({ p: open ? 1 : 0, v: 0, raf: 0 });
