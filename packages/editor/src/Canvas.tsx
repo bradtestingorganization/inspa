@@ -597,7 +597,11 @@ function isCameraKey(e: KeyboardEvent): boolean {
   if (e.altKey) return false;
   if (e.shiftKey && !mod && (e.code === "Digit1" || e.key === "!" || e.code === "Digit2" || e.key === "@")) return true;
   if (!mod) return false;
-  return ["=", "+", "-", "_"].includes(e.key) || ["Equal", "NumpadAdd", "Minus", "NumpadSubtract"].includes(e.code) || (!e.shiftKey && (e.key === "0" || e.code === "Digit0" || e.code === "Numpad0"));
+  return (
+    ["=", "+", "-", "_"].includes(e.key) ||
+    ["Equal", "NumpadAdd", "Minus", "NumpadSubtract"].includes(e.code) ||
+    (!e.shiftKey && (e.key === "0" || e.code === "Digit0" || e.code === "Numpad0"))
+  );
 }
 
 /** Wheel, pinch, drag, the marquee, the canvas menu and the camera keys on the canvas. */

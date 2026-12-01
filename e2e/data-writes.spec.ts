@@ -173,7 +173,10 @@ test("Create invoice shows the new row; Reset restores it; Save as state writes 
 
   // It shows in the frame's state list, and picking it shows three invoices from the file.
   // V3-02 T-CV-07: a frame's chips show on hover (hidden at rest).
-  await page.locator('[data-frame="s1"]').getByTestId("editor-frame-header").hover({ position: { x: 4, y: 12 } });
+  await page
+    .locator('[data-frame="s1"]')
+    .getByTestId("editor-frame-header")
+    .hover({ position: { x: 4, y: 12 } });
   await page.locator('[data-frame="s1"]').getByTestId("editor-frame-state").click();
   const state = page.getByTestId("editor-frame-state-menu").locator('[data-item="three-invoices"]');
   await expect(state).toBeVisible({ timeout: 15_000 });
@@ -199,7 +202,10 @@ test("sign-in answers the fake user; the Signed out state answers 401", async ({
   expect((await call(page, "GET", "/api/me")).body).toEqual({ error: "unauthorized" });
 
   // V3-02 T-CV-07: a frame's chips show on hover (hidden at rest).
-  await page.locator('[data-frame="s1"]').getByTestId("editor-frame-header").hover({ position: { x: 4, y: 12 } });
+  await page
+    .locator('[data-frame="s1"]')
+    .getByTestId("editor-frame-header")
+    .hover({ position: { x: 4, y: 12 } });
   await page.locator('[data-frame="s1"]').getByTestId("editor-frame-state").click();
   await expect(page.getByTestId("editor-frame-state-menu").locator('[data-item="signed-out"]')).toBeVisible();
   await page.screenshot({ path: info.outputPath("signed-out-light.png") });

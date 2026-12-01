@@ -53,14 +53,21 @@ const frame = (page: Page, id: string) => page.locator(`[data-frame="${id}"]`);
 const sizeChip = (page: Page, id: string) => frame(page, id).getByTestId("editor-frame-size");
 const themeChip = (page: Page, id: string) => frame(page, id).getByTestId("editor-frame-theme");
 /** V3-02 T-CV-07: a frame's header chips are hidden at rest and show on hover; hover its header lane. */
-const showChips = (page: Page, id: string) => frame(page, id).getByTestId("editor-frame-header").hover({ position: { x: 4, y: 12 } });
+const showChips = (page: Page, id: string) =>
+  frame(page, id)
+    .getByTestId("editor-frame-header")
+    .hover({ position: { x: 4, y: 12 } });
 /**
  * Dashboard and Invoices side by side, live: select both and ⇧2. The fit of every frame (V3-02's safe area, with the
  * sibling an earlier test added) can be under 40%, where frames are snapshots, not apps.
  */
 async function fitBoth(page: Page) {
-  await frame(page, "s1").getByTestId("editor-frame-header").click({ position: { x: 4, y: 12 } });
-  await frame(page, "s2").getByTestId("editor-frame-header").click({ position: { x: 4, y: 12 }, modifiers: ["Shift"] });
+  await frame(page, "s1")
+    .getByTestId("editor-frame-header")
+    .click({ position: { x: 4, y: 12 } });
+  await frame(page, "s2")
+    .getByTestId("editor-frame-header")
+    .click({ position: { x: 4, y: 12 }, modifiers: ["Shift"] });
   await page.keyboard.press("Shift+@");
   await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
   await expect(frame(page, "s1").locator("iframe")).toHaveCount(1, { timeout: 30_000 });

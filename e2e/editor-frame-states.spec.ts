@@ -62,7 +62,10 @@ test.afterAll(async () => {
 const frame = (page: Page, id: string) => page.locator(`[data-frame="${id}"]`);
 const chip = (page: Page, id: string) => frame(page, id).getByTestId("editor-frame-state");
 /** V3-02 T-CV-07: a frame's header chips are hidden at rest and show on hover; hover its header lane. */
-const showChips = (page: Page, id: string) => frame(page, id).getByTestId("editor-frame-header").hover({ position: { x: 4, y: 12 } });
+const showChips = (page: Page, id: string) =>
+  frame(page, id)
+    .getByTestId("editor-frame-header")
+    .hover({ position: { x: 4, y: 12 } });
 const iframeSrc = (page: Page, id: string) => frame(page, id).locator("iframe").getAttribute("src");
 
 const savedScreen = (id: string) => {

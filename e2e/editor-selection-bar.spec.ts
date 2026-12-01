@@ -216,9 +216,7 @@ test("the bar follows the item on pan and zoom at its own size, stays off the fr
   // zoom out: the bar is the same size, still on the selection
   await page.keyboard.press("Control+-");
   await expect(page.getByTestId("editor-zoom-pct")).not.toHaveText("100%");
-  await expect
-    .poll(async () => Math.abs((await sel()).y + (await sel()).height + 8 - (await rectOf(page, "editor-selbar")).y))
-    .toBeLessThanOrEqual(1.5);
+  await expect.poll(async () => Math.abs((await sel()).y + (await sel()).height + 8 - (await rectOf(page, "editor-selbar")).y)).toBeLessThanOrEqual(1.5);
   expect(Math.round((await rectOf(page, "editor-selbar")).height)).toBe(Math.round(a.bar.height));
   // the selection goes to the top edge: the bar flips below it
   const c = await canvasBox(page);

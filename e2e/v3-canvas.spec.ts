@@ -116,7 +116,13 @@ async function selectFrame(page: Page, id: string) {
 
 async function chromeBoxes(page: Page): Promise<{ name: string; box: Box }[]> {
   const out: { name: string; box: Box }[] = [];
-  for (const sel of [".ed-isl", '[data-testid="editor-rail"]', '[data-testid="composer"]', '[data-testid="editor-pages-bar"]', '[data-testid="editor-navigator"]']) {
+  for (const sel of [
+    ".ed-isl",
+    '[data-testid="editor-rail"]',
+    '[data-testid="composer"]',
+    '[data-testid="editor-pages-bar"]',
+    '[data-testid="editor-navigator"]',
+  ]) {
     for (const l of await page.locator(sel).all()) {
       if (!(await l.isVisible())) continue;
       out.push({ name: sel, box: await boxOf(l) });
@@ -222,7 +228,8 @@ test.describe("reduced motion", () => {
   test("T-CV-07: header chips are hidden at rest, quiet on hover and islands on selection", async ({ page }) => {
     await open(page);
     await cameraStill(page);
-    const chips = (id: string) => header(page, id).locator('[data-testid="editor-frame-state"], [data-testid="editor-frame-size"], [data-testid="editor-frame-theme"]');
+    const chips = (id: string) =>
+      header(page, id).locator('[data-testid="editor-frame-state"], [data-testid="editor-frame-size"], [data-testid="editor-frame-theme"]');
     // At rest (nothing hovered or selected): none of the chips shows.
     await page.mouse.move(5, 450);
     for (const id of ["s1", "s2"]) {
@@ -307,7 +314,8 @@ test.describe("motion on", () => {
             const anims: string[] = [];
             for (const a of world.getAnimations()) {
               const eff = a.effect as KeyframeEffect | null;
-              for (const k of eff?.getKeyframes() ?? []) for (const p of Object.keys(k)) if (!["offset", "easing", "composite", "computedOffset"].includes(p)) anims.push(p);
+              for (const k of eff?.getKeyframes() ?? [])
+                for (const p of Object.keys(k)) if (!["offset", "easing", "composite", "computedOffset"].includes(p)) anims.push(p);
             }
             out.push({ t: now, x: r.x + r.width / 2, y: r.y + r.height / 2, anims, flying: world.dataset.state === "moving" });
             still = second && world.style.transform === lastT ? still + 1 : 0;
@@ -318,7 +326,10 @@ test.describe("motion on", () => {
           requestAnimationFrame(tick);
         }),
     );
-    expect(samples.some((s) => s.flying), "the world layer says it is moving while the spring runs").toBe(true);
+    expect(
+      samples.some((s) => s.flying),
+      "the world layer says it is moving while the spring runs",
+    ).toBe(true);
     for (const s of samples) for (const p of s.anims) expect(["transform"]).toContain(p);
     // No jump: per 16.7 ms of time, Invoices' centre moves at most 40 px. A dropped frame on a busy machine is a longer
     // gap, not a jump; the camera is stepped in one rAF callback and drawn in the next (Canvas.tsx useCameraWriter),

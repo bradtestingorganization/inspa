@@ -89,7 +89,6 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
   const what = useMemo(() => inspected(selection, selected, frames), [selection, selected, frames]);
   // V3-07: the sheet is there only while something is selected; with nothing it leaves and the canvas gets the room.
   const selectedNow = isOpen(what, false);
-  const open = selectedNow && !chromeHidden;
   // V3-05 MO-ISL-2/3: ⌘\ hides it with the other islands (data-hidden, inert, its exit fade) but keeps it mounted, so
   // ⌘\ again brings the same sheet back; only an empty selection takes it away.
   const { shown: present, closing } = usePresence(selectedNow ? true : null);
