@@ -661,9 +661,15 @@ export class RunScheduler {
   private pump(): void {
     if (this.closed) return;
     const ahead: LeaseScope[] = [];
+    /** Lane runs still working: they hold no lease yet, but a later run on their files lands after them. */
+    const lanesWorking: LeaseScope[] = [];
     for (const id of this.order) {
       const e = this.entries.get(id)!;
       if (e.over) continue;
+      if (e.lane && !e.landWait && e.run.state !== "queued" && e.run.state !== "landing") {
+        lanesWorking.push(e.scope);
+        continue;
+      }
       const blockedByQueue = ahead.some((s) => this.leases.overlaps(s, e.scope));
       if (e.landWait) {
         // A lane run done working takes the lease to land as soon as it is free, before later runs.
@@ -679,7 +685,7 @@ export class RunScheduler {
         ahead.push(e.scope);
         continue;
       }
-      const held = this.leases.blockers(e.scope, id).length > 0;
+      const held = this.leases.blockers(e.scope, id).length > 0 || lanesWorking.some((s) => this.leases.overlaps(s, e.scope));
       if (!held && this.going() < this.maxRuns && this.leases.acquire(id, e.scope).ok) this.start(e);
       else if (held && this.laneFor(e)) {
         e.lane = { dir: join(this.root, SCRATCH_DIR, "worktrees", id), closed: false };
@@ -985,6 +991,15 @@ export class RunScheduler {
     };
     for (let attempt = 0; attempt < LAND_ATTEMPTS; attempt++) {
       const tip = s.checkpoints[s.cur]!.sha;
+      if (e.lane) {
+        // A lane's files reach the main tree by being written over it: a hand edit there not yet on a step would be
+        // lost, so it is a conflict instead (never a silent overwrite).
+        const files = run.scope.files.map((f) => prefix + f);
+        if ((await diskTree(top, tip, files)) !== (await text(top, ["rev-parse", `${tip}^{tree}`]))) {
+          this.end(e, "conflict", { conflict: { files: [...run.scope.files] }, error: "A file it changed was edited in the project since; both versions are kept." });
+          return;
+        }
+      }
       let sha: string;
       let how: "fast-forward" | "merge";
       if (tip === run.base) {

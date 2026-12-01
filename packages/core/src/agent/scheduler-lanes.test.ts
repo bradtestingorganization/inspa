@@ -1,6 +1,6 @@
 // Lanes (#144, in #556): a run whose files are under another run's lease works in its own worktree and lands after.
 import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -176,8 +176,9 @@ describe("RunScheduler lanes (#144)", () => {
     expect(onDisk().trim()).toBe(landed);
     expect(git(top, "rev-parse", runRef(b.id))).toBe(b.head);
 
-    // Lane gone, dev server stopped, nothing left over.
+    // Lane gone, dev server stopped, nothing left over; the shared package store is still there.
     expect(existsSync(lane)).toBe(false);
+    expect(existsSync(join(root, "node_modules", "dep", "index.js"))).toBe(true);
     expect(extraWorktrees()).toEqual([]);
     expect(await listening(port)).toBe(false);
     expect(s.heldLeases()).toEqual([]);
@@ -197,11 +198,32 @@ describe("RunScheduler lanes (#144)", () => {
     expect(b.merge?.ours.runId).toBe(b.id);
     // Both versions kept: the session's on the session ref, the lane run's on its run ref.
     expect(git(top, "rev-parse", session.ref)).toBe(a.landed?.sha);
+    expect(git(top, "rev-parse", runRef(a.id))).toBe(a.head);
     expect(git(top, "rev-parse", runRef(b.id))).toBe(b.head);
     expect(git(top, "show", `${b.head}:app/src/Both.tsx`)).toMatch(/data-inspa-edit="b"[^>]*className="top"/);
     expect(session.checkpoints).toHaveLength(2);
     expect(onDisk()).toMatch(/data-inspa-edit="a"[^>]*className="top"/);
     expect(onDisk()).not.toContain('data-inspa-edit="b"');
+    expect(extraWorktrees()).toEqual([]);
+  });
+
+  it("never writes a landing lane over a hand edit made in the project since: it ends `conflict`", async () => {
+    const s = scheduler({ lanes: {} });
+    const g1 = gate();
+    const first = s.submit(ask(3, fakeWork(3, 0, g1.promise)));
+    const second = s.submit(ask(13, fakeWork(13, 1)));
+    await until(() => !!second.record().head, "the lane run's step");
+    // Someone edits the file by hand right after the holder lands, before the lane lands.
+    s.subscribe((r) => {
+      if (r.id === first.id && r.state === "landed") writeFileSync(join(root, "src", "Both.tsx"), `${onDisk()}// by hand\n`);
+    });
+    g1.open();
+    const [a, b] = await Promise.all([first.done, second.done]);
+    expect([a.state, b.state]).toEqual(["landed", "conflict"]);
+    expect(onDisk()).toContain("// by hand");
+    expect(onDisk()).not.toContain('data-inspa-edit="b"');
+    expect(git(top, "rev-parse", runRef(b.id))).toBe(b.head);
+    expect(session.checkpoints).toHaveLength(2);
     expect(extraWorktrees()).toEqual([]);
   });
 
@@ -245,6 +267,7 @@ describe("RunScheduler lanes (#144)", () => {
     writeFileSync(join(root, ".inspa", ".gitignore"), "*\n");
     git(top, "worktree", "add", "--detach", "--quiet", dir, "HEAD");
     writeFileSync(`${dir}.lane`, "crashed-run\n");
+    symlinkSync(join(root, "node_modules"), join(dir, "app", "node_modules"), "junction");
     const kept = git(top, "rev-parse", "HEAD");
     git(top, "update-ref", runRef("crashed-run"), kept);
     // Not a lane: another feature's worktree stays.
@@ -256,6 +279,7 @@ describe("RunScheduler lanes (#144)", () => {
     expect(existsSync(`${dir}.lane`)).toBe(false);
     expect(existsSync(other)).toBe(true);
     expect(git(top, "rev-parse", runRef("crashed-run"))).toBe(kept);
+    expect(existsSync(join(root, "node_modules", "dep", "index.js"))).toBe(true); // the shared store survives
     git(top, "worktree", "remove", "--force", other);
 
     // A scheduler with lanes sweeps on start.
