@@ -870,7 +870,7 @@ test("RN-8 + RN-13: ×3 lines three options up right of the original with their 
     ([prompt, selection]) =>
       window.dispatchEvent(
         new CustomEvent("inspa:prompt", {
-          detail: { prompt, selection, route: "/", x3: true },
+          detail: { prompt, selection, route: "/", x3: true, view: { width: 1280, height: 800, states: ["empty"] } },
         }),
       ),
     [prompt, selection] as const,
@@ -922,7 +922,11 @@ test("RN-8 + RN-13: ×3 lines three options up right of the original with their 
   await page.screenshot({ path: info.outputPath("options-set.png") });
   // Pick B, with a reason for the vote.
   await card.getByLabel("Why (optional)").fill("scans fastest");
+  const continued = page.waitForRequest((r) => r.url().endsWith("/api/variants/continue") && r.method() === "POST");
   await card.getByTestId("run-pick").filter({ hasText: "Pick B" }).click();
+  // RN-8 / RN-11: the pick's step is shot at the run frame's size, as an edit's is (the states are the edit's check only).
+  expect((await continued).postDataJSON()).toMatchObject({ route: "/", view: { width: 1280, height: 800 } });
+  expect((await continued).postDataJSON().view).not.toHaveProperty("states");
   // It lands: the card leaves Needs you for Landed today, where it says what was picked and what was rejected.
   await expect(page.getByTestId("runs-live")).toHaveText(`${prompt} landed`, {
     timeout: 60_000,

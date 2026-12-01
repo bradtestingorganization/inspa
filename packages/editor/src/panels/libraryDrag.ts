@@ -9,7 +9,7 @@ import type { MarkBox } from "@inspa/protocol";
 import type { Frame } from "../doc.js";
 import { iframeOf } from "../layers/LayersPanel.js";
 import { createBridge, frameOrigin } from "../overlay/bridge.js";
-import { buildTree, hitTest } from "../overlay/hit.js";
+import { buildTree, hitTest, type BoxTree } from "../overlay/hit.js";
 
 /** The data type a dragged card carries. */
 export const CARD_MIME = "application/x-inspa-component";
@@ -47,19 +47,24 @@ export function frameAt(
   return null;
 }
 
-/** The element a drop at (x, y) of `frame` lands on, or null when the frame doesn't answer or nothing is there. */
-export async function spotIn(frame: Frame, x: number, y: number): Promise<DropSpot | null> {
+/** The frame's element boxes as a tree (`inspa:get-boxes`), or null when the frame doesn't answer. */
+export async function boxTreeOf(frame: Frame): Promise<BoxTree | null> {
   const origin = frame.src ? frameOrigin(frame.src, location.href) : null;
   if (!origin) return null;
   const bridge = createBridge(window, () => iframeOf(frame.id)?.contentWindow, origin);
   try {
     const m = await bridge.request({ type: "inspa:get-boxes" }, "inspa:boxes", 2000);
-    if (!m) return null;
-    const hit = hitTest(buildTree(m.boxes as MarkBox[]), x, y, true);
-    if (!hit) return null;
-    const b = hit.box;
-    return { frameId: frame.id, site: b.usage ?? b.src, where: whereIn(b, y), name: b.component || b.tag };
+    return m ? buildTree(m.boxes as MarkBox[]) : null;
   } finally {
     bridge.close();
   }
+}
+
+/** The element a drop at (x, y) of `frame` lands on, or null when the frame doesn't answer or nothing is there. */
+export async function spotIn(frame: Frame, x: number, y: number): Promise<DropSpot | null> {
+  const tree = await boxTreeOf(frame);
+  const hit = tree && hitTest(tree, x, y, true);
+  if (!hit) return null;
+  const b = hit.box;
+  return { frameId: frame.id, site: b.usage ?? b.src, where: whereIn(b, y), name: b.component || b.tag };
 }

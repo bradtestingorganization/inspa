@@ -1,7 +1,7 @@
 // E12 Surfaces (#585): SF-5 tooltip timing and placement, SF-8 drop targets, words and folders, and the surfaces rule
 // (one of each kind, Esc closes only the top one, focus goes back to its opener).
 import { describe, expect, it, vi } from "vitest";
-import { allImages, dropTarget, dropText, droppedFolder, IMAGE_STEP, imageAt, sameTarget, splitImages } from "./drop.js";
+import { allImages, dropTarget, dropText, droppedFolder, IMAGE_STEP, imageAt, onElement, sameTarget, splitImages } from "./drop.js";
 import { createSurfaceStack } from "./stack.js";
 import { parseSide, placeTip, tip, TIP_DELAY, TIP_WARM, tipDelay } from "./tips.js";
 
@@ -81,6 +81,21 @@ describe("SF-8 drop target and words", () => {
     expect(sameTarget(a, { ...a, frame: "f2" })).toBe(false);
     expect(sameTarget(a, { kind: "canvas" })).toBe(false);
     expect(sameTarget({ kind: "canvas" }, { kind: "canvas" })).toBe(true);
+  });
+  it("over a frame: narrows to the element under the pointer, named as the code names it", () => {
+    const frame = { kind: "element", name: "Invoices", frame: "f1" } as const;
+    const table = { frameId: "f1", src: "Table.tsx:1:1", nth: 0, box: { x: 0, y: 0, width: 400, height: 200 }, name: "InvoiceTable", isComponent: true };
+    const t = onElement(frame, table);
+    expect(t).toEqual({ kind: "element", name: "InvoiceTable", frame: "f1", el: table });
+    expect(dropText(t)).toEqual({ where: "Drop on InvoiceTable", does: "to attach as a reference" });
+    // No element there yet (the frame's boxes not in), one on another frame, or no frame: the frame stays the target.
+    expect(onElement(frame, null)).toBe(frame);
+    expect(onElement(frame, { ...table, frameId: "f2" })).toBe(frame);
+    expect(onElement({ kind: "canvas" }, table)).toEqual({ kind: "canvas" });
+    // Moving within the element is the same target (nothing re-renders); another element, or the frame, is not.
+    expect(sameTarget(t, onElement(frame, { ...table, box: { ...table.box } }))).toBe(true);
+    expect(sameTarget(t, onElement(frame, { ...table, nth: 1 }))).toBe(false);
+    expect(sameTarget(t, { ...frame, name: "InvoiceTable" })).toBe(false);
   });
   it("over a frame with no name attribute: its label's name", () => {
     expect(dropTarget(el({ "[data-frame]": { "aria-label": "Invoices, /invoices" } }))).toEqual({ kind: "element", name: "Invoices" });

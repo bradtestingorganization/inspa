@@ -18,7 +18,7 @@ import { detectFramework } from "./devserver.js";
 import { projectsRoot } from "./launcher/clone.js";
 import { runInstall } from "./launcher/install.js";
 import { detectPackageManager, installState } from "./launcher/package-manager.js";
-import { createProjectSessions, OpenError, type ProjectSessions } from "./launcher/session.js";
+import { checkSessionCa, createProjectSessions, OpenError, type ProjectSessions } from "./launcher/session.js";
 import { isStaticProject } from "./static/project.js";
 import { readBody, sendJson } from "./edit-routes/shared.js";
 
@@ -74,7 +74,7 @@ export function createImportProjectApi(opts: ImportProjectOptions = {}) {
   let sessions = opts.sessions;
   const projects = () => opts.root ?? projectsRoot();
 
-  async function bringIn(source: string, location: string, name?: string, preview?: string) {
+  async function bringIn(source: string, location: string, name?: string, preview?: string, ca?: string) {
     let dir: string;
     if (source === "git") {
       if (!GIT_URL.test(location)) throw new ImportError(400, "Paste the repository's web address, like https://github.com/you/your-app.");
@@ -106,7 +106,7 @@ export function createImportProjectApi(opts: ImportProjectOptions = {}) {
     }
     sessions ??= createProjectSessions();
     try {
-      const s = await sessions.open(dir, preview);
+      const s = await sessions.open(dir, preview, ca);
       return { ok: true, root: s.root, framework, editorUrl: s.editorUrl, installed };
     } catch (e) {
       if (e instanceof OpenError) throw new ImportError(e.status === 500 ? 502 : 422, e.message);
@@ -130,7 +130,15 @@ export function createImportProjectApi(opts: ImportProjectOptions = {}) {
       }
       const preview = typeof b.url === "string" && b.url.trim() ? b.url.trim() : undefined;
       if (preview && !/^https?:\/\/[^\s/]+/i.test(preview)) throw new ImportError(400, "A preview URL starts with https://");
-      sendJson(res, 200, await bringIn(String(b.source ?? ""), String(b.location ?? "").trim(), typeof b.name === "string" ? b.name : undefined, preview));
+      // A company CA for that preview (#851): checked before anything is cloned, so a wrong file costs nothing.
+      let ca: string | undefined;
+      try {
+        ca = checkSessionCa(b.ca, preview);
+      } catch (e) {
+        if (e instanceof OpenError) throw new ImportError(e.status, e.message);
+        throw e;
+      }
+      sendJson(res, 200, await bringIn(String(b.source ?? ""), String(b.location ?? "").trim(), typeof b.name === "string" ? b.name : undefined, preview, ca));
     } catch (e) {
       if (e instanceof ImportError) sendJson(res, e.status, { ok: false, reason: "import-failed", error: e.message });
       else {

@@ -2,7 +2,8 @@
 //
 // E2E for #851 (P0-1 part 2, C01): `inspa --url https://…` in a repo clone, with no local dev server.
 // - "The deployed preview" is a local https server with a self-signed certificate made at test time
-//   (e2e/self-signed.ts), trusted by the CLI through NODE_EXTRA_CA_CERTS as a company CA would be.
+//   (e2e/self-signed.ts), trusted by the CLI through `--ca <file>` as a company CA would be (no NODE_EXTRA_CA_CERTS:
+//   the flag alone is enough for everything the CLI fetches from the preview).
 //   It serves e2e/fixtures/react18-app the way the runtime-source spec's dev server does (React 18.3.1 development
 //   builds, .tsx through the JSX development transform), and nothing in it mentions Inspa.
 // - "The clone" is a git copy of the same app in a temp folder. The CLI runs there with `--url`: it starts no dev
@@ -112,9 +113,11 @@ test.beforeAll(async () => {
   git("-c", "user.name=e2e", "-c", "user.email=e2e@example.invalid", "commit", "-q", "-m", "baseline", "--no-gpg-sign");
   seedWorkspace(clone);
 
-  inspa = spawn(process.execPath, [cliBin, "--no-open", "--port", "0", "--url", previewUrl], {
+  // The CA goes in as `--ca`; NODE_EXTRA_CA_CERTS is cleared so nothing else could be what trusts it.
+  const { NODE_EXTRA_CA_CERTS: _unused, ...env } = process.env;
+  inspa = spawn(process.execPath, [cliBin, "--no-open", "--port", "0", "--url", previewUrl, "--ca", tls.certFile], {
     cwd: clone,
-    env: { ...process.env, INSPA_AGENT: "fake", NO_COLOR: "1", FORCE_COLOR: "0", INSPA_SKIP_BROWSER_CHECK: "1", NODE_EXTRA_CA_CERTS: tls.certFile },
+    env: { ...env, INSPA_AGENT: "fake", NO_COLOR: "1", FORCE_COLOR: "0", INSPA_SKIP_BROWSER_CHECK: "1" },
     stdio: ["ignore", "pipe", "pipe"],
     detached: !isWindows,
     windowsHide: true,
@@ -149,6 +152,7 @@ test("inspa --url https://… in a clone: no dev server, the proxy fronts the pr
   expect(log).toContain(`Attaching to dev server at ${previewUrl}`);
   expect(log).not.toMatch(/Dev server running at|Starting your dev server/i);
   expect(log).toMatch(/Opening it through the Inspa proxy at http:\/\/127\.0\.0\.1:\d+/);
+  expect(log).toContain(`Trusting the CA CN=127.0.0.1 (--ca) for ${previewUrl}`);
 
   await page.goto(`${baseUrl}/api/health`);
   const health = (await page.evaluate(async () => (await fetch("/api/health")).json())) as { appUrl: string };

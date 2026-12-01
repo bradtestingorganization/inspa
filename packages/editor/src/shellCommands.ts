@@ -38,7 +38,8 @@ export function useShellCommands(view: ViewStore, session: SessionStore, command
               name: "send-to-dev",
               description: "your changes to the engineers",
               key: "⌘⇧↵",
-              run: () => session.getState().handoff.ready > 0 && openHandoff(view, commands),
+              // A draft has no Send to dev (Decisions › Files, not modes): the command never opens the hand-off there.
+              run: () => view.getState().depth !== "simple" && session.getState().handoff.ready > 0 && openHandoff(view, commands),
             },
           ]
         : []),

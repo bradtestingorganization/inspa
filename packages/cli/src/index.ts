@@ -10,7 +10,7 @@ import { runCheck } from "./check.js";
 import { runLogin, runLogout, runWhoami, type CloudDeps } from "./cloud-auth.js";
 import { runRemovedProjectHosting } from "./no-project-hosting.js";
 import { runShare } from "./share.js";
-import { openApp, type OpenedApp } from "./app-proxy.js";
+import { openApp, readCaFile, type OpenedApp } from "./app-proxy.js";
 import { parseArgs, UsageError, type CliOptions } from "./args.js";
 import { onExitSignal } from "./attach/cleanup.js";
 import { ConnectError, planDevServer, type ConnectDeps, type ConnectedDevServer, type DevServerPlan } from "./attach/connect.js";
@@ -220,6 +220,8 @@ Options:
                      Default off; recorded data stays on this machine unless you commit it
       --fixtures-name <name>
                      The fixtures file to use, inspa/fixtures/<name>.json (default: default)
+      --ca <file>    With an https: --url signed by your company's own CA: the CA's certificate
+                     (PEM or DER), trusted besides the system's CAs (instead of NODE_EXTRA_CA_CERTS)
   -v, --version      Print the Inspa version
   -h, --help         Show this help
 `;
@@ -349,6 +351,17 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
       throw e;
     }
   }
+  // `--ca <file>` (#851): read and checked before anything starts, so a wrong path fails with nothing to undo.
+  let ca: string | undefined;
+  if (opts.ca !== undefined) {
+    try {
+      const read = readCaFile(resolvePath(opts.cwd, opts.ca));
+      ca = read.pem;
+      io.out(`Trusting the CA ${read.subject} (--ca) for ${opts.url ?? "the app"}\n`);
+    } catch (e) {
+      throw new CliError((e as Error).message);
+    }
+  }
   // Which dev server, and whose it is (#1428): `--url`, one found running, or one started here. ./attach/connect.ts.
   let plan: DevServerPlan;
   try {
@@ -420,6 +433,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
       proxy: opts.proxy,
       keepHeaders: opts.keepHeaders,
       fixtures: { mode: opts.fixtures, name: opts.fixturesName },
+      ca,
       out: io.out,
       // Frame status, and `hmr.applied` from the dev server's hot updates (./hmr-events.ts).
       onAppSignal: (signal) => {
@@ -680,6 +694,8 @@ export async function run(argv: readonly string[], io: CliIO, cwd: string = proc
     session = await start(
       {
         ...opts,
+        // A relative --ca is where the person typed it, not in the app's folder `--app` may have picked.
+        ...(opts.ca !== undefined ? { ca: resolvePath(cwd, opts.ca) } : {}),
         cwd: picked.dir,
         ...(devStart.run || devStart.cannotStart ? { devServer: devStart } : {}),
       },

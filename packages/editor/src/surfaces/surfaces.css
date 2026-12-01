@@ -62,6 +62,8 @@
 .ed-drop[data-target="element"] .ed-drop-box { background: var(--sel-soft); }
 /* sel-soft is see-through, so the label lays it over the paper colour to stay solid in both themes. */
 .ed-drop[data-target="element"] .ed-drop-label { padding: 12px 18px; border-radius: 10px; background: linear-gradient(var(--sel-soft), var(--sel-soft)), var(--paper); box-shadow: var(--sh-2); }
+/* A small element (a pill, a button) keeps its ring in view: the words sit on one line just below it. */
+.ed-drop[data-target="element"] .ed-drop-box[data-small] .ed-drop-label { position: absolute; top: calc(100% + 8px); left: 50%; transform: translateX(-50%); white-space: nowrap; }
 /* The drag shield: while files are dragged over the window the frames' iframes take no pointer, so the drag stays
    with the editor (an iframe would swallow it and the overlay would lose its target). Cleared with the overlay. It
    wins over Interact and Alt, which give the frames the pointer. */

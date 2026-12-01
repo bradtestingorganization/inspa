@@ -26,6 +26,11 @@ export interface CliOptions {
   /** `--fixtures-name <name>` (#242): the fixtures file, `inspa/fixtures/<name>.json`. Default `default`. */
   fixturesName?: string;
   /**
+   * `--ca <file>` (#851): a PEM file of the certificate authority a staging or preview server's certificate is signed
+   * by (a company CA). The proxy trusts it, besides the system's own CAs, for the `https:` `--url` it fronts.
+   */
+  ca?: string;
+  /**
    * `inspa init --agent <name>`: wire the Inspa MCP server, hooks and skills into this coding
    * agent (#594, #1380). `"detect"` when `--agent` is given without a name: every agent found.
    */
@@ -104,6 +109,9 @@ export function parseArgs(argv: readonly string[]): CliOptions {
         opts.fixturesName = name;
         break;
       }
+      case "--ca":
+        opts.ca = value();
+        break;
       case "--url": {
         const url = value();
         try {
@@ -201,6 +209,12 @@ export function parseArgs(argv: readonly string[]): CliOptions {
   ] as const) {
     if (on !== undefined && opts.command) throw new UsageError(`${flag} doesn't apply to \`inspa ${opts.command}\``);
     if (on !== undefined && opts.proxy === false) throw new UsageError(`${flag} only applies to the proxy; drop it or --no-proxy`);
+  }
+  if (opts.ca !== undefined) {
+    if (opts.command) throw new UsageError(`--ca doesn't apply to \`inspa ${opts.command}\``);
+    if (opts.proxy === false) throw new UsageError("--ca only applies to the proxy; drop it or --no-proxy");
+    if (!opts.url || !/^https:/i.test(opts.url))
+      throw new UsageError("--ca only applies to an https: --url, like --url https://staging.example.com --ca company-ca.pem");
   }
   if (opts.app !== undefined && opts.command && opts.command !== "doctor") throw new UsageError(`--app doesn't apply to \`inspa ${opts.command}\``);
   if (opts.timings && opts.command !== "doctor") throw new UsageError("--timings only works with `inspa doctor`");

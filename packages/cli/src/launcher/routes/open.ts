@@ -1,9 +1,10 @@
 /**
- * `POST /api/launcher/open {path, url?, app?}`: open a project folder (#1464).
+ * `POST /api/launcher/open {path, url?, ca?, app?}`: open a project folder (#1464).
  *
  * Starts that folder's Inspa session (session.ts; one per project, reused when already open) and
  * answers `{editorUrl}`. `url` attaches to a dev server that is already running instead of starting
- * one. 400 for a malformed request, 422 with a plain-words reason for a folder that can't be opened
+ * one. `ca` (#851) is the full path of a company CA's certificate, for an https `url` (a staging server signed by
+ * that CA): the session trusts it (`inspa --ca`), and it is checked before anything starts. 400 for a malformed request, 422 with a plain-words reason for a folder that can't be opened
  * (missing, a file, no vite/next config), 500 with the project's own message when it fails to start.
  *
  * Monorepos (#1440, ../../workspace/pick.ts): a folder that is not an app itself opens the app it is
@@ -17,7 +18,7 @@ import { existsSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { PickError, rememberApp, rememberedAppsPath, resolveApp } from "../../workspace/pick.js";
 import type { LauncherRoute } from "../server.js";
-import { OpenError } from "../session.js";
+import { checkSessionCa, OpenError } from "../session.js";
 
 const isFolder = (p: string): boolean => {
   try {
@@ -58,9 +59,9 @@ export const route: LauncherRoute = {
   method: "POST",
   path: "/api/launcher/open",
   async handle({ json, launcher }) {
-    const body = (await json()) as { path?: unknown; url?: unknown; app?: unknown } | null;
+    const body = (await json()) as { path?: unknown; url?: unknown; ca?: unknown; app?: unknown } | null;
     const folder = body?.path;
-    if (typeof folder !== "string" || !folder.trim()) throw new OpenError(400, "Send the project folder as {\"path\": \"/full/path\"}.");
+    if (typeof folder !== "string" || !folder.trim()) throw new OpenError(400, 'Send the project folder as {"path": "/full/path"}.');
     if (!path.isAbsolute(folder)) throw new OpenError(400, `"path" must be a full path starting from the root of the disk (got "${folder}").`);
     const url = body?.url;
     if (url !== undefined) {
@@ -72,8 +73,10 @@ export const route: LauncherRoute = {
       }
       if (!ok) throw new OpenError(400, '"url" must be a full URL like http://localhost:5173.');
     }
+    const ca = checkSessionCa(body?.ca, url as string | undefined);
     const app = body?.app;
-    if (app !== undefined && (typeof app !== "string" || !app.trim())) throw new OpenError(400, '"app" must be the name or folder of one of the workspace\'s apps.');
+    if (app !== undefined && (typeof app !== "string" || !app.trim()))
+      throw new OpenError(400, '"app" must be the name or folder of one of the workspace\'s apps.');
     let target: string;
     try {
       target = projectFolder(folder, app);
@@ -82,7 +85,7 @@ export const route: LauncherRoute = {
       if (e instanceof OpenError && choose) return { status: e.status, body: { error: e.message, chooseApp: choose } };
       throw e;
     }
-    const session = await launcher.sessions.open(target, url as string | undefined);
+    const session = await launcher.sessions.open(target, url as string | undefined, ca);
     return { body: { editorUrl: session.editorUrl, ...(target === folder ? {} : { root: target }) } };
   },
 };

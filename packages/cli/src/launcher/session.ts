@@ -19,6 +19,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { readCaFile } from "../app-proxy.js";
 import { detectFramework } from "../devserver.js";
 import { isStaticProject } from "../static/project.js";
 import { resolveApp } from "../workspace/pick.js";
@@ -39,7 +40,7 @@ export interface SessionCommand {
 
 export interface ProjectSessionsOptions {
   /** The process to run for a project (tests pass a fixture script). Default: this CLI's own bin. */
-  command?: (root: string, url?: string) => SessionCommand;
+  command?: (root: string, url?: string, ca?: string) => SessionCommand;
   /** How long a child may take to print its editor URL (it starts the dev server first). Default 120s. */
   startTimeoutMs?: number;
   /** How long a stopping child gets after SIGTERM before its tree is killed. Default 10s. */
@@ -47,8 +48,12 @@ export interface ProjectSessionsOptions {
 }
 
 export interface ProjectSessions {
-  /** Start (or return) the session for a project folder. Rejects with {@link OpenError}. */
-  open(folder: string, url?: string): Promise<ProjectSession>;
+  /**
+   * Start (or return) the session for a project folder. Rejects with {@link OpenError}. `ca` (#851) is an absolute
+   * path to a company CA's certificate for an https `url`, checked first with {@link checkSessionCa}; it is passed
+   * to the child as `--ca`. A folder that is already open answers its running session, whatever `url` and `ca` say.
+   */
+  open(folder: string, url?: string, ca?: string): Promise<ProjectSession>;
   /** The sessions that are up. */
   list(): ProjectSession[];
   /** Stop one project's session and everything it started. False when it wasn't open. */
@@ -89,12 +94,36 @@ export function chosenAppArgs(root: string): string[] {
 }
 
 /**
- * `node --import <lifeline> <cli>/bin/inspa.js --port 0 --no-open [--url <url>] [--app <root>]`: bin/ sits two levels
- * up from src/launcher and dist/launcher alike. The lifeline (owned.ts) stops the session when the launcher dies.
+ * `node --import <lifeline> <cli>/bin/inspa.js --port 0 --no-open [--url <url> [--ca <file>]] [--app <root>]`: bin/
+ * sits two levels up from src/launcher and dist/launcher alike. The lifeline (owned.ts) stops the session when the
+ * launcher dies. `--ca` only goes with a `--url` (the CLI refuses it otherwise; {@link checkSessionCa} says so first).
  */
-export function defaultSessionCommand(root: string, url?: string): SessionCommand {
+export function defaultSessionCommand(root: string, url?: string, ca?: string): SessionCommand {
   const bin = fileURLToPath(new URL("../../bin/inspa.js", import.meta.url));
-  return { cmd: process.execPath, args: ["--import", LIFELINE_IMPORT, bin, "--port", "0", "--no-open", ...(url ? ["--url", url] : []), ...chosenAppArgs(root)] };
+  const target = url ? ["--url", url, ...(ca ? ["--ca", ca] : [])] : [];
+  return { cmd: process.execPath, args: ["--import", LIFELINE_IMPORT, bin, "--port", "0", "--no-open", ...target, ...chosenAppArgs(root)] };
+}
+
+/**
+ * A staging CA for a session (#851): `ca` from a request, checked before anything starts so the person gets a plain
+ * answer instead of a child that dies on `--ca`. Undefined when none was sent. 400 for a malformed one (not a full
+ * path, or no https `url` for it to apply to), 422 for a file that is not there or is not a certificate. A CA's
+ * certificate is public: the file stays where it is, only its path travels.
+ */
+export function checkSessionCa(ca: unknown, url: string | undefined): string | undefined {
+  if (ca === undefined || ca === null || ca === "") return undefined;
+  if (typeof ca !== "string" || !path.isAbsolute(ca)) {
+    throw new OpenError(400, '"ca" must be the full path of the CA\'s certificate file, starting from the root of the disk.');
+  }
+  if (!url || !/^https:/i.test(url)) {
+    throw new OpenError(400, '"ca" only applies to an https:// preview or staging address: send it with that "url".');
+  }
+  try {
+    readCaFile(ca);
+  } catch (e) {
+    throw new OpenError(422, (e as Error).message.replace("--ca file", "CA file"));
+  }
+  return ca;
 }
 
 /** The folder to open, or an OpenError(422) saying in plain words why it can't be. */
@@ -103,7 +132,10 @@ export function checkProjectFolder(folder: string): string {
   if (!statSync(folder).isDirectory()) throw new OpenError(422, `${folder} is a file, not a folder. Choose the project's folder.`);
   const root = realpathSync(folder);
   if (!detectFramework(root) && !isStaticProject(root)) {
-    throw new OpenError(422, `${folder} doesn't look like an app Inspa can open: it has no vite.config or next.config file, and no index.html. Choose the folder that has one.`);
+    throw new OpenError(
+      422,
+      `${folder} doesn't look like an app Inspa can open: it has no vite.config or next.config file, and no index.html. Choose the folder that has one.`,
+    );
   }
   return root;
 }
@@ -201,8 +233,8 @@ export function createProjectSessions(opts: ProjectSessionsOptions = {}): Projec
   };
   process.once("exit", onExit);
 
-  function startEntry(root: string, url?: string): Entry {
-    const { cmd, args } = command(root, url);
+  function startEntry(root: string, url?: string, ca?: string): Entry {
+    const { cmd, args } = command(root, url, ca);
     // stdin is a pipe only this process holds: its end-of-file is the session's lifeline (owned.ts).
     const after = Date.now();
     const child = spawn(cmd, args, { cwd: root, detached: !isWindows, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
@@ -258,12 +290,12 @@ export function createProjectSessions(opts: ProjectSessionsOptions = {}): Projec
   }
 
   return {
-    async open(folder, url) {
+    async open(folder, url, ca) {
       if (closed) throw new OpenError(503, "The launcher is closing.");
       const root = checkProjectFolder(path.resolve(folder));
       let entry = entries.get(root);
       if (!entry) {
-        entry = startEntry(root, url);
+        entry = startEntry(root, url, ca);
         entries.set(root, entry);
       }
       return entry.ready;

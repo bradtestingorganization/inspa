@@ -6,7 +6,7 @@
  *   classic editor while the new one is behind its switch, Quit.
  * - **Project** (the name, SH-9): the client it runs under, if any (#278), the project's facts (Pro), then Switch to
  *   and Open a folder.
- * - **App status** (SH-10): the dev server, Start when stopped, Restart and Open in terminal (Pro).
+ * - **App status** (SH-10): the dev server, Start when stopped, Restart and Open in terminal (a repo file with "I ship code").
  * - **Session** (the chip, SH-11): where it started, steps, ready, behind main; Catch up, Fork, Rename, Switch, and
  *   Reset to main, which asks first.
  * - **Share** (SH-16), under the people island: people by email, the Live, Snapshot and Private links (FR-17,
@@ -25,6 +25,8 @@ import { appStatus, initials, personColor, type ProjectFacts } from "./session.j
 import { toolTargets } from "./present/targets.js";
 import { useCommands, useDoc, useSession, useView, useViewApi } from "./stores.js";
 import type { Popover as PopoverName } from "./view.js";
+import { exportMenuStore, exportTarget } from "./export/ExportMenu.js";
+import { useStore } from "zustand";
 
 /** Which island button opens each popover, to give focus back to it. */
 const TRIGGER: Record<PopoverName, string> = {
@@ -33,6 +35,7 @@ const TRIGGER: Record<PopoverName, string> = {
   status: "editor-app-state",
   session: "editor-session",
   share: "editor-share",
+  export: "editor-export",
   zoom: "editor-zoom-pct",
 };
 
@@ -61,6 +64,8 @@ export function Popovers() {
       return <SessionPop animate={animate} />;
     case "share":
       return <SharePop animate={animate} />;
+    case "export":
+      return <ExportPop animate={animate} />;
     default:
       return null;
   }
@@ -288,6 +293,8 @@ function ProjectPop({ animate }: { animate: boolean }) {
 function StatusPop({ animate }: { animate: boolean }) {
   const app = useSession((s) => s.app);
   const depth = useView((s) => s.depth);
+  // The terminal comes with "I ship code" in a repo file (Decisions › Files, not modes; MODE-Drafts › Terminal).
+  const terminal = useView((s) => s.depth === "pro" && s.shipCode);
   const { startApp, restartApp, openTerminal } = useCommands();
   const status = appStatus(app, depth);
   return (
@@ -301,7 +308,7 @@ function StatusPop({ animate }: { animate: boolean }) {
       <div className="ed-row">
         {status.state === "stopped" && <Btn cmd={startApp}>Start</Btn>}
         <Btn cmd={restartApp}>Restart</Btn>
-        {depth === "pro" && <Btn cmd={openTerminal}>Open in terminal</Btn>}
+        {terminal && <Btn cmd={openTerminal}>Open in terminal</Btn>}
       </div>
     </Pop>
   );
@@ -424,6 +431,31 @@ function SessionList() {
   );
 }
 
+/** Export ▾ (C07): one row per target the server serves, then the Cloud line (with Cloud) and the no-CMS note. */
+function ExportPop({ animate }: { animate: boolean }) {
+  const menu = useStore(exportMenuStore, (s) => s.menu);
+  const run = useCommands().runExport;
+  if (!menu) return null;
+  return (
+    <Pop label="Export" role="menu" animate={animate} testId="editor-export-pop" className="ed-menu" side="r">
+      {menu.items.map((it) => (
+        <Item key={it.target} cmd={run ? () => void exportTarget(run, it.target) : undefined} title={it.detail} testId={`editor-export-${it.target}`}>
+          {it.label}
+        </Item>
+      ))}
+      <span className="ed-sep" role="separator" />
+      {menu.cloud ? (
+        <span className="ed-li ed-li--static">
+          <span className="ed-small">{menu.cloud}</span>
+        </span>
+      ) : null}
+      <span className="ed-li ed-li--static" data-testid="editor-export-note">
+        <span className="ed-small">{menu.note}</span>
+      </span>
+    </Pop>
+  );
+}
+
 function SharePop({ animate }: { animate: boolean }) {
   const project = useSession((s) => s.project);
   const you = useSession((s) => s.you);
@@ -478,14 +510,27 @@ function SharePop({ animate }: { animate: boolean }) {
       <div className="ed-share-group">
         <Item
           role={undefined}
-          cmd={() => view.getState().openTool({ kind: "crit", ids: toolTargets(view.getState().selection, frames) })}
+          cmd={() =>
+            view.getState().openTool({
+              kind: "crit",
+              ids: toolTargets(view.getState().selection, frames),
+            })
+          }
           testId="editor-share-crit"
         >
           Crit deck…
         </Item>
         <Item
           role={undefined}
-          cmd={c.tools?.exportImage ? () => view.getState().openTool({ kind: "export", ids: toolTargets(view.getState().selection, frames) }) : undefined}
+          cmd={
+            c.tools?.exportImage
+              ? () =>
+                  view.getState().openTool({
+                    kind: "export",
+                    ids: toolTargets(view.getState().selection, frames),
+                  })
+              : undefined
+          }
           testId="editor-share-export"
           title="Needs the inspa CLI"
         >

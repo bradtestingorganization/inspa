@@ -1,15 +1,16 @@
 /**
  * The people island (master doc › E07 Islands, SH-13): 12 px from the top-right, the same 40 px island as the
  * project's. Who you're with and the two ways out: presence (SH-14, only when someone else is here, so solo or
- * offline it holds just the rest), Share (SH-16) and the primary action (SH-17: "Make it real" in a draft file, "Send to
+ * offline it holds just the rest), Export ▾ on an HTML/CSS project (C07, export/ExportMenu.tsx), Share (SH-16) and the primary action (SH-17: "Make it real" in a draft file, "Send to
  * dev" in a repo file), the one primary button in the window. There is no depth switch: depth follows the file (SY-3).
  *
  * Controls that can't act yet stay in the Tab order with `aria-disabled` and a tooltip that says why.
  */
 import { useSizeClass } from "./windowSize.js";
+import { ExportButton } from "./export/ExportMenu.js";
 import { tip } from "./surfaces/tips.js";
-import { toast } from "./surfaces/toasts.js";
 import { canHandOff, openHandoff } from "./keys.js";
+import { makeItReal } from "./drafts/makeItReal.js";
 import { initials, isIdle, personColor, personLine, presence, type Person } from "./session.js";
 import { useAgentMembers } from "./people/guests.js";
 import { useCommands, useSession, useSessionApi, useView, useViewApi } from "./stores.js";
@@ -19,6 +20,7 @@ export function PeopleIsland() {
   return (
     <div className="e-isl e-tr ed-isl" role="group" aria-label="People" data-testid="people-island" data-hidden={hidden ? "" : undefined} inert={hidden}>
       <Presence />
+      <ExportButton />
       <ShareButton />
       <HandOff />
     </div>
@@ -99,21 +101,7 @@ function ShareButton() {
   );
 }
 
-/**
- * The people island's "Make it real" on a draft canvas (Terms › Make it real: "Frame menu, people island in drafts"):
- * it opens the repo picker of the canvas's one blank draft (MakeRealChip on its header). With several, the person
- * picks the draft on its own header; with none there is nothing to link yet. The picker drops from `from` (the button
- * pressed), so it shows even when the draft is off-screen.
- */
-export function makeItReal(from?: Element | null, root: ParentNode = document): void {
-  const chips = root.querySelectorAll<HTMLButtonElement>('[data-testid="editor-frame-make-real"]');
-  if (chips.length === 1) {
-    const r = from?.getBoundingClientRect();
-    if (r) chips[0]!.dataset.anchor = `${Math.round(r.left)},${Math.round(r.bottom + 4)}`;
-    return chips[0]!.click();
-  }
-  toast(chips.length ? "Several drafts here: use Make it real on the one you want" : "Nothing to make real yet: start a draft first");
-}
+export { makeItReal };
 
 function HandOff() {
   const ready = useSession((s) => s.handoff.ready);
