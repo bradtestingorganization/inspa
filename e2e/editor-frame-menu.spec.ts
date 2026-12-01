@@ -6,7 +6,9 @@
 //   3. Reload reloads only that frame; Interact (I) selects that frame and turns Interact mode on (OV-14), V turns it off;
 //   4. ⇧F on a selected frame cycles it Real → Lo-fi → Mid → Real (@inspa/kit/fidelity's order), grey in pixels at
 //      Lo-fi and Mid and in colour at Real, its neighbour untouched, and `git status` unchanged;
-//   5. with nothing selected, ⇧F and the navigator's canvas dial set every frame, and `git status` is unchanged.
+//   5. the frame menu's Fidelity row is the frame-size .v-dial (FR-18): a level sets that frame only and the menu stays
+//      open; ← → and ↵ pick. With nothing selected, ⇧F and the navigator's canvas dial set every frame. `git status`
+//      is unchanged throughout.
 //   6. an explore draft (FR-19) shows the Explore badge and is listed by Screens › Explore; `git status` doesn't hold it.
 //      Its frame menu offers Make it real in Drafts and on a page; in Drafts writes inspa/drafts/<name>/, and the
 //      explore frame and its Explore row are gone, and a Draft frame of inspa/drafts/plans/A.tsx is where it was (it
@@ -290,6 +292,51 @@ test("⇧F on a selected frame: Real → Lo-fi → Mid → Real in pixels, the n
   await expect(appRoot(page, "s2")).not.toHaveAttribute("data-inspa-fidelity", /.*/);
   await expect.poll(async () => chroma(scratch, await pill(page).screenshot()), { message: "Real: colour again" }).toBeGreaterThan(30);
   await expect(appRoot(page, "s1")).not.toHaveAttribute("data-inspa-fidelity", /.*/);
+  expect(status(app)).toBe(before);
+});
+
+test("the frame menu's Fidelity row is the dial: it sets this frame only and stays open; ← → and ↵ pick; git status unchanged", async ({ page, context }) => {
+  const scratch = await context.newPage();
+  const before = status(app);
+  await open(page);
+  await expect(pill(page)).toBeVisible({ timeout: 30_000 });
+  await header(page, "s2").hover();
+  await more(page, "s2").click();
+  await expect(menu(page)).toBeVisible();
+  const row = menu(page).locator('[data-item="fidelity"]');
+  await expect(row).toHaveAttribute("role", "group");
+  await expect(row.getByTestId("editor-fmenu-dial")).toHaveClass(/\bv-dial\b/);
+  const level = (l: string) => menu(page).getByTestId(`editor-fmenu-fidelity-${l}`);
+  await expect(level("real")).toHaveAttribute("aria-checked", "true");
+  await expect(row.locator(".k2")).toHaveText("⇧F");
+
+  await level("mid").click();
+  await expect(appRoot(page, "s2")).toHaveAttribute("data-inspa-fidelity", "mid");
+  await expect(menu(page), "picking a level keeps the menu open").toBeVisible();
+  await expect(level("mid")).toHaveAttribute("aria-checked", "true");
+  await expect(level("real")).toHaveAttribute("aria-checked", "false");
+  // The header's dial (shown on a frame set off Real) agrees.
+  await expect(frame(page, "s2").getByTestId("editor-frame-fidelity-mid")).toHaveAttribute("aria-checked", "true");
+  await expect.poll(async () => chroma(scratch, await pill(page).screenshot()), { message: "Mid: the pill is grey" }).toBeLessThanOrEqual(GREY);
+  await expect(appRoot(page, "s1")).not.toHaveAttribute("data-inspa-fidelity", /.*/);
+  expect(status(app)).toBe(before);
+
+  // Keyboard: ← moves to Lo-fi, ↵ picks it; ← wraps to Real, ↵ picks it.
+  await level("mid").focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(level("lo-fi")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(appRoot(page, "s2")).toHaveAttribute("data-inspa-fidelity", "lo-fi");
+  await expect(level("lo-fi")).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("ArrowLeft");
+  await expect(level("real")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(appRoot(page, "s2")).not.toHaveAttribute("data-inspa-fidelity", /.*/);
+  await expect.poll(async () => chroma(scratch, await pill(page).screenshot()), { message: "Real: colour again" }).toBeGreaterThan(30);
+
+  await page.keyboard.press("Escape");
+  await expect(menu(page)).toHaveCount(0);
+  await expect(more(page, "s2")).toBeFocused();
   expect(status(app)).toBe(before);
 });
 
