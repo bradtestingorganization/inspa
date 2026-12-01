@@ -61,7 +61,9 @@ export function ScreensPanel({
   panels?: PanelStore;
 }) {
   const view = useViewApi();
-  const { addPreviewUrl } = useCommands();
+  const { addPreviewUrl, pointAtRoute } = useCommands();
+  // V3-06 › Empty: "Add a screen" adds one by hand (a route), else points inspa at a URL.
+  const addScreen = pointAtRoute ?? addPreviewUrl;
   const frames = useDoc((s) => s.frames);
   const arrows = useDoc((s) => s.arrows);
   const loaded = useDoc((s) => s.loaded);
@@ -246,15 +248,15 @@ export function ScreensPanel({
         <div className="v-list" id={`${uid}-list`}>
           <div className="v-pstate" data-testid="screens-empty">
             <b>{simple ? "No pages yet" : "No screens yet"}</b>
-            <span>Point inspa at your running app and its {what}s show here.</span>
+            <span>inspa adds a {what} for each route it finds. Add one by hand, or point it at a URL.</span>
             <button
               type="button"
               className="v-tb v-tb--fill"
-              aria-disabled={addPreviewUrl ? undefined : "true"}
-              title={addPreviewUrl ? undefined : "Coming in the new editor"}
-              onClick={() => addPreviewUrl?.()}
+              aria-disabled={addScreen ? undefined : "true"}
+              title={addScreen ? undefined : "Coming in the new editor"}
+              onClick={() => addScreen?.()}
             >
-              Add a preview URL
+              Add a {what}
             </button>
           </div>
         </div>

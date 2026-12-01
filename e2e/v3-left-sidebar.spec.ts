@@ -4,8 +4,9 @@
 // glides through each list. Six panels on ⌘1 to ⌘6: Screens, Flows, Layers, Library, Checks, Decisions.
 // examples/ledgerly with the real daemon and the FakeAgent (INSPA_AGENT=fake); T-LS-01/02 are unit tests
 // (panels/store.test.ts, panels/geometry.test.ts) and T-LS-14 is in e2e/v3-motion.spec.ts.
-import type { ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { execFileSync, type ChildProcess } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
@@ -37,6 +38,10 @@ test.beforeAll(async () => {
   test.setTimeout(120_000);
   app = makeDemoCopy(".e2e-v3-left-sidebar-");
   seedWorkspace(app, WORKSPACE);
+  // T-LS-10 needs a finding Fix can write: the board's own "13px gap in PageHeader" (nearest space-3), in the copy only.
+  const header = join(app, "src/layout/PageHeader.css");
+  writeFileSync(header, readFileSync(header, "utf8").replace("gap: var(--space-4);", "gap: 13px;"));
+  execFileSync("git", ["commit", "-qam", "an off-token gap for T-LS-10", "--no-gpg-sign"], { cwd: app });
   const started = await startInspa(app);
   inspa = started.child;
   baseUrl = started.url;
@@ -362,4 +367,110 @@ test("T-LS-13 (axe): the rail and each of the six open panels have no violations
     await page.waitForTimeout(500);
     await check(`panel ${k}`);
   }
+});
+
+// ---- P4 part 3: Checks Fix, the panels' states ----
+
+/** "Checks, 4 issues" → 4 (V3-06 › Keys: the rail button names its count). */
+const issues = async (page: Page) => {
+  const m = /, (\d+) issues?$/.exec((await page.getByTestId("rail-checks").getAttribute("aria-label")) ?? "");
+  return m ? Number(m[1]) : 0;
+};
+
+test("T-LS-10: Checks › Fix on the first fixable row: the row leaves the list and the rail's count goes down by one", async ({ page }) => {
+  test.setTimeout(90_000);
+  await open(page);
+  // The screen's page is read live: pick Dashboard from Screens (the camera flies to it), then Checks.
+  await page.mouse.click(720, 880);
+  await page.keyboard.press("ControlOrMeta+1");
+  await page.getByRole("listbox", { name: "Screens" }).getByRole("option").filter({ hasText: "/dashboard" }).click();
+  await expect(page.locator('[data-frame="s1"]')).toHaveAttribute("data-selected", "");
+  await expect(page.locator('[data-frame="s1"] iframe.ed-app')).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+  await page.keyboard.press("ControlOrMeta+5");
+  await expect(page.getByTestId("editor-side")).toHaveAttribute("data-panel", "checks");
+  const list = page.getByTestId("checks-list");
+  await expect(list).toBeVisible({ timeout: 30_000 });
+  const fixable = list.getByTestId("checks-row").filter({ has: page.getByTestId("checks-fix") });
+  await expect(fixable.first()).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => issues(page), { timeout: 20_000 }).toBeGreaterThan(0);
+  const before = await issues(page);
+  const row = fixable.first();
+  const what = (await row.locator(".t").textContent()) ?? "";
+  await row.getByTestId("checks-fix").click();
+  // MO-LS-12: the row's dot becomes a check at once (data-fixed), then the row leaves.
+  await expect(list.getByTestId("checks-row").filter({ hasText: what }).first()).toHaveAttribute("data-fixed", "", { timeout: 2000 });
+  await expect(list.getByTestId("checks-row").filter({ hasText: what })).toHaveCount(0, { timeout: 30_000 });
+  await expect.poll(() => issues(page), { timeout: 30_000 }).toBe(before - 1);
+  await expect(page.getByTestId("rail-checks")).toHaveAttribute("aria-label", new RegExp(`, ${before - 1} issues?$`));
+});
+
+test("T-LS-11: states: loading shows 5 skeleton rows, empty says Add a screen, an error says Try again and refetches", async ({ page }) => {
+  // Loading: the screens never arrive.
+  let hang = true;
+  await page.route("**/api/workspace", async (route) => {
+    if (route.request().method() !== "GET" || !hang) return route.fallback();
+    await new Promise(() => undefined);
+  });
+  await page.addInitScript(() => {
+    try {
+      localStorage.setItem("inspa.editor.welcomed", "1");
+    } catch {
+      // Storage blocked: the defaults hold.
+    }
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(new URL("/", baseUrl).toString());
+  await page.getByTestId("rail-screens").click();
+  const loading = page.getByTestId("screens-loading");
+  await expect(loading).toBeVisible({ timeout: 30_000 });
+  await expect(loading.locator(".v-li--skel")).toHaveCount(5);
+  // MO-LS-13: a band moves across each skeleton row (a transform on a pseudo-element), rows offset 120 ms.
+  const bands = await loading.locator(".v-li--skel").evaluateAll((rows) =>
+    rows.map((r) => {
+      const cs = getComputedStyle(r, "::after");
+      return { name: cs.animationName, dur: cs.animationDuration, delay: cs.animationDelay };
+    }),
+  );
+  expect(bands.every((b) => b.name !== "none" && b.dur === "1.8s")).toBe(true);
+  expect(bands.map((b) => b.delay)).toEqual(["0s", "0.12s", "0.24s", "0.36s", "0.48s"]);
+
+  // Empty: no screens.
+  hang = false;
+  await page.unroute("**/api/workspace");
+  await page.route("**/api/workspace", (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ schemaVersion: 2, screens: [] }) })
+      : route.fallback(),
+  );
+  await page.reload();
+  await page.getByTestId("rail-screens").click();
+  const empty = page.getByTestId("screens-empty");
+  await expect(empty).toBeVisible({ timeout: 30_000 });
+  await expect(empty.getByRole("button", { name: "Add a screen" })).toBeVisible();
+  await expect(empty).toContainText("inspa adds a screen for each route it finds");
+
+  // Error: the library's endpoint fails; Try again asks again.
+  await page.unroute("**/api/workspace");
+  let fail = true;
+  await page.route("**/api/components", (route) =>
+    fail
+      ? route.fulfill({
+          status: 500,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "src/components/index.ts has a syntax error on line 12" }),
+        })
+      : route.fallback(),
+  );
+  await page.reload();
+  await expect(page.getByTestId("editor-frame")).toHaveCount(SCREENS.length, { timeout: 30_000 });
+  await page.mouse.click(720, 880);
+  await page.keyboard.press("ControlOrMeta+4");
+  const error = page.getByTestId("panel-error");
+  await expect(error).toBeVisible({ timeout: 30_000 });
+  await expect(error).toContainText("Couldn't read your components");
+  await expect(error).toContainText("syntax error on line 12");
+  fail = false;
+  await error.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByTestId("panel-error")).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByTestId("library-components").or(page.getByTestId("library-empty"))).toBeVisible();
 });

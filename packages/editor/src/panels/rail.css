@@ -137,3 +137,36 @@ button.ed-dec-chip { cursor: pointer; }
 button.ed-dec-chip:hover { background: var(--fill-hover); color: var(--ink); }
 button.ed-dec-chip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 span.ed-dec-chip { color: var(--muted); }
+
+/* V3-06 MO-LS-12: Checks › Fix (or Dismiss). The dot becomes a 16 px ok check on snap; 300 ms later the row fades and
+   slides 8 px left on the exit fade (the rows below FLIP up, rowFlip.ts). Reduced motion: no scale, no slide. */
+.v-chk > .ed-chk-ok { flex: none; width: 16px; height: 16px; color: var(--ok); }
+.v-chk[data-leaving] { animation: ed-chk-out var(--dur-fade) var(--ease-exit) forwards; }
+@keyframes ed-chk-out { to { opacity: 0; transform: translateX(-8px); } }
+@keyframes ed-chk-ok { from { opacity: 0; transform: scale(0.5); } }
+@media (prefers-reduced-motion: no-preference) {
+  .v-chk > .ed-chk-ok { animation: ed-chk-ok var(--dur-snap) var(--spring-snap) backwards; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .v-chk[data-leaving] { animation-name: ed-chk-fade; }
+}
+@keyframes ed-chk-fade { to { opacity: 0; } }
+
+/* V3-06 MO-LS-13: a loading panel's skeleton rows each carry a highlight band that moves across them (a transform on a
+   pseudo-element, 1.8 s, linear), rows 120 ms apart. Reduced motion: the static fill, no band. */
+.ed-side .v-li--skel { position: relative; overflow: hidden; }
+.ed-side .v-li--skel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--float) 70%, transparent), transparent);
+  transform: translateX(-100%);
+  animation: ed-skel-band 1.8s linear infinite;
+}
+.ed-side .v-li--skel:nth-child(2)::after { animation-delay: 120ms; }
+.ed-side .v-li--skel:nth-child(3)::after { animation-delay: 240ms; }
+.ed-side .v-li--skel:nth-child(4)::after { animation-delay: 360ms; }
+.ed-side .v-li--skel:nth-child(5)::after { animation-delay: 480ms; }
+@keyframes ed-skel-band { to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { .ed-side .v-li--skel::after { animation: none; opacity: 0; } }

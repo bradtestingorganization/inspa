@@ -321,7 +321,7 @@ function ComponentsTab() {
   if (state.status === "none")
     return <PanelState title="Library isn't available here" body="This project can't list its components yet." testid="library-none" />;
   if (state.status === "loading") return <Skeleton label="Components" thumb={false} />;
-  if (state.status === "error") return <PanelError title="Components didn't load" message={state.message} onRetry={reload} />;
+  if (state.status === "error") return <PanelError title="Couldn't read your components" message={state.message} onRetry={reload} />;
   const { components, harness } = state.data;
   const shown = filterComponents(components, query);
   const groups = groupByFolder(shown);
