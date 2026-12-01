@@ -11,6 +11,7 @@
 import "@inspa/kit/canvas.css";
 import "@inspa/kit/surfaces.css";
 import "./overlay.css";
+import { liquid } from "@inspa/kit/motion";
 import { PROTOCOL_VERSION, type MarkBox } from "@inspa/protocol";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Frame } from "../doc.js";
@@ -57,8 +58,55 @@ import { frameWords } from "./announce.js";
 const ENTER_MS = 100;
 /** And while the pointer is over it, at most this often. */
 const STALE_MS = 1000;
-/** The selection glides from the last one for this long (--dur-2), then follows the camera directly again. */
-const GLIDE_MS = 160;
+type ScreenRect = { x: number; y: number; width: number; height: number };
+type BaseRect = { left: number; top: number; width: number; height: number };
+
+/**
+ * The selection ring and its chip on liquid.glide (master doc › V3-01 Motion › glide, M1, M7): one persistent marker
+ * travels to the next element on snap, transform only, keeping its velocity when the selection moves again mid-flight.
+ * Every other placement (a camera move, the first selection, reduced motion) goes through glide too, instantly, so the
+ * kit's idea of where the marker is never goes stale. The target is the marker's own laid-out box moved by the screen
+ * rect, at that box's size, so the scale stays 1 and the 2.5 px stroke never stretches; the ring's width and height
+ * take the new element's size at once (no layout animation, M3).
+ */
+function createRingGlide() {
+  const bases = new WeakMap<HTMLElement, BaseRect>();
+  const flights = new Map<HTMLElement, number>();
+  let gen = 0;
+  // The same box liquid.glide measures on its first call (its own transform cleared), read just before that call.
+  const baseOf = (node: HTMLElement): BaseRect => {
+    let b = bases.get(node);
+    if (!b) {
+      const saved = node.style.transform;
+      node.style.transform = "";
+      const r = node.getBoundingClientRect();
+      node.style.transform = saved;
+      b = { left: r.left, top: r.top, width: r.width || 1, height: r.height || 1 };
+      bases.set(node, b);
+    }
+    return b;
+  };
+  return {
+    /** True while `node` is on its way to the last target: a draw for anything but the camera leaves it alone. */
+    flying: (node: HTMLElement) => flights.has(node),
+    /** Moves `node` to screen point (x, y): on snap when `animate`, else at once (data-motion fade under reduced motion). */
+    to(node: HTMLElement, x: number, y: number, animate: boolean, reduced: boolean) {
+      const b = baseOf(node);
+      const target = { left: b.left + x, top: b.top + y, width: b.width, height: b.height };
+      const mine = ++gen;
+      if (!animate || reduced) {
+        flights.delete(node);
+        void liquid.glide(node, target, { reduce: true });
+        if (!reduced) node.dataset.motion = "snap";
+        return;
+      }
+      flights.set(node, mine);
+      void liquid.glide(node, target, { spring: "snap", reduce: false }).then(() => {
+        if (flights.get(node) === mine) flights.delete(node);
+      });
+    },
+  };
+}
 
 interface FrameBoxes {
   tree: BoxTree;
@@ -209,6 +257,10 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     const el = layer.current;
     if (!el) return;
     let raf = 0;
+    const ring = createRingGlide();
+    // What the last draw saw: the single selection's element (null for none or several) and the camera.
+    let lastKey: string | null = null;
+    let lastCam = view.getState().camera;
     const toScreen = (frameId: string, b: ElementRef["box"]) => {
       const f = framesRef.current.find((x) => x.id === frameId);
       if (!f) return null;
@@ -253,13 +305,31 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         }
       }
       const boxes = el.querySelectorAll<HTMLElement>("[data-testid=editor-sel]");
-      let first: { x: number; y: number; width: number; height: number } | null = null;
+      let first: ScreenRect | null = null;
+      // A single selection that follows another glides there on snap; from nothing, from several, or under reduced
+      // motion it is there at once. A camera move places it at once too: on the canvas the ring follows the camera
+      // without lag (V3-01 › glide). Any other draw (a hover) leaves a ring in flight alone.
+      const cam = view.getState().camera;
+      const camMoved = cam !== lastCam;
+      lastCam = cam;
+      const reduced = view.getState().reducedMotion;
+      const one = s.selection.length === 1 ? s.selection[0]! : null;
+      const key = one ? `${one.frameId}|${one.src}|${one.nth}` : null;
+      const follows = key !== null && lastKey !== null && key !== lastKey;
+      lastKey = key;
       s.selection.forEach((e, i) => {
         const r = toScreen(e.frameId, e.box);
         const node = boxes[i];
         if (!node || !r) return;
-        place(node, r);
         if (i === 0) first = r;
+        if (!one) {
+          place(node, r);
+          return;
+        }
+        if (!follows && !camMoved && ring.flying(node)) return;
+        node.style.width = `${r.width}px`;
+        node.style.height = `${r.height}px`;
+        ring.to(node, r.x, r.y, follows, reduced);
       });
       // OV-4: the selection's shared bounds, one quiet box round all of it.
       const bounds = el.querySelector<HTMLElement>("[data-testid=editor-sel-bounds]");
@@ -275,7 +345,9 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       if (chip && first) {
         const r = first as { x: number; y: number; width: number; height: number };
         const p = chipPlacement(r, chip.offsetHeight || 20);
-        chip.style.transform = `translate(${r.x}px, ${p.y}px)`;
+        // The ring's tab rides with it, on the same glide (V3-01 snap: "the selection ring and its tab").
+        if (!one) chip.style.transform = `translate(${r.x}px, ${p.y}px)`;
+        else if (follows || camMoved || !ring.flying(chip)) ring.to(chip, r.x, p.y, follows, reduced);
         if (p.below) chip.dataset.below = "";
         else delete chip.dataset.below;
       }
@@ -314,19 +386,6 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   useEffect(() => {
     schedule.current();
   }, [locks, typing]);
-
-  // A selection that follows another glides there (data-glide, --dur-2); from nothing it appears at once.
-  const prevSel = useRef<readonly ElementRef[]>([]);
-  useEffect(() => {
-    const el = layer.current;
-    const was = prevSel.current;
-    prevSel.current = selection;
-    if (!el || !was.length || !selection.length || view.getState().reducedMotion) return;
-    const nodes = [...el.querySelectorAll<HTMLElement>("[data-testid=editor-sel], [data-testid=editor-selchip]")];
-    for (const n of nodes) n.dataset.glide = "";
-    const t = setTimeout(() => nodes.forEach((n) => delete n.dataset.glide), GLIDE_MS);
-    return () => clearTimeout(t);
-  }, [selection, view]);
 
   // SY-2: the selection, said in a polite live region.
   useEffect(() => {
@@ -641,7 +700,13 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       <div ref={layer} className="ed-ov" aria-hidden="true" data-testid="editor-overlay">
         <div className="k-hover ed-ov-at" data-testid="editor-hover" hidden />
         {selection.map((e, i) => (
-          <div key={multi ? `${e.src}#${e.nth}` : "primary"} className="k-sel ed-ov-at" data-testid="editor-sel" data-name={e.name}>
+          <div
+            key={multi ? `${e.src}#${e.nth}` : "primary"}
+            className="k-sel ed-ov-at"
+            data-testid="editor-sel"
+            data-name={e.name}
+            data-glide={multi ? undefined : "sel-ring"}
+          >
             {!multi && i === 0 && !typing && unsized !== elementKey(e) && (
               <>
                 <i />

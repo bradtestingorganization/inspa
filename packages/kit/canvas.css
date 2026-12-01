@@ -269,14 +269,13 @@
    flipTo(pick, rectBefore) for the pick. Under reduced motion they appear and disappear at once. */
 .k-option-out { opacity: 0; transform-origin: top; pointer-events: none; }
 
-/* Motion (docs/polish.md): a selection that follows another travels 140 ms and its handles fade in 80 ms; from nothing
-   selected it appears at once (script sets data-glide only when one selection follows another). The chip rides with
-   the box and its label crossfades; its width changes at once. Hover never animates. The agent's aura drifts
+/* Motion (V3-01): a selection that follows another glides there in script (liquid.glide on snap, transform only, the
+   ring marked data-glide="sel-ring"), so no CSS transition here fights its inline transform; from nothing selected it
+   appears at once. The chip rides with the box and its label crossfades; its width changes at once. Hover never
+   animates. The agent's aura drifts
    through the spark colours, 3.2 s each way, and fades out in 320 ms when it lands. A skeleton bar breathes (opacity
    65 to 100%, 1.8 s each way); it never sweeps. A loading frame's skeleton waits 300 ms; its content crossfades in over 120 ms. */
 @media (prefers-reduced-motion: no-preference) {
-  .k-sel[data-glide], .k-selchip[data-glide] { transition: transform var(--dur-2) var(--ease-out); }
-  .k-sel[data-glide] > i { animation: k-fade var(--dur-1) var(--ease-out) both; }
   .k-agent::before { animation: k-aura 3.2s var(--ease-in-out) infinite alternate; }
   .k-landed::after { animation: k-settle var(--dur-settle) var(--ease-out) both; }
   .k-undone::after { animation: k-settle var(--dur-3) var(--ease-out) both; }
