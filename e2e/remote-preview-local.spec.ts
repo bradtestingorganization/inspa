@@ -77,7 +77,8 @@ interface FrameUpdatesSaid {
   local?: { url: string };
 }
 
-const config = async (page: Page) => ((await page.evaluate(async () => (await fetch("/api/config")).json())) as { frameUpdates?: FrameUpdatesSaid }).frameUpdates;
+const config = async (page: Page) =>
+  ((await page.evaluate(async () => (await fetch("/api/config")).json())) as { frameUpdates?: FrameUpdatesSaid }).frameUpdates;
 
 /** A page of the Inspa UI's origin frames `src`, as the canvas does. */
 async function frame(page: Page, src: string): Promise<void> {

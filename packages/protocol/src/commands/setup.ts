@@ -79,4 +79,29 @@ export const setupCommand = defineCommand({
   response: SetupInfoSchema,
 });
 
-export const setupCommands = [healthCommand, configCommand, setupCommand] as const;
+/**
+ * The clone's own dev server while the app is a deployed preview (#851, cli `attach/local-frame.ts`): started on
+ * request only, when `setup.config`'s `frameUpdates.via` is `local`. 409 otherwise (no preview, or the clone can't run
+ * one); 502 with the reason when it fails to start.
+ */
+export const localFrameStartCommand = defineCommand({
+  name: "setup.localFrame.start",
+  group: "setup",
+  method: "POST",
+  path: "/api/frame-updates/local",
+  summary: "Start the clone's own dev server (behind its own proxy, the clone as the overlay's root) so edits show at once; asked again, the same server.",
+  request: NoRequestSchema,
+  response: z.object({ url: z.string() }),
+});
+
+export const localFrameStatusCommand = defineCommand({
+  name: "setup.localFrame.status",
+  group: "setup",
+  method: "GET",
+  path: "/api/frame-updates/local",
+  summary: "Whether the clone's own dev server runs, and its URL.",
+  request: NoRequestSchema,
+  response: z.discriminatedUnion("running", [z.object({ running: z.literal(false) }), z.object({ running: z.literal(true), url: z.string() })]),
+});
+
+export const setupCommands = [healthCommand, configCommand, setupCommand, localFrameStartCommand, localFrameStatusCommand] as const;
