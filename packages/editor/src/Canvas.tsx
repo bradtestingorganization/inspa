@@ -25,7 +25,8 @@
  * The camera is this person's, saved per project in this browser (canvasCamera.ts), never in the canvas document.
  */
 import { targetsNow } from "./present/targets.js";
-import { memo, useCallback, useEffect, useMemo, useRef } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { liquid } from "@inspa/kit/motion";
 import { chromeScale, frameBounds, zoomAt, type Camera, type Frame } from "./doc.js";
 import { ChromeNotice, useCheckInChromeCommand } from "./frames/ChromeNotice.js";
 import { PinDialog, usePinKey } from "./frames/PinDialog.js";
@@ -324,8 +325,23 @@ const FrameView = memo(function FrameView({ frame: f, step, dim }: { frame: Fram
   const focused = useView((s) => s.focusedFrame === f.id);
   const histHover = useView((s) => s.historyHover.includes(f.id));
   const view = useViewApi();
+  const reduced = useView((s) => s.reducedMotion);
+  // V3-02 MO-CV-10: a size change (the size chip, Desktop → Phone) is a FLIP of the frame's body from the old size to
+  // the new on glide; a second change retargets. Reduced motion: the new size at once.
+  const ref = useRef<HTMLDivElement>(null);
+  const size = useRef({ w: f.w, h: f.h });
+  useLayoutEffect(() => {
+    const was = size.current;
+    size.current = { w: f.w, h: f.h };
+    const body = ref.current?.querySelector<HTMLElement>(":scope > .ed-frame");
+    if (!body || (was.w === f.w && was.h === f.h) || reduced) return;
+    const r = body.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    void liquid.morph(body, { left: r.left, top: r.top, width: (r.width * was.w) / f.w, height: (r.height * was.h) / f.h }, { spring: "glide" });
+  }, [f.w, f.h, reduced]);
   return (
     <div
+      ref={ref}
       className="ed-fr"
       role="listitem"
       aria-label={f.draft ? `${f.name}, draft` : `${f.name}, ${f.route}`}
@@ -574,6 +590,8 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
     // A pan or a marquee in progress: where it started, and whether it has moved past a click yet.
     let baseLayers: readonly DrawnRef[] = [];
     let drag: { id: number; sx: number; sy: number; cam: Camera; moved: boolean; mode: "pan" | "marquee" } | null = null;
+    // The pan's last moves (time, x, y), for the momentum when it is let go (V3-02 MO-CV-4).
+    let trail: { t: number; x: number; y: number }[] = [];
     const hideMarquee = () => {
       const m = marquee.current;
       if (m) m.hidden = true;
@@ -612,6 +630,7 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
       // clears the selection when it does not move.
       const mode = button === 0 && !space ? "marquee" : "pan";
       drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, cam: cam(), moved: false, mode };
+      trail = [];
       // ⇧ adds to the drawn layers already picked.
       baseLayers = e.shiftKey ? view.getState().drawSelection : [];
       try {
@@ -631,6 +650,8 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
       drag.moved = true;
       if (drag.mode === "pan") {
         set({ ...drag.cam, x: drag.cam.x + dx, y: drag.cam.y + dy });
+        const t = performance.now();
+        trail = [...trail.filter((p) => t - p.t < 80), { t, x: e.clientX, y: e.clientY }];
         return;
       }
       // The marquee, in canvas-element px, drawn outside React; the frames it touches are selected as it goes.
@@ -672,8 +693,17 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
       } catch {
         // Not captured.
       }
-      // A pan past the soft bounds eases back once it is let go.
-      if (moved && mode === "pan") motion.settle();
+      // A pan let go keeps its momentum (V3-02 MO-CV-4), then eases back inside the soft bounds if it is past them. A
+      // pan held still before the release (no move in the last 80 ms) has none.
+      if (moved && mode === "pan") {
+        const t = performance.now();
+        const recent = trail.filter((p) => t - p.t < 80);
+        const a = recent[0];
+        const b = recent[recent.length - 1];
+        trail = [];
+        if (a && b && b.t - a.t > 8) motion.coast((b.x - a.x) / (b.t - a.t), (b.y - a.y) / (b.t - a.t));
+        else motion.settle();
+      }
     };
 
     // Double-click on empty canvas: nothing (SH-1, "No accidental frames or notes"). On a frame (not its header, which

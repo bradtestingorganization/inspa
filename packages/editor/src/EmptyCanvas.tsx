@@ -3,8 +3,9 @@
  *
  * - **No routes**: a card centred on the canvas, "No screens found in <project>", with three ways in (Add a preview
  *   URL, Start a draft, Point at a route). Simple depth words it without routes: "No pages found yet".
- * - **First open**: the frames rise 8 px and fade in, 220 ms each, 40 ms apart, once, when they first arrive (never
- *   again when the document changes). Reduced motion: no motion, they are simply there.
+ * - **First open** (V3-02 MO-CV-5): each frame rises 12 px and fades in on soft after its first paint, 40 ms apart in
+ *   flow order, once (useCanvasArrival). Reduced motion: opacity only, 120 ms, together. Frames added later enter
+ *   where they land (MO-CV-11). The empty card enters on soft with its buttons staggered (MO-CV-12).
  * - **App stopped**: the frames stay, at 60% opacity, as the blocks or snapshots they last showed, and the app status
  *   on the project island says Stopped.
  */
@@ -14,6 +15,8 @@ import { ExploreProjectCard } from "./drafts/ExploreProjectCard.js";
 import { can } from "./people/roles.js";
 import { useRole } from "./people/useRole.js";
 import { useCommands, useDoc, useSession, useView, useViewApi } from "./stores.js";
+import { useLiquid } from "./useLiquid.js";
+import { liquid } from "@inspa/kit/motion";
 
 /** What the canvas shows: nothing yet (loading), the empty card, the frames dimmed (app stopped) or the frames. */
 export type CanvasState = "loading" | "empty" | "stopped" | "frames";
@@ -55,15 +58,38 @@ export function EmptyCanvas({ depth = "repo" }: { depth?: Depth }) {
   const view = useViewApi();
   const startDraw = can(useRole(), "edit") ? () => view.getState().setDraw("rect") : undefined;
   if (canvasState(loaded, count, app) !== "empty") return null;
+  return <EmptyCard depth={depth} project={project} addPreviewUrl={addPreviewUrl} pointAtRoute={pointAtRoute} startDraw={startDraw} />;
+}
+
+/**
+ * The empty card (V3-02 design 8, MO-CV-12): it enters on soft from scale .96 and 6 px down (liquid.enter, which sets
+ * data-state), and its buttons fade up after it, 24 ms apart (`data-stagger`). Reduced motion: opacity only.
+ */
+function EmptyCard({
+  depth,
+  project,
+  addPreviewUrl,
+  pointAtRoute,
+  startDraw,
+}: {
+  depth: Depth;
+  project: string | null;
+  addPreviewUrl: (() => void) | undefined;
+  pointAtRoute: (() => void) | undefined;
+  startDraw: (() => void) | undefined;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLiquid(ref, false, { spring: "soft" });
   const words = emptyWords(project, depth);
   return (
     // ed-pop: a press on the card is not a pan of the canvas under it.
-    <div className="ed-pop ed-empty-card" role="region" aria-label={words.title} data-testid="editor-canvas-empty">
+    <div ref={ref} className="ed-pop ed-empty-card" role="region" aria-label={words.title} data-testid="editor-canvas-empty">
       <span className="ed-empty-t">{words.title}</span>
       <span>{words.body}</span>
       <div className="ed-empty-a">
         <button
           type="button"
+          data-stagger=""
           className="ip-kit-btn ip-kit-btn--primary ip-kit-btn--sm"
           disabled={!addPreviewUrl}
           title={addPreviewUrl ? undefined : "Arrives with Connections (#312)"}
@@ -71,11 +97,12 @@ export function EmptyCanvas({ depth = "repo" }: { depth?: Depth }) {
         >
           Add a preview URL
         </button>
-        <button type="button" className="ip-kit-btn ip-kit-btn--sm" disabled={!startDraw} onClick={startDraw}>
+        <button type="button" data-stagger="" className="ip-kit-btn ip-kit-btn--sm" disabled={!startDraw} onClick={startDraw}>
           Draw on the canvas
         </button>
         <button
           type="button"
+          data-stagger=""
           className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm"
           disabled={!pointAtRoute}
           title={pointAtRoute ? undefined : "Arrives with the Screens panel (#312)"}
@@ -123,8 +150,9 @@ export function useCanvasArrival(root: RefObject<HTMLDivElement | null>) {
     if (!el) return;
     const frames = () => Array.from(el.querySelectorAll<HTMLElement>(".ed-frames > [data-frame]"));
     if (arrived.current) {
-      // Frames that came after the first open are open as they come.
-      for (const f of frames()) if (!f.dataset.state) f.dataset.state = "open";
+      // A frame added after the first open (V3-02 MO-CV-11) enters where it lands, from scale .96 on soft; liquid sets
+      // its data-state (reduced motion: opacity only, 120 ms).
+      for (const f of frames()) if (!f.dataset.state) void liquid.enter(f, { spring: "soft", reduce: reduced });
       return;
     }
     if (!loaded || count === 0) return;

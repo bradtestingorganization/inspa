@@ -79,8 +79,6 @@ function canvasOf(el: Element | null): HTMLElement | null {
 }
 
 export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorProps) {
-  const view = useViewApi();
-  const store = useInspectorApi();
   const selection = useOverlay((s) => s.selection);
   const selected = useView((s) => s.selected);
   const chromeHidden = useView((s) => s.chromeHidden);

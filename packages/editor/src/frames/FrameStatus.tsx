@@ -128,5 +128,6 @@ function StatusChipView({ frame: f }: { frame: Frame }) {
   );
 }
 
-// The status chip sits after the state, size and theme chips and before the frame menu (FrameHeader's `order`).
-registerFrameChip({ id: "status", order: 40, kind: "other", Chip: StatusChipView });
+// V3-02 › Frame status: the word sits on the header lane right after the route, before the state, size and theme chips,
+// and it shows at every width that shows chips (a status always comes with a word).
+registerFrameChip({ id: "status", order: 5, kind: "state", Chip: StatusChipView });

@@ -14,6 +14,7 @@
  * works where its chip hides.
  */
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ComponentType, type KeyboardEvent, type PointerEvent } from "react";
+import { settleMs, springLinear, springs } from "@inspa/kit/motion";
 import type { Frame } from "../doc.js";
 import { useDoc, useView, useViewApi } from "../stores.js";
 import { useFrameEditing } from "../runs/editingFrames.js";
@@ -146,6 +147,17 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
     const onCancel = (ev: globalThis.PointerEvent) => {
       if (ev.pointerId === id) end(false);
     };
+    // V3-02 MO-CV-9: Esc while dragging puts the frame back home, on snap.
+    const onKey = (ev: globalThis.KeyboardEvent) => {
+      if (ev.key !== "Escape" || !moved) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const dx = x - f.x;
+      const dy = y - f.y;
+      end(false);
+      if (!view.getState().reducedMotion && (dx || dy))
+        el.animate([{ translate: `${dx}px ${dy}px` }, { translate: "0px 0px" }], { duration: settleMs(springs.snap), easing: springLinear(springs.snap) });
+    };
     // Every way out ends here, once: a release saves the move; a cancel or a lost capture puts the frame back.
     const end = (commit: boolean) => {
       if (drag.current !== end) return;
@@ -153,6 +165,7 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("keydown", onKey, true);
       head.removeEventListener("lostpointercapture", onCancel);
       try {
         if (head.hasPointerCapture(id)) head.releasePointerCapture(id);
@@ -179,6 +192,7 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("keydown", onKey, true);
     head.addEventListener("lostpointercapture", onCancel);
   };
 

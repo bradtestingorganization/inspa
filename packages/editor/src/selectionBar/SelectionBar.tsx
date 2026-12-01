@@ -20,6 +20,8 @@ import type { Frame } from "../doc.js";
 import { tokensOf } from "../inspector/designModel.js";
 import type { Token } from "../inspector/fieldModel.js";
 import { isTextField } from "../keys.js";
+import { canvasSafeArea } from "../canvasCamera.js";
+import { headerLaneOnScreen } from "../frames/header.js";
 import { CANVAS_ORIGIN, canvasScene } from "../scene/canvasScene.js";
 import { absOrigin, newLayerId } from "../scene/draw.js";
 import { applyOp, readScene } from "../scene/yscene.js";
@@ -254,7 +256,17 @@ export function SelectionBar(props: SelectionBarProps) {
       const cam = view.getState().camera;
       const a = anchorOf(t, sceneRef.current, framesRef.current, cam);
       if (!a) return void (b.hidden = true);
-      const p = placeBar(a, { w: b.offsetWidth, h: b.offsetHeight }, { w: rootEl.clientWidth, h: rootEl.clientHeight }, cam.zoom);
+      // V3-02 / V3-03: below the selection inside the safe area, clamped to its frame, never on the frame's header lane.
+      const W = rootEl.clientWidth;
+      const H = rootEl.clientHeight;
+      const canvas = rootEl.closest<HTMLElement>(".ed-canvas") ?? rootEl.querySelector<HTMLElement>(".ed-canvas") ?? rootEl;
+      const s = canvasSafeArea(canvas);
+      const f = t.source === "live" ? framesRef.current.find((x) => x.id === t.els[0]?.frameId) : undefined;
+      const frame = f ? { x: cam.x + f.x * cam.zoom, y: cam.y + f.y * cam.zoom, w: f.w * cam.zoom, h: f.h * cam.zoom } : undefined;
+      const p = placeBar(a, { w: b.offsetWidth, h: b.offsetHeight }, { w: W, h: H }, cam.zoom, {
+        safe: { top: s.top, left: s.left, right: W - s.right, bottom: H - s.bottom },
+        ...(frame && f ? { frame, header: headerLaneOnScreen(f, cam) } : {}),
+      });
       b.hidden = !p.visible;
       b.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px)`;
       if (p.below) b.dataset.below = "";

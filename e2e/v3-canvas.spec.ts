@@ -281,7 +281,7 @@ test.describe("motion on", () => {
     await selectFrame(page, "s2");
     await cameraStill(page);
     await page.mouse.move(700, 500);
-    await page.mouse.wheel(260, 160);
+    await page.mouse.wheel(120, 80);
     await cameraStill(page);
     // One evaluate: press ⇧1, ⇧2 100 ms later, and sample Invoices' box and the world's animations on every frame.
     const samples = await page.evaluate(
@@ -320,13 +320,15 @@ test.describe("motion on", () => {
     );
     expect(samples.some((s) => s.flying), "the world layer says it is moving while the spring runs").toBe(true);
     for (const s of samples) for (const p of s.anims) expect(["transform"]).toContain(p);
-    // No jump: per 16.7 ms of time between two samples, Invoices' centre moves at most 40 px (a dropped frame on a
-    // busy machine is a longer gap, not a jump).
+    // No jump: per 16.7 ms of time, Invoices' centre moves at most 40 px. A dropped frame on a busy machine is a longer
+    // gap, not a jump; the camera is stepped in one rAF callback and drawn in the next (Canvas.tsx useCameraWriter),
+    // so a sample can show the step of a frame up to two frames before it: the time is the longest of those gaps.
+    const gap = (i: number) => (i >= 1 ? samples[i]!.t - samples[i - 1]!.t : 0);
     for (let i = 1; i < samples.length; i++) {
       const a = samples[i - 1]!;
       const b = samples[i]!;
       const d = Math.hypot(b.x - a.x, b.y - a.y);
-      const per = (d * 16.7) / Math.max(16.7, b.t - a.t);
+      const per = (d * 16.7) / Math.max(16.7, gap(i), gap(i - 1), gap(i - 2));
       expect(per, `sample ${i} at ${Math.round(b.t)} ms moved ${d.toFixed(1)} px in ${(b.t - a.t).toFixed(1)} ms`).toBeLessThanOrEqual(40);
     }
   });
@@ -397,9 +399,17 @@ test.describe("T-CV-11: the design stages, light and dark", () => {
       await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
       await open(page);
       await cameraStill(page);
-      // The apps inside the frames change as they load and their data moves; the canvas around them is what is under test.
-      const mask = [page.locator("iframe.ed-app"), page.locator(".ed-snap")];
-      const shot = (name: string) => expect(page).toHaveScreenshot(`v3-canvas-${name}-${scheme}.png`, { mask, animations: "disabled", maxDiffPixelRatio: 0.01 });
+      // The apps inside the frames change as they load and their data moves, and the islands are other boards' (the
+      // session name, the history count); the canvas is what is under test. Settings' crash is found only while it runs
+      // live, so it is in the error picture (zoomed to it, live) and masked in the others.
+      const apps = page.locator('[data-frame]:not([data-frame="s4"]) :is(iframe.ed-app, .ed-snap)');
+      const settings = [frame(page, "s4").getByTestId("editor-frame-body"), header(page, "s4").getByTestId("editor-frame-status")];
+      const shot = (name: string, error = false) =>
+        expect(page).toHaveScreenshot(`v3-canvas-${name}-${scheme}.png`, {
+          mask: [apps, page.locator(".ed-isl"), ...(error ? [] : settings)],
+          animations: "disabled",
+          maxDiffPixelRatio: 0.01,
+        });
       await page.mouse.move(5, 450);
       await shot("rest");
       await frame(page, "s2").hover({ position: { x: 200, y: 200 } });
@@ -411,7 +421,7 @@ test.describe("T-CV-11: the design stages, light and dark", () => {
       await page.keyboard.press("Shift+Digit2");
       await expect(header(page, "s4").getByTestId("editor-frame-status")).toHaveText("Error", { timeout: 30_000 });
       await cameraStill(page);
-      await shot("error");
+      await shot("error", true);
       const axe = await new AxeBuilder({ page }).include('[data-testid="editor-canvas"]').exclude("iframe").analyze();
       expect(axe.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
     });

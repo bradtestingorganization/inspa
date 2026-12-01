@@ -29,6 +29,10 @@ import type { ViewStore } from "./view.js";
 
 /** After the last wheel event, how long the canvas waits before it eases back inside the bounds (trackpad momentum). */
 export const WHEEL_IDLE_MS = 140;
+/** V3-02 MO-CV-4: a released pan's velocity decays by e^(−k·ms) ... */
+export const MOMENTUM_K = 0.0045;
+/** ... and stops under this many screen px per ms. */
+export const MOMENTUM_STOP = 0.02;
 
 export interface CameraMotion {
   /** The F flight to `to`, from wherever the camera is now. */
@@ -45,6 +49,12 @@ export interface CameraMotion {
   flyBack: () => boolean;
   /** Where the running camera spring is going, or null when none runs. */
   target: () => Camera | null;
+  /**
+   * V3-02 MO-CV-4: momentum after a pan is let go, at (vx, vy) screen px per ms: the velocity decays exponentially
+   * (MOMENTUM_K per ms) and stops under MOMENTUM_STOP; no overscroll bounce (the soft bounds settle after). Any input
+   * stops it. Reduced motion: none.
+   */
+  coast: (vx: number, vy: number) => void;
   /** Eases the camera back inside the soft bounds, if it is past them. */
   settle: () => void;
   /** Calls `settle` once the wheel has been still for WHEEL_IDLE_MS (each call restarts the wait). */
@@ -202,6 +212,28 @@ export function createCameraMotion(
       return true;
     },
     target: () => spring?.s.target() ?? null,
+    coast: (vx, vy) => {
+      stop();
+      if (view.getState().reducedMotion || Math.hypot(vx, vy) < MOMENTUM_STOP) return settle();
+      let v = { x: vx, y: vy };
+      let last = performance.now();
+      const tick = () => {
+        const now = performance.now();
+        const dt = Math.min(64, now - last);
+        last = now;
+        const c = view.getState().camera;
+        set({ ...c, x: c.x + v.x * dt, y: c.y + v.y * dt });
+        const k = Math.exp(-MOMENTUM_K * dt);
+        v = { x: v.x * k, y: v.y * k };
+        if (Math.hypot(v.x, v.y) < MOMENTUM_STOP) {
+          ease = 0;
+          settle();
+          return;
+        }
+        ease = requestAnimationFrame(tick);
+      };
+      ease = requestAnimationFrame(tick);
+    },
     settle,
     settleSoon: () => {
       if (idle) clearTimeout(idle);
