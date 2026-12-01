@@ -41,7 +41,9 @@
 .ed-rail-hl[data-on] { opacity: 1; }
 .ed-side .v-railcol > .v-ib[aria-expanded="true"] { background: transparent; color: var(--ink); }
 /* The hairline sits outside the panel's box, so the panel is exactly its width. */
-.ed-side .v-railcol + .v-pan { border-left: 0; margin-left: 1px; }
+/* V3-12: the panel part (rail-panel) lays out as its panel alone. */
+.ed-rail-panel { display: contents; }
+.ed-side .v-railcol + .ed-rail-panel > .v-pan { border-left: 0; margin-left: 1px; }
 .ed-side .v-pan::before { content: ""; position: absolute; left: -1px; top: 0; bottom: 0; width: 1px; background: var(--line); }
 /* M5: the shape leads, the content follows (Rail.tsx PanelFrame: it rises 6 px on glide, 40 ms after). Closing, the
    content fades first (MO-LS-2). The rail's buttons change fill in the same frame (M6: no hover animation). */

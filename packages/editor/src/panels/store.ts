@@ -121,6 +121,11 @@ export interface PanelData {
   width: number;
   /** The Screens panel's filter (PN-3), kept while the panel is closed: Drafts also decides what the canvas shows. */
   screensFilter: ScreenFilter;
+  /**
+   * The panel the fold order put away (V3-12, 1024 to 1279: the inspector opened), brought back when the inspector
+   * closes. Null when nothing is folded; `open` is null while it is.
+   */
+  folded: PanelId | null;
 }
 
 export interface PanelState extends PanelData {
@@ -133,6 +138,8 @@ export interface PanelState extends PanelData {
   /** Sets the width (clamped) and remembers it. */
   setWidth: (w: number) => void;
   setScreensFilter: (f: ScreenFilter) => void;
+  /** The fold order (layout/foldOrder.ts) sets what shows and what it folded; the person's own toggles clear the fold. */
+  setFold: (open: PanelId | null, folded: PanelId | null) => void;
 }
 
 export type PanelStore = StoreApi<PanelState>;
@@ -149,9 +156,11 @@ export function createPanelStore(view: ViewStore, opts: PanelStoreOptions = {}):
     open: null,
     width: loadWidth(opts.storage),
     screensFilter: "all",
-    toggle: (id) => set((s) => (s.open === id ? { open: null } : shownAt(id, depth()) ? { open: id } : s)),
-    setOpen: (id) => set((s) => (s.open === id || (id && !shownAt(id, depth())) ? s : { open: id })),
-    close: () => set((s) => (s.open === null ? s : { open: null })),
+    folded: null,
+    toggle: (id) => set((s) => (s.open === id ? { open: null, folded: null } : shownAt(id, depth()) ? { open: id, folded: null } : s)),
+    setOpen: (id) => set((s) => (s.open === id || (id && !shownAt(id, depth())) ? s : { open: id, folded: null })),
+    close: () => set((s) => (s.open === null && s.folded === null ? s : { open: null, folded: null })),
+    setFold: (open, folded) => set((s) => (s.open === open && s.folded === folded ? s : { open: open && shownAt(open, depth()) ? open : null, folded })),
     setWidth: (w) => {
       const width = clampWidth(w);
       set((s) => (s.width === width ? s : { width }));

@@ -23,7 +23,6 @@
   font: inherit;
   font-size: 12px;
   cursor: default;
-  transition: background-color 80ms var(--ease-out);
 }
 .ed-gap-btn:hover:not(:disabled) { background: var(--fill-hover); }
 .ed-gap-btn:active:not(:disabled) { background: var(--fill-on); }

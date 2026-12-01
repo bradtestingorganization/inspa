@@ -5,7 +5,7 @@
 .ed-play-stage .ed-play-frame { position: absolute; inset: auto; left: 0; top: 0; transform-origin: 0 0; max-width: none; }
 .ed-play-shield { position: absolute; inset: 0; z-index: 1; cursor: not-allowed; }
 .ed-play-dots { display: flex; align-items: center; gap: 6px; }
-.ed-play-dot { flex: none; box-sizing: border-box; width: 8px; min-width: 8px; height: 8px; min-height: 8px; padding: 0; border: 0; border-radius: 50%; background: var(--line-strong); cursor: pointer; transition: background var(--dur-1, 80ms) var(--ease-out), transform var(--dur-1, 80ms) var(--ease-out); }
+.ed-play-dot { flex: none; box-sizing: border-box; width: 8px; min-width: 8px; height: 8px; min-height: 8px; padding: 0; border: 0; border-radius: 50%; background: var(--line-strong); cursor: pointer; transition: transform var(--dur-1, 80ms) var(--ease-out); }
 .ed-play-dot[data-done] { background: var(--ink-2); }
 .ed-play-dot[aria-current="step"] { background: var(--ink); transform: scale(1.35); }
 .ed-play-dot:focus-visible { outline: 2px solid var(--sel); outline-offset: 2px; }

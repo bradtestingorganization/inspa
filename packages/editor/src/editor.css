@@ -309,18 +309,28 @@
 /* SH-17, V3-05: Send to dev, ink, the one primary in the window, with its count in mono; with nothing to send it is
    the fill and muted, and its tooltip says why. MO-ISL-7: becoming ready crossfades fill → ink and pulses once on
    soft (1 → 1.04 → 1); going back has no pulse; reduced motion changes colour only. */
-.ed-handoff { appearance: none; border: 0; margin: 0; padding: 0 12px; font: inherit; font-weight: var(--fw-semibold); background: var(--ink); color: var(--on-ink); cursor: pointer; }
+.ed-handoff { position: relative; isolation: isolate; appearance: none; border: 0; margin: 0; padding: 0 12px; font: inherit; font-weight: var(--fw-semibold); background: var(--ink); color: var(--on-ink); cursor: pointer; }
 .ed-handoff[data-on]:hover { background: color-mix(in srgb, var(--ink) 88%, var(--paper)); }
 .ed-handoff[aria-disabled="true"] { background: var(--fill); color: var(--muted); cursor: default; }
+/* V3-12 MO-TH-1: no element transitions its own colour, so the fill → ink crossfade is a fill layer's opacity: it
+   covers the ink while the button can't send yet and fades away when it becomes ready. The label's colour swaps. */
+.ed-handoff::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--fill); opacity: 0; pointer-events: none; }
 .ed-handoff-n { opacity: 0.75; font-size: 11px; }
 @keyframes v3-pulse { 50% { transform: scale(1.04); } }
 @media (prefers-reduced-motion: no-preference) {
-  .ed-isl .ed-handoff { transition: transform var(--dur-snap) var(--spring-snap), background-color var(--dur-fade) linear, color var(--dur-fade) linear; }
+  .ed-isl .ed-handoff { transition: transform var(--dur-snap) var(--spring-snap); }
   .ed-handoff[data-pulse] { animation: v3-pulse var(--dur-soft) var(--spring-soft); }
 }
-@media (prefers-reduced-motion: reduce) {
-  .ed-isl .ed-handoff { transition: background-color var(--dur-fade) linear, color var(--dur-fade) linear; }
-}
+.ed-isl .ed-handoff[aria-disabled="true"] { background: var(--ink); }
+.ed-isl .ed-handoff[aria-disabled]::before { transition: opacity var(--dur-fade) linear; }
+.ed-isl .ed-handoff[aria-disabled="true"]::before { opacity: 1; }
+
+/* V3-12 MO-TH-1: a theme switch is one crossfade of the whole window (settings/theme.ts switchTheme). The old theme's
+   snapshot fades out over the new one in 220 ms, linear; nothing else moves (the group and the new snapshot hold). */
+::view-transition-group(root) { animation: none; }
+::view-transition-new(root) { animation: none; }
+::view-transition-old(root) { z-index: 1; animation: v3-theme-out 220ms linear both; }
+@keyframes v3-theme-out { from { opacity: 1; } to { opacity: 0; } }
 .ed-amber { width: 6px; height: 6px; border-radius: 50%; background: var(--warn); flex: none; }
 
 /* Popovers under the islands (the kit panel's placement), over the canvas: v-menu and v-pop. */
@@ -1056,9 +1066,9 @@
 .ed-home-open { margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: var(--sel-soft); color: var(--sel-text); font-size: 10.5px; font-weight: 600; vertical-align: 1px; }
 
 /* Upload a file on Home (home/FileDrop.tsx): a dashed drop zone, the kinds in small type, one row per file. */
-.ed-home-drop[data-over] { box-shadow: inset 0 0 0 2px var(--sel); background: var(--sel-soft); transition: background var(--dur-2) var(--ease-out); }
+.ed-home-drop[data-over] { box-shadow: inset 0 0 0 2px var(--sel); background: var(--sel-soft); }
 .ed-fd { display: flex; flex-direction: column; gap: 8px; }
-.ed-fd-zone { all: unset; box-sizing: border-box; display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: center; padding: 10px 12px; border-radius: 10px; box-shadow: inset 0 0 0 1.5px var(--line-strong); background: var(--paper); color: var(--ink-2); cursor: default; transition: background var(--dur-2) var(--ease-out); }
+.ed-fd-zone { all: unset; box-sizing: border-box; display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: center; padding: 10px 12px; border-radius: 10px; box-shadow: inset 0 0 0 1.5px var(--line-strong); background: var(--paper); color: var(--ink-2); cursor: default; }
 .ed-fd-zone svg { grid-row: span 2; }
 .ed-fd-zone:hover { background: var(--fill-hover); }
 .ed-fd-zone:focus-visible { box-shadow: inset 0 0 0 1.5px var(--sel), var(--focus-ring); }
@@ -1107,4 +1117,24 @@
   line-height: 16px;
   box-shadow: var(--sh-1);
   pointer-events: none;
+}
+
+/*
+ * V3-12 › Forced colours (Windows High Contrast; MO-TH-7): system colours only. Box-shadows are dropped there, so the
+ * rings become real outlines (the selection ring and keyboard focus: 2px solid Highlight), the islands get a 1 px
+ * CanvasText border, selected (an open panel, a pressed tool) is Highlight / HighlightText, and the agent's aura is a
+ * still dashed outline (loops stop; transforms still run). The person's app inside a frame keeps its own colours.
+ */
+@media (forced-colors: active) {
+  .ed .k-sel { outline: 2px solid Highlight; outline-offset: 0; }
+  .ed .k-hover { outline: 1px dashed Highlight; }
+  .ed :focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+  .ed .k-agent { outline: 2px dashed CanvasText; outline-offset: 2px; animation: none; }
+  .ed .k-agent::before,
+  .ed .k-agent::after { animation: none; }
+  .ed :is(.ed-isl, .ed-side, .ed-insp, .ed-comp, .e-sheet, [data-surface="menu"], [data-surface="popover"], [data-surface="toast"]) { border: 1px solid CanvasText; }
+  .ed :is([aria-expanded="true"], [aria-pressed="true"], [aria-checked="true"]):is(.v-ib, .v-tb, .v-filter, .v-set-theme) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .ed .ed-rail-hl,
+  .ed .ed-filter-hl { display: none; }
+  .ed iframe.ed-app { forced-color-adjust: none; }
 }

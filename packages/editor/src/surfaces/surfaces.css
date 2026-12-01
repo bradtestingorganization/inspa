@@ -167,21 +167,23 @@
   opacity: 0;
 }
 
-/* E14 SY-5: window sizes. The stores set the widths inline, so the narrower sizes win with !important. */
+/* V3-12 window sizes (windowSize.ts, layout/safeArea.ts): xl 1440 and up, lg 1280 to 1439, md 1024 to 1279. The
+   stores set the widths inline, so the narrower sizes win with !important. */
 .ed {
   min-width: 1024px;
   min-height: 640px;
 }
-.ed[data-size="mid"] .ed-insp,
-.ed[data-size="tight"] .ed-insp {
+.ed[data-size="lg"] .ed-insp,
+.ed[data-size="md"] .ed-insp {
   width: 280px !important;
 }
-.ed[data-size="mid"] .ed-panel-frame,
-.ed[data-size="mid"] [style*="--v-pan-w"],
-.ed[data-size="tight"] [style*="--v-pan-w"] {
+.ed[data-size="lg"] .ed-panel-frame,
+.ed[data-size="lg"] [style*="--v-pan-w"],
+.ed[data-size="md"] [style*="--v-pan-w"] {
   --v-pan-w: 248px !important;
 }
-.ed[data-size="tight"][data-panel] .ed-insp {
+/* md: one side panel at a time. A rail panel opened over the inspector folds it until the panel closes. */
+.ed[data-size="md"][data-panel] .ed-insp {
   display: none;
 }
 
