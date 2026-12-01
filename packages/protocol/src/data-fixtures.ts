@@ -66,5 +66,12 @@ export const FixtureManifestSchema = z.object({
   host: z.string().optional(),
   /** Keyed by file stem: `GET api.invoices.[id]`, `gql.GetCustomers`. */
   endpoints: z.record(z.string(), ManifestEndpointSchema).default({}),
+  /** DA-7: the fake signed-in user. Sign-in calls (`GET /api/me`, `POST /api/login`, ...) answer from it; the `signed-out` state answers `signedOutStatus`. */
+  auth: z
+    .object({
+      user: z.record(z.string(), z.unknown()),
+      signedOutStatus: z.number().int().min(400).max(599).default(401),
+    })
+    .optional(),
 });
 export type FixtureManifest = z.output<typeof FixtureManifestSchema>;

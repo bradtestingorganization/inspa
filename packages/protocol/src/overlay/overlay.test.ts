@@ -17,6 +17,8 @@ import {
   EditsToUiMessageSchema,
   FrameErrorToUiMessageSchema,
   DataGapsToUiMessageSchema,
+  DataWritesToOverlayMessageSchema,
+  DataWritesToUiMessageSchema,
   HotUpdateMessageSchema,
   InspaMessageSchema,
   LayersToOverlayMessageSchema,
@@ -266,6 +268,12 @@ const toUi: Family[] = [
     invalid: { type: "inspa:data-gaps", version, gaps: [{ key: "", method: "GET", path: "/", list: true }] },
   },
   {
+    name: "data-writes",
+    schema: DataWritesToUiMessageSchema,
+    valid: { type: "inspa:data-dirty", version, count: 1, files: [{ key: "GET api.invoices", body: [{ id: 1 }] }] },
+    invalid: { type: "inspa:data-dirty", version, count: -1, files: [] },
+  },
+  {
     name: "frame-error",
     schema: FrameErrorToUiMessageSchema,
     valid: { type: "inspa:frame-error", version, message: "TypeError: items is undefined", stack: "", source: { file: "src/A.tsx", line: 3 } },
@@ -291,6 +299,12 @@ const toUi: Family[] = [
 ];
 
 const toOverlay: Family[] = [
+  {
+    name: "data-writes",
+    schema: DataWritesToOverlayMessageSchema,
+    valid: { type: "inspa:data-slow", version, on: true },
+    invalid: { type: "inspa:data-slow", version, on: "yes" },
+  },
   {
     name: "core",
     schema: CoreToOverlayMessageSchema,

@@ -32,4 +32,25 @@ describe("Missing data chip, host half (DA-6)", () => {
     expect(iframe.setAttribute).toHaveBeenCalledTimes(2);
     expect(await dataCommands((id) => reloadFrame(root, id), async () => Promise.reject(new Error("offline"))).generateData!("f1", ["x"])).toMatchObject({ ok: false, reason: "error" });
   });
+
+  it("resets and slows through the frame's overlay, and saves a state without reloading (DA-7)", async () => {
+    const iframe = { getAttribute: () => "/invoices", setAttribute: vi.fn() };
+    const posted: unknown[] = [];
+    const sent: Array<[string, unknown]> = [];
+    const cmds = dataCommands(
+      () => iframe.setAttribute("src", "/invoices"),
+      async (path, body) => (sent.push([path, body]), answer(200, { ok: true })),
+      () => ({ postMessage: (m: unknown) => void posted.push(m) }) as unknown as Window,
+    );
+    cmds.setDataSlow!("f1", true);
+    cmds.resetData!("f1");
+    expect(posted).toEqual([
+      { type: "inspa:data-slow", version: 1, on: true },
+      { type: "inspa:data-reset", version: 1 },
+    ]);
+    expect(iframe.setAttribute).toHaveBeenCalledTimes(1);
+    expect(await cmds.saveDataState!("f1", "three", [{ key: "GET api.invoices", body: [1] }])).toEqual({ ok: true });
+    expect(sent).toEqual([["/api/data/save-state", { name: "three", files: [{ key: "GET api.invoices", body: [1] }] }]]);
+    expect(iframe.setAttribute).toHaveBeenCalledTimes(1);
+  });
 });

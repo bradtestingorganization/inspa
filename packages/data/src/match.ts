@@ -251,9 +251,36 @@ export function matchRequest(set: FixtureSet, req: MatchRequest): MatchResult {
   }
 
   const hit = findRest(set, state, method, url, absolute);
+  // DA-7: sign-in calls answer from the manifest's `auth`. An explicit fixture wins, except that in `signed-out` only a
+  // file of that very folder does (a `data/GET api.me.json` must not sign the frame in again).
+  if (!hit || (state === SIGNED_OUT && hit.entry.state !== state)) {
+    const auth = authAnswer(set.manifest, method, url.pathname, state);
+    if (auth) return { kind: "answer", answer: auth, sources: ["manifest/auth"], params: {} };
+  }
   if (!hit) return { kind: "none" };
   if (state === "loading") return { kind: "held", sources: [source(hit)] };
   return { kind: "answer", answer: toAnswer(hit.entry.fixture), sources: [source(hit)], params: hit.params };
+}
+
+/** The state folder whose frame is signed out (DA-7): sign-in checks answer the manifest's `signedOutStatus`. */
+export const SIGNED_OUT = "signed-out";
+const ME_PATHS = new Set(["/api/me", "/api/user", "/api/session", "/api/auth/session", "/auth/v1/user", "/api/auth/me"]);
+const LOGIN_PATHS = new Set(["/api/login", "/api/auth/login", "/auth/v1/token"]);
+
+/** The fake-auth answer for a conventional sign-in call, or null (no `auth` in the manifest, or not such a call). */
+export function authAnswer(manifest: FixtureManifest, method: string, pathname: string, state: string): FixtureAnswer | null {
+  const auth = manifest.auth;
+  const p = pathname.replace(/\/+$/, "") || "/";
+  if (!auth) return null;
+  const json = { "content-type": "application/json" };
+  if (method === "GET" && ME_PATHS.has(p)) {
+    return state === SIGNED_OUT
+      ? { status: auth.signedOutStatus, headers: json, delayMs: 0, body: { error: "unauthorized" } }
+      : { status: 200, headers: json, delayMs: 0, body: auth.user };
+  }
+  // shortcut: logging in works in every state (a Signed out frame's login form can succeed); upgrade when a flow needs a failing login.
+  if (method === "POST" && LOGIN_PATHS.has(p)) return { status: 200, headers: json, delayMs: 0, body: { user: auth.user, token: "inspa-fake-token" } };
+  return null;
 }
 
 /** The state folder for a frame state: a kind with fixtures keeps its name; any other id is its own folder; none is `data`. */

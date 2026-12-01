@@ -67,3 +67,18 @@ describe("fixture fetch", () => {
     expect(await (await createFixtureFetch({ dir: empty, fetch: real })("https://a.test/api/invoices")).text()).toBe("real");
   });
 });
+
+describe("fixture fetch: writes (DA-7)", () => {
+  it("keeps a process-wide in-memory copy: a server-side POST shows in the next GET, the files stay as they were", async () => {
+    const dir = fixtures({ "data/GET api.invoices.json": [{ id: 1 }] });
+    const real = passthrough();
+    const f = createFixtureFetch({ dir, fetch: real });
+    const made = await f("https://a.test/api/invoices", { method: "POST", body: JSON.stringify({ n: 1 }) });
+    expect([made.status, await made.json()]).toEqual([201, { n: 1, id: 2 }]);
+    expect(await (await f("https://a.test/api/invoices")).json()).toEqual([{ id: 1 }, { n: 1, id: 2 }]);
+    expect((await f("https://a.test/api/invoices/2", { method: "DELETE" })).status).toBe(204);
+    expect(await (await f("https://a.test/api/invoices")).json()).toEqual([{ id: 1 }]);
+    expect(await (await createFixtureFetch({ dir, fetch: real })("https://a.test/api/invoices")).json()).toEqual([{ id: 1 }]);
+    expect(real).not.toHaveBeenCalled();
+  });
+});

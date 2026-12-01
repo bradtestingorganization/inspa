@@ -1,8 +1,8 @@
-import { DATA_GAP_EVENT } from "@inspa/protocol";
+import { DATA_GAP_EVENT, DATA_WRITE_EVENT } from "@inspa/protocol";
 import { FRAME_STATE_PARAM } from "@inspa/protocol/overlay/constants";
 import { describe, expect, it, vi } from "vitest";
 import { createFixtureSet, type FixtureFile } from "./match.js";
-import { FRAME_STATE, FIXTURES_PATH, GAP_EVENT, LIVE_PATH, TOKEN_HEADER } from "./worker-constants.js";
+import { FRAME_STATE, FIXTURES_PATH, GAP_EVENT, LIVE_PATH, RESET_EVENT, SLOW_EVENT, TOKEN_HEADER, WRITE_EVENT } from "./worker-constants.js";
 import { installDataWorker, REFRESH_MS, type WorkerScope } from "./worker.js";
 
 const f = (state: string, name: string, content: unknown): FixtureFile => ({ state, name, content });
@@ -89,6 +89,7 @@ describe("data service worker", () => {
   it("shares the state parameter name with the protocol", () => {
     expect(FRAME_STATE).toBe(FRAME_STATE_PARAM);
     expect(GAP_EVENT).toBe(DATA_GAP_EVENT);
+    expect(WRITE_EVENT).toBe(DATA_WRITE_EVENT);
   });
 
   it("answers a fetch to any host from the fixtures, with status, headers and the frame's state", async () => {
@@ -248,5 +249,65 @@ describe("data service worker", () => {
     expect(await ask("https://u.github.io/repo/s/abc/app/api/invoices")).toBe("[]"); // empty state, prefix stripped
     expect(await ask("https://u.github.io/repo/s/abc/app/api/invoices")).toBe("[]");
     expect(urls).toEqual(["https://u.github.io/repo/s/abc/app/inspa-data/fixtures.json"]);
+  });
+});
+
+describe("data service worker: writes, reset and slow (DA-7)", () => {
+  const post = (s: Setup, url: string, method: string, body?: unknown) => request(s, url, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }) as Promise<Response>;
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+
+  it("a POST adds a row the next GET shows, tells the page, and Reset puts it back", async () => {
+    const s = setup();
+    s.setClient("http://127.0.0.1:4000/invoices");
+    const created = await post(s, "http://127.0.0.1:4000/api/invoices", "POST", { customer: "New" });
+    expect(created.status).toBe(201);
+    expect(await created.json()).toEqual({ customer: "New", id: 2 });
+    expect(await ((await request(s, "http://127.0.0.1:4000/api/invoices")) as Response).json()).toEqual([{ id: 1 }, { customer: "New", id: 2 }]);
+    await tick();
+    expect(s.posted).toEqual([{ type: WRITE_EVENT, count: 1, files: [{ key: "GET api.invoices", body: [{ id: 1 }, { customer: "New", id: 2 }] }] }]);
+
+    s.fire("message", { data: { type: RESET_EVENT }, source: { id: "c1" } });
+    await tick();
+    expect(s.posted.at(-1)).toEqual({ type: WRITE_EVENT, count: 0, files: [] });
+    expect(await ((await request(s, "http://127.0.0.1:4000/api/invoices")) as Response).json()).toEqual([{ id: 1 }]);
+  });
+
+  it("keeps each page's edits to itself", async () => {
+    const s = setup();
+    await post(s, "http://127.0.0.1:4000/api/invoices", "POST", { customer: "New" });
+    const other: Promise<Response>[] = [];
+    s.fire("fetch", {
+      request: { url: "http://127.0.0.1:4000/api/invoices", method: "GET", destination: "", headers: new Headers(), referrer: "", clone: () => ({ text: async () => "" }) },
+      clientId: "c2",
+      respondWith: (p: Promise<Response>) => void other.push(p),
+    });
+    expect(await (await other[0]!).json()).toEqual([{ id: 1 }]);
+  });
+
+  it("echoes a write nothing answers (201 / 200 / 204) with no gap", async () => {
+    const s = setup();
+    s.setClient("http://127.0.0.1:4000/");
+    const made = await post(s, "http://127.0.0.1:4000/api/anything", "POST", { a: 1 });
+    expect([made.status, await made.json()]).toEqual([201, { a: 1 }]);
+    expect((await post(s, "http://127.0.0.1:4000/api/anything/3", "PATCH", { b: 2 })).status).toBe(200);
+    expect((await post(s, "http://127.0.0.1:4000/api/anything/3", "DELETE")).status).toBe(204);
+    await tick();
+    expect(s.posted).toEqual([]);
+  });
+
+  it("Slow adds 1.5 s to every answered request of that page", async () => {
+    vi.useFakeTimers();
+    try {
+      const s = setup();
+      s.fire("message", { data: { type: SLOW_EVENT, on: true }, source: { id: "c1" } });
+      let done = false;
+      const p = (request(s, "http://127.0.0.1:4000/api/invoices") as Promise<Response>).then((r) => ((done = true), r));
+      await vi.advanceTimersByTimeAsync(1400);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(200);
+      expect((await p).status).toBe(200);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

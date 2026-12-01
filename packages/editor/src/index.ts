@@ -185,6 +185,8 @@ export { FrameMenuChip, frameMenuItems, type FrameMenuItem } from "./frames/Fram
 export { SizeChip, ThemeChip } from "./frames/ThemeChip.js";
 export { setSampleData, SampleChip } from "./frames/SampleChip.js";
 export { DataGapChip } from "./frames/DataGapChip.js";
+export { DataEditChip } from "./frames/DataEditChip.js";
+export { clearFrameDirty, setFrameDirty, setFrameSlow, type DirtyFile } from "./frames/dataWrites.js";
 export { clearFrameGaps, setFrameGaps, type DataGap, type DataResult } from "./frames/dataGaps.js";
 export { StateChip, fixtureStates } from "./frames/StateChip.js";
 export { matchingComponent, matchingCount, matchingText, plainName, type MatchingCount } from "./layers/matchingCount.js";

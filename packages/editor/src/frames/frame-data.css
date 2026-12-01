@@ -70,3 +70,25 @@
 }
 .ed-gap-status input:focus { outline: none; box-shadow: inset 0 0 0 1.5px var(--sel); }
 .ed-chipmenu:has(.ed-gapmenu) { width: auto; }
+
+/* The Edited data chip (DA-7): the selection tint, so an edit reads as "this is not what the files say", never as a problem. */
+.ed-editchip { background: var(--fill); color: var(--sel-text); }
+.ed-editchip .c { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.ed-editchip[data-open] { box-shadow: inset 0 0 0 1.5px var(--sel); }
+.ed-gap-actions--start { justify-content: flex-start; flex-wrap: wrap; }
+.ed-gap-btn[aria-checked="true"] { background: var(--sel); color: var(--on-sel); }
+.ed-gap-input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.ed-gap-input:focus { outline: none; box-shadow: inset 0 0 0 1.5px var(--sel); }
+.ed-gap-input[aria-invalid="true"] { box-shadow: inset 0 0 0 1.5px var(--danger); }

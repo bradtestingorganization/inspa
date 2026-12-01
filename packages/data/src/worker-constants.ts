@@ -9,3 +9,9 @@ export const WORKER_PATH = "/__inspa/data/sw.js";
 export const GAP_EVENT = "inspa:data-gap";
 /** The daemon's pass-through to the Live URL: `?p=<path and query>`, the request's method, content type and body. */
 export const LIVE_PATH = "/__inspa/data/live";
+/** DA-7: the worker's report of a write (to the page, relayed as `inspa:data-dirty`), and the page's messages to the worker. */
+export const WRITE_EVENT = "inspa:data-write";
+export const RESET_EVENT = "inspa:data-reset";
+export const SLOW_EVENT = "inspa:data-slow";
+/** What Slow adds to every answered request. */
+export const SLOW_MS = 1500;

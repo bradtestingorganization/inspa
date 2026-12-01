@@ -8,3 +8,4 @@ export * from "./shape-hash.js";
 export * from "./worker-constants.js";
 export * from "./shape.js";
 export * from "./gap.js";
+export * from "./writes.js";

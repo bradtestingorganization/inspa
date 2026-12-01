@@ -8,7 +8,8 @@
  * (AsyncLocalStorage is the framework's); per-frame states for SSR need the framework to forward the header, upgrade then.
  */
 import { createFixtureDirReader } from "./node.js";
-import { answerBody, matchRequest } from "./match.js";
+import { answerBody } from "./match.js";
+import { createWriteStore, matchWithWrites } from "./writes.js";
 
 type Fetch = typeof globalThis.fetch;
 export interface PatchOptions {
@@ -23,6 +24,8 @@ export interface PatchOptions {
 export function createFixtureFetch(opts: PatchOptions): Fetch {
   const real = opts.fetch ?? globalThis.fetch;
   const reader = createFixtureDirReader(opts.dir);
+  // DA-7: server-side writes change this process's in-memory copy (process-wide: a restart starts clean), never the files.
+  const store = createWriteStore();
   return async (input, init) => {
     try {
       const set = reader.load();
@@ -32,7 +35,7 @@ export function createFixtureFetch(opts: PatchOptions): Fetch {
         if (url.protocol === "http:" || url.protocol === "https:") {
           const body = req.method === "GET" || req.method === "HEAD" ? undefined : await req.clone().text();
           const state = req.headers.get("x-inspa-state") ?? opts.state;
-          const res = matchRequest(set, { method: req.method, url: req.url, ...(body ? { body } : {}), ...(state ? { state } : {}) });
+          const res = matchWithWrites(set, store, { method: req.method, url: req.url, ...(body ? { body } : {}), ...(state ? { state } : {}) });
           if (res.kind === "held") return await new Promise<Response>((_, reject) => req.signal.addEventListener("abort", () => reject(req.signal.reason), { once: true }));
           if (res.kind === "answer") {
             if (res.answer.delayMs > 0) await new Promise((r) => setTimeout(r, res.answer.delayMs));

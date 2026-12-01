@@ -12,19 +12,28 @@
  * - The worker belongs to one daemon session: its URL carries the session token, which the fixtures call sends back.
  *   When the daemon is gone or is another session (network error, 401, 403, 404) the worker unregisters itself and
  *   every request passes through.
+ * - Writes (DA-7, `writes.ts`): POST/PUT/PATCH/DELETE change an in-memory copy of the fixtures, one per page load (the store is
+ *   keyed by the requesting client; a reload is a new client, so it starts clean, and so does a worker the browser stopped:
+ *   shortcut, the edits live only as long as the worker does, upgrade by mirroring them in the page if that bites). A write
+ *   posts `WRITE_EVENT` { count, files } to the page; `RESET_EVENT` from the page clears its copy; `SLOW_EVENT` { on } adds
+ *   `SLOW_MS` to every answer for that page.
  * - Static mode (DA-8, a snapshot on GitHub Pages): `opts.staticFixturesUrl` is a JSON file of the same `FixtureSet`
  *   next to the worker. It is read once (no token, no re-check, no daemon), and a request under the worker's own folder
  *   (`/<repo>/s/<id>/app/api/invoices`) matches as its root path (`/api/invoices`), so a Pages subpath is invisible.
  */
 import { type DataGap, emptyBody, gapOf, looksLikeApiCall } from "./gap.js";
-import { answerBody, type FixtureSet, matchRequest } from "./match.js";
-import { FIXTURES_PATH, FRAME_STATE, GAP_EVENT, LIVE_PATH, TOKEN_HEADER } from "./worker-constants.js";
+import { answerBody, type FixtureSet } from "./match.js";
+import { clearWrites, createWriteStore, echoWrite, dirtyFiles, matchWithWrites, type WriteStore } from "./writes.js";
+import { FIXTURES_PATH, FRAME_STATE, GAP_EVENT, LIVE_PATH, RESET_EVENT, SLOW_EVENT, SLOW_MS, TOKEN_HEADER, WRITE_EVENT } from "./worker-constants.js";
 
 export const REFRESH_MS = 1000;
 const NULL_BODY = new Set([101, 204, 205, 304]);
 
 /** The events the worker listens to, as much of them as it uses. */
 export interface WorkerEvent extends FetchLike {
+  /** A `message` event (DA-7): what the page posted, and the client that posted it. */
+  data?: unknown;
+  source?: { id?: string } | null;
   waitUntil(p: Promise<unknown>): void;
   respondWith(r: Promise<Response>): void;
 }
@@ -53,6 +62,17 @@ export function installDataWorker(g: WorkerScope, now: () => number = Date.now, 
   let checkedAt = Number.NEGATIVE_INFINITY;
   let dead = false;
   let inflight: Promise<void> | null = null;
+  const stores = new Map<string, WriteStore>();
+  const slow = new Set<string>();
+  const storeOf = (id: string): WriteStore => {
+    let s = stores.get(id);
+    if (!s) {
+      s = createWriteStore();
+      stores.set(id, s);
+      if (stores.size > 30) stores.delete(stores.keys().next().value as string);
+    }
+    return s;
+  };
 
   const bury = (): void => {
     dead = true;
@@ -106,6 +126,9 @@ export function installDataWorker(g: WorkerScope, now: () => number = Date.now, 
       }
     }
     const found: DataGap = gapOf(req.method, req.url, body);
+    // DA-7: a write nothing answers is echoed (201 / 200 / 204) and is no gap: it changes nothing a fixture could hold.
+    const echo = found.needsLive ? null : echoWrite(req.method, body);
+    if (echo) return new Response(echo.body === undefined ? null : JSON.stringify(echo.body), { status: echo.status, headers: echo.headers });
     const client = event.clientId ? await g.clients.get(event.clientId).catch(() => undefined) : undefined;
     client?.postMessage?.({ type: GAP_EVENT, gap: found });
     if (found.needsLive) return g.fetch(req);
@@ -119,16 +142,32 @@ export function installDataWorker(g: WorkerScope, now: () => number = Date.now, 
     const body = req.method === "GET" || req.method === "HEAD" ? undefined : await req.clone().text().catch(() => undefined);
     const url = new URL(req.url);
     if (prefix && url.origin === g.location.origin && url.pathname.startsWith(`${prefix}/`)) url.pathname = url.pathname.slice(prefix.length);
-    const hit = matchRequest(set, { method: req.method, url: url.href, body, state: await stateOf(event) });
+    const cid = event.clientId ?? "";
+    const store = storeOf(cid);
+    const writes = store.count;
+    const hit = matchWithWrites(set, store, { method: req.method, url: url.href, body, state: await stateOf(event) });
+    if (store.count !== writes) void g.clients.get(cid).then((c) => c?.postMessage?.({ type: WRITE_EVENT, count: store.count, files: dirtyFiles(store) }), () => {});
     if (hit.kind === "none") return gap(event, body);
     if (hit.kind === "held") return new Promise<Response>(() => {});
     const { text, contentType } = answerBody(hit.answer);
-    if (hit.answer.delayMs > 0) await new Promise((r) => setTimeout(r, hit.answer.delayMs));
+    const delayMs = hit.answer.delayMs + (slow.has(cid) ? SLOW_MS : 0);
+    if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
     const headers = new Headers(hit.answer.headers);
     if (!headers.has("content-type")) headers.set("content-type", contentType);
     return new Response(NULL_BODY.has(hit.answer.status) ? null : text, { status: hit.answer.status, headers });
   };
 
+  g.addEventListener("message", (e) => {
+    const m = e.data as { type?: unknown; on?: unknown } | null;
+    const id = e.source?.id ?? "";
+    if (m?.type === RESET_EVENT) {
+      clearWrites(storeOf(id));
+      void g.clients.get(id).then((c) => c?.postMessage?.({ type: WRITE_EVENT, count: 0, files: [] }), () => {});
+    } else if (m?.type === SLOW_EVENT) {
+      if (m.on === true) slow.add(id);
+      else slow.delete(id);
+    }
+  });
   g.addEventListener("install", (e) => e.waitUntil(g.skipWaiting()));
   g.addEventListener("activate", (e) => e.waitUntil(g.clients.claim()));
   g.addEventListener("fetch", (e) => {

@@ -20,6 +20,7 @@ import type { Frame } from "../doc.js";
 import { useFrameLock } from "../overlay/frame-lock.js";
 import { OverlayContext } from "../overlay/selection.js";
 import { useCommands, useView, useViewApi } from "../stores.js";
+import { useFrameSlow } from "./dataWrites.js";
 import { useFrameCommands, useFrameFacts } from "./facts.js";
 import { registerFrameChip, type FrameChip } from "./FrameHeader.js";
 import { isTextField } from "../keys.js";
@@ -155,6 +156,7 @@ function FrameMenu({
   // OV-11: Lock from agents locks the frame's root element through the overlay's lock path when the host gives no slot.
   const { commands, locked } = useFrameLock(useFrameCommands(), frame.id, frame.name);
   const facts = useFrameFacts(frame.id);
+  const slow = useFrameSlow(frame.id);
   const simple = useView((s) => s.depth === "simple");
   const shipCode = useView((s) => s.shipCode);
   const view = useViewApi();
@@ -171,6 +173,7 @@ function FrameMenu({
     live: !!frame.src,
     exportImage: !!hostCommands.tools?.exportImage,
     locked,
+    slow,
     interact: !!overlay,
   });
 
@@ -240,6 +243,7 @@ function FrameMenu({
       reload: () => commands.reload?.(id),
       makeReal: () => (facts?.kind === "explore" && !facts?.proposal ? commands.makeReal?.(id, "draft") : commands.makeReal?.(id)),
       makeRealPage: () => commands.makeReal?.(id, "route"),
+      slowData: () => commands.setDataSlow?.(id, !slow),
       lockFromAgents: () => commands.lockFromAgents?.(id),
       remove: () => commands.remove?.(id),
     };
