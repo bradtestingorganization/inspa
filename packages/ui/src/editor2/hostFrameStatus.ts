@@ -193,3 +193,34 @@ export function useHostFrameStatus(store: FramesStore, read: () => Promise<unkno
     };
   }, [store, read, every]);
 }
+
+/**
+ * Why an edit isn't in the frames yet, from `GET /api/config`'s `frameUpdates` (engine, #851): `{ via, preview, message,
+ * command? }` when the frames show a deployed preview that must be deployed again; absent on a normal dev server. Only
+ * the message is the editor's (FR-8). Null for anything else, so an older daemon or a malformed field shows nothing.
+ */
+export function frameUpdatesMessage(config: unknown): string | null {
+  const u = isObj(config) ? config.frameUpdates : undefined;
+  const m = isObj(u) ? u.message : undefined;
+  return typeof m === "string" && m.trim() ? m.trim() : null;
+}
+
+async function fetchConfig(): Promise<unknown> {
+  const r = await fetch("/api/config");
+  if (!r.ok) throw new Error(`config: ${r.status}`);
+  return r.json();
+}
+
+/** Puts `frameUpdates.message` on the editor's frame facts, read once when the editor opens. */
+export function useHostFrameUpdates(store: FramesStore, read: () => Promise<unknown> = fetchConfig): void {
+  useEffect(() => {
+    let live = true;
+    read().then(
+      (cfg) => live && store.getState().mirror({ updates: frameUpdatesMessage(cfg) }),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [store, read]);
+}
