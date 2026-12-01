@@ -6,6 +6,7 @@
 import { toast, type EditorCommands, type SessionStore } from "@inspa/editor";
 import type { InspaApi } from "../api.js";
 import { stepsOf } from "./EditorHost.js";
+import { stepShotsView } from "./stepShots.js";
 
 export function sessionCommands(
   api: InspaApi,
@@ -83,14 +84,8 @@ export function sessionViewCommands(
       : {}),
     ...(api.sessionShots
       ? {
-          loadStepShots: async (n: number) => {
-            const r = await api.sessionShots!({ wait: false });
-            const step = r.steps.find((s) => s.n === n);
-            const before = step?.before?.page;
-            const after = step?.after?.page;
-            const why = step?.pending ? "Still taking the picture" : (step?.after?.skipped ?? step?.before?.skipped ?? r.fix);
-            return { ...(before ? { before } : {}), ...(after ? { after } : {}), ...(why ? { why } : {}) };
-          },
+          // History › before and after (C11): the screen, the element close-up pair, and why there is none (#1369).
+          loadStepShots: async (n: number) => stepShotsView(await api.sessionShots!({ wait: false }), n),
         }
       : {}),
     ...(api.sessionDiff

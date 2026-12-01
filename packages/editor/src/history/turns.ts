@@ -38,6 +38,38 @@ export interface HistoryEntry {
 }
 
 /**
+ * One step's pictures (History › before and after, C11; editor 1's ChangeShots, #1369). `before` and `after` are the
+ * whole screen (the Viewing cover shows those); `element` is the close-up pair, there only when both sides have one.
+ */
+export interface StepShotsView {
+  before?: string;
+  after?: string;
+  element?: { before: string; after: string };
+  /** What both sides were shot in: the frame's size, the forced theme, the route. */
+  conditions?: { width: number; height: number; theme?: string; route?: string };
+  /** The after picture is still being taken: ask again shortly. */
+  pending?: boolean;
+  /** Why there is no picture (and the fix when there is no screenshot browser). */
+  why?: string;
+}
+
+/** The pair a change compares: the element close-up when both sides have one, else the screen. */
+export function shotPair(s: StepShotsView | null | undefined): { before?: string; after?: string; of: "element" | "screen" } {
+  if (s?.element) return { ...s.element, of: "element" };
+  return { ...(s?.before ? { before: s.before } : {}), ...(s?.after ? { after: s.after } : {}), of: "screen" };
+}
+
+/**
+ * `1280 × 800 · dark theme · Invoices`: what both sides were shot in. The screen goes by its frame's name; a raw route
+ * shows in repo files only (a draft's route is a file name in disguise: Decisions › Files, not modes).
+ */
+export function shotInText(c: StepShotsView["conditions"], frameName: string | undefined, repo: boolean): string {
+  if (!c) return "";
+  const where = frameName ?? (repo ? c.route : undefined);
+  return [`${c.width} × ${c.height}`, c.theme ? `${c.theme} theme` : "the app's own theme", ...(where ? [where] : [])].join(" · ");
+}
+
+/**
  * A behaviour change the designer skipped (engine #879, `GET /api/session/history`): a held run said no to. It made no
  * step, so the session's steps don't show it; History lists it as "not made", with Run it now.
  */

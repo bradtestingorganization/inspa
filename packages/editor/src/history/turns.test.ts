@@ -16,6 +16,8 @@ import {
   groupByDay,
   hereIndex,
   historySummary,
+  shotInText,
+  shotPair,
   skippedLabel,
   withSkipped,
   withoutFiles,
@@ -368,5 +370,25 @@ describe("History: the app as it was at a step (SF-10, the Viewing banner)", () 
     expect(v.getState().historyHover).toEqual([]);
     v.getState().viewStep(null);
     expect(v.getState().historyViewing).toBeNull();
+  });
+});
+
+describe("shotPair and shotInText (C11 › before and after, editor 1's ChangeShots #1369)", () => {
+  it("compares the element close-up when both sides have one, else the screen", () => {
+    expect(shotPair({ before: "b.png", after: "a.png", element: { before: "be.png", after: "ae.png" } })).toEqual({
+      before: "be.png",
+      after: "ae.png",
+      of: "element",
+    });
+    expect(shotPair({ before: "b.png" })).toEqual({ before: "b.png", of: "screen" });
+    expect(shotPair(null)).toEqual({ of: "screen" });
+  });
+
+  it("names the screen by its frame, and shows a raw route in repo files only", () => {
+    const c = { width: 1280, height: 800, theme: "dark", route: "/__inspa/drafts/d-1" };
+    expect(shotInText(c, "Invoices", false)).toBe("1280 × 800 · dark theme · Invoices");
+    expect(shotInText(c, undefined, false)).toBe("1280 × 800 · dark theme");
+    expect(shotInText({ width: 390, height: 844, route: "/invoices" }, undefined, true)).toBe("390 × 844 · the app's own theme · /invoices");
+    expect(shotInText(undefined, "Invoices", true)).toBe("");
   });
 });
