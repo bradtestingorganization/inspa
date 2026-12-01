@@ -36,3 +36,20 @@
 /* Drag to reorder: a line where the row would land. */
 .v-tree > .v-li[data-drop="before"] { box-shadow: inset 0 2px 0 var(--sel); }
 .v-tree > .v-li[data-drop="after"] { box-shadow: inset 0 -2px 0 var(--sel); }
+
+/* V3-06 MO-LS-8: the selected row's fill fades in over 80 ms when the canvas selection reaches it. The fill is a layer
+   under the row's content, so only its opacity moves (no colour transitions, T-MO-03); --dur-1 is 0 under reduced motion. */
+.ed-side .v-tree > .v-li--sel { position: relative; isolation: isolate; background: transparent; }
+.ed-side .v-tree > .v-li--sel:not([data-drop]) { box-shadow: none; }
+.ed-side .v-tree > .v-li--sel::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--sel-soft);
+  box-shadow: inset 0 0 0 1px var(--sel);
+  pointer-events: none;
+  animation: ed-layer-sel var(--dur-1) linear;
+}
+@keyframes ed-layer-sel { from { opacity: 0; } }
