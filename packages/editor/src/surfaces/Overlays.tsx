@@ -4,6 +4,7 @@
  * to the composer, and a folder opens as a project) and system notifications (SF-9: when a run lands or needs you while
  * inspa is in the background, the host's `notify` says so; clicking it returns to the place, notify.ts).
  */
+import { liquid } from "@inspa/kit/motion";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { attachFilesToComposer, attachToComposer } from "../composer/attach.js";
 import type { RunsStore } from "../runs/store.js";
@@ -86,6 +87,22 @@ function useEnter(ref: RefObject<HTMLElement | null>, key: unknown) {
   }, [ref, key]);
 }
 
+/**
+ * V3-11 MO-SF-10: the confirm rises out of the button that asked (liquid.morph from its rect, the dialog's 20 px
+ * corners kept by the clip); with no opener on screen it enters on glide. Reduced motion: liquid's fade.
+ */
+function useConfirmMotion(ref: RefObject<HTMLElement | null>, p: unknown) {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || !p) return;
+    const opener = (p as { opener?: HTMLElement | null }).opener;
+    const r = opener?.isConnected ? opener.getBoundingClientRect() : null;
+    if (r && r.width > 0 && r.height > 0)
+      void liquid.morph(el, { left: r.left, top: r.top, width: r.width, height: r.height }, { spring: "glide", radius: 20 });
+    else void liquid.enter(el, { spring: "glide" });
+  }, [ref, p]);
+}
+
 export function ConfirmDialog() {
   const p = useSyncExternalStore(
     (l) => (listeners.add(l), () => listeners.delete(l)),
@@ -93,7 +110,7 @@ export function ConfirmDialog() {
     () => null,
   );
   const box = useRef<HTMLDivElement>(null);
-  useEnter(box, p);
+  useConfirmMotion(box, p);
   useEffect(() => {
     if (!p) return;
     const onKey = (e: KeyboardEvent) => {
@@ -117,6 +134,7 @@ export function ConfirmDialog() {
         aria-labelledby="ed-confirm-t"
         aria-describedby={p.body ? "ed-confirm-d" : undefined}
         data-testid="editor-confirm"
+        data-surface="dialog"
         onPointerDown={(e) => e.stopPropagation()}
       >
         <b className="t" id="ed-confirm-t">
@@ -385,7 +403,7 @@ export function DropOverlay() {
   if (!over) return null;
   const text = dropText(over, images, link);
   return (
-    <div ref={layer} className="ed-drop" data-testid="editor-drop" data-target={over.kind}>
+    <div ref={layer} className="ed-drop" data-testid="editor-drop" data-surface="drop" data-target={over.kind}>
       <div
         ref={box}
         className="v-drop ed-drop-box"
