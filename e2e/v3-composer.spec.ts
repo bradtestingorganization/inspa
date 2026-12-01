@@ -112,7 +112,8 @@ test("T-CM-06: one island, centred in the free canvas, 12 px off the bottom, 52 
   await expectCentred(page);
   // The side panel opens: the free canvas narrows and the capsule re-centres in it.
   await page.getByTestId("rail-screens").click();
-  await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-state", "open");
+  // V3-06 (P4): the rail and its panel are one island, editor-side, whose data-state says it is open.
+  await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
   await expectCentred(page);
   // And the inspector: select the pill.
   await selectPill(page);
@@ -206,16 +207,19 @@ test.describe("motion on", () => {
     await input.click();
     await page.keyboard.type("make overdue impossible to miss, but calm");
     await page.evaluate(() => {
-      const w = window as unknown as { __flights: number; __shapes: string[] };
+      const w = window as unknown as { __flights: number; __shapes: string[]; __live: boolean };
       w.__flights = 0;
       w.__shapes = [];
+      w.__live = false;
       new MutationObserver((ms) => {
         for (const m of ms) {
-          for (const n of m.addedNodes) if ((n as HTMLElement).dataset?.testid === "composer-flight") w.__flights++;
+          for (const n of Array.from(m.addedNodes)) if ((n as HTMLElement).dataset?.testid === "composer-flight") w.__flights++;
           if (m.type === "attributes" && (m.target as HTMLElement).dataset.testid === "composer")
             w.__shapes.push((m.target as HTMLElement).dataset.state ?? "");
         }
-      }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-state"] });
+        // The run is born: the target is edited live (the aura's live region says so while the run holds it).
+        if (document.querySelector('[data-testid="editing-live"]')?.textContent?.trim()) w.__live = true;
+      }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["data-state"] });
     });
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("composer-flight")).toHaveCount(1);
@@ -229,8 +233,8 @@ test.describe("motion on", () => {
     await expect(page.getByTestId("composer")).toHaveAttribute("data-state", "rest");
     await expect(input).toBeFocused();
     await expect(input).toHaveValue("");
-    // The run is born: the target is edited live (the aura's live region) and the runs stack shows it.
-    await expect(page.getByTestId("editing-live")).not.toBeEmpty({ timeout: 15_000 });
+    // The run was born: the target was edited live (the aura's live region named it), even if the fake run has landed since.
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __live: boolean }).__live), { timeout: 15_000 }).toBe(true);
   });
 });
 
@@ -241,7 +245,7 @@ test("T-CM-12 (reduced motion): no drop is ever created; the composer still rest
     const w = window as unknown as { __flights: number };
     w.__flights = 0;
     new MutationObserver((ms) => {
-      for (const m of ms) for (const n of m.addedNodes) if ((n as HTMLElement).dataset?.testid === "composer-flight") w.__flights++;
+      for (const m of ms) for (const n of Array.from(m.addedNodes)) if ((n as HTMLElement).dataset?.testid === "composer-flight") w.__flights++;
     }).observe(document.body, { subtree: true, childList: true });
   });
   await page.getByTestId("composer-input").click();

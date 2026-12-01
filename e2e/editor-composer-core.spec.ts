@@ -92,13 +92,15 @@ test("⌘K focuses the composer, it grows upward with its bottom fixed, Esc keep
   const focused = await box(composer);
   expect(focused.height).toBeGreaterThan(idle.height);
   expect(Math.abs(focused.y + focused.height - (idle.y + idle.height))).toBeLessThanOrEqual(1);
-  expect(Math.round((await box(page.locator(".ed-comp .v-cbox"))).width)).toBe(720);
+  // V3-08: the card is the capsule (520) plus 60: 580 wide.
+  expect(Math.round((await box(composer)).width)).toBe(580);
 
   await page.keyboard.type("Make overdue rows impossible to miss");
   await page.keyboard.press("Escape");
   await expect(composer).not.toHaveAttribute("data-open", "");
   await expect(page.getByTestId("composer-input")).toHaveValue("Make overdue rows impossible to miss");
-  expect((await box(composer)).height).toBe(48);
+  // V3-08 Anatomy: back to the 52 px capsule.
+  expect((await box(composer)).height).toBe(52);
 });
 
 test("a screen's name offers Go to and ↵ selects it; ⌘P opens Go to mode", async ({ page }, info) => {
