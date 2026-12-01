@@ -17,13 +17,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import {
-  killTree,
-  makeDemoCopy,
-  removeDir,
-  seedWorkspace,
-  startInspa,
-} from "./helpers";
+import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 test.describe("explore draft frame", () => {
   const WORKSPACE = {
@@ -55,34 +49,26 @@ test.describe("explore draft frame", () => {
     const started = await startInspa(app);
     inspa = started.child;
     baseUrl = started.url;
-    const res = await request.post(
-      new URL("/api/explore-drafts", baseUrl).toString(),
-      {
-        headers: { origin: new URL(baseUrl).origin },
-        data: {
-          name: "plans",
-          intent: { asked: "Plans page" },
-          files: {
-            "A.tsx": `export default function PlansDraft() { return <main data-draft="plans">${MARK}</main>; }\n`,
-          },
+    const res = await request.post(new URL("/api/explore-drafts", baseUrl).toString(), {
+      headers: { origin: new URL(baseUrl).origin },
+      data: {
+        name: "plans",
+        intent: { asked: "Plans page" },
+        files: {
+          "A.tsx": `export default function PlansDraft() { return <main data-draft="plans">${MARK}</main>; }\n`,
         },
       },
-    );
+    });
     expect(res.status(), await res.text()).toBe(200);
   });
 
   test.afterAll(async () => {
     if (inspa) await killTree(inspa);
     if (app) await removeDir(app);
-    expect(
-      app && existsSync(app),
-      `demo copy ${app} should be removed`,
-    ).toBeFalsy();
+    expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
   });
 
-  test("an explore draft's frame renders the draft from the app's harness, not a nested editor", async ({
-    page,
-  }, info) => {
+  test("an explore draft's frame renders the draft from the app's harness, not a nested editor", async ({ page }, info) => {
     test.setTimeout(90_000);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(new URL("/", baseUrl).toString());
@@ -96,9 +82,7 @@ test.describe("explore draft frame", () => {
     await expect(iframe).toHaveCount(1, { timeout: 15_000 });
     const src = (await iframe.getAttribute("src")) ?? "";
     const url = new URL(src, baseUrl);
-    expect(url.origin, `explore frame src ${src}`).not.toBe(
-      new URL(baseUrl).origin,
-    );
+    expect(url.origin, `explore frame src ${src}`).not.toBe(new URL(baseUrl).origin);
     expect(url.pathname).toBe("/__inspa/component");
     expect(url.searchParams.get("name")).toBe("PlansDraft");
 
@@ -129,9 +113,7 @@ test.describe("Make this", () => {
     ],
     flows: [],
     // An empty blank draft frame beside the screen (FR-9), for test 7.
-    blankDrafts: [
-      { id: "d1", draft: "welcome", x: 1400, y: 0, w: 640, h: 480, items: [] },
-    ],
+    blankDrafts: [{ id: "d1", draft: "welcome", x: 1400, y: 0, w: 640, h: 480, items: [] }],
   };
 
   let app = "";
@@ -150,10 +132,7 @@ test.describe("Make this", () => {
   test.afterAll(async () => {
     if (inspa) await killTree(inspa);
     if (app) await removeDir(app);
-    expect(
-      app && existsSync(app),
-      `demo copy ${app} should be removed`,
-    ).toBeFalsy();
+    expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
   });
 
   async function open(page: Page) {
@@ -171,10 +150,7 @@ test.describe("Make this", () => {
   }
 
   /** A loop in the middle of `box`: the Sketch tool reads it as a ring. */
-  async function drawLoop(
-    page: Page,
-    box: { x: number; y: number; width: number; height: number },
-  ) {
+  async function drawLoop(page: Page, box: { x: number; y: number; width: number; height: number }) {
     const c = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     const rx = Math.min(140, box.width / 4);
     const ry = Math.min(60, box.height / 4);
@@ -187,14 +163,8 @@ test.describe("Make this", () => {
     await page.mouse.up();
   }
 
-  async function exploreDrafts(
-    page: Page,
-  ): Promise<
-    { id: string; fidelity?: string; parent?: { route: string } | null }[]
-  > {
-    const res = await page.request.get(
-      new URL("/api/explore-drafts", baseUrl).toString(),
-    );
+  async function exploreDrafts(page: Page): Promise<{ id: string; fidelity?: string; parent?: { route: string } | null }[]> {
+    const res = await page.request.get(new URL("/api/explore-drafts", baseUrl).toString());
     expect(res.ok()).toBe(true);
     const body = (await res.json()) as { drafts?: unknown[] } | unknown[];
     return (Array.isArray(body) ? body : (body.drafts ?? [])) as {
@@ -204,9 +174,7 @@ test.describe("Make this", () => {
     }[];
   }
 
-  test("a ring over a screen and Make this: one lo-fi explore draft beside it, no agent run, the marks leave", async ({
-    page,
-  }, info) => {
+  test("a ring over a screen and Make this: one lo-fi explore draft beside it, no agent run, the marks leave", async ({ page }, info) => {
     test.setTimeout(120_000);
     const screen = await open(page);
     const box = (await screen.locator("iframe.ed-app").boundingBox())!;
@@ -214,14 +182,9 @@ test.describe("Make this", () => {
 
     await page.mouse.move(box.x + 20, box.y + 20);
     await page.keyboard.press("p");
-    await expect(page.getByTestId("editor-sketch")).toHaveAttribute(
-      "data-on",
-      "",
-    );
+    await expect(page.getByTestId("editor-sketch")).toHaveAttribute("data-on", "");
     await drawLoop(page, box);
-    await expect(
-      page.locator("[data-testid=editor-sketch-mark][data-kind=ring]"),
-    ).toHaveCount(1);
+    await expect(page.locator("[data-testid=editor-sketch-mark][data-kind=ring]")).toHaveCount(1);
     await page.keyboard.press("Escape");
 
     const chip = screen.getByTestId("editor-frame-make-this");
@@ -231,12 +194,8 @@ test.describe("Make this", () => {
     await chip.click();
 
     // The daemon kept one, lo-fi, beside the screen, named after it; its frame joins the canvas.
-    await expect
-      .poll(async () => (await exploreDrafts(page)).length, { timeout: 30_000 })
-      .toBe(before.length + 1);
-    const rec = (await exploreDrafts(page)).find(
-      (d) => !before.some((b) => b.id === d.id),
-    )!;
+    await expect.poll(async () => (await exploreDrafts(page)).length, { timeout: 30_000 }).toBe(before.length + 1);
+    const rec = (await exploreDrafts(page)).find((d) => !before.some((b) => b.id === d.id))!;
     expect(rec.id).toMatch(/^invoices-[a-z0-9]+$/);
     expect(rec.fidelity).toBe("lo-fi");
     expect(rec.parent?.route).toBe("/invoices");
@@ -249,9 +208,7 @@ test.describe("Make this", () => {
     await page.screenshot({ path: info.outputPath("make-this-made.png") });
   });
 
-  test("an arrow alone over a screen shows no Make this: there is no box to lay out", async ({
-    page,
-  }) => {
+  test("an arrow alone over a screen shows no Make this: there is no box to lay out", async ({ page }) => {
     test.setTimeout(90_000);
     const screen = await open(page);
     const box = (await screen.locator("iframe.ed-app").boundingBox())!;
@@ -261,16 +218,12 @@ test.describe("Make this", () => {
     await page.mouse.down();
     await page.mouse.move(box.x + 500, box.y + 320, { steps: 12 });
     await page.mouse.up();
-    await expect(
-      page.locator("[data-testid=editor-sketch-mark][data-kind=arrow]"),
-    ).toHaveCount(1);
+    await expect(page.locator("[data-testid=editor-sketch-mark][data-kind=arrow]")).toHaveCount(1);
     await page.keyboard.press("Escape");
     await expect(screen.getByTestId("editor-frame-make-this")).toHaveCount(0);
   });
 
-  test("a ring on a draft frame and Make this: one lo-fi explore draft from the draft, with no screen as its parent", async ({
-    page,
-  }, info) => {
+  test("a ring on a draft frame and Make this: one lo-fi explore draft from the draft, with no screen as its parent", async ({ page }, info) => {
     test.setTimeout(120_000);
     await open(page);
     const draft = page.locator('[data-frame="bd:d1"]');
@@ -278,12 +231,7 @@ test.describe("Make this", () => {
     // Fit all (⇧1): the draft frame beside the screen comes into view.
     await page.mouse.move(700, 450);
     await page.keyboard.press("Shift+!");
-    await expect
-      .poll(
-        async () =>
-          (await draft.boundingBox())!.x + (await draft.boundingBox())!.width,
-      )
-      .toBeLessThan(1440);
+    await expect.poll(async () => (await draft.boundingBox())!.x + (await draft.boundingBox())!.width).toBeLessThan(1440);
     const box = (await draft.boundingBox())!;
     const before = await exploreDrafts(page);
     // Its body, under the header.
@@ -296,14 +244,9 @@ test.describe("Make this", () => {
 
     await page.mouse.move(body.x + 20, body.y + 20);
     await page.keyboard.press("p");
-    await expect(page.getByTestId("editor-sketch")).toHaveAttribute(
-      "data-on",
-      "",
-    );
+    await expect(page.getByTestId("editor-sketch")).toHaveAttribute("data-on", "");
     await drawLoop(page, body);
-    await expect(
-      page.locator("[data-testid=editor-sketch-mark][data-kind=ring]"),
-    ).toHaveCount(1);
+    await expect(page.locator("[data-testid=editor-sketch-mark][data-kind=ring]")).toHaveCount(1);
     await page.keyboard.press("Escape");
 
     const chip = draft.getByTestId("editor-frame-make-this");
@@ -311,26 +254,17 @@ test.describe("Make this", () => {
     await expect(chip).toHaveAttribute("title", /lo-fi draft/);
     await chip.click();
 
-    await expect
-      .poll(async () => (await exploreDrafts(page)).length, { timeout: 30_000 })
-      .toBe(before.length + 1);
-    const rec = (await exploreDrafts(page)).find(
-      (d) => !before.some((b) => b.id === d.id),
-    )!;
+    await expect.poll(async () => (await exploreDrafts(page)).length, { timeout: 30_000 }).toBe(before.length + 1);
+    const rec = (await exploreDrafts(page)).find((d) => !before.some((b) => b.id === d.id))!;
     expect(rec.id).toMatch(/^welcome-[a-z0-9]+$/);
-    await expect(page.locator(`[data-frame="explore:${rec.id}"]`)).toHaveCount(
-      1,
-      { timeout: 30_000 },
-    );
+    await expect(page.locator(`[data-frame="explore:${rec.id}"]`)).toHaveCount(1, { timeout: 30_000 });
     await expect(page.getByTestId("editor-sketch-mark")).toHaveCount(0);
     expect(rec.fidelity).toBe("lo-fi");
     expect(rec.parent ?? null).toBeNull();
     await page.screenshot({ path: info.outputPath("make-this-draft.png") });
   });
 
-  test("polish: Make this over a screen in light and dark, at 1x and 2x, with reduced motion and no long tasks", async ({
-    browser,
-  }) => {
+  test("polish: Make this over a screen in light and dark, at 1x and 2x, with reduced motion and no long tasks", async ({ browser }) => {
     test.setTimeout(180_000);
     const out = path.join("test-results", "editor-make-this-shots");
     const runs = [
@@ -372,16 +306,11 @@ test.describe("Make this", () => {
       });
       const page = await context.newPage();
       const screen = await open(page);
-      await page.evaluate(
-        (t) => document.documentElement.setAttribute("data-theme", t),
-        r.theme,
-      );
+      await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), r.theme);
       await page.evaluate(() => {
         const w = window as unknown as { __long: number[] };
         w.__long = [];
-        new PerformanceObserver((l) =>
-          l.getEntries().forEach((e) => w.__long.push(e.duration)),
-        ).observe({ type: "longtask", buffered: false });
+        new PerformanceObserver((l) => l.getEntries().forEach((e) => w.__long.push(e.duration))).observe({ type: "longtask", buffered: false });
       });
       const box = (await screen.locator("iframe.ed-app").boundingBox())!;
       const before = await exploreDrafts(page);
@@ -402,24 +331,16 @@ test.describe("Make this", () => {
           timeout: 30_000,
         })
         .toBe(before.length + 1);
-      const rec = (await exploreDrafts(page)).find(
-        (d) => !before.some((b) => b.id === d.id),
-      )!;
-      await expect(
-        page.locator(`[data-frame="explore:${rec.id}"]`),
-      ).toHaveCount(1, { timeout: 30_000 });
+      const rec = (await exploreDrafts(page)).find((d) => !before.some((b) => b.id === d.id))!;
+      await expect(page.locator(`[data-frame="explore:${rec.id}"]`)).toHaveCount(1, { timeout: 30_000 });
       await page.waitForTimeout(300);
-      const long = await page.evaluate(
-        () => (window as unknown as { __long: number[] }).__long,
-      );
+      const long = await page.evaluate(() => (window as unknown as { __long: number[] }).__long);
       await page.screenshot({ path: path.join(out, `after-${r.name}.png`) });
       // Timing is noise on CI's loaded runners (INSPA_E2E_SKIP_PERF, as the perf spec): recorded there, asserted locally.
-      test
-        .info()
-        .annotations.push({
-          type: "long tasks",
-          description: `${r.name}: ${JSON.stringify(long.map(Math.round))}`,
-        });
+      test.info().annotations.push({
+        type: "long tasks",
+        description: `${r.name}: ${JSON.stringify(long.map(Math.round))}`,
+      });
       if (!process.env.INSPA_E2E_SKIP_PERF)
         expect(
           long.filter((d) => d > 50),
