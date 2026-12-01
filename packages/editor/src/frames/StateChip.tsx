@@ -63,7 +63,7 @@ function ActionRow({ id, label, keys, run }: { id: string; label: string; keys?:
 export function StateChip({ frame }: { frame: Frame }) {
   const facts = useFrameFacts(frame.id);
   const commands = useFrameCommands();
-  const simple = useView((s) => s.depth === "simple");
+  const simple = useView((s) => s.depth === "draft");
   const { chip, at, toggle, close } = useChipMenu();
   const spreadOut = useDoc((d) => d.frames.some((f) => f.stateOf === frame.id && f.id.startsWith(`${frame.id}~state-`)));
   const toggleSpread =

@@ -59,7 +59,7 @@ function fakeLoad(all: Decision[]) {
 
 async function mount(commands: EditorCommands) {
   const session = createSessionStore({ project: "Ledgerly", app: { state: "running", url: "http://localhost:5173" } });
-  const view = createViewStore({ reducedMotion: true, depth: "pro" });
+  const view = createViewStore({ reducedMotion: true, depth: "repo" });
   render(<Editor session={session} view={view} doc={createDocStore({ frames: [], loaded: true })} commands={commands} />);
   await act(async () => {
     fireEvent.keyDown(document.body, { code: "Digit7", key: "7", metaKey: true, bubbles: true });

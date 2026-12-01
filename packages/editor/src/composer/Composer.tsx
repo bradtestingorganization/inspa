@@ -220,7 +220,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   const selection = useView((v) => v.selection);
   const hidden = useView((v) => v.chromeHidden);
   // A draft file (no repo, E14 SY-3): no permission chip (always Visual only), no agent name, Go instead of the arrow.
-  const draftFile = useView((v) => v.depth === "simple");
+  const draftFile = useView((v) => v.depth === "draft");
   const built = useCommandList();
   const skillRows = commands.skills;
   const list = useMemo<readonly ComposerCommand[]>(

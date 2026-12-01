@@ -268,9 +268,9 @@ function PanelFrame({
     >
       <PanelBoundary key={id} title={title} onClose={close}>
         {id === "screens" ? (
-          <ScreensPanel title={title} simple={depth === "simple"} width={width} camera={camera} onClose={close} panels={store} />
+          <ScreensPanel title={title} simple={depth === "draft"} width={width} camera={camera} onClose={close} panels={store} />
         ) : id === "flows" ? (
-          <FlowsPanel title={title} simple={depth === "simple"} width={width} camera={camera} onClose={close} />
+          <FlowsPanel title={title} simple={depth === "draft"} width={width} camera={camera} onClose={close} />
         ) : id === "layers" ? (
           <LayersPanel title={title} onClose={close} />
         ) : id === "decisions" ? (

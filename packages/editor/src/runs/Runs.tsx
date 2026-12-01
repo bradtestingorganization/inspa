@@ -61,7 +61,7 @@ export function Runs({ host }: { host: RunsHost }) {
   const said = useStore(store, (s) => s.said);
   const hidden = useView((s) => s.chromeHidden);
   // A draft file (no repo) draws the Simple column of E11 (SY-3): the depth follows the file.
-  const simple = useView((s) => s.depth === "simple");
+  const simple = useView((s) => s.depth === "draft");
   const you = useSession((s) => s.you?.id ?? SOLO);
   const pill = useRef<HTMLButtonElement>(null);
   // RN-1: 8 px above the composer's top-left corner, wherever it grows to (the CSS placement is the fallback).
@@ -149,7 +149,7 @@ function Tray({
   const filter = useStore(store, (s) => s.filter);
   const paused = useStore(store, (s) => s.paused);
   const [landedOpen, setLandedOpen] = useState(false);
-  const simple = useView((s) => s.depth === "simple");
+  const simple = useView((s) => s.depth === "draft");
   const tray = useRef<HTMLDivElement>(null);
   const g = runGroups(runs, filter, you, now);
   const mine = runs.filter((r) => r.by === you && (r.state === "running" || r.state === "waiting" || r.state === "landing")).map((r) => r.id);
@@ -304,7 +304,7 @@ export function ApprovalCard({ run, commands, you }: { run: Run; commands: RunsC
   const [shown, setShown] = useState(false);
   const summary = approvalSummary(a);
   // A draft file's card asks in plain words and names no step or file (SY-3, E11 RN-5 Simple).
-  const simple = useView((s) => s.depth === "simple");
+  const simple = useView((s) => s.depth === "draft");
   const meta = runMeta(run, you, simple);
   const title = approvalTitle(a, simple);
   return (
@@ -371,7 +371,7 @@ export function ApprovalCard({ run, commands, you }: { run: Run; commands: RunsC
  */
 export function FailureCard({ run, commands, you }: { run: Run; commands: RunsCommands; you: string | null }) {
   const [shown, setShown] = useState(false);
-  const simple = useView((s) => s.depth === "simple");
+  const simple = useView((s) => s.depth === "draft");
   const meta = runMeta(run, you, simple);
   const line = errorLine(run.error);
   const whole = (run.error ?? "").trim();
@@ -431,7 +431,7 @@ export function FailureCard({ run, commands, you }: { run: Run; commands: RunsCo
 /** RN-8 the options card: the options beside the original, a Pick on each. The rest stay as rejected drafts. */
 function OptionsCard({ run, commands }: { run: Run; commands: RunsCommands }) {
   const o = run.options!;
-  const simple = useView((s) => s.depth === "simple");
+  const simple = useView((s) => s.depth === "draft");
   const [mix, setMix] = useState<string[]>([]);
   const [why, setWhy] = useState("");
   // Only options still on the card count (a Mix replaces the set with the combined option added).
@@ -736,7 +736,7 @@ function PlainRunCard({ run, host, you }: { run: Run; host: RunsHost; you: strin
   };
   const shipCode = useView((s) => s.shipCode);
   // A draft file's card: no file, step, cost or place in the queue, and no drag (SY-3, E11 RN-3 Simple).
-  const simple = useView((s) => s.depth === "simple");
+  const simple = useView((s) => s.depth === "draft");
   const queued = run.state === "queued";
   const position = useStore(store, (s) => s.runs.filter((r) => r.state === "queued").findIndex((r) => r.id === run.id) + 1);
   const cost = simple ? null : runCost(run);

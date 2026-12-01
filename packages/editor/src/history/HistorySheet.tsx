@@ -59,7 +59,7 @@ export function HistorySheet({ onClose, closing }: { onClose: () => void; closin
   const frames = useDoc((d) => d.frames);
   const view = useViewApi();
   // Repo files show their files; a draft canvas (every frame a draft, or a draft file in Simple) reads in plain words.
-  const repo = depth !== "simple" && !(frames.length > 0 && frames.every((f) => f.draft));
+  const repo = depth !== "draft" && !(frames.length > 0 && frames.every((f) => f.draft));
 
   const [filter, setFilter] = useState<HistoryFilter>("all");
   const [query, setQuery] = useState("");

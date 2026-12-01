@@ -57,8 +57,8 @@ export function snapshotAge(takenAt: string | number, now: number = Date.now()):
 }
 
 /** The card drawn over a frame's body for its status, or null when it shows live content (live, loading). */
-export function statusCard(status: FrameStatusFact, depth: Depth = "pro", fix?: FrameFix): StatusCard | null {
-  const simple = depth === "simple";
+export function statusCard(status: FrameStatusFact, depth: Depth = "repo", fix?: FrameFix): StatusCard | null {
+  const simple = depth === "draft";
   switch (status.kind) {
     case "crashed": {
       if (simple) {
@@ -97,8 +97,8 @@ export function statusCard(status: FrameStatusFact, depth: Depth = "pro", fix?: 
 }
 
 /** The header chip for a status: "Crashed" in danger, "Sign in", "Snapshot · 2 h". None for live or loading. */
-export function statusChip(status: FrameStatusFact, depth: Depth = "pro", now: number = Date.now(), fix?: FrameFix): StatusChip | null {
-  const simple = depth === "simple";
+export function statusChip(status: FrameStatusFact, depth: Depth = "repo", now: number = Date.now(), fix?: FrameFix): StatusChip | null {
+  const simple = depth === "draft";
   switch (status.kind) {
     case "crashed":
       if (simple && fix === "trying") return { label: "Working…", tone: "off" };
@@ -123,10 +123,10 @@ export function statusAnnouncement(
   name: string,
   status: FrameStatusFact,
   previous: FrameStatusFact["kind"] | null = null,
-  depth: Depth = "pro",
+  depth: Depth = "repo",
 ): string | null {
   if (status.kind === previous) return null;
-  const simple = depth === "simple";
+  const simple = depth === "draft";
   switch (status.kind) {
     case "crashed":
       return simple ? `${name} ran into a problem` : `${name} crashed`;
@@ -142,8 +142,8 @@ export function statusAnnouncement(
 }
 
 /** The one banner for a broken build (project level; every frame dims to 40% and none repeats it). */
-export function buildBannerText(depth: Depth = "pro"): string {
-  return depth === "simple"
+export function buildBannerText(depth: Depth = "repo"): string {
+  return depth === "draft"
     ? "The app can't be shown right now. Your screens are paused until it works again."
     : "The build is broken. Frames are dimmed until it compiles again.";
 }

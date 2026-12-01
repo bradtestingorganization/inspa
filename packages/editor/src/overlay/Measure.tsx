@@ -24,7 +24,7 @@ export function Measure({ treeOf }: { treeOf: (frameId: string) => BoxTree | und
   const view = useViewApi();
   const commands = useOverlayCommands();
   const keys = useMeasureKeys();
-  const simple = useView((s) => s.depth === "simple");
+  const simple = useView((s) => s.depth === "draft");
   const selection = useOverlay((s) => s.selection);
   const hover = useOverlay((s) => s.hover);
   const interact = useOverlay((s) => s.interact);

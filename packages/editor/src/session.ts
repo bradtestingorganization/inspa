@@ -16,8 +16,20 @@ import type { BannerSignals } from "./surfaces/banners.js";
  */
 export type AppState = "running" | "starting" | "reloading" | "broken" | "stopped" | "preview" | "relay-lost" | "none";
 
-/** Simple or Pro (master doc › E14 System, SY-3): visibility flags on one set of parts. */
-export type Depth = "simple" | "pro";
+/**
+ * The open file's fact (master doc › Decisions › "Files, not modes"; E14 SY-3): a `draft` (no repo linked) or a `repo`
+ * file. The host reports it; nobody picks it. With the person's "I ship code" setting it gives the file's depth
+ * (`fileDepth`), which the parts show or hide by.
+ */
+export type Depth = "draft" | "repo";
+
+/** A file's depth: a draft, a repo file, or a repo file with "I ship code" on (git words, Open pull request, Push). */
+export type FileDepth = "draft" | "repo" | "repo+code";
+
+/** The depth of a file from its two facts: linked to a repo or not, and the person's "I ship code" setting. */
+export function fileDepth(depth: Depth, shipCode: boolean): FileDepth {
+  return depth === "draft" ? "draft" : shipCode ? "repo+code" : "repo";
+}
 
 /** One step of the session's history: a change a person or an agent made, as one commit on the session's ref. */
 export interface Step {
@@ -235,8 +247,8 @@ export interface AppStatus {
  * The app status chip (SH-10) for an app state, in Pro words or in Simple ones ("Ready", "Starting", "Something
  * broke", "Paused"). A reload under 400 ms still reads Running, so a quick HMR never flickers the chip.
  */
-export function appStatus(app: SessionData["app"], depth: Depth = "pro", now: number = Date.now()): AppStatus {
-  const simple = depth === "simple";
+export function appStatus(app: SessionData["app"], depth: Depth = "repo", now: number = Date.now()): AppStatus {
+  const simple = depth === "draft";
   const age = app.since === undefined ? 0 : Math.max(0, now - app.since);
   const ready: AppStatus = { state: "running", label: simple ? "Ready" : "Running", tone: "live" };
   switch (app.state) {

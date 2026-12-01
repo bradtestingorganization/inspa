@@ -637,7 +637,7 @@ function UsedOnThumb({ frame: f, hit, onGo }: { frame: Frame; hit: boolean; onGo
 /** IN-15 Frame: its name, route and source; Check in Chrome; Compare with main (not yet). */
 function FrameContext({ frame }: { frame: Frame }) {
   const appUrl = useSession((s) => s.app.url);
-  const simple = useView((s) => s.depth === "simple");
+  const simple = useView((s) => s.depth === "draft");
   const shipCode = useView((s) => s.shipCode);
   const frameCommands = useFrameCommands();
   const compare = frame.src ? frameCommands.compareWithMain : undefined;

@@ -23,12 +23,13 @@ export function canvasState(loaded: boolean, frames: number, app: AppState): Can
   return app === "stopped" ? "stopped" : "frames";
 }
 
-/** The open file's depth (SY-3): "simple" for a draft file, "pro" for a repo file. It follows the file; there is no switch. */
-export type Depth = "simple" | "pro";
+/** The open file's depth (SY-3): "draft" or "repo". It follows the file; there is no switch. */
+export type { Depth } from "./session.js";
+import type { Depth } from "./session.js";
 
 /** The empty card's words. */
 export function emptyWords(project: string | null, depth: Depth): { title: string; body: string } {
-  if (depth === "simple") return { title: "No pages found yet", body: "inspa couldn't find a page of this app to show. Pick a way in." };
+  if (depth === "draft") return { title: "No pages found yet", body: "inspa couldn't find a page of this app to show. Pick a way in." };
   return {
     title: `No screens found in ${project ?? "this project"}`,
     body: "inspa looked for routes in this app and found none it could open. Pick a way in.",
@@ -43,7 +44,7 @@ export const riseDelay = (i: number) => i * RISE_GAP_MS;
 /** When the last of `n` frames has risen. */
 export const riseTotal = (n: number) => (n > 0 ? riseDelay(n - 1) + RISE_MS : 0);
 
-export function EmptyCanvas({ depth = "pro" }: { depth?: Depth }) {
+export function EmptyCanvas({ depth = "repo" }: { depth?: Depth }) {
   const loaded = useDoc((s) => s.loaded);
   const count = useDoc((s) => s.frames.length);
   const app = useSession((s) => s.app.state);
@@ -86,7 +87,7 @@ export function EmptyCanvas({ depth = "pro" }: { depth?: Depth }) {
           title={pointAtRoute ? undefined : "Arrives with the Screens panel (#312)"}
           onClick={pointAtRoute}
         >
-          {depth === "simple" ? "Point at a page" : "Point at a route"}
+          {depth === "draft" ? "Point at a page" : "Point at a route"}
         </button>
       </div>
       <ExploreProjectCard />

@@ -83,7 +83,7 @@ export function Editor({
   doc: docProp,
   view: viewProp,
   commands: hostCommands = NO_COMMANDS,
-  depth = "pro",
+  depth = "repo",
   frames,
   snapshots,
   settingsSections,

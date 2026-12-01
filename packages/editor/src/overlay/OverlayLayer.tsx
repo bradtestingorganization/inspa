@@ -96,7 +96,7 @@ export function OverlayLayer({ store: storeProp }: { store?: OverlayStore } = {}
 function OverlayDraw({ store }: { store: OverlayStore }) {
   const view = useViewApi();
   const frames = useDoc((s) => s.frames);
-  const simple = useView((s) => s.depth === "simple");
+  const simple = useView((s) => s.depth === "draft");
   const framesStore = useFramesStore();
   const viewSimple = useRef(simple);
   viewSimple.current = simple;

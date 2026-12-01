@@ -148,10 +148,10 @@ describe("empty and first-load canvas (SH-6)", () => {
   });
 
   it("words the card for Pro and Simple", () => {
-    expect(emptyWords("Ledgerly", "pro").title).toBe("No screens found in Ledgerly");
-    expect(emptyWords(null, "pro").title).toBe("No screens found in this project");
-    expect(emptyWords("Ledgerly", "simple").title).toBe("No pages found yet");
-    expect(emptyWords("Ledgerly", "simple").body).not.toMatch(/route/i);
+    expect(emptyWords("Ledgerly", "repo").title).toBe("No screens found in Ledgerly");
+    expect(emptyWords(null, "repo").title).toBe("No screens found in this project");
+    expect(emptyWords("Ledgerly", "draft").title).toBe("No pages found yet");
+    expect(emptyWords("Ledgerly", "draft").body).not.toMatch(/route/i);
   });
 
   it("staggers the first open: 220 ms each, 40 ms apart", () => {
