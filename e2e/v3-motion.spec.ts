@@ -137,6 +137,31 @@ function sampleOpening(page: Page, selector: string): Promise<Sample[]> {
   );
 }
 
+/**
+ * T-MO-06 times a close 100 ms after an open with a page timer, so it starts from a quiet page: the live frames have
+ * finished loading and ten frames in a row ran under 25 ms apart. Otherwise a busy main thread (the app booting beside
+ * the editor, or a loaded machine) fires the timer late and the test measures that, not the surface.
+ */
+async function waitForQuietPage(page: Page) {
+  await page.waitForLoadState("networkidle");
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        let quiet = 0;
+        let last = performance.now();
+        const t0 = last;
+        const tick = () => {
+          const now = performance.now();
+          quiet = now - last < 25 ? quiet + 1 : 0;
+          last = now;
+          if (quiet >= 10 || now - t0 > 10_000) return resolve();
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+  );
+}
+
 const COMPOSITOR = new Set(["transform", "opacity", "clip-path", "clipPath"]);
 
 test.describe("motion on", () => {
@@ -202,6 +227,7 @@ test.describe("motion on", () => {
 
   test("T-MO-06: closing the rail panel 100 ms after opening it never jumps, and it ends closed", async ({ page }) => {
     await open(page);
+    await waitForQuietPage(page);
     // One evaluate: click the rail key at t0, click it again 100 ms later, and sample the panel's x on every frame
     // until it is gone.
     const xs = await page.evaluate(
@@ -267,6 +293,7 @@ test.describe("motion on", () => {
 
   test("T-MO-06: Esc 100 ms after focusing the composer never jumps, and the card ends closed", async ({ page }) => {
     await open(page);
+    await waitForQuietPage(page);
     await expect(page.getByTestId("composer-box")).toHaveAttribute("data-state", "closed");
     type Edge = { top: number; x: number };
     const run = await page.evaluate(
@@ -401,23 +428,35 @@ async function openFrameMenu(page: Page) {
 }
 
 /**
- * One evaluate: ⇧H opens History at t0, its Close is pressed 100 ms later, and History's left and top are sampled on
- * every frame until it is gone (or 3 s).
+ * One evaluate: ⇧H opens History; t0 is the moment the sheet is in the DOM (React mounts it after the key, and on a
+ * busy page that mount alone can outlast 100 ms), its Close is pressed 100 ms after t0, and History's left and top are
+ * sampled on every frame until it is gone (or 3 s from the key).
  */
 function historyOpenThenClose(page: Page) {
   return page.evaluate(
     () =>
-      new Promise<{ xs: number[]; ys: number[]; last: string | null; closedAt: number }>((resolve) => {
+      new Promise<{ xs: number[]; ys: number[]; last: string | null; closedAt: number; stateAtClose: string | null }>((resolve) => {
         const xs: number[] = [];
         const ys: number[] = [];
         let last: string | null = null;
         let closedAt = -1;
-        const t0 = performance.now();
+        let stateAtClose: string | null = null;
+        let t0 = -1;
+        const sheet = () => document.querySelector<HTMLElement>('[data-testid="history-sheet"]');
+        const start = performance.now();
+        // A MutationObserver fires right after the commit that mounts the sheet, before the next frame.
+        const mounted = new MutationObserver(() => {
+          if (!sheet() || t0 >= 0) return;
+          mounted.disconnect();
+          t0 = performance.now();
+          setTimeout(() => {
+            closedAt = performance.now() - t0;
+            stateAtClose = sheet()?.dataset.state ?? null;
+            document.querySelector<HTMLElement>('[data-testid="history-sheet-close"]')?.click();
+          }, 100);
+        });
+        mounted.observe(document.body, { childList: true, subtree: true });
         document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "H", code: "KeyH", shiftKey: true, bubbles: true }));
-        setTimeout(() => {
-          closedAt = performance.now() - t0;
-          document.querySelector<HTMLElement>('[data-testid="history-sheet-close"]')?.click();
-        }, 100);
         const tick = () => {
           const el = document.querySelector<HTMLElement>('[data-testid="history-sheet"]');
           if (el) {
@@ -426,7 +465,10 @@ function historyOpenThenClose(page: Page) {
             ys.push(r.top);
             last = el.dataset.state ?? null;
           }
-          if ((closedAt >= 0 && !el) || performance.now() - t0 > 3000) return resolve({ xs, ys, last, closedAt });
+          if ((closedAt >= 0 && !el) || performance.now() - start > 3000) {
+            mounted.disconnect();
+            return resolve({ xs, ys, last, closedAt, stateAtClose });
+          }
           requestAnimationFrame(tick);
         };
         requestAnimationFrame(tick);
@@ -482,16 +524,33 @@ test.describe("motion on: a menu and History (2b-iv-A)", () => {
         expect(s.durations[i]).toBeLessThanOrEqual(120);
         expect(s.transformKeyframe, "the fade moves nothing").toBe(false);
       });
+    // Record every data-state / data-motion the sheet takes from Esc until it unmounts: the exit is ~120 ms, too short
+    // to poll for from outside the page.
+    await page.evaluate(() => {
+      const el = document.querySelector<HTMLElement>('[data-testid="history-sheet"]');
+      const seen: string[] = [];
+      (window as unknown as { __histExit: string[] }).__histExit = seen;
+      if (!el) return;
+      new MutationObserver(() => seen.push(`${el.dataset.state}/${el.dataset.motion}`)).observe(el, {
+        attributes: true,
+        attributeFilter: ["data-state", "data-motion"],
+      });
+    });
     const sheet = page.getByTestId("history-sheet");
     await page.keyboard.press("Escape");
-    await expect(sheet).toHaveAttribute("data-motion", "fade");
     await expect(sheet).toHaveCount(0);
+    const exit = await page.evaluate(() => (window as unknown as { __histExit: string[] }).__histExit);
+    expect(exit, "it leaves closing on the fade").toContain("closing/fade");
   });
 
   test("T-MO-06: closing History 100 ms after opening it never jumps, and it ends closed", async ({ page }) => {
     await open(page);
+    await waitForQuietPage(page);
     const r = await historyOpenThenClose(page);
+    expect(r.closedAt, "Close pressed").toBeGreaterThanOrEqual(0);
     expect(r.closedAt, "closed about 100 ms after opening").toBeLessThan(150);
+    // The close interrupts the enter: History was still opening when Close was pressed.
+    expect(r.stateAtClose, "History was mid-flight at the close").toBe("opening");
     expect(r.xs.length).toBeGreaterThan(3);
     for (let i = 1; i < r.xs.length; i++) {
       const jump = Math.max(Math.abs((r.xs[i] ?? 0) - (r.xs[i - 1] ?? 0)), Math.abs((r.ys[i] ?? 0) - (r.ys[i - 1] ?? 0)));
