@@ -15,7 +15,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FileDrop, useFileUploads } from "./FileDrop.js";
 import { useFrameCommands } from "../frames/facts.js";
 import { Sheet } from "../sheets/Sheet.js";
-import { nextFolderName } from "./folderName.js";
+import { Mark } from "../Mark.js";
+import { confirm } from "../surfaces/Overlays.js";
+import { toast } from "../surfaces/toasts.js";
+import { deleteFolderAsk, nextFolderName } from "./folderName.js";
 import {
   useCommands,
   useDocApi,
@@ -283,6 +286,18 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
     if (renameFolder) await folderCall(() => renameFolder(id, name));
   };
 
+  /** The x on a folder: only the grouping goes (its projects return to Unfiled). A full folder asks first; an empty one goes with an Undo. */
+  const removeFolder = async (id: string) => {
+    const { deleteFolder, createFolder } = c;
+    const f = info?.folders.find((x) => x.id === id);
+    if (!deleteFolder || !f) return;
+    const ask = deleteFolderAsk(f.name, info?.items[id]?.length ?? f.count);
+    if (ask && !(await confirm({ ...ask, action: "Delete folder", danger: true }))) return;
+    if (!(await folderCall(() => deleteFolder(id)))) return;
+    if (pick.kind === "folder" && pick.id === id) setPick({ kind: "all" });
+    if (!ask) toast(`Deleted ${f.name}`, createFolder ? { undo: () => void folderCall(() => createFolder(f.name)) } : undefined);
+  };
+
   /** The + beside Folders (C02): makes a folder at once, opens it and puts its name into rename. */
   const making = useRef(false);
   const newFolder = async () => {
@@ -339,6 +354,16 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
     <Sheet size="full" title="Home" subtitle="Your projects, designs and drafts" onClose={onClose} closing={closing} testId="editor-home">
       <div className="ed-home">
         <nav className="ed-home-nav" aria-label="Home">
+          {/* The brand (C01 Welcome, Overview): the mark and the lowercase wordmark, with the doc's line. Only this header is branded. */}
+          <div className="ed-home-brand" data-testid="editor-home-brand">
+            <span role="img" aria-label="inspa" className="ed-home-logo">
+              <Mark working={false} />
+              <span className="ed-home-word" aria-hidden="true">inspa</span>
+            </span>
+            <span className="ed-home-tag">
+              Design on the <em>real</em> product
+            </span>
+          </div>
           <label className="ed-home-search">
             <input
               ref={search}
@@ -398,6 +423,20 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
                     <span className="ed-home-row-t">{f.name}</span>
                     <span className="ed-home-n ed-mono">{f.count}</span>
                   </button>
+                  {c.deleteFolder ? (
+                    <button
+                      type="button"
+                      className="ed-home-del"
+                      aria-label={`Delete folder ${f.name}`}
+                      title="Delete folder (its projects move back to Home)"
+                      onClick={() => void removeFolder(f.id)}
+                      data-testid={`editor-home-folder-delete-${f.id}`}
+                    >
+                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+                        <path d="M4 4l8 8M12 4l-8 8" />
+                      </svg>
+                    </button>
+                  ) : null}
                 </div>
               ),
             )}
