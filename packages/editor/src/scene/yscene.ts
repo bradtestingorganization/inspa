@@ -13,13 +13,13 @@ import {
   ROOT,
   type Layer,
   type Scene,
+  type SceneJson,
   type SceneOp,
   checkSceneOp,
   descendants,
   emptyScene,
   sceneFromJson,
   sceneToJson,
-  type SceneJson,
 } from "@inspa/protocol";
 
 const layersOf = (doc: Y.Doc) => doc.getMap<Y.Map<unknown>>("scene.layers");
@@ -51,15 +51,25 @@ const attach = (doc: Y.Doc, id: string, parent: string, index?: number) => {
   a.insert(Math.min(index ?? a.length, a.length), [id]);
 };
 
+/** The scene read lazily from the doc, one layer or child list at a time, so one op never reads the whole scene. */
+const lazyScene = (doc: Y.Doc): Scene => {
+  const lazy = <T>(read: (key: string) => T) =>
+    new Proxy({} as Record<string, T>, { get: (_, k) => (typeof k === "string" ? read(k) : undefined) });
+  return {
+    layers: lazy((id) => layersOf(doc).get(id)?.toJSON() as Layer | undefined) as Record<string, Layer>,
+    children: lazy((parent) => childrenOf(doc).get(parent)?.toArray()) as Record<string, string[]>,
+  };
+};
+
 /**
  * Applies one op in one transaction, so one op is one undo step. Throws `SceneError` (from the protocol's check) before
- * anything changes. `origin` names who made it: the undo manager and observers tell people apart by it.
- *
- * shortcut: it reads the whole scene to check each op, O(layers) per op; index the check when DR-11 measures 2,000 layers.
+ * anything changes. `origin` names who made it: the undo manager and observers tell people apart by it. It reads only
+ * the layers the op names (and, for a delete, that subtree), so it costs the same at 2,000 layers as at 20.
  */
 export function applyOp(doc: Y.Doc, op: SceneOp, origin?: unknown): void {
-  const scene = readScene(doc);
+  const scene = lazyScene(doc);
   checkSceneOp(scene, op);
+  const parentOf = (id: string) => (layersOf(doc).get(id)!.get("parent") as string | null) ?? ROOT;
   doc.transact(() => {
     const layers = layersOf(doc);
     switch (op.op) {
@@ -75,20 +85,21 @@ export function applyOp(doc: Y.Doc, op: SceneOp, origin?: unknown): void {
         break;
       }
       case "move": {
-        detach(doc, op.id, scene.layers[op.id]!.parent ?? ROOT);
+        detach(doc, op.id, parentOf(op.id));
         layers.get(op.id)!.set("parent", op.parent);
         attach(doc, op.id, op.parent ?? ROOT, op.index);
         break;
       }
       case "reorder": {
-        const parent = scene.layers[op.id]!.parent ?? ROOT;
+        const parent = parentOf(op.id);
         detach(doc, op.id, parent);
         attach(doc, op.id, parent, op.index);
         break;
       }
       case "delete": {
-        detach(doc, op.id, scene.layers[op.id]!.parent ?? ROOT);
-        for (const id of [op.id, ...descendants(scene, op.id)]) {
+        const gone = [op.id, ...descendants(scene, op.id)];
+        detach(doc, op.id, parentOf(op.id));
+        for (const id of gone) {
           layers.delete(id);
           childrenOf(doc).delete(id);
         }

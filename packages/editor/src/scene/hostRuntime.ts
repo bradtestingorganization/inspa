@@ -47,6 +47,7 @@ export function connectHost(store: HostStore, win: HostWindow): () => void {
           error = err instanceof Error ? err.message : String(err);
         }
         store.select(m.data.selection);
+        if (m.data.tokens) store.setTokens(m.data.tokens);
         applied = 0;
         flush();
         break;

@@ -16,6 +16,8 @@ export const DraftInitMessageSchema = z.object({
   host: v,
   scene: SceneJsonSchema,
   selection: z.array(z.string()).default([]),
+  /** The project's design tokens as CSS custom properties (`--color-accent`: "#2b59ff"), which the host sets on its root. */
+  tokens: z.record(z.string(), z.string()).optional(),
 });
 /** Editor → host: scene ops in order. `seq` counts patches from 1; the host answers `applied` with the last it took. */
 export const DraftPatchMessageSchema = z.object({

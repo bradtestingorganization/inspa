@@ -18,6 +18,8 @@ export interface DraftBridge {
   apply(op: SceneOp, origin?: unknown): void;
   /** A message from the host's window. Returns false for one that isn't the draft-host protocol. */
   receive(data: unknown): boolean;
+  /** The project's tokens for the host's CSS custom properties (name with its `--`, value as declared). */
+  setTokens(tokens: Readonly<Record<string, string>>): void;
   /** Which layers the host outlines. */
   select(ids: readonly string[]): void;
   /** The host's last acknowledged patch (0 right after `init`). */
@@ -38,7 +40,9 @@ export function createDraftBridge(doc: Y.Doc, opts: BridgeOptions): DraftBridge 
   let applied = 0;
   let selection: readonly string[] = [];
   let pending: SceneOp | null = null;
-  const init = () => opts.post({ type: "inspa:draft-init", host: DRAFT_HOST_VERSION, scene: saveScene(doc), selection: [...selection] });
+  let tokens: Readonly<Record<string, string>> = {};
+  const init = () =>
+    opts.post({ type: "inspa:draft-init", host: DRAFT_HOST_VERSION, scene: saveScene(doc), selection: [...selection], tokens: { ...tokens } });
   const onTransaction = () => {
     if (!ready) return; // the host gets the whole scene when it says ready
     if (pending) opts.post({ type: "inspa:draft-patch", host: DRAFT_HOST_VERSION, seq: ++seq, ops: [pending] });
@@ -71,6 +75,10 @@ export function createDraftBridge(doc: Y.Doc, opts: BridgeOptions): DraftBridge 
           opts.onPick?.(m.data.id, !!m.data.additive);
       }
       return true;
+    },
+    setTokens(next) {
+      tokens = next;
+      if (ready) init();
     },
     select(ids) {
       selection = ids;

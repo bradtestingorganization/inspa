@@ -188,7 +188,7 @@ export function descendants(scene: Scene, id: string): string[] {
 }
 
 /** The layer an arrow, note link or constraint may not point back into: moving a layer under itself is a cycle. */
-const isUnder = (scene: Scene, id: string, ancestor: string): boolean => {
+const isUnder = (scene: SceneLookup, id: string, ancestor: string): boolean => {
   for (let p = scene.layers[id]?.parent ?? null; p; p = scene.layers[p]?.parent ?? null) if (p === ancestor) return true;
   return false;
 };
@@ -196,7 +196,7 @@ const isUnder = (scene: Scene, id: string, ancestor: string): boolean => {
 const clamp = (i: number | undefined, len: number) => (i === undefined ? len : Math.min(i, len));
 
 /** Checks an op against a scene and throws `SceneError`; every implementation of the ops calls it first. */
-export function checkSceneOp(scene: Scene, op: SceneOp): void {
+export function checkSceneOp(scene: SceneLookup, op: SceneOp): void {
   switch (op.op) {
     case "create":
       if (scene.layers[op.layer.id]) throw new SceneError(`layer ${op.layer.id} exists`);
@@ -230,11 +230,16 @@ export function checkSceneOp(scene: Scene, op: SceneOp): void {
 const withoutKeys = (l: object, keys: readonly string[] = []) =>
   Object.fromEntries(Object.entries(l).filter(([k]) => !keys.includes(k)));
 
-/** Applies one op and returns the new scene (the input is not changed). Throws `SceneError` for an invalid op. */
-export function applySceneOp(scene: Scene, op: SceneOp): Scene {
+/** The one thing the checks read: layers by id. The Yjs binding passes a view over its doc, so no op reads the whole scene. */
+export interface SceneLookup {
+  layers: Record<string, Layer | undefined>;
+}
+
+/** Applies one op to a scene this call owns (a copy), in place. Child lists are copied when they change, so a list a
+ * caller kept from an earlier scene is never changed. */
+function applyMut(scene: Scene, op: SceneOp): void {
   checkSceneOp(scene, op);
-  const layers = { ...scene.layers };
-  const children = { ...scene.children };
+  const { layers, children } = scene;
   const detach = (id: string) => {
     const k = key(layers[id]!.parent);
     children[k] = (children[k] ?? []).filter((c) => c !== id);
@@ -258,11 +263,10 @@ export function applySceneOp(scene: Scene, op: SceneOp): Scene {
       layers[op.id] = { ...layers[op.id]!, parent: op.parent };
       attach(op.id, op.parent, op.index);
       break;
-    case "reorder": {
+    case "reorder":
       detach(op.id);
       attach(op.id, layers[op.id]!.parent, op.index);
       break;
-    }
     case "delete": {
       const gone = [op.id, ...descendants(scene, op.id)];
       detach(op.id);
@@ -272,10 +276,23 @@ export function applySceneOp(scene: Scene, op: SceneOp): Scene {
       }
     }
   }
-  return { layers, children };
 }
 
-export const applySceneOps = (scene: Scene, ops: readonly SceneOp[]): Scene => ops.reduce(applySceneOp, scene);
+const copy = (scene: Scene): Scene => ({ layers: { ...scene.layers }, children: { ...scene.children } });
+
+/** Applies one op and returns the new scene (the input is not changed). Throws `SceneError` for an invalid op. */
+export function applySceneOp(scene: Scene, op: SceneOp): Scene {
+  const next = copy(scene);
+  applyMut(next, op);
+  return next;
+}
+
+/** Applies ops in order with one copy of the scene, not one per op; on an invalid op nothing is returned (it throws). */
+export function applySceneOps(scene: Scene, ops: readonly SceneOp[]): Scene {
+  const next = copy(scene);
+  for (const op of ops) applyMut(next, op);
+  return next;
+}
 
 /** True for what never reaches code: notes and pencil marks anywhere, a layer flagged canvas-only (or under one), and
  * anything not inside a top-level frame. */
@@ -309,12 +326,13 @@ export function sceneFromJson(json: unknown): Scene {
   if (!parsed.success) throw new SceneError(`bad scene: ${parsed.error.issues[0]?.message ?? "invalid"}`);
   // Parents before children is how it is written; accept any order by applying in rounds.
   let rest = parsed.data.layers;
-  let scene = emptyScene();
+  const scene = emptyScene();
   while (rest.length) {
     const next = rest.filter((l) => l.parent !== null && !scene.layers[l.parent]);
-    const now = rest.filter((l) => !next.includes(l));
+    const later = new Set(next);
+    const now = rest.filter((l) => !later.has(l));
     if (!now.length) throw new SceneError(`layer ${next[0]!.id} has no parent ${next[0]!.parent}`);
-    for (const layer of now) scene = applySceneOp(scene, { op: "create", layer });
+    for (const layer of now) applyMut(scene, { op: "create", layer });
     rest = next;
   }
   return scene;

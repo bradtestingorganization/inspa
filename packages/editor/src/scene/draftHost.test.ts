@@ -9,6 +9,7 @@ import { type DraftToEditorMessage, type DraftToHostMessage, type Layer, type Sc
 import { type DraftBridge, createDraftBridge } from "./bridge.js";
 import { DraftHostFrame } from "./DraftHostFrame.js";
 import { mountDraftHost } from "./host.js";
+import { tokenVar } from "./SceneView.js";
 import { applyOp } from "./yscene.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -141,6 +142,26 @@ describe("draft host", () => {
     await act(async () => bridge.apply({ op: "create", layer: { id: "f", kind: "frame", parent: null, box } }));
     el.querySelector('[data-layer="f"]')!.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
     expect(picks).toEqual(["f"]);
+  });
+});
+
+describe("project tokens in the host", () => {
+  it("a token is the project's CSS custom property by its listed name, with or without the leading dashes", () => {
+    expect(tokenVar("--color-accent")).toBe("var(--color-accent)");
+    expect(tokenVar("color-accent")).toBe("var(--color-accent)");
+  });
+
+  it("the editor's tokens become custom properties on the host's root, and a layer draws with them", async () => {
+    const { el, bridge, stop } = await setup();
+    cleanup.push(stop);
+    await act(async () => {
+      bridge.apply({ op: "create", layer: { id: "r", kind: "rect", parent: null, box, style: { fill: { token: "--color-accent" } } } });
+      bridge.setTokens({ "--color-accent": "#2b59ff" });
+    });
+    const scene = el.querySelector("[data-scene]") as HTMLElement;
+    expect(scene.style.getPropertyValue("--color-accent")).toBe("#2b59ff");
+    expect((el.querySelector('[data-layer="r"]') as HTMLElement).style.background).toBe("var(--color-accent)");
+    expect(el.querySelector('[data-layer="r"]')).not.toBeNull();
   });
 });
 

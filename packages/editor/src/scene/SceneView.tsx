@@ -9,7 +9,9 @@ import { WIREFRAME_COMPONENTS, WireframeRoot } from "@inspa/kit/wireframe";
 import type { Layer, Style, ValueRef } from "@inspa/protocol";
 import type { HostStore } from "./hostStore.js";
 
-const ref = (v: ValueRef | undefined): string | undefined => (!v ? undefined : "token" in v ? `var(--${v.token})` : v.value);
+/** A token is the project's CSS custom property by its listed name (`--color-accent`; `color-accent` is taken as the same). */
+export const tokenVar = (name: string): string => `var(${name.startsWith("--") ? name : `--${name}`})`;
+const ref = (v: ValueRef | undefined): string | undefined => (!v ? undefined : "token" in v ? tokenVar(v.token) : v.value);
 const px = (v: ValueRef | undefined): string | undefined => {
   const r = ref(v);
   return r && /^-?\d+(\.\d+)?$/.test(r) ? `${r}px` : r;
@@ -114,6 +116,7 @@ const Node = memo(function Node({ store, id, inFlow }: { store: HostStore; id: s
     ...(layer.kind === "ellipse" ? { borderRadius: "50%" } : {}),
     ...(layer.kind === "frame" && layer.clip ? { overflow: "hidden" } : {}),
     ...(layer.kind === "note" ? { padding: 8, font: "12px/16px sans-serif" } : {}),
+    ...(selected ? { boxShadow: "0 0 0 1.5px var(--sel)" } : {}),
   };
   return (
     <div data-layer={id} data-kind={layer.kind} data-selected={selected || undefined} style={style}>
@@ -126,8 +129,9 @@ const Node = memo(function Node({ store, id, inFlow }: { store: HostStore; id: s
 /** The whole draft: every layer drawn on the canvas, at its own box. */
 export function SceneView({ store }: { store: HostStore }) {
   const roots = useSyncExternalStore(store.subscribe, () => store.scene().children[""]);
+  const tokens = useSyncExternalStore(store.subscribe, store.tokens) as CSSProperties;
   return (
-    <div data-scene style={{ position: "relative", width: "100%", height: "100%" }}>
+    <div data-scene style={{ position: "relative", width: "100%", height: "100%", ...tokens }}>
       {roots?.map((id) => <Node key={id} store={store} id={id} inFlow={false} />)}
     </div>
   );
