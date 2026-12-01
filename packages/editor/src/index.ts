@@ -38,7 +38,6 @@ export type {
   StartKind,
 } from "./stores.js";
 export { HomeSheet } from "./home/HomeSheet.js";
-export { DecisionsPanel, decisionFilters } from "./panels/DecisionsPanel.js";
 export { MCP_COMMAND, type ExtraSettingsSection } from "./settings/SettingsSheet.js";
 export { Sheet, type SheetProps, type SheetSize } from "./sheets/Sheet.js";
 export { SHORTCUTS } from "./keys.js";
@@ -168,10 +167,7 @@ export {
 } from "./frames/facts.js";
 export { ExploreBadge, isExplore } from "./frames/ExploreBadge.js";
 export { TakeChip } from "./drafts/TakeChip.js";
-export { FidelityDial } from "./drafts/FidelityDial.js";
-export { canvasFidelity, useCanvasFidelity } from "./frames/fidelity.js";
 export { ProposalChip } from "./drafts/ProposalChip.js";
-export { MakeThisChip } from "./drafts/MakeThisChip.js";
 export { isWireframe, wireframeLibrary, WIREFRAME_FILE } from "./drafts/wireframe.js";
 export { ExplorePickChip } from "./drafts/ExplorePickChip.js";
 export { ExploreProjectCard } from "./drafts/ExploreProjectCard.js";
@@ -179,17 +175,17 @@ export { MakeCodeChip } from "./drafts/MakeCodeChip.js";
 export { MakeRealChip, linkedText } from "./drafts/MakeRealChip.js";
 export {
   BLANK_DRAFT_SIZE,
-  COMPONENT_DRAG_TYPE,
-  deleteItem as deleteBlankItem,
-  dropItem as dropBlankItem,
   type BlankCommands,
   type BlankDraftFact,
   type BlankItem,
   type BlankProps,
 } from "./drafts/blank.js";
+export { COMPONENT_DRAG_TYPE } from "./scene/draw.js";
 export { FrameMenuChip, frameMenuItems, type FrameMenuItem } from "./frames/FrameMenu.js";
 export { SizeChip, ThemeChip } from "./frames/ThemeChip.js";
 export { setSampleData, SampleChip } from "./frames/SampleChip.js";
+export { DataGapChip } from "./frames/DataGapChip.js";
+export { clearFrameGaps, setFrameGaps, type DataGap, type DataResult } from "./frames/dataGaps.js";
 export { StateChip, fixtureStates } from "./frames/StateChip.js";
 export { matchingComponent, matchingCount, matchingText, plainName, type MatchingCount } from "./layers/matchingCount.js";
 export {
@@ -297,7 +293,6 @@ export {
   type Rect,
 } from "./overlay/drawModel.js";
 export type { NoticeOffer, OverlayCommands, OverlayFeed, OverlayRect, OverlayRedline, OverlayTarget } from "./overlay/commands.js";
-export { sketchOf, takeSketchMarks, useSketchMarks, type SketchMark } from "./overlay/sketch-marks.js";
 export type { SystemApi, SystemFix, SystemFixPlan } from "./system/commands.js";
 export { confirm, type ConfirmOptions } from "./surfaces/Overlays.js";
 export { inBackground, runNotes, type NoteTarget, type NotifyCommand, type SystemNote } from "./surfaces/notify.js";

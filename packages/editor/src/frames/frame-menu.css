@@ -16,7 +16,3 @@
 .ed-fmenu .v-li[aria-disabled="true"] { cursor: not-allowed; }
 .ed-fmenu .v-li:focus-visible { outline: 1.5px solid var(--sel); outline-offset: -1.5px; }
 .ed-fmenu .ed-fmenu-danger:not([aria-disabled="true"]) { color: var(--danger); }
-/* FR-18: the Fidelity row carries the frame-size dial (@inspa/kit/frames.css .v-dial) between its label and ⇧F. The
-   row is a group, not an item: its levels are the items, so the row itself takes no hover fill. */
-.ed-fmenu .ed-fmenu-fidelity .v-dial { margin-left: auto; }
-.ed-fmenu .ed-fmenu-fidelity .k2 { margin-left: 0; }

@@ -18,7 +18,7 @@
  * The permission mode and ×3 ride with each prompt: hostRuns sets `.inspa/controls.json` for the run (visualOnly,
  * approval.maxFiles) and puts the project's own back after; ×3 goes to `/api/variants` and draws the options as frames.
  */
-import { SOLO, type ComposerCommands, type ComposerPrompt, type DocStore, type Mention, type RunsHost, type SketchMark } from "@inspa/editor";
+import { SOLO, type ComposerCommands, type ComposerPrompt, type DocStore, type Mention, type RunsHost } from "@inspa/editor";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { AppRoute, InspaApi } from "../api.js";
 import { editTarget } from "../protocol.js";
@@ -48,23 +48,48 @@ export function routeSrc(routes: readonly AppRoute[], route: string): string | n
   return r ? `${r.file}:${Math.max(1, r.line || 1)}` : null;
 }
 
-/** CM-6: one sketch mark (OV-12) in words: what it is, what it is on and where that is written, a word mark's text. */
-export function markLine(m: SketchMark): string {
-  const what = m.kind === "word" ? `the word "${m.text ?? ""}"` : `a ${m.kind}`;
-  const on = m.target ? ` on ${m.target.name} (${m.target.src})` : "";
-  return `Sketch: ${what}${on}`;
-}
-
 /**
  * What the agent reads after the prompt (the run card shows only the prompt): the screen it is about, since the source
  * location is where its route is declared and not the screen itself, CM-5's picked mentions (not @agent) and CM-6's
- * sketch marks, one line each (as words, until the edit request has a field for the marks' picture).
+ * (Drawn layers selected on the canvas are added to the prompt's text by the composer.)
  */
-export function promptContext(screen: { name: string; route: string }, mentions: readonly Mention[], marks: readonly SketchMark[] = []): string {
+export function promptContext(screen: { name: string; route: string }, mentions: readonly Mention[]): string {
   const ctx = mentions.filter((m) => m.kind !== "agent");
   const lines = [`Screen: ${screen.name} (${screen.route})`];
   if (ctx.length) lines.push(`Context: ${ctx.map((m) => `${m.kind} ${m.id}`).join(", ")}`);
-  for (const m of marks) lines.push(markLine(m));
+  return lines.join("\n");
+}
+
+/**
+ * A prompt with no screen to change (nothing selected, or a draft with no route): a request about the whole project.
+ * The agent is told the canvas's screens and the app's routes, and that the location it starts from is only where the
+ * app declares its routes: it may add a page, its route and whatever else the prompt needs, through the same tools an
+ * edit has (and Inspa's own MCP server when the agent is connected to it).
+ */
+export function projectContext(
+  frames: ReadonlyArray<{ name: string; route: string; draft?: boolean }>,
+  routes: readonly { path: string; source: string }[],
+  about: { name: string } | undefined,
+  mentions: readonly Mention[],
+  anchor = "",
+): string {
+  const ctx = mentions.filter((m) => m.kind !== "agent");
+  const lines = [
+    "Project-level request: no screen is selected, so this is about the whole app, not one element.",
+    "Create what is asked for in the app: a new page with its route, components, styles, wherever they belong.",
+    ...(anchor ? [`Start from ${anchor}, where the app declares its routes; it is a starting point, not the only file to change.`] : []),
+    ...(about ? [`Selected: ${about.name} (a draft with no code yet).`] : []),
+    ...(frames.length
+      ? [
+          `Screens on the canvas: ${frames
+            .filter((f) => !f.draft && f.route)
+            .map((f) => `${f.name} (${f.route})`)
+            .join(", ")}`,
+        ]
+      : []),
+    ...(routes.length ? [`Routes in the app: ${[...new Set(routes.filter((r) => r.source !== "link").map((r) => r.path))].join(", ")}`] : []),
+  ];
+  if (ctx.length) lines.push(`Context: ${ctx.map((m) => `${m.kind} ${m.id}`).join(", ")}`);
   return lines.join("\n");
 }
 
@@ -160,15 +185,27 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
 
   const send = async (p: ComposerPrompt): Promise<void> => {
     const frame = p.target.frameId ? doc.getState().frames.find((f) => f.id === p.target.frameId) : undefined;
-    if (!frame) return fail(p.text, "Select a screen to change first.", p);
-    if (frame.draft || !frame.route) return fail(p.text, `${frame.name} isn't in the app yet, so there's no code to change.`, p);
+    if (!frame || frame.draft || !frame.route) {
+      // No screen to change: the prompt is about the whole project. It goes down the same run pipeline, anchored on the
+      // file that declares the app's routes, with the canvas and the routes in its context.
+      const all = await routeList();
+      const entry = all.find((r) => r.source === "router" && r.file) ?? all.find((r) => r.file && r.source !== "link");
+      if (!entry) return fail(p.text, "Couldn't find where this app declares its routes, so there is nowhere to start from.", p);
+      const anchor = `${entry.file}:${Math.max(1, entry.line || 1)}`;
+      return dispatch({
+        prompt: p.text,
+        selection: screenSelection(anchor, { name: "The app", w: 0, h: 0 }),
+        context: projectContext(doc.getState().frames, all, frame, p.mentions, anchor),
+        ...promptExtras(p),
+      });
+    }
     // CM-4: an element is edited where it is written; no route lookup.
     const el = p.target.element;
     if (el)
       return dispatch({
         prompt: p.text,
         selection: elementSelection(el),
-        context: promptContext(frame, p.mentions, p.marks),
+        context: promptContext(frame, p.mentions),
         route: frame.route,
         ...promptExtras(p),
       });
@@ -177,7 +214,7 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
     dispatch({
       prompt: p.text,
       selection: screenSelection(src, frame),
-      context: promptContext(frame, p.mentions, p.marks),
+      context: promptContext(frame, p.mentions),
       route: frame.route,
       ...promptExtras(p),
     });

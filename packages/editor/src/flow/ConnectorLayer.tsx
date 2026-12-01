@@ -108,8 +108,9 @@ export const ConnectorLayer = memo(function ConnectorLayer({
   }, [layouts]);
   const hovered = hoveredConnector && !straightLines ? layouts.find((c) => c.id === hoveredConnector) : undefined;
   const found = useElementLead(hovered, placed);
-  if (!layouts.length) return null;
-  const ctx = { selectedFrame: selected, hoveredFrame, showAll, zoom: straightLines ? 0 : 1, hoveredConnector };
+  // Off by default (⇧C, the canvas menu): no arrows on the frames until asked. Once on, the selected or hovered frame's are strong.
+  if (!showAll || !layouts.length) return null;
+  const ctx = { selectedFrame: selected, hoveredFrame, showAll: false, zoom: straightLines ? 0 : 1, hoveredConnector };
   const picked = selectedConnector ? layouts.find((c) => c.id === selectedConnector) : undefined;
   const leadFrame = hovered && found?.id === hovered.id ? placed.find((f) => f.id === hovered.from) : undefined;
   const leadBox = leadFrame && found ? elementOnCanvas(leadFrame, found.box) : null;

@@ -59,10 +59,10 @@ import { useHostEdits } from "./hostEdits.js";
 import { useHostConnectors } from "./hostConnectors.js";
 import { useHostFrameOps } from "./hostFrameOps.js";
 import { imageNoteCommand, notesCommands, notesOf } from "./hostNotes.js";
+import { useHostDataGaps } from "./hostDataGaps.js";
 import { useHostFrameStatus, useHostFrameUpdates } from "./hostFrameStatus.js";
 import { useHostStates } from "./hostStates.js";
 import { draftCommands, useHostDrafts } from "./hostDrafts.js";
-import { useHostFidelity } from "./hostFidelity.js";
 import { useHostViewports } from "./hostViewports.js";
 import { useHostLocks } from "./hostLocks.js";
 import { useHostRuns } from "./hostRuns.js";
@@ -491,10 +491,9 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   // RN-8: the options that lost a pick are on the canvas only while Screens › Drafts (or Explore) is on.
   const [showRejected, setShowRejected] = useState(false);
   const refreshDrafts = useHostDrafts(api, doc, base.store, appUrl, showRejected);
-  const fidelity = useHostFidelity(base.store);
   const drafted = useMemo(
-    () => ({ ...base, commands: { ...base.commands, ...fidelity, ...draftCommands(base.store, refreshDrafts, api, base.commands, { doc, appUrl }) } }),
-    [base, refreshDrafts, api, fidelity, doc, appUrl],
+    () => ({ ...base, commands: { ...base.commands, ...draftCommands(base.store, refreshDrafts, api, base.commands, { doc, appUrl }) } }),
+    [base, refreshDrafts, api, doc, appUrl],
   );
   const ops = useHostFrameOps(drafted, api, doc, store, appUrl, refreshDrafts);
   const frames = ops.frames;
@@ -502,6 +501,7 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   const imports = useMemo(() => importCommands(refreshDrafts, go), [refreshDrafts, go]);
   const editorCommands = useMemo(() => ({ ...commands, ...imports, ...ops.commands, showRejected: setShowRejected }), [commands, imports, ops.commands]);
   useHostFrameStatus(frames.store);
+  useHostDataGaps();
   useHostFrameUpdates(frames.store);
   // FR-8 Simple: on a draft file a crashed frame gets one fix by itself before the card asks the designer.
   useHostFrameFix(frames.store, runs.store, frames.commands?.fixError, depth === "simple", agentConnected(agentSetup));

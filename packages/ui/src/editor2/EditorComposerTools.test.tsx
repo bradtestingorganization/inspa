@@ -48,7 +48,8 @@ describe("the composer's Comment tool and hand (E10 CM-2)", () => {
     const ids = [...screen.getByTestId("composer-tools").querySelectorAll("button")].map((b) => b.dataset.testid);
     expect(ids.at(-1)).toBe("composer-tool-comment");
     await act(async () => fireEvent.click(comment));
-    expect(screen.getByTestId("editor-panel").dataset.panel).toBe("comments");
+    // The tool is a canvas mode now (a comment cursor, the box at the pin); the Comments panel is only the list.
+    expect(screen.getByTestId("composer-tool-comment").getAttribute("aria-pressed")).toBe("true");
   });
 
   it("shows the hand in the active tool's slot while Space is held over the canvas", async () => {

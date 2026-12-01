@@ -114,6 +114,8 @@ const historyReply = z.object({
   files: z.array(z.string()),
   restored: z.array(z.string()).optional(),
   removed: z.array(z.string()).optional(),
+  /** Reset to the start (`goto` with `discard`): where a copy of what was discarded is kept, under `.inspa/recovered/`. */
+  recovered: z.string().optional(),
   session: SessionSnapshotSchema,
 });
 
@@ -143,7 +145,11 @@ export const getSessionHistoryCommand = defineCommand({
 
 export const undoSessionCommand = sessionPost("undo", "Back one step (409 nothing-to-undo at the start).", NoRequestSchema);
 export const redoSessionCommand = sessionPost("redo", "Forward one step (409 nothing-to-redo).", NoRequestSchema);
-export const gotoSessionCommand = sessionPost("goto", "Jump to step n (0 is the start).", z.object({ n: StepNumber }));
+export const gotoSessionCommand = sessionPost(
+  "goto",
+  "Jump to step n (0 is the start). With `discard` (n 0 only): reset every file to the start, including edits that never became a step, after a copy of what is discarded (the reply's `recovered`).",
+  z.object({ n: StepNumber, discard: z.boolean().optional() }),
+);
 export const dropSessionCommand = sessionPost(
   "drop",
   "Remove step n; later steps are rebuilt without it (409 conflict when one builds on it).",

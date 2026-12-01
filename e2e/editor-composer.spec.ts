@@ -108,58 +108,6 @@ async function drawRing(page: Page, r = 60) {
   await page.mouse.up();
 }
 
-test("CM-2 Sketch: the button turns OV-12's Sketch on in ink, Select turns it off, and P stays the overlay's key", async ({ page }, info) => {
-  for (const theme of ["light", "dark"] as const) {
-    await open(page, theme);
-    const composer = page.getByTestId("composer");
-    const select = page.getByTestId("composer-tool-select");
-    const sketch = page.getByTestId("composer-tool-sketch");
-    await expect(sketch).toHaveAttribute("data-tip", "Sketch");
-    await expect(sketch).toHaveAttribute("data-tip-key", "P");
-    await expect(sketch).not.toHaveAttribute("title");
-    await expect(sketch).toHaveAttribute("aria-checked", "false");
-    // E10's order: Select, Interact, Draft frame (when the host can make one), Sketch, Comment (when it can comment).
-    const ids = await page
-      .getByTestId("composer-tools")
-      .locator("button")
-      .evaluateAll((bs) => bs.map((b) => b.getAttribute("data-testid")));
-    expect(ids[0]).toBe("composer-tool-select");
-    expect(ids[1]).toBe("composer-tool-interact");
-    expect(ids.slice(-2)).toEqual(["composer-tool-sketch", "composer-tool-comment"]);
-    await page.screenshot({
-      path: info.outputPath(`composer-sketch-rest-${theme}.png`),
-    });
-
-    await sketch.click();
-    await expect(page.getByTestId("editor-sketch")).toHaveAttribute("data-on", "");
-    await expect(sketch).toHaveAttribute("aria-checked", "true");
-    await expect(select).toHaveAttribute("aria-checked", "false");
-    await expect(composer).not.toHaveAttribute("data-open", "");
-    const ink = await page.evaluate(() => {
-      const probe = document.createElement("div");
-      probe.style.background = "var(--ink)";
-      document.querySelector(".ed-compwrap")!.appendChild(probe);
-      const c = getComputedStyle(probe).backgroundColor;
-      probe.remove();
-      return c;
-    });
-    expect(await sketch.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(ink);
-    await page.screenshot({
-      path: info.outputPath(`composer-sketch-on-${theme}.png`),
-    });
-
-    await select.click();
-    await expect(page.getByTestId("editor-sketch")).not.toHaveAttribute("data-on", "");
-    await expect(select).toHaveAttribute("aria-checked", "true");
-
-    // The key stays useSketchKeys': P on the canvas turns Sketch on and the button follows; Esc ends it.
-    await page.keyboard.press("p");
-    await expect(sketch).toHaveAttribute("aria-checked", "true");
-    await page.keyboard.press("Escape");
-    await expect(sketch).toHaveAttribute("aria-checked", "false");
-  }
-});
-
 /** The tools island and the composer capsule, on screen. */
 async function islands(page: Page) {
   const tools = await page.getByTestId("composer-tools-island").boundingBox();
@@ -269,8 +217,6 @@ test("#883 picking a tool while expanded keeps the draft and gives the keys back
   await expect(page.getByTestId("composer-input")).not.toBeFocused();
   await page.keyboard.press("v");
   await expect(page.getByTestId("composer-tool-select")).toHaveAttribute("aria-checked", "true");
-  await page.keyboard.press("p");
-  await expect(page.getByTestId("composer-tool-sketch")).toHaveAttribute("aria-checked", "true");
   await page.keyboard.press("Escape");
 
   // Keyboard focus on the folded tools opens them too (Shift+Tab from the input), and the composer stays open.
@@ -298,48 +244,6 @@ test("#883 reduced motion: the tools open with no slide, an instant swap", async
   await page.mouse.move(tools.x + 23, tools.y + 24);
   await expect(island).toHaveAttribute("data-open", "");
   expect(await page.getByTestId("composer-tool-interact").evaluate((el) => getComputedStyle(el).animationName)).toBe("ed-tools-in");
-});
-
-test("CM-6: a sketch mark reads '1 mark', goes with the prompt as a context line and leaves the canvas", async ({ page }, info) => {
-  test.setTimeout(120_000);
-  await withRouter(page);
-  await open(page);
-  // The screen is the target.
-  await page.keyboard.press("ControlOrMeta+p");
-  await page.keyboard.type("Invoices");
-  await page.keyboard.press("Enter");
-  await expect(page.getByTestId("composer-target")).toHaveText("Invoices");
-
-  // The composer is still expanded, so the tools are folded (#883): hover opens them, and the pick leaves the input.
-  await page.getByTestId("composer-tools-island").hover();
-  await page.getByTestId("composer-tool-sketch").click();
-  await drawRing(page);
-  await expect(page.getByTestId("editor-sketch-mark")).toHaveCount(1);
-  await expect(page.getByTestId("editor-sketch-mark")).toHaveAttribute("data-kind", "ring");
-  await expect(page.getByTestId("composer-marks")).toHaveText("1 mark");
-  await page.getByTestId("composer-tool-select").click();
-
-  await page.keyboard.press("ControlOrMeta+k");
-  await expect(page.getByTestId("composer-input")).toBeFocused();
-  await expect(page.getByTestId("composer-marks")).toHaveText("1 mark");
-  await page.keyboard.type("Make this louder");
-  await page.screenshot({ path: info.outputPath("composer-marks-chip.png") });
-  await page.getByTestId("composer").screenshot({ path: info.outputPath("composer-marks-chip-close.png") });
-  await page.emulateMedia({ colorScheme: "dark" });
-  await page.getByTestId("composer").screenshot({
-    path: info.outputPath("composer-marks-chip-close-dark.png"),
-  });
-  await page.emulateMedia({ colorScheme: "light" });
-  const edit = page.waitForRequest((r) => r.url().endsWith("/api/edit") && r.method() === "POST");
-  await page.keyboard.press("Enter");
-  const body = (await edit).postDataJSON() as { prompt: string };
-  expect(body.prompt).toMatch(/^Make this louder\n\nScreen: Invoices \(\/invoices\)\nSketch: a ring( on .+ \(.+\))?$/);
-  // The run took the mark: the chip and the mark are gone.
-  await expect(page.getByTestId("composer-marks")).toHaveCount(0);
-  await expect(page.getByTestId("editor-sketch-mark")).toHaveCount(0);
-  await expect(page.getByTestId("runs-pill")).toHaveText(/1 landed/, {
-    timeout: 60_000,
-  });
 });
 
 test("CM-2 Comment C opens Comments with the field focused, like C; Space held shows the hand", async ({ page }, info) => {

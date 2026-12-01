@@ -11,6 +11,7 @@ import { useFrameCommands, useFrameFacts } from "../frames/facts.js";
 import { registerFrameChip, type FrameChip } from "../frames/FrameHeader.js";
 import { ChipMenu } from "../frames/SizeChip.js";
 import { toast } from "../surfaces/toasts.js";
+import "./blank-draft.css";
 
 type Target = { path: string; name: string; here: boolean };
 type Status = { kind: "busy" } | { kind: "pick"; targets: readonly Target[]; at: { x: number; y: number } };

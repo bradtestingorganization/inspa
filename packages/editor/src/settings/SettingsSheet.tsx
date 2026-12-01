@@ -377,6 +377,13 @@ function Connections() {
         {info ? <CostCaps info={info} /> : null}
       </section>
 
+      <section className="ed-set-sec" data-testid="editor-conn-data">
+        <h3 className="ed-set-h">
+          Data <span className="ed-set-hd">Where a frame's calls go when no fixture answers</span>
+        </h3>
+        {info ? <LiveUrl key={info.liveUrl ?? ""} liveUrl={info.liveUrl} save={c.saveSettings} /> : null}
+      </section>
+
       <section className="ed-set-sec" data-testid="editor-conn-mcp">
         <h3 className="ed-set-h">
           inspa as an MCP server <span className="ed-set-hd">For agents outside inspa</span>
@@ -533,6 +540,61 @@ function CostCap({
         />
         / day
       </span>
+    </div>
+  );
+}
+
+/** DA-6: the Live URL. Optional: with none, a call no fixture answers shows a Missing data chip on its frame. Read only, never recorded. */
+function LiveUrl({ liveUrl, save }: { liveUrl?: string; save?: (p: { liveUrl: string | null }) => Promise<void> }) {
+  const [value, setValue] = useState(liveUrl ?? "");
+  const [saved, setSaved] = useState(liveUrl ?? "");
+  const [state, setState] = useState<"idle" | "saved" | "removed" | "failed">("idle");
+  const [reason, setReason] = useState("");
+  const commit = () => {
+    const next = value.trim();
+    if (!save || next === saved) return;
+    save({ liveUrl: next || null }).then(
+      () => {
+        setSaved(next);
+        setState(next ? "saved" : "removed");
+      },
+      (e: unknown) => {
+        setReason(e instanceof Error && e.message ? e.message : "Couldn't save it");
+        setState("failed");
+      },
+    );
+  };
+  return (
+    <div className="ed-set-row">
+      <span className="ed-set-n">
+        <label htmlFor="ed-live-url">
+          <b>Live URL</b>
+        </label>
+        <span className="ed-set-d">
+          Optional. Calls with no fixture go to this API instead, read only and never recorded. With none, they show Missing data on the frame.
+          <span role={state === "failed" ? "alert" : undefined} data-testid="editor-conn-liveurl-state">
+            {state === "saved" ? " · Saved" : state === "removed" ? " · Removed" : state === "failed" ? ` · ${reason}` : ""}
+          </span>
+        </span>
+      </span>
+      <input
+        id="ed-live-url"
+        className="ed-set-in"
+        type="url"
+        placeholder="https://api.example.com"
+        value={value}
+        disabled={!save}
+        title={save ? undefined : NOT_YET}
+        data-testid="editor-conn-liveurl"
+        onChange={(e) => {
+          setValue(e.target.value);
+          setState("idle");
+        }}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") commit();
+        }}
+      />
     </div>
   );
 }

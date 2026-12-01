@@ -38,12 +38,10 @@ import { ElementMarquee } from "./ElementMarquee.js";
 import { ReorderDrag } from "./ReorderDrag.js";
 import { ResizeHandles } from "./ResizeHandles.js";
 import { SpacingHandles } from "./SpacingHandles.js";
-import { Sketch } from "./Sketch.js";
 import { SelectionChip } from "./SelectionChip.js";
 import { panelLink } from "../panels/panelLink.js";
-import { ElementBar } from "./ElementBar.js";
 import { registerLockAnnouncer } from "./frame-lock.js";
-import { isLocked, lockAnnounce, lockChip } from "./locks.js";
+import { isLocked, lockChip } from "./locks.js";
 import { useBoundaryKeys } from "./useBoundaryKeys.js";
 import { INTERACT_BANNER, interactMessage, useInteractAttr } from "./interact.js";
 import { useOverlayKeys } from "./useOverlayKeys.js";
@@ -654,7 +652,6 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
           </>
         )}
         <ElementMarquee store={store} treeOf={treeOf} refOf={refOf} />
-        <Sketch store={store} treeOf={treeOf} />
         {selection.length > 0 &&
           (typing ? (
             <SelectionChip key="typing" className="k-selchip ed-ov-at" text={EDITING_TEXT_CHIP} instant={reducedMotion} onShow={null} />
@@ -687,19 +684,6 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
           </button>
         </div>
       )}
-      <ElementBar
-        store={store}
-        commands={commands}
-        edit={directEdit}
-        locked={chipLocked}
-        onLock={() =>
-          first &&
-          void commands.setLock?.(first.src, !chipLocked).then(
-            () => announceLock(lockAnnounce(first.name, !chipLocked)),
-            () => announceLock("Couldn't change the lock"),
-          )
-        }
-      />
       {notice && (
         <div
           className={`v-banner v-banner--quiet ed-edit-notice${notice.failed ? " ed-edit-notice--failed" : ""}`}

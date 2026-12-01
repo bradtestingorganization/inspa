@@ -9,7 +9,12 @@
  * Keyboard: ↑ ↓ move between entries, ↵ opens the entry's first change, Esc goes back one level, then closes.
  * Drafts read in plain words: no files and no code (Decisions › Files, not modes).
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import type { Decision } from "@inspa/protocol";
+import { useStore } from "zustand";
+import { RunsHostContext } from "../runs/hostContext.js";
+import { RunCard, useNow, type RunsHost } from "../runs/Runs.js";
+import { runGroups, SOLO } from "../runs/store.js";
 import type { ComposerCommands } from "../composer/Composer.js";
 import { compose } from "../composer/compose.js";
 import { diffLines } from "../inspector/CodeTab.js";
@@ -49,6 +54,50 @@ import {
 const said = (line: string, repo: boolean) => (repo ? line : withoutFiles(line));
 import "./history.css";
 
+/**
+ * Now: the runs that are not steps yet (running, queued, waiting for you, and the ones that didn't land), with their
+ * own controls (stop, pause the queue, approve, retry, the × on a step that didn't land). A run that landed is its
+ * step in the timeline below, so it is not listed twice.
+ */
+function NowRuns() {
+  const host = useContext(RunsHostContext);
+  if (!host) return null;
+  return <NowRunsOf host={host} />;
+}
+
+function NowRunsOf({ host }: { host: RunsHost }) {
+  const runs = useStore(host.store, (s) => s.runs);
+  const paused = useStore(host.store, (s) => s.paused);
+  const you = useSession((s) => s.you?.id ?? SOLO);
+  const now = useNow(runs.length > 0);
+  const g = runGroups(runs, "everyone", you, now);
+  const live = [...new Map([...g.needs, ...g.running, ...g.queued, ...g.failed].map((r) => [r.id, r])).values()];
+  const mine = runs.filter((r) => r.by === you && (r.state === "running" || r.state === "waiting" || r.state === "landing")).map((r) => r.id);
+  if (!live.length) return null;
+  return (
+    <section className="ed-hist-now" aria-label="Now" data-testid="history-now">
+      <header className="ed-hist-nowh">
+        <b>Now</b>
+        <span className="ed-hist-nown">{live.length}</span>
+        <button type="button" className="v-act" data-testid="runs-pause" aria-pressed={paused} onClick={() => host.store.getState().setPaused(!paused)}>
+          {paused ? "Resume queue" : "Pause queue"}
+        </button>
+        <button
+          type="button"
+          className="v-act"
+          data-testid="runs-stop-mine"
+          disabled={!host.commands.stop || !mine.length}
+          onClick={() => host.commands.stop?.(mine)}
+        >
+          Stop mine
+        </button>
+      </header>
+      {live.map((r) => (
+        <RunCard key={r.id} run={r} host={host} you={you} />
+      ))}
+    </section>
+  );
+}
 export function HistorySheet({ onClose, closing }: { onClose: () => void; closing?: boolean }) {
   const steps = useSession((s) => s.steps);
   const cur = useSession((s) => s.cur);
@@ -79,6 +128,20 @@ export function HistorySheet({ onClose, closing }: { onClose: () => void; closin
       live = false;
     };
   }, [loadSkipped, steps.length, skipTick]);
+  // A pick is a step here: its record (the options and why) comes from the decision index, matched by its step.
+  const { loadDecisions } = useCommands();
+  const [decisions, setDecisions] = useState<readonly Decision[]>([]);
+  useEffect(() => {
+    if (!loadDecisions) return;
+    let live = true;
+    loadDecisions({}).then(
+      (d) => live && setDecisions(d),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [loadDecisions, steps.length]);
   const all = useMemo(() => withSkipped(entriesOf(steps, cur, you?.name ?? null), skipped, you?.name ?? null), [steps, cur, you, skipped]);
   const shown = useMemo(() => filterEntries(all, filter, query), [all, filter, query]);
   const [selId, setSelId] = useState<number | null>(() => entryAt(all, at)?.id ?? null);
@@ -180,6 +243,7 @@ export function HistorySheet({ onClose, closing }: { onClose: () => void; closin
     >
       <div className="ed-hist-body">
         <div className="ed-hist-chat">
+          <NowRuns />
           <div className="ed-hist-scroll" role="listbox" aria-label="Conversation" ref={listRef} onKeyDown={onListKey} data-testid="history-entries">
             {shown.length === 0 ? (
               <p className="ed-empty" data-testid="history-empty">
@@ -195,7 +259,16 @@ export function HistorySheet({ onClose, closing }: { onClose: () => void; closin
                     const mark = at === here || (here === shown.length && at === shown.length - 1);
                     return (
                       <div key={e.id} className="ed-hist-slot">
-                        <Entry entry={e} selected={sel?.id === e.id} onSelect={() => select(e.id)} onHover={hover} simple={!repo} />
+                        <Entry
+                          entry={e}
+                          selected={sel?.id === e.id}
+                          onSelect={() => select(e.id)}
+                          onHover={hover}
+                          simple={!repo}
+                          decision={
+                            e.kind === "pick" ? decisions.find((d) => d.links.step !== undefined && e.steps.some((s) => s.n === d.links.step)) : undefined
+                          }
+                        />
                         {mark && (
                           <span className="ed-hist-here" data-testid="history-here">
                             You are here
@@ -238,12 +311,14 @@ function Entry({
   onSelect,
   onHover,
   simple,
+  decision,
 }: {
   entry: HistoryEntry;
   selected: boolean;
   onSelect: () => void;
   onHover: (e: HistoryEntry | null) => void;
   simple: boolean;
+  decision?: Decision | undefined;
 }) {
   const n = e.steps.length;
   const you = useSession((s) => s.you?.name ?? null);
@@ -323,6 +398,8 @@ function Entry({
             {e.line !== e.prompt && <span>{said(e.line, !simple)}</span>}
           </span>
         </>
+      ) : decision ? (
+        <PickLine decision={decision} />
       ) : (
         <span className="ed-hist-direct">
           {e.target && <span className="i-chip">◇ {e.target}</span>}
@@ -345,6 +422,65 @@ function Entry({
         <ScoreChipView chip={score} />
       </span>
     </div>
+  );
+}
+
+/** An option as a name: its short summary when it has one, else "Option B". The long text stays in the tooltip. */
+export function optionName(o: { letter: string; summary: string }): string {
+  const t = o.summary.trim();
+  return t && t.length <= 28 ? t : `Option ${o.letter}`;
+}
+
+/**
+ * A pick in the timeline (E15, now part of History): "Picked <option>" and the others as plain name chips. The reason and
+ * the metrics open on a click, when the record has them. The votes and who voted are a team's (Cloud), not shown here.
+ */
+function PickLine({ decision: d }: { decision: Decision }) {
+  const [open, setOpen] = useState(false);
+  const chosen = d.chosen.letter === "mix" ? "a mix" : optionName({ letter: d.chosen.letter, summary: d.chosen.summary });
+  const metrics = d.losers.filter((l) => l.metrics).length > 0;
+  const more = !!d.chosen.why || d.losers.some((l) => l.reasons.length) || metrics;
+  return (
+    <span className="ed-hist-pick" data-testid="history-pick">
+      <span className="ed-hist-picked">
+        Picked <b title={d.chosen.summary}>{chosen}</b>
+        {more && (
+          <button
+            type="button"
+            className="ed-hist-more"
+            aria-expanded={open}
+            data-testid="history-pick-more"
+            onClick={(ev) => {
+              ev.stopPropagation();
+              setOpen(!open);
+            }}
+          >
+            {open ? "Less" : "Why"}
+          </button>
+        )}
+      </span>
+      {d.losers.length > 0 && (
+        <span className="ed-hist-opts" aria-label="Other options">
+          {d.losers.map((l) => (
+            <span key={l.letter} className="ed-hist-opt" title={l.summary}>
+              {optionName(l)}
+            </span>
+          ))}
+        </span>
+      )}
+      {open && (
+        <span className="ed-hist-why">
+          {d.chosen.why && <span>{d.chosen.why}</span>}
+          {d.losers.map((l) =>
+            l.reasons.length ? (
+              <span key={l.letter}>
+                <b>{optionName(l)}:</b> {l.reasons.join("; ")}
+              </span>
+            ) : null,
+          )}
+        </span>
+      )}
+    </span>
   );
 }
 

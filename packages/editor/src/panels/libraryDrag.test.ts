@@ -1,0 +1,113 @@
+import { describe, expect, it } from "vitest";
+import type { MarkBox } from "@inspa/protocol";
+import { buildTree } from "../overlay/hit.js";
+import { autoPanVelocity, frameAt, landingPoint, layoutOf, spotFrom, toScreen, whereIn } from "./libraryDrag.js";
+
+const box = (src: string, x: number, y: number, width: number, height: number, extra: Partial<MarkBox> = {}): MarkBox => ({ src, tag: "div", x, y, width, height, ...extra });
+
+// A page, a list holding three rows stacked, and a toolbar holding two buttons side by side.
+const tree = buildTree([
+  box("page", 0, 0, 400, 600),
+  box("list", 0, 0, 400, 300),
+  box("r1", 0, 0, 400, 100),
+  box("r2", 0, 100, 400, 100),
+  box("r3", 0, 200, 400, 100),
+  box("bar", 0, 400, 400, 100),
+  box("b1", 0, 400, 200, 100),
+  box("b2", 200, 400, 200, 100),
+  box("free", 0, 520, 400, 80),
+]);
+
+describe("layoutOf", () => {
+  it("tells a column, a row and a free layout apart", () => {
+    expect(layoutOf([box("a", 0, 0, 10, 10), box("b", 0, 10, 10, 10)])).toBe("col");
+    expect(layoutOf([box("a", 0, 0, 10, 10), box("b", 10, 0, 10, 10)])).toBe("row");
+    expect(layoutOf([box("a", 0, 0, 10, 10), box("b", 5, 5, 10, 10)])).toBe("free");
+    expect(layoutOf([box("a", 0, 0, 10, 10)])).toBe("free");
+  });
+});
+
+describe("whereIn", () => {
+  it("splits an element into quarters on the axis", () => {
+    const b = { x: 0, y: 0, width: 100, height: 100 };
+    expect(whereIn(b, 10)).toBe("before");
+    expect(whereIn(b, 50)).toBe("inside");
+    expect(whereIn(b, 90, "x")).toBe("after");
+  });
+});
+
+describe("spotFrom", () => {
+  it("puts the bar between stacked children, before the one below the pointer", () => {
+    const s = spotFrom(tree, "f", 200, 140)!;
+    // The pointer is in r2's middle: a row is a leaf here, so it lands beside; the deepest hit is r2.
+    expect(s.site).toBe("r2");
+    expect(s.where).toBe("inside");
+    expect(s.marker).toEqual({ x: 200, y: 140 });
+  });
+  it("lands before and after at an element's top and bottom quarter, with a bar on that edge", () => {
+    const top = spotFrom(tree, "f", 200, 105)!;
+    expect(top).toMatchObject({ site: "r2", where: "before" });
+    expect(top.line).toEqual({ x: 0, y: 99, w: 400, h: 2 });
+    const bottom = spotFrom(tree, "f", 200, 195)!;
+    expect(bottom).toMatchObject({ site: "r2", where: "after" });
+    expect(bottom.line).toEqual({ x: 0, y: 199, w: 400, h: 2 });
+  });
+  it("inside a container, the bar sits between its stacked children", () => {
+    const s = spotFrom(tree, "f", 200, 320)!; // inside page, below the list, above the bar: page's own stack
+    expect(s.site === "page" || s.where !== "inside").toBe(true);
+    const inList = spotFrom(buildTree([box("list", 0, 0, 400, 400), box("a", 0, 0, 400, 100), box("b", 0, 100, 400, 100)]), "f", 200, 150 + 100)!;
+    expect(inList).toMatchObject({ site: "b", where: "after", line: { y: 199, h: 2 } });
+    const between = spotFrom(buildTree([box("list", 0, 0, 400, 400), box("a", 0, 0, 400, 100), box("b", 0, 100, 400, 100)]), "f", 200, 350)!;
+    expect(between.where).toBe("after");
+  });
+  it("uses x in a row of siblings", () => {
+    const s = spotFrom(tree, "f", 205, 450)!;
+    expect(s).toMatchObject({ site: "b2", where: "before" });
+    expect(s.line).toEqual({ x: 199, y: 400, w: 2, h: 100 });
+  });
+  it("a free container shows a marker at the point", () => {
+    const s = spotFrom(tree, "f", 100, 560)!;
+    expect(s.marker).toEqual({ x: 100, y: 560 });
+    expect(s.line).toBeNull();
+  });
+  it("answers null off every element", () => {
+    expect(spotFrom(tree, "f", 500, 700)).toBeNull();
+  });
+  it("prefers an instance's call site", () => {
+    const t = buildTree([box("page", 0, 0, 100, 100), box("inner", 0, 0, 100, 100, { usage: "page:3" })]);
+    expect(spotFrom(t, "f", 50, 50)!.site).toBe("page:3");
+  });
+});
+
+describe("autoPanVelocity", () => {
+  const r = { left: 0, top: 0, right: 1000, bottom: 800 };
+  it("is still in the middle and quickens toward an edge", () => {
+    expect(autoPanVelocity({ x: 500, y: 400 }, r)).toEqual({ vx: 0, vy: 0 });
+    const near = autoPanVelocity({ x: 40, y: 400 }, r);
+    const at = autoPanVelocity({ x: 0, y: 400 }, r);
+    expect(near.vx).toBeGreaterThan(0);
+    expect(at.vx).toBe(800);
+    expect(near.vx).toBeLessThan(at.vx);
+  });
+  it("pans the other way on the far edges and caps past the border", () => {
+    expect(autoPanVelocity({ x: 995, y: 400 }, r).vx).toBeLessThan(0);
+    expect(autoPanVelocity({ x: 500, y: 2000 }, r).vy).toBe(-800);
+  });
+});
+
+describe("screen points", () => {
+  it("maps a frame point through the camera", () => {
+    expect(toScreen({ x: 100, y: 50 }, { x: 10, y: 20, zoom: 2 }, { left: 300, top: 40 }, 5, 5)).toEqual({ x: 300 + 10 + 210, y: 40 + 20 + 110 });
+  });
+  it("lands on the bar, the marker, or the container's middle", () => {
+    const base = { frameId: "f", site: "s", where: "inside" as const, name: "n", container: { x: 0, y: 0, w: 100, h: 50 } };
+    expect(landingPoint({ ...base, line: { x: 0, y: 9, w: 100, h: 2 }, marker: null })).toEqual({ x: 50, y: 10 });
+    expect(landingPoint({ ...base, line: null, marker: { x: 3, y: 4 } })).toEqual({ x: 3, y: 4 });
+    expect(landingPoint({ ...base, line: null, marker: null })).toEqual({ x: 50, y: 25 });
+  });
+  it("finds the live frame under the pointer", () => {
+    const f = { id: "a", x: 0, y: 0, w: 100, h: 100, src: "http://x" } as never;
+    expect(frameAt([f], { x: 0, y: 0, zoom: 1 }, { left: 0, top: 0 }, 50, 50)?.x).toBe(50);
+    expect(frameAt([f], { x: 0, y: 0, zoom: 1 }, { left: 0, top: 0 }, 500, 50)).toBeNull();
+  });
+});

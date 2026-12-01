@@ -113,8 +113,11 @@ export interface EditorCommands {
   draftTicket?: (title: string, note: string) => Promise<{ number: number; url: string }>;
   /** The people island: Send to dev (⌘⇧↵), when there is no sheet. */
   handOff?: () => void;
-  /** The empty canvas (SH-6): Add a preview URL, Start a draft, Point at a route. */
+  /** The empty canvas (SH-6): Add a preview URL, Point at a route. */
   addPreviewUrl?: () => void;
+  /** E16: what is drawn on the canvas, read from and written to the canvas document (the workspace's `scene`). */
+  loadScene?: () => Promise<unknown | null>;
+  saveScene?: (scene: unknown) => void;
   startDraft?: () => void;
   pointAtRoute?: () => void;
   /** Import (PF "Open anything", #557): Figma on-ramp (in only, never out) and AI-builder projects. */
@@ -363,6 +366,8 @@ export interface ConnectionsInfo {
   defaultAgent?: string;
   /** The daily cost cap per agent, in dollars. */
   costCaps: Record<string, number>;
+  /** DA-6: the Live URL a call with no fixture passes through to (Settings › Connections › Data). */
+  liveUrl?: string;
   /** inspa as an MCP server: running, or not known yet (the engine gap on #314). */
   mcp: "running" | "stopped" | "unknown";
   /** From inspa/extensions/: critics, checks, house rules. */
@@ -404,6 +409,8 @@ export interface SettingsPatch {
   /** One agent's daily cost cap; `dollars: null` removes that agent's cap. */
   costCap?: { agent: string; dollars: number | null };
   defaultAgent?: string;
+  /** DA-6: the Live URL; `null` removes it. */
+  liveUrl?: string | null;
 }
 
 interface EditorContextValue {

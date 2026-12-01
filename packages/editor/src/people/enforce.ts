@@ -32,7 +32,6 @@ const EDITS = [
   "makeReal",
   "remove",
   "blank",
-  "setFidelity",
   "duplicateAsDraft",
   "lockFromAgents",
   "newFlow",

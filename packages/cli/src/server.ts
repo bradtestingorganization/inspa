@@ -243,6 +243,9 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     }
     res.writeHead(200, {
       "content-type": MIME[extname(file)] ?? "application/octet-stream",
+      // The draft host (DR-7) runs in a sandboxed iframe with an opaque origin, which sends `Origin: null`: its script,
+      // styles and fonts only load with CORS. These are the UI's own public static files (Host is checked above).
+      ...(req.headers.origin === "null" ? { "access-control-allow-origin": "*" } : {}),
     });
     createReadStream(file).pipe(res);
   };

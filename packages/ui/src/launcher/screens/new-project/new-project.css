@@ -11,3 +11,7 @@
 .ipl-new-hint { margin-left: auto; font-size: var(--ip-fs-xs); color: var(--ip-text-2); }
 .ipl-new-kits .ip-toggle { min-height: var(--ip-control-sm); padding: 0 var(--ip-space-8); font-size: var(--ip-fs-xs); }
 .ipl-new-kits .ip-toggle[aria-checked="true"] { color: var(--ip-text); background: var(--ip-raise); }
+/* Where the new project is saved: a path field (and Browse in the desktop app) under the composer. */
+.ipl-new-where { display: flex; align-items: center; gap: var(--ip-space-8); }
+.ipl-new-where .ip-t-label { flex: none; }
+.ipl-new-path { flex: 1 1 auto; font-family: var(--ip-mono); /* allow-mono: path */ }

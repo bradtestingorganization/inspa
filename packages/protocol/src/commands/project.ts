@@ -54,6 +54,8 @@ export const AgentSettingsSchema = z.object({
   planModel: ModelIdSchema.optional(),
   /** Daily cost cap per agent in dollars (#314, C10 Settings › Connections). */
   costCaps: costCapsOf(CostCapSchema).optional(),
+  /** DA-6: the API an unmatched request passes through to (an http(s) address). */
+  liveUrl: z.string().optional(),
 });
 
 /** What each agent call runs on after the environment, the file and the defaults (core `ResolvedAgentSettings`). */
@@ -118,6 +120,8 @@ export const putSettingsCommand = defineCommand({
     planModel: z.union([ModelIdSchema, reset]).optional(),
     /** Merged per agent: `{ claude: 5 }` sets one cap, `{ claude: null }` removes it, `null` removes them all. */
     costCaps: z.union([costCapsOf(z.union([CostCapSchema, z.null()])), z.null()]).optional(),
+    /** DA-6: the Live URL unmatched requests pass through to; `""` or `null` clears it. 400 for anything but an http(s) address. */
+    liveUrl: z.union([z.string().max(500), reset]).optional(),
   }),
   response: AgentSettingsReplySchema,
 });

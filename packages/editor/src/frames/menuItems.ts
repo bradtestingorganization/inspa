@@ -27,7 +27,6 @@ export type FrameMenuItemId =
   | "reload"
   | "makeReal"
   | "makeRealPage"
-  | "fidelity"
   | "lockFromAgents"
   | "remove";
 
@@ -56,7 +55,6 @@ const SLOT: Partial<Record<FrameMenuItemId, keyof FrameCommands>> = {
   fillSample: "fillSampleData",
   makeReal: "makeReal",
   makeRealPage: "makeReal",
-  fidelity: "setFidelity",
   lockFromAgents: "lockFromAgents",
   remove: "remove",
 };
@@ -107,8 +105,6 @@ const ROWS: readonly Row[] = [
   { id: "duplicateAsDraft", label: "Duplicate as draft", sep: true },
   { id: "makeReal", label: "Make it real" },
   { id: "makeRealPage", label: "Make it real on a page" },
-  // FR-18: FrameMenu.tsx draws this row as the frame-size .v-dial (Lo-fi, Mid, Real); live with the host's setFidelity.
-  { id: "fidelity", label: "Fidelity", keys: "⇧F" },
   // ⌘R reloads the selected frame only (`isReloadKey`, FrameMenu.tsx); with no frame selected it stays the browser's.
   { id: "reload", label: "Reload", keys: "⌘R", page: true },
   // OV-11 on the frame's root element (overlay/frame-lock.ts): it needs the page's elements, so a live page.

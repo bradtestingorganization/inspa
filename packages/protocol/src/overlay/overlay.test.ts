@@ -16,6 +16,7 @@ import {
   EditsToOverlayMessageSchema,
   EditsToUiMessageSchema,
   FrameErrorToUiMessageSchema,
+  DataGapsToUiMessageSchema,
   HotUpdateMessageSchema,
   InspaMessageSchema,
   LayersToOverlayMessageSchema,
@@ -257,6 +258,12 @@ const toUi: Family[] = [
       boxes: [{ src: "src/A.tsx:1:1", tag: "div", x: 0, y: 0, width: 10, height: 10 }],
     },
     invalid: { type: "inspa:boxes", version, requestId: "r1", scrollX: 0, scrollY: 0, width: 1280, height: 800 },
+  },
+  {
+    name: "data-gaps",
+    schema: DataGapsToUiMessageSchema,
+    valid: { type: "inspa:data-gaps", version, gaps: [{ key: "GET api.invoices", method: "GET", path: "/api/invoices", list: true }] },
+    invalid: { type: "inspa:data-gaps", version, gaps: [{ key: "", method: "GET", path: "/", list: true }] },
   },
   {
     name: "frame-error",

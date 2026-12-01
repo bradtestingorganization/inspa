@@ -5,7 +5,8 @@
  * - Catches `fetch()` and XHR (`request.destination === ""`) to any host, except the daemon's own `/__inspa/` URLs.
  * - Asks `matchRequest` (DA-3) with the frame's state: the `x-inspa-state` header, else the `__inspa_state` parameter on
  *   the requesting page's URL (the frame's URL), else `data`. A match answers with the fixture's status, headers and
- *   delay; `loading` is held; no match goes to the network unchanged (a gap is DA-6's).
+ *   delay; `loading` is held; no match is a gap (DA-6, `gap` below): an API call goes to the Live URL when one is set, else
+ *   it is reported to the page and answered with an empty 200; anything that isn't an API call goes to the network.
  * - The fixtures come from `GET /__inspa/data/fixtures` (the matcher's `FixtureSet` as JSON, ETag'd), re-checked at most
  *   every `REFRESH_MS` while requests flow, so a hand edit shows on the next request with no reload and no push channel.
  * - The worker belongs to one daemon session: its URL carries the session token, which the fixtures call sends back.
@@ -15,8 +16,9 @@
  *   next to the worker. It is read once (no token, no re-check, no daemon), and a request under the worker's own folder
  *   (`/<repo>/s/<id>/app/api/invoices`) matches as its root path (`/api/invoices`), so a Pages subpath is invisible.
  */
+import { type DataGap, emptyBody, gapOf, looksLikeApiCall } from "./gap.js";
 import { answerBody, type FixtureSet, matchRequest } from "./match.js";
-import { FIXTURES_PATH, FRAME_STATE, TOKEN_HEADER } from "./worker-constants.js";
+import { FIXTURES_PATH, FRAME_STATE, GAP_EVENT, LIVE_PATH, TOKEN_HEADER } from "./worker-constants.js";
 
 export const REFRESH_MS = 1000;
 const NULL_BODY = new Set([101, 204, 205, 304]);
@@ -36,7 +38,7 @@ interface FetchLike {
 export interface WorkerScope {
   location: { href: string; origin: string };
   registration: { unregister(): Promise<boolean> };
-  clients: { claim(): Promise<void>; get(id: string): Promise<{ url: string } | undefined> };
+  clients: { claim(): Promise<void>; get(id: string): Promise<{ url: string; postMessage?(message: unknown): void } | undefined> };
   skipWaiting(): Promise<void>;
   addEventListener(type: string, listener: (event: WorkerEvent) => void): void;
   fetch(input: Request | string, init?: RequestInit): Promise<Response>;
@@ -46,7 +48,7 @@ export function installDataWorker(g: WorkerScope, now: () => number = Date.now, 
   const staticUrl = opts.staticFixturesUrl;
   const prefix = staticUrl ? new URL(".", g.location.href).pathname.replace(/\/$/, "") : "";
   const token = new URL(g.location.href).searchParams.get("t") ?? "";
-  let set: FixtureSet | null = null;
+  let set: (FixtureSet & { live?: string }) | null = null;
   let etag = "";
   let checkedAt = Number.NEGATIVE_INFINITY;
   let dead = false;
@@ -62,7 +64,7 @@ export function installDataWorker(g: WorkerScope, now: () => number = Date.now, 
       try {
         const res = await g.fetch(staticUrl ?? `${g.location.origin}${FIXTURES_PATH}`, staticUrl ? undefined : { headers: { [TOKEN_HEADER]: token, ...(etag ? { "if-none-match": etag } : {}) } });
         if (res.status === 200) {
-          set = (await res.json()) as FixtureSet;
+          set = (await res.json()) as FixtureSet & { live?: string };
           etag = res.headers.get("etag") ?? "";
         } else if (res.status !== 304) bury();
         checkedAt = now();
@@ -84,6 +86,32 @@ export function installDataWorker(g: WorkerScope, now: () => number = Date.now, 
     }
   };
 
+  /**
+   * No fixture answers an API call (DA-6): a GET goes to the Live URL when there is one (through the daemon, which
+   * fetches server-side so the Live URL's CORS never matters); what it doesn't answer, and every call with no Live
+   * URL, is a gap: reported to the page, answered with an empty 200. Writes never go to a Live URL.
+   */
+  const gap = async (event: FetchLike, body: string | undefined): Promise<Response> => {
+    const req = event.request;
+    const url = new URL(req.url);
+    if (!looksLikeApiCall(req.method, req.url, req.headers.get("accept"), url.origin === g.location.origin)) return g.fetch(req);
+    if (set?.live && req.method === "GET") {
+      try {
+        const res = await g.fetch(`${g.location.origin}${LIVE_PATH}?p=${encodeURIComponent(url.pathname + url.search)}`, {
+          headers: { [TOKEN_HEADER]: token, accept: req.headers.get("accept") ?? "*/*" },
+        });
+        if (res.headers.has("x-inspa-live") && res.status !== 404 && res.status < 500) return res;
+      } catch {
+        // Unreachable: a gap, below.
+      }
+    }
+    const found: DataGap = gapOf(req.method, req.url, body);
+    const client = event.clientId ? await g.clients.get(event.clientId).catch(() => undefined) : undefined;
+    client?.postMessage?.({ type: GAP_EVENT, gap: found });
+    if (found.needsLive) return g.fetch(req);
+    return new Response(JSON.stringify(emptyBody(found.key)), { status: 200, headers: { "content-type": "application/json" } });
+  };
+
   const answer = async (event: FetchLike): Promise<Response> => {
     const req = event.request;
     if (!set || (!staticUrl && now() - checkedAt > REFRESH_MS)) await refresh();
@@ -92,7 +120,7 @@ export function installDataWorker(g: WorkerScope, now: () => number = Date.now, 
     const url = new URL(req.url);
     if (prefix && url.origin === g.location.origin && url.pathname.startsWith(`${prefix}/`)) url.pathname = url.pathname.slice(prefix.length);
     const hit = matchRequest(set, { method: req.method, url: url.href, body, state: await stateOf(event) });
-    if (hit.kind === "none") return g.fetch(req);
+    if (hit.kind === "none") return gap(event, body);
     if (hit.kind === "held") return new Promise<Response>(() => {});
     const { text, contentType } = answerBody(hit.answer);
     if (hit.answer.delayMs > 0) await new Promise((r) => setTimeout(r, hit.answer.delayMs));

@@ -19,7 +19,7 @@ describe("runs pill (RN-1)", () => {
     expect(pillShown(later)).toBe(false);
   });
   it("shows failures", () => {
-    expect(pillParts(pillCounts({ runs: [run("a", "failed", { endedAt: 1 })], paused: false }, 2)).map((p) => p.text)).toEqual(["! 1 failed"]);
+    expect(pillParts(pillCounts({ runs: [run("a", "failed", { endedAt: 1 })], paused: false }, 2)).map((p) => p.text)).toEqual(["1 failed"]);
   });
 });
 

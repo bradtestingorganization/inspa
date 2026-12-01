@@ -95,6 +95,8 @@ describe("the reviewer's composer (E10 state 6, PP-7)", () => {
     expect(input().value).toBe("Too loud");
     await selectStatusPill(win);
     await flush();
+    // The press on the canvas collapsed the composer (a press outside leaves it); the text stays as its draft.
+    fireEvent.focus(input());
     expect(screen.getByTestId("composer-review-hint").textContent).toBe("Comments on StatusPill");
   });
 

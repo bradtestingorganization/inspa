@@ -7,7 +7,7 @@
  * then re-fed from the saved layout (the frames, their facts and the flow arrows), so the row of states, the new draft
  * or the removed frame shows as the file says it. A failed read or save leaves everything as it was.
  */
-import { chromeCheckFor, openCompare, type DocStore, type EditorCommands, type FrameCommands, type FramesProp, type SessionStore } from "@inspa/editor";
+import { chromeCheckFor, openCompare, toast, type DocStore, type EditorCommands, type FrameCommands, type FramesProp, type SessionStore } from "@inspa/editor";
 import { useMemo, useRef } from "react";
 import type { InspaApi } from "../api.js";
 import { isPinId, MAX_SCREEN_STATES, pinState, removeScreen, setScreenStates, type Screen, type WorkspaceDoc } from "../canvasModel.js";
@@ -34,7 +34,7 @@ export function useHostFrameOps(
   session: SessionStore,
   appUrl: () => Promise<string | null>,
   refresh: () => void,
-): { frames: FramesProp; commands: Pick<EditorCommands, "startDraft"> } {
+): { frames: FramesProp; commands: Pick<EditorCommands, "loadScene" | "saveScene"> } {
   const main = useRef<string | null>(null);
   return useMemo(() => {
     const store = frames.store;
@@ -90,12 +90,22 @@ export function useHostFrameOps(
     const commands: FrameCommands = {
       // Drafts aren't in the layout's screens: an explore draft, a blank draft or a proposal goes through the drafts'
       // own Remove (hostDrafts.ts), which this one used to shadow, so Remove from canvas did nothing on them.
-      remove: (id) =>
-        DRAFT_FRAME.test(id) && frames.commands?.remove
-          ? frames.commands.remove(id)
-          : void save((ws) =>
-              ws.scratch?.some((d) => d.id === id) ? { ...ws, scratch: removeItem(ws.scratch, id) } : screen(ws, id) ? removeScreen(ws, id) : null,
-            ),
+      remove: (id) => {
+        if (DRAFT_FRAME.test(id) && frames.commands?.remove) return frames.commands.remove(id);
+        // Undoable: the layout as it was goes back from the toast's Undo (the session's ⌘Z doesn't cover the layout).
+        let before: WorkspaceDoc | null = null;
+        void save((ws) => {
+          const next = ws.scratch?.some((d) => d.id === id) ? { ...ws, scratch: removeItem(ws.scratch, id) } : screen(ws, id) ? removeScreen(ws, id) : null;
+          if (next) before = ws;
+          return next;
+        }).then((ok) => {
+          if (!ok || !before) return;
+          const was = before;
+          toast("Removed from canvas", {
+            undo: () => void save((ws) => (ws.screens.some((s) => s.id === screenOf(id)) && !ws.scratch?.some((d) => d.id === id) ? null : was)),
+          });
+        });
+      },
       duplicateAsDraft: (id) =>
         void save((ws) => {
           const f = doc.getState().frames.find((x) => x.id === id);
@@ -198,12 +208,9 @@ export function useHostFrameOps(
     return {
       frames: { ...frames, commands: { ...frames.commands, ...commands } },
       commands: {
-        // The empty canvas's "Start a draft": a blank draft to the right of everything.
-        startDraft: () =>
-          void save((ws) => {
-            const right = Math.max(0, ...doc.getState().frames.map((f) => f.x + f.w));
-            return { ...ws, scratch: addDraft(ws.scratch ?? [], { x: right + 80 + 640, y: 400 }).items };
-          }),
+        // What is drawn on the canvas (E16) is the canvas document's `scene`, written with the layout.
+        loadScene: async () => (await api.getWorkspace!()).workspace.scene ?? null,
+        saveScene: (scene) => void save((ws) => ({ ...ws, scene })),
       },
     };
   }, [frames, api, doc, session, appUrl, refresh]);

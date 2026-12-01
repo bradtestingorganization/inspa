@@ -94,6 +94,8 @@ export interface PinNote {
   n: number;
   src: string;
   component?: string;
+  /** Which element written at `src` (0 = the first): the pin sticks to that one, not its siblings. */
+  nth?: number;
   route?: string;
   text: string;
   detached?: boolean;

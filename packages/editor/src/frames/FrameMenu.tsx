@@ -10,16 +10,8 @@
  * Focus calls the canvas's own F flight (#405, Canvas.tsx): it selects the frame and hands the canvas an F, so F is
  * bound in one place only. Every other row calls its `FrameCommands` slot.
  *
- * The Fidelity row (FR-18; master doc › E15, and E04's FR-11 row "Fidelity ⇧F") is the frame-size `.v-dial`: Lo-fi,
- * Mid and Real as three `menuitemradio`s in a group, the level the frame shows checked (its own, else the canvas's).
- * Picking one sets this frame's level (`setFidelity`, a view only) and keeps the menu open, so the levels can be
- * compared in place; ← → move between them. The same dial sits in the header of a frame set off Real
- * (drafts/FidelityDial.tsx), and ⇧F cycles the selected frame.
- *
  * It joins every header through `registerFrameChip` when this module loads, at order 90 (the last chip).
  */
-import { FIDELITIES, FIDELITY_LABELS, fidelityOf, type Fidelity } from "@inspa/kit/fidelity";
-import { useCanvasFidelity } from "./fidelity.js";
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { useStore } from "zustand";
@@ -163,7 +155,6 @@ function FrameMenu({
   // OV-11: Lock from agents locks the frame's root element through the overlay's lock path when the host gives no slot.
   const { commands, locked } = useFrameLock(useFrameCommands(), frame.id, frame.name);
   const facts = useFrameFacts(frame.id);
-  const shownLevel = fidelityOf(facts?.fidelity, useCanvasFidelity());
   const simple = useView((s) => s.depth === "simple");
   const shipCode = useView((s) => s.shipCode);
   const view = useViewApi();
@@ -257,21 +248,7 @@ function FrameMenu({
     act[item.id]?.();
   };
 
-  // FR-18: a level from the Fidelity row's dial. The menu stays open, so the person sees the frame change under it.
-  // Like the header's dial, a pick is the frame's own level even when it equals the canvas's, so it stays put when
-  // the canvas dial moves.
-  const pickFidelity = (level: Fidelity) => commands.setFidelity?.(frame.id, level);
-  // ← → move between the dial's levels (wrapping); ↵ and Space pick, as the buttons' own click.
-  const onDialKey = (e: ReactKeyboardEvent<HTMLSpanElement>) => {
-    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-    const radios = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
-    const i = radios.indexOf(document.activeElement as HTMLElement);
-    if (i < 0) return;
-    e.preventDefault();
-    radios[(i + (e.key === "ArrowRight" ? 1 : radios.length - 1)) % radios.length]?.focus();
-  };
-
-  // ↑ ↓ move between the live rows (the dial's levels count as rows); Home and End go to the ends.
+  // ↑ ↓ move between the live rows; Home and End go to the ends.
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     const rows = [...(menu.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not([aria-disabled="true"])') ?? [])];
     if (!rows.length) return;
@@ -307,62 +284,28 @@ function FrameMenu({
       {items.map((item) => (
         <div key={item.id} role="none" className="ed-fmenu-row">
           {item.sep && <div className="v-sep" role="separator" />}
-          {item.id === "fidelity" ? (
-            <div
-              role="group"
-              aria-label={item.label}
-              className={`v-li ed-fmenu-fidelity${item.disabled ? " v-li--dim" : ""}`}
-              aria-disabled={item.disabled ? true : undefined}
-              title={item.title}
-              data-item={item.id}
-            >
-              <span aria-hidden="true">{item.label}</span>
-              <span className="v-dial" data-testid="editor-fmenu-dial" onKeyDown={onDialKey}>
-                {FIDELITIES.map((l) => (
-                  <button
-                    key={l}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={l === shownLevel}
-                    aria-disabled={item.disabled ? true : undefined}
-                    tabIndex={-1}
-                    data-testid={`editor-fmenu-fidelity-${l}`}
-                    onClick={() => !item.disabled && pickFidelity(l)}
-                  >
-                    {FIDELITY_LABELS[l]}
-                  </button>
-                ))}
+          <div
+            role="menuitem"
+            tabIndex={-1}
+            className={`v-li${item.disabled ? " v-li--dim" : ""}${item.danger ? " ed-fmenu-danger" : ""}`}
+            aria-disabled={item.disabled ? true : undefined}
+            title={item.title}
+            data-item={item.id}
+            onClick={() => run(item)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                run(item);
+              }
+            }}
+          >
+            <span>{item.label}</span>
+            {item.keys && (
+              <span className="k2">
+                <kbd>{item.keys}</kbd>
               </span>
-              {item.keys && (
-                <span className="k2">
-                  <kbd>{item.keys}</kbd>
-                </span>
-              )}
-            </div>
-          ) : (
-            <div
-              role="menuitem"
-              tabIndex={-1}
-              className={`v-li${item.disabled ? " v-li--dim" : ""}${item.danger ? " ed-fmenu-danger" : ""}`}
-              aria-disabled={item.disabled ? true : undefined}
-              title={item.title}
-              data-item={item.id}
-              onClick={() => run(item)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  run(item);
-                }
-              }}
-            >
-              <span>{item.label}</span>
-              {item.keys && (
-                <span className="k2">
-                  <kbd>{item.keys}</kbd>
-                </span>
-              )}
-            </div>
-          )}
+            )}
+          </div>
         </div>
       ))}
     </div>,

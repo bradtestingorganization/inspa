@@ -86,6 +86,21 @@ export interface AgentSettings {
   planModel?: string;
   /** Daily cost cap per agent, in dollars (#314, C10). Left out when no agent has one. */
   costCaps?: Partial<Record<Provider, number>>;
+  /** DA-6: the API an unmatched request of a frame passes through to (opt-in; never recorded). An http(s) URL. */
+  liveUrl?: string;
+}
+
+/** `v` as a Live URL (http or https, no credentials, no trailing slash), or undefined for nothing; throws for anything else. */
+export function cleanLiveUrl(v: unknown): string | undefined {
+  if (v === undefined || v === null || v === "") return undefined;
+  let u: URL | undefined;
+  try {
+    u = typeof v === "string" ? new URL(v.trim()) : undefined;
+  } catch {
+    u = undefined;
+  }
+  if (!u || !/^https?:$/.test(u.protocol) || u.username || u.password) throw new Error('"liveUrl" must be an http(s) address like https://api.example.com');
+  return `${u.origin}${u.pathname}`.replace(/\/+$/, "");
 }
 
 /** The highest daily cap accepted, in dollars: a typo guard, not a policy. */
@@ -135,6 +150,8 @@ export function parseSettings(v: unknown): AgentSettings {
   }
   const caps = cleanCostCaps(o.costCaps);
   if (caps) out.costCaps = caps;
+  const live = cleanLiveUrl(o.liveUrl);
+  if (live) out.liveUrl = live;
   return out;
 }
 

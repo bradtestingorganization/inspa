@@ -5,6 +5,7 @@
  * `aria-disabled` and the "Coming in the new editor" tooltip, as slice 1 does.
  */
 import type { BlankCommands } from "../drafts/blank.js";
+import type { DataResult } from "./dataGaps.js";
 import type { FrameTheme } from "./facts.js";
 
 /** The tooltip on a frame control whose command the host does not offer yet. */
@@ -47,12 +48,12 @@ export interface FrameCommands {
   blank?: BlankCommands;
   /** Decisions > Sample data: make synthetic fixtures with the app's API shapes and show this frame with them. */
   fillSampleData?: (id: string) => void;
+  /** DA-6: the Missing data chip's Generate: the designer's agent makes fixtures for these calls (`POST /api/data/generate`). */
+  generateData?: (id: string, keys: string[]) => Promise<DataResult>;
+  /** DA-6: the chip's Paste JSON: write this body as the call's fixture (`POST /api/data/fixture`), then the frame loads again. */
+  saveFixture?: (id: string, key: string, body: unknown, status?: number) => Promise<DataResult>;
   /** FR-19: pick this explore draft over its peers; they stay as explore drafts, marked Rejected with the reason. */
   pickExplore?: (id: string) => void;
-  /** FR-18: draw this frame at Lo-fi, Mid or Real. A view only: the code never changes. */
-  setFidelity?: (id: string, level: "lo-fi" | "mid" | "real") => void;
-  /** FR-18: draw every frame without a level of its own at this level (the whole-canvas dial). A view only. */
-  setCanvasFidelity?: (level: "lo-fi" | "mid" | "real") => void;
   reload?: (id: string) => void;
   copyUrl?: (id: string) => void;
   /** #235: open these frames (the frame, or the whole selection it is in) in Chrome, one window each, in this order. Call it in the click's own task. */

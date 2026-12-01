@@ -25,6 +25,8 @@ export interface DesignerNote {
   src: string;
   /** Component name, when known. */
   component?: string;
+  /** Which element written at `src` it is (0 = the first): a row of a list shares its source with its siblings. */
+  nth?: number;
   /** App route the note was made on. */
   route?: string;
   text: string;
@@ -55,6 +57,7 @@ export interface NoteReply {
 
 export interface NoteInput {
   src: string;
+  nth?: number;
   component?: string;
   route?: string;
   text: string;
@@ -117,6 +120,7 @@ export async function addNote(s: Pick<Session, "root" | "id">, input: NoteInput)
     n: notes.reduce((m, x) => Math.max(m, x.n), 0) + 1,
     src: cleanSrc(input.src),
     ...(typeof input.component === "string" && input.component.trim() ? { component: input.component.trim().slice(0, 120) } : {}),
+    ...(Number.isInteger(input.nth) && input.nth! > 0 && input.nth! < 100000 ? { nth: input.nth! } : {}),
     ...(typeof input.route === "string" && input.route ? { route: input.route.slice(0, 500) } : {}),
     text: cleanText(input.text),
     ...(cleanName(input.author) ? { author: cleanName(input.author)! } : {}),

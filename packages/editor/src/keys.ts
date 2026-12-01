@@ -68,7 +68,7 @@ export const SHORTCUTS: ReadonlyArray<{ keys: string; label: string }> = [
   { keys: "⇧H", label: "History" },
   { keys: "⌘⇧↵", label: "Send to dev" },
   { keys: "M", label: "Minimap" },
-  { keys: "⇧C", label: "Show all connectors" },
+  { keys: "⇧C", label: "Show connectors" },
   { keys: "N", label: "Add a note" },
   { keys: "Esc", label: "Close a popover or sheet" },
 ];
@@ -99,7 +99,6 @@ export const SHORTCUT_GROUPS: ReadonlyArray<{ title: string; rows: ReadonlyArray
       { label: "Spread", keys: ["⇧S"] },
       { label: "Pin current state", keys: ["⌘⇧S"] },
       { label: "All connectors", keys: ["⇧C"] },
-      { label: "Fidelity: Lo-fi · Mid · Real", keys: ["⇧F"] },
       { label: "Reload frame", keys: ["⌘R"] },
     ],
   },
@@ -137,7 +136,7 @@ export const SHORTCUT_GROUPS: ReadonlyArray<{ title: string; rows: ReadonlyArray
     rows: [
       { label: "Hide all chrome", keys: ["⌘\\"] },
       { label: "Close side panel", keys: ["\\"] },
-      { label: "Rail panels", keys: ["⌘1", "to", "⌘7"] },
+      { label: "Rail panels", keys: ["⌘1", "to", "⌘6"] },
       { label: "History", keys: ["⇧H"] },
       { label: "Next region", keys: ["F6"] },
       { label: "Home · Settings", keys: ["⌘⇧H", "⌘,"] },

@@ -12,10 +12,20 @@
  * is already the result of a reload never reloads for this again, so the worst case is one extra load, never a loop.
  * An older browser or a refused registration changes nothing: the frame behaves as it did without the worker.
  */
+import type { DataGap } from "@inspa/protocol";
 import type { OverlayContext } from "../context.js";
 import type { OverlayFeature } from "../features.js";
+import { PROTOCOL_VERSION } from "../protocol.js";
 
-export function installDataWorker({ win }: OverlayContext): OverlayFeature {
+/** The worker's message and the list's cap: `GAP_EVENT` and `GAPS_MAX` of `@inspa/protocol`, copied (the overlay imports no protocol runtime; a test keeps them equal). */
+export const GAP_EVENT = "inspa:data-gap";
+export const GAPS_MAX = 50;
+/** How often a page waits for the editor's hello before it posts its gaps, and for how long in all. */
+const WAIT_MS = 250;
+const WAIT_MAX_MS = 30_000;
+
+export function installDataWorker(ctx: OverlayContext): OverlayFeature {
+  const { win } = ctx;
   const url = (win as unknown as { __INSPA__?: { dataWorker?: unknown } }).__INSPA__?.dataWorker;
   const sw = win.navigator?.serviceWorker;
   if (typeof url !== "string" || !sw || win.parent === win) return {};
@@ -28,5 +38,30 @@ export function installDataWorker({ win }: OverlayContext): OverlayFeature {
       if (!controlled && !reloaded) win.location.reload();
     })
     .catch(() => {});
-  return {};
+
+  // DA-6: the worker posts each call no fixture answered to this page; the editor hears the page's whole list (a Missing
+  // data chip on the frame), to the origin that said hello. A page load starts the list over.
+  const gaps = new Map<string, DataGap>();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let waited = 0;
+  const send = () => {
+    timer = undefined;
+    if (ctx.parentOrigin) return ctx.post({ type: "inspa:data-gaps", version: PROTOCOL_VERSION, gaps: [...gaps.values()] }, ctx.parentOrigin);
+    if ((waited += WAIT_MS) < WAIT_MAX_MS) timer = setTimeout(send, WAIT_MS);
+  };
+  const onMessage = (e: MessageEvent) => {
+    const m = e.data as { type?: unknown; gap?: Partial<DataGap> } | null;
+    const g = m?.gap;
+    if (m?.type !== GAP_EVENT || !g || typeof g.key !== "string" || gaps.has(g.key) || gaps.size >= GAPS_MAX) return;
+    gaps.set(g.key, { key: g.key, method: String(g.method ?? "GET"), path: String(g.path ?? ""), list: g.list === true, ...(g.needsLive ? { needsLive: true } : {}) });
+    waited = 0;
+    if (!timer) timer = setTimeout(send, 0);
+  };
+  sw.addEventListener("message", onMessage);
+  return {
+    dispose() {
+      sw.removeEventListener("message", onMessage);
+      if (timer) clearTimeout(timer);
+    },
+  };
 }

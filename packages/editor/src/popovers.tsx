@@ -379,7 +379,11 @@ function SessionPop({ animate }: { animate: boolean }) {
         )}
         {confirming ? (
           <div className="ed-confirm" role="group" aria-label={ship ? "Reset to main?" : "Start over?"}>
-            <span>{ship ? "Reset this session to main?" : "Start this session over from the original?"} Its steps stay in History.</span>
+            <span>
+              {ship ? "Reset this session to main?" : "Start this session over from the original?"} Every file this session changed goes back to how it was
+              when the session started, including edits that were never recorded as a step. A copy of what is discarded is kept in .inspa/recovered, and the
+              steps stay in History. Drawings on the canvas are kept.
+            </span>
             <div className="ed-row">
               <Btn cmd={c.resetToMain}>Reset</Btn>
               <button type="button" className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm" data-autofocus onClick={() => setConfirming(false)}>

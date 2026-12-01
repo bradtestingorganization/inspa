@@ -8,19 +8,7 @@
  * SY-3), the screen-group "Section draft" and Make it real as a hand-off button (it is a frame menu row now, and means
  * promoting a draft into the repo only).
  */
-import {
-  dropBlankItem,
-  isWireframe,
-  WIREFRAME_FILE,
-  wireframeLibrary,
-  type BlankItem,
-  type DocStore,
-  type Frame,
-  type FrameCommands,
-  type FrameFacts,
-  type FramesStore,
-  toast,
-} from "@inspa/editor";
+import { isWireframe, type DocStore, type Frame, type FrameCommands, type FrameFacts, type FramesStore, toast } from "@inspa/editor";
 import { useEffect, useRef, useState } from "react";
 import type { InspaApi } from "../api.js";
 import type { ExploreDraftRecord } from "@inspa/protocol";
@@ -30,7 +18,7 @@ import { addBlankDraft, blankDraftsOf, draftLayout, removeDraft, withBlankDrafts
 import { newId, type Screen, type WorkspaceDoc } from "../canvasModel.js";
 import { takeRoute } from "../CanvasProposals.js";
 import { docOf } from "./EditorHost.js";
-import { initialProps, libraryUrl } from "../library.js";
+import { libraryUrl } from "../library.js";
 import { httpDraftCodegen } from "../modes/draftCodegen.js";
 import { draftLinkApi } from "../modes/draftLink-api.js";
 import { exploreDraftFrame, shownDraftFrames } from "../modes/draftFrames.js";
@@ -438,7 +426,6 @@ function blankCommands(api: InspaApi, facts: FramesStore, refresh: () => void): 
     return run;
   };
   const key = (frameId: string) => frameId.slice("bd:".length);
-  let library: Promise<Awaited<ReturnType<NonNullable<InspaApi["getComponentLibrary"]>>> | null> | null = null;
   const codegen = httpDraftCodegen({ base: "", fetchImpl: (...a) => fetch(...a) });
   const link = draftLinkApi({ base: "", fetchImpl: (...a) => fetch(...a) });
   const draftOf = async (frameId: string): Promise<BlankDraft> => {
@@ -448,27 +435,6 @@ function blankCommands(api: InspaApi, facts: FramesStore, refresh: () => void): 
     return d;
   };
   return {
-    drop: async (frameId, c, at) => {
-      library ??= api.getComponentLibrary?.().catch(() => null) ?? Promise.resolve(null);
-      const lib = await library;
-      const wf = c.file === WIREFRAME_FILE && wireframeLibrary().some((x) => x.name === c.name);
-      const e = lib?.harness ? lib.components.find((x) => x.name === c.name && x.file === c.file) : undefined;
-      if (!e && !wf) return;
-      await edit((drafts) => {
-        const d = drafts.find((x) => x.id === key(frameId));
-        if (!d) return { drafts, out: null };
-        const r = dropBlankItem(d.items, d, { component: e?.name ?? c.name, import: e?.file ?? c.file, props: e ? initialProps(e) : {} }, at);
-        return { drafts: drafts.map((x) => (x.id === d.id ? { ...x, items: r.items } : x)), out: null };
-      }).then(refresh, refresh);
-    },
-    setItems: (frameId, items: readonly BlankItem[]) => {
-      const f = facts.getState().frames[frameId];
-      if (f?.blank) facts.getState().mirror({ frames: { ...facts.getState().frames, [frameId]: { ...f, blank: { ...f.blank, items } } } });
-      void edit((drafts) => ({
-        drafts: drafts.map((d) => (d.id === key(frameId) ? { ...d, items: items.map(({ src: _src, ...i }) => i) } : d)),
-        out: null,
-      })).then(refresh, refresh);
-    },
     exploreProject: async () => {
       try {
         const res = await fetch("/api/explore");

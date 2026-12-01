@@ -17,3 +17,14 @@
 .ed-ppl-guests { position: absolute; top: 64px; right: 12px; width: 320px; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
 .ed-ppl-guests > * { pointer-events: auto; }
 .ed-ro-note { color: var(--muted); font-size: var(--fs-label); padding: 6px 12px; }
+
+/* The Comment tool (people/InlineComment.tsx): a comment cursor on the canvas, and the small box at the pin. */
+.ed-canvas[data-commenting], .ed-canvas[data-commenting] * { cursor: crosshair; }
+.ed-icom { position: absolute; left: 0; top: 0; z-index: 3; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 10px; background: var(--paper); color: var(--ink); box-shadow: var(--sh-3), inset 0 0 0 1px var(--line); pointer-events: auto; animation: ed-icom-in var(--dur-2) var(--ease-out) both; }
+.ed-icom-on { font: var(--fw-medium) 11px / 14px var(--mono); color: var(--sel-text); }
+.ed-icom-field { box-sizing: border-box; width: 100%; resize: none; padding: 6px 8px; border: 0; border-radius: 6px; background: var(--fill); color: var(--ink); font: 13px / 18px var(--sans); }
+.ed-icom-field:focus, .ed-icom-field:focus-visible { outline: none; box-shadow: inset 0 0 0 1.5px var(--sel); }
+.ed-icom-err { font-size: 11px; color: var(--danger); }
+.ed-icom-a { display: flex; justify-content: flex-end; gap: 6px; }
+@keyframes ed-icom-in { from { opacity: 0; transform: scale(0.97); } }
+@media (prefers-reduced-motion: reduce) { .ed-icom { animation: none; } }

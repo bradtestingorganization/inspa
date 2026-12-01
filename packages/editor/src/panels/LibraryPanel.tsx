@@ -24,7 +24,11 @@ import type { ElementRef } from "../overlay/selection.js";
 import "./commands.js";
 import type { LibAsset, LibComponent, LibToken, LibTokenRef, SystemAuditLite } from "./commands.js";
 import { useFrameBridge } from "./frameBridge.js";
-import { CARD_MIME, frameAt, spotIn } from "./libraryDrag.js";
+import { CARD_MIME, frameAt, landingPoint, spotIn, toScreen, type DropSpot } from "./libraryDrag.js";
+import { frameCentre, hideNativeDragImage, pulseInserted, startGhost, type Ghost, type GhostHost } from "./libraryGhost.js";
+import { createBridge, frameOrigin } from "../overlay/bridge.js";
+import { iframeOf } from "../layers/LayersPanel.js";
+import type { Frame } from "../doc.js";
 import {
   filterComponents,
   componentKey,
@@ -141,6 +145,8 @@ function ComponentsTab() {
         (r) => {
           setNote({ text: r.message || `Added <${c.name}>` });
           bridge?.post({ type: "inspa:select-src", version: PROTOCOL_VERSION, src: r.src });
+          const f = doc.getState().frames.find((x) => x.id === el.frameId);
+          if (f) void pulseInserted(ghostHost()!, f, r.src);
         },
         (e: unknown) => setNote({ text: `Couldn't add <${c.name}>: ${reasonOf(e)}`, err: true }),
       );
@@ -171,45 +177,110 @@ function ComponentsTab() {
   const doc = useDocApi();
   const [detail, setDetail] = useState<LibComponent | null>(null);
   const [dragging, setDragging] = useState<LibComponent | null>(null);
+  const ghostRef = useRef<Ghost | null>(null);
+  const ghostHost = (): GhostHost | null => {
+    const canvas = document.querySelector<HTMLElement>(".ed-canvas");
+    return canvas
+      ? { canvas, frames: () => doc.getState().frames, camera: () => view.getState().camera, setCamera: (c) => view.getState().setCamera(c), reduced: () => view.getState().reducedMotion }
+      : null;
+  };
+  /** Writes the component at `spot`, then selects the new layer in its frame and pulses its outline once. */
+  const commit = (c: LibComponent, spot: DropSpot, frame: Frame) => {
+    const put = (where: "before" | "after" | "inside") =>
+      panels!.insertComponent!({ target: spot.site, where, component: { name: c.name, file: c.file }, props: cardProps(c) });
+    put(spot.where)
+      .catch((err: unknown) => (spot.where === "inside" && /void|inside|can't hold|leaf/i.test(reasonOf(err)) ? put("after") : Promise.reject(err)))
+      .then(
+        (res) => {
+          setNote({ text: res.message || `Added <${c.name}> in ${spot.name}` });
+          settled(frame, res.src);
+        },
+        (err: unknown) => setNote({ text: `Couldn't add <${c.name}>: ${reasonOf(err)}`, err: true }),
+      );
+  };
+  /** The insert landed: select the new layer, and pulse its outline. */
+  const settled = (frame: Frame, src: string | undefined) => {
+    const origin = frame.src ? frameOrigin(frame.src, location.href) : null;
+    const host = ghostHost();
+    if (!src || !origin || !host) return;
+    const b = createBridge(window, () => iframeOf(frame.id)?.contentWindow, origin);
+    b.post({ type: "inspa:select-src", version: PROTOCOL_VERSION, src });
+    b.close();
+    void pulseInserted(host, frame, src);
+  };
   useEffect(() => {
     if (!dragging || !panels?.insertComponent) return;
     const canvas = document.querySelector<HTMLElement>(".ed-canvas");
     if (!canvas) return;
+    const blank = (e: Event) => !!(e.target as Element | null)?.closest?.('[data-testid="editor-draft-canvas"]');
+    // The pointer, for the ghost: dragover fires on the document wherever the pointer is (never 0,0 but at the very end).
+    const track = (e: DragEvent) => {
+      if (e.dataTransfer?.types.includes(CARD_MIME) && (e.clientX || e.clientY)) ghostRef.current?.move(e.clientX, e.clientY, blank(e), canvas.contains(e.target as Node));
+    };
     const over = (e: DragEvent) => {
-      if (e.dataTransfer?.types.includes(CARD_MIME)) {
-        e.preventDefault();
-        e.dataTransfer.dropEffect = "copy";
-      }
+      if (!e.dataTransfer?.types.includes(CARD_MIME)) return;
+      e.preventDefault();
+      // Off a screen the cursor says not-allowed (the browser's), and no drop is fired.
+      e.dataTransfer.dropEffect = blank(e) || ghostRef.current?.valid(e.clientX, e.clientY) ? "copy" : "none";
     };
     const drop = (e: DragEvent) => {
       if (!e.dataTransfer?.types.includes(CARD_MIME)) return;
-      // A blank draft takes the drop itself (drafts/BlankDraft.tsx).
-      if ((e.target as Element | null)?.closest?.('[data-testid="editor-blank-draft"]')) return setDragging(null);
+      // A draft canvas takes the drop itself (scene/DraftCanvas.tsx).
+      if ((e.target as Element | null)?.closest?.('[data-testid="editor-draft-canvas"]')) {
+        ghostRef.current?.land({ x: e.clientX, y: e.clientY });
+        ghostRef.current = null;
+        return setDragging(null);
+      }
       e.preventDefault();
       const r = canvas.getBoundingClientRect();
       const at = frameAt(doc.getState().frames, view.getState().camera, r, e.clientX, e.clientY);
       const c = dragging;
+      const lit = ghostRef.current?.spot();
+      ghostRef.current?.land();
+      ghostRef.current = null;
       setDragging(null);
       if (!at) return setNote({ text: "Drop it on a screen.", err: true });
-      void spotIn(at.frame, at.x, at.y).then((spot) => {
+      // The spot the canvas was showing is the one that lands; the screen is asked again only if it hadn't answered.
+      void (lit && lit.frameId === at.frame.id ? Promise.resolve(lit) : spotIn(at.frame, at.x, at.y)).then((spot) => {
         if (!spot) return setNote({ text: "That screen didn't say what is there.", err: true });
-        const put = (where: "before" | "after" | "inside") =>
-          panels.insertComponent!({ target: spot.site, where, component: { name: c.name, file: c.file }, props: cardProps(c) });
-        put(spot.where)
-          .catch((err: unknown) => (spot.where === "inside" && /void|inside|can't hold|leaf/i.test(reasonOf(err)) ? put("after") : Promise.reject(err)))
-          .then(
-            (res) => setNote({ text: res.message || `Added <${c.name}> in ${spot.name}` }),
-            (err: unknown) => setNote({ text: `Couldn't add <${c.name}>: ${reasonOf(err)}`, err: true }),
-          );
+        commit(c, spot, at.frame);
       });
     };
+    document.addEventListener("dragover", track, true);
     canvas.addEventListener("dragover", over);
     canvas.addEventListener("drop", drop);
     return () => {
+      document.removeEventListener("dragover", track, true);
       canvas.removeEventListener("dragover", over);
       canvas.removeEventListener("drop", drop);
     };
   }, [dragging, panels, doc, view]);
+
+  // Enter on a card places it (E08 PN-5 keyboard): in the selected element, else on the selected screen, else on the
+  // screen at the middle of the canvas, with the same settle as a drop (the ghost flies from the card to the spot).
+  const placeByKey = async (c: LibComponent, card: HTMLElement) => {
+    setNote(null);
+    const host = ghostHost();
+    const cr = card.getBoundingClientRect();
+    const fly = (to: { x: number; y: number } | null) => host && to && startGhost(host, card, { x: cr.left + cr.width / 2, y: cr.top + cr.height / 2 }).land(to);
+    const sel = overlayLink(view)?.store.getState().selection[0];
+    if (sel) {
+      fly(frameCentre(sel.frameId));
+      return insertInto(c, sel);
+    }
+    const frames = doc.getState().frames;
+    const picked = frames.find((f) => f.id === view.getState().selected && !f.draft && f.src);
+    const centre = host?.canvas.getBoundingClientRect();
+    const at = picked
+      ? { frame: picked, x: picked.w / 2, y: picked.h / 2 }
+      : centre && frameAt(frames, view.getState().camera, centre, centre.left + centre.width / 2, centre.top + centre.height / 2);
+    if (!at || !host) return setNote({ text: "Select a screen first, then pick where the component goes.", err: true });
+    const spot = await spotIn(at.frame, at.x, at.y);
+    if (!spot) return setNote({ text: "That screen didn't say what is there.", err: true });
+    const p = landingPoint(spot);
+    fly(toScreen(at.frame, view.getState().camera, host.canvas.getBoundingClientRect(), p.x, p.y));
+    commit(c, spot, at.frame);
+  };
 
   const pick = (c: LibComponent) => {
     setNote(null);
@@ -273,15 +344,27 @@ function ComponentsTab() {
                           e.dataTransfer.setData(CARD_MIME, JSON.stringify({ name: c.name, file: c.file }));
                           e.dataTransfer.setData("text/plain", `<${c.name} />`);
                           e.dataTransfer.effectAllowed = "copy";
+                          hideNativeDragImage(e.nativeEvent);
+                          const host = ghostHost();
+                          ghostRef.current = host ? startGhost(host, e.currentTarget, { x: e.clientX, y: e.clientY }) : null;
                           setDragging(c);
                         }}
-                        onDragEnd={() => setDragging(null)}
+                        onDragEnd={() => {
+                          // A drag that didn't land (Esc, or dropped off the canvas): the ghost flies back to its card.
+                          ghostRef.current?.end();
+                          ghostRef.current = null;
+                          setDragging(null);
+                        }}
                         disabled={!panels?.insertComponent}
                         onClick={() => pick(c)}
                         onContextMenu={(e) => {
                           if (openMenu("library-card", e.clientX, e.clientY, `${c.file}#${c.name}`)) e.preventDefault();
                         }}
                         onKeyDown={(e) => {
+                          if (e.key === "Enter" && panels?.insertComponent) {
+                            e.preventDefault();
+                            return void placeByKey(c, e.currentTarget);
+                          }
                           // The keyboard's way to the card's menu (the menu key, or Shift+F10), at the card's corner.
                           if (e.key !== "ContextMenu" && !(e.key === "F10" && e.shiftKey)) return;
                           const r = e.currentTarget.getBoundingClientRect();
