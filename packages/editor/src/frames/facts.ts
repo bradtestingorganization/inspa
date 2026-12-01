@@ -111,6 +111,11 @@ export interface FramesData {
   frames: Readonly<Record<string, FrameFacts>>;
   viewports: AppViewports;
   build: BuildFact;
+  /**
+   * Why an edit isn't in the frames yet (FR-8; engine's `frameUpdates.message` on `GET /api/config`, #851): one sentence,
+   * no git words, e.g. when the frames show a deployed preview that must be deployed again. Null on a normal dev server.
+   */
+  updates: string | null;
 }
 
 export interface FramesState extends FramesData {
@@ -120,7 +125,7 @@ export interface FramesState extends FramesData {
 
 export type FramesStore = StoreApi<FramesState>;
 
-export const FRAMES_EMPTY: FramesData = { frames: {}, viewports: DEFAULT_VIEWPORTS, build: { ok: true } };
+export const FRAMES_EMPTY: FramesData = { frames: {}, viewports: DEFAULT_VIEWPORTS, build: { ok: true }, updates: null };
 
 export function createFramesStore(init: Partial<FramesData> = {}): FramesStore {
   return createStore<FramesState>((set) => ({
@@ -131,6 +136,7 @@ export function createFramesStore(init: Partial<FramesData> = {}): FramesStore {
         const changed: Partial<FramesData> = {};
         if (next.viewports !== undefined && !same(next.viewports, s.viewports)) changed.viewports = next.viewports;
         if (next.build !== undefined && !same(next.build, s.build)) changed.build = next.build;
+        if (next.updates !== undefined && next.updates !== s.updates) changed.updates = next.updates;
         if (next.frames !== undefined && !same(next.frames, s.frames)) {
           // Keep each unchanged frame's object, so that frame's selector sees no change.
           const frames: Record<string, FrameFacts> = {};
@@ -183,6 +189,11 @@ export function useAppViewports(): AppViewports {
 
 export function useBuildFact(): BuildFact {
   return useStore(useContext(FramesContext).store, (s) => s.build);
+}
+
+/** Why an edit isn't in the frames yet (`FramesData.updates`), or null. */
+export function useFrameUpdates(): string | null {
+  return useStore(useContext(FramesContext).store, (s) => s.updates);
 }
 
 export function useFrameCommands(): FrameCommands {

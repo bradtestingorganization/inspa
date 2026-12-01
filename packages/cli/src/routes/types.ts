@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { EditRoute } from "../edit-routes.js";
 import type { EventBus } from "../event-bus.js";
+import type { FrameUpdates } from "../attach/frame-updates.js";
 import { sendJson } from "../http.js";
 
 /** A route handler, same shape as `EditRoute`: returns true when it handled (answered) the request. */
@@ -17,6 +18,8 @@ export interface RouteContext {
   setup?: () => unknown;
   /** The daemon's event bus (#12), for routes that publish on the event socket (presence.*). */
   events?: EventBus;
+  /** After an edit, how the frame comes to show it when the app is a deployed preview (#851, ../attach/frame-updates.ts). */
+  frameUpdates?: FrameUpdates;
 }
 
 /** Builds one group of routes from the server's context. */

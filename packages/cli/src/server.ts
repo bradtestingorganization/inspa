@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { closeWarmAgents } from "@inspa/core";
+import type { FrameUpdates } from "./attach/frame-updates.js";
 import { prepareEditAgent, type EditApiOptions } from "./edit-api.js";
 import { createEditRoutes } from "./edit-routes.js";
 import { editState } from "./edit-routes/shared.js";
@@ -54,6 +55,8 @@ export interface InspaServerOptions {
   projectRoot?: string;
   /** First-run setup status for `GET /api/setup` (sign-in, screenshot browser; #184). */
   setup?: () => unknown;
+  /** How the frame shows an edit when the app is a deployed preview, for `GET /api/config` (#851). */
+  frameUpdates?: FrameUpdates;
   /** Canvas screenshots (#415): the base branch's app URL while Compare with main runs. */
   mainUrl?: () => string | undefined;
   /** Canvas screenshots of an option (#331, `option=<id>`): the current set's option by id. */
@@ -147,6 +150,7 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     projectRoot,
     editEnabled: !!editRoutes,
     ...(opts.setup ? { setup: opts.setup } : {}),
+    ...(opts.frameUpdates ? { frameUpdates: opts.frameUpdates } : {}),
     events,
   });
   // MCP read selection (#591): GET/PUT /api/selection. A selection also starts the edit agent (#1371),

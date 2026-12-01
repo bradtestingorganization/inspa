@@ -58,6 +58,7 @@ import { INSPECTOR_MAX, INSPECTOR_MIN, useInspector, useInspectorApi } from "./s
 import { BreakpointsContext, useWriteScope } from "./writeScope.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "../snapshots.js";
 import { ThumbsContext, useThumb } from "./thumbs.js";
+import { viewingNote } from "../history/readOnly.js";
 
 export interface InspectorProps {
   /** The widths the project's CSS declares (the host reads `/api/breakpoints`); none: Tailwind's default screens. */
@@ -90,6 +91,8 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
   const selection = useOverlay((s) => s.selection);
   const selected = useView((s) => s.selected);
   const chromeHidden = useView((s) => s.chromeHidden);
+  // SF-10: viewing a History step, the fields are read-only (Editor.tsx leaves the writes out) and a line says why.
+  const viewingAt = useView((s) => s.historyViewing?.at ?? null);
   const frames = useDoc((s) => s.frames);
   const pinned = useInspector((s) => s.pinned);
   const width = useInspector((s) => s.width);
@@ -132,6 +135,11 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
       style={{ width }}
     >
       <WidthGrip />
+      {viewingAt && (
+        <p className="ed-insp-viewing" role="status" data-testid="inspector-viewing">
+          {viewingNote(viewingAt)}
+        </p>
+      )}
       {content === "empty" ? (
         <Empty />
       ) : content.kind === "none" ? null : (

@@ -35,21 +35,35 @@
  * back, is the run's total. Once the usage reaches the ceiling the run is `stopped` with `stopReason: "budget"`: its
  * steps stay on its ref and it does not land, also when only its final usage crossed the ceiling.
  *
+ * Lanes (#144, master doc › AG-Runtime › Lease rules; AG-Features › Many agents › Lanes when work overlaps): when
+ * {@link RunSchedulerOptions.lanes} allows them, a queued run whose files are under another run's write lease does not
+ * wait: it works in its own git worktree (`lane`: `<root>/.inspa/worktrees/<id>`, git-ignored, detached at the session
+ * checkpoint it starts from) that shares the project's `node_modules` (a symlink, no install) and, when a dev-server
+ * starter is given, runs its own dev server on a free port. Its steps commit on its ref as any run's do. Once its work
+ * is done it waits for the lease and lands like any run (fast-forward, else a three-way merge); landed, its files are
+ * written into the main tree; a conflict ends it `conflict` with both heads kept on their refs and the main tree left
+ * as the holder made it. The worktree and its dev server go when the run ends (its commits stay on its ref); a lane
+ * left by a crash is removed when the next scheduler for the project starts. Lanes are on top of `maxRuns` (default 3
+ * lanes); an overlapping run with no lane free queues. Only runs the scheduler drives (`heartbeat: "auto"`) get lanes.
+ *
  * Not here yet (the rest of #13, #14 and their follow-ups): `runEdit` and the local API going through this scheduler
- * instead of the one-edit-per-root `running` map in `../edit/run.ts`, `run.*` events, element-level leases, lanes, the
- * per-session ceiling.
+ * instead of the one-edit-per-root `running` map in `../edit/run.ts`, `run.*` events, element-level leases, the
+ * per-session ceiling, the daemon owning a scheduler (and with it the lanes setting).
  * {@link RunRecord} mirrors `@inspa/protocol`'s `RunRecordSchema` by hand; a question is checked with its `RunQuestionSchema`.
  */
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { LeaseTable, leaseKey, type Lease, type LeaseScope } from "@inspa/agents";
 import { RunQuestionSchema } from "@inspa/protocol";
+import { getFreePort, type DevServerStarter, type RunningDevServer } from "../devserver.js";
 import type { NeedsApproval } from "../edit/events.js";
 import { repoPaths } from "../edit/git.js";
 import { RUN_REF_PREFIX } from "../edit/held-runs.js";
+import { ensureScratchDir, SCRATCH_DIR } from "../scratch.js";
 import { recordCheckpoint, SessionMovedError, type CheckpointInput, type Session } from "../session/session.js";
 import { ACTIVE_RUN_STATES, type RunState } from "./follow-up.js";
 import { mergeSnippets, whose, type RunMerge } from "./merge-card.js";
@@ -60,6 +74,10 @@ export type { RunMerge, RunMergeVersion } from "./merge-card.js";
 
 /** Runs at once on the main tree (master doc › AG-Runtime › Lease rules › Limits). */
 export const DEFAULT_MAX_RUNS = 3;
+/** Lanes at once, when lanes are allowed (master doc › AG-Runtime › Lease rules › Limits). */
+export const DEFAULT_MAX_LANES = 3;
+/** Beside each lane's folder under `.inspa/worktrees/`: marks it a lane, so a crashed one is found and removed. */
+const LANE_MARK = ".lane";
 
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;
 const IDENTITY = { GIT_AUTHOR_NAME: "Inspa", GIT_AUTHOR_EMAIL: "inspa@localhost", GIT_COMMITTER_NAME: "Inspa", GIT_COMMITTER_EMAIL: "inspa@localhost" };
@@ -85,7 +103,7 @@ export interface RunRecord {
   mentions?: MentionRefs;
   /** `files` is what the run holds a write lease on, root-relative. */
   scope: { files: string[]; elements: string[] };
-  /** `main` (the one working tree); worktree lanes come later. */
+  /** `main` (the one working tree), or the absolute path of the run's worktree lane. */
   lane: string;
   /** The session checkpoint it started from; absent while queued. */
   base?: string;
@@ -261,6 +279,29 @@ export interface RunSchedulerOptions {
   isDesignSystemFile?: (file: string) => boolean;
   /** Every change of a run's record. */
   onChange?: (run: RunRecord) => void;
+  /** Lanes are allowed (the user's setting): an overlapping run works in its own worktree. Absent: it queues. */
+  lanes?: RunLaneOptions;
+}
+
+/** {@link RunSchedulerOptions.lanes}. */
+export interface RunLaneOptions {
+  /** Lanes at once. Default 3. The next overlapping run queues. */
+  max?: number;
+  /** Starts a lane's dev server in its app root on a free port; stopped when the lane closes. Absent: none. */
+  startDevServer?: DevServerStarter;
+}
+
+/** A run's worktree lane. */
+interface Lane {
+  /** The worktree, `<root>/.inspa/worktrees/<id>`. */
+  dir: string;
+  /** The app root inside it (the worktree plus the project's path in the repo). */
+  root?: string;
+  server?: RunningDevServer;
+  /** Settles once the worktree (and its dev server) are set up, or setting up failed. */
+  ready?: Promise<unknown>;
+  /** The worktree has been removed: the lane is free again. */
+  closed: boolean;
 }
 
 const ENDED: readonly RunState[] = ["landed", "conflict", "failed", "stopped"];
@@ -277,6 +318,10 @@ interface Entry {
   start?: string;
   /** The question it waits on: its id and how to hand the answer back. */
   pending?: { questionId: string; answer: (a: string) => void; fail: (err: unknown) => void };
+  /** Set when it works in a worktree lane. */
+  lane?: Lane;
+  /** A lane run whose work is done, waiting for its write lease to land: called once it holds it. */
+  landWait?: () => void;
   resolve: (r: RunRecord) => void;
   done: Promise<RunRecord>;
 }
@@ -338,7 +383,11 @@ export function runRef(id: string): string {
 export class RunScheduler {
   readonly root: string;
   readonly maxRuns: number;
+  /** Lanes at once; 0 when lanes are not allowed. */
+  readonly maxLanes: number;
   private readonly leases: LeaseTable;
+  /** Removing lanes a crash left behind: new lanes wait for it. */
+  private readonly laneSweep: Promise<void>;
   private readonly entries = new Map<string, Entry>();
   private readonly order: string[] = [];
   private readonly listeners = new Set<(run: RunRecord) => void>();
@@ -351,6 +400,13 @@ export class RunScheduler {
   constructor(private readonly opts: RunSchedulerOptions) {
     this.root = resolve(opts.root);
     this.maxRuns = Math.max(1, Math.floor(opts.maxRuns ?? DEFAULT_MAX_RUNS));
+    this.maxLanes = opts.lanes ? Math.max(0, Math.floor(opts.lanes.max ?? DEFAULT_MAX_LANES)) : 0;
+    this.laneSweep = this.maxLanes
+      ? cleanupLanes(this.root).then(
+          () => undefined,
+          () => undefined,
+        )
+      : Promise.resolve();
     this.leases = new LeaseTable({ ttlMs: opts.leaseTtlMs, now: opts.now, isDesignSystemFile: opts.isDesignSystemFile });
     if (opts.onChange) this.listeners.add(opts.onChange);
     const every = opts.sweepMs ?? Math.min(1000, Math.max(10, Math.floor(this.leases.ttlMs / 3)));
@@ -595,7 +651,14 @@ export class RunScheduler {
 
   private going(): number {
     let n = 0;
-    for (const e of this.entries.values()) if (!e.over && e.run.state !== "queued" && ACTIVE_RUN_STATES.includes(e.run.state)) n++;
+    for (const e of this.entries.values()) if (!e.lane && !e.over && e.run.state !== "queued" && ACTIVE_RUN_STATES.includes(e.run.state)) n++;
+    return n;
+  }
+
+  /** Lanes open now (a lane counts until its worktree is gone). */
+  private lanesOpen(): number {
+    let n = 0;
+    for (const e of this.entries.values()) if (e.lane && !e.lane.closed) n++;
     return n;
   }
 
@@ -603,17 +666,50 @@ export class RunScheduler {
   private pump(): void {
     if (this.closed) return;
     const ahead: LeaseScope[] = [];
+    /** Lane runs still working: they hold no lease yet, but a later run on their files lands after them. */
+    const lanesWorking: LeaseScope[] = [];
     for (const id of this.order) {
       const e = this.entries.get(id)!;
-      if (e.over || e.run.state !== "queued") continue;
+      if (e.over) continue;
+      if (e.lane && !e.landWait && e.run.state !== "queued" && e.run.state !== "landing") {
+        lanesWorking.push(e.scope);
+        continue;
+      }
       const blockedByQueue = ahead.some((s) => this.leases.overlaps(s, e.scope));
-      if (!blockedByQueue && this.going() < this.maxRuns && this.leases.acquire(id, e.scope).ok) {
-        e.run.state = "running";
-        e.run.startedAt = new Date().toISOString();
-        this.changed(e);
-        void this.drive(e);
+      if (e.landWait) {
+        // A lane run done working takes the lease to land as soon as it is free, before later runs.
+        if (!blockedByQueue && this.leases.acquire(id, e.scope).ok) {
+          const go = e.landWait;
+          e.landWait = undefined;
+          go();
+        } else ahead.push(e.scope);
+        continue;
+      }
+      if (e.run.state !== "queued") continue;
+      if (blockedByQueue) {
+        ahead.push(e.scope);
+        continue;
+      }
+      const held = this.leases.blockers(e.scope, id).length > 0 || lanesWorking.some((s) => this.leases.overlaps(s, e.scope));
+      if (!held && this.going() < this.maxRuns && this.leases.acquire(id, e.scope).ok) this.start(e);
+      else if (held && this.laneFor(e)) {
+        e.lane = { dir: join(this.root, SCRATCH_DIR, "worktrees", id), closed: false };
+        e.run.lane = e.lane.dir;
+        this.start(e);
       } else ahead.push(e.scope);
     }
+  }
+
+  /** Whether a run whose files are held may open a lane now. */
+  private laneFor(e: Entry): boolean {
+    return this.maxLanes > 0 && (e.req.heartbeat ?? "auto") === "auto" && this.lanesOpen() < this.maxLanes;
+  }
+
+  private start(e: Entry): void {
+    e.run.state = "running";
+    e.run.startedAt = new Date().toISOString();
+    this.changed(e);
+    void this.drive(e);
   }
 
   /** Expired leases end their runs as failed; runs in this process that are still working renew theirs. */
@@ -645,10 +741,61 @@ export class RunScheduler {
     Object.assign(e.run, extra, { state, endedAt: new Date().toISOString() });
     this.leases.release(e.run.id);
     if (!e.controller.signal.aborted) e.controller.abort(new RunEnded(state));
+    e.landWait = undefined;
     this.changed(e);
-    e.resolve(this.snapshot(e));
+    const snap = this.snapshot(e);
     pending?.fail(new RunEnded(state));
+    // A lane's run is done once its worktree and dev server are gone; its lane frees up then.
+    if (e.lane)
+      void this.closeLane(e).finally(() => {
+        e.resolve(snap);
+        this.pump();
+      });
+    else e.resolve(snap);
     this.pump();
+  }
+
+  /**
+   * Open the run's lane: a worktree detached at `base` (the session checkpoint it starts from), the project's
+   * `node_modules` linked in, and its dev server on a free port when a starter was given. Returns its app root.
+   */
+  private async openLane(e: Entry, base: string): Promise<string> {
+    const lane = e.lane!;
+    const ready = (async () => {
+      await this.laneSweep;
+      const { top, prefix } = await repoPaths(this.root);
+      await ensureScratchDir(this.root);
+      await mkdir(dirname(lane.dir), { recursive: true });
+      await writeFile(lane.dir + LANE_MARK, `${e.run.id}\n`);
+      await git(top, ["worktree", "add", "--detach", "--quiet", lane.dir, base]);
+      const root = resolve(lane.dir, prefix);
+      await mkdir(root, { recursive: true });
+      // The lane shares the package store: no install.
+      for (const [from, to] of [
+        [this.root, root],
+        [top, lane.dir],
+      ] as const) {
+        const src = join(from, "node_modules");
+        const dst = join(to, "node_modules");
+        if (existsSync(src) && !existsSync(dst)) await symlink(src, dst, "junction");
+      }
+      lane.root = root;
+      const start = this.opts.lanes?.startDevServer;
+      if (start && !e.over) lane.server = await start({ cwd: root, port: await getFreePort() });
+      return root;
+    })();
+    lane.ready = ready.catch(() => undefined);
+    return ready;
+  }
+
+  /** Close the run's lane: stop its dev server and remove its worktree. Its commits stay on its ref. Never throws. */
+  private async closeLane(e: Entry): Promise<void> {
+    const lane = e.lane!;
+    await lane.ready;
+    await lane.server?.stop().catch(() => undefined);
+    lane.server = undefined;
+    await removeLane(this.root, lane.dir).catch(() => undefined);
+    lane.closed = true;
   }
 
   private async drive(e: Entry): Promise<void> {
@@ -660,8 +807,13 @@ export class RunScheduler {
       const cur = s.checkpoints[s.cur];
       if (!cur) throw new Error("The session has no current checkpoint.");
       run.base = cur.sha;
+      if (e.lane) {
+        await this.openLane(e, cur.sha);
+        if (e.over) return;
+      }
+      const root = this.rootOf(e);
       // A hand edit not yet on a checkpoint, or an untracked file, is part of where the run starts.
-      const { top, prefix } = await repoPaths(this.root);
+      const { top, prefix } = await repoPaths(root);
       e.start = await diskTree(
         top,
         cur.sha,
@@ -673,7 +825,7 @@ export class RunScheduler {
 
       const ctx: RunContext = {
         id: run.id,
-        root: this.root,
+        root,
         base: cur.sha,
         signal: e.controller.signal,
         heartbeat: () => void this.heartbeat(run.id),
@@ -729,6 +881,17 @@ export class RunScheduler {
       if (result?.usage) run.usage = triedFix ? addUsage(run.usage, result.usage) : result.usage;
       await this.commitStep(e, result?.summary);
       if (e.over || this.stopAtBudget(e)) return;
+      if (e.lane) {
+        // Done working in its lane: it lands once the holder's lease is released.
+        await raceAbort(
+          new Promise<void>((go) => {
+            e.landWait = go;
+            this.pump();
+          }),
+          e.controller.signal,
+        );
+        if (e.over) return;
+      }
       run.state = "landing";
       this.leases.renew(run.id);
       this.changed(e);
@@ -746,7 +909,7 @@ export class RunScheduler {
     if (!run.base) throw new Error("The run has not started.");
     this.heartbeat(run.id); // committing is a sign of life: the git work below must not outlast the lease
     const parent = run.head ?? run.base;
-    const { top, prefix } = await repoPaths(this.root);
+    const { top, prefix } = await repoPaths(this.rootOf(e));
     const tree = await diskTree(
       top,
       parent,
@@ -777,7 +940,8 @@ export class RunScheduler {
     if (!run.base) return undefined;
     const parent = run.head ?? run.base;
     this.leases.renew(run.id); // putting the files back must not outlast the lease
-    const { top, prefix } = await repoPaths(this.root);
+    const root = this.rootOf(e); // a lane run puts back its lane's files, never the holder's in the main tree
+    const { top, prefix } = await repoPaths(root);
     // The last good step: its head, else the files as they were on disk when it started (never just the checkpoint,
     // which would undo a hand edit made before the run).
     const good = run.head ? await text(top, ["rev-parse", `${run.head}^{tree}`]) : (e.start ?? (await text(top, ["rev-parse", `${run.base}^{tree}`])));
@@ -791,7 +955,7 @@ export class RunScheduler {
     const sha = await text(top, ["commit-tree", tree, "-p", parent], { env: IDENTITY, input: message });
     await git(top, ["update-ref", heldStepRef(run.id), sha]);
     for (const f of run.scope.files) {
-      const file = join(this.root, f);
+      const file = join(root, f);
       const was = await git(top, ["cat-file", "blob", `${good}:${prefix}${f}`], { ok: [0, 128] });
       const now = await readFile(file).catch(() => undefined);
       if (was.code !== 0) {
@@ -832,6 +996,18 @@ export class RunScheduler {
     };
     for (let attempt = 0; attempt < LAND_ATTEMPTS; attempt++) {
       const tip = s.checkpoints[s.cur]!.sha;
+      if (e.lane) {
+        // A lane's files reach the main tree by being written over it: a hand edit there not yet on a step would be
+        // lost, so it is a conflict instead (never a silent overwrite).
+        const files = run.scope.files.map((f) => prefix + f);
+        if ((await diskTree(top, tip, files)) !== (await text(top, ["rev-parse", `${tip}^{tree}`]))) {
+          this.end(e, "conflict", {
+            conflict: { files: [...run.scope.files] },
+            error: "A file it changed was edited in the project since; both versions are kept.",
+          });
+          return;
+        }
+      }
       let sha: string;
       let how: "fast-forward" | "merge";
       if (tip === run.base) {
@@ -856,10 +1032,30 @@ export class RunScheduler {
         if (err instanceof SessionMovedError) continue;
         throw err;
       }
+      // A lane's run wrote its files in its worktree: they reach the main tree as they landed, under its lease.
+      if (e.lane) await this.writeLanded(top, prefix, run.scope.files, sha);
       this.end(e, "landed", { landed: { step: s.cur, sha: s.checkpoints[s.cur]!.sha, how } });
       return;
     }
     throw new Error(`The session kept moving while the run landed; its steps are on ${runRef(run.id)}.`);
+  }
+
+  /** `files` (root-relative) into the main tree as they are in commit `sha`: written, or removed when it has none. */
+  private async writeLanded(top: string, prefix: string, files: string[], sha: string): Promise<void> {
+    for (const f of files) {
+      const file = join(this.root, f);
+      const blob = await git(top, ["cat-file", "blob", `${sha}:${prefix}${f}`], { ok: [0, 128] });
+      if (blob.code !== 0) await rm(file, { force: true });
+      else {
+        await mkdir(dirname(file), { recursive: true });
+        await writeFile(file, blob.raw);
+      }
+    }
+  }
+
+  /** Where the run writes its files: its lane's app root, else the project root. */
+  private rootOf(e: Entry): string {
+    return e.lane?.root ?? this.root;
   }
 
   /**
@@ -933,6 +1129,29 @@ async function threeWay(top: string, base: string, ours: string, theirs: string)
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+/** Remove a lane's worktree (and its mark). Its commits stay on its ref. */
+async function removeLane(root: string, dir: string): Promise<void> {
+  const { top } = await repoPaths(root);
+  const removed = existsSync(dir) && (await git(top, ["worktree", "remove", "--force", dir], { ok: [0, 128] })).code === 0;
+  if (!removed) {
+    await rm(dir, { recursive: true, force: true });
+    await git(top, ["worktree", "prune"], { ok: [0, 128] });
+  }
+  await rm(dir + LANE_MARK, { force: true });
+}
+
+/**
+ * Remove the lanes a crashed daemon left under `<root>/.inspa/worktrees/` (only folders marked as lanes: never a
+ * compare-base or option worktree). Their commits stay on their refs. The lanes it removed, by run id.
+ */
+export async function cleanupLanes(root: string): Promise<string[]> {
+  const dir = join(resolve(root), SCRATCH_DIR, "worktrees");
+  const names = await readdir(dir).catch(() => [] as string[]);
+  const ids = names.filter((n) => n.endsWith(LANE_MARK)).map((n) => n.slice(0, -LANE_MARK.length));
+  for (const id of ids) await removeLane(root, join(dir, id));
+  return ids;
 }
 
 /** `parent`'s tree with `paths` (repo-relative) as they are on disk, written to the object store; its sha. */

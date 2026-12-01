@@ -33,6 +33,7 @@ import { OverlayContext, type ElementRef } from "../overlay/selection.js";
 import { runView, type RunView } from "../runs/checkView.js";
 import { takeSketchMarks, useSketchMarks, type SketchMark } from "../overlay/sketch-marks.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
+import { viewingPlaceholder } from "../history/readOnly.js";
 import { ThumbsContext, useThumb } from "../inspector/thumbs.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "../snapshots.js";
 import type { EditorCommands } from "../stores.js";
@@ -219,6 +220,8 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   const frames = useDoc((d) => d.frames);
   const selection = useView((v) => v.selection);
   const hidden = useView((v) => v.chromeHidden);
+  // SF-10: viewing a History step is read-only. The text stays and can be typed; sending waits for Back to now.
+  const viewingAt = useView((v) => v.historyViewing?.at ?? null);
   // A draft file (no repo, E14 SY-3): no permission chip (always Visual only), no agent name, Go instead of the arrow.
   const draftFile = useView((v) => v.depth === "draft");
   const built = useCommandList();
@@ -377,7 +380,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
       const st = store.getState();
       const typed = st.text.trim();
       if (typed && reviewer) return void comment(typed);
-      if (!typed || !commands.prompt) return;
+      if (!typed || !commands.prompt || viewingAt) return;
       const text = st.skill ? `Use the "${st.skill}" skill: ${typed}` : typed;
       const to: PromptTarget[] = targets.length ? targets : [{ frameId: null, name: "" }];
       // CM-6: the sketch marks on the targets' live frames go with their prompts and leave the canvas (into history).
@@ -407,7 +410,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
       }
       await run(ps);
     },
-    [store, commands, targets, run, overlay, marks, frames, reviewer, comment],
+    [store, commands, targets, run, overlay, marks, frames, reviewer, comment, viewingAt],
   );
 
   // Back online: the queue goes, in the order it was sent. takeQueued empties it first, so a re-render can't send twice.
@@ -867,7 +870,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                 aria-label="Composer"
                 aria-controls={rows.length ? "composer-sugg" : undefined}
                 aria-activedescendant={rows.length && active >= 0 ? `composer-row-${active}` : undefined}
-                placeholder={s.goTo ? "A screen" : placeholderFor(targets, canPrompt, reviewer)}
+                placeholder={s.goTo ? "A screen" : viewingAt && !reviewer ? viewingPlaceholder(viewingAt) : placeholderFor(targets, canPrompt, reviewer)}
                 data-testid="composer-input"
                 onFocus={() => store.getState().setOpen(true)}
                 onChange={(e) => {
@@ -1012,12 +1015,15 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                     {offlineNote(!!commands.offline, s.queued.length)}
                   </span>
                 )}
-                <span className="v-chint">{busy > 0 ? "Running" : "↵ send · ⇧↵ new line · ⌘↵ ×3"}</span>
+                <span className="v-chint" data-testid="composer-hint">
+                  {busy > 0 ? "Running" : viewingAt ? "Back to now to send" : "↵ send · ⇧↵ new line · ⌘↵ ×3"}
+                </span>
                 <button
                   type="button"
-                  className={`v-send${hasText ? "" : " v-send--off"}`}
+                  className={`v-send${hasText && !viewingAt ? "" : " v-send--off"}`}
                   aria-label="Send"
-                  aria-disabled={!hasText}
+                  aria-disabled={!hasText || !!viewingAt}
+                  {...(viewingAt ? tip(viewingPlaceholder(viewingAt)) : {})}
                   data-testid="composer-send"
                   onClick={() => void send(false)}
                 >

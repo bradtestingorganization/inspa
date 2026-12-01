@@ -96,7 +96,6 @@ const ROWS: readonly Row[] = [
   { id: "focus", label: "Focus", keys: "F" },
   { id: "interact", label: "Interact", keys: "I" },
   { id: "openInChrome", label: "Check in Chrome", sep: true, page: true },
-  // FR-17 (slice 7) and FR-18 (the dial) have no FrameCommands slot yet: their rows hold their place, disabled.
   { id: "shareLink", label: "Share link…" },
   { id: "copyUrl", label: "Copy URL", pro: true, page: true },
   { id: "compareWithMain", label: "Compare with main", pro: true, page: true },
@@ -108,6 +107,7 @@ const ROWS: readonly Row[] = [
   { id: "duplicateAsDraft", label: "Duplicate as draft", sep: true },
   { id: "makeReal", label: "Make it real" },
   { id: "makeRealPage", label: "Make it real on a page" },
+  // FR-18: FrameMenu.tsx draws this row as the frame-size .v-dial (Lo-fi, Mid, Real); live with the host's setFidelity.
   { id: "fidelity", label: "Fidelity", keys: "⇧F" },
   // ⌘R reloads the selected frame only (`isReloadKey`, FrameMenu.tsx); with no frame selected it stays the browser's.
   { id: "reload", label: "Reload", keys: "⌘R", page: true },

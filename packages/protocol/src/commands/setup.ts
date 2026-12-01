@@ -29,6 +29,17 @@ export const configCommand = defineCommand({
     framework: z.string().optional(),
     /** `Tailwind v4`, `Tailwind v3`, `CSS Modules` or `Plain CSS` (cli `projectStyling`). */
     styling: z.string().optional(),
+    /**
+     * With `inspa --url https://…` (a deployed preview plus the repo clone, #851): edits are written to the clone, and
+     * the frame shows them after the preview is deployed again (`redeploy`), or the clone could run its own dev server
+     * (`local`, its `command`). `message` is one sentence for the designer, with no git words. Left out for a dev server.
+     */
+    frameUpdates: z
+      .discriminatedUnion("via", [
+        z.object({ via: z.literal("redeploy"), preview: z.string(), message: z.string() }),
+        z.object({ via: z.literal("local"), preview: z.string(), command: z.string(), message: z.string() }),
+      ])
+      .optional(),
   }),
 });
 

@@ -10,6 +10,10 @@
 //   server, puts its proxy (TLS to the upstream) in front of the https URL, and the clone is the overlay's root.
 // - A page of the Inspa UI's origin (the only origin the proxy lets frame the app once the UI is up) frames the app
 //   and selects an element: the selection names a file:line in the clone, and that line holds the element.
+// - Then an edit (the fake agent, through POST /api/edit): it is written to the clone, /api/config says the frame shows
+//   it after the preview is deployed again (`frameUpdates.via: "redeploy"`: the clone is not an app that could run here), the frame
+//   keeps the deployed page until then, and once "the preview is deployed again" (it now serves the clone) a reload
+//   shows the edit with its locations back.
 import { type ChildProcess, spawn } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import https from "node:https";
@@ -44,6 +48,8 @@ const VENDOR_MODULES: Record<string, () => string> = {
     ].join("\n"),
 };
 
+/** The folder the preview was built from: the fixture, until the second test "deploys it again" from the clone. */
+let builtFrom = appRoot;
 let tls: SelfSigned | undefined;
 let preview: https.Server | undefined;
 let previewUrl = "";
@@ -62,15 +68,15 @@ function startPreview(cert: SelfSigned): Promise<https.Server> {
     };
     const pathname = decodeURIComponent(new URL(req.url ?? "/", "https://localhost").pathname);
     try {
-      if (pathname === "/" || pathname === "/index.html") return send(200, "text/html; charset=utf-8", readFileSync(join(appRoot, "index.html")));
+      if (pathname === "/" || pathname === "/index.html") return send(200, "text/html; charset=utf-8", readFileSync(join(builtFrom, "index.html")));
       if (pathname.startsWith("/vendor/")) {
         const name = pathname.slice("/vendor/".length);
         if (VENDOR_MODULES[name]) return send(200, js, VENDOR_MODULES[name]!());
         if (/^[\w.-]+\.development\.js$/.test(name)) return send(200, js, readFileSync(join(react18, name)));
       }
       if (pathname.startsWith("/src/")) {
-        const file = normalize(join(appRoot, pathname)) + (pathname.endsWith(".tsx") ? "" : ".tsx");
-        if (!file.startsWith(appRoot + sep)) return send(403, "text/plain", "outside the app");
+        const file = normalize(join(builtFrom, pathname)) + (pathname.endsWith(".tsx") ? "" : ".tsx");
+        if (!file.startsWith(builtFrom + sep)) return send(403, "text/plain", "outside the app");
         transformWithOxc(readFileSync(file, "utf8"), file, { jsx: { runtime: "automatic", development: true } }).then(
           (out) => send(200, js, out.code),
           (err) => send(500, "text/plain", String(err)),
@@ -142,6 +148,33 @@ interface Received {
   type: string;
   [key: string]: unknown;
 }
+/** A page of the Inspa UI's origin frames the app at `appUrl`, as the canvas does, and answers the overlay's hello. */
+async function frameApp(page: Page): Promise<string> {
+  await page.goto(`${baseUrl}/api/health`);
+  const health = (await page.evaluate(async () => (await fetch("/api/health")).json())) as { appUrl: string };
+  await page.evaluate(
+    (src) => {
+      document.documentElement.innerHTML = "<head><title>Host</title></head><body style='margin:0'></body>";
+      const frame = document.createElement("iframe");
+      frame.id = "app";
+      frame.title = "Your app";
+      frame.style.cssText = "width:900px;height:600px;border:0";
+      const w = window as unknown as { received: unknown[]; sendToApp(m: unknown): void };
+      w.received = [];
+      w.sendToApp = (message) => frame.contentWindow!.postMessage({ version: 1, ...(message as object) }, "*");
+      window.addEventListener("message", (e) => {
+        if (e.source !== frame.contentWindow || !e.data || typeof e.data.type !== "string") return;
+        w.received.push(e.data);
+        if (e.data.type === "inspa:ready") w.sendToApp({ type: "inspa:hello" });
+      });
+      frame.src = src;
+      document.body.appendChild(frame);
+    },
+    `${health.appUrl.replace(/\/$/, "")}/`,
+  );
+  return health.appUrl;
+}
+
 const received = (page: Page, type: string) => page.evaluate((t) => (window as unknown as { received: Received[] }).received.filter((m) => m.type === t), type);
 const sendToApp = (page: Page, message: Record<string, unknown>) =>
   page.evaluate((m) => (window as unknown as { sendToApp(m: unknown): void }).sendToApp(m), message);
@@ -220,4 +253,51 @@ test("inspa --url https://… in a clone: no dev server, the proxy fronts the pr
   await add.click();
   await page.waitForTimeout(500);
   expect(await received(page, "inspa:select")).toHaveLength(selects);
+});
+
+test("an edit through the preview is written to the clone; the frame shows it after the preview is deployed again", async ({ page }) => {
+  test.setTimeout(120_000);
+  // Which way the frame updates is said once at start and in /api/config: this clone has no node_modules, so no
+  // local dev server can start, and the frame waits for the preview to be deployed again.
+  expect(log).toContain(`Edits are saved to this folder. The frame shows ${previewUrl}, which updates after the preview is deployed again`);
+  await page.goto(`${baseUrl}/api/health`);
+  const config = (await page.evaluate(async () => (await fetch("/api/config")).json())) as { frameUpdates?: { via: string; preview: string; message: string } };
+  expect(config.frameUpdates).toMatchObject({ via: "redeploy", preview: previewUrl });
+  // The clone is the bare fixture: no package.json, so nothing could start a dev server in it.
+  expect(config.frameUpdates!.message).toContain("(no local dev server: its app type isn't recognised)");
+
+  await frameApp(page);
+  const app = page.frameLocator("#app");
+  const heading = app.getByRole("heading", { name: "Invoices" });
+  const h1 = place("src/App.tsx", "<h1>");
+  await expect(heading).toHaveAttribute("data-inspa-src", `src/App.tsx:${h1.line}:${h1.column}`);
+  await expect(heading).not.toHaveAttribute("data-inspa-edit");
+
+  // The fake agent edits the heading through the daemon, as a prompt on the selected element does.
+  const before = readFileSync(join(clone, "src/App.tsx"), "utf8");
+  const res = await page.request.post(new URL("/api/edit", baseUrl).toString(), {
+    headers: { origin: new URL(baseUrl).origin },
+    data: { prompt: "make the title stand out", selection: { src: `src/App.tsx:${h1.line}:${h1.column}`, component: "App", tag: "h1" } },
+    timeout: 90_000,
+  });
+  expect(res.status(), await res.text()).toBe(200);
+  expect(((await res.json()) as { files: string[] }).files).toContain("src/App.tsx");
+
+  // Written to the clone.
+  const after = readFileSync(join(clone, "src/App.tsx"), "utf8");
+  expect(after).not.toBe(before);
+  expect(after).toMatch(/<h1 data-inspa-edit="a"/);
+
+  // The frame still shows the deployed build: no edit in it, and the heading has lost its location (the clone is
+  // ahead of what the preview was built from), so nothing else can be edited on lines that moved.
+  await expect(heading).not.toHaveAttribute("data-inspa-src");
+  await expect(heading).not.toHaveAttribute("data-inspa-edit");
+
+  // The preview is deployed again, from the clone: a reload of the frame shows the edit, and its locations are back.
+  builtFrom = clone;
+  await frameApp(page);
+  const deployed = page.frameLocator("#app").getByRole("heading", { name: "Invoices" });
+  await expect(deployed).toHaveAttribute("data-inspa-edit", "a");
+  const edited = place("src/App.tsx", "<h1");
+  await expect(deployed).toHaveAttribute("data-inspa-src", `src/App.tsx:${edited.line}:${edited.column}`);
 });

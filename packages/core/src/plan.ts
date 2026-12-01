@@ -10,13 +10,14 @@
  * calls the agent.
  */
 import type { VariantDirection, VariantPlan } from "@inspa/protocol";
-import { formatSourceLabel } from "./source.js";
-import { describeMentions } from "./context.js";
-import { variantLetter } from "./agent/fake.js";
-import type { AgentAdapter, AgentEvent, EditContext, EditTask, PlanRequest } from "./agent/types.js";
+import { describeElementContext, scopeFiles, variantLetter } from "@inspa/agents";
+import type { AgentAdapter, AgentEvent, EditContext, PlanRequest } from "./agent/types.js";
 
 /** Moved to `@inspa/protocol` (#200): the agent adapters read them without importing core. */
 export type { VariantDirection, VariantPlan };
+
+/** Moved to `@inspa/agents` (#200) with the edit prompt, which builds on them. */
+export { describeDirection, describeElementContext, scopeFiles } from "@inspa/agents";
 
 /** Moved to `@inspa/agents` (#200) with the adapter interface, which names it. */
 export type { PlanRequest };
@@ -132,28 +133,6 @@ export function fallbackPlan(n: number, reason: string): VariantPlan {
   };
 }
 
-/** Lines describing the selected element: label, props, current styles, source, tokens. */
-export function describeElementContext(context: EditContext): string[] {
-  const parts: string[] = [`Selected element: ${formatSourceLabel(context.target)}`];
-  if (context.props && Object.keys(context.props).length > 0) parts.push(`Props: ${JSON.stringify(context.props)}`);
-  if (context.styles && Object.keys(context.styles).length > 0) {
-    parts.push("Current computed styles of the element:", ...Object.entries(context.styles).map(([k, v]) => `- ${k}: ${v}`));
-  }
-  if (context.surroundingSource) {
-    const start = context.surroundingStartLine ?? 1;
-    const numbered = context.surroundingSource
-      .split("\n")
-      .map((l, i) => `${String(start + i).padStart(5)}  ${l}`)
-      .join("\n");
-    parts.push("", `Surrounding source (${context.target.file}):`, "```", numbered, "```");
-  }
-  parts.push(...describeMentions(context.mentions));
-  if (context.tokens && context.tokens.length > 0) {
-    parts.push("", "Design tokens:", ...context.tokens.map((t) => `- ${t.name}: ${t.value}${t.file ? ` (${t.file})` : ""}`));
-  }
-  return parts;
-}
-
 /** The prompt the planner receives. Asks for JSON only. */
 export function buildPlanPrompt(req: PlanRequest): string {
   return [
@@ -173,72 +152,7 @@ export function buildPlanPrompt(req: PlanRequest): string {
   ].join("\n");
 }
 
-/** The prompt lines that give one variant run its direction and keep it in scope. */
-export function describeDirection(task: EditTask): string[] {
-  if (task.variant === undefined) return [];
-  const n = task.variantCount ?? task.variant + 1;
-  const letter = variantLetter(task.variant).toUpperCase();
-  const d = task.direction;
-  if (task.basedOn) {
-    // More like this (#444): the base option's changes are already in the files.
-    const b = task.basedOn;
-    const base = `option ${b.letter.toUpperCase()}${b.name ? ` ("${b.name}")` : ""}`;
-    return [
-      "",
-      `This is option ${letter} of ${n}: a close variation of ${base}, whose changes are already in the files.`,
-      ...(b.summary ? [`What ${base} did: ${b.summary}`] : []),
-      `Keep its overall direction and vary the details (spacing, weight, size, colour shade, …), so this option is clearly`,
-      `different from ${base} and from the other variations. Don't undo its changes wholesale.`,
-      ...scopeLines(task.context),
-    ];
-  }
-  const retry =
-    task.attempt && task.attempt > 1
-      ? [`This is a retry (attempt ${task.attempt}): the designer wants a fresh take on this same option, not the previous result.`]
-      : [];
-  if (!d || d.changes.length === 0) {
-    return [
-      "",
-      `This is option ${task.variant + 1} of ${n}. Make it a distinct take on the request, different from the other options.`,
-      ...retry,
-      ...scopeLines(task.context),
-    ];
-  }
-  return [
-    "",
-    `This is option ${letter} of ${n}: "${d.name}". Make exactly these changes, and nothing else:`,
-    ...d.changes.map((c) => `- ${c}`),
-    ...retry,
-    ...scopeLines(task.context),
-  ];
-}
-
-function scopeLines(context: EditContext): string[] {
-  const files = [...scopeFiles(context)];
-  return [
-    `Edit only the selected element/component (${files.join(", ")}) and its own CSS, unless the change list says otherwise.`,
-    "Do not touch other components, pages or shared tokens.",
-  ];
-}
-
-/**
- * Files that belong to the selection: the target file, plus the shared component's definition/call site.
- * Flow-level options (#258): every other selected element (`also`, e.g. the other screens of a flow)
- * and its component's files belong to it too, so a flow's option is told it may edit each screen and
- * its other screens are never "also changed".
- */
-export function scopeFiles(context: EditContext): Set<string> {
-  const files = new Set<string>();
-  for (const sel of [context, ...(context.also ?? [])]) {
-    files.add(norm(sel.target.file));
-    for (const loc of [sel.scope?.definition, sel.scope?.instance]) {
-      const m = loc ? /^(.+?):\d+(?::\d+)?$/.exec(loc) : null;
-      if (m) files.add(norm(m[1]!));
-    }
-  }
-  return files;
-}
-
+// A copy of `scopeFiles`' private helper, which moved to @inspa/agents (#200); `outsideScope` normalises with it too.
 function norm(p: string): string {
   return p.replace(/\\/g, "/").replace(/^\.\//, "");
 }

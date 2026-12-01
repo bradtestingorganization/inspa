@@ -397,6 +397,11 @@ export function FailureCard({ run, commands, you }: { run: Run; commands: RunsCo
       {run.hint && <div data-testid="run-failure-hint">{run.hint}</div>}
       {triedFixLine(run) && <div data-testid="run-failure-tried">{triedFixLine(run)}</div>}
       <div data-testid="run-failure-where">{failureWhere(run, simple)}</div>
+      {run.needsError && (
+        <div className="e ed-run-error" role="alert" data-testid="run-failure-undo-error">
+          {run.needsError}
+        </div>
+      )}
       {shown && (
         <pre className="e ed-failure-whole" data-testid="run-failure-whole">
           {whole}
@@ -413,7 +418,7 @@ export function FailureCard({ run, commands, you }: { run: Run; commands: RunsCo
             Retry from last good step
           </button>
         )}
-        {!!run.left?.length && (
+        {(run.held || !!run.left?.length) && (
           <button type="button" className="v-act" data-testid="run-undo-step" disabled={!commands.undo} onClick={() => commands.undo?.(run.id)}>
             Undo the step
           </button>

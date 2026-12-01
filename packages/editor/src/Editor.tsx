@@ -36,6 +36,7 @@ import { can, roleOf } from "./people/roles.js";
 import { useStore } from "zustand";
 import { RunsWash } from "./runs/Wash.js";
 import { LandedToast } from "./history/LandedToast.js";
+import { EDITOR_WRITES, OVERLAY_WRITES, readOnlyWhile } from "./history/readOnly.js";
 import { RunNotifications } from "./surfaces/Overlays.js";
 import { RunsPins } from "./runs/Pins.js";
 import { RunsHold } from "./runs/Hold.js";
@@ -100,10 +101,18 @@ export function Editor({
   const view = viewProp ?? ownView;
   const doc = docProp ?? ownDoc;
   // The empty canvas's "Point at a route" and "Add a preview URL" open their own small sheets unless the host brings its own.
+  // SF-10: viewing a History step is read-only; the inspector's and the canvas's writes are left out until Back to now.
+  const viewing = useStore(view, (s) => s.historyViewing !== null);
   const withStarts = useMemo<EditorCommands>(
-    () => ({ pointAtRoute: () => view.getState().openSheet("route"), addPreviewUrl: () => view.getState().openSheet("preview"), ...commands }),
-    [view, commands],
+    () =>
+      readOnlyWhile(
+        viewing,
+        { pointAtRoute: () => view.getState().openSheet("route"), addPreviewUrl: () => view.getState().openSheet("preview"), ...commands },
+        EDITOR_WRITES,
+      ),
+    [view, commands, viewing],
   );
+  const overlayNow = useMemo(() => readOnlyWhile(viewing, overlay ?? NO_OVERLAY, OVERLAY_WRITES), [viewing, overlay]);
   const value = useMemo(() => ({ session, doc, view, commands: withStarts }), [session, doc, view, withStarts]);
   useEditorKeys(view, session, commands);
   useShellCommands(view, session, commands);
@@ -113,7 +122,7 @@ export function Editor({
   return (
     <EditorContext.Provider value={value}>
       <FramesProvider value={frames}>
-        <OverlayCommandsContext.Provider value={overlay ?? NO_OVERLAY}>
+        <OverlayCommandsContext.Provider value={overlayNow}>
           <InspectorProvider>
             <div className="ed" data-testid="editor" data-editor="2">
               {/* The canvas, edge to edge under the islands: free frames joined by flow arrows. */}

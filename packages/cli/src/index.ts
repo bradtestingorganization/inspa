@@ -13,6 +13,7 @@ import { runShare } from "./share.js";
 import { openApp, readCaFile, type OpenedApp } from "./app-proxy.js";
 import { parseArgs, UsageError, type CliOptions } from "./args.js";
 import { onExitSignal } from "./attach/cleanup.js";
+import { frameUpdatesFor, hasNodeModules } from "./attach/frame-updates.js";
 import { ConnectError, planDevServer, type ConnectDeps, type ConnectedDevServer, type DevServerPlan } from "./attach/connect.js";
 import { findViteConfig, type DevServer } from "./devserver.js";
 import { createVariantsApi } from "./api.js";
@@ -407,6 +408,10 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   // Only a server Inspa started is ever stopped: `dev` stays undefined for one it attached to.
   let dev: DevServer | undefined = connected.started;
   let appUrl = connected.url;
+  // A deployed preview (`--url https://…` in a clone, #851): edits are written to the clone, and the frame shows them
+  // after the preview is deployed again, or the clone could run a local dev server. Said once here and in /api/config.
+  const frameUpdates = frameUpdatesFor({ url: connected.url, how: connected.how, project: plan.project, hasNodeModules: hasNodeModules(opts.cwd) });
+  if (frameUpdates) io.out(`${frameUpdates.message}\n`);
   // The event socket (#12): History's steps and moves, and frame status (FR-8), are published on the bus the server
   // sends from.
   const events = createEventBus();
@@ -553,6 +558,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
         (await importProjectApi(req, res)) ||
         variantsApi.handle(req, res),
       setup: setup.info,
+      ...(frameUpdates ? { frameUpdates } : {}),
       mainUrl: () => variantsApi.compareBase()?.url,
       // Option screenshots (#331): `GET /api/canvas/shot?option=<id>` shoots that option's own dev server.
       shotReplay: (id, outcome) => void frameStatesApi.replayed(id, outcome),
