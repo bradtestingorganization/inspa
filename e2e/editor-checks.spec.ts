@@ -58,7 +58,8 @@ async function openChecks(page: Page, reload = false) {
 const count = (page: Page) => page.getByTestId("editor-panel-count");
 const badge = async (page: Page) => {
   const label = (await page.getByTestId("rail-checks").getAttribute("aria-label")) ?? "";
-  const m = /, (\d+)$/.exec(label);
+  // V3-06 › Keys: the button names its count as "Checks, 4 issues".
+  const m = /, (\d+) issues?$/.exec(label);
   return m ? Number(m[1]) : 0;
 };
 

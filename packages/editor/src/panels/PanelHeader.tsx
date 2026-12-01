@@ -4,7 +4,10 @@ import { CloseGlyph } from "./icons.js";
 export function PanelHeader({ title, count, scope, onClose }: { title: string; count?: number; scope?: string; onClose: () => void }) {
   return (
     <header className="v-ph">
-      <b>{title}</b>
+      {/* V3-06 › Panel: the title is the panel's heading. */}
+      <h2 className="ed-ph-t">
+        <b>{title}</b>
+      </h2>
       {scope !== undefined && (
         <span className="n" data-testid="editor-panel-scope">
           {scope}
