@@ -110,7 +110,13 @@ export function RunsEditing({ host }: { host: RunsHost }) {
   });
 
   const first = targets[0];
-  const live = first && (first.phase !== "working" ? editingSay(first) : targets.length > 1 ? `${first.run.agent ?? "Claude"} is editing ${targets.length} things` : editingSay(first));
+  const live =
+    first &&
+    (first.phase !== "working"
+      ? editingSay(first)
+      : targets.length > 1
+        ? `${first.run.agent ?? "Claude"} is editing ${targets.length} things`
+        : editingSay(first));
   return (
     <>
       <div className="ed-sr" aria-live="polite" role="status" data-testid="editing-live">
@@ -119,7 +125,15 @@ export function RunsEditing({ host }: { host: RunsHost }) {
       {!!targets.length && (
         <div ref={layer} className="ed-editing" aria-hidden="true">
           {targets.map((t) => (
-            <div key={t.key} className="ed-ring" data-testid="editing-ring" data-edit={t.key} data-phase={t.phase} data-kind={t.el ? "element" : "frame"} hidden>
+            <div
+              key={t.key}
+              className="ed-ring"
+              data-testid="editing-ring"
+              data-edit={t.key}
+              data-phase={t.phase}
+              data-kind={t.el ? "element" : "frame"}
+              hidden
+            >
               <span className="ed-ring-line">
                 <i />
               </span>

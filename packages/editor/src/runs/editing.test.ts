@@ -30,7 +30,9 @@ describe("editingTargets", () => {
     expect(editingTargets([run({ src: "a.tsx:3" })], [el("a.tsx:3")], frames, 0, ["a.tsx:3"])).toEqual([]);
   });
   it("a run waiting on you or still queued is not editing", () => {
-    expect(editingTargets([run({ route: "/a", question: { id: "q", text: "?" } }), run({ id: "r2", route: "/a", state: "queued" })], [], frames, 0)).toEqual([]);
+    expect(editingTargets([run({ route: "/a", question: { id: "q", text: "?" } }), run({ id: "r2", route: "/a", state: "queued" })], [], frames, 0)).toEqual(
+      [],
+    );
   });
   it("pulses landed and failed briefly, then goes", () => {
     const landed = run({ route: "/a", state: "landed", endedAt: 1000 });

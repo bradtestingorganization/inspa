@@ -3,7 +3,15 @@ import type { MarkBox } from "@inspa/protocol";
 import { buildTree } from "../overlay/hit.js";
 import { autoPanVelocity, frameAt, landingPoint, layoutOf, spotFrom, toScreen, whereIn } from "./libraryDrag.js";
 
-const box = (src: string, x: number, y: number, width: number, height: number, extra: Partial<MarkBox> = {}): MarkBox => ({ src, tag: "div", x, y, width, height, ...extra });
+const box = (src: string, x: number, y: number, width: number, height: number, extra: Partial<MarkBox> = {}): MarkBox => ({
+  src,
+  tag: "div",
+  x,
+  y,
+  width,
+  height,
+  ...extra,
+});
 
 // A page, a list holding three rows stacked, and a toolbar holding two buttons side by side.
 const tree = buildTree([

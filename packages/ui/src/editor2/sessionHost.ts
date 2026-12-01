@@ -63,7 +63,11 @@ export function sessionCommands(
       try {
         const r = await api.sessionAction!("goto", { n: 0, discard: true });
         store.getState().mirror(stepsOf(r.session));
-        toast(r.files.length ? `Reset: ${r.files.length} file${r.files.length === 1 ? "" : "s"} back to the start. A copy is in ${r.recovered ?? ".inspa/recovered"}` : "Nothing to reset: the files are already at the start");
+        toast(
+          r.files.length
+            ? `Reset: ${r.files.length} file${r.files.length === 1 ? "" : "s"} back to the start. A copy is in ${r.recovered ?? ".inspa/recovered"}`
+            : "Nothing to reset: the files are already at the start",
+        );
       } catch (e) {
         toast(e instanceof Error && e.message ? e.message : "Couldn't reset");
       }

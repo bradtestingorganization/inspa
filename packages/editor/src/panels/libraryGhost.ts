@@ -170,7 +170,11 @@ export function startGhost(host: GhostHost, card: HTMLElement, at: { x: number; 
     if (bad !== invalid) {
       invalid = bad;
       ghost.toggleAttribute("data-invalid", bad);
-      if (bad && !reduced) inner.animate([{ translate: "0" }, { translate: "-5px" }, { translate: "5px" }, { translate: "-3px" }, { translate: "0" }], { duration: 180, easing: OUT });
+      if (bad && !reduced)
+        inner.animate([{ translate: "0" }, { translate: "-5px" }, { translate: "5px" }, { translate: "-3px" }, { translate: "0" }], {
+          duration: 180,
+          easing: OUT,
+        });
     }
     raf = requestAnimationFrame(tick);
   };
@@ -206,7 +210,13 @@ export function startGhost(host: GhostHost, card: HTMLElement, at: { x: number; 
       clear();
       if (reduced) return remove();
       const a = ghost.animate([{ transform: place(px, py) }, { transform: place(dest.x, dest.y) }], { duration: 200, easing: SPRING, fill: "forwards" });
-      inner.animate([{ transform: `scale(${scale})`, opacity: 1 }, { transform: `scale(${scale * 0.8})`, opacity: 0 }], { duration: 200, easing: OUT, fill: "forwards" });
+      inner.animate(
+        [
+          { transform: `scale(${scale})`, opacity: 1 },
+          { transform: `scale(${scale * 0.8})`, opacity: 0 },
+        ],
+        { duration: 200, easing: OUT, fill: "forwards" },
+      );
       a.onfinish = remove;
     },
     end() {
@@ -215,7 +225,11 @@ export function startGhost(host: GhostHost, card: HTMLElement, at: { x: number; 
       const back = card.getBoundingClientRect();
       if (reduced || !card.isConnected) return remove();
       // Cancel: back to the card it came from (it lands at the card's own corner, at its own size).
-      const a = ghost.animate([{ transform: place(px, py) }, { transform: `translate3d(${back.left}px, ${back.top}px, 0)` }], { duration: 220, easing: OUT, fill: "forwards" });
+      const a = ghost.animate([{ transform: place(px, py) }, { transform: `translate3d(${back.left}px, ${back.top}px, 0)` }], {
+        duration: 220,
+        easing: OUT,
+        fill: "forwards",
+      });
       inner.animate([{ transform: `scale(${scale})` }, { transform: "scale(1)" }], { duration: 220, easing: OUT, fill: "forwards" });
       a.onfinish = remove;
     },
@@ -241,7 +255,16 @@ export async function pulseInserted(host: GhostHost, frame: Frame, src: string):
     ring.className = "ed-lg-pulse";
     ring.style.cssText = `transform: translate3d(${p.x}px, ${p.y}px, 0); width: ${n.box.width * z}px; height: ${n.box.height * z}px`;
     document.body.appendChild(ring);
-    const a = host.reduced() ? null : ring.animate([{ opacity: 1, scale: "1" }, { opacity: 1, scale: "1.04", offset: 0.3 }, { opacity: 0, scale: "1" }], { duration: 640, easing: OUT });
+    const a = host.reduced()
+      ? null
+      : ring.animate(
+          [
+            { opacity: 1, scale: "1" },
+            { opacity: 1, scale: "1.04", offset: 0.3 },
+            { opacity: 0, scale: "1" },
+          ],
+          { duration: 640, easing: OUT },
+        );
     if (a) a.onfinish = () => ring.remove();
     else setTimeout(() => ring.remove(), 600);
     return;

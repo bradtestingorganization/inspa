@@ -51,8 +51,7 @@ export function editingTargets(
     const phase = phaseOf(run, now);
     if (!phase) return [];
     const els = (run.scope === "screen" ? [] : washTargets(run, selection)).filter((el) => !isLocked(locks, el.src, keyOf));
-    if (els.length)
-      return els.map((el) => ({ key: `${run.id}:${el.frameId}:${el.src}#${el.nth}`, run, phase, el, frameId: el.frameId, name: el.name }));
+    if (els.length) return els.map((el) => ({ key: `${run.id}:${el.frameId}:${el.src}#${el.nth}`, run, phase, el, frameId: el.frameId, name: el.name }));
     if (!run.route) return [];
     return frames
       .filter((f) => !f.draft && f.route === run.route && !f.id.startsWith("option-"))

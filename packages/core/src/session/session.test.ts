@@ -21,8 +21,7 @@ import {
   type Session,
 } from "./session.js";
 
-const git = (cwd: string, ...args: string[]) =>
-  execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 
 // Paths with spaces and CRLF content throughout (Windows-safe, no shell).
 const CRLF = "src/my file.txt";
@@ -122,8 +121,7 @@ describe("sessions", () => {
     expect(git(repo, "rev-parse", s.ref).trim()).toBe(s.checkpoints[3].sha);
     expect(git(repo, "rev-parse", `${s.checkpoints[0].sha}^`).trim()).toBe(s.base);
     expect(s.base).toBe(before.head.trim());
-    for (let i = 1; i < 4; i++)
-      expect(git(repo, "rev-parse", `${s.checkpoints[i].sha}^`).trim()).toBe(s.checkpoints[i - 1].sha);
+    for (let i = 1; i < 4; i++) expect(git(repo, "rev-parse", `${s.checkpoints[i].sha}^`).trim()).toBe(s.checkpoints[i - 1].sha);
     expect(git(repo, "status", "--porcelain")).not.toMatch(/\.inspa/);
     expect(existsSync(join(root, ".inspa", "sessions", `${s.id}.json`))).toBe(true);
   });
