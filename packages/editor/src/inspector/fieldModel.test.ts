@@ -20,6 +20,7 @@ import {
   scrubValue,
   sharedValue,
   stepValue,
+  type FieldValue,
   type Token,
 } from "./fieldModel.js";
 import { namedBreakpoints, sizeAt } from "./scope.js";
@@ -157,7 +158,8 @@ describe("T-INS-01 value resolution", () => {
   });
 
   it("never displays a -- name or var( for any of them", () => {
-    for (const v of [fieldValueFrom("var(--font-size-lg)", TYPE), fieldValueFrom("var(--unknown)", TYPE, "17px"), fieldValueFrom("13px", SPACING)]) {
+    const all: FieldValue[] = [fieldValueFrom("var(--font-size-lg)", TYPE), fieldValueFrom("var(--unknown)", TYPE, "17px"), fieldValueFrom("13px", SPACING)];
+    for (const v of all) {
       expect(displayValue(v).startsWith("--")).toBe(false);
       expect(displayValue(v)).not.toContain("var(");
     }

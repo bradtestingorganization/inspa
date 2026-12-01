@@ -34,6 +34,7 @@ import {
   type OverlayStore,
 } from "./selection.js";
 import { HoverLockChip, LockGlyph } from "./LockMark.js";
+import { LikeRings } from "./LikeRings.js";
 import { Measure } from "./Measure.js";
 import { ElementMarquee } from "./ElementMarquee.js";
 import { ReorderDrag } from "./ReorderDrag.js";
@@ -721,6 +722,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         <BoundaryMark inside={simple ? null : inside} />
         <HoverLockChip />
         <Measure treeOf={treeOf} />
+        <LikeRings treeOf={treeOf} />
         {!typing && (
           <>
             <SpacingHandles treeOf={treeOf} />

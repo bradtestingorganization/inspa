@@ -209,13 +209,19 @@ export interface DesignTarget {
   preview: (changes: Array<{ prop: string; value: string }>) => void;
   /** Asks the styles again (after a write lands). */
   refresh: () => void;
+  /** After a write lands: drops the preview once the frame has had time to show the code (unless previewed again). */
+  settle: () => void;
 }
+
+/** V3-01 / docs/polish.md --dur-settle: how long the frame's hot update gets before the preview steps aside. */
+const SETTLE_MS = 600;
 
 /** The selected elements' frame: a bridge to it, their styles, and the preview. */
 export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[]): DesignTarget {
   const [styles, setStyles] = useState<Record<string, string>[] | null>(null);
   const [a11y, setA11y] = useState<A11yLite | null>(null);
   const bridge = useRef<Bridge | null>(null);
+  const seq = useRef(0);
   const [tick, setTick] = useState(0);
   const key = els.map((e) => `${e.src}#${e.nth}`).join("|");
   const src = frame?.src ?? null;
@@ -251,18 +257,28 @@ export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[])
     };
   }, [targets, tick, id, src]);
   useEffect(() => setStyles(null), [key]);
-  return useMemo(
-    () => ({
+  return useMemo(() => {
+    const preview = (changes: Array<{ prop: string; value: string }>) => {
+      seq.current++;
+      const b = bridge.current;
+      if (!b) return;
+      const uniq = [...new Map(targets.map((t) => [`${t.src}|${t.usage ?? ""}`, t])).values()];
+      for (const t of uniq) b.post({ type: "inspa:style-preview", version: PROTOCOL_VERSION, ...t, changes });
+    };
+    return {
       styles,
       a11y,
-      preview: (changes) => {
-        const b = bridge.current;
-        if (!b) return;
-        const uniq = [...new Map(targets.map((t) => [`${t.src}|${t.usage ?? ""}`, t])).values()];
-        for (const t of uniq) b.post({ type: "inspa:style-preview", version: PROTOCOL_VERSION, ...t, changes });
-      },
+      preview,
       refresh: () => setTick((n) => n + 1),
-    }),
-    [styles, a11y, targets],
-  );
+      settle: () => {
+        // The file has the value now and the frame's hot update follows: once it has (--dur-settle), the preview steps
+        // aside, so the frame shows the code again (an undo that follows is seen), with nothing moving. A newer
+        // preview in the meantime keeps it.
+        const at = seq.current;
+        setTimeout(() => {
+          if (seq.current === at) preview([]);
+        }, SETTLE_MS);
+      },
+    };
+  }, [styles, a11y, targets]);
 }

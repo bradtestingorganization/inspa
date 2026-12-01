@@ -14,7 +14,9 @@
  * (./writeScope.ts): in a Tailwind project the class gets `md:` / `md:max-lg:` / `dark:`. Still to come (#547): IN-5
  * Props, and CSS media queries (the direct CSS write can only change the element's own rule today).
  */
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { usePresence } from "../sheets/Sheet.js";
+import { Fold } from "./Fold.js";
 import type { Frame } from "../doc.js";
 import { pickColourFromFrame } from "../overlay/eyedrop.js";
 import { OverlayContext, type ElementRef } from "../overlay/selection.js";
@@ -22,6 +24,9 @@ import { useCommands } from "../stores.js";
 import type { DesignChange } from "./commands.js";
 import {
   asField,
+  createFoldMemory,
+  defaultOpen,
+  foldSummary,
   boxFour,
   boxSides,
   boxUsed,
@@ -34,6 +39,8 @@ import {
   tokensOf,
   uneven,
   useDesignTarget,
+  type SectionId,
+  type SectionKind,
   type Box,
   type Side,
 } from "./designModel.js";
@@ -41,7 +48,7 @@ import type { AppliesTo } from "./appliesToModel.js";
 import { ImageSection, SwapSection, TextSection } from "./Structure.js";
 import { AccessibilitySection, ElementActions } from "./Actions.js";
 import { Field } from "./Field.js";
-import { isMixed, parseLength, type FieldValue, type Token } from "./fieldModel.js";
+import { displayValue, isMixed, parseLength, type FieldValue, type Token } from "./fieldModel.js";
 import { TokenPicker } from "./TokenPicker.js";
 import { useInspector, useInspectorApi } from "./store.js";
 import { useWriteScope } from "./writeScope.js";
@@ -66,6 +73,41 @@ function useTokens(): [readonly Token[], () => void] {
   return [tokens, () => setRev((n) => n + 1)];
 }
 
+/** The viewer's browser storage, or null where it is blocked (a private window, a sandbox). */
+function storage(): Storage | null {
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * V3-07 › Sections (T-INS-02): which sections are open. Remembered per kind once the viewer folds or unfolds one;
+ * until then Applies to, Props and the last edited section (an element: Spacing and the last edited). A section an
+ * edit begins in becomes the last edited one and stays open.
+ */
+function useFolds(kind: SectionKind) {
+  const memory = useMemo(() => createFoldMemory(storage()), []);
+  const lastEdited = useInspector((s) => s.lastSection);
+  const inspector = useInspectorApi();
+  const [chosen, setChosen] = useState<Set<SectionId> | null>(() => memory.get(kind));
+  const open = chosen ?? defaultOpen(kind, lastEdited);
+  return {
+    isOpen: (id: SectionId) => open.has(id),
+    toggle: (id: SectionId) => {
+      const next = new Set(open);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      setChosen(next);
+      memory.set(kind, next);
+    },
+    edited: (id: SectionId) => {
+      if (inspector.getState().lastSection !== id) inspector.getState().setLastSection(id);
+    },
+  };
+}
+
 type Styles = Record<string, string>;
 
 interface FieldSpec {
@@ -88,19 +130,30 @@ const named = (tokens: readonly Token[], re: RegExp, sized: boolean) => tokens.f
 
 const NOTE = "Couldn't save that. It's back as it was.";
 
-export function DesignSections({ frame, els, appliesTo }: { frame: Frame | null; els: readonly ElementRef[]; appliesTo?: AppliesTo }) {
+export function DesignSections({
+  frame,
+  els,
+  appliesTo,
+  kind = "element",
+}: {
+  frame: Frame | null;
+  els: readonly ElementRef[];
+  appliesTo?: AppliesTo;
+  /** A component instance's open set is remembered apart from an element's (V3-07 › Sections). */
+  kind?: SectionKind;
+}) {
   const commands = useCommands();
   const [tokens, reloadTokens] = useTokens();
   const clip = useInspector((s) => s.clip);
   const inspector = useInspectorApi();
   const target = useDesignTarget(frame, els);
+  const folds = useFolds(kind);
   // IN-3: the scope chip's size and theme; the plain class (all sizes, light) sends no variants.
   const scope = useWriteScope(frame);
   const plain = scope.states.length === 1 && scope.states[0] === "";
   const [picking, setPicking] = useState<string | null>(null);
+  const pickPresence = usePresence(picking);
   const [notes, setNotes] = useState<Record<string, string>>({});
-  // IN-10 folded until used: null follows the styles; a click on the header decides.
-  const [fold, setFold] = useState<boolean | null>(null);
   // IN-7: four sides instead of X and Y (null follows the styles: uneven padding shows its four sides, so X and Y never
   // flatten it), and margin under its own fold (null: open when a side is set).
   const [four, setFour] = useState<boolean | null>(null);
@@ -112,11 +165,14 @@ export function DesignSections({ frame, els, appliesTo }: { frame: Frame | null;
   const type = named(tokens, /(^|-)(text|font-size|fs|type)(-|$)/i, true).filter((t) => !colour.includes(t));
   const shadow = named(tokens, /shadow|elevation|(^|-)sh-/i, false);
   const all = target.styles;
+  // MO-INS-17: reading the component, skeleton rows breathe where the sections will be; they crossfade in when ready.
   if (!all)
     return (
-      <p className="ed-insp-note" data-testid="editor-design-loading">
-        Reading the styles…
-      </p>
+      <div className="ed-insp-skel" data-testid="editor-design-loading" role="status" aria-label={`Reading ${els[0]?.name ?? "the styles"}`}>
+        {[0, 1, 2, 3].map((i) => (
+          <span key={i} className="r" />
+        ))}
+      </div>
     );
 
   const pad = (side: "x" | "y"): FieldSpec => ({
@@ -195,11 +251,20 @@ export function DesignSections({ frame, els, appliesTo }: { frame: Frame | null;
       if (ok === false) return false;
     }
     target.refresh();
+    target.settle();
     return true;
   };
 
   const specs = new Map<string, { spec: FieldSpec; list: readonly Token[] }>();
-  const field = (spec: FieldSpec, list: readonly Token[]) => {
+  /** A folded header's summary: its fields' values as they show (token names without dashes, px without the unit). */
+  const sum = (list: readonly FieldSpec[]) =>
+    foldSummary(
+      list.map((s) => {
+        const v = sharedStyles(all, s.read);
+        return isMixed(v) ? "Mixed" : displayValue(v).replace(/^(-?\d*\.?\d+)px$/, "$1");
+      }),
+    );
+  const field = (spec: FieldSpec, list: readonly Token[], section: SectionId) => {
     const value = sharedStyles(all, spec.read);
     const swatch = spec.swatch && !isMixed(value) ? previewOf(value) : null;
     const pickable = (spec.pick ?? list).length > 0;
@@ -225,6 +290,7 @@ export function DesignSections({ frame, els, appliesTo }: { frame: Frame | null;
             target.preview([{ prop: c.prop, value: c.preview }]);
           }}
           onRevert={() => target.preview([])}
+          onEdited={() => folds.edited(section)}
           onCommit={commands.writeStyle ? (v) => write(spec, v) : () => false}
           {...(pickable ? { onPick: () => setPicking(spec.id) } : {})}
           {...(list.length ? { onMatch: (t: Token) => picked(spec, { token: t }) } : {})}
@@ -256,19 +322,17 @@ export function DesignSections({ frame, els, appliesTo }: { frame: Frame | null;
   };
 
   const first = all[0] ?? {};
-  const used = (s: Styles) =>
-    (s["border-top-style"] ?? "none") !== "none" || !/^(0px)?$/.test(s["border-top-left-radius"] ?? "") || !/^(none)?$/.test(s["box-shadow"] ?? "");
-  const borderOpen = fold ?? all.some(used);
   // Uneven padding always shows its four sides (no "X and Y" to go back to): an X or Y write would flatten it.
   const unevenPad = all.some((s) => uneven(s, "padding"));
   const fourOpen = unevenPad || (four ?? false);
   const marginOpen = marginFold ?? all.some((s) => boxUsed(s, "margin"));
-  /** IN-14: the picker for the field it opened from (read after the fields above have registered). */
+  /** IN-14: the picker for the field it opened from (read after the fields above have registered); it stays for its exit. */
   const picker = () => {
-    const open = picking ? specs.get(picking) : undefined;
+    const open = pickPresence.shown ? specs.get(pickPresence.shown) : undefined;
     if (!open) return null;
     return (
       <TokenPicker
+        closing={pickPresence.closing}
         anchor={anchors.current.get(open.spec.id) ?? null}
         name={open.spec.name}
         value={sharedStyles(all, open.spec.read)}
@@ -301,6 +365,11 @@ export function DesignSections({ frame, els, appliesTo }: { frame: Frame | null;
   };
 
   const fillSpec = simpleProp("fill", "Fill", "Fill", "background-color", "colour", colour, true);
+  const textSpec = simpleProp("text", "Text", "Text colour", "color", "colour", colour, true);
+  const typeSize: FieldSpec = { ...simpleProp("size", "Size", "Font size", "font-size", "space", type), group: "Type" };
+  const typeWeight = simpleProp("weight", "Wt", "Weight", "font-weight", "raw", NO_TOKENS);
+  const radiusSpec: FieldSpec = { ...simpleProp("radius", "R", "Radius", "border-radius", "space", radius, false, "border-top-left-radius"), group: "Radius" };
+  const shadowSpec: FieldSpec = { ...simpleProp("shadow", "Sh", "Shadow", "box-shadow", "raw", NO_TOKENS), pick: shadow, group: "Shadow" };
   // The browser's EyeDropper (Chromium): a colour from anywhere on screen, written raw (the picker can then make it a token).
   // Without it, the frame's own overlay picks (overlay/eyedrop.ts): the colour of the element you click in the page.
   const overlayStore = useContext(OverlayContext);
@@ -389,61 +458,68 @@ export function DesignSections({ frame, els, appliesTo }: { frame: Frame | null;
   return (
     <>
       {els.length === 1 && <TextSection el={els[0]!} frame={frame} onDone={target.refresh} />}
-      <div className="v-sec" data-testid="editor-design-layout">
-        <span className="v-sh">Layout</span>
-        <div className="v-g2">{sizes.map((s) => field(s, NO_TOKENS))}</div>
+      <Fold section="layout" title="Layout" summary={sum(sizes)} open={folds.isOpen("layout")} onToggle={() => folds.toggle("layout")}>
+        <div className="v-g2">{sizes.map((s) => field(s, NO_TOKENS, "layout"))}</div>
         {flex && (
           <div className="v-g3">
             {[
               simpleProp("dir", "Dir", "Direction", "flex-direction", "raw", NO_TOKENS),
               simpleProp("align", "Al", "Align", "align-items", "raw", NO_TOKENS),
               simpleProp("justify", "Ju", "Justify", "justify-content", "raw", NO_TOKENS),
-            ].map((s) => field(s, NO_TOKENS))}
+            ].map((s) => field(s, NO_TOKENS, "layout"))}
           </div>
         )}
-      </div>
-      <div className="v-sec" data-testid="editor-design-spacing">
-        <span className="v-sh">
-          Spacing
-          {!unevenPad && (
+      </Fold>
+      <Fold
+        section="spacing"
+        title="Spacing"
+        summary={sum(fourOpen ? SIDES.map((k) => sideSpec("padding", k)) : [pad("x"), pad("y")])}
+        open={folds.isOpen("spacing")}
+        onToggle={() => folds.toggle("spacing")}
+        actions={
+          !unevenPad && (
             <button type="button" className="n" aria-pressed={fourOpen} onClick={() => setFour(!fourOpen)} data-testid="editor-design-sides">
               {fourOpen ? "X and Y" : "4 sides"}
             </button>
-          )}
-        </span>
+          )
+        }
+      >
         {fourOpen ? (
-          // Two to a row (T R, B L): four to a row cuts a token's name to "--spa".
+          // Two to a row (T R, B L): four to a row cuts a token's name short.
           <div className="v-g2" data-testid="editor-design-padding-sides">
-            {SIDES.map((k) => field(sideSpec("padding", k), space))}
+            {SIDES.map((k) => field(sideSpec("padding", k), space, "spacing"))}
           </div>
         ) : (
           <div className="v-g2">
-            {field(pad("x"), space)}
-            {field(pad("y"), space)}
+            {field(pad("x"), space, "spacing")}
+            {field(pad("y"), space, "spacing")}
           </div>
         )}
-        {flex && <div className="v-g2">{field(simpleProp("gap", "Gap", "Gap", "gap", "space", space), space)}</div>}
-      </div>
+        {flex && <div className="v-g2">{field(simpleProp("gap", "Gap", "Gap", "gap", "space", space), space, "spacing")}</div>}
+      </Fold>
       <div className="v-sec" data-testid="editor-design-margin" data-open={marginOpen ? "" : undefined}>
         <button type="button" className="v-sh" aria-expanded={marginOpen} onClick={() => setMarginFold(!marginOpen)} data-testid="editor-design-margin-toggle">
           Margin
         </button>
-        {marginOpen && <div className="v-g2">{SIDES.map((k) => field(sideSpec("margin", k), space))}</div>}
+        {marginOpen && <div className="v-g2">{SIDES.map((k) => field(sideSpec("margin", k), space, "spacing"))}</div>}
       </div>
-      <div className="v-sec" data-testid="editor-design-type">
-        <span className="v-sh">Type</span>
+      <Fold section="type" title="Type" summary={sum([typeSize, typeWeight])} open={folds.isOpen("type")} onToggle={() => folds.toggle("type")}>
         <div className="v-g2">
-          {field({ ...simpleProp("size", "Size", "Font size", "font-size", "space", type), group: "Type" }, type)}
-          {field(simpleProp("lh", "LH", "Line height", "line-height", "raw", NO_TOKENS), NO_TOKENS)}
-          {field(simpleProp("weight", "Wt", "Weight", "font-weight", "raw", NO_TOKENS), NO_TOKENS)}
-          {field(simpleProp("case", "Case", "Case", "text-transform", "raw", NO_TOKENS), NO_TOKENS)}
-          {field(simpleProp("align", "Align", "Text align", "text-align", "raw", NO_TOKENS), NO_TOKENS)}
+          {field(typeSize, type, "type")}
+          {field(simpleProp("lh", "LH", "Line height", "line-height", "raw", NO_TOKENS), NO_TOKENS, "type")}
+          {field(typeWeight, NO_TOKENS, "type")}
+          {field(simpleProp("case", "Case", "Case", "text-transform", "raw", NO_TOKENS), NO_TOKENS, "type")}
+          {field(simpleProp("align", "Align", "Text align", "text-align", "raw", NO_TOKENS), NO_TOKENS, "type")}
         </div>
-      </div>
-      <div className="v-sec" data-testid="editor-design-colour">
-        <span className="v-sh">
-          Colour
-          {eyedropper && (
+      </Fold>
+      <Fold
+        section="colour"
+        title="Colour"
+        summary={sum([fillSpec, textSpec])}
+        open={folds.isOpen("colour")}
+        onToggle={() => folds.toggle("colour")}
+        actions={
+          eyedropper && (
             <button
               type="button"
               className="n"
@@ -453,29 +529,35 @@ export function DesignSections({ frame, els, appliesTo }: { frame: Frame | null;
             >
               Pick
             </button>
-          )}
-        </span>
+          )
+        }
+      >
         <div className="v-g2">
-          {field(fillSpec, colour)}
-          {field(simpleProp("text", "Text", "Text colour", "color", "colour", colour, true), colour)}
+          {field(fillSpec, colour, "colour")}
+          {field(textSpec, colour, "colour")}
         </div>
-      </div>
-      <div className="v-sec" data-testid="editor-design-border" data-open={borderOpen ? "" : undefined}>
-        <button type="button" className="v-sh" aria-expanded={borderOpen} onClick={() => setFold(!borderOpen)} data-testid="editor-design-border-toggle">
-          Border, radius, effects
-        </button>
-        {borderOpen && (
-          <div className="v-g2">
-            {field({ ...simpleProp("radius", "R", "Radius", "border-radius", "space", radius, false, "border-top-left-radius"), group: "Radius" }, radius)}
-            {field({ ...simpleProp("shadow", "Sh", "Shadow", "box-shadow", "raw", NO_TOKENS), pick: shadow, group: "Shadow" }, NO_TOKENS)}
-            {field(simpleProp("opacity", "Op", "Opacity", "opacity", "raw", NO_TOKENS), NO_TOKENS)}
-            {field(simpleProp("blur", "Blur", "Blur", "filter", "raw", NO_TOKENS), NO_TOKENS)}
-            {field(simpleProp("bw", "B", "Border width", "border-width", "raw", NO_TOKENS, false, "border-top-width"), NO_TOKENS)}
-            {field(simpleProp("bs", "Style", "Border style", "border-style", "raw", NO_TOKENS, false, "border-top-style"), NO_TOKENS)}
-            {field({ ...simpleProp("bc", "Col", "Border colour", "border-color", "colour", colour, true, "border-top-color"), group: "Colour" }, colour)}
-          </div>
-        )}
-      </div>
+      </Fold>
+      <Fold
+        section="border"
+        title="Border and effects"
+        summary={sum([radiusSpec, shadowSpec])}
+        open={folds.isOpen("border")}
+        onToggle={() => folds.toggle("border")}
+      >
+        <div className="v-g2">
+          {field(radiusSpec, radius, "border")}
+          {field(shadowSpec, NO_TOKENS, "border")}
+          {field(simpleProp("opacity", "Op", "Opacity", "opacity", "raw", NO_TOKENS), NO_TOKENS, "border")}
+          {field(simpleProp("blur", "Blur", "Blur", "filter", "raw", NO_TOKENS), NO_TOKENS, "border")}
+          {field(simpleProp("bw", "B", "Border width", "border-width", "raw", NO_TOKENS, false, "border-top-width"), NO_TOKENS, "border")}
+          {field(simpleProp("bs", "Style", "Border style", "border-style", "raw", NO_TOKENS, false, "border-top-style"), NO_TOKENS, "border")}
+          {field(
+            { ...simpleProp("bc", "Col", "Border colour", "border-color", "colour", colour, true, "border-top-color"), group: "Colour" },
+            colour,
+            "border",
+          )}
+        </div>
+      </Fold>
       {els.length === 1 && <AccessibilitySection el={els[0]!} frame={frame} a11y={target.a11y} onDone={target.refresh} />}
       {els.length === 1 && <ImageSection el={els[0]!} onDone={target.refresh} />}
       {els.length === 1 && <SwapSection el={els[0]!} frame={frame} onDone={target.refresh} />}

@@ -6,8 +6,9 @@
  * place, aria-disabled, with a tooltip that says why (like every command the host doesn't have yet). Picking Component
  * shows Used on at once: Used on's outlines follow the choice (Inspector.tsx passes `appliesTarget` to it).
  */
-import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useRef, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { AppliesOption, AppliesTo as Choice } from "./appliesToModel.js";
+import { SegThumb, useSegThumb } from "./segThumb.js";
 
 export interface AppliesToProps {
   options: readonly AppliesOption[];
@@ -26,12 +27,16 @@ export function AppliesTo({ options, value, onChange }: AppliesToProps) {
     onChange(next.id);
     e.currentTarget.querySelector<HTMLElement>(`[data-applies="${next.id}"]`)?.focus();
   };
+  const track = useRef<HTMLDivElement>(null);
+  // MO-INS-5: one thumb glides to the scope picked.
+  useSegThumb(track, value);
   return (
-    <div className="v-sec" data-testid="editor-inspector-applies">
+    <div className="v-sec ed-applies" data-testid="editor-inspector-applies">
       <span className="v-sh" aria-hidden="true">
         Applies to
       </span>
-      <div className="v-iseg" role="radiogroup" aria-label="Applies to" onKeyDown={onKey}>
+      <div ref={track} className="v-iseg ed-seg" role="radiogroup" aria-label="Applies to" onKeyDown={onKey}>
+        <SegThumb />
         {options.map((o) => {
           const on = o.id === value;
           return (

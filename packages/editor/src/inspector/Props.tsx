@@ -125,7 +125,7 @@ function PropField({ row, ro, onSet }: { row: PropRow; ro: boolean; onSet: (inpu
   if (ro) {
     const shown = shownValue(row);
     return (
-      <div className="v-f v-f--ro" aria-readonly="true" {...common}>
+      <div className="v-f v-f--ro" role="textbox" aria-readonly="true" aria-label={`${row.name}${shown ? ` ${shown}` : ""}, set in code`} {...common}>
         <span className="k">{row.name}</span>
         {shown && <span className="val">{shown}</span>}
         <span className="u">set in code</span>

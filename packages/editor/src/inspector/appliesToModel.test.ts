@@ -8,11 +8,11 @@ describe("IN-4 Applies to", () => {
     expect(defaultAppliesTo(false)).toBe("component");
   });
 
-  it("lists This one, Like this and Component in the board's order, with the counts it knows", () => {
+  it("lists This one, Like this and Everywhere (V3-07; the Component choice) in the board's order, with the counts it knows", () => {
     expect(appliesOptions({ canCarry: true, likeThis: 3, uses: 11 })).toEqual([
       { id: "one", label: "This one" },
       { id: "like", label: "Like this", count: 3 },
-      { id: "component", label: "Component", count: 11 },
+      { id: "component", label: "Everywhere", count: 11 },
     ]);
   });
 
