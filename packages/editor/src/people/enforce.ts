@@ -27,6 +27,8 @@ const EDITS = [
   "setTheme",
   "addSized",
   "spreadStates",
+  "spreadSizes",
+  "spreadThemes",
   "addFixtureState",
   "pinState",
   "makeReal",

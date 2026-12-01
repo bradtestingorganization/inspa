@@ -82,7 +82,7 @@ import { handoffCommands } from "./handoffHost.js";
 import { exportCommands } from "./exportHost.js";
 import { toolsCommands } from "./hostPresent.js";
 import { propsCommands } from "./hostProps.js";
-import { withSpread } from "./hostSpread.js";
+import { axisFrames, readAxes, withSpread } from "./hostSpread.js";
 
 /** How often the session is read again while the tab is visible, in ms (until session events, #18). */
 export const SESSION_POLL_MS = 3000;
@@ -117,7 +117,8 @@ export function frameSrc(appUrl: string | null, route: string): string | null {
  */
 export function docOf(file: WorkspaceDoc, appUrl: string | null, mainUrl: string | null = null): Pick<DocData, "frames" | "arrows" | "notes" | "flows"> {
   // Spread is this person's view (FR-7): the rows they spread are composed here, never saved in the layout.
-  const ws = withSpread(file);
+  const axes = readAxes();
+  const ws = withSpread(file, undefined, axes);
   const byId = new Map(ws.screens.map((s) => [s.id, s]));
   const order: string[] = [];
   const seen = new Set<string>();
@@ -173,6 +174,8 @@ export function docOf(file: WorkspaceDoc, appUrl: string | null, mainUrl: string
         recipe: r.pin.recipe,
       });
     }
+    // Spread sizes and themes (FR-7), right of the states and pins: the screen at each width, or in each theme.
+    for (const r of axisFrames(s, axes[s.id])) withRows.push({ id: r.id, name: r.label, route: s.route, x: r.x, y: r.y, w: r.w, h: r.h, src: f.src, stateOf: s.id });
   }
   frames.splice(0, frames.length, ...withBoxes(withRows));
   for (const d of ws.scratch ?? []) {

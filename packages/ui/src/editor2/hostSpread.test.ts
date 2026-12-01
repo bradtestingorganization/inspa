@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setScreenStates, STATE_GAP, stateFrames, type WorkspaceDoc } from "../canvasModel.js";
 import { factsOf } from "./hostFrames.js";
-import { readSpread, setSpread, withSpread } from "./hostSpread.js";
+import { axisFrames, readAxes, readSpread, setAxes, setSpread, withSpread } from "./hostSpread.js";
 
 const base = (): WorkspaceDoc => ({
   schemaVersion: 2,
@@ -92,5 +92,57 @@ describe("Spread is this person's view only (FR-7)", () => {
     const facts = factsOf(base());
     expect(Object.keys(facts).filter((k) => k.startsWith("a~state-"))).toEqual(["a~state-empty", "a~state-error"]);
     expect(facts["a~state-empty"]!.current).toBe("empty");
+  });
+});
+
+describe("Spread sizes and themes, this person's view only (FR-7)", () => {
+  beforeEach(() => vi.stubGlobal("localStorage", memoryStorage()));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("one frame per width, then one per theme, 80 px apart, right of the screen's states", () => {
+    const a = withSpread(base(), { a: ["empty"] }, {}).screens[0]!;
+    const row = axisFrames(a, { sizes: [640, 768], themes: ["light", "dark"] });
+    expect(row.map((r) => r.id)).toEqual(["a~size-640", "a~size-768", "a~theme-light", "a~theme-dark"]);
+    const states = stateFrames(a);
+    expect(row[0]!.x).toBe(states[0]!.x + states[0]!.w + 80);
+    expect(row.map((r) => r.w)).toEqual([640, 768, 1280, 1280]);
+    for (let i = 1; i < row.length; i++) expect(row[i]!.x - (row[i - 1]!.x + row[i - 1]!.w)).toBe(80);
+    expect(row.map((r) => [r.viewport, r.theme])).toEqual([
+      [640, "system"],
+      [768, "system"],
+      [1280, "light"],
+      [1280, "dark"],
+    ]);
+    expect(row.every((r) => r.y === a.y && r.h === a.h)).toBe(true);
+  });
+
+  it("moves the neighbours the row covers aside, never the layout it was given; with no row they stay", () => {
+    const ws = base();
+    const copy = structuredClone(ws);
+    const view = withSpread(ws, {}, { a: { sizes: [640, 768, 1024] } });
+    const last = axisFrames(view.screens[0]!, { sizes: [640, 768, 1024] }).at(-1)!;
+    expect(xy(view, "b").x).toBe(last.x + last.w + 80);
+    expect(xy(view, "c")).toEqual({ x: 0, y: 1000 });
+    expect(ws).toEqual(copy);
+    expect(withSpread(base(), {}, {})).toEqual(base());
+  });
+
+  it("is kept in this browser, drops junk, and a null entry folds the screen's sizes and themes back", () => {
+    setAxes("a", { sizes: [640, 640, 768] });
+    setAxes("b", { themes: ["light", "dark"] });
+    expect(readAxes()).toEqual({ a: { sizes: [640, 768] }, b: { themes: ["light", "dark"] } });
+    setAxes("a", null);
+    expect(readAxes()).toEqual({ b: { themes: ["light", "dark"] } });
+    localStorage.setItem("inspa.editor.spread.axes", JSON.stringify({ a: { sizes: ["x", -1], themes: ["blue"] } }));
+    expect(readAxes()).toEqual({});
+    localStorage.setItem("inspa.editor.spread.axes", "{nope");
+    expect(readAxes()).toEqual({});
+  });
+
+  it("factsOf gives each size and theme frame its own scope: its viewport and its theme", () => {
+    setAxes("a", { sizes: [640], themes: ["dark"] });
+    const facts = factsOf(base());
+    expect(facts["a~size-640"]).toMatchObject({ viewport: 640, theme: "system", kind: "route" });
+    expect(facts["a~theme-dark"]).toMatchObject({ viewport: 1280, theme: "dark", kind: "route" });
   });
 });

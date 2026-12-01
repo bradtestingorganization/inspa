@@ -16,7 +16,7 @@ import { useView } from "../stores.js";
 import { COMING_SOON } from "./commands.js";
 import { useAppViewports, useFrameCommands, useFrameFacts } from "./facts.js";
 import { registerFrameChip, type FrameChip } from "./FrameHeader.js";
-import { currentRow, parseCustomWidth, sizeLabel, sizeRows, CUSTOM_MAX, CUSTOM_MIN } from "./sizes.js";
+import { currentRow, parseCustomWidth, sizeLabel, sizeRows, spreadSizeWidths, CUSTOM_MAX, CUSTOM_MIN } from "./sizes.js";
 import "@inspa/kit/menu.css";
 import "./frame-chips.css";
 
@@ -228,6 +228,10 @@ function SizeRows({ frame, width, simple, close }: { frame: Frame; width: number
     { key: "presets", title: simple ? null : "Devices", rows: rows.filter((r) => r.group === "presets") },
   ];
   const customValue = custom === null ? null : parseCustomWidth(custom);
+  // FR-7: Spread sizes fans this screen out at every breakpoint (Simple: the three devices), as its own row. A spread or
+  // pinned frame (`stateOf`) is part of a row already, so only a screen's own frame offers it.
+  const spreadWidths = spreadSizeWidths(rows);
+  const spreadable = !!commands.spreadSizes && !frame.stateOf && spreadWidths.length > 1;
   return (
     <div title={disabled ? COMING_SOON : undefined} aria-disabled={disabled ? true : undefined} className="ed-chipmenu-body">
       {groups
@@ -240,6 +244,21 @@ function SizeRows({ frame, width, simple, close }: { frame: Frame; width: number
             ))}
           </div>
         ))}
+      {spreadable && (
+        <>
+          <div className="v-sep" role="separator" />
+          <ChipRow
+            id="spread-sizes"
+            on={false}
+            label={simple ? "Show all sizes" : "Spread sizes"}
+            hint={simple ? null : `${spreadWidths.length}`}
+            pick={() => {
+              close(true);
+              commands.spreadSizes?.(frame.id, spreadWidths);
+            }}
+          />
+        </>
+      )}
       {!simple && (
         <>
           <div className="v-sep" role="separator" />

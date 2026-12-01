@@ -9,6 +9,7 @@
  * size chip, so the index's one export line brings both.
  */
 import type { Frame } from "../doc.js";
+import { useView } from "../stores.js";
 import type { FrameTheme } from "./facts.js";
 import { useAppViewports, useFrameCommands, useFrameFacts } from "./facts.js";
 import { registerFrameChip, type FrameChip } from "./FrameHeader.js";
@@ -57,6 +58,7 @@ export function ThemeChip({ frame }: { frame: Frame }) {
   const viewports = useAppViewports();
   const commands = useFrameCommands();
   const { chip, at, toggle, close } = useChipMenu();
+  const simple = useView((s) => s.depth === "simple");
   // A draft (FR-9) renders through inspa's harness, not the app, so it has no app theme to force.
   if (!hasThemeChip(viewports) || frame.draft) return null;
   const theme = facts?.theme ?? "system";
@@ -96,6 +98,20 @@ export function ThemeChip({ frame }: { frame: Frame }) {
               }}
             />
           ))}
+          {commands.spreadThemes && !frame.stateOf && (
+            <>
+              <div className="v-sep" role="separator" />
+              <ChipRow
+                id="spread-themes"
+                on={false}
+                label={simple ? "Show light and dark" : "Spread themes"}
+                pick={() => {
+                  close(true);
+                  commands.spreadThemes?.(frame.id);
+                }}
+              />
+            </>
+          )}
         </ChipMenu>
       )}
     </>
