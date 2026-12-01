@@ -23,6 +23,7 @@ export type FrameMenuItemId =
   | "critDeck"
   | "exportImage"
   | "fillSample"
+  | "slowData"
   | "duplicateAsDraft"
   | "reload"
   | "makeReal"
@@ -53,6 +54,7 @@ const SLOT: Partial<Record<FrameMenuItemId, keyof FrameCommands>> = {
   duplicateAsDraft: "duplicateAsDraft",
   reload: "reload",
   fillSample: "fillSampleData",
+  slowData: "setDataSlow",
   makeReal: "makeReal",
   makeRealPage: "makeReal",
   lockFromAgents: "lockFromAgents",
@@ -75,6 +77,8 @@ export interface MenuContext {
   exportImage?: boolean;
   /** OV-11: the frame's root is locked from agents, so the row reads "Unlock from agents". */
   locked?: boolean;
+  /** DA-7: Slow data is on for the frame, so the row reads "Normal speed". */
+  slow?: boolean;
 }
 
 interface Row {
@@ -102,6 +106,8 @@ const ROWS: readonly Row[] = [
   { id: "exportImage", label: "Export as PNG…", page: true },
   // Decisions > Sample data: a frame with no data gets synthetic fixtures with the app's own shapes, labelled Sample.
   { id: "fillSample", label: "Fill with sample data", page: true },
+  // DA-7: every request the frame makes takes 1.5 s longer, to see loading states with real data.
+  { id: "slowData", label: "Slow data", page: true, pro: true },
   { id: "duplicateAsDraft", label: "Duplicate as draft", sep: true },
   { id: "makeReal", label: "Make it real" },
   { id: "makeRealPage", label: "Make it real on a page" },
@@ -132,6 +138,8 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
         ? r.simpleLabel
         : r.id === "compareWithMain" && !ctx.ship
           ? "Compare with the original"
+          : r.id === "slowData" && ctx.slow
+            ? "Normal data speed"
           : r.id === "lockFromAgents" && ctx.locked
             ? "Unlock from agents"
             : r.id === "makeReal" && ctx.exploreDraft

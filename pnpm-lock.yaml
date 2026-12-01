@@ -111,6 +111,9 @@ importers:
       '@inspa/core':
         specifier: 0.2.0
         version: link:../core
+      '@inspa/data':
+        specifier: 0.2.0
+        version: link:../data
       '@inspa/protocol':
         specifier: 0.2.0
         version: link:../protocol
@@ -158,6 +161,18 @@ importers:
       '@inspa/overlay':
         specifier: 0.2.0
         version: link:../overlay
+
+  packages/data:
+    dependencies:
+      '@inspa/core':
+        specifier: 0.2.0
+        version: link:../core
+      '@inspa/protocol':
+        specifier: 0.2.0
+        version: link:../protocol
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   packages/editor:
     dependencies:

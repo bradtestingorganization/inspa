@@ -37,12 +37,14 @@ import { sketchDraftsCommands } from "./sketch-drafts.js";
 import { staticExportCommands } from "./static-export.js";
 import { decisionsCommands } from "./decisions.js";
 import { fixturesCommands } from "./fixtures.js";
+import { dataCommands } from "./data.js";
 import { homeCommands } from "./home.js";
 import { connectorsCommands } from "./connectors.js";
 import { blankDraftsCommands } from "./blank-drafts.js";
 import { exploreDraftsCommands } from "./explore-drafts.js";
 
 export * from "./command.js";
+export * from "./data.js";
 export * from "./setup.js";
 export * from "./tokens.js";
 export * from "./launcher.js";
@@ -123,6 +125,7 @@ export const COMMANDS: readonly Command[] = [
   ...exploreDraftsCommands,
   ...decisionsCommands,
   ...fixturesCommands,
+  ...dataCommands,
 ];
 
 /** The command for one request, or undefined. `path` is the URL's pathname (no query string). */

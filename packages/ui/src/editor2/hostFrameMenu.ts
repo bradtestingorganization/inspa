@@ -12,6 +12,7 @@
  * with the "Coming in the new editor" tooltip.
  */
 import { setSampleData, type DocStore, type FrameCommands, type FramesProp } from "@inspa/editor";
+import { dataCommands } from "./hostDataGaps.js";
 import { useMemo } from "react";
 
 /** The live page of frame `id` in `root`, if it has one now. */
@@ -64,6 +65,7 @@ export function frameMenuCommands(doc: DocStore, clipboard: Pick<Clipboard, "wri
         }
       : {}),
     reload: (id: string) => void reloadFrame(root, id),
+    ...dataCommands((id) => reloadFrame(root, id), undefined, (id) => frameIframe(root, id)?.contentWindow),
     // Fill with sample data: the daemon copies the recorded shapes with invented values, then the frame reloads on them.
     fillSampleData: (id: string) =>
       void fillSampleData(root, id).catch((e: unknown) => window.alert(e instanceof Error ? e.message : "Couldn't make sample data")),

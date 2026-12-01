@@ -19,6 +19,7 @@ import { useEffect, useMemo, useRef } from "react";
 import type { InspaApi } from "../api.js";
 import { isPinId, screenRoute, type Screen, type WorkspaceDoc } from "../canvasModel.js";
 import { type DataStates, parseDataStates } from "../protocol.js";
+import { STATES_CHANGED } from "./hostDataGaps.js";
 import { reloadFrame } from "./hostFrameMenu.js";
 
 /** The layout with screen `id` in data state `state` ("" for the live data). Null when there is no such screen. */
@@ -70,8 +71,9 @@ export function withStates(
   frames: Readonly<Record<string, FrameFacts>>,
   decl: DataStates | null,
   pins: Readonly<Record<string, readonly PinRow[]>> = {},
+  extra: readonly { id: string; label: string }[] = [],
 ): Record<string, FrameFacts> {
-  const fixtures = fixtureStates(decl);
+  const fixtures = fixtureStates(decl, extra);
   const out: Record<string, FrameFacts> = {};
   for (const [id, f] of Object.entries(frames)) {
     if (f.kind !== "route" || id.includes("~")) {
@@ -142,11 +144,13 @@ export function stateCommands(api: InspaApi, doc: DocStore, frames: FramesProp, 
 /** `frames` with the states listed on every route frame and `switchState` merged in. */
 export function useHostStates(frames: FramesProp, api: InspaApi, doc: DocStore): FramesProp {
   const decl = useRef<DataStates | null>(null);
+  // DA-7: the project's fixture states beyond the app's own (Signed out, saved states), from `GET /api/data/states`.
+  const extra = useRef<readonly { id: string; label: string }[]>([]);
   useEffect(() => {
     const store = frames.store;
     const sync = () => {
       const cur = store.getState().frames;
-      const next = withStates(cur, decl.current, pinsOf(doc.getState().frames));
+      const next = withStates(cur, decl.current, pinsOf(doc.getState().frames), extra.current);
       if (Object.entries(next).some(([id, f]) => f !== cur[id])) store.getState().mirror({ frames: next });
     };
     /** Frames saved in a declared state load their plain route until the declaration is known: point them now. */
@@ -177,7 +181,19 @@ export function useHostStates(frames: FramesProp, api: InspaApi, doc: DocStore):
       sync();
       repoint();
     };
+    const readExtra = () =>
+      void fetch("/api/data/states")
+        .then((r) => (r.ok ? r.json() : { states: [] }))
+        .then((j: { states?: { id?: unknown; label?: unknown }[] }) => {
+          const list = (j.states ?? []).flatMap((s) => (typeof s.id === "string" && typeof s.label === "string" ? [{ id: s.id, label: s.label }] : []));
+          if (JSON.stringify(list) === JSON.stringify(extra.current)) return;
+          extra.current = list;
+          sync();
+        })
+        .catch(() => undefined);
     window.addEventListener("message", onMessage);
+    window.addEventListener(STATES_CHANGED, readExtra);
+    readExtra();
     sync();
     repoint();
     // The declaration can come before the layout feed has given the frame its saved state (or its `src`): point the
@@ -193,6 +209,7 @@ export function useHostStates(frames: FramesProp, api: InspaApi, doc: DocStore):
     });
     return () => {
       window.removeEventListener("message", onMessage);
+      window.removeEventListener(STATES_CHANGED, readExtra);
       off();
       offDoc();
     };

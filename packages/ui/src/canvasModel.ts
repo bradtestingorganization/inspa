@@ -814,6 +814,8 @@ export function screenRoute(s: Screen, decl: DataStates | null): string {
     if (decl?.values.includes(v)) return withDataState(s.route, decl.query, v);
     if (v === "loading") return withRequestHold(s.route, { mode: "loading" });
     if (v === "request-error") return withRequestHold(s.route, { mode: "error" });
+    // DA-7: a saved state or Signed out is a fixtures folder; the data worker reads it from the frame URL's `__inspa_state`.
+    if (v !== "empty" && v !== "error" && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(v)) return withDataState(s.route, "__inspa_state", v);
   } catch {
     return s.route;
   }

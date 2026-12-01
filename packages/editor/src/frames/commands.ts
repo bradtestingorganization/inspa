@@ -5,6 +5,7 @@
  * `aria-disabled` and the "Coming in the new editor" tooltip, as slice 1 does.
  */
 import type { BlankCommands } from "../drafts/blank.js";
+import type { DataResult } from "./dataGaps.js";
 import type { FrameTheme } from "./facts.js";
 
 /** The tooltip on a frame control whose command the host does not offer yet. */
@@ -47,6 +48,16 @@ export interface FrameCommands {
   blank?: BlankCommands;
   /** Decisions > Sample data: make synthetic fixtures with the app's API shapes and show this frame with them. */
   fillSampleData?: (id: string) => void;
+  /** DA-6: the Missing data chip's Generate: the designer's agent makes fixtures for these calls (`POST /api/data/generate`). */
+  generateData?: (id: string, keys: string[]) => Promise<DataResult>;
+  /** DA-6: the chip's Paste JSON: write this body as the call's fixture (`POST /api/data/fixture`), then the frame loads again. */
+  saveFixture?: (id: string, key: string, body: unknown, status?: number) => Promise<DataResult>;
+  /** DA-7: Reset data: drop the frame's in-memory writes and load it again on the files as they are. */
+  resetData?: (id: string) => void;
+  /** DA-7: Save as state: write the frame's edited collections into a new state folder (`POST /api/data/save-state`). */
+  saveDataState?: (id: string, name: string, files: { key: string; body: unknown }[]) => Promise<DataResult>;
+  /** DA-7: Slow on adds 1.5 s to every request this frame makes (for this editor session). */
+  setDataSlow?: (id: string, on: boolean) => void;
   /** FR-19: pick this explore draft over its peers; they stay as explore drafts, marked Rejected with the reason. */
   pickExplore?: (id: string) => void;
   reload?: (id: string) => void;

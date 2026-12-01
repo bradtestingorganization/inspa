@@ -28,10 +28,13 @@ import { closeCheckRenderBrowser } from "./check-render.js";
 import { createSkillsApi } from "./skills-api.js";
 import { createAgentAsksApi } from "./agent-asks-api.js";
 import { createBranchApi } from "./branch-api.js";
+import { createDataApi } from "./data-api.js";
 import { createFixturesApi } from "./fixtures-api.js";
 import { handleHomeApi } from "./home-api.js";
 import { createFigmaApi } from "./figma-api.js";
 import { createImportProjectApi } from "./import-project-api.js";
+import { createDataFixtureApi } from "./data-fixture-api.js";
+import { createDataStateApi } from "./data-state-api.js";
 import { createSampleDataApi } from "./sample-data-api.js";
 import { createHmrEvents } from "./hmr-events.js";
 import { createShareSnapshotApi } from "./share-snapshot-api.js";
@@ -526,7 +529,11 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   });
   const figmaApi = createFigmaApi({ root: opts.cwd, session });
   const importProjectApi = createImportProjectApi();
+  const dataFixtureApi = createDataFixtureApi({ root: opts.cwd });
+  const dataStateApi = createDataStateApi({ root: opts.cwd });
   const sampleDataApi = createSampleDataApi({ root: opts.cwd, control: () => app.fixtures, appUrl: () => app.url });
+  // DA-4: sample data for the fixtures, from the repo's mocks or one run of the designer's agent (./data-api.ts).
+  const dataApi = createDataApi({ root: opts.cwd, ...(opts.edit?.agent ? { agent: () => (typeof opts.edit?.agent === "function" ? opts.edit.agent() : (opts.edit?.agent ?? null)) } : {}) });
   let inspa: InspaServer;
   try {
     inspa = await startInspaServer({
@@ -550,6 +557,9 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
         (await skillsApi(req, res)) ||
         (await agentAsksApi(req, res)) ||
         (await branchApi(req, res)) ||
+        (await dataApi(req, res)) ||
+        (await dataFixtureApi(req, res)) ||
+        (await dataStateApi(req, res)) ||
         (await sampleDataApi(req, res)) ||
         (await fixturesApi(req, res)) ||
         (await shareSnapshotApi(req, res)) ||
