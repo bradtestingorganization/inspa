@@ -9,7 +9,7 @@
 .ed-hist-group { display: flex; flex-direction: column; gap: 10px; }
 .ed-hist-slot { display: flex; flex-direction: column; gap: 10px; }
 .ed-hist-day { font-size: 11px; font-weight: 600; color: var(--muted); padding: 2px 2px 0; }
-.ed-hist-turn { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); cursor: default; outline: none; transition: box-shadow var(--dur-1, 100ms) ease-out; }
+.ed-hist-turn { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); cursor: default; outline: none; }
 .ed-hist-turn:hover { box-shadow: inset 0 0 0 1px var(--line-strong); }
 .ed-hist-turn[aria-selected="true"] { box-shadow: inset 0 0 0 1.5px var(--sel); }
 .ed-hist-turn:focus-visible { box-shadow: inset 0 0 0 1.5px var(--sel), 0 0 0 3px var(--sel-soft); }
@@ -28,14 +28,14 @@
 .ed-hist-here { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 600; color: var(--sel-text); }
 .ed-hist-here::after { content: ""; flex: 1; height: 1.5px; background: var(--sel); }
 .ed-hist-follow { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 10px 14px 14px; border-top: 1px solid var(--line); background: var(--paper); }
-.ed-hist-fbox { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 4px 4px 4px 6px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line-strong); transition: box-shadow var(--dur-1, 100ms) ease-out; }
+.ed-hist-fbox { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 4px 4px 4px 6px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line-strong); }
 .ed-hist-fbox:focus-within { box-shadow: inset 0 0 0 1.5px var(--sel); }
 .ed-hist-fbox textarea { all: unset; flex: 1; min-width: 0; max-height: 96px; overflow: auto; font-size: 13px; line-height: 18px; color: var(--ink); white-space: pre-wrap; field-sizing: content; }
 .ed-hist-fbox textarea:focus, .ed-hist-fbox textarea:focus-visible { outline: none; box-shadow: none; }
 .ed-hist-fbox textarea::placeholder { color: var(--muted); }
 .ed-hist-fbox .i-chip { flex: none; }
 .ed-hist-cap { font-size: 11px; color: var(--muted); }
-.ed-hist-det { display: flex; flex-direction: column; min-height: 0; overflow: auto; animation: ed-hist-in var(--dur-2, 140ms) ease-out; }
+.ed-hist-det { display: flex; flex-direction: column; min-height: 0; overflow: auto; animation: ed-hist-in var(--dur-2, 140ms) var(--ease-out); }
 .ed-hist-open { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .ed-hist-dh { display: flex; align-items: flex-start; gap: 12px; padding: 16px 20px 12px; }
 .ed-hist-dh .t { font-size: 16px; font-weight: 600; color: var(--ink); }
@@ -63,7 +63,7 @@
 .ed-hist-ba--sm figcaption { font: 9.5px var(--mono); text-align: center; order: 2; }
 .ed-hist-ba--sm img, .ed-hist-ba--sm i { height: 50px; border-radius: 4px; }
 .ed-hist-views { flex: none; width: 240px; }
-.ed-hist-view { animation: ed-hist-in var(--dur-2, 140ms) ease-out; }
+.ed-hist-view { animation: ed-hist-in var(--dur-2, 140ms) var(--ease-out); }
 .ed-hist-note { margin: 0; padding: 0 20px; font-size: 12.5px; color: var(--muted); }
 .ed-hist-code { margin: 0 20px; max-height: 320px; overflow: auto; }
 .ed-hist-slider { display: flex; flex-direction: column; gap: 6px; padding: 0 20px; }
@@ -89,12 +89,12 @@
 /* A turn's person (C11): a 20 px avatar before their name. */
 .ed-hist-who .v-av { width: 20px; height: 20px; font-size: 8px; box-shadow: none; flex: none; }
 /* A step's time opens the app as it was then (SF-10). */
-.ed-hist-who button.tm { display: inline-flex; align-items: center; min-height: 24px; margin: -4px 0; border: 0; padding: 0 4px; border-radius: 4px; background: none; color: inherit; cursor: pointer; transition: background var(--dur-1, 100ms) ease-out, color var(--dur-1, 100ms) ease-out; }
+.ed-hist-who button.tm { display: inline-flex; align-items: center; min-height: 24px; margin: -4px 0; border: 0; padding: 0 4px; border-radius: 4px; background: none; color: inherit; cursor: pointer; transition: background var(--dur-1, 100ms) var(--ease-out), color var(--dur-1, 100ms) var(--ease-out); }
 .ed-hist-who .tm:hover { background: var(--fill); color: var(--ink); }
 .ed-hist-who .tm:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--sel); }
 
 /* Viewing a History step: every frame read-only, as it was then (SF-10, the Viewing banner is SF-6). */
-.ed-hist-viewing { position: absolute; inset: 0; z-index: 4; border-radius: 4px; overflow: hidden; cursor: not-allowed; animation: ed-hist-view-in var(--dur-2, 160ms) ease-out; }
+.ed-hist-viewing { position: absolute; inset: 0; z-index: 4; border-radius: 4px; overflow: hidden; cursor: not-allowed; animation: ed-hist-view-in var(--dur-2, 160ms) var(--ease-out); }
 .ed-hist-viewing:not([data-view="live"]) { background: var(--paper); display: flex; align-items: center; justify-content: center; }
 .ed-hist-viewing img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; object-position: top left; }
 .ed-hist-viewing-why { font-size: 13px; color: var(--muted); padding: 0 16px; text-align: center; }

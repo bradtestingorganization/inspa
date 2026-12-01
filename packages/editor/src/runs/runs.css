@@ -87,7 +87,7 @@
 
 /* Anchored on the composer (Runs.tsx sets left/top from its rect): the column ends 8 px above the capsule, the tray over the pill. */
 .ed-runs[data-anchored] { bottom: auto; transform: translateY(-100%); }
-.ed-runs .ed-tray { animation: ed-tray-rise var(--dur-1, 160ms) var(--ease-out, ease-out); }
+.ed-runs .ed-tray { animation: ed-tray-rise var(--dur-1, 160ms) var(--ease-out); }
 @keyframes ed-tray-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .ed-runs .ed-tray { animation: none; } }
 /* A card for a step that did not land, with a × to clear it from the list. */

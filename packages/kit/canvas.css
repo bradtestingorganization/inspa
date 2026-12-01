@@ -30,8 +30,8 @@
  * Colours come only from the inspa tokens (@inspa/kit/tokens.css): load the tokens
  * first. A teammate's colour is `data-person="1".."4"` (the fixed set, --person-1..4) or any `--k-color`.
  * Strokes are hairlines at any zoom: set `--k-zoom` to the camera's scale where the kit is drawn under a transform.
- * Only transform and opacity move, inside prefers-reduced-motion: no-preference (docs/polish.md); the one exception is
- * the agent's aura, a box-shadow that drifts (DS-Canvas, 29 Nov).
+ * Only transform and opacity move, inside prefers-reduced-motion: no-preference (docs/polish.md, V3-01 M3); the agent's
+ * aura drifts as a ::before layer of blooms, never by animating box-shadow.
  */
 
 :where(.k-sel, .k-selchip, .k-hover, .k-cursor) { --k-color: var(--sel); }
@@ -106,11 +106,21 @@
   --k-s2: var(--spark-2);
   --k-s3: var(--spark-3);
   border-radius: var(--r-1);
+  box-shadow: 0 0 0 var(--k-px) color-mix(in srgb, var(--k-s1) 45%, transparent);
+}
+/* The blooms live on ::before (V3-01 M3, loop recipe: compositor only), so the drift and the landing fade move only its
+   transform and opacity; the box's own box-shadow never animates. Each bloom sits off-centre in its own spark colour,
+   so as the layer drifts the colours trade sides round the box. */
+.k-agent::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r-1);
+  pointer-events: none;
   box-shadow:
-    0 0 0 var(--k-px) color-mix(in srgb, var(--k-s1) 45%, transparent),
-    0 0 14px 3px color-mix(in srgb, var(--k-s1) 26%, transparent),
-    0 0 24px 6px color-mix(in srgb, var(--k-s2) 18%, transparent),
-    0 0 34px 10px color-mix(in srgb, var(--k-s3) 12%, transparent);
+    -6px -4px 16px 3px color-mix(in srgb, var(--k-s1) 28%, transparent),
+    8px 2px 26px 6px color-mix(in srgb, var(--k-s2) 18%, transparent),
+    0 10px 34px 10px color-mix(in srgb, var(--k-s3) 12%, transparent);
 }
 .k-agentchip {
   display: inline-flex;
@@ -150,10 +160,11 @@
   box-shadow: inset 0 0 0 calc(1.5 * var(--k-px)) var(--k-ring);
   opacity: 0;
 }
-/* The aura lands (DS-Canvas): when a run's .k-agent box takes .k-landed, the aura fades out over 320 ms on the box's
-   own box-shadow, while the blue wash (its ::after) plays once over 600 ms on what changed. At rest after landing the
-   box carries no aura. */
+/* The aura lands (DS-Canvas): when a run's .k-agent box takes .k-landed, the blooms (::before) fade out over 320 ms,
+   while the blue wash (its ::after) plays once over 600 ms on what changed. At rest after landing the box carries no
+   aura; under reduced motion it goes at once. */
 .k-agent.k-landed { box-shadow: none; }
+.k-agent.k-landed::before { opacity: 0; }
 
 /* Presence: teammate cursors and comment pins */
 .k-cursor { left: 0; top: 0; display: flex; align-items: flex-start; gap: 2px; will-change: transform; }
@@ -184,7 +195,8 @@
 
 /* Pending (DS-Canvas "Pending: generating and new"): what is not real yet is a clean sheet or a skeleton of the page's
    own layout, never a checkerboard. Frame grounds are --white in both themes: the user's app is never recoloured.
-   The aura is .k-agent's own box-shadow, so each composes with it: a generating frame sits inside the aura. */
+   The aura is .k-agent's hairline and its ::before blooms (no pending rule takes ::before), so each composes with it:
+   a generating frame sits inside the aura. */
 :where(.k-new, .k-frame-loading, .k-frame-ready) { position: relative; }
 .k-generating { border-radius: 4px; background: var(--paper); }
 /* A skeleton bar takes the frame's own tone (E04 FR-8 Loading, #535): the frame's ground (`--k-last`, the app's last
@@ -265,62 +277,29 @@
 @media (prefers-reduced-motion: no-preference) {
   .k-sel[data-glide], .k-selchip[data-glide] { transition: transform var(--dur-2) var(--ease-out); }
   .k-sel[data-glide] > i { animation: k-fade var(--dur-1) var(--ease-out) both; }
-  .k-agent { animation: k-aura 3.2s ease-in-out infinite alternate; }
+  .k-agent::before { animation: k-aura 3.2s var(--ease-in-out) infinite alternate; }
   .k-landed::after { animation: k-settle var(--dur-settle) var(--ease-out) both; }
   .k-undone::after { animation: k-settle var(--dur-3) var(--ease-out) both; }
-  .k-agent.k-landed { animation: k-aura-out 320ms var(--ease-out) both; }
+  .k-agent.k-landed::before { animation: k-aura-out 320ms var(--ease-out) both; }
   .k-option-in { animation: k-rise var(--dur-3) var(--ease-out) calc(var(--k-i, 0) * var(--stagger, 40ms)) both; }
   .k-option-out { animation: k-fold var(--dur-3) var(--ease-exit) both; }
-  .k-skel { animation: k-breathe 1.8s ease-in-out infinite alternate; }
+  .k-skel { animation: k-breathe 1.8s var(--ease-in-out) infinite alternate; }
   .k-frame-loading::after { animation: k-fade 120ms linear 300ms backwards; }
   .k-frame-ready > * { animation: k-fade 120ms linear both; }
 }
 @keyframes k-fade { from { opacity: 0; } }
 @keyframes k-aura {
-  0% {
-    box-shadow:
-      0 0 0 var(--k-px) color-mix(in srgb, var(--k-s1) 45%, transparent),
-      -6px -4px 16px 3px color-mix(in srgb, var(--k-s1) 28%, transparent),
-      8px 2px 26px 6px color-mix(in srgb, var(--k-s2) 18%, transparent),
-      0 10px 34px 10px color-mix(in srgb, var(--k-s3) 12%, transparent);
-  }
-  50% {
-    box-shadow:
-      0 0 0 var(--k-px) color-mix(in srgb, var(--k-s2) 45%, transparent),
-      6px -6px 18px 4px color-mix(in srgb, var(--k-s2) 26%, transparent),
-      -6px 6px 26px 6px color-mix(in srgb, var(--k-s3) 18%, transparent),
-      0 -8px 34px 10px color-mix(in srgb, var(--k-s1) 14%, transparent);
-  }
-  100% {
-    box-shadow:
-      0 0 0 var(--k-px) color-mix(in srgb, var(--k-s3) 45%, transparent),
-      4px 6px 16px 3px color-mix(in srgb, var(--k-s3) 24%, transparent),
-      -8px -2px 26px 6px color-mix(in srgb, var(--k-s1) 20%, transparent),
-      0 0 34px 10px color-mix(in srgb, var(--k-s2) 14%, transparent);
-  }
+  0% { opacity: 0.85; transform: translate(0, 0) scale(1); }
+  50% { opacity: 1; transform: translate(10px, -8px) scale(1.02); }
+  100% { opacity: 0.9; transform: translate(-6px, 6px) scale(0.99); }
 }
-@keyframes k-aura-out {
-  from {
-    box-shadow:
-      0 0 0 var(--k-px) color-mix(in srgb, var(--k-s1) 45%, transparent),
-      0 0 14px 3px color-mix(in srgb, var(--k-s1) 26%, transparent),
-      0 0 24px 6px color-mix(in srgb, var(--k-s2) 18%, transparent),
-      0 0 34px 10px color-mix(in srgb, var(--k-s3) 12%, transparent);
-  }
-  to {
-    box-shadow:
-      0 0 0 var(--k-px) transparent,
-      0 0 14px 3px transparent,
-      0 0 24px 6px transparent,
-      0 0 34px 10px transparent;
-  }
-}
+@keyframes k-aura-out { from { opacity: 1; } to { opacity: 0; } }
 @keyframes k-settle { from { opacity: 1; } to { opacity: 0; } }
 @keyframes k-rise { from { opacity: 0; transform: translateY(8px); } }
 @keyframes k-fold { from { opacity: 1; transform: none; } to { opacity: 0; transform: scaleY(0); } }
 @keyframes k-breathe { from { opacity: 0.65; } to { opacity: 1; } }
 
-/* Reduced motion keeps the meaning: the agent still holds it, so the still aura (its resting box-shadow, no animation
+/* Reduced motion keeps the meaning: the agent still holds it, so the still aura (its hairline and still blooms, no animation
    anywhere: every animation above is inside no-preference). Skeleton bars are still bars. A landing keeps its blue
    wash and outline, still, for as long as script keeps the class on, and the aura goes at once instead of fading into
    it (E11 RN-9: "the wash without the collapse", #608). An undo draws only the still outline. */
