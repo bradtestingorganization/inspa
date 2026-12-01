@@ -143,7 +143,8 @@ test("OV-3 / OV-4: a click selects a StatusPill (◇ StatusPill), ⇧-click adds
   near(await rectOf(page, "editor-sel"), await pillRect(page, 0));
   // The element's frame is selected with it.
   await expect(page.getByTestId("editor-frame")).toHaveAttribute("data-selected", "");
-  const b = await pillRect(page, 1);
+  // A pill clear of the selection bar, which sits 8 px below the first one (V3-03).
+  const b = await pillRect(page, 3);
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
   await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill");
   await page.keyboard.down("Shift");
@@ -240,7 +241,8 @@ test("OV-3: the chip's label crossfades when its words change, and a click on th
   // SY-2 says the frame's size and theme in its header chips' words: wait for the chips (the frame facts) before the
   // selection that is announced. Ledgerly has a dark mode, so the theme chip shows, reading System.
   await expect(page.getByTestId("editor-frame-theme")).toHaveAttribute("data-theme-value", "system");
-  const sizeChip = (await page.getByTestId("editor-frame-size").innerText()).trim();
+  // Its words, not its rendered text: header chips are hidden at rest (V3-02 T-CV-07).
+  const sizeChip = ((await page.getByTestId("editor-frame-size").textContent()) ?? "").trim();
   // "md · 1280" says "md", a preset says its name, a bare width, or width × height, says "1280 px".
   const sizeWord = /^\d+( × \d+)?$/.test(sizeChip) ? `${sizeChip.split(" × ")[0]} px` : sizeChip.split(" · ")[0]!;
   await selectPill(page);
@@ -253,7 +255,8 @@ test("OV-3: the chip's label crossfades when its words change, and a click on th
         for (const n of Array.from(m.addedNodes)) if (n instanceof HTMLElement && n.classList.contains("k-label-out")) w.__out.push(n.textContent ?? "");
     }).observe(el, { childList: true, subtree: true });
   });
-  const b = await pillRect(page, 1);
+  // A pill clear of the selection bar, which sits 8 px below the first one (V3-03).
+  const b = await pillRect(page, 3);
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
   await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill");
   await page.keyboard.down("Shift");
@@ -386,9 +389,13 @@ test("OV-14: with the app's frame holding the keyboard, ⌘-click selects there 
 test("OV-2: the selection box has handles only where the element can be resized", async ({ page }) => {
   await open(page);
   await zoomTo(page, 0.75);
-  // A block element (the page title) takes a size: four handles.
+  // A component (the page header, which a click on its title selects) takes a size: four handles.
   await clickAt(page, "h1");
   await expect(page.locator("[data-testid=editor-sel] > i")).toHaveCount(4);
+  await focusCanvas(page);
+  // Text never does, a table cell neither (V3-03 T-SEL-04): the table's first header cell, ⌘-clicked to reach it.
+  await selectTh(page);
+  await expect(page.locator("[data-testid=editor-sel] > i")).toHaveCount(0);
   await focusCanvas(page);
   // Inline text doesn't: the pills made inline in the live app (computed display: inline) get the box alone.
   const app = page.frameLocator("iframe.ed-app");
@@ -597,9 +604,9 @@ test("OV-9: double-click the page title and type: the source string changes, ⌘
   await page.keyboard.type("Bills");
   const typed = editAnswer(page, /^\/api\/text-edit$/);
   await page.keyboard.press("Enter");
-  // Typing is over: the chip names the element again and its handles come back.
+  // Typing is over: the chip names the element again. It is text, so it still has no handles (V3-03 T-SEL-04).
   await expect(page.getByTestId("editor-selchip")).not.toContainText("Editing text");
-  await expect(page.locator("[data-testid=editor-sel] > i")).toHaveCount(4);
+  await expect(page.locator("[data-testid=editor-sel] > i")).toHaveCount(0);
   await expect.poll(source, { timeout: 15_000 }).toContain('title="Bills"');
   await expect(app2.locator("h1")).toHaveText("Bills", { timeout: 15_000 });
   // Typing is over: the editor has the keyboard back from the frame, so ⌘Z is the editor's.
@@ -887,7 +894,7 @@ test("OV-5: hold ⌥ with a StatusPill selected and hover the next row's pill: a
   await zoomTo(page, 0.75);
   await selectPill(page);
   await page.keyboard.down("Alt");
-  const next = await inApp(page, ".pill", 1);
+  const next = await inApp(page, ".pill", 3);
   await page.mouse.move(center(next.screen).x, center(next.screen).y, { steps: 4 });
   await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill");
   const line = page.getByTestId("editor-measure-line");
@@ -963,10 +970,11 @@ test("OV-10: ↵ enters a StatusPill: purple edge, the frame outside dims to ~35
   await open(page);
   await zoomTo(page, 0.75);
   await selectPill(page);
-  // Another pill, outside the one we enter, to read the hover on; the dim is read on the second row's customer cell,
-  // which sits wholly in the frame (the Status column runs under the inspector, which is never dimmed).
-  const other = (await inApp(page, ".pill", 1)).screen;
-  const cell = "tbody tr:nth-child(2) td:first-child";
+  // Another pill, outside the one we enter, to read the hover on; the dim is read on the fourth row's customer cell,
+  // which sits wholly in the frame (the Status column runs under the inspector, which is never dimmed). Rows 2 and 3 are
+  // under the selection bar, which sits 8 px below the selected pill (V3-03).
+  const other = (await inApp(page, ".pill", 3)).screen;
+  const cell = "tbody tr:nth-child(4) td:first-child";
   const dimAt = (await inApp(page, cell)).screen;
   const before = await spread(page, dimAt);
   expect(before, "the cell has some contrast to dim").toBeGreaterThan(40);
@@ -1118,7 +1126,7 @@ test("OV-11: L locks the PageHeader from agents: grey chip on selection and hove
   await expect(page.getByTestId("editor-lockchip-hover")).toHaveText("PageHeader · locked");
   await page.screenshot({ path: test.info().outputPath("lock-hover.png") });
   // An unlocked element's hover stays blue, with no lock chip.
-  const pill = center((await inApp(page, ".pill", 1)).screen);
+  const pill = center((await inApp(page, ".pill", 3)).screen);
   await page.mouse.move(pill.x, pill.y);
   await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill");
   await expect(page.getByTestId("editor-hover")).not.toHaveClass(/k-hover--lock/);

@@ -271,11 +271,15 @@ export function SelectionBar(props: SelectionBarProps) {
       b.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px)`;
       if (p.below) b.dataset.below = "";
       else delete b.dataset.below;
+      // V3-03 DOM contract: which side of the selection the bar is on.
+      b.dataset.side = p.below ? "below" : "above";
       const n = tag.current;
       if (n) {
         n.hidden = !p.visible || t.source !== "scene";
-        const q = tagPlacement(a, { h: n.offsetHeight || 20 }, p.below);
+        const q = tagPlacement(a, { h: n.offsetHeight || 20 }, frame?.y);
         n.style.transform = `translate(${Math.round(q.x)}px, ${Math.round(q.y)}px)`;
+        if (q.inside) n.dataset.inside = "";
+        else delete n.dataset.inside;
       }
     };
     const request = () => {

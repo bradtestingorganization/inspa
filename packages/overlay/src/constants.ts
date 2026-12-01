@@ -7,7 +7,7 @@ export const COMPONENT_ACCENT = "#6D28D9";
 /** Margin knobs and the reorder drop line use a second colour so they read apart from padding. */
 export const MARGIN_ACCENT = "#E8590C";
 /** Redlines (#280): measured distances and token hover. The inspa `--measure` (#63, the canvas kit). */
-export const REDLINE = "#E2366F";
+export const REDLINE = "#E0367A";
 /** Layout grid / baseline overlay (#280). */
 export const GRID_COLOR = "rgba(229, 36, 107, 0.08)";
 export const BASELINE_COLOR = "rgba(43, 89, 255, 0.18)";

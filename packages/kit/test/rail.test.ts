@@ -228,7 +228,7 @@ describe("@inspa/kit rail and panels (#461)", () => {
     // the same in both themes by design (tokens.css "Canvas kit"; SAME_IN_BOTH in css.ts): the spacing bar is that
     // measurement, so it has no dark value to need.
     expect(tokenProblems(css, ["--v-pan-w", "--v-pan-base", "--v-depth", "--v-w", "--v-c"])).toEqual([]);
-    expect(light).toMatch(/--measure:\s*#e2366f;/);
+    expect(light).toMatch(/--measure:\s*#e0367a;/);
     expect(dark).not.toMatch(/--measure:/);
     expect(eDark).not.toMatch(/--measure:/);
   });
