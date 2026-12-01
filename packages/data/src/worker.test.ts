@@ -164,4 +164,31 @@ describe("data service worker", () => {
     expect(await ((await request(s, "http://x.test/api/invoices")) as Response).text()).toBe("from the network");
     expect(s.unregistered()).toBe(true);
   });
+
+  it("static mode (a snapshot): reads the fixtures file once, without a token, and matches under the Pages subpath", async () => {
+    const handlers = new Map<string, (e: unknown) => void>();
+    const urls: string[] = [];
+    const href = "https://u.github.io/repo/s/abc/app/inspa-data-sw.js?static=inspa-data/fixtures.json";
+    const scope: WorkerScope = {
+      location: { href, origin: "https://u.github.io" },
+      registration: { unregister: async () => true },
+      clients: { claim: async () => {}, get: async () => ({ url: "https://u.github.io/repo/s/abc/app/?__inspa_state=empty" }) },
+      skipWaiting: async () => {},
+      addEventListener: (t, l) => void handlers.set(t, l as (e: unknown) => void),
+      fetch: async (input, init) => {
+        urls.push(typeof input === "string" ? input : input.url);
+        expect(init).toBeUndefined();
+        return new Response(JSON.stringify(SET), { status: 200 });
+      },
+    };
+    installDataWorker(scope, Date.now, { staticFixturesUrl: "https://u.github.io/repo/s/abc/app/inspa-data/fixtures.json" });
+    const ask = async (url: string) => {
+      let r: Promise<Response> | undefined;
+      handlers.get("fetch")?.({ request: { url, method: "GET", destination: "", headers: new Headers(), referrer: "", clone: () => ({}) }, clientId: "c", respondWith: (p: Promise<Response>) => void (r = p) });
+      return (await r!).text();
+    };
+    expect(await ask("https://u.github.io/repo/s/abc/app/api/invoices")).toBe("[]"); // empty state, prefix stripped
+    expect(await ask("https://u.github.io/repo/s/abc/app/api/invoices")).toBe("[]");
+    expect(urls).toEqual(["https://u.github.io/repo/s/abc/app/inspa-data/fixtures.json"]);
+  });
 });

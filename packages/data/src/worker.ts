@@ -11,6 +11,9 @@
  * - The worker belongs to one daemon session: its URL carries the session token, which the fixtures call sends back.
  *   When the daemon is gone or is another session (network error, 401, 403, 404) the worker unregisters itself and
  *   every request passes through.
+ * - Static mode (DA-8, a snapshot on GitHub Pages): `opts.staticFixturesUrl` is a JSON file of the same `FixtureSet`
+ *   next to the worker. It is read once (no token, no re-check, no daemon), and a request under the worker's own folder
+ *   (`/<repo>/s/<id>/app/api/invoices`) matches as its root path (`/api/invoices`), so a Pages subpath is invisible.
  */
 import { answerBody, type FixtureSet, matchRequest } from "./match.js";
 import { FIXTURES_PATH, FRAME_STATE, TOKEN_HEADER } from "./worker-constants.js";
@@ -39,7 +42,9 @@ export interface WorkerScope {
   fetch(input: Request | string, init?: RequestInit): Promise<Response>;
 }
 
-export function installDataWorker(g: WorkerScope, now: () => number = Date.now): void {
+export function installDataWorker(g: WorkerScope, now: () => number = Date.now, opts: { staticFixturesUrl?: string } = {}): void {
+  const staticUrl = opts.staticFixturesUrl;
+  const prefix = staticUrl ? new URL(".", g.location.href).pathname.replace(/\/$/, "") : "";
   const token = new URL(g.location.href).searchParams.get("t") ?? "";
   let set: FixtureSet | null = null;
   let etag = "";
@@ -55,7 +60,7 @@ export function installDataWorker(g: WorkerScope, now: () => number = Date.now):
   const refresh = (): Promise<void> =>
     (inflight ??= (async () => {
       try {
-        const res = await g.fetch(`${g.location.origin}${FIXTURES_PATH}`, { headers: { [TOKEN_HEADER]: token, ...(etag ? { "if-none-match": etag } : {}) } });
+        const res = await g.fetch(staticUrl ?? `${g.location.origin}${FIXTURES_PATH}`, staticUrl ? undefined : { headers: { [TOKEN_HEADER]: token, ...(etag ? { "if-none-match": etag } : {}) } });
         if (res.status === 200) {
           set = (await res.json()) as FixtureSet;
           etag = res.headers.get("etag") ?? "";
@@ -81,10 +86,12 @@ export function installDataWorker(g: WorkerScope, now: () => number = Date.now):
 
   const answer = async (event: FetchLike): Promise<Response> => {
     const req = event.request;
-    if (!set || now() - checkedAt > REFRESH_MS) await refresh();
+    if (!set || (!staticUrl && now() - checkedAt > REFRESH_MS)) await refresh();
     if (dead || !set) return g.fetch(req);
     const body = req.method === "GET" || req.method === "HEAD" ? undefined : await req.clone().text().catch(() => undefined);
-    const hit = matchRequest(set, { method: req.method, url: req.url, body, state: await stateOf(event) });
+    const url = new URL(req.url);
+    if (prefix && url.origin === g.location.origin && url.pathname.startsWith(`${prefix}/`)) url.pathname = url.pathname.slice(prefix.length);
+    const hit = matchRequest(set, { method: req.method, url: url.href, body, state: await stateOf(event) });
     if (hit.kind === "none") return g.fetch(req);
     if (hit.kind === "held") return new Promise<Response>(() => {});
     const { text, contentType } = answerBody(hit.answer);
