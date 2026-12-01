@@ -89,14 +89,33 @@ test("T-FO-04: F6 enters the canvas (selecting the frame), then walks inspector,
   await expect(page.getByRole("complementary", { name: "Inspector" })).toBeVisible();
   for (const want of REGIONS) {
     await page.keyboard.press("F6");
+    // F6 is handled on keydown, so focus, the glow and the landmark are read together at once, inside the glow's 900 ms.
+    const seen = await page.evaluate(() => {
+      const glows = document.querySelectorAll<HTMLElement>('[data-glide="focus-region"]');
+      const g = glows[0];
+      const at = document.activeElement?.closest<HTMLElement>("[data-region]") ?? null;
+      const r = (el: Element) => {
+        const b = el.getBoundingClientRect();
+        return { x: b.left, y: b.top, width: b.width, height: b.height };
+      };
+      return {
+        glows: glows.length,
+        shown: !!g && !g.hidden,
+        glow: g ? r(g) : null,
+        region: at?.dataset.region ?? null,
+        focused: !!at?.hasAttribute("data-focused"),
+        box: at ? r(at) : null,
+      };
+    });
+    expect(seen.region, `F6 to ${want.region}`).toBe(want.region);
+    expect(seen.focused).toBe(true);
+    expect(seen.glows).toBe(1);
+    expect(seen.shown).toBe(true);
+    for (const k of ["x", "y", "width", "height"] as const) expect(Math.abs(seen.glow![k] - seen.box![k]), `${want.region} glow ${k}`).toBeLessThanOrEqual(4);
+    // The region focus landed in is the landmark the board names, by role and name.
     const landmark = page.getByRole(want.role, { name: want.name });
     await expect(landmark).toHaveCount(1);
-    await expect.poll(() => focusedRegion(page), `F6 to ${want.region}`).toBe(want.region);
-    expect(await landmark.evaluate((el) => el.contains(document.activeElement) && el.hasAttribute("data-focused"))).toBe(true);
-    await expect(page.locator('[data-glide="focus-region"]')).toHaveCount(1);
-    const glow = await page.locator('[data-glide="focus-region"]').boundingBox();
-    const box = await landmark.boundingBox();
-    for (const k of ["x", "y", "width", "height"] as const) expect(Math.abs(glow![k] - box![k]), `${want.region} glow ${k}`).toBeLessThanOrEqual(4);
+    expect(await landmark.evaluate((el) => el.contains(document.activeElement))).toBe(true);
   }
 });
 
