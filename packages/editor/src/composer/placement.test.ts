@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { runsAnchor } from "./anchor.js";
 import { FOCUSED_PAIR, placeComposer, TOASTS_CLEAR } from "./placement.js";
 
 describe("placeComposer (CM-1: centred, never under a panel, the navigator or the minimap)", () => {
@@ -48,5 +49,11 @@ describe("placeComposer (CM-1: centred, never under a panel, the navigator or th
   it("at 1280 and 1024 the move stops at the toasts' corner and the input shrinks instead", () => {
     expect(placeComposer({ width: 1280, panelLeft: 0, panelRight: 0, islandsLeft: 914 })).toEqual({ left: TOASTS_CLEAR, right: 366 });
     expect(placeComposer({ width: 1024, panelLeft: 0, panelRight: 0, islandsLeft: 658 })).toEqual({ left: TOASTS_CLEAR, right: 366 });
+  });
+});
+
+describe("the runs column anchors on the composer", () => {
+  it("ends 8 px above the capsule top-left corner, wherever placement put it", () => {
+    expect(runsAnchor({ left: 140, top: 700, width: 800, height: 48 })).toEqual({ left: 140, top: 692 });
   });
 });

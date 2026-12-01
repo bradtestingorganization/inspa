@@ -102,11 +102,6 @@
 @media (prefers-reduced-motion: reduce) { .ed-hist-viewing { animation: none; } }
 
 
-/* Now (history/HistorySheet.tsx): the runs in progress above the timeline, in the conversation column. */
-.ed-hist-now { flex: none; display: flex; flex-direction: column; gap: 6px; max-height: 40%; overflow: auto; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--paper); }
-.ed-hist-nowh { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
-.ed-hist-nowh b { color: var(--ink); font-weight: 600; }
-.ed-hist-nown { margin-right: auto; font: 10.5px var(--mono); }
 
 /* Compact: tighter entries (the same lines, one row less of air), 12 px type, a 220 px thumb for before and after. */
 .ed-hist-scroll { gap: 6px; padding: 8px 12px 10px; }

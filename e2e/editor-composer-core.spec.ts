@@ -436,7 +436,7 @@ test("offline, prompts queue locally and go in order once the connection is back
   await page.emulateMedia({ colorScheme: "light" });
   await page.waitForTimeout(300);
   expect(edits).toHaveLength(0);
-  await expect(page.getByTestId("runs-pill")).toHaveCount(0);
+  await expect(page.getByTestId("runs-pill")).toHaveText("Runs");
 
   await setOnline(page, true);
   await expect(composer).not.toHaveAttribute("data-offline", "");

@@ -9,12 +9,8 @@
  * Keyboard: ↑ ↓ move between entries, ↵ opens the entry's first change, Esc goes back one level, then closes.
  * Drafts read in plain words: no files and no code (Decisions › Files, not modes).
  */
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { Decision } from "@inspa/protocol";
-import { useStore } from "zustand";
-import { RunsHostContext } from "../runs/hostContext.js";
-import { RunCard, useNow, type RunsHost } from "../runs/Runs.js";
-import { runGroups, SOLO } from "../runs/store.js";
 import type { ComposerCommands } from "../composer/Composer.js";
 import { compose } from "../composer/compose.js";
 import { diffLines } from "../inspector/CodeTab.js";
@@ -54,50 +50,6 @@ import {
 const said = (line: string, repo: boolean) => (repo ? line : withoutFiles(line));
 import "./history.css";
 
-/**
- * Now: the runs that are not steps yet (running, queued, waiting for you, and the ones that didn't land), with their
- * own controls (stop, pause the queue, approve, retry, the × on a step that didn't land). A run that landed is its
- * step in the timeline below, so it is not listed twice.
- */
-function NowRuns() {
-  const host = useContext(RunsHostContext);
-  if (!host) return null;
-  return <NowRunsOf host={host} />;
-}
-
-function NowRunsOf({ host }: { host: RunsHost }) {
-  const runs = useStore(host.store, (s) => s.runs);
-  const paused = useStore(host.store, (s) => s.paused);
-  const you = useSession((s) => s.you?.id ?? SOLO);
-  const now = useNow(runs.length > 0);
-  const g = runGroups(runs, "everyone", you, now);
-  const live = [...new Map([...g.needs, ...g.running, ...g.queued, ...g.failed].map((r) => [r.id, r])).values()];
-  const mine = runs.filter((r) => r.by === you && (r.state === "running" || r.state === "waiting" || r.state === "landing")).map((r) => r.id);
-  if (!live.length) return null;
-  return (
-    <section className="ed-hist-now" aria-label="Now" data-testid="history-now">
-      <header className="ed-hist-nowh">
-        <b>Now</b>
-        <span className="ed-hist-nown">{live.length}</span>
-        <button type="button" className="v-act" data-testid="runs-pause" aria-pressed={paused} onClick={() => host.store.getState().setPaused(!paused)}>
-          {paused ? "Resume queue" : "Pause queue"}
-        </button>
-        <button
-          type="button"
-          className="v-act"
-          data-testid="runs-stop-mine"
-          disabled={!host.commands.stop || !mine.length}
-          onClick={() => host.commands.stop?.(mine)}
-        >
-          Stop mine
-        </button>
-      </header>
-      {live.map((r) => (
-        <RunCard key={r.id} run={r} host={host} you={you} />
-      ))}
-    </section>
-  );
-}
 export function HistorySheet({ onClose, closing }: { onClose: () => void; closing?: boolean }) {
   const steps = useSession((s) => s.steps);
   const cur = useSession((s) => s.cur);
@@ -243,7 +195,6 @@ export function HistorySheet({ onClose, closing }: { onClose: () => void; closin
     >
       <div className="ed-hist-body">
         <div className="ed-hist-chat">
-          <NowRuns />
           <div className="ed-hist-scroll" role="listbox" aria-label="Conversation" ref={listRef} onKeyDown={onListKey} data-testid="history-entries">
             {shown.length === 0 ? (
               <p className="ed-empty" data-testid="history-empty">
