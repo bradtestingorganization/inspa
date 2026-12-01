@@ -920,3 +920,104 @@ test.describe("reduced motion: the agent aura, a toast, another sheet (2b-v)", (
     expect(transform).toBe("none");
   });
 });
+
+type ExitSpan = { seen: string[]; closingMs: number | null; atClosing: Record<string, number> };
+
+/**
+ * Watches the surface `selector` until it leaves the DOM (or `timeout` ms): the states it passed through (state,
+ * motion, whether it takes input), how long it stayed connected after it began closing, and how many elements each of
+ * `probe`'s selectors matched when it began closing. Awaited before the key or timer that closes the surface, so the
+ * watch is in place first; the returned function waits for the result.
+ */
+async function exitSpan(page: Page, selector: string, probe: string[] = [], timeout = 10_000): Promise<() => Promise<ExitSpan>> {
+  await page.evaluate(
+    ([sel, probe, timeout]) => {
+      const w = window as unknown as { __exit?: Promise<ExitSpan> };
+      w.__exit = new Promise<ExitSpan>((resolve) => {
+        const el = document.querySelector<HTMLElement>(sel);
+        const seen: string[] = [];
+        const atClosing: Record<string, number> = {};
+        if (!el) return resolve({ seen, closingMs: null, atClosing });
+        let closingAt: number | null = null;
+        const finish = () => {
+          obs.disconnect();
+          clearTimeout(timer);
+          resolve({ seen, closingMs: closingAt === null ? null : performance.now() - closingAt, atClosing });
+        };
+        const obs = new MutationObserver(() => {
+          const s = `${el.dataset.state}/${el.dataset.motion}/${el.closest("[inert]") !== null}`;
+          if (seen.at(-1) !== s) seen.push(s);
+          if (el.dataset.state === "closing" && closingAt === null) {
+            closingAt = performance.now();
+            for (const p of probe) atClosing[p] = document.querySelectorAll(p).length;
+          }
+          if (!el.isConnected) finish();
+        });
+        obs.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-state", "data-motion", "inert"] });
+        const timer = setTimeout(finish, timeout);
+      });
+    },
+    [selector, probe, timeout] as const,
+  );
+  return () => page.evaluate(() => (window as unknown as { __exit: Promise<ExitSpan> }).__exit);
+}
+
+for (const reducedMotion of ["no-preference", "reduce"] as const) {
+  test.describe(`${reducedMotion === "reduce" ? "reduced motion" : "motion on"}: every surface leaves on the 120 ms fade (P0 last bits)`, () => {
+    test.use({ reducedMotion });
+
+    test("M4/M8: a sheet (Keyboard shortcuts) leaves closing on the fade, inert, and stays through it", async ({ page }) => {
+      await open(page);
+      await page.mouse.click(720, 450);
+      await page.keyboard.press("?");
+      const sheet = page.getByTestId("editor-shortcuts-sheet");
+      await expect(sheet).toHaveAttribute("data-state", "open");
+      const span = await exitSpan(page, '[data-testid="editor-shortcuts-sheet"]');
+      await page.keyboard.press("Escape");
+      const { seen, closingMs } = await span();
+      expect(seen, "it leaves closing on the fade, taking no input").toContain("closing/fade/true");
+      // Reduced motion used to unmount it at once; it now stays for the fade (SHEET_CLOSE_MS, 140 ms) like motion on.
+      expect(closingMs, "it stays on screen through the fade").toBeGreaterThanOrEqual(100);
+      await expect(sheet).toHaveCount(0);
+    });
+
+    test("M4/M8: the frame menu leaves closing on the fade, inert, and stays through it", async ({ page }) => {
+      await open(page);
+      await openFrameMenu(page);
+      const menu = page.getByTestId("editor-frame-menu");
+      await expect(menu).toHaveAttribute("data-state", "open");
+      const span = await exitSpan(page, '[data-testid="editor-frame-menu"]');
+      await page.keyboard.press("Escape");
+      const { seen, closingMs } = await span();
+      expect(seen).toContain("closing/fade/true");
+      expect(closingMs).toBeGreaterThanOrEqual(100);
+      await expect(menu).toHaveCount(0);
+    });
+
+    test("M4: a toast leaves on the fade when its time is up (closing, inert, its own test id), then goes", async ({ page }) => {
+      test.setTimeout(60_000);
+      await open(page);
+      // The first-run welcome toast (C01) stays 5 s, then its timer drops it.
+      const toast = page.getByTestId("editor-toast").filter({ hasText: "Welcome to inspa" });
+      await expect(toast).toHaveAttribute("data-state", "open");
+      const span = await exitSpan(
+        page,
+        '[data-testid="editor-toast"]',
+        ['[data-testid="editor-toasts"]', '[data-testid="editor-toast"]', '[data-testid="editor-toast-leaving"][aria-hidden="true"]'],
+        15_000,
+      );
+      const { seen, closingMs, atClosing } = await span();
+      expect(seen, "it leaves closing on the fade, taking no input").toContain("closing/fade/true");
+      expect(closingMs, "it stays on screen through the fade").toBeGreaterThanOrEqual(100);
+      // While it fades the stack still stands (it does not vanish mid-fade), it is hidden from assistive tech under its
+      // own test id, and nothing else is an editor-toast.
+      expect(atClosing).toEqual({
+        '[data-testid="editor-toasts"]': 1,
+        '[data-testid="editor-toast"]': 0,
+        '[data-testid="editor-toast-leaving"][aria-hidden="true"]': 1,
+      });
+      await expect(page.getByTestId("editor-toast-leaving")).toHaveCount(0);
+      await expect(page.getByTestId("editor-toasts")).toHaveCount(0);
+    });
+  });
+}

@@ -18,9 +18,8 @@ import { targetsNow } from "./targets.js";
 
 export function Tools() {
   const tool = useView((s) => s.tool);
-  const reduced = useView((s) => s.reducedMotion);
   const view = useViewApi();
-  const { shown, closing } = usePresence(tool, reduced);
+  const { shown, closing } = usePresence(tool);
   const opener = useRef<HTMLElement | null>(null);
   const doc = useDocApi();
   const canExport = !!useCommands().tools?.exportImage;

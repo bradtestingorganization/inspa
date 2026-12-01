@@ -1330,3 +1330,116 @@ test("T-MO-08: the selection ring gliding across 20 elements runs no main-thread
     await context.close();
   }
 });
+
+// T-MO-08, the rest of the surfaces (#1089 P0 last bits): the frame menu, History and a sheet (Keyboard shortcuts) on
+// the liquid recipes, opened and closed five times with motion on, run no main-thread task over 50 ms. As in the test
+// above, each surface is opened and closed once before the watch. Each round is read on its own, so the log tells a
+// slow first open (a body rendered for the first time) from a slow every-open (a body too heavy to mount in a frame).
+test("T-MO-08: opening and closing the frame menu, History and a sheet five times runs no main-thread task over 50 ms", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const context = await browser.newContext({
+    reducedMotion: "no-preference",
+    viewport: { width: 1440, height: 900 },
+  });
+  const page = await context.newPage();
+  try {
+    await page.goto(new URL("/", baseUrl).toString());
+    await expect(page.getByTestId("editor-frame").first()).toBeVisible({
+      timeout: 30_000,
+    });
+    // Waits in the page for the surface to reach `state` (null: gone from the DOM) with one MutationObserver, so the
+    // watch reads the editor's own work: a Playwright expect polls with an injected script many times a second, and
+    // under load those protocol tasks alone stretch frames past 50 ms (seen in a Chrome trace on this test).
+    const reach = (testId: string, state: string | null) =>
+      page.evaluate(
+        ([id, want]) =>
+          new Promise<void>((resolve, reject) => {
+            const at = () => {
+              const el = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+              return want === null ? !el : el?.dataset.state === want;
+            };
+            if (at()) return resolve();
+            const done = (ok: boolean) => {
+              obs.disconnect();
+              clearTimeout(timer);
+              if (ok) resolve();
+              else reject(new Error(`${id} did not reach ${want ?? "gone"}`));
+            };
+            const obs = new MutationObserver(() => at() && done(true));
+            obs.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-state"] });
+            const timer = setTimeout(() => done(at()), 10_000);
+          }),
+        [testId, state] as const,
+      );
+    // A bare point of the frame's header for the right-click, found once (a locator click's checks are protocol work too).
+    const header = (await page.getByTestId("editor-frame-header").first().boundingBox())!;
+    const surfaces: Array<{
+      name: string;
+      open: () => Promise<void>;
+      close: () => Promise<void>;
+    }> = [
+      {
+        name: "frame menu",
+        open: async () => {
+          await page.mouse.click(header.x + 24, header.y + 10, { button: "right" });
+          await reach("editor-frame-menu", "open");
+        },
+        close: async () => {
+          await page.keyboard.press("Escape");
+          await reach("editor-frame-menu", null);
+        },
+      },
+      {
+        name: "History",
+        open: async () => {
+          await page.keyboard.press("Shift+H");
+          await reach("history-sheet", "open");
+        },
+        close: async () => {
+          await page.keyboard.press("Escape");
+          await reach("history-sheet", null);
+        },
+      },
+      {
+        name: "shortcuts sheet",
+        open: async () => {
+          await page.keyboard.press("?");
+          await reach("editor-shortcuts-sheet", "open");
+        },
+        close: async () => {
+          await page.keyboard.press("Escape");
+          await reach("editor-shortcuts-sheet", null);
+        },
+      },
+    ];
+    // Keys go to the canvas, not a field: one click on bare canvas first.
+    await page.mouse.click(720, 860);
+    // The first-run welcome toast (C01) leaves 5 s after the editor mounts: let it go first, so its exit is not read as
+    // the first surface's.
+    await expect(page.getByTestId("editor-toasts")).toHaveCount(0, { timeout: 15_000 });
+    for (const s of surfaces) {
+      await s.open();
+      await s.close();
+    }
+    const rounds: Record<string, number[]> = {};
+    const firstRecord = longTaskRecords.length;
+    for (const s of surfaces) {
+      const ms: number[] = [];
+      for (let i = 0; i < 5; i++) {
+        await longTasksStart(page);
+        await s.open();
+        await s.close();
+        ms.push(await longTasksStop(page));
+      }
+      rounds[s.name] = ms;
+    }
+    console.log(`T-MO-08 longest task per round, menu/History/sheet (ms): ${JSON.stringify(rounds)}`);
+    // What ran in each task over 50 ms (the script, for a long-animation-frame), so a failure names its cause.
+    for (const r of longTaskRecords.slice(firstRecord)) console.log(`T-MO-08 long task: ${JSON.stringify(r)}`);
+    for (const [name, ms] of Object.entries(rounds)) {
+      expect(Math.max(...ms), `${name}: longest main-thread task while opening and closing`).toBeLessThanOrEqual(50);
+    }
+  } finally {
+    await context.close();
+  }
+});
