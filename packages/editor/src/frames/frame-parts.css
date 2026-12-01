@@ -60,7 +60,7 @@
 .ed-fr > .v-fh .v-chip[data-tone="island"] { color: var(--ink-2); }
 .ed-fr > .v-fh .v-chip[data-tone="island"]::after { opacity: 1; transform: none; }
 .ed-fr > .v-fh :is(.v-chip, .m) { transition: opacity var(--dur-1) linear, visibility 0s linear 0s; }
-.ed-fr:not(:hover, [data-selected], [data-focused]) > .v-fh .v-chip:not(.v-chip--err, .v-chip--pin, .v-chip--explore, [data-testid="editor-frame-status"], [data-open], :focus-visible) {
+.ed-fr:not(:hover, [data-selected], [data-focused]) > .v-fh .v-chip:not(.v-chip--err, .v-chip--pin, .v-chip--explore, :is([data-testid="editor-frame-status"], [data-testid="editor-frame-edited"], [data-testid="editor-frame-explore"]), [data-open], :focus-visible) {
   opacity: 0;
   visibility: hidden;
   transition: opacity var(--dur-1) linear, visibility 0s linear var(--dur-1);
