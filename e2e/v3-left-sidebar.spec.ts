@@ -227,15 +227,9 @@ async function selectPill(page: Page) {
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("editor-selbar")).toBeHidden();
     }
-    const f = await frame.evaluate((el: HTMLIFrameElement) => {
-      const r = el.getBoundingClientRect();
-      return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
-    });
-    const r = await pill.evaluate((el) => {
-      const b = el.getBoundingClientRect();
-      return { x: b.left, y: b.top, width: b.width, height: b.height };
-    });
-    const at = { x: f.x + (r.x + r.width / 2) * f.k, y: f.y + (r.y + r.height / 2) * f.k };
+    // The pill's box on the page, through the frame's scale (Playwright maps the iframe's transform itself).
+    const b = (await pill.boundingBox())!;
+    const at = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
     await page.mouse.move(at.x, at.y);
     await page.keyboard.down("Control");
     await page.mouse.move(at.x + 1, at.y);
@@ -252,11 +246,13 @@ test("T-LS-08: Layers follows the canvas: the selected pill's path is open and s
   await page.mouse.click(720, 880);
   await page.keyboard.press("ControlOrMeta+3");
   await expect(page.getByTestId("editor-side")).toHaveAttribute("data-panel", "layers");
-  // Zoomed in on Invoices, so its frame is live.
+  // Zoomed in on Invoices, so its frame is live: select it from its header and ⇧2 to it (V3-02: a double-click on the
+  // header renames the screen now). The inspector it opens has made its room before the pill is pressed.
   await page
     .locator('[data-frame="s2"]')
     .getByTestId("editor-frame-header")
-    .dblclick({ position: { x: 24, y: 10 } });
+    .click({ position: { x: 24, y: 10 } });
+  await page.keyboard.press("Shift+Digit2");
   // The camera's flight to it settles before the pill is measured (V3-02's camera spring runs longer than a fixed wait).
   let last = "";
   await expect(async () => {
