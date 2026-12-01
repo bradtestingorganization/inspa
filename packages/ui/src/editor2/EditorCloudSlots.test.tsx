@@ -103,7 +103,7 @@ describe("Cloud UI slots in the editor (#953, SY-8)", () => {
     // Rail: one button after the editor's own, opening its panel.
     const railButton = screen.getByTestId("slot-rail-button");
     expect(railButton.getAttribute("aria-label")).toBe("Cloud comments");
-    const rail = screen.getByTestId("editor-rail").querySelector(".v-railcol")!;
+    const rail = screen.getByTestId("editor-rail");
     expect(rail.lastElementChild).toBe(railButton);
     await act(async () => fireEvent.click(railButton));
     expect(screen.getByTestId("slot-rail-panel").textContent).toBe("3 threads");

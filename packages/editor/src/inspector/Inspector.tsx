@@ -98,12 +98,15 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
   const frames = useDoc((s) => s.frames);
   const what = useMemo(() => inspected(selection, selected, frames), [selection, selected, frames]);
   // V3-07: the sheet is there only while something is selected; with nothing it leaves and the canvas gets the room.
-  const open = isOpen(what, false) && !chromeHidden;
-  const { shown: present, closing } = usePresence(open ? true : null);
+  const selectedNow = isOpen(what, false);
+  const open = selectedNow && !chromeHidden;
+  // V3-05 MO-ISL-2/3: ⌘\ hides it with the other islands (data-hidden, inert, its exit fade) but keeps it mounted, so
+  // ⌘\ again brings the same sheet back; only an empty selection takes it away.
+  const { shown: present, closing } = usePresence(selectedNow ? true : null);
 
   // What it shows: the selection; while it leaves, what it showed last (no blank slide-out).
   const shown = useRef<Inspected>({ kind: "none" });
-  if (open) shown.current = what;
+  if (selectedNow) shown.current = what;
   const content = shown.current;
 
   // E02 Geometry, MO-INS-1: opening over the selection, the camera makes room so the selection clears the sheet.
@@ -123,18 +126,21 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
   }, [open, what, view, store]);
 
   if (!present || content.kind === "none") return null;
-  return <InspectorSheet content={content} closing={closing} breakpoints={breakpoints} snapshots={snapshots} />;
+  return <InspectorSheet content={content} closing={closing} hidden={chromeHidden} breakpoints={breakpoints} snapshots={snapshots} />;
 }
 
 /** The sheet itself, mounted while something is selected and for its exit after (MO-INS-1, MO-INS-2). */
 function InspectorSheet({
   content,
   closing,
+  hidden,
   breakpoints,
   snapshots,
 }: {
   content: Exclude<Inspected, { kind: "none" }>;
   closing: boolean;
+  /** ⌘\ hid the chrome: it fades out with the islands and takes no input, still mounted. */
+  hidden: boolean;
   breakpoints: readonly number[] | undefined;
   snapshots: SnapshotSource;
 }) {
@@ -143,7 +149,7 @@ function InspectorSheet({
   const width = useInspector((s) => s.width);
   const root = useRef<HTMLElement>(null);
   // V3-01 › enter, exit: in on the glide spring from its right edge, out on the 120 ms fade; liquid sets data-state.
-  useLiquid(root, closing, { spring: "glide", origin: "100% 50%" });
+  useLiquid(root, closing || hidden, { spring: "glide", origin: "100% 50%" });
   useShortFold(root);
   return (
     <section
@@ -153,8 +159,9 @@ function InspectorSheet({
       data-testid="editor-inspector"
       data-tenant="inspect"
       data-context={content.kind}
-      aria-hidden={closing ? true : undefined}
-      inert={closing}
+      aria-hidden={closing || hidden ? true : undefined}
+      data-hidden={hidden ? "" : undefined}
+      inert={closing || hidden}
       style={{ width }}
     >
       <WidthGrip />

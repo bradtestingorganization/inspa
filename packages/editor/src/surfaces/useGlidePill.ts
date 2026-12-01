@@ -14,35 +14,48 @@ import { type RefObject, useEffect } from "react";
 
 type Base = { left: number; top: number; width: number; height: number };
 
+/** Each marker's base as liquid.glide caches it (its untransformed box at its first glide). */
+const bases = new WeakMap<HTMLElement, Base>();
+
+/**
+ * Glides `marker` onto `target` (both laid out in the same offsetParent), by layout offsets: right even while their
+ * container is scaling in or has moved since the first glide. `instant` jumps (the first placement, a container not
+ * open yet). Shows the marker (`data-on`).
+ */
+export function glideTo(marker: HTMLElement, target: HTMLElement, instant = false): void {
+  let base = bases.get(marker);
+  if (!base) {
+    // The marker's own box with its transform cleared: what liquid.glide caches on its first call.
+    const saved = marker.style.transform;
+    marker.style.transform = "";
+    const r = marker.getBoundingClientRect();
+    marker.style.transform = saved;
+    base = { left: r.left, top: r.top, width: r.width || 1, height: r.height || 1 };
+    bases.set(marker, base);
+  }
+  // glide translates by `to - base` in the marker's own (untransformed) px, so the offsets go in unscaled.
+  const to = {
+    left: base.left + (target.offsetLeft - marker.offsetLeft),
+    top: base.top + (target.offsetTop - marker.offsetTop),
+    width: base.width * (target.offsetWidth / (marker.offsetWidth || 1)),
+    height: base.height * (target.offsetHeight / (marker.offsetHeight || 1)),
+  };
+  const shown = marker.dataset.on !== undefined;
+  marker.dataset.on = "";
+  void liquid.glide(marker, to, shown && !instant ? { spring: "snap" } : { reduce: true });
+}
+
 export function useGlidePill(container: RefObject<HTMLElement | null>, pill: RefObject<HTMLElement | null>, rows: string): void {
   useEffect(() => {
     const box = container.current;
     const marker = pill.current;
     if (!box || !marker) return;
-    let base: Base | null = null;
     let at: HTMLElement | null = null;
     const move = (row: HTMLElement) => {
       if (row === at) return;
       at = row;
-      if (!base) {
-        // The marker's own box with its transform cleared: what liquid.glide caches on this first call.
-        const saved = marker.style.transform;
-        marker.style.transform = "";
-        const r = marker.getBoundingClientRect();
-        marker.style.transform = saved;
-        base = { left: r.left, top: r.top, width: r.width || 1, height: r.height || 1 };
-      }
-      // glide translates by `to - base` in the marker's own (untransformed) px, so the offsets go in unscaled.
-      const to = {
-        left: base.left + (row.offsetLeft - marker.offsetLeft),
-        top: base.top + (row.offsetTop - marker.offsetTop),
-        width: base.width * (row.offsetWidth / (marker.offsetWidth || 1)),
-        height: base.height * (row.offsetHeight / (marker.offsetHeight || 1)),
-      };
-      const shown = marker.dataset.on !== undefined;
-      marker.dataset.on = "";
       const settled = box.dataset.state === undefined || box.dataset.state === "open";
-      void liquid.glide(marker, to, shown && settled ? { spring: "snap" } : { reduce: true });
+      glideTo(marker, row, !settled);
     };
     const target = (e: Event) => (e.target instanceof Element ? e.target.closest<HTMLElement>(rows) : null);
     const onOver = (e: Event) => {
