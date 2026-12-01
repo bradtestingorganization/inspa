@@ -254,3 +254,91 @@ test("Esc leaves the bar, a second Esc clears the selection; the bar is one tab 
   await page.keyboard.press("Escape");
   await expect(bar(page)).toBeHidden();
 });
+
+test("a drawn text layer: Bold, Italic, Underline, Align, List and Link write the layer, one undo step each, and the keys work", async ({ page }) => {
+  await open(page);
+  const c = await canvasBox(page);
+  await page.mouse.click(c.x + c.width - 60, c.y + c.height / 2);
+  await page.keyboard.press("t");
+  await drag(page, [c.x + c.width - 300, c.y + 300], [c.x + c.width - 120, c.y + 340]);
+  await page.keyboard.type("one\ntwo");
+  await page.keyboard.press("Escape");
+  const layer = page.locator('[data-layer][data-kind="text"]');
+  await expect(layer).toHaveCount(1);
+  await expect(bar(page)).toBeVisible();
+  await expect(bar(page)).toHaveAttribute("data-kind", "text");
+  const words = layer.locator("> span");
+  const undo = async () => {
+    await page.keyboard.press("ControlOrMeta+z");
+  };
+  for (const id of ["bold", "italic", "underline", "link", "list", "align"]) await expect(ctl(page, id), id).toBeEnabled();
+  await expect(ctl(page, "bold")).toHaveAttribute("aria-pressed", "false");
+
+  await ctl(page, "bold").click();
+  await expect(ctl(page, "bold")).toHaveAttribute("aria-pressed", "true");
+  await expect(words).toHaveCSS("font-weight", "700");
+  await ctl(page, "italic").click();
+  await expect(words).toHaveCSS("font-style", "italic");
+  await ctl(page, "underline").click();
+  await expect(words).toHaveCSS("text-decoration-line", "underline");
+  await ctl(page, "align").click();
+  await page.getByTestId("editor-selbar-opt-center").click();
+  await expect(words).toHaveCSS("text-align", "center");
+  await ctl(page, "list").click();
+  await expect(layer.locator("ul > li")).toHaveCount(2);
+  await ctl(page, "list").click();
+  await expect(layer.locator("ol > li")).toHaveCount(2);
+
+  // Link: a bad target stays open with a reason; Esc cancels; a good one makes an <a> that does not navigate in the editor.
+  await ctl(page, "link").click();
+  const input = page.getByTestId("editor-selbar-link-input");
+  await input.fill("javascript:alert(1)");
+  await input.press("Enter");
+  await expect(page.getByRole("alert")).toBeVisible();
+  await input.press("Escape");
+  await expect(input).toHaveCount(0);
+  await expect(layer.locator("a")).toHaveCount(0);
+  await ctl(page, "link").click();
+  await page.getByTestId("editor-selbar-link-input").fill("https://example.com/a");
+  await page.keyboard.press("Enter");
+  await expect(layer.locator("a")).toHaveAttribute("href", "https://example.com/a");
+  await expect(layer.locator("a")).toHaveAttribute("rel", /noreferrer/);
+  await expect(layer.locator("a")).toHaveCSS("pointer-events", "none");
+  // empty removes it
+  await ctl(page, "link").click();
+  await page.getByTestId("editor-selbar-link-input").fill("");
+  await page.keyboard.press("Enter");
+  await expect(layer.locator("a")).toHaveCount(0);
+
+  // Undo reverts one step at a time, from the focus on the canvas.
+  await page.getByTestId("editor-canvas").focus();
+  await undo();
+  await expect(layer.locator("a")).toHaveAttribute("href", "https://example.com/a");
+  await undo();
+  await expect(layer.locator("a")).toHaveCount(0);
+  await undo();
+  await expect(layer.locator("ul > li")).toHaveCount(2);
+  await undo();
+  await expect(layer.locator("li")).toHaveCount(0);
+  await undo();
+  await expect(words).toHaveCSS("text-align", "start");
+  await undo();
+  await expect(words).not.toHaveCSS("text-decoration-line", "underline");
+  await undo();
+  await expect(words).not.toHaveCSS("font-style", "italic");
+  await undo();
+  await expect(words).not.toHaveCSS("font-weight", "700");
+
+  // the keys, with the layer selected and no field focused
+  await page.getByTestId("editor-canvas").focus();
+  await page.keyboard.press("ControlOrMeta+b");
+  await expect(words).toHaveCSS("font-weight", "700");
+  await page.keyboard.press("ControlOrMeta+i");
+  await expect(words).toHaveCSS("font-style", "italic");
+  await page.keyboard.press("ControlOrMeta+u");
+  await expect(words).toHaveCSS("text-decoration-line", "underline");
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(page.getByTestId("editor-selbar-link-input")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("editor-selbar-link-input")).toHaveCount(0);
+});

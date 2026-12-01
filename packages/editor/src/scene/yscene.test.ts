@@ -11,7 +11,7 @@ const rect = (id: string, parent: string | null): Layer => ({ id, kind: "rect", 
 const OPS: SceneOp[] = [
   { op: "create", layer: frame("f1") },
   { op: "create", layer: { id: "card", kind: "frame", parent: "f1", box, layout: { mode: "stack", direction: "row", gap: { token: "space-2" } } } },
-  { op: "create", layer: { id: "t", kind: "text", parent: "f1", box, text: "Due in 14 days" } },
+  { op: "create", layer: { id: "t", kind: "text", parent: "f1", box, text: "Due in 14 days", bold: true, italic: true, underline: true, align: "right", listStyle: "number", href: "mailto:a@b.co" } },
   { op: "create", layer: { id: "b", kind: "component", parent: "card", box, component: "Button", props: { label: "Pay" } } },
   { op: "create", layer: { id: "n", kind: "note", parent: null, box, text: "Empty state?", color: "yellow" } },
   {

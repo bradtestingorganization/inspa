@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alignBoxes, controlsFor, isParentKey, kindOfElement, kindOfLayer, parentLabel, placeBar, tabFrom, tagPlacement } from "./barModel.js";
+import { alignBoxes, controlsFor, isParentKey, kindOfElement, kindOfLayer, linkError, parentLabel, placeBar, tabFrom, tagPlacement, textControl } from "./barModel.js";
 
 const win = { w: 1000, h: 700 };
 const bar = { w: 400, h: 36 };
@@ -76,6 +76,29 @@ describe("kinds", () => {
     expect(kindOfLayer({ kind: "rect" })).toBe("shape");
     expect(kindOfLayer({ kind: "pencil" })).toBe("path");
     expect(kindOfLayer({ kind: "rect" }, 2)).toBe("multi");
+  });
+});
+
+describe("text controls", () => {
+  const ids = ["bold", "italic", "underline", "align", "link", "list"] as const;
+  it("are all on for a drawn text layer, all off for a note", () => {
+    for (const id of ids) {
+      expect(textControl(id, { live: false, canWrite: true, layerKind: "text" }).enabled, id).toBe(true);
+      expect(textControl(id, { live: false, canWrite: true, layerKind: "note" }).enabled, id).toBe(false);
+    }
+  });
+  it("on a live element keep the inspector's write; Link and List say Edit in code", () => {
+    for (const id of ["bold", "italic", "underline", "align"] as const) expect(textControl(id, { live: true, canWrite: true }).enabled).toBe(true);
+    expect(textControl("bold", { live: true, canWrite: false }).enabled).toBe(false);
+    for (const id of ["link", "list"] as const) expect(textControl(id, { live: true, canWrite: true })).toEqual({ enabled: false, why: "Edit in code" });
+  });
+  it("validates a link target; empty removes the link", () => {
+    expect(linkError("")).toBeNull();
+    expect(linkError("https://inspa.dev/a")).toBeNull();
+    expect(linkError("mailto:a@b.co")).toBeNull();
+    expect(linkError("/pricing")).toBeNull();
+    expect(linkError("javascript:alert(1)")).not.toBeNull();
+    expect(linkError("inspa.dev")).not.toBeNull();
   });
 });
 

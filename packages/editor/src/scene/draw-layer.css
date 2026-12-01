@@ -21,3 +21,4 @@
    its hit area reaches 8 px (screen) past the line. */
 .ed-draw [data-layer] { pointer-events: auto; }
 .ed-draw :is([data-kind="pencil"], [data-kind="line"], [data-kind="arrow"], [data-kind="path"])::after { content: ""; position: absolute; inset: calc(-8 * var(--ed-px, 1px)); }
+.ed-draw a { pointer-events: none; cursor: inherit; }

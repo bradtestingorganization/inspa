@@ -63,10 +63,44 @@ function layout(l: Layer): CSSProperties {
   return { display: "grid", gridTemplateColumns: l.layout.columns, gridTemplateRows: l.layout.rows, gap: px(l.layout.gap) };
 }
 
+/** A text layer's words: whole-layer bold/italic/underline/align, a list (one item per line) and a link. */
+function TextBody({ layer }: { layer: Extract<Layer, { kind: "text" }> }) {
+  const style: CSSProperties = {
+    color: ref(layer.color),
+    font: ref(layer.typeStyle),
+    ...(layer.bold ? { fontWeight: 700 } : {}),
+    ...(layer.italic ? { fontStyle: "italic" } : {}),
+    ...(layer.underline ? { textDecoration: "underline" } : {}),
+    ...(layer.align ? { textAlign: layer.align, display: "block" } : {}),
+  };
+  const List = layer.listStyle === "number" ? "ol" : layer.listStyle === "bullet" ? "ul" : null;
+  const words = List ? (
+    <List style={{ margin: 0, paddingLeft: "1.25em" }}>
+      {layer.text.split("\n").map((t, i) => (
+        <li key={i}>{t}</li>
+      ))}
+    </List>
+  ) : (
+    layer.text
+  );
+  // The editor's CSS makes the link unclickable (`.ed-draw a`); in the host page it navigates.
+  return (
+    <span style={style}>
+      {layer.href ? (
+        <a href={layer.href} rel="noreferrer" style={{ color: "inherit", textDecoration: "inherit" }}>
+          {words}
+        </a>
+      ) : (
+        words
+      )}
+    </span>
+  );
+}
+
 function Body({ layer }: { layer: Layer }) {
   switch (layer.kind) {
     case "text":
-      return <span style={{ color: ref(layer.color), font: ref(layer.typeStyle) }}>{layer.text}</span>;
+      return <TextBody layer={layer} />;
     case "note":
       return <span>{layer.text}</span>;
     case "image":
