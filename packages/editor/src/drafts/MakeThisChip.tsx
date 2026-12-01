@@ -63,7 +63,8 @@ export function MakeThisChip({ frame }: { frame: Frame }) {
       onPointerDown={(e) => e.stopPropagation()}
       onClick={run}
     >
-      {busy ? "Making…" : "Make this"}
+      {/* The label stays while it works (disabled, aria-busy): a longer one would shift the header's other chips. */}
+      Make this
     </button>
   );
 }
