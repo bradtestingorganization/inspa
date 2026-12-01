@@ -274,3 +274,79 @@ test("T-CM-17: axe finds nothing on the composer at rest and open; every button 
     expect(unnamed).toBe(0);
   }
 });
+
+// ---- P6b: deciding (MO-CM-12..15) ----
+
+/** Selects a StatusPill and asks for three options with ⌘↵ (the fake agent's /api/variants); waits for the decide strip. */
+async function askForThree(page: Page, prompt: string) {
+  await selectPill(page);
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type(prompt);
+  await page.keyboard.press("ControlOrMeta+Enter");
+  const strip = page.getByTestId("composer-decide");
+  await expect(strip).toBeVisible({ timeout: 180_000 });
+  return strip;
+}
+
+test("T-CM-13: ⌘↵ makes three options; the composer becomes the decide strip; 2 previews B, centred; ↵ picks B", async ({ page }) => {
+  test.setTimeout(300_000);
+  await open(page);
+  const strip = await askForThree(page, "Three takes on a denser table");
+  await expect(page.getByTestId("composer")).toHaveAttribute("data-state", "deciding");
+  await expect(strip).toHaveAttribute("role", "radiogroup");
+  await expect(strip).toHaveAccessibleName("Pick an option");
+  const options = strip.getByTestId("composer-decide-option");
+  await expect(options).toHaveCount(3);
+  expect(await options.evaluateAll((els) => els.map((e) => e.getAttribute("data-letter")))).toEqual(["A", "B", "C"]);
+  await expect(strip.getByTestId("run-option-metrics")).toHaveCount(3);
+  await expect(options.nth(0)).toHaveAttribute("aria-checked", "true");
+  // Three option frames right of the original.
+  await expect(page.locator('[data-frame^="option-"]')).toHaveCount(3, { timeout: 60_000 });
+  // 2 previews B: B checked, its frame selected and the others dimmed; the ring glides onto B.
+  await page.mouse.click(5, 450);
+  await page.keyboard.press("2");
+  await expect(options.nth(1)).toHaveAttribute("aria-checked", "true");
+  const bFrame = await page.locator('[data-frame^="option-"]').evaluateAll((els) => {
+    const xs = els.map((e) => (e as HTMLElement).dataset.frame!);
+    return xs;
+  });
+  expect(bFrame).toHaveLength(3);
+  await expect(page.locator('[data-frame^="option-"][data-dim]')).toHaveCount(2);
+  const previewed = page.locator('[data-frame^="option-"]:not([data-dim])');
+  await expect(previewed).toHaveCount(1);
+  await expect(previewed).toHaveAttribute("data-selected", "");
+  await expect(page.getByTestId("composer-decide-live")).toHaveText(/^Previewing B/);
+  await expect(async () => {
+    const [ring, card] = await Promise.all([box(strip.locator('[data-glide="decide-ring"]')), box(options.nth(1))]);
+    expect(Math.abs(ring.x - card.x)).toBeLessThanOrEqual(1);
+  }).toPass({ timeout: 3000 });
+  // The camera brought B into the canvas, centred in the free canvas (±8 px) once it settles.
+  await expect(async () => {
+    const b = await box(previewed);
+    const f = await freeCanvas(page);
+    expect(Math.abs(b.x + b.width / 2 - (f.left + f.right) / 2)).toBeLessThanOrEqual(8);
+  }).toPass({ timeout: 5000 });
+  // ↵ picks B: the host's pick goes out, the strip sinks back into the capsule, and the toast says what was kept.
+  const continued = page.waitForRequest((r) => r.url().endsWith("/api/variants/continue") && r.method() === "POST");
+  await page.keyboard.press("Enter");
+  await continued;
+  await expect(page.getByTestId("composer")).toHaveAttribute("data-state", "rest");
+  await expect(page.getByTestId("composer-decide")).toHaveCount(0);
+  await expect(page.getByTestId("editor-toast").filter({ hasText: "Picked B. 2 kept as explore drafts" })).toBeVisible();
+});
+
+test("T-CM-14: Esc while deciding keeps all three as explore drafts and leaves the original", async ({ page }) => {
+  test.setTimeout(300_000);
+  await open(page);
+  await askForThree(page, "Three takes on the header");
+  await expect(page.locator('[data-frame^="option-"]')).toHaveCount(3, { timeout: 60_000 });
+  await page.mouse.click(5, 450);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("composer")).toHaveAttribute("data-state", "rest");
+  await expect(page.getByTestId("composer-decide")).toHaveCount(0);
+  await expect(page.getByTestId("editor-toast").filter({ hasText: "Kept 3 as explore drafts" })).toBeVisible();
+  // Nothing was picked: the original is there and the three options stay on the canvas as drafts.
+  await expect(page.locator('[data-frame="s1"]')).toHaveCount(1);
+  await expect(page.locator('[data-frame^="option-"]')).toHaveCount(3);
+  await expect(page.locator("[data-frame][data-dim]")).toHaveCount(0);
+});
