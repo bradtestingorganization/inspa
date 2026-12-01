@@ -317,7 +317,6 @@ function useSideMorph(ref: RefObject<HTMLElement | null>, shown: PanelId | null,
       () => undefined,
     );
     // The width is read at the start only: a later resize doesn't re-run the morph.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ref, shown, closing]);
   return state;
 }
