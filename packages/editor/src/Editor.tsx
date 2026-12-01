@@ -42,6 +42,7 @@ import { RunNotifications } from "./surfaces/Overlays.js";
 import { RunsPins } from "./runs/Pins.js";
 import { RunsEditing } from "./runs/EditingRing.js";
 import { RunsHold } from "./runs/Hold.js";
+import { RunsDecideBridge } from "./runs/DecideBridge.js";
 import { RunInspector } from "./runs/RunInspector.js";
 import { Surfaces } from "./surfaces/Surfaces.js";
 import type { Depth, SessionStore } from "./session.js";
@@ -141,6 +142,7 @@ export function Editor({
                 <Canvas snapshots={snapshots} />
                 {runs && <RunsEditing host={runs} />}
                 {runs && <RunsHold host={runs} />}
+                {runs && <RunsDecideBridge host={runs} />}
                 {runs && <RunsWash store={runs.store} />}
                 {runs && <LandedToast store={runs.store} />}
                 {runs && <RunNotifications store={runs.store} />}

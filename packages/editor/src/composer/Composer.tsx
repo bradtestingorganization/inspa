@@ -46,6 +46,9 @@ import { setComposerRect } from "./anchor.js";
 import { placeComposer } from "./placement.js";
 import { flyDrop } from "./flight.js";
 import { chipsFor } from "./chip.js";
+import { decideBridge } from "./deciding.js";
+import { DecideStrip } from "./DecideStrip.js";
+import { toast } from "../surfaces/toasts.js";
 import { onComposerAttach, onComposerFiles, withAttached } from "./attach.js";
 import { agentName, dropQuery, mentionables, mentionQuery, mentionRows, type Mention } from "./mentions.js";
 import { AgentMenu, MentionChip, MentionMenu, ModeMenu, PlusMenu, type PlusItem } from "./menus.js";
@@ -825,6 +828,17 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   // ⌘\ (V3-05 MO-ISL-2, 3): hidden with the other islands, not unmounted, so it keeps its draft, takes no input and
   // slides back on glide (editor.css). (Returning early here also skipped the hooks below it.)
   const open = s.open;
+  // V3-08 deciding (RN-8): a ×3 run's options waiting for a pick turn the composer into the decide strip; a run decided
+  // elsewhere (the tray) puts it back.
+  const offer = useStore(decideBridge, (b) => b.offer);
+  const bridgePick = useStore(decideBridge, (b) => b.pick);
+  const offerId = offer?.runId ?? null;
+  useEffect(() => {
+    const st = store.getState();
+    if (offerId && st.shape !== "deciding") st.shapeEvent("options");
+    else if (!offerId && st.shape === "deciding") st.shapeEvent("keep");
+  }, [offerId, store]);
+  const deciding = s.shape === "deciding" && !!offer;
   const hasText = s.text.trim().length > 0;
   const runsWith = promptAgent(s);
   const agent = runsWith === "claude" && commands.agentName ? commands.agentName : agentName(runsWith);
@@ -941,9 +955,23 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
           data-offline={commands.offline ? "" : undefined}
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) e.preventDefault();
-            if (!open) focus();
+            // Deciding, the strip is the composer: a press on it is the strip's.
+            if (!open && !deciding) focus();
           }}
         >
+          {/* V3-08 deciding: the capsule becomes the decide strip (the tools and the input step aside, composer.css). */}
+          {deciding && offer && (
+            <DecideStrip
+              key={offer.runId}
+              offer={offer}
+              pick={bridgePick}
+              onDone={(o) => {
+                decideBridge.getState().finish(offer.runId);
+                store.getState().shapeEvent(o.picked ? "pick" : "keep");
+                toast(o.text);
+              }}
+            />
+          )}
           {/* CM-2: the tools segment, divided from the input by a hairline; it steps aside inside the card. */}
           <ComposerTools hidden={open} />
           <div ref={boxRef} className={open ? "v-cbox" : "v-in"} style={{ minWidth: open ? undefined : MIN_INPUT }} data-testid="composer-box">
