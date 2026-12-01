@@ -167,6 +167,9 @@
 .ed-decide-foot { display: flex; align-items: center; gap: 8px; min-height: 32px; }
 .ed-decide-foot .v-chint { flex: 1 1 auto; min-width: 0; }
 .ed-decide-pick { height: 32px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--ink); color: var(--on-ink); font: var(--fw-semibold) var(--fs-small) / 1 var(--sans); cursor: default; }
+.ed-decide-keep { height: 32px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); font: var(--fw-semibold) var(--fs-small) / 1 var(--sans); cursor: default; }
+.ed-decide-keep:hover { background: var(--fill); }
+.ed-decide-keep:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .ed-decide-pick[aria-disabled="true"] { background: var(--fill); color: var(--muted); }
 .ed-decide-pick:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .ed [data-frame][data-dim] { opacity: 0.55; transition: opacity var(--dur-fade) linear; }

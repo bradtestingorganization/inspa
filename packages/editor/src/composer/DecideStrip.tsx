@@ -142,7 +142,7 @@ export function DecideStrip({ offer, pick, onDone }: DecideStripProps) {
         <span className="v-chint" data-testid="composer-decide-hint">
           1 2 3 preview · ↵ pick · Esc keep all
         </span>
-        <button type="button" className="v-mod ed-decide-keep" data-testid="composer-decide-keep" onClick={() => finish(null)}>
+        <button type="button" className="ed-decide-keep" data-testid="composer-decide-keep" onClick={() => finish(null)}>
           Keep all
         </button>
         <button

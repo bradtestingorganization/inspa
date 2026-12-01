@@ -327,12 +327,13 @@ test("T-CM-13: ⌘↵ makes three options; the composer becomes the decide strip
     expect(Math.abs(b.x + b.width / 2 - (f.left + f.right) / 2)).toBeLessThanOrEqual(8);
   }).toPass({ timeout: 5000 });
   // ↵ picks B: the host's pick goes out, the strip sinks back into the capsule, and the toast says what was kept.
-  const continued = page.waitForRequest((r) => r.url().endsWith("/api/variants/continue") && r.method() === "POST");
+  const continued = page.waitForResponse((r) => r.url().endsWith("/api/variants/continue") && r.request().method() === "POST", { timeout: 180_000 });
   await page.keyboard.press("Enter");
-  await continued;
   await expect(page.getByTestId("composer")).toHaveAttribute("data-state", "rest");
   await expect(page.getByTestId("composer-decide")).toHaveCount(0);
   await expect(page.getByTestId("editor-toast").filter({ hasText: "Picked B. 2 kept as explore drafts" })).toBeVisible();
+  // The pick lands on the server (the server holds one variants request at a time, so the next ×3 waits for this).
+  expect((await continued).ok()).toBe(true);
 });
 
 test("T-CM-14: Esc while deciding keeps all three as explore drafts and leaves the original", async ({ page }) => {
