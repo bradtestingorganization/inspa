@@ -192,7 +192,7 @@ test("SF-3: a Flows row has its own menu with the row's verbs; ↵ picks, ⇧F10
   const menu = page.getByTestId("editor-context-menu");
   await expect(menu).toHaveAttribute("data-target", "flows-row");
   await expect(menu).toHaveAccessibleName("Flow menu");
-  await expect(menu.getByRole("menuitem")).toHaveText(["Pick↵", "Play", "Report"]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["Pick↵", "Play", "Report", "Delete flow⌫"]);
   expect(await menu.innerText()).not.toMatch(/\b(commit|branch|PR|pull|push|main|merge)\b/i);
   // Typing filters; ↵ runs the item: the same as the row's click.
   await page.keyboard.type("pic");
