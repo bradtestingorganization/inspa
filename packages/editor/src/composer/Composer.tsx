@@ -59,6 +59,7 @@ import { peopleApi } from "../people/api.js";
 import { useThreads } from "../people/threads.js";
 import { useRole, useYou } from "../people/useRole.js";
 import { tip } from "../surfaces/tips.js";
+import { focusCanvas } from "../regions.js";
 import { proposes, REVIEWER_PLACEHOLDER, reviewerHint, reviewerNotes, reviewerSendLabel } from "./review.js";
 
 export { registerCommand, type ComposerCommand } from "./commands.js";
@@ -744,9 +745,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
         else {
           // V3-04 › Esc rung 2: leave the composer with the draft kept and give the keys back to the canvas. The next
           // Esc is the canvas's (it clears the selection); no Esc ever drops the draft.
-          const canvas = document.querySelector<HTMLElement>('[data-region="canvas"]');
-          if (canvas) canvas.focus({ preventScroll: true });
-          else el.blur();
+          if (!focusCanvas()) el.blur();
         }
         return;
       case "untarget":
@@ -908,7 +907,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
         e.preventDefault();
         e.stopPropagation();
         store.getState().setOpen(false);
-        document.querySelector<HTMLElement>('[data-region="canvas"]')?.focus({ preventScroll: true });
+        focusCanvas();
       }}
       {...dropProps}
     >

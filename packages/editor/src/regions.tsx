@@ -42,6 +42,19 @@ function openRegions(): Map<Region, HTMLElement> {
   return out;
 }
 
+/**
+ * Give the canvas region focus (F6, Esc out of the composer). It is made focusable only here, never by a static
+ * tabindex: a click on the canvas doesn't move focus, so the focus change (and the style work of `:focus-within` up the
+ * whole editor) isn't paid on every press of the pointer (perf T-MO-08). False when there is no canvas.
+ */
+export function focusCanvas(): boolean {
+  const el = document.querySelector<HTMLElement>('[data-region="canvas"]');
+  if (!el) return false;
+  if (!el.hasAttribute("tabindex")) el.tabIndex = -1;
+  el.focus({ preventScroll: true });
+  return true;
+}
+
 let politeEl: HTMLElement | null = null;
 let urgentEl: HTMLElement | null = null;
 
@@ -157,8 +170,7 @@ export function Regions() {
           const first = doc.getState().frames[0];
           if (first) v.select(first.id);
         }
-        if (!el.hasAttribute("tabindex")) el.tabIndex = -1;
-        el.focus({ preventScroll: true });
+        focusCanvas();
       } else {
         const target = el.querySelector<HTMLElement>(FOCUSABLE) ?? el;
         if (target === el && !el.hasAttribute("tabindex")) el.tabIndex = -1;
