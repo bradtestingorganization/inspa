@@ -22,11 +22,11 @@
 .ed-ring > svg { display: none; }
 .ed-ring[data-phase="landed"] > svg, .ed-ring[data-phase="failed"] > svg {
   display: block; position: absolute; right: -6px; top: -6px; width: 18px; height: 18px; padding: 3px; box-sizing: border-box;
-  border-radius: 50%; color: var(--paper); animation: ed-ring-out var(--dur-settle, 600ms) var(--ease-out, ease-out) 300ms forwards;
+  border-radius: 50%; color: var(--paper); animation: ed-ring-out var(--dur-settle, 600ms) var(--ease-out) 300ms forwards;
 }
 .ed-ring[data-phase="landed"] > svg { background: var(--ok); }
 .ed-ring[data-phase="failed"] > svg { background: var(--danger); }
-.ed-ring[data-phase="landed"] > .ed-ring-line > i, .ed-ring[data-phase="failed"] > .ed-ring-line > i { animation: ed-ring-out var(--dur-settle, 600ms) var(--ease-out, ease-out) 300ms forwards; }
+.ed-ring[data-phase="landed"] > .ed-ring-line > i, .ed-ring[data-phase="failed"] > .ed-ring-line > i { animation: ed-ring-out var(--dur-settle, 600ms) var(--ease-out) 300ms forwards; }
 .ed-ring[data-phase="landed"] > .ed-ring-line > i { background: var(--ok); }
 .ed-ring[data-phase="failed"] > .ed-ring-line > i { background: var(--danger); }
 @keyframes ed-ring-out { from { opacity: 1; } to { opacity: 0; } }

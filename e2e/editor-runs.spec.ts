@@ -618,9 +618,15 @@ for (const motion of ["no-preference", "reduce"] as const) {
     // Under the box at its left edge, clear of the selection's name chip on its top edge.
     expect(cb!.y).toBeGreaterThanOrEqual(ab!.y + ab!.height);
     expect(Math.abs(cb!.x - ab!.x)).toBeLessThanOrEqual(1);
-    const look = await aura.evaluate((n) => [getComputedStyle(n).boxShadow, getComputedStyle(n).animationName]);
+    // The hairline on the box, the blooms on its ::before, which drifts (V3-01 M3: compositor only) unless motion is reduced.
+    const look = await aura.evaluate((n) => [
+      getComputedStyle(n).boxShadow,
+      getComputedStyle(n, "::before").boxShadow,
+      getComputedStyle(n, "::before").animationName,
+    ]);
     expect(look[0]).not.toBe("none");
-    expect(look[1]).toBe(motion === "reduce" ? "none" : "k-aura");
+    expect(look[1]).not.toBe("none");
+    expect(look[2]).toBe(motion === "reduce" ? "none" : "k-aura");
     // The blue selection is left alone: it is still drawn on the header.
     await expect(sel).toHaveAttribute("data-name", "th");
     await page.waitForTimeout(500);

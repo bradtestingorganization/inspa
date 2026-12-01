@@ -2,7 +2,7 @@
 .ed-f-wrap { min-width: 0; }
 .ed-f-k { cursor: ew-resize; user-select: none; touch-action: none; }
 /* A failed write springs back (docs/polish.md: under 250 ms, transform only). */
-.ed-f[data-spring] { animation: ed-f-spring 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.ed-f[data-spring] { animation: ed-f-spring 220ms var(--ease-out); }
 @keyframes ed-f-spring {
   0% { transform: translateX(0); }
   30% { transform: translateX(-3px); }
@@ -17,7 +17,7 @@
 .ed-design-field:has(> .ed-design-sw) .v-f { padding-left: 28px; }
 .ed-design-sw { position: absolute; left: 8px; top: 7px; z-index: 1; pointer-events: none; }
 /* IN-9: an off-token value's nearest token and Match, under the field. */
-.ed-f-match { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; margin: 4px 0 0; color: var(--warn-text); font-size: var(--fs-label); animation: ed-f-in var(--dur-2, 140ms) var(--ease-out, ease-out); }
+.ed-f-match { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; margin: 4px 0 0; color: var(--warn-text); font-size: var(--fs-label); animation: ed-f-in var(--dur-2, 140ms) var(--ease-out); }
 .ed-f-match-n { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ed-f-match .tk { font-family: var(--mono); }
 .ed-f-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
