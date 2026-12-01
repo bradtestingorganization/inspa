@@ -4,7 +4,7 @@ import type { Http } from "./http.js";
 /** Agent settings (#524), as `GET /api/settings` returns them. */
 export interface AgentSettingsInfo {
   /** What `.inspa/settings.json` says (missing fields = defaults). `costCaps`: dollars a day per agent (#314, C10). */
-  settings: { provider?: string; model?: string; optionsModel?: string; planModel?: string; costCaps?: Record<string, number> };
+  settings: { provider?: string; model?: string; optionsModel?: string; planModel?: string; costCaps?: Record<string, number>; liveUrl?: string };
   /** What each run actually uses: env over the file over the defaults; `env` = which ones the env set. */
   resolved: {
     provider: string;
@@ -16,7 +16,7 @@ export interface AgentSettingsInfo {
   providers: Array<{ id: string; label: string; available: boolean; note?: string; models: Array<{ id: string; hint: string }> }>;
 }
 
-export type AgentSettingsPatch = Partial<Record<"provider" | "model" | "optionsModel" | "planModel", string>> & {
+export type AgentSettingsPatch = Partial<Record<"provider" | "model" | "optionsModel" | "planModel" | "liveUrl", string>> & {
   /** Merged per agent (#314): `{ claude: 5 }` sets one cap, `{ claude: null }` removes it, `null` removes them all. */
   costCaps?: Record<string, number | null> | null;
 };

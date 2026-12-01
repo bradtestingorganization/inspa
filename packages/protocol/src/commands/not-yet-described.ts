@@ -10,6 +10,7 @@
 export const NOT_YET_DESCRIBED: readonly string[] = [
   "/api/app/restart",
   "/api/app/start",
+  "/api/data/fixture",
   "/api/figma",
   "/api/figma/*",
   "/api/fixtures/sample",

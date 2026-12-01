@@ -1,7 +1,8 @@
+import { DATA_GAP_EVENT } from "@inspa/protocol";
 import { FRAME_STATE_PARAM } from "@inspa/protocol/overlay/constants";
 import { describe, expect, it, vi } from "vitest";
 import { createFixtureSet, type FixtureFile } from "./match.js";
-import { FRAME_STATE, FIXTURES_PATH, TOKEN_HEADER } from "./worker-constants.js";
+import { FRAME_STATE, FIXTURES_PATH, GAP_EVENT, LIVE_PATH, TOKEN_HEADER } from "./worker-constants.js";
 import { installDataWorker, REFRESH_MS, type WorkerScope } from "./worker.js";
 
 const f = (state: string, name: string, content: unknown): FixtureFile => ({ state, name, content });
@@ -23,6 +24,10 @@ interface Setup {
   endpoint: { status: number; set: unknown; fail: boolean };
   setClient(url: string | undefined): void;
   clock: { now: number };
+  /** What the worker posted to the page. */
+  posted: unknown[];
+  /** What the daemon's Live URL route answers next; the paths it was asked for. */
+  live: { answer: number | "down" | "plain"; asked: string[] };
 }
 
 function setup(href = "http://127.0.0.1:4000/__inspa/data/sw.js?t=tok"): Setup {
@@ -33,10 +38,12 @@ function setup(href = "http://127.0.0.1:4000/__inspa/data/sw.js?t=tok"): Setup {
   let client: string | undefined;
   const endpoint = { status: 200, set: SET as unknown, fail: false };
   const clock = { now: 1000 };
+  const posted: unknown[] = [];
+  const live: Setup["live"] = { answer: 200, asked: [] };
   const scope: WorkerScope = {
     location: { href, origin: new URL(href).origin },
     registration: { unregister: async () => ((dead = true), true) },
-    clients: { claim: async () => {}, get: async () => (client ? { url: client } : undefined) },
+    clients: { claim: async () => {}, get: async () => (client ? { url: client, postMessage: (m: unknown) => void posted.push(m) } : undefined) },
     skipWaiting: async () => {},
     addEventListener: (t, l) => void handlers.set(t, l as (e: unknown) => void),
     fetch: async (input, init) => {
@@ -48,11 +55,18 @@ function setup(href = "http://127.0.0.1:4000/__inspa/data/sw.js?t=tok"): Setup {
         if (endpoint.fail) throw new TypeError("down");
         return new Response(endpoint.status === 200 ? JSON.stringify(endpoint.set) : null, { status: endpoint.status, headers: { etag: '"v1"' } });
       }
+      if (new URL(url).pathname === LIVE_PATH) {
+        expect((init?.headers as Record<string, string>)[TOKEN_HEADER]).toBe("tok");
+        live.asked.push(new URL(url).searchParams.get("p") ?? "");
+        if (live.answer === "down") throw new TypeError("down");
+        if (live.answer === "plain") return new Response("daemon says 502", { status: 502 });
+        return new Response(JSON.stringify([{ id: "live" }]), { status: live.answer, headers: { "x-inspa-live": "1" } });
+      }
       return new Response("from the network", { status: 200 });
     },
   };
   installDataWorker(scope, () => clock.now);
-  return { fire: (t, e) => handlers.get(t)?.(e), fetchCalls, unregistered: () => dead, fixturesFetches: () => fixtures, endpoint, setClient: (u) => void (client = u), clock };
+  return { fire: (t, e) => handlers.get(t)?.(e), fetchCalls, unregistered: () => dead, fixturesFetches: () => fixtures, endpoint, setClient: (u) => void (client = u), clock, posted, live };
 }
 
 /** Fires a fetch event; resolves to the response the worker gave, or "passed" when it did not respondWith. */
@@ -74,6 +88,7 @@ async function request(s: Setup, url: string, init: { method?: string; destinati
 describe("data service worker", () => {
   it("shares the state parameter name with the protocol", () => {
     expect(FRAME_STATE).toBe(FRAME_STATE_PARAM);
+    expect(GAP_EVENT).toBe(DATA_GAP_EVENT);
   });
 
   it("answers a fetch to any host from the fixtures, with status, headers and the frame's state", async () => {
@@ -100,11 +115,54 @@ describe("data service worker", () => {
 
   it("passes unmatched requests, assets and the daemon's own URLs through untouched", async () => {
     const s = setup();
-    const miss = (await request(s, "http://127.0.0.1:4000/api/other")) as Response;
+    const miss = (await request(s, "http://127.0.0.1:4000/static/logo.txt")) as Response;
     expect(await miss.text()).toBe("from the network");
     expect(await request(s, "http://127.0.0.1:4000/src/main.tsx", { destination: "script" })).toBe("passed");
     expect(await request(s, "http://127.0.0.1:4000/__inspa/client.js")).toBe("passed");
     expect(await request(s, "chrome-extension://x/api/invoices")).toBe("passed");
+  });
+
+  it("answers an unmatched API call with an empty 200 and reports the gap to the page (DA-6)", async () => {
+    const s = setup();
+    s.setClient("http://127.0.0.1:4000/invoices");
+    const list = (await request(s, "http://127.0.0.1:4000/api/orders?page=2", { headers: { accept: "application/json" } })) as Response;
+    expect(list.status).toBe(200);
+    expect(await list.json()).toEqual([]);
+    const one = (await request(s, "http://127.0.0.1:4000/api/orders/42")) as Response;
+    expect(await one.json()).toEqual({});
+    expect(s.posted).toEqual([
+      { type: GAP_EVENT, gap: { key: "GET api.orders", method: "GET", path: "/api/orders?page=2", list: true } },
+      { type: GAP_EVENT, gap: { key: "GET api.orders.[id]", method: "GET", path: "/api/orders/42", list: false } },
+    ]);
+    expect(s.fetchCalls.filter((u) => u.includes("/api/orders"))).toEqual([]);
+  });
+
+  it("sends an unmatched GET to the Live URL through the daemon, and falls back to a gap when it doesn't answer", async () => {
+    const s = setup();
+    s.endpoint.set = { ...SET, live: "https://api.example.com" };
+    s.setClient("http://127.0.0.1:4000/invoices");
+    const hit = (await request(s, "http://127.0.0.1:4000/api/orders?x=1")) as Response;
+    expect(await hit.json()).toEqual([{ id: "live" }]);
+    expect(s.live.asked).toEqual(["/api/orders?x=1"]);
+    expect(s.posted).toEqual([]);
+    for (const answer of [404, 500, "down", "plain"] as const) {
+      s.live.answer = answer;
+      expect(await ((await request(s, "http://127.0.0.1:4000/api/orders")) as Response).json()).toEqual([]);
+    }
+    expect(s.posted).toHaveLength(4);
+    // a write never goes to the Live URL
+    s.live.answer = 200;
+    s.live.asked.length = 0;
+    await request(s, "http://127.0.0.1:4000/api/orders", { method: "POST", body: "{}" });
+    expect(s.live.asked).toEqual([]);
+  });
+
+  it("names Firebase calls a gap that needs a Live URL and leaves them on the network", async () => {
+    const s = setup();
+    s.setClient("http://127.0.0.1:4000/");
+    const res = (await request(s, "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel", { method: "POST" })) as Response;
+    expect(await res.text()).toBe("from the network");
+    expect((s.posted[0] as { gap: { needsLive?: boolean } }).gap.needsLive).toBe(true);
   });
 
   it("holds a request in the loading state, never answering it", async () => {

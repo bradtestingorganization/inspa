@@ -54,6 +54,18 @@ describe("agent settings (#524)", () => {
   });
 });
 
+describe("Live URL (DA-6)", () => {
+  it("saves an http(s) address without its trailing slash, clears it with an empty string, refuses anything else", async () => {
+    await writeSettings(root, { liveUrl: " https://api.example.com/ " });
+    expect(readSettings(root).liveUrl).toBe("https://api.example.com");
+    await writeSettings(root, { liveUrl: "http://localhost:4000/v1/" });
+    expect(readSettings(root).liveUrl).toBe("http://localhost:4000/v1");
+    for (const bad of ["ftp://x.test", "not a url", "https://user:pw@x.test", 5]) await expect(writeSettings(root, { liveUrl: bad })).rejects.toThrow(/liveUrl/);
+    await writeSettings(root, { liveUrl: "" });
+    expect(readSettings(root).liveUrl).toBeUndefined();
+  });
+});
+
 describe("daily cost caps per agent (#314, C10)", () => {
   it("saves a cap, merges per agent, removes one with null and all with costCaps: null", async () => {
     await writeSettings(root, { provider: "claude", costCaps: { claude: 5 } });

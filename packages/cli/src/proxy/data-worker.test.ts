@@ -1,5 +1,5 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import type { IncomingMessage, ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -61,5 +61,43 @@ describe("the daemon's data worker", () => {
     expect(call(dw, "/__inspa/data/fixtures", { "x-inspa-token": token, "if-none-match": String(ok.headers.ETag) }).status).toBe(304);
 
     expect(call(dw, "/__inspa/client.js").handled).toBe(false);
+  });
+
+  it("passes a call through to the Live URL (DA-6): server side, only its host, answers marked, none without a Live URL", async () => {
+    const { root, worker } = project(true);
+    const dw = createDataWorker(root, worker);
+    const token = dw.meta()!.split("t=")[1]!;
+    const asked: string[] = [];
+    const live = createServer((req, res) => {
+      asked.push(req.url ?? "");
+      res.writeHead(req.url === "/api/missing" ? 404 : 200, { "content-type": "application/json" }).end(JSON.stringify([{ id: "live" }]));
+    });
+    await new Promise<void>((r) => live.listen(0, "127.0.0.1", r));
+    const base = `http://127.0.0.1:${(live.address() as { port: number }).port}`;
+    const get = (p: string, headers: Record<string, string> = { "x-inspa-token": token }) =>
+      new Promise<{ status: number; headers: Record<string, unknown>; body: string }>((resolve) => {
+        const out = { status: 0, headers: {} as Record<string, unknown>, body: "" };
+        const res = {
+          writeHead: (s: number, h: Record<string, unknown>) => ((out.status = s), (out.headers = h)),
+          end: (b?: string | Buffer) => resolve({ ...out, body: b ? String(b) : "" }),
+        } as unknown as ServerResponse;
+        dw.serve({ url: `/__inspa/data/live?p=${encodeURIComponent(p)}`, method: "GET", headers } as unknown as IncomingMessage, res);
+      });
+    try {
+      expect((await get("/api/invoices?x=1")).status).toBe(404); // no Live URL yet
+      mkdirSync(join(root, ".inspa"), { recursive: true });
+      writeFileSync(join(root, ".inspa", "settings.json"), JSON.stringify({ schemaVersion: 1, liveUrl: base }));
+      const ok = await get("/api/invoices?x=1");
+      expect(ok).toMatchObject({ status: 200, body: '[{"id":"live"}]' });
+      expect(ok.headers["x-inspa-live"]).toBe("1");
+      expect(asked).toEqual(["/api/invoices?x=1"]);
+      expect((await get("/api/missing")).status).toBe(404);
+      expect((await get("//evil.test/x")).status).toBe(400);
+      expect((await get("/api/x", { "x-inspa-token": "other" })).status).toBe(403);
+      const fixtures = call(dw, "/__inspa/data/fixtures", { "x-inspa-token": token });
+      expect(JSON.parse(fixtures.body).live).toBe(base);
+    } finally {
+      live.close();
+    }
   });
 });
