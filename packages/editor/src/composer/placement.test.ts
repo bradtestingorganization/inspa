@@ -3,11 +3,25 @@ import { FOCUSED_PAIR, placeComposer, TOASTS_CLEAR } from "./placement.js";
 
 describe("placeComposer (CM-1: centred, never under a panel, the navigator or the minimap)", () => {
   it("with no islands, centres between the open panels", () => {
-    expect(placeComposer({ width: 1440, panelLeft: 316, panelRight: 308, islandsLeft: null })).toEqual({ left: 316, right: 308 });
+    expect(placeComposer({ width: 1440, panelLeft: 316, panelRight: 308, islandsLeft: null })).toEqual({ left: 0, right: 0 });
+    expect(placeComposer({ width: 1280, panelLeft: 316, panelRight: 308, islandsLeft: null })).toEqual({ left: 316, right: 308 });
   });
 
   it("ignores islands under the inspector: its edge already bounds the pair", () => {
-    expect(placeComposer({ width: 1440, panelLeft: 0, panelRight: 308, islandsLeft: 1240 })).toEqual({ left: 0, right: 308 });
+    expect(placeComposer({ width: 1440, panelLeft: 0, panelRight: 308, islandsLeft: 1240 })).toEqual({ left: 0, right: 0 });
+    expect(placeComposer({ width: 1280, panelLeft: 0, panelRight: 308, islandsLeft: 1100 })).toEqual({ left: 0, right: 308 });
+  });
+
+  it("opening a rail panel does not move the pair while the window is wide enough for both", () => {
+    const closed = placeComposer({ width: 1920, panelLeft: 0, panelRight: 0, islandsLeft: null });
+    expect(placeComposer({ width: 1920, panelLeft: 316, panelRight: 0, islandsLeft: null })).toEqual(closed);
+    expect(placeComposer({ width: 1920, panelLeft: 316, panelRight: 308, islandsLeft: null })).toEqual(closed);
+    expect(placeComposer({ width: 1280, panelLeft: 316, panelRight: 0, islandsLeft: null })).toEqual({ left: 316, right: 0 });
+  });
+
+  it("opening a frame (the inspector appears) does not move the pair while it still clears the inspector", () => {
+    const closed = placeComposer({ width: 1920, panelLeft: 0, panelRight: 0, islandsLeft: null });
+    expect(placeComposer({ width: 1920, panelLeft: 0, panelRight: 308, islandsLeft: null })).toEqual(closed);
   });
 
   it("stays centred on the canvas area when the focused pair fits beside the islands", () => {

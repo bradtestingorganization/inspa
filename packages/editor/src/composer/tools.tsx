@@ -13,7 +13,6 @@
 import { useContext, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactElement } from "react";
 import { toCanvas } from "../camera.js";
 import { useFrameCommands } from "../frames/facts.js";
-import { useFidelityKey } from "../drafts/FidelityDial.js";
 import { isTextField } from "../keys.js";
 import { OverlayContext } from "../overlay/selection.js";
 import { sketchOf } from "../overlay/sketch-marks.js";
@@ -166,7 +165,6 @@ export function ComposerTools({ folded }: { folded: boolean }) {
   const canPrompt = can(useRole(), "prompt");
   const startComment = useStore(railCounts, (s) => s.startComment);
   const hand = useSpaceHand();
-  useFidelityKey();
   const interact = useSyncExternalStore(overlay ? overlay.subscribe : noSubscribe, () => overlay?.getState().interact ?? false);
   const sketch = overlay ? sketchOf(overlay) : null;
   const sketching = useSyncExternalStore(sketch ? sketch.subscribe : noSubscribe, () => sketch?.getState().on ?? false);

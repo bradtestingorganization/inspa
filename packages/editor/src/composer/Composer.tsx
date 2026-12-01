@@ -679,6 +679,31 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
     store.getState().setMenu(null);
   };
 
+  // A press outside collapses it even where blur never comes: the canvas swallows the press (no focus change), and a
+  // press inside a frame's iframe never reaches this document, but the window loses focus to the iframe.
+  const isOpen = s.open;
+  useEffect(() => {
+    if (!isOpen) return;
+    const leave = () => {
+      store.getState().setOpen(false);
+      store.getState().setGoTo(false);
+      store.getState().setMenu(null);
+      inputRef.current?.blur();
+    };
+    const onDown = (e: PointerEvent) => {
+      if (!wrapRef.current?.contains(e.target as Node | null)) leave();
+    };
+    const onWindowBlur = () => {
+      if (document.activeElement instanceof HTMLIFrameElement) leave();
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("blur", onWindowBlur);
+    return () => {
+      document.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("blur", onWindowBlur);
+    };
+  }, [isOpen, store]);
+
   // CM-1 dropping a file (dashed ring, "Drop to attach"); CM-6 the drop attaches through the host.
   const dropProps = canPrompt
     ? {

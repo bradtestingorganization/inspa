@@ -177,6 +177,11 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
   };
   const begin = (kind: StartCard) => {
     if (kind === "import") return view.getState().openSheet("import");
+    // A blank start or a prompt makes a NEW project: the launcher's New project asks where to save it.
+    if ((kind === "blank" || kind === "prompt") && c.startNew) {
+      onClose();
+      return c.startNew(kind);
+    }
     if (kind === "blank" && (create || c.startDraft)) {
       onClose();
       return create ? newDraft() : c.startDraft!();

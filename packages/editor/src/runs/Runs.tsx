@@ -19,7 +19,6 @@ import {
   canResend,
   pillCounts,
   pillParts,
-  pillShown,
   runCost,
   runGroups,
   runMeta,
@@ -35,7 +34,6 @@ import { allowLabel, approvalRule, approvalSummary, approvalTitle } from "./appr
 import { closeCompare, openCompare } from "../surfaces/compare.js";
 import { errorLine, failureTitle, failureWhere, triedFixLine } from "./failure.js";
 import { useRunsKeys } from "./useRunsKeys.js";
-import { useComposerAnchor } from "../composer/anchor.js";
 
 export interface RunsHost {
   store: RunsStore;
@@ -64,11 +62,10 @@ export function Runs({ host }: { host: RunsHost }) {
   const simple = useView((s) => s.depth === "simple");
   const you = useSession((s) => s.you?.id ?? SOLO);
   const pill = useRef<HTMLButtonElement>(null);
-  // RN-1: 8 px above the composer's top-left corner, wherever it grows to (the CSS placement is the fallback).
-  const anchor = useComposerAnchor();
   const now = useNow(runs.length > 0);
   const counts = pillCounts({ runs, paused }, now);
-  const shown = pillShown(counts) || open;
+  // Always there: the runs are one click away at the bottom left, above History, not only while something runs.
+  const shown = true;
   useRunsKeys(store, commands, you, pill);
 
   const close = useCallback(
@@ -80,20 +77,7 @@ export function Runs({ host }: { host: RunsHost }) {
   );
 
   return (
-    <div
-      className="ed-runs"
-      data-hidden={hidden || undefined}
-      style={
-        anchor
-          ? {
-              left: anchor.left,
-              top: anchor.top - 8,
-              bottom: "auto",
-              transform: "translateY(-100%)",
-            }
-          : undefined
-      }
-    >
+    <div className="ed-runs" data-hidden={hidden || undefined}>
       <div className="ed-sr" aria-live="polite" data-testid="runs-live" key={said.n}>
         {said.text}
       </div>
@@ -717,7 +701,30 @@ function ClashCard({ run, commands }: { run: Run; commands: RunsCommands }) {
   );
 }
 
+/** A step that did not land (failed, stopped, a clash) can be cleared from the list with its ×. */
 function RunCard({ run, host, you }: { run: Run; host: RunsHost; you: string | null }) {
+  const card = <RunCardBody run={run} host={host} you={you} />;
+  if (run.state !== "failed" && run.state !== "stopped" && run.state !== "conflict") return card;
+  return (
+    <div className="ed-run-dismissable">
+      {card}
+      <button
+        type="button"
+        className="v-ib ed-run-x"
+        aria-label="Dismiss"
+        title="Dismiss"
+        data-testid="run-dismiss"
+        onClick={() => host.store.getState().remove(run.id)}
+      >
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+          <path d="M4 4l8 8M12 4l-8 8" />
+        </svg>
+      </button>
+    </div>
+  );
+}
+
+function RunCardBody({ run, host, you }: { run: Run; host: RunsHost; you: string | null }) {
   if (run.question) return <QuestionCard run={run} commands={host.commands} />;
   if (run.merge && run.state === "conflict") return <ClashCard run={run} commands={host.commands} />;
   if (run.plan) return <PlanCard run={run} commands={host.commands} />;

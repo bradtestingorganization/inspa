@@ -16,7 +16,6 @@
 import { useCallback, useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
 import { readoutStep } from "./camera.js";
 import { fitCamera, zoomAt } from "./doc.js";
-import { CanvasDial } from "./frames/CanvasDial.js";
 import { Minimap } from "./Minimap.js";
 import { isMinimapKey } from "./map-geometry.js";
 import type { ViewStore } from "./view.js";
@@ -134,8 +133,6 @@ export function Navigator({
             <path d="M8 3v10M3 8h10" />
           </svg>
         </button>
-        <span className="ed-div" aria-hidden="true" />
-        <CanvasDial />
         <span className="ed-div" aria-hidden="true" />
         <button
           type="button"

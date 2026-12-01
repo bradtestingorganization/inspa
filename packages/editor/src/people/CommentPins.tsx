@@ -67,7 +67,7 @@ export function CommentPins() {
       const node = root.querySelector<HTMLElement>(`[data-pin="${n.id}"]`);
       if (!node) continue;
       const slot = f ? (slots.set(f.id, (slots.get(f.id) ?? -1) + 1), slots.get(f.id)!) : 0;
-      const spot = f ? noteSpot(view, f, n.src, overlay?.getState().srcs[f.id], slot) : null;
+      const spot = f ? noteSpot(view, f, n.src, overlay?.getState().srcs[f.id], slot, n.nth ?? 0) : null;
       node.hidden = !spot;
       const pop = root.querySelector<HTMLElement>(`[data-thread="${n.id}"]`);
       if (pop) pop.hidden = !spot;

@@ -22,7 +22,7 @@ export function useShellCommands(view: ViewStore, session: SessionStore, command
       { name: "shortcuts", description: "every key", key: "?", run: () => v().openSheet("shortcuts") },
       { name: "hide-chrome", description: "hide or show all panels", key: "⌘\\", run: () => v().toggleChrome() },
       { name: "share", description: "a link to this project", run: () => (commands.share ? commands.share() : v().toggle("share")) },
-      { name: "connectors", description: "show or hide every connector", key: "⇧C", run: () => v().toggleConnectors() },
+      { name: "connectors", description: "show or hide the connector and flow arrows", key: "⇧C", run: () => v().toggleConnectors() },
       { name: "minimap", description: "the map of the canvas", key: "M", run: () => v().toggleMinimap() },
       ...(commands.sessionCards ? [{ name: "sessions", description: "every design session of this project", run: () => v().openSheet("sessions") }] : []),
       ...(commands.catchUp ? [{ name: "catch-up", description: "bring this session up to date with the latest", run: () => commands.catchUp!() }] : []),

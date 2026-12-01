@@ -2,7 +2,7 @@
  * inspa canvas kit (#24): what is drawn over the user's app, from the master doc's "canvas and agent kit" board.
  * Blue is you, the spark is the agent, a person colour is a teammate.
  *
- *   .k-sel          selection: 1.5 px stroke, four 7 px handles (<i></i> x4); a teammate's in their person colour
+ *   .k-sel          selection: 2.5 px stroke, four 10 px handles (<i></i> x4); a teammate's in their person colour
  *   .k-selchip      the chip on the selection with the component's name, riding with the box
  *   .k-hover        hover: 1 px dashed, never animated
  *   .k-measure      a measurement label (px and token); .k-pad the padding it measures
@@ -57,19 +57,19 @@
 }
 
 /* Selection */
-.k-sel { border: calc(1.5 * var(--k-px)) solid var(--k-color); }
+.k-sel { border: calc(2.5 * var(--k-px)) solid var(--k-color); }
 .k-sel > i {
   position: absolute;
-  width: calc(7 * var(--k-px));
-  height: calc(7 * var(--k-px));
+  width: calc(10 * var(--k-px));
+  height: calc(10 * var(--k-px));
   box-sizing: border-box;
   background: var(--white);
-  border: calc(1.5 * var(--k-px)) solid var(--k-color);
+  border: calc(2 * var(--k-px)) solid var(--k-color);
 }
-.k-sel > i:nth-child(1) { left: calc(-4 * var(--k-px)); top: calc(-4 * var(--k-px)); }
-.k-sel > i:nth-child(2) { right: calc(-4 * var(--k-px)); top: calc(-4 * var(--k-px)); }
-.k-sel > i:nth-child(3) { left: calc(-4 * var(--k-px)); bottom: calc(-4 * var(--k-px)); }
-.k-sel > i:nth-child(4) { right: calc(-4 * var(--k-px)); bottom: calc(-4 * var(--k-px)); }
+.k-sel > i:nth-child(1) { left: calc(-6 * var(--k-px)); top: calc(-6 * var(--k-px)); }
+.k-sel > i:nth-child(2) { right: calc(-6 * var(--k-px)); top: calc(-6 * var(--k-px)); }
+.k-sel > i:nth-child(3) { left: calc(-6 * var(--k-px)); bottom: calc(-6 * var(--k-px)); }
+.k-sel > i:nth-child(4) { right: calc(-6 * var(--k-px)); bottom: calc(-6 * var(--k-px)); }
 .k-selchip {
   display: inline-flex;
   align-items: center;

@@ -265,7 +265,9 @@
   background: var(--white);
   box-shadow: var(--sh-1);
 }
-.ed-fr[data-selected] > .ed-frame { box-shadow: 0 0 0 calc(1.5 * var(--ed-px, 1px)) var(--sel), var(--sh-1); }
+/* Selected: a 3 px blue outline at any zoom (--ed-px is 1 screen px). Focused (flown to with a double-click or F): the frame is tinted blue too. */
+.ed-fr[data-selected] > .ed-frame { box-shadow: 0 0 0 calc(3 * var(--ed-px, 1px)) var(--sel), var(--sh-1); }
+.ed-fr[data-focused] > .ed-frame::after { content: ""; position: absolute; inset: 0; z-index: 5; background: var(--sel-soft); pointer-events: none; }
 /* C11: the frames the hovered History entry changed, outlined through the sheet's scrim. */
 .ed-fr[data-hist-hover] > .ed-frame { box-shadow: 0 0 0 calc(2 * var(--ed-px, 1px)) var(--sel), var(--sh-1); }
 /*
@@ -837,3 +839,9 @@
 .ed-keys .ed-set-keys { gap: 0; }
 .ed-keys .ed-set-row { min-height: 28px; padding-block: 2px; background: none; }
 .ed-keys dd { display: flex; gap: 4px; align-items: center; }
+
+/* Home is its own top level: the open project stays loaded behind it, but everything of the project (canvas, headers, pins,
+   islands with the project's name, Share and Send to dev, panels, composer, runs, toasts) is out of sight and out of
+   reach. One rule on the shell: only the sheet layer, which holds Home, is left. */
+.ed[data-home] > :not(.ed-sheet-layer),
+.ed[data-home] .ed-toasts { visibility: hidden; pointer-events: none; }

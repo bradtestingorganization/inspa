@@ -976,6 +976,7 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
               src: body.src as string,
               text: body.text as string,
               ...(typeof body.component === "string" ? { component: body.component } : {}),
+              ...(typeof body.nth === "number" ? { nth: body.nth } : {}),
               ...(typeof body.route === "string" ? { route: body.route } : {}),
               ...(typeof body.author === "string" ? { author: body.author } : core.gitUserName(root) ? { author: core.gitUserName(root)! } : {}),
               ...(Array.isArray(body.mentions) ? { mentions: body.mentions as string[] } : {}),

@@ -1,6 +1,6 @@
 // Connectors on the editor's canvas (master doc › E05 Flow, FR-12; #742), on the Ledgerly demo with INSPA_AGENT=fake:
 //   1. A connector is routed round a frame in its way (orthogonal, with rounded corners), from a dot on its source.
-//   2. Strength: 35% until its frame is selected, then full; ⇧C shows every connector at full strength.
+//   2. Strength: 35% until its frame is selected, then full. They are off by default; ⇧C (or the canvas menu) shows and hides them.
 //   3. Below 15% zoom it is straight, frame to frame, with no dot.
 // The connectors are the links found in Ledgerly's code (its nav links every screen to every other, each with a
 // kind); a flow draws none of its own. These specs follow the nav link Dashboard → Customers (`flowLine`).
@@ -21,6 +21,11 @@ import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./
 /** The nav link Dashboard → Customers, found in the code: Invoices stands between them. */
 const FLOW = ".ed-conn-c[data-kind=link]:has([data-testid=editor-flow][data-from=s1][data-to=s3])";
 const flowLine = (page: Page) => page.locator(`${FLOW} [data-testid=editor-flow]`);
+
+// The arrows are off until asked (⇧C); these specs are about the arrows, so each page starts with them on.
+test.beforeEach(async ({ context }) => {
+  await context.addInitScript(() => localStorage.setItem("inspa:show-connectors", "1"));
+});
 
 test.describe("connectors (FR-12, FR-13)", () => {
   const WORKSPACE = {
@@ -87,14 +92,9 @@ test.describe("connectors (FR-12, FR-13)", () => {
     await page.mouse.move(700, 880);
     await expect(line).toHaveAttribute("data-strength", "0.35");
 
-    // ⇧C: every connector at full strength, and again to go back.
+    // ⇧C hides them all, and again brings them back.
     await page.keyboard.press("Shift+KeyC");
-    await expect(page.getByTestId("editor-connectors")).toHaveAttribute("data-all", "");
-    await expect(line).toHaveAttribute("data-strength", "1");
-    // Every one: each link found in the code.
-    const all = page.getByTestId("editor-flow");
-    expect(await all.count()).toBeGreaterThan(1);
-    await expect.poll(() => all.evaluateAll((els) => els.every((el) => el.getAttribute("data-strength") === "1"))).toBe(true);
+    await expect(page.getByTestId("editor-connectors")).toHaveCount(0);
     await page.keyboard.press("Shift+KeyC");
     await expect(line).toHaveAttribute("data-strength", "0.35");
 
@@ -230,11 +230,10 @@ test.describe("connectors (FR-12, FR-13)", () => {
     await page.getByRole("menuitem", { name: /Show hidden connectors/ }).click();
     await expect(line).toHaveCount(1);
 
-    // Show all connectors from the canvas menu is ⇧C.
+    // Show connectors from the canvas menu is ⇧C: here they are on, so it hides them.
     await page.mouse.click(empty.x, empty.y, { button: "right" });
-    await page.getByRole("menuitem", { name: /Show all connectors/ }).click();
-    await expect(page.getByTestId("editor-connectors")).toHaveAttribute("data-all", "");
-    await expect(line).toHaveAttribute("data-strength", "1");
+    await page.getByRole("menuitem", { name: /Show connectors/ }).click();
+    await expect(page.getByTestId("editor-connectors")).toHaveCount(0);
   });
 });
 
@@ -360,7 +359,7 @@ test.describe("Arrange by flow respects hand-moved frames (FR-15)", () => {
       "Arrange by flow",
       "Rearrange everything",
       "Crit deck…",
-      "Show all connectors⇧C",
+      "Show connectors⇧C",
       "Show hidden connectors",
       "Fit all⇧1",
     ]);

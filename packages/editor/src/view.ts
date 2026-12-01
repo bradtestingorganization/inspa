@@ -17,6 +17,22 @@ export type Popover = "menu" | "project" | "status" | "session" | "share" | "exp
 export type SheetId = "shortcuts" | "settings" | "home" | "handoff" | "system" | "sessions" | "import" | "route" | "preview" | "history";
 
 /** The Settings sheet's sections (C10); a host adds its own by id (EditorProps.settingsSections). */
+const CONNECTORS_KEY = "inspa:show-connectors";
+function readConnectors(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(CONNECTORS_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+function writeConnectors(on: boolean): void {
+  try {
+    globalThis.localStorage?.setItem(CONNECTORS_KEY, on ? "1" : "0");
+  } catch {
+    /* private mode: it just isn't kept */
+  }
+}
+
 export type SettingsSection = "general" | "appearance" | "agents" | "connections" | "shortcuts" | (string & {});
 
 /**
@@ -55,7 +71,7 @@ export interface ViewData {
   chromeHidden: boolean;
   /** The open file's depth (SY-3): "simple" for a draft file, "pro" for a repo file. The host sets it; nobody switches it. */
   depth: Depth;
-  /** ⇧C (E05, SY-1): every connector at full strength with its label. */
+  /** ⇧C (E05, SY-1): the connector and flow arrows are drawn on the canvas. Off by default; kept across reloads. */
   allConnectors: boolean;
   /** The frame under the pointer (E05): its connectors are at full strength, like the selected frame's. */
   hoveredFrame: string | null;
@@ -92,6 +108,9 @@ export interface ViewState extends ViewData {
   selectMany: (ids: readonly string[]) => void;
   /** Selects a frame, or nothing with null. */
   select: (id: string | null) => void;
+  /** The frame the camera was flown to (double-click, F): drawn with a blue tint until another thing is selected. */
+  focusedFrame: string | null;
+  focusFrame: (id: string | null) => void;
   /** Opens or closes the minimap. */
   toggleMinimap: () => void;
   /** ⌘\: hides all chrome, or brings it back. Hiding closes any open popover. */
@@ -101,7 +120,7 @@ export interface ViewState extends ViewData {
   openSheet: (id: SheetId | null, section?: SettingsSection) => void;
   setSettingsSection: (s: SettingsSection) => void;
   setShipCode: (on: boolean) => void;
-  /** ⇧C: shows every connector at full strength, or back to the selected frame's. */
+  /** ⇧C: shows the connector and flow arrows, or hides them. */
   toggleConnectors: () => void;
   setHoveredFrame: (id: string | null) => void;
   /** Outlines these frames for the hovered History entry, or none with an empty list. */
@@ -146,11 +165,12 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     placed: false,
     selection: [],
     selected: null,
+    focusedFrame: null,
     reducedMotion: readReducedMotion(),
     minimap: false,
     chromeHidden: false,
     depth: "pro",
-    allConnectors: false,
+    allConnectors: readConnectors(),
     hoveredFrame: null,
     dragging: null,
     selectedConnector: null,
@@ -176,8 +196,9 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
       set((s) =>
         s.selected === id && s.selection.length === (id ? 1 : 0) && !s.selectedConnector
           ? s
-          : { selected: id, selection: id ? [id] : [], selectedConnector: null },
+          : { selected: id, selection: id ? [id] : [], selectedConnector: null, focusedFrame: s.focusedFrame === id ? id : null },
       ),
+    focusFrame: (id) => set((s) => (s.focusedFrame === id ? s : { focusedFrame: id })),
     toggleMinimap: () => set((s) => ({ minimap: !s.minimap })),
     toggleChrome: () => set((s) => (s.chromeHidden ? { chromeHidden: false } : { chromeHidden: true, popover: null })),
     setDepth: (d) => set((s) => (s.depth === d ? s : { depth: d })),
@@ -187,7 +208,11 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     openSheet: (id, section) => set((s) => (id ? { sheet: id, popover: null, settingsSection: section ?? s.settingsSection } : { sheet: null })),
     setSettingsSection: (section) => set((s) => (s.settingsSection === section ? s : { settingsSection: section })),
     setShipCode: (on) => set((s) => (s.shipCode === on ? s : { shipCode: on })),
-    toggleConnectors: () => set((s) => ({ allConnectors: !s.allConnectors })),
+    toggleConnectors: () =>
+      set((s) => {
+        writeConnectors(!s.allConnectors);
+        return { allConnectors: !s.allConnectors };
+      }),
     setHoveredFrame: (id) => set((s) => (s.hoveredFrame === id ? s : { hoveredFrame: id })),
     viewStep: (v) => set((s) => (v ? { historyViewing: v, historyHover: [], sheet: s.sheet === "history" ? null : s.sheet } : { historyViewing: null })),
     setHistoryHover: (ids) => set((s) => (!ids.length && !s.historyHover.length ? s : { historyHover: ids })),

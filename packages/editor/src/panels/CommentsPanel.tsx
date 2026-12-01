@@ -48,6 +48,16 @@ export function filterNotes(notes: readonly PinNote[], filter: Filter, query: st
     .sort((a, b) => b.n - a.n);
 }
 
+/** The pins grouped by the component they are on, in the order their first pin appears (newest first). */
+export function groupByComponent(notes: readonly PinNote[]): [string, PinNote[]][] {
+  const by = new Map<string, PinNote[]>();
+  for (const n of notes) {
+    const name = n.component || "Element";
+    by.set(name, [...(by.get(name) ?? []), n]);
+  }
+  return [...by];
+}
+
 /** What counts toward the rail's orange badge: the open pins. */
 export const openCount = (notes: readonly PinNote[]): number => notes.filter((n) => !n.resolved).length;
 
@@ -222,48 +232,56 @@ export function CommentsPanel({ title, width, camera, onClose }: { title: string
             <b>{query.trim() ? `No comments match "${query.trim()}"` : filter === "resolved" ? "Nothing resolved yet" : "No open comments"}</b>
           </div>
         ) : (
-          shown.map((n) => (
-            <div key={n.id} role="group" aria-label={`Pin ${n.n}`}>
-              <button
-                type="button"
-                className={`v-thr${open === n.id ? " v-thr--on" : ""}`}
-                aria-pressed={open === n.id}
-                data-testid="comments-row"
-                data-note={n.id}
-                onClick={() => fly(n)}
-              >
-                <span className="t">
-                  <span className="v-thr-pin">{n.n}</span>
-                  <b>{n.component || "Element"}</b>
-                  {n.author && <span className="on">{n.author === you ? "You" : n.author}</span>}
-                  {n.detached && <span className="on">moved</span>}
-                  {!!n.replies?.length && <span className="r">{n.replies.length === 1 ? "1 reply" : `${n.replies.length} replies`}</span>}
-                  {n.resolved && <span className="on">resolved</span>}
-                </span>
-                <p>
-                  <Marked text={n.text} query={query} />
-                </p>
-                {n.route && <span className="m">{n.route}</span>}
-              </button>
-              {open === n.id && (
-                <div className="ed-lib-actions">
-                  {can(role, "comment") && (
-                    <button
-                      type="button"
-                      className="v-tb v-tb--sm"
-                      data-testid="comments-resolve"
-                      onClick={() => void act(peopleApi.resolve(n.id, !n.resolved, you))}
-                    >
-                      {n.resolved ? "Reopen" : "Resolve"}
-                    </button>
-                  )}
-                  {can(role, "edit") && (
-                    <button type="button" className="v-tb v-tb--sm" data-testid="comments-delete" onClick={() => void act(peopleApi.remove(n.id))}>
-                      Delete
-                    </button>
+          groupByComponent(shown).map(([name, list]) => (
+            <div key={name} className="ed-pan-group" role="group" aria-label={name}>
+              <span className="v-gh" data-testid="comments-group">
+                {name}
+                <span className="r">{list.length}</span>
+              </span>
+              {list.map((n) => (
+                <div key={n.id} role="group" aria-label={`Pin ${n.n}`}>
+                  <button
+                    type="button"
+                    className={`v-thr${open === n.id ? " v-thr--on" : ""}`}
+                    aria-pressed={open === n.id}
+                    data-testid="comments-row"
+                    data-note={n.id}
+                    onClick={() => fly(n)}
+                  >
+                    <span className="t">
+                      <span className="v-thr-pin">{n.n}</span>
+                      <b>{n.component || "Element"}</b>
+                      {n.author && <span className="on">{n.author === you ? "You" : n.author}</span>}
+                      {n.detached && <span className="on">moved</span>}
+                      {!!n.replies?.length && <span className="r">{n.replies.length === 1 ? "1 reply" : `${n.replies.length} replies`}</span>}
+                      {n.resolved && <span className="on">resolved</span>}
+                    </span>
+                    <p>
+                      <Marked text={n.text} query={query} />
+                    </p>
+                    {n.route && <span className="m">{n.route}</span>}
+                  </button>
+                  {open === n.id && (
+                    <div className="ed-lib-actions">
+                      {can(role, "comment") && (
+                        <button
+                          type="button"
+                          className="v-tb v-tb--sm"
+                          data-testid="comments-resolve"
+                          onClick={() => void act(peopleApi.resolve(n.id, !n.resolved, you))}
+                        >
+                          {n.resolved ? "Reopen" : "Resolve"}
+                        </button>
+                      )}
+                      {can(role, "edit") && (
+                        <button type="button" className="v-tb v-tb--sm" data-testid="comments-delete" onClick={() => void act(peopleApi.remove(n.id))}>
+                          Delete
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
-              )}
+              ))}
             </div>
           ))
         )}
@@ -368,6 +386,7 @@ function Compose({
     peopleApi
       .addNote({
         src: el.src,
+        ...(el.nth ? { nth: el.nth } : {}),
         text: text.trim(),
         author: you,
         mentions: mentionsIn(text, authorsOf(notes)),

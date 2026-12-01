@@ -4,12 +4,7 @@
 //      zoomed out until the header drops its menu chip (under 260 px of frame on screen), a right-click still opens it;
 //   2. Copy URL puts the frame's URL on the clipboard;
 //   3. Reload reloads only that frame; Interact (I) selects that frame and turns Interact mode on (OV-14), V turns it off;
-//   4. ⇧F on a selected frame cycles it Real → Lo-fi → Mid → Real (@inspa/kit/fidelity's order), grey in pixels at
-//      Lo-fi and Mid and in colour at Real, its neighbour untouched, and `git status` unchanged;
-//   5. the frame menu's Fidelity row is the frame-size .v-dial (FR-18): a level sets that frame only and the menu stays
-//      open; ← → and ↵ pick. With nothing selected, ⇧F and the navigator's canvas dial set every frame. `git status`
-//      is unchanged throughout.
-//   6. an explore draft (FR-19) shows the Explore badge and is listed by Screens › Explore; `git status` doesn't hold it.
+//   4. an explore draft (FR-19) shows the Explore badge and is listed by Screens › Explore; `git status` doesn't hold it.
 //      Its frame menu offers Make it real in Drafts and on a page; in Drafts writes inspa/drafts/<name>/, and the
 //      explore frame and its Explore row are gone, and a Draft frame of inspa/drafts/plans/A.tsx is where it was (it
 //      survives a reload), and another explore draft's frame is not reloaded by it. Undo brings the explore draft back
@@ -239,133 +234,7 @@ test("Interact in the frame menu selects that frame and turns Interact on; V tur
   await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-interact", "");
 });
 
-/** The most colourful pixel of a PNG (max - min channel; 0 for a pure grey), decoded in a blank page. */
-async function chroma(scratch: Page, png: Buffer): Promise<number> {
-  return scratch.evaluate(async (b64) => {
-    const img = new Image();
-    img.src = `data:image/png;base64,${b64}`;
-    await img.decode();
-    const c = document.createElement("canvas");
-    c.width = img.naturalWidth;
-    c.height = img.naturalHeight;
-    const ctx = c.getContext("2d")!;
-    ctx.drawImage(img, 0, 0);
-    const d = ctx.getImageData(0, 0, c.width, c.height).data;
-    let max = 0;
-    for (let i = 0; i < d.length; i += 4) max = Math.max(max, Math.max(d[i]!, d[i + 1]!, d[i + 2]!) - Math.min(d[i]!, d[i + 1]!, d[i + 2]!));
-    return max;
-  }, png.toString("base64"));
-}
-/** Pure greys, give or take rounding in the compositor. */
-const GREY = 3;
-const appRoot = (page: Page, id: string) => frame(page, id).frameLocator("iframe").locator("html");
-const pill = (page: Page) => frame(page, "s2").frameLocator("iframe").locator(".pill--overdue").first();
 const status = (dir: string) => git(dir, "status", "--porcelain", "--untracked-files=all");
-
-test("⇧F on a selected frame: Real → Lo-fi → Mid → Real in pixels, the neighbour untouched, git status unchanged", async ({ page, context }) => {
-  const scratch = await context.newPage();
-  const before = status(app);
-  await open(page);
-  await expect(pill(page)).toBeVisible({ timeout: 30_000 });
-  expect(await chroma(scratch, await pill(page).screenshot()), "Real: the Overdue pill is in colour").toBeGreaterThan(30);
-
-  await frame(page, "s2").locator(".ed-frame").click();
-  await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
-  const dial = (level: string) => frame(page, "s2").getByTestId(`editor-frame-fidelity-${level}`);
-
-  await page.keyboard.press("Shift+F");
-  await expect(appRoot(page, "s2")).toHaveAttribute("data-inspa-fidelity", "lo-fi");
-  await expect(dial("lo-fi")).toHaveAttribute("aria-checked", "true");
-  await expect.poll(async () => chroma(scratch, await pill(page).screenshot()), { message: "Lo-fi: the pill is grey" }).toBeLessThanOrEqual(GREY);
-  await expect(appRoot(page, "s1")).not.toHaveAttribute("data-inspa-fidelity", /.*/);
-  // The selection inspa draws over the grey frame keeps its blue: the layer greys the app, never inspa's own marks.
-  expect(await chroma(scratch, await frame(page, "s2").screenshot()), "the selection over the frame is still blue").toBeGreaterThan(30);
-  expect(status(app)).toBe(before);
-
-  await page.keyboard.press("Shift+F");
-  await expect(appRoot(page, "s2")).toHaveAttribute("data-inspa-fidelity", "mid");
-  await expect(dial("mid")).toHaveAttribute("aria-checked", "true");
-  await expect.poll(async () => chroma(scratch, await pill(page).screenshot()), { message: "Mid: the pill is grey" }).toBeLessThanOrEqual(GREY);
-  expect(status(app)).toBe(before);
-
-  await page.keyboard.press("Shift+F");
-  await expect(appRoot(page, "s2")).not.toHaveAttribute("data-inspa-fidelity", /.*/);
-  await expect.poll(async () => chroma(scratch, await pill(page).screenshot()), { message: "Real: colour again" }).toBeGreaterThan(30);
-  await expect(appRoot(page, "s1")).not.toHaveAttribute("data-inspa-fidelity", /.*/);
-  expect(status(app)).toBe(before);
-});
-
-test("the frame menu's Fidelity row is the dial: it sets this frame only and stays open; ← → and ↵ pick; git status unchanged", async ({ page, context }) => {
-  const scratch = await context.newPage();
-  const before = status(app);
-  await open(page);
-  await expect(pill(page)).toBeVisible({ timeout: 30_000 });
-  await header(page, "s2").hover();
-  await more(page, "s2").click();
-  await expect(menu(page)).toBeVisible();
-  const row = menu(page).locator('[data-item="fidelity"]');
-  await expect(row).toHaveAttribute("role", "group");
-  await expect(row.getByTestId("editor-fmenu-dial")).toHaveClass(/\bv-dial\b/);
-  const level = (l: string) => menu(page).getByTestId(`editor-fmenu-fidelity-${l}`);
-  await expect(level("real")).toHaveAttribute("aria-checked", "true");
-  await expect(row.locator(".k2")).toHaveText("⇧F");
-
-  await level("mid").click();
-  await expect(appRoot(page, "s2")).toHaveAttribute("data-inspa-fidelity", "mid");
-  await expect(menu(page), "picking a level keeps the menu open").toBeVisible();
-  await expect(level("mid")).toHaveAttribute("aria-checked", "true");
-  await expect(level("real")).toHaveAttribute("aria-checked", "false");
-  // The header's dial (shown on a frame set off Real) agrees.
-  await expect(frame(page, "s2").getByTestId("editor-frame-fidelity-mid")).toHaveAttribute("aria-checked", "true");
-  await expect.poll(async () => chroma(scratch, await pill(page).screenshot()), { message: "Mid: the pill is grey" }).toBeLessThanOrEqual(GREY);
-  await expect(appRoot(page, "s1")).not.toHaveAttribute("data-inspa-fidelity", /.*/);
-  expect(status(app)).toBe(before);
-
-  // Keyboard: ← moves to Lo-fi, ↵ picks it; ← wraps to Real, ↵ picks it.
-  await level("mid").focus();
-  await page.keyboard.press("ArrowLeft");
-  await expect(level("lo-fi")).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(appRoot(page, "s2")).toHaveAttribute("data-inspa-fidelity", "lo-fi");
-  await expect(level("lo-fi")).toHaveAttribute("aria-checked", "true");
-  await page.keyboard.press("ArrowLeft");
-  await expect(level("real")).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(appRoot(page, "s2")).not.toHaveAttribute("data-inspa-fidelity", /.*/);
-  await expect.poll(async () => chroma(scratch, await pill(page).screenshot()), { message: "Real: colour again" }).toBeGreaterThan(30);
-
-  await page.keyboard.press("Escape");
-  await expect(menu(page)).toHaveCount(0);
-  await expect(more(page, "s2")).toBeFocused();
-  expect(status(app)).toBe(before);
-});
-
-test("with nothing selected, ⇧F and the canvas dial set every frame; git status unchanged", async ({ page, context }) => {
-  const scratch = await context.newPage();
-  const before = status(app);
-  await open(page);
-  await expect(pill(page)).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator("[data-frame][data-selected]")).toHaveCount(0);
-  const canvasDial = (level: string) => page.getByTestId(`editor-canvas-fidelity-${level}`);
-  await expect(canvasDial("real")).toHaveAttribute("aria-checked", "true");
-
-  await page.keyboard.press("Shift+F");
-  await expect(canvasDial("lo-fi")).toHaveAttribute("aria-checked", "true");
-  for (const id of ["s1", "s2"]) await expect(appRoot(page, id)).toHaveAttribute("data-inspa-fidelity", "lo-fi");
-  await expect.poll(async () => chroma(scratch, await pill(page).screenshot())).toBeLessThanOrEqual(GREY);
-  // Each frame's own dial shows the level it is drawn at.
-  await expect(frame(page, "s2").getByTestId("editor-frame-fidelity-lo-fi")).toHaveAttribute("aria-checked", "true");
-
-  await canvasDial("mid").click();
-  for (const id of ["s1", "s2"]) await expect(appRoot(page, id)).toHaveAttribute("data-inspa-fidelity", "mid");
-  expect(status(app)).toBe(before);
-
-  await canvasDial("real").click();
-  for (const id of ["s1", "s2"]) await expect(appRoot(page, id)).not.toHaveAttribute("data-inspa-fidelity", /.*/);
-  await expect.poll(async () => chroma(scratch, await pill(page).screenshot())).toBeGreaterThan(30);
-  expect(status(app)).toBe(before);
-});
-
 test("an explore draft: Explore badge, Screens › Explore lists it, Make it real in Drafts moves it out of Explore", async ({ page, request }, info) => {
   test.setTimeout(120_000);
   const before = status(app);

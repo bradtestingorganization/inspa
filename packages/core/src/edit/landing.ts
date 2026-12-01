@@ -1039,7 +1039,10 @@ export class LandingGuard {
     let staleElsewhere: string | undefined;
     if (this.pre.size && baseOf) {
       const base = await baseOf([...this.pre.keys()]).catch(() => new Map<string, string | null | undefined>());
-      staleElsewhere = [...this.pre].find(([f, text]) => base.get(f) !== undefined && base.get(f) !== text)?.[0];
+      // Line endings do not count: HEAD holds LF where a Windows checkout (core.autocrlf) holds CRLF on disk, and that
+      // difference alone made every edit of a file outside the selection look like someone else's save.
+      const lf = (t: string | null | undefined) => (typeof t === "string" ? t.replace(/\r\n/g, "\n") : t);
+      staleElsewhere = [...this.pre].find(([f, text]) => base.get(f) !== undefined && lf(base.get(f)) !== lf(text))?.[0];
     }
     const strict = staleElsewhere !== undefined || all.some((w) => under(w) || (first(w) < 0 && others(w) && agentWrote));
     // #1761: the agent's write was read half-way, and a text came after it: which of the two is the

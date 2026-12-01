@@ -49,10 +49,6 @@ export interface FrameCommands {
   fillSampleData?: (id: string) => void;
   /** FR-19: pick this explore draft over its peers; they stay as explore drafts, marked Rejected with the reason. */
   pickExplore?: (id: string) => void;
-  /** FR-18: draw this frame at Lo-fi, Mid or Real. A view only: the code never changes. */
-  setFidelity?: (id: string, level: "lo-fi" | "mid" | "real") => void;
-  /** FR-18: draw every frame without a level of its own at this level (the whole-canvas dial). A view only. */
-  setCanvasFidelity?: (level: "lo-fi" | "mid" | "real") => void;
   reload?: (id: string) => void;
   copyUrl?: (id: string) => void;
   /** #235: open these frames (the frame, or the whole selection it is in) in Chrome, one window each, in this order. Call it in the click's own task. */

@@ -159,7 +159,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
 
   // The empty canvas's menu (E12 SF-3): only what the canvas can do so far; the rest arrives with its slice. Fit all
   // from the menu is the person's input, like the navigator's (SH-2).
-  // Show all connectors is ⇧C; Show hidden connectors brings back the ones hidden from a connector's popover (E05).
+  // Show connectors is ⇧C; Show hidden connectors brings back the ones hidden from a connector's popover (E05).
   // Arrange by flow (FR-15) moves the frames through the host's frame moves; it is one undo step (⌘Z or the toast).
   const { arrange, rearrange } = useArrange(docApi, frameCommands, root);
   useEffect(
@@ -216,6 +216,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
 const FrameView = memo(function FrameView({ frame: f, step, dim }: { frame: Frame; step?: number; dim?: boolean }) {
   const selected = useView((s) => s.selected === f.id || s.selection.includes(f.id));
   const histHover = useView((s) => s.historyHover.includes(f.id));
+  const focused = useView((s) => s.focusedFrame === f.id);
   const view = useViewApi();
   return (
     <div
@@ -225,6 +226,7 @@ const FrameView = memo(function FrameView({ frame: f, step, dim }: { frame: Fram
       data-frame={f.id}
       data-frame-name={f.name}
       data-selected={selected ? "" : undefined}
+      data-focused={focused ? "" : undefined}
       data-hist-hover={histHover ? "" : undefined}
       data-dim={dim ? "" : undefined}
       data-step={step}
@@ -504,7 +506,18 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
     };
 
     // Double-click on the canvas: nothing (SH-1, "No accidental frames or notes").
-    const onDblClick = (e: MouseEvent) => e.preventDefault();
+    // Double-click (or double-tap) a screen: select it and fly to it, as F does, and tint it as the focused one.
+    const onDblClick = (e: MouseEvent) => {
+      e.preventDefault();
+      const t = e.target as Element | null;
+      const id = t && !t.closest(".v-fh, .ed-isl, .ed-pop") ? t.closest<HTMLElement>("[data-frame]")?.dataset.frame : undefined;
+      const frame = id ? frames.current.find((f) => f.id === id) : undefined;
+      if (!frame) return;
+      view.getState().select(frame.id);
+      view.getState().focusFrame(frame.id);
+      touched.current = true;
+      motion.fly(fitCamera([frame], el.clientWidth, el.clientHeight));
+    };
 
     // Right-click on the empty canvas: the canvas menu at the pointer. A frame's own menu comes with its slice.
     const onContextMenu = (e: MouseEvent) => {
@@ -570,6 +583,7 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
         if (!frame) return;
         e.preventDefault();
         touched.current = true;
+        view.getState().focusFrame(frame.id);
         motion.fly(fitCamera([frame], w, h));
       } else if (placeNote && !mod && !e.altKey && !e.shiftKey && !e.repeat && e.code === "KeyN") {
         // N: a note where the pointer is (FR-16).

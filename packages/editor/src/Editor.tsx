@@ -35,6 +35,7 @@ import { restrictCommands, restrictOverlay } from "./people/enforce.js";
 import { can, roleOf } from "./people/roles.js";
 import { useStore } from "zustand";
 import { RunsWash } from "./runs/Wash.js";
+import { FrameDeleteKey } from "./frames/FrameDeleteKey.js";
 import { LandedToast } from "./history/LandedToast.js";
 import { EDITOR_WRITES, OVERLAY_WRITES, readOnlyWhile } from "./history/readOnly.js";
 import { RunNotifications } from "./surfaces/Overlays.js";
@@ -103,6 +104,8 @@ export function Editor({
   // The empty canvas's "Point at a route" and "Add a preview URL" open their own small sheets unless the host brings its own.
   // SF-10: viewing a History step is read-only; the inspector's and the canvas's writes are left out until Back to now.
   const viewing = useStore(view, (s) => s.historyViewing !== null);
+  // Home is its own top level: while it shows, the project's chrome (composer, tools, panels, history) is hidden, not unloaded.
+  const home = useStore(view, (s) => s.sheet === "home");
   const withStarts = useMemo<EditorCommands>(
     () =>
       readOnlyWhile(
@@ -124,7 +127,7 @@ export function Editor({
       <FramesProvider value={frames}>
         <OverlayCommandsContext.Provider value={overlayNow}>
           <InspectorProvider>
-            <div className="ed" data-testid="editor" data-editor="2">
+            <div className="ed" data-testid="editor" data-editor="2" data-home={home ? "" : undefined}>
               {/* The canvas, edge to edge under the islands: free frames joined by flow arrows. */}
               <Canvas snapshots={snapshots} />
               {runs && <RunsHold host={runs} />}
@@ -136,6 +139,7 @@ export function Editor({
               <ProjectIsland />
               <PeopleIsland />
               <Rail />
+              <FrameDeleteKey />
               <Inspector breakpoints={breakpoints} {...(snapshots ? { snapshots } : {})} />
               {(can(role, "prompt") || can(role, "comment")) && <Composer {...(snapshots ? { snapshots } : {})} />}
               <Popovers />
