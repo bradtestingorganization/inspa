@@ -25,9 +25,9 @@
  * The camera is this person's, saved per project in this browser (canvasCamera.ts), never in the canvas document.
  */
 import { targetsNow } from "./present/targets.js";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { liquid } from "@inspa/kit/motion";
-import { chromeScale, frameBounds, zoomAt, type Camera, type Frame } from "./doc.js";
+import { chromeScale, frameBounds, HEADER_ROOM, zoomAt, type Camera, type Frame } from "./doc.js";
 import { ChromeNotice, useCheckInChromeCommand } from "./frames/ChromeNotice.js";
 import { PinDialog, usePinKey } from "./frames/PinDialog.js";
 import { PagesBar } from "./flow/PagesBar.js";
@@ -37,13 +37,13 @@ import { FrameBody, LodProvider, useLevelOfDetail } from "./FrameBody.js";
 import { BuildBanner } from "./frames/BuildBanner.js";
 import { Navigator } from "./Navigator.js";
 import { OverlayLayer } from "./overlay/OverlayLayer.js";
-import { overlayHandled } from "./overlay/selection.js";
+import { overlayHandled, OverlayContext, type OverlayStore } from "./overlay/selection.js";
 import type { SnapshotSource } from "./snapshots.js";
 import { useCommands, useDoc, useDocApi, useSession, useView, useViewApi } from "./stores.js";
 import { emptyCanvasItems, registerMenu } from "./surfaces/menu.js";
 import { openMenu as openSurfaceMenu } from "./surfaces/Surfaces.js";
 import type { ViewStore } from "./view.js";
-import { boundCamera, boxesInMarquee, fitFrames, gridSpacing, NO_INSETS, stepCamera, toCanvas, zoomCameraTo, type Insets } from "./camera.js";
+import { boundCamera, boxesInMarquee, fitFrames, gridSpacing, NO_INSETS, SAFE_MARGIN, stepCamera, toCanvas, zoomCameraTo, type Insets } from "./camera.js";
 import { canvasSafeArea, createCameraMotion, listenPinch, useCameraMemory, WHEEL_IDLE_MS, type CameraMotion } from "./canvasCamera.js";
 import { isTextField } from "./keys.js";
 import { PeerCursors } from "./PeerCursors.js";
@@ -126,7 +126,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   const lod = useLevelOfDetail(root, snapshots);
   // The safe area (V3-02): the canvas between the open islands, plus 24 px. Fit, focus and first open aim at it.
   const safe = useCallback((): Insets => (root.current ? canvasSafeArea(root.current) : NO_INSETS), []);
-  useSafeAreaCamera(root, view, motion, safe);
+  useSafeAreaCamera(root, view, motion, safe, framesRef, useContext(OverlayContext));
 
   // First open (and the pages' own fit): the camera starts at the fit, no motion.
   const fit = useCallback(() => {
@@ -274,17 +274,47 @@ function SafeAreaDebug({ root, safe }: { root: React.RefObject<HTMLDivElement | 
 }
 
 /**
- * MO-CV-3: when a side panel or the inspector opens or closes, the safe area's centre moves; the camera pans by that
- * much on the panel's own spring (glide), starting in the same frame as the panel's morph (liquid sets data-state
- * there). Watched from the chrome's data-state and data-hidden, never from its boxes mid-morph; a window resize only
- * moves the baseline. One place owns this pan: the rail and the inspector no longer shift the camera themselves.
+ * MO-CV-3: when a side panel or the inspector opens or closes, the safe area's centre moves; "so no frame ends under
+ * the panel", the camera pans by that much on the panel's own spring (glide), starting with the panel's morph (liquid
+ * sets data-state there). It pans when what you are working on would end under the strip the chrome newly covers: the
+ * selection (the elements, else the selected frames), or with nothing selected any frame on screen. Something already
+ * clear of it stays put (E02: "selection never under chrome"), and a close pans back only what its open panned.
+ * Watched from the chrome's data-state and data-hidden, never from its boxes mid-morph; a window resize only moves the
+ * baseline. One place owns this pan: the rail and the inspector no longer shift the camera themselves.
  */
-function useSafeAreaCamera(root: React.RefObject<HTMLDivElement | null>, view: ViewStore, motion: CameraMotion, safe: () => Insets) {
+function useSafeAreaCamera(
+  root: React.RefObject<HTMLDivElement | null>,
+  view: ViewStore,
+  motion: CameraMotion,
+  safe: () => Insets,
+  frames: React.RefObject<readonly Frame[]>,
+  overlay: OverlayStore | null,
+) {
   useEffect(() => {
     const el = root.current;
     if (!el) return;
     let last: Insets | null = null;
     let size = { w: el.clientWidth, h: el.clientHeight };
+    // How far each side's opening panned the camera (its close pans that much back).
+    const panned = { left: 0, right: 0 };
+    /** What would matter under the chrome, on screen in the canvas's px; `el` marks a selected element. */
+    const targets = (): { x: number; y: number; w: number; h: number; el?: true }[] => {
+      const cam = view.getState().camera;
+      const all = frames.current ?? [];
+      const on = (fx: number, fy: number, w: number, h: number) => ({ x: cam.x + fx * cam.zoom, y: cam.y + fy * cam.zoom, w: w * cam.zoom, h: h * cam.zoom });
+      const els = overlay?.getState().selection ?? [];
+      if (els.length)
+        return els.flatMap((e) => {
+          const f = all.find((x) => x.id === e.frameId);
+          return f ? [{ ...on(f.x + e.box.x, f.y + e.box.y, e.box.width, e.box.height), el: true as const }] : [];
+        });
+      const v = view.getState();
+      const ids = new Set([...v.selection, ...(v.selected ? [v.selected] : [])]);
+      const picked = all.filter((f) => ids.has(f.id));
+      return (picked.length ? picked : all).map((f) => on(f.x, f.y - HEADER_ROOM, f.w, f.h + HEADER_ROOM));
+    };
+    /** The targets on screen that the newly covered strip (x0 to x1) would hide: none means nothing moves. */
+    const hit = (x0: number, x1: number, h: number) => targets().filter((r) => r.x < x1 && r.x + r.w > x0 && r.y < h && r.y + r.h > 0);
     const check = () => {
       const s = safe();
       const prev = last;
@@ -294,7 +324,40 @@ function useSafeAreaCamera(root: React.RefObject<HTMLDivElement | null>, view: V
       const resized = w !== size.w || h !== size.h;
       size = { w, h };
       if (!prev || resized || !view.getState().placed) return;
-      const dx = (s.left - s.right - (prev.left - prev.right)) / 2;
+      let dx = 0;
+      const dl = s.left - prev.left;
+      const dr = s.right - prev.right;
+      // A side opening over what matters pans by the safe area's centre change. A selected element (what you edit,
+      // E02: "selection never under chrome") is cleared by the safe margin if that is not enough, but never so far
+      // that its other edge leaves the safe area.
+      const amount = (rs: ReturnType<typeof targets>, centre: number, need: (r: (typeof rs)[number]) => number, room: (r: (typeof rs)[number]) => number) =>
+        rs.some((r) => r.el) ? Math.max(centre, Math.min(Math.max(...rs.map(need)), Math.max(0, Math.min(...rs.map(room))))) : centre;
+      const left = dl > 0.5 ? hit(prev.left - SAFE_MARGIN, s.left, h) : [];
+      if (left.length) {
+        panned.left = amount(
+          left,
+          dl / 2,
+          (r) => s.left - r.x,
+          (r) => w - s.right - (r.x + r.w),
+        );
+        dx += panned.left;
+      } else if (dl < -0.5 && panned.left) {
+        dx -= panned.left;
+        panned.left = 0;
+      }
+      const right = dr > 0.5 ? hit(w - s.right, w - prev.right + SAFE_MARGIN, h) : [];
+      if (right.length) {
+        panned.right = amount(
+          right,
+          dr / 2,
+          (r) => r.x + r.w - (w - s.right),
+          (r) => r.x - s.left,
+        );
+        dx -= panned.right;
+      } else if (dr < -0.5 && panned.right) {
+        dx += panned.right;
+        panned.right = 0;
+      }
       if (Math.abs(dx) >= 0.5) motion.panBy(dx, 0, "glide");
     };
     check();
@@ -316,7 +379,7 @@ function useSafeAreaCamera(root: React.RefObject<HTMLDivElement | null>, view: V
       mo.disconnect();
       ro?.disconnect();
     };
-  }, [root, view, motion, safe]);
+  }, [root, view, motion, safe, frames, overlay]);
 }
 
 /** One screen: its header above it, and under it the frame at its level of detail. Renders only when it or its selection changes. */
@@ -780,10 +843,10 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
         }
       } else if (mod && !e.altKey && (e.key === "=" || e.key === "+" || e.code === "Equal" || e.code === "NumpadAdd")) {
         e.preventDefault();
-        glide(stepCamera(base(), 1, cx, cy));
+        glide(stepCamera(base(), 1, w / 2, h / 2));
       } else if (mod && !e.altKey && (e.key === "-" || e.key === "_" || e.code === "Minus" || e.code === "NumpadSubtract")) {
         e.preventDefault();
-        glide(stepCamera(base(), -1, cx, cy));
+        glide(stepCamera(base(), -1, w / 2, h / 2));
       } else if (mod && !e.altKey && !e.shiftKey && (e.key === "0" || e.code === "Digit0" || e.code === "Numpad0")) {
         e.preventDefault();
         glide(zoomCameraTo(base(), 1, cx, cy));

@@ -80,10 +80,11 @@ export interface PlaceOptions {
 const meets = (a: Rect, b: Rect) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 
 /**
- * The bar's top-left, in the canvas's own screen px (V3-03 › Anatomy, "Selection bar"; T-SEL-01). `anchor` is the
- * selection's box on screen. The bar sits 8 px BELOW it, centred; above only when below would cross the safe area's
- * bottom (and above has room); never on the frame's header lane. x is clamped to the frame's visible width and the safe
- * area, then kept inside the window.
+ * The bar's top-left, in the canvas's own screen px. `anchor` is the selection's box on screen. The bar sits 8 px above
+ * it, centred; below it when there is less than 44 px above (or, given the safe area, when above would leave it); and
+ * never on the frame's header lane (V3-02 T-CV-03, T-CV-06): where above would cover the header, it goes below. x is
+ * clamped to the frame's visible width and the safe area, then kept inside the window. (V3-03 moves the default below
+ * the selection with the rest of its selection model, part 3 of #1089.)
  */
 export function placeBar(anchor: Rect, bar: { w: number; h: number }, win: { w: number; h: number }, zoom: number, opts: PlaceOptions = {}): Placement {
   const safe = opts.safe ?? { top: EDGE, left: EDGE, right: win.w - EDGE, bottom: win.h - EDGE };
@@ -97,13 +98,12 @@ export function placeBar(anchor: Rect, bar: { w: number; h: number }, win: { w: 
   }
   let x = Math.min(Math.max(wantX, lo), Math.max(lo, hi));
   x = Math.max(EDGE, Math.min(x, Math.max(EDGE, win.w - bar.w - EDGE)));
-  // y: below by default; above only when below crosses the safe bottom and above fits under the safe top.
+  // y: above by default; below with no room above (under 44 px, or out of the safe area when one is given), or where
+  // above would land on the frame's header lane.
   const belowY = anchor.y + anchor.h + GAP;
   const aboveY = anchor.y - GAP - bar.h;
-  const fitsBelow = belowY + bar.h <= safe.bottom;
-  const fitsAbove = aboveY >= safe.top;
   const onHeader = (y: number) => !!opts.header && meets({ x, y, w: bar.w, h: bar.h }, opts.header);
-  let below = fitsBelow || !fitsAbove || onHeader(aboveY);
+  let below = anchor.y < FLIP_BELOW || (!!opts.safe && aboveY < safe.top) || onHeader(aboveY);
   let y = below ? belowY : aboveY;
   // Nowhere outside the selection: stay on screen (and inside the safe area) over the selection's lower part.
   y = Math.max(EDGE, Math.min(y, Math.max(EDGE, Math.min(safe.bottom, win.h - EDGE) - bar.h)));
