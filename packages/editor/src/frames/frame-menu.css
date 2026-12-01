@@ -2,7 +2,7 @@
  * The frame menu (FR-11): the ⋯ chip shows on header hover, while its menu is open, or with keyboard focus; the menu
  * is the kit's .v-menu (@inspa/kit/menu.css) placed at screen size in the editor's root. Tokens only.
  */
-.v-fh .ed-fmenu-chip { opacity: 0; transition: opacity 120ms ease-out; }
+.v-fh .ed-fmenu-chip { opacity: 0; transition: opacity 120ms var(--ease-out); }
 .v-fh:hover .ed-fmenu-chip,
 .v-fh .ed-fmenu-chip[data-open],
 .v-fh .ed-fmenu-chip:focus-visible { opacity: 1; }

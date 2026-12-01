@@ -380,7 +380,7 @@
 .ed-conn-c > :is(.ed-conn-line, .ed-conn-dot), .ed-conn-c .ed-conn-head {
   stroke-opacity: var(--ed-s, 1);
   fill-opacity: var(--ed-s, 1);
-  transition: stroke-opacity var(--dur-2, 160ms) var(--ease-out, ease-out), fill-opacity var(--dur-2, 160ms) var(--ease-out, ease-out);
+  transition: stroke-opacity var(--dur-2, 160ms) var(--ease-out), fill-opacity var(--dur-2, 160ms) var(--ease-out);
 }
 .ed-conn-line {
   fill: none;
@@ -420,7 +420,7 @@
 [data-panning] .ed-conn-hit, [data-space] .ed-conn-hit, [data-moving] ~ .ed-conn .ed-conn-hit { pointer-events: none; }
 /* The hover lead (FR-12 › Source): a dashed blue line from the dot to the element that navigates, and its outline. */
 .ed-conn-lead {
-  animation: ed-conn-lead-in var(--dur-1, 120ms) var(--ease-out, ease-out);
+  animation: ed-conn-lead-in var(--dur-1, 120ms) var(--ease-out);
 }
 .ed-conn-lead-line, .ed-conn-lead-box {
   fill: none;

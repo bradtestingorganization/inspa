@@ -265,13 +265,13 @@
 @media (prefers-reduced-motion: no-preference) {
   .k-sel[data-glide], .k-selchip[data-glide] { transition: transform var(--dur-2) var(--ease-out); }
   .k-sel[data-glide] > i { animation: k-fade var(--dur-1) var(--ease-out) both; }
-  .k-agent { animation: k-aura 3.2s ease-in-out infinite alternate; }
+  .k-agent { animation: k-aura 3.2s var(--ease-in-out) infinite alternate; }
   .k-landed::after { animation: k-settle var(--dur-settle) var(--ease-out) both; }
   .k-undone::after { animation: k-settle var(--dur-3) var(--ease-out) both; }
   .k-agent.k-landed { animation: k-aura-out 320ms var(--ease-out) both; }
   .k-option-in { animation: k-rise var(--dur-3) var(--ease-out) calc(var(--k-i, 0) * var(--stagger, 40ms)) both; }
   .k-option-out { animation: k-fold var(--dur-3) var(--ease-exit) both; }
-  .k-skel { animation: k-breathe 1.8s ease-in-out infinite alternate; }
+  .k-skel { animation: k-breathe 1.8s var(--ease-in-out) infinite alternate; }
   .k-frame-loading::after { animation: k-fade 120ms linear 300ms backwards; }
   .k-frame-ready > * { animation: k-fade 120ms linear both; }
 }

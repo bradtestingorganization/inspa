@@ -94,10 +94,10 @@ describe("@inspa/kit/motion (#139)", () => {
     const canvasCss = readFileSync(join(kit, "canvas.css"), "utf8");
     const shellCss = readFileSync(join(kit, "shell.css"), "utf8");
     const s = (n: number) => `${n / 1000}s`;
-    expect(canvasCss).toContain(`k-aura ${s(agent.aura)} ease-in-out infinite alternate`);
+    expect(canvasCss).toContain(`k-aura ${s(agent.aura)} var(--ease-in-out) infinite alternate`);
     expect(canvasCss).toContain(`k-aura-out ${agent.auraOut}ms`);
-    expect(canvasCss).toContain(`k-breathe ${s(agent.breathe)} ease-in-out infinite alternate`);
-    expect(shellCss).toContain(`v-wind ${s(agent.wind)} ease-in-out infinite`);
+    expect(canvasCss).toContain(`k-breathe ${s(agent.breathe)} var(--ease-in-out) infinite alternate`);
+    expect(shellCss).toContain(`v-wind ${s(agent.wind)} var(--ease-in-out) infinite`);
     expect(canvasCss).not.toMatch(/k-comet|k-shimmer/);
   });
 

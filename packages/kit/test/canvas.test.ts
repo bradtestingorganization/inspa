@@ -88,7 +88,7 @@ describe("@inspa/kit canvas kit (#24)", () => {
     // A hairline for the exact edge, then soft blooms, one per spark colour, as tokens mixed with transparent.
     expect(shadow).toMatch(/^0 0 0 var\(--k-px\) color-mix\(in srgb, var\(--k-s1\) 45%, transparent\)/);
     for (const n of [1, 2, 3]) expect(decl(aura, `--k-s${n}`)).toBe(`var(--spark-${n})`);
-    expect(noPref).toMatch(/\.k-agent \{ animation: k-aura 3\.2s ease-in-out infinite alternate; \}/);
+    expect(noPref).toMatch(/\.k-agent \{ animation: k-aura 3\.2s var\(--ease-in-out\) infinite alternate; \}/);
     const frames = block(css, "@keyframes k-aura {");
     for (const n of [1, 2, 3]) expect(frames).toContain(`var(--k-s${n})`);
     expect([...frames.matchAll(/([\w-]+)\s*:/g)].map((m) => m[1])).toEqual(["box-shadow", "box-shadow", "box-shadow"]);
@@ -321,7 +321,7 @@ describe("@inspa/kit canvas kit: pending states (#270)", () => {
   });
 
   it("the skeleton breathes (29 Nov): opacity 0.65 to 1, 1.8 s ease-in-out, infinite alternate; no sweep", () => {
-    expect(anim(".k-skel")).toEqual(["k-breathe", "1.8s", "ease-in-out", "infinite", "alternate"]);
+    expect(anim(".k-skel")).toEqual(["k-breathe", "1.8s", "var(--ease-in-out)", "infinite", "alternate"]);
     expect(props("k-breathe")).toEqual(["opacity", "opacity"]);
     expect(block(css, "@keyframes k-breathe {").replace(/\s+/g, " ").trim()).toBe("from { opacity: 0.65; } to { opacity: 1; }");
     expect(css).not.toMatch(/k-shimmer|translateX/);
