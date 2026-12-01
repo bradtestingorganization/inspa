@@ -6,6 +6,7 @@ import { FIXTURE_STATE_FOLDERS, FIXTURES_MANIFEST_FILE, type FixtureManifest, Fi
 import { createFixtureSet, type FixtureFile, type FixtureSet } from "./match.js";
 import { type MigrationPlan, type OldFixturesFile, planMigration } from "./migrate.js";
 
+export * from "./shapes/index.js";
 export { planMigration, type MigrationPlan, type OldFixturesFile } from "./migrate.js";
 
 /** `<root>/inspa/fixtures`. */

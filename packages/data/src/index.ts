@@ -6,3 +6,4 @@ export * from "./codec.js";
 export * from "./match.js";
 export * from "./shape-hash.js";
 export * from "./worker-constants.js";
+export * from "./shape.js";
