@@ -7,15 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { LIFELINE_IMPORT } from "./owned.js";
-import {
-  checkProjectFolder,
-  createProjectSessions,
-  defaultSessionCommand,
-  descendants,
-  OpenError,
-  type ProjectSessions,
-  sessionAnswers,
-} from "./session.js";
+import { checkProjectFolder, createProjectSessions, defaultSessionCommand, descendants, OpenError, type ProjectSessions, sessionAnswers } from "./session.js";
 
 const tmp = realpathSync(mkdtempSync(path.join(tmpdir(), "inspa-launcher-")));
 const open: ProjectSessions[] = [];
@@ -144,7 +136,12 @@ describe("project sessions", () => {
     expect(pids(a).args).toEqual(["--url", "http://localhost:5173"]);
     expect(pids(b).self).toBe(sb.pid);
     expect(sa.pid).not.toBe(sb.pid);
-    expect(s.list().map((x) => x.root).sort()).toEqual([a, b]);
+    expect(
+      s
+        .list()
+        .map((x) => x.root)
+        .sort(),
+    ).toEqual([a, b]);
   });
 
   it("reuses the running session when the same folder is opened again", async () => {
