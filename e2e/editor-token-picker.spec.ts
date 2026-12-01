@@ -77,6 +77,10 @@ test("IN-14: picking the current token closes the picker, writes nothing and sta
   const css = join(app, "src/components/StatusPill.css");
   const before = readFileSync(css, "utf8");
   await select(page, "s1", ".invoice-table .pill", "StatusPill");
+  // V3-07 Sections: Colour folds by default (Applies to, Props and the last edited section start open); open it.
+  const colour = page.getByTestId("editor-design-colour-head");
+  await expect(colour).toBeVisible({ timeout: 15_000 });
+  if ((await colour.getAttribute("aria-expanded")) !== "true") await colour.click();
   const fill = page.getByTestId("editor-field-fill");
   await expect(fill).toBeVisible({ timeout: 15_000 });
   await expect(fill).toHaveAttribute("data-state", "token");

@@ -177,9 +177,10 @@ const COMPOSITOR = new Set(["transform", "opacity", "clip-path", "clipPath"]);
 test.describe("motion on", () => {
   test.use({ reducedMotion: "no-preference" });
 
+  // V3-06 (#1089 P4): the rail and its panel are one island, editor-side, which carries the DOM contract.
   test("T-MO-05: the rail panel opens to data-state=open on glide, compositor-only", async ({ page }) => {
     await open(page);
-    const sampling = sampleOpening(page, '[data-testid="editor-panel"]');
+    const sampling = sampleOpening(page, '[data-testid="editor-side"]');
     await page.getByTestId("rail-screens").click();
     const samples = await sampling;
     expect(samples.length, "the panel was sampled").toBeGreaterThan(0);
@@ -195,13 +196,64 @@ test.describe("motion on", () => {
     // Any animation CSS still runs on it is timed on the glide spring, never an ease-out one-off.
     const easings = new Set(samples.flatMap((s) => s.easings));
     for (const e of easings) expect(e.startsWith("linear(")).toBe(true);
-    await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-state", "open");
+    await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
+  });
+
+  test("T-LS-14: opening Screens animates clip-path on editor-side with --spring-glide, never width", async ({ page }) => {
+    await open(page);
+    const seen = page.evaluate(
+      () =>
+        new Promise<{ props: string[]; easings: string[]; widths: number[] }>((resolve) => {
+          const props = new Set<string>();
+          const easings = new Set<string>();
+          const widths: number[] = [];
+          const t0 = performance.now();
+          const tick = () => {
+            const el = document.querySelector<HTMLElement>('[data-testid="editor-side"]');
+            if (el) {
+              widths.push(Math.round(el.getBoundingClientRect().width));
+              for (const a of el.getAnimations()) {
+                const eff = a.effect as KeyframeEffect | null;
+                easings.add(String(eff?.getTiming().easing ?? ""));
+                for (const k of eff?.getKeyframes() ?? [])
+                  for (const p of Object.keys(k)) if (!["offset", "easing", "composite", "computedOffset"].includes(p)) props.add(p);
+              }
+              if (el.dataset.state === "open" && performance.now() - t0 > 50) return resolve({ props: [...props], easings: [...easings], widths });
+            }
+            if (performance.now() - t0 > 3000) return resolve({ props: [...props], easings: [...easings], widths });
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }),
+    );
+    await page.getByTestId("rail-screens").click();
+    const { props, easings, widths } = await seen;
+    expect(props).toContain("clipPath");
+    expect(props).not.toContain("width");
+    const glide = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--spring-glide").trim());
+    // linear() as its output values (a browser may serialize the stops with percentages).
+    const values = (s: string) =>
+      s
+        .slice(s.indexOf("(") + 1, s.lastIndexOf(")"))
+        .split(",")
+        .map((p) => Number.parseFloat(p.trim()));
+    const want = values(glide);
+    const matches = easings
+      .filter((e) => e.startsWith("linear("))
+      .some((e) => {
+        const v = values(e);
+        return v.length === want.length && v.every((x, i) => Math.abs(x - want[i]!) < 0.002);
+      });
+    expect(matches, `an easing equal to --spring-glide (${glide}) among ${easings.join(" | ")}`).toBe(true);
+    // The island is laid out at its full width from the first frame: the clip grows, the box never does.
+    expect(new Set(widths.filter((w) => w > 50)).size).toBe(1);
   });
 
   test("T-MO-05: the inspector opens to data-state=open on glide, compositor-only, and leaves on the fade", async ({ page }) => {
     await open(page);
     const insp = page.getByTestId("editor-inspector");
-    await expect(insp).toBeHidden();
+    // V3-07 (T-INS-06): with nothing selected there is no sheet at all.
+    await expect(insp).toHaveCount(0);
     const sampling = sampleOpening(page, '[data-testid="editor-inspector"]');
     await selectFrame(page);
     const samples = await sampling;
@@ -213,10 +265,17 @@ test.describe("motion on", () => {
     for (const s of samples.filter((x) => x.state)) expect(s.motion).toBe("glide");
     for (const p of new Set(samples.flatMap((s) => s.props))) expect(COMPOSITOR.has(p), `animated property ${p}`).toBe(true);
     for (const e of new Set(samples.flatMap((s) => s.easings))) expect(e.startsWith("linear(")).toBe(true);
-    // Esc clears the selection: the inspector leaves on the fade and ends closed (hidden, still mounted).
+    // Esc clears the selection: the inspector leaves on the fade (closing, motion fade), then it is removed (V3-07
+    // T-INS-06: the sheet leaves instead of staying mounted and hidden).
+    await insp.evaluate((el) => {
+      const seen: string[] = [];
+      (window as unknown as { __inspSeen: string[] }).__inspSeen = seen;
+      new MutationObserver(() => seen.push(`${el.dataset.state}/${el.dataset.motion}`)).observe(el, { attributes: true });
+    });
     await page.keyboard.press("Escape");
-    await expect(insp).toHaveAttribute("data-state", "closed");
-    await expect(insp).toBeHidden();
+    await expect(insp).toHaveCount(0);
+    const seen = await page.evaluate(() => (window as unknown as { __inspSeen: string[] }).__inspSeen);
+    expect(seen, "it passed through closing on the fade").toContain("closing/fade");
   });
 
   test("T-MO-05: the run stack opens to data-state=open on glide, compositor-only", async ({ page }) => {
@@ -258,7 +317,8 @@ test.describe("motion on", () => {
             const el = document.querySelector<HTMLElement>('[data-testid="editor-panel"]');
             if (el) {
               xs.push(el.getBoundingClientRect().left);
-              last = el.dataset.state ?? null;
+              // V3-06: the island (editor-side) carries data-state; the panel inside it is revealed by its clip.
+              last = document.querySelector<HTMLElement>('[data-testid="editor-side"]')?.dataset.state ?? null;
             }
             const now = performance.now();
             if ((closedAt >= 0 && !el) || now - t0 > 3000) return resolve({ xs, last, closedAt });
@@ -369,17 +429,19 @@ test.describe("reduced motion", () => {
 
   test("T-MO-07: the rail panel still reaches open, with no transform and nothing over 120 ms", async ({ page }) => {
     await open(page);
-    const sampling = sampleOpening(page, '[data-testid="editor-panel"]');
+    // V3-06 (T-LS-14 reduced): the island reaches open with only an opacity animation of at most 120 ms.
+    const sampling = sampleOpening(page, '[data-testid="editor-side"]');
     await page.getByTestId("rail-screens").click();
     const samples = await sampling;
     expect(samples.at(-1)?.state).toBe("open");
     for (const s of samples) {
       expect(s.motion).toBe("fade");
       expect(s.transformKeyframe, "no transform keyframe under reduced motion").toBe(false);
+      expect(s.props.filter((p) => p !== "opacity")).toEqual([]);
       for (const d of s.durations) expect(d).toBeLessThanOrEqual(120);
     }
     // No slide: the panel's inline transform stays empty all the way.
-    await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-state", "open");
+    await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
     const transform = await page.getByTestId("editor-panel").evaluate((el) => getComputedStyle(el).transform);
     expect(transform).toBe("none");
   });
@@ -1021,3 +1083,125 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     });
   });
 }
+
+// T-INS-15 (master doc › V3-07 Inspector, MO-INS-4, MO-INS-7, MO-INS-11): unfolding a section animates clip-path, never
+// height; the token picker grows on the glide spring; the tabs' thumb glides on snap. liquid and the fold drive these on
+// requestAnimationFrame with inline styles, so the samples read the inline clip-path and data-motion each frame.
+test.describe("V3-07 inspector motion, motion on (T-INS-15)", () => {
+  test.use({ reducedMotion: "no-preference" });
+
+  test("T-INS-15: a section unfolds by clip-path at a fixed height; the picker opens on glide; the tab thumb glides on snap", async ({ page }) => {
+    await open(page);
+    await selectPill(page);
+    const insp = page.getByTestId("editor-inspector");
+    await expect(insp).toHaveAttribute("data-state", "open");
+    const head = page.getByTestId("editor-design-type-head");
+    await expect(head).toBeVisible({ timeout: 15_000 });
+    if ((await head.getAttribute("aria-expanded")) === "true") {
+      await head.click();
+      await expect(page.getByTestId("editor-design-type").locator("[data-fold-body]")).toHaveAttribute("data-state", "closed");
+    }
+    // Unfold Type and sample its body every frame until it is open.
+    const sampling = page.evaluate(
+      () =>
+        new Promise<Array<{ state: string; clip: string; height: number; motion: string }>>((resolve) => {
+          const out: Array<{ state: string; clip: string; height: number; motion: string }> = [];
+          const t0 = performance.now();
+          const tick = () => {
+            const body = document.querySelector<HTMLElement>('[data-testid="editor-design-type"] [data-fold-body]');
+            if (body && !body.hidden)
+              out.push({ state: body.dataset.state ?? "", clip: body.style.clipPath, height: body.offsetHeight, motion: body.dataset.motion ?? "" });
+            if ((body?.dataset.state === "open" && out.length > 1) || performance.now() - t0 > 10_000) return resolve(out);
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }),
+    );
+    await head.click();
+    const samples = await sampling;
+    expect(samples.at(-1)?.state).toBe("open");
+    const moving = samples.filter((s) => s.state === "opening");
+    expect(moving.length, "it was sampled while it opened").toBeGreaterThan(2);
+    expect(
+      moving.some((s) => /^inset\(/.test(s.clip)),
+      "the reveal is a clip-path",
+    ).toBe(true);
+    expect(new Set(moving.map((s) => s.height)).size, "its height never animates").toBe(1);
+    for (const s of moving) expect(s.motion).toBe("glide");
+
+    // The tabs' thumb glides to Code on snap.
+    const thumb = insp.locator('[role="tablist"] [data-glide="seg-thumb"]');
+    await page.getByTestId("editor-inspector-tab-code").click();
+    await expect(thumb).toHaveAttribute("data-motion", "snap");
+    await page.getByTestId("editor-inspector-tab-design").click();
+    await expect(thumb).toHaveAttribute("data-motion", "snap");
+
+    // The picker grows out of the fill field on glide and reaches open.
+    const colour = page.getByTestId("editor-design-colour-head");
+    if ((await colour.getAttribute("aria-expanded")) !== "true") await colour.click();
+    const picking = page.evaluate(
+      () =>
+        new Promise<string[]>((resolve) => {
+          const seen: string[] = [];
+          const t0 = performance.now();
+          const tick = () => {
+            const el = document.querySelector<HTMLElement>('[data-testid="editor-tokpick"]');
+            if (el) seen.push(`${el.dataset.state}/${el.dataset.motion}`);
+            if (el?.dataset.state === "open" || performance.now() - t0 > 10_000) return resolve(seen);
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }),
+    );
+    await page.getByTestId("editor-field-fill").locator("input").click();
+    const seen = await picking;
+    expect(seen, seen.join(" ")).toContain("opening/glide");
+    expect(seen.at(-1)).toBe("open/glide");
+  });
+});
+
+// ---- #1089 P1 (V3-05 Islands): T-ISL-13, the project menu on liquid ----
+test.describe("motion on: the project menu (V3-05 T-ISL-13)", () => {
+  test.use({ reducedMotion: "no-preference" });
+
+  test("T-ISL-13: the project menu grows from its button on glide, compositor-only, and leaves on the fade", async ({ page }) => {
+    await open(page);
+    const sampling = sampleOpening(page, '[data-testid="project-menu"]');
+    // Its inline pose while it opens: liquid writes transform and opacity every frame (from scale .96 to rest).
+    const poses = page.evaluate(
+      () =>
+        new Promise<string[]>((resolve) => {
+          const seen: string[] = [];
+          const t0 = performance.now();
+          const tick = () => {
+            const el = document.querySelector<HTMLElement>('[data-testid="project-menu"]');
+            if (el?.style.transform) seen.push(el.style.transform);
+            if (el?.dataset.state === "open" || performance.now() - t0 > 3000) return resolve(seen);
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }),
+    );
+    await page.getByTestId("editor-project").click();
+    const samples = await sampling;
+    expect(samples.at(-1)?.state).toBe("open");
+    expect(
+      samples.some((s) => s.state === "opening"),
+      "it passes through opening",
+    ).toBe(true);
+    for (const s of samples) expect(s.motion).toBe("glide");
+    for (const p of new Set(samples.flatMap((s) => s.props))) expect(COMPOSITOR.has(p), `animated property ${p}`).toBe(true);
+    for (const e of new Set(samples.flatMap((s) => s.easings))) expect(e.startsWith("linear(")).toBe(true);
+    const seen = await poses;
+    expect(seen.length, "it moved over several frames").toBeGreaterThan(2);
+    expect(seen[0]).toMatch(/scale\(0\.9\d*, 0\.9\d*\)/);
+    // It leaves closing on the fade, inert, stays through it, and gives focus back to its button.
+    const span = await exitSpan(page, '[data-testid="project-menu"]');
+    await page.keyboard.press("Escape");
+    const { seen: states, closingMs } = await span();
+    expect(states).toContain("closing/fade/true");
+    expect(closingMs).toBeGreaterThanOrEqual(100);
+    await expect(page.getByTestId("project-menu")).toHaveCount(0);
+    await expect(page.getByTestId("editor-project")).toBeFocused();
+  });
+});

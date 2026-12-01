@@ -11,7 +11,7 @@
  *   it, MODE-Drafts). ↑ ↓ move through the enabled rows; ↵ applies the highlighted one.
  */
 import { normColour } from "./designModel.js";
-import { isMixed, isOffToken, nearestToken, parseLength, pxOf, scaleOf, type FieldValue, type Token } from "./fieldModel.js";
+import { colourDistance, isMixed, isOffToken, nearestToken, parseLength, pxOf, scaleOf, type FieldValue, type Token } from "./fieldModel.js";
 
 export interface PickerGroup {
   name: string;
@@ -36,13 +36,39 @@ const rgb = (v: string): [number, number, number] | null => {
   return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
 };
 
-/** How far apart two colours are (RGB distance); null when either isn't a colour. */
-export function colourDistance(a: string, b: string): number | null {
-  const x = rgb(a);
-  const y = rgb(b);
-  if (!x || !y) return null;
-  return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
+export { colourDistance };
+
+/** T-INS-03: a colour field's swatches go 8 to a row. */
+export const SWATCHES_PER_ROW = 8;
+
+export interface SwatchGrid {
+  /** The tokens a search shows, in order. */
+  flat: Token[];
+  /** The same, 8 to a row. */
+  rows: Token[][];
 }
+
+/** The picker's swatch grid for a colour field (V3-07 › Token picker): the search's tokens, 8 to a row. */
+export function swatchGrid(tokens: readonly Token[], query: string): SwatchGrid {
+  const flat = searchTokens(tokens, query);
+  const rows: Token[][] = [];
+  for (let i = 0; i < flat.length; i += SWATCHES_PER_ROW) rows.push(flat.slice(i, i + SWATCHES_PER_ROW));
+  return { flat, rows };
+}
+
+/** ← → move the focused swatch by 1, ↑ ↓ by a row of 8; the ends hold (a short last row: ↓ lands on its last one). */
+export function moveSwatch(at: number, key: string, count: number): number {
+  if (count <= 0) return 0;
+  const by = key === "ArrowRight" ? 1 : key === "ArrowLeft" ? -1 : key === "ArrowDown" ? SWATCHES_PER_ROW : key === "ArrowUp" ? -SWATCHES_PER_ROW : 0;
+  if (!by) return at;
+  const next = at + by;
+  if (next < 0) return at;
+  if (next >= count) return by === SWATCHES_PER_ROW && Math.floor(at / SWATCHES_PER_ROW) < Math.floor((count - 1) / SWATCHES_PER_ROW) ? count - 1 : at;
+  return next;
+}
+
+/** The swatch at `i`, or null. */
+export const swatchAt = (g: SwatchGrid, i: number): Token | null => g.flat[i] ?? null;
 
 /** A token's name as the search sees it: without the `--` and the collection prefix's dashes. */
 const bare = (name: string) => name.replace(/^--/, "").toLowerCase();

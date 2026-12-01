@@ -278,7 +278,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       if (e.button !== 0 || el.dataset.space !== undefined || editing || dragRef.current) return;
       const target = e.target as Element | null;
       if (!target) return;
-      const chrome = !!target.closest("button, input, textarea, select, a, [role=menu], [role=dialog], .ed-nav, .ed-minimap, .ed-pages, .ed-dc-edit, .ed-icom");
+      const chrome = !!target.closest("button, input, textarea, select, a, [role=menu], [role=dialog], .ed-isl, .ed-minimap, .ed-pages, .ed-dc-edit, .ed-icom");
       const hit = chrome ? undefined : layerAt(e);
       const t = toolRef.current;
       const press = pressTarget({ chrome, tool: t !== null, layer: !!hit, element: false, frame: false });

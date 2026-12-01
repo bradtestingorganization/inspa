@@ -601,7 +601,7 @@ test("a draft file: no file paths, no Code view and no git words anywhere in the
   );
   await open(page);
   // The depth arrives from GET /api/drafts/file after the first paint: wait until the editor shows a draft.
-  await expect(page.getByTestId("editor-handoff")).toHaveText("Make it real", { timeout: 15_000 });
+  await expect(page.getByTestId("editor-make-real")).toHaveText("Make it real", { timeout: 15_000 });
   await page.keyboard.press("Shift+H");
   const sheet = page.getByTestId("history-sheet");
   await expect(sheet).toBeVisible();

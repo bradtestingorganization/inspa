@@ -775,7 +775,8 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
       }
     : {};
 
-  if (hidden) return null;
+  // ⌘\ (V3-05 MO-ISL-2, 3): hidden with the other islands, not unmounted, so it keeps its draft, takes no input and
+  // slides back on glide (editor.css). (Returning early here also skipped the hooks below it.)
   const open = s.open;
   const hasText = s.text.trim().length > 0;
   const runsWith = promptAgent(s);
@@ -823,7 +824,16 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   );
 
   return (
-    <div className="ed-compwrap" ref={wrapRef} style={{ left, right }} data-testid="composer-wrap" onBlur={onBlur} {...dropProps}>
+    <div
+      className="ed-compwrap"
+      ref={wrapRef}
+      style={{ left, right }}
+      data-testid="composer-wrap"
+      data-hidden={hidden ? "" : undefined}
+      inert={hidden}
+      onBlur={onBlur}
+      {...dropProps}
+    >
       {/* CM-2 the tools island, 8 px left of the composer; folded while the composer is expanded (#883). */}
       <ComposerTools folded={open} />
       <div className="ed-ccol">
@@ -1258,8 +1268,8 @@ function usePlacement(ref: React.RefObject<HTMLDivElement | null>, setLeft: (n: 
       const panelRight = insp ? Math.max(0, Math.round(hr.right - insp.getBoundingClientRect().left)) : 0;
       const rail = host.querySelector<HTMLElement>(".ed-rail[data-open]");
       const panelLeft = rail ? Math.max(0, Math.round(rail.getBoundingClientRect().right - hr.left)) : 0;
-      // The navigator and the minimap (SH-4, SH-5) share the composer's band at the bottom right.
-      const islands = [...host.querySelectorAll<HTMLElement>(":is(.ed-nav, .ed-minimap):not([data-hidden])")];
+      // Anything still sharing the composer's band at the bottom right (V3-05 moved zoom and the minimap to the top).
+      const islands = [...host.querySelectorAll<HTMLElement>(".ed-br:not([data-hidden])")];
       const islandsLeft = islands.length ? Math.min(...islands.map((el) => el.getBoundingClientRect().left - hr.left)) : null;
       const place = placeComposer({
         width: hr.width,
@@ -1284,8 +1294,7 @@ function usePlacement(ref: React.RefObject<HTMLDivElement | null>, setLeft: (n: 
     const ro = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
     const rail = host.querySelector(".ed-rail");
     if (ro && rail) ro.observe(rail);
-    // The navigator's width follows its zoom figure; the minimap mounts inside the canvas, so `minimap` re-runs this.
-    for (const el of host.querySelectorAll(".ed-nav, .ed-minimap")) ro?.observe(el);
+    for (const el of host.querySelectorAll(".ed-br")) ro?.observe(el);
     window.addEventListener("resize", measure);
     return () => {
       mo.disconnect();

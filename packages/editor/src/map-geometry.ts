@@ -1,5 +1,5 @@
 /**
- * The minimap's geometry (master doc › E03 Canvas, SH-5), testable without a DOM. The map is 232 × 168 on screen and
+ * The minimap's geometry (master doc › E03 Canvas, SH-5; V3-05 Islands), testable without a DOM. The map is 220 × 140 and
  * never scrolls: it scales the whole content box (every frame and its header) into the space it has, centred, and
  * draws the camera's view box over it. A click centres the camera on that point at the zoom it has; dragging the view
  * box pans by the drag, scaled back up to canvas px. Also the minimap's key, M, as a pure test of a keydown.
@@ -7,12 +7,12 @@
 import { frameBounds, type Box, type Camera } from "./doc.js";
 import { isTextField } from "./keys.js";
 
-/** The minimap's size on screen (the popover), its padding, and the caption row under the map. */
-export const MAP_W = 232;
-export const MAP_H = 168;
-export const MAP_PAD = 10;
-export const MAP_CAPTION = 16;
-export const MAP_GAP = 8;
+/** The minimap's size on screen (V3-05: a 220 × 140 card under the share island) and its padding; no caption row. */
+export const MAP_W = 220;
+export const MAP_H = 140;
+export const MAP_PAD = 8;
+export const MAP_CAPTION = 0;
+export const MAP_GAP = 0;
 /** The space the map itself draws in: the popover less its padding and caption. */
 export const MAP_INNER = { w: MAP_W - 2 * MAP_PAD, h: MAP_H - 2 * MAP_PAD - MAP_CAPTION - MAP_GAP } as const;
 /** Room round the content box, as a share of its larger side, so the outer frames don't touch the map's edge. */

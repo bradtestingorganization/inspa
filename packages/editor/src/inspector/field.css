@@ -1,5 +1,43 @@
 /* IN-13 Field (#547): layout only; the look is the kit's .v-f (@inspa/kit/inspector.css). */
 .ed-f-wrap { min-width: 0; }
+/*
+ * V3-07 Fields: 30 px; the value is a token chip (.ed-tok: mono 11 on a hairline, never cut inside a name) with the
+ * resolved px or hex in --muted at the right (.ed-res). The input stays under the chip for typing: at rest its text is
+ * the chip's (transparent), and once you type the chip steps aside and the input shows what you type.
+ */
+.ed-f { position: relative; height: 30px; border-radius: 6px; }
+.ed-f input.tk { font-family: var(--mono); font-size: 11px; }
+.ed-f:not([data-typing]) input.tk { color: transparent; caret-color: transparent; }
+.ed-f:not([data-typing]) input.tk::selection { background: transparent; }
+.ed-val { position: relative; display: flex; flex: 1 1 auto; align-items: center; min-width: 0; height: 100%; }
+.ed-val > input { flex: 1 1 auto; width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; outline: none; }
+.ed-tok {
+  position: absolute;
+  top: 50%;
+  left: -3px;
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 1px 5px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font: var(--fw-regular) 11px / 16px var(--mono);
+  white-space: nowrap;
+  overflow: hidden;
+  margin-top: -9px;
+  pointer-events: none;
+}
+
+.ed-f > .u.ed-res { margin-left: auto; color: var(--muted); font: var(--fw-regular) 10.5px / 1 var(--mono); white-space: nowrap; overflow: hidden; animation: k-rise var(--dur-snap) var(--spring-snap); }
+.ed-f:has(> .ed-tok) > .u.ed-res { position: relative; z-index: 1; }
+/* MO-INS-8: focus is an inset ring and the field turns --float (both in the same frame as the focus). */
+.ed-f:focus-within { background: var(--float); box-shadow: inset 0 0 0 1.5px var(--sel); }
+/* MO-INS-10: while scrubbing, ticks under the field show the scale; the marker glides to the current step. */
+.ed-ticks { position: absolute; right: 8px; bottom: 2px; left: 26px; display: flex; justify-content: space-between; height: 3px; pointer-events: none; }
+.ed-ticks > .t { width: 1px; height: 3px; background: var(--line-strong); }
+.ed-tick-mark { position: absolute; top: -1px; left: 0; width: 3px; height: 5px; border-radius: 1px; background: var(--sel); }
+.ed-ticks > .t.on { background: var(--sel); }
 .ed-f-k { cursor: ew-resize; user-select: none; touch-action: none; }
 /* A failed write goes back to the old value: text that changes in place crossfades (V3-01 fade, the kit's k-fade). */
 .ed-f[data-spring] { animation: k-fade var(--dur-fade) linear; }
@@ -11,11 +49,13 @@
 .ed-design-field:has(> .ed-design-sw) .v-f { padding-left: 28px; }
 .ed-design-sw { position: absolute; left: 8px; top: 7px; z-index: 1; pointer-events: none; }
 /* IN-9: an off-token value's nearest token and Match, under the field. */
-.ed-f-match { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; margin: 4px 0 0; color: var(--warn-text); font-size: var(--fs-label); animation: k-fade var(--dur-fade) linear; }
+.ed-f-match { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; margin: 4px 0 0; padding: 4px 6px; border-radius: 6px; background: var(--warn-soft, var(--fill)); color: var(--warn-text); font-size: var(--fs-label); animation: k-fade var(--dur-fade) linear; }
+.ed-f-match .ed-res { color: var(--muted); font-family: var(--mono); }
 .ed-f-match-n { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ed-f-match .tk { font-family: var(--mono); }
 .ed-f-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ed-f-match .v-tb { margin-left: auto; color: var(--ink); }
 @media (prefers-reduced-motion: reduce) {
-  .ed-f-match { animation: none; }
+  .ed-f-match, .ed-f > .u.ed-res { animation: none; }
 }
+.ed-g1 { display: flex; flex-direction: column; gap: 6px; min-width: 0; }

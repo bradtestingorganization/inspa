@@ -10,7 +10,7 @@ import type { Frame } from "../doc.js";
 import { createBridge, frameOrigin, type Bridge } from "../overlay/bridge.js";
 import type { ElementRef } from "../overlay/selection.js";
 import type { A11yLite } from "./contrast.js";
-import { cssValue, isMixed, parseLength, sharedValue, type FieldValue, type Token } from "./fieldModel.js";
+import { cssValue, fieldValueFrom, isMixed, normColour, parseLength, sharedValue, type FieldValue, type Token } from "./fieldModel.js";
 
 /** A token as the project declares it (`--space-3: 12px`), and what a write puts in CSS for it. */
 export const tokenRef = (t: Token) => (t.name.startsWith("--") ? `var(${t.name})` : t.name);
@@ -20,28 +20,21 @@ const KIND: Record<string, RegExp> = {
   colour: /colou?r|bg|fill|text|ink|surface|danger|success|warning/i,
 };
 
-const hex = (h: string) => {
-  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(h.trim());
-  if (!m) return null;
-  const x = m[1]!.length === 3 ? [...m[1]!].map((c) => c + c).join("") : m[1]!;
-  return `rgb(${parseInt(x.slice(0, 2), 16)}, ${parseInt(x.slice(2, 4), 16)}, ${parseInt(x.slice(4, 6), 16)})`;
-};
-
-/** A colour in the form `getComputedStyle` gives it (`rgb(r, g, b)`), so a token's `#hex` matches a computed value. */
-export function normColour(v: string): string {
-  const t = v.trim().toLowerCase();
-  return hex(t) ?? t.replace(/\s+/g, " ").replace(/rgba\((\d+), (\d+), (\d+), 1\)/, "rgb($1, $2, $3)");
-}
+export { normColour };
 
 /** The tokens that fit a field kind: space tokens for padding and gap, colour tokens for fill and text. */
 export function tokensOf(kind: "space" | "colour", tokens: readonly Token[]): Token[] {
   if (kind === "space") return tokens.filter((t) => KIND.space!.test(t.name) && parseLength(t.value) !== null);
-  return tokens.filter((t) => (KIND.colour!.test(t.name) || hex(t.value)) && /^(#|rgb|hsl|oklch)/i.test(t.value.trim()));
+  return tokens.filter((t) => (KIND.colour!.test(t.name) || /^#[0-9a-f]{3,8}$/i.test(t.value.trim())) && /^(#|rgb|hsl|oklch)/i.test(t.value.trim()));
 }
 
-/** A computed value as a field value: the token whose value it is, else raw. */
+/**
+ * A computed value as a field value: the token whose value it is, else raw (V3-07 › Value resolution: a `var(--x)`
+ * is the token x, or the variable with its computed value, never the raw `var(` text).
+ */
 export function asField(value: string | undefined, tokens: readonly Token[], kind: "space" | "colour" | "raw"): FieldValue {
   const v = (value ?? "").trim();
+  if (/^var\(/i.test(v)) return fieldValueFrom(v, tokens);
   if (kind === "space") {
     const px = parseLength(v);
     const t = px === null ? undefined : tokens.find((k) => parseLength(k.value) === px);
@@ -131,7 +124,67 @@ export function sideChange(
 /** What a field value writes in CSS: `var(--space-3)` for a token, the raw value else. */
 export function cssOf(v: FieldValue): string {
   if (isMixed(v)) return "";
-  return "token" in v ? tokenRef(v.token) : v.raw;
+  if ("token" in v) return tokenRef(v.token);
+  return "variable" in v ? `var(--${v.variable})` : v.raw;
+}
+
+/**
+ * The Design tab's sections (master doc › V3-07 Inspector › Sections): each folds under a 44 px header. Applies to and
+ * Props belong to a component instance; an element has neither.
+ */
+export type SectionId = "applies" | "props" | "text" | "layout" | "spacing" | "margin" | "type" | "colour" | "border" | "a11y" | "image" | "swap" | "slots";
+export type SectionKind = "component" | "element";
+
+/**
+ * T-INS-02: the sections open by default. A component: Applies to, Props, and the section that holds the last edited
+ * field; the rest fold. An element has no Applies to or Props, so its Spacing opens in their place (an element with
+ * every section folded would show nothing to edit; the board is silent here, so this is the smallest safe reading).
+ */
+export function defaultOpen(kind: SectionKind, lastEdited?: SectionId | null): Set<SectionId> {
+  const open = new Set<SectionId>(kind === "component" ? ["applies", "props"] : ["spacing"]);
+  if (lastEdited) open.add(lastEdited);
+  return open;
+}
+
+/** A folded header's summary of its values (V3-07 › Sections): up to three, joined with " · " ("space-2 · space-0"). */
+export function foldSummary(parts: readonly string[]): string {
+  return parts
+    .filter((p) => p.trim() !== "")
+    .slice(0, 3)
+    .join(" · ");
+}
+
+interface FoldStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+const FOLD_KEY = "inspa.inspector.open.";
+
+/**
+ * The open set, remembered per kind (T-INS-02) in the viewer's browser: a per-viewer convenience, so storage that is
+ * missing or throws (a private window) only forgets.
+ */
+export function createFoldMemory(storage: FoldStorage | null) {
+  return {
+    get(kind: SectionKind): Set<SectionId> | null {
+      try {
+        const raw = storage?.getItem(FOLD_KEY + kind);
+        if (!raw) return null;
+        const list = JSON.parse(raw) as unknown;
+        return Array.isArray(list) ? new Set(list.filter((x): x is SectionId => typeof x === "string")) : null;
+      } catch {
+        return null;
+      }
+    },
+    set(kind: SectionKind, open: ReadonlySet<SectionId>): void {
+      try {
+        storage?.setItem(FOLD_KEY + kind, JSON.stringify([...open]));
+      } catch {
+        // A private window: the fold is only forgotten.
+      }
+    },
+  };
 }
 
 /** IN-15: several elements' styles as one, a value only where they all agree. */
@@ -156,13 +209,19 @@ export interface DesignTarget {
   preview: (changes: Array<{ prop: string; value: string }>) => void;
   /** Asks the styles again (after a write lands). */
   refresh: () => void;
+  /** After a write lands: drops the preview once the frame has had time to show the code (unless previewed again). */
+  settle: () => void;
 }
+
+/** V3-01 / docs/polish.md --dur-settle: how long the frame's hot update gets before the preview steps aside. */
+const SETTLE_MS = 600;
 
 /** The selected elements' frame: a bridge to it, their styles, and the preview. */
 export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[]): DesignTarget {
   const [styles, setStyles] = useState<Record<string, string>[] | null>(null);
   const [a11y, setA11y] = useState<A11yLite | null>(null);
   const bridge = useRef<Bridge | null>(null);
+  const seq = useRef(0);
   const [tick, setTick] = useState(0);
   const key = els.map((e) => `${e.src}#${e.nth}`).join("|");
   const src = frame?.src ?? null;
@@ -198,18 +257,28 @@ export function useDesignTarget(frame: Frame | null, els: readonly ElementRef[])
     };
   }, [targets, tick, id, src]);
   useEffect(() => setStyles(null), [key]);
-  return useMemo(
-    () => ({
+  return useMemo(() => {
+    const preview = (changes: Array<{ prop: string; value: string }>) => {
+      seq.current++;
+      const b = bridge.current;
+      if (!b) return;
+      const uniq = [...new Map(targets.map((t) => [`${t.src}|${t.usage ?? ""}`, t])).values()];
+      for (const t of uniq) b.post({ type: "inspa:style-preview", version: PROTOCOL_VERSION, ...t, changes });
+    };
+    return {
       styles,
       a11y,
-      preview: (changes) => {
-        const b = bridge.current;
-        if (!b) return;
-        const uniq = [...new Map(targets.map((t) => [`${t.src}|${t.usage ?? ""}`, t])).values()];
-        for (const t of uniq) b.post({ type: "inspa:style-preview", version: PROTOCOL_VERSION, ...t, changes });
-      },
+      preview,
       refresh: () => setTick((n) => n + 1),
-    }),
-    [styles, a11y, targets],
-  );
+      settle: () => {
+        // The file has the value now and the frame's hot update follows: once it has (--dur-settle), the preview steps
+        // aside, so the frame shows the code again (an undo that follows is seen), with nothing moving. A newer
+        // preview in the meantime keeps it.
+        const at = seq.current;
+        setTimeout(() => {
+          if (seq.current === at) preview([]);
+        }, SETTLE_MS);
+      },
+    };
+  }, [styles, a11y, targets]);
 }

@@ -88,8 +88,8 @@ describe("camera geometry (E02: the selection never under chrome)", () => {
     expect(clearShift({ x: 0, y: 100, width: 1440, height: 700 }, panel)).toBe(0);
   });
 
-  it("with the rail's edge, a wide selection never moves under the rail column (12 to 52 px, #1089)", () => {
-    expect(RAIL_EDGE).toBe(12 + 40 + 12);
+  it("with the rail's edge, a wide selection never moves under the rail column (12 to 56 px: V3-06 made the rail 44 wide, #1089)", () => {
+    expect(RAIL_EDGE).toBe(12 + 44 + 12);
     // The perf.spec case: a 1280-wide frame at x 40 would have moved to x 12, under the rail. It stays.
     expect(clearShift({ x: 40, y: 100, width: 1280, height: 700 }, panel, RAIL_EDGE)).toBe(0);
     // Room to move: only until its left edge meets the rail's edge.

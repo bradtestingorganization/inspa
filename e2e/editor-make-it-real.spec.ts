@@ -49,17 +49,24 @@ for (const at of [
     await page.goto(new URL("/", baseUrl).toString());
     await expect(page.getByTestId("editor-rail")).toBeVisible({ timeout: 30_000 });
     await expect(page.locator('[data-frame="bd:d1"]')).toHaveCount(1, { timeout: 30_000 });
-    const primary = page.getByTestId("editor-handoff");
+    // V3-05: a repo file's primary is Send to dev (editor-handoff); a draft file's is Make it real (editor-make-real).
+    const primaryId = at.repoLinked ? "editor-handoff" : "editor-make-real";
+    const primary = page.getByTestId(primaryId);
     // The count of changes ready follows the word in a repo file.
     await expect(primary).toHaveText(new RegExp(`^${at.primary}\\d*$`), { timeout: 15_000 });
     await expect(page.getByRole("button", { name: /^Depth|^Simple$|^Pro$/ })).toHaveCount(0);
     // Layers show in every file, a draft too (Decisions › "Files, not modes"; MODE-Drafts).
     await expect(page.getByTestId("rail-layers")).toBeVisible();
     if (!at.ship) {
-      for (const island of ["editor-handoff", "editor-rail"]) expect(await page.getByTestId(island).innerText()).not.toMatch(GIT_WORDS);
+      for (const island of [primaryId, "editor-rail"]) expect(await page.getByTestId(island).innerText()).not.toMatch(GIT_WORDS);
     }
     await info.attach(`depth-${at.name}.png`, { body: await page.screenshot(), contentType: "image/png" });
 
+    // V3-05 state 10: a draft file has no app, so no app status chip (and no terminal behind it).
+    if (!at.repoLinked) {
+      await expect(page.getByTestId("editor-app-state")).toHaveCount(0);
+      return;
+    }
     await page.getByTestId("editor-app-state").click();
     const pop = page.getByTestId("editor-status-pop");
     await expect(pop).toBeVisible();

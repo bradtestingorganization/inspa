@@ -82,7 +82,7 @@ async function open(page: Page): Promise<string[]> {
   await page.goto(new URL("/", baseUrl).toString());
   await expect(page.getByTestId("editor-rail")).toBeVisible({ timeout: 30_000 });
   // The depth arrives from GET /api/drafts/file after the first paint: wait until the editor shows a draft.
-  await expect(page.getByTestId("editor-handoff")).toHaveText("Make it real", { timeout: 15_000 });
+  await expect(page.getByTestId("editor-make-real")).toHaveText("Make it real", { timeout: 15_000 });
   await expect(page.locator('[data-frame="s1"] iframe').first()).toBeAttached({ timeout: 30_000 });
   await page.waitForFunction(() => ((window as unknown as { __inspaReady?: number }).__inspaReady ?? 0) > 0, null, { timeout: 30_000 });
   return prompts;

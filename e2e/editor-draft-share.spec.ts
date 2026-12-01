@@ -75,7 +75,7 @@ async function open(page: Page, draft: boolean): Promise<void> {
   await page.goto(new URL("/", baseUrl).toString());
   await expect(page.getByTestId("editor-frame")).toHaveCount(1, { timeout: 30_000 });
   // The depth arrives from GET /api/drafts/file after the first paint: wait until the editor shows it.
-  await expect(page.getByTestId("editor-handoff")).toHaveText(draft ? /Make it real/ : /Send to dev/, { timeout: 15_000 });
+  await expect(page.getByTestId(draft ? "editor-make-real" : "editor-handoff")).toHaveText(draft ? /Make it real/ : /Send to dev/, { timeout: 15_000 });
 }
 
 /** Everything the popover says, titles included (a tooltip is read too). */
@@ -91,7 +91,7 @@ test("1. a draft file shares Live and Snapshot links with no GitHub, Pages or gi
   const posts = await snapshotRoute(page, { ok: true, siteUrl: "https://example.test/" });
   await open(page, true);
   // The draft file's island says Make it real, not Send to dev (SY-3 Islands row): the depth really is draft.
-  await expect(page.getByTestId("editor-handoff")).toHaveText(/Make it real/);
+  await expect(page.getByTestId("editor-make-real")).toHaveText(/Make it real/);
   await page.locator('[data-frame="s1"]').getByTestId("editor-frame-header").click();
   await page.getByTestId("editor-share").click();
   await expect(page.getByTestId("editor-share-links")).toBeVisible();

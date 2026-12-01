@@ -26,32 +26,39 @@ function mount(value: FieldValue) {
 
 const names = () => screen.getAllByTestId("editor-tokpick-token").map((o) => o.querySelector(".n")!.textContent);
 
+// V3-07 Token picker (1 Dec, over E09): a colour field's tokens are swatches, 8 to a row, named as people read them (no
+// dashes); the focused swatch is the option that is aria-selected (it starts on the current token, or on the nearest
+// one for an off-token value); ← → move by one and ↑ ↓ by a row; the focused token's name and value read under the grid.
 describe("TokenPicker", () => {
-  it("lists the field's tokens with uses, the current one checked, focus in the search", () => {
+  it("shows the field's tokens as swatches, focus on the current one, the search focused", () => {
     const { search } = mount({ token: COLOUR[1]! });
     expect(document.activeElement).toBe(search);
-    expect(names()).toEqual(["--color-danger", "--color-danger-bg", "--color-ok"]);
+    expect(names()).toEqual(["color-danger", "color-danger-bg", "color-ok"]);
     const rows = screen.getAllByTestId("editor-tokpick-token");
+    expect(rows.map((r) => r.getAttribute("data-token"))).toEqual(COLOUR.map((t) => t.name));
     expect(rows[1]!.getAttribute("aria-selected")).toBe("true");
     expect(rows[1]!.hasAttribute("data-highlighted")).toBe(true);
-    expect(rows[0]!.querySelector(".r")!.textContent).toBe("#b42318 · 3 uses");
-    expect(rows[0]!.querySelector(".v-sw")).not.toBeNull();
+    expect(rows[0]!.getAttribute("aria-label")).toBe("color-danger, #b42318");
+    expect(document.querySelector(".ed-tokpick-focus")!.textContent).toBe("color-danger-bg#fdeceb");
     expect(screen.getByTestId("editor-tokpick-propose").getAttribute("aria-disabled")).toBe("true");
   });
 
-  it("search narrows by name; ↓ previews, ↵ applies", () => {
+  it("search narrows by name; → previews, ↵ applies", () => {
     const { search, onPick, onPreview } = mount({ token: COLOUR[2]! });
     fireEvent.change(search, { target: { value: "dang" } });
-    expect(names()).toEqual(["--color-danger", "--color-danger-bg"]);
-    fireEvent.keyDown(search, { key: "ArrowDown" });
+    expect(names()).toEqual(["color-danger", "color-danger-bg"]);
+    fireEvent.keyDown(search, { key: "ArrowRight" });
     expect(onPreview).toHaveBeenLastCalledWith({ token: COLOUR[1] });
+    // ↓ is a row of 8: there is none, so it holds.
+    fireEvent.keyDown(search, { key: "ArrowDown" });
     fireEvent.keyDown(search, { key: "Enter" });
     expect(onPick).toHaveBeenCalledWith({ token: COLOUR[1] });
   });
 
-  it("an off-token value: Suggested first, and the raw value flagged", () => {
+  it("an off-token value: focus starts on the nearest token, and the raw value is flagged", () => {
     const { search, onPick } = mount({ raw: "rgb(181, 36, 25)" });
-    expect(screen.getByTestId("editor-tokpick-suggested").textContent).toContain("Suggested: --color-danger");
+    const rows = screen.getAllByTestId("editor-tokpick-token");
+    expect(rows[0]!.getAttribute("aria-selected")).toBe("true");
     expect(screen.getByTestId("editor-tokpick-raw").textContent).toContain("flagged");
     fireEvent.keyDown(search, { key: "Enter" });
     expect(onPick).toHaveBeenCalledWith({ token: COLOUR[0] });
