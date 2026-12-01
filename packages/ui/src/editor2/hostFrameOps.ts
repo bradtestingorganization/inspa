@@ -163,7 +163,14 @@ export function useHostFrameOps(
       // back where the file has it.
       spreadStates: (id) => void view(id, () => states(id).slice(0, MAX_SCREEN_STATES)),
       // Collapse folds the whole row back: its states, and any sizes or themes spread beside it.
-      collapseStates: (id) => void view(id, () => (setAxes(screenOf(id), null), [])),
+      // Folding the states is recorded only when a state row shows; a sizes or themes only spread leaves the states to the
+      // layout, so a state row a teammate saves later still shows.
+      collapseStates: (id) =>
+        void view(id, () => {
+          const s = screenOf(id);
+          setAxes(s, null);
+          return doc.getState().frames.some((f) => f.stateOf === s && f.id.startsWith(`${s}~state-`)) ? [] : null;
+        }),
       // Sizes and themes spread the same way, your view only: the screen at each width, or in Light and Dark.
       spreadSizes: (id, widths) => void view(id, () => (setAxes(screenOf(id), { ...readAxes()[screenOf(id)], sizes: [...widths] }), null)),
       spreadThemes: (id) => void view(id, () => (setAxes(screenOf(id), { ...readAxes()[screenOf(id)], themes: ["light", "dark"] }), null)),
