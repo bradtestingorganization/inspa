@@ -13,7 +13,7 @@ import { useView } from "../stores.js";
 import type { FrameTheme } from "./facts.js";
 import { useAppViewports, useFrameCommands, useFrameFacts } from "./facts.js";
 import { registerFrameChip, type FrameChip } from "./FrameHeader.js";
-import { ChipMenu, ChipRow, Chevron, SizeChip, useChipMenu } from "./SizeChip.js";
+import { ChipAction, ChipMenu, ChipRow, Chevron, SizeChip, useChipMenu } from "./SizeChip.js";
 import { hasThemeChip, themeLabel, THEMES } from "./sizes.js";
 
 export { SizeChip };
@@ -101,11 +101,10 @@ export function ThemeChip({ frame }: { frame: Frame }) {
           {commands.spreadThemes && !frame.stateOf && (
             <>
               <div className="v-sep" role="separator" />
-              <ChipRow
+              <ChipAction
                 id="spread-themes"
-                on={false}
                 label={simple ? "Show light and dark" : "Spread themes"}
-                pick={() => {
+                run={() => {
                   close(true);
                   commands.spreadThemes?.(frame.id);
                 }}

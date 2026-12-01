@@ -177,6 +177,28 @@ export function ChipRow({
   );
 }
 
+/** An action row of a chip menu (not a choice): Spread sizes, Spread themes. */
+export function ChipAction({ id, label, hint, run }: { id: string; label: string; hint?: string | null; run: () => void }) {
+  return (
+    <div
+      role="menuitem"
+      tabIndex={-1}
+      className="v-li"
+      data-item={id}
+      onClick={run}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          run();
+        }
+      }}
+    >
+      <span>{label}</span>
+      {hint && <span className="r">{hint}</span>}
+    </div>
+  );
+}
+
 export function SizeChip({ frame }: { frame: Frame }) {
   const facts = useFrameFacts(frame.id);
   const viewports = useAppViewports();
@@ -247,12 +269,11 @@ function SizeRows({ frame, width, simple, close }: { frame: Frame; width: number
       {spreadable && (
         <>
           <div className="v-sep" role="separator" />
-          <ChipRow
+          <ChipAction
             id="spread-sizes"
-            on={false}
             label={simple ? "Show all sizes" : "Spread sizes"}
             hint={simple ? null : `${spreadWidths.length}`}
-            pick={() => {
+            run={() => {
               close(true);
               commands.spreadSizes?.(frame.id, spreadWidths);
             }}

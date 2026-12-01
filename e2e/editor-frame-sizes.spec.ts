@@ -7,7 +7,9 @@
 //   3. the theme chip shows for Ledgerly; Dark turns the app dark in pixels inside that frame only, while inspa's own
 //      chrome stays the same (SY-4), and it survives a reload; System takes it away again;
 //   4. in a copy of Ledgerly with its dark theme removed from its CSS, there is no theme chip.
-// Not here (FR-7 Spread is its own part of #560): ⇧S spreading states or sizes, covered in editor-frames.spec.ts.
+//   5. FR-7: Spread sizes (size menu) shows one frame per breakpoint and Spread themes (theme menu) Light and Dark, 80 px
+//      apart under one bracket; the neighbour moves aside, Collapse brings it back, and the layout file never changes.
+// ⇧S spreading states is covered in editor-frames.spec.ts.
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -119,7 +121,7 @@ test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
 
   const saved = () =>
     JSON.parse(readFileSync(join(app, ".inspa", "workspace.json"), "utf8")) as {
-      screens: Array<{ id: string; w: number; h: number; theme?: string }>;
+      screens: Array<{ id: string; x: number; w: number; h: number; theme?: string }>;
     };
   const savedScreen = (id: string) => saved().screens.find((s) => s.id === id)!;
 
@@ -262,6 +264,84 @@ test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
       .toBeGreaterThan(light1 - 10);
     await expect.poll(() => savedScreen("s1").theme).toBeUndefined();
     // A frame's theme is a canvas layout fact (.inspa, ignored): the user's repo is untouched.
+    expect(git(app, "status", "--porcelain", "--untracked-files=all")).toBe(status);
+  });
+
+  test("Spread sizes shows one frame per breakpoint and Spread themes Light and Dark, beside the frame; Collapse folds them back; the layout never changes (FR-7)", async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(180_000);
+    const scratch = await context.newPage();
+    const layout = () => readFileSync(join(app, ".inspa", "workspace.json"), "utf8");
+    const fileBefore = layout();
+    const status = git(app, "status", "--porcelain", "--untracked-files=all");
+    await open(page, baseUrl);
+    const bps = (await viewports(page)).breakpoints.map((b) => b.width).sort((a, b) => a - b);
+    const s2Before = savedScreen("s2");
+    const s2Left = () => frame(page, "s2").evaluate((n) => Number.parseFloat(n.style.left));
+    expect(await s2Left()).toBe(s2Before.x);
+
+    await sizeChip(page, "s1").click();
+    const spreadSizes = page.getByTestId("editor-frame-size-menu").locator('[data-item="spread-sizes"]');
+    await expect(spreadSizes).toHaveAttribute("role", "menuitem");
+    await expect(spreadSizes).toContainText("Spread sizes");
+    await spreadSizes.click();
+    const sizes = page.locator('[data-frame^="s1~size-"]');
+    await expect(sizes).toHaveCount(bps.length, { timeout: 15_000 });
+    // One frame per breakpoint, each laid out at its own width, its chip naming it.
+    expect(await sizes.evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.frame))).toEqual(bps.map((w) => `s1~size-${w}`));
+    for (const w of bps) {
+      await expect
+        .poll(() => frame(page, `s1~size-${w}`).frameLocator("iframe").locator("html").evaluate(() => window.innerWidth), { timeout: 30_000 })
+        .toBe(w);
+    }
+    await expect(sizeChip(page, `s1~size-${bps[0]}`)).toHaveText(new RegExp(`${bps[0]}`));
+    const bracket = page.getByTestId("editor-spread");
+    await expect(bracket).toHaveAttribute("data-spread", "s1");
+    await expect(bracket.locator(".t")).toHaveText(`Spread · Dashboard · ${bps.length} sizes`);
+    // 80 px apart, in canvas px, and the neighbour in the way moved aside.
+    const lefts = await sizes.evaluateAll((els) => els.map((el) => [Number.parseFloat((el as HTMLElement).style.left), Number.parseFloat((el as HTMLElement).style.width)]));
+    for (let i = 1; i < lefts.length; i++) expect(lefts[i]![0]! - (lefts[i - 1]![0]! + lefts[i - 1]![1]!)).toBe(80);
+    await expect.poll(s2Left).toBeGreaterThan(s2Before.x);
+    expect(layout()).toBe(fileBefore);
+
+    // Spread themes adds Light and Dark to the same row; Dark is dark in pixels, Light is not.
+    await themeChip(page, "s1").click();
+    await page.getByTestId("editor-frame-theme-menu").locator('[data-item="spread-themes"]').click();
+    await expect(page.locator('[data-frame^="s1~theme-"]')).toHaveCount(2, { timeout: 15_000 });
+    await expect(bracket.locator(".t")).toHaveText(`Spread · Dashboard · ${bps.length} sizes · 2 themes`);
+    await expect(themeChip(page, "s1~theme-dark")).toHaveAttribute("data-theme-value", "dark");
+    // Fly to each theme frame (F) so it is live at a readable zoom, then read its pixels.
+    const lumaOf = async (id: string) => {
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Shift+!");
+      await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
+      await frame(page, id).locator(".ed-frame").click();
+      await expect(frame(page, id)).toHaveAttribute("data-selected", "");
+      await page.keyboard.press("f");
+      await expect(frame(page, id).frameLocator("iframe").locator("body")).toBeVisible({ timeout: 30_000 });
+      await page.waitForTimeout(800);
+      return luma(scratch, await frame(page, id).locator("iframe").screenshot());
+    };
+    await expect.poll(async () => (await lumaOf("s1~theme-light")) - (await lumaOf("s1~theme-dark")), { timeout: 60_000 }).toBeGreaterThan(60);
+    if (process.env.INSPA_SHOTS) {
+      await page.keyboard.press("Shift+!");
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: join(process.env.INSPA_SHOTS, "spread-sizes-themes.png") });
+    }
+    expect(layout()).toBe(fileBefore);
+
+    // It is this person's view: it survives a reload; Collapse folds every spread frame back and the neighbour returns.
+    await page.reload();
+    // (Not `open`: at the whole row's fit the neighbour's header chips are too small to show.)
+    await expect(frame(page, "s1")).toBeVisible({ timeout: 30_000 });
+    await expect(sizes).toHaveCount(bps.length, { timeout: 30_000 });
+    await expect(page.locator('[data-frame^="s1~theme-"]')).toHaveCount(2);
+    await bracket.getByTestId("editor-spread-collapse").click();
+    await expect(page.locator('[data-frame^="s1~"]')).toHaveCount(0);
+    await expect.poll(s2Left).toBe(s2Before.x);
+    expect(layout()).toBe(fileBefore);
     expect(git(app, "status", "--porcelain", "--untracked-files=all")).toBe(status);
   });
 });
