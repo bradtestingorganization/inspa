@@ -510,11 +510,12 @@ for (const [width, height] of [
     await expect(page.getByTestId("editor-frame").first()).toBeVisible({ timeout: 30_000 });
     // The first-run welcome toast (C01) is the widest one the editor shows.
     await expect(page.getByTestId("editor-toast")).toHaveCount(1);
-    // A file dropped on a frame attaches to the prompt; focused, the composer expands and grows upward (#1017).
+    // An image dropped on a frame attaches to the prompt; focused, the composer expands and grows upward (#1017).
     const frame = page.getByTestId("editor-frame").first();
     const f = await box(frame);
-    await drag(page, "dragenter", f.x + f.width / 2, f.y + f.height / 2);
-    await drag(page, "drop", f.x + f.width / 2, f.y + f.height / 2);
+    const png = tinyPng();
+    await drag(page, "dragenter", f.x + f.width / 2, f.y + f.height / 2, undefined, png);
+    await drag(page, "drop", f.x + f.width / 2, f.y + f.height / 2, undefined, png);
     await expect(page.getByTestId("composer-attachment")).toHaveCount(1);
     await page.getByTestId("composer").locator("textarea").focus();
     await expect(page.getByTestId("composer")).toHaveAttribute("data-open", "");
