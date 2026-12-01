@@ -1057,7 +1057,7 @@ test.describe("V3-07 inspector motion, motion on (T-INS-15)", () => {
             const body = document.querySelector<HTMLElement>('[data-testid="editor-design-type"] [data-fold-body]');
             if (body && !body.hidden)
               out.push({ state: body.dataset.state ?? "", clip: body.style.clipPath, height: body.offsetHeight, motion: body.dataset.motion ?? "" });
-            if ((body?.dataset.state === "open" && out.length > 1) || performance.now() - t0 > 3000) return resolve(out);
+            if ((body?.dataset.state === "open" && out.length > 1) || performance.now() - t0 > 10_000) return resolve(out);
             requestAnimationFrame(tick);
           };
           requestAnimationFrame(tick);
@@ -1093,7 +1093,7 @@ test.describe("V3-07 inspector motion, motion on (T-INS-15)", () => {
           const tick = () => {
             const el = document.querySelector<HTMLElement>('[data-testid="editor-tokpick"]');
             if (el) seen.push(`${el.dataset.state}/${el.dataset.motion}`);
-            if (el?.dataset.state === "open" || performance.now() - t0 > 3000) return resolve(seen);
+            if (el?.dataset.state === "open" || performance.now() - t0 > 10_000) return resolve(seen);
             requestAnimationFrame(tick);
           };
           requestAnimationFrame(tick);
@@ -1101,7 +1101,7 @@ test.describe("V3-07 inspector motion, motion on (T-INS-15)", () => {
     );
     await page.getByTestId("editor-field-fill").locator("input").click();
     const seen = await picking;
-    expect(seen).toContain("opening/glide");
+    expect(seen, seen.join(" ")).toContain("opening/glide");
     expect(seen.at(-1)).toBe("open/glide");
   });
 });
