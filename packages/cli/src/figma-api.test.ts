@@ -59,6 +59,8 @@ let root: string;
 let server: Server;
 let base: string;
 let calls: Array<{ url: string; method: string; token?: string }>;
+/** What the variables endpoint answers; null is a plan without it (403). */
+let variables: unknown = null;
 
 async function call(method: string, p: string, body?: unknown): Promise<{ status: number; body: Record<string, unknown> }> {
   const res = await fetch(`${base}${p}`, {
@@ -87,6 +89,7 @@ beforeEach(async () => {
   git(root, "commit", "--quiet", "-m", "init");
   let s: Session | null = null;
   calls = [];
+  variables = null;
   const api = createFigmaApi({
     root,
     configDir: path.join(dir, "config"),
@@ -97,7 +100,7 @@ beforeEach(async () => {
       calls.push({ url, method: init?.method ?? "GET", token: headers["X-Figma-Token"] });
       const p = url.replace("https://api.figma.com", "");
       // No Enterprise plan: the variables endpoint is refused; everything else is answered from the fixture.
-      if (p.endsWith("/variables/local")) return new Response("{}", { status: 403 });
+      if (p.endsWith("/variables/local")) return variables ? Response.json(variables) : new Response("{}", { status: 403 });
       return p in FIGMA ? Response.json(FIGMA[p]) : new Response("{}", { status: 404 });
     }) as typeof fetch,
   });
@@ -134,6 +137,46 @@ describe("Figma on-ramp routes (#557)", () => {
     expect(readFileSync(path.join(root, "src/tokens.css"), "utf8")).toBe(":root {\n  --color-ink: #1c1b18;\n  --color-warning: #ff9900;\n}\n");
 
     expect(calls.length).toBeGreaterThan(0);
+    expect(calls.every((c) => c.method === "GET" && c.token === TOKEN)).toBe(true);
+  });
+
+  it("proposes a variable's Dark mode for the repo's dark theme and accepts it into the dark block", async () => {
+    writeFileSync(path.join(root, "src/tokens.css"), ':root {\n  --color-ink: #1c1b18;\n}\n\n[data-theme="dark"] {\n  --color-ink: #eeeeee;\n}\n');
+    git(root, "commit", "--quiet", "-am", "dark tokens");
+    variables = {
+      meta: {
+        variables: {
+          "v:1": {
+            id: "v:1",
+            name: "color/ink",
+            resolvedType: "COLOR",
+            variableCollectionId: "c:1",
+            valuesByMode: { "m:l": rgb("#1c1b18"), "m:d": rgb("#dddddd") },
+          },
+        },
+        variableCollections: {
+          "c:1": {
+            id: "c:1",
+            name: "Theme",
+            defaultModeId: "m:l",
+            modes: [
+              { modeId: "m:l", name: "Light" },
+              { modeId: "m:d", name: "Dark" },
+            ],
+          },
+        },
+      },
+    };
+    await call("POST", "/api/figma/token", { token: TOKEN });
+    const got = await call("POST", "/api/figma/tokens", { link: FILE_LINK });
+    const ink = (got.body.proposals as Array<Record<string, unknown>>).find((p) => p.name === "--color-ink");
+    expect(ink).toMatchObject({ status: "changed", value: "#1c1b18", current: "#1c1b18", modes: { dark: { value: "#dddddd", current: "#eeeeee" } } });
+
+    const done = await call("POST", "/api/figma/tokens/accept", { link: FILE_LINK, names: ["--color-ink"] });
+    expect(done).toMatchObject({ status: 200, body: { ok: true, files: ["src/tokens.css"], skippedModes: [] } });
+    expect(readFileSync(path.join(root, "src/tokens.css"), "utf8")).toBe(
+      ':root {\n  --color-ink: #1c1b18;\n}\n\n[data-theme="dark"] {\n  --color-ink: #dddddd;\n}\n',
+    );
     expect(calls.every((c) => c.method === "GET" && c.token === TOKEN)).toBe(true);
   });
 
