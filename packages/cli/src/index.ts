@@ -14,6 +14,7 @@ import { openApp, readCaFile, type OpenedApp } from "./app-proxy.js";
 import { parseArgs, UsageError, type CliOptions } from "./args.js";
 import { onExitSignal } from "./attach/cleanup.js";
 import { frameUpdatesFor, hasNodeModules } from "./attach/frame-updates.js";
+import { createLocalFrame } from "./attach/local-frame.js";
 import { ConnectError, planDevServer, type ConnectDeps, type ConnectedDevServer, type DevServerPlan } from "./attach/connect.js";
 import { findViteConfig, type DevServer } from "./devserver.js";
 import { createVariantsApi } from "./api.js";
@@ -456,6 +457,8 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     throw new CliError((e as Error).message);
   }
   appUrl = app.url;
+  // `via: "local"` (#851): the clone's own dev server starts on request (POST /api/frame-updates/local), never here.
+  const localFrame = createLocalFrame({ cwd: opts.cwd, frameUpdates, startDevServer: app.startDevServer, out: io.out });
   // With the Vite plugin and no proxy the daemon hears no hot-reload socket: a crash is cleared when its file changes
   // instead (the plugin's overlay posts the error again if the page still throws). See ./frame-status.ts.
   const stopCrashClearing =
@@ -533,7 +536,12 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   const dataStateApi = createDataStateApi({ root: opts.cwd });
   const sampleDataApi = createSampleDataApi({ root: opts.cwd, control: () => app.fixtures, appUrl: () => app.url });
   // DA-4: sample data for the fixtures, from the repo's mocks or one run of the designer's agent (./data-api.ts).
-  const dataApi = createDataApi({ root: opts.cwd, events, session, ...(opts.edit?.agent ? { agent: () => (typeof opts.edit?.agent === "function" ? opts.edit.agent() : (opts.edit?.agent ?? null)) } : {}) });
+  const dataApi = createDataApi({
+    root: opts.cwd,
+    events,
+    session,
+    ...(opts.edit?.agent ? { agent: () => (typeof opts.edit?.agent === "function" ? opts.edit.agent() : (opts.edit?.agent ?? null)) } : {}),
+  });
   let inspa: InspaServer;
   try {
     inspa = await startInspaServer({
@@ -566,9 +574,10 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
         (await handleHomeApi(req, res, { root: opts.cwd })) ||
         (await figmaApi(req, res)) ||
         (await importProjectApi(req, res)) ||
+        (await localFrame.handle(req, res)) ||
         variantsApi.handle(req, res),
       setup: setup.info,
-      ...(frameUpdates ? { frameUpdates } : {}),
+      ...(frameUpdates ? { frameUpdates: localFrame.frameUpdates } : {}),
       mainUrl: () => variantsApi.compareBase()?.url,
       // Option screenshots (#331): `GET /api/canvas/shot?option=<id>` shoots that option's own dev server.
       shotReplay: (id, outcome) => void frameStatesApi.replayed(id, outcome),
@@ -583,7 +592,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
     stopCrashClearing();
     frameStatus.close();
     setup.close();
-    await Promise.all([dev?.stop(), app.close()]);
+    await Promise.all([dev?.stop(), localFrame.close(), app.close()]);
     unlock();
     throw new CliError(`Could not start the Inspa server: ${(e as Error).message}`);
   }
@@ -605,7 +614,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   let stopping: Promise<void> | undefined;
   // Stopping (incl. Ctrl+C) also stops variant dev servers and removes unpicked worktrees/branches.
   const stop = () =>
-    (stopping ??= Promise.all([inspa.close(), dev?.stop(), variantsApi.close(), app.close(), closeCheckRenderBrowser()]).then(() => {
+    (stopping ??= Promise.all([inspa.close(), dev?.stop(), variantsApi.close(), localFrame.close(), app.close(), closeCheckRenderBrowser()]).then(() => {
       stopStepEvents();
       stopCrashClearing();
       frameStatus.close();

@@ -146,11 +146,11 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
           ? "Compare with the original"
           : r.id === "slowData" && ctx.slow
             ? "Normal data speed"
-          : r.id === "lockFromAgents" && ctx.locked
-            ? "Unlock from agents"
-            : r.id === "makeReal" && ctx.exploreDraft
-              ? "Make it real in Drafts"
-              : r.label;
+            : r.id === "lockFromAgents" && ctx.locked
+              ? "Unlock from agents"
+              : r.id === "makeReal" && ctx.exploreDraft
+                ? "Make it real in Drafts"
+                : r.label;
     out.push({
       id: r.id,
       label,

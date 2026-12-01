@@ -41,7 +41,13 @@ export const layerAnchor = (id: string): string => `layer:${id}`;
  * Where a note's pin goes: `noteSpot` for an element note, the top-left of the frame or the drawn layer for the others
  * (null while that frame or layer is gone). `at` is the note's own `frameOfNote` frame, for element notes.
  */
-export function spotOfNote(view: ViewStore, frames: readonly Frame[], n: Pick<PinNote, "src" | "route" | "nth">, srcs: Readonly<Record<string, readonly string[]>> | undefined, slot: number): Spot | null {
+export function spotOfNote(
+  view: ViewStore,
+  frames: readonly Frame[],
+  n: Pick<PinNote, "src" | "route" | "nth">,
+  srcs: Readonly<Record<string, readonly string[]>> | undefined,
+  slot: number,
+): Spot | null {
   const { x, y, zoom } = view.getState().camera;
   if (n.src.startsWith("frame:")) {
     const f = frames.find((x) => x.id === n.src.slice(6));

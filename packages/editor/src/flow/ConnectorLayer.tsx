@@ -341,7 +341,13 @@ function ConnectorPopover({ c, frames, onHide, onPlay }: { c: ConnectorLayout; f
         <button type="button" className="ed-conn-pop-btn" data-testid="editor-connector-play" title="Walk the flow from this screen" onClick={onPlay}>
           Play from here
         </button>
-        <button type="button" className="ed-conn-pop-btn ed-conn-pop-btn--ghost" data-testid="editor-connector-hide" title="Links found in the code can't be deleted from the canvas, only hidden. Show hidden connectors brings them back." onClick={onHide}>
+        <button
+          type="button"
+          className="ed-conn-pop-btn ed-conn-pop-btn--ghost"
+          data-testid="editor-connector-hide"
+          title="Links found in the code can't be deleted from the canvas, only hidden. Show hidden connectors brings them back."
+          onClick={onHide}
+        >
           Hide
         </button>
       </div>

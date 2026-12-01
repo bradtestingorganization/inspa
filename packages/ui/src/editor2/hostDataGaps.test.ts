@@ -19,7 +19,10 @@ describe("Missing data chip, host half (DA-6)", () => {
     const root = { querySelectorAll: () => [frame] } as unknown as ParentNode;
     const sent: Array<[string, unknown]> = [];
     let next = answer(200);
-    const cmds = dataCommands((id) => reloadFrame(root, id), async (path, body) => (sent.push([path, body]), next));
+    const cmds = dataCommands(
+      (id) => reloadFrame(root, id),
+      async (path, body) => (sent.push([path, body]), next),
+    );
     expect(await cmds.generateData!("f1", ["GET api.invoices"])).toEqual({ ok: true });
     expect(await cmds.saveFixture!("f1", "GET api.invoices", [{ id: 1 }], 500)).toEqual({ ok: true });
     expect(sent).toEqual([
@@ -30,7 +33,12 @@ describe("Missing data chip, host half (DA-6)", () => {
     next = answer(409, { error: "no-agent" });
     expect(await cmds.generateData!("f1", ["x"])).toEqual({ ok: false, reason: "no-agent" });
     expect(iframe.setAttribute).toHaveBeenCalledTimes(2);
-    expect(await dataCommands((id) => reloadFrame(root, id), async () => Promise.reject(new Error("offline"))).generateData!("f1", ["x"])).toMatchObject({ ok: false, reason: "error" });
+    expect(
+      await dataCommands(
+        (id) => reloadFrame(root, id),
+        async () => Promise.reject(new Error("offline")),
+      ).generateData!("f1", ["x"]),
+    ).toMatchObject({ ok: false, reason: "error" });
   });
 
   it("resets and slows through the frame's overlay, and saves a state without reloading (DA-7)", async () => {

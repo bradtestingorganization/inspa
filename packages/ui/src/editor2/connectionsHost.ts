@@ -37,7 +37,14 @@ export function connectionsInfo(s: AgentSettingsInfo, mcp?: McpStatusInfo | null
             ? "Pick it per prompt"
             : (p.note ?? "Not available yet"),
     }));
-  return { agents, defaultAgent: using, costCaps: { ...s.settings.costCaps }, ...(s.settings.liveUrl ? { liveUrl: s.settings.liveUrl } : {}), mcp: mcp?.state ?? "unknown", extensions: [] };
+  return {
+    agents,
+    defaultAgent: using,
+    costCaps: { ...s.settings.costCaps },
+    ...(s.settings.liveUrl ? { liveUrl: s.settings.liveUrl } : {}),
+    mcp: mcp?.state ?? "unknown",
+    extensions: [],
+  };
 }
 
 export function connectionsCommands(api: SettingsApi): Pick<EditorCommands, "loadConnections" | "saveSettings"> {

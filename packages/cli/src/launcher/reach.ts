@@ -119,7 +119,13 @@ export function cliCommand(execArgv: readonly string[] = process.execArgv, entry
  * Start `inspa desktop --port 0 --no-open --json` as a child and wait for its one JSON line. `cli` replaces the
  * command that runs this CLI (tests).
  */
-export function startLauncherChild({ timeoutMs = 30_000, cli = cliCommand() }: { timeoutMs?: number; cli?: { command: string; args: string[] } } = {}): Promise<StartedLauncher> {
+export function startLauncherChild({
+  timeoutMs = 30_000,
+  cli = cliCommand(),
+}: {
+  timeoutMs?: number;
+  cli?: { command: string; args: string[] };
+} = {}): Promise<StartedLauncher> {
   const { command, args } = cli;
   const child: ChildProcess = spawn(command, [...args, "desktop", "--port", "0", "--no-open", "--json"], {
     // stdin is the launcher's lifeline (owned.ts): a pipe only this process holds, never written to.

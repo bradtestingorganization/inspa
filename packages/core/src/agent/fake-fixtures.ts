@@ -12,7 +12,15 @@ import path from "node:path";
 export const FIXTURES_BRIEF_TAG = "inspa-fixtures-brief";
 
 /** A DA-5 shape, structurally (core must not import @inspa/data). */
-type LooseShape = { type: string; values?: unknown[]; items?: LooseShape; props?: Record<string, LooseShape>; required?: string[]; additional?: LooseShape; of?: LooseShape[] };
+type LooseShape = {
+  type: string;
+  values?: unknown[];
+  items?: LooseShape;
+  props?: Record<string, LooseShape>;
+  required?: string[];
+  additional?: LooseShape;
+  of?: LooseShape[];
+};
 
 export interface FixturesBrief {
   /** Root-relative fixtures folder, `inspa/fixtures`. */
@@ -52,7 +60,8 @@ export function sampleOf(s: LooseShape, key: string, i: number, today: string): 
         return /time|at$/.test(k) ? iso : iso.slice(0, 10);
       }
       if (/url|link|href|avatar|image/.test(k)) return `https://example.com/${k}/${i + 1}`;
-      if (/name|title|customer|client|company/.test(k)) return i === 2 ? `${NAMES[i % NAMES.length]} International Holdings of the Greater Metropolitan Area, Limited Partnership` : NAMES[i % NAMES.length]!;
+      if (/name|title|customer|client|company/.test(k))
+        return i === 2 ? `${NAMES[i % NAMES.length]} International Holdings of the Greater Metropolitan Area, Limited Partnership` : NAMES[i % NAMES.length]!;
       if (/status|state/.test(k)) return STATUSES[i % STATUSES.length]!;
       return `${key || "value"} ${i + 1}`;
     }
@@ -83,7 +92,10 @@ export function sampleOf(s: LooseShape, key: string, i: number, today: string): 
 /** Write the files the brief asks for into `cwd`; returns the root-relative files written. */
 export function writeFakeFixtures(brief: FixturesBrief, cwd: string, onWrite?: (file: string) => void): string[] {
   const bad = process.env.INSPA_FAKE_BAD_FIXTURE && brief.pass === 1;
-  const todo = brief.pass === 2 && brief.fix ? brief.fix.map((f) => ({ key: f.key, state: f.state })) : brief.endpoints.flatMap((e) => brief.states.map((state) => ({ key: e.key, state })));
+  const todo =
+    brief.pass === 2 && brief.fix
+      ? brief.fix.map((f) => ({ key: f.key, state: f.state }))
+      : brief.endpoints.flatMap((e) => brief.states.map((state) => ({ key: e.key, state })));
   const written: string[] = [];
   for (const { key, state } of todo) {
     const e = brief.endpoints.find((x) => x.key === key);

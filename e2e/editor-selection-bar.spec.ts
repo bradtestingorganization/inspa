@@ -50,7 +50,10 @@ test.beforeEach(async ({ page, request }) => {
 const bar = (page: Page) => page.getByTestId("editor-selbar");
 const ctl = (page: Page, id: string) => page.getByTestId(`editor-selbar-${id}`);
 /** The bar's controls, by the id on each slot, in order. */
-const order = (page: Page) => bar(page).locator("[data-control]").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.control));
+const order = (page: Page) =>
+  bar(page)
+    .locator("[data-control]")
+    .evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.control));
 
 async function open(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -211,7 +214,9 @@ test("the bar follows the item on pan and zoom at its own size, flips below near
   // zoom out: the bar is the same size, still on the selection
   await page.keyboard.press("Control+-");
   await expect(page.getByTestId("editor-zoom-pct")).not.toHaveText("100%");
-  await expect.poll(async () => Math.abs((await rectOf(page, "editor-selbar")).y + (await rectOf(page, "editor-selbar")).height + 8 - (await sel()).y)).toBeLessThanOrEqual(1.5);
+  await expect
+    .poll(async () => Math.abs((await rectOf(page, "editor-selbar")).y + (await rectOf(page, "editor-selbar")).height + 8 - (await sel()).y))
+    .toBeLessThanOrEqual(1.5);
   expect(Math.round((await rectOf(page, "editor-selbar")).height)).toBe(Math.round(a.bar.height));
   // the selection goes to the top edge: the bar flips below it
   const c = await canvasBox(page);
@@ -343,7 +348,9 @@ test("a drawn text layer: Bold, Italic, Underline, Align, List and Link write th
   await expect(page.getByTestId("editor-selbar-link-input")).toHaveCount(0);
 });
 
-test("CM-2 comments: select an element, the bar's Comment opens the box, Enter pins it; the C toggle hides and shows the pins; Esc cancels", async ({ page }, info) => {
+test("CM-2 comments: select an element, the bar's Comment opens the box, Enter pins it; the C toggle hides and shows the pins; Esc cancels", async ({
+  page,
+}, info) => {
   await open(page);
   const toggle = page.getByTestId("composer-tool-comment");
   await expect(toggle).toHaveAttribute("aria-pressed", "true");

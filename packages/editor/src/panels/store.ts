@@ -45,15 +45,15 @@ export const SIMPLE_PANELS: ReadonlySet<PanelId> = new Set<PanelId>(["screens", 
 
 /** The rail's buttons at `depth`, in rail order. */
 export function panelsFor(depth: Depth): readonly PanelDef[] {
-  return depth === "simple" ? PANELS.filter((p) => SIMPLE_PANELS.has(p.id)) : PANELS;
+  return depth === "draft" ? PANELS.filter((p) => SIMPLE_PANELS.has(p.id)) : PANELS;
 }
 
 export function shownAt(id: PanelId, depth: Depth): boolean {
-  return depth !== "simple" || SIMPLE_PANELS.has(id);
+  return depth !== "draft" || SIMPLE_PANELS.has(id);
 }
 
 export function panelLabel(p: PanelDef, depth: Depth): string {
-  return depth === "simple" && p.simpleLabel ? p.simpleLabel : p.label;
+  return depth === "draft" && p.simpleLabel ? p.simpleLabel : p.label;
 }
 
 export function panelDef(id: PanelId): PanelDef {

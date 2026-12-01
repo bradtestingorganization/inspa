@@ -252,7 +252,14 @@ export const INJECTED_SELECTOR = `script[src^="${CLIENT_PATH}"], script[src^="${
  * module scripts (document order), so the head React hydrates is the one the server rendered.
  */
 export function clientSource(root: string, dataWorker: string | null = null): string {
-  const meta = JSON.stringify({ version: 1, root: root.replace(/\\/g, "/"), runtimeSource: true, sourceRev: SOURCE_REV_PATH, buildRootPath: BUILD_ROOT_PATH, ...(dataWorker ? { dataWorker } : {}) });
+  const meta = JSON.stringify({
+    version: 1,
+    root: root.replace(/\\/g, "/"),
+    runtimeSource: true,
+    sourceRev: SOURCE_REV_PATH,
+    buildRootPath: BUILD_ROOT_PATH,
+    ...(dataWorker ? { dataWorker } : {}),
+  });
   return [
     `const meta = ${meta};`,
     `const injected = typeof document !== "undefined" ? [...document.querySelectorAll(${JSON.stringify(INJECTED_SELECTOR)})] : [];`,

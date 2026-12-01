@@ -84,7 +84,8 @@ describe("⌘. right after Send", () => {
     c.commands.stop!([id]);
     go.open();
     expect(await ended(c.store)).toBe("stopped");
-    expect(cancels).toEqual([undefined, "j-7"]);
+    // Never a cancel without a name: the server would stop its newest edit, which may be another run's.
+    expect(cancels).toEqual(["j-7"]);
     c.dispose();
   });
 
@@ -102,6 +103,99 @@ describe("⌘. right after Send", () => {
     c.send({ prompt: "Tighter table rows", selection: SEL });
     expect(await ended(c.store)).toBe("landed");
     expect(cancels).toEqual([]);
+    c.dispose();
+  });
+
+  it("a run already named is cancelled by its name only", async () => {
+    const go = gate();
+    const named = gate();
+    const cancels: Array<string | undefined> = [];
+    let cancelled = false;
+    const api = {
+      getSession: async () => ({ steps: [] }),
+      edit: async (_req: EditRequest, opts?: { onEvent?: (e: EditStreamEvent) => void }) => {
+        opts?.onEvent?.({ type: "started", jobId: "j-9" } as EditStreamEvent);
+        named.open();
+        await go.p;
+        if (cancelled) throw new ApiError("cancelled", 499, "cancelled");
+        return {};
+      },
+      cancelEdit: async (id?: string) => {
+        cancels.push(id);
+        if (id === "j-9") cancelled = true;
+      },
+    } as unknown as InspaApi;
+    const c = createRunsController(api, createSessionStore(), undefined, held);
+    const id = c.send({ prompt: "Tighter table rows", selection: SEL });
+    await named.p;
+    c.commands.stop!([id]);
+    go.open();
+    expect(await ended(c.store)).toBe("stopped");
+    expect(cancels).toEqual(["j-9"]);
+    c.dispose();
+  });
+});
+
+// ×3 and Plan first have no edit on the server, so ⌘. must not post `/api/edit/cancel` for them (without a name it
+// stops the server's newest edit: another run's). They end Stopped when their answer comes.
+describe("⌘. on a run with no edit to cancel", () => {
+  const quietApi = (cancels: Array<string | undefined>) =>
+    ({
+      getSession: async () => ({ steps: [] }),
+      edit: async () => ({}),
+      cancelEdit: async (id?: string) => void cancels.push(id),
+    }) as unknown as InspaApi;
+  type Variants = Parameters<typeof createRunsController>[5];
+
+  it("×3: no cancel is sent, no options are drawn and the card is Stopped", async () => {
+    const made = gate<never[]>();
+    const asked = gate();
+    const cancels: Array<string | undefined> = [];
+    const variants = {
+      create: async () => {
+        asked.open();
+        return made.p;
+      },
+    } as unknown as Variants;
+    const c = createRunsController(quietApi(cancels), createSessionStore(), undefined, held, undefined, variants);
+    const id = c.send({ prompt: "Three takes on the header", selection: SEL, x3: true });
+    await asked.p;
+    c.commands.stop!([id]);
+    made.open([]);
+    expect(await ended(c.store)).toBe("stopped");
+    expect(c.store.getState().runs[0]?.options).toBeUndefined();
+    expect(cancels).toEqual([]);
+    c.dispose();
+  });
+
+  it("Plan first: no cancel is sent, the plan is dropped, and Resume plans again without being stopped at once", async () => {
+    let plans = 0;
+    const first = gate<{ steps: string[] }>();
+    const asked = gate();
+    const cancels: Array<string | undefined> = [];
+    const variants = {
+      planEdit: async () => {
+        plans += 1;
+        if (plans === 1) {
+          asked.open();
+          return first.p;
+        }
+        return { steps: ["Make the header quieter"] };
+      },
+    } as unknown as Variants;
+    const c = createRunsController(quietApi(cancels), createSessionStore(), undefined, held, undefined, variants);
+    const id = c.send({ prompt: "Quieter header", selection: SEL, plan: true });
+    await asked.p;
+    c.commands.stop!([id]);
+    first.open({ steps: ["Make the header quieter"] });
+    expect(await ended(c.store)).toBe("stopped");
+    expect(c.store.getState().runs[0]?.plan).toBeUndefined();
+    expect(cancels).toEqual([]);
+    // Resume: the stop is not left behind, so it plans again and waits for Run plan (still going, not Stopped).
+    c.commands.resume!(id);
+    await expect.poll(() => c.store.getState().runs.find((r) => r.id === id)?.plan).toBeTruthy();
+    expect(c.store.getState().runs.find((r) => r.id === id)?.state).toBe("running");
+    expect(plans).toBe(2);
     c.dispose();
   });
 });

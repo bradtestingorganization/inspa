@@ -49,7 +49,14 @@ const parse = (body: unknown): unknown => {
 function collectionAt(set: FixtureSet, state: string, pathname: string): FixtureEntry | null {
   for (const folder of state === "data" ? ["data"] : [state, "data"]) {
     const e = set.entries.find(
-      (x) => x.state === folder && x.key.kind === "rest" && x.key.method === "GET" && !x.key.query && !x.key.path.includes("[") && Array.isArray(x.fixture.body) && matchPath(x.key.path, pathname),
+      (x) =>
+        x.state === folder &&
+        x.key.kind === "rest" &&
+        x.key.method === "GET" &&
+        !x.key.query &&
+        !x.key.path.includes("[") &&
+        Array.isArray(x.fixture.body) &&
+        matchPath(x.key.path, pathname),
     );
     if (e) return e;
   }

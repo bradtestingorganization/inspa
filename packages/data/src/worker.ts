@@ -82,7 +82,10 @@ export function installDataWorker(g: WorkerScope, now: () => number = Date.now, 
   const refresh = (): Promise<void> =>
     (inflight ??= (async () => {
       try {
-        const res = await g.fetch(staticUrl ?? `${g.location.origin}${FIXTURES_PATH}`, staticUrl ? undefined : { headers: { [TOKEN_HEADER]: token, ...(etag ? { "if-none-match": etag } : {}) } });
+        const res = await g.fetch(
+          staticUrl ?? `${g.location.origin}${FIXTURES_PATH}`,
+          staticUrl ? undefined : { headers: { [TOKEN_HEADER]: token, ...(etag ? { "if-none-match": etag } : {}) } },
+        );
         if (res.status === 200) {
           set = (await res.json()) as FixtureSet & { live?: string };
           etag = res.headers.get("etag") ?? "";
@@ -139,14 +142,24 @@ export function installDataWorker(g: WorkerScope, now: () => number = Date.now, 
     const req = event.request;
     if (!set || (!staticUrl && now() - checkedAt > REFRESH_MS)) await refresh();
     if (dead || !set) return g.fetch(req);
-    const body = req.method === "GET" || req.method === "HEAD" ? undefined : await req.clone().text().catch(() => undefined);
+    const body =
+      req.method === "GET" || req.method === "HEAD"
+        ? undefined
+        : await req
+            .clone()
+            .text()
+            .catch(() => undefined);
     const url = new URL(req.url);
     if (prefix && url.origin === g.location.origin && url.pathname.startsWith(`${prefix}/`)) url.pathname = url.pathname.slice(prefix.length);
     const cid = event.clientId ?? "";
     const store = storeOf(cid);
     const writes = store.count;
     const hit = matchWithWrites(set, store, { method: req.method, url: url.href, body, state: await stateOf(event) });
-    if (store.count !== writes) void g.clients.get(cid).then((c) => c?.postMessage?.({ type: WRITE_EVENT, count: store.count, files: dirtyFiles(store) }), () => {});
+    if (store.count !== writes)
+      void g.clients.get(cid).then(
+        (c) => c?.postMessage?.({ type: WRITE_EVENT, count: store.count, files: dirtyFiles(store) }),
+        () => {},
+      );
     if (hit.kind === "none") return gap(event, body);
     if (hit.kind === "held") return new Promise<Response>(() => {});
     const { text, contentType } = answerBody(hit.answer);
@@ -162,7 +175,10 @@ export function installDataWorker(g: WorkerScope, now: () => number = Date.now, 
     const id = e.source?.id ?? "";
     if (m?.type === RESET_EVENT) {
       clearWrites(storeOf(id));
-      void g.clients.get(id).then((c) => c?.postMessage?.({ type: WRITE_EVENT, count: 0, files: [] }), () => {});
+      void g.clients.get(id).then(
+        (c) => c?.postMessage?.({ type: WRITE_EVENT, count: 0, files: [] }),
+        () => {},
+      );
     } else if (m?.type === SLOW_EVENT) {
       if (m.on === true) slow.add(id);
       else slow.delete(id);

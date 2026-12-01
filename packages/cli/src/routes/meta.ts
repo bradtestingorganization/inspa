@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { projectFramework, projectStyling } from "./project-stack.js";
 import { reply, type RouteFactory } from "./types.js";
+import type { FrameUpdates } from "../attach/frame-updates.js";
 
 /**
  * The project's name for the editor's breadcrumb (Ink v8): `package.json`'s `productName`, else its `name` without
@@ -20,11 +21,17 @@ export function projectName(root: string | undefined): string | undefined {
   return name ? name[0]!.toUpperCase() + name.slice(1) : undefined;
 }
 
+/** `{ frameUpdates }`, or nothing for a dev server. */
+function frameUpdatesField(frameUpdates: FrameUpdates | undefined): { frameUpdates?: FrameUpdates } {
+  return frameUpdates ? { frameUpdates } : {};
+}
+
 /**
  * `GET /api/health`, `/api/config` and (when the CLI provides it) `/api/setup` (#184).
  * `/api/config` also says the app's `framework` and `styling` when they can be told (#165), worked out
  * from the project's files on the first request (they walk the tree) and kept for the server's life.
- * With `inspa --url https://…` (a deployed preview, #851) it says `frameUpdates`: whether the frame shows an edit after
+ * With `inspa --url https://…` (a deployed preview, #851) it says `frameUpdates` (read on each request, so `local.url` shows
+ * once the clone's dev server runs, ../attach/local-frame.ts): whether the frame shows an edit after
  * the preview is deployed again (`via: "redeploy"`) or the folder could run a local dev server (`via: "local"`), with
  * one sentence for the designer (../attach/frame-updates.ts).
  */
@@ -48,7 +55,7 @@ export const createMetaRoutes: RouteFactory = (ctx) => {
         root: ctx.projectRoot,
         ...(project ? { project } : {}),
         ...projectStack(),
-        ...(ctx.frameUpdates ? { frameUpdates: ctx.frameUpdates } : {}),
+        ...frameUpdatesField(ctx.frameUpdates?.()),
       });
     if (path === "/api/setup" && ctx.setup) return reply(res, ctx.setup());
     return false;

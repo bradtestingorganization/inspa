@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { clearFrameGaps, gapChipText, gapLabel, generatable, getFrameGaps, parsePaste, resolveGap, resultNote, setFrameGaps, type DataGap } from "./dataGaps.js";
+import {
+  clearFrameGaps,
+  gapChipText,
+  gapLabel,
+  generatable,
+  getFrameGaps,
+  parsePaste,
+  resolveGap,
+  resultNote,
+  setFrameGaps,
+  type DataGap,
+} from "./dataGaps.js";
 
 const gap = (key: string, extra: Partial<DataGap> = {}): DataGap => ({ key, method: "GET", path: "/api/invoices?page=2", list: true, ...extra });
 

@@ -23,7 +23,10 @@ export const GENERATED_STATES = ["data", "empty", "error"] as const;
 /** A shape as TypeScript-like text, built from `describeShape` for the leaves: `{ id: string; note?: string }[]`. */
 export function describeFields(s: Shape, depth = 0): string {
   if (depth > 6) return describeShape(s);
-  if (s.type === "array") return s.items.type === "union" || (s.items.type === "enum" && s.items.values.length > 1) ? `(${describeFields(s.items, depth + 1)})[]` : `${describeFields(s.items, depth + 1)}[]`;
+  if (s.type === "array")
+    return s.items.type === "union" || (s.items.type === "enum" && s.items.values.length > 1)
+      ? `(${describeFields(s.items, depth + 1)})[]`
+      : `${describeFields(s.items, depth + 1)}[]`;
   if (s.type === "union") return s.of.map((m) => describeFields(m, depth + 1)).join(" | ");
   if (s.type === "object") {
     const props = Object.entries(s.props).map(([k, v]) => `${k}${s.required.includes(k) ? "" : "?"}: ${describeFields(v, depth + 1)}`);
@@ -71,7 +74,9 @@ export function buildFixturesPrompt(input: BriefInput): string {
   };
   const lines: string[] = [];
   lines.push(
-    pass === 1 ? "Generate sample data for this app's backend calls, once. Write plain JSON fixture files; do not change any other file." : "Some of the fixtures you wrote do not match their shape. Fix exactly the files listed under \"Fix these\"; do not touch the others.",
+    pass === 1
+      ? "Generate sample data for this app's backend calls, once. Write plain JSON fixture files; do not change any other file."
+      : 'Some of the fixtures you wrote do not match their shape. Fix exactly the files listed under "Fix these"; do not touch the others.',
     "",
     `You may only write inside \`${input.dir}/\`. The app's code is never changed: no mock imports, no env edits.`,
     `Today is ${today}.`,

@@ -51,6 +51,7 @@ import { layersIn } from "./scene/draw.js";
 import { canvasScene } from "./scene/canvasScene.js";
 import { readScene } from "./scene/yscene.js";
 import type { DrawnRef } from "./view.js";
+import { CanvasLayerSlot } from "./cloud/SlotHosts.js";
 import { FrameEdges } from "./frames/FrameEdges.js";
 import { FrameHeader } from "./frames/FrameHeader.js";
 import { ViewingCover } from "./history/ViewingCover.js";
@@ -203,6 +204,8 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
         {/* Above the frames, so the source dot sits on the edge; routes stay 16 px clear of every frame. */}
         <ConnectorLayer frames={frames} arrows={arrows} zoom={connectorZoom} />
         <NotesLayer frames={frames} />
+        {/* SY-8: the Cloud bundle's canvas layer, over the frames and under the selection and overlay (#953). */}
+        <CanvasLayerSlot />
         <Guides />
         <SpreadBracket />
         <PeerCursors />
@@ -284,7 +287,14 @@ function StepBadge({ frame, step }: { frame: Frame; step: number }) {
         {step}
       </span>
       {cmds.removeFlowStep && flow && (
-        <button type="button" className="ed-stepn-x" data-testid="editor-step-remove" aria-label={`Remove ${frame.name} from ${flow.name}`} title="Remove from flow" onClick={drop}>
+        <button
+          type="button"
+          className="ed-stepn-x"
+          data-testid="editor-step-remove"
+          aria-label={`Remove ${frame.name} from ${flow.name}`}
+          title="Remove from flow"
+          onClick={drop}
+        >
           ×
         </button>
       )}

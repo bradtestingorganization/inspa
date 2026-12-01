@@ -30,7 +30,11 @@ async function setUp(agent: (() => FakeAgent | null) | undefined, files: Record<
   await new Promise<void>((r) => server!.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return async (p: string, body?: unknown) => {
-    const res = await fetch(base + p, { method: body === undefined ? "GET" : "POST", headers: { "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    const res = await fetch(base + p, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { "content-type": "application/json" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a test reads whatever the route answered
     return { status: res.status, json: (await res.json()) as Record<string, any> };
   };
@@ -49,7 +53,9 @@ describe("/api/data", () => {
     const { status, json } = await call("/api/data/status");
     expect(status).toBe(200);
     expect(json).toMatchObject({ layout: false, outOfDate: 0, missingAgent: false, run: null });
-    expect(json.endpoints).toEqual([{ key: "GET api.invoices", fixtures: { data: false, empty: false, error: false }, from: null, sample: false, outOfDate: false, handEdited: false }]);
+    expect(json.endpoints).toEqual([
+      { key: "GET api.invoices", fixtures: { data: false, empty: false, error: false }, from: null, sample: false, outOfDate: false, handEdited: false },
+    ]);
   });
 
   it("generate runs the fake agent in the background and the status shows the result", async () => {
@@ -60,7 +66,13 @@ describe("/api/data", () => {
     await until(async () => (await call("/api/data/status")).json.run?.state === "done");
     const s = (await call("/api/data/status")).json;
     expect(s.run).toMatchObject({ runId: g.json.runId, written: ["GET api.invoices"], failed: [], usage: { provider: "fake" } });
-    expect(s.endpoints[0]).toMatchObject({ key: "GET api.invoices", fixtures: { data: true, empty: true, error: true }, from: "agent-run", sample: true, outOfDate: false });
+    expect(s.endpoints[0]).toMatchObject({
+      key: "GET api.invoices",
+      fixtures: { data: true, empty: true, error: true },
+      from: "agent-run",
+      sample: true,
+      outOfDate: false,
+    });
     expect(existsSync(path.join(root, "inspa/fixtures/data/GET api.invoices.json"))).toBe(true);
   });
 

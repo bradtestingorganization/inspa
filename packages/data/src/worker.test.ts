@@ -66,11 +66,25 @@ function setup(href = "http://127.0.0.1:4000/__inspa/data/sw.js?t=tok"): Setup {
     },
   };
   installDataWorker(scope, () => clock.now);
-  return { fire: (t, e) => handlers.get(t)?.(e), fetchCalls, unregistered: () => dead, fixturesFetches: () => fixtures, endpoint, setClient: (u) => void (client = u), clock, posted, live };
+  return {
+    fire: (t, e) => handlers.get(t)?.(e),
+    fetchCalls,
+    unregistered: () => dead,
+    fixturesFetches: () => fixtures,
+    endpoint,
+    setClient: (u) => void (client = u),
+    clock,
+    posted,
+    live,
+  };
 }
 
 /** Fires a fetch event; resolves to the response the worker gave, or "passed" when it did not respondWith. */
-async function request(s: Setup, url: string, init: { method?: string; destination?: string; body?: string; headers?: Record<string, string> } = {}): Promise<Response | "passed"> {
+async function request(
+  s: Setup,
+  url: string,
+  init: { method?: string; destination?: string; body?: string; headers?: Record<string, string> } = {},
+): Promise<Response | "passed"> {
   let response: Promise<Response> | undefined;
   const body = init.body;
   const req = {
@@ -184,7 +198,10 @@ describe("data service worker", () => {
       expect(done).toBe(false);
       await vi.advanceTimersByTimeAsync(250);
       expect(await ((await slow) as Response).json()).toEqual({ ok: true });
-      const p = request(s, "http://x.test/graphql", { method: "POST", body: JSON.stringify({ operationName: "GetCustomers", query: "query GetCustomers { a }" }) });
+      const p = request(s, "http://x.test/graphql", {
+        method: "POST",
+        body: JSON.stringify({ operationName: "GetCustomers", query: "query GetCustomers { a }" }),
+      });
       await vi.advanceTimersByTimeAsync(10);
       expect(await ((await p) as Response).json()).toEqual({ data: { customers: [] } });
     } finally {
@@ -243,7 +260,11 @@ describe("data service worker", () => {
     installDataWorker(scope, Date.now, { staticFixturesUrl: "https://u.github.io/repo/s/abc/app/inspa-data/fixtures.json" });
     const ask = async (url: string) => {
       let r: Promise<Response> | undefined;
-      handlers.get("fetch")?.({ request: { url, method: "GET", destination: "", headers: new Headers(), referrer: "", clone: () => ({}) }, clientId: "c", respondWith: (p: Promise<Response>) => void (r = p) });
+      handlers.get("fetch")?.({
+        request: { url, method: "GET", destination: "", headers: new Headers(), referrer: "", clone: () => ({}) },
+        clientId: "c",
+        respondWith: (p: Promise<Response>) => void (r = p),
+      });
       return (await r!).text();
     };
     expect(await ask("https://u.github.io/repo/s/abc/app/api/invoices")).toBe("[]"); // empty state, prefix stripped
@@ -253,7 +274,8 @@ describe("data service worker", () => {
 });
 
 describe("data service worker: writes, reset and slow (DA-7)", () => {
-  const post = (s: Setup, url: string, method: string, body?: unknown) => request(s, url, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }) as Promise<Response>;
+  const post = (s: Setup, url: string, method: string, body?: unknown) =>
+    request(s, url, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }) as Promise<Response>;
   const tick = () => new Promise((r) => setTimeout(r, 0));
 
   it("a POST adds a row the next GET shows, tells the page, and Reset puts it back", async () => {
@@ -277,7 +299,14 @@ describe("data service worker: writes, reset and slow (DA-7)", () => {
     await post(s, "http://127.0.0.1:4000/api/invoices", "POST", { customer: "New" });
     const other: Promise<Response>[] = [];
     s.fire("fetch", {
-      request: { url: "http://127.0.0.1:4000/api/invoices", method: "GET", destination: "", headers: new Headers(), referrer: "", clone: () => ({ text: async () => "" }) },
+      request: {
+        url: "http://127.0.0.1:4000/api/invoices",
+        method: "GET",
+        destination: "",
+        headers: new Headers(),
+        referrer: "",
+        clone: () => ({ text: async () => "" }),
+      },
       clientId: "c2",
       respondWith: (p: Promise<Response>) => void other.push(p),
     });

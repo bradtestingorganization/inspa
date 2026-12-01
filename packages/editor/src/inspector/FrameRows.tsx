@@ -23,7 +23,7 @@ export function FrameRows({ frame }: { frame: Frame }) {
   const facts = useFrameFacts(frame.id);
   const commands = useFrameCommands();
   const viewports = useAppViewports();
-  const simple = useView((s) => s.depth === "simple");
+  const simple = useView((s) => s.depth === "draft");
   const arrows = useDoc((s) => s.arrows);
   const frames = useDoc((s) => s.frames);
   const view = useViewApi();

@@ -166,7 +166,12 @@ export function DataGapChip({ frame }: { frame: Frame }) {
                             Paste JSON
                           </button>
                         )}
-                        <button type="button" className="ed-gap-btn ed-gap-btn--quiet" onClick={() => resolveGap(frame.id, g.key, { dismiss: true })} data-action="dismiss">
+                        <button
+                          type="button"
+                          className="ed-gap-btn ed-gap-btn--quiet"
+                          onClick={() => resolveGap(frame.id, g.key, { dismiss: true })}
+                          data-action="dismiss"
+                        >
                           Dismiss
                         </button>
                       </span>
@@ -179,7 +184,13 @@ export function DataGapChip({ frame }: { frame: Frame }) {
                   <>
                     {generateData && gaps.length > 1 && (
                       <div className="ed-gap-actions">
-                        <button type="button" className="ed-gap-btn" disabled={busy !== null} onClick={() => void generate(generatable(gaps))} data-action="generate-all">
+                        <button
+                          type="button"
+                          className="ed-gap-btn"
+                          disabled={busy !== null}
+                          onClick={() => void generate(generatable(gaps))}
+                          data-action="generate-all"
+                        >
                           {busy === "all" ? "Generating…" : "Generate all"}
                         </button>
                       </div>

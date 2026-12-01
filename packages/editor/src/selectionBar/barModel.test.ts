@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { alignBoxes, controlsFor, isParentKey, kindOfElement, kindOfLayer, linkError, parentLabel, placeBar, tabFrom, tagPlacement, textControl } from "./barModel.js";
+import {
+  alignBoxes,
+  controlsFor,
+  isParentKey,
+  kindOfElement,
+  kindOfLayer,
+  linkError,
+  parentLabel,
+  placeBar,
+  tabFrom,
+  tagPlacement,
+  textControl,
+} from "./barModel.js";
 
 const win = { w: 1000, h: 700 };
 const bar = { w: 400, h: 36 };

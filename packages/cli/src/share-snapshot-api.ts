@@ -377,7 +377,18 @@ export function createShareSnapshotApi(opts: ShareSnapshotApiOptions) {
         gitEnv: snapshotGitEnv(url, token(), env),
       });
       const optionCounts = options ? { options: options.shots.length, optionsLeftOut: options.leftOut } : {};
-      sendJson(res, 200, result.ok ? { ...(await turnPagesOn(result, repo)), fixturesLeftOut: fixtures.recorded + sample.leftOut, ...(sample.data ? { sampleData: { fixtures: sample.data.fixtures, states: sample.data.states } } : {}), ...optionCounts } : result);
+      sendJson(
+        res,
+        200,
+        result.ok
+          ? {
+              ...(await turnPagesOn(result, repo)),
+              fixturesLeftOut: fixtures.recorded + sample.leftOut,
+              ...(sample.data ? { sampleData: { fixtures: sample.data.fixtures, states: sample.data.states } } : {}),
+              ...optionCounts,
+            }
+          : result,
+      );
     } catch (e) {
       const known = e instanceof SnapshotBuildError || e instanceof PagesPushError || e instanceof SnapshotRefusedError;
       const reason =

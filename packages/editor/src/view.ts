@@ -1,7 +1,7 @@
 /**
  * The view store (docs/architecture.md, "The editor's three stores"): what this window shows, local and never
  * synced, holding nothing about the project: which island popover is open, the camera, the selected frame, whether
- * the chrome is hidden (⌘\) and the depth (Simple or Pro). Panels and hover join it with the slices that need them
+ * the chrome is hidden (⌘\) and the file's depth fact (a draft or a repo file). Panels and hover join it with the slices that need them
  * (#312). The camera changes on every wheel event, so nothing in React reads it whole: the canvas writes it to the DOM
  * from a subscription (docs/polish.md, "camera ... write transforms outside React"), and the zoom readout reads it
  * rounded.
@@ -110,7 +110,7 @@ export interface ViewData {
   minimap: boolean;
   /** ⌘\ hid all chrome (master doc › E14 System, SY-1): the islands, the navigator and the minimap read it. */
   chromeHidden: boolean;
-  /** The open file's depth (SY-3): "simple" for a draft file, "pro" for a repo file. The host sets it; nobody switches it. */
+  /** The open file's depth (SY-3): "draft" or "repo", a fact of the file (`fileDepth` adds "I ship code"). The host sets it; nobody switches it. */
   depth: Depth;
   /** ⇧C (E05, SY-1): the connector and flow arrows are drawn on the canvas. Off by default; kept across reloads. */
   allConnectors: boolean;
@@ -278,7 +278,7 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     reducedMotion: readReducedMotion(),
     minimap: false,
     chromeHidden: false,
-    depth: "pro",
+    depth: "repo",
     allConnectors: readConnectors(),
     hoveredFrame: null,
     dragging: null,

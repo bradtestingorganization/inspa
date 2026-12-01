@@ -743,11 +743,15 @@ test.describe("Flows (FR-14)", () => {
     await expect(row).toHaveCount(0);
     await expect(page.getByTestId("editor-frame")).toHaveCount(4);
     await expect(page.getByText("Flow deleted")).toBeVisible();
-    await expect.poll(async () => ((await (await fetch(new URL("/api/workspace", baseUrl))).json()) as { workspace: { flows?: unknown[] } }).workspace.flows ?? []).toEqual([]);
+    await expect
+      .poll(async () => ((await (await fetch(new URL("/api/workspace", baseUrl))).json()) as { workspace: { flows?: unknown[] } }).workspace.flows ?? [])
+      .toEqual([]);
     await page.getByRole("button", { name: "Undo" }).click();
     await expect(row).toHaveCount(1);
     await expect(row).toContainText("Get paid");
-    await expect.poll(async () => ((await (await fetch(new URL("/api/workspace", baseUrl))).json()) as { workspace: { flows?: unknown[] } }).workspace.flows?.length).toBe(1);
+    await expect
+      .poll(async () => ((await (await fetch(new URL("/api/workspace", baseUrl))).json()) as { workspace: { flows?: unknown[] } }).workspace.flows?.length)
+      .toBe(1);
   });
 });
 

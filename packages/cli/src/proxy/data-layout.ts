@@ -36,5 +36,13 @@ export function createDataLayout(dirOf: () => string): DataLayout {
 /** An answer of the new layout as the old `Fixture` the proxy sends (`sendFixture`). */
 export function answerAsFixture(hit: Extract<MatchResult, { kind: "answer" }>, method: string, url: string): Fixture {
   const { contentType } = answerBody(hit.answer);
-  return { method: method.toUpperCase(), urlPattern: url, status: hit.answer.status, headers: { "content-type": contentType }, body: hit.answer.body ?? "", recordedAt: "", from: "inspa/fixtures" };
+  return {
+    method: method.toUpperCase(),
+    urlPattern: url,
+    status: hit.answer.status,
+    headers: { "content-type": contentType },
+    body: hit.answer.body ?? "",
+    recordedAt: "",
+    from: "inspa/fixtures",
+  };
 }

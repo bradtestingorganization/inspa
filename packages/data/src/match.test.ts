@@ -6,7 +6,16 @@ const body = (r: MatchResult): unknown => (r.kind === "answer" ? r.answer.body :
 
 describe("codec", () => {
   it("round-trips names", () => {
-    for (const name of ["GET api.invoices", "GET api.invoices.[id]", "POST api.invoices", "gql.GetCustomers", "trpc.invoices.list", "GET _root", "GET api.invoices~page=2&sort=asc", "GET api.v1%2E2.items"]) {
+    for (const name of [
+      "GET api.invoices",
+      "GET api.invoices.[id]",
+      "POST api.invoices",
+      "gql.GetCustomers",
+      "trpc.invoices.list",
+      "GET _root",
+      "GET api.invoices~page=2&sort=asc",
+      "GET api.v1%2E2.items",
+    ]) {
       const key = parseFixtureName(`${name}.json`);
       expect(key, name).not.toBeNull();
       expect(fixtureFileName(key!)).toBe(`${name}.json`);
@@ -80,7 +89,11 @@ describe("matcher", () => {
   });
 
   it("matches GraphQL by operation name, single and batched", () => {
-    const one = matchRequest(set, { method: "POST", url: "/graphql", body: JSON.stringify({ operationName: "GetCustomers", query: "query GetCustomers { x }" }) });
+    const one = matchRequest(set, {
+      method: "POST",
+      url: "/graphql",
+      body: JSON.stringify({ operationName: "GetCustomers", query: "query GetCustomers { x }" }),
+    });
     expect(body(one)).toEqual({ data: { customers: [] } });
     const byQuery = matchRequest(set, { method: "POST", url: "https://x.io/graphql", body: { query: "query GetOrders { orders }" } });
     expect(body(byQuery)).toEqual({ data: { orders: [1] } });

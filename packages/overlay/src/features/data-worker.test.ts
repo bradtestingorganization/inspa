@@ -15,7 +15,8 @@ function setup(parentOrigin: string | null) {
   const win = { __INSPA__: { dataWorker: "/__inspa/data/sw.js?t=x" }, navigator: { serviceWorker: sw }, parent: {} } as unknown as Window;
   const ctx = { win, post: (msg: unknown, origin?: string) => void posted.push({ msg, origin }), parentOrigin } as unknown as OverlayContext;
   const feature = installDataWorker(ctx);
-  const gap = (key: string, extra = {}) => handlers.forEach((h) => h({ data: { type: GAP_EVENT, gap: { key, method: "GET", path: "/api/x", list: true, ...extra } } }));
+  const gap = (key: string, extra = {}) =>
+    handlers.forEach((h) => h({ data: { type: GAP_EVENT, gap: { key, method: "GET", path: "/api/x", list: true, ...extra } } }));
   return { gap, posted, feature, ctx };
 }
 
@@ -67,7 +68,11 @@ describe("edited data, Reset and Slow relay (DA-7)", () => {
       addEventListener: (_t: string, l: (e: unknown) => void) => void handlers.push(l),
       removeEventListener: () => {},
     };
-    const sessionStorage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) };
+    const sessionStorage = {
+      getItem: (k: string) => kept.get(k) ?? null,
+      setItem: (k: string, v: string) => void kept.set(k, v),
+      removeItem: (k: string) => void kept.delete(k),
+    };
     const win = { __INSPA__: { dataWorker: "/x" }, navigator: { serviceWorker: sw }, parent: {}, sessionStorage } as unknown as Window;
     const make = () => installDataWorker({ win, post: (m: unknown) => void posted.push(m), parentOrigin: "http://editor.test" } as unknown as OverlayContext);
     return { handlers, told, posted, make, kept };

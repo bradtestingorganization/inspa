@@ -38,7 +38,15 @@ export const DataRunSchema = z.object({
   agent: z.string().optional(),
   /** The History step the written fixtures landed as (absent when nothing was written or there is no session). */
   step: z.number().int().optional(),
-  usage: z.object({ provider: z.string(), model: z.string().optional(), inputTokens: z.number().optional(), outputTokens: z.number().optional(), costUsd: z.number().optional() }).optional(),
+  usage: z
+    .object({
+      provider: z.string(),
+      model: z.string().optional(),
+      inputTokens: z.number().optional(),
+      outputTokens: z.number().optional(),
+      costUsd: z.number().optional(),
+    })
+    .optional(),
 });
 export type DataRun = z.infer<typeof DataRunSchema>;
 
@@ -68,7 +76,11 @@ export const dataGenerateCommand = defineCommand({
   path: "/api/data/generate",
   summary: "Generate sample data: reuse the repo's mocks, then one run of the designer's agent (`error: no-agent` without one).",
   request: z.object({ endpoints: z.array(z.string()).max(500).optional(), mode: z.enum(["auto", "mocks", "agent"]).optional() }),
-  response: z.object({ runId: z.string(), imported: z.array(z.string()), needsConfirm: z.array(z.object({ key: z.string(), reason: z.string(), current: z.unknown() })).optional() }),
+  response: z.object({
+    runId: z.string(),
+    imported: z.array(z.string()),
+    needsConfirm: z.array(z.object({ key: z.string(), reason: z.string(), current: z.unknown() })).optional(),
+  }),
   // refusal: 409 { error: "no-agent" } (nothing invented is written; mocks that matched were imported and are listed in `imported`)
 });
 

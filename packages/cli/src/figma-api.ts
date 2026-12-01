@@ -7,8 +7,9 @@
  *   POST   /api/figma/frames { link }    -> { ok, fileKey, name, frames: [{ id, name, page, thumb? }] }
  *   POST   /api/figma/frame  { link }    -> { ok, draft, mapping }  (a lo-fi explore draft, `importFigmaFrame`, mapped
  *                                                                    through the repo's `*.figma.tsx` Code Connect files)
- *   POST   /api/figma/tokens { link }    -> { ok, proposals }       (variables and styles diffed against the repo's tokens)
- *   POST   /api/figma/tokens/accept { link, names } -> { ok, accepted, files }   (one session step)
+ *   POST   /api/figma/tokens { link }    -> { ok, proposals }       (variables and styles diffed against the repo's tokens;
+ *                                                                    a variable's other modes, e.g. Dark, as `modes` per theme)
+ *   POST   /api/figma/tokens/accept { link, names } -> { ok, accepted, files, skippedModes }   (one session step)
  *
  * Without a token every route but the first two says so (422 `no-token`): the editor shows "Connect Figma in
  * Settings > Connections".
@@ -149,7 +150,7 @@ export function createFigmaApi(opts: FigmaApiOptions) {
       if (rest === "tokens") return sendJson(res, 200, { ok: true, proposals });
       const names = Array.isArray(body.names) ? body.names.filter((n): n is string => typeof n === "string") : [];
       const done = await acceptTokenProposals(await opts.session.ensure(), proposals, names);
-      return sendJson(res, 200, { ok: true, accepted: done.accepted, files: done.files });
+      return sendJson(res, 200, { ok: true, accepted: done.accepted, files: done.files, skippedModes: done.skippedModes });
     }
     return sendJson(res, 404, { ok: false, error: "There is no such Figma action", reason: "not-found" });
   }

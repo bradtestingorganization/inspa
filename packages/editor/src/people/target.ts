@@ -3,7 +3,11 @@ import type { ElementRef } from "../overlay/selection.js";
 import type { CommentTarget } from "../view.js";
 import { frameAnchor, layerAnchor } from "./place.js";
 
-export function commentTargetOf(t: { els?: readonly ElementRef[]; layers?: readonly { id: string; name?: string; kind: string }[]; frame?: { id: string; name: string } }): CommentTarget | null {
+export function commentTargetOf(t: {
+  els?: readonly ElementRef[];
+  layers?: readonly { id: string; name?: string; kind: string }[];
+  frame?: { id: string; name: string };
+}): CommentTarget | null {
   const e = t.els?.[0];
   if (e) return { src: e.src, nth: e.nth, name: e.name, isComponent: e.isComponent, frameId: e.frameId };
   const l = t.layers?.[0];

@@ -23,11 +23,12 @@ import type { Screen, WorkspaceDoc } from "../canvasModel.js";
 import { pinnedFrames, SCREEN_VIEWPORTS, stateFrames } from "../canvasModel.js";
 import { blankDraftsOf, renameDraft, withBlankDrafts } from "../blankDraftModel.js";
 import { notesFollow } from "./hostNotes.js";
-import { withSpread } from "./hostSpread.js";
+import { axisFrames, readAxes, withSpread } from "./hostSpread.js";
 
 /** The frames' facts as the layout says them, with this person's Spread (FR-7): a route frame per screen, a draft per scratch draft. */
 export function factsOf(file: WorkspaceDoc): Record<string, FrameFacts> {
-  const ws = withSpread(file);
+  const axes = readAxes();
+  const ws = withSpread(file, undefined, axes);
   const out: Record<string, FrameFacts> = {};
   for (const s of ws.screens) {
     out[s.id] = { states: [], current: s.dataState || null, viewport: s.w, theme: themeOf(s.theme), status: { kind: "live" }, kind: "route" };
@@ -37,6 +38,9 @@ export function factsOf(file: WorkspaceDoc): Record<string, FrameFacts> {
       out[`${s.id}~state-${r.state}`] = { states: [], current: r.state, viewport: r.w, theme: themeOf(s.theme), status: { kind: "live" }, kind: "route" };
     for (const r of pinnedFrames(s))
       out[`${s.id}~pin-${r.pin.id}`] = { states: [], current: null, viewport: r.w, theme: themeOf(s.theme), status: { kind: "live" }, kind: "pinned" };
+    // A spread size or theme frame's scope is its own viewport and theme (FR-7), for the inspector's scope chip.
+    for (const r of axisFrames(s, axes[s.id]))
+      out[r.id] = { states: [], current: s.dataState || null, viewport: r.viewport, theme: r.theme, status: { kind: "live" }, kind: "route" };
   }
   for (const d of ws.scratch ?? []) {
     if (d.kind !== "draft") continue;

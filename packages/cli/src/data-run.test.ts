@@ -46,7 +46,11 @@ async function setUp(agent: () => FakeAgent) {
   await new Promise<void>((r) => server!.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const call = async (p: string, body?: unknown) => {
-    const res = await fetch(base + p, { method: body === undefined ? "GET" : "POST", headers: { "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    const res = await fetch(base + p, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { "content-type": "application/json" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a test reads whatever the route answered
     return { status: res.status, json: (await res.json()) as Record<string, any> };
   };
@@ -66,9 +70,12 @@ describe("the sample-data run is a normal run", { timeout: 120_000 }, () => {
     expect(dataRunLabel(3, false)).toBe("Generated sample data (3 fixtures)");
     expect(dataRunLabel(1, false)).toBe("Generated sample data (1 fixture)");
     expect(dataRunLabel(2, true)).toBe("Updated 2 out-of-date fixtures");
-    expect(dataRunFailure([{ key: "GET api.x", state: "data", errors: ["body[0].due missing"] }, { key: "GET api.y", state: "data", errors: ["expected array"] }])).toBe(
-      "2 fixtures didn't pass: GET /api/x: body[0].due missing; GET /api/y: expected array",
-    );
+    expect(
+      dataRunFailure([
+        { key: "GET api.x", state: "data", errors: ["body[0].due missing"] },
+        { key: "GET api.y", state: "data", errors: ["expected array"] },
+      ]),
+    ).toBe("2 fixtures didn't pass: GET /api/x: body[0].due missing; GET /api/y: expected array");
   });
 
   it("running -> landed on the bus with its cost, and the fixtures are one History step with the run's label", async () => {
@@ -82,7 +89,13 @@ describe("the sample-data run is a normal run", { timeout: 120_000 }, () => {
     expect(mine[0]).toMatchObject({ state: "running", author: { agent: "fake" } });
     expect(mine[2]).toMatchObject({ headline: "Generated sample data (1 fixture)" });
     const saved = await loadSession(root, session.current()!.id);
-    expect(saved.checkpoints.at(-1)).toMatchObject({ kind: "prompt", summary: "Generated sample data (1 fixture)", runId: g.json.runId, author: { agent: "fake" }, usage: { provider: "fake" } });
+    expect(saved.checkpoints.at(-1)).toMatchObject({
+      kind: "prompt",
+      summary: "Generated sample data (1 fixture)",
+      runId: g.json.runId,
+      author: { agent: "fake" },
+      usage: { provider: "fake" },
+    });
     expect(session.current()!.cur).toBe(1);
     // The step holds the fixtures: Reset restores main without them.
     expect(git(root, "ls-tree", "-r", "--name-only", saved.checkpoints.at(-1)!.sha)).toContain("inspa/fixtures/data/GET api.invoices.json");
@@ -114,7 +127,9 @@ describe("the sample-data run is a normal run", { timeout: 120_000 }, () => {
     // Retry is the same generate, for the failed keys only.
     delete process.env.INSPA_FAKE_BAD_FIXTURE;
     const again = await call("/api/data/generate", { endpoints: run.failed.map((f: { key: string }) => f.key) });
-    await until(async () => (await call("/api/data/status")).json.run?.runId === again.json.runId && (await call("/api/data/status")).json.run?.state !== "running");
+    await until(
+      async () => (await call("/api/data/status")).json.run?.runId === again.json.runId && (await call("/api/data/status")).json.run?.state !== "running",
+    );
     expect((await call("/api/data/status")).json.run).toMatchObject({ failed: [], written: ["GET api.invoices"], label: "Generated sample data (1 fixture)" });
     expect(existsSync(path.join(root, "inspa/fixtures/data/GET api.invoices.json"))).toBe(true);
   });

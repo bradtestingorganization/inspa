@@ -83,7 +83,10 @@ async function show(page: Page, state: string | null): Promise<FrameLocator> {
   const url = new URL(src!, baseUrl);
   url.pathname = "/invoices";
   url.search = state ? `?__inspa_state=${state}` : "";
-  await page.locator(APP_FRAME).first().evaluate((el, u) => ((el as HTMLIFrameElement).src = u), url.toString());
+  await page
+    .locator(APP_FRAME)
+    .first()
+    .evaluate((el, u) => ((el as HTMLIFrameElement).src = u), url.toString());
   return page.frameLocator(APP_FRAME).first();
 }
 
@@ -92,7 +95,11 @@ const call = (page: Page, method: string, url: string, body?: unknown) =>
   appFrame(page).evaluate(
     async ([m, u, b]) => {
       const t = performance.now();
-      const r = await fetch(u as string, { method: m as string, headers: { "content-type": "application/json" }, ...(b === undefined ? {} : { body: JSON.stringify(b) }) });
+      const r = await fetch(u as string, {
+        method: m as string,
+        headers: { "content-type": "application/json" },
+        ...(b === undefined ? {} : { body: JSON.stringify(b) }),
+      });
       const text = await r.text();
       return { status: r.status, body: text ? JSON.parse(text) : null, ms: performance.now() - t };
     },

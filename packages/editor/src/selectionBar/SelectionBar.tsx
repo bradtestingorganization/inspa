@@ -292,7 +292,8 @@ export function SelectionBar(props: SelectionBarProps) {
   const patchStyle = (l: Layer, p: Record<string, unknown>): SceneOp => ({ op: "update", id: l.id, patch: { style: { ...l.style, ...p } } });
   type TextLayer = Extract<Layer, { kind: "text" }>;
   /** One undo step: a style flag on, or (off) removed from the layer, so an untouched layer stays as it was. */
-  const setText = (l: TextLayer, patch: Partial<TextLayer>, unset: (keyof TextLayer)[] = []) => run([{ op: "update", id: l.id, patch, ...(unset.length ? { unset } : {}) }]);
+  const setText = (l: TextLayer, patch: Partial<TextLayer>, unset: (keyof TextLayer)[] = []) =>
+    run([{ op: "update", id: l.id, patch, ...(unset.length ? { unset } : {}) }]);
   const toggleText = (l: TextLayer, k: "bold" | "italic" | "underline") => (l[k] ? setText(l, {}, [k]) : setText(l, { [k]: true }));
   const [linkOpen, setLinkOpen] = useState(false);
   // The ⌘B/⌘I/⌘U/⌘K keys: the same toggles as the buttons, on a single drawn text layer.
@@ -399,18 +400,35 @@ export function SelectionBar(props: SelectionBarProps) {
   // ---- the controls ----------------------------------------------------------------------------------------------
   const colours = useMemo(() => {
     const ts = tokensOf("colour", tokens).map(tokenChoice);
-    return ts.length ? ts : rawChoices([["Ink", "var(--ink)"], ["Blue", "var(--sel)"], ["Fill", "var(--fill)"], ["Paper", "var(--paper)"]]);
+    return ts.length
+      ? ts
+      : rawChoices([
+          ["Ink", "var(--ink)"],
+          ["Blue", "var(--sel)"],
+          ["Fill", "var(--fill)"],
+          ["Paper", "var(--paper)"],
+        ]);
   }, [tokens]);
   const radii = useMemo(() => {
     const ts = tokens.filter((t) => /radius|rounded|(^|-)r-\d/i.test(t.name)).map(tokenChoice);
-    return ts.length ? ts : rawChoices([["Square", "0px"], ["4", "4px"], ["8", "8px"], ["12", "12px"], ["Full", "999px"]]);
+    return ts.length
+      ? ts
+      : rawChoices([
+          ["Square", "0px"],
+          ["4", "4px"],
+          ["8", "8px"],
+          ["12", "12px"],
+          ["Full", "999px"],
+        ]);
   }, [tokens]);
   const spaces = useMemo(() => {
     const ts = tokensOf("space", tokens).map(tokenChoice);
     return ts.length ? ts : rawChoices(["0px", "8px", "12px", "16px", "24px"]);
   }, [tokens]);
   const typeStyles = useMemo(() => {
-    const ts = tokens.filter((t) => /type|font|text-(xs|sm|base|lg|xl)|heading|body|label|caption/i.test(`${t.group ?? ""} ${t.name}`) && !/colou?r/i.test(t.name));
+    const ts = tokens.filter(
+      (t) => /type|font|text-(xs|sm|base|lg|xl)|heading|body|label|caption/i.test(`${t.group ?? ""} ${t.name}`) && !/colou?r/i.test(t.name),
+    );
     return ts.length ? ts.map(tokenChoice) : rawChoices([...FALLBACK_TYPE_STYLES]).map((c) => ({ ...c, token: c.label, value: undefined }));
   }, [tokens]);
 
@@ -423,7 +441,17 @@ export function SelectionBar(props: SelectionBarProps) {
   const sameParent = new Set(t.layers.map((l) => l.parent)).size === 1;
   const tl = scn && first?.kind === "text" ? first : undefined;
   const pickerLabel = (c: ControlId): string =>
-    ({ style: "Type style", textColor: "Text colour", fill: "Fill", stroke: "Stroke", weight: "Stroke weight", radius: "Radius", padding: "Padding", layout: "Layout", align: "Align text" })[c as string] ?? c;
+    ({
+      style: "Type style",
+      textColor: "Text colour",
+      fill: "Fill",
+      stroke: "Stroke",
+      weight: "Stroke weight",
+      radius: "Radius",
+      padding: "Padding",
+      layout: "Layout",
+      align: "Align text",
+    })[c as string] ?? c;
   const cur = (c: Choice[], v: ValueRef | undefined) => (v ? c.find((x) => ("token" in v ? x.token === v.token : x.value === v.value)) : undefined);
 
   const control = (id: ControlId): ReactNode => {
@@ -436,7 +464,14 @@ export function SelectionBar(props: SelectionBarProps) {
         if (t.kind === "text") {
           const ts = first && first.kind === "text" ? cur(typeStyles, first.typeStyle) : undefined;
           return (
-            <Pick id={id} label={pickerLabel(id)} text={ts?.label ?? "Body"} options={typeStyles} disabled={live ? !can : first?.kind !== "text"} onPick={set("font-size", (l, c) => (l.kind === "text" ? { op: "update", id: l.id, patch: { typeStyle: ref(c) } } : null))} />
+            <Pick
+              id={id}
+              label={pickerLabel(id)}
+              text={ts?.label ?? "Body"}
+              options={typeStyles}
+              disabled={live ? !can : first?.kind !== "text"}
+              onPick={set("font-size", (l, c) => (l.kind === "text" ? { op: "update", id: l.id, patch: { typeStyle: ref(c) } } : null))}
+            />
           );
         }
         // A box, shape or path has no type style: the picker reads what it is. A component's is its variant.
@@ -444,20 +479,76 @@ export function SelectionBar(props: SelectionBarProps) {
       }
       case "parent":
         return (
-          <button type="button" className="ed-sbar-btn ed-sbar-parent" data-ctl data-testid="editor-selbar-parent" aria-label={`Select parent, ${t.parentName}`} title="Select parent  ⇧↑" onClick={selectParent}>
+          <button
+            type="button"
+            className="ed-sbar-btn ed-sbar-parent"
+            data-ctl
+            data-testid="editor-selbar-parent"
+            aria-label={`Select parent, ${t.parentName}`}
+            title="Select parent  ⇧↑"
+            onClick={selectParent}
+          >
             <span>{parentLabel(t.parentName ?? "")}</span>
           </button>
         );
       case "textColor":
-        return <Pick id={id} label={pickerLabel(id)} text="A" swatch options={colours} disabled={scn ? t.kind !== "text" : !can} onPick={set("color", (l, c) => (l.kind === "text" ? { op: "update", id: l.id, patch: { color: ref(c) } } : null))} />;
+        return (
+          <Pick
+            id={id}
+            label={pickerLabel(id)}
+            text="A"
+            swatch
+            options={colours}
+            disabled={scn ? t.kind !== "text" : !can}
+            onPick={set("color", (l, c) => (l.kind === "text" ? { op: "update", id: l.id, patch: { color: ref(c) } } : null))}
+          />
+        );
       case "fill":
-        return <Pick id={id} label={pickerLabel(id)} text="Fill" swatch options={colours} disabled={!can} onPick={set("background-color", (l, c) => patchStyle(l, { fill: ref(c) }))} />;
+        return (
+          <Pick
+            id={id}
+            label={pickerLabel(id)}
+            text="Fill"
+            swatch
+            options={colours}
+            disabled={!can}
+            onPick={set("background-color", (l, c) => patchStyle(l, { fill: ref(c) }))}
+          />
+        );
       case "stroke":
-        return <Pick id={id} label={pickerLabel(id)} text="Stroke" swatch options={colours} disabled={!can} onPick={set("border-color", (l, c) => patchStyle(l, { stroke: ref(c) }))} />;
+        return (
+          <Pick
+            id={id}
+            label={pickerLabel(id)}
+            text="Stroke"
+            swatch
+            options={colours}
+            disabled={!can}
+            onPick={set("border-color", (l, c) => patchStyle(l, { stroke: ref(c) }))}
+          />
+        );
       case "weight":
-        return <Pick id={id} label={pickerLabel(id)} text={`${first?.style?.strokeWidth ?? 1}`} options={rawChoices(["0", "1", "2", "4", "8"])} disabled={!can} onPick={(c) => (live ? void writeLive("border-width", `${c.value}px`) : run(t.layers.map((l) => patchStyle(l, { strokeWidth: Number(c.value) }))))} />;
+        return (
+          <Pick
+            id={id}
+            label={pickerLabel(id)}
+            text={`${first?.style?.strokeWidth ?? 1}`}
+            options={rawChoices(["0", "1", "2", "4", "8"])}
+            disabled={!can}
+            onPick={(c) => (live ? void writeLive("border-width", `${c.value}px`) : run(t.layers.map((l) => patchStyle(l, { strokeWidth: Number(c.value) }))))}
+          />
+        );
       case "radius":
-        return <Pick id={id} label={pickerLabel(id)} text="Radius" options={radii} disabled={!can} onPick={set("border-radius", (l, c) => patchStyle(l, { radius: ref(c) }))} />;
+        return (
+          <Pick
+            id={id}
+            label={pickerLabel(id)}
+            text="Radius"
+            options={radii}
+            disabled={!can}
+            onPick={set("border-radius", (l, c) => patchStyle(l, { radius: ref(c) }))}
+          />
+        );
       case "padding":
         return (
           <Pick
@@ -467,7 +558,9 @@ export function SelectionBar(props: SelectionBarProps) {
             options={spaces}
             disabled={scn ? first?.kind !== "frame" || first.layout?.mode !== "stack" : !can}
             title={scn && first?.kind === "frame" && first.layout?.mode !== "stack" ? "Padding needs a Stack layout" : undefined}
-            onPick={set("padding", (l, c) => (l.kind === "frame" && l.layout?.mode === "stack" ? { op: "update", id: l.id, patch: { layout: { ...l.layout, padding: ref(c) } } } : null))}
+            onPick={set("padding", (l, c) =>
+              l.kind === "frame" && l.layout?.mode === "stack" ? { op: "update", id: l.id, patch: { layout: { ...l.layout, padding: ref(c) } } } : null,
+            )}
           />
         );
       case "layout": {
@@ -489,7 +582,20 @@ export function SelectionBar(props: SelectionBarProps) {
               run(
                 t.layers.flatMap((l) =>
                   l.kind === "frame"
-                    ? [{ op: "update" as const, id: l.id, patch: { layout: c.id === "stack" ? { mode: "stack" as const, direction: "column" as const } : c.id === "grid" ? { mode: "grid" as const, columns: "1fr 1fr" } : { mode: "free" as const } } }]
+                    ? [
+                        {
+                          op: "update" as const,
+                          id: l.id,
+                          patch: {
+                            layout:
+                              c.id === "stack"
+                                ? { mode: "stack" as const, direction: "column" as const }
+                                : c.id === "grid"
+                                  ? { mode: "grid" as const, columns: "1fr 1fr" }
+                                  : { mode: "free" as const },
+                          },
+                        },
+                      ]
                     : [],
                 ),
               );
@@ -499,15 +605,30 @@ export function SelectionBar(props: SelectionBarProps) {
       }
       case "variant": {
         const props = first?.kind === "component" ? Object.entries(first.props ?? {}).slice(0, 2) : [];
-        return <span className="ed-sbar-props" data-ctl tabIndex={-1} title="Variant and key props">{props.length ? props.map(([k, v]) => `${k}: ${String(v)}`).join(" · ") : t.detail}</span>;
+        return (
+          <span className="ed-sbar-props" data-ctl tabIndex={-1} title="Variant and key props">
+            {props.length ? props.map(([k, v]) => `${k}: ${String(v)}`).join(" · ") : t.detail}
+          </span>
+        );
       }
       case "bold":
       case "italic":
       case "underline": {
-        const css = { bold: ["font-weight", "700", "Bold  ⌘B"], italic: ["font-style", "italic", "Italic  ⌘I"], underline: ["text-decoration", "underline", "Underline  ⌘U"] }[id];
+        const css = {
+          bold: ["font-weight", "700", "Bold  ⌘B"],
+          italic: ["font-style", "italic", "Italic  ⌘I"],
+          underline: ["text-decoration", "underline", "Underline  ⌘U"],
+        }[id];
         const st = textControl(id, { live, canWrite: can, layerKind: first?.kind });
         return (
-          <Btn id={id} label={css[2]!.split("  ")[0]!} title={st.why ?? css[2]!} pressed={tl ? !!tl[id] : undefined} disabled={!st.enabled} onClick={() => (tl ? toggleText(tl, id) : void writeLive(css[0]!, css[1]!))}>
+          <Btn
+            id={id}
+            label={css[2]!.split("  ")[0]!}
+            title={st.why ?? css[2]!}
+            pressed={tl ? !!tl[id] : undefined}
+            disabled={!st.enabled}
+            onClick={() => (tl ? toggleText(tl, id) : void writeLive(css[0]!, css[1]!))}
+          >
             <span className={`ed-sbar-${id}`}>{id[0]!.toUpperCase()}</span>
           </Btn>
         );
@@ -516,8 +637,27 @@ export function SelectionBar(props: SelectionBarProps) {
         const st = textControl(id, { live, canWrite: can, layerKind: first?.kind });
         return (
           <span className="ed-sbar-pick">
-            <Btn id={id} label="Link" title={st.why ?? "Link  ⌘K"} pressed={tl ? !!tl.href : undefined} disabled={!st.enabled} onClick={() => setLinkOpen((o) => !o)}><LinkIcon /></Btn>
-            {linkOpen && tl && <LinkPop href={tl.href} onApply={(href) => { setLinkOpen(false); if (href) setText(tl, { href }); else if (tl.href) setText(tl, {}, ["href"]); }} onCancel={() => setLinkOpen(false)} />}
+            <Btn
+              id={id}
+              label="Link"
+              title={st.why ?? "Link  ⌘K"}
+              pressed={tl ? !!tl.href : undefined}
+              disabled={!st.enabled}
+              onClick={() => setLinkOpen((o) => !o)}
+            >
+              <LinkIcon />
+            </Btn>
+            {linkOpen && tl && (
+              <LinkPop
+                href={tl.href}
+                onApply={(href) => {
+                  setLinkOpen(false);
+                  if (href) setText(tl, { href });
+                  else if (tl.href) setText(tl, {}, ["href"]);
+                }}
+                onCancel={() => setLinkOpen(false)}
+              />
+            )}
           </span>
         );
       }
@@ -525,7 +665,21 @@ export function SelectionBar(props: SelectionBarProps) {
         const st = textControl(id, { live, canWrite: can, layerKind: first?.kind });
         const kind = tl?.listStyle ?? "none";
         return (
-          <Btn id={id} label={kind === "number" ? "Numbered list" : "Bulleted list"} title={st.why ?? `List: ${kind === "none" ? "off" : kind}`} pressed={tl ? kind !== "none" : undefined} disabled={!st.enabled} onClick={() => tl && (kind === "none" ? setText(tl, { listStyle: "bullet" }) : kind === "bullet" ? setText(tl, { listStyle: "number" }) : setText(tl, {}, ["listStyle"]))}>
+          <Btn
+            id={id}
+            label={kind === "number" ? "Numbered list" : "Bulleted list"}
+            title={st.why ?? `List: ${kind === "none" ? "off" : kind}`}
+            pressed={tl ? kind !== "none" : undefined}
+            disabled={!st.enabled}
+            onClick={() =>
+              tl &&
+              (kind === "none"
+                ? setText(tl, { listStyle: "bullet" })
+                : kind === "bullet"
+                  ? setText(tl, { listStyle: "number" })
+                  : setText(tl, {}, ["listStyle"]))
+            }
+          >
             <ListIcon />
           </Btn>
         );
@@ -533,11 +687,27 @@ export function SelectionBar(props: SelectionBarProps) {
       case "align": {
         const st = textControl(id, { live, canWrite: can, layerKind: first?.kind });
         return (
-          <Pick id={id} label={pickerLabel(id)} text={{ left: "Left", center: "Centre", right: "Right" }[tl?.align ?? "left"]} title={st.why} options={rawChoices([["Left", "left"], ["Centre", "center"], ["Right", "right"]])} disabled={!st.enabled} onPick={(c) => (tl ? setText(tl, { align: c.value as "left" | "center" | "right" }) : void writeLive("text-align", c.value ?? "left"))} />
+          <Pick
+            id={id}
+            label={pickerLabel(id)}
+            text={{ left: "Left", center: "Centre", right: "Right" }[tl?.align ?? "left"]}
+            title={st.why}
+            options={rawChoices([
+              ["Left", "left"],
+              ["Centre", "center"],
+              ["Right", "right"],
+            ])}
+            disabled={!st.enabled}
+            onPick={(c) => (tl ? setText(tl, { align: c.value as "left" | "center" | "right" }) : void writeLive("text-align", c.value ?? "left"))}
+          />
         );
       }
       case "boolean":
-        return <Btn id={id} label="Boolean" title={`Boolean (${COMING})`} disabled><span>∪</span></Btn>;
+        return (
+          <Btn id={id} label="Boolean" title={`Boolean (${COMING})`} disabled>
+            <span>∪</span>
+          </Btn>
+        );
       case "alignMany":
         return (
           <Pick
@@ -548,18 +718,36 @@ export function SelectionBar(props: SelectionBarProps) {
             disabled={!scn || !sameParent}
             title={!scn ? COMING : !sameParent ? "Layers must share a frame" : undefined}
             onPick={(c) => {
-              const to = alignBoxes(t.layers.map((l) => ({ id: l.id, ...l.box })), c.id as AlignId);
+              const to = alignBoxes(
+                t.layers.map((l) => ({ id: l.id, ...l.box })),
+                c.id as AlignId,
+              );
               run(t.layers.flatMap((l) => (to.has(l.id) ? [{ op: "update" as const, id: l.id, patch: { box: { ...l.box, ...to.get(l.id)! } } }] : [])));
             }}
           />
         );
       case "stack":
-        return <Btn id={id} label="Stack" title={scn ? "Stack  ⇧A" : COMING} disabled={!scn || !sameParent} onClick={() => wrap(true)}><span>Stack</span></Btn>;
+        return (
+          <Btn id={id} label="Stack" title={scn ? "Stack  ⇧A" : COMING} disabled={!scn || !sameParent} onClick={() => wrap(true)}>
+            <span>Stack</span>
+          </Btn>
+        );
       case "wrap":
-        return <Btn id={id} label="Wrap in frame" title={scn ? "Wrap in frame" : COMING} disabled={!scn || !sameParent} onClick={() => wrap(false)}><span>Wrap in frame</span></Btn>;
+        return (
+          <Btn id={id} label="Wrap in frame" title={scn ? "Wrap in frame" : COMING} disabled={!scn || !sameParent} onClick={() => wrap(false)}>
+            <span>Wrap in frame</span>
+          </Btn>
+        );
       case "lock":
         return (
-          <Btn id={id} label={t.locked ? "Unlock" : "Lock"} title={`${t.locked ? "Unlock" : "Lock"}  L`} pressed={t.locked} disabled={!scn && !commands.setLock} onClick={toggleLock}>
+          <Btn
+            id={id}
+            label={t.locked ? "Unlock" : "Lock"}
+            title={`${t.locked ? "Unlock" : "Lock"}  L`}
+            pressed={t.locked}
+            disabled={!scn && !commands.setLock}
+            onClick={toggleLock}
+          >
             <LockIcon />
           </Btn>
         );
@@ -622,7 +810,17 @@ export function SelectionBar(props: SelectionBarProps) {
     const kids = stack ? [...t.layers].sort((p, q) => (dir === "row" ? p.box.x - q.box.x : p.box.y - q.box.y)) : t.layers;
     const id = newLayerId();
     const ops: SceneOp[] = [
-      { op: "create", layer: { id, kind: "frame", parent, name: stack ? "Stack" : "Frame", box: { x: b.x, y: b.y, w: b.w, h: b.h }, ...(stack ? { layout: { mode: "stack", direction: dir } } : {}) } as Layer },
+      {
+        op: "create",
+        layer: {
+          id,
+          kind: "frame",
+          parent,
+          name: stack ? "Stack" : "Frame",
+          box: { x: b.x, y: b.y, w: b.w, h: b.h },
+          ...(stack ? { layout: { mode: "stack", direction: dir } } : {}),
+        } as Layer,
+      },
     ];
     for (const l of kids) {
       ops.push({ op: "move", id: l.id, parent: id });
@@ -660,7 +858,13 @@ export function SelectionBar(props: SelectionBarProps) {
         hidden={hidden}
         onKeyDown={onKeyDown}
       >
-        <Roving>{ids.map((id) => <span className="ed-sbar-slot" data-control={id} key={id}>{control(id)}</span>)}</Roving>
+        <Roving>
+          {ids.map((id) => (
+            <span className="ed-sbar-slot" data-control={id} key={id}>
+              {control(id)}
+            </span>
+          ))}
+        </Roving>
         {notice && (
           <span className="ed-sbar-note" role="status">
             {notice}
@@ -701,9 +905,35 @@ function Roving({ children }: { children: ReactNode }) {
   );
 }
 
-function Btn({ id, label, title, pressed, disabled, onClick, children }: { id: ControlId; label: string; title: string; pressed?: boolean; disabled?: boolean; onClick?: () => void; children: ReactNode }) {
+function Btn({
+  id,
+  label,
+  title,
+  pressed,
+  disabled,
+  onClick,
+  children,
+}: {
+  id: ControlId;
+  label: string;
+  title: string;
+  pressed?: boolean;
+  disabled?: boolean;
+  onClick?: () => void;
+  children: ReactNode;
+}) {
   return (
-    <button type="button" className="ed-sbar-btn" data-ctl data-testid={`editor-selbar-${id}`} aria-label={label} title={title} aria-pressed={pressed} disabled={disabled} onClick={onClick}>
+    <button
+      type="button"
+      className="ed-sbar-btn"
+      data-ctl
+      data-testid={`editor-selbar-${id}`}
+      aria-label={label}
+      title={title}
+      aria-pressed={pressed}
+      disabled={disabled}
+      onClick={onClick}
+    >
       {children}
     </button>
   );
@@ -739,13 +969,37 @@ function LinkPop({ href, onApply, onCancel }: { href?: string; onApply(href: str
           }
         }}
       />
-      {err && <span className="ed-sbar-link-err" role="alert">{err}</span>}
+      {err && (
+        <span className="ed-sbar-link-err" role="alert">
+          {err}
+        </span>
+      )}
     </div>
   );
 }
 
 /** A control that opens a menu of choices, tokens first. */
-function Pick({ id, label, text, options, onPick, disabled, swatch, icon, title }: { id: ControlId; label: string; text: string; options: readonly Choice[]; onPick?: (c: Choice) => void; disabled?: boolean; swatch?: boolean; icon?: boolean; title?: string }) {
+function Pick({
+  id,
+  label,
+  text,
+  options,
+  onPick,
+  disabled,
+  swatch,
+  icon,
+  title,
+}: {
+  id: ControlId;
+  label: string;
+  text: string;
+  options: readonly Choice[];
+  onPick?: (c: Choice) => void;
+  disabled?: boolean;
+  swatch?: boolean;
+  icon?: boolean;
+  title?: string;
+}) {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -780,7 +1034,11 @@ function Pick({ id, label, text, options, onPick, disabled, swatch, icon, title 
       >
         {swatch && <i className="ed-sbar-sw" aria-hidden="true" />}
         <span>{text}</span>
-        {!icon && options.length > 0 && <span className="ed-sbar-caret" aria-hidden="true">▾</span>}
+        {!icon && options.length > 0 && (
+          <span className="ed-sbar-caret" aria-hidden="true">
+            ▾
+          </span>
+        )}
       </button>
       {open && (
         <div
@@ -827,7 +1085,17 @@ function Pick({ id, label, text, options, onPick, disabled, swatch, icon, title 
 }
 
 const svg = (d: string) => (
-  <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+  <svg
+    viewBox="0 0 16 16"
+    width="16"
+    height="16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.5"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
     <path d={d} />
   </svg>
 );

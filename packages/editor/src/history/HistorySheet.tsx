@@ -36,12 +36,15 @@ import {
   groupByDay,
   hereIndex,
   historySummary,
+  shotInText,
+  shotPair,
   skippedLabel,
   timeOf,
   type ChangeView,
   type HistoryEntry,
   type HistoryFilter,
   type SkippedRun,
+  type StepShotsView,
   withSkipped,
   withoutFiles,
 } from "./turns.js";
@@ -60,7 +63,7 @@ export function HistorySheet({ onClose, closing }: { onClose: () => void; closin
   const frames = useDoc((d) => d.frames);
   const view = useViewApi();
   // Repo files show their files; a draft canvas (every frame a draft, or a draft file in Simple) reads in plain words.
-  const repo = depth !== "simple" && !(frames.length > 0 && frames.every((f) => f.draft));
+  const repo = depth !== "draft" && !(frames.length > 0 && frames.every((f) => f.draft));
 
   const [filter, setFilter] = useState<HistoryFilter>("all");
   const [query, setQuery] = useState("");
@@ -780,7 +783,7 @@ function ChangeOpened({
         </span>
       </div>
       <div className="ed-hist-view" key={mode}>
-        {mode === "slider" ? <Slider n={s.n} /> : mode === "code" && repo ? <StepCode n={s.n} /> : <Shots n={s.n} />}
+        {mode === "slider" ? <Slider n={s.n} /> : mode === "code" && repo ? <StepCode n={s.n} /> : <Shots n={s.n} route={s.route} repo={repo} />}
       </div>
       <div className="ed-hist-kv">
         {s.component && (
@@ -829,37 +832,88 @@ function ChangeOpened({
   );
 }
 
-/** Before and after for one step, from the daemon's shots (History › compare). Side by side. */
-function Shots({ n, small }: { n: number; small?: boolean }) {
+/**
+ * Before and after for one step, from the daemon's shots (History › compare; editor 1's ChangeShots, #1369). Side by
+ * side: the element close-up when both sides have one, else the screen. While the after picture is being taken its slot
+ * is a skeleton. The large view also says what both sides were shot in, or why there is no picture.
+ */
+function Shots({ n, small, route, repo }: { n: number; small?: boolean; route?: string; repo?: boolean }) {
   const shots = useStepShots(n);
+  const frames = useDoc((d) => d.frames);
+  const pair = shotPair(shots);
+  // The screen by its frame's name: the step's route, else the route it was shot on (a checkpoint step records none).
+  const shotRoute = route ?? shots?.conditions?.route?.split("?")[0];
+  const shotIn = small ? "" : shotInText(shots?.conditions, shotRoute ? frames.find((f) => f.route === shotRoute)?.name : undefined, !!repo);
+  const why = !small && shots && !pair.before && !pair.after && !shots.pending ? (shots.why ?? "No picture for this change") : "";
   return (
-    <div className={small ? "ed-hist-ba ed-hist-ba--sm" : "ed-hist-ba"} data-testid={small ? undefined : "history-before-after"}>
-      {(["before", "after"] as const).map((k) => (
-        <figure key={k}>
-          <figcaption>{k === "before" ? "Before" : "After"}</figcaption>
-          {shots?.[k] ? <img src={shots[k]} alt={`${k === "before" ? "Before" : "After"} change ${n}`} /> : <i aria-hidden="true" />}
-        </figure>
-      ))}
+    <div className={small ? "ed-hist-shots ed-hist-shots--sm" : "ed-hist-shots"}>
+      <div
+        className={small ? "ed-hist-ba ed-hist-ba--sm" : "ed-hist-ba"}
+        data-testid={small ? `history-shots-${n}` : "history-before-after"}
+        data-of={pair.before || pair.after ? pair.of : undefined}
+      >
+        {(["before", "after"] as const).map((k) => {
+          const label = k === "before" ? "Before" : "After";
+          const pending = k === "after" && !pair.after && !!shots?.pending;
+          return (
+            <figure key={k}>
+              <figcaption>{label}</figcaption>
+              {pair[k] ? (
+                <img src={pair[k]} alt={`${label} change ${n}${pair.of === "element" ? ", the element" : ""}`} draggable={false} />
+              ) : pending ? (
+                <i className="ed-hist-pending" role="img" aria-label={`Taking the after picture of change ${n}`} data-testid={`history-shot-pending-${n}`} />
+              ) : (
+                <i aria-hidden="true" />
+              )}
+            </figure>
+          );
+        })}
+      </div>
+      {shotIn && (
+        <p className="ed-hist-note ed-hist-shot-in" data-testid="history-shot-in">
+          Shot at {shotIn}
+        </p>
+      )}
+      {why && (
+        <p className="ed-hist-note ed-hist-shot-in" role="note" data-testid="history-shots-why">
+          {why}
+        </p>
+      )}
     </div>
   );
 }
 
-/** A step's before and after pictures from the daemon (`loadStepShots`), or why there are none. */
-function useStepShots(n: number): { before?: string; after?: string; why?: string } | null {
+/** How often to ask again while the after picture is being taken, and for how long. */
+const SHOT_POLL_MS = 1500;
+const SHOT_POLL_TRIES = 20;
+
+/**
+ * A step's before and after pictures from the daemon (`loadStepShots`), or why there are none. While the after picture
+ * is still being taken it asks again every `SHOT_POLL_MS`, so the skeleton turns into the picture in place.
+ */
+function useStepShots(n: number): StepShotsView | null {
   const { loadStepShots } = useCommands();
-  const [shots, setShots] = useState<{ before?: string; after?: string; why?: string } | null>(null);
+  const [shots, setShots] = useState<StepShotsView | null>(null);
   useEffect(() => {
     let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     if (!loadStepShots) {
       setShots({ why: "No picture for this change" });
       return;
     }
-    loadStepShots(n).then(
-      (r) => live && setShots(r),
-      () => live && setShots({ why: "No picture for this change" }),
-    );
+    const ask = (tries: number) =>
+      loadStepShots(n).then(
+        (r) => {
+          if (!live) return;
+          setShots(r);
+          if (r.pending && tries > 0) timer = setTimeout(() => void ask(tries - 1), SHOT_POLL_MS);
+        },
+        () => live && setShots({ why: "No picture for this change" }),
+      );
+    void ask(SHOT_POLL_TRIES);
     return () => {
       live = false;
+      if (timer) clearTimeout(timer);
     };
   }, [n, loadStepShots]);
   return shots;
@@ -871,8 +925,9 @@ function useStepShots(n: number): { before?: string; after?: string; why?: strin
  */
 function Slider({ n }: { n: number }) {
   const shots = useStepShots(n);
+  const pair = shotPair(shots);
   const [at, setAt] = useState(50);
-  const both = !!(shots?.before && shots?.after);
+  const both = !!(pair.before && pair.after);
   return (
     <div className="ed-hist-slider" data-testid="history-slider">
       <div className="ed-hist-slider-labels" aria-hidden="true">
@@ -882,12 +937,12 @@ function Slider({ n }: { n: number }) {
       <div className="ed-hist-slider-stage">
         {both ? (
           <>
-            <img src={shots!.before} alt={`Before change ${n}`} />
-            <img src={shots!.after} alt={`After change ${n}`} style={{ clipPath: `inset(0 0 0 ${at}%)` }} />
+            <img src={pair.before} alt={`Before change ${n}`} draggable={false} />
+            <img src={pair.after} alt={`After change ${n}`} style={{ clipPath: `inset(0 0 0 ${at}%)` }} draggable={false} />
             <span className="ed-hist-slider-bar" style={{ left: `${at}%` }} aria-hidden="true" />
           </>
         ) : (
-          <span className="ed-hist-slider-why">{shots ? (shots.why ?? "No picture for this change") : "Taking the pictures…"}</span>
+          <span className="ed-hist-slider-why">{!shots || shots.pending ? "Taking the pictures…" : (shots.why ?? "No picture for this change")}</span>
         )}
       </div>
       <input

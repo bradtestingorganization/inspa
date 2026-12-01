@@ -20,6 +20,7 @@ import { COMING_SOON } from "./commands.js";
 import { useFrameCommands, useFrameFacts, type FrameStateFact } from "./facts.js";
 import { registerFrameChip, type FrameChip } from "./FrameHeader.js";
 import { ChipMenu, Chevron, useChipMenu } from "./SizeChip.js";
+import { isSpreadOf } from "./spread.js";
 import { chipText, currentState, menuStates, stateHint, stateLabelOf } from "./states.js";
 import { useStateKeys } from "./useStateKeys.js";
 import "./frame-states.css";
@@ -63,9 +64,10 @@ function ActionRow({ id, label, keys, run }: { id: string; label: string; keys?:
 export function StateChip({ frame }: { frame: Frame }) {
   const facts = useFrameFacts(frame.id);
   const commands = useFrameCommands();
-  const simple = useView((s) => s.depth === "simple");
+  const simple = useView((s) => s.depth === "draft");
   const { chip, at, toggle, close } = useChipMenu();
-  const spreadOut = useDoc((d) => d.frames.some((f) => f.stateOf === frame.id && f.id.startsWith(`${frame.id}~state-`)));
+  // Any spread row (states, sizes or themes) makes ⇧S Collapse, as the bracket's "Collapse ⇧S" says.
+  const spreadOut = useDoc((d) => d.frames.some((f) => isSpreadOf(f, frame.id)));
   const toggleSpread =
     (spreadOut ? commands.collapseStates : commands.spreadStates) && (() => (spreadOut ? commands.collapseStates : commands.spreadStates)!(frame.id));
   useStateKeys(frame.id, facts, simple, commands.switchState, toggleSpread);

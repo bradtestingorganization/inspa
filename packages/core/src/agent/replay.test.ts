@@ -11,16 +11,7 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  CursorAgent,
-  OpenAIAgent,
-  type AgentEvent,
-  type CodexEvent,
-  type CodexLike,
-  type CursorChild,
-  type CursorSpawner,
-  type EditTask,
-} from "../index.js";
+import { CursorAgent, OpenAIAgent, type AgentEvent, type CodexEvent, type CodexLike, type CursorChild, type CursorSpawner, type EditTask } from "../index.js";
 
 const PROJECT = fileURLToPath(new URL("../../test/fixtures/basic", import.meta.url));
 

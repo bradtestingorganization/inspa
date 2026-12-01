@@ -55,7 +55,8 @@ export function createDataStateApi(opts: { root: string }) {
     }
     const name = input?.name;
     if (typeof name !== "string" || !FixtureStateFolderSchema.safeParse(name).success) return refuse("name must be a lower-case word like `big-customer`");
-    if ((FIXTURE_STATE_FOLDERS as readonly string[]).includes(name) || name === SIGNED_OUT) return refuse(`\`${name}\` is a state inspa already uses; pick another name`);
+    if ((FIXTURE_STATE_FOLDERS as readonly string[]).includes(name) || name === SIGNED_OUT)
+      return refuse(`\`${name}\` is a state inspa already uses; pick another name`);
     if (existsSync(path.join(dir, name))) return refuse(`A state called \`${name}\` already exists`, 409);
     const list = Array.isArray(input.files) ? (input.files as { key?: unknown; body?: unknown; status?: unknown }[]) : [];
     if (!list.length || list.length > 200) return refuse("files must list the fixtures to save");

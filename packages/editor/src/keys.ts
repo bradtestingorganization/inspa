@@ -207,7 +207,7 @@ export function useEditorKeys(view: ViewStore, session: SessionReader, commands:
         e.preventDefault();
         // ⌘⇧↵ is the primary action: in a draft that is Make it real (link it to a repo), never the hand-off
         // (Decisions › Words). The picker drops from the primary button, so it shows with the draft off-screen.
-        if (view.getState().depth === "simple") return makeItReal(document.querySelector('[data-testid="editor-handoff"]'));
+        if (view.getState().depth === "draft") return makeItReal(document.querySelector('[data-testid="editor-handoff"]'));
         if (canHandOff(session, commands)) openHandoff(view, commands);
       }
     };

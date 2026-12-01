@@ -91,7 +91,10 @@ async function showInvoices(page: Page): Promise<FrameLocator> {
   const url = new URL(src!, baseUrl);
   url.pathname = "/invoices";
   url.search = "";
-  await page.locator(APP_FRAME).first().evaluate((el, u) => ((el as HTMLIFrameElement).src = u), url.toString());
+  await page
+    .locator(APP_FRAME)
+    .first()
+    .evaluate((el, u) => ((el as HTMLIFrameElement).src = u), url.toString());
   return page.frameLocator(APP_FRAME).first();
 }
 

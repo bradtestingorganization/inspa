@@ -326,8 +326,12 @@ export function createRunsController(
           prompt: p.context ? `${run.prompt}\n\n${p.context}` : run.prompt,
           selection: p.selection,
         });
-        patch(run.id, { plan, activity: undefined });
-        store.getState().say(`${run.prompt} needs you`);
+        // ⌘. while planning: there is no edit to cancel, so the plan is dropped and the card is Stopped (Resume plans again).
+        if (stopping.has(run.id)) patch(run.id, { state: "stopped", endedAt: Date.now(), activity: undefined });
+        else {
+          patch(run.id, { plan, activity: undefined });
+          store.getState().say(`${run.prompt} needs you`);
+        }
       } catch (err) {
         patch(run.id, {
           state: "failed",
@@ -336,6 +340,8 @@ export function createRunsController(
           error: `Couldn't plan the change: ${(err as Error).message}`,
         });
       } finally {
+        // A stop left behind here would stop the same run at once when Run plan starts it.
+        stopping.delete(run.id);
         going.delete(run.id);
         pump();
       }
@@ -397,10 +403,12 @@ export function createRunsController(
             // Decisions > Context: the context files the run was told about, listed on its card.
             const used = e.type === "context" ? (e as { used?: unknown }).used : undefined;
             if (Array.isArray(used)) patch(run.id, { context: used.map((f) => String(f).split("/").pop() ?? String(f)) });
-            if (e.type === "started" && e.jobId) {
-              serverIds.set(run.id, e.jobId);
-              // ⌘. after the post but before the server named the edit: cancel it now that it has a name.
-              if (stopping.has(run.id)) void api.cancelEdit?.(e.jobId).catch(() => undefined);
+            // The first event that names the edit (the job's `started`). ⌘. after the post but before that: cancel it
+            // now that it has a name. A stop never cancels without a name: the server would stop its newest edit.
+            const named = (e as { jobId?: unknown }).jobId;
+            if (typeof named === "string" && named && !serverIds.has(run.id)) {
+              serverIds.set(run.id, named);
+              if (stopping.has(run.id)) void api.cancelEdit?.(named).catch(() => undefined);
             }
             // RN-6 / RN-7: the engine's runs desk asks the designer, and says when two changes clashed on the element.
             if (e.type === "question" && e.runId && e.questionId && e.text) {
@@ -571,6 +579,8 @@ ${p.context}`
       n: 3,
       ...(p.approved ? { plan: p.approved } : {}),
     });
+    // ⌘. while the options were made: none are drawn and the card is Stopped (Resume asks again).
+    if (stopping.has(run.id)) throw Object.assign(new Error("Stopped"), { reason: "cancelled" });
     const items = showOptions(run.id, set, p.route);
     patch(run.id, {
       options: { items, ...(criteria.length ? { criteria } : {}) },
@@ -629,7 +639,11 @@ ${p.context}`
           continue;
         }
         stopping.add(id);
-        void api.cancelEdit?.(serverIds.get(id)).catch(() => undefined);
+        // Only by the run's own name. `/api/edit/cancel` without one stops the server's newest edit, which with many
+        // runs (lanes, #556) can be someone else's. A run not named yet is cancelled when its edit is named; ×3 and
+        // planning have no edit to cancel and end Stopped when their answer comes.
+        const named = serverIds.get(id);
+        if (named) void api.cancelEdit?.(named).catch(() => undefined);
       }
     },
     // RN-6 / RN-7: the answers go to the documented routes (protocol runs.answer, runs.resolve) for a run the scheduler

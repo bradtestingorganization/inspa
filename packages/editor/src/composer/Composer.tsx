@@ -215,7 +215,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   // SF-10: viewing a History step is read-only. The text stays and can be typed; sending waits for Back to now.
   const viewingAt = useView((v) => v.historyViewing?.at ?? null);
   // A draft file (no repo, E14 SY-3): no permission chip (always Visual only), no agent name, Go instead of the arrow.
-  const draftFile = useView((v) => v.depth === "simple");
+  const draftFile = useView((v) => v.depth === "draft");
   const built = useCommandList();
   const skillRows = commands.skills;
   const list = useMemo<readonly ComposerCommand[]>(

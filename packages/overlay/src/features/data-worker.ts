@@ -60,12 +60,19 @@ export function installDataWorker(ctx: OverlayContext): OverlayFeature {
     const m = e.data as { type?: unknown; gap?: Partial<DataGap>; count?: unknown; files?: unknown } | null;
     if (m?.type === WRITE_EVENT) {
       const files = Array.isArray(m.files) ? (m.files as DataDirtyFile[]).slice(0, FILES_MAX) : [];
-      if (ctx.parentOrigin && typeof m.count === "number") ctx.post({ type: "inspa:data-dirty", version: PROTOCOL_VERSION, count: m.count, files }, ctx.parentOrigin);
+      if (ctx.parentOrigin && typeof m.count === "number")
+        ctx.post({ type: "inspa:data-dirty", version: PROTOCOL_VERSION, count: m.count, files }, ctx.parentOrigin);
       return;
     }
     const g = m?.gap;
     if (m?.type !== GAP_EVENT || !g || typeof g.key !== "string" || gaps.has(g.key) || gaps.size >= GAPS_MAX) return;
-    gaps.set(g.key, { key: g.key, method: String(g.method ?? "GET"), path: String(g.path ?? ""), list: g.list === true, ...(g.needsLive ? { needsLive: true } : {}) });
+    gaps.set(g.key, {
+      key: g.key,
+      method: String(g.method ?? "GET"),
+      path: String(g.path ?? ""),
+      list: g.list === true,
+      ...(g.needsLive ? { needsLive: true } : {}),
+    });
     waited = 0;
     if (!timer) timer = setTimeout(send, 0);
   };

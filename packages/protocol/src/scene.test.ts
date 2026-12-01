@@ -22,7 +22,23 @@ const rect = (id: string, parent: string | null): Layer => ({ id, kind: "rect", 
 const SAMPLE_OPS: SceneOp[] = [
   { op: "create", layer: frame("f1") },
   { op: "create", layer: { ...frame("card", "f1"), layout: { mode: "stack", direction: "column", gap: { token: "space-3" } } } },
-  { op: "create", layer: { id: "t", kind: "text", parent: "f1", box, text: "Due in 14 days", typeStyle: { token: "Label" }, bold: true, italic: true, underline: true, align: "center", listStyle: "bullet", href: "https://example.com/a" } },
+  {
+    op: "create",
+    layer: {
+      id: "t",
+      kind: "text",
+      parent: "f1",
+      box,
+      text: "Due in 14 days",
+      typeStyle: { token: "Label" },
+      bold: true,
+      italic: true,
+      underline: true,
+      align: "center",
+      listStyle: "bullet",
+      href: "https://example.com/a",
+    },
+  },
   { op: "create", layer: { id: "btn", kind: "component", parent: "card", box, component: "Button", props: { label: "Pay" } } },
   { op: "create", layer: { id: "e", kind: "ellipse", parent: "f1", box, style: { fill: { value: "#e3e1da" } } } },
   { op: "create", layer: { id: "p", kind: "path", parent: "f1", box, d: "M0 0L10 10" } },
@@ -137,11 +153,15 @@ describe("text styling", () => {
   });
   it("href takes http(s), mailto and relative targets only", () => {
     for (const h of ["https://a.co", "http://a.co/x?y=1", "mailto:a@b.co", "/pricing", "./a", "../a", "#top"]) expect(isSafeHref(h), h).toBe(true);
-    for (const h of ["javascript:alert(1)", "data:text/html,x", "//evil.com", "ftp://a.co", "https://", "a b", "example.com", ""]) expect(isSafeHref(h), h).toBe(false);
+    for (const h of ["javascript:alert(1)", "data:text/html,x", "//evil.com", "ftp://a.co", "https://", "a b", "example.com", ""])
+      expect(isSafeHref(h), h).toBe(false);
     expect(() => applySceneOp(applySceneOps(emptyScene(), [{ op: "create", layer: t }]), { op: "update", id: "t", patch: { href: "javascript:x" } })).toThrow();
   });
   it("update sets and unsets the fields", () => {
-    const a = applySceneOps(emptyScene(), [{ op: "create", layer: t }, { op: "update", id: "t", patch: { bold: true, align: "right", listStyle: "number" } }]);
+    const a = applySceneOps(emptyScene(), [
+      { op: "create", layer: t },
+      { op: "update", id: "t", patch: { bold: true, align: "right", listStyle: "number" } },
+    ]);
     expect(a.layers.t).toMatchObject({ bold: true, align: "right", listStyle: "number" });
     expect(applySceneOp(a, { op: "update", id: "t", patch: {}, unset: ["bold"] }).layers.t).not.toHaveProperty("bold");
     expect(() => applySceneOp(a, { op: "update", id: "t", patch: { align: "justify" } })).toThrow();

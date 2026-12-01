@@ -28,7 +28,10 @@ describe("writes", () => {
   it("POST appends a row with the next id in the rows' style, and the list shows it", () => {
     const s = createWriteStore();
     expect(out(call(s, "POST", "https://x.test/api/invoices", { customer: "C" }))).toEqual({ status: 201, body: { customer: "C", id: "INV-1003" } });
-    expect(out(call(s, "GET", "/api/invoices"))).toMatchObject({ status: 200, body: [{ id: "INV-1001" }, { id: "INV-1002" }, { id: "INV-1003", customer: "C" }] });
+    expect(out(call(s, "GET", "/api/invoices"))).toMatchObject({
+      status: 200,
+      body: [{ id: "INV-1001" }, { id: "INV-1002" }, { id: "INV-1003", customer: "C" }],
+    });
     expect(s.count).toBe(1);
     expect(dirtyFiles(s)).toEqual([{ key: "GET api.invoices", body: expect.any(Array) }]);
     // the fixture itself is untouched
@@ -92,14 +95,22 @@ describe("fake auth (manifest.auth)", () => {
       expect(m("GET", `https://x.test${p}`), p).toEqual({ status: 200, body: { id: "u1", name: "Ada" } });
       expect(m("GET", p, "signed-out"), p).toEqual({ status: 401, body: { error: "unauthorized" } });
     }
-    for (const p of ["/api/login", "/api/auth/login", "/auth/v1/token"]) expect(m("POST", p)).toEqual({ status: 200, body: { user: { id: "u1", name: "Ada" }, token: "inspa-fake-token" } });
+    for (const p of ["/api/login", "/api/auth/login", "/auth/v1/token"])
+      expect(m("POST", p)).toEqual({ status: 200, body: { user: { id: "u1", name: "Ada" }, token: "inspa-fake-token" } });
   });
 
   it("an explicit fixture wins; in signed-out only that folder's own file does", () => {
-    const own = createFixtureSet([f("data", "GET api.me.json", { id: "file" }), f("signed-out", "GET api.user.json", { status: 403, body: {} }), f("data", "GET api.user.json", { id: "d" })], {
-      version: 1,
-      auth: { user: { id: "u1" }, signedOutStatus: 403 },
-    });
+    const own = createFixtureSet(
+      [
+        f("data", "GET api.me.json", { id: "file" }),
+        f("signed-out", "GET api.user.json", { status: 403, body: {} }),
+        f("data", "GET api.user.json", { id: "d" }),
+      ],
+      {
+        version: 1,
+        auth: { user: { id: "u1" }, signedOutStatus: 403 },
+      },
+    );
     const get = (url: string, state: string) => out(matchRequest(own, { method: "GET", url, state }));
     expect(get("/api/me", "data")).toEqual({ status: 200, body: { id: "file" } });
     expect(get("/api/me", "signed-out")).toEqual({ status: 403, body: { error: "unauthorized" } });

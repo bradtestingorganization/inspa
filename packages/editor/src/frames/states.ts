@@ -78,7 +78,10 @@ export function cycleState(facts: Pick<FrameFacts, "states" | "current">, dir: 1
 }
 
 /** The fixture states for an app that declares `values` on its query parameter (#291), then the held request states (#307). */
-export function fixtureStates(decl: { query: string; values: readonly string[] } | null, extra: readonly { id: string; label: string }[] = []): FrameStateFact[] {
+export function fixtureStates(
+  decl: { query: string; values: readonly string[] } | null,
+  extra: readonly { id: string; label: string }[] = [],
+): FrameStateFact[] {
   const declared = decl?.values ?? [];
   const label = (v: string) => v.charAt(0).toUpperCase() + v.slice(1).replace(/[-_]/g, " ");
   const out: FrameStateFact[] = [{ id: LIVE_STATE, label: "Data", kind: "fixture", count: 0 }];

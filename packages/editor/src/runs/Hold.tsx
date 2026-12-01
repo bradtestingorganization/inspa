@@ -34,7 +34,7 @@ export function RunsHold({ host }: { host: RunsHost }) {
   const framesRef = useRef<readonly Frame[]>(frames);
   framesRef.current = frames;
   const you = useSession((s) => s.you?.id ?? SOLO);
-  const simple = useView((s) => s.depth === "simple");
+  const simple = useView((s) => s.depth === "draft");
   const runs = useStore(host.store, (s) => s.runs);
   const layer = useRef<HTMLDivElement>(null);
   const [selection, setSelection] = useState<readonly ElementRef[]>(() => overlay?.getState().selection ?? []);

@@ -1,7 +1,7 @@
 // The new editor's stores (#312): the session store is a mirror the host feeds (a poll that finds nothing new
 // changes nothing, so nothing renders again), and the view store keeps one island popover open at a time.
 import { describe, expect, it, vi } from "vitest";
-import { appStateLabel, createSessionStore, historyLabel, initials, personColor, SESSION_EMPTY, stepsLabel } from "./session.js";
+import { appStateLabel, createSessionStore, fileDepth, historyLabel, initials, personColor, SESSION_EMPTY, stepsLabel } from "./session.js";
 import { createViewStore } from "./view.js";
 
 describe("session store", () => {
@@ -108,5 +108,21 @@ describe("view store", () => {
   it("reads reduced motion once, and works where there is no window", () => {
     expect(createViewStore().getState().reducedMotion).toBe(false);
     expect(createViewStore({ reducedMotion: true }).getState().reducedMotion).toBe(true);
+  });
+});
+
+describe("file depth (E14 SY-3): facts, not a switch", () => {
+  it("is a draft with no repo linked, whatever the setting; a repo file adds code with I ship code", () => {
+    expect(fileDepth("draft", false)).toBe("draft");
+    expect(fileDepth("draft", true)).toBe("draft");
+    expect(fileDepth("repo", false)).toBe("repo");
+    expect(fileDepth("repo", true)).toBe("repo+code");
+  });
+
+  it("the view store starts as a repo file and the host sets the fact", () => {
+    const view = createViewStore();
+    expect(view.getState().depth).toBe("repo");
+    view.getState().setDepth("draft");
+    expect(view.getState().depth).toBe("draft");
   });
 });
