@@ -42,11 +42,10 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .ed-toast,
-  .ed-banner-slot > .v-banner { animation: ed-fade-in var(--dur-2) linear; }
+  .ed-banner-slot > .v-banner { animation: k-fade var(--dur-fade) linear; }
 }
 @keyframes ed-toast-in { from { opacity: 0; transform: translateY(12px); } }
 @keyframes ed-banner-in { from { opacity: 0; transform: translateY(-8px); } }
-@keyframes ed-fade-in { from { opacity: 0; } }
 
 /* SF-7: the confirm dialog (the kit's .v-confirm, 420 px), centred over a 20% ink scrim. SF-8: the drop overlay
    covers the window and takes no input, so the element under the pointer still says where a drop lands. SF-5: the
@@ -70,7 +69,7 @@
 :root[data-ed-dropping] iframe { pointer-events: none !important; }
 .ed-tip { position: fixed; z-index: 90; }
 @media (prefers-reduced-motion: no-preference) {
-  .ed-confirm-scrim { animation: ed-fade-in var(--dur-3) var(--ease-out); }
+  .ed-confirm-scrim { animation: k-fade var(--dur-fade) linear; }
   .ed-drop-box { transition: opacity var(--dur-1) var(--ease-out); }
 }
 .ed-drop-box[data-starting-style] { opacity: 0; }

@@ -112,13 +112,9 @@
 
 /* The bar arrives with the selection: it fades in (opacity only: its transform is its place). */
 @media (prefers-reduced-motion: no-preference) {
-  .ed-sbar:not([hidden]) { animation: ed-sbar-in var(--dur-2) var(--ease-out) backwards; }
+  .ed-sbar:not([hidden]) { animation: k-fade var(--dur-fade) linear backwards; }
   .ed-sbar[data-suppressed] { transition: opacity var(--dur-1) var(--ease-exit); }
   .ed-sbar:not([data-suppressed]):not([hidden]) { transition: opacity var(--dur-2) var(--ease-out); }
-}
-@keyframes ed-sbar-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
 }
 
 /* A readout (what a box, shape or component is): not a control, so it is not dimmed like a disabled one. */

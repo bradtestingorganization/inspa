@@ -126,3 +126,21 @@ describe("T-MO-03: editor and kit CSS move on the compositor, on the V3 curves (
     expect(problems).toEqual([]);
   });
 });
+
+// V3-01 › Done when: the old one-off keyframes are deleted or rewritten as a recipe. These ten (#1089 P0 part
+// 2b-iv-B) now use the kit's shared k-fade, or liquid in script; neither a declaration nor a user is left.
+describe("V3-01 Done when: one-off ed-* keyframes are gone (#1089 2b-iv-B)", () => {
+  const GONE = ["ed-f-in", "ed-f-spring", "ed-fd-in", "ed-sbar-in", "ed-strip-in", "ed-tools-in", "ed-tools-back", "ed-rise", "ed-fade", "ed-fade-in"];
+  const files = cssFiles(join(root, "packages/editor/src"));
+
+  it("no editor stylesheet declares or uses them", () => {
+    const found: string[] = [];
+    for (const file of files) {
+      const css = readFileSync(file, "utf8");
+      for (const name of GONE) {
+        if (new RegExp(`(?<![\\w-])${name}(?![\\w-])`).test(css)) found.push(`${relative(root, file)} ${name}`);
+      }
+    }
+    expect(found).toEqual([]);
+  });
+});
