@@ -35,6 +35,7 @@ import { allowLabel, approvalRule, approvalSummary, approvalTitle } from "./appr
 import { closeCompare, openCompare } from "../surfaces/compare.js";
 import { errorLine, failureTitle, failureWhere, triedFixLine } from "./failure.js";
 import { useRunsKeys } from "./useRunsKeys.js";
+import { useLiquid } from "../useLiquid.js";
 
 export interface RunsHost {
   store: RunsStore;
@@ -143,6 +144,9 @@ function Tray({
   const [landedOpen, setLandedOpen] = useState(false);
   const simple = useView((s) => s.depth === "simple");
   const tray = useRef<HTMLDivElement>(null);
+  // The run stack opens out of the composer's edge on the glide spring (V3-01 › enter); liquid sets data-state and
+  // data-motion. It unmounts at once when it closes (its liquid exit comes with the V3 run stack, P7).
+  useLiquid(tray, false, { spring: "glide", origin: "50% 100%" });
   const g = runGroups(runs, filter, you, now);
   const mine = runs.filter((r) => r.by === you && (r.state === "running" || r.state === "waiting" || r.state === "landing")).map((r) => r.id);
 
