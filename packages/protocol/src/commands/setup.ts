@@ -37,7 +37,14 @@ export const configCommand = defineCommand({
     frameUpdates: z
       .discriminatedUnion("via", [
         z.object({ via: z.literal("redeploy"), preview: z.string(), message: z.string() }),
-        z.object({ via: z.literal("local"), preview: z.string(), command: z.string(), message: z.string() }),
+        z.object({
+          via: z.literal("local"),
+          preview: z.string(),
+          command: z.string(),
+          message: z.string(),
+          /** The clone's dev server, once started (`POST /api/frame-updates/local`): edits show there at once. */
+          local: z.object({ url: z.string() }).optional(),
+        }),
       ])
       .optional(),
   }),

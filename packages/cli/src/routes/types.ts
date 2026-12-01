@@ -19,7 +19,7 @@ export interface RouteContext {
   /** The daemon's event bus (#12), for routes that publish on the event socket (presence.*). */
   events?: EventBus;
   /** After an edit, how the frame comes to show it when the app is a deployed preview (#851, ../attach/frame-updates.ts). */
-  frameUpdates?: FrameUpdates;
+  frameUpdates?: () => FrameUpdates | undefined;
 }
 
 /** Builds one group of routes from the server's context. */
