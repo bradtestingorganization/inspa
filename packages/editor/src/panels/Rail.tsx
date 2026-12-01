@@ -6,8 +6,8 @@
  * landmark, after the islands in the document (SY-2's F6 order: islands, rail panel, canvas, inspector, composer).
  *
  * The panel frame (PN-2) is 264 px wide, 220 to 400 by dragging its edge or with the arrow keys on it, remembered per
- * person. It opens in 220 ms and closes in 140 ms (the kit's [data-starting-style] / [data-ending-style] poses, as
- * the island popovers do); switching from one panel to another swaps its body in place. Each panel has an empty, a
+ * person. It enters and exits on the kit's liquid recipes (V3-01: glide from the rail, a 120 ms fade out), which set
+ * data-state and data-motion; switching from one panel to another swaps its body in place. Each panel has an empty, a
  * loading and an error state: the error state is a boundary round the panel's body, with Try again.
  *
  * Screens (PN-3, ScreensPanel.tsx), Flows (FR-14, FlowsPanel.tsx), Layers (PN-4, ../layers/LayersPanel.tsx), Library (PN-5 to PN-7), Checks (PN-8),
@@ -21,7 +21,6 @@ import {
   Component,
   useContext,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   type ErrorInfo,
@@ -35,6 +34,7 @@ import "@inspa/kit/menu.css";
 import "@inspa/kit/rail.css";
 import "./rail.css";
 import { EditorContext, useView, useViewApi } from "../stores.js";
+import { useLiquid } from "../useLiquid.js";
 import { tip } from "../surfaces/tips.js";
 import type { Depth } from "../session.js";
 import { createPanelCamera, type PanelCamera } from "./flights.js";
@@ -58,7 +58,7 @@ import { createPanelStore, PANEL_MAX, PANEL_MIN, panelDef, panelLabel, panelsFor
 
 /** The panel's element id, for the rail buttons' aria-controls. */
 export const PANEL_ELEMENT_ID = "ed-panel";
-/** How long a closing panel stays mounted: its 140 ms exit, and a little more (jsdom never ends a transition). */
+/** How long a closing panel stays mounted: its 120 ms liquid exit, and a little more. */
 export const EXIT_MS = 160;
 /** One arrow press on the edge; with Shift, four. */
 export const EDGE_STEP = 8;
@@ -232,20 +232,9 @@ function PanelFrame({
   camera: PanelCamera;
 }) {
   const ref = useRef<HTMLElement>(null);
-  // Slides in from the kit's pose on mount: two frames, so the pose is drawn once before it is let go.
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.setAttribute("data-starting-style", "");
-    let second = 0;
-    const first = requestAnimationFrame(() => {
-      second = requestAnimationFrame(() => el.removeAttribute("data-starting-style"));
-    });
-    return () => {
-      cancelAnimationFrame(first);
-      cancelAnimationFrame(second);
-    };
-  }, []);
+  // Grows out of the rail on the glide spring and leaves on the 120 ms fade (V3-01 › enter, exit); liquid sets
+  // data-state and data-motion. Reopening mid-exit reverses from where it is.
+  useLiquid(ref, closing, { spring: "glide", origin: "0px 50%" });
   const title = panelLabel(panelDef(id), depth);
   const close = () => store.getState().close();
   return (
@@ -256,7 +245,6 @@ function PanelFrame({
       aria-label={title}
       data-testid="editor-panel"
       data-panel={id}
-      data-ending-style={closing ? "" : undefined}
       inert={closing}
       style={{ ["--v-pan-w" as string]: `${width}px` }}
     >
