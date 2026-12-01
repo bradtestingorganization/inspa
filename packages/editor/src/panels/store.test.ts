@@ -23,8 +23,8 @@ describe("the rail's panels (PN-1)", () => {
       ["Comments", 6],
       ["Decisions", 7],
     ]);
-    expect(panelsFor("pro")).toHaveLength(7);
-    expect(panelsFor("simple").map((p) => panelLabel(p, "simple"))).toEqual(["Pages", "Flows", "Layers", "Library", "Comments"]);
+    expect(panelsFor("repo")).toHaveLength(7);
+    expect(panelsFor("draft").map((p) => panelLabel(p, "draft"))).toEqual(["Pages", "Flows", "Layers", "Library", "Comments"]);
   });
 
   it("one open at a time: toggle opens, toggles shut, and switches", () => {
@@ -43,11 +43,11 @@ describe("the rail's panels (PN-1)", () => {
   });
 
   it("Simple never opens a panel it hides, and turning Simple closes one", () => {
-    const view = createViewStore({ depth: "pro" });
+    const view = createViewStore({ depth: "repo" });
     const s = createPanelStore(view, { storage: memory() });
     s.getState().toggle("checks");
     expect(s.getState().open).toBe("checks");
-    view.getState().setDepth("simple");
+    view.getState().setDepth("draft");
     expect(s.getState().open).toBeNull();
     s.getState().toggle("checks");
     s.getState().setOpen("decisions");
@@ -57,7 +57,7 @@ describe("the rail's panels (PN-1)", () => {
     expect(s.getState().open).toBe("layers");
     s.getState().setOpen(null);
     s.getState().toggle("comments");
-    view.getState().setDepth("pro");
+    view.getState().setDepth("repo");
     expect(s.getState().open).toBe("comments");
   });
 });
@@ -128,27 +128,27 @@ describe("the rail's keys (SY-1)", () => {
   it("⌘1 to ⌘7 (Ctrl on Windows and Linux) toggle each panel, also from a text field", () => {
     const ids = ["screens", "flows", "layers", "library", "checks", "comments", "decisions"];
     for (const [i, id] of ids.entries()) {
-      expect(panelKeyAction(ev(`Digit${i + 1}`, { metaKey: true }), "pro", null)).toEqual({ toggle: id });
-      expect(panelKeyAction(ev(`Numpad${i + 1}`, { ctrlKey: true }), "pro", null)).toEqual({ toggle: id });
+      expect(panelKeyAction(ev(`Digit${i + 1}`, { metaKey: true }), "repo", null)).toEqual({ toggle: id });
+      expect(panelKeyAction(ev(`Numpad${i + 1}`, { ctrlKey: true }), "repo", null)).toEqual({ toggle: id });
     }
-    expect(panelKeyAction(ev("Digit4", { metaKey: true, target: field }), "pro", "screens")).toEqual({ toggle: "library" });
-    expect(panelKeyAction(ev("Digit8", { metaKey: true }), "pro", null)).toBeNull();
-    expect(panelKeyAction(ev("Digit1", { metaKey: true, shiftKey: true }), "pro", null)).toBeNull();
-    expect(panelKeyAction(ev("Digit1"), "pro", null)).toBeNull();
+    expect(panelKeyAction(ev("Digit4", { metaKey: true, target: field }), "repo", "screens")).toEqual({ toggle: "library" });
+    expect(panelKeyAction(ev("Digit8", { metaKey: true }), "repo", null)).toBeNull();
+    expect(panelKeyAction(ev("Digit1", { metaKey: true, shiftKey: true }), "repo", null)).toBeNull();
+    expect(panelKeyAction(ev("Digit1"), "repo", null)).toBeNull();
   });
 
   it("Simple ignores ⌘5 and ⌘7 and keeps ⌘2 for Flows and ⌘3 for Layers", () => {
-    expect(panelKeyAction(ev("Digit3", { metaKey: true }), "simple", null)).toEqual({ toggle: "layers" });
-    expect(panelKeyAction(ev("Digit5", { metaKey: true }), "simple", null)).toBeNull();
-    expect(panelKeyAction(ev("Digit7", { metaKey: true }), "simple", null)).toBeNull();
-    expect(panelKeyAction(ev("Digit2", { metaKey: true }), "simple", null)).toEqual({ toggle: "flows" });
-    expect(panelKeyAction(ev("Digit6", { metaKey: true }), "simple", null)).toEqual({ toggle: "comments" });
+    expect(panelKeyAction(ev("Digit3", { metaKey: true }), "draft", null)).toEqual({ toggle: "layers" });
+    expect(panelKeyAction(ev("Digit5", { metaKey: true }), "draft", null)).toBeNull();
+    expect(panelKeyAction(ev("Digit7", { metaKey: true }), "draft", null)).toBeNull();
+    expect(panelKeyAction(ev("Digit2", { metaKey: true }), "draft", null)).toEqual({ toggle: "flows" });
+    expect(panelKeyAction(ev("Digit6", { metaKey: true }), "draft", null)).toEqual({ toggle: "comments" });
   });
 
   it("\\ closes whichever is open, never while typing, and leaves ⌘\\ to the shell", () => {
-    expect(panelKeyAction(ev("Backslash"), "pro", "screens")).toEqual({ close: true });
-    expect(panelKeyAction(ev("Backslash"), "pro", null)).toBeNull();
-    expect(panelKeyAction(ev("Backslash", { target: field }), "pro", "screens")).toBeNull();
-    expect(panelKeyAction(ev("Backslash", { metaKey: true }), "pro", "screens")).toBeNull();
+    expect(panelKeyAction(ev("Backslash"), "repo", "screens")).toEqual({ close: true });
+    expect(panelKeyAction(ev("Backslash"), "repo", null)).toBeNull();
+    expect(panelKeyAction(ev("Backslash", { target: field }), "repo", "screens")).toBeNull();
+    expect(panelKeyAction(ev("Backslash", { metaKey: true }), "repo", "screens")).toBeNull();
   });
 });

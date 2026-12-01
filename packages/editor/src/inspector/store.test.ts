@@ -41,7 +41,7 @@ describe("inspector store", () => {
     const view = createViewStore();
     const store = createInspectorStore(view);
     store.getState().setTab("code");
-    view.getState().setDepth("simple");
+    view.getState().setDepth("draft");
     expect(store.getState().tab).toBe("design");
   });
 });

@@ -9,7 +9,7 @@ import type { Decision } from "@inspa/protocol";
 import type { DocState, DocStore } from "./doc.js";
 import type { CanvasNote, Flow } from "./flow/flows.js";
 import type { ToolsHost } from "./present/host.js";
-import type { SessionData, SessionReader, SessionStore } from "./session.js";
+import { fileDepth, type FileDepth, type SessionData, type SessionReader, type SessionStore } from "./session.js";
 import type { ViewState, ViewStore } from "./view.js";
 import type { SkippedRun, StepShotsView } from "./history/turns.js";
 
@@ -434,6 +434,11 @@ export function useDoc<U>(selector: (s: DocState) => U): U {
 /** A slice of the view state. */
 export function useView<U>(selector: (s: ViewState) => U): U {
   return useStore(useEditorContext().view, selector);
+}
+
+/** The open file's depth (E14 SY-3): its repo fact plus the person's "I ship code" setting. */
+export function useFileDepth(): FileDepth {
+  return useView((s) => fileDepth(s.depth, s.shipCode));
 }
 
 /** The session store's reading half, to read it from handlers without subscribing. It has no writer (#16). */

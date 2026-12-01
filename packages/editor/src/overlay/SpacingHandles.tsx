@@ -98,7 +98,7 @@ export function SpacingHandles({ treeOf }: { treeOf: (frameId: string) => BoxTre
   const view = useViewApi();
   const commands = useCommands();
   const write = commands.writeStyle;
-  const simple = useView((s) => s.depth === "simple");
+  const simple = useView((s) => s.depth === "draft");
   const selection = useOverlay((s) => s.selection);
   const interact = useOverlay((s) => s.interact);
   const frames = useDoc((s) => s.frames);

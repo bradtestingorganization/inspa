@@ -202,7 +202,7 @@ export function ChipAction({ id, label, hint, run }: { id: string; label: string
 export function SizeChip({ frame }: { frame: Frame }) {
   const facts = useFrameFacts(frame.id);
   const viewports = useAppViewports();
-  const simple = useView((s) => s.depth === "simple");
+  const simple = useView((s) => s.depth === "draft");
   const { chip, at, toggle, close } = useChipMenu();
   const width = facts?.viewport ?? frame.w;
   const label = sizeLabel(width, viewports, simple);

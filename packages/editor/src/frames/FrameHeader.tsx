@@ -68,7 +68,7 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
   const commands = useFrameCommands();
   const view = useViewApi();
   const beginSnap = useFrameSnap();
-  const mode = modeOf(useView((s) => modeKey(headerMode(f.w * s.camera.zoom, s.camera.zoom, s.depth === "simple"))));
+  const mode = modeOf(useView((s) => modeKey(headerMode(f.w * s.camera.zoom, s.camera.zoom, s.depth === "draft"))));
   const all = useAllChips();
   const shown = chipsShown(all, mode.chips);
   // A Draft frame (FR-9): a blank draft, or one that renders an inspa/drafts/ file (a take, a made-real explore draft).

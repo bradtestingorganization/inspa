@@ -25,6 +25,7 @@ import {
   NO_SNAPSHOTS,
   type Arrow,
   type DocData,
+  type Depth,
   type DesignWrite,
   type DocStore,
   type FramesStore,
@@ -376,13 +377,13 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
     };
   }, [api, store]);
 
-  // Depth follows the file (Decisions › "Files, not modes"; E14 SY-3): a canvas linked to a repo is a repo file (Pro),
-  // any other a draft (Simple). The daemon reports the fact (GET /api/drafts/file); nobody picks it.
-  const [depth, setDepth] = useState<"simple" | "pro">("pro");
+  // Depth follows the file (Decisions › "Files, not modes"; E14 SY-3): a canvas linked to a repo is a repo file,
+  // any other a draft. The daemon reports the fact (GET /api/drafts/file); nobody picks it.
+  const [depth, setDepth] = useState<Depth>("repo");
   useEffect(() => {
     let live = true;
     readRepoLinked().then(
-      (linked) => live && linked !== null && setDepth(linked ? "pro" : "simple"),
+      (linked) => live && linked !== null && setDepth(linked ? "repo" : "draft"),
       () => undefined,
     );
     return () => {
@@ -409,7 +410,7 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   // A draft file's failed run tries one fix by itself first (E11 RN-10 Simple); the controller reads the depth live.
   const depthRef = useRef(depth);
   depthRef.current = depth;
-  const draftFile = useCallback(() => depthRef.current === "simple", []);
+  const draftFile = useCallback(() => depthRef.current === "draft", []);
   const runs = useHostRuns(api, store, doc, draftFile);
   // The composer (#609, CM-10): prompts into the runs queue while an agent is connected, and the @ list's tokens.
   // "Check again" after signing in: read the setup fresh (GET /api/setup) and let the composer connect.
@@ -517,7 +518,7 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   useHostFrameStatus(frames.store);
   useHostFrameUpdates(frames.store);
   // FR-8 Simple: on a draft file a crashed frame gets one fix by itself before the card asks the designer.
-  useHostFrameFix(frames.store, runs.store, frames.commands?.fixError, depth === "simple", agentConnected(agentSetup));
+  useHostFrameFix(frames.store, runs.store, frames.commands?.fixError, depth === "draft", agentConnected(agentSetup));
   const snapshots = useMemo(() => snapshotsFor(query, doc, frames.store), [query, doc, frames.store]);
   const breakpoints = useBreakpoints(api);
   const overlay = useHostEdits(api, doc, useHostMeasure(api, useHostLocks(api)));

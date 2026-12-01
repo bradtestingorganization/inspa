@@ -22,7 +22,7 @@ export const exportMenuStore = createStore<{ menu: ExportMenuView | null }>(() =
 /** Loads the menu when the host can export, again when the file's depth changes (the detail lines follow it). */
 export function useExportMenu(): ExportMenuView | null {
   const load = useCommands().loadExport;
-  const draft = useView((s) => s.depth === "simple");
+  const draft = useView((s) => s.depth === "draft");
   useEffect(() => {
     if (!load) {
       exportMenuStore.setState({ menu: null });

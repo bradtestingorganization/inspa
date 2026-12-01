@@ -23,7 +23,7 @@ import { Popover } from "./surfaces/Popover.js";
 import { ShareLinks, shareWords } from "./share/ShareLinks.js";
 import { appStatus, initials, personColor, type ProjectFacts } from "./session.js";
 import { toolTargets } from "./present/targets.js";
-import { useCommands, useDoc, useSession, useView, useViewApi } from "./stores.js";
+import { useCommands, useDoc, useFileDepth, useSession, useView, useViewApi } from "./stores.js";
 import type { Popover as PopoverName } from "./view.js";
 import { exportMenuStore, exportTarget } from "./export/ExportMenu.js";
 import { useStore } from "zustand";
@@ -216,7 +216,7 @@ function ProjectPop({ animate }: { animate: boolean }) {
   const facts = useSession((s) => s.facts);
   const recent = useSession((s) => s.recent);
   const client = useSession((s) => s.client);
-  const simple = useView((s) => s.depth === "simple");
+  const simple = useView((s) => s.depth === "draft");
   const { switchProject, openFolder } = useCommands();
   const view = useViewApi();
   return (
@@ -303,7 +303,7 @@ function StatusPop({ animate }: { animate: boolean }) {
   const app = useSession((s) => s.app);
   const depth = useView((s) => s.depth);
   // The terminal comes with "I ship code" in a repo file (Decisions › Files, not modes; MODE-Drafts › Terminal).
-  const terminal = useView((s) => s.depth === "pro" && s.shipCode);
+  const terminal = useFileDepth() === "repo+code";
   const { startApp, restartApp, openTerminal } = useCommands();
   const status = appStatus(app, depth);
   return (
@@ -473,7 +473,7 @@ function SharePop({ animate }: { animate: boolean }) {
   const view = useViewApi();
   const frames = useDoc((d) => d.frames);
   // A draft file's Share is a link only (SY-3): no Session rules row (shareWords).
-  const words = shareWords(useView((v) => v.depth === "simple"));
+  const words = shareWords(useView((v) => v.depth === "draft"));
   const [email, setEmail] = useState("");
   // SY-8: the Cloud bundle's Share button (Private link and the like), when it is mounted (#953).
   const shareSlot = useSlot("shareButton");

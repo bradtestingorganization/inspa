@@ -58,7 +58,7 @@ export function ThemeChip({ frame }: { frame: Frame }) {
   const viewports = useAppViewports();
   const commands = useFrameCommands();
   const { chip, at, toggle, close } = useChipMenu();
-  const simple = useView((s) => s.depth === "simple");
+  const simple = useView((s) => s.depth === "draft");
   // A draft (FR-9) renders through inspa's harness, not the app, so it has no app theme to force.
   if (!hasThemeChip(viewports) || frame.draft) return null;
   const theme = facts?.theme ?? "system";

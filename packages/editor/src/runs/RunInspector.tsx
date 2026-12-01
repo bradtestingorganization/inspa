@@ -25,7 +25,7 @@ export function RunInspector({ host }: { host: RunsHost }) {
   const { store, commands } = host;
   const id = useStore(store, (s) => s.inspecting);
   const run = useStore(store, (s) => (s.inspecting ? s.runs.find((r) => r.id === s.inspecting) : undefined));
-  const simple = useView((s) => s.depth === "simple");
+  const simple = useView((s) => s.depth === "draft");
   const shipCode = useView((s) => s.shipCode);
   const you = useSession((s) => s.you?.id ?? SOLO);
   const [terminal, setTerminal] = useState(false);

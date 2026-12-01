@@ -14,7 +14,7 @@ import { makeItReal } from "./drafts/makeItReal.js";
 import { initials, isIdle, personColor, personLine, presence, type Person } from "./session.js";
 import { useAgentMembers } from "./people/guests.js";
 import { AvatarSlot } from "./cloud/SlotHosts.js";
-import { useCommands, useSession, useSessionApi, useView, useViewApi } from "./stores.js";
+import { useCommands, useFileDepth, useSession, useSessionApi, useView, useViewApi } from "./stores.js";
 
 export function PeopleIsland() {
   const hidden = useView((s) => s.chromeHidden);
@@ -110,14 +110,14 @@ function HandOff() {
   const ready = useSession((s) => s.handoff.ready);
   const available = useSession((s) => s.handoff.available);
   const behaviour = useSession((s) => !!s.handoff.behaviour);
-  const simple = useView((s) => s.depth === "simple");
+  const simple = useView((s) => s.depth === "draft");
   const commands = useCommands();
   const session = useSessionApi();
   const view = useViewApi();
   const can = simple || ((!!commands.handOff || !!commands.loadHandoff) && available && ready > 0);
   // Decisions, 29 Nov: the button says Send to dev (Hand off is a retired term).
-  const ship = useView((s) => s.shipCode);
-  const word = simple ? "Make it real" : ship ? "Open pull request" : "Send to dev";
+  const depth = useFileDepth();
+  const word = depth === "draft" ? "Make it real" : depth === "repo+code" ? "Open pull request" : "Send to dev";
   const why = simple
     ? "Make it real: link this draft to a repo"
     : ready <= 0

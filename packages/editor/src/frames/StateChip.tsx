@@ -64,7 +64,7 @@ function ActionRow({ id, label, keys, run }: { id: string; label: string; keys?:
 export function StateChip({ frame }: { frame: Frame }) {
   const facts = useFrameFacts(frame.id);
   const commands = useFrameCommands();
-  const simple = useView((s) => s.depth === "simple");
+  const simple = useView((s) => s.depth === "draft");
   const { chip, at, toggle, close } = useChipMenu();
   // Any spread row (states, sizes or themes) makes ⇧S Collapse, as the bracket's "Collapse ⇧S" says.
   const spreadOut = useDoc((d) => d.frames.some((f) => isSpreadOf(f, frame.id)));

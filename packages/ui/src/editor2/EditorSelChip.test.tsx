@@ -129,7 +129,7 @@ describe("selection chip (OV-3)", () => {
 
   it("in Simple the chip is a plain label (Simple has no Layers)", async () => {
     const { win, view } = mount(true);
-    act(() => view.getState().setDepth("simple"));
+    act(() => view.getState().setDepth("draft"));
     await answerBoxes(win);
     press(310, 48);
     await nextFrame();
