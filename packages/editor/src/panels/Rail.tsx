@@ -61,6 +61,7 @@ import { DecisionsPanel } from "./DecisionsPanel.js";
 import { LibraryPanel } from "./LibraryPanel.js";
 import { showsRejected } from "./screens.js";
 import { RailSlotButton, RailSlotPanel } from "../cloud/SlotHosts.js";
+import { RollingCount } from "../ProjectIsland.js";
 import { createPanelStore, PANEL_MAX, PANEL_MIN, PANEL_WIDTH, panelDef, panelLabel, panelsFor, snapWidth, type PanelId, type PanelStore } from "./store.js";
 
 /** The panel's element id, for the rail buttons' aria-controls. */
@@ -222,7 +223,12 @@ export function Rail() {
               onClick={() => store.getState().toggle(p.id)}
             >
               <PanelGlyph id={p.id} />
-              {n ? <span className="v-count v-count--ink">{n}</span> : null}
+              {n ? (
+                <span className="v-count v-count--ink">
+                  {/* MO-LS-12: the count rolls when a finding is fixed or dismissed (MO-ISL-6). */}
+                  <RollingCount value={n} testId={`rail-${p.id}-count`} />
+                </span>
+              ) : null}
             </button>
           );
         })}

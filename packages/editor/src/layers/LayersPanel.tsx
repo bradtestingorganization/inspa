@@ -23,9 +23,10 @@
 import "./layers.css";
 import { DrawnLayers } from "../scene/DrawnLayers.js";
 import type { LayerNode } from "@inspa/protocol";
-import { dur, prefersReducedMotion, springLinear, springs } from "@inspa/kit/motion";
+import { prefersReducedMotion } from "@inspa/kit/motion";
+import { useRowFlip } from "../panels/rowFlip.js";
 import { revealRow } from "./scrollRow.js";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { GlideHover } from "../surfaces/GlideHover.js";
 import { createBridge, frameOrigin, type Bridge } from "../overlay/bridge.js";
 import { sameElement, type ElementRef } from "../overlay/selection.js";
@@ -164,7 +165,7 @@ function FrameLayers({ frameId, src, title }: { frameId: string; src: string; ti
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   const [active, setActive] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
-  useRowFlip(list);
+  useRowFlip(list, "[role=treeitem]", "node-id");
   const uid = useId();
   const { writeStyle, getUses, panels } = useCommands();
   const moveElement = panels?.moveElement;
@@ -683,43 +684,4 @@ function LayerItem({
       )}
     </div>
   );
-}
-
-const GLIDE = springLinear(springs.glide);
-
-/**
- * V3-06 MO-LS-6, MO-LS-7: the tree folds like liquid. After every render each row's layout top is compared with the
- * last one: a row that moved FLIPs from where it was on the glide spring (rows below a fold slide up, below an unfold
- * slide down), and a row that just appeared fades in from 6 px above. Compositor only (transform, opacity); nothing
- * under reduced motion.
- */
-function useRowFlip(list: RefObject<HTMLElement | null>): void {
-  const last = useRef(new Map<string, number>());
-  useLayoutEffect(() => {
-    const el = list.current;
-    if (!el) {
-      last.current = new Map();
-      return;
-    }
-    const now = new Map<string, number>();
-    const animate = last.current.size > 0 && !prefersReducedMotion();
-    for (const r of el.querySelectorAll<HTMLElement>("[role=treeitem]")) {
-      const id = r.dataset.nodeId;
-      if (!id) continue;
-      const top = r.offsetTop;
-      now.set(id, top);
-      if (!animate || typeof r.animate !== "function") continue;
-      const was = last.current.get(id);
-      if (was === undefined)
-        r.animate(
-          [
-            { opacity: 0, transform: "translateY(-6px)" },
-            { opacity: 1, transform: "none" },
-          ],
-          { duration: dur.glide, easing: GLIDE },
-        );
-      else if (was !== top) r.animate([{ transform: `translateY(${was - top}px)` }, { transform: "none" }], { duration: dur.glide, easing: GLIDE });
-    }
-    last.current = now;
-  });
 }
