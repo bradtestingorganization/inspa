@@ -55,6 +55,8 @@ export const ManifestEndpointSchema = z.object({
   host: z.string().optional(),
   /** Shown on frames as a Sample tag; share links only ever use these. */
   sample: z.boolean().optional(),
+  /** `shapeHash` of the data fixture (canonical JSON) as inspa wrote it: a different hash means a person edited it (DA-4). */
+  contentHash: z.string().optional(),
 });
 export type ManifestEndpoint = z.infer<typeof ManifestEndpointSchema>;
 
