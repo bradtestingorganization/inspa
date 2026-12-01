@@ -221,22 +221,23 @@ async function selectPill(page: Page) {
   const pill = frame.contentFrame().locator(".pill").first();
   await expect(pill).toBeVisible({ timeout: 60_000 });
   await expect(async () => {
-    const f = await frame.evaluate((el: HTMLIFrameElement) => {
-      const r = el.getBoundingClientRect();
-      return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
-    });
-    const r = await pill.evaluate((el) => {
-      const b = el.getBoundingClientRect();
-      return { x: b.left, y: b.top, width: b.width, height: b.height };
-    });
-    const at = { x: f.x + (r.x + r.width / 2) * f.k, y: f.y + (r.y + r.height / 2) * f.k };
+    // A selection's bar (V3-02: below it when it sits on the table's header) can cover the pill: clear it first, as
+    // editor-overlay does, so the press reaches the cell.
+    if (await page.getByTestId("editor-selbar").isVisible()) {
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("editor-selbar")).toBeHidden();
+    }
+    // The pill's box on the page, through the frame's scale (Playwright maps the iframe's transform itself).
+    const b = (await pill.boundingBox())!;
+    const at = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
     await page.mouse.move(at.x, at.y);
     await page.keyboard.down("Control");
     await page.mouse.move(at.x + 1, at.y);
     await page.mouse.down();
     await page.mouse.up();
     await page.keyboard.up("Control");
-    await expect(page.getByTestId("layers-tree").locator('[role=treeitem][aria-selected="true"]')).toHaveCount(1, { timeout: 2000 });
+    // A click measured while the camera still moved lands on a neighbour cell: measure and click again until it is the pill.
+    await expect(page.getByTestId("layers-tree").locator('[role=treeitem][aria-selected="true"]')).toContainText(/StatusPill|span/, { timeout: 2000 });
   }).toPass({ timeout: 30_000 });
 }
 
@@ -245,11 +246,21 @@ test("T-LS-08: Layers follows the canvas: the selected pill's path is open and s
   await page.mouse.click(720, 880);
   await page.keyboard.press("ControlOrMeta+3");
   await expect(page.getByTestId("editor-side")).toHaveAttribute("data-panel", "layers");
-  // Zoomed in on Invoices, so its frame is live.
+  // Zoomed in on Invoices, so its frame is live: select it from its header and ⇧2 to it (V3-02: a double-click on the
+  // header renames the screen now). The inspector it opens has made its room before the pill is pressed.
   await page
     .locator('[data-frame="s2"]')
     .getByTestId("editor-frame-header")
-    .dblclick({ position: { x: 24, y: 10 } });
+    .click({ position: { x: 24, y: 10 } });
+  await page.keyboard.press("Shift+Digit2");
+  // The camera's flight to it settles before the pill is measured (V3-02's camera spring runs longer than a fixed wait).
+  let last = "";
+  await expect(async () => {
+    const b = JSON.stringify(await page.locator('[data-frame="s2"]').boundingBox());
+    const same = b === last;
+    last = b;
+    expect(same).toBe(true);
+  }).toPass({ timeout: 10_000, intervals: [150] });
   await selectPill(page);
   const tree = page.getByTestId("layers-tree");
   const sel = tree.locator('[role=treeitem][aria-selected="true"]');

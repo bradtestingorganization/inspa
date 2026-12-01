@@ -14,7 +14,8 @@ import { Sheet } from "../sheets/Sheet.js";
 import { useCommands, useSession, useView, useViewApi, type ClientsInfo, type ConnectionsInfo } from "../stores.js";
 import type { SettingsSection } from "../view.js";
 import { writeShipCode } from "./shipCode.js";
-import { THEMES, readTheme, writeTheme, type Theme } from "./theme.js";
+import { flushSync } from "react-dom";
+import { THEMES, readTheme, switchTheme, writeTheme, type Theme } from "./theme.js";
 import "@inspa/kit/tokens-neutral.css";
 import "@inspa/kit/tokens-dark.css";
 import "@inspa/kit/sheets.css";
@@ -123,9 +124,13 @@ function General() {
  */
 function Appearance() {
   const [theme, setTheme] = useState<Theme>(() => readTheme());
+  // V3-12 MO-TH-1: one crossfade of the whole window; the picked swatch is already checked in the new snapshot.
   const pick = (t: Theme) => {
-    setTheme(t);
-    writeTheme(t);
+    if (t === theme) return;
+    switchTheme(() => {
+      flushSync(() => setTheme(t));
+      writeTheme(t);
+    });
   };
   return (
     <section className="ed-set-sec">
