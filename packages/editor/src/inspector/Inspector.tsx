@@ -5,8 +5,8 @@
  * - IN-1 frame: 296 px (280 to 420 by dragging its left edge), 12 px from the right and 64 px from the top and the
  *   bottom. It slides in over 220 ms and leaves in 140 ms (the kit's [data-hidden] pose). It opens from the selection
  *   and binds no key of its own: Esc and a press on the empty canvas clear the selection, which closes it. A pin keeps
- *   it open; pinned with nothing selected it says "Select anything in your app" and nothing else. When it opens or
- *   closes, the canvas pans by the change in its safe area's centre (V3-02 MO-CV-3, Canvas.tsx).
+ *   it open; pinned with nothing selected it says "Select anything in your app" and nothing else. When it opens over
+ *   the selection, the camera eases the selection clear by the overlap plus 24 px (E02 Geometry; glide.ts).
  * - IN-2 header: the kind icon (◇ a component, □ an element, a frame), the name as the code has it, the scope chip,
  *   then the source path and line in mono, which opens it in the editor app (`openSource`; disabled when the host
  *   has none). Simple: a plain name ("Status pill") and no path.
@@ -53,7 +53,7 @@ import { useFrameTree } from "../layers/LayersPanel.js";
 import { appliesCounts, appliesOptions, appliesTarget, validAppliesTo, type AppliesFacts, type AppliesTo as AppliesChoice } from "./appliesToModel.js";
 import { DesignSections } from "./Design.js";
 import { PropsSection } from "./Props.js";
-import { flyTo } from "./glide.js";
+import { clearShift, elementRect, flyTo, frameRect, glide, panelRect, RAIL_EDGE } from "./glide.js";
 import { scopeText, sizeOptions, themeOptions, type Scope, type SizeAt, type Theme } from "./scope.js";
 import { useShortFold } from "../surfaces/shortFold.js";
 import { INSPECTOR_MAX, INSPECTOR_MIN, useInspector, useInspectorApi } from "./store.js";
@@ -81,7 +81,17 @@ function canvasOf(el: Element | null): HTMLElement | null {
   return el?.closest(".ed")?.querySelector<HTMLElement>(".ed-canvas") ?? null;
 }
 
+/** Where the selection is on screen, for the camera's ease (the first element of several). */
+function selectionRect(what: Inspected, cam: { x: number; y: number; zoom: number }) {
+  if (what.kind === "frame") return frameRect(what.frame, cam);
+  if (what.kind === "none" || !what.frame) return null;
+  const el = what.kind === "multi" ? what.els[0] : what.el;
+  return el ? elementRect(what.frame, el.box, cam) : null;
+}
+
 export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorProps) {
+  const view = useViewApi();
+  const store = useInspectorApi();
   const selection = useOverlay((s) => s.selection);
   const selected = useView((s) => s.selected);
   const chromeHidden = useView((s) => s.chromeHidden);
@@ -89,6 +99,7 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
   const what = useMemo(() => inspected(selection, selected, frames), [selection, selected, frames]);
   // V3-07: the sheet is there only while something is selected; with nothing it leaves and the canvas gets the room.
   const selectedNow = isOpen(what, false);
+  const open = selectedNow && !chromeHidden;
   // V3-05 MO-ISL-2/3: ⌘\ hides it with the other islands (data-hidden, inert, its exit fade) but keeps it mounted, so
   // ⌘\ again brings the same sheet back; only an empty selection takes it away.
   const { shown: present, closing } = usePresence(selectedNow ? true : null);
@@ -98,8 +109,21 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
   if (selectedNow) shown.current = what;
   const content = shown.current;
 
-  // Opening or closing moves the camera by the change in the canvas's safe-area centre (V3-02 MO-CV-3): the canvas owns
-  // that pan (Canvas.tsx useSafeAreaCamera), started by this surface's data-state, so the inspector no longer shifts it.
+  // E02 Geometry, MO-INS-1: opening over the selection, the camera makes room so the selection clears the sheet.
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    const opening = open && !wasOpen.current;
+    wasOpen.current = open;
+    if (!opening) return;
+    const canvas = document.querySelector<HTMLElement>(".ed .ed-canvas");
+    const vw = canvas?.clientWidth ?? 0;
+    const vh = canvas?.clientHeight ?? 0;
+    if (!vw || !vh) return;
+    const cam = view.getState().camera;
+    const r = selectionRect(what, cam);
+    const dx = r ? clearShift(r, panelRect(vw, vh, store.getState().width), RAIL_EDGE) : 0;
+    if (dx) glide(view, { ...cam, x: cam.x + dx });
+  }, [open, what, view, store]);
 
   if (!present || content.kind === "none") return null;
   return <InspectorSheet content={content} closing={closing} hidden={chromeHidden} breakpoints={breakpoints} snapshots={snapshots} />;

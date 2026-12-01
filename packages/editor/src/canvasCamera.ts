@@ -278,12 +278,16 @@ export function readChrome(canvas: HTMLElement): Chrome {
   const vw = canvas.clientWidth;
   const vh = canvas.clientHeight;
   const visible = (el: HTMLElement | null): el is HTMLElement => !!el && el.offsetWidth > 0 && !el.closest("[data-hidden]");
+  // The side island (V3-06): the rail column, and the panel beside it while the island is open or opening (its
+  // data-state; the panel is laid out at full width and revealed by a clip, so its layout box is where it settles).
   let right = 0;
+  const side = doc.querySelector<HTMLElement>('[data-testid="editor-side"]');
   const rail = doc.querySelector<HTMLElement>('[data-testid="editor-rail"]');
   const col = rail?.querySelector<HTMLElement>(".v-railcol") ?? rail;
   if (visible(rail) && col) right = layoutRect(col).left + col.offsetWidth - c.left;
   const panel = doc.querySelector<HTMLElement>('[data-testid="editor-panel"]');
-  if (visible(rail) && panel && opening(panel)) {
+  const panelOpen = !!panel && (side ? opening(side) : opening(panel));
+  if (visible(rail) && panel && panelOpen) {
     const r = layoutRect(panel);
     right = Math.max(right, r.left + r.width - c.left);
   }
@@ -302,7 +306,7 @@ export function readChrome(canvas: HTMLElement): Chrome {
     // Only the chrome along the top (the bottom islands are the composer stack's row).
     if (r.top - c.top < vh / 3 && r.left - c.left < vw && r.right > c.left) top = Math.max(top, r.bottom - c.top);
   }
-  return { vw, vh, left: { open: !!panel && opening(panel), right }, inspector: { open: inspOpen, left: inspLeft }, composerTop, top };
+  return { vw, vh, left: { open: panelOpen, right }, inspector: { open: inspOpen, left: inspLeft }, composerTop, top };
 }
 
 /** The safe area over `canvas` now: camera.ts's safeArea of what readChrome sees. */

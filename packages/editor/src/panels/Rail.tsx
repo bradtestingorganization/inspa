@@ -15,8 +15,7 @@
  *
  * Screens (PN-3, ScreensPanel.tsx), Flows (FR-14, FlowsPanel.tsx), Layers (PN-4, ../layers/LayersPanel.tsx), Library
  * (PN-5 to PN-7), Checks (PN-8) and Decisions (PN-10, DecisionsPanel.tsx) are each a body of their own file. When a
- * panel opens or closes, the canvas pans the camera by the change in its safe area's centre when the panel would
- * cover the selection (V3-02 MO-CV-3, Canvas.tsx useSafeAreaCamera).
+ * panel opens over the selected frame, the camera eases the frame clear (E02 Geometry, MO-LS-4).
  *
  * State is the panel store (store.ts), joined to the view store; ⌘\ (view.chromeHidden) hides the rail with the rest
  * of the chrome.
@@ -45,6 +44,7 @@ import { glideTo } from "../surfaces/useGlidePill.js";
 import { tip } from "../surfaces/tips.js";
 import type { Depth } from "../session.js";
 import { createPanelCamera, type PanelCamera } from "./flights.js";
+import { clearOfPanel } from "./geometry.js";
 import { PanelGlyph } from "./icons.js";
 import { canvasSize, PanelHeader } from "./PanelHeader.js";
 import { usePanelKeys } from "./panelKeys.js";
@@ -72,6 +72,7 @@ export const EDGE_STEP = 8;
 
 export function Rail() {
   const view = useViewApi();
+  const doc = useContext(EditorContext)!.doc;
   const ref = useRef<HTMLElement>(null);
   const [store] = useState(() => createPanelStore(view));
   const [camera] = useState(() => createPanelCamera(view, () => canvasSize(ref.current)));
@@ -148,8 +149,20 @@ export function Rail() {
     if (open) setCloudOpen(false);
   }, [open]);
 
-  // A panel opening or closing moves the camera by the change in the safe area's centre (V3-02 MO-CV-3): the canvas
-  // owns that pan (Canvas.tsx useSafeAreaCamera), so the rail no longer shifts the camera itself.
+  // E02 Geometry: "Selection never under chrome. When a panel opens over it, the camera eases it clear."
+  useEffect(
+    () =>
+      store.subscribe((s, prev) => {
+        if (!s.open || prev.open) return;
+        const v = view.getState();
+        const frame = v.selected ? doc.getState().frames.find((f) => f.id === v.selected) : undefined;
+        if (!frame) return;
+        const { w, h } = canvasSize(ref.current);
+        const to = clearOfPanel(v.camera, frame, w, h, s.width);
+        if (to) camera.shift(to);
+      }),
+    [store, view, doc, camera],
+  );
 
   // Focus never stays on a hidden rail.
   useEffect(() => {

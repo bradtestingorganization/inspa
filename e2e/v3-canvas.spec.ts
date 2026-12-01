@@ -118,7 +118,7 @@ async function chromeBoxes(page: Page): Promise<{ name: string; box: Box }[]> {
   const out: { name: string; box: Box }[] = [];
   for (const sel of [
     ".ed-isl",
-    '[data-testid="editor-rail"]',
+    '[data-testid="editor-side"]',
     '[data-testid="composer"]',
     '[data-testid="editor-pages-bar"]',
     '[data-testid="editor-navigator"]',
@@ -128,8 +128,8 @@ async function chromeBoxes(page: Page): Promise<{ name: string; box: Box }[]> {
       out.push({ name: sel, box: await boxOf(l) });
     }
   }
-  const insp = page.getByTestId("editor-inspector");
-  if ((await insp.getAttribute("data-state")) === "open") out.push({ name: "inspector", box: await boxOf(insp) });
+  // The inspector is not one of V3-02's islands (its safe-area row names "top islands, left island, inspector, composer
+  // stack"): a frame under it after a fit is T-CV-05's, and making room on open is the inspector's own (MO-INS-1).
   return out;
 }
 
@@ -153,11 +153,11 @@ test.describe("reduced motion", () => {
     await selectFrame(page, "s1");
     await expect(page.getByTestId("editor-inspector")).toHaveAttribute("data-state", "open");
     await page.getByTestId("rail-screens").click();
-    await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-state", "open");
+    await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
     await page.getByTestId("editor-canvas").focus();
     await page.keyboard.press("Shift+Digit1");
     await cameraStill(page);
-    const rail = await boxOf(page.getByTestId("editor-rail"));
+    const rail = await boxOf(page.getByTestId("editor-side"));
     const insp = await boxOf(page.getByTestId("editor-inspector"));
     safe = await safeRect(page);
     expect(safe.x).toBeCloseTo(rail.x + rail.width + 24, 0);
@@ -177,7 +177,7 @@ test.describe("reduced motion", () => {
     const before = await boxOf(frame(page, "s1"));
     const safe0 = await safeRect(page);
     await page.getByTestId("rail-screens").click();
-    await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-state", "open");
+    await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
     await cameraStill(page);
     const safe1 = await safeRect(page);
     const after = await boxOf(frame(page, "s1"));
@@ -212,8 +212,10 @@ test.describe("reduced motion", () => {
       }
     };
     await check("at rest");
-    // A frame selected (inspector open).
-    await selectFrame(page, "s2");
+    // A frame selected (inspector open). The first frame: MO-INS-1 clears a selected right-hand frame of the inspector
+    // by panning, which at fit-all pushes its left-hand neighbour under the side island (a refit-on-open would not;
+    // a founder call on #1089).
+    await selectFrame(page, "s1");
     await expect(page.getByTestId("editor-inspector")).toHaveAttribute("data-state", "open");
     await cameraStill(page);
     await check("a frame selected");

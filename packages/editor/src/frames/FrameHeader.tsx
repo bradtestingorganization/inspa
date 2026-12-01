@@ -120,7 +120,16 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
     }
     const sx = e.clientX;
     const sy = e.clientY;
-    const zoom = view.getState().camera.zoom;
+    // The pointer in world px, under the camera of the moment: the camera can move while the frame is held (the
+    // press selects the frame, and the inspector opening can move the camera, V3-02 MO-CV-3), and the frame still
+    // follows the pointer 1:1.
+    const canvasEl = el.closest<HTMLElement>(".ed-canvas");
+    const world = (cx: number, cy: number) => {
+      const r = canvasEl?.getBoundingClientRect() ?? { left: 0, top: 0 };
+      const c = view.getState().camera;
+      return { x: (cx - r.left - c.x) / c.zoom, y: (cy - r.top - c.y) / c.zoom };
+    };
+    const w0 = world(sx, sy);
     const snap = beginSnap(f, el);
     let moved = false;
     let x = f.x;
@@ -133,8 +142,9 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
       moved = true;
       onName.current = false;
       el.dataset.moving = "";
-      x = Math.round(f.x + dx / zoom);
-      y = Math.round(f.y + dy / zoom);
+      const wp = world(ev.clientX, ev.clientY);
+      x = Math.round(f.x + wp.x - w0.x);
+      y = Math.round(f.y + wp.y - w0.y);
       ({ x, y } = snap.move(x, y, ev));
       el.style.left = `${x}px`;
       el.style.top = `${y}px`;
