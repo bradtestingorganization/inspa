@@ -38,7 +38,10 @@ export function chipFor(targets: readonly PromptTarget[], frames: readonly Frame
   const first = chips[0]!;
   if (chips.length === 1) return first;
   if (chips.every((c) => c.kind === first.kind && c.label === first.label)) return { label: `${first.label} · ${chips.length}`, kind: first.kind };
-  return { label: `${chips.length} ${targets.every((t) => t.element) ? "elements" : "screens"}`, kind: targets.every((t) => t.element) ? "component" : "frame" };
+  return {
+    label: `${chips.length} ${targets.every((t) => t.element) ? "elements" : "screens"}`,
+    kind: targets.every((t) => t.element) ? "component" : "frame",
+  };
 }
 
 /** The chips to draw: like targets fold into one counted chip; up to four different ones keep a chip each. */
