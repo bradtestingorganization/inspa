@@ -381,6 +381,8 @@ describe("shotPair and shotInText (C11 › before and after, editor 1's ChangeSh
       of: "element",
     });
     expect(shotPair({ before: "b.png" })).toEqual({ before: "b.png", of: "screen" });
+    // While the after picture is taken, the before close-up already shows: no jump from screen to element.
+    expect(shotPair({ before: "b.png", element: { before: "be.png" }, pending: true })).toEqual({ before: "be.png", of: "element" });
     expect(shotPair(null)).toEqual({ of: "screen" });
   });
 

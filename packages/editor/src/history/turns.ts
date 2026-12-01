@@ -44,7 +44,8 @@ export interface HistoryEntry {
 export interface StepShotsView {
   before?: string;
   after?: string;
-  element?: { before: string; after: string };
+  /** `after` is missing only while it is being taken (`pending`). */
+  element?: { before: string; after?: string };
   /** What both sides were shot in: the frame's size, the forced theme, the route. */
   conditions?: { width: number; height: number; theme?: string; route?: string };
   /** The after picture is still being taken: ask again shortly. */

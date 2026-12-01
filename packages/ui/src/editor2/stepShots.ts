@@ -45,7 +45,8 @@ export function stepShotsView(r: Pick<SessionShots, "steps" | "fix">, n: number)
   return {
     ...(before ? { before } : {}),
     ...(after ? { after } : {}),
-    ...(eb && ea ? { element: { before: eb, after: ea } } : {}),
+    // While the after picture is being taken, the before close-up already shows, so the pair doesn't jump from screen to element.
+    ...(eb && ea ? { element: { before: eb, after: ea } } : eb && pending ? { element: { before: eb } } : {}),
     ...(c ? { conditions: { width: c.width, height: c.height, ...(c.theme ? { theme: c.theme } : {}), ...(c.route ? { route: c.route } : {}) } } : {}),
     ...(pending ? { pending: true } : {}),
     ...(why ? { why } : {}),

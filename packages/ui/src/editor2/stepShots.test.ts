@@ -54,6 +54,7 @@ describe("stepShotsView (C11 › before and after)", () => {
   it("says the after picture is still being taken, until it is there", () => {
     expect(stepShotsView(shots([{ n: 2, before: FULL.before!, pending: true }]), 2)).toMatchObject({
       before: `${U}2-before-page.png`,
+      element: { before: `${U}2-before-element.png` },
       pending: true,
       why: "Still taking the after picture",
     });
