@@ -7,9 +7,11 @@
  * Motion (docs/polish.md, "Dialogs"): it mounts in the kit's [data-starting-style] pose and rises 8 px and fades in
  * 220 ms; closing sets [data-ending-style] and it leaves in 140 ms, taking no input meanwhile. Esc is never delayed:
  * focus goes back to the opener at once and the fade only plays out. Reduced motion shows and hides at once.
+ * A sheet with `liquid` (History) moves on the kit's liquid recipes instead (V3-01 Motion): glide in, the fade out.
  * Focus is trapped inside while it is open.
  */
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useLiquid } from "../useLiquid.js";
 
 export type SheetSize = "md" | "lg" | "full";
 
@@ -31,12 +33,21 @@ export interface SheetProps {
   tools?: ReactNode;
   /** Asked first on Esc: true when the sheet went back one level itself (an open change goes back to its list). */
   onEscape?: () => boolean;
+  /**
+   * The sheet itself enters and exits on the kit's liquid recipes (V3-01 Motion: glide in, the 120 ms fade out), which
+   * own its data-state and data-motion, instead of the starting/ending pose. The scrim keeps its fade. History first.
+   */
+  liquid?: boolean;
 }
+
+/** The ref a sheet off liquid hands useLiquid: nothing to move. */
+const NO_LIQUID: RefObject<HTMLElement | null> = { current: null };
 
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export function Sheet({ size, title, subtitle, onClose, footer, children, testId, closing, tools, onEscape }: SheetProps) {
+export function Sheet({ size, title, subtitle, onClose, footer, children, testId, closing, tools, onEscape, liquid }: SheetProps) {
   const ref = useRef<HTMLDivElement>(null);
+  useLiquid(liquid ? ref : NO_LIQUID, !!closing, { spring: "glide" });
   const [starting, setStarting] = useState(true);
   const titleId = `${testId ?? "sheet"}-title`;
 
@@ -95,7 +106,15 @@ export function Sheet({ size, title, subtitle, onClose, footer, children, testId
       {size !== "full" ? (
         <div className="e-scrim" {...pose} onPointerDown={closing ? undefined : onClose} data-testid={testId ? `${testId}-scrim` : undefined} />
       ) : null}
-      <div ref={ref} className={`e-sheet e-sheet--${size}`} role="dialog" aria-modal="true" aria-labelledby={titleId} data-testid={testId} {...pose}>
+      <div
+        ref={ref}
+        className={`e-sheet e-sheet--${size}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        data-testid={testId}
+        {...(liquid ? {} : pose)}
+      >
         <header className="e-sheet-h">
           <div className="t">
             <h2 id={titleId}>{title}</h2>

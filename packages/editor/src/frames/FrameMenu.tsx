@@ -27,6 +27,7 @@ import { isTextField } from "../keys.js";
 import { can } from "../people/roles.js";
 import { commentTargetOf } from "../people/target.js";
 import { useRole } from "../people/useRole.js";
+import { useLiquid } from "../useLiquid.js";
 import { FRAME_MENU_LABEL, frameMenuItems, isReloadKey, type FrameMenuItem, type FrameMenuItemId } from "./menuItems.js";
 
 export { frameMenuItems, type FrameMenuItem };
@@ -193,6 +194,9 @@ function FrameMenu({
     setPos({ x, y });
     el.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])')?.focus();
   }, [at]);
+  // It unfolds from the point it opened at (V3-01 Motion, liquid.enter on glide), after it is placed above: liquid owns
+  // its data-state and data-motion. It closes at once (a dismissed menu gets out of the way).
+  useLiquid(menu, false, { spring: "glide", origin: "0 0" });
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

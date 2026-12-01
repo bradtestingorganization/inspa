@@ -137,6 +137,31 @@ function sampleOpening(page: Page, selector: string): Promise<Sample[]> {
   );
 }
 
+/**
+ * T-MO-06 times a close 100 ms after an open with a page timer, so it starts from a quiet page: the live frames have
+ * finished loading and ten frames in a row ran under 25 ms apart. Otherwise a busy main thread (the app booting beside
+ * the editor, or a loaded machine) fires the timer late and the test measures that, not the surface.
+ */
+async function waitForQuietPage(page: Page) {
+  await page.waitForLoadState("networkidle");
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        let quiet = 0;
+        let last = performance.now();
+        const t0 = last;
+        const tick = () => {
+          const now = performance.now();
+          quiet = now - last < 25 ? quiet + 1 : 0;
+          last = now;
+          if (quiet >= 10 || now - t0 > 10_000) return resolve();
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+  );
+}
+
 const COMPOSITOR = new Set(["transform", "opacity", "clip-path", "clipPath"]);
 
 test.describe("motion on", () => {
@@ -202,6 +227,7 @@ test.describe("motion on", () => {
 
   test("T-MO-06: closing the rail panel 100 ms after opening it never jumps, and it ends closed", async ({ page }) => {
     await open(page);
+    await waitForQuietPage(page);
     // One evaluate: click the rail key at t0, click it again 100 ms later, and sample the panel's x on every frame
     // until it is gone.
     const xs = await page.evaluate(
@@ -267,6 +293,7 @@ test.describe("motion on", () => {
 
   test("T-MO-06: Esc 100 ms after focusing the composer never jumps, and the card ends closed", async ({ page }) => {
     await open(page);
+    await waitForQuietPage(page);
     await expect(page.getByTestId("composer-box")).toHaveAttribute("data-state", "closed");
     type Edge = { top: number; x: number };
     const run = await page.evaluate(
@@ -385,6 +412,185 @@ test.describe("reduced motion", () => {
       for (const d of s.durations) expect(d).toBeLessThanOrEqual(120);
     }
     const transform = await page.getByTestId("composer-box").evaluate((el) => getComputedStyle(el).transform);
+    expect(transform).toBe("none");
+  });
+});
+
+// P0 part 2b-iv-A (#1089): a menu (the frame menu) and History (the Sheet) on liquid. Kept apart from the blocks above
+// so the parts of #1089 that land beside it merge cleanly.
+
+/** Opens frame s1's menu with a right-click on its header (the ⋯ chip hides until hover). */
+async function openFrameMenu(page: Page) {
+  await page
+    .locator('[data-frame="s1"]')
+    .getByTestId("editor-frame-header")
+    .click({ button: "right", position: { x: 24, y: 10 } });
+}
+
+/**
+ * One evaluate: ⇧H opens History; t0 is the moment the sheet is in the DOM (React mounts it after the key, and on a
+ * busy page that mount alone can outlast 100 ms), its Close is pressed 100 ms after t0, and History's left and top are
+ * sampled on every frame until it is gone (or 3 s from the key).
+ */
+function historyOpenThenClose(page: Page) {
+  return page.evaluate(
+    () =>
+      new Promise<{ xs: number[]; ys: number[]; last: string | null; closedAt: number; stateAtClose: string | null }>((resolve) => {
+        const xs: number[] = [];
+        const ys: number[] = [];
+        let last: string | null = null;
+        let closedAt = -1;
+        let stateAtClose: string | null = null;
+        let t0 = -1;
+        const sheet = () => document.querySelector<HTMLElement>('[data-testid="history-sheet"]');
+        const start = performance.now();
+        // A MutationObserver fires right after the commit that mounts the sheet, before the next frame.
+        const mounted = new MutationObserver(() => {
+          if (!sheet() || t0 >= 0) return;
+          mounted.disconnect();
+          t0 = performance.now();
+          setTimeout(() => {
+            closedAt = performance.now() - t0;
+            stateAtClose = sheet()?.dataset.state ?? null;
+            document.querySelector<HTMLElement>('[data-testid="history-sheet-close"]')?.click();
+          }, 100);
+        });
+        mounted.observe(document.body, { childList: true, subtree: true });
+        document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "H", code: "KeyH", shiftKey: true, bubbles: true }));
+        const tick = () => {
+          const el = document.querySelector<HTMLElement>('[data-testid="history-sheet"]');
+          if (el) {
+            const r = el.getBoundingClientRect();
+            xs.push(r.left);
+            ys.push(r.top);
+            last = el.dataset.state ?? null;
+          }
+          if ((closedAt >= 0 && !el) || performance.now() - start > 3000) {
+            mounted.disconnect();
+            return resolve({ xs, ys, last, closedAt, stateAtClose });
+          }
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+  );
+}
+
+test.describe("motion on: a menu and History (2b-iv-A)", () => {
+  test.use({ reducedMotion: "no-preference" });
+
+  test("T-MO-05: the frame menu unfolds to data-state=open on glide, compositor-only", async ({ page }) => {
+    await open(page);
+    const sampling = sampleOpening(page, '[data-testid="editor-frame-menu"]');
+    await openFrameMenu(page);
+    const samples = await sampling;
+    expect(samples.length, "the menu was sampled").toBeGreaterThan(0);
+    expect(samples.at(-1)?.state).toBe("open");
+    expect(
+      samples.some((s) => s.state === "opening"),
+      "it passes through opening",
+    ).toBe(true);
+    // Menus and popovers unfolding are glide (V3-01 › The springs).
+    for (const s of samples) expect(s.motion).toBe("glide");
+    for (const p of new Set(samples.flatMap((s) => s.props))) expect(COMPOSITOR.has(p), `animated property ${p}`).toBe(true);
+    for (const e of new Set(samples.flatMap((s) => s.easings))) expect(e.startsWith("linear(")).toBe(true);
+    // Still a working menu: its first item has focus, and Esc closes it.
+    await expect(page.getByTestId("editor-frame-menu").getByRole("menuitem").first()).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("editor-frame-menu")).toHaveCount(0);
+  });
+
+  test("T-MO-05: History takes its slot to data-state=open on glide, compositor-only, and leaves on the fade", async ({ page }) => {
+    await open(page);
+    const sampling = sampleOpening(page, '[data-testid="history-sheet"]');
+    await page.keyboard.press("Shift+H");
+    const samples = await sampling;
+    expect(samples.length, "History was sampled").toBeGreaterThan(0);
+    expect(samples.at(-1)?.state).toBe("open");
+    expect(
+      samples.some((s) => s.state === "opening"),
+      "it passes through opening",
+    ).toBe(true);
+    for (const s of samples) expect(s.motion).toBe("glide");
+    for (const p of new Set(samples.flatMap((s) => s.props))) expect(COMPOSITOR.has(p), `animated property ${p}`).toBe(true);
+    // The sheet moves on glide. The one other animation allowed inside it is the shared fade on its changes column (a
+    // crossfade of content that changes in place: V3-01 › The springs, fade): an opacity-only CSS animation (its effect
+    // timing reads linear; --ease-exit rides on its keyframes) of at most --dur-fade. The props check above holds it to
+    // the compositor.
+    for (const s of samples)
+      s.easings.forEach((e, i) => {
+        if (e.startsWith("linear(")) return;
+        expect(e, "a non-spring animation is the fade").toBe("linear");
+        expect(s.durations[i]).toBeLessThanOrEqual(120);
+        expect(s.transformKeyframe, "the fade moves nothing").toBe(false);
+      });
+    // Record every data-state / data-motion the sheet takes from Esc until it unmounts: the exit is ~120 ms, too short
+    // to poll for from outside the page.
+    await page.evaluate(() => {
+      const el = document.querySelector<HTMLElement>('[data-testid="history-sheet"]');
+      const seen: string[] = [];
+      (window as unknown as { __histExit: string[] }).__histExit = seen;
+      if (!el) return;
+      new MutationObserver(() => seen.push(`${el.dataset.state}/${el.dataset.motion}`)).observe(el, {
+        attributes: true,
+        attributeFilter: ["data-state", "data-motion"],
+      });
+    });
+    const sheet = page.getByTestId("history-sheet");
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+    const exit = await page.evaluate(() => (window as unknown as { __histExit: string[] }).__histExit);
+    expect(exit, "it leaves closing on the fade").toContain("closing/fade");
+  });
+
+  test("T-MO-06: closing History 100 ms after opening it never jumps, and it ends closed", async ({ page }) => {
+    await open(page);
+    await waitForQuietPage(page);
+    const r = await historyOpenThenClose(page);
+    expect(r.closedAt, "Close pressed").toBeGreaterThanOrEqual(0);
+    expect(r.closedAt, "closed about 100 ms after opening").toBeLessThan(150);
+    // The close interrupts the enter: History was still opening when Close was pressed.
+    expect(r.stateAtClose, "History was mid-flight at the close").toBe("opening");
+    expect(r.xs.length).toBeGreaterThan(3);
+    for (let i = 1; i < r.xs.length; i++) {
+      const jump = Math.max(Math.abs((r.xs[i] ?? 0) - (r.xs[i - 1] ?? 0)), Math.abs((r.ys[i] ?? 0) - (r.ys[i - 1] ?? 0)));
+      expect(jump, `frame ${i}: moved ${jump} px`).toBeLessThanOrEqual(24);
+    }
+    expect(["closing", "closed"]).toContain(r.last);
+    await expect(page.getByTestId("history-sheet")).toHaveCount(0);
+  });
+});
+
+test.describe("reduced motion: a menu and History (2b-iv-A)", () => {
+  test.use({ reducedMotion: "reduce" });
+
+  test("T-MO-07: the frame menu still reaches open, with no transform and nothing over 120 ms", async ({ page }) => {
+    await open(page);
+    const sampling = sampleOpening(page, '[data-testid="editor-frame-menu"]');
+    await openFrameMenu(page);
+    const samples = await sampling;
+    expect(samples.at(-1)?.state).toBe("open");
+    for (const s of samples) {
+      expect(s.motion).toBe("fade");
+      expect(s.transformKeyframe, "no transform keyframe under reduced motion").toBe(false);
+      for (const d of s.durations) expect(d).toBeLessThanOrEqual(120);
+    }
+    const transform = await page.getByTestId("editor-frame-menu").evaluate((el) => getComputedStyle(el).transform);
+    expect(transform).toBe("none");
+  });
+
+  test("T-MO-07: History still reaches open, with no transform and nothing over 120 ms", async ({ page }) => {
+    await open(page);
+    const sampling = sampleOpening(page, '[data-testid="history-sheet"]');
+    await page.keyboard.press("Shift+H");
+    const samples = await sampling;
+    expect(samples.at(-1)?.state).toBe("open");
+    for (const s of samples) {
+      expect(s.motion).toBe("fade");
+      expect(s.transformKeyframe, "no transform keyframe under reduced motion").toBe(false);
+      for (const d of s.durations) expect(d).toBeLessThanOrEqual(120);
+    }
+    const transform = await page.getByTestId("history-sheet").evaluate((el) => getComputedStyle(el).transform);
     expect(transform).toBe("none");
   });
 });
