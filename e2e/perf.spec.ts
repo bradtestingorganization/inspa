@@ -647,15 +647,16 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
       await metric("hoverFramesV2", () => hoverRun("frames"));
       await expect(tab.getByTestId("editor-hover")).toHaveAttribute("data-name", /\S/);
 
-      // Any click → visible change: the minimap on and off, the frame selected by its header, the selection cleared on
-      // empty canvas, in turn (pointerdown → the frame that paints it, armVisibleClick).
-      const minimapOn = '[data-testid="editor-minimap-toggle"][aria-pressed="true"]';
+      // Any click → visible change: the zoom menu open and closed from the zoom % (V3-05 moved the minimap's button into
+      // that menu; the button's pressed fill changes on the click), the frame selected by its header, the selection
+      // cleared on empty canvas, in turn (pointerdown → the frame that paints it, armVisibleClick).
+      const menuOn = '[data-testid="editor-zoom-pct"][aria-expanded="true"]';
       const selectedFrame = '[data-testid="editor-frame"][data-selected]';
       const header = tab.getByTestId("editor-frame-header").first();
-      const startsOn = (await tab.locator(minimapOn).count()) > 0;
+      const startsOn = (await tab.locator(menuOn).count()) > 0;
       const toggle = {
-        sel: minimapOn,
-        where: () => centre(tab.getByTestId("editor-minimap-toggle")),
+        sel: menuOn,
+        where: () => centre(tab.getByTestId("editor-zoom-pct")),
       };
       const clicks = [
         { ...toggle, present: !startsOn },
@@ -686,7 +687,7 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
       });
       while (n % clicks.length) await next();
       await expect(tab.locator(selectedFrame)).toHaveCount(0);
-      await expect(tab.locator(minimapOn)).toHaveCount(startsOn ? 1 : 0);
+      await expect(tab.locator(menuOn)).toHaveCount(startsOn ? 1 : 0);
 
       // Long tasks during hover and drag: the editor page's observer (as `longTask40x8`), checked first to see an 80 ms
       // task in the page and in the live frame, so a 0 is a real "none over 50 ms". In turn: a hover across the live

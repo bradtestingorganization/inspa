@@ -28,7 +28,7 @@ import { useWindowSize } from "./windowSize.js";
 import { Rail } from "./panels/Rail.js";
 import { PeopleIsland } from "./PeopleIsland.js";
 import { Popovers } from "./popovers.js";
-import { ProjectIsland } from "./ProjectIsland.js";
+import { ChromeHint, ProjectIsland } from "./ProjectIsland.js";
 import { Runs, type RunsHost } from "./runs/Runs.js";
 import { PeopleLayer } from "./people/PeopleLayer.js";
 import { restrictCommands, restrictOverlay } from "./people/enforce.js";
@@ -146,7 +146,7 @@ export function Editor({
                 {runs && <RunNotifications store={runs.store} />}
                 {runs && <RunsPins host={runs} />}
                 <PeopleLayer />
-                <ProjectIsland />
+                <ProjectIsland {...(runs ? { runs: runs.store } : {})} />
                 <PeopleIsland />
                 <Rail />
                 <FrameDeleteKey />
@@ -155,6 +155,7 @@ export function Editor({
                 <Popovers />
                 <Sheets settingsSections={settingsSections} />
                 <Surfaces />
+                <ChromeHint />
                 <Tools />
                 <FlowPlay />
                 {runs && <Runs host={runs} />}

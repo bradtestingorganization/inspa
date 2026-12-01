@@ -201,7 +201,7 @@ test("in Simple (a draft file) the crashed card is a plain sentence: no file pat
     timeout: 30_000,
   });
   // The depth arrives from GET /api/drafts/file after the first paint: wait until the editor shows a draft.
-  await expect(page.getByTestId("editor-handoff")).toHaveText("Make it real", { timeout: 15_000 });
+  await expect(page.getByTestId("editor-make-real")).toHaveText("Make it real", { timeout: 15_000 });
   await page.keyboard.press("Shift+!");
 
   const card = frame(page, "s2").getByTestId("editor-frame-status");

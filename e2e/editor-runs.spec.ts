@@ -1361,7 +1361,7 @@ test("SY-3: a draft file's runs say Working…, list newest first, name no file,
   await page.goto(new URL("/", baseUrl).toString());
   await expect(page.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
   // The depth arrives from GET /api/drafts/file after the first paint: wait until the editor shows a draft.
-  await expect(page.getByTestId("editor-handoff")).toHaveText("Make it real", { timeout: 15_000 });
+  await expect(page.getByTestId("editor-make-real")).toHaveText("Make it real", { timeout: 15_000 });
   // A draft file's app state reads "Ready" where a repo's reads "Running".
   await expect(page.getByTestId("editor-app-state")).toHaveText(/^(Running|Ready)$/, { timeout: 30_000 });
   const pill = page.getByTestId("runs-pill");
