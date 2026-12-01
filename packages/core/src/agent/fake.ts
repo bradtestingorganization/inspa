@@ -10,6 +10,7 @@ import { toAgentError } from "@inspa/agents";
 import { checkToolUse } from "./claude-tools.js";
 import { assertKnownSandbox } from "@inspa/agents";
 import { resolveInside } from "@inspa/agents";
+import { variantLetter } from "@inspa/agents";
 import { runWithModes, WIDER_MARKER } from "./mode.js";
 import { sendMark, throwIfAborted } from "./types.js";
 import type { AgentAdapter, AgentUsage, EditResult, EditTask, RunOptions } from "./types.js";
@@ -23,17 +24,8 @@ import { addUnionMember, copyVariantRules, parseAddVariant } from "../add-varian
 /** Fallback colours for `--inspa-fake-<letter>`, by variant index (cycles). */
 export const FAKE_PALETTE = ["#fde68a", "#bfdbfe", "#bbf7d0", "#fecaca", "#e9d5ff"] as const;
 
-/** 0 → "a", 1 → "b", … 25 → "z", 26 → "aa". */
-export function variantLetter(index: number): string {
-  if (!Number.isInteger(index) || index < 0) throw new Error(`Bad variant index ${index}`);
-  let n = index;
-  let out = "";
-  do {
-    out = String.fromCharCode(97 + (n % 26)) + out;
-    n = Math.floor(n / 26) - 1;
-  } while (n >= 0);
-  return out;
-}
+/** Moved to `@inspa/agents` (#200) with the edit prompt, which names the options by it. */
+export { variantLetter } from "@inspa/agents";
 
 /** The edit the FakeAgent applies for a given variant index. */
 export interface FakeEdit {
