@@ -1,7 +1,8 @@
 /**
  * `POST /api/launcher/open {path, url?, ca?, app?}`: open a project folder (#1464).
  *
- * Starts that folder's Inspa session (session.ts; one per project, reused when already open) and
+ * Starts that folder's Inspa session (session.ts; one per project, reused when already open, restarted when the
+ * request names another `url` or `ca` than the one it runs with, #851) and
  * answers `{editorUrl}`. `url` attaches to a dev server that is already running instead of starting
  * one. `ca` (#851) is the full path of a company CA's certificate, for an https `url` (a staging server signed by
  * that CA): the session trusts it (`inspa --ca`), and it is checked before anything starts. 400 for a malformed request, 422 with a plain-words reason for a folder that can't be opened

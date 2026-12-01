@@ -55,7 +55,7 @@ export const openProjectCommand = defineCommand({
   method: "POST",
   path: "/api/launcher/open",
   summary:
-    "Open a project folder (one session per project, reused when open). A workspace with several apps answers 300 `{ error, chooseApp }`; send again with `app`.",
+    "Open a project folder (one session per project, reused when open; restarted when sent another `url` or `ca`). A workspace with several apps answers 300 `{ error, chooseApp }`; send again with `app`.",
   request: z.object({
     path: FolderSchema,
     /** Attach to a dev server already running instead of starting one. */

@@ -6,6 +6,12 @@
  * with the editor URL the child prints. Opening a folder that is already open answers with the running
  * session; a session whose process has exited is forgotten, so the next open starts it again.
  *
+ * Reopening with another address (#851): when an open names a `url` the running session was not started
+ * with, or a `ca` it was not started with, the session is stopped and started again with the new ones, so a
+ * retry that adds a company CA after a TLS failure gets a working session instead of the broken one. An open
+ * with no `url` (Home, recents, after `devserver/session`) finds whatever is running. Opens and stops of one
+ * folder run one after the other, so two opens that race never start two children for it.
+ *
  * Stopping is by process tree. The child leads its own process group and its dev server leads another
  * (devserver.ts), so `stop` first lists the child's descendants, sends SIGTERM to the child's group (the
  * CLI then stops its dev server itself), and after `killTimeoutMs` sends SIGKILL to the group and to every
@@ -51,7 +57,9 @@ export interface ProjectSessions {
   /**
    * Start (or return) the session for a project folder. Rejects with {@link OpenError}. `ca` (#851) is an absolute
    * path to a company CA's certificate for an https `url`, checked first with {@link checkSessionCa}; it is passed
-   * to the child as `--ca`. A folder that is already open answers its running session, whatever `url` and `ca` say.
+   * to the child as `--ca`. A folder that is already open answers its running session when the open names no `url`,
+   * or the same `url` and no other `ca`; an open that names another `url` or `ca` stops it and starts it again with
+   * those (a caller still waiting on the old start gets an {@link OpenError} 409 saying so).
    */
   open(folder: string, url?: string, ca?: string): Promise<ProjectSession>;
   /** The sessions that are up. */
@@ -214,6 +222,35 @@ interface Entry {
   child: ChildProcess;
   ready: Promise<ProjectSession>;
   session?: ProjectSession;
+  /** What it was started with (#851): an open that names others restarts it. */
+  url?: string;
+  ca?: string;
+  /** Why it is being stopped, when that is not a plain stop: what a caller still waiting on its start is told. */
+  replaced?: string;
+}
+
+/** A `url` in one spelling, so `https://a.test` and `https://a.test/` are the same address. */
+function sameAddress(a: string | undefined, b: string | undefined): boolean {
+  const norm = (u: string | undefined) => {
+    if (u === undefined) return undefined;
+    try {
+      return new URL(u).href;
+    } catch {
+      return u;
+    }
+  };
+  return norm(a) === norm(b);
+}
+
+/**
+ * Whether a running session answers an open for `url` and `ca` (#851). No `url`: yes, whatever it runs (the documented
+ * "a later open finds that session"). A `url`: only the one it was started with, and a `ca` only the one it trusts. An
+ * open that sends the same `url` without a `ca` keeps a session that has one: dropping a CA never fixes anything.
+ */
+export function sessionAnswers(running: { url?: string; ca?: string }, url?: string, ca?: string): boolean {
+  if (url === undefined) return true;
+  if (!sameAddress(running.url, url)) return false;
+  return ca === undefined || (running.ca !== undefined && path.resolve(running.ca) === path.resolve(ca));
 }
 
 export function createProjectSessions(opts: ProjectSessionsOptions = {}): ProjectSessions {
@@ -244,6 +281,8 @@ export function createProjectSessions(opts: ProjectSessionsOptions = {}): Projec
     let stderr = "";
     const entry: Entry = {
       child,
+      url,
+      ca,
       ready: new Promise<ProjectSession>((ok, fail) => {
         let settled = false;
         const settle = (fn: () => void) => {
@@ -275,6 +314,10 @@ export function createProjectSessions(opts: ProjectSessionsOptions = {}): Projec
         child.once("error", (e) => failed(`Could not start Inspa for ${root}: ${e.message}`));
         child.once("exit", (code) => {
           // Also after it was ready: a session that died is forgotten, so the next open starts it again.
+          if (entry.replaced) {
+            if (entries.get(root) === entry) entries.delete(root);
+            return settle(() => fail(new OpenError(409, entry.replaced!)));
+          }
           const said = stderr.trim().replace(/^inspa: /, "") || `it exited with code ${code}`;
           failed(`Could not open ${root}: ${said}`);
         });
@@ -289,25 +332,48 @@ export function createProjectSessions(opts: ProjectSessionsOptions = {}): Projec
     if (entries.get(root) === entry) entries.delete(root);
   }
 
+  // One queue per folder: an open that restarts a session stops the old child before it starts the new one, and an
+  // open or stop that comes meanwhile waits its turn instead of seeing (or starting) a half-replaced session.
+  const queues = new Map<string, Promise<unknown>>();
+  function inTurn<T>(root: string, step: () => Promise<T>): Promise<T> {
+    const run = (queues.get(root) ?? Promise.resolve()).then(step);
+    const tail = run.catch(() => undefined);
+    queues.set(root, tail);
+    void tail.then(() => {
+      if (queues.get(root) === tail) queues.delete(root);
+    });
+    return run;
+  }
+
   return {
     async open(folder, url, ca) {
       if (closed) throw new OpenError(503, "The launcher is closing.");
       const root = checkProjectFolder(path.resolve(folder));
-      let entry = entries.get(root);
-      if (!entry) {
-        entry = startEntry(root, url, ca);
-        entries.set(root, entry);
-      }
+      const entry = await inTurn(root, async () => {
+        if (closed) throw new OpenError(503, "The launcher is closing.");
+        const running = entries.get(root);
+        if (running && sessionAnswers(running, url, ca)) return running;
+        if (running) {
+          running.replaced = `${root} was opened again with ${url}${ca ? ` and the CA ${ca}` : ""}, so Inspa restarted its session.`;
+          await stopEntry(root, running);
+        }
+        if (closed) throw new OpenError(503, "The launcher is closing.");
+        const started = startEntry(root, url, ca);
+        entries.set(root, started);
+        return started;
+      });
       return entry.ready;
     },
     list: () => [...entries.values()].flatMap((e) => (e.session ? [e.session] : [])),
     async stop(folder) {
       const resolved = path.resolve(folder);
       const root = existsSync(resolved) ? realpathSync(resolved) : resolved;
-      const entry = entries.get(root);
-      if (!entry) return false;
-      await stopEntry(root, entry);
-      return true;
+      return inTurn(root, async () => {
+        const entry = entries.get(root);
+        if (!entry) return false;
+        await stopEntry(root, entry);
+        return true;
+      });
     },
     async closeAll() {
       closed = true;

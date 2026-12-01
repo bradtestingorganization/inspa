@@ -175,6 +175,37 @@ describe("POST /api/launcher/open with ca", () => {
     expect(page.status).toBe(200);
     expect(await page.text()).toContain("Staging invoices");
   });
+
+  // The trap #1054 left: the first open forgot the CA, so its session is up but its proxy can't reach staging. The retry
+  // with the CA must get a new session that trusts it, not the broken one back.
+  it("restarts a session opened without the CA when the retry sends it", { timeout: 120_000 }, async () => {
+    vi.stubEnv("NODE_EXTRA_CA_CERTS", "");
+    vi.stubEnv("INSPA_AGENT", "fake");
+    vi.stubEnv("INSPA_SKIP_BROWSER_CHECK", "1");
+    const sessions = createProjectSessions({ startTimeoutMs: 60_000, killTimeoutMs: 5000 });
+    cleanups.push(() => sessions.closeAll());
+    await launcher(sessions);
+    const url = await staging();
+    const dir = clone("retry");
+    const appPage = async (editorUrl: string) => {
+      const health = (await (await fetch(new URL("/api/health", editorUrl))).json()) as { appUrl: string };
+      return fetch(health.appUrl);
+    };
+
+    const first = await open({ path: dir, url });
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
+    expect((await appPage(String(first.body.editorUrl))).status).toBe(502);
+    const [stale] = sessions.list();
+
+    const retry = await open({ path: dir, url, ca: tls.certFile });
+    expect(retry.status, JSON.stringify(retry.body)).toBe(200);
+    expect(sessions.list()).toHaveLength(1);
+    expect(sessions.list()[0]!.pid).not.toBe(stale!.pid);
+    const page = await appPage(String(retry.body.editorUrl));
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain("Staging invoices");
+    await expect(fetch(new URL("/api/health", String(first.body.editorUrl)))).rejects.toThrow();
+  });
 });
 
 describe("POST /api/import/project with ca", () => {
