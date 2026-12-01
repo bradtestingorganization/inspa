@@ -524,15 +524,14 @@ const SHOT_SVG = (fill: string, label: string) =>
 
 test("before and after: a skeleton while the after picture is taken, then the element close-ups and what they were shot in", async ({ page }, info) => {
   test.setTimeout(60_000);
-  let asked = 0;
+  // The after picture is "taken" when the test says so, so the sheet must ask again on its own to show it.
+  let ready = false;
   await page.route("**/__e2e-shot/**", (route) => {
     const name = new URL(route.request().url()).pathname.split("/").pop() ?? "";
     const [side, of] = name.replace(".svg", "").split("-");
     route.fulfill({ status: 200, contentType: "image/svg+xml", body: SHOT_SVG(side === "before" ? "#eef" : "#efe", `${side} ${of}`) });
   });
   await page.route("**/api/session/shots**", (route) => {
-    asked++;
-    const ready = asked > 1;
     const steps = Array.from({ length: 40 }, (_, i) => ({
       n: i + 1,
       before: { page: "/__e2e-shot/before-page.svg", element: "/__e2e-shot/before-element.svg" },
@@ -548,15 +547,20 @@ test("before and after: a skeleton while the after picture is taken, then the el
   await sheet.getByTestId("history-open-change").first().click();
   const opened = sheet.getByTestId("history-change-opened");
   const ba = opened.getByTestId("history-before-after");
-  // The first answer says the after picture is still being taken: its slot pulses, and the sheet asks again.
-  await expect(ba.locator('[data-testid^="history-shot-pending-"]').or(ba.locator("img").nth(1))).toBeVisible();
-  // Then the element close-ups on both sides (editor 1's ChangeShots, #1369), and what both were shot in, by frame name.
-  await expect(ba).toHaveAttribute("data-of", "element", { timeout: 10_000 });
+  // The after picture is still being taken: its slot breathes, and the before close-up already shows.
+  await expect(ba.locator('[data-testid^="history-shot-pending-"]')).toBeVisible();
+  await expect(ba.locator("img")).toHaveCount(1);
+  await expect(ba.locator("img").first()).toHaveAttribute("src", /before-element\.svg$/);
+  await page.screenshot({ path: info.outputPath("change-shot-pending.png") });
+  ready = true;
+  // The sheet asks again (every 1.5 s): the element close-ups on both sides (editor 1's ChangeShots, #1369), and what
+  // both were shot in, by frame name.
+  await expect(ba.locator('[data-testid^="history-shot-pending-"]')).toHaveCount(0, { timeout: 5_000 });
+  await expect(ba).toHaveAttribute("data-of", "element");
   await expect(ba.locator("img")).toHaveCount(2);
   await expect(ba.locator("img").first()).toHaveAttribute("src", /before-element\.svg$/);
   await expect(ba.locator("img").nth(1)).toHaveAttribute("src", /after-element\.svg$/);
   await expect(opened.getByTestId("history-shot-in")).toHaveText("Shot at 1280 × 800 · dark theme · Invoices");
-  expect(asked).toBeGreaterThan(1);
   await page.waitForTimeout(250);
   await page.screenshot({ path: info.outputPath("change-element-shots.png") });
   // The Slider compares the same pair.

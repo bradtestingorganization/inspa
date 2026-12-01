@@ -747,7 +747,9 @@ function Shots({ n, small, route, repo }: { n: number; small?: boolean; route?: 
   const shots = useStepShots(n);
   const frames = useDoc((d) => d.frames);
   const pair = shotPair(shots);
-  const shotIn = small ? "" : shotInText(shots?.conditions, route ? frames.find((f) => f.route === route)?.name : undefined, !!repo);
+  // The screen by its frame's name: the step's route, else the route it was shot on (a checkpoint step records none).
+  const shotRoute = route ?? shots?.conditions?.route?.split("?")[0];
+  const shotIn = small ? "" : shotInText(shots?.conditions, shotRoute ? frames.find((f) => f.route === shotRoute)?.name : undefined, !!repo);
   const why = !small && shots && !pair.before && !pair.after && !shots.pending ? (shots.why ?? "No picture for this change") : "";
   return (
     <div className={small ? "ed-hist-shots ed-hist-shots--sm" : "ed-hist-shots"}>
