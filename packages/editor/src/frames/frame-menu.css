@@ -10,6 +10,8 @@
   .v-fh .ed-fmenu-chip { transition: none; }
 }
 .ed-fmenu { position: fixed; z-index: 30; }
+/* liquid owns its transform and opacity on every frame (V3-01 Motion), so the kit's .v-menu transition stays off. */
+.ed-fmenu[data-motion] { transition: none; }
 .ed-fmenu:focus { outline: none; }
 .ed-fmenu-row { display: contents; }
 .ed-fmenu .v-li { cursor: default; }

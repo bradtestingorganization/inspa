@@ -411,7 +411,7 @@
 [data-panning] .ed-conn-hit, [data-space] .ed-conn-hit, [data-moving] ~ .ed-conn .ed-conn-hit { pointer-events: none; }
 /* The hover lead (FR-12 › Source): a dashed blue line from the dot to the element that navigates, and its outline. */
 .ed-conn-lead {
-  animation: ed-conn-lead-in var(--dur-1, 120ms) var(--ease-out);
+  animation: k-fade var(--dur-fade) var(--ease-fade) both;
 }
 .ed-conn-lead-line, .ed-conn-lead-box {
   fill: none;
@@ -423,12 +423,6 @@
   stroke-linecap: round;
 }
 .ed-conn-lead-box { rx: calc(2 * var(--ed-px, 1px)); }
-@keyframes ed-conn-lead-in {
-  from { opacity: 0; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ed-conn-lead { animation: none; }
-}
 /* The selected connector is the selection: blue, its dot and head too. */
 .ed-conn-c[data-selected] .ed-conn-line { stroke: var(--sel); }
 .ed-conn-c[data-selected] .ed-conn-dot { stroke: var(--sel); }
@@ -594,11 +588,8 @@
 .ed-map-who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ed-map-cap .ed-kbd { margin-left: 0; }
 
-/* Menus and the minimap open like the project island's popovers: 80 ms ease-out from their corner (docs/polish.md). */
-@media (prefers-reduced-motion: no-preference) {
-  .ed-zoom-menu, .ed-minimap { animation: ed-pop-in var(--dur-1) var(--ease-out); }
-}
-@keyframes ed-pop-in { from { opacity: 0; transform: scale(0.97); } }
+/* The zoom menu and the minimap arrive on the shared 120 ms fade (V3-01 › The springs, fade), opacity only. */
+.ed-zoom-menu, .ed-minimap { animation: k-fade var(--dur-fade) var(--ease-fade) both; }
 
 /* The empty canvas (SH-6, .v-card): one card centred on the canvas, never a blank window. */
 .ed-empty-card {
@@ -641,6 +632,8 @@
 /* Home is its own top level (the islands are hidden): nothing to clear at the top, the sheet starts at the edge. */
 .ed[data-home] .ed-sheet-layer[data-size="full"] > .e-sheet--full { padding-top: 0; }
 .ed-sheet-layer[inert] > * { pointer-events: none; }
+/* A liquid sheet (History): liquid owns its transform and opacity on every frame, so the kit's sheet transition stays off. */
+.ed-sheet-layer > .e-sheet[data-motion] { transition: visibility 0s; }
 .ed-sheet-x { width: 32px; height: 32px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-3); color: var(--muted); }
 
 /* Settings (C10): a left nav and the section beside it. */
@@ -810,7 +803,7 @@
 .ed-canvas:has(> .ed-record) > .ed-pages-bar { top: 100px; }
 .ed-record-dot { flex: none; width: 8px; height: 8px; border-radius: 999px; background: var(--danger); }
 /* Play (FR-14): the flow full-window, the step's screen live under a thin bar. */
-.ed-play { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; background: var(--paper); animation: ed-play-in var(--dur-2, 160ms) var(--ease-out) both; }
+.ed-play { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; background: var(--paper); animation: k-fade var(--dur-fade) var(--ease-fade) both; }
 .ed-play-bar { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 8px 0 16px; box-shadow: inset 0 -1px 0 var(--line); font-size: 13px; color: var(--ink); }
 .ed-play-step { color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .ed-play-nav { display: flex; gap: 4px; margin-left: auto; }
@@ -818,8 +811,7 @@
 .ed-play-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--white); }
 .ed-play-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: 100%; color: var(--muted); font-size: 13px; }
 .ed-play-empty b { color: var(--ink); }
-@keyframes ed-play-in { from { opacity: 0; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .ed-play { animation: none; } .ed-fr { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .ed-fr { transition: none; } }
 
 .ed-pages-bar {
   position: absolute;
