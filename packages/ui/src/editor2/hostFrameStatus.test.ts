@@ -4,7 +4,7 @@
 import { renderHook, waitFor } from "@testing-library/react";
 import { createFramesStore, type FrameFacts } from "@inspa/editor";
 import { describe, expect, it, vi } from "vitest";
-import { frameIdOfWindow, readStatus, statusFact, useHostFrameStatus, withStatuses } from "./hostFrameStatus.js";
+import { frameIdOfWindow, frameUpdatesMessage, readStatus, statusFact, useHostFrameStatus, useHostFrameUpdates, withStatuses } from "./hostFrameStatus.js";
 
 const FACTS: FrameFacts = { states: [], current: null, viewport: 1280, theme: "system", status: { kind: "live" }, kind: "route" };
 
@@ -130,5 +130,26 @@ describe("useHostFrameStatus", () => {
     expect(reads).toBeGreaterThan(1);
     expect(store.getState().frames.s1!.status.kind).toBe("live");
     unmount();
+  });
+});
+
+describe("frameUpdates from /api/config (FR-8, #560)", () => {
+  const cfg = {
+    root: "/p",
+    frameUpdates: { via: "redeploy", preview: "https://preview.example", message: "Your edits show after the preview is deployed again." },
+  };
+
+  it("reads only the message, and nothing for a normal dev server or a malformed field", () => {
+    expect(frameUpdatesMessage(cfg)).toBe("Your edits show after the preview is deployed again.");
+    expect(frameUpdatesMessage({ root: "/p" })).toBeNull();
+    expect(frameUpdatesMessage({ frameUpdates: { message: 3 } })).toBeNull();
+    expect(frameUpdatesMessage({ frameUpdates: { message: "  " } })).toBeNull();
+    expect(frameUpdatesMessage(null)).toBeNull();
+  });
+
+  it("puts the message on the facts store once the config is read", async () => {
+    const store = createFramesStore();
+    renderHook(() => useHostFrameUpdates(store, () => Promise.resolve(cfg)));
+    await waitFor(() => expect(store.getState().updates).toBe("Your edits show after the preview is deployed again."));
   });
 });
