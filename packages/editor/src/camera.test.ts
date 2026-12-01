@@ -1,3 +1,4 @@
+import { springs } from "@inspa/kit/motion";
 import { describe, expect, it } from "vitest";
 import {
   boundCamera,
@@ -14,6 +15,7 @@ import {
   runFlight,
   saveCamera,
   springProgress,
+  SPRING_CAMERA,
   readoutStep,
   stepCamera,
   stepZoom,
@@ -357,5 +359,11 @@ describe("the saved camera (SH-2: per person, per project)", () => {
     saveCamera("p", { x: NaN, y: 0, zoom: 1 }, s);
     // A camera that is not a number is never saved over the last one.
     expect(s.m.get("inspa.editor.camera:p")).toBe('{"x":"1","y":2,"zoom":1}');
+  });
+});
+
+describe("the camera runs on the kit's JS spring, not the CSS --spring-camera curve (V3-01, #1089)", () => {
+  it("SPRING_CAMERA is springs.camera, mass 1, not a copy that can drift", () => {
+    expect(SPRING_CAMERA).toEqual({ ...springs.camera, mass: 1 });
   });
 });

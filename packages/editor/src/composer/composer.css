@@ -79,18 +79,12 @@
   background: var(--line-strong);
 }
 .ed-tisl[data-open] > .ed-tbar { z-index: 1; box-shadow: var(--sh-3); }
-/* Opening: the other tools slide in from the folded one and fade (140 ms, transform and opacity only). */
-.ed-tisl[data-open] .v-ib:not([aria-checked="true"]) { animation: ed-tools-in var(--dur-2) var(--ease-out) both; }
-@keyframes ed-tools-in {
-  from { opacity: 0; transform: translateX(8px); }
-}
+/* Opening: the other tools fade in on the shared fade (V3-01: the kit's k-fade, 120 ms, no one-off keyframe). */
+.ed-tisl[data-open] .v-ib:not([aria-checked="true"]) { animation: k-fade var(--dur-fade) linear both; }
 /* Click in: the input box rises into the card on liquid.morph (Composer.tsx, V3-01 › morph), not a keyframe.
-   Click out: the folded tools are mounted again and slide back in from the composer's side and fade. */
-.ed-tisl:not(.ed-tisl--fold) .v-ib:not([aria-checked="true"]) { animation: ed-tools-back var(--dur-3) var(--ease-out) both; }
-@keyframes ed-tools-back {
-  from { opacity: 0; transform: translateX(14px) scale(0.85); }
-}
-/* Reduced motion: no slide, an instant swap. */
+   Click out: the folded tools are mounted again and fade back in on the shared fade. */
+.ed-tisl:not(.ed-tisl--fold) .v-ib:not([aria-checked="true"]) { animation: k-fade var(--dur-fade) linear both; }
+/* Reduced motion: an instant swap. */
 @media (prefers-reduced-motion: reduce) {
   .ed-tisl[data-open] .v-ib:not([aria-checked="true"]),
   .ed-tisl:not(.ed-tisl--fold) .v-ib:not([aria-checked="true"]) { animation: none; }
@@ -103,11 +97,8 @@
 .ed-heard { color: var(--ink-3); font-size: 12px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* E16 Draw: the strip takes the tools row's place above the input (same 48 px island, so nothing else moves). The Draw
-   key at its head is lit while the mode is on; the tool in hand is ink. It rises 6 px and fades in, as the tools do. */
-.ed-tbar--draw { animation: ed-strip-in var(--dur-3) var(--ease-out) both; }
-@keyframes ed-strip-in {
-  from { opacity: 0; transform: translateY(6px); }
-}
+   key at its head is lit while the mode is on; the tool in hand is ink. It fades in on the shared fade, as the tools do. */
+.ed-tbar--draw { animation: k-fade var(--dur-fade) linear both; }
 .ed-tbar .v-ib svg { width: 16px; height: 16px; }
 .ed-tbar--draw .v-ib { color: var(--ink-2); }
 .ed-tbar--draw .v-ib:hover { color: var(--ink); }

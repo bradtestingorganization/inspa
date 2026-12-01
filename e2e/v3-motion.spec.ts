@@ -416,6 +416,99 @@ test.describe("reduced motion", () => {
   });
 });
 
+// ---- #1089 P0 part 2b-iv-B: the selection ring on liquid.glide (V3-01 › glide, M1, M7, M8) ----
+
+type RingSample = { transform: string; motion: string | null; props: string[]; rings: number };
+
+/** Selects the first StatusPill on the Invoices frame (s2) from a click, as a person does. */
+async function selectPill(page: Page) {
+  const pill = page.frameLocator('[data-frame="s2"] iframe.ed-app').locator(".pill").first();
+  await expect(pill).toBeVisible({ timeout: 30_000 });
+  const b = (await pill.boundingBox())!;
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await expect(page.getByTestId("editor-hover")).toBeVisible();
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(page.getByTestId("editor-sel")).toHaveCount(1);
+  // The inspector's camera move (if any) settles before the walk.
+  await page.waitForTimeout(700);
+}
+
+/** Samples the ring on every animation frame for `ms`: its inline transform, data-motion and CSS animations. */
+function sampleRing(page: Page, ms: number): Promise<RingSample[]> {
+  return page.evaluate(
+    (ms) =>
+      new Promise<RingSample[]>((resolve) => {
+        const out: RingSample[] = [];
+        const t0 = performance.now();
+        const tick = () => {
+          const el = document.querySelector<HTMLElement>('[data-glide="sel-ring"]');
+          if (el) {
+            const props = new Set<string>();
+            for (const a of el.getAnimations({ subtree: true })) {
+              if (a instanceof CSSTransition) props.add(a.transitionProperty);
+              for (const k of (a.effect as KeyframeEffect | null)?.getKeyframes() ?? []) {
+                for (const p of Object.keys(k)) if (!["offset", "easing", "composite", "computedOffset"].includes(p)) props.add(p);
+              }
+            }
+            out.push({
+              transform: el.style.transform,
+              motion: el.dataset.motion ?? null,
+              props: [...props],
+              rings: document.querySelectorAll('[data-glide="sel-ring"]').length,
+            });
+          }
+          if (performance.now() - t0 > ms) return resolve(out);
+          requestAnimationFrame(tick);
+        };
+        tick();
+      }),
+    ms,
+  );
+}
+
+test.describe("selection ring glide, motion on (2b-iv-B)", () => {
+  test.use({ reducedMotion: "no-preference" });
+
+  test("T-MO-05: one sel-ring marker glides to the parent on snap, transform only, through the frames between", async ({ page }) => {
+    await open(page);
+    await selectPill(page);
+    const before = await page.getByTestId("editor-sel").evaluate((el) => el.style.transform);
+    const sampling = sampleRing(page, 900);
+    await page.keyboard.press("Shift+Enter");
+    const samples = await sampling;
+    const after = samples.at(-1)!.transform;
+    expect(after, "the ring moved to the parent").not.toBe(before);
+    for (const s of samples) {
+      expect(s.rings, "exactly one sel-ring marker").toBe(1);
+      expect(s.motion).toBe("snap");
+      for (const p of s.props) expect(COMPOSITOR.has(p), `ring animates ${p}`).toBe(true);
+      expect(s.transform, "translate and scale 1 only").toMatch(/^translate\([^)]*\)( scale\(1, 1\))?$/);
+    }
+    // It travelled: positions between the old place and the new one, not one jump.
+    const between = new Set(samples.map((s) => s.transform).filter((t) => t !== before && t !== after));
+    expect(between.size, "in-between frames of the glide").toBeGreaterThanOrEqual(4);
+  });
+});
+
+test.describe("selection ring glide, reduced motion (2b-iv-B)", () => {
+  test.use({ reducedMotion: "reduce" });
+
+  test("T-MO-07: the ring moves to the parent at once, with no animation", async ({ page }) => {
+    await open(page);
+    await selectPill(page);
+    const before = await page.getByTestId("editor-sel").evaluate((el) => el.style.transform);
+    const sampling = sampleRing(page, 500);
+    await page.keyboard.press("Shift+Enter");
+    const samples = await sampling;
+    const after = samples.at(-1)!.transform;
+    expect(after).not.toBe(before);
+    const between = new Set(samples.map((s) => s.transform).filter((t) => t !== before && t !== after));
+    expect(between.size, "no in-between frames under reduced motion").toBe(0);
+    for (const s of samples) expect(s.props).toEqual([]);
+  });
+});
+
 // P0 part 2b-iv-A (#1089): a menu (the frame menu) and History (the Sheet) on liquid. Kept apart from the blocks above
 // so the parts of #1089 that land beside it merge cleanly.
 

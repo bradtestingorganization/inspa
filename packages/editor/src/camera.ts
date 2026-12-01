@@ -8,6 +8,7 @@
  * the view store (#376's `Camera`), so the two are interchangeable. The canvas wires these to input; nothing here
  * reads the DOM or the clock except `runFlight`, which takes its clock and frame scheduler as arguments.
  */
+import { springs } from "@inspa/kit/motion";
 
 /** The camera: a point at canvas (cx, cy) is drawn at screen (cx * zoom + x, cy * zoom + y). */
 export interface Camera {
@@ -186,8 +187,11 @@ export function easeCamera(cam: Camera, target: Camera, dt: number, reducedMotio
 
 // ---- The F flight (SH-2, docs/polish.md: spring.camera, 280 to 520 ms, out a little, travel, in) ----
 
-/** spring.camera (docs/polish.md): Motion's spring, mass 1. */
-export const SPRING_CAMERA = Object.freeze({ stiffness: 260, damping: 32, mass: 1 });
+/**
+ * The kit's springs.camera (V3-01 Motion), mass 1, integrated here in JS: never the CSS --spring-camera linear(),
+ * whose 360 ms envelope reaches only 0.976 before its last step to 1 (#1089).
+ */
+export const SPRING_CAMERA = Object.freeze({ ...springs.camera, mass: 1 });
 export const FLIGHT_MIN_MS = 280;
 export const FLIGHT_MAX_MS = 520;
 

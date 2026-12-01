@@ -228,7 +228,7 @@ test("#883 reduced motion: the tools open with no slide, an instant swap", async
   await expect(island).not.toHaveAttribute("data-open", "");
   await page.mouse.move(tools.x + 23, tools.y + 24);
   await expect(island).toHaveAttribute("data-open", "");
-  expect(await page.getByTestId("composer-tool-interact").evaluate((el) => getComputedStyle(el).animationName)).toBe("ed-tools-in");
+  expect(await page.getByTestId("composer-tool-interact").evaluate((el) => getComputedStyle(el).animationName)).toBe("k-fade");
 });
 
 test("CM-2 Comment C is a toggle (on by default), like C; Space held shows the hand", async ({ page }, info) => {

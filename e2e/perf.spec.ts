@@ -1289,3 +1289,44 @@ test("T-MO-08: opening and closing each liquid surface five times runs no main-t
     await context.close();
   }
 });
+
+// T-MO-08, the ring's half (#1089 P0 part 2b-iv-B): no long task over 50 ms while the selection ring glides across 20
+// elements (liquid.glide on snap). The walk is the overlay's keyboard (Tab, ⇧↵), 80 ms apart, so glides retarget
+// mid-flight as they do when a person walks quickly; one click on the frame picks the first element.
+test("T-MO-08: the selection ring gliding across 20 elements runs no main-thread task over 50 ms", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const context = await browser.newContext({
+    reducedMotion: "no-preference",
+    viewport: { width: 1440, height: 900 },
+  });
+  const page = await context.newPage();
+  try {
+    await page.goto(new URL("/", baseUrl).toString());
+    const pill = page.frameLocator("iframe.ed-app").first().locator(".pill").first();
+    await expect(pill).toBeVisible({ timeout: 30_000 });
+    const b = (await pill.boundingBox())!;
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await expect(page.getByTestId("editor-hover")).toBeVisible({ timeout: 30_000 });
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(page.locator('[data-glide="sel-ring"]')).toHaveCount(1);
+    await page.waitForTimeout(700);
+    const ring = page.locator('[data-glide="sel-ring"]');
+    const places = new Set<string>([await ring.evaluate((el) => el.style.transform)]);
+    await longTasksStart(page);
+    for (let i = 0; i < 20; i++) {
+      // Up to the parent now and then, so the walk never runs out of siblings.
+      await page.keyboard.press(i % 5 === 0 ? "Shift+Enter" : "Tab");
+      await page.waitForTimeout(80);
+      places.add(await ring.evaluate((el) => el.style.transform));
+    }
+    await page.waitForTimeout(500);
+    const worst = await longTasksStop(page);
+    console.log(`T-MO-08 longest task while the ring glides (ms): ${worst}; places seen: ${places.size}`);
+    expect(places.size, "the ring moved between elements").toBeGreaterThanOrEqual(10);
+    await expect(ring).toHaveCount(1);
+    expect(worst, "longest main-thread task while the ring glides").toBeLessThanOrEqual(50);
+  } finally {
+    await context.close();
+  }
+});

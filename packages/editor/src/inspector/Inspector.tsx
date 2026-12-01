@@ -51,7 +51,7 @@ import { useFrameTree } from "../layers/LayersPanel.js";
 import { appliesCounts, appliesOptions, appliesTarget, validAppliesTo, type AppliesFacts, type AppliesTo as AppliesChoice } from "./appliesToModel.js";
 import { DesignSections } from "./Design.js";
 import { PropsSection } from "./Props.js";
-import { clearShift, elementRect, flyTo, frameRect, glide, panelRect } from "./glide.js";
+import { clearShift, elementRect, flyTo, frameRect, glide, panelRect, RAIL_EDGE } from "./glide.js";
 import { scopeText, sizeOptions, themeOptions, type Scope, type SizeAt, type Theme } from "./scope.js";
 import { useShortFold } from "../surfaces/shortFold.js";
 import { INSPECTOR_MAX, INSPECTOR_MIN, useInspector, useInspectorApi } from "./store.js";
@@ -120,7 +120,7 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
     if (!vw || !vh) return;
     const cam = view.getState().camera;
     const r = selectionRect(what, cam);
-    const dx = r ? clearShift(r, panelRect(vw, vh, store.getState().width)) : 0;
+    const dx = r ? clearShift(r, panelRect(vw, vh, store.getState().width), RAIL_EDGE) : 0;
     if (dx) glide(view, { ...cam, x: cam.x + dx });
   }, [open, what, view, store]);
 

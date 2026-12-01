@@ -110,9 +110,8 @@
 .ed-steps { padding: 0 8px; }
 .ed-steps .ed-count { color: var(--ink-2); }
 @media (prefers-reduced-motion: no-preference) {
-  .ed-count[data-tick] { animation: ed-fade var(--dur-2) linear; }
+  .ed-count[data-tick] { animation: k-fade var(--dur-fade) linear; }
 }
-@keyframes ed-fade { from { opacity: 0; } }
 
 /* SH-14: presence, 26 px avatars overlapped 6 px; a working agent is the spark avatar; idle people at 60%. */
 .ed-avs { display: inline-flex; padding: 0 4px; flex: none; }
@@ -310,12 +309,11 @@
 .ed-canvas[data-lod="block"] .ed-fh { visibility: hidden; }
 .ed-canvas:not([data-lod="block"]) .ed-block-name { display: none; }
 /* The skeleton of a frame still loading with no snapshot: the page's rough layout in kit skeleton bars, on paper. */
-.ed-skel { position: absolute; inset: 0; background: var(--paper); animation: ed-fade 120ms linear both; }
+.ed-skel { position: absolute; inset: 0; background: var(--paper); animation: k-fade var(--dur-fade) linear both; }
 .ed-skel > .k-skel { position: absolute; }
 .ed-skel-side { left: 0; top: 0; bottom: 0; width: 18%; border-radius: 0; }
 .ed-skel-head { left: 22%; top: 5%; width: 74%; height: 9%; }
 .ed-skel-body { left: 22%; top: 19%; width: 74%; height: 74%; }
-@keyframes ed-fade { from { opacity: 0; } }
 
 /* The frame header: name and route (or a Draft badge), the same size on screen at any zoom, as wide as the frame. */
 .ed-fh {
@@ -616,11 +614,10 @@
 .ed-empty-t { color: var(--ink); font-size: 13px; font-weight: var(--fw-semibold); }
 .ed-empty-a { display: flex; gap: 6px; flex-wrap: wrap; }
 
-/* First open: each frame rises 8 px (on screen) and fades in, 220 ms, 40 ms after the one before; reduced motion: none. */
+/* First open: frames arrive on their own, so each fades in on soft (V3-01), 40 ms after the one before; reduced motion: none. */
 @media (prefers-reduced-motion: no-preference) {
-  .ed-canvas[data-arriving] .ed-fr { animation: ed-rise var(--dur-3) var(--ease-out) both; animation-delay: calc(var(--ed-i, 0) * 40ms); }
+  .ed-canvas[data-arriving] .ed-fr { animation: k-fade var(--dur-soft) var(--spring-soft) both; animation-delay: calc(var(--ed-i, 0) * 40ms); }
 }
-@keyframes ed-rise { from { opacity: 0; translate: 0 calc(8 * var(--ed-px, 1px)); } }
 
 /* The app stopped: the frames stay, at 60%, as the blocks or snapshots they last showed. */
 .ed-canvas[data-app="stopped"] .ed-fr { opacity: 0.6; }
@@ -879,7 +876,7 @@
 .ed-fd-t { font-size: var(--fs-small); font-weight: 600; color: var(--ink); }
 .ed-fd-d { font-size: 11px; color: var(--muted); }
 .ed-fd-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.ed-fd-row { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 8px; border-radius: 6px; font-size: 12px; animation: ed-fd-in var(--dur-2) var(--ease-out) both; }
+.ed-fd-row { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 8px; border-radius: 6px; font-size: 12px; animation: k-fade var(--dur-fade) linear both; }
 .ed-fd-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
 .ed-fd-s { flex: none; font-size: 10.5px; color: var(--muted); }
 .ed-fd-st { flex: none; color: var(--muted); }
@@ -887,6 +884,5 @@
 .ed-fd-err { color: var(--danger); }
 .ed-fd-row[data-state="uploading"] .ed-fd-st { animation: ed-fd-pulse 1.2s var(--ease-in-out) infinite alternate; }
 .ed-fd-clear { align-self: flex-start; }
-@keyframes ed-fd-in { from { opacity: 0; transform: translateY(4px); } }
 @keyframes ed-fd-pulse { from { opacity: 0.5; } }
 @media (prefers-reduced-motion: reduce) { .ed-fd-row, .ed-fd-row[data-state="uploading"] .ed-fd-st { animation: none; } .ed-home-drop[data-over], .ed-fd-zone { transition: none; } }

@@ -8,6 +8,7 @@
  */
 import { createFlight, fitBox, runFlight, type Camera } from "../camera.js";
 import { HEADER_ROOM, type Frame } from "../doc.js";
+import { RAIL_LEFT, RAIL_WIDTH } from "../panels/geometry.js";
 import type { ViewStore } from "../view.js";
 
 export interface Rect {
@@ -23,6 +24,11 @@ export const TOP = 64;
 export const BOTTOM = 64;
 /** The selection clears a panel by this much. */
 export const CLEAR = 24;
+/**
+ * The left edge a camera move keeps the selection right of: the rail column (12 to 52 px) plus 12 px, so a frame's
+ * header never parks under the rail (#1089: a wide frame used to end at x 12).
+ */
+export const RAIL_EDGE = RAIL_LEFT + RAIL_WIDTH + EDGE;
 /** docs/polish.md, Panels: the camera shifts over 220 ms (--dur-3), ease-in-out. */
 export const GLIDE_MS = 220;
 
@@ -126,7 +132,7 @@ export function glide(view: ViewStore, to: Camera, ms = GLIDE_MS): () => void {
  * canvas, at most at 100%. Returns stop; any other camera change stops it too.
  */
 export function flyTo(view: ViewStore, f: Pick<Frame, "x" | "y" | "w" | "h">, vw: number, vh: number, panelWidth: number): () => void {
-  const insets = { top: 72, right: EDGE + panelWidth + CLEAR, bottom: 88, left: 48 };
+  const insets = { top: 72, right: EDGE + panelWidth + CLEAR, bottom: 88, left: RAIL_EDGE };
   const to = fitBox({ x: f.x, y: f.y - HEADER_ROOM, w: f.w, h: f.h + HEADER_ROOM }, vw, vh, insets, 1);
   const { camera, reducedMotion } = view.getState();
   const flight = createFlight(camera, to, vw, vh, reducedMotion);

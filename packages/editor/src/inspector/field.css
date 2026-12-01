@@ -1,14 +1,8 @@
 /* IN-13 Field (#547): layout only; the look is the kit's .v-f (@inspa/kit/inspector.css). */
 .ed-f-wrap { min-width: 0; }
 .ed-f-k { cursor: ew-resize; user-select: none; touch-action: none; }
-/* A failed write springs back (docs/polish.md: under 250 ms, transform only). */
-.ed-f[data-spring] { animation: ed-f-spring 220ms var(--ease-out); }
-@keyframes ed-f-spring {
-  0% { transform: translateX(0); }
-  30% { transform: translateX(-3px); }
-  65% { transform: translateX(2px); }
-  100% { transform: translateX(0); }
-}
+/* A failed write goes back to the old value: text that changes in place crossfades (V3-01 fade, the kit's k-fade). */
+.ed-f[data-spring] { animation: k-fade var(--dur-fade) linear; }
 @media (prefers-reduced-motion: reduce) {
   .ed-f[data-spring] { animation: none; }
 }
@@ -17,12 +11,11 @@
 .ed-design-field:has(> .ed-design-sw) .v-f { padding-left: 28px; }
 .ed-design-sw { position: absolute; left: 8px; top: 7px; z-index: 1; pointer-events: none; }
 /* IN-9: an off-token value's nearest token and Match, under the field. */
-.ed-f-match { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; margin: 4px 0 0; color: var(--warn-text); font-size: var(--fs-label); animation: ed-f-in var(--dur-2, 140ms) var(--ease-out); }
+.ed-f-match { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; margin: 4px 0 0; color: var(--warn-text); font-size: var(--fs-label); animation: k-fade var(--dur-fade) linear; }
 .ed-f-match-n { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ed-f-match .tk { font-family: var(--mono); }
 .ed-f-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ed-f-match .v-tb { margin-left: auto; color: var(--ink); }
-@keyframes ed-f-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
   .ed-f-match { animation: none; }
 }
