@@ -1,0 +1,25 @@
+/* A draft frame's inside (scene/DraftCanvas.tsx, E16 DR-2): the host iframe, the surface that takes the pointer, and the
+   draw toolbar at the frame's foot at screen size (--ed-px is one screen px in canvas px). */
+.ed-dc { position: absolute; inset: 0; background: var(--white); outline: none; }
+.ed-dc:focus-visible { outline: calc(2 * var(--ed-px, 1px)) solid var(--sel); outline-offset: calc(-2 * var(--ed-px, 1px)); }
+.ed-dc-host { position: absolute; inset: 0; display: block; background: transparent; pointer-events: none; }
+.ed-dc-surface { position: absolute; inset: 0; touch-action: none; cursor: default; }
+.ed-dc[data-tool]:not([data-tool="move"]) .ed-dc-surface { cursor: crosshair; }
+.ed-dc-ghost { position: absolute; box-sizing: border-box; pointer-events: none; outline: calc(1.5 * var(--ed-px, 1px)) solid var(--sel); background: var(--sel-soft); }
+.ed-dc-ghost[data-kind="move"] { background: transparent; outline-style: dashed; }
+.ed-dc-hint { position: absolute; inset: 0; margin: 0; display: grid; place-items: center; padding: calc(24 * var(--ed-px, 1px)); text-align: center; color: var(--muted); font: var(--fw-regular) calc(13 * var(--ed-px, 1px)) / 1.4 var(--sans); pointer-events: none; }
+.ed-dc-edit { position: absolute; box-sizing: border-box; resize: none; margin: 0; padding: 4px 6px; border: 0; outline: 1.5px solid var(--sel); background: var(--white); color: var(--ink); font: 14px / 1.35 var(--sans); }
+.ed-dc-bar {
+  position: absolute; left: 50%; bottom: calc(12 * var(--ed-px, 1px)); transform: translateX(-50%);
+  display: flex; gap: calc(2 * var(--ed-px, 1px)); padding: calc(4 * var(--ed-px, 1px));
+  border-radius: calc(10 * var(--ed-px, 1px)); background: var(--paper); box-shadow: var(--sh-2);
+}
+.ed-dc-bar button {
+  all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
+  width: calc(32 * var(--ed-px, 1px)); height: calc(32 * var(--ed-px, 1px)); border-radius: calc(7 * var(--ed-px, 1px));
+  color: var(--ink-2); cursor: default;
+}
+.ed-dc-bar button svg { width: calc(16 * var(--ed-px, 1px)); height: calc(16 * var(--ed-px, 1px)); }
+.ed-dc-bar button:hover { background: var(--fill); }
+.ed-dc-bar button:focus-visible { outline: calc(2 * var(--ed-px, 1px)) solid var(--sel); }
+.ed-dc-bar button[aria-pressed="true"] { background: var(--sel); color: var(--on-ink); }

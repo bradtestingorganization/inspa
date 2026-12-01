@@ -71,10 +71,9 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
   const mode = modeOf(useView((s) => modeKey(headerMode(f.w * s.camera.zoom, s.camera.zoom, s.depth === "simple"))));
   const all = useAllChips();
   const shown = chipsShown(all, mode.chips);
-  // A Draft frame (FR-9): a blank draft, or one that renders an inspa/drafts/ file (a take, a made-real explore draft).
-  // Its header shows the file; the Draft chip is left to the chips a take or a proposal already carries (Take A, Pick).
+  // A draft frame: a drawn one, or one that renders an inspa/drafts/ file (a take, a made-real explore draft). Its header
+  // shows the file; there is no Draft chip any more (E16: a drawn frame is just a frame).
   const draft = !!f.draft || facts?.kind === "draft";
-  const draftChip = !!f.draft || (draft && !facts?.take && !facts?.proposal);
   // A pinned state's header names the screen it was pinned from (FR-10).
   const parent = useDoc((s) => (f.recipe !== undefined && f.stateOf ? s.frames.find((x) => x.id === f.stateOf)?.name : undefined));
   const sub = headerSub({ route: f.route, draft, parent }, facts?.file, mode);
@@ -190,11 +189,6 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
       {sub && (
         <span className="m" data-testid={draft ? "editor-frame-file" : undefined}>
           {sub}
-        </span>
-      )}
-      {draftChip && (
-        <span className="v-chip v-chip--draft" data-testid="editor-frame-draft">
-          Draft
         </span>
       )}
       {/* A pinned frame (FR-10); a screen showing one of its pins through the state chip is still its screen. */}

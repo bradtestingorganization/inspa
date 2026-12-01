@@ -87,15 +87,6 @@ export function FrameEdges({ frame: f }: { frame: Frame }) {
   );
 }
 
-/** An empty draft's dashed area (FR-9). The harness render and the drop (P0-7) come with drafts (#315, #230). */
-export function DraftEmpty() {
-  return (
-    <div className="v-fr-empty" data-testid="editor-frame-draft-empty">
-      Drag components here, or describe it
-    </div>
-  );
-}
-
 /** ⌥ held: the frames' apps take the wheel, so ⌥-scroll scrolls inside a frame (FR-1). One listener for all frames. */
 let altUsers = 0;
 let altOff: (() => void) | null = null;
