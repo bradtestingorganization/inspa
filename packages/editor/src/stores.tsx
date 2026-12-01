@@ -11,7 +11,7 @@ import type { CanvasNote, Flow } from "./flow/flows.js";
 import type { ToolsHost } from "./present/host.js";
 import type { SessionData, SessionReader, SessionStore } from "./session.js";
 import type { ViewState, ViewStore } from "./view.js";
-import type { SkippedRun } from "./history/turns.js";
+import type { SkippedRun, StepShotsView } from "./history/turns.js";
 
 /**
  * What the editor asks the host to do. The editor holds no project state, so every change goes out as a command;
@@ -56,8 +56,8 @@ export interface EditorCommands {
   /** The session menu's Switch session list, and the switch (`POST /api/session/switch`). */
   listSessions?: () => Promise<Array<{ id: string; name: string; steps: number; current: boolean }>>;
   switchSessionTo?: (id: string) => void;
-  /** History › compare: a step's picture before and after it. */
-  loadStepShots?: (n: number) => Promise<{ before?: string; after?: string; why?: string }>;
+  /** History › compare: a step's picture before and after it (the screen, the element close-up pair, what it was shot in). */
+  loadStepShots?: (n: number) => Promise<StepShotsView>;
   /** History › one change opened, Code view (repo files only): what step `n` changed, as unified hunks per file (`# file` then the hunks). */
   stepDiff?: (n: number) => Promise<string>;
   /** History and changes (C11, #879): the behaviour changes the designer skipped, oldest first (`GET /api/session/history`). */
