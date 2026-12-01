@@ -10,6 +10,10 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { DesignToken, EditContext, MentionRefs } from "./agent/types.js";
+import { describeMentions } from "@inspa/agents";
+
+/** Moved to `@inspa/agents` (#200) with the edit prompt, which builds on it. */
+export { describeMentions } from "@inspa/agents";
 import { resolveSource } from "./source-resolve.js";
 import { FileCache, fileStamp } from "./file-cache.js";
 import { isTailwindV4Css, parseTailwindTheme, stripTailwindTheme } from "./tailwind-tokens.js";
@@ -767,17 +771,6 @@ export function toEditContext(context: ElementContext): EditContext {
   if (context.props) out.props = context.props;
   if (context.mentions) out.mentions = context.mentions;
   return out;
-}
-
-/** The prompt lines listing what the designer @-mentioned (#424); empty without mentions. */
-export function describeMentions(mentions: MentionRefs | undefined, heading = ""): string[] {
-  if (!mentions || (!mentions.tokens.length && !mentions.components.length)) return [];
-  const title = "The designer named these with @ in the request; use exactly these:";
-  const lines = ["", heading ? `${heading} Mentioned in the request` : title];
-  if (heading) lines.push(title);
-  for (const t of mentions.tokens) lines.push(`- token ${t.name}: ${t.value}${t.file ? ` (${t.file})` : ""}`);
-  for (const c of mentions.components) lines.push(`- component <${c.name}> ${c.file}${c.line !== undefined ? `:${c.line}` : ""}`);
-  return lines;
 }
 
 export function renderPrompt(context: ElementContext, userPrompt: string): string {

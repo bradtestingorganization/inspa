@@ -28,3 +28,16 @@ describe("frame facts store (#486)", () => {
     expect(store.getState().frames.s2!.viewport).toBe(1024);
   });
 });
+
+describe("frame updates note (FR-8, #560)", () => {
+  it("starts empty, mirrors the host's sentence, keeps it when other fields change, and clears with null", () => {
+    const store = createFramesStore();
+    expect(store.getState().updates).toBeNull();
+    store.getState().mirror({ updates: "Your edits show after the preview is deployed again." });
+    expect(store.getState().updates).toBe("Your edits show after the preview is deployed again.");
+    store.getState().mirror({ frames: { s1: FACTS }, build: { ok: true } });
+    expect(store.getState().updates).toBe("Your edits show after the preview is deployed again.");
+    store.getState().mirror({ updates: null });
+    expect(store.getState().updates).toBeNull();
+  });
+});

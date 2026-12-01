@@ -279,6 +279,10 @@
  */
 .ed-app { position: absolute; left: 0; top: 0; display: block; border: 0; pointer-events: none; opacity: 0; transition: opacity 120ms linear; }
 .ed-app[data-loaded] { opacity: 1; }
+/* FR-8: while the app loads, the body is the editor's paper, not the app's white, so a dark editor never shows a white
+   block at 100 ms (nothing for 300 ms, then the skeleton on the same ground). A snapshot tile, once decoded, covers it;
+   one still decoding or gone (.ed-snap hides itself on error) leaves the paper, never white. */
+.ed-frame[data-detail="live"]:has(> .ed-app:not([data-loaded])) { background: var(--paper); }
 .ed-snap {
   position: absolute;
   inset: 0;
@@ -304,8 +308,8 @@
    show yet (no snapshot, off the live budget) is plain white under its header. */
 .ed-canvas[data-lod="block"] .ed-fh { visibility: hidden; }
 .ed-canvas:not([data-lod="block"]) .ed-block-name { display: none; }
-/* The skeleton of a frame still loading with no snapshot: the page's rough layout in kit skeleton bars, on white. */
-.ed-skel { position: absolute; inset: 0; background: var(--white); animation: ed-fade 120ms linear both; }
+/* The skeleton of a frame still loading with no snapshot: the page's rough layout in kit skeleton bars, on paper. */
+.ed-skel { position: absolute; inset: 0; background: var(--paper); animation: ed-fade 120ms linear both; }
 .ed-skel > .k-skel { position: absolute; }
 .ed-skel-side { left: 0; top: 0; bottom: 0; width: 18%; border-radius: 0; }
 .ed-skel-head { left: 22%; top: 5%; width: 74%; height: 9%; }
