@@ -13,7 +13,7 @@
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
@@ -91,21 +91,6 @@ async function withRouter(page: Page) {
       },
     }),
   );
-}
-
-/** A closed loop (a ring, OV-12's classify) of radius `r` around the frame's on-screen centre. */
-async function drawRing(page: Page, r = 60) {
-  const b = await page.locator("iframe.ed-app").boundingBox();
-  if (!b) throw new Error("no frame box");
-  const cx = b.x + b.width / 2;
-  const cy = b.y + b.height / 2;
-  await page.mouse.move(cx + r, cy);
-  await page.mouse.down();
-  for (let i = 1; i <= 24; i++) {
-    const a = (i / 24) * Math.PI * 2;
-    await page.mouse.move(cx + r * Math.cos(a), cy + r * Math.sin(a));
-  }
-  await page.mouse.up();
 }
 
 /** The tools island and the composer capsule, on screen. */
