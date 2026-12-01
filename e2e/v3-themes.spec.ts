@@ -83,20 +83,17 @@ async function selectStatusHeader(page: Page) {
 }
 
 /**
- * At 1024 the fit is under 40%, where frames are pictures (lod.ts); zooms in on the Invoices frame (⌃ + wheel over its
- * table) until its app is live.
+ * Brings the whole Invoices frame on screen, live: at 1024 the fit is under 40%, where frames are pictures (lod.ts), and
+ * the first open needn't show its last column. Selects it from its header, ⇧2 to it (V3-02 T-CV-08: fitted in the safe
+ * area), then Esc lets the selection go so the inspector leaves.
  */
-async function zoomOntoInvoices(page: Page) {
+async function focusInvoices(page: Page) {
   const frame = page.locator('[data-frame="s2"]');
-  await expect(async () => {
-    const b = (await frame.boundingBox())!;
-    const at = { x: Math.min(b.x + b.width * 0.8, 1000), y: b.y + b.height * 0.35 };
-    await page.mouse.move(at.x, at.y);
-    await page.keyboard.down("Control");
-    await page.mouse.wheel(0, -120);
-    await page.keyboard.up("Control");
-    await expect(frame.locator("iframe.ed-app")).toHaveCount(1, { timeout: 1500 });
-  }).toPass({ timeout: 20_000 });
+  await frame.getByTestId("editor-frame-header").click({ position: { x: 24, y: 10 } });
+  await page.keyboard.press("Shift+Digit2");
+  await expect(frame.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("editor-inspector")).toHaveCount(0);
 }
 
 test("DOM contract: the editor's root names the window's size (xl, lg, md) and marks short windows", async ({ page }) => {
@@ -118,7 +115,7 @@ test("T-TH-06: at 1024 the inspector folds the rail panel (and says so); clearin
   // The demo app's first load in the frame can take most of a minute on a cold daemon.
   test.setTimeout(120_000);
   await open(page, { width: 1024, height: 700 });
-  await zoomOntoInvoices(page);
+  await focusInvoices(page);
   await page.getByTestId("rail-screens").click();
   const panel = page.getByTestId("rail-panel");
   await expect(panel).toHaveAttribute("data-state", "open");
@@ -143,6 +140,7 @@ test("T-TH-06: at 1024 the inspector folds the rail panel (and says so); clearin
 test("T-TH-06: at 1440 both stay open", async ({ page }) => {
   test.setTimeout(120_000);
   await open(page);
+  await focusInvoices(page);
   await page.getByTestId("rail-screens").click();
   await selectStatusHeader(page);
   await expect(page.getByTestId("editor-inspector")).toBeVisible();
