@@ -16,10 +16,12 @@
  */
 import { PROTOCOL_VERSION, type StressBroken } from "@inspa/protocol";
 import type { StressMode } from "@inspa/protocol";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "@inspa/kit/inspector.css";
 import { useFramesStore } from "../frames/facts.js";
-import { useCommands, useDoc, useViewApi } from "../stores.js";
+import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
+import { useFixedRows, type HeldPhase } from "./fixedRows.js";
+import { useRowFlip } from "./rowFlip.js";
 import { useLoad } from "./PanelParts.js";
 import "./commands.js";
 import "./library.css";
@@ -43,6 +45,8 @@ type Audit = { status: "waiting" } | { status: "working" } | { status: "error"; 
 
 /** The rows a fix can write: a token is near and not too far to take unseen. */
 export const fixable = (r: CheckRow): boolean => !!r.token && !r.far;
+const rowId = (r: CheckRow): string => r.id;
+const groupKey = (g: Group): string => g.key;
 
 /** What counts toward the rail's ink badge: off-token values and text below AA (suggestions don't). */
 export const checksCount = (rows: readonly CheckRow[]): number => rows.length;
@@ -143,9 +147,16 @@ function AllChecks({ title, onClose, live }: { title: string; onClose: () => voi
   const off = active.filter((g) => g.row.kind === "off-token");
   const contrast = active.filter((g) => g.row.kind === "contrast");
   const fixes = off.filter((g) => fixable(g.row));
+  // MO-LS-12: a fixed or dismissed finding shows its check, then leaves; the rows below move up.
+  const reduced = useView((s) => s.reducedMotion);
+  const offHeld = useFixedRows(off, groupKey, reduced);
+  const contrastHeld = useFixedRows(contrast, groupKey, reduced);
+  const listRef = useRef<HTMLDivElement>(null);
+  // A row put back (⌘Z after a Fix) comes in from 8 px left, where it left.
+  useRowFlip(listRef, "[data-row-key]", "row-key", "translateX(-8px)");
   const select = (g: Group) => audits[g.frameId]?.bridge?.post({ type: "inspa:select-src", version: PROTOCOL_VERSION, src: g.row.src });
-  const writeFixes = async (gs: readonly Group[]) => {
-    if (!writeStyle) return;
+  const writeFixes = async (gs: readonly Group[]): Promise<boolean> => {
+    if (!writeStyle) return false;
     setBusy(true);
     setNote(null);
     try {
@@ -164,23 +175,31 @@ function AllChecks({ title, onClose, live }: { title: string; onClose: () => voi
         if (ok === false) throw new Error("This element's style can't be changed from here.");
       }
       setNote(gs.length === 1 ? `Used ${gs[0]!.row.token}` : `Fixed ${gs.length} values`);
+      return true;
     } catch (e) {
       setNote(e instanceof Error ? e.message : "Couldn't write the fix");
+      return false;
     } finally {
       setBusy(false);
     }
   };
-  const item = (g: Group, isDismissed = false) => (
+  const item = (g: Group, isDismissed = false, held?: ReturnType<typeof useFixedRows<Group>>) => (
     <CheckItem
       key={g.key}
+      rowKey={g.key}
+      phase={held?.phaseOf(g.key)}
       row={{ ...g.row, count: g.rows.reduce((n, r) => n + r.count, 0) }}
       screen={g.screens.length > 1 ? `${g.screens.length} screens: ${g.screens.join(", ")}` : (g.screens[0] ?? "")}
       busy={busy}
       canFix={!isDismissed && !!writeStyle && g.row.kind === "off-token" && fixable(g.row)}
       dismissed={isDismissed}
       onSelect={() => select(g)}
-      onFix={() => void writeFixes([g])}
+      onFix={() => {
+        held?.fix(g);
+        void writeFixes([g]).then((ok) => !ok && held?.restore(g));
+      }}
       onDismiss={() => {
+        if (!isDismissed) held?.fix(g);
         for (const r of g.rows) (isDismissed ? dismissedChecks.getState().restore : dismissedChecks.getState().dismiss)(r.id);
         setNote(null);
       }}
@@ -220,20 +239,20 @@ function AllChecks({ title, onClose, live }: { title: string; onClose: () => voi
           <Skeleton label={title} thumb={false} />
         )
       ) : (
-        <div className="v-list" data-testid="checks-list">
-          {!active.length ? (
+        <div ref={listRef} className="v-list" data-testid="checks-list">
+          {!active.length && !offHeld.shown.length && !contrastHeld.shown.length ? (
             <div className="v-pstate" data-testid="checks-clean">
               <b>All on-token, all AA</b>
               <span>Nothing on any screen is off the design system.</span>
             </div>
           ) : (
             <>
-              {off.length > 0 && (
+              {offHeld.shown.length > 0 && (
                 <div className="ed-pan-group" role="group" aria-label="Off-token">
                   <span className="v-gh">
                     Off-token<span className="r">{off.length}</span>
                   </span>
-                  {off.map((g) => item(g))}
+                  {offHeld.shown.map((g) => item(g, false, offHeld))}
                 </div>
               )}
               <div className="ed-pan-group" role="group" aria-label="Contrast">
@@ -241,7 +260,7 @@ function AllChecks({ title, onClose, live }: { title: string; onClose: () => voi
                   Contrast
                   {contrast.length === 0 ? <span className="r r--ok">all AA</span> : <span className="r r--err">{contrast.length}</span>}
                 </span>
-                {contrast.map((g) => item(g))}
+                {contrastHeld.shown.map((g) => item(g, false, contrastHeld))}
               </div>
             </>
           )}
@@ -296,8 +315,8 @@ function FrameChecks({ title, onClose, frame, bridge }: { title: string; onClose
   const select = (src: string) => bridge?.post({ type: "inspa:select-src", version: PROTOCOL_VERSION, src });
 
   const writeFixes = useCallback(
-    async (rows: readonly CheckRow[]) => {
-      if (!writeStyle) return;
+    async (rows: readonly CheckRow[]): Promise<boolean> => {
+      if (!writeStyle) return false;
       // One step per element: its fixes go in one write.
       const bySrc = new Map<string, CheckRow[]>();
       for (const r of rows) (bySrc.get(r.src) ?? bySrc.set(r.src, []).get(r.src)!).push(r);
@@ -309,8 +328,10 @@ function FrameChecks({ title, onClose, frame, bridge }: { title: string; onClose
           if (ok === false) throw new Error("This element's style can't be changed from here.");
         }
         setNote(rows.length === 1 ? `Used ${rows[0]!.token}` : `Fixed ${rows.length} values`);
+        return true;
       } catch (e) {
         setNote(e instanceof Error ? e.message : "Couldn't write the fix");
+        return false;
       } finally {
         setBusy(false);
       }
@@ -324,6 +345,13 @@ function FrameChecks({ title, onClose, frame, bridge }: { title: string; onClose
   const off = rows.filter((r) => r.kind === "off-token");
   const contrast = rows.filter((r) => r.kind === "contrast");
   const fixes = useMemo(() => off.filter(fixable), [off]);
+  // MO-LS-12: a fixed or dismissed finding shows its check, then leaves; the rows below move up.
+  const reduced = useView((s) => s.reducedMotion);
+  const offHeld = useFixedRows(off, rowId, reduced);
+  const contrastHeld = useFixedRows(contrast, rowId, reduced);
+  const listRef = useRef<HTMLDivElement>(null);
+  // A row put back (⌘Z after a Fix) comes in from 8 px left, where it left.
+  useRowFlip(listRef, "[data-row-key]", "row-key", "translateX(-8px)");
   // The rail keeps every finding's id and leaves the dismissed ones off its badge.
   const ids = audit.status === "ready" ? audit.rows.map((r) => r.id).join("\n") : null;
   const frameId = frame?.id;
@@ -386,29 +414,37 @@ function FrameChecks({ title, onClose, frame, bridge }: { title: string; onClose
       ) : audit.status !== "ready" ? (
         <Skeleton label={title} thumb={false} />
       ) : (
-        <div className="v-list" data-testid="checks-list">
-          {!rows.length ? (
+        <div ref={listRef} className="v-list" data-testid="checks-list">
+          {!rows.length && !offHeld.shown.length && !contrastHeld.shown.length ? (
             <div className="v-pstate" data-testid="checks-clean">
               <b>All on-token, all AA</b>
               <span>Nothing on {screen || "this screen"} is off the design system.</span>
             </div>
           ) : (
             <>
-              {off.length > 0 && (
+              {offHeld.shown.length > 0 && (
                 <div className="ed-pan-group" role="group" aria-label="Off-token">
                   <span className="v-gh">
                     Off-token<span className="r">{off.length}</span>
                   </span>
-                  {off.map((r) => (
+                  {offHeld.shown.map((r) => (
                     <CheckItem
                       key={r.id}
+                      rowKey={r.id}
+                      phase={offHeld.phaseOf(r.id)}
                       row={r}
                       screen={screen}
                       busy={busy}
                       canFix={!!writeStyle && fixable(r)}
                       onSelect={() => select(r.src)}
-                      onFix={() => void writeFixes([r])}
-                      onDismiss={() => dismiss(r)}
+                      onFix={() => {
+                        offHeld.fix(r);
+                        void writeFixes([r]).then((ok) => !ok && offHeld.restore(r));
+                      }}
+                      onDismiss={() => {
+                        offHeld.fix(r);
+                        dismiss(r);
+                      }}
                     />
                   ))}
                 </div>
@@ -418,16 +454,21 @@ function FrameChecks({ title, onClose, frame, bridge }: { title: string; onClose
                   Contrast
                   {contrast.length === 0 ? <span className="r r--ok">all AA</span> : <span className="r r--err">{contrast.length}</span>}
                 </span>
-                {contrast.map((r) => (
+                {contrastHeld.shown.map((r) => (
                   <CheckItem
                     key={r.id}
+                    rowKey={r.id}
+                    phase={contrastHeld.phaseOf(r.id)}
                     row={r}
                     screen={screen}
                     busy={busy}
                     canFix={false}
                     onSelect={() => select(r.src)}
                     onFix={() => undefined}
-                    onDismiss={() => dismiss(r)}
+                    onDismiss={() => {
+                      contrastHeld.fix(r);
+                      dismiss(r);
+                    }}
                   />
                 ))}
               </div>
@@ -532,6 +573,8 @@ function FrameChecks({ title, onClose, frame, bridge }: { title: string; onClose
 
 function CheckItem({
   row,
+  rowKey,
+  phase,
   screen,
   busy,
   canFix,
@@ -541,6 +584,10 @@ function CheckItem({
   onDismiss,
 }: {
   row: CheckRow;
+  /** Its key in the list, for the rows' FLIP (MO-LS-12). */
+  rowKey?: string;
+  /** MO-LS-12: fixed (its check shows), then leaving (it fades and slides out). */
+  phase?: HeldPhase | undefined;
   screen: string;
   busy: boolean;
   canFix: boolean;
@@ -564,6 +611,10 @@ function CheckItem({
       tabIndex={0}
       data-testid={dismissed ? "checks-dismissed-row" : "checks-row"}
       data-kind={row.kind}
+      data-row-key={rowKey}
+      data-fixed={phase ? "" : undefined}
+      data-leaving={phase === "leaving" ? "" : undefined}
+      inert={phase ? true : undefined}
       onClick={onSelect}
       onKeyDown={(e) => {
         if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
@@ -572,7 +623,20 @@ function CheckItem({
         }
       }}
     >
-      {isColour(row.from) ? (
+      {phase ? (
+        <svg
+          className="ed-chk-ok"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M3.5 8.5l3 3 6-7" />
+        </svg>
+      ) : isColour(row.from) ? (
         <span className="v-sw" style={{ ["--v-c" as string]: row.from, background: row.from }} aria-hidden="true" />
       ) : (
         <svg className="v-sev v-sev--warn" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
