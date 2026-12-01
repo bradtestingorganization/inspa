@@ -287,12 +287,25 @@ test("SF-8: the drag shield: in Interact, frames give up the pointer while files
   await expect(iframe).toHaveCSS("pointer-events", "auto");
 });
 
+/**
+ * A point on the invoice table inside the frame's page, on screen: an element for sure, wherever earlier tests left the
+ * camera (the frame's middle can fall on bare page). The frame's middle when the page has no table.
+ */
+async function onTable(frame: Locator) {
+  const f = await box(frame);
+  const table = frame.frameLocator("iframe").first().locator("table").first();
+  await expect(table).toBeVisible({ timeout: 20_000 });
+  const t = await table.boundingBox();
+  if (!t) return { x: f.x + f.width / 2, y: f.y + f.height / 2 };
+  const top = Math.max(t.y, f.y);
+  const bottom = Math.min(t.y + t.height, f.y + f.height);
+  return { x: t.x + t.width / 2, y: top + Math.min(80, (bottom - top) / 2) };
+}
+
 test("SF-8: a file dropped on an element attaches as a reference for a prompt about that element", async ({ page }) => {
   await open(page);
   const frame = page.getByTestId("editor-frame").first();
-  const f = await box(frame);
-  const x = f.x + f.width / 2;
-  const y = f.y + f.height / 2;
+  const { x, y } = await onTable(frame);
   // Dragged over the frame's middle, the overlay names the element there (the board's "Drop on InvoiceTable") and boxes it.
   await drag(page, "dragenter", x, y);
   await drag(page, "dragover", x, y);
@@ -350,9 +363,7 @@ const LINK = "https://example.com/main/pull/42";
 test("SF-8: a link dropped on an element goes into the prompt as a reference for that element", async ({ page }) => {
   await open(page);
   const frame = page.getByTestId("editor-frame").first();
-  const f = await box(frame);
-  const x = f.x + f.width / 2;
-  const y = f.y + f.height / 2;
+  const { x, y } = await onTable(frame);
   await dragLink(page, "dragenter", x, y, LINK);
   await dragLink(page, "dragover", x, y, LINK);
   await expect(page.getByTestId("editor-drop")).toHaveAttribute("data-target", "element");
