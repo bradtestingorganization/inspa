@@ -22,7 +22,7 @@
  * panel is laid out at its full width and revealed by the island's clip-path (Rail.tsx useSideMorph, MO-LS-1, 2);
  * nothing here animates width.
  */
-.ed-side { bottom: 12px; border-radius: 14px; background: var(--float); }
+.ed-side { border-radius: 14px; background: var(--float); }
 .ed-side .v-railcol { position: relative; width: 44px; padding: 6px; }
 .ed-side .v-railcol > .v-ib { position: relative; z-index: 1; }
 /* The open panel's fill rides on one marker (data-glide=rail-active) that glides between the buttons (MO-LS-3). */
@@ -54,7 +54,8 @@
 /* M7 / MO-LS-5: one highlight per list (GlideHover, data-glide=list-hover) glides to the row under the pointer or
    focus; rows keep no hover fill of their own. Selected rows keep theirs. */
 .ed-side .v-list { position: relative; }
-.ed-side .v-list .v-li { position: relative; z-index: 1; }
+/* Only in a list with a gliding pill: rows draw over it (elsewhere a row's own overlays, like a flow step's ×, stay on top). */
+.ed-side .v-list:has(> .ed-list-hl) .v-li { position: relative; z-index: 1; }
 .ed-side :is(button, a, [role^="menuitem"], [role="option"]).v-li:not(.v-li--on, .v-li--sel):hover,
 .ed-side .v-li[data-highlighted]:not(.v-li--on, .v-li--sel) { background: transparent; }
 .ed-list-hl {

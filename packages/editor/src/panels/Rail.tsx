@@ -240,7 +240,7 @@ export function Rail() {
 
 /** The island's corner radius, kept by the clip while it grows and shrinks (V3-06 › Anatomy, radius 14). */
 const SIDE_RADIUS = 14;
-const clipFor = (hidden: number) => `inset(0px ${hidden}px 0px 0px round ${SIDE_RADIUS}px)`;
+const clipFor = (right: number, bottom: number) => `inset(0px ${right}px ${bottom}px 0px round ${SIDE_RADIUS}px)`;
 
 /**
  * MO-LS-1, MO-LS-2 (V3-06 › Motion; V3-01 morph on glide): the rail and its panel are one island. Opening lays the
@@ -288,8 +288,14 @@ function useSideMorph(ref: RefObject<HTMLElement | null>, shown: PanelId | null,
       const pan = el.querySelector<HTMLElement>(".v-pan");
       a = (pan ?? el).animate([{ opacity: opening ? 0 : 1 }, { opacity: opening ? 1 : 0 }], { duration: dur.fade, easing: "linear", fill: "both" });
     } else {
-      const hidden = width + 1;
-      a = el.animate([{ clipPath: clipFor(opening ? hidden : 0) }, { clipPath: clipFor(opening ? 0 : hidden) }], {
+      // The panel's width past the rail, and the island's height below the rail's own: the clip opens both, so the
+      // rail stretches sideways and down into the panel (V3-06: "the rail grows into its panel").
+      const right = width + 1;
+      const rail = el.querySelector<HTMLElement>(".v-railcol");
+      const bottom = Math.max(0, el.offsetHeight - (rail?.offsetHeight ?? el.offsetHeight));
+      const shut = clipFor(right, bottom);
+      const whole = clipFor(0, 0);
+      a = el.animate([{ clipPath: opening ? shut : whole }, { clipPath: opening ? whole : shut }], {
         duration: dur.glide,
         easing: GLIDE,
         fill: "both",
@@ -390,12 +396,18 @@ function PanelFrame({
     if (!el || typeof el.animate !== "function" || prefersReducedMotion()) return;
     for (const c of el.children) {
       if (!(c instanceof HTMLElement) || c.classList.contains("v-pan-edge")) continue;
-      c.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], {
-        duration: dur.glide,
-        delay: 40,
-        easing: GLIDE,
-        fill: "backwards",
-      });
+      c.animate(
+        [
+          { opacity: 0, transform: "translateY(6px)" },
+          { opacity: 1, transform: "none" },
+        ],
+        {
+          duration: dur.glide,
+          delay: 40,
+          easing: GLIDE,
+          fill: "backwards",
+        },
+      );
     }
   }, [id]);
   return (
