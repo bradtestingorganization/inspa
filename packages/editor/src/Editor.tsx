@@ -41,6 +41,7 @@ import { EDITOR_WRITES, OVERLAY_WRITES, readOnlyWhile } from "./history/readOnly
 import { RunNotifications } from "./surfaces/Overlays.js";
 import { RunsPins } from "./runs/Pins.js";
 import { RunsHold } from "./runs/Hold.js";
+import { RunsHostContext } from "./runs/hostContext.js";
 import { RunInspector } from "./runs/RunInspector.js";
 import { Surfaces } from "./surfaces/Surfaces.js";
 import type { Depth, SessionStore } from "./session.js";
@@ -124,35 +125,37 @@ export function Editor({
   useFileDepth(session, view, depth);
   return (
     <EditorContext.Provider value={value}>
-      <FramesProvider value={frames}>
-        <OverlayCommandsContext.Provider value={overlayNow}>
-          <InspectorProvider>
-            <div className="ed" data-testid="editor" data-editor="2" data-home={home ? "" : undefined}>
-              {/* The canvas, edge to edge under the islands: free frames joined by flow arrows. */}
-              <Canvas snapshots={snapshots} />
-              {runs && <RunsHold host={runs} />}
-              {runs && <RunsWash store={runs.store} />}
-              {runs && <LandedToast store={runs.store} />}
-              {runs && <RunNotifications store={runs.store} />}
-              {runs && <RunsPins host={runs} />}
-              <PeopleLayer />
-              <ProjectIsland />
-              <PeopleIsland />
-              <Rail />
-              <FrameDeleteKey />
-              <Inspector breakpoints={breakpoints} {...(snapshots ? { snapshots } : {})} />
-              {(can(role, "prompt") || can(role, "comment")) && <Composer {...(snapshots ? { snapshots } : {})} />}
-              <Popovers />
-              <Sheets settingsSections={settingsSections} />
-              <Surfaces />
-              <Tools />
-              <FlowPlay />
-              {runs && <Runs host={runs} />}
-              {runs && <RunInspector host={runs} />}
-            </div>
-          </InspectorProvider>
-        </OverlayCommandsContext.Provider>
-      </FramesProvider>
+      <RunsHostContext.Provider value={runs ?? null}>
+        <FramesProvider value={frames}>
+          <OverlayCommandsContext.Provider value={overlayNow}>
+            <InspectorProvider>
+              <div className="ed" data-testid="editor" data-editor="2" data-home={home ? "" : undefined}>
+                {/* The canvas, edge to edge under the islands: free frames joined by flow arrows. */}
+                <Canvas snapshots={snapshots} />
+                {runs && <RunsHold host={runs} />}
+                {runs && <RunsWash store={runs.store} />}
+                {runs && <LandedToast store={runs.store} />}
+                {runs && <RunNotifications store={runs.store} />}
+                {runs && <RunsPins host={runs} />}
+                <PeopleLayer />
+                <ProjectIsland />
+                <PeopleIsland />
+                <Rail />
+                <FrameDeleteKey />
+                <Inspector breakpoints={breakpoints} {...(snapshots ? { snapshots } : {})} />
+                {(can(role, "prompt") || can(role, "comment")) && <Composer {...(snapshots ? { snapshots } : {})} />}
+                <Popovers />
+                <Sheets settingsSections={settingsSections} />
+                <Surfaces />
+                <Tools />
+                <FlowPlay />
+                {runs && <Runs host={runs} />}
+                {runs && <RunInspector host={runs} />}
+              </div>
+            </InspectorProvider>
+          </OverlayCommandsContext.Provider>
+        </FramesProvider>
+      </RunsHostContext.Provider>
     </EditorContext.Provider>
   );
 }

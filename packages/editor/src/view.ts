@@ -34,7 +34,7 @@ function writeConnectors(on: boolean): void {
 }
 
 /** The draw tools (E16): move picks drawn layers, the rest draw one. */
-export type DrawTool = "move" | "frame" | "rect" | "ellipse" | "line" | "arrow" | "text" | "note";
+export type DrawTool = "move" | "frame" | "rect" | "ellipse" | "line" | "arrow" | "pencil" | "text" | "note";
 
 /** A drawn layer as the composer and the prompt see it. */
 export interface DrawnRef {
@@ -124,6 +124,9 @@ export interface ViewState extends ViewData {
   selectedNotes: readonly string[];
   /** Selects image notes; `keepFrames` leaves the frame selection as it is (the marquee adds both). */
   setSelectedNotes: (ids: readonly string[], keepFrames?: boolean) => void;
+  /** The Comment tool is on (C): the canvas is a comment cursor and a click on an element drops a pin there. */
+  commenting: boolean;
+  setCommenting: (on: boolean) => void;
   /** Draw mode (E16 "Draw anywhere"): the tool in hand, or null when the canvas is in select mode. */
   draw: DrawTool | null;
   setDraw: (tool: DrawTool | null) => void;
@@ -189,11 +192,13 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     selected: null,
     focusedFrame: null,
     selectedNotes: [],
+    commenting: false,
+    setCommenting: (on) => set((s) => (s.commenting === on ? s : { commenting: on, ...(on ? { draw: null } : {}) })),
     setSelectedNotes: (ids, keepFrames = false) =>
       set(() => (ids.length && !keepFrames ? { selectedNotes: ids, selected: null, selection: [] } : { selectedNotes: ids })),
     draw: null,
     drawSelection: [],
-    setDraw: (tool) => set((s) => (s.draw === tool ? s : { draw: tool, ...(tool === null ? { drawSelection: [] } : {}) })),
+    setDraw: (tool) => set((s) => (s.draw === tool ? s : { draw: tool, ...(tool === null ? { drawSelection: [] } : { commenting: false }) })),
     setDrawSelection: (refs) => set({ drawSelection: refs }),
     reducedMotion: readReducedMotion(),
     minimap: false,

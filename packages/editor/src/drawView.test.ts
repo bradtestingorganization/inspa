@@ -55,3 +55,32 @@ describe("drawing on the canvas", () => {
     );
   });
 });
+
+describe("the Pencil (E16, ⇧P)", () => {
+  it("a freehand stroke is one smoothed pencil layer in a box that holds it; one point is nothing", async () => {
+    const { pencilOp, smoothPath } = await import("./scene/draw.js");
+    expect(pencilOp([{ x: 5, y: 5 }], null, { x: 0, y: 0 })).toBeNull();
+    const op = pencilOp(
+      [
+        { x: 10, y: 20 },
+        { x: 20, y: 30 },
+        { x: 40, y: 25 },
+      ],
+      null,
+      { x: 0, y: 0 },
+      "p1",
+    )!;
+    expect(op.op).toBe("create");
+    const layer = op.op === "create" ? op.layer : null;
+    expect(layer).toMatchObject({ kind: "pencil", id: "p1", parent: null });
+    expect(layer!.box.x).toBeGreaterThanOrEqual(10);
+    expect(layer!.kind === "pencil" && layer!.points[0]).toEqual([0, expect.any(Number)].map((v, i) => (i === 0 ? 0 : v)) as never);
+    expect(
+      smoothPath([
+        { x: 0, y: 0 },
+        { x: 10, y: 0 },
+        { x: 10, y: 10 },
+      ]),
+    ).toHaveLength(6);
+  });
+});

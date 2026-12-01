@@ -45,6 +45,9 @@
   --sel-soft: rgba(47, 91, 255, 0.11);
   --sel-text: #2448d8;
   --on-sel: #ffffff;
+  --sketch-frame-bg: #24221e;
+  --sketch-frame-ink: #f1eee7;
+  --sketch-frame-line: #8d887c;
   --spark-1: #7c3aed;
   --spark-2: #0891b2;
   --spark-3: #db2777;

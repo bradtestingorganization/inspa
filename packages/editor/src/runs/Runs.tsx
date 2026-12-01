@@ -6,7 +6,7 @@
  *
  * A polite live region says when a run lands or needs you (E14 SY-2).
  */
-import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
 import { useStore } from "zustand";
 import "@inspa/kit/menu.css";
 import "@inspa/kit/shell.css";
@@ -15,20 +15,7 @@ import "./runs.css";
 import { useDocApi, useSession, useView, useViewApi } from "../stores.js";
 import { createPanelCamera } from "../panels/flights.js";
 import { flyTarget } from "../panels/geometry.js";
-import {
-  canResend,
-  pillCounts,
-  pillParts,
-  runCost,
-  runGroups,
-  runMeta,
-  simpleList,
-  SOLO,
-  STATE_WORD,
-  type Run,
-  type RunsCommands,
-  type RunsStore,
-} from "./store.js";
+import { canResend, pillCounts, pillParts, runCost, runMeta, SOLO, STATE_WORD, type Run, type RunsCommands, type RunsStore } from "./store.js";
 import { checkRows, checkWord, scoreMiss, scoreText, type CheckRow } from "./check.js";
 import { allowLabel, approvalRule, approvalSummary, approvalTitle } from "./approval.js";
 import { closeCompare, openCompare } from "../surfaces/compare.js";
@@ -41,7 +28,7 @@ export interface RunsHost {
 }
 
 /** Re-render every second while something on the pill can time out (the landed fade). */
-function useNow(active: boolean): number {
+export function useNow(active: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!active) return;
@@ -55,7 +42,9 @@ export function Runs({ host }: { host: RunsHost }) {
   const { store, commands } = host;
   const runs = useStore(store, (s) => s.runs);
   const paused = useStore(store, (s) => s.paused);
-  const open = useStore(store, (s) => s.trayOpen);
+  // The pill is the live status entry to History (the runs' Now section and the steps are one panel).
+  const view = useViewApi();
+  const historyOpen = useView((s) => s.sheet === "history");
   const said = useStore(store, (s) => s.said);
   const hidden = useView((s) => s.chromeHidden);
   // A draft file (no repo) draws the Simple column of E11 (SY-3): the depth follows the file.
@@ -68,31 +57,22 @@ export function Runs({ host }: { host: RunsHost }) {
   const shown = true;
   useRunsKeys(store, commands, you, pill);
 
-  const close = useCallback(
-    (focusPill: boolean) => {
-      store.getState().setTray(false);
-      if (focusPill) pill.current?.focus();
-    },
-    [store],
-  );
-
   return (
     <div className="ed-runs" data-hidden={hidden || undefined}>
       <div className="ed-sr" aria-live="polite" data-testid="runs-live" key={said.n}>
         {said.text}
       </div>
-      {open && <Tray host={host} you={you} now={now} onClose={close} pill={pill} />}
       {shown && (
         <button
           ref={pill}
           type="button"
           className={`v-runpill ed-runpill${counts.failed && !counts.running ? " v-runpill--fail" : ""}`}
           data-testid="runs-pill"
-          aria-expanded={open}
+          aria-expanded={historyOpen}
           aria-haspopup="dialog"
           aria-keyshortcuts="Meta+J"
-          title="Runs (⌘J)"
-          onClick={() => store.getState().setTray(!open)}
+          title="History and runs (⌘J)"
+          onClick={() => view.getState().toggleHistory()}
         >
           {pillParts(counts, simple).map((p) =>
             p.key === "needs" ? (
@@ -112,120 +92,6 @@ export function Runs({ host }: { host: RunsHost }) {
         </button>
       )}
     </div>
-  );
-}
-
-function Tray({
-  host,
-  you,
-  now,
-  onClose,
-  pill,
-}: {
-  host: RunsHost;
-  you: string | null;
-  now: number;
-  onClose: (focusPill: boolean) => void;
-  pill: React.RefObject<HTMLButtonElement | null>;
-}) {
-  const { store, commands } = host;
-  const runs = useStore(store, (s) => s.runs);
-  const filter = useStore(store, (s) => s.filter);
-  const paused = useStore(store, (s) => s.paused);
-  const [landedOpen, setLandedOpen] = useState(false);
-  const simple = useView((s) => s.depth === "simple");
-  const tray = useRef<HTMLDivElement>(null);
-  const g = runGroups(runs, filter, you, now);
-  const mine = runs.filter((r) => r.by === you && (r.state === "running" || r.state === "waiting" || r.state === "landing")).map((r) => r.id);
-
-  // Focus moves into the tray once, when it opens; the pill's clock re-renders it every second.
-  useEffect(() => {
-    tray.current?.focus();
-  }, []);
-
-  useEffect(() => {
-    const onDown = (e: PointerEvent) => {
-      const t = e.target as Node;
-      if (tray.current?.contains(t) || pill.current?.contains(t)) return;
-      onClose(false);
-    };
-    document.addEventListener("pointerdown", onDown);
-    return () => document.removeEventListener("pointerdown", onDown);
-  }, [onClose, pill]);
-
-  const onKey = (e: ReactKeyboardEvent) => {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      onClose(true);
-    }
-  };
-
-  return (
-    <div ref={tray} className="v-tray ed-tray" role="dialog" aria-label="Runs" tabIndex={-1} data-testid="runs-tray" onKeyDown={onKey}>
-      <div className="hd">
-        <b>Runs</b>
-        <div className="v-seg" role="group" aria-label="Whose runs">
-          <button type="button" aria-pressed={filter === "everyone"} data-testid="runs-everyone" onClick={() => store.getState().setFilter("everyone")}>
-            Everyone
-          </button>
-          <button type="button" aria-pressed={filter === "mine"} data-testid="runs-mine" onClick={() => store.getState().setFilter("mine")}>
-            Mine
-          </button>
-        </div>
-      </div>
-      <div className="ctl">
-        {!simple && (
-          <button type="button" className="v-act" data-testid="runs-pause" aria-pressed={paused} onClick={() => store.getState().setPaused(!paused)}>
-            {paused ? "Resume queue" : "Pause queue"}
-          </button>
-        )}
-        <button
-          type="button"
-          className="v-act"
-          data-testid="runs-stop-mine"
-          aria-keyshortcuts="Meta+Period"
-          disabled={!commands.stop || !mine.length}
-          onClick={() => commands.stop?.(mine)}
-        >
-          Stop mine ⌘.
-        </button>
-      </div>
-      {simple ? (
-        // SY-3, E11 RN-2 Simple: one list, newest first; no groups and no queue controls.
-        <section className="ed-runs-group" data-testid="runs-list" aria-label="Today">
-          {simpleList(runs, filter, you, now).map((r) => (
-            <RunCard key={r.id} run={r} host={host} you={you} />
-          ))}
-        </section>
-      ) : (
-        <>
-          <Group id="needs" title="Needs you" runs={g.needs} host={host} you={you} />
-          <Group id="running" title="Running" runs={g.running} host={host} you={you} />
-          <Group id="queued" title="Queued" runs={g.queued} host={host} you={you} />
-          <Group id="failed" title="Didn't land" runs={g.failed} host={host} you={you} />
-          <button type="button" className="v-gh" aria-expanded={landedOpen} data-testid="runs-group-ended" onClick={() => setLandedOpen(!landedOpen)}>
-            Landed today
-            <span className="r">
-              {g.ended.length > 0 && `${g.ended.length} `}
-              {landedOpen ? "▾" : "▸"}
-            </span>
-          </button>
-          {landedOpen && g.ended.map((r) => <RunCard key={r.id} run={r} host={host} you={you} />)}
-        </>
-      )}
-    </div>
-  );
-}
-
-function Group({ id, title, runs, host, you }: { id: string; title: string; runs: Run[]; host: RunsHost; you: string | null }) {
-  return (
-    <section className="ed-runs-group" data-testid={`runs-group-${id}`} aria-label={title}>
-      <div className="v-gh">{runs.length > 0 ? `${title} · ${runs.length}` : title}</div>
-      {runs.map((r) => (
-        <RunCard key={r.id} run={r} host={host} you={you} />
-      ))}
-    </section>
   );
 }
 
@@ -702,7 +568,7 @@ function ClashCard({ run, commands }: { run: Run; commands: RunsCommands }) {
 }
 
 /** A step that did not land (failed, stopped, a clash) can be cleared from the list with its ×. */
-function RunCard({ run, host, you }: { run: Run; host: RunsHost; you: string | null }) {
+export function RunCard({ run, host, you }: { run: Run; host: RunsHost; you: string | null }) {
   const card = <RunCardBody run={run} host={host} you={you} />;
   if (run.state !== "failed" && run.state !== "stopped" && run.state !== "conflict") return card;
   return (

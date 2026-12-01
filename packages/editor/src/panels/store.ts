@@ -11,8 +11,8 @@ import type { Depth } from "../session.js";
 import type { ViewStore } from "../view.js";
 import type { ScreenFilter } from "./screens.js";
 
-/** The rail's seven panels, in rail order (PN-1; Flows is FR-14, drawn on E05; Decisions is PN-10, drawn on E15). */
-export type PanelId = "screens" | "flows" | "layers" | "library" | "checks" | "comments" | "decisions";
+/** The rail's six panels, in rail order (PN-1; Flows is FR-14, drawn on E05). Decisions moved into History (a pick is a step there). */
+export type PanelId = "screens" | "flows" | "layers" | "library" | "checks" | "comments";
 
 export interface PanelDef {
   id: PanelId;
@@ -20,8 +20,8 @@ export interface PanelDef {
   label: string;
   /** Its name in Simple, when it differs (SY-3: Screens are Pages). */
   simpleLabel?: string;
-  /** ⌘1 to ⌘7 (SY-1). */
-  key: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+  /** ⌘1 to ⌘6 (SY-1). */
+  key: 1 | 2 | 3 | 4 | 5 | 6;
 }
 
 export const PANELS: readonly PanelDef[] = Object.freeze([
@@ -31,7 +31,6 @@ export const PANELS: readonly PanelDef[] = Object.freeze([
   { id: "library", label: "Library", key: 4 },
   { id: "checks", label: "Checks", key: 5 },
   { id: "comments", label: "Comments", key: 6 },
-  { id: "decisions", label: "Decisions", key: 7 },
 ]);
 
 /**

@@ -19,6 +19,9 @@
   --sel-soft: rgba(91, 125, 255, 0.18);
   --sel-text: #93a8ff;
   --on-sel: #0c1238;
+  --sketch-frame-bg: #f2efe8;
+  --sketch-frame-ink: #1c1b18;
+  --sketch-frame-line: #6e695e;
   --spark-1: #a78bfa;
   --spark-2: #22d3ee;
   --spark-3: #f472b6;
@@ -112,6 +115,9 @@
     --sel-soft: rgba(47, 91, 255, 0.11);
     --sel-text: #2448d8;
     --on-sel: #ffffff;
+    --sketch-frame-bg: #24221e;
+    --sketch-frame-ink: #f1eee7;
+    --sketch-frame-line: #8d887c;
     --spark-1: #7c3aed;
     --spark-2: #0891b2;
     --spark-3: #db2777;

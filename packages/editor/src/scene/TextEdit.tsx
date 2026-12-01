@@ -2,15 +2,18 @@ import { useEffect, useRef } from "react";
 import type { Layer } from "@inspa/protocol";
 import type { Pt } from "./draw.js";
 
-/** Edit a text layer or a note where it sits: Enter (⌘Enter in a note) keeps it, Esc leaves it as it was. */
-export function TextEdit({ layer, origin, onDone }: { layer: Extract<Layer, { kind: "text" | "note" }>; origin: Pt; onDone(text: string | null): void }) {
+/**
+ * Edit a text layer or a note where it sits, with the caret in it from the first frame. Enter is a new line; ⌘Enter, Esc
+ * or a click away keeps what was typed. An empty one is the caller's to remove (`onDone("")`).
+ */
+export function TextEdit({ layer, origin, onDone }: { layer: Extract<Layer, { kind: "text" | "note" }>; origin: Pt; onDone(text: string): void }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const done = useRef(false);
   useEffect(() => {
     ref.current?.focus();
     ref.current?.select();
   }, []);
-  const finish = (text: string | null) => {
+  const finish = (text: string) => {
     if (done.current) return;
     done.current = true;
     onDone(text);
@@ -25,8 +28,7 @@ export function TextEdit({ layer, origin, onDone }: { layer: Extract<Layer, { ki
       onPointerDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (e.key === "Escape") finish(null);
-        else if (e.key === "Enter" && (layer.kind === "text" || e.metaKey || e.ctrlKey)) {
+        if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) {
           e.preventDefault();
           finish(e.currentTarget.value);
         }

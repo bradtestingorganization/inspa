@@ -642,6 +642,8 @@
 .ed-sheet-layer[data-size="full"] { z-index: 2; }
 /* Full keeps the islands above it (12 px inset, 40 px tall): its header starts below them, so Close and the title stay reachable. */
 .ed-sheet-layer[data-size="full"] > .e-sheet--full { box-sizing: border-box; padding-top: 56px; }
+/* Home is its own top level (the islands are hidden): nothing to clear at the top, the sheet starts at the edge. */
+.ed[data-home] .ed-sheet-layer[data-size="full"] > .e-sheet--full { padding-top: 0; }
 .ed-sheet-layer[inert] > * { pointer-events: none; }
 .ed-sheet-x { width: 32px; height: 32px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-3); color: var(--muted); }
 
@@ -701,8 +703,6 @@
 .v-ib.ed-home-add svg { width: 13px; height: 13px; }
 /* Drawn at C02's 22 px, hit at 24 px. */
 .v-ib.ed-home-add::after { content: ""; position: absolute; inset: -1px; }
-.ed-home-ren { flex: none; height: 24px; padding: 0 6px; border-radius: var(--r-2, 6px); font-size: var(--fs-small); color: var(--muted); opacity: 0; }
-.ed-home-folder:hover .ed-home-ren, .ed-home-ren:focus-visible { opacity: 1; }
 .ed-home-name { height: 30px; box-sizing: border-box; padding: 0 10px; border: 0; border-radius: var(--r-3); background: var(--paper); box-shadow: inset 0 0 0 1px var(--sel); color: var(--ink); font: inherit; font-size: 13px; }
 .ed-home-body { flex: 1; min-width: 0; overflow: auto; padding: 20px 24px 24px; display: flex; flex-direction: column; gap: 24px; }
 .ed-home-sec { display: flex; flex-direction: column; gap: 10px; }
@@ -840,3 +840,30 @@
    reach. One rule on the shell: only the sheet layer, which holds Home, is left. */
 .ed[data-home] > :not(.ed-sheet-layer),
 .ed[data-home] .ed-toasts { visibility: hidden; pointer-events: none; }
+
+/* A card of the project that is open: the live "Open" mark (opening it resumes where the person was). */
+.ed-home-open { margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: var(--sel-soft); color: var(--sel-text); font-size: 10.5px; font-weight: 600; vertical-align: 1px; }
+
+/* Upload a file on Home (home/FileDrop.tsx): a dashed drop zone, the kinds in small type, one row per file. */
+.ed-home-drop[data-over] { box-shadow: inset 0 0 0 2px var(--sel); background: var(--sel-soft); transition: background var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out); }
+.ed-fd { display: flex; flex-direction: column; gap: 8px; }
+.ed-fd-zone { all: unset; box-sizing: border-box; display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: center; padding: 10px 12px; border-radius: 10px; box-shadow: inset 0 0 0 1.5px var(--line-strong); background: var(--paper); color: var(--ink-2); cursor: default; transition: background var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out); }
+.ed-fd-zone svg { grid-row: span 2; }
+.ed-fd-zone:hover { background: var(--fill-hover); }
+.ed-fd-zone:focus-visible { box-shadow: inset 0 0 0 1.5px var(--sel), var(--focus-ring); }
+.ed-fd-zone[data-over] { background: var(--sel-soft); box-shadow: inset 0 0 0 2px var(--sel); color: var(--sel-text); }
+.ed-fd-zone:disabled { opacity: 0.5; }
+.ed-fd-t { font-size: var(--fs-small); font-weight: 600; color: var(--ink); }
+.ed-fd-d { font-size: 11px; color: var(--muted); }
+.ed-fd-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.ed-fd-row { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 8px; border-radius: 6px; font-size: 12px; animation: ed-fd-in var(--dur-2) var(--ease-out) both; }
+.ed-fd-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.ed-fd-s { flex: none; font-size: 10.5px; color: var(--muted); }
+.ed-fd-st { flex: none; color: var(--muted); }
+.ed-fd-ok { color: var(--ok); }
+.ed-fd-err { color: var(--danger); }
+.ed-fd-row[data-state="uploading"] .ed-fd-st { animation: ed-fd-pulse 1.2s ease-in-out infinite alternate; }
+.ed-fd-clear { align-self: flex-start; }
+@keyframes ed-fd-in { from { opacity: 0; transform: translateY(4px); } }
+@keyframes ed-fd-pulse { from { opacity: 0.5; } }
+@media (prefers-reduced-motion: reduce) { .ed-fd-row, .ed-fd-row[data-state="uploading"] .ed-fd-st { animation: none; } .ed-home-drop[data-over], .ed-fd-zone { transition: none; } }

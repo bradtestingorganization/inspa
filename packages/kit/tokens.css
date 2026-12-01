@@ -53,6 +53,10 @@
   --sel-text: #2448d8;
   /* Text on solid blue (a pressed blue toggle). White here; dark lifts --sel, so it takes a deep blue (DS-Dark). */
   --on-sel: #ffffff;
+  /* A frame you draw is a sketch, the opposite of the editor: dark on light, light on dark, with a quiet dashed line. */
+  --sketch-frame-bg: #24221e;
+  --sketch-frame-ink: #f1eee7;
+  --sketch-frame-line: #8d887c;
   --spark-1: #7c3aed;
   --spark-2: #0891b2;
   --spark-3: #db2777;
@@ -270,6 +274,9 @@
     --sel-text: #93a8ff;
     /* White on the lifted blue is 3.6:1, so text on solid blue goes deep blue. */
     --on-sel: #0c1238;
+    --sketch-frame-bg: #f2efe8;
+    --sketch-frame-ink: #1c1b18;
+    --sketch-frame-line: #6e695e;
     --spark-1: #a78bfa;
     --spark-2: #22d3ee;
     --spark-3: #f472b6;

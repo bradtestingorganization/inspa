@@ -20,6 +20,7 @@ export const TOOLS: ReadonlyArray<{ tool: Tool; label: string; key: string }> = 
   { tool: "ellipse", label: "Ellipse", key: "O" },
   { tool: "line", label: "Line", key: "L" },
   { tool: "arrow", label: "Arrow", key: "⇧L" },
+  { tool: "pencil", label: "Pencil", key: "⇧P" },
   { tool: "text", label: "Text", key: "T" },
   { tool: "note", label: "Sticky note", key: "N" },
 ];
@@ -96,6 +97,7 @@ export const CLICK_SIZE: Readonly<Record<Tool, { w: number; h: number }>> = {
   ellipse: { w: 100, h: 100 },
   line: { w: 120, h: 0 },
   arrow: { w: 120, h: 0 },
+  pencil: { w: 0, h: 0 },
   text: { w: 120, h: 24 },
   note: { w: 200, h: 150 },
 };
@@ -107,6 +109,7 @@ const NAMES: Record<Tool, string> = {
   ellipse: "Ellipse",
   line: "Line",
   arrow: "Arrow",
+  pencil: "Pencil",
   text: "Text",
   note: "Note",
 };
@@ -163,9 +166,52 @@ export function createFor(tool: Exclude<Tool, "move">, a: Pt, b: Pt, parent: str
         layer: { ...base, kind: tool, box: { ...box, w, h: drag ? h : 1 }, points, style: { stroke: { token: "--ink" }, strokeWidth: 1.5 } },
       };
     }
+    case "pencil":
+      // A click without a drag draws nothing: a stroke needs a path (see `pencilOp`).
+      return { op: "create", layer: { ...base, kind: "rect", box: { ...box, w: 0, h: 0 } } };
     case "text":
       return { op: "create", layer: { ...base, kind: "text", text: "Text", color: { token: "--ink" } } };
     case "note":
       return { op: "create", layer: { ...base, kind: "note", text: "", color: "yellow", at: new Date().toISOString() } };
   }
+}
+
+/** Corner-cutting smoothing (Chaikin, one pass) of a freehand path: the stroke keeps its ends and loses the hand's jitter. */
+export function smoothPath(pts: readonly Pt[]): Pt[] {
+  if (pts.length < 3) return [...pts];
+  const out: Pt[] = [pts[0]!];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i]!;
+    const b = pts[i + 1]!;
+    out.push({ x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25 }, { x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75 });
+  }
+  out.push(pts[pts.length - 1]!);
+  return out;
+}
+
+/**
+ * The create op for a freehand stroke (E16 Pencil, ⇧P): the smoothed path in a box that just holds it, the points in the
+ * box's own coordinates. In `parent`'s coordinates like any layer; a stroke of one point is nothing and gives null.
+ */
+export function pencilOp(path: readonly Pt[], parent: string | null, origin: Pt, id = newLayerId()): SceneOp | null {
+  if (path.length < 2) return null;
+  const pts = smoothPath(path);
+  const xs = pts.map((p) => p.x);
+  const ys = pts.map((p) => p.y);
+  const x0 = Math.min(...xs);
+  const y0 = Math.min(...ys);
+  const w = Math.max(Math.max(...xs) - x0, 1);
+  const h = Math.max(Math.max(...ys) - y0, 1);
+  return {
+    op: "create",
+    layer: {
+      id,
+      name: "Pencil",
+      parent,
+      kind: "pencil",
+      box: { x: Math.round(x0 - origin.x), y: Math.round(y0 - origin.y), w: Math.round(w), h: Math.round(h) },
+      points: pts.map((p) => [Math.round((p.x - x0) * 10) / 10, Math.round((p.y - y0) * 10) / 10] as [number, number]),
+      style: { stroke: { token: "--ink" }, strokeWidth: 2 },
+    },
+  };
 }

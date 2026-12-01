@@ -18,7 +18,7 @@
  * The permission mode and ×3 ride with each prompt: hostRuns sets `.inspa/controls.json` for the run (visualOnly,
  * approval.maxFiles) and puts the project's own back after; ×3 goes to `/api/variants` and draws the options as frames.
  */
-import { SOLO, type ComposerCommands, type ComposerPrompt, type DocStore, type Mention, type RunsHost, type SketchMark } from "@inspa/editor";
+import { SOLO, type ComposerCommands, type ComposerPrompt, type DocStore, type Mention, type RunsHost } from "@inspa/editor";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { AppRoute, InspaApi } from "../api.js";
 import { editTarget } from "../protocol.js";
@@ -48,23 +48,15 @@ export function routeSrc(routes: readonly AppRoute[], route: string): string | n
   return r ? `${r.file}:${Math.max(1, r.line || 1)}` : null;
 }
 
-/** CM-6: one sketch mark (OV-12) in words: what it is, what it is on and where that is written, a word mark's text. */
-export function markLine(m: SketchMark): string {
-  const what = m.kind === "word" ? `the word "${m.text ?? ""}"` : `a ${m.kind}`;
-  const on = m.target ? ` on ${m.target.name} (${m.target.src})` : "";
-  return `Sketch: ${what}${on}`;
-}
-
 /**
  * What the agent reads after the prompt (the run card shows only the prompt): the screen it is about, since the source
  * location is where its route is declared and not the screen itself, CM-5's picked mentions (not @agent) and CM-6's
- * sketch marks, one line each (as words, until the edit request has a field for the marks' picture).
+ * (Drawn layers selected on the canvas are added to the prompt's text by the composer.)
  */
-export function promptContext(screen: { name: string; route: string }, mentions: readonly Mention[], marks: readonly SketchMark[] = []): string {
+export function promptContext(screen: { name: string; route: string }, mentions: readonly Mention[]): string {
   const ctx = mentions.filter((m) => m.kind !== "agent");
   const lines = [`Screen: ${screen.name} (${screen.route})`];
   if (ctx.length) lines.push(`Context: ${ctx.map((m) => `${m.kind} ${m.id}`).join(", ")}`);
-  for (const m of marks) lines.push(markLine(m));
   return lines.join("\n");
 }
 
@@ -79,7 +71,6 @@ export function projectContext(
   routes: readonly { path: string; source: string }[],
   about: { name: string } | undefined,
   mentions: readonly Mention[],
-  marks: readonly SketchMark[] = [],
   anchor = "",
 ): string {
   const ctx = mentions.filter((m) => m.kind !== "agent");
@@ -99,7 +90,6 @@ export function projectContext(
     ...(routes.length ? [`Routes in the app: ${[...new Set(routes.filter((r) => r.source !== "link").map((r) => r.path))].join(", ")}`] : []),
   ];
   if (ctx.length) lines.push(`Context: ${ctx.map((m) => `${m.kind} ${m.id}`).join(", ")}`);
-  for (const m of marks) lines.push(markLine(m));
   return lines.join("\n");
 }
 
@@ -205,7 +195,7 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
       return dispatch({
         prompt: p.text,
         selection: screenSelection(anchor, { name: "The app", w: 0, h: 0 }),
-        context: projectContext(doc.getState().frames, all, frame, p.mentions, p.marks, anchor),
+        context: projectContext(doc.getState().frames, all, frame, p.mentions, anchor),
         ...promptExtras(p),
       });
     }
@@ -215,7 +205,7 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
       return dispatch({
         prompt: p.text,
         selection: elementSelection(el),
-        context: promptContext(frame, p.mentions, p.marks),
+        context: promptContext(frame, p.mentions),
         route: frame.route,
         ...promptExtras(p),
       });
@@ -224,7 +214,7 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
     dispatch({
       prompt: p.text,
       selection: screenSelection(src, frame),
-      context: promptContext(frame, p.mentions, p.marks),
+      context: promptContext(frame, p.mentions),
       route: frame.route,
       ...promptExtras(p),
     });

@@ -20,6 +20,8 @@ const GLYPH: Record<DrawTool | "draw", ReactElement> = {
     </g>
   ),
   arrow: <path d="M3 13L13 3M7.5 3H13v5.5" {...stroke} />,
+  // A freehand squiggle.
+  pencil: <path d="M2.5 11.5c1.5-4 3-6 4.2-6 1.6 0 .3 5 2 5s1.8-3.2 4.8-3.2" {...stroke} />,
   text: <path d="M3.5 4.5v-1h9v1M8 3.5v9M6.2 12.5h3.6" {...stroke} />,
   note: <path d="M3 3.5a1 1 0 011-1h8a1 1 0 011 1v6.2L9.7 13.5H4a1 1 0 01-1-1zM13 9.7H10.2a.5.5 0 00-.5.5v3.3" {...stroke} />,
   // A pen nib: the Draw tool itself.

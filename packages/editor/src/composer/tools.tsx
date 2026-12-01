@@ -1,18 +1,17 @@
 /**
- * The composer's tools (master doc › E10 Composer, CM-2; #883): Select V, Interact I, Draft frame D and Sketch P, in
+ * The composer's tools (master doc › E10 Composer, CM-2; #883): Select V, Interact I and Draw (E16), in
  * their own island left of the composer. The active tool is in ink; each button's tooltip names its key. While the
  * composer is expanded the island folds to the active tool and opens on hover or keyboard focus.
  *
  * The buttons call the existing handlers and never bind the keys again: V and I stay `useOverlayKeys.ts`'s
- * (`setInteract`, OV-14, #487), P and Esc `useSketchKeys.ts`'s (the sketch store's `setOn`, OV-12, #561), C the
+ * (`setInteract`, OV-14, #487), the Draw keys `scene/CanvasDraw.tsx`'s (E16), C the
  * rail's (E08 PN-9: open Comments with its field focused, through `railCounts.startComment`), Space the canvas's.
- * Comment is an action like Draft frame, left out while the host can't add a comment (never shown disabled). Space held
+ * Comment is an action like Draw, left out while the host can't add a comment (never shown disabled). Space held
  * is the hand: the canvas marks itself `data-space` and the active tool's slot shows the hand until Space is let go.
  * Without an overlay store above (no live frames), there are no tools at all.
  */
 import { useContext, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactElement } from "react";
 import { OverlayContext } from "../overlay/selection.js";
-import { sketchOf } from "../overlay/sketch-marks.js";
 import { useView, useViewApi } from "../stores.js";
 import { TOOLS as DRAW_TOOLS } from "../scene/draw.js";
 import { DrawIcon } from "../scene/drawIcons.js";
@@ -22,7 +21,7 @@ import { can } from "../people/roles.js";
 import { useRole } from "../people/useRole.js";
 import { tip } from "../surfaces/tips.js";
 
-export type ToolId = "select" | "interact" | "sketch";
+export type ToolId = "select" | "interact";
 
 export interface ComposerTool {
   id: ToolId;
@@ -34,12 +33,11 @@ export interface ComposerTool {
 export const TOOLS: readonly ComposerTool[] = [
   { id: "select", name: "Select", key: "V" },
   { id: "interact", name: "Interact", key: "I" },
-  { id: "sketch", name: "Sketch", key: "P" },
 ];
 
-/** The active tool: Sketch while it is on (it ends when Interact comes on), else Interact or Select. */
-export function activeTool(interact: boolean, sketching: boolean): ToolId {
-  return sketching ? "sketch" : interact ? "interact" : "select";
+/** The active tool: Interact while it is on, else Select. */
+export function activeTool(interact: boolean): ToolId {
+  return interact ? "interact" : "select";
 }
 
 /** CM-2: every tool at rest or open; folded (the composer expanded, not hovered), only the active one. */
@@ -79,7 +77,7 @@ const HAND = (
 // A speech bubble: a comment pinned on what you click.
 const COMMENT = (
   <path
-    d="M3 4.5A1.5 1.5 0 0 1 4.5 3h7A1.5 1.5 0 0 1 13 4.5v5a1.5 1.5 0 0 1-1.5 1.5H7l-3 2.5V11h.5"
+    d="M3 4.5A1.5 1.5 0 0 1 4.5 3h7A1.5 1.5 0 0 1 13 4.5v5a1.5 1.5 0 0 1-1.5 1.5H7l-3 2.5V11h-.5A1.5 1.5 0 0 1 3 9.5z"
     fill="none"
     stroke="currentColor"
     strokeWidth="1.3"
@@ -95,17 +93,6 @@ const GLYPH: Record<ToolId, ReactElement> = {
   interact: (
     <path
       d="M6.5 8V3.5a1 1 0 0 1 2 0V7.5m0-1a1 1 0 0 1 2 0v1m0-.5a1 1 0 0 1 2 0V10a4 4 0 0 1-4 4h-.5a4 4 0 0 1-3.3-1.8L3.2 10.4a1 1 0 0 1 1.6-1.2L6.5 11"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.3"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  ),
-  // A pen stroke: marks on the frame for the next prompt.
-  sketch: (
-    <path
-      d="M3 13c1.5-.4 2.6-1.2 3.4-2L12.6 4.8a1.3 1.3 0 0 0-1.9-1.9L4.5 9.1c-.8.8-1.4 2-1.5 3.9zM9.6 4l2 2"
       fill="none"
       stroke="currentColor"
       strokeWidth="1.3"
@@ -130,7 +117,6 @@ export const FOLD_AFTER_MS = 300;
 export function ComposerTools({ folded: foldedIn }: { folded: boolean }) {
   const overlay = useContext(OverlayContext);
   const role = useRole();
-  const canPrompt = can(role, "prompt");
   // E16 Draw: a mode of the whole canvas. A role that can't edit (a reviewer, PP-10) has no Draw.
   const canDraw = can(role, "edit");
   const view = useViewApi();
@@ -140,8 +126,6 @@ export function ComposerTools({ folded: foldedIn }: { folded: boolean }) {
   const startComment = useStore(railCounts, (s) => s.startComment);
   const hand = useSpaceHand();
   const interact = useSyncExternalStore(overlay ? overlay.subscribe : noSubscribe, () => overlay?.getState().interact ?? false);
-  const sketch = overlay ? sketchOf(overlay) : null;
-  const sketching = useSyncExternalStore(sketch ? sketch.subscribe : noSubscribe, () => sketch?.getState().on ?? false);
   const [opened, setOpened] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clear = () => {
@@ -163,8 +147,8 @@ export function ComposerTools({ folded: foldedIn }: { folded: boolean }) {
     }
   }, [folded]);
   useEffect(() => clear, []);
-  if (!overlay || !sketch) return null;
-  const active = activeTool(interact, sketching);
+  if (!overlay) return null;
+  const active = activeTool(interact);
   const open = folded && opened;
   const tools = visibleTools(TOOLS, active, folded && !opened);
   const done = () => {
@@ -173,9 +157,7 @@ export function ComposerTools({ folded: foldedIn }: { folded: boolean }) {
     // A pick while the composer is expanded gives the keys back to the canvas; its text stays as a draft.
     if (folded) (document.activeElement as HTMLElement | null)?.blur();
   };
-  // Each tool turns the others off: Sketch ends on Select or Interact; Interact ends on Select or Sketch.
   const choose = (id: ToolId) => {
-    sketch.getState().setOn(id === "sketch" ? !sketching : false);
     overlay.getState().setInteract(id === "interact");
     done();
   };
@@ -184,7 +166,7 @@ export function ComposerTools({ folded: foldedIn }: { folded: boolean }) {
     e.stopPropagation();
     e.preventDefault();
   };
-  // E10's order: Select, Interact, Draft frame, Sketch.
+  // E10's order: Select, Interact, Draw.
   const toolButton = (t: ComposerTool) => {
     const on = t.id === active;
     // Space held: the active tool's slot is the hand until it is let go (no slot moves, so nothing shifts).
@@ -211,6 +193,7 @@ export function ComposerTools({ folded: foldedIn }: { folded: boolean }) {
   };
   const showDraw = canDraw && !(folded && !opened);
   const showComment = startComment && !(folded && !opened);
+  const commenting = useView((st) => st.commenting);
   return (
     <div
       className={`ed-tisl${folded ? " ed-tisl--fold" : ""}`}
@@ -261,7 +244,7 @@ export function ComposerTools({ folded: foldedIn }: { folded: boolean }) {
         </div>
       ) : (
         <div key="tools" className="ed-tbar" role="radiogroup" aria-label="Tools" data-testid="composer-tools">
-          {tools.filter((t) => t.id !== "sketch").map(toolButton)}
+          {tools.map(toolButton)}
           {showDraw && (
             <button
               key="draw"
@@ -280,15 +263,14 @@ export function ComposerTools({ folded: foldedIn }: { folded: boolean }) {
               <DrawIcon tool="draw" />
             </button>
           )}
-          {/* Sketch marks only travel with a prompt, so a role that can't prompt (a reviewer) has no Sketch. */}
-          {canPrompt && tools.filter((t) => t.id === "sketch").map(toolButton)}
           {/* Comment C (E10 CM-2, E08 PN-9): an action, like Draw; it opens Comments with the field focused. */}
           {showComment && (
             <button
               key="comment"
               type="button"
               aria-label="Comment"
-              className="v-ib"
+              aria-pressed={commenting}
+              className={`v-ib${commenting ? " v-ib--ink" : ""}`}
               {...tip("Comment", "C")}
               data-testid="composer-tool-comment"
               onMouseDown={keepComposer}

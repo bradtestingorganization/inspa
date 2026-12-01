@@ -23,18 +23,23 @@ import { useRole } from "../people/useRole.js";
 import { useCommands, useView, useViewApi } from "../stores.js";
 import type { DrawnRef } from "../view.js";
 import { CANVAS_ORIGIN, bindSceneStorage, canvasScene } from "./canvasScene.js";
-import { TOOL_KEYS, absOrigin, createFor, frameAt, rectBetween, type Pt, type Rect, type Tool } from "./draw.js";
+import { TOOL_KEYS, absOrigin, createFor, frameAt, pencilOp, rectBetween, type Pt, type Rect, type Tool } from "./draw.js";
 import { createHostStore } from "./hostStore.js";
 import { SceneView } from "./SceneView.js";
 import { TextEdit } from "./TextEdit.js";
 import { applyOp, readScene } from "./yscene.js";
 import "./draw-layer.css";
 
-type Drag = { kind: "draw"; tool: Exclude<Tool, "move">; a: Pt; b: Pt } | { kind: "move"; ids: string[]; a: Pt; d: Pt };
+type Drag = { kind: "draw"; tool: Exclude<Tool, "move">; a: Pt; b: Pt; path?: Pt[] } | { kind: "move"; ids: string[]; a: Pt; d: Pt };
 
 /** The ops of drawing a layer: the layer, and for a frame drawn on the canvas the top-level layers it covers move into it. */
-export function drawOps(scene: Scene, tool: Exclude<Tool, "move">, a: Pt, b: Pt, id?: string): SceneOp[] {
+export function drawOps(scene: Scene, tool: Exclude<Tool, "move">, a: Pt, b: Pt, id?: string, path?: readonly Pt[]): SceneOp[] {
   const parent = frameAt(scene, a);
+  if (tool === "pencil") {
+    // Freehand: the stroke the pointer made, a path layer in the scene (canvas-only like the rest of a drawing).
+    const op = pencilOp(path ?? [a, b], parent, parent ? absOrigin(scene, parent) : { x: 0, y: 0 }, id);
+    return op ? [op] : [];
+  }
   const create = createFor(tool, a, b, parent, parent ? absOrigin(scene, parent) : { x: 0, y: 0 }, id);
   if (create.op !== "create") return [];
   const ops: SceneOp[] = [create];
@@ -79,6 +84,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
   const [editing, setEditing] = useState<string | null>(null);
   const [layers, setLayers] = useState(() => readScene(doc));
   const dragRef = useRef<Drag | null>(null);
+  const wasOn = useRef(false);
   const toolRef = useRef(tool);
   toolRef.current = tool;
   const selRef = useRef(selection);
@@ -129,12 +135,17 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
   useEffect(() => {
     const el = root.current;
     if (!el) return;
+    const entering = tool !== null && !wasOn.current;
+    wasOn.current = tool !== null;
     if (tool === null) delete el.dataset.draw;
     else {
       el.dataset.draw = tool;
-      (document.activeElement as HTMLElement | null)?.blur?.();
-      el.tabIndex = -1;
-      el.focus({ preventScroll: true });
+      // Only on entering the mode: a tool change after a draw (a note or text box just opened) keeps the caret where it is.
+      if (entering) {
+        (document.activeElement as HTMLElement | null)?.blur?.();
+        el.tabIndex = -1;
+        el.focus({ preventScroll: true });
+      }
     }
   }, [root, tool]);
 
@@ -164,7 +175,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       const d = dragRef.current;
       if (!d) return;
       const p = at(e);
-      setDragBoth(d.kind === "draw" ? { ...d, b: p } : { ...d, d: { x: p.x - d.a.x, y: p.y - d.a.y } });
+      setDragBoth(d.kind === "draw" ? { ...d, b: p, ...(d.path ? { path: [...d.path, p] } : {}) } : { ...d, d: { x: p.x - d.a.x, y: p.y - d.a.y } });
     };
     const onUp = () => {
       window.removeEventListener("pointermove", onMove);
@@ -174,7 +185,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       setDragBoth(null);
       if (!d) return;
       if (d.kind === "draw") {
-        const ops = drawOps(readScene(doc), d.tool, d.a, d.b);
+        const ops = drawOps(readScene(doc), d.tool, d.a, d.b, undefined, d.path);
         if (!ops.length) return;
         run(ops);
         const first = ops[0]!;
@@ -214,7 +225,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
       } else {
         e.stopPropagation();
         e.preventDefault();
-        setDragBoth({ kind: "draw", tool: t, a: p, b: p });
+        setDragBoth({ kind: "draw", tool: t, a: p, b: p, ...(t === "pencil" ? { path: [p] } : {}) });
       }
       window.addEventListener("pointermove", onMove);
       window.addEventListener("pointerup", onUp);
@@ -243,7 +254,8 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         e.preventDefault();
         e.stopPropagation();
       };
-      const key: Tool | undefined = !mod && !e.altKey ? (k === "l" && e.shiftKey ? "arrow" : !e.shiftKey ? TOOL_KEYS[k] : undefined) : undefined;
+      const key: Tool | undefined =
+        !mod && !e.altKey ? (k === "l" && e.shiftKey ? "arrow" : k === "p" && e.shiftKey ? "pencil" : !e.shiftKey ? TOOL_KEYS[k] : undefined) : undefined;
       if (v.draw === null) {
         // V is the select tool already; F stays the flight to a selected frame.
         if (key && key !== "move" && !(key === "frame" && v.selected)) {
@@ -277,7 +289,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
 
   const first = drag?.kind === "move" ? layers.layers[drag.ids[0]!] : undefined;
   const ghost: Rect | null =
-    drag?.kind === "draw"
+    drag?.kind === "draw" && drag.tool !== "pencil"
       ? rectBetween(drag.a, drag.b)
       : drag?.kind === "move" && first
         ? { x: absOrigin(layers, first.id).x + drag.d.x, y: absOrigin(layers, first.id).y + drag.d.y, w: first.box.w, h: first.box.h }
@@ -287,6 +299,11 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
   return createPortal(
     <div className="ed-draw" data-testid="editor-draw-layer">
       <SceneView store={store} />
+      {drag?.kind === "draw" && drag.path && drag.path.length > 1 && (
+        <svg className="ed-draw-stroke" aria-hidden="true">
+          <polyline points={drag.path.map((q) => `${q.x},${q.y}`).join(" ")} />
+        </svg>
+      )}
       {ghost && <div className="ed-draw-ghost" data-kind={drag?.kind} style={{ left: ghost.x, top: ghost.y, width: ghost.w, height: ghost.h }} />}
       {editLayer && (editLayer.kind === "text" || editLayer.kind === "note") && (
         <TextEdit
@@ -294,7 +311,9 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
           layer={editLayer}
           origin={absOrigin(layers, editLayer.id)}
           onDone={(text) => {
-            if (text !== null && text !== editLayer.text) run([{ op: "update", id: editLayer.id, patch: { text } }]);
+            // Empty text or an empty note goes; anything else is kept as typed.
+            if (!text.trim()) run([{ op: "delete", id: editLayer.id }]);
+            else if (text !== editLayer.text) run([{ op: "update", id: editLayer.id, patch: { text } }]);
             setEditing(null);
             root.current?.focus({ preventScroll: true });
           }}

@@ -31,7 +31,6 @@ import { createPanelCamera } from "../panels/flights.js";
 import { flyTarget } from "../panels/geometry.js";
 import { OverlayContext, type ElementRef } from "../overlay/selection.js";
 import { runView, type RunView } from "../runs/checkView.js";
-import { takeSketchMarks, useSketchMarks, type SketchMark } from "../overlay/sketch-marks.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import { viewingPlaceholder } from "../history/readOnly.js";
 import { drawnContext } from "../scene/draw.js";
@@ -84,8 +83,6 @@ export interface ComposerPrompt {
   plan?: boolean;
   /** CM-6: the attached reference images, base64. */
   images?: Array<{ mediaType: string; data: string; name?: string }>;
-  /** CM-6: the sketch marks (OV-12) on the target's frame, taken by this prompt's run. */
-  marks?: SketchMark[];
   /** RN-11: the target's frame for the check pass (size, its states, the screens Used on names), as sent. */
   view?: RunView;
 }
@@ -173,11 +170,6 @@ export function chipLabel(targets: readonly PromptTarget[]): string {
   return `${targets.length} ${targets.every((t) => t.element) ? "elements" : "screens"}`;
 }
 
-/** CM-6: sketch marks read as a count ("2 marks"). */
-export function marksLabel(n: number): string {
-  return n === 1 ? "1 mark" : `${n} marks`;
-}
-
 /**
  * CM-6: the marks a prompt to `target` takes: those on its frame, when that frame is in the app (a live route). A
  * prompt with no screen, or to a draft, is refused by the host, so it takes none: they stay on the canvas (a draft's
@@ -185,11 +177,6 @@ export function marksLabel(n: number): string {
  */
 /** A prompt's `view` field, left out when there is none. */
 const withView = (view: RunView | undefined): { view?: RunView } => (view ? { view } : {});
-
-export function marksFor(marks: readonly SketchMark[], target: PromptTarget, frames: readonly Frame[]): SketchMark[] {
-  const f = target.frameId ? frames.find((x) => x.id === target.frameId) : undefined;
-  return f && !f.draft && f.route ? marks.filter((m) => m.frameId === f.id) : [];
-}
 
 /** State 1 and 2: the placeholder names what will change. */
 export function placeholderFor(targets: readonly PromptTarget[], canPrompt: boolean, reviewer = false): string {
@@ -258,7 +245,6 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   const [reviewNote, setReviewNote] = useState<string | null>(null);
   const elements = useElementSelection();
   const overlay = useContext(OverlayContext);
-  const marks = useSketchMarks();
   // ⌫ on an element chip sends the prompt to its screen; on a screen chip, to no target.
   const targets = useMemo(
     () => (s.targetCleared && !elements.length ? [] : targetsFor(selection, frames, elements, s.targetCleared)),
@@ -278,8 +264,6 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
     view.setState({ selection: keepFrames, selected: keepFrames[0] ?? null, focusedFrame: null });
     inputRef.current?.focus();
   };
-  // CM-6: the marks the next prompt takes (those on the targets' live frames).
-  const markCount = new Set(targets.flatMap((t) => marksFor(marks, t, frames))).size;
   const atWord = s.open && !s.goTo ? mentionQuery(s.text, caret) : null;
   const mq = atWord && atWord.start !== dismissed ? atWord : null;
   const hostMentions = commands.mentionables;
@@ -399,9 +383,6 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
       // E16: the drawn layers selected ride with the prompt, as an element selected would.
       const text = said + drawnContext(view.getState().drawSelection);
       const to: PromptTarget[] = targets.length ? targets : [{ frameId: null, name: "" }];
-      // CM-6: the sketch marks on the targets' live frames go with their prompts and leave the canvas (into history).
-      const framed = [...new Set(to.flatMap((t) => marksFor(marks, t, frames).map((m) => m.frameId)))];
-      const taken = overlay && framed.length ? takeSketchMarks(overlay, framed) : [];
       // Frozen now, one per target: a queued prompt keeps the selection, mode and agent it was sent with.
       const ps: ComposerPrompt[] = to.map((target) => ({
         text,
@@ -411,7 +392,6 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
         agent: promptAgent(st),
         mentions: st.mentions,
         ...(st.plan ? { plan: true } : {}),
-        ...(marksFor(taken, target, frames).length ? { marks: marksFor(taken, target, frames) } : {}),
         ...withView(runView(frames, target.frameId, target.element?.src, overlay?.getState().srcs)),
         images: st.attachments.flatMap((a) =>
           a.status === "attached" && a.data && a.mediaType ? [{ mediaType: a.mediaType, data: a.data, name: a.name }] : [],
@@ -426,7 +406,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
       }
       await run(ps);
     },
-    [store, commands, targets, run, overlay, marks, frames, reviewer, comment, viewingAt],
+    [store, commands, targets, run, overlay, frames, reviewer, comment, viewingAt],
   );
 
   // Back online: the queue goes, in the order it was sent. takeQueued empties it first, so a re-render can't send twice.
@@ -923,11 +903,6 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                 </span>
               )}
               {!s.goTo && s.mentions.map((m) => <MentionChip key={`${m.kind}:${m.id}`} m={m} />)}
-              {!s.goTo && markCount > 0 && (
-                <span className="v-mention" data-testid="composer-marks" title="Sketch marks on the canvas; the next prompt takes them">
-                  {marksLabel(markCount)}
-                </span>
-              )}
               {!s.goTo &&
                 s.attachments.map((a) => (
                   <span key={a.id} className="v-mention" data-testid="composer-attachment" data-status={a.status} title={a.error ?? a.name}>

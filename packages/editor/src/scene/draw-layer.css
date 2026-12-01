@@ -9,3 +9,10 @@
 .ed-draw-ghost[data-kind="move"] { background: transparent; outline-style: dashed; }
 .ed-draw [data-selected] { outline: calc(2.5 * var(--ed-px, 1px)) solid var(--sel) !important; outline-offset: calc(1 * var(--ed-px, 1px)) !important; box-shadow: none !important; }
 .ed-dc-edit { position: absolute; box-sizing: border-box; resize: none; margin: 0; padding: 4px 6px; border: 0; outline: calc(1.5 * var(--ed-px, 1px)) solid var(--sel); background: var(--white); color: var(--ink); font: 14px / 1.35 var(--sans); pointer-events: auto; }
+.ed-draw-stroke { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.ed-draw-stroke polyline { fill: none; stroke: var(--sel); stroke-width: calc(2 * var(--ed-px, 1px)); stroke-linecap: round; stroke-linejoin: round; }
+
+/* A drawn frame at the top level is a sketch: its name tag says so, above the frame at screen size. Text and strokes inside
+   default to its ink; nested frames keep the neutral wireframe look. */
+.ed-draw [data-sketch] { color: var(--sketch-frame-ink); }
+.ed-sketch-tag { position: absolute; left: 0; top: calc(-18 * var(--ed-px, 1px)); display: inline-flex; align-items: center; height: calc(16 * var(--ed-px, 1px)); padding: 0 calc(6 * var(--ed-px, 1px)); border-radius: calc(4 * var(--ed-px, 1px)); background: var(--fill); color: var(--muted); font: 600 calc(10 * var(--ed-px, 1px)) / 1 var(--sans); letter-spacing: 0.02em; pointer-events: none; }

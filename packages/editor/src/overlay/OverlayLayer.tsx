@@ -38,7 +38,6 @@ import { ElementMarquee } from "./ElementMarquee.js";
 import { ReorderDrag } from "./ReorderDrag.js";
 import { ResizeHandles } from "./ResizeHandles.js";
 import { SpacingHandles } from "./SpacingHandles.js";
-import { Sketch } from "./Sketch.js";
 import { SelectionChip } from "./SelectionChip.js";
 import { panelLink } from "../panels/panelLink.js";
 import { registerLockAnnouncer } from "./frame-lock.js";
@@ -653,7 +652,6 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
           </>
         )}
         <ElementMarquee store={store} treeOf={treeOf} refOf={refOf} />
-        <Sketch store={store} treeOf={treeOf} />
         {selection.length > 0 &&
           (typing ? (
             <SelectionChip key="typing" className="k-selchip ed-ov-at" text={EDITING_TEXT_CHIP} instant={reducedMotion} onShow={null} />

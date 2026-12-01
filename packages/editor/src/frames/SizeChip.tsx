@@ -13,6 +13,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Keyboar
 import { createPortal } from "react-dom";
 import type { Frame } from "../doc.js";
 import { useView } from "../stores.js";
+import { toast } from "../surfaces/toasts.js";
 import { COMING_SOON } from "./commands.js";
 import { useAppViewports, useFrameCommands, useFrameFacts } from "./facts.js";
 import { registerFrameChip, type FrameChip } from "./FrameHeader.js";
@@ -218,18 +219,27 @@ function SizeRows({ frame, width, simple, close }: { frame: Frame; width: number
   const commands = useFrameCommands();
   const rows = sizeRows(viewports, simple, frame.h);
   const on = currentRow(rows, width);
-  const [custom, setCustom] = useState<string | null>(null);
+  // Custom: width and height as typed; both are held to the same range (CUSTOM_MIN to CUSTOM_MAX).
+  const [custom, setCustom] = useState<{ w: string; h: string } | null>(null);
   const apply = (w: number, alt: boolean, h = frame.h) => {
     close(true);
-    if (alt && commands.addSized) commands.addSized(frame.id, w, h);
-    else commands.resize?.(frame.id, w, h);
+    if (alt && commands.addSized) return commands.addSized(frame.id, w, h);
+    if (!commands.resize || (w === frame.w && h === frame.h)) return;
+    const was = { w: frame.w, h: frame.h };
+    commands.resize(frame.id, w, h);
+    // Like a removed frame: the layout isn't in the session's ⌘Z, so the toast's Undo puts the size back.
+    toast(`Resized to ${sizeText(w, h)}`, { undo: () => commands.resize?.(frame.id, was.w, was.h) });
   };
   const disabled = !commands.resize;
   const groups: { key: string; title: string | null; rows: typeof rows }[] = [
     { key: "breakpoints", title: "Breakpoints", rows: rows.filter((r) => r.group === "breakpoints") },
     { key: "presets", title: simple ? null : "Devices", rows: rows.filter((r) => r.group === "presets") },
   ];
-  const customValue = custom === null ? null : parseCustomWidth(custom);
+  const customW = custom === null ? null : parseCustomWidth(custom.w);
+  const customH = custom === null ? null : parseCustomWidth(custom.h);
+  const applyCustom = (alt: boolean) => {
+    if (customW !== null && customH !== null) apply(customW, alt, customH);
+  };
   return (
     <div title={disabled ? COMING_SOON : undefined} aria-disabled={disabled ? true : undefined} className="ed-chipmenu-body">
       {groups
@@ -246,29 +256,62 @@ function SizeRows({ frame, width, simple, close }: { frame: Frame; width: number
         <>
           <div className="v-sep" role="separator" />
           {custom === null ? (
-            <ChipRow id="custom" on={!on} label="Custom" hint={on ? null : sizeText(width, frame.h)} pick={() => setCustom(String(width))} />
+            <ChipRow
+              id="custom"
+              on={!on}
+              label="Custom"
+              hint={on ? null : sizeText(width, frame.h)}
+              pick={() => setCustom({ w: String(width), h: String(frame.h) })}
+            />
           ) : (
-            <label className="v-li ed-chipmenu-custom">
-              <span>Width</span>
+            <div
+              className="v-li ed-chipmenu-custom"
+              role="group"
+              aria-label="Custom size"
+              // Leaving the two fields with a valid, changed size applies it, as Enter does.
+              onBlur={(e) => {
+                if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+                if (customW !== null && customH !== null && (customW !== width || customH !== frame.h)) applyCustom(false);
+              }}
+            >
               <input
                 autoFocus
                 inputMode="numeric"
                 aria-label="Custom width in px"
-                aria-invalid={customValue === null ? true : undefined}
+                aria-invalid={customW === null ? true : undefined}
                 data-testid="editor-frame-size-custom"
-                value={custom}
+                value={custom.w}
                 min={CUSTOM_MIN}
                 max={CUSTOM_MAX}
-                onChange={(e) => setCustom(e.target.value)}
+                onChange={(e) => setCustom({ ...custom, w: e.target.value })}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && customValue !== null) {
+                  if (e.key === "Enter") {
                     e.preventDefault();
-                    apply(customValue, e.altKey);
+                    applyCustom(e.altKey);
+                  }
+                }}
+              />
+              <span className="r" aria-hidden="true">
+                ×
+              </span>
+              <input
+                inputMode="numeric"
+                aria-label="Custom height in px"
+                aria-invalid={customH === null ? true : undefined}
+                data-testid="editor-frame-size-custom-h"
+                value={custom.h}
+                min={CUSTOM_MIN}
+                max={CUSTOM_MAX}
+                onChange={(e) => setCustom({ ...custom, h: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    applyCustom(e.altKey);
                   }
                 }}
               />
               <span className="r">px</span>
-            </label>
+            </div>
           )}
         </>
       )}

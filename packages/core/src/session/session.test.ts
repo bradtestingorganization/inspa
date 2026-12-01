@@ -14,6 +14,7 @@ import {
   loadSession,
   redo,
   renameSession,
+  resetToStart,
   SessionConflictError,
   stepDiff,
   undo,
@@ -253,6 +254,47 @@ describe("sessions", () => {
     await goTo(s, 2);
     expect(read("untouched by step.txt")).toBe("mine\n");
     expect(read(SP)).toBe("export const color = 'blue';\n");
+  });
+
+  describe("resetToStart (Reset to main / Start over)", () => {
+    it("puts every file back to the start: the steps, and the edits that never became a step; a copy is kept; the steps stay in History", async () => {
+      await threeSteps();
+      // An edit outside any step (a hand edit, a save by the dev server): goTo(0) would refuse here.
+      write(SP, "export const color = 'hand-picked';\n");
+      write("mine.txt", "the person's own new file\n");
+      const report = await resetToStart(s);
+      expect(read(SP)).toBe("export const color = 'blue';\n");
+      expect(read(CRLF)).toBe("line one\r\nline two\r\nline three\r\n");
+      expect(existsSync(join(root, "with space/New Thing.tsx"))).toBe(false);
+      // The person's own file, which the session never added, is left.
+      expect(read("mine.txt")).toBe("the person's own new file\n");
+      expect(report.restored).toEqual([CRLF, SP].sort());
+      expect(report.removed).toEqual(["with space/New Thing.tsx"]);
+      // What was discarded is recoverable, byte for byte.
+      expect(report.recovered).toMatch(/^\.inspa\/recovered\/.+-reset$/);
+      expect(readFileSync(join(root, report.recovered!, SP), "utf8")).toBe("export const color = 'hand-picked';\n");
+      expect(readFileSync(join(root, report.recovered!, "with space/New Thing.tsx"), "utf8")).toBe("export const x = 1;\r\n");
+      // History keeps its steps: the session is at the start and Redo brings the first one back.
+      expect(s.cur).toBe(0);
+      expect(s.checkpoints).toHaveLength(4);
+      await redo(s);
+      expect(read(CRLF)).toBe("line one\r\nline TWO\r\nline three\r\n");
+    });
+
+    it("also resets at step 0, where goTo(0) does nothing: an edit made with no step recorded", async () => {
+      write(SP, "export const color = 'edited outside a step';\n");
+      expect(s.cur).toBe(0);
+      await goTo(s, 0);
+      expect(read(SP)).toBe("export const color = 'edited outside a step';\n");
+      const report = await resetToStart(s);
+      expect(read(SP)).toBe("export const color = 'blue';\n");
+      expect(report.restored).toEqual([SP]);
+    });
+
+    it("with nothing to put back it says so and writes no copy", async () => {
+      expect(await resetToStart(s)).toEqual({ restored: [], removed: [] });
+      expect(existsSync(join(root, ".inspa", "recovered"))).toBe(false);
+    });
   });
 
   it("diff and stepDiff return per-file unified diffs", async () => {

@@ -831,6 +831,25 @@ export function createSessionState(root: string, nameOrOpts: string | SessionSta
       if (!s || s.cur >= s.checkpoints.length - 1) throw new ActionError(409, "nothing-to-redo", "There is nothing to redo.");
       return move(s, s.cur + 1, "redo", () => core.redo(s));
     }
+    // Reset to main / Start over: every file back to the session's start, with a copy kept (a session is made when none yet).
+    if (action === "goto" && body.discard === true && (body.n === 0 || body.n === undefined)) {
+      const here = await ensure().catch((e: unknown) => {
+        throw new ActionError(500, "session-failed", (e as Error).message);
+      });
+      const report = await core.resetToStart(here);
+      await syncHistory(here);
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          files: [...report.restored, ...report.removed].sort(),
+          restored: report.restored,
+          removed: report.removed,
+          ...(report.recovered ? { recovered: report.recovered } : {}),
+          session: await publicSessionWithFiles(here),
+        },
+      };
+    }
     if (!s) throw new ActionError(409, "no-session", "No edits yet: make one first.");
     if (action === "goto") {
       const n = stepNumber(body, s, 0);

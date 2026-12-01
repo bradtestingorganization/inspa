@@ -108,6 +108,9 @@ const Node = memo(function Node({ store, id, inFlow }: { store: HostStore; id: s
   const kids = useSyncExternalStore(store.subscribe, () => store.scene().children[id]);
   const selected = useSyncExternalStore(store.subscribe, () => store.selection().includes(id));
   if (!layer) return null;
+  // A frame drawn on the canvas (top level) is a sketch: the opposite colour of the editor, dashed, tagged. Frames inside it
+  // stay neutral wireframes. This is the editor's look only; nothing of it is written to code.
+  const sketch = layer.kind === "frame" && layer.parent === null;
   const flow = layer.kind === "frame" && !!layer.layout && layer.layout.mode !== "free";
   const style: CSSProperties = {
     ...place(layer, inFlow),
@@ -116,10 +119,19 @@ const Node = memo(function Node({ store, id, inFlow }: { store: HostStore; id: s
     ...(layer.kind === "ellipse" ? { borderRadius: "50%" } : {}),
     ...(layer.kind === "frame" && layer.clip ? { overflow: "hidden" } : {}),
     ...(layer.kind === "note" ? { padding: 8, font: "12px/16px sans-serif" } : {}),
+    ...(sketch
+      ? {
+          background: "var(--sketch-frame-bg)",
+          color: "var(--sketch-frame-ink)",
+          outline: "1.5px dashed var(--sketch-frame-line)",
+          outlineOffset: "-1.5px",
+        }
+      : {}),
     ...(selected ? { boxShadow: "0 0 0 1.5px var(--sel)" } : {}),
   };
   return (
-    <div data-layer={id} data-kind={layer.kind} data-selected={selected || undefined} style={style}>
+    <div data-layer={id} data-kind={layer.kind} data-sketch={sketch || undefined} data-selected={selected || undefined} style={style}>
+      {sketch && <span className="ed-sketch-tag">Sketch</span>}
       <Body layer={layer} />
       {kids?.map((c) => (
         <Node key={c} store={store} id={c} inFlow={flow} />
