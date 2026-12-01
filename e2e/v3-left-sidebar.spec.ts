@@ -261,10 +261,38 @@ test("T-LS-08: Layers follows the canvas: the selected pill's path is open and s
     last = b;
     expect(same).toBe(true);
   }).toPass({ timeout: 10_000, intervals: [150] });
+  // The canvas is the camera's: nothing scrolls it natively (#1089: a click on a frame's header, then Layers' row
+  // reveal, scrolled the overflow box by 106 px, so the frames were drawn left of the overlay's hit boxes and a
+  // Ctrl-press on the Status pill selected the Due cell beside it).
+  const scrolls = async () =>
+    page.evaluate(() =>
+      [".ed", ".ed-canvas"].map((s) => {
+        const el = document.querySelector(s)!;
+        return [el.scrollLeft, el.scrollTop];
+      }),
+    );
+  expect(await scrolls()).toEqual([
+    [0, 0],
+    [0, 0],
+  ]);
+  expect(
+    await page.evaluate(() => {
+      const el = document.querySelector(".ed-canvas")!;
+      el.scrollLeft = 50;
+      el.scrollTop = 50;
+      return [el.scrollLeft, el.scrollTop];
+    }),
+  ).toEqual([0, 0]);
   await selectPill(page);
+  expect(await scrolls()).toEqual([
+    [0, 0],
+    [0, 0],
+  ]);
   const tree = page.getByTestId("layers-tree");
   const sel = tree.locator('[role=treeitem][aria-selected="true"]');
   await expect(sel).toContainText(/StatusPill|span/);
+  // MO-LS-8: the selected row is in view inside the tree's own scroller.
+  await expect(sel).toBeInViewport();
   // One highlight in the tree too (M7).
   await expect(tree.locator('[data-glide="list-hover"]')).toHaveCount(1);
   // Fold the selected row's parent: every row below it moves up.

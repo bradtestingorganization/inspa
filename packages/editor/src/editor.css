@@ -408,7 +408,10 @@
  * layer's transform, and --k-zoom, --ed-px (one screen pixel in canvas px) and --ed-chrome (the scale that keeps a
  * header its size on screen, down to 25%). The dots pan and scale with the camera.
  */
-.ed-canvas { overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: default; }
+/* `clip`, not `hidden`: the camera alone moves the world. A hidden overflow box can still be scrolled (the browser
+   revealing what a click or a focus touched), and a scrolled canvas drew the frames off the overlay's hit boxes (#1089,
+   T-LS-08). */
+.ed-canvas { overflow: clip; touch-action: none; user-select: none; -webkit-user-select: none; cursor: default; }
 .ed-canvas[data-space] { cursor: grab; }
 .ed-canvas[data-panning] { cursor: grabbing; }
 .ed-world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; will-change: transform; }
