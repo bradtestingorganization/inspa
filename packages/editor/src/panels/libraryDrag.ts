@@ -6,6 +6,7 @@
  * follows the pointer is libraryGhost.ts, the listeners are LibraryPanel's.
  */
 import type { MarkBox } from "@inspa/protocol";
+import { springs } from "@inspa/kit/motion";
 import type { Frame } from "../doc.js";
 import { iframeOf } from "../layers/LayersPanel.js";
 import { createBridge, frameOrigin } from "../overlay/bridge.js";
@@ -99,6 +100,85 @@ export function spotFrom(tree: BoxTree, frameId: string, x: number, y: number): 
   return { frameId, site: site(b), where: "inside", name, container: rectOf(b), line: null, marker: { x, y } };
 }
 
+/** V3-06 › Anatomy, Library: a dragged card lifts as a ghost at this scale (MO-LS-9). */
+export const LIFT = 1.04;
+/** MO-LS-9: the ghost lifts once the pointer has moved this far from the press. */
+export const DRAG_SLOP = 4;
+
+type Point = { x: number; y: number };
+
+/**
+ * The card drag as a model (T-LS-03): pressed (no ghost yet), dragging (the ghost lifted at LIFT, at the pointer),
+ * cancelled (it flies back to the card's rect) or dropped (the insert the code takes, or none off every slot).
+ */
+export type CardDrag =
+  | { phase: "press"; from: Point; source: Rect }
+  | { phase: "drag"; from: Point; source: Rect; at: Point; ghost: { scale: number } }
+  | { phase: "cancel"; to: Rect }
+  | { phase: "drop"; insert: { target: string; where: DropSpot["where"] } | null };
+
+export function pressCard(source: Rect, from: Point): CardDrag {
+  return { phase: "press", from, source };
+}
+
+/** The pointer moved: below DRAG_SLOP from the press nothing lifts; past it (and from then on) the ghost follows. */
+export function moveCard(s: CardDrag, at: Point): CardDrag {
+  if (s.phase === "drag") return { ...s, at };
+  if (s.phase !== "press") return s;
+  if (Math.hypot(at.x - s.from.x, at.y - s.from.y) < DRAG_SLOP) return s;
+  return { phase: "drag", from: s.from, source: s.source, at, ghost: { scale: LIFT } };
+}
+
+/** Esc, or a drop off the canvas: the ghost goes back to where the card is. */
+export function cancelCard(s: CardDrag): CardDrag {
+  return s.phase === "press" || s.phase === "drag" ? { phase: "cancel", to: s.source } : s;
+}
+
+/** The drop: over a slot, that slot's insert path (its element's call site, and before, after or inside). */
+export function dropCard(_s: CardDrag, spot: DropSpot | null): CardDrag {
+  return { phase: "drop", insert: spot ? { target: spot.site, where: spot.where } : null };
+}
+
+/**
+ * V3-06 › Keys, Library drag's keyboard path: the slots ↑ ↓ walk while placing. In the container written at `within`
+ * (else the first element, in document order, with more than one child): before each child, then after the last; an
+ * empty container is one slot inside it. Each slot is a DropSpot named after its container, with the bar to draw.
+ */
+export function slotsIn(tree: BoxTree, frameId: string, within: string | null): DropSpot[] {
+  const site = (m: MarkBox) => m.usage ?? m.src;
+  const at =
+    (within ? tree.nodes.find((n) => n.box.src === within || n.box.usage === within) : undefined) ??
+    tree.nodes.find((n) => n.children.length > 1) ??
+    (tree.roots.length ? tree.nodes[tree.roots[0]!] : undefined);
+  if (!at) return [];
+  const b = at.box;
+  const name = b.component || b.tag;
+  const container = rectOf(b);
+  const kids = at.children.map((i) => tree.nodes[i]!.box);
+  if (!kids.length) return [{ frameId, site: site(b), where: "inside", name, container, line: null, marker: { x: b.x + b.width / 2, y: b.y + b.height / 2 } }];
+  const axis = layoutOf(kids) === "row" ? "x" : "y";
+  const out: DropSpot[] = kids.map((c) => ({
+    frameId,
+    site: site(c),
+    where: "before" as const,
+    name,
+    container,
+    line: bar(c, axis === "x" ? c.x : c.y, axis),
+    marker: null,
+  }));
+  const last = kids[kids.length - 1]!;
+  out.push({
+    frameId,
+    site: site(last),
+    where: "after",
+    name,
+    container,
+    line: bar(last, axis === "x" ? last.x + last.width : last.y + last.height, axis),
+    marker: null,
+  });
+  return out;
+}
+
 /**
  * Auto-pan: px per second the content moves while the pointer is within `edge` px of the canvas's border; 0 farther
  * in, easing (squared) up to `max` at the border. Positive moves the content right or down (the pointer is at the
@@ -171,4 +251,26 @@ export async function boxTreeOf(frame: Frame): Promise<BoxTree | null> {
 export async function spotIn(frame: Frame, x: number, y: number): Promise<DropSpot | null> {
   const tree = await boxTreeOf(frame);
   return tree ? spotFrom(tree, frame.id, x, y) : null;
+}
+/**
+ * MO-LS-9: the ghost follows the pointer on the snap spring (a hint of lag): one step of a damped spring toward the
+ * pointer, `dt` in seconds. Pure; under reduced motion the ghost follows exactly instead.
+ */
+export function followStep(
+  at: { x: number; y: number; vx: number; vy: number },
+  to: { x: number; y: number },
+  dt: number,
+  spring: { stiffness: number; damping: number } = springs.snap,
+): { x: number; y: number; vx: number; vy: number } {
+  // Small sub-steps keep the integration stable on a slow frame.
+  let { x, y, vx, vy } = at;
+  const n = Math.max(1, Math.ceil(dt / 0.008));
+  const h = dt / n;
+  for (let i = 0; i < n; i++) {
+    vx += (spring.stiffness * (to.x - x) - spring.damping * vx) * h;
+    vy += (spring.stiffness * (to.y - y) - spring.damping * vy) * h;
+    x += vx * h;
+    y += vy * h;
+  }
+  return { x, y, vx, vy };
 }

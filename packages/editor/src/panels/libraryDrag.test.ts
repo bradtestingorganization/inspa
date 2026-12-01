@@ -1,7 +1,22 @@
 import { describe, expect, it } from "vitest";
 import type { MarkBox } from "@inspa/protocol";
 import { buildTree } from "../overlay/hit.js";
-import { autoPanVelocity, frameAt, landingPoint, layoutOf, spotFrom, toScreen, whereIn } from "./libraryDrag.js";
+import {
+  autoPanVelocity,
+  cancelCard,
+  dropCard,
+  followStep,
+  frameAt,
+  landingPoint,
+  layoutOf,
+  LIFT,
+  moveCard,
+  pressCard,
+  slotsIn,
+  spotFrom,
+  toScreen,
+  whereIn,
+} from "./libraryDrag.js";
 
 const box = (src: string, x: number, y: number, width: number, height: number, extra: Partial<MarkBox> = {}): MarkBox => ({
   src,
@@ -117,5 +132,69 @@ describe("screen points", () => {
     const f = { id: "a", x: 0, y: 0, w: 100, h: 100, src: "http://x" } as never;
     expect(frameAt([f], { x: 0, y: 0, zoom: 1 }, { left: 0, top: 0 }, 50, 50)?.x).toBe(50);
     expect(frameAt([f], { x: 0, y: 0, zoom: 1 }, { left: 0, top: 0 }, 500, 50)).toBeNull();
+  });
+});
+
+// V3-06 T-LS-03: the drag model. Below 4 px there is no ghost; past it the ghost is lifted at 1.04; Esc flies it back
+// to the card's rect; a drop over a slot gives the insert the code takes.
+describe("the card drag (T-LS-03)", () => {
+  const source = { x: 20, y: 300, w: 100, h: 80 };
+  it("has no ghost below 4 px, and a lifted one past it", () => {
+    const p = pressCard(source, { x: 50, y: 340 });
+    expect(p.phase).toBe("press");
+    const still = moveCard(p, { x: 52, y: 342 });
+    expect(still.phase).toBe("press");
+    expect("ghost" in still).toBe(false);
+    const d = moveCard(still, { x: 55, y: 340 });
+    expect(d.phase).toBe("drag");
+    if (d.phase !== "drag") throw new Error("not dragging");
+    expect(d.ghost.scale).toBe(1.04);
+    expect(LIFT).toBe(1.04);
+    expect(d.at).toEqual({ x: 55, y: 340 });
+    // Once lifted it stays lifted, even back over its start.
+    expect(moveCard(d, { x: 50, y: 340 }).phase).toBe("drag");
+  });
+  it("Esc returns the cancel phase with the card's rect to fly back to", () => {
+    const d = moveCard(pressCard(source, { x: 50, y: 340 }), { x: 400, y: 200 });
+    expect(cancelCard(d)).toEqual({ phase: "cancel", to: source });
+  });
+  it("a drop over a slot returns the slot's insert path; off every slot, none", () => {
+    const d = moveCard(pressCard(source, { x: 50, y: 340 }), { x: 400, y: 200 });
+    const spot = spotFrom(tree, "f", 200, 105)!;
+    expect(dropCard(d, spot)).toEqual({ phase: "drop", insert: { target: "r2", where: "before" } });
+    expect(dropCard(d, null)).toEqual({ phase: "drop", insert: null });
+  });
+});
+
+describe("slotsIn (keyboard placing)", () => {
+  it("walks the slots between the container's children, then after the last", () => {
+    const s = slotsIn(tree, "f", "list");
+    expect(s.map((x) => [x.site, x.where])).toEqual([
+      ["r1", "before"],
+      ["r2", "before"],
+      ["r3", "before"],
+      ["r3", "after"],
+    ]);
+    expect(s.every((x) => x.name === "div" && x.line !== null)).toBe(true);
+  });
+  it("an empty container has one slot inside it", () => {
+    const s = slotsIn(tree, "f", "free");
+    expect(s).toHaveLength(1);
+    expect(s[0]).toMatchObject({ site: "free", where: "inside", marker: { x: 200, y: 560 } });
+  });
+  it("with no container named, walks the first container with more than one child", () => {
+    expect(slotsIn(tree, "f", null).map((x) => x.site)).toEqual(["list", "bar", "free", "free"]);
+  });
+});
+
+describe("followStep (MO-LS-9: the ghost follows on snap, with a hint of lag)", () => {
+  it("lags the pointer on the first frame, then settles on it", () => {
+    let at = { x: 0, y: 0, vx: 0, vy: 0 };
+    at = followStep(at, { x: 100, y: 50 }, 1 / 60);
+    expect(at.x).toBeGreaterThan(0);
+    expect(at.x).toBeLessThan(100);
+    for (let i = 0; i < 60; i++) at = followStep(at, { x: 100, y: 50 }, 1 / 60);
+    expect(Math.abs(at.x - 100)).toBeLessThan(0.5);
+    expect(Math.abs(at.y - 50)).toBeLessThan(0.5);
   });
 });

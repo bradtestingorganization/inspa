@@ -10,7 +10,12 @@
 import type { Frame } from "../doc.js";
 import { iframeOf } from "../layers/LayersPanel.js";
 import type { BoxTree } from "../overlay/hit.js";
-import { autoPanVelocity, boxTreeOf, frameAt, landingPoint, spotFrom, toScreen, type DropSpot } from "./libraryDrag.js";
+import { dur, springLinear, springs } from "@inspa/kit/motion";
+
+import { autoPanVelocity, boxTreeOf, followStep, frameAt, landingPoint, LIFT, spotFrom, toScreen, type DropSpot } from "./libraryDrag.js";
+
+const SNAP = springLinear(springs.snap);
+const GLIDE = springLinear(springs.glide);
 
 type Camera = { x: number; y: number; zoom: number };
 
@@ -35,9 +40,9 @@ export interface Ghost {
   end: () => void;
 }
 
-const SPRING = "cubic-bezier(.34,1.4,.64,1)"; // pick spring, as a curve: a short overshoot and settle
 const OUT = "cubic-bezier(.2,.8,.2,1)";
-const LIFT = 1.03;
+/** The 120 ms exit fade (V3-01 › fade). */
+const EXIT = "cubic-bezier(.4,0,1,1)";
 
 const div = (cls: string, parent: HTMLElement) => {
   const e = document.createElement("div");
@@ -66,6 +71,8 @@ export function startGhost(host: GhostHost, card: HTMLElement, at: { x: number; 
   ghost.style.height = `${h}px`;
   const inner = div("ed-lg-in", ghost);
   inner.style.transformOrigin = `${ox}px ${oy}px`;
+  // V3-06 › DOM contract: the drag ghost.
+  inner.dataset.testid = "library-ghost";
   const clone = card.cloneNode(true) as HTMLElement;
   clone.removeAttribute("data-testid");
   clone.removeAttribute("draggable");
@@ -85,12 +92,14 @@ export function startGhost(host: GhostHost, card: HTMLElement, at: { x: number; 
 
   let px = at.x;
   let py = at.y;
+  // Where the ghost is drawn: it follows (px, py) on the snap spring.
+  let follow = { x: at.x, y: at.y, vx: 0, vy: 0 };
   let free = false;
   let on = true;
   let cur: DropSpot | null = null;
   let over: HTMLElement | null = null;
   let invalid = false;
-  let scale = LIFT;
+  let scale = 1;
   let done = false;
   let raf = 0;
   let last = performance.now();
@@ -121,7 +130,8 @@ export function startGhost(host: GhostHost, card: HTMLElement, at: { x: number; 
     if (done) return;
     const dt = Math.min(64, now - last);
     last = now;
-    ghost.style.transform = place(px, py);
+    follow = reduced ? { x: px, y: py, vx: 0, vy: 0 } : followStep(follow, { x: px, y: py }, dt / 1000);
+    ghost.style.transform = place(follow.x, follow.y);
     let cam = host.camera();
     if (inCanvas()) {
       const v = autoPanVelocity({ x: px, y: py }, canvasRect);
@@ -164,8 +174,8 @@ export function startGhost(host: GhostHost, card: HTMLElement, at: { x: number; 
     boxEl.toggleAttribute("data-on", !!spot);
     lineEl.toggleAttribute("data-on", !!spot?.line);
     markEl.toggleAttribute("data-on", !!spot?.marker);
-    // Over the canvas the ghost grows toward the component's size; off it, it is the lifted card.
-    setScale(hit ? Math.max(LIFT, Math.min(1.8, 200 / w, 1.6 * cam.zoom)) : LIFT);
+    // V3-06 MO-LS-9: the ghost is the card lifted to 1.04 wherever it is; the drop morphs it into its slot.
+    setScale(LIFT);
     const bad = inCanvas() && !hit && !free;
     if (bad !== invalid) {
       invalid = bad;
@@ -189,9 +199,12 @@ export function startGhost(host: GhostHost, card: HTMLElement, at: { x: number; 
   };
   const remove = () => ghost.remove();
 
-  // Lift: the card rises and the ghost is what the pointer holds.
+  // Lift (MO-LS-9): the ghost rises from the card's rect to 1.04 on snap and its shadow fades in; the card dims to .4.
   ghost.style.transform = place(px, py);
   inner.style.transform = `scale(${LIFT})`;
+  scale = LIFT;
+  if (!reduced && typeof inner.animate === "function")
+    inner.animate([{ transform: "scale(1)" }, { transform: `scale(${LIFT})` }], { duration: dur.snap, easing: SNAP });
   raf = requestAnimationFrame(tick);
 
   return {
@@ -209,13 +222,21 @@ export function startGhost(host: GhostHost, card: HTMLElement, at: { x: number; 
       const dest = to ?? (cur && fr ? toScreen(fr, host.camera(), canvasRect, landingPoint(cur).x, landingPoint(cur).y) : { x: px, y: py });
       clear();
       if (reduced) return remove();
-      const a = ghost.animate([{ transform: place(px, py) }, { transform: place(dest.x, dest.y) }], { duration: 200, easing: SPRING, fill: "forwards" });
+      // MO-LS-11: the ghost morphs into the slot (to its landing point, down to the element's size on the canvas) and
+      // fades as the reloaded page draws the real element there.
+      const zoom = host.camera().zoom;
+      const a = ghost.animate([{ transform: place(follow.x, follow.y) }, { transform: place(dest.x, dest.y) }], {
+        duration: dur.glide,
+        easing: GLIDE,
+        fill: "forwards",
+      });
       inner.animate(
         [
           { transform: `scale(${scale})`, opacity: 1 },
-          { transform: `scale(${scale * 0.8})`, opacity: 0 },
+          { transform: `scale(${Math.max(0.2, Math.min(1, zoom))})`, opacity: 1, offset: 0.7 },
+          { transform: `scale(${Math.max(0.2, Math.min(1, zoom))})`, opacity: 0 },
         ],
-        { duration: 200, easing: OUT, fill: "forwards" },
+        { duration: dur.glide, easing: "linear", fill: "forwards" },
       );
       a.onfinish = remove;
     },
@@ -225,12 +246,20 @@ export function startGhost(host: GhostHost, card: HTMLElement, at: { x: number; 
       const back = card.getBoundingClientRect();
       if (reduced || !card.isConnected) return remove();
       // Cancel: back to the card it came from (it lands at the card's own corner, at its own size).
-      const a = ghost.animate([{ transform: place(px, py) }, { transform: `translate3d(${back.left}px, ${back.top}px, 0)` }], {
-        duration: 220,
-        easing: OUT,
+      // MO-LS-9 › Interrupted: the ghost glides back to the card and fades.
+      const a = ghost.animate([{ transform: place(follow.x, follow.y) }, { transform: `translate3d(${back.left}px, ${back.top}px, 0)` }], {
+        duration: dur.snap,
+        easing: SNAP,
         fill: "forwards",
       });
-      inner.animate([{ transform: `scale(${scale})` }, { transform: "scale(1)" }], { duration: 220, easing: OUT, fill: "forwards" });
+      inner.animate(
+        [
+          { transform: `scale(${scale})`, opacity: 1 },
+          { transform: "scale(1)", opacity: 1, offset: 0.75 },
+          { transform: "scale(1)", opacity: 0 },
+        ],
+        { duration: dur.snap, easing: EXIT, fill: "forwards" },
+      );
       a.onfinish = remove;
     },
   };
@@ -269,10 +298,4 @@ export async function pulseInserted(host: GhostHost, frame: Frame, src: string):
     else setTimeout(() => ring.remove(), 600);
     return;
   }
-}
-
-/** The centre of an iframe on screen, where a keyboard insert settles. */
-export function frameCentre(id: string): { x: number; y: number } | null {
-  const r = iframeOf(id)?.getBoundingClientRect();
-  return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
 }

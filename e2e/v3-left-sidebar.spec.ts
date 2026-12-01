@@ -474,3 +474,116 @@ test("T-LS-11: states: loading shows 5 skeleton rows, empty says Add a screen, a
   await expect(page.getByTestId("panel-error")).toHaveCount(0, { timeout: 30_000 });
   await expect(page.getByTestId("library-components").or(page.getByTestId("library-empty"))).toBeVisible();
 });
+
+test("MO-LS-16: a Screens row's click flies to its frame and the frame's ring pulses once (scale 1 → 1.01 → 1)", async ({ page }) => {
+  await open(page);
+  await page.mouse.click(720, 880);
+  await page.keyboard.press("ControlOrMeta+1");
+  await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
+  const frame = page.locator('[data-frame="s3"]');
+  await page.getByTestId("screens-list").getByTestId("screens-row").filter({ hasText: "/customers" }).click();
+  await expect(frame).toHaveAttribute("data-selected", "");
+  await expect(frame).toHaveAttribute("data-pulse", "");
+  const ring = await frame.evaluate((el) => {
+    const a = el.getAnimations({ subtree: true }).find((x) => (x as CSSAnimation).animationName === "ed-ring-pulse");
+    const k = (a?.effect as KeyframeEffect | undefined)?.getKeyframes() ?? [];
+    return k.map((f) => [String(f.opacity), String(f.transform)]);
+  });
+  expect(ring).toEqual([
+    ["0.5", "scale(1)"],
+    ["1", "scale(1.01)"],
+    ["1", "scale(1)"],
+  ]);
+  // Once: it ends, and the selected frame keeps its own ring.
+  await expect(frame).not.toHaveAttribute("data-pulse", "", { timeout: 3000 });
+});
+
+// ---- P4 part 4: Library drag (these write to the demo copy, so they run last) ----
+
+/** Zoom in on Invoices (s2) so its page is live, and wait for the camera to settle. */
+async function liveInvoices(page: Page) {
+  await page
+    .locator('[data-frame="s2"]')
+    .getByTestId("editor-frame-header")
+    .click({ position: { x: 24, y: 10 } });
+  await page.keyboard.press("Shift+Digit2");
+  let last = "";
+  await expect(async () => {
+    const b = JSON.stringify(await page.locator('[data-frame="s2"]').boundingBox());
+    const same = b === last;
+    last = b;
+    expect(same).toBe(true);
+  }).toPass({ timeout: 10_000, intervals: [150] });
+  await expect(page.locator('[data-frame="s2"] iframe.ed-app')).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+}
+
+/** The x scale of an element's computed transform (1 for none). */
+const scaleOf = (l: Locator) =>
+  l.evaluate((el) => {
+    const t = getComputedStyle(el).transform;
+    return t === "none" ? 1 : new DOMMatrixReadOnly(t).a;
+  });
+
+test("T-LS-09: Library: a card drags out as a lifted ghost (1.04); Esc puts it back; a drop on Invoices inserts it and selects it", async ({ page }) => {
+  test.setTimeout(120_000);
+  await open(page);
+  await page.mouse.click(720, 880);
+  await liveInvoices(page);
+  await page.keyboard.press("ControlOrMeta+4");
+  const card = page.getByTestId("editor-panel").locator('[data-testid="library-card"][data-name="Button"]');
+  await expect(card).toBeVisible({ timeout: 30_000 });
+  const frame = await box(page.locator('[data-frame="s2"]'));
+  const c = await box(card);
+  const ghost = page.getByTestId("library-ghost");
+
+  // Esc during the drag: the ghost goes, the card comes back to full opacity, nothing is written.
+  const diff = () => execFileSync("git", ["diff", "--stat"], { cwd: app, encoding: "utf8" });
+  const before = diff();
+  await page.mouse.move(c.x + c.width / 2, c.y + c.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(c.x + c.width / 2 + 12, c.y + c.height / 2, { steps: 3 });
+  await page.mouse.move(frame.x + frame.width / 2, frame.y + 60, { steps: 6 });
+  await expect(ghost).toHaveCount(1);
+  await expect.poll(() => scaleOf(ghost)).toBeCloseTo(1.04, 3);
+  await expect.poll(() => card.evaluate((el) => Number(getComputedStyle(el).opacity))).toBeCloseTo(0.4, 2);
+  await page.keyboard.press("Escape");
+  await expect(ghost).toHaveCount(0, { timeout: 3000 });
+  await expect.poll(() => card.evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(1);
+  await page.mouse.up();
+  expect(diff()).toBe(before);
+
+  // A drop near the top of the Invoices page (its header): the element is written and the overlay selects it.
+  await card.dragTo(page.locator('[data-frame="s2"]'), { targetPosition: { x: frame.width / 2, y: 40 } });
+  await expect.poll(diff, { timeout: 30_000 }).not.toBe(before);
+  expect(execFileSync("git", ["diff"], { cwd: app, encoding: "utf8" })).toContain("<Button");
+  await expect(page.getByTestId("editor-selchip").first()).toContainText("Button", { timeout: 30_000 });
+});
+
+test("V3-06 Keys: Enter on a Library card places it with the keyboard: arrows pick the slot, Esc cancels, Enter drops and says where", async ({ page }) => {
+  test.setTimeout(120_000);
+  await open(page);
+  await page.mouse.click(720, 880);
+  await liveInvoices(page);
+  await page.keyboard.press("ControlOrMeta+4");
+  const card = page.getByTestId("editor-panel").locator('[data-testid="library-card"][data-name="Button"]');
+  await expect(card).toBeVisible({ timeout: 30_000 });
+  const placing = page.getByTestId("library-placing");
+  const slot = page.getByTestId("library-slot");
+  await card.focus();
+  await page.keyboard.press("Enter");
+  await expect(placing).toBeVisible({ timeout: 10_000 });
+  await expect(placing).toHaveAttribute("data-slot", "0");
+  await expect(slot).toHaveCount(1);
+  await page.keyboard.press("ArrowDown");
+  await expect(placing).toHaveAttribute("data-slot", "1");
+  await page.keyboard.press("Escape");
+  await expect(placing).toHaveCount(0);
+  await expect(slot).toHaveCount(0);
+
+  await card.focus();
+  await page.keyboard.press("Enter");
+  await expect(placing).toBeVisible({ timeout: 10_000 });
+  await page.keyboard.press("Enter");
+  await expect(placing).toHaveCount(0);
+  await expect(page.getByTestId("library-note")).toHaveText(/^Button placed in \S+/, { timeout: 30_000 });
+});

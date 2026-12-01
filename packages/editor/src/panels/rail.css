@@ -170,3 +170,22 @@ span.ed-dec-chip { color: var(--muted); }
 .ed-side .v-li--skel:nth-child(5)::after { animation-delay: 480ms; }
 @keyframes ed-skel-band { to { transform: translateX(100%); } }
 @media (prefers-reduced-motion: reduce) { .ed-side .v-li--skel::after { animation: none; opacity: 0; } }
+
+/* V3-06 MO-LS-16: a Screens row's click flies the camera to its frame and the frame's ring pulses once: scale 1 -> 1.01 -> 1
+   while the ring comes up from half opacity (a layer over the frame's own ring: transform and opacity only). */
+.ed-fr[data-pulse]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: 4px;
+  box-shadow: 0 0 0 calc(3 * var(--ed-px, 1px)) var(--sel);
+  pointer-events: none;
+  animation: ed-ring-pulse var(--dur-glide) linear forwards;
+}
+@keyframes ed-ring-pulse {
+  0% { opacity: 0.5; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.01); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) { .ed-fr[data-pulse]::after { animation: none; opacity: 0; } }
