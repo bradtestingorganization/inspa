@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { frameMenuItems } from "./menuItems.js";
+import { frameMenuItems, isReloadKey } from "./menuItems.js";
 
 describe("frame menu: Share link (FR-17)", () => {
   it("is live with no host slot, on a live frame and on a draft, in Simple too", () => {
@@ -18,6 +18,41 @@ describe("frame menu: Share link (FR-17)", () => {
     const reload = frameMenuItems({}, { simple: false, explore: false, live: true }).find((i) => i.id === "reload");
     expect(reload?.disabled).toBe(true);
     expect(reload?.title).toBeTruthy();
+  });
+});
+
+describe("frame menu: Interact (FR-11, OV-14)", () => {
+  it("is live with its I key once the editor gives Interact, in Pro and Simple", () => {
+    for (const simple of [false, true]) {
+      const row = frameMenuItems({}, { simple, explore: false, live: true, interact: true }).find((i) => i.id === "interact");
+      expect(row).toMatchObject({ label: "Interact", keys: "I", disabled: false });
+      expect(row?.title).toBeUndefined();
+    }
+  });
+
+  it("stays disabled with the tooltip where there is no Interact (a canvas mounted alone)", () => {
+    const row = frameMenuItems({}, { simple: false, explore: false, live: true }).find((i) => i.id === "interact");
+    expect(row).toMatchObject({ disabled: true, title: "Coming in the new editor" });
+  });
+});
+
+describe("frame menu: Reload ⌘R (FR-11)", () => {
+  const key = (over: Partial<KeyboardEvent>) =>
+    ({ key: "r", code: "KeyR", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false, ...over }) as KeyboardEvent;
+
+  it("shows ⌘R on the Reload row", () => {
+    const row = frameMenuItems({ reload: () => {} }, { simple: false, explore: false, live: true }).find((i) => i.id === "reload");
+    expect(row).toMatchObject({ keys: "⌘R", disabled: false });
+  });
+
+  it("is ⌘R or Ctrl+R alone: not bare R, not with ⇧ or ⌥, not a repeat", () => {
+    expect(isReloadKey(key({ metaKey: true }))).toBe(true);
+    expect(isReloadKey(key({ ctrlKey: true, key: "R" }))).toBe(true);
+    expect(isReloadKey(key({}))).toBe(false);
+    expect(isReloadKey(key({ metaKey: true, shiftKey: true }))).toBe(false);
+    expect(isReloadKey(key({ metaKey: true, altKey: true }))).toBe(false);
+    expect(isReloadKey(key({ metaKey: true, repeat: true }))).toBe(false);
+    expect(isReloadKey(key({ metaKey: true, key: "t", code: "KeyT" }))).toBe(false);
   });
 });
 
@@ -64,5 +99,25 @@ describe("frame menu: Make it real (FR-19)", () => {
     const rows = frameMenuItems({}, { simple: false, explore: true, exploreDraft: true, live: false }).filter((i) => i.id.startsWith("makeReal"));
     expect(rows.map((r) => r.disabled)).toEqual([true, true]);
     expect(rows.every((r) => r.title === "Coming in the new editor")).toBe(true);
+  });
+});
+
+describe("frame menu: Fidelity dial (FR-18)", () => {
+  const setFidelity = () => {};
+  it("is live with ⇧F once the host can set a frame's level, on a live frame and a draft, in Pro and Simple", () => {
+    for (const ctx of [
+      { simple: false, explore: false, live: true },
+      { simple: true, explore: false, live: true },
+      { simple: false, explore: true, live: false },
+    ]) {
+      const row = frameMenuItems({ setFidelity }, ctx).find((i) => i.id === "fidelity");
+      expect(row).toMatchObject({ label: "Fidelity", keys: "⇧F", disabled: false });
+      expect(row?.title).toBeUndefined();
+    }
+  });
+
+  it("stays disabled with the tooltip where the host has no setFidelity", () => {
+    const row = frameMenuItems({}, { simple: false, explore: false, live: true }).find((i) => i.id === "fidelity");
+    expect(row).toMatchObject({ disabled: true, title: "Coming in the new editor" });
   });
 });

@@ -292,6 +292,95 @@ test("RN-10: a failing run shows the failure card; the session stays on the last
   await expect(card).toHaveCount(1);
 });
 
+// RN-10 Undo the step and Retry on a held step go to the server's failure card (`POST /api/runs/resolve { kind:
+// "failure" }`, #443). The fake agent fails before it writes, so the server never holds a step back here: this adds the
+// held step's `failure` to the real run's `error` line (its real jobId), as the RN-11 test below adds a check. The
+// server has no card for that job, so its real answer to Undo is the 409 refusal, which the card shows; Retry picks
+// `retry-from-last-good` and runs the prompt again from the last good step whatever the server says.
+test("RN-10: a held step's card offers Undo the step and Retry through runs.resolve", async ({ page }) => {
+  test.setTimeout(150_000);
+  hold!.release();
+  const before = readFileSync(join(app, REL), "utf8");
+  const steps = await sessionSteps();
+  await page.route("**/api/edit", async (route) => {
+    const res = await route.fetch();
+    const body = (await res.text())
+      .split("\n")
+      .map((l) => {
+        if (!l.includes('"type":"error"')) return l;
+        const e = JSON.parse(l) as { jobId: string; message: string };
+        const failure = {
+          step: 1,
+          error: { message: e.message },
+          triedFix: false,
+          choices: ["fix", "undo-step", "retry-from-last-good"],
+          ref: `refs/inspa/held-steps/${e.jobId}`,
+        };
+        return JSON.stringify({ ...e, files: [], failure });
+      })
+      .join("\n");
+    // The body grew: send it without the original length, so the page reads all of it.
+    const headers = { ...res.headers() };
+    delete headers["content-length"];
+    await route.fulfill({ status: res.status(), headers, body });
+  });
+  const picks: unknown[] = [];
+  let edits = 0;
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/runs/resolve")) picks.push(r.postDataJSON());
+  });
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/edit")) edits++;
+  });
+  writeFileSync(failFile, "crash");
+  try {
+    await open(page);
+    await send(page, "Break it on purpose");
+    const pill = page.getByTestId("runs-pill");
+    await expect(pill).toHaveText(/1 failed/, { timeout: 60_000 });
+    await pill.click();
+    await page.getByTestId("runs-group-ended").click();
+    const card = page.getByTestId("runs-tray").getByTestId("run-failure");
+    await expect(card.getByTestId("run-failure-where")).toHaveText("Nothing changed. You're still on the last good step.");
+    // Held: Undo the step is offered though nothing is left over.
+    await expect(card.getByTestId("run-undo-step")).toBeVisible();
+    // Retry picks retry-from-last-good, then sends the prompt again (the agent still fails, so the card comes back held).
+    await card.getByTestId("run-retry").click();
+    await expect.poll(() => edits, { timeout: 60_000 }).toBe(2);
+    expect(picks).toEqual([expect.objectContaining({ kind: "failure", choice: "retry-from-last-good" })]);
+    // The second edit was posted after the pick, so this is the new card: failed again, held again.
+    await expect(card).toHaveAttribute("data-state", "failed", { timeout: 60_000 });
+    await expect(card.getByTestId("run-undo-step")).toBeVisible();
+    if (process.env.INSPA_SHOTS) {
+      await card.screenshot({ path: `${process.env.INSPA_SHOTS}/rn10-held-light.png` });
+      await page.emulateMedia({ colorScheme: "dark" });
+      await card.screenshot({ path: `${process.env.INSPA_SHOTS}/rn10-held-dark.png` });
+      await page.emulateMedia({ colorScheme: "light" });
+    }
+    await card.getByTestId("run-undo-step").click();
+    await expect(card.getByTestId("run-failure-undo-error")).toHaveText("That run has no failure card: nothing of it was held back.");
+    expect(picks).toEqual([
+      expect.objectContaining({ kind: "failure", choice: "retry-from-last-good" }),
+      expect.objectContaining({ kind: "failure", choice: "undo-step" }),
+    ]);
+    await expect(card).toHaveCount(1);
+    // One pick per card: Undo the step is gone after the server's answer.
+    await expect(card.getByTestId("run-undo-step")).toHaveCount(0);
+    expect(readFileSync(join(app, REL), "utf8")).toBe(before);
+    expect(await sessionSteps()).toBe(steps);
+    expect(await page.getByTestId("runs-tray").innerText()).not.toMatch(GIT_WORDS);
+    if (process.env.INSPA_SHOTS) {
+      await card.screenshot({ path: `${process.env.INSPA_SHOTS}/rn10-undo-refused-light.png` });
+      await page.emulateMedia({ colorScheme: "dark" });
+      await card.screenshot({ path: `${process.env.INSPA_SHOTS}/rn10-undo-refused-dark.png` });
+      await page.emulateMedia({ colorScheme: "light" });
+    }
+  } finally {
+    rmSync(failFile, { force: true });
+  }
+  await page.unroute("**/api/edit");
+});
+
 // RN-11 / RN-12: the server doesn't turn the check pass on yet (#444), so this adds a check to the real fake run's
 // `done` line, as the engine's StepCheck shapes it: a failed first look, one retry, then a pass at 75% on-system.
 test("a landed card shows its check pass rows and on-system score", async ({ page }) => {
