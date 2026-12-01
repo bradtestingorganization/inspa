@@ -35,6 +35,7 @@ import { StepCheckSchema } from "@inspa/protocol";
 import { useEffect, useMemo, useState } from "react";
 import type { EditRequest, EditStreamEvent, InspaApi } from "../api.js";
 import { optionHunks } from "../combine.js";
+import { DATA_RUN_EVENT, type DataRunDetail, generateAsRun } from "./hostDataGaps.js";
 import { createVariantsClient, type VariantInfo, type VariantsClient } from "../variantsApi.js";
 
 /** The window event a prompt arrives on until the composer sends it (#609). */
@@ -282,6 +283,8 @@ export function createRunsController(
   /** RN-10: failed runs whose step the server held back, by the daemon's id for the run (`runs.resolve`, `fromHeldStep`). */
   const heldSteps = new Map<string, string>();
 
+  /** The sample-data runs the daemon started (DA-4), by id: the keys that didn't pass, which Retry runs again. */
+  const dataRuns = new Map<string, string[]>();
   const you = () => session.getState().you;
   const patch = (id: string, p: Partial<Run>) => store.getState().patch(id, p);
 
@@ -677,6 +680,7 @@ ${p.context}`
     resume: requeue,
     // A card for a prompt the composer refused has no pending entry: the composer sends that prompt again.
     retry: (id) => {
+      if (dataRuns.has(id)) return retryData(id);
       if (!pending.has(id)) return void window.dispatchEvent(new CustomEvent("inspa:retry-prompt", { detail: { id } }));
       // RN-10: a step the server held back takes one pick on its failure card. Retry picks retry-from-last-good, then
       // runs the prompt again from the last good step (the held step's files are already back, so it goes either way).
@@ -883,7 +887,7 @@ ${p.context}`
       );
     },
     // Only runs this host sent can go again: the composer's refusals and steps held before this tab have no pending entry.
-    canRetry: (id) => pending.has(id) || id.startsWith("run-fail-"),
+    canRetry: (id) => pending.has(id) || !!dataRuns.get(id)?.length || id.startsWith("run-fail-"),
     // `/api/undo` takes back the session's last landed change and the edit's `done` names no step, so a card can undo
     // only the newest landed run (shortcut: any older run, or a failed step's leftovers, needs the engine's step number, #443).
     undo: (id) => {
@@ -949,6 +953,37 @@ ${p.context}`
     },
   };
 
+  // DA-4: a "Generate sample data" run is a card like any other, a run of kind data with no element or screen. The
+  // daemon runs it and records its fixtures as a History step; `generateAsRun` tells us how it is going.
+  const onDataRun = (e: Event) => {
+    const d = (e as CustomEvent<DataRunDetail>).detail;
+    if (!d?.id) return;
+    dataRuns.set(d.id, d.failedKeys);
+    const ended = d.state !== "running";
+    const next: Partial<Run> = {
+      prompt: d.label,
+      state: d.state,
+      ...(d.agent ? { agent: d.agent } : {}),
+      ...(d.cost !== undefined ? { cost: d.cost } : {}),
+      error: d.error,
+      stepN: d.step,
+      changed: d.step ? ["inspa/fixtures"] : undefined,
+      endedAt: ended ? Date.now() : undefined,
+    };
+    if (store.getState().runs.some((r) => r.id === d.id)) patch(d.id, next);
+    else store.getState().add({ id: d.id, by: SOLO, at: Date.now(), ...next } as Run);
+    if (ended) store.getState().say(`${d.label} ${d.state === "landed" ? "landed" : "didn't land"}`);
+  };
+  if (typeof window !== "undefined") window.addEventListener(DATA_RUN_EVENT, onDataRun);
+  /** Retry of a data run: only the fixtures that didn't pass. */
+  const retryData = (id: string) => {
+    const keys = dataRuns.get(id);
+    if (!keys?.length) return;
+    store.getState().remove(id);
+    dataRuns.delete(id);
+    void generateAsRun(keys).catch(() => undefined);
+  };
+
   // Un-pausing the queue starts the next run.
   const unsub = store.subscribe((s, prev) => {
     if (prev.paused && !s.paused) pump();
@@ -985,6 +1020,7 @@ ${p.context}`
     dispose: () => {
       disposed = true;
       unsub();
+      if (typeof window !== "undefined") window.removeEventListener(DATA_RUN_EVENT, onDataRun);
     },
   };
 }

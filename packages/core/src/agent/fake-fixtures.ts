@@ -46,7 +46,11 @@ export function sampleOf(s: LooseShape, key: string, i: number, today: string): 
     case "string": {
       if (/id$/.test(k)) return `${k.replace(/id$/, "") || "item"}_${1000 + i}`;
       if (/mail/.test(k)) return `person${i + 1}@example.com`;
-      if (/date|time|at$|due/.test(k)) return new Date(Date.parse(today) + (i - 2) * 6 * 86_400_000).toISOString();
+      if (/date|time|at$|due/.test(k)) {
+        const iso = new Date(Date.parse(today) + (i - 2) * 6 * 86_400_000).toISOString();
+        // A date (a due date) is a plain day, as apps parse them; a time keeps its clock.
+        return /time|at$/.test(k) ? iso : iso.slice(0, 10);
+      }
       if (/url|link|href|avatar|image/.test(k)) return `https://example.com/${k}/${i + 1}`;
       if (/name|title|customer|client|company/.test(k)) return i === 2 ? `${NAMES[i % NAMES.length]} International Holdings of the Greater Metropolitan Area, Limited Partnership` : NAMES[i % NAMES.length]!;
       if (/status|state/.test(k)) return STATUSES[i % STATUSES.length]!;

@@ -8,7 +8,8 @@
  *        `key` is the manifest key (`GET api.invoices`). `from` is `repo-mock | agent-run | hand | recording |
  *        synthetic` (null with no data fixture). `sample` is the Sample tag (generated or reused fixtures). `outOfDate`:
  *        its shape changed since the fixture was checked. `handEdited`: a person's file, regenerating asks first.
- *        `run` is this daemon's latest generate run: { runId, state: running | done | failed, written, failed, skipped,
+ *        `run` is this daemon's latest generate run, a normal run (also `run.*` events and one History step of its
+ *        written fixtures): { runId, label, agent, step?, state: running | done | failed, written, failed, skipped,
  *        error?, usage? } (`failed`: fixtures that still failed their shape after the one retry; never written).
  *
  *   POST /api/data/generate { endpoints?: string[], mode?: "auto" | "mocks" | "agent" }
@@ -31,11 +32,13 @@
  * `startInspaServer`'s `api` option (index.ts), like fixtures-api.ts. No reply quotes a request body.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { type AgentAdapter, checkAgent, coreModuleDir, getAgentFor, nodeDoctorDeps } from "@inspa/core";
+import { type AgentAdapter, checkAgent, checkpoint, coreModuleDir, getAgentFor, nodeDoctorDeps } from "@inspa/core";
 import { dataGenerateCommand, dataRegenerateCommand, dataStatusCommand, type DataRun } from "@inspa/protocol";
 import { dataStatus, type GenerateMode, type GenerateResult, generateSampleData } from "@inspa/data/node";
 import { describeIssues } from "./command-check.js";
+import type { EventBus } from "./event-bus.js";
 import { bodyErrorStatus, readJsonBody, sendJson } from "./http.js";
+import type { SessionState } from "./session-state.js";
 
 const MAX_BODY = 64 * 1024;
 
@@ -57,7 +60,22 @@ export interface DataApiOptions {
   root: string;
   /** The designer's agent for a run, or null when none is configured. Default: the edit agent of `.inspa/settings.json` and the env. */
   agent?: () => AgentAdapter | null;
+  /** A run is announced on this bus (`run.created`, `run.state`, `run.cost`): the same events an edit run sends. */
+  events?: EventBus;
+  /** The run's written fixtures become a History step of this session (undo / Reset restore them). */
+  session?: SessionState;
 }
+
+/** `GET api.invoices` as the person knows it: `GET /api/invoices`. */
+const callOf = (key: string): string => key.replace(/^(\S+) (.*)$/, (_m, method: string, rest: string) => `${method} /${rest.replace(/\./g, "/")}`);
+
+/** The run's label (card and History step). */
+export const dataRunLabel = (written: number, updating: boolean): string =>
+  updating ? `Updated ${written} out-of-date ${written === 1 ? "fixture" : "fixtures"}` : `Generated sample data (${written} ${written === 1 ? "fixture" : "fixtures"})`;
+
+/** The failure card's line: "2 fixtures didn't pass: GET /api/x: body[0].due missing". */
+export const dataRunFailure = (failed: GenerateResult["failed"]): string =>
+  `${failed.length === 1 ? "1 fixture didn't" : `${failed.length} fixtures didn't`} pass: ${failed.map((f) => `${callOf(f.key)}: ${f.errors[0] ?? "didn't match its shape"}`).join("; ")}`.slice(0, 1000);
 
 const toRun = (runId: string, state: DataRun["state"], r?: GenerateResult, error?: string): DataRun => ({
   runId,
@@ -82,6 +100,13 @@ export function createDataApi(options: DataApiOptions) {
   };
   let latest: DataRun | null = null;
   let seq = 0;
+  const announce = (e: Parameters<EventBus["publish"]>[0]) => {
+    try {
+      options.events?.publish(e);
+    } catch (err) {
+      console.error("inspa: a run event was not sent:", err instanceof Error ? err.message : err);
+    }
+  };
 
   /** Step 1 now, step 2 in the background. */
   async function start(res: ServerResponse, endpoints: string[] | undefined, mode: GenerateMode, confirm: boolean | undefined) {
@@ -105,14 +130,36 @@ export function createDataApi(options: DataApiOptions) {
     const agent = resolveAgent();
     if (!agent) return sendJson(res, 409, { ok: false, reason: "no-agent", error: "no-agent", message: "No agent: nothing is generated. Connect an agent in Settings, paste JSON into a fixture, or write one by hand.", imported });
     latest = toRun(runId, "running");
+    // A normal run: `running` on the bus, its written fixtures a session step, its cost on its card.
+    const stale = new Set(dataStatus(options.root).endpoints.filter((e) => e.outOfDate).map((e) => e.key));
+    const updating = !!pending?.length && pending.every((k) => stale.has(k));
+    const author = { agent: agent.name, ...(agent.model ? { model: agent.model } : {}) };
+    announce({ type: "run.created", runId, at: new Date().toISOString(), prompt: updating ? "Updating out-of-date fixtures" : "Generating sample data", author, state: "running" });
+    const session = await options.session?.ensure().catch(() => undefined);
+    const landed = async (r: GenerateResult | undefined, error?: string) => {
+      const written = [...imported, ...(r?.generated ?? [])];
+      const label = dataRunLabel(written.length, updating);
+      const message = error ?? (r?.failed.length ? dataRunFailure(r.failed) : undefined);
+      let step: number | undefined;
+      if (session && written.length) {
+        const cp = await checkpoint(session, { kind: "prompt", prompt: label, summary: label, runId, author, ...(r?.usage ? { usage: r.usage } : {}) }).catch(() => undefined);
+        if (cp) step = session.cur;
+      }
+      latest = {
+        ...toRun(runId, error ? "failed" : "done", r, error),
+        written,
+        skipped: [...skipped, ...(r?.skipped ?? [])],
+        label,
+        agent: agent.name,
+        ...(step !== undefined ? { step } : {}),
+      };
+      const at = new Date().toISOString();
+      if (r?.usage) announce({ type: "run.cost", runId, at, usage: r.usage });
+      announce({ type: "run.state", runId, at, state: message ? "failed" : "landed", headline: label, ...(message ? { message } : {}) });
+    };
     void generateSampleData({ root: options.root, agent, mode: "agent", runId, ...(pending ? { endpoints: pending } : {}), ...(confirm ? { confirm } : {}) })
-      .then((r) => {
-        r.skipped.unshift(...skipped);
-        latest = { ...toRun(runId, "done", r), written: [...imported, ...r.generated] };
-      })
-      .catch((e: unknown) => {
-        latest = { ...toRun(runId, "failed", undefined, e instanceof Error ? e.message : "The agent run failed."), written: imported };
-      });
+      .then((r) => landed(r))
+      .catch((e: unknown) => landed(undefined, e instanceof Error ? e.message : "The agent run failed."));
     return sendJson(res, 200, { runId, imported, needsConfirm });
   }
 

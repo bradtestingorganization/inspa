@@ -32,6 +32,12 @@ export const DataRunSchema = z.object({
   /** Mocks the repo has that could not be read statically. */
   skipped: z.array(z.string()),
   error: z.string().optional(),
+  /** The run's words on its card and in History: "Generated sample data (3 fixtures)", "Updated 2 out-of-date fixtures". */
+  label: z.string().optional(),
+  /** The agent that ran (the adapter name). */
+  agent: z.string().optional(),
+  /** The History step the written fixtures landed as (absent when nothing was written or there is no session). */
+  step: z.number().int().optional(),
   usage: z.object({ provider: z.string(), model: z.string().optional(), inputTokens: z.number().optional(), outputTokens: z.number().optional(), costUsd: z.number().optional() }).optional(),
 });
 export type DataRun = z.infer<typeof DataRunSchema>;

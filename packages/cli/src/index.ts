@@ -533,7 +533,7 @@ export async function start(opts: StartOptions, io: CliIO): Promise<Session> {
   const dataStateApi = createDataStateApi({ root: opts.cwd });
   const sampleDataApi = createSampleDataApi({ root: opts.cwd, control: () => app.fixtures, appUrl: () => app.url });
   // DA-4: sample data for the fixtures, from the repo's mocks or one run of the designer's agent (./data-api.ts).
-  const dataApi = createDataApi({ root: opts.cwd, ...(opts.edit?.agent ? { agent: () => (typeof opts.edit?.agent === "function" ? opts.edit.agent() : (opts.edit?.agent ?? null)) } : {}) });
+  const dataApi = createDataApi({ root: opts.cwd, events, session, ...(opts.edit?.agent ? { agent: () => (typeof opts.edit?.agent === "function" ? opts.edit.agent() : (opts.edit?.agent ?? null)) } : {}) });
   let inspa: InspaServer;
   try {
     inspa = await startInspaServer({
