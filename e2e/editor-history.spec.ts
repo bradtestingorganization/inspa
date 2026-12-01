@@ -655,7 +655,10 @@ test("motion: the sheet enters on liquid glide, leaves on the 120 ms fade, cross
     expect(f.motion).toBe("fade");
   }
   expect(frames2.at(-1)).toMatchObject({ o: 1, y: 0, state: "open" });
-  expect(await sheet2.locator(".ed-hist-det").evaluate((el) => [getComputedStyle(el).animationName, getComputedStyle(el).animationDuration])).toEqual(["k-fade", "0.12s"]);
+  expect(await sheet2.locator(".ed-hist-det").evaluate((el) => [getComputedStyle(el).animationName, getComputedStyle(el).animationDuration])).toEqual([
+    "k-fade",
+    "0.12s",
+  ]);
   await page2.keyboard.press("Escape");
   await expect(sheet2).toHaveCount(0, { timeout: 1000 });
   await still.close();
