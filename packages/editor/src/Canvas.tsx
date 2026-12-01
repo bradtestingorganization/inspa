@@ -126,14 +126,19 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   const lod = useLevelOfDetail(root, snapshots);
   // The safe area (V3-02): the canvas between the open islands, plus 24 px. Fit, focus and first open aim at it.
   const safe = useCallback((): Insets => (root.current ? canvasSafeArea(root.current) : NO_INSETS), []);
-  useSafeAreaCamera(root, view, motion, safe, useContext(OverlayContext));
-
   // First open (and the pages' own fit): the camera starts at the fit, no motion.
   const fit = useCallback(() => {
     const el = root.current;
     if (!el) return;
     view.getState().setCamera(fitFrames(frames, el.clientWidth, el.clientHeight, safe()));
   }, [frames, view, safe]);
+  // Chrome along the top that arrives after the first open's fit (the pages bar): fit again, while the camera is still
+  // the fit's and not the person's, so no header lane ends under it.
+  const refit = useRef(() => {});
+  refit.current = () => {
+    if (!touched.current) fit();
+  };
+  useSafeAreaCamera(root, view, motion, safe, useContext(OverlayContext), refit);
   // The person's fit (⇧1, the navigator, the canvas menu): the camera spring (V3-02 MO-CV-1).
   const glideFit = useCallback(() => {
     const el = root.current;
@@ -289,6 +294,7 @@ function useSafeAreaCamera(
   motion: CameraMotion,
   safe: () => Insets,
   overlay: OverlayStore | null,
+  refit: React.RefObject<() => void>,
 ) {
   useEffect(() => {
     const el = root.current;
@@ -306,6 +312,8 @@ function useSafeAreaCamera(
       const resized = w !== size.w || h !== size.h;
       size = { w, h };
       if (!prev || resized || !view.getState().placed) return;
+      // The top chrome changed (the pages bar came or went): the first open's fit, again, if the camera is still its.
+      if (Math.abs(s.top - prev.top) >= 0.5) refit.current?.();
       const dl = s.left - prev.left;
       if (Math.abs(dl) < 0.5) return;
       if (dl < 0) {
@@ -333,13 +341,15 @@ function useSafeAreaCamera(
     };
     const mo = new MutationObserver(soon);
     mo.observe(el.ownerDocument.body, { subtree: true, attributes: true, attributeFilter: ["data-state", "data-hidden"] });
+    // The canvas's own chrome coming and going (the pages bar): its direct children only.
+    mo.observe(el, { childList: true });
     const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(check);
     ro?.observe(el);
     return () => {
       mo.disconnect();
       ro?.disconnect();
     };
-  }, [root, view, motion, safe, overlay]);
+  }, [root, view, motion, safe, overlay, refit]);
 }
 
 /** One screen: its header above it, and under it the frame at its level of detail. Renders only when it or its selection changes. */
