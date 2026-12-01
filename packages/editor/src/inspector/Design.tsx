@@ -29,7 +29,6 @@ import {
   foldSummary,
   boxFour,
   boxSides,
-  boxUsed,
   cssOf,
   paddingFrom,
   previewOf,
@@ -155,9 +154,8 @@ export function DesignSections({
   const pickPresence = usePresence(picking);
   const [notes, setNotes] = useState<Record<string, string>>({});
   // IN-7: four sides instead of X and Y (null follows the styles: uneven padding shows its four sides, so X and Y never
-  // flatten it), and margin under its own fold (null: open when a side is set).
+  // flatten it). Margin folds like every section (V3-07).
   const [four, setFour] = useState<boolean | null>(null);
-  const [marginFold, setMarginFold] = useState<boolean | null>(null);
   const anchors = useRef(new Map<string, HTMLElement>());
   const space = tokensOf("space", tokens);
   const colour = tokensOf("colour", tokens);
@@ -325,7 +323,6 @@ export function DesignSections({
   // Uneven padding always shows its four sides (no "X and Y" to go back to): an X or Y write would flatten it.
   const unevenPad = all.some((s) => uneven(s, "padding"));
   const fourOpen = unevenPad || (four ?? false);
-  const marginOpen = marginFold ?? all.some((s) => boxUsed(s, "margin"));
   /** IN-14: the picker for the field it opened from (read after the fields above have registered); it stays for its exit. */
   const picker = () => {
     const open = pickPresence.shown ? specs.get(pickPresence.shown) : undefined;
@@ -497,12 +494,15 @@ export function DesignSections({
         )}
         {flex && <div className="v-g2">{field(simpleProp("gap", "Gap", "Gap", "gap", "space", space), space, "spacing")}</div>}
       </Fold>
-      <div className="v-sec" data-testid="editor-design-margin" data-open={marginOpen ? "" : undefined}>
-        <button type="button" className="v-sh" aria-expanded={marginOpen} onClick={() => setMarginFold(!marginOpen)} data-testid="editor-design-margin-toggle">
-          Margin
-        </button>
-        {marginOpen && <div className="v-g2">{SIDES.map((k) => field(sideSpec("margin", k), space, "spacing"))}</div>}
-      </div>
+      <Fold
+        section="margin"
+        title="Margin"
+        summary={sum(SIDES.map((k) => sideSpec("margin", k)))}
+        open={folds.isOpen("margin")}
+        onToggle={() => folds.toggle("margin")}
+      >
+        <div className="v-g2">{SIDES.map((k) => field(sideSpec("margin", k), space, "margin"))}</div>
+      </Fold>
       <Fold section="type" title="Type" summary={sum([typeSize, typeWeight])} open={folds.isOpen("type")} onToggle={() => folds.toggle("type")}>
         <div className="v-g2">
           {field(typeSize, type, "type")}
@@ -532,7 +532,8 @@ export function DesignSections({
           )
         }
       >
-        <div className="v-g2">
+        {/* One to a row: a colour token's name is long ("color-danger-bg"), and V3-07 never cuts a token name. */}
+        <div className="ed-g1">
           {field(fillSpec, colour, "colour")}
           {field(textSpec, colour, "colour")}
         </div>
