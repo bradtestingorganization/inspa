@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { LIFELINE_IMPORT } from "./owned.js";
-import { cliCommand, createLauncherReach, isLauncher, launcherUrlOf, readLauncherInfo, startLauncherChild, writeLauncherInfo, type StartedLauncher } from "./reach.js";
+import { buildIdentity, cliCommand, isCurrentLauncher, createLauncherReach, isLauncher, launcherUrlOf, readLauncherInfo, startLauncherChild, writeLauncherInfo, type StartedLauncher } from "./reach.js";
 import { startLauncherServer, type LauncherServer } from "./server.js";
 
 let dir: string;
@@ -90,6 +90,33 @@ describe("createLauncherReach", () => {
   it("says why when the launcher cannot start", async () => {
     const reach = createLauncherReach({ infoFile: file, start: async () => Promise.reject(new Error("boom")) });
     await expect(reach.url()).rejects.toThrow("boom");
+  });
+});
+
+describe("a launcher of another build", () => {
+  it("is stale: only the same build is reused", () => {
+    const mine = buildIdentity();
+    expect(isCurrentLauncher({ name: "inspa-launcher", build: mine }, mine)).toBe(true);
+    expect(isCurrentLauncher({ name: "inspa-launcher", build: "/other/checkout/dist/x.js@1" }, mine)).toBe(false);
+    expect(isCurrentLauncher({ name: "inspa-launcher" }, mine)).toBe(false); // an older launcher: no identity
+    expect(isCurrentLauncher({ name: "other", build: mine }, mine)).toBe(false);
+    expect(isCurrentLauncher(null, mine)).toBe(false);
+  });
+
+  it("is left running and not attached to: a recorded live launcher of another build gets a new one started", async () => {
+    const other = await startLauncherServer({ port: 0, version: "test" });
+    try {
+      expect(await isLauncher(other.url)).toBe(true);
+      writeLauncherInfo(file, { url: other.url, pid: 4242, version: "test" });
+      const s = fakeStarted("http://127.0.0.1:50777/");
+      // This process claims to be another build than the one that answers.
+      const reach = createLauncherReach({ infoFile: file, isLauncher: (u) => isLauncher(u, 1500, "/another/checkout@7"), start: async () => s });
+      expect(await reach.url()).toBe("http://127.0.0.1:50777/");
+      expect(await isLauncher(other.url)).toBe(true);
+      reach.close();
+    } finally {
+      await other.close();
+    }
   });
 });
 

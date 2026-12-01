@@ -15,7 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FileDrop, useFileUploads } from "./FileDrop.js";
 import { useFrameCommands } from "../frames/facts.js";
 import { Sheet } from "../sheets/Sheet.js";
-import { Mark } from "../Mark.js";
+import { Logo } from "../Logo.js";
 import { confirm } from "../surfaces/Overlays.js";
 import { toast } from "../surfaces/toasts.js";
 import { deleteFolderAsk, nextFolderName } from "./folderName.js";
@@ -354,12 +354,9 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
     <Sheet size="full" title="Home" subtitle="Your projects, designs and drafts" onClose={onClose} closing={closing} testId="editor-home">
       <div className="ed-home">
         <nav className="ed-home-nav" aria-label="Home">
-          {/* The brand (C01 Welcome, Overview): the mark and the lowercase wordmark, with the doc's line. Only this header is branded. */}
+          {/* The brand (C01 Welcome, Overview): the outlined logo (brand/inspa-logo.svg), with the doc's line. Only this header is branded. */}
           <div className="ed-home-brand" data-testid="editor-home-brand">
-            <span role="img" aria-label="inspa" className="ed-home-logo">
-              <Mark working={false} />
-              <span className="ed-home-word" aria-hidden="true">inspa</span>
-            </span>
+            <Logo className="ed-home-logo" />
             <span className="ed-home-tag">
               Design on the <em>real</em> product
             </span>

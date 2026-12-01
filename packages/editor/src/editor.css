@@ -680,9 +680,8 @@
 .ed-home { display: flex; flex: 1; min-height: 0; }
 .ed-home-nav { display: flex; flex-direction: column; gap: 2px; flex: none; width: 232px; padding: 12px 8px; border-right: 1px solid var(--line); overflow: auto; }
 .ed-home-brand { flex: none; display: flex; flex-direction: column; gap: 2px; padding: 4px 10px 12px; }
-.ed-home-logo { display: inline-flex; align-items: center; gap: 8px; }
-.ed-home-logo .ed-mark { width: 26px; height: 26px; }
-.ed-home-word { font-family: var(--sans); font-weight: 700; font-size: 20px; letter-spacing: -0.02em; line-height: 24px; color: var(--ink); }
+.ed-home-logo { display: block; height: 28px; width: auto; align-self: flex-start; }
+.ed-logo-word { fill: var(--ink); }
 .ed-home-tag { font-family: var(--sans); font-size: var(--fs-small); color: var(--muted); }
 .ed-home-tag em { font-family: var(--serif, "Instrument Serif", serif); font-size: 1.15em; color: var(--sel); }
 .ed-home-search:focus-within { box-shadow: inset 0 0 0 1px var(--sel); }

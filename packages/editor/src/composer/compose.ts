@@ -12,9 +12,10 @@ export interface ComposeRequest {
 
 const subs = new Set<(r: ComposeRequest) => void>();
 
-/** Hands the composer a prompt to finish. */
-export function compose(r: ComposeRequest): void {
+/** Hands the composer a prompt to finish. False (nothing done) while no composer is mounted. */
+export function compose(r: ComposeRequest): boolean {
   for (const fn of subs) fn(r);
+  return subs.size > 0;
 }
 
 /** The composer listens here. */

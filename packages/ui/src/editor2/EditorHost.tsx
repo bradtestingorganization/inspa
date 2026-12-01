@@ -23,6 +23,7 @@ import {
   createSessionStore,
   Editor,
   NO_SNAPSHOTS,
+  compose,
   type Arrow,
   type DocData,
   type DesignWrite,
@@ -438,7 +439,7 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
       switchProject: () => void chooseFolder(),
       openFolder: (folder) => (folder?.path ? void toLauncher({ open: folder.path }) : void chooseFolder()),
       // Start something new is a new project (its own folder and session): the launcher's New project screen.
-      startNew: (kind) => void (kind === "open" ? chooseFolder() : toLauncher(kind === "blank" || kind === "prompt" ? { focus: "new" } : null)),
+      startNew: (kind) => void (kind === "open" ? chooseFolder() : toLauncher(kind === "blank" || kind === "prompt" ? { focus: "new", draft: kind } : null)),
       openItem: (item) => {
         if (item.project !== store.getState().project) void toLauncher({ focus: "recent" });
       },
@@ -514,6 +515,26 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   const ops = useHostFrameOps(drafted, api, doc, store, appUrl, refreshDrafts);
   const frames = ops.frames;
   useEffect(() => void readSampleData(), []);
+  // A project started from a prompt opens with `?build=<prompt>` (launcher/Launcher.tsx withBuild): it becomes the
+  // first composer prompt, ready to send, once. The address loses it so a reload does not put it back.
+  useEffect(() => {
+    const text = new URLSearchParams(query).get("build")?.trim();
+    if (!text) return;
+    let tries = 0;
+    const t = setInterval(() => {
+      if (compose({ text }) || ++tries > 40) {
+        clearInterval(t);
+        try {
+          const u = new URL(window.location.href);
+          u.searchParams.delete("build");
+          window.history.replaceState(null, "", u);
+        } catch {
+          // no address to tidy
+        }
+      }
+    }, 250);
+    return () => clearInterval(t);
+  }, [query]);
   const imports = useMemo(() => importCommands(refreshDrafts, go), [refreshDrafts, go]);
   const editorCommands = useMemo(() => ({ ...commands, ...imports, ...ops.commands, showRejected: setShowRejected }), [commands, imports, ops.commands]);
   useHostFrameStatus(frames.store);

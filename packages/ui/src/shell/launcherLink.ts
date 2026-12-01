@@ -3,13 +3,16 @@
  * fresh by the launcher, never a remembered session), `?focus=open|new|recent` lands on that screen. No query is the
  * launcher's plain home.
  */
-export type LauncherIntent = { open: string } | { focus: "open" | "new" | "recent" } | null;
+export type LauncherIntent = { open: string } | { focus: "open" | "new" | "recent"; draft?: "blank" | "prompt" } | null;
 
 export function launcherLink(base: string, intent: LauncherIntent): string {
   if (!intent) return base;
   const u = new URL(base);
   if ("open" in intent) u.searchParams.set("open", intent.open);
-  else u.searchParams.set("focus", intent.focus);
+  else {
+    u.searchParams.set("focus", intent.focus);
+    if (intent.draft) u.searchParams.set("draft", intent.draft);
+  }
   return u.toString();
 }
 
@@ -37,5 +40,7 @@ export function launcherIntent(search: string): LauncherIntent {
   const open = q.get("open")?.trim();
   if (open) return { open };
   const focus = q.get("focus");
-  return focus === "open" || focus === "new" || focus === "recent" ? { focus } : null;
+  if (focus !== "open" && focus !== "new" && focus !== "recent") return null;
+  const draft = q.get("draft");
+  return draft === "blank" || draft === "prompt" ? { focus, draft } : { focus };
 }
