@@ -11,7 +11,7 @@ import { composerRect, setComposerRect } from "./anchor.js";
 import { chipLabel, offlineNote, placeholderFor, targetsFor, type ComposerPrompt, type PromptTarget } from "./Composer.js";
 import { proposes, REVIEWER_PLACEHOLDER, reviewerHint, reviewerNotes, reviewerSendLabel } from "./review.js";
 import type { ElementRef } from "../overlay/selection.js";
-import { activeTool, FOLD_AFTER_MS, OPEN_AFTER_MS, TOOLS, visibleTools } from "./tools.js";
+import { activeTool, TOOLS } from "./tools.js";
 
 const frame = (id: string, name: string, route = `/${id}`): Frame => ({ id, name, route, x: 0, y: 0, w: 100, h: 100, src: null });
 const FRAMES = [frame("inv", "Invoices"), frame("ovd", "Invoices · Overdue"), frame("set", "Settings")];
@@ -224,7 +224,7 @@ describe("the target chip (CM-4)", () => {
     expect(t).toHaveLength(1);
     expect(t[0]).toMatchObject({ frameId: "inv", name: "StatusPill", element: { src: "src/StatusPill.tsx:4:3", usage: "src/App.tsx:20:9" } });
     expect(chipLabel(t)).toBe("StatusPill");
-    expect(placeholderFor(t, true)).toBe("Describe a change to StatusPill");
+    expect(placeholderFor(t, true)).toBe("Describe a change");
   });
 
   it("several elements read the count, one target each; several frames read screens", () => {
@@ -302,16 +302,8 @@ describe("tools (CM-2)", () => {
     expect(activeTool(true)).toBe("interact");
   });
 
-  it("show every tool at rest or open, and fold to the active one while the composer is expanded (#883)", () => {
-    expect(visibleTools(TOOLS, "select", false).map((t) => t.id)).toEqual(["select", "interact"]);
-    expect(visibleTools(TOOLS, "select", true).map((t) => t.id)).toEqual(["select"]);
-    expect(visibleTools(TOOLS, "interact", true).map((t) => t.id)).toEqual(["interact"]);
-  });
-
-  it("open after 120 ms of hover and fold 300 ms after the pointer leaves (E10 state 8)", () => {
-    expect(OPEN_AFTER_MS).toBe(120);
-    expect(FOLD_AFTER_MS).toBe(300);
-  });
+  // V3-08 (1 Dec) replaces E10 #883's folding island (hover to open, fold after 300 ms) with a segment of the composer
+  // that steps aside inside the card; its behaviour is e2e: v3-composer.spec.ts T-CM-06/07.
 });
 
 describe("the reviewer's composer (E10, No agent yet / reviewer; PP-7)", () => {

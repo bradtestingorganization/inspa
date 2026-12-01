@@ -20,6 +20,7 @@ import { railCounts } from "../panels/counts.js";
 import { can } from "../people/roles.js";
 import { useRole } from "../people/useRole.js";
 import { tip } from "../surfaces/tips.js";
+import { useSegThumb } from "../inspector/segThumb.js";
 
 export type ToolId = "select" | "interact";
 
@@ -38,11 +39,6 @@ export const TOOLS: readonly ComposerTool[] = [
 /** The active tool: Interact while it is on, else Select. */
 export function activeTool(interact: boolean): ToolId {
   return interact ? "interact" : "select";
-}
-
-/** CM-2: every tool at rest or open; folded (the composer expanded, not hovered), only the active one. */
-export function visibleTools(tools: readonly ComposerTool[], active: ToolId, folded: boolean): readonly ComposerTool[] {
-  return folded ? tools.filter((t) => t.id === active) : tools;
 }
 
 const noSubscribe = () => () => {};
@@ -102,19 +98,13 @@ const GLYPH: Record<ToolId, ReactElement> = {
   ),
 };
 
-/** CM-2 hover timings (E10 state 8): open after 120 ms of hover, fold 300 ms after the pointer leaves. */
-export const OPEN_AFTER_MS = 120;
-export const FOLD_AFTER_MS = 300;
-
 /**
- * The tools island (E10 CM-2, #883): its own 48 px island left of the composer. While the composer is expanded it
- * folds to the active tool with a grip line under it; 120 ms of hover, or keyboard focus, opens all of them leftward
- * over the canvas (sh-3, right edge fixed). The folded island keeps its place and width, so the composer beside it never
- * moves under the pointer. It folds 300 ms after the pointer leaves, or at once when a tool is picked; a pick while the
- * composer is expanded leaves the input (the composer collapses and keeps its text as a draft), so the canvas has the
- * keys again.
+ * The tools segment (master doc › V3-08 Composer, CM-2; MO-CM-1): the first segment of the composer capsule itself,
+ * divided from the input by a hairline (V3-08 replaces E10's separate island that folded beside the composer). The
+ * active tool sits on one ink pill (`[data-glide="tool-pill"]`) that glides to the next tool on snap and keeps its
+ * velocity when retargeted. While the card is open the segment steps aside (the tools are one key away: V, I, C).
  */
-export function ComposerTools({ folded: foldedIn }: { folded: boolean }) {
+export function ComposerTools({ hidden: hiddenIn }: { hidden: boolean }) {
   const overlay = useContext(OverlayContext);
   const role = useRole();
   // E16 Draw: a mode of the whole canvas. A role that can't edit (a reviewer, PP-10) has no Draw.
@@ -122,42 +112,18 @@ export function ComposerTools({ folded: foldedIn }: { folded: boolean }) {
   const view = useViewApi();
   const draw = useView((st) => st.draw);
   const drawLocked = useView((st) => st.drawLocked);
-  // The Draw strip is the whole row: never folded to one tool.
-  const folded = foldedIn && draw === null;
+  // The Draw strip is the whole row: it stays while the card is open.
+  const hidden = hiddenIn && draw === null;
   const startComment = useStore(railCounts, (s) => s.startComment);
   const hand = useSpaceHand();
   const interact = useSyncExternalStore(overlay ? overlay.subscribe : noSubscribe, () => overlay?.getState().interact ?? false);
-  const [opened, setOpened] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const clear = () => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-  };
-  const later = (ms: number, next: boolean) => {
-    clear();
-    timer.current = setTimeout(() => {
-      timer.current = null;
-      setOpened(next);
-    }, ms);
-  };
-  // Not folded: nothing to open; a stale hover or timer never carries into the next fold.
-  useEffect(() => {
-    if (!folded) {
-      clear();
-      setOpened(false);
-    }
-  }, [folded]);
-  useEffect(() => clear, []);
-  if (!overlay) return null;
+  const track = useRef<HTMLDivElement>(null);
   const active = activeTool(interact);
-  const open = folded && opened;
-  const tools = visibleTools(TOOLS, active, folded && !opened);
-  const done = () => {
-    clear();
-    setOpened(false);
-    // A pick while the composer is expanded gives the keys back to the canvas; its text stays as a draft.
-    if (folded) (document.activeElement as HTMLElement | null)?.blur();
-  };
+  // MO-CM-1: one ink pill glides under the active tool (snap), retargeting from where it is.
+  useSegThumb(track, hidden || draw !== null ? null : active, "tool-pill");
+  if (!overlay) return null;
+  const tools = TOOLS;
+  const done = () => undefined;
   const choose = (id: ToolId) => {
     overlay.getState().setInteract(id === "interact");
     done();
@@ -179,7 +145,7 @@ export function ComposerTools({ folded: foldedIn }: { folded: boolean }) {
         role="radio"
         aria-checked={on}
         aria-label={asHand ? "Hand" : t.name}
-        className={`v-ib${on ? " v-ib--ink" : ""}`}
+        className="v-ib"
         {...(asHand ? tip("Hand", "Hold Space") : tip(t.name, t.key))}
         data-testid={`composer-tool-${t.id}`}
         data-hand={asHand ? "" : undefined}
@@ -192,26 +158,11 @@ export function ComposerTools({ folded: foldedIn }: { folded: boolean }) {
       </button>
     );
   };
-  const showDraw = canDraw && !(folded && !opened);
-  const showComment = startComment && !(folded && !opened);
+  const showDraw = canDraw;
+  const showComment = !!startComment;
   const showComments = useView((st) => st.showComments);
   return (
-    <div
-      className={`ed-tisl${folded ? " ed-tisl--fold" : ""}`}
-      data-testid="composer-tools-island"
-      data-folded={folded ? "" : undefined}
-      data-open={open ? "" : undefined}
-      onPointerEnter={() => folded && later(OPEN_AFTER_MS, true)}
-      onPointerLeave={() => folded && later(FOLD_AFTER_MS, false)}
-      onFocus={() => {
-        if (!folded) return;
-        clear();
-        setOpened(true);
-      }}
-      onBlur={(e) => {
-        if (folded && !e.currentTarget.contains(e.relatedTarget as Node | null)) later(0, false);
-      }}
-    >
+    <div className="ed-tisl" data-testid="composer-tools-island" data-hidden={hidden ? "" : undefined} aria-hidden={hidden ? true : undefined} inert={hidden}>
       {draw !== null ? (
         <div key="draw" className="ed-tbar ed-tbar--draw" role="toolbar" aria-label="Draw tools" data-testid="composer-draw-strip">
           <button
@@ -247,7 +198,8 @@ export function ComposerTools({ folded: foldedIn }: { folded: boolean }) {
           ))}
         </div>
       ) : (
-        <div key="tools" className="ed-tbar" role="radiogroup" aria-label="Tools" data-testid="composer-tools">
+        <div key="tools" ref={track} className="ed-tbar" role="radiogroup" aria-label="Tools" data-testid="composer-tools">
+          <span className="ed-tool-pill" data-glide="tool-pill" aria-hidden="true" />
           {tools.map(toolButton)}
           {showDraw && (
             <button
