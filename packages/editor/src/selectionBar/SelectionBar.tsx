@@ -34,6 +34,8 @@ import {
   type BarKind,
   type ControlId,
   alignBoxes,
+  linkError,
+  textControl,
   boundsOf,
   controlsFor,
   isParentKey,
@@ -237,6 +239,9 @@ export function SelectionBar(props: SelectionBarProps) {
   }, [root]);
 
   const hidden = !target || typing || typingScene || tool !== null;
+  const barHidden = useRef(hidden);
+  barHidden.current = hidden;
+  useEffect(() => setLinkOpen(false), [target?.layers[0]?.id]);
   useEffect(() => {
     let raf = 0;
     const draw = () => {
@@ -284,6 +289,20 @@ export function SelectionBar(props: SelectionBarProps) {
   // ---- writes ----------------------------------------------------------------------------------------------------
   const run = useCallback((ops: SceneOp[]) => doc.transact(() => ops.forEach((op) => applyOp(doc, op, CANVAS_ORIGIN)), CANVAS_ORIGIN), [doc]);
   const patchStyle = (l: Layer, p: Record<string, unknown>): SceneOp => ({ op: "update", id: l.id, patch: { style: { ...l.style, ...p } } });
+  type TextLayer = Extract<Layer, { kind: "text" }>;
+  /** One undo step: a style flag on, or (off) removed from the layer, so an untouched layer stays as it was. */
+  const setText = (l: TextLayer, patch: Partial<TextLayer>, unset: (keyof TextLayer)[] = []) => run([{ op: "update", id: l.id, patch, ...(unset.length ? { unset } : {}) }]);
+  const toggleText = (l: TextLayer, k: "bold" | "italic" | "underline") => (l[k] ? setText(l, {}, [k]) : setText(l, { [k]: true }));
+  const [linkOpen, setLinkOpen] = useState(false);
+  // The ⌘B/⌘I/⌘U/⌘K keys: the same toggles as the buttons, on a single drawn text layer.
+  const keyAct = useRef<(k: "bold" | "italic" | "underline" | "link") => boolean>(() => false);
+  keyAct.current = (k) => {
+    const l = targetRef.current?.layers[0];
+    if (targetRef.current?.source !== "scene" || targetRef.current.count !== 1 || l?.kind !== "text") return false;
+    if (k === "link") return !barHidden.current && (setLinkOpen((o) => !o), true);
+    toggleText(l, k);
+    return true;
+  };
   const [notice, setNotice] = useState<string | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const say = (text: string) => {
@@ -349,7 +368,15 @@ export function SelectionBar(props: SelectionBarProps) {
         }
         return;
       }
-      if (e.key === "Escape" && inBar && !bar.current?.querySelector("[role=menu]")) {
+      const mod = (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey;
+      const k = mod ? ({ b: "bold", i: "italic", u: "underline", k: "link" } as const)[e.key.toLowerCase() as "b"] : undefined;
+      // Not while typing in a field, except the inline text editor of the layer itself (⌘K needs the visible bar).
+      if (k && (!isTextField(e.target) || (e.target as Element).closest(".ed-dc-edit")) && keyAct.current(k)) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      if (e.key === "Escape" && inBar && !bar.current?.querySelector("[role=menu],[data-pop]")) {
         // Esc leaves the bar for the canvas; the second Esc is the canvas's own. Ahead of the canvas's capture listener.
         e.preventDefault();
         e.stopPropagation();
@@ -393,6 +420,7 @@ export function SelectionBar(props: SelectionBarProps) {
   const ids = controlsFor(t.kind, { hasParent: t.count === 1 && !!t.parentName, rectangle: rect });
   const scn = t.source === "scene";
   const sameParent = new Set(t.layers.map((l) => l.parent)).size === 1;
+  const tl = scn && first?.kind === "text" ? first : undefined;
   const pickerLabel = (c: ControlId): string =>
     ({ style: "Type style", textColor: "Text colour", fill: "Fill", stroke: "Stroke", weight: "Stroke weight", radius: "Radius", padding: "Padding", layout: "Layout", align: "Align text" })[c as string] ?? c;
   const cur = (c: Choice[], v: ValueRef | undefined) => (v ? c.find((x) => ("token" in v ? x.token === v.token : x.value === v.value)) : undefined);
@@ -476,16 +504,37 @@ export function SelectionBar(props: SelectionBarProps) {
       case "italic":
       case "underline": {
         const css = { bold: ["font-weight", "700", "Bold  ⌘B"], italic: ["font-style", "italic", "Italic  ⌘I"], underline: ["text-decoration", "underline", "Underline  ⌘U"] }[id];
-        return <Btn id={id} label={css[2]!.split("  ")[0]!} title={css[2]!} disabled={scn || !can} onClick={() => void writeLive(css[0]!, css[1]!)}><span className={`ed-sbar-${id}`}>{id[0]!.toUpperCase()}</span></Btn>;
-      }
-      case "link":
-        return <Btn id={id} label="Link" title={`Link  ⌘K (${COMING})`} disabled><LinkIcon /></Btn>;
-      case "list":
-        return <Btn id={id} label="List" title={`List (${COMING})`} disabled><ListIcon /></Btn>;
-      case "align":
+        const st = textControl(id, { live, canWrite: can, layerKind: first?.kind });
         return (
-          <Pick id={id} label={pickerLabel(id)} text="Align" options={rawChoices([["Left", "left"], ["Centre", "center"], ["Right", "right"]])} disabled={scn || !can} onPick={(c) => void writeLive("text-align", c.value ?? "left")} />
+          <Btn id={id} label={css[2]!.split("  ")[0]!} title={st.why ?? css[2]!} pressed={tl ? !!tl[id] : undefined} disabled={!st.enabled} onClick={() => (tl ? toggleText(tl, id) : void writeLive(css[0]!, css[1]!))}>
+            <span className={`ed-sbar-${id}`}>{id[0]!.toUpperCase()}</span>
+          </Btn>
         );
+      }
+      case "link": {
+        const st = textControl(id, { live, canWrite: can, layerKind: first?.kind });
+        return (
+          <span className="ed-sbar-pick">
+            <Btn id={id} label="Link" title={st.why ?? "Link  ⌘K"} pressed={tl ? !!tl.href : undefined} disabled={!st.enabled} onClick={() => setLinkOpen((o) => !o)}><LinkIcon /></Btn>
+            {linkOpen && tl && <LinkPop href={tl.href} onApply={(href) => { setLinkOpen(false); if (href) setText(tl, { href }); else if (tl.href) setText(tl, {}, ["href"]); }} onCancel={() => setLinkOpen(false)} />}
+          </span>
+        );
+      }
+      case "list": {
+        const st = textControl(id, { live, canWrite: can, layerKind: first?.kind });
+        const kind = tl?.listStyle ?? "none";
+        return (
+          <Btn id={id} label={kind === "number" ? "Numbered list" : "Bulleted list"} title={st.why ?? `List: ${kind === "none" ? "off" : kind}`} pressed={tl ? kind !== "none" : undefined} disabled={!st.enabled} onClick={() => tl && (kind === "none" ? setText(tl, { listStyle: "bullet" }) : kind === "bullet" ? setText(tl, { listStyle: "number" }) : setText(tl, {}, ["listStyle"]))}>
+            <ListIcon />
+          </Btn>
+        );
+      }
+      case "align": {
+        const st = textControl(id, { live, canWrite: can, layerKind: first?.kind });
+        return (
+          <Pick id={id} label={pickerLabel(id)} text={{ left: "Left", center: "Centre", right: "Right" }[tl?.align ?? "left"]} title={st.why} options={rawChoices([["Left", "left"], ["Centre", "center"], ["Right", "right"]])} disabled={!st.enabled} onPick={(c) => (tl ? setText(tl, { align: c.value as "left" | "center" | "right" }) : void writeLive("text-align", c.value ?? "left"))} />
+        );
+      }
       case "boolean":
         return <Btn id={id} label="Boolean" title={`Boolean (${COMING})`} disabled><span>∪</span></Btn>;
       case "alignMany":
@@ -656,6 +705,41 @@ function Btn({ id, label, title, pressed, disabled, onClick, children }: { id: C
     <button type="button" className="ed-sbar-btn" data-ctl data-testid={`editor-selbar-${id}`} aria-label={label} title={title} aria-pressed={pressed} disabled={disabled} onClick={onClick}>
       {children}
     </button>
+  );
+}
+
+/** The Link popover: one input; Enter applies, Esc cancels, empty removes the link, a bad target says why and stays open. */
+function LinkPop({ href, onApply, onCancel }: { href?: string; onApply(href: string): void; onCancel(): void }) {
+  const [err, setErr] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => input.current?.focus(), []);
+  return (
+    <div className="v-menu ed-sbar-menu ed-sbar-link" data-pop role="group" aria-label="Link">
+      <input
+        ref={input}
+        className="ed-sbar-link-in"
+        data-testid="editor-selbar-link-input"
+        aria-label="Link address"
+        aria-invalid={err ? true : undefined}
+        placeholder="https://"
+        defaultValue={href ?? ""}
+        onChange={() => setErr(null)}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === "Escape") {
+            e.preventDefault();
+            onCancel();
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            const v = e.currentTarget.value.trim();
+            const bad = linkError(v);
+            if (bad) setErr(bad);
+            else onApply(v);
+          }
+        }}
+      />
+      {err && <span className="ed-sbar-link-err" role="alert">{err}</span>}
+    </div>
   );
 }
 

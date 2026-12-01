@@ -18,6 +18,9 @@ export const SCENE_VERSION = 1;
 export const ValueRefSchema = z.union([z.object({ token: z.string().min(1) }), z.object({ value: z.string() })]);
 export type ValueRef = z.infer<typeof ValueRefSchema>;
 
+/** A link target the host may render: http(s), mailto, or a relative path ("/a", "./a", "../a", "#a"). Never javascript: or data:. */
+export const isSafeHref = (s: string): boolean => /^(https?:\/\/[^\s/]+[^\s]*|mailto:[^\s@]+@[^\s@]+|(\.{0,2}\/(?!\/)|#)[^\s]*)$/i.test(s);
+
 export const BoxSchema = z.object({
   x: z.number(),
   y: z.number(),
@@ -111,6 +114,15 @@ export const LayerSchema = z.discriminatedUnion("kind", [
     /** A type style from the system's type tokens ("Label", "Body"). */
     typeStyle: ValueRefSchema.optional(),
     color: ValueRefSchema.optional(),
+    // shortcut: whole-layer styling, no per-range rich runs; upgrade when text needs mixed styles inside one layer.
+    bold: z.boolean().optional(),
+    italic: z.boolean().optional(),
+    underline: z.boolean().optional(),
+    align: z.enum(["left", "center", "right"]).optional(),
+    /** One list item per line of `text`. */
+    listStyle: z.enum(["none", "bullet", "number"]).optional(),
+    /** Where the whole layer links to: http(s), mailto or a relative path. */
+    href: z.string().refine(isSafeHref, "href must be http(s), mailto or relative").optional(),
   }),
   z.object({ ...base, kind: z.literal("image"), src: z.string(), alt: z.string().optional() }),
   /** An instance of a project component, or of the wireframe kit when no repo is linked (DR-6). */

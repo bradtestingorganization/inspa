@@ -81,6 +81,12 @@
   overflow: auto;
 }
 .ed-sbar-sw--opt { flex: none; }
+/* The Link popover: one input under the button. */
+.ed-sbar-link { display: flex; flex-direction: column; gap: 4px; padding: 6px; min-width: 220px; overflow: visible; }
+.ed-sbar-link-in { box-sizing: border-box; width: 100%; height: 28px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--r-2); background: var(--paper); color: var(--ink); font: var(--fs-label) / 1 var(--sans); }
+.ed-sbar-link-in:focus-visible { outline: 2px solid var(--sel); outline-offset: -1px; }
+.ed-sbar-link-in[aria-invalid="true"] { border-color: var(--danger); }
+.ed-sbar-link-err { font-size: var(--fs-label); color: var(--danger); }
 .ed-sbar-note {
   position: absolute;
   left: 50%;

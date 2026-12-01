@@ -2,7 +2,7 @@
  * The selection bar's pure parts (master doc › E16 Draw, DR-12 "Click a component: a bar that follows it"): where the
  * bar sits, which controls a kind of layer gets, and the keys inside it. No DOM, so all of it tests without one.
  */
-import type { Layer } from "@inspa/protocol";
+import { isSafeHref, type Layer } from "@inspa/protocol";
 
 export type BarKind = "text" | "box" | "component" | "shape" | "path" | "multi";
 
@@ -179,3 +179,19 @@ export function boundsOf(boxes: readonly Rect[]): Rect {
   const y1 = Math.min(...boxes.map((b) => b.y));
   return { x: x1, y: y1, w: Math.max(...boxes.map((b) => b.x + b.w)) - x1, h: Math.max(...boxes.map((b) => b.y + b.h)) - y1 };
 }
+
+/**
+ * Whether a text control (Bold, Italic, Underline, Align, Link, List) is on, and why not when it is off. A drawn text
+ * layer takes all six (whole-layer styling); a note takes none. A live element's style goes through the inspector's
+ * write, but Link and List change its structure, which is code's.
+ */
+export function textControl(id: ControlId, o: { live: boolean; canWrite: boolean; layerKind?: Layer["kind"] }): { enabled: boolean; why?: string } {
+  if (o.live) {
+    if (id === "link" || id === "list") return { enabled: false, why: "Edit in code" };
+    return o.canWrite ? { enabled: true } : { enabled: false, why: "Coming in the new editor" };
+  }
+  return o.layerKind === "text" ? { enabled: true } : { enabled: false, why: "Notes have no text styling" };
+}
+
+/** What is wrong with a typed link target, or null when it is fine (empty is fine: it removes the link). */
+export const linkError = (v: string): string | null => (!v || isSafeHref(v) ? null : "Use https://…, mailto: or a relative path");
