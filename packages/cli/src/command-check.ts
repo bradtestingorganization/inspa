@@ -279,9 +279,14 @@ export const MAX_CHECKED_BODY = 1024 * 1024;
 /**
  * The checked writes whose route reads more than {@link MAX_CHECKED_BODY}: the check reads their body up to the
  * route's own limit, so a body the route takes is never cut short by the check. A guest envelope carries an
- * `/api/edit` body, reference images included (MAX_EDIT_BODY).
+ * `/api/edit` body, reference images included (MAX_EDIT_BODY); edit-api.ts reads a run's question with the same limit.
+ * Not yet here: the run cards' verbs (approve, reject, answer, resolve), whose route also reads up to MAX_EDIT_BODY
+ * (part of #12's over-cap item).
  */
-export const CHECKED_BODY_LIMITS: ReadonlyMap<string, number> = new Map([["runs.guestCommand", MAX_EDIT_BODY]]);
+export const CHECKED_BODY_LIMITS: ReadonlyMap<string, number> = new Map([
+  ["runs.guestCommand", MAX_EDIT_BODY],
+  ["runs.ask", MAX_EDIT_BODY],
+]);
 
 /** The query string as the handlers see it: one string per name, the first one given. */
 export function queryObject(search: URLSearchParams): Record<string, string> {

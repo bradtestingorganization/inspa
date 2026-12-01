@@ -90,6 +90,7 @@ describe("a guest's command and a run's question are checked by the router, in t
     expect(CHECKED_WRITES.has("runs.guestHostLeft")).toBe(false);
     expect(CHECKED_WRITES.has("runs.followUp")).toBe(false);
     expect(CHECKED_BODY_LIMITS.get("runs.guestCommand")).toBe(MAX_EDIT_BODY);
+    expect(CHECKED_BODY_LIMITS.get("runs.ask")).toBe(MAX_EDIT_BODY);
   });
 
   it.each([
@@ -187,6 +188,11 @@ describe("a guest's command and a run's question are checked by the router, in t
     expect(String(reply.json.error ?? "")).not.toMatch(/too large/);
     expect(reply.status).toBe(403);
     expect(reply).toEqual(await own(GUEST, big));
+    // A run's question is read up to the same limit: nobody to ask, so the route's 409.
+    const long = { text: "Which tab?", target: "x".repeat(MAX_CHECKED_BODY + 512 * 1024) };
+    const asked = await routed(ASK, long);
+    expect(asked).toEqual({ status: 409, json: { ok: false, error: "No Inspa run is going to ask for.", reason: "no-run" } });
+    expect(asked).toEqual(await own(ASK, long));
     // Past the route's limit it is still the route's own "too large".
     const huge = { raw: "x".repeat(MAX_EDIT_BODY + 1) };
     const over = await routed(GUEST, huge);
