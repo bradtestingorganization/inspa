@@ -287,6 +287,8 @@ test("CM-7: ×3 is off by default; ⌘↵ asks for three options", async ({ page
   expect(JSON.stringify(body)).toContain("Three takes on the header");
   await expect(page.getByTestId("composer-input")).toHaveValue("");
   expect(edits).toEqual([]);
-  // ⌘↵ is this prompt only: the toggle stays off.
+  // ⌘↵ is this prompt only: the toggle stays off. (V3-08: after a send the composer rests with focus in the input; ⌘K opens
+  // the card again to show its controls.)
+  await page.keyboard.press("ControlOrMeta+k");
   await expect(page.getByTestId("composer-x3")).toHaveAttribute("aria-pressed", "false");
 });

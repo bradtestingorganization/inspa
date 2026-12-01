@@ -81,7 +81,8 @@ async function open(page: Page, theme: "light" | "dark" = "light", opts: { noAge
 test("⌘K focuses the composer, it grows upward with its bottom fixed, Esc keeps the draft", async ({ page }, info) => {
   const composer = await open(page);
   const idle = await box(composer);
-  expect(idle.height).toBe(48);
+  // V3-08 Anatomy: the capsule is 52 px.
+  expect(idle.height).toBe(52);
   expect(Math.round(900 - (idle.y + idle.height))).toBe(12);
   await page.screenshot({ path: info.outputPath("composer-idle-light.png") });
 

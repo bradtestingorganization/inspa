@@ -98,7 +98,8 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
   const frames = useDoc((s) => s.frames);
   const what = useMemo(() => inspected(selection, selected, frames), [selection, selected, frames]);
   // V3-07: the sheet is there only while something is selected; with nothing it leaves and the canvas gets the room.
-  const open = isOpen(what, false) && !chromeHidden;
+  // ⌘\ (V3-05 T-ISL-06) hides it with the other islands instead: still mounted, data-hidden and inert, so it comes back.
+  const open = isOpen(what, false);
   const { shown: present, closing } = usePresence(open ? true : null);
 
   // What it shows: the selection; while it leaves, what it showed last (no blank slide-out).
@@ -123,18 +124,21 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
   }, [open, what, view, store]);
 
   if (!present || content.kind === "none") return null;
-  return <InspectorSheet content={content} closing={closing} breakpoints={breakpoints} snapshots={snapshots} />;
+  return <InspectorSheet content={content} closing={closing} hidden={chromeHidden} breakpoints={breakpoints} snapshots={snapshots} />;
 }
 
 /** The sheet itself, mounted while something is selected and for its exit after (MO-INS-1, MO-INS-2). */
 function InspectorSheet({
   content,
   closing,
+  hidden,
   breakpoints,
   snapshots,
 }: {
   content: Exclude<Inspected, { kind: "none" }>;
   closing: boolean;
+  /** ⌘\ hid the chrome: the sheet stays mounted, hidden and inert, and comes back with the islands (V3-05 T-ISL-06). */
+  hidden: boolean;
   breakpoints: readonly number[] | undefined;
   snapshots: SnapshotSource;
 }) {
@@ -143,7 +147,8 @@ function InspectorSheet({
   const width = useInspector((s) => s.width);
   const root = useRef<HTMLElement>(null);
   // V3-01 › enter, exit: in on the glide spring from its right edge, out on the 120 ms fade; liquid sets data-state.
-  useLiquid(root, closing, { spring: "glide", origin: "100% 50%" });
+  // Hidden with the chrome it leaves the same way and enters again when the chrome comes back.
+  useLiquid(root, closing || hidden, { spring: "glide", origin: "100% 50%" });
   useShortFold(root);
   return (
     <section
@@ -153,8 +158,9 @@ function InspectorSheet({
       data-testid="editor-inspector"
       data-tenant="inspect"
       data-context={content.kind}
-      aria-hidden={closing ? true : undefined}
-      inert={closing}
+      data-hidden={hidden ? "" : undefined}
+      aria-hidden={closing || hidden ? true : undefined}
+      inert={closing || hidden}
       style={{ width }}
     >
       <WidthGrip />
