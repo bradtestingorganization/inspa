@@ -38,6 +38,15 @@
 /* FR-1: hover is a 1 px line-strong ring; selected is editor.css's 1.5 px blue ring. No handles. */
 .ed-fr:hover:not([data-selected]) > .ed-frame { box-shadow: 0 0 0 var(--ed-px, 1px) var(--line-strong), var(--sh-1); }
 
+/* FR-1 header states. Unfocused: the chips rest faded and come back on hover or selection. Focused: just the name, plain
+   blue semibold, no box; the route and chips fade out (the state chip stays). Same opacity transition as the frame. */
+.ed-fr > .v-fh :is(.v-chip, .m) { transition: opacity var(--dur-2, 160ms) var(--ease-out); }
+.ed-fr:not(:hover, [data-selected]) > .v-fh .v-chip { opacity: 0.35; }
+.ed-fr[data-focused] > .v-fh b { color: var(--sel-text); font-weight: var(--fw-semibold); }
+.ed-fr[data-focused] > .v-fh :is(.m, .v-chip:not(.ed-statechip)) { display: none; }
+.ed-fr[data-focused] > .v-fh .ed-statechip { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .ed-fr > .v-fh :is(.v-chip, .m) { transition: none; } }
+
 /* The viewport edges: invisible strips just outside the frame, 8 px on screen. */
 .v-fr-edge { position: absolute; z-index: 1; }
 .v-fr-edge--r { top: 0; bottom: 0; left: 100%; width: calc(8 * var(--ed-px, 1px)); margin-left: calc(-3 * var(--ed-px, 1px)); cursor: ew-resize; }

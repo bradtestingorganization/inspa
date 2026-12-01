@@ -75,6 +75,8 @@ export interface ViewData {
   selection: readonly string[];
   /** The selected frame's id, or null. */
   selected: string | null;
+  /** The focused frame (E04 FR-1; double-click): the others dim. Only ever a selected frame; it follows a single click to another frame. */
+  focusedFrame: string | null;
   /** `prefers-reduced-motion`, read once when the editor opens (docs/polish.md). */
   reducedMotion: boolean;
   /** The minimap above the navigator (SH-5): M or the map button opens it, and it stays open until closed. */
@@ -133,8 +135,7 @@ export interface ViewState extends ViewData {
   /** The drawn layers selected (E16): they ride to the composer as chips, like a selected element. */
   drawSelection: readonly DrawnRef[];
   setDrawSelection: (refs: readonly DrawnRef[]) => void;
-  /** The frame the camera was flown to (double-click, F): drawn with a blue tint until another thing is selected. */
-  focusedFrame: string | null;
+  /** Focuses a frame (selecting it), or clears the focus with null and keeps the selection (Esc). */
   focusFrame: (id: string | null) => void;
   /** Opens or closes the minimap. */
   toggleMinimap: () => void;
@@ -224,15 +225,16 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
       set((s) =>
         s.selection.length === ids.length && s.selection.every((id, i) => id === ids[i]) && !s.selectedConnector
           ? s
-          : { selection: [...ids], selected: ids[0] ?? null, selectedConnector: null },
+          : { selection: [...ids], selected: ids[0] ?? null, selectedConnector: null, focusedFrame: s.focusedFrame && ids.length === 1 ? ids[0]! : null },
       ),
     select: (id) =>
       set((s) =>
         s.selected === id && s.selection.length === (id ? 1 : 0) && !s.selectedConnector
           ? s
-          : { selected: id, selection: id ? [id] : [], selectedConnector: null, selectedNotes: [], focusedFrame: s.focusedFrame === id ? id : null },
+          : { selected: id, selection: id ? [id] : [], selectedConnector: null, selectedNotes: [], focusedFrame: s.focusedFrame && id ? id : null },
       ),
-    focusFrame: (id) => set((s) => (s.focusedFrame === id ? s : { focusedFrame: id })),
+    focusFrame: (id) =>
+      set((s) => (id === null ? (s.focusedFrame ? { focusedFrame: null } : s) : { focusedFrame: id, selected: id, selection: [id], selectedConnector: null })),
     toggleMinimap: () => set((s) => ({ minimap: !s.minimap })),
     toggleChrome: () => set((s) => (s.chromeHidden ? { chromeHidden: false } : { chromeHidden: true, popover: null })),
     setDepth: (d) => set((s) => (s.depth === d ? s : { depth: d })),

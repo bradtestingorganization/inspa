@@ -184,8 +184,9 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   useCanvasInput({ view, root, marquee, frames: framesRef, fit, motion, touched, openMenu: openCanvasMenu, pointer, placeNote, docApi });
   useCanvasArrival(root);
 
+  const focusedAny = useView((s) => s.focusedFrame !== null);
   return (
-    <div ref={root} className="ed-canvas" role="region" aria-label="Canvas" data-testid="editor-canvas">
+    <div ref={root} className="ed-canvas" role="region" aria-label="Canvas" data-testid="editor-canvas" data-focused-any={focusedAny ? "" : undefined}>
       <div ref={marquee} className="ed-marquee" aria-hidden="true" data-testid="editor-marquee" hidden />
       <div ref={world} className="ed-world" data-testid="editor-world">
         <LodProvider value={lod}>
@@ -216,8 +217,8 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
 /** One screen: its header above it, and under it the frame at its level of detail. Renders only when it or its selection changes. */
 const FrameView = memo(function FrameView({ frame: f, step, dim }: { frame: Frame; step?: number; dim?: boolean }) {
   const selected = useView((s) => s.selected === f.id || s.selection.includes(f.id));
-  const histHover = useView((s) => s.historyHover.includes(f.id));
   const focused = useView((s) => s.focusedFrame === f.id);
+  const histHover = useView((s) => s.historyHover.includes(f.id));
   const view = useViewApi();
   return (
     <div
@@ -513,15 +514,14 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
       if (moved && mode === "pan") motion.settle();
     };
 
-    // Double-click on the canvas: nothing (SH-1, "No accidental frames or notes").
-    // Double-click (or double-tap) a screen: select it and fly to it, as F does, and tint it as the focused one.
+    // Double-click on empty canvas: nothing (SH-1, "No accidental frames or notes"). On a frame (not its header, which
+    // renames, and not what the overlay took: text, a component) it focuses the frame (E04 FR-1) and flies to it.
     const onDblClick = (e: MouseEvent) => {
       e.preventDefault();
       const t = e.target as Element | null;
-      const id = t && !t.closest(".v-fh, .ed-isl, .ed-pop") ? t.closest<HTMLElement>("[data-frame]")?.dataset.frame : undefined;
+      const id = t?.closest(".v-fh, .ed-isl, .ed-pop, button, input, textarea") ? undefined : t?.closest<HTMLElement>("[data-frame]")?.dataset.frame;
       const frame = id ? frames.current.find((f) => f.id === id) : undefined;
-      if (!frame) return;
-      view.getState().select(frame.id);
+      if (!frame || overlayHandled(e)) return;
       view.getState().focusFrame(frame.id);
       touched.current = true;
       motion.fly(fitCamera([frame], el.clientWidth, el.clientHeight));
@@ -599,6 +599,9 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
         placeNote();
       } else if (e.key === "Escape" && !view.getState().popover && view.getState().selectedConnector) {
         view.getState().selectConnector(null);
+      } else if (e.key === "Escape" && !view.getState().popover && view.getState().focusedFrame) {
+        // The first Esc leaves focus (the frame stays selected); the next clears the selection.
+        view.getState().focusFrame(null);
       } else if (e.key === "Escape" && !view.getState().popover && view.getState().selected) {
         view.getState().select(null);
       }
