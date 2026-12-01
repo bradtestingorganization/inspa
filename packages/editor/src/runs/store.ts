@@ -25,6 +25,10 @@ export interface Run {
   file?: string;
   /** Where the element it was sent on is written (the selection's `data-inspa-src`): what RN-9's wash lands on. */
   src?: string;
+  /** The app route the prompt was made on: a run with no element on it edits the screen at this route (the rainbow ring). */
+  route?: string;
+  /** "screen" when the prompt was on a whole screen (no element), else on an element: what the rainbow ring goes round. */
+  scope?: "element" | "screen";
   /** "step 2 of 3", only when the engine says. */
   step?: number;
   parts?: number;

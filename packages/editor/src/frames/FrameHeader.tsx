@@ -16,6 +16,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType, type KeyboardEvent, type PointerEvent } from "react";
 import type { Frame } from "../doc.js";
 import { useDoc, useView, useViewApi } from "../stores.js";
+import { useFrameEditing } from "../runs/editingFrames.js";
+import "../runs/editing.css";
 import { useFrameCommands, useFrameFacts } from "./facts.js";
 import { useFrameSnap } from "./Guides.js";
 import { headerMode, headerSub, modeKey, modeOf, type ChipsShown } from "./header.js";
@@ -79,6 +81,7 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
   const parent = useDoc((s) => (f.recipe !== undefined && f.stateOf ? s.frames.find((x) => x.id === f.stateOf)?.name : undefined));
   const sub = headerSub({ route: f.route, draft, parent }, facts?.file, mode);
   const [editing, setEditing] = useState(false);
+  const agentEditing = useFrameEditing(f.id);
 
   // The drag in progress (its `end`), so a second press or an unmount never leaves its listeners behind.
   const drag = useRef<((commit: boolean) => void) | null>(null);
@@ -187,6 +190,7 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
       ) : (
         <b title={commands.rename ? "Double-click to rename" : undefined}>{f.name}</b>
       )}
+      {agentEditing && <span className="ed-rainbow-dot" aria-hidden="true" data-testid="editing-frame-dot" />}
       {sub && (
         <span className="m" data-testid={draft ? "editor-frame-file" : undefined}>
           {sub}

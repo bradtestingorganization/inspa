@@ -94,6 +94,7 @@ export function RunsHold({ host }: { host: RunsHost }) {
                 {chip.avatar}
               </span>
             )}
+            <span className="ed-rainbow-dot" aria-hidden="true" />
             <b>{chip.agent}</b>
             {chip.rest && <span className="ed-hold-rest">{chip.rest}</span>}
           </>

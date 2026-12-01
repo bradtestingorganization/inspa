@@ -6,6 +6,7 @@
  *
  * A polite live region says when a run lands or needs you (E14 SY-2).
  */
+import "./editing.css";
 import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useStore } from "zustand";
 import "@inspa/kit/menu.css";
@@ -118,7 +119,7 @@ export function Runs({ host }: { host: RunsHost }) {
               </span>
             ) : (
               <span key={p.key} className="ed-runpill-part">
-                {p.key === "running" && <span className="v-ring" aria-hidden="true" />}
+                {p.key === "running" && <span className="ed-rainbow-dot" aria-hidden="true" />}
                 {p.key === "queued" && <span className="v-ring v-ring--q" aria-hidden="true" />}
                 {p.text}
               </span>
