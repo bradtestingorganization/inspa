@@ -350,11 +350,7 @@ export async function makeExploreDraftReal(
  * with no agent run. Over a screen it carries the screen as its parent, so it sits beside it. The canvas reloads and
  * the toast names the draft; a refusal says why in its own words. Resolves true when the draft was made.
  */
-export async function makeSketchDraft(
-  marks: readonly SketchDraftMark[],
-  frame: { name: string; route?: string },
-  refresh: () => void,
-): Promise<boolean> {
+export async function makeSketchDraft(marks: readonly SketchDraftMark[], frame: { name: string; route?: string }, refresh: () => void): Promise<boolean> {
   const name = sketchDraftName(frame.name);
   let reply: Record<string, unknown>;
   try {

@@ -62,8 +62,22 @@ describe("toSketchDraftMarks (P0-12 Make this)", () => {
   });
 
   it("hasBox: only a ring with a size gives the route a box to lay out", () => {
-    expect(hasBox([mark("arrow", [{ x: 0, y: 0 }, { x: 9, y: 9 }])])).toBe(false);
-    expect(hasBox([mark("ring", [{ x: 0, y: 0 }, { x: 9, y: 9 }])])).toBe(true);
+    expect(
+      hasBox([
+        mark("arrow", [
+          { x: 0, y: 0 },
+          { x: 9, y: 9 },
+        ]),
+      ]),
+    ).toBe(false);
+    expect(
+      hasBox([
+        mark("ring", [
+          { x: 0, y: 0 },
+          { x: 9, y: 9 },
+        ]),
+      ]),
+    ).toBe(true);
   });
 });
 
