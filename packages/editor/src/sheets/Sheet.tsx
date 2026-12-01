@@ -5,13 +5,13 @@
  * the window tall, Large stands 48 px from every edge, Full is the whole window (the islands stay above it).
  *
  * Motion (master doc › V3-01 Motion): every sheet enters on the kit's liquid glide and leaves on the 120 ms fade
- * (`useLiquid`, which owns data-state and data-motion); closing takes no input meanwhile. Esc is never delayed: focus
+ * (the liquid recipes, which own data-state and data-motion; V3-11 MO-SF-11: it grows from the button that opened it); closing takes no input meanwhile. Esc is never delayed: focus
  * goes back to the opener at once and the fade only plays out. The scrim keeps the kit's starting/ending pose fade.
  * Reduced motion turns the glide into the fade and keeps the exit fade. `liquid={false}` keeps the old CSS pose (no sheet uses it today).
  * Focus is trapped inside while it is open.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { useLiquid } from "../useLiquid.js";
+import { liquid as liquidRecipes } from "@inspa/kit/motion";
 
 export type SheetSize = "md" | "lg" | "full";
 
@@ -40,14 +40,31 @@ export interface SheetProps {
   liquid?: boolean;
 }
 
-/** The ref a sheet off liquid hands useLiquid: nothing to move. */
-const NO_LIQUID: RefObject<HTMLElement | null> = { current: null };
-
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function Sheet({ size, title, subtitle, onClose, footer, children, testId, closing, tools, onEscape, liquid = true }: SheetProps) {
   const ref = useRef<HTMLDivElement>(null);
-  useLiquid(liquid ? ref : NO_LIQUID, !!closing, { spring: "glide" });
+  // V3-11 MO-SF-11: a sheet grows from the button that opened it (the control focused when it mounts, if it is on
+  // screen and outside the sheet): liquid.morph from that button's rect, its 20 px corners kept by the clip. Opened by
+  // a key, it enters on glide. It leaves on the 120 ms fade either way.
+  const [opener] = useState(() => {
+    const a = typeof document === "undefined" ? null : document.activeElement;
+    if (!(a instanceof HTMLElement) || a === document.body) return null;
+    const r = a.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
+  });
+  const entered = useRef(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!liquid || !el) return;
+    if (closing) {
+      if (entered.current) void liquidRecipes.exit(el, { remove: false });
+      return;
+    }
+    entered.current = true;
+    if (opener) void liquidRecipes.morph(el, opener, { spring: "glide", radius: 20 });
+    else void liquidRecipes.enter(el, { spring: "glide" });
+  }, [liquid, closing, opener]);
   const [starting, setStarting] = useState(true);
   const titleId = `${testId ?? "sheet"}-title`;
 
@@ -110,6 +127,7 @@ export function Sheet({ size, title, subtitle, onClose, footer, children, testId
         ref={ref}
         className={`e-sheet e-sheet--${size}`}
         role="dialog"
+        data-surface="sheet"
         aria-modal="true"
         aria-labelledby={titleId}
         data-testid={testId}

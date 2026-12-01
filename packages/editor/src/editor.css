@@ -775,6 +775,10 @@
 .ed-sheet-layer { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
 .ed-sheet-layer > * { pointer-events: auto; }
 .ed-sheet-layer[data-size="full"] { z-index: 2; }
+/* V3-11 SF-1: no full scrim; the canvas dims to 92% and stays visible behind a sheet (it still catches the press that closes it). */
+.ed-sheet-layer > .e-scrim { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+/* Sheets and the confirm move on the liquid recipes (inline transform, opacity, clip-path): the kit's CSS poses stay out of their way. */
+.ed-sheet-layer > .e-sheet[data-motion], .v-confirm[data-motion] { transition: none; }
 /* Full keeps the islands above it (12 px inset, 40 px tall): its header starts below them, so Close and the title stay reachable. */
 .ed-sheet-layer[data-size="full"] > .e-sheet--full { box-sizing: border-box; padding-top: 56px; }
 /* Home is its own top level (the islands are hidden): nothing to clear at the top, the sheet starts at the edge. */
@@ -789,7 +793,12 @@
 .ed-set { display: flex; flex: 1; min-height: 0; }
 .ed-set-nav { display: flex; flex-direction: column; gap: 2px; flex: none; width: 168px; padding: 12px 8px; border-right: 1px solid var(--line); }
 .ed-set-tab { display: flex; align-items: center; justify-content: flex-start; height: 30px; padding: 0 10px; border-radius: var(--r-3); text-align: left; font-size: 13px; color: var(--ink-2); }
-.ed-set-tab[aria-current="page"] { background: var(--fill-on); color: var(--ink); font-weight: var(--fw-semibold); }
+.ed-set-tab[aria-current="page"] { color: var(--ink); font-weight: var(--fw-semibold); }
+/* V3-11 MO-SF-12: the current section's fill is one pill (data-glide=nav-thumb) that glides between the tabs on snap. */
+.ed-set-nav { position: relative; }
+.ed-set-nav > .ed-set-tab { position: relative; z-index: 1; }
+.ed-nav-thumb { position: absolute; left: 0; top: 0; width: 152px; height: 30px; z-index: 0; border-radius: var(--r-3); background: var(--fill-on); opacity: 0; pointer-events: none; }
+.ed-nav-thumb[data-on] { opacity: 1; }
 .ed-set-body { flex: 1; min-width: 0; overflow: auto; padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 20px; }
 .ed-set-sec { display: flex; flex-direction: column; gap: 6px; }
 .ed-set-h { margin: 0 0 2px; font-size: 13px; line-height: 18px; font-weight: var(--fw-semibold); color: var(--ink); display: flex; gap: 8px; align-items: baseline; }

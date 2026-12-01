@@ -6,6 +6,8 @@
  * `toast()` is the one way in, exported for other slices; the clock is injectable so tests never wait.
  */
 export const TOAST_MS = 5000;
+/** V3-11 SF-4: a toast with Undo or an action stays 8 s, time to reach it. */
+export const TOAST_ACTION_MS = 8000;
 export const MAX_TOASTS = 3;
 
 export interface Toast {
@@ -86,7 +88,7 @@ export function createToastQueue(clock: ToastClock = REAL_CLOCK): ToastQueue {
     toast(text, opts) {
       const id = next++;
       toasts = [...toasts, { id, text: toastText(text), ...(opts?.undo ? { undo: opts.undo } : {}), ...(opts?.action ? { action: opts.action } : {}) }];
-      left.set(id, { ms: TOAST_MS, started: null, timer: undefined });
+      left.set(id, { ms: opts?.undo || opts?.action ? TOAST_ACTION_MS : TOAST_MS, started: null, timer: undefined });
       if (!paused) arm(id);
       while (toasts.length > MAX_TOASTS) dismiss(toasts[0]!.id);
       emit();
