@@ -8,16 +8,16 @@ import { useCommands, useSession, type ContextItem } from "../stores.js";
 
 const CHANGED = "inspa:context-changed";
 
-/** Read a picked file and save it as project context; the chips refresh. */
-export function addContextFile(add: (input: { kind: "file"; name: string; contentBase64: string }) => Promise<unknown>, file: File): Promise<void> {
-  return new Promise((resolve, reject) => {
+/** Read a picked file and save it as project context; the chips refresh. Resolves to what `add` gave back. */
+export function addContextFile<R>(add: (input: { kind: "file"; name: string; contentBase64: string }) => Promise<R>, file: File): Promise<R> {
+  return new Promise<R>((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error("Couldn't read that file"));
     reader.onload = () => {
       const data = String(reader.result ?? "");
-      add({ kind: "file", name: file.name, contentBase64: data.slice(data.indexOf(",") + 1) }).then(() => {
+      add({ kind: "file", name: file.name, contentBase64: data.slice(data.indexOf(",") + 1) }).then((r) => {
         window.dispatchEvent(new Event(CHANGED));
-        resolve();
+        resolve(r);
       }, reject);
     };
     reader.readAsDataURL(file);

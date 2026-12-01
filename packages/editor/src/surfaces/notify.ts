@@ -66,7 +66,8 @@ export function runNotes(runs: readonly Run[], prev: readonly Run[]): SystemNote
  * opened (a zip, or no link back).
  */
 export function prNote(result: { text: string; url?: string }, kind: "pr" | "zip", ship: boolean): { title: string; body: string; tag: string } | null {
-  if (!ship || kind !== "pr" || !result.url) return null;
+  // Only a real pull request's link: a compare page ("one more click opens the request") or manual steps opened none.
+  if (!ship || kind !== "pr" || !result.url || !/\/pulls?\/\d+/.test(result.url)) return null;
   return { title: "Pull request opened", body: result.text, tag: `inspa-pr-${result.url}` };
 }
 

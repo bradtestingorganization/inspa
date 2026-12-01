@@ -12,6 +12,8 @@ describe("prNote (SF-9: a PR opens)", () => {
   it("says nothing when no pull request opened (a zip, or no link back)", () => {
     expect(prNote(sent, "zip", true)).toBeNull();
     expect(prNote({ text: "Saved the steps to follow" }, "pr", true)).toBeNull();
+    // A compare page: one more click opens the request, so none is open yet.
+    expect(prNote({ text: "Sent to dev: one more click opens the request", url: "https://example.test/o/r/compare/main...inspa/x" }, "pr", true)).toBeNull();
   });
 });
 

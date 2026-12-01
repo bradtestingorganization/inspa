@@ -182,7 +182,8 @@ type DropCommands = {
   attach?: (files?: readonly File[]) => void;
   openFolder?: (folder?: { name: string; path?: string }) => void;
   addImageNote?: (file: File, at: { x: number; y: number }) => Promise<void>;
-  addContext?: (project: string, input: ContextInput) => Promise<{ count: number }>;
+  /** `/api/context` POST also gives back the entry it saved, by its name in the context folder. */
+  addContext?: (project: string, input: ContextInput) => Promise<{ count: number; entry?: { name?: string } }>;
 };
 
 /** Canvas point under client point (x, y), or null when it isn't over the canvas. */
@@ -345,8 +346,9 @@ export function DropOverlay() {
       if (!addContext) return void toast("Only PNG, JPEG or WebP images can be attached here");
       const project = session.getState().project ?? "";
       void Promise.all(context.map((f) => addContextFile((i) => addContext(project, i), f))).then(
-        () => {
-          const names = context.map((f) => f.name);
+        (saved) => {
+          // The name it was saved under (the store slugs it and numbers a taken one), so the prompt points at this file.
+          const names = saved.map((r, n) => r.entry?.name || context[n]!.name);
           toast(contextToast(names));
           attachToComposer(names.length === 1 ? `Use ${names[0]} from the project's context.` : `Use ${names.join(", ")} from the project's context.`);
         },

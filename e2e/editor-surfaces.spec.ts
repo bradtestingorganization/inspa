@@ -353,7 +353,7 @@ test("SF-8: a file dropped on an element attaches as a reference for a prompt ab
   // and the prompt names it: a reference for that element, with no refusal chip (#585 AC6).
   await expect(page.getByTestId("editor-toast").filter({ hasText: /^Added brief(-\d+)?\.pdf to the project's context/ })).toHaveCount(1);
   await expect(page.getByTestId("composer-attachment")).toHaveCount(0);
-  await expect(page.getByTestId("composer-input")).toHaveValue(/Use brief\.pdf from the project's context\./);
+  await expect(page.getByTestId("composer-input")).toHaveValue(/Use brief(-\d+)?\.pdf from the project's context\./);
   await expect(page.getByTestId("composer-context")).toContainText(/Context · \d+/);
   // The prompt is about that element: it is selected, and the composer's chip names it.
   await expect(page.getByTestId("editor-selchip")).toContainText(picked);
