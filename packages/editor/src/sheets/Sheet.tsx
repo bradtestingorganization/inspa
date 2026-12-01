@@ -10,7 +10,7 @@
  * Reduced motion turns the glide into the fade and keeps the exit fade. `liquid={false}` keeps the old CSS pose (no sheet uses it today).
  * Focus is trapped inside while it is open.
  */
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { liquid as liquidRecipes } from "@inspa/kit/motion";
 
 export type SheetSize = "md" | "lg" | "full";
