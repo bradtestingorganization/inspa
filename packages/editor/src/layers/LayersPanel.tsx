@@ -24,6 +24,7 @@ import "./layers.css";
 import { DrawnLayers } from "../scene/DrawnLayers.js";
 import type { LayerNode } from "@inspa/protocol";
 import { dur, prefersReducedMotion, springLinear, springs } from "@inspa/kit/motion";
+import { revealRow } from "./scrollRow.js";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
 import { GlideHover } from "../surfaces/GlideHover.js";
 import { createBridge, frameOrigin, type Bridge } from "../overlay/bridge.js";
@@ -201,7 +202,8 @@ function FrameLayers({ frameId, src, title }: { frameId: string; src: string; ti
   useEffect(() => {
     if (!primary) return;
     const el = [...(list.current?.querySelectorAll<HTMLElement>("[role=treeitem]") ?? [])].find((r) => r.dataset.nodeId === primary);
-    el?.scrollIntoView?.({ block: "nearest" });
+    // MO-LS-8: a smooth scroll of the tree's own scroller (a jump under reduced motion); nothing around it scrolls.
+    if (el) revealRow(el, list.current?.closest(".ed-side") ?? null, prefersReducedMotion());
   }, [primary, open]);
 
   // First look: the top two levels open.
