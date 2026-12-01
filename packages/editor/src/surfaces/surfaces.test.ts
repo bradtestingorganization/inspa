@@ -1,7 +1,21 @@
 // E12 Surfaces (#585): SF-5 tooltip timing and placement, SF-8 drop targets, words and folders, and the surfaces rule
 // (one of each kind, Esc closes only the top one, focus goes back to its opener).
 import { describe, expect, it, vi } from "vitest";
-import { allImages, droppedFolder, droppedLinks, dropTarget, dropText, IMAGE_STEP, imageAt, isLinkDrag, onElement, sameTarget, splitImages, splitReferences, contextToast } from "./drop.js";
+import {
+  allImages,
+  droppedFolder,
+  droppedLinks,
+  dropTarget,
+  dropText,
+  IMAGE_STEP,
+  imageAt,
+  isLinkDrag,
+  onElement,
+  sameTarget,
+  splitImages,
+  splitReferences,
+  contextToast,
+} from "./drop.js";
 import { createSurfaceStack } from "./stack.js";
 import { parseSide, placeTip, tip, TIP_DELAY, TIP_WARM, tipDelay } from "./tips.js";
 
