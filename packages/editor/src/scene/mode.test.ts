@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { applySceneOps, emptyScene, type SceneOp } from "@inspa/protocol";
 import { createViewStore } from "../view.js";
-import { TOOLS, TOOL_KEYS, pickInScope } from "./draw.js";
-import { INITIAL_MODE, endGesture, enterComment, enterDraw, escStep, leaveDraw, modeOf, pressTarget, toggleLock } from "./mode.js";
+import { TOOLS, TOOL_KEYS, layersIn, pickInScope } from "./draw.js";
+import { INITIAL_MODE, endGesture, enterComment, enterDraw, escStep, leaveDraw, modeOf, pressTarget, selectionOf, toggleLock } from "./mode.js";
 import { drawOps } from "./CanvasDraw.js";
 import { STROKE_ONLY } from "./SceneView.js";
 
@@ -128,5 +128,44 @@ describe("freehand has no visible box", () => {
   it("pencil, path, line and arrow are stroke-only: their layer carries no outline or fill", () => {
     for (const k of ["pencil", "path", "line", "arrow"]) expect(STROKE_ONLY.has(k)).toBe(true);
     for (const k of ["rect", "ellipse", "frame", "text", "note"]) expect(STROKE_ONLY.has(k)).toBe(false);
+  });
+});
+
+describe("one selection at a time, kept in the store's setters", () => {
+  const ref = (id: string) => ({ id, name: id, kind: "rect", box: { x: 0, y: 0, w: 1, h: 1 } });
+  it("picking a frame, a connector or notes lets go of the layers in the same set; picking layers lets go of the rest", () => {
+    const v = createViewStore();
+    v.getState().setDrawSelection([ref("a")]);
+    expect(selectionOf(v.getState())).toEqual({ kind: "layers", ids: ["a"] });
+    v.getState().select("f1");
+    expect(selectionOf(v.getState())).toEqual({ kind: "frames", ids: ["f1"] });
+    v.getState().setDrawSelection([ref("a")]);
+    v.getState().selectConnector("c1");
+    expect(selectionOf(v.getState()).kind).toBe("connector");
+    v.getState().setDrawSelection([ref("a")]);
+    expect(v.getState().selectedConnector).toBeNull();
+    v.getState().setSelectedNotes(["n1"]);
+    expect(selectionOf(v.getState()).kind).toBe("notes");
+  });
+  it("a marquee or the Layers panel picks frames and layers together through pickMany; ⇧ keeps what was picked", () => {
+    const v = createViewStore();
+    v.getState().pickMany(["f1", "f2"], [ref("a")]);
+    expect(selectionOf(v.getState())).toEqual({ kind: "mixed", ids: ["f1", "f2", "a"] });
+    expect(v.getState().selected).toBe("f1");
+    v.getState().pickMany([], []);
+    expect(selectionOf(v.getState()).kind).toBe("none");
+  });
+});
+
+describe("marquee over the scene", () => {
+  it("layersIn takes the top-level layers it touches, not hidden or locked ones", () => {
+    let scene = emptyScene();
+    scene = applySceneOps(scene, [
+      { op: "create", layer: { id: "a", kind: "rect", parent: null, box: { x: 0, y: 0, w: 50, h: 50 } } },
+      { op: "create", layer: { id: "b", kind: "rect", parent: null, box: { x: 500, y: 0, w: 50, h: 50 } } },
+      { op: "create", layer: { id: "c", kind: "rect", parent: null, hidden: true, box: { x: 10, y: 10, w: 20, h: 20 } } },
+    ]);
+    expect(layersIn(scene, -5, -5, 100, 100)).toEqual(["a"]);
+    expect(layersIn(scene, 100, 100, -5, -5)).toEqual(["a"]);
   });
 });

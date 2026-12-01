@@ -62,12 +62,14 @@ async function drag(page: Page, a: [number, number], b: [number, number]) {
   await page.mouse.up();
 }
 
+// A drawing is saved a moment after it is made: let the last test's land, then clear the scene so each test starts empty.
 test.beforeEach(async ({ page, request }) => {
-  // a clean canvas for each test: the scene is part of the workspace
+  await page.waitForTimeout(1500);
   const r = await request.get(new URL("/api/workspace", baseUrl).toString());
   const ws = ((await r.json()) as { workspace: Record<string, unknown> }).workspace;
   delete ws.scene;
-  await request.put(new URL("/api/workspace", baseUrl).toString(), { data: ws });
+  const put = await request.put(new URL("/api/workspace", baseUrl).toString(), { data: ws, headers: { origin: new URL(baseUrl).origin } });
+  expect(put.ok(), await put.text()).toBe(true);
   await page.addInitScript(() => localStorage.removeItem("inspa:canvas-scene"));
 });
 
@@ -202,4 +204,54 @@ test("the drawing is kept in the canvas document across a reload", async ({ page
     .toBeGreaterThan(0);
   await page.reload();
   await expect(layers(page)).toHaveCount(1, { timeout: 15_000 });
+});
+
+test("a marquee picks drawn layers with the frames it touches; ⇧ adds", async ({ page }) => {
+  await open(page);
+  await page.mouse.click(700, 575);
+  await page.keyboard.press("r");
+  await drag(page, [460, 550], [540, 595]);
+  await page.keyboard.press("r");
+  await drag(page, [800, 550], [880, 595]);
+  await page.keyboard.press("Escape"); // clear
+  await expect(chips(page)).toHaveCount(0);
+  // a marquee over both shapes picks both
+  await drag(page, [440, 540], [900, 605]);
+  await expect(chips(page)).toHaveCount(2);
+  // a marquee over one, then ⇧ and a marquee over the other, picks both
+  await page.keyboard.press("Escape");
+  await drag(page, [440, 540], [560, 605]);
+  await expect(chips(page)).toHaveCount(1);
+  await page.keyboard.down("Shift");
+  await drag(page, [780, 540], [900, 605]);
+  await page.keyboard.up("Shift");
+  await expect(chips(page)).toHaveCount(2);
+});
+
+test("the Layers panel lists the drawn layers and picks them; ⇧ adds", async ({ page }) => {
+  await open(page);
+  await page.mouse.click(700, 575);
+  await page.keyboard.press("r");
+  await drag(page, [700, 550], [780, 595]);
+  await page.keyboard.press("o");
+  await drag(page, [820, 550], [900, 595]);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("ControlOrMeta+3");
+  const rows = page.getByTestId("layers-drawn-row");
+  await expect(rows).toHaveCount(2);
+  await rows.nth(0).click();
+  await expect(chips(page)).toHaveCount(1);
+  await rows.nth(1).click({ modifiers: ["Shift"] });
+  await expect(chips(page)).toHaveCount(2);
+  await expect(page.locator("[data-layer][data-selected]")).toHaveCount(2);
+});
+
+test("a Library card dropped on the empty canvas becomes a component layer", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("ControlOrMeta+4");
+  const card = page.getByTestId("editor-panel").locator('[data-testid="library-card"][data-name="Button"]');
+  await expect(card).toBeVisible({ timeout: 15_000 });
+  await card.dragTo(page.getByTestId("editor-canvas"), { targetPosition: { x: 700, y: 560 } });
+  await expect(page.locator('[data-layer][data-kind="component"]')).toHaveCount(1);
+  await expect(chips(page)).toHaveCount(1);
 });

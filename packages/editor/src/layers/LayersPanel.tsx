@@ -21,6 +21,7 @@
  * TODO(#504): lock on hover, through OV-11's lock, once #504 is on main.
  */
 import "./layers.css";
+import { DrawnLayers } from "../scene/DrawnLayers.js";
 import type { LayerNode } from "@inspa/protocol";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { createBridge, frameOrigin, type Bridge } from "../overlay/bridge.js";
@@ -136,6 +137,7 @@ export function LayersPanel({ title, onClose }: { title: string; onClose: () => 
   return (
     <>
       <PanelHeader title={title} scope={live?.name} onClose={onClose} />
+      <DrawnLayers />
       {live ? (
         <FrameLayers key={live.id} frameId={live.id} src={live.src!} title={title} />
       ) : (

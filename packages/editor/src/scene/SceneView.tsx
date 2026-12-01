@@ -20,9 +20,9 @@ const px = (v: ValueRef | undefined): string | undefined => {
 /** The kinds that are only a stroke: no box, no fill, no outline on their layer; the colour and width go on the line itself. */
 export const STROKE_ONLY: ReadonlySet<string> = new Set(["pencil", "path", "line", "arrow"]);
 
-/** A stroke's colour and width for the svg (the layer's own tokens; the editor's ink by default). */
+/** A stroke's colour and width for the svg (the layer's own tokens; the selection blue by default: it reads on the canvas and on a screen, in both themes). */
 function strokeOf(s: Style | undefined): { stroke: string; strokeWidth: number } {
-  return { stroke: ref(s?.stroke) ?? "var(--ink)", strokeWidth: s?.strokeWidth ?? 1.5 };
+  return { stroke: ref(s?.stroke) ?? "var(--sel)", strokeWidth: s?.strokeWidth ?? 1.5 };
 }
 
 function paint(s: Style | undefined): CSSProperties {
@@ -68,7 +68,8 @@ function Body({ layer }: { layer: Layer }) {
     case "text":
       return <span style={{ color: ref(layer.color), font: ref(layer.typeStyle) }}>{layer.text}</span>;
     case "note":
-      return <span>{layer.text}</span>;
+      // A note is a yellow slip in both themes: its words are dark ink, not the theme's.
+      return <span style={{ color: "#3a2f12" }}>{layer.text}</span>;
     case "image":
       return <img src={layer.src} alt={layer.alt ?? ""} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />;
     case "path":

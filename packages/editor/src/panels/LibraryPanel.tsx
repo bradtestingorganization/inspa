@@ -24,6 +24,7 @@ import type { ElementRef } from "../overlay/selection.js";
 import "./commands.js";
 import type { LibAsset, LibComponent, LibToken, LibTokenRef, SystemAuditLite } from "./commands.js";
 import { useFrameBridge } from "./frameBridge.js";
+import { sceneDrop } from "../scene/sceneDrop.js";
 import { CARD_MIME, frameAt, landingPoint, spotIn, toScreen, type DropSpot } from "./libraryDrag.js";
 import { frameCentre, hideNativeDragImage, pulseInserted, startGhost, type Ghost, type GhostHost } from "./libraryGhost.js";
 import { createBridge, frameOrigin } from "../overlay/bridge.js";
@@ -181,7 +182,13 @@ function ComponentsTab() {
   const ghostHost = (): GhostHost | null => {
     const canvas = document.querySelector<HTMLElement>(".ed-canvas");
     return canvas
-      ? { canvas, frames: () => doc.getState().frames, camera: () => view.getState().camera, setCamera: (c) => view.getState().setCamera(c), reduced: () => view.getState().reducedMotion }
+      ? {
+          canvas,
+          frames: () => doc.getState().frames,
+          camera: () => view.getState().camera,
+          setCamera: (c) => view.getState().setCamera(c),
+          reduced: () => view.getState().reducedMotion,
+        }
       : null;
   };
   /** Writes the component at `spot`, then selects the new layer in its frame and pulses its outline once. */
@@ -212,10 +219,16 @@ function ComponentsTab() {
     if (!dragging || !panels?.insertComponent) return;
     const canvas = document.querySelector<HTMLElement>(".ed-canvas");
     if (!canvas) return;
-    const blank = (e: Event) => !!(e.target as Element | null)?.closest?.('[data-testid="editor-draft-canvas"]');
+    // The canvas-level scene takes the drop where no live screen is, and on a drawn frame (which wins over a screen under it).
+    const blank = (e: { clientX: number; clientY: number }) => {
+      const s = sceneDrop();
+      const r = canvas.getBoundingClientRect();
+      return !!s && (s.frameUnder(e.clientX, e.clientY) || !frameAt(doc.getState().frames, view.getState().camera, r, e.clientX, e.clientY));
+    };
     // The pointer, for the ghost: dragover fires on the document wherever the pointer is (never 0,0 but at the very end).
     const track = (e: DragEvent) => {
-      if (e.dataTransfer?.types.includes(CARD_MIME) && (e.clientX || e.clientY)) ghostRef.current?.move(e.clientX, e.clientY, blank(e), canvas.contains(e.target as Node));
+      if (e.dataTransfer?.types.includes(CARD_MIME) && (e.clientX || e.clientY))
+        ghostRef.current?.move(e.clientX, e.clientY, blank(e), canvas.contains(e.target as Node));
     };
     const over = (e: DragEvent) => {
       if (!e.dataTransfer?.types.includes(CARD_MIME)) return;
@@ -225,13 +238,14 @@ function ComponentsTab() {
     };
     const drop = (e: DragEvent) => {
       if (!e.dataTransfer?.types.includes(CARD_MIME)) return;
-      // A draft canvas takes the drop itself (scene/DraftCanvas.tsx).
-      if ((e.target as Element | null)?.closest?.('[data-testid="editor-draft-canvas"]')) {
+      e.preventDefault();
+      if (blank(e)) {
+        // A component layer in the scene, with the same settle as any drop.
         ghostRef.current?.land({ x: e.clientX, y: e.clientY });
         ghostRef.current = null;
+        sceneDrop()?.put({ name: dragging.name, props: cardProps(dragging) }, e.clientX, e.clientY);
         return setDragging(null);
       }
-      e.preventDefault();
       const r = canvas.getBoundingClientRect();
       const at = frameAt(doc.getState().frames, view.getState().camera, r, e.clientX, e.clientY);
       const c = dragging;
@@ -262,7 +276,8 @@ function ComponentsTab() {
     setNote(null);
     const host = ghostHost();
     const cr = card.getBoundingClientRect();
-    const fly = (to: { x: number; y: number } | null) => host && to && startGhost(host, card, { x: cr.left + cr.width / 2, y: cr.top + cr.height / 2 }).land(to);
+    const fly = (to: { x: number; y: number } | null) =>
+      host && to && startGhost(host, card, { x: cr.left + cr.width / 2, y: cr.top + cr.height / 2 }).land(to);
     const sel = overlayLink(view)?.store.getState().selection[0];
     if (sel) {
       fly(frameCentre(sel.frameId));

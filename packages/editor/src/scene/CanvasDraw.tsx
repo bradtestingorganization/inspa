@@ -24,8 +24,9 @@ import { useRole } from "../people/useRole.js";
 import { useCommands, useView, useViewApi } from "../stores.js";
 import type { DrawnRef } from "../view.js";
 import { CANVAS_ORIGIN, bindSceneStorage, canvasScene } from "./canvasScene.js";
-import { TOOL_KEYS, absOrigin, createFor, frameAt, hitTest, pencilOp, pickInScope, rectBetween, type Pt, type Rect, type Tool } from "./draw.js";
+import { TOOL_KEYS, absOrigin, createFor, frameAt, hitTest, newLayerId, pencilOp, pickInScope, rectBetween, type Pt, type Rect, type Tool } from "./draw.js";
 import { escStep, pressTarget } from "./mode.js";
+import { COMPONENT_DROP_SIZE, registerSceneDrop } from "./sceneDrop.js";
 import { createHostStore } from "./hostStore.js";
 import { SceneView } from "./SceneView.js";
 import { TextEdit } from "./TextEdit.js";
@@ -61,7 +62,7 @@ export function drawOps(scene: Scene, tool: Tool, a: Pt, b: Pt, id?: string, pat
   return ops;
 }
 
-const refOf = (l: Layer): DrawnRef => ({
+export const refOf = (l: Layer): DrawnRef => ({
   id: l.id,
   name: l.name || l.kind,
   kind: l.kind,
@@ -157,20 +158,18 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
 
   // One selection at a time: picking frames or elements lets go of the drawn layers (and the other way round, in the dispatcher).
   const overlayStore = useContext(OverlayContext);
+  // The view store keeps frames, notes, connectors and layers exclusive in its own setters. The picked elements live in the
+  // overlay's store, so they are kept apart from the layers here, from both sides.
+  useEffect(() => {
+    if (selection.length) overlayStore?.getState().setSelection([]);
+  }, [selection, overlayStore]);
   useEffect(
     () =>
-      view.subscribe((s, p) => {
-        if (s.drawSelection.length && (s.selected !== p.selected || s.selection !== p.selection) && (s.selected || s.selection.length))
-          view.setState({ drawSelection: [] });
+      overlayStore?.subscribe((s, p) => {
+        if (s.selection !== p.selection && s.selection.length && view.getState().drawSelection.length) view.getState().setDrawSelection([]);
       }),
-    [view],
+    [overlayStore, view],
   );
-  useEffect(() => {
-    if (!selection.length) return;
-    view.getState().select(null);
-    view.getState().setSelectedNotes([]);
-    overlayStore?.getState().setSelection([]);
-  }, [selection, view, overlayStore]);
   // The scope goes when the layer entered does.
   useEffect(() => {
     if (scope && !layers.layers[scope]) setScope(null);
@@ -190,6 +189,31 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
   );
 
   const run = useCallback((ops: SceneOp[]) => doc.transact(() => ops.forEach((op) => applyOp(doc, op, CANVAS_ORIGIN)), CANVAS_ORIGIN), [doc]);
+
+  // The Library drops a component card here when no live screen is under it (or a drawn frame is): a component layer, centred
+  // on the pointer, in the frame under it.
+  useEffect(
+    () =>
+      registerSceneDrop({
+        frameUnder: (x, y) => {
+          const r = root.current?.getBoundingClientRect();
+          return !!r && frameAt(readScene(doc), toCanvas(view.getState().camera, x - r.left, y - r.top)) !== null;
+        },
+        put: (c, x, y) => {
+          const r = root.current?.getBoundingClientRect();
+          if (!r || !editable) return;
+          const scene = readScene(doc);
+          const p = toCanvas(view.getState().camera, x - r.left, y - r.top);
+          const parent = frameAt(scene, p);
+          const o = parent ? absOrigin(scene, parent) : { x: 0, y: 0 };
+          const id = newLayerId();
+          const box = { x: Math.round(p.x - COMPONENT_DROP_SIZE.w / 2 - o.x), y: Math.round(p.y - COMPONENT_DROP_SIZE.h / 2 - o.y), ...COMPONENT_DROP_SIZE };
+          run([{ op: "create", layer: { id, kind: "component", name: c.name, parent, box, component: c.name, ...(c.props ? { props: c.props } : {}) } }]);
+          select([id]);
+        },
+      }),
+    [root, view, doc, editable, run, select],
+  );
 
   // Select mode and draw mode share one dispatcher on the canvas root, in the capture phase, so the canvas's own press (pan,
   // marquee, a frame, an element) only ever sees what this left. Priority: chrome > the draw tool in hand > a scene layer >
@@ -277,7 +301,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         if (!scene.layers[id]?.locked) setDragBoth({ kind: "move", ids: next, a: at(e), d: { x: 0, y: 0 } });
       } else {
         // The empty canvas: the person's click clears the drawn selection (and the canvas's own press goes on).
-        if (!target.closest("[data-frame], .ed-note, [data-connector]") && selRef.current.length) select([]);
+        if (!e.shiftKey && !target.closest("[data-frame], .ed-note, [data-connector]") && selRef.current.length) select([]);
         return;
       }
       window.addEventListener("pointermove", onMove);
@@ -366,7 +390,9 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         v.toggleDrawLock();
       } else {
         const key: Tool | undefined = k === "l" && e.shiftKey ? "arrow" : k === "p" && e.shiftKey ? "pencil" : !e.shiftKey ? TOOL_KEYS[k] : undefined;
-        if (key && !(key === "frame" && v.draw === null && v.selected)) {
+        // With an element selected, L is its lock, not the Line tool (from inside draw mode it is still the tool).
+        const element = key === "line" && v.draw === null && !!overlayStore?.getState().selection.length;
+        if (key && !element && !(key === "frame" && v.draw === null && v.selected)) {
           eat();
           v.setDraw(key);
         }
@@ -374,7 +400,7 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
     };
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
-  }, [view, doc, undo, editable, editing, layers, run, select, setDragBoth]);
+  }, [view, doc, undo, editable, editing, layers, run, select, setDragBoth, overlayStore]);
 
   const first = drag?.kind === "move" ? layers.layers[drag.ids[0]!] : undefined;
   const ghost: Rect | null =

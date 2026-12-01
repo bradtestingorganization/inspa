@@ -144,6 +144,8 @@ export interface ViewState extends ViewData {
   /** The drawn layers selected (E16): they ride to the composer as chips, like a selected element. */
   drawSelection: readonly DrawnRef[];
   setDrawSelection: (refs: readonly DrawnRef[]) => void;
+  /** Frames and drawn layers picked together (a marquee, the Layers panel): one set, the other kinds let go. */
+  pickMany: (frames: readonly string[], layers: readonly DrawnRef[]) => void;
   /** Focuses a frame (selecting it), or clears the focus with null and keeps the selection (Esc). */
   focusFrame: (id: string | null) => void;
   /** Opens or closes the minimap. */
@@ -204,8 +206,10 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     selectedNotes: [],
     commenting: false,
     setCommenting: (on) => set((s) => (s.commenting === on ? s : on ? enterComment(s) : { commenting: false })),
+    // One selection at a time, kept in the setters (one `set`, no render in between): picking a frame, a note or a connector lets go
+    // of the drawn layers, and picking layers lets go of those. Frames and layers may be picked together (a marquee, ⇧).
     setSelectedNotes: (ids, keepFrames = false) =>
-      set(() => (ids.length && !keepFrames ? { selectedNotes: ids, selected: null, selection: [] } : { selectedNotes: ids })),
+      set(() => (ids.length && !keepFrames ? { selectedNotes: ids, selected: null, selection: [], drawSelection: [] } : { selectedNotes: ids })),
     draw: null,
     drawLocked: false,
     drawSelection: [],
@@ -215,7 +219,16 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     endGesture: (keep) => set((s) => endGesture(s, keep)),
     leaveDraw: () => set((s) => leaveDraw(s)),
     toggleDrawLock: () => set((s) => toggleLock(s)),
-    setDrawSelection: (refs) => set({ drawSelection: refs }),
+    setDrawSelection: (refs) => set(refs.length ? { drawSelection: refs, selectedNotes: [], selectedConnector: null } : { drawSelection: refs }),
+    pickMany: (frames, layers) =>
+      set((s) => ({
+        selection: [...frames],
+        selected: frames[0] ?? null,
+        selectedConnector: null,
+        selectedNotes: layers.length ? [] : s.selectedNotes,
+        focusedFrame: s.focusedFrame && frames.length === 1 ? frames[0]! : null,
+        drawSelection: layers,
+      })),
     reducedMotion: readReducedMotion(),
     minimap: false,
     chromeHidden: false,
@@ -246,7 +259,14 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
       set((s) =>
         s.selected === id && s.selection.length === (id ? 1 : 0) && !s.selectedConnector
           ? s
-          : { selected: id, selection: id ? [id] : [], selectedConnector: null, selectedNotes: [], focusedFrame: s.focusedFrame && id ? id : null },
+          : {
+              selected: id,
+              selection: id ? [id] : [],
+              selectedConnector: null,
+              selectedNotes: [],
+              focusedFrame: s.focusedFrame && id ? id : null,
+              ...(id ? { drawSelection: [] } : {}),
+            },
       ),
     focusFrame: (id) =>
       set((s) => (id === null ? (s.focusedFrame ? { focusedFrame: null } : s) : { focusedFrame: id, selected: id, selection: [id], selectedConnector: null })),
@@ -269,7 +289,9 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     setHistoryHover: (ids) => set((s) => (!ids.length && !s.historyHover.length ? s : { historyHover: ids })),
     setDragging: (d) => set((s) => (!d && !s.dragging ? s : { dragging: d })),
     selectConnector: (id) =>
-      set((s) => (s.selectedConnector === id ? s : id ? { selectedConnector: id, selected: null, selection: [] } : { selectedConnector: null })),
+      set((s) =>
+        s.selectedConnector === id ? s : id ? { selectedConnector: id, selected: null, selection: [], drawSelection: [] } : { selectedConnector: null },
+      ),
     hideConnector: (id) =>
       set((s) => ({
         hiddenConnectors: s.hiddenConnectors.includes(id) ? s.hiddenConnectors : [...s.hiddenConnectors, id],

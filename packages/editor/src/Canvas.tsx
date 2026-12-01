@@ -46,7 +46,11 @@ import { boxesInMarquee, gridSpacing, stepCamera, toCanvas, zoomCameraTo } from 
 import { createCameraMotion, listenPinch, useCameraMemory, WHEEL_IDLE_MS, type CameraMotion } from "./canvasCamera.js";
 import { isTextField } from "./keys.js";
 import { PeerCursors } from "./PeerCursors.js";
-import { CanvasDraw } from "./scene/CanvasDraw.js";
+import { CanvasDraw, refOf } from "./scene/CanvasDraw.js";
+import { layersIn } from "./scene/draw.js";
+import { canvasScene } from "./scene/canvasScene.js";
+import { readScene } from "./scene/yscene.js";
+import type { DrawnRef } from "./view.js";
 import { FrameEdges } from "./frames/FrameEdges.js";
 import { FrameHeader } from "./frames/FrameHeader.js";
 import { ViewingCover } from "./history/ViewingCover.js";
@@ -418,6 +422,7 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
     };
 
     // A pan or a marquee in progress: where it started, and whether it has moved past a click yet.
+    let baseLayers: readonly DrawnRef[] = [];
     let drag: { id: number; sx: number; sy: number; cam: Camera; moved: boolean; mode: "pan" | "marquee" } | null = null;
     const hideMarquee = () => {
       const m = marquee.current;
@@ -457,6 +462,8 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
       // clears the selection when it does not move.
       const mode = button === 0 && !space ? "marquee" : "pan";
       drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, cam: cam(), moved: false, mode };
+      // ⇧ adds to the drawn layers already picked.
+      baseLayers = e.shiftKey ? view.getState().drawSelection : [];
       try {
         el.setPointerCapture(e.pointerId);
       } catch {
@@ -489,7 +496,12 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
       const c = cam();
       const p = toCanvas(c, a.x, a.y);
       const q = toCanvas(c, b.x, b.y);
-      view.getState().selectMany(boxesInMarquee(frames.current, p.x, p.y, q.x, q.y));
+      // The frames and the drawn layers it touches are picked together, through one setter.
+      const scene = readScene(canvasScene().doc);
+      const hit = layersIn(scene, p.x, p.y, q.x, q.y).map((id) => refOf(scene.layers[id]!));
+      view
+        .getState()
+        .pickMany(boxesInMarquee(frames.current, p.x, p.y, q.x, q.y), [...baseLayers, ...hit.filter((h) => !baseLayers.some((b) => b.id === h.id))]);
       // The images the marquee touches are picked with the frames.
       const [x0, x1, y0, y1] = [Math.min(p.x, q.x), Math.max(p.x, q.x), Math.min(p.y, q.y), Math.max(p.y, q.y)];
       const imgs = docApi

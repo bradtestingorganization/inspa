@@ -83,3 +83,21 @@ export type PressTarget = "chrome" | "tool" | "layer" | "element" | "frame" | "c
 export function pressTarget(h: { chrome: boolean; tool: boolean; layer: boolean; element: boolean; frame: boolean }): PressTarget {
   return h.chrome ? "chrome" : h.tool ? "tool" : h.layer ? "layer" : h.element ? "element" : h.frame ? "frame" : "canvas";
 }
+
+/** What is picked on the canvas, by kind: the one typed view of the selection the view store keeps in its slices. */
+export type Selection = { kind: "none"; ids: readonly [] } | { kind: "frames" | "layers" | "notes" | "connector" | "mixed"; ids: readonly string[] };
+
+export function selectionOf(s: {
+  selection: readonly string[];
+  selectedNotes: readonly string[];
+  selectedConnector: string | null;
+  drawSelection: readonly { id: string }[];
+}): Selection {
+  const layers = s.drawSelection.map((r) => r.id);
+  if (s.selection.length && layers.length) return { kind: "mixed", ids: [...s.selection, ...layers] };
+  if (layers.length) return { kind: "layers", ids: layers };
+  if (s.selection.length) return { kind: "frames", ids: s.selection };
+  if (s.selectedNotes.length) return { kind: "notes", ids: s.selectedNotes };
+  if (s.selectedConnector) return { kind: "connector", ids: [s.selectedConnector] };
+  return { kind: "none", ids: [] };
+}

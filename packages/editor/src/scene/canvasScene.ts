@@ -75,6 +75,8 @@ export function bindSceneStorage(scene: CanvasScene, storage: SceneStorage): () 
         // A scene that no longer parses is left where it is, not loaded: the canvas starts empty rather than failing.
       }
       ready = true;
+      // What was drawn before the load finished was not saved (not ready yet): save it now.
+      if (doc.getMap("scene.layers").size) onUpdate();
     },
     () => {
       ready = true;

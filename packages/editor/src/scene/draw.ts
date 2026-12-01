@@ -162,7 +162,7 @@ export function createFor(tool: Tool, a: Pt, b: Pt, parent: string | null, origi
           ];
       return {
         op: "create",
-        layer: { ...base, kind: tool, box: { ...box, w, h: drag ? h : 1 }, points, style: { stroke: { token: "--ink" }, strokeWidth: 1.5 } },
+        layer: { ...base, kind: tool, box: { ...box, w, h: drag ? h : 1 }, points, style: { stroke: { token: "--sel" }, strokeWidth: 1.5 } },
       };
     }
     case "pencil":
@@ -210,7 +210,7 @@ export function pencilOp(path: readonly Pt[], parent: string | null, origin: Pt,
       kind: "pencil",
       box: { x: Math.round(x0 - origin.x), y: Math.round(y0 - origin.y), w: Math.round(w), h: Math.round(h) },
       points: pts.map((p) => [Math.round((p.x - x0) * 10) / 10, Math.round((p.y - y0) * 10) / 10] as [number, number]),
-      style: { stroke: { token: "--ink" }, strokeWidth: 2 },
+      style: { stroke: { token: "--sel" }, strokeWidth: 2 },
     },
   };
 }
@@ -227,4 +227,13 @@ export function pickInScope(scene: Scene, hit: string, scope: string | null, dee
     if ((l.parent ?? null) === scope || !l.parent) return id;
     id = l.parent;
   }
+}
+
+/** The top-level layers a marquee (canvas px) touches: the ones a person picks with a marquee, frames and shapes alike. */
+export function layersIn(scene: Scene, x0: number, y0: number, x1: number, y1: number): string[] {
+  const [l, r, t, b] = [Math.min(x0, x1), Math.max(x0, x1), Math.min(y0, y1), Math.max(y0, y1)];
+  return (scene.children[""] ?? []).filter((id) => {
+    const k = scene.layers[id];
+    return !!k && !k.hidden && !k.locked && k.box.x < r && k.box.x + k.box.w > l && k.box.y < b && k.box.y + k.box.h > t;
+  });
 }
