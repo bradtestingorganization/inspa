@@ -1414,6 +1414,9 @@ test("T-MO-08: opening and closing the frame menu, History and a sheet five time
     ];
     // Keys go to the canvas, not a field: one click on bare canvas first.
     await page.mouse.click(720, 860);
+    // The first-run welcome toast (C01) leaves 5 s after the editor mounts: let it go first, so its exit is not read as
+    // the first surface's.
+    await expect(page.getByTestId("editor-toasts")).toHaveCount(0, { timeout: 15_000 });
     for (const s of surfaces) {
       await s.open();
       await s.close();
