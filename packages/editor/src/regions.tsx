@@ -116,7 +116,11 @@ export function Regions() {
           lit = null;
         }
       };
-      const a = g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 120 : 220, easing: "linear", fill: "forwards" });
+      const a = g.animate([{ opacity: 1 }, { opacity: 0 }], {
+        duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 120 : 220,
+        easing: "linear",
+        fill: "forwards",
+      });
       a.onfinish = done;
       a.oncancel = done;
     };
@@ -192,7 +196,7 @@ export function Regions() {
     <>
       <div ref={glow} className="ed-region-glow" data-glide="focus-region" data-motion="snap" data-state="closed" aria-hidden="true" hidden />
       <div ref={polite} className="ed-sr" role="status" aria-live="polite" data-testid="editor-announce" />
-      <div ref={urgent} className="ed-sr" role="alert" aria-live="assertive" data-testid="editor-announce-urgent" />
+      <div ref={urgent} className="ed-sr" aria-live="assertive" data-testid="editor-announce-urgent" />
     </>
   );
 }

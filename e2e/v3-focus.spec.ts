@@ -82,9 +82,7 @@ const REGIONS = [
   { region: "canvas", role: "region", name: /^Canvas, 1 screen$/ },
 ] as const;
 
-test("T-FO-04: F6 enters the canvas (selecting the frame), then walks inspector, composer, banner, panels, canvas, with one glow on each", async ({
-  page,
-}) => {
+test("T-FO-04: F6 enters the canvas (selecting the frame), then walks inspector, composer, banner, panels, canvas, with one glow on each", async ({ page }) => {
   await open(page);
   await f6ToCanvas(page);
   // Entering the canvas with nothing selected selects the first frame, so the inspector is a region to walk to.
@@ -162,9 +160,7 @@ test("T-FO-06: the Esc ladder: a menu, then the composer, then the selection, on
   await expect(draft).toHaveValue(DRAFT);
 });
 
-test("T-FO-06: with a draft and the frame selected, Esc closes the frame menu first and keeps both; the next Esc clears the selection", async ({
-  page,
-}) => {
+test("T-FO-06: with a draft and the frame selected, Esc closes the frame menu first and keeps both; the next Esc clears the selection", async ({ page }) => {
   await open(page);
   await page.keyboard.press("ControlOrMeta+k");
   await page.keyboard.type(DRAFT);
