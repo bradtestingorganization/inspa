@@ -96,3 +96,41 @@ export function withSeparators(items: readonly MenuItem[], all: readonly MenuIte
   }
   return items.map((item, n) => ({ item, sep: n > 0 && groupOf.get(item.id) !== groupOf.get(items[n - 1]!.id) }));
 }
+
+/** V3-11 SF-2: how long typed letters build one type-ahead query. */
+export const TYPE_AHEAD_MS = 500;
+
+/**
+ * Type-ahead (V3-11 SF-2, T-SF-05): the letters typed within 500 ms of each other make a query, and the highlight goes
+ * to the first row whose label starts with it, searching from the row after the highlighted one when the query is one
+ * repeated letter (so "r r r" walks the rows that start with r). No match keeps the highlight where it is.
+ */
+export function typeAhead(
+  labels: readonly string[],
+  state: { buffer: string; at: number },
+  key: string,
+  now: number,
+  from: number,
+): { index: number; buffer: string; at: number } {
+  const k = key.toLowerCase();
+  const buffer = now - state.at <= TYPE_AHEAD_MS ? state.buffer + k : k;
+  const repeat = buffer.length > 1 && [...buffer].every((c) => c === k);
+  const query = repeat ? k : buffer;
+  const n = labels.length;
+  const start = repeat || buffer.length === 1 ? from + 1 : from;
+  for (let i = 0; i < n; i++) {
+    const at = (((start + i) % n) + n) % n;
+    if (fold(labels[at] ?? "").startsWith(query)) return { index: at, buffer, at: now };
+  }
+  return { index: from, buffer, at: now };
+}
+
+/** ↑ ↓ (V3-11 SF-2): the next row that can act, wrapping; -1 when none can. -1 as `at` starts at the first or last. */
+export function stepEnabled(enabled: readonly boolean[], at: number, dir: 1 | -1): number {
+  const n = enabled.length;
+  for (let i = 1; i <= n; i++) {
+    const next = at < 0 ? (dir === 1 ? i - 1 : n - i) : (((at + dir * i) % n) + n) % n;
+    if (enabled[next]) return next;
+  }
+  return -1;
+}

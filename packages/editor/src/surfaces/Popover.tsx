@@ -18,6 +18,7 @@
 import { useEffect, useLayoutEffect, useRef, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { useLiquid } from "../useLiquid.js";
 import { anchorGone, placePopover, POP_GAP, type PopSide } from "./placement.js";
+import { typeAhead } from "./menu.js";
 import { useGlidePill } from "./useGlidePill.js";
 
 /** The rows a menu's arrow keys walk and its highlight pill glides to. */
@@ -149,12 +150,24 @@ export function Popover({
     (target ?? el)?.focus();
   }, []);
 
-  // Arrows walk the rows (wrapping), Home and End go to the ends; rows that can't act are skipped.
+  // Arrows walk the rows (wrapping), Home and End go to the ends; rows that can't act are skipped. Letters type ahead
+  // (V3-11 SF-2: the first row starting with what was typed in the last 500 ms).
+  const typed = useRef({ buffer: "", at: 0 });
   const onKey = (e: KeyboardEvent) => {
-    if (role !== "menu" || !["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
-    e.preventDefault();
+    if (role !== "menu") return;
     const items = [...(ref.current?.querySelectorAll<HTMLElement>(MENU_ROWS) ?? [])].filter((i) => !i.matches("[aria-disabled=true], :disabled"));
     if (!items.length) return;
+    if (e.key.length === 1 && /\S/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      const from = items.indexOf(document.activeElement as HTMLElement);
+      const labels = items.map((i) => (i.querySelector(".ed-li-t")?.textContent ?? i.textContent ?? "").trim());
+      const next = typeAhead(labels, typed.current, e.key, performance.now(), from);
+      typed.current = { buffer: next.buffer, at: next.at };
+      e.preventDefault();
+      items[next.index]?.focus();
+      return;
+    }
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+    e.preventDefault();
     const at = items.indexOf(document.activeElement as HTMLElement);
     const next = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : (at + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
     items[next]?.focus();
@@ -170,6 +183,7 @@ export function Popover({
       aria-label={label}
       data-testid={testId}
       data-side={side}
+      data-surface={role === "menu" ? "menu" : "popover"}
       inert={closing || undefined}
       onKeyDown={onKey}
     >
