@@ -79,6 +79,7 @@ import { sourceCommands } from "./hostSource.js";
 import { sessionCommands, sessionViewCommands } from "./sessionHost.js";
 import { leftoverCommands, useBranchFacts } from "./leftoversHost.js";
 import { handoffCommands } from "./handoffHost.js";
+import { watchUpdateReady } from "./hostUpdate.js";
 import { exportCommands } from "./exportHost.js";
 import { toolsCommands } from "./hostPresent.js";
 import { propsCommands } from "./hostProps.js";
@@ -387,6 +388,14 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
 
   const presence = usePeople(room ?? presenceRoom());
   useEffect(() => store.getState().mirror(peopleOf(presence)), [presence, store]);
+  // A new version of inspa is ready (SF-6, the lowest banner): the desktop shell's word (hostUpdate.ts).
+  useEffect(
+    () =>
+      watchUpdateReady((updateReady) => {
+        if (!!store.getState().banners?.updateReady !== updateReady) store.getState().mirror({ banners: { ...store.getState().banners, updateReady } });
+      }),
+    [store],
+  );
   // The room's relay is down (SF-6): edits stay saved here. Signed out or no workspace is not an outage.
   useEffect(() => {
     const relayLost = presence.off?.reason === "error";
