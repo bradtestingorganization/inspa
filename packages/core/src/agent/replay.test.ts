@@ -28,9 +28,9 @@ const PROJECT = fileURLToPath(new URL("../../test/fixtures/basic", import.meta.u
 function fixtureLines(name: string, cwd: string): string[] {
   const text = readFileSync(fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url)), "utf8");
   return text
-    .split("\n")
+    .split(/\r?\n/)
     .filter((l) => l.trim())
-    .map((l) => l.replaceAll("__CWD__", cwd));
+    .map((l) => l.replaceAll("__CWD__", cwd.replaceAll("\\", "/")));
 }
 
 let dir: string;

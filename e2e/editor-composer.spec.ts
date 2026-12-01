@@ -13,7 +13,7 @@
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
@@ -246,7 +246,33 @@ test("#883 reduced motion: the tools open with no slide, an instant swap", async
   expect(await page.getByTestId("composer-tool-interact").evaluate((el) => getComputedStyle(el).animationName)).toBe("ed-tools-in");
 });
 
-test("CM-2 Comment C opens Comments with the field focused, like C; Space held shows the hand", async ({ page }, info) => {
+/** The Comment tool's flow on a frame's title: the tool is on, a click on the element opens the box at its pin, Enter posts it and leaves the tool. */
+async function commentOnTitle(page: Page, tool: Locator, text: string, shot?: string) {
+  await expect(tool).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("editor-canvas")).toHaveAttribute("data-commenting", "");
+  const title = page.frameLocator("iframe.ed-app").locator("h1").first();
+  await expect(title).toBeVisible({ timeout: 30_000 });
+  const f = await page.locator("iframe.ed-app").evaluate((el: HTMLIFrameElement) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+  });
+  const r = await title.evaluate((el) => el.getBoundingClientRect().toJSON() as { x: number; y: number; width: number; height: number });
+  const at = { x: f.x + (r.x + r.width / 2) * f.k, y: f.y + (r.y + r.height / 2) * f.k };
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.move(at.x + 1, at.y);
+  await page.mouse.down();
+  await page.mouse.up();
+  const box = page.getByTestId("comment-inline");
+  await expect(box).toBeVisible();
+  await expect(box.locator("textarea")).toBeFocused();
+  if (shot) await page.screenshot({ path: shot });
+  await page.keyboard.type(text);
+  await page.keyboard.press("Enter");
+  await expect(box).toHaveCount(0);
+  await expect(tool).toHaveAttribute("aria-pressed", "false");
+}
+
+test("CM-2 the Comment tool: click an element, type, Enter posts a pin and leaves the tool; Space held shows the hand", async ({ page }, info) => {
   for (const theme of ["light", "dark"] as const) {
     await open(page, theme);
     const comment = page.getByTestId("composer-tool-comment");
@@ -254,11 +280,7 @@ test("CM-2 Comment C opens Comments with the field focused, like C; Space held s
     await expect(comment).toHaveAttribute("data-tip-key", "C");
     await expect(comment).toHaveAttribute("aria-label", "Comment");
     await comment.click();
-    await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-panel", "comments");
-    await expect(page.getByTestId("comments-compose").locator("textarea, input, [contenteditable]").first()).toBeFocused();
-    await page.screenshot({
-      path: info.outputPath(`composer-comment-${theme}.png`),
-    });
+    await commentOnTitle(page, comment, "Tighter header", info.outputPath(`composer-comment-${theme}.png`));
     // Out of the field: the canvas has the keys again.
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 
@@ -288,8 +310,7 @@ test("CM-2 Comment folds with the island while the composer is expanded and open
   await page.getByTestId("composer-tools-island").hover();
   await expect(page.getByTestId("composer-tool-comment")).toBeVisible();
   await page.getByTestId("composer-tool-comment").click();
-  await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-panel", "comments");
-  await expect(page.getByTestId("comments-compose").locator("textarea, input, [contenteditable]").first()).toBeFocused();
+  await commentOnTitle(page, page.getByTestId("composer-tool-comment"), "Folded island, same tool");
 });
 
 test("CM-11 places with thumbnails: a Go to row shows its screen's snapshot tile, 44 x 30 in a 38 px row", async ({ page }, info) => {

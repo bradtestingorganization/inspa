@@ -70,6 +70,9 @@ export function InlineComment() {
     const a = document.activeElement;
     came.current = a instanceof HTMLElement && a !== document.body && !box.current?.contains(a) ? a : null;
     field.current?.focus();
+    // The press that picked the element still has its mousedown to come, which moves focus to the canvas: take it back after.
+    const t = window.setTimeout(() => field.current?.focus(), 0);
+    return () => window.clearTimeout(t);
   }, [target, off]);
 
   // The box sits at the pin: the top-left of the element, following the camera and the page.

@@ -9,7 +9,7 @@ const FIX = "run `npm run fix-barrel -w packages/core` (from product/) to rewrit
 // index.ts is merged with git's `union` driver (product/.gitattributes), which is only
 // safe while the file holds nothing but sorted, one-per-line `export * from` statements.
 describe("core barrel (src/index.ts)", () => {
-  const source = readFileSync(new URL("./index.ts", import.meta.url), "utf8");
+  const source = readFileSync(new URL("./index.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n"); // CRLF checkouts
   const code = source
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .split("\n")

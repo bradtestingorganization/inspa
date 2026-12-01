@@ -145,7 +145,7 @@ test("⌘1 to ⌘6 each open one panel, in rail order, and ⌘2 is Flows (#881)"
   const sheet = page.getByTestId("editor-shortcuts-sheet");
   // ⌘ is Ctrl on Windows and Linux.
   const railRow = sheet.locator(".ed-set-row").filter({ hasText: "Rail panels" });
-  await expect(railRow.locator("dd")).toHaveText(/^(⌘|Ctrl\+)1 to (⌘|Ctrl\+)7$/);
+  await expect(railRow.locator("dd")).toHaveText(/^(⌘|Ctrl\+)1 to (⌘|Ctrl\+)6$/);
   await page.keyboard.press("Escape");
 });
 

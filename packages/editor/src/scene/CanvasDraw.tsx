@@ -364,7 +364,8 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         } else if (step === "clear-selection") select([]);
         return;
       }
-      if (isTextField(e.target) || editing) return;
+      // An open menu takes the keys (typing filters it: "props" must not pick the Rectangle tool at R).
+      if (isTextField(e.target) || editing || document.querySelector("[role=menu]")) return;
       // ⌘Z and ⇧⌘Z undo and redo the drawing whenever it has something to undo (one stroke, one step; the selection is left as it is).
       if (mod && (k === "z" || k === "y")) {
         const redo = k === "y" || e.shiftKey;

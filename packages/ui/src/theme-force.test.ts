@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 // @ts-expect-error plain .mjs script without type declarations
 import { themeForceCss, withKitTokens } from "../scripts/theme-force.mjs";
 
-const read = (f: string) => readFileSync(new URL(f, import.meta.url), "utf8");
+const read = (f: string) => readFileSync(new URL(f, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
 describe("theme-force.css (Ink v8)", () => {
   it("is exactly what tokens.css makes: run `node packages/ui/scripts/theme-force.mjs` (from product/) after a token change", () => {

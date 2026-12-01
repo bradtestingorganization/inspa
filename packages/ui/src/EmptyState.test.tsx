@@ -102,7 +102,7 @@ describe("InlineError", () => {
 
 // Parses the CSS itself: vitest stubs CSS imports to an empty string.
 const here = dirname(fileURLToPath(import.meta.url));
-const read = (file: string) => readFileSync(join(here, file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const read = (file: string) => readFileSync(join(here, file), "utf8").replace(/\r\n/g, "\n").replace(/\/\*[\s\S]*?\*\//g, "");
 
 describe("states.css (#1153)", () => {
   const css = read("states.css");
