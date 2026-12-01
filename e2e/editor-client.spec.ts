@@ -63,6 +63,8 @@ test("today's daemon has no workspaces: the island shows just the project, and i
   await expect(name.locator("b")).not.toHaveText("This project");
   await expect(page.getByTestId("editor-client")).toHaveCount(0);
   await name.click();
+  // V3-05: the name opens the project menu; Open project… opens the project's facts, its client and Switch to.
+  await page.getByTestId("project-menu-open").click();
   await expect(page.getByTestId("editor-project-pop")).toBeVisible();
   await expect(page.getByTestId("editor-project-client")).toHaveCount(0);
   expect(errors).toEqual([]);
@@ -76,6 +78,8 @@ test("under a client: its name in front of the project, and its agent and rules 
   const project = (await name.locator("b").textContent()) ?? "";
   await expect(name).toHaveAttribute("data-tip", `Acme · ${project}`);
   await name.click();
+  // V3-05: the name opens the project menu; Open project… opens the project's facts, its client and Switch to.
+  await page.getByTestId("project-menu-open").click();
   const client = page.getByTestId("editor-project-client");
   await expect(client).toContainText("Acme");
   await expect(client).toContainText("claude · opus");
@@ -190,6 +194,7 @@ for (const scheme of ["light", "dark"] as const) {
     await open(page);
     await expect(page.getByTestId("editor-client")).toHaveText("Acme");
     await page.getByTestId("editor-project").click();
+    await page.getByTestId("project-menu-open").click();
     await expect(page.getByTestId("editor-project-client")).toBeVisible();
     await page.waitForTimeout(400);
     await page.screenshot({ path: info.outputPath(`client-popover-${scheme}.png`), clip: { x: 0, y: 0, width: 560, height: 520 } });
