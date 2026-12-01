@@ -8,10 +8,18 @@
  * - A row's double-click focuses the frame, as F does (SH-2): the frame fitted at most at 100%.
  * - "Selection never under chrome. When a panel opens over it, the camera eases it clear by the overlap plus 24 px."
  *
- * The camera moves use camera.ts (fitBox, createFlight, runFlight); the ease clear of the panel is a straight 220 ms
- * on the in-out curve (docs/polish.md, Panels), not the F flight's spring.
+ * The camera moves use camera.ts (fitBox, createFlight, runFlight); the ease clear of the panel is a straight shift
+ * on springs.camera over --dur-camera, 360 ms (V3-01 Motion: the camera moves on that spring only).
  */
-import { fitBox, type Box, type Camera, type Flight, type Insets } from "../camera.js";
+import {
+  CAMERA_SHIFT_MS,
+  cameraShiftProgress,
+  fitBox,
+  type Box,
+  type Camera,
+  type Flight,
+  type Insets,
+} from "../camera.js";
 import { HEADER_ROOM } from "../doc.js";
 
 export const RAIL_LEFT = 12;
@@ -32,7 +40,12 @@ export function panelRight(width: number): number {
 
 /** The canvas left for the frames: under the islands, and right of the open panel by CLEAR, if one is open. */
 export function insetsFor(panelWidth: number | null): Insets {
-  return panelWidth == null ? BASE_INSETS : { ...BASE_INSETS, left: Math.max(BASE_INSETS.left, panelRight(panelWidth) + CLEAR) };
+  return panelWidth == null
+    ? BASE_INSETS
+    : {
+        ...BASE_INSETS,
+        left: Math.max(BASE_INSETS.left, panelRight(panelWidth) + CLEAR),
+      };
 }
 
 /** A frame with the header above it, in canvas px. */
@@ -41,12 +54,23 @@ export function frameBox(f: Box): Box {
 }
 
 /** A row's click: the frame centred in the free canvas at the current zoom, or zoomed out until it fits. */
-export function flyTarget(cam: Camera, frame: Box, vw: number, vh: number, panelWidth: number | null): Camera {
+export function flyTarget(
+  cam: Camera,
+  frame: Box,
+  vw: number,
+  vh: number,
+  panelWidth: number | null,
+): Camera {
   return fitBox(frameBox(frame), vw, vh, insetsFor(panelWidth), cam.zoom);
 }
 
 /** A row's double-click, as F: the frame fitted in the free canvas, at most at 100%. */
-export function focusTarget(frame: Box, vw: number, vh: number, panelWidth: number | null): Camera {
+export function focusTarget(
+  frame: Box,
+  vw: number,
+  vh: number,
+  panelWidth: number | null,
+): Camera {
   return fitBox(frameBox(frame), vw, vh, insetsFor(panelWidth), 1);
 }
 
@@ -55,21 +79,41 @@ export function focusTarget(frame: Box, vw: number, vh: number, panelWidth: numb
  * the overlap plus 24 px. Null when nothing needs to move (the frame is right of the panel already, or off screen
  * above, below or to the left of it).
  */
-export function clearOfPanel(cam: Camera, frame: Box, vw: number, vh: number, panelWidth: number): Camera | null {
+export function clearOfPanel(
+  cam: Camera,
+  frame: Box,
+  vw: number,
+  vh: number,
+  panelWidth: number,
+): Camera | null {
   const b = frameBox(frame);
   const left = b.x * cam.zoom + cam.x;
   const right = (b.x + b.w) * cam.zoom + cam.x;
   const top = b.y * cam.zoom + cam.y;
   const bottom = (b.y + b.h) * cam.zoom + cam.y;
   const edge = panelRight(panelWidth);
-  if (right <= RAIL_LEFT || left >= edge || bottom <= RAIL_TOP || top >= vh - RAIL_BOTTOM || left > vw) return null;
+  if (
+    right <= RAIL_LEFT ||
+    left >= edge ||
+    bottom <= RAIL_TOP ||
+    top >= vh - RAIL_BOTTOM ||
+    left > vw
+  )
+    return null;
   return { ...cam, x: cam.x + (edge + CLEAR - left) };
 }
 
 /** A CSS cubic-bezier(x1, y1, x2, y2) as a function of time 0..1. */
-export function cubicBezier(x1: number, y1: number, x2: number, y2: number): (t: number) => number {
-  const at = (a: number, b: number, s: number) => 3 * a * s * (1 - s) ** 2 + 3 * b * s * s * (1 - s) + s ** 3;
-  const slope = (a: number, b: number, s: number) => 3 * a * (1 - s) ** 2 + 6 * (b - a) * s * (1 - s) + 3 * (1 - b) * s * s;
+export function cubicBezier(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+): (t: number) => number {
+  const at = (a: number, b: number, s: number) =>
+    3 * a * s * (1 - s) ** 2 + 3 * b * s * s * (1 - s) + s ** 3;
+  const slope = (a: number, b: number, s: number) =>
+    3 * a * (1 - s) ** 2 + 6 * (b - a) * s * (1 - s) + 3 * (1 - b) * s * s;
   return (t) => {
     if (t <= 0) return 0;
     if (t >= 1) return 1;
@@ -86,11 +130,16 @@ export function cubicBezier(x1: number, y1: number, x2: number, y2: number): (t:
 
 /** --ease-in-out (docs/polish.md). */
 export const easeInOut = cubicBezier(0.65, 0, 0.35, 1);
-/** --dur-3: the panel opening, and the camera shift with it. */
-export const SHIFT_MS = 220;
+/** --dur-camera: the camera shift clear of an opening panel (V3-01: the camera moves on springs.camera only). */
+export const SHIFT_MS = CAMERA_SHIFT_MS;
 
-/** The camera easing from `from` to `to` in a straight line on --ease-in-out, as a camera.ts Flight for runFlight. */
-export function shiftFlight(from: Camera, to: Camera, reducedMotion = false, duration = SHIFT_MS): Flight {
+/** The camera easing from `from` to `to` in a straight line on springs.camera, as a camera.ts Flight for runFlight. */
+export function shiftFlight(
+  from: Camera,
+  to: Camera,
+  reducedMotion = false,
+  duration = SHIFT_MS,
+): Flight {
   const ms = reducedMotion ? 0 : duration;
   return {
     from,
@@ -99,8 +148,12 @@ export function shiftFlight(from: Camera, to: Camera, reducedMotion = false, dur
     at: (t) => {
       if (ms <= 0 || t >= ms) return to;
       if (t <= 0) return from;
-      const p = easeInOut(t / ms);
-      return { zoom: from.zoom + (to.zoom - from.zoom) * p, x: from.x + (to.x - from.x) * p, y: from.y + (to.y - from.y) * p };
+      const p = cameraShiftProgress(t, ms);
+      return {
+        zoom: from.zoom + (to.zoom - from.zoom) * p,
+        x: from.x + (to.x - from.x) * p,
+        y: from.y + (to.y - from.y) * p,
+      };
     },
   };
 }
