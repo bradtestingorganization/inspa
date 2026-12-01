@@ -121,7 +121,7 @@ test("a run: pill running within 1 s, queue, tray, then landed and gone", async 
   hold!.hold();
   await open(page);
   const pill = page.getByTestId("runs-pill");
-  await expect(pill).toHaveCount(0);
+  await expect(pill).toHaveText("Runs");
   const t0 = Date.now();
   await send(page, "Overdue rows louder");
   await expect(pill).toHaveText(/1 running/, { timeout: 1000 });
@@ -182,7 +182,7 @@ test("a run: pill running within 1 s, queue, tray, then landed and gone", async 
   hold!.release();
   await expect(pill).toHaveText("✓ 1 landed", { timeout: 60_000 });
   await expect(page.getByTestId("runs-live")).toHaveText("Overdue rows louder landed");
-  await expect(pill).toHaveCount(0, { timeout: 15_000 });
+  await expect(pill).toHaveText("Runs", { timeout: 15_000 });
 
   // The landed run is under Landed today (folded).
   await page.keyboard.press("ControlOrMeta+j");

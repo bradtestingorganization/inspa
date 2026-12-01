@@ -340,7 +340,7 @@ test("viewing a step is read-only everywhere: the inspector says so and writes n
   await page.keyboard.press("Enter");
   await expect(input).toHaveValue("make the pill rounder");
   await page.waitForTimeout(1500);
-  await expect(page.getByTestId("runs-pill")).toHaveCount(0);
+  await expect(page.getByTestId("runs-pill")).toHaveText("Runs");
   expect(srcSnapshot()).toBe(before);
 
   // Back to now: the note goes, the element bar's writes come back, and the kept prompt can be sent.

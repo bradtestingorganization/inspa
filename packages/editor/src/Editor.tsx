@@ -42,7 +42,6 @@ import { RunNotifications } from "./surfaces/Overlays.js";
 import { RunsPins } from "./runs/Pins.js";
 import { RunsEditing } from "./runs/EditingRing.js";
 import { RunsHold } from "./runs/Hold.js";
-import { RunsHostContext } from "./runs/hostContext.js";
 import { RunInspector } from "./runs/RunInspector.js";
 import { Surfaces } from "./surfaces/Surfaces.js";
 import type { Depth, SessionStore } from "./session.js";
@@ -126,7 +125,6 @@ export function Editor({
   useFileDepth(session, view, depth);
   return (
     <EditorContext.Provider value={value}>
-      <RunsHostContext.Provider value={runs ?? null}>
         <FramesProvider value={frames}>
           <OverlayCommandsContext.Provider value={overlayNow}>
             <InspectorProvider>
@@ -157,7 +155,6 @@ export function Editor({
             </InspectorProvider>
           </OverlayCommandsContext.Provider>
         </FramesProvider>
-      </RunsHostContext.Provider>
     </EditorContext.Provider>
   );
 }
