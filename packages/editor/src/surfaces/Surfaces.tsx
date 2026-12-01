@@ -8,18 +8,34 @@
  * - **Context menu** (SF-3): opened by `openMenu` at the pointer with a registered target's items; type to filter,
  *   arrows walk, ↵ runs, Esc closes it alone (it stops there, so an open island popover stays) and focus goes back.
  *
- * Motion (docs/polish.md): toasts rise 12 px and fade in 220 ms ease-out; the menu scales .97 → 1 and fades from the
- * pointer corner in 80 ms, with no animation when a second menu replaces the first. Reduced motion keeps only the
- * fade (the kit's media queries).
+ * Motion (master doc › V3-01 Motion): a toast and the banner arrive on their own, so they enter on liquid's soft spring
+ * (`useLiquid`, data-state/data-motion); reduced motion makes that the 120 ms fade. The menu scales .97 → 1 and fades
+ * from the pointer corner in 80 ms, with no animation when a second menu replaces the first.
  */
 import "@inspa/kit/surfaces.css";
 import "@inspa/kit/menu.css";
 import "./surfaces.css";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { useSession, useView, useViewApi } from "../stores.js";
+import { useLiquid } from "../useLiquid.js";
 import { escEndsViewing } from "../history/viewingKeys.js";
 import { pickBanner, sessionSignals } from "./banners.js";
-import { filterItems, menuItems, stepIndex, withSeparators, type MenuItem, type MenuTarget } from "./menu.js";
+import {
+  filterItems,
+  menuItems,
+  stepIndex,
+  withSeparators,
+  type MenuItem,
+  type MenuTarget,
+} from "./menu.js";
 import { createSurfaceStack } from "./stack.js";
 import { toasts } from "./toasts.js";
 import { TOASTS_BOTTOM, toastsBottom } from "./toastPlace.js";
@@ -38,9 +54,18 @@ interface OpenMenu {
 }
 
 /** Opens `target`'s menu at a point in the window; it replaces any open menu. Nothing opens when it has no items. */
-export function openMenu(target: MenuTarget, x: number, y: number, context?: unknown): boolean {
+export function openMenu(
+  target: MenuTarget,
+  x: number,
+  y: number,
+  context?: unknown,
+): boolean {
   if (!menuItems(target, context).length) return false;
-  const opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+  const opener =
+    document.activeElement instanceof HTMLElement &&
+    document.activeElement !== document.body
+      ? document.activeElement
+      : null;
   surfaces.open<OpenMenu>("menu", { target, x, y, context }, opener);
   return true;
 }
@@ -67,11 +92,19 @@ export function Surfaces() {
 function BannerSlot() {
   const signals = useSession((s) => s.banners);
   const appState = useSession((s) => s.app.state);
-  const following = useSession((s) => s.people.find((p) => p.id === s.following)?.name ?? null);
+  const following = useSession(
+    (s) => s.people.find((p) => p.id === s.following)?.name ?? null,
+  );
   // Viewing a History step (SF-10): "Viewing 13:30 · Back to now".
   const viewing = useView((s) => s.historyViewing?.at ?? null);
   const view = useViewApi();
-  const banner = pickBanner({ ...sessionSignals({ banners: signals, app: { state: appState } }, following), ...(viewing ? { viewing } : {}) });
+  const banner = pickBanner({
+    ...sessionSignals(
+      { banners: signals, app: { state: appState } },
+      following,
+    ),
+    ...(viewing ? { viewing } : {}),
+  });
   // Esc while viewing (SF-6): Back to now, only while the Viewing banner is the one showing (a build broken or Following
   // banner outranks it and keeps its own Esc), and unless a sheet, popover or menu is above it or you are typing. It is
   // caught before the canvas, so the same Esc doesn't also clear the selection, and focus goes back to the History button
@@ -81,12 +114,20 @@ function BannerSlot() {
     if (!showsViewing) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
       const s = view.getState();
-      const state = { viewing: s.historyViewing, sheet: s.sheet, popover: s.popover, toolSheet: s.tool, surfaceOpen: surfaces.top() !== null };
+      const state = {
+        viewing: s.historyViewing,
+        sheet: s.sheet,
+        popover: s.popover,
+        toolSheet: s.tool,
+        surfaceOpen: surfaces.top() !== null,
+      };
       if (e.defaultPrevented || !escEndsViewing(e.key, state, e.target)) return;
       e.preventDefault();
       e.stopPropagation();
       s.viewStep(null);
-      document.querySelector<HTMLElement>('[data-testid="editor-steps"]')?.focus();
+      document
+        .querySelector<HTMLElement>('[data-testid="editor-steps"]')
+        ?.focus();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
@@ -94,7 +135,13 @@ function BannerSlot() {
   if (!banner) return null;
   return (
     <div className="ed-banner-slot">
-      <span className={`v-banner v-banner--${banner.tone}`} role="status" data-testid="editor-banner" data-kind={banner.kind}>
+      <Soft
+        key={banner.kind}
+        className={`v-banner v-banner--${banner.tone}`}
+        role="status"
+        data-testid="editor-banner"
+        data-kind={banner.kind}
+      >
         {banner.text}
         {banner.kind === "viewing" && (
           <button
@@ -107,8 +154,31 @@ function BannerSlot() {
             Back to now
           </button>
         )}
-      </span>
+      </Soft>
     </div>
+  );
+}
+
+/**
+ * A surface that arrives on its own (V3-01 › soft: a toast, the banner): a span that enters on liquid's soft spring when
+ * it mounts. It leaves at once when its store drops it (the toast timer and the banner signal own its life).
+ */
+function Soft({
+  children,
+  ...props
+}: {
+  children: ReactNode;
+  className: string;
+  role?: string;
+  "data-testid": string;
+  "data-kind"?: string;
+}) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLiquid(ref, false, { spring: "soft" });
+  return (
+    <span ref={ref} {...props}>
+      {children}
+    </span>
   );
 }
 
@@ -128,7 +198,11 @@ function Toasts() {
       onPointerLeave={() => toasts.resume()}
     >
       {list.map((t) => (
-        <span key={t.id} className="v-toast ed-toast" data-testid="editor-toast">
+        <Soft
+          key={t.id}
+          className="v-toast ed-toast"
+          data-testid="editor-toast"
+        >
           {t.text}
           {t.undo ? (
             <button type="button" onClick={() => toasts.undo(t.id)}>
@@ -136,11 +210,15 @@ function Toasts() {
             </button>
           ) : null}
           {t.action ? (
-            <button type="button" onClick={() => toasts.act(t.id)} data-testid="editor-toast-action">
+            <button
+              type="button"
+              onClick={() => toasts.act(t.id)}
+              data-testid="editor-toast-action"
+            >
               {t.action.label}
             </button>
           ) : null}
-        </span>
+        </Soft>
       ))}
     </div>
   );
@@ -152,30 +230,46 @@ function Toasts() {
  * mounts), the stack and the window are watched; when the stack shares columns with the box or the list it rises above
  * them (toastPlace.ts). Observers only: no per-frame loop.
  */
-function useClearOfComposer(ref: { current: HTMLDivElement | null }, shown: boolean) {
+function useClearOfComposer(
+  ref: { current: HTMLDivElement | null },
+  shown: boolean,
+) {
   useLayoutEffect(() => {
     const stack = ref.current;
     if (!shown || !stack) return;
-    const host = (stack.offsetParent as HTMLElement | null) ?? stack.parentElement;
+    const host =
+      (stack.offsetParent as HTMLElement | null) ?? stack.parentElement;
     if (!host) return;
     const place = () => {
       // The box and, while it shows, its suggestions list above it: both are the composer.
       const parts = ["composer", "composer-sugg"]
-        .map((id) => host.querySelector<HTMLElement>(`[data-testid="${id}"]`)?.getBoundingClientRect())
+        .map((id) =>
+          host
+            .querySelector<HTMLElement>(`[data-testid="${id}"]`)
+            ?.getBoundingClientRect(),
+        )
         .filter((r): r is DOMRect => !!r && r.width > 0);
       const s = stack.getBoundingClientRect();
       const bottom = toastsBottom({
         hostBottom: host.getBoundingClientRect().bottom,
         stack: { left: s.left, right: s.right },
         composer: parts.length
-          ? { left: Math.min(...parts.map((r) => r.left)), right: Math.max(...parts.map((r) => r.right)), top: Math.min(...parts.map((r) => r.top)) }
+          ? {
+              left: Math.min(...parts.map((r) => r.left)),
+              right: Math.max(...parts.map((r) => r.right)),
+              top: Math.min(...parts.map((r) => r.top)),
+            }
           : null,
       });
       // A lift by transform, so the move animates without layout (docs/polish.md).
-      stack.style.setProperty("--ed-toasts-lift", `${bottom - TOASTS_BOTTOM}px`);
+      stack.style.setProperty(
+        "--ed-toasts-lift",
+        `${bottom - TOASTS_BOTTOM}px`,
+      );
     };
     place();
-    const watch = typeof ResizeObserver === "function" ? new ResizeObserver(place) : null;
+    const watch =
+      typeof ResizeObserver === "function" ? new ResizeObserver(place) : null;
     watch?.observe(stack);
     for (const id of ["composer", "composer-wrap"]) {
       const el = host.querySelector(`[data-testid="${id}"]`);
@@ -204,12 +298,19 @@ const MENU_ROW = 28;
 function ContextMenu() {
   const open = useOpen<OpenMenu>("menu");
   const last = useRef<OpenMenu | null>(null);
-  const swapped = open !== null && last.current !== null && last.current !== open;
+  const swapped =
+    open !== null && last.current !== null && last.current !== open;
   useEffect(() => {
     last.current = open;
   }, [open]);
   if (!open) return null;
-  return <MenuBody key={`${open.target}:${open.x}:${open.y}`} open={open} animate={!swapped} />;
+  return (
+    <MenuBody
+      key={`${open.target}:${open.x}:${open.y}`}
+      open={open}
+      animate={!swapped}
+    />
+  );
 }
 
 function MenuBody({ open, animate }: { open: OpenMenu; animate: boolean }) {
@@ -222,11 +323,18 @@ function MenuBody({ open, animate }: { open: OpenMenu; animate: boolean }) {
 
   // Inside the window: flip left or up from the pointer when it would run off.
   const h = all.length * MENU_ROW + 48;
-  const left = open.x + MENU_W > window.innerWidth - 8 ? Math.max(8, open.x - MENU_W) : open.x;
-  const top = open.y + h > window.innerHeight - 8 ? Math.max(8, open.y - h) : open.y;
+  const left =
+    open.x + MENU_W > window.innerWidth - 8
+      ? Math.max(8, open.x - MENU_W)
+      : open.x;
+  const top =
+    open.y + h > window.innerHeight - 8 ? Math.max(8, open.y - h) : open.y;
   const origin = `${left < open.x ? "right" : "left"} ${top < open.y ? "bottom" : "top"}`;
   // A flipped menu is anchored by its far edge at the pointer, so its real size (not the estimate) decides where it sits.
-  const place: React.CSSProperties = top < open.y && open.y - h >= 8 ? { bottom: window.innerHeight - open.y, left } : { top, left };
+  const place: React.CSSProperties =
+    top < open.y && open.y - h >= 8
+      ? { bottom: window.innerHeight - open.y, left }
+      : { top, left };
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -236,7 +344,9 @@ function MenuBody({ open, animate }: { open: OpenMenu; animate: boolean }) {
     el.setAttribute("data-starting-style", "");
     let second = 0;
     const first = requestAnimationFrame(() => {
-      second = requestAnimationFrame(() => el.removeAttribute("data-starting-style"));
+      second = requestAnimationFrame(() =>
+        el.removeAttribute("data-starting-style"),
+      );
     });
     return () => {
       cancelAnimationFrame(first);
@@ -318,7 +428,10 @@ function MenuBody({ open, animate }: { open: OpenMenu; animate: boolean }) {
       onContextMenu={(e) => e.preventDefault()}
     >
       {query ? (
-        <span className="v-li v-li--dim ed-ctx-q" data-testid="editor-context-filter">
+        <span
+          className="v-li v-li--dim ed-ctx-q"
+          data-testid="editor-context-filter"
+        >
           {query}
         </span>
       ) : null}

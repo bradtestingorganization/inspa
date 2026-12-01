@@ -30,7 +30,9 @@ export const CAMERA_MIN_ZOOM = 0.04;
 export const CAMERA_MAX_ZOOM = 4;
 
 /** ⌘+ / ⌘− step through these (SH-2): 4, 10, 25, 50, 75, 100, 150, 200 and 400%. */
-export const ZOOM_PRESETS: readonly number[] = Object.freeze([0.04, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 4]);
+export const ZOOM_PRESETS: readonly number[] = Object.freeze([
+  0.04, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 4,
+]);
 
 /** How close a zoom must be to a preset to count as on it (a fit at 99.99% steps to 150%, not to 100%; #406). */
 const PRESET_EPS = 1e-3;
@@ -51,19 +53,30 @@ export function stepZoom(zoom: number, dir: 1 | -1): number {
     for (const p of ZOOM_PRESETS) if (p > z * (1 + PRESET_EPS)) return p;
     return CAMERA_MAX_ZOOM;
   }
-  for (let i = ZOOM_PRESETS.length - 1; i >= 0; i--) if (ZOOM_PRESETS[i]! < z * (1 - PRESET_EPS)) return ZOOM_PRESETS[i]!;
+  for (let i = ZOOM_PRESETS.length - 1; i >= 0; i--)
+    if (ZOOM_PRESETS[i]! < z * (1 - PRESET_EPS)) return ZOOM_PRESETS[i]!;
   return CAMERA_MIN_ZOOM;
 }
 
 /** The camera at `zoom` (clamped to the range), with the screen point (px, py) kept over the same canvas point. */
-export function zoomCameraTo(cam: Camera, zoom: number, px: number, py: number): Camera {
+export function zoomCameraTo(
+  cam: Camera,
+  zoom: number,
+  px: number,
+  py: number,
+): Camera {
   const z = clampCameraZoom(zoom);
   const k = z / cam.zoom;
   return { zoom: z, x: px - (px - cam.x) * k, y: py - (py - cam.y) * k };
 }
 
 /** Pinch and ⌘-scroll: zoom by `factor` about the pointer at screen (px, py), direct, no easing. */
-export function zoomCameraAt(cam: Camera, factor: number, px: number, py: number): Camera {
+export function zoomCameraAt(
+  cam: Camera,
+  factor: number,
+  px: number,
+  py: number,
+): Camera {
   return zoomCameraTo(cam, cam.zoom * factor, px, py);
 }
 
@@ -77,12 +90,21 @@ export function readoutStep(zoom: number, dir: 1 | -1): number {
 }
 
 /** ⌘+ / ⌘−: the next preset that way (readoutStep), about the screen point (px, py) (the window's centre for the keys). */
-export function stepCamera(cam: Camera, dir: 1 | -1, px: number, py: number): Camera {
+export function stepCamera(
+  cam: Camera,
+  dir: 1 | -1,
+  px: number,
+  py: number,
+): Camera {
   return zoomCameraTo(cam, readoutStep(cam.zoom, dir), px, py);
 }
 
 /** The canvas point drawn at screen (px, py). */
-export function toCanvas(cam: Camera, px: number, py: number): { x: number; y: number } {
+export function toCanvas(
+  cam: Camera,
+  px: number,
+  py: number,
+): { x: number; y: number } {
   return { x: (px - cam.x) / cam.zoom, y: (py - cam.y) / cam.zoom };
 }
 
@@ -110,10 +132,18 @@ export const NO_INSETS: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
  * The camera that shows `box` whole and centred in a `vw` × `vh` window, inside `insets`, at most at `maxZoom`
  * (⇧1 fits all at most at 100%; ⇧2 and F may go closer) and never outside the zoom range.
  */
-export function fitBox(box: Box, vw: number, vh: number, insets: Insets = NO_INSETS, maxZoom = 1): Camera {
+export function fitBox(
+  box: Box,
+  vw: number,
+  vh: number,
+  insets: Insets = NO_INSETS,
+  maxZoom = 1,
+): Camera {
   const aw = Math.max(1, vw - insets.left - insets.right);
   const ah = Math.max(1, vh - insets.top - insets.bottom);
-  const zoom = clampCameraZoom(Math.min(maxZoom, aw / Math.max(1, box.w), ah / Math.max(1, box.h)));
+  const zoom = clampCameraZoom(
+    Math.min(maxZoom, aw / Math.max(1, box.w), ah / Math.max(1, box.h)),
+  );
   return {
     zoom,
     x: insets.left + (aw - box.w * zoom) / 2 - box.x * zoom,
@@ -141,12 +171,20 @@ export function unionBox(boxes: readonly Box[]): Box | null {
  * The ids of the boxes a marquee from canvas (x0, y0) to (x1, y1) touches (SH-1, "Drag empty marquee-selects frames"),
  * in their order. Touching is enough: a box only partly inside is selected.
  */
-export function boxesInMarquee<T extends Box & { id: string }>(boxes: readonly T[], x0: number, y0: number, x1: number, y1: number): string[] {
+export function boxesInMarquee<T extends Box & { id: string }>(
+  boxes: readonly T[],
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+): string[] {
   const l = Math.min(x0, x1);
   const r = Math.max(x0, x1);
   const t = Math.min(y0, y1);
   const b = Math.max(y0, y1);
-  return boxes.filter((f) => f.x < r && f.x + f.w > l && f.y < b && f.y + f.h > t).map((f) => f.id);
+  return boxes
+    .filter((f) => f.x < r && f.x + f.w > l && f.y < b && f.y + f.h > t)
+    .map((f) => f.id);
 }
 
 // ---- Soft bounds (SH-2: "the content box plus one window; past it the camera eases back") ----
@@ -157,15 +195,30 @@ export function boxesInMarquee<T extends Box & { id: string }>(boxes: readonly T
  * the bound the content's edge meets the window's edge, so the content can never be panned out of sight. Returns
  * `cam` itself when it is already inside (or there is no content).
  */
-export function boundCamera(cam: Camera, content: Box | null, vw: number, vh: number): Camera {
+export function boundCamera(
+  cam: Camera,
+  content: Box | null,
+  vw: number,
+  vh: number,
+): Camera {
   if (!content) return cam;
   const hw = vw / 2 / cam.zoom;
   const hh = vh / 2 / cam.zoom;
   const c = toCanvas(cam, vw / 2, vh / 2);
-  const cx = Math.min(content.x + content.w + hw, Math.max(content.x - hw, c.x));
-  const cy = Math.min(content.y + content.h + hh, Math.max(content.y - hh, c.y));
+  const cx = Math.min(
+    content.x + content.w + hw,
+    Math.max(content.x - hw, c.x),
+  );
+  const cy = Math.min(
+    content.y + content.h + hh,
+    Math.max(content.y - hh, c.y),
+  );
   if (cx === c.x && cy === c.y) return cam;
-  return { zoom: cam.zoom, x: vw / 2 - cx * cam.zoom, y: vh / 2 - cy * cam.zoom };
+  return {
+    zoom: cam.zoom,
+    x: vw / 2 - cx * cam.zoom,
+    y: vh / 2 - cy * cam.zoom,
+  };
 }
 
 /** How fast the camera eases back inside the bounds: the gap shrinks by e every this many ms. */
@@ -177,11 +230,25 @@ const SNAP_PX = 0.5;
  * One frame of the ease back: the camera `dt` ms later, moved toward `target` (boundCamera's answer) and on it once
  * the gap is under half a pixel. Reduced motion jumps (SY-2: instant camera).
  */
-export function easeCamera(cam: Camera, target: Camera, dt: number, reducedMotion = false): Camera {
+export function easeCamera(
+  cam: Camera,
+  target: Camera,
+  dt: number,
+  reducedMotion = false,
+): Camera {
   if (reducedMotion) return target;
   const a = 1 - Math.exp(-Math.max(0, dt) / BOUNDS_EASE_MS);
-  const next = { zoom: cam.zoom + (target.zoom - cam.zoom) * a, x: cam.x + (target.x - cam.x) * a, y: cam.y + (target.y - cam.y) * a };
-  if (Math.abs(next.x - target.x) < SNAP_PX && Math.abs(next.y - target.y) < SNAP_PX && Math.abs(next.zoom - target.zoom) < 1e-4) return target;
+  const next = {
+    zoom: cam.zoom + (target.zoom - cam.zoom) * a,
+    x: cam.x + (target.x - cam.x) * a,
+    y: cam.y + (target.y - cam.y) * a,
+  };
+  if (
+    Math.abs(next.x - target.x) < SNAP_PX &&
+    Math.abs(next.y - target.y) < SNAP_PX &&
+    Math.abs(next.zoom - target.zoom) < 1e-4
+  )
+    return target;
   return next;
 }
 
@@ -196,13 +263,20 @@ export const FLIGHT_MIN_MS = 280;
 export const FLIGHT_MAX_MS = 520;
 
 /** The spring's progress from 0 to 1 at `t` seconds (an under- or critically damped spring from rest). */
-export function springProgress(t: number, s: { stiffness: number; damping: number; mass: number } = SPRING_CAMERA): number {
+export function springProgress(
+  t: number,
+  s: { stiffness: number; damping: number; mass: number } = SPRING_CAMERA,
+): number {
   if (t <= 0) return 0;
   const w0 = Math.sqrt(s.stiffness / s.mass);
   const zeta = s.damping / (2 * Math.sqrt(s.stiffness * s.mass));
   if (zeta < 1) {
     const wd = w0 * Math.sqrt(1 - zeta * zeta);
-    return 1 - Math.exp(-zeta * w0 * t) * (Math.cos(wd * t) + ((zeta * w0) / wd) * Math.sin(wd * t));
+    return (
+      1 -
+      Math.exp(-zeta * w0 * t) *
+        (Math.cos(wd * t) + ((zeta * w0) / wd) * Math.sin(wd * t))
+    );
   }
   return 1 - Math.exp(-w0 * t) * (1 + w0 * t);
 }
@@ -212,7 +286,8 @@ function settleSeconds(): number {
   let t = 0;
   for (let i = 0; i < 4000; i++, t += 0.001) {
     let still = true;
-    for (let u = t; u < t + 0.3; u += 0.01) if (Math.abs(1 - springProgress(u)) > 1e-3) still = false;
+    for (let u = t; u < t + 0.3; u += 0.01)
+      if (Math.abs(1 - springProgress(u)) > 1e-3) still = false;
     if (still) return t;
   }
   return t;
@@ -220,6 +295,25 @@ function settleSeconds(): number {
 const SPRING_SETTLE_S = settleSeconds();
 /** The spring's progress at its settle point: the flight divides by it, so it reaches exactly 1 at `duration`. */
 const SPRING_SETTLE_P = springProgress(SPRING_SETTLE_S);
+
+/** --dur-camera (V3-01 › The springs): how long a short camera shift (clearing a panel or the inspector) lasts. */
+export const CAMERA_SHIFT_MS = 360;
+
+/**
+ * springs.camera's progress (0 to 1) `ms` into a camera shift `duration` long: the spring's settle rescaled to
+ * `duration`, so it reaches exactly 1 there, as the F flight does. No overshoot (the camera never bounces).
+ */
+export function cameraShiftProgress(
+  ms: number,
+  duration = CAMERA_SHIFT_MS,
+): number {
+  if (ms <= 0) return 0;
+  if (ms >= duration) return 1;
+  return Math.min(
+    1,
+    springProgress((ms / duration) * SPRING_SETTLE_S) / SPRING_SETTLE_P,
+  );
+}
 
 export interface Flight {
   from: Camera;
@@ -235,15 +329,25 @@ export interface Flight {
  * zoom goes out a little and back in (more for a farther trip, never past the zoom range), 280 to 520 ms long, the
  * farther the longer. With reduced motion it is a jump: duration 0.
  */
-export function createFlight(from: Camera, to: Camera, vw: number, vh: number, reducedMotion = false): Flight {
+export function createFlight(
+  from: Camera,
+  to: Camera,
+  vw: number,
+  vh: number,
+  reducedMotion = false,
+): Flight {
   const c0 = toCanvas(from, vw / 2, vh / 2);
   const c1 = toCanvas(to, vw / 2, vh / 2);
   // How far, in windows at the nearer of the two zooms, plus how far the zoom changes (in doublings).
   const diag = Math.max(1, Math.hypot(vw, vh));
-  const windows = (Math.hypot(c1.x - c0.x, c1.y - c0.y) * Math.max(from.zoom, to.zoom)) / diag;
+  const windows =
+    (Math.hypot(c1.x - c0.x, c1.y - c0.y) * Math.max(from.zoom, to.zoom)) /
+    diag;
   const doublings = Math.abs(Math.log2(to.zoom / from.zoom));
   const reach = windows + doublings / 2;
-  const duration = reducedMotion ? 0 : Math.round(Math.min(FLIGHT_MAX_MS, FLIGHT_MIN_MS + 80 * reach));
+  const duration = reducedMotion
+    ? 0
+    : Math.round(Math.min(FLIGHT_MAX_MS, FLIGHT_MIN_MS + 80 * reach));
   // Out a little: at the middle of the trip the zoom is this far below the straight log-line, up to a halving.
   const dip = Math.log(1 + Math.min(1, windows / 2));
   const l0 = Math.log(from.zoom);
@@ -252,9 +356,12 @@ export function createFlight(from: Camera, to: Camera, vw: number, vh: number, r
     if (duration <= 0 || ms >= duration) return to;
     if (ms <= 0) return from;
     // Normalised so the last frame lands on `to` (#405: without it the spring stopped 0.1% short and the end jumped).
-    const p = springProgress((ms / duration) * SPRING_SETTLE_S) / SPRING_SETTLE_P;
+    const p =
+      springProgress((ms / duration) * SPRING_SETTLE_S) / SPRING_SETTLE_P;
     const q = Math.min(1, Math.max(0, p));
-    const zoom = clampCameraZoom(Math.exp(l0 + (l1 - l0) * p - dip * 4 * q * (1 - q)));
+    const zoom = clampCameraZoom(
+      Math.exp(l0 + (l1 - l0) * p - dip * 4 * q * (1 - q)),
+    );
     const cx = c0.x + (c1.x - c0.x) * p;
     const cy = c0.y + (c1.y - c0.y) * p;
     return { zoom, x: vw / 2 - cx * zoom, y: vh / 2 - cy * zoom };
@@ -272,7 +379,12 @@ export interface FlightClock {
  * Plays `flight`, calling `apply` with the camera once per frame, and the target at the end. Returns `stop`, which
  * any input calls: the camera stays where the flight had got to (SH-2, "any input stops a flight where it is").
  */
-export function runFlight(flight: Flight, apply: (c: Camera) => void, clock: FlightClock, onEnd?: () => void): () => void {
+export function runFlight(
+  flight: Flight,
+  apply: (c: Camera) => void,
+  clock: FlightClock,
+  onEnd?: () => void,
+): () => void {
   const start = clock.now();
   let id = 0;
   let live = true;
@@ -300,7 +412,9 @@ export function runFlight(flight: Flight, apply: (c: Camera) => void, clock: Fli
 
 const CAMERA_KEY = "inspa.editor.camera:";
 
-function storageOr(storage?: Pick<Storage, "getItem" | "setItem"> | null): Pick<Storage, "getItem" | "setItem"> | null {
+function storageOr(
+  storage?: Pick<Storage, "getItem" | "setItem"> | null,
+): Pick<Storage, "getItem" | "setItem"> | null {
   if (storage !== undefined) return storage;
   try {
     return typeof window !== "undefined" ? window.localStorage : null;
@@ -310,15 +424,24 @@ function storageOr(storage?: Pick<Storage, "getItem" | "setItem"> | null): Pick<
 }
 
 /** The camera this person left `project` at, or null (never opened here, storage blocked, or a bad value). */
-export function loadCamera(project: string, storage?: Pick<Storage, "getItem" | "setItem"> | null): Camera | null {
+export function loadCamera(
+  project: string,
+  storage?: Pick<Storage, "getItem" | "setItem"> | null,
+): Camera | null {
   try {
     const raw = storageOr(storage)?.getItem(CAMERA_KEY + project);
     if (!raw) return null;
     const v = JSON.parse(raw) as Partial<Camera> | null;
     if (!v || typeof v !== "object") return null;
     const { x, y, zoom } = v;
-    if (typeof x !== "number" || typeof y !== "number" || typeof zoom !== "number") return null;
-    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(zoom)) return null;
+    if (
+      typeof x !== "number" ||
+      typeof y !== "number" ||
+      typeof zoom !== "number"
+    )
+      return null;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(zoom))
+      return null;
     if (zoom < CAMERA_MIN_ZOOM || zoom > CAMERA_MAX_ZOOM) return null;
     return { x, y, zoom };
   } catch {
@@ -327,10 +450,22 @@ export function loadCamera(project: string, storage?: Pick<Storage, "getItem" | 
 }
 
 /** Saves this person's camera for `project` in this browser's storage. Best effort: a blocked storage is ignored. */
-export function saveCamera(project: string, cam: Camera, storage?: Pick<Storage, "getItem" | "setItem"> | null): void {
+export function saveCamera(
+  project: string,
+  cam: Camera,
+  storage?: Pick<Storage, "getItem" | "setItem"> | null,
+): void {
   try {
-    if (!Number.isFinite(cam.x) || !Number.isFinite(cam.y) || !Number.isFinite(cam.zoom)) return;
-    storageOr(storage)?.setItem(CAMERA_KEY + project, JSON.stringify({ x: cam.x, y: cam.y, zoom: cam.zoom }));
+    if (
+      !Number.isFinite(cam.x) ||
+      !Number.isFinite(cam.y) ||
+      !Number.isFinite(cam.zoom)
+    )
+      return;
+    storageOr(storage)?.setItem(
+      CAMERA_KEY + project,
+      JSON.stringify({ x: cam.x, y: cam.y, zoom: cam.zoom }),
+    );
   } catch {
     // Private window or storage full: the camera just isn't restored next time.
   }
