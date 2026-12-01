@@ -136,7 +136,7 @@ export interface SessionData {
   project: string | null;
   /** The current session's name (its branch), if it has one. */
   session: string | null;
-  /** The app, and since when it is in that state (ms since the epoch), for "Starting · 4 s" and Reloading's 400 ms. */
+  /** The app, and since when it is in that state (ms since the epoch), for Reloading's 400 ms. */
   app: { state: AppState; url: string | null; since?: number; preview?: string };
   facts: ProjectFacts;
   /** The client this project runs under, in front of its name on the island and in its popover; null when none. */
@@ -258,11 +258,14 @@ export function appStatus(app: SessionData["app"], depth: Depth = "repo", now: n
       if (age <= RELOAD_SHOW_MS) return ready;
       return simple ? ready : { state: "reloading", label: "Reloading", tone: "sel" };
     case "starting":
-      return { state: "starting", label: simple || app.since === undefined ? "Starting" : `Starting · ${Math.floor(age / 1000)} s`, tone: "off" };
+      // V3-05: "Starting" with its turning ring, no clock (the chip morphs to its new width; a ticking label would
+      // re-morph it every second).
+      return { state: "starting", label: "Starting", tone: "warn" };
     case "broken":
       return { state: "broken", label: simple ? "Something broke" : "Build broken", tone: "err" };
     case "stopped":
-      return { state: "stopped", label: simple ? "Paused" : "Stopped", tone: "off" };
+      // V3-05: App stopped is a button that opens the log ("App stopped, show why").
+      return { state: "stopped", label: simple ? "Paused" : "App stopped", tone: "err" };
     case "preview":
       return { state: "preview", label: simple ? "Ready" : `Preview · ${app.preview ?? "deploy"}`, tone: "off", hint: "Edits show after deploy" };
     case "relay-lost":
