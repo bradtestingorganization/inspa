@@ -35,17 +35,16 @@
 /* A row with no key keeps its name on the left (an editor button rule centres flex buttons). */
 .ed-ctx .v-li { justify-content: flex-start; }
 
+/* Toasts and banners arrive on the shared 120 ms fade (V3-01 › The springs, fade), opacity only, motion on or off. */
+.ed-toast,
+.ed-banner-slot > .v-banner { animation: k-fade var(--dur-fade) var(--ease-fade) both; }
 @media (prefers-reduced-motion: no-preference) {
   .ed-toasts { transition: transform var(--dur-2) var(--ease-out); }
-  .ed-toast { animation: ed-toast-in var(--dur-3) var(--ease-out); }
-  .ed-banner-slot > .v-banner { animation: ed-banner-in var(--dur-3) var(--ease-out); }
 }
 @media (prefers-reduced-motion: reduce) {
   .ed-toast,
   .ed-banner-slot > .v-banner { animation: ed-fade-in var(--dur-2) linear; }
 }
-@keyframes ed-toast-in { from { opacity: 0; transform: translateY(12px); } }
-@keyframes ed-banner-in { from { opacity: 0; transform: translateY(-8px); } }
 @keyframes ed-fade-in { from { opacity: 0; } }
 
 /* SF-7: the confirm dialog (the kit's .v-confirm, 420 px), centred over a 20% ink scrim. SF-8: the drop overlay

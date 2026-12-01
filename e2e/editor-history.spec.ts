@@ -559,7 +559,7 @@ test("a draft file: no file paths, no Code view and no git words anywhere in the
   await expect(sheet).toHaveCount(0);
 });
 
-type SheetFrame = { t: number; o: number; y: number; ending: boolean; dur: string };
+type SheetFrame = { t: number; o: number; y: number; state: string | null; motion: string | null };
 
 /**
  * Samples the History sheet's opacity and rise every frame from now until `until` holds ("settled": shown, opaque and
@@ -581,11 +581,11 @@ async function sampleSheet(page: Page, until: "settled" | "gone"): Promise<Sheet
               t: Math.round(performance.now() - t0),
               o: Number(cs.opacity),
               y,
-              ending: el.hasAttribute("data-ending-style"),
-              dur: cs.transitionDuration,
+              state: el.dataset.state ?? null,
+              motion: el.dataset.motion ?? null,
             };
             out.push(f);
-            done = until === "settled" && f.o === 1 && f.y === 0 && !el.hasAttribute("data-starting-style");
+            done = until === "settled" && f.o === 1 && f.y === 0 && f.state === "open";
           } else done = until === "gone" && out.length > 0;
           if (done || performance.now() - t0 > 5000) resolve(out);
           else requestAnimationFrame(tick);
@@ -596,7 +596,7 @@ async function sampleSheet(page: Page, until: "settled" | "gone"): Promise<Sheet
   );
 }
 
-test("motion: the sheet rises 8 px and fades in 220 ms, closes in 140 ms, crossfades selection; reduced motion is still", async ({ browser }, info) => {
+test("motion: the sheet enters on liquid glide, leaves on the 120 ms fade, crossfades selection; reduced motion only fades", async ({ browser }, info) => {
   test.setTimeout(90_000);
   // Motion on (the config's contexts default to reduced motion), with a video for the polish evidence.
   const ctx = await browser.newContext({ reducedMotion: "no-preference", recordVideo: { dir: info.outputPath("video"), size: { width: 1440, height: 900 } } });
@@ -604,12 +604,14 @@ test("motion: the sheet rises 8 px and fades in 220 ms, closes in 140 ms, crossf
   await open(page);
   const sheet = page.getByTestId("history-sheet");
 
-  // Open: a 220 ms transition, drawn first up to 8 px low and not yet opaque, then settled.
+  // Open (V3-01 Motion, liquid.enter on glide): drawn first up to 8 px low and not yet opaque, then settled open.
   const opening = sampleSheet(page, "settled");
   await page.keyboard.press("Shift+H");
   const inFrames = await opening;
   await expect(sheet).toBeVisible();
-  expect(await sheet.evaluate((el) => getComputedStyle(el).transitionDuration)).toContain("0.22s");
+  await expect(sheet).toHaveAttribute("data-state", "open");
+  expect(inFrames.some((f) => f.state === "opening")).toBe(true);
+  for (const f of inFrames) expect(f.motion).toBe("glide");
   const first = inFrames[0]!;
   expect(first.o).toBeLessThan(1);
   expect(first.y).toBeGreaterThan(0);
@@ -617,29 +619,27 @@ test("motion: the sheet rises 8 px and fades in 220 ms, closes in 140 ms, crossf
   const last = inFrames[inFrames.length - 1]!;
   expect(last.o).toBe(1);
   expect(last.y).toBe(0);
-  // Timing is read from the computed transition, not the wall clock: headless frames under a video are uneven.
   expect(inFrames.some((f) => f.o > 0 && f.o < 1)).toBe(true);
 
-  // Selection crossfades: the changes column fades in on its own (--dur-2).
+  // Selection crossfades: the changes column fades in on its own, on the shared fade (--dur-fade).
   const entries = sheet.getByTestId("history-entry");
   await expect(entries.first()).toBeVisible();
   await entries.last().click();
   const det = await sheet.locator(".ed-hist-det").evaluate((el) => [getComputedStyle(el).animationName, getComputedStyle(el).animationDuration]);
-  expect(det).toEqual(["ed-hist-in", "0.14s"]);
+  expect(det).toEqual(["k-fade", "0.12s"]);
   await page.waitForTimeout(300);
 
-  // Close: the leaving pose for 140 ms, then gone.
+  // Close (liquid.exit): closing on the fade, then gone.
   const closing = sampleSheet(page, "gone");
   await page.keyboard.press("Escape");
   const outFrames = await closing;
-  const leaving = outFrames.filter((f) => f.ending);
+  const leaving = outFrames.filter((f) => f.state === "closing" || f.state === "closed");
   expect(leaving.length).toBeGreaterThan(0);
-  expect(leaving[0]!.dur).toContain("0.14s");
-  expect(leaving[0]!.dur).not.toContain("0.22s");
+  expect(leaving[0]!.motion).toBe("fade");
   await expect(sheet).toHaveCount(0);
   await ctx.close();
 
-  // Reduced motion: shown at once without the rise, no crossfade, gone at once.
+  // Reduced motion (V3-01 M8): no rise, only the 120 ms fade, and still open; gone after the fade.
   const still = await browser.newContext({ reducedMotion: "reduce" });
   const page2 = await still.newPage();
   await open(page2);
@@ -649,19 +649,15 @@ test("motion: the sheet rises 8 px and fades in 220 ms, closes in 140 ms, crossf
   const sheet2 = page2.getByTestId("history-sheet");
   await expect(sheet2).toBeVisible();
   expect(frames2.length).toBeGreaterThan(0);
-  // No in-between frame: at most the one mounting frame in the hidden pose, then shown.
-  expect(frames2.some((f) => f.o > 0 && f.o < 1)).toBe(false);
-  expect(frames2.at(-1)).toMatchObject({ o: 1, y: 0 });
-  expect(
-    await sheet2.evaluate((el) =>
-      getComputedStyle(el)
-        .transitionDuration.split(", ")
-        .every((d) => d === "0s"),
-    ),
-  ).toBe(true);
-  expect(await sheet2.locator(".ed-hist-det").evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
+  // Nothing slides: every frame sits in place, on the fade.
+  for (const f of frames2) {
+    expect(f.y).toBe(0);
+    expect(f.motion).toBe("fade");
+  }
+  expect(frames2.at(-1)).toMatchObject({ o: 1, y: 0, state: "open" });
+  expect(await sheet2.locator(".ed-hist-det").evaluate((el) => [getComputedStyle(el).animationName, getComputedStyle(el).animationDuration])).toEqual(["k-fade", "0.12s"]);
   await page2.keyboard.press("Escape");
-  await expect(sheet2).toHaveCount(0, { timeout: 100 });
+  await expect(sheet2).toHaveCount(0, { timeout: 1000 });
   await still.close();
 });
 

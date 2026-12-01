@@ -196,6 +196,7 @@ export function HistorySheet({ onClose, closing }: { onClose: () => void; closin
       onClose={onClose}
       closing={closing}
       testId="history-sheet"
+      liquid
       tools={tools}
       onEscape={onEscape}
     >

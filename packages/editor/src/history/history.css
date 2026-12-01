@@ -35,7 +35,7 @@
 .ed-hist-fbox textarea::placeholder { color: var(--muted); }
 .ed-hist-fbox .i-chip { flex: none; }
 .ed-hist-cap { font-size: 11px; color: var(--muted); }
-.ed-hist-det { display: flex; flex-direction: column; min-height: 0; overflow: auto; animation: ed-hist-in var(--dur-2, 140ms) var(--ease-out); }
+.ed-hist-det { display: flex; flex-direction: column; min-height: 0; overflow: auto; animation: k-fade var(--dur-fade) var(--ease-fade) both; }
 .ed-hist-open { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .ed-hist-dh { display: flex; align-items: flex-start; gap: 12px; padding: 16px 20px 12px; }
 .ed-hist-dh .t { font-size: 16px; font-weight: 600; color: var(--ink); }
@@ -63,7 +63,7 @@
 .ed-hist-ba--sm figcaption { font: 9.5px var(--mono); text-align: center; order: 2; }
 .ed-hist-ba--sm img, .ed-hist-ba--sm i { height: 50px; border-radius: 4px; }
 .ed-hist-views { flex: none; width: 240px; }
-.ed-hist-view { animation: ed-hist-in var(--dur-2, 140ms) var(--ease-out); }
+.ed-hist-view { animation: k-fade var(--dur-fade) var(--ease-fade) both; }
 .ed-hist-note { margin: 0; padding: 0 20px; font-size: 12.5px; color: var(--muted); }
 .ed-hist-code { margin: 0 20px; max-height: 320px; overflow: auto; }
 .ed-hist-slider { display: flex; flex-direction: column; gap: 6px; padding: 0 20px; }
@@ -79,9 +79,7 @@
 /* SH-12: the History button's blue dot until a new step is seen. */
 .ed-steps { position: relative; }
 .ed-steps[data-new]::after { content: ""; position: absolute; top: 5px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--sel); box-shadow: 0 0 0 2px var(--paper); }
-@keyframes ed-hist-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
-  .ed-hist-det, .ed-hist-view { animation: none; }
   .ed-hist-turn, .ed-hist-fbox { transition: none; }
 }
 .ed-hist-check[data-check="needs-look"] { color: var(--warn-text); }
@@ -94,12 +92,10 @@
 .ed-hist-who .tm:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--sel); }
 
 /* Viewing a History step: every frame read-only, as it was then (SF-10, the Viewing banner is SF-6). */
-.ed-hist-viewing { position: absolute; inset: 0; z-index: 4; border-radius: 4px; overflow: hidden; cursor: not-allowed; animation: ed-hist-view-in var(--dur-2, 160ms) var(--ease-out); }
+.ed-hist-viewing { position: absolute; inset: 0; z-index: 4; border-radius: 4px; overflow: hidden; cursor: not-allowed; animation: k-fade var(--dur-fade) var(--ease-fade) both; }
 .ed-hist-viewing:not([data-view="live"]) { background: var(--paper); display: flex; align-items: center; justify-content: center; }
 .ed-hist-viewing img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; object-position: top left; }
 .ed-hist-viewing-why { font-size: 13px; color: var(--muted); padding: 0 16px; text-align: center; }
-@keyframes ed-hist-view-in { from { opacity: 0; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .ed-hist-viewing { animation: none; } }
 
 
 
