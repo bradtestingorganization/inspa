@@ -196,13 +196,7 @@ function Body({ layer }: { layer: Layer }) {
 }
 
 // allow-raw-hex: the sticky-note palette is data the master doc fixes (E16 › DR-13), not editor chrome
-const NOTE_FILL = {
-  yellow: "#fde9a8",
-  blue: "#cfe3fb",
-  green: "#d6f0dc",
-  pink: "#f7d4e2",
-  grey: "#e3e1da",
-} as const;
+const NOTE_FILL = { yellow: "#fde9a8", blue: "#cfe3fb", green: "#d6f0dc", pink: "#f7d4e2", grey: "#e3e1da" } as const;
 
 const Node = memo(function Node({ store, id, inFlow }: { store: HostStore; id: string; inFlow: boolean }) {
   const layer = useSyncExternalStore(store.subscribe, () => store.scene().layers[id]);
