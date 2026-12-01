@@ -179,7 +179,10 @@ describe("a guest's command and a run's question are checked by the router, in t
 
   it("reads a guest envelope over the check's usual cap up to the route's own limit", async () => {
     // An /api/edit body with reference images can be well over 1 MiB; the route takes it up to MAX_EDIT_BODY.
-    const big = { from: { person: "Rae", role: "reviewer" }, command: { ...enqueue, input: { ...enqueue.input, note: "x".repeat(MAX_CHECKED_BODY + 512 * 1024) } } };
+    const big = {
+      from: { person: "Rae", role: "reviewer" },
+      command: { ...enqueue, input: { ...enqueue.input, note: "x".repeat(MAX_CHECKED_BODY + 512 * 1024) } },
+    };
     const reply = await routed(GUEST, big);
     expect(String(reply.json.error ?? "")).not.toMatch(/too large/);
     expect(reply.status).toBe(403);
