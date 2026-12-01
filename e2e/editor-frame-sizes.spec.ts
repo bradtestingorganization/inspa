@@ -286,6 +286,7 @@ test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
     const spreadSizes = page.getByTestId("editor-frame-size-menu").locator('[data-item="spread-sizes"]');
     await expect(spreadSizes).toHaveAttribute("role", "menuitem");
     await expect(spreadSizes).toContainText("Spread sizes");
+    if (process.env.INSPA_SHOTS) await page.screenshot({ path: join(process.env.INSPA_SHOTS, "spread-sizes-menu.png") });
     await spreadSizes.click();
     const sizes = page.locator('[data-frame^="s1~size-"]');
     await expect(sizes).toHaveCount(bps.length, { timeout: 15_000 });
@@ -308,6 +309,7 @@ test.describe("Ledgerly (has breakpoints and a dark theme)", () => {
 
     // Spread themes adds Light and Dark to the same row; Dark is dark in pixels, Light is not.
     await themeChip(page, "s1").click();
+    if (process.env.INSPA_SHOTS) await page.screenshot({ path: join(process.env.INSPA_SHOTS, "spread-themes-menu.png") });
     await page.getByTestId("editor-frame-theme-menu").locator('[data-item="spread-themes"]').click();
     await expect(page.locator('[data-frame^="s1~theme-"]')).toHaveCount(2, { timeout: 15_000 });
     await expect(bracket.locator(".t")).toHaveText(`Spread · Dashboard · ${bps.length} sizes · 2 themes`);
