@@ -26,8 +26,12 @@ export interface FrameCommands {
   addFixtureState?: (id: string) => void;
   /** FR-7: "Spread states ⇧S" in the state menu. */
   spreadStates?: (id: string) => void;
-  /** FR-7: "Collapse states": fold the spread state frames back into this frame. */
+  /** FR-7: "Collapse": fold the spread state, size and theme frames back into this frame. */
   collapseStates?: (id: string) => void;
+  /** FR-7: "Spread sizes" in the size menu: this frame at each of these widths (every breakpoint), side by side. */
+  spreadSizes?: (id: string, widths: readonly number[]) => void;
+  /** FR-7: "Spread themes" in the theme menu: this frame in Light and in Dark, side by side. */
+  spreadThemes?: (id: string) => void;
   /** FR-10: pin the app's current state as a frame. */
   pinState?: (id: string) => void;
   /** FR-10: the pin dialog's Pin (with the name) and Cancel. */

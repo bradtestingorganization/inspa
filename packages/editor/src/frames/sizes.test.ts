@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_VIEWPORTS, type AppViewports } from "./facts.js";
-import { currentRow, deviceName, forcedTheme, hasThemeChip, parseCustomWidth, sizeLabel, sizeRows, themeLabel } from "./sizes.js";
+import { currentRow, deviceName, forcedTheme, hasThemeChip, parseCustomWidth, sizeLabel, sizeRows, spreadSizeWidths, themeLabel } from "./sizes.js";
 
 const V: AppViewports = {
   breakpoints: [
@@ -12,6 +12,14 @@ const V: AppViewports = {
   presets: DEFAULT_VIEWPORTS.presets,
   darkMode: { has: true, mechanism: "attribute", selector: "data-theme" },
 };
+
+describe("FR-7 Spread sizes", () => {
+  it("fans out to every breakpoint, narrowest first; with none, or in Simple, to the devices", () => {
+    expect(spreadSizeWidths(sizeRows(V, false))).toEqual([640, 768, 900, 1024]);
+    expect(spreadSizeWidths(sizeRows(V, true))).toEqual(DEFAULT_VIEWPORTS.presets.map((p) => p.width).sort((a, b) => a - b));
+    expect(spreadSizeWidths(sizeRows({ ...V, breakpoints: [] }, false))).toEqual(DEFAULT_VIEWPORTS.presets.map((p) => p.width).sort((a, b) => a - b));
+  });
+});
 
 describe("FR-5 size label", () => {
   it("names a width by the breakpoint it is in, then the width", () => {

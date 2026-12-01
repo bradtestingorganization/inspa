@@ -14,14 +14,23 @@ export interface SpreadRow {
   name: string;
   /** How many states the row shows: the screen's own, then each spread state frame (the chip's count: "Data 5"). */
   count: number;
+  /** How many sizes (`~size-`) and themes (`~theme-`) the row spreads; 0 when it spreads none. */
+  sizes?: number;
+  themes?: number;
   /** The bracket's box in canvas px: from the screen's left edge to the last spread frame's right edge; `y` is the frames' top. */
   x: number;
   y: number;
   w: number;
 }
 
-/** Whether a frame is one of `screen`'s spread state frames (not a pinned state). */
-export const isSpreadOf = (f: Pick<Frame, "id" | "stateOf">, screen: string) => f.stateOf === screen && f.id.startsWith(`${screen}~state-`);
+/** Whether a frame is one of `screen`'s spread frames: a state, a size or a theme (not a pinned state). */
+export const isSpreadOf = (f: Pick<Frame, "id" | "stateOf">, screen: string) =>
+  f.stateOf === screen && (f.id.startsWith(`${screen}~state-`) || f.id.startsWith(`${screen}~size-`) || f.id.startsWith(`${screen}~theme-`));
+
+const axisOf = (f: Pick<Frame, "id" | "stateOf">): "state" | "size" | "theme" => {
+  const rest = f.id.slice((f.stateOf ?? "").length + 1);
+  return rest.startsWith("size-") ? "size" : rest.startsWith("theme-") ? "theme" : "state";
+};
 
 /** One bracket per screen that has spread states, in the doc's frame order. */
 export function spreadRows(frames: readonly Frame[]): SpreadRow[] {
@@ -39,15 +48,37 @@ export function spreadRows(frames: readonly Frame[]): SpreadRow[] {
     const all = [f, ...spread];
     const x = Math.min(...all.map((s) => s.x));
     const right = Math.max(...all.map((s) => s.x + s.w));
-    rows.push({ screen: f.id, name: f.name, count: spread.length + 1, x, y: Math.min(...all.map((s) => s.y)), w: right - x });
+    const n = (a: "state" | "size" | "theme") => spread.filter((s) => axisOf(s) === a).length;
+    const sizes = n("size");
+    const themes = n("theme");
+    rows.push({
+      screen: f.id,
+      name: f.name,
+      count: n("state") + 1,
+      ...(sizes ? { sizes } : {}),
+      ...(themes ? { themes } : {}),
+      x,
+      y: Math.min(...all.map((s) => s.y)),
+      w: right - x,
+    });
   }
   return rows;
 }
 
-/** The bracket's label (Simple says "All looks"; SY-3), and its Collapse button's words. */
-export function spreadLabel(row: Pick<SpreadRow, "name" | "count">, simple: boolean): string {
+const many = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/**
+ * The bracket's label (Simple says "All looks"; SY-3), and its Collapse button's words: "Spread · Invoices · 4 states",
+ * or what a size or theme spread shows ("Spread · Invoices · 5 sizes", "… · 3 states · 2 themes").
+ */
+export function spreadLabel(row: Pick<SpreadRow, "name" | "count" | "sizes" | "themes">, simple: boolean): string {
   if (simple) return `All looks · ${row.name}`;
-  return `Spread · ${row.name} · ${row.count} ${row.count === 1 ? "state" : "states"}`;
+  const parts = [
+    ...(row.count > 1 || (!row.sizes && !row.themes) ? [many(row.count, "state")] : []),
+    ...(row.sizes ? [many(row.sizes, "size")] : []),
+    ...(row.themes ? [many(row.themes, "theme")] : []),
+  ];
+  return `Spread · ${row.name} · ${parts.join(" · ")}`;
 }
 
 export const collapseLabel = (simple: boolean) => (simple ? "Fold back" : "Collapse");
