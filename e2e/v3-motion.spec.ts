@@ -309,7 +309,8 @@ test.describe("motion on", () => {
             const el = document.querySelector<HTMLElement>('[data-testid="editor-panel"]');
             if (el) {
               xs.push(el.getBoundingClientRect().left);
-              last = el.dataset.state ?? null;
+              // V3-06: the island (editor-side) carries data-state; the panel inside it is revealed by its clip.
+              last = document.querySelector<HTMLElement>('[data-testid="editor-side"]')?.dataset.state ?? null;
             }
             const now = performance.now();
             if ((closedAt >= 0 && !el) || now - t0 > 3000) return resolve({ xs, last, closedAt });

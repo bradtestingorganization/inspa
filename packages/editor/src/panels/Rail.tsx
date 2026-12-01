@@ -384,8 +384,23 @@ function PanelFrame({
   // shape leads, the content follows 40 ms later, editor's rail.css), keyed by the panel so a switch replays it.
   const title = panelLabel(panelDef(id), depth);
   const close = () => store.getState().close();
+  const ref = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || typeof el.animate !== "function" || prefersReducedMotion()) return;
+    for (const c of el.children) {
+      if (!(c instanceof HTMLElement) || c.classList.contains("v-pan-edge")) continue;
+      c.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], {
+        duration: dur.glide,
+        delay: 40,
+        easing: GLIDE,
+        fill: "backwards",
+      });
+    }
+  }, [id]);
   return (
     <section
+      ref={ref}
       key={id}
       className="v-pan"
       id={PANEL_ELEMENT_ID}

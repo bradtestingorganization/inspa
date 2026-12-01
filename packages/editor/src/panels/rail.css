@@ -43,10 +43,10 @@
 /* The hairline sits outside the panel's box, so the panel is exactly its width. */
 .ed-side .v-railcol + .v-pan { border-left: 0; margin-left: 1px; }
 .ed-side .v-pan::before { content: ""; position: absolute; left: -1px; top: 0; bottom: 0; width: 1px; background: var(--line); }
-/* M5: the shape leads, the content follows: it rises 6 px and fades in, 40 ms after (each open and each switch). */
-@keyframes v3-pan-in { from { opacity: 0; transform: translateY(6px); } }
+/* M5: the shape leads, the content follows (Rail.tsx PanelFrame: it rises 6 px on glide, 40 ms after). Closing, the
+   content fades first (MO-LS-2). The rail's buttons change fill in the same frame (M6: no hover animation). */
+.ed-side .v-railcol > .v-ib { transition: none; }
 @media (prefers-reduced-motion: no-preference) {
-  .ed-side .v-pan > :not(.v-pan-edge) { animation: v3-pan-in var(--dur-glide) var(--spring-glide) 40ms backwards; }
   .ed-side[data-state="closing"] .v-pan > :not(.v-pan-edge) { opacity: 0; transition: opacity var(--dur-1) var(--ease-exit); }
 }
 .ed-ph-t { display: flex; flex: 1; min-width: 0; margin: 0; font: inherit; }
