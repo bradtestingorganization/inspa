@@ -50,7 +50,7 @@ async function openChecks(page: Page, reload = false) {
   // Select the screen from Screens, then open Checks on it.
   if ((await page.getByTestId("rail-screens").getAttribute("aria-expanded")) !== "true") await page.getByTestId("rail-screens").click();
   await page.getByRole("listbox", { name: "Screens" }).getByRole("option").filter({ hasText: "Dashboard" }).click();
-  await expect(page.getByRole("group", { name: "Dashboard, /dashboard" })).toHaveAttribute("data-selected", "");
+  await expect(page.getByRole("listitem", { name: "Dashboard, /dashboard" })).toHaveAttribute("data-selected", "");
   await page.getByTestId("rail-checks").click();
   await expect(page.getByTestId("checks-list")).toBeVisible({ timeout: 20_000 });
 }

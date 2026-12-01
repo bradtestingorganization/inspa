@@ -252,6 +252,10 @@
 .ed-canvas[data-space] { cursor: grab; }
 .ed-canvas[data-panning] { cursor: grabbing; }
 .ed-world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; will-change: transform; }
+/* The frames' list (V3-02 › Keys and accessibility): a box of no size at the world's origin, so frames place as before. */
+.ed-frames { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+/* ?debug=safe (V3-02 › DOM contract): the safe area, outlined. */
+.ed-safe-debug { position: absolute; z-index: 40; box-sizing: border-box; outline: 1px dashed var(--danger); pointer-events: none; }
 
 /* A frame: the header above it, the app (or the draft) in it. Free on the canvas: nothing groups frames. */
 .ed-fr { position: absolute; box-sizing: border-box; }
@@ -614,9 +618,18 @@
 .ed-empty-t { color: var(--ink); font-size: 13px; font-weight: var(--fw-semibold); }
 .ed-empty-a { display: flex; gap: 6px; flex-wrap: wrap; }
 
-/* First open: frames arrive on their own, so each fades in on soft (V3-01), 40 ms after the one before; reduced motion: none. */
-@media (prefers-reduced-motion: no-preference) {
-  .ed-canvas[data-arriving] .ed-fr { animation: k-fade var(--dur-soft) var(--spring-soft) both; animation-delay: calc(var(--ed-i, 0) * 40ms); }
+/* First open (V3-02 MO-CV-5; EmptyCanvas.tsx useCanvasArrival): each frame waits, hidden, for its first paint, then
+   rises 12 px (on screen) and fades in on soft, 40 ms after the one before; a camera move lets the rest go at once.
+   Reduced motion: opacity only, 120 ms, together. */
+.ed-canvas[data-arriving] .ed-fr[data-state="closed"] { opacity: 0; }
+.ed-canvas[data-arriving] .ed-fr[data-state="opening"] {
+  animation: ed-arrive var(--dur-soft) var(--spring-soft) both;
+  animation-delay: calc(var(--ed-i, 0) * 40ms);
+}
+.ed-canvas[data-arrive-now] .ed-fr[data-state="opening"] { animation-delay: 0s; }
+@keyframes ed-arrive { from { opacity: 0; transform: translateY(calc(12px / var(--k-zoom, 1))); } }
+@media (prefers-reduced-motion: reduce) {
+  .ed-canvas[data-arriving] .ed-fr[data-state="opening"] { animation: k-fade var(--dur-fade) linear both; animation-delay: 0s; }
 }
 
 /* The app stopped: the frames stay, at 60%, as the blocks or snapshots they last showed. */

@@ -170,7 +170,7 @@ test("the Flows panel lists the flow; picking it expands its steps, a step flies
   await expect(page.locator('[data-frame="s2"]').getByTestId("editor-step")).toHaveText("2");
   // A step flies to its frame and selects it.
   await steps.nth(2).click();
-  await expect(page.getByRole("group", { name: "Customers, /customers" })).toHaveAttribute("data-selected", "");
+  await expect(page.getByRole("listitem", { name: "Customers, /customers" })).toHaveAttribute("data-selected", "");
   // Play walks the flow full-window.
   await panel(page).getByTestId("flows-play").click();
   await expect(page.getByTestId("flow-play")).toBeVisible();
@@ -258,7 +258,7 @@ test("SF-3: a Library card has its own menu with the card's verbs; ⇧F10 opens 
 test("a row's click flies to its frame and selects it; Find a screen filters and marks the hit", async ({ page }) => {
   await open(page);
   await page.keyboard.press("ControlOrMeta+1");
-  const customers = page.getByRole("group", { name: "Customers, /customers" });
+  const customers = page.getByRole("listitem", { name: "Customers, /customers" });
   const before = await box(customers);
   await rows(page).filter({ hasText: "Customers" }).click();
   await expect(customers).toHaveAttribute("data-selected", "");
@@ -348,7 +348,7 @@ test("no long task over 50 ms while the edge drags or a row's flight runs; popov
   for (let i = 1; i <= 12; i++) await page.mouse.move(e.x + i * 8, e.y + 300);
   await page.mouse.up();
   await rows(page).filter({ hasText: "Customers" }).click();
-  await expect(page.getByRole("group", { name: "Customers, /customers" })).toHaveAttribute("data-selected", "");
+  await expect(page.getByRole("listitem", { name: "Customers, /customers" })).toHaveAttribute("data-selected", "");
   await page.waitForTimeout(600);
   const long = await page.evaluate(() => (window as unknown as { __long: number[] }).__long);
   // Timing is noise on CI's loaded runners (INSPA_E2E_SKIP_PERF, as the perf spec): recorded there, asserted locally.
@@ -375,7 +375,7 @@ test.describe("reduced motion, at 2x", () => {
   test("a row's click moves the camera at once, with no flight", async ({ page }, info) => {
     await open(page);
     await page.keyboard.press("ControlOrMeta+1");
-    const customers = page.getByRole("group", { name: "Customers, /customers" });
+    const customers = page.getByRole("listitem", { name: "Customers, /customers" });
     await rows(page).filter({ hasText: "Customers" }).click();
     // Two frames later the camera is already where it lands.
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));

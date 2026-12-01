@@ -16,7 +16,8 @@ import { useView } from "../stores.js";
 import { COMING_SOON } from "./commands.js";
 import { useBuildFact, useFrameCommands, useFrameFacts, type FrameStatusFact } from "./facts.js";
 import { registerFrameChip } from "./FrameHeader.js";
-import { statusAnnouncement, statusCard, statusChip } from "./status.js";
+import { askToFixText, statusAnnouncement, statusCard, statusChip } from "./status.js";
+import { attachToComposer } from "../composer/attach.js";
 import "@inspa/kit/frame.css";
 import "./frame-status.css";
 
@@ -59,7 +60,7 @@ export function FrameStatus({ frame: f }: { frame: Frame }) {
           aria-label={card.title}
           data-status={card.kind}
           data-fix={facts?.fix}
-          data-testid="editor-frame-status"
+          data-testid="editor-frame-status-card"
         >
           <b>{card.title}</b>
           {card.body && <span>{card.body}</span>}
@@ -75,7 +76,9 @@ export function FrameStatus({ frame: f }: { frame: Frame }) {
           {card.actions.length > 0 && (
             <div className="a">
               {card.actions.map((a) => {
-                const run = commands[a.slot];
+                // Ask to fix (V3-02 design 6): the error goes into the composer, for the designer to send or edit.
+                const ask = status.kind === "crashed" ? () => attachToComposer(askToFixText(f.name, status.message, depth)) : undefined;
+                const run = a.slot === "askToFix" ? ask : commands[a.slot];
                 return (
                   <button
                     key={a.slot}
@@ -119,7 +122,7 @@ function StatusChipView({ frame: f }: { frame: Frame }) {
   const chip = statusChip(status, depth, undefined, facts?.fix);
   if (!chip) return null;
   return (
-    <span className={chip.tone === "err" ? "v-chip v-chip--err" : "v-chip"} data-testid="editor-frame-status-chip">
+    <span className={chip.tone === "err" ? "v-chip v-chip--err" : "v-chip"} data-testid="editor-frame-status">
       {chip.label}
     </span>
   );

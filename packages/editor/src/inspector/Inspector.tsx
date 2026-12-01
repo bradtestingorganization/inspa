@@ -5,8 +5,8 @@
  * - IN-1 frame: 296 px (280 to 420 by dragging its left edge), 12 px from the right and 64 px from the top and the
  *   bottom. It slides in over 220 ms and leaves in 140 ms (the kit's [data-hidden] pose). It opens from the selection
  *   and binds no key of its own: Esc and a press on the empty canvas clear the selection, which closes it. A pin keeps
- *   it open; pinned with nothing selected it says "Select anything in your app" and nothing else. When it opens over
- *   the selection, the camera eases the selection clear by the overlap plus 24 px (E02 Geometry; glide.ts).
+ *   it open; pinned with nothing selected it says "Select anything in your app" and nothing else. When it opens or
+ *   closes, the canvas pans by the change in its safe area's centre (V3-02 MO-CV-3, Canvas.tsx).
  * - IN-2 header: the kind icon (◇ a component, □ an element, a frame), the name as the code has it, the scope chip,
  *   then the source path and line in mono, which opens it in the editor app (`openSource`; disabled when the host
  *   has none). Simple: a plain name ("Status pill") and no path.
@@ -51,7 +51,7 @@ import { useFrameTree } from "../layers/LayersPanel.js";
 import { appliesCounts, appliesOptions, appliesTarget, validAppliesTo, type AppliesFacts, type AppliesTo as AppliesChoice } from "./appliesToModel.js";
 import { DesignSections } from "./Design.js";
 import { PropsSection } from "./Props.js";
-import { clearShift, elementRect, flyTo, frameRect, glide, panelRect, RAIL_EDGE } from "./glide.js";
+import { flyTo } from "./glide.js";
 import { scopeText, sizeOptions, themeOptions, type Scope, type SizeAt, type Theme } from "./scope.js";
 import { useShortFold } from "../surfaces/shortFold.js";
 import { INSPECTOR_MAX, INSPECTOR_MIN, useInspector, useInspectorApi } from "./store.js";
@@ -78,14 +78,6 @@ function canvasOf(el: Element | null): HTMLElement | null {
   return el?.closest(".ed")?.querySelector<HTMLElement>(".ed-canvas") ?? null;
 }
 
-/** Where the selection is on screen, for the camera's ease (the first element of several). */
-function selectionRect(what: Inspected, cam: { x: number; y: number; zoom: number }) {
-  if (what.kind === "frame") return frameRect(what.frame, cam);
-  if (what.kind === "none" || !what.frame) return null;
-  const el = what.kind === "multi" ? what.els[0] : what.el;
-  return el ? elementRect(what.frame, el.box, cam) : null;
-}
-
 export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorProps) {
   const view = useViewApi();
   const store = useInspectorApi();
@@ -108,21 +100,8 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
   if (open) shown.current = what.kind === "none" ? "empty" : what;
   const content = shown.current;
 
-  // E02 Geometry: opening over the selection eases the camera so the selection clears the panel by 24 px.
-  const wasOpen = useRef(false);
-  useEffect(() => {
-    const opening = open && !wasOpen.current;
-    wasOpen.current = open;
-    if (!opening) return;
-    const canvas = canvasOf(root.current);
-    const vw = canvas?.clientWidth ?? 0;
-    const vh = canvas?.clientHeight ?? 0;
-    if (!vw || !vh) return;
-    const cam = view.getState().camera;
-    const r = selectionRect(what, cam);
-    const dx = r ? clearShift(r, panelRect(vw, vh, store.getState().width), RAIL_EDGE) : 0;
-    if (dx) glide(view, { ...cam, x: cam.x + dx });
-  }, [open, what, view, store]);
+  // Opening or closing moves the camera by the change in the canvas's safe-area centre (V3-02 MO-CV-3): the canvas owns
+  // that pan (Canvas.tsx useSafeAreaCamera), started by this surface's data-state, so the inspector no longer shifts it.
 
   useShortFold(root);
   return (

@@ -6,8 +6,25 @@
  * ("Any input stops a flight where it is"). Both write the view store's camera once per frame; the canvas writes that
  * to the DOM outside React. With reduced motion (SY-2, "instant camera") both jump.
  */
+import { springs } from "@inspa/kit/motion";
 import { useEffect } from "react";
-import { boundCamera, createFlight, easeCamera, loadCamera, runFlight, saveCamera, type Box, type Camera } from "./camera.js";
+import {
+  boundCamera,
+  createCameraSpring,
+  createFlight,
+  easeCamera,
+  ISLANDS_BOTTOM,
+  loadCamera,
+  runFlight,
+  safeArea,
+  saveCamera,
+  SPRING_CAMERA,
+  type Box,
+  type Camera,
+  type CameraSpring,
+  type Chrome,
+  type Insets,
+} from "./camera.js";
 import type { ViewStore } from "./view.js";
 
 /** After the last wheel event, how long the canvas waits before it eases back inside the bounds (trackpad momentum). */
@@ -16,6 +33,18 @@ export const WHEEL_IDLE_MS = 140;
 export interface CameraMotion {
   /** The F flight to `to`, from wherever the camera is now. */
   fly: (to: Camera) => void;
+  /**
+   * Fit, ⇧2, ⌘0, ⌘± and the zoom buttons (V3-02 MO-CV-1): the camera spring to `to`. A spring already running bends
+   * toward the new target keeping its velocity (V3-01 M2); a flight running stops where it is first. `spring` "glide"
+   * is the panel's spring, for the pan that follows a panel opening (MO-CV-3).
+   */
+  glideTo: (to: Camera, spring?: "camera" | "glide") => void;
+  /** Pans by (dx, dy) screen px on `spring`: from the running spring's target if one runs (MO-CV-3), else from here. */
+  panBy: (dx: number, dy: number, spring?: "camera" | "glide") => void;
+  /** Esc mid-flight (MO-CV-2): back to the camera the flight left, on the camera spring. False when nothing was flying. */
+  flyBack: () => boolean;
+  /** Where the running camera spring is going, or null when none runs. */
+  target: () => Camera | null;
   /** Eases the camera back inside the soft bounds, if it is past them. */
   settle: () => void;
   /** Calls `settle` once the wheel has been still for WHEEL_IDLE_MS (each call restarts the wait). */
@@ -45,17 +74,74 @@ export function createCameraMotion(
 ): CameraMotion {
   const set = (c: Camera) => view.getState().setCamera(c);
   let stopFlight: (() => void) | null = null;
+  let flightFrom: Camera | null = null;
   let ease = 0;
   let idle: ReturnType<typeof setTimeout> | null = null;
+  // The camera spring (MO-CV-1, MO-CV-3): one at a time, retargeted in place.
+  let spring: { s: CameraSpring; kind: "camera" | "glide"; raf: number } | null = null;
+
+  const stopSpring = () => {
+    const s = spring;
+    spring = null;
+    if (!s) return;
+    cancelAnimationFrame(s.raf);
+    onFlying?.(false);
+  };
 
   const stop = () => {
     if (idle) clearTimeout(idle);
     idle = null;
     if (ease) cancelAnimationFrame(ease);
     ease = 0;
+    stopSpring();
     const s = stopFlight;
     stopFlight = null;
+    flightFrom = null;
     s?.();
+  };
+
+  const glideTo = (to: Camera, kind: "camera" | "glide" = "camera") => {
+    // A flight or an ease back stops where it is; a spring already running is retargeted, keeping its velocity.
+    if (idle) clearTimeout(idle);
+    idle = null;
+    if (ease) cancelAnimationFrame(ease);
+    ease = 0;
+    if (stopFlight) {
+      const s = stopFlight;
+      stopFlight = null;
+      flightFrom = null;
+      s();
+    }
+    const { w, h } = size();
+    if (spring && spring.kind === kind) {
+      spring.s.retarget(to);
+      return;
+    }
+    stopSpring();
+    const s = createCameraSpring(view.getState().camera, w, h, view.getState().reducedMotion, kind === "glide" ? springs.glide : SPRING_CAMERA);
+    s.retarget(to);
+    if (s.done()) {
+      set(s.camera());
+      return;
+    }
+    const slot = { s, kind, raf: 0 };
+    spring = slot;
+    onFlying?.(true);
+    let last = performance.now();
+    const tick = () => {
+      if (spring !== slot) return;
+      const now = performance.now();
+      const c = s.step(now - last);
+      last = now;
+      set(c);
+      if (s.done()) {
+        spring = null;
+        onFlying?.(false);
+        return;
+      }
+      slot.raf = requestAnimationFrame(tick);
+    };
+    slot.raf = requestAnimationFrame(tick);
   };
 
   const settle = () => {
@@ -83,20 +169,39 @@ export function createCameraMotion(
     fly: (to) => {
       stop();
       const { w, h } = size();
-      const flight = createFlight(view.getState().camera, to, w, h, view.getState().reducedMotion);
+      const from = view.getState().camera;
+      const flight = createFlight(from, to, w, h, view.getState().reducedMotion);
       onFlying?.(true);
       let done = false;
       let halt: (() => void) | null = null;
       const end = () => {
         if (done) return;
         done = true;
-        if (halt && stopFlight === halt) stopFlight = null;
+        if (halt && stopFlight === halt) {
+          stopFlight = null;
+          flightFrom = null;
+        }
         onFlying?.(false);
       };
       halt = runFlight(flight, set, browserClock, end);
       // A jump (reduced motion) has already ended inside runFlight.
-      if (!done) stopFlight = halt;
+      if (!done) {
+        stopFlight = halt;
+        flightFrom = from;
+      }
     },
+    glideTo,
+    panBy: (dx, dy, kind = "camera") => {
+      const base = spring && spring.kind === kind ? spring.s.target() : view.getState().camera;
+      glideTo({ ...base, x: base.x + dx, y: base.y + dy }, kind);
+    },
+    flyBack: () => {
+      const from = flightFrom;
+      if (!stopFlight || !from) return false;
+      glideTo(from);
+      return true;
+    },
+    target: () => spring?.s.target() ?? null,
     settle,
     settleSoon: () => {
       if (idle) clearTimeout(idle);
@@ -108,6 +213,69 @@ export function createCameraMotion(
     stop,
     flying: () => stopFlight !== null,
   };
+}
+
+// ---- The safe area on the page (V3-02 › Anatomy, "Safe area": computed in camera.ts, read here from the chrome) ----
+
+/** `el`'s layout box in page px, before any transform (a panel mid-morph is measured where it will settle). */
+function layoutRect(el: HTMLElement): { left: number; top: number; width: number; height: number } {
+  let left = 0;
+  let top = 0;
+  let n: HTMLElement | null = el;
+  while (n) {
+    left += n.offsetLeft;
+    top += n.offsetTop;
+    n = n.offsetParent as HTMLElement | null;
+  }
+  return { left, top, width: el.offsetWidth, height: el.offsetHeight };
+}
+
+const opening = (el: Element | null) => {
+  const s = (el as HTMLElement | null)?.dataset.state;
+  return s === "open" || s === "opening";
+};
+
+/**
+ * The open chrome over `canvas`, in the canvas's own px: the side island's right edge (the rail, plus the panel while
+ * it is open or opening), the inspector's left edge when it is open or opening (liquid's data-state, never its box: a
+ * closed inspector keeps its box), the composer stack's top, and the lowest top edge of the chrome along the top.
+ */
+export function readChrome(canvas: HTMLElement): Chrome {
+  const doc = canvas.ownerDocument;
+  const c = canvas.getBoundingClientRect();
+  const vw = canvas.clientWidth;
+  const vh = canvas.clientHeight;
+  const visible = (el: HTMLElement | null): el is HTMLElement => !!el && el.offsetWidth > 0 && !el.closest("[data-hidden]");
+  let right = 0;
+  const rail = doc.querySelector<HTMLElement>('[data-testid="editor-rail"]');
+  const col = rail?.querySelector<HTMLElement>(".v-railcol") ?? rail;
+  if (visible(rail) && col) right = layoutRect(col).left + col.offsetWidth - c.left;
+  const panel = doc.querySelector<HTMLElement>('[data-testid="editor-panel"]');
+  if (visible(rail) && panel && opening(panel)) {
+    const r = layoutRect(panel);
+    right = Math.max(right, r.left + r.width - c.left);
+  }
+  const insp = doc.querySelector<HTMLElement>('[data-testid="editor-inspector"]');
+  const inspOpen = !!insp && opening(insp) && insp.offsetWidth > 0;
+  const inspLeft = inspOpen ? layoutRect(insp).left - c.left : vw;
+  let composerTop = vh;
+  for (const sel of ['[data-testid="composer"]', '[data-testid="editor-runs"]']) {
+    const el = doc.querySelector<HTMLElement>(sel);
+    if (visible(el)) composerTop = Math.min(composerTop, el.getBoundingClientRect().top - c.top);
+  }
+  let top = ISLANDS_BOTTOM;
+  for (const el of doc.querySelectorAll<HTMLElement>('.ed-isl, [data-testid="editor-pages-bar"]')) {
+    if (!visible(el)) continue;
+    const r = el.getBoundingClientRect();
+    // Only the chrome along the top (the bottom islands are the composer stack's row).
+    if (r.top - c.top < vh / 3 && r.left - c.left < vw && r.right > c.left) top = Math.max(top, r.bottom - c.top);
+  }
+  return { vw, vh, left: { open: !!panel && opening(panel), right }, inspector: { open: inspOpen, left: inspLeft }, composerTop, top };
+}
+
+/** The safe area over `canvas` now: camera.ts's safeArea of what readChrome sees. */
+export function canvasSafeArea(canvas: HTMLElement): Insets {
+  return safeArea(readChrome(canvas));
 }
 
 /** The parts of WebKit's GestureEvent a pinch reads (not in lib.dom: only Safari and WKWebView send it). */

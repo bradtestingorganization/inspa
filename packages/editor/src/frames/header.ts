@@ -15,6 +15,28 @@ export const CHIPS_MIN_PX = 260;
 /** Under this zoom only the name shows. */
 export const NAME_ONLY_ZOOM = 0.15;
 
+// ---- The header lane (V3-02 › Anatomy, "Header lane"; T-CV-03) ----
+
+/** The lane is 24 px tall on screen at any zoom (counter-scaled) ... */
+export const HEADER_H = 24;
+/** ... and sits 4 px above the frame's top edge: frame y − 28 at 100%. */
+export const HEADER_GAP = 4;
+
+/** How much the header is scaled to keep its size on screen: 1 / zoom, held from 15% down (it hides below that). */
+export const headerScale = (zoom: number) => 1 / Math.max(zoom, NAME_ONLY_ZOOM);
+
+/** The lane above `f` in world (canvas) px at `zoom`: as wide as the frame, 24 px tall on screen, 4 px above it. */
+export function headerLane(f: { x: number; y: number; w: number }, zoom: number): { x: number; y: number; w: number; h: number } {
+  const s = headerScale(zoom);
+  return { x: f.x, y: f.y - (HEADER_H + HEADER_GAP) * s, w: f.w, h: HEADER_H * s };
+}
+
+/** The lane on screen under `cam`, in the canvas's screen px. */
+export function headerLaneOnScreen(f: { x: number; y: number; w: number }, cam: { x: number; y: number; zoom: number }) {
+  const l = headerLane(f, cam.zoom);
+  return { x: l.x * cam.zoom + cam.x, y: l.y * cam.zoom + cam.y, w: l.w * cam.zoom, h: l.h * cam.zoom };
+}
+
 /** Which chips show: all of them, the state chip only, or none. */
 export type ChipsShown = "all" | "state" | "none";
 

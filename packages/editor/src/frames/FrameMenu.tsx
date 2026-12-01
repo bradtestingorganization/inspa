@@ -22,7 +22,7 @@ import { OverlayContext } from "../overlay/selection.js";
 import { useCommands, useView, useViewApi } from "../stores.js";
 import { useFrameSlow } from "./dataWrites.js";
 import { useFrameCommands, useFrameFacts } from "./facts.js";
-import { registerFrameChip, type FrameChip } from "./FrameHeader.js";
+import { registerFrameChip, useChipTone, type FrameChip } from "./FrameHeader.js";
 import { isTextField } from "../keys.js";
 import { can } from "../people/roles.js";
 import { commentTargetOf } from "../people/target.js";
@@ -59,6 +59,7 @@ const setOpen = (open: { id: string; x: number; y: number } | null) => openMenu.
 const useOpen = (id: string) => useStore(openMenu, (s) => (s.open?.id === id ? s.open : null));
 
 export function FrameMenuChip({ frame }: { frame: Frame }) {
+  const tone = useChipTone();
   const chip = useRef<HTMLButtonElement>(null);
   const at = useOpen(frame.id);
   const toggle = () => {
@@ -77,6 +78,7 @@ export function FrameMenuChip({ frame }: { frame: Frame }) {
       aria-expanded={at ? true : undefined}
       data-open={at ? "" : undefined}
       data-testid="editor-frame-menu-chip"
+      data-tone={tone}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={toggle}
     >

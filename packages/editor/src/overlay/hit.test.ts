@@ -103,4 +103,9 @@ describe("the chip", () => {
     expect(chipPlacement({ y: 10, height: 20 }, 20)).toEqual({ y: 34, below: true });
     expect(chipPlacement({ y: 30, height: 20 }, 20, 10)).toEqual({ y: 54, below: true });
   });
+  it("tucks inside the box when it is within 26 px of its frame's top, off the header lane (V3-02 T-CV-06)", () => {
+    expect(chipPlacement({ y: 120, height: 40 }, 20, 0, 4, 100)).toEqual({ y: 124, below: false, inside: true });
+    expect(chipPlacement({ y: 125, height: 40 }, 20, 0, 4, 100)).toEqual({ y: 129, below: false, inside: true });
+    expect(chipPlacement({ y: 126, height: 40 }, 20, 0, 4, 100)).toEqual({ y: 102, below: false });
+  });
 });

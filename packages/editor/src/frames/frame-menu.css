@@ -1,14 +1,8 @@
 /*
- * The frame menu (FR-11): the ⋯ chip shows on header hover, while its menu is open, or with keyboard focus; the menu
- * is the kit's .v-menu (@inspa/kit/menu.css) placed at screen size in the editor's root. Tokens only.
+ * The frame menu (FR-11): the ⋯ chip is a header chip like the others (V3-02 › Header chips, frame-parts.css: hidden at
+ * rest, quiet on hover, an island on selection), and it also shows while its menu is open or it has keyboard focus;
+ * the menu is the kit's .v-menu (@inspa/kit/menu.css) placed at screen size in the editor's root. Tokens only.
  */
-.v-fh .ed-fmenu-chip { opacity: 0; transition: opacity 120ms var(--ease-out); }
-.v-fh:hover .ed-fmenu-chip,
-.v-fh .ed-fmenu-chip[data-open],
-.v-fh .ed-fmenu-chip:focus-visible { opacity: 1; }
-@media (prefers-reduced-motion: reduce) {
-  .v-fh .ed-fmenu-chip { transition: none; }
-}
 .ed-fmenu { position: fixed; z-index: 30; }
 /* liquid owns its transform and opacity on every frame (V3-01 Motion), so the kit's .v-menu transition stays off. */
 .ed-fmenu[data-motion] { transition: none; }

@@ -97,8 +97,19 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
   // FR-8: a snapshot or a broken build fades the frame; a snapshot shows its last picture, not the app.
   const status = useFrameStatusClass(f.id);
   const stopped = useShowsSnapshot(f.id);
+  // V3-02 MO-CV-5: the frame says when it has first painted (`data-painted` on its .ed-fr), so the first open raises it
+  // only then: at once for a block, a snapshot or a draft, and for a live app when it has loaded.
+  const box = useRef<HTMLDivElement>(null);
+  const markPainted = useCallback(() => {
+    const fr = box.current?.closest<HTMLElement>("[data-frame]");
+    if (fr && !fr.hasAttribute("data-painted")) fr.dataset.painted = "";
+  }, []);
+  const live = detail === "live" && !!f.src && !stopped;
+  useLayoutEffect(() => {
+    if (!live || snap) markPainted();
+  }, [live, snap, markPainted]);
   return (
-    <div className={`${draft ? "ed-frame ed-draft" : "ed-frame"}${status ? ` ${status}` : ""}`} data-detail={detail} data-testid="editor-frame-body">
+    <div ref={box} className={`${draft ? "ed-frame ed-draft" : "ed-frame"}${status ? ` ${status}` : ""}`} data-detail={detail} data-testid="editor-frame-body">
       {detail === "block" && (
         <span className="ed-block-name" data-testid="editor-frame-block">
           {f.name}
@@ -116,14 +127,14 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
           onLoad={(e) => (e.currentTarget.style.display = "")}
         />
       )}
-      {detail === "live" && f.src && !stopped && <LiveApp key={f.src} frame={f} src={f.src} snapshot={!!snap} />}
+      {live && f.src && <LiveApp key={f.src} frame={f} src={f.src} snapshot={!!snap} onPaint={markPainted} />}
       {detail !== "block" && <FrameStatus frame={f} />}
     </div>
   );
 });
 
 /** The live app over the snapshot: hidden until it loads, then a 120 ms crossfade. A skeleton only after 300 ms. */
-function LiveApp({ frame: f, src, snapshot }: { frame: Frame; src: string; snapshot: boolean }) {
+function LiveApp({ frame: f, src, snapshot, onPaint }: { frame: Frame; src: string; snapshot: boolean; onPaint: () => void }) {
   const [loaded, setLoaded] = useState(false);
   const [late, setLate] = useState(false);
   // The app has finished fading in: what was under it can go.
@@ -169,7 +180,10 @@ function LiveApp({ frame: f, src, snapshot }: { frame: Frame; src: string; snaps
         width={f.w}
         height={f.h}
         data-loaded={loaded ? "" : undefined}
-        onLoad={() => setLoaded(true)}
+        onLoad={() => {
+          setLoaded(true);
+          onPaint();
+        }}
       />
       {lost && f.recipe !== undefined && (
         <div className="v-fstat" role="alert" data-testid="editor-frame-unreachable">

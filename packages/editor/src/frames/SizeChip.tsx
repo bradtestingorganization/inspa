@@ -16,7 +16,7 @@ import { useView } from "../stores.js";
 import { toast } from "../surfaces/toasts.js";
 import { COMING_SOON } from "./commands.js";
 import { useAppViewports, useFrameCommands, useFrameFacts } from "./facts.js";
-import { registerFrameChip, type FrameChip } from "./FrameHeader.js";
+import { registerFrameChip, useChipTone, type FrameChip } from "./FrameHeader.js";
 import { currentRow, parseCustomWidth, sizeLabel, sizeRows, sizeText, spreadSizeWidths, CUSTOM_MAX, CUSTOM_MIN } from "./sizes.js";
 import "@inspa/kit/menu.css";
 import "./frame-chips.css";
@@ -201,6 +201,7 @@ export function ChipAction({ id, label, hint, run }: { id: string; label: string
 }
 
 export function SizeChip({ frame }: { frame: Frame }) {
+  const tone = useChipTone();
   const facts = useFrameFacts(frame.id);
   const viewports = useAppViewports();
   const simple = useView((s) => s.depth === "draft");
@@ -218,6 +219,7 @@ export function SizeChip({ frame }: { frame: Frame }) {
         aria-expanded={at ? true : undefined}
         data-open={at ? "" : undefined}
         data-testid="editor-frame-size"
+        data-tone={tone}
         onPointerDown={(e) => e.stopPropagation()}
         onDoubleClick={(e) => e.stopPropagation()}
         onClick={toggle}

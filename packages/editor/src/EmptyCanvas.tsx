@@ -89,10 +89,19 @@ export function EmptyCanvas({ depth = "repo" }: { depth?: Depth }) {
   );
 }
 
+/** At most this many frames rise one after another; the rest rise with the last of them (V3-02 MO-CV-5). */
+export const RISE_MAX_SEQUENCE = 8;
+/** The rise waits for the first frames' first paint at most this long; then the ones still loading rise under their skeleton. */
+export const PAINT_WAIT_MS = 2500;
+
 /**
- * The canvas's arrival and stopped states, on the canvas element (outside React, like the camera): `data-app` says
- * the app's state (a stopped app dims the frames), and `data-arriving` plays the first-open rise once, with each
- * frame's place in the order as `--ed-i`.
+ * The canvas's arrival and stopped states, on the canvas element and its frames (outside React, like the camera):
+ * `data-app` says the app's state (a stopped app dims the frames), and the first open plays once (V3-02 MO-CV-5,
+ * T-CV-09): the camera is already at the fit; every frame waits, hidden, for its first paint (`data-painted`, set by
+ * FrameBody: at once for a block or a snapshot, on load for a live app), then they rise 12 px and fade in on the soft
+ * spring in flow order, 40 ms apart (8 in sequence at most). Each frame says `data-state` opening, then open. A camera
+ * move while they arrive lets the rest rise at once. Reduced motion: opacity only, 120 ms, together. Frames added
+ * later are simply open.
  */
 export function useCanvasArrival(root: RefObject<HTMLDivElement | null>) {
   const app = useSession((s) => s.app.state);
@@ -100,13 +109,8 @@ export function useCanvasArrival(root: RefObject<HTMLDivElement | null>) {
   const count = useDoc((s) => s.frames.length);
   const reduced = useView((s) => s.reducedMotion);
   const arrived = useRef(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
-    },
-    [],
-  );
+  const cleanup = useRef<(() => void) | null>(null);
+  useEffect(() => () => cleanup.current?.(), []);
 
   useLayoutEffect(() => {
     const el = root.current;
@@ -116,12 +120,70 @@ export function useCanvasArrival(root: RefObject<HTMLDivElement | null>) {
   // Before the first paint of the frames, so none of them shows before it rises.
   useLayoutEffect(() => {
     const el = root.current;
-    if (!el || arrived.current || !loaded || count === 0) return;
+    if (!el) return;
+    const frames = () => Array.from(el.querySelectorAll<HTMLElement>(".ed-frames > [data-frame]"));
+    if (arrived.current) {
+      // Frames that came after the first open are open as they come.
+      for (const f of frames()) if (!f.dataset.state) f.dataset.state = "open";
+      return;
+    }
+    if (!loaded || count === 0) return;
     arrived.current = true;
-    if (reduced) return;
-    el.querySelectorAll<HTMLElement>("[data-frame]").forEach((f, i) => f.style.setProperty("--ed-i", String(i)));
+    const first = frames();
     el.dataset.arriving = "";
-    // Once, for the frames that came first: frames added later appear without it.
-    timer.current = setTimeout(() => delete el.dataset.arriving, riseTotal(count) + 50);
+    if (reduced) el.dataset.arriveNow = "";
+    first.forEach((f, i) => {
+      f.style.setProperty("--ed-i", String(Math.min(i, RISE_MAX_SEQUENCE - 1)));
+      f.dataset.state = "closed";
+    });
+    const done = new Set<HTMLElement>();
+    const onEnd = (e: AnimationEvent) => {
+      const f = e.target as HTMLElement;
+      if (!first.includes(f) || (e.animationName !== "ed-arrive" && e.animationName !== "k-fade") || f.dataset.state !== "opening") return;
+      f.dataset.state = "open";
+      done.add(f);
+      if (done.size === first.length) finish();
+    };
+    // Any camera input while they arrive: the rest rise at once, no stagger left to wait for.
+    const hurry = () => {
+      el.dataset.arriveNow = "";
+    };
+    let wait: ReturnType<typeof setTimeout> | null = null;
+    let mo: MutationObserver | null = null;
+    let safety: ReturnType<typeof setTimeout> | null = null;
+    const finish = () => {
+      if (wait) clearTimeout(wait);
+      if (safety) clearTimeout(safety);
+      mo?.disconnect();
+      el.removeEventListener("animationend", onEnd);
+      el.removeEventListener("wheel", hurry);
+      el.removeEventListener("pointerdown", hurry);
+      for (const f of first) if (f.isConnected) f.dataset.state = "open";
+      delete el.dataset.arriving;
+      delete el.dataset.arriveNow;
+      cleanup.current = null;
+    };
+    cleanup.current = finish;
+    let started = false;
+    const start = () => {
+      if (started) return;
+      started = true;
+      mo?.disconnect();
+      if (wait) clearTimeout(wait);
+      for (const f of first) f.dataset.state = "opening";
+      // animationend opens each one; whatever never animates (hidden, detached) is open soon after the last should be.
+      safety = setTimeout(finish, riseTotal(Math.min(first.length, RISE_MAX_SEQUENCE)) + 1000);
+    };
+    const painted = () => first.every((f) => f.hasAttribute("data-painted") || !f.isConnected);
+    el.addEventListener("animationend", onEnd);
+    el.addEventListener("wheel", hurry, { passive: true });
+    el.addEventListener("pointerdown", hurry);
+    // Reduced motion keeps the meaning (they arrive) without the wait: together, at once.
+    if (reduced || painted()) start();
+    else {
+      mo = new MutationObserver(() => painted() && start());
+      for (const f of first) mo.observe(f, { attributes: true, attributeFilter: ["data-painted"] });
+      wait = setTimeout(start, PAINT_WAIT_MS);
+    }
   }, [root, loaded, count, reduced]);
 }
