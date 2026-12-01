@@ -10,14 +10,7 @@
  * Reduced motion turns the glide into the fade. `liquid={false}` keeps the old CSS pose (no sheet uses it today).
  * Focus is trapped inside while it is open.
  */
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-  type RefObject,
-} from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useLiquid } from "../useLiquid.js";
 
 export type SheetSize = "md" | "lg" | "full";
@@ -50,22 +43,9 @@ export interface SheetProps {
 /** The ref a sheet off liquid hands useLiquid: nothing to move. */
 const NO_LIQUID: RefObject<HTMLElement | null> = { current: null };
 
-const FOCUSABLE =
-  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export function Sheet({
-  size,
-  title,
-  subtitle,
-  onClose,
-  footer,
-  children,
-  testId,
-  closing,
-  tools,
-  onEscape,
-  liquid = true,
-}: SheetProps) {
+export function Sheet({ size, title, subtitle, onClose, footer, children, testId, closing, tools, onEscape, liquid = true }: SheetProps) {
   const ref = useRef<HTMLDivElement>(null);
   useLiquid(liquid ? ref : NO_LIQUID, !!closing, { spring: "glide" });
   const [starting, setStarting] = useState(true);
@@ -73,9 +53,7 @@ export function Sheet({
 
   useLayoutEffect(() => {
     // Drawn once in the starting pose, then let go so the transition runs.
-    const id = requestAnimationFrame(() =>
-      requestAnimationFrame(() => setStarting(false)),
-    );
+    const id = requestAnimationFrame(() => requestAnimationFrame(() => setStarting(false)));
     return () => cancelAnimationFrame(id);
   }, []);
 
@@ -83,10 +61,7 @@ export function Sheet({
     // Focus moves inside: the first control in the body, else Close.
     const el = ref.current;
     if (!el) return;
-    const first =
-      el.querySelector<HTMLElement>(
-        ".e-sheet-b " + FOCUSABLE.split(", ").join(", .e-sheet-b "),
-      ) ?? el.querySelector<HTMLElement>(FOCUSABLE);
+    const first = el.querySelector<HTMLElement>(".e-sheet-b " + FOCUSABLE.split(", ").join(", .e-sheet-b ")) ?? el.querySelector<HTMLElement>(FOCUSABLE);
     first?.focus();
   }, []);
 
@@ -95,8 +70,7 @@ export function Sheet({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         // A field that takes Esc itself (a name being typed) keeps it; the next Esc closes the sheet.
-        if (e.target instanceof Element && e.target.closest("[data-keeps-esc]"))
-          return;
+        if (e.target instanceof Element && e.target.closest("[data-keeps-esc]")) return;
         e.preventDefault();
         e.stopPropagation();
         if (onEscape?.()) return;
@@ -106,9 +80,7 @@ export function Sheet({
       if (e.key !== "Tab") return;
       const el = ref.current;
       if (!el) return;
-      const items = Array.from(
-        el.querySelectorAll<HTMLElement>(FOCUSABLE),
-      ).filter((n) => !n.hasAttribute("aria-hidden"));
+      const items = Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((n) => !n.hasAttribute("aria-hidden"));
       if (items.length === 0) return;
       const first = items[0]!;
       const last = items[items.length - 1]!;
@@ -128,24 +100,11 @@ export function Sheet({
     return () => document.removeEventListener("keydown", onKey, true);
   }, [onClose, onEscape, closing]);
 
-  const pose = starting
-    ? { "data-starting-style": "" }
-    : closing
-      ? { "data-ending-style": "" }
-      : {};
+  const pose = starting ? { "data-starting-style": "" } : closing ? { "data-ending-style": "" } : {};
   return (
-    <div
-      className="ed-sheet-layer"
-      data-size={size}
-      inert={closing || undefined}
-    >
+    <div className="ed-sheet-layer" data-size={size} inert={closing || undefined}>
       {size !== "full" ? (
-        <div
-          className="e-scrim"
-          {...pose}
-          onPointerDown={closing ? undefined : onClose}
-          data-testid={testId ? `${testId}-scrim` : undefined}
-        />
+        <div className="e-scrim" {...pose} onPointerDown={closing ? undefined : onClose} data-testid={testId ? `${testId}-scrim` : undefined} />
       ) : null}
       <div
         ref={ref}
@@ -171,13 +130,7 @@ export function Sheet({
             data-testid={testId ? `${testId}-close` : undefined}
           >
             <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-              <path
-                d="M4 4l8 8M12 4l-8 8"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                fill="none"
-              />
+              <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" fill="none" />
             </svg>
           </button>
         </header>
@@ -192,10 +145,7 @@ export function Sheet({
  * Keeps a sheet on screen through its closing fade: `open` false sets `closing` for SHEET_CLOSE_MS (none with reduced
  * motion), then unmounts it. Returns what to render, or null.
  */
-export function usePresence<T>(
-  value: T | null,
-  reducedMotion: boolean,
-): { shown: T | null; closing: boolean } {
+export function usePresence<T>(value: T | null, reducedMotion: boolean): { shown: T | null; closing: boolean } {
   const [shown, setShown] = useState<T | null>(value);
   useEffect(() => {
     if (value !== null) {
