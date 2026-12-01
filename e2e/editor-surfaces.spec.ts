@@ -356,7 +356,13 @@ test("SF-8: a link dropped on an element goes into the prompt as a reference for
   await dragLink(page, "dragenter", x, y, LINK);
   await dragLink(page, "dragover", x, y, LINK);
   await expect(page.getByTestId("editor-drop")).toHaveAttribute("data-target", "element");
-  await expect(page.getByTestId("editor-drop-where")).toHaveText(/^Drop on [A-Z]\w+$/);
+  // A held drag sends dragover again and again (every 50 ms or so): it names the element once the frame answers.
+  await expect
+    .poll(async () => {
+      await dragLink(page, "dragover", x, y, LINK);
+      return page.getByTestId("editor-drop-where").innerText();
+    })
+    .toMatch(/^Drop on [A-Z]\w+$/);
   const picked = (await page.getByTestId("editor-drop-where").innerText()).replace(/^Drop on /, "");
   await expect(page.getByTestId("editor-drop-does")).toHaveText("to attach as a reference");
   expect(await page.getByTestId("editor-drop").innerText()).not.toMatch(GIT_WORDS);
