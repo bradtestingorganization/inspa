@@ -1341,10 +1341,10 @@ function useCardMorph(ref: React.RefObject<HTMLDivElement | null>, open: boolean
     }
     was.current = open;
   });
-  // After every commit, and after the morph above painted its frame-0 pose: the box's rect as it is on screen.
-  useLayoutEffect(() => {
-    before.current = ref.current?.getBoundingClientRect() ?? null;
-  });
+  // The box's rect as it is on screen, read in the render that flips `open`, while the DOM still shows the old shape
+  // (mid-flight that is the morph's current pose). Only then: reading it after every commit forced a synchronous
+  // layout in every render of the composer, about 12 ms of each selection change (T-MO-08's ring glide went over 50).
+  if (open !== was.current && ref.current) before.current = ref.current.getBoundingClientRect();
   useLayoutEffect(() => () => cancelAnimationFrame(follow.current), []);
 }
 
