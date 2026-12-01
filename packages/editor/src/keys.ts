@@ -82,7 +82,7 @@ export const SHORTCUT_GROUPS: ReadonlyArray<{ title: string; rows: ReadonlyArray
       { label: "Interact", keys: ["I"] },
       { label: "Draft frame", keys: ["D"] },
       { label: "Sketch", keys: ["P"] },
-      { label: "Comment", keys: ["C"] },
+      { label: "Show or hide comments", keys: ["C"] },
       { label: "Note", keys: ["N"] },
       { label: "Pan (hold)", keys: ["Space"] },
     ],

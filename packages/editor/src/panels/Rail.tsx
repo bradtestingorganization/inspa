@@ -93,14 +93,10 @@ export function Rail() {
   const commands = useContext(EditorContext)!.commands;
   const commandsRef = useRef(commands);
   commandsRef.current = commands;
-  // C: the Comment tool (E08 PN-9: "No comments. Press C and click anything.").
-  // The composer's Comment tool (E10 CM-2) calls the same action through railCounts.startComment.
+  // C: show or hide the comments on the canvas (a plain toggle; a new one is made from the selected object).
+  // The composer's Comment button calls the same action through railCounts.startComment.
   useEffect(() => {
-    // C turns the Comment tool on (a comment cursor on the canvas, the box at the pin); the panel is only the list.
-    const start = () => {
-      if (view.getState().chromeHidden) view.getState().toggleChrome();
-      view.getState().setCommenting(!view.getState().commenting);
-    };
+    const start = () => view.getState().toggleComments();
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.code !== "KeyC" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || isTextField(e.target)) return;
       if (!commandsRef.current.panels?.addNote) return;

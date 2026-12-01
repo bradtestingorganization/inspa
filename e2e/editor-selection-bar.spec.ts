@@ -342,3 +342,41 @@ test("a drawn text layer: Bold, Italic, Underline, Align, List and Link write th
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("editor-selbar-link-input")).toHaveCount(0);
 });
+
+test("CM-2 comments: select an element, the bar's Comment opens the box, Enter pins it; the C toggle hides and shows the pins; Esc cancels", async ({ page }, info) => {
+  await open(page);
+  const toggle = page.getByTestId("composer-tool-comment");
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  // Nothing opens by a press on the canvas: comments are made from the selected object.
+  await expect(page.getByTestId("comment-inline")).toHaveCount(0);
+
+  await click(page, ".page-header__title", { deep: true });
+  await ctl(page, "comment").click();
+  const box = page.getByTestId("comment-inline");
+  await expect(box).toBeVisible();
+  await page.screenshot({ path: info.outputPath("comment-box.png") });
+  // Esc cancels: no pin, the box is gone.
+  await page.keyboard.press("Escape");
+  await expect(box).toHaveCount(0);
+  await expect(page.getByTestId("comment-pin")).toHaveCount(0);
+
+  await ctl(page, "comment").click();
+  await expect(box).toBeVisible();
+  await box.getByRole("textbox").fill("Make this title bolder");
+  await page.keyboard.press("Enter");
+  await expect(box).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.getByTestId("comment-pin")).toHaveCount(1);
+  await page.screenshot({ path: info.outputPath("comment-pin-on.png") });
+
+  // Off: no pins, no thread; the button is not pressed.
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByTestId("comment-pins")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("comment-pin-off.png") });
+  // The bar's Comment turns the comments back on and opens the box.
+  await ctl(page, "comment").click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(box).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("comment-pin")).toHaveCount(1);
+});

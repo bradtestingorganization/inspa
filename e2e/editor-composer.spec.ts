@@ -2,8 +2,8 @@
 // master doc › E10 Composer) on examples/ledgerly's Invoices, with the fake agent:
 //   1. CM-2 Sketch: the Sketch button (P's tooltip) turns OV-12's Sketch tool on, in ink; Select turns it off; P on the
 //      canvas stays the overlay's key and the button follows it.
-//   2. CM-2 Comment C: the Comment button (C's tooltip) opens Comments with its field focused, like C; Space held over
-//      the canvas shows the hand in the active tool's slot until it is let go.
+//   2. CM-2 Comment C: the Comment button (C's tooltip) is a toggle (aria-pressed, on by default) that shows or hides the
+//      comments on the canvas, like C; Space held over the canvas shows the hand in the active tool's slot until it is let go.
 //   3. CM-6 sketch marks: a ring drawn on the frame reads "1 mark" in the composer; a prompt on the screen sends it as
 //      a context line ("Sketch: a ring ...") with the edit, and the mark leaves the canvas.
 //   4. CM-7 ×3: off by default (↵ sends one edit, as CM-6 shows); ⌘↵ asks `/api/variants` for three options, the path
@@ -246,21 +246,26 @@ test("#883 reduced motion: the tools open with no slide, an instant swap", async
   expect(await page.getByTestId("composer-tool-interact").evaluate((el) => getComputedStyle(el).animationName)).toBe("ed-tools-in");
 });
 
-test("CM-2 Comment C opens Comments with the field focused, like C; Space held shows the hand", async ({ page }, info) => {
+test("CM-2 Comment C is a toggle (on by default), like C; Space held shows the hand", async ({ page }, info) => {
   for (const theme of ["light", "dark"] as const) {
     await open(page, theme);
     const comment = page.getByTestId("composer-tool-comment");
     await expect(comment).toHaveAttribute("data-tip", "Comment");
     await expect(comment).toHaveAttribute("data-tip-key", "C");
     await expect(comment).toHaveAttribute("aria-label", "Comment");
-    await comment.click();
-    await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-panel", "comments");
-    await expect(page.getByTestId("comments-compose").locator("textarea, input, [contenteditable]").first()).toBeFocused();
+    await expect(comment).toHaveAttribute("aria-pressed", "true");
     await page.screenshot({
-      path: info.outputPath(`composer-comment-${theme}.png`),
+      path: info.outputPath(`composer-comment-on-${theme}.png`),
     });
-    // Out of the field: the canvas has the keys again.
+    await comment.click();
+    await expect(comment).toHaveAttribute("aria-pressed", "false");
+    await page.screenshot({
+      path: info.outputPath(`composer-comment-off-${theme}.png`),
+    });
+    // C does the same from the canvas.
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press("c");
+    await expect(comment).toHaveAttribute("aria-pressed", "true");
 
     // Space held: the active tool's slot (Select) is the hand, in ink; let go, Select again. No slot moves.
     const select = page.getByTestId("composer-tool-select");
@@ -288,8 +293,7 @@ test("CM-2 Comment folds with the island while the composer is expanded and open
   await page.getByTestId("composer-tools-island").hover();
   await expect(page.getByTestId("composer-tool-comment")).toBeVisible();
   await page.getByTestId("composer-tool-comment").click();
-  await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-panel", "comments");
-  await expect(page.getByTestId("comments-compose").locator("textarea, input, [contenteditable]").first()).toBeFocused();
+  await expect(page.getByTestId("composer-tool-comment")).toHaveAttribute("aria-pressed", "false");
 });
 
 test("CM-11 places with thumbnails: a Go to row shows its screen's snapshot tile, 44 x 30 in a 38 px row", async ({ page }, info) => {

@@ -1,20 +1,18 @@
 /**
- * The Comment tool (E13 People, PP-5; like a design tool's comment mode): with it on (C, or the composer's Comment
- * button) the canvas takes the pointer as a comment cursor, the element under it is outlined with its name as the Select
- * tool does, and a click on an element drops a pin anchored to exactly that element (its source and which of the elements
- * written there it is) with a small box right at the pin: Enter or Post keeps it, Esc or Cancel drops it. After a post
- * the tool is left (⇧ held at the Post keeps it on). The pins' threads open from the pin, as before; the Comments panel
- * is the list.
+ * The new-comment box (E13 People, PP-5): comments are added from the object they are about. Select an element, a frame
+ * or a drawn layer and use the selection bar's Comment (or the frame menu's): the box opens at that object's top-left
+ * (`view.commentTarget`, see `commentTargetOf`), Enter or Post keeps the comment as a pin there, Esc or Cancel drops
+ * it. The C toggle only shows or hides the pins (`view.showComments`); the box never opens by a click on the canvas.
  *
- * Not here yet: a pin on a bare canvas point, with no element under it (a note is anchored to a source location).
+ * Not here yet: a pin on a bare canvas point, with no object under it (a note is anchored to an object).
  */
 import { useContext, useEffect, useRef, useState } from "react";
-import { OverlayContext, type ElementRef } from "../overlay/selection.js";
+import { OverlayContext } from "../overlay/selection.js";
 import { useDoc, useView, useViewApi } from "../stores.js";
 import { isTextField } from "../keys.js";
-import { cancelComment, clampOffset, useDragHandle } from "./dragPop.js";
+import { clampOffset, useDragHandle } from "./dragPop.js";
 import { peopleApi } from "./api.js";
-import { frameOfNote, noteSpot, useFrameLoop } from "./place.js";
+import { spotOfNote, useFrameLoop } from "./place.js";
 import { mentionsIn } from "./mentions.js";
 import { authorsOf, useThreads } from "./threads.js";
 import { useYou } from "./useRole.js";
@@ -23,11 +21,10 @@ const WIDTH = 280;
 
 export function InlineComment() {
   const view = useViewApi();
-  const on = useView((s) => s.commenting);
+  const target = useView((s) => s.commentTarget);
   const overlay = useContext(OverlayContext);
   const frames = useDoc((s) => s.frames);
   const you = useYou();
-  const [target, setTarget] = useState<ElementRef | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,34 +35,10 @@ export function InlineComment() {
   const { off, handle } = useDragHandle();
   const came = useRef<HTMLElement | null>(null);
 
-  // The comment cursor: the canvas shows it while the tool is on.
-  useEffect(() => {
-    const el = document.querySelector<HTMLElement>('[data-testid="editor-canvas"]');
-    if (!el) return;
-    if (on) el.dataset.commenting = "";
-    else delete el.dataset.commenting;
-    return () => void delete el.dataset.commenting;
-  }, [on]);
-
-  // A click on an element selects it (the overlay does that, with its hover outline and name); in this mode that is the pin.
-  useEffect(() => {
-    if (!on || !overlay) {
-      setTarget(null);
-      return;
-    }
-    overlay.getState().setSelection([]);
-    return overlay.subscribe((s, p) => {
-      if (s.selection === p.selection && s.selection[0]) return;
-      const el = s.selection[0];
-      if (el) {
-        setTarget(el);
-        setText("");
-        setError(null);
-      }
-    });
-  }, [on, overlay]);
   useEffect(() => {
     off.current = { x: 0, y: 0 }; // a new pin, a fresh window
+    setText("");
+    setError(null);
     if (!target) return;
     const a = document.activeElement;
     came.current = a instanceof HTMLElement && a !== document.body && !box.current?.contains(a) ? a : null;
@@ -77,8 +50,8 @@ export function InlineComment() {
     const el = box.current;
     const t = targetRef.current;
     if (!el || !t) return;
-    const f = frames.find((x) => x.id === t.frameId) ?? frameOfNote(frames, {});
-    const spot = f ? noteSpot(view, f, t.src, overlay?.getState().srcs[f.id], 0, t.nth) : null;
+    const route = frames.find((x) => x.id === t.frameId)?.route;
+    const spot = spotOfNote(view, frames, { src: t.src, nth: t.nth ?? 0, ...(route ? { route } : {}) }, overlay?.getState().srcs, 0);
     el.hidden = !spot;
     if (!spot) return;
     const host = el.parentElement;
@@ -86,43 +59,34 @@ export function InlineComment() {
     const top = Math.max(8, Math.min(spot.y - 24, (host?.clientHeight ?? 800) - el.offsetHeight - 8));
     const d = clampOffset({ x: left, y: top }, off.current, { w: WIDTH, h: el.offsetHeight }, { w: host?.clientWidth ?? 1200, h: host?.clientHeight ?? 800 });
     el.style.transform = `translate(${Math.round(left + d.x)}px, ${Math.round(top + d.y)}px)`;
-  }, on && !!target);
+  }, !!target);
 
-  const leave = () => {
-    setTarget(null);
-    setText("");
-    view.getState().setCommenting(false);
-    overlay?.getState().setSelection([]);
-  };
-  // Cancel and Esc: the draft and the pin go and the tool is left (⇧ keeps it); focus goes back to where it came from.
-  const cancel = (keepTool: boolean) => {
-    const next = cancelComment({ target: targetRef.current, text, commenting: on }, keepTool);
+  const leave = () => view.getState().openComment(null);
+  // Cancel and Esc: the draft goes; focus goes back to where it came from.
+  const cancel = () => {
     const back = came.current?.isConnected ? came.current : document.querySelector<HTMLElement>('[data-testid="composer-tool-comment"]');
-    setTarget(next.target);
-    setText(next.text);
-    setError(null);
-    overlay?.getState().setSelection([]);
-    view.getState().setCommenting(next.commenting);
+    leave();
     back?.focus();
   };
   const cancelRef = useRef(cancel);
   cancelRef.current = cancel;
+  const open = !!target;
   useEffect(() => {
-    if (!on) return;
+    if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       if (isTextField(e.target) && e.target !== field.current) return;
       e.preventDefault();
       e.stopPropagation();
-      cancelRef.current(e.shiftKey);
+      cancelRef.current();
     };
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
-  }, [on]);
+  }, [open]);
 
-  if (!on || !target) return null;
+  if (!target) return null;
   const frame = frames.find((x) => x.id === target.frameId);
-  const post = (keep: boolean) => {
+  const post = () => {
     if (!text.trim() || busy) return;
     setBusy(true);
     setError(null);
@@ -133,18 +97,14 @@ export function InlineComment() {
         author: you,
         mentions: mentionsIn(text, authorsOf(useThreads.getState().notes)),
         ...(target.nth ? { nth: target.nth } : {}),
-        ...(target.isComponent ? { component: target.name } : {}),
+        ...(target.isComponent || /^(frame|layer):/.test(target.src) ? { component: target.name } : {}),
         ...(frame?.route ? { route: frame.route } : {}),
       })
       .then(
         (next) => {
           useThreads.getState().set(next);
           const made = next.reduce((m, x) => (x.n > m.n ? x : m), next[0]!);
-          if (keep) {
-            setTarget(null);
-            setText("");
-            overlay?.getState().setSelection([]);
-          } else leave();
+          leave();
           if (made) useThreads.getState().openThread(made.id);
         },
         (e: unknown) => setError(e instanceof Error ? e.message : "Could not add the comment"),
@@ -176,7 +136,7 @@ export function InlineComment() {
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
-            post(false);
+            post();
           }
         }}
       />
@@ -186,14 +146,14 @@ export function InlineComment() {
         </span>
       )}
       <div className="ed-icom-a">
-        <button type="button" className="v-tb v-tb--sm" onClick={(e) => cancel(e.shiftKey)} data-testid="comment-inline-cancel">
+        <button type="button" className="v-tb v-tb--sm" onClick={cancel} data-testid="comment-inline-cancel">
           Cancel
         </button>
         <button
           type="button"
           className="v-tb v-tb--sm v-tb--primary"
           disabled={!text.trim() || busy}
-          onClick={(e) => post(e.shiftKey)}
+          onClick={post}
           data-testid="comment-inline-post"
         >
           Post

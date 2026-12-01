@@ -11,6 +11,7 @@
  * as ⇧↵); ⌥Tab moves into the bar; inside it Tab, ⇧Tab and the arrows walk the controls (one tab stop), Esc leaves it and a
  * second Esc is the canvas's own (it clears the selection).
  */
+import { commentTargetOf } from "../people/target.js";
 import "@inspa/kit/menu.css";
 import "./selection-bar.css";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -564,7 +565,7 @@ export function SelectionBar(props: SelectionBarProps) {
         );
       case "comment":
         return (
-          <Btn id={id} label="Comment" title="Comment  C" onClick={() => view.getState().setCommenting(true)}>
+          <Btn id={id} label="Comment" title="Comment" onClick={() => view.getState().openComment(commentTargetOf(t))}>
             <CommentIcon />
           </Btn>
         );

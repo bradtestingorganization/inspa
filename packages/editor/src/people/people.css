@@ -16,10 +16,10 @@
 .ed-ppl-marker:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: 12px; }
 .ed-ppl-guests { position: absolute; top: 64px; right: 12px; width: 320px; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
 .ed-ppl-guests > * { pointer-events: auto; }
+.ed-cm-hidden { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .ed-ro-note { color: var(--muted); font-size: var(--fs-label); padding: 6px 12px; }
 
-/* The Comment tool (people/InlineComment.tsx): a comment cursor on the canvas, and the small box at the pin. */
-.ed-canvas[data-commenting], .ed-canvas[data-commenting] * { cursor: crosshair; }
+/* The new-comment box (people/InlineComment.tsx), at the selected object. */
 .ed-icom { position: absolute; left: 0; top: 0; z-index: 3; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 10px; background: var(--paper); color: var(--ink); box-shadow: var(--sh-3), inset 0 0 0 1px var(--line); pointer-events: auto; animation: ed-icom-in var(--dur-2) var(--ease-out) both; }
 .ed-icom-on { font: var(--fw-medium) 11px / 14px var(--mono); color: var(--sel-text); }
 .ed-icom-h, .v-thread-h { cursor: grab; touch-action: none; user-select: none; }

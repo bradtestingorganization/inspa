@@ -7,7 +7,7 @@
  *
  * A pin has its author and a thread (E13 PP-5, PP-6): the row says who and how many replies; its thread opens on the
  * canvas. Reviewers' @agent asks come from `GET /api/session/asks`. Viewers can read and not write.
- * Empty: "No comments. Press C and click anything." (E08).
+ * Empty: "No comments. Select something and press Comment." (E08). When the comments are toggled off (C) a note says so, with Show.
  */
 import { PROTOCOL_VERSION } from "@inspa/protocol";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -63,6 +63,7 @@ export function CommentsPanel({ title, width, camera, onClose }: { title: string
   const view = useViewApi();
   const frames = useDoc((s) => s.frames);
   const selected = useView((s) => s.selected);
+  const showComments = useView((s) => s.showComments);
   const store = useThreads();
   const notes = {
     state:
@@ -156,7 +157,7 @@ export function CommentsPanel({ title, width, camera, onClose }: { title: string
     if (notes.state.status === "loading") return <Skeleton label={title} thumb={false} />;
     if (notes.state.status === "error") return <PanelError title="Comments didn't load" message={notes.state.message} onRetry={notes.reload} />;
     if (!all.length && !runs.length) {
-      return <PanelState title="No comments" body="Press C and click anything." testid="comments-empty" />;
+      return <PanelState title="No comments" body="Select something and press Comment on its bar." testid="comments-empty" />;
     }
     return (
       <div ref={list} className="v-list" data-testid="comments-list">
@@ -287,6 +288,14 @@ export function CommentsPanel({ title, width, camera, onClose }: { title: string
   return (
     <>
       <PanelHeader title={title} count={notes.state.status === "ready" ? counts.open : undefined} onClose={onClose} />
+      {!showComments && (
+        <div className="ed-ro-note ed-cm-hidden" data-testid="comments-hidden">
+          <span>Comments are hidden on the canvas</span>
+          <button type="button" className="v-tb v-tb--sm" data-testid="comments-show" onClick={() => view.getState().setShowComments(true)}>
+            Show
+          </button>
+        </div>
+      )}
       <PanelSearch value={query} onChange={setQuery} label="Find a comment" testid="comments-search" />
       <div className="v-filters" role="group" aria-label="Show">
         {FILTERS.map((f) => (
@@ -305,9 +314,9 @@ export function CommentsPanel({ title, width, camera, onClose }: { title: string
       </div>
       {body()}
       {can(role, "comment") ? (
-        // The panel is the list; a new comment is made on the canvas with the Comment tool.
+        // The panel is the list; a new comment is made from the selected object (its bar's Comment).
         <div className="ed-ro-note" data-testid="comments-hint">
-          Press C, then click anything to comment on it.
+          Select something and press Comment on its bar.
         </div>
       ) : role === "viewer" ? (
         <div className="ed-ro-note" data-testid="comments-readonly">

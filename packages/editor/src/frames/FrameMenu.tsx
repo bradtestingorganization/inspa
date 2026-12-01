@@ -24,6 +24,9 @@ import { useFrameSlow } from "./dataWrites.js";
 import { useFrameCommands, useFrameFacts } from "./facts.js";
 import { registerFrameChip, type FrameChip } from "./FrameHeader.js";
 import { isTextField } from "../keys.js";
+import { can } from "../people/roles.js";
+import { commentTargetOf } from "../people/target.js";
+import { useRole } from "../people/useRole.js";
 import { FRAME_MENU_LABEL, frameMenuItems, isReloadKey, type FrameMenuItem, type FrameMenuItemId } from "./menuItems.js";
 
 export { frameMenuItems, type FrameMenuItem };
@@ -162,6 +165,7 @@ function FrameMenu({
   const view = useViewApi();
   const menu = useRef<HTMLDivElement>(null);
   const hostCommands = useCommands();
+  const role = useRole();
   // OV-14: Interact is the overlay store's (the editor provides it above the canvas). A canvas mounted without one has
   // no Interact, so the row stays disabled there.
   const overlay = useContext(OverlayContext);
@@ -172,6 +176,7 @@ function FrameMenu({
     exploreDraft: facts?.kind === "explore" && !facts?.proposal,
     live: !!frame.src,
     exportImage: !!hostCommands.tools?.exportImage,
+    comment: !!hostCommands.panels?.addNote && can(role, "comment"),
     locked,
     slow,
     interact: !!overlay,
@@ -237,6 +242,7 @@ function FrameMenu({
       copyUrl: () => commands.copyUrl?.(id),
       compareWithMain: () => commands.compareWithMain?.(id),
       // The same: a frame in the selection takes the whole selection.
+      comment: () => view.getState().openComment(commentTargetOf({ frame: { id, name: frame.name } })),
       critDeck: () => view.getState().openTool({ kind: "crit", ids: inSelection(id) }),
       exportImage: () => view.getState().openTool({ kind: "export", ids: inSelection(id) }),
       duplicateAsDraft: () => commands.duplicateAsDraft?.(id),
