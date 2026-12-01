@@ -46,6 +46,28 @@ describe("startInspaServer port fallback", () => {
   });
 });
 
+describe("static files for the draft host (DR-7)", () => {
+  const get = async (origin?: string) => {
+    const { request } = await import("node:http");
+    const url = new URL("/index.html", server!.url);
+    return new Promise<Record<string, string | string[] | undefined>>((resolve, reject) => {
+      request(url, { headers: origin ? { origin } : {} }, (res) => {
+        res.resume();
+        res.on("end", () => resolve(res.headers));
+      })
+        .on("error", reject)
+        .end();
+    });
+  };
+
+  it("allows the sandboxed iframe's opaque origin to load them, and nobody else", async () => {
+    server = await startInspaServer({ uiDir: fakeUi, appUrl: "http://x/", port: 0 });
+    expect((await get("null"))["access-control-allow-origin"]).toBe("*");
+    expect((await get("http://evil.example"))["access-control-allow-origin"]).toBeUndefined();
+    expect((await get())["access-control-allow-origin"]).toBeUndefined();
+  });
+});
+
 describe("GET /api/setup (#184)", () => {
   it("serves the first-run setup status", async () => {
     const info = { agent: "claude", signIn: { signedIn: false, message: "not signed in" }, browser: { state: "checking" } };

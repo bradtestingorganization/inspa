@@ -3,8 +3,8 @@ import { build, defineConfig, type Plugin } from "vite";
 import { protocolAlias } from "./protocolAlias.js";
 
 /**
- * The launcher page (#1465): `launcher.html` is built into the same dist/ right after the editor, as a build
- * of its own. A second `input` in one build would move React and the kit into a chunk both pages share, and
+ * The launcher page (#1465) and the draft host page (DR-7): `launcher.html` and `draft-host.html` are built into the
+ * same dist/ right after the editor, each as a build of its own. A second `input` in one build would move React and the kit into a chunk both pages share, and
  * the editor's bundle (its entry, its size) must not change because the launcher exists.
  */
 function launcherPage(): Plugin {
@@ -16,18 +16,20 @@ function launcherPage(): Plugin {
       root = config.root;
     },
     async closeBundle() {
-      await build({
-        root,
-        configFile: false,
-        plugins: [react()],
-        resolve: { alias: protocolAlias },
-        build: {
-          emptyOutDir: false,
-          copyPublicDir: false,
-          rolldownOptions: { input: "launcher.html" },
-          license: { fileName: "THIRD-PARTY-NOTICES.launcher.md" },
-        },
-      });
+      // `draft-host.html` (E16 › DR-7) is the page a draft's sandboxed iframe loads once.
+      for (const page of ["launcher", "draft-host"])
+        await build({
+          root,
+          configFile: false,
+          plugins: [react()],
+          resolve: { alias: protocolAlias },
+          build: {
+            emptyOutDir: false,
+            copyPublicDir: false,
+            rolldownOptions: { input: `${page}.html` },
+            license: { fileName: `THIRD-PARTY-NOTICES.${page}.md` },
+          },
+        });
     },
   };
 }

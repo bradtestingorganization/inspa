@@ -46,7 +46,7 @@ import { boxesInMarquee, gridSpacing, stepCamera, toCanvas, zoomCameraTo } from 
 import { createCameraMotion, listenPinch, useCameraMemory, WHEEL_IDLE_MS, type CameraMotion } from "./canvasCamera.js";
 import { isTextField } from "./keys.js";
 import { PeerCursors } from "./PeerCursors.js";
-import { BlankDraft } from "./drafts/BlankDraft.js";
+import { DraftCanvas } from "./scene/DraftCanvas.js";
 import { FrameEdges } from "./frames/FrameEdges.js";
 import { FrameHeader } from "./frames/FrameHeader.js";
 import { ViewingCover } from "./history/ViewingCover.js";
@@ -59,7 +59,7 @@ import { focusNoteWhenDrawn, NotesLayer } from "./flow/NotesLayer.js";
 import { FlowRecorder } from "./flow/FlowRecorder.js";
 import { useArrange } from "./flow/useArrange.js";
 import { registerCommand } from "./composer/commands.js";
-import { useFrameCommands } from "./frames/facts.js";
+import { useFrameCommands, useFrameFacts } from "./frames/facts.js";
 
 /** A press that moves less than this is a click (select), not a pan or a marquee. */
 const CLICK_SLOP = 4;
@@ -218,6 +218,9 @@ const FrameView = memo(function FrameView({ frame: f, step, dim }: { frame: Fram
   const histHover = useView((s) => s.historyHover.includes(f.id));
   const focused = useView((s) => s.focusedFrame === f.id);
   const view = useViewApi();
+  // A draft drawn on the canvas (E16, DR-2): a blank draft. A draft that renders an inspa/drafts/ file (a take, a made-real
+  // explore draft) is its file's frame, drawn by FrameBody.
+  const drawn = !!f.draft && !!useFrameFacts(f.id)?.blank;
   return (
     <div
       className="ed-fr"
@@ -240,7 +243,7 @@ const FrameView = memo(function FrameView({ frame: f, step, dim }: { frame: Fram
     >
       <FrameHeader frame={f} />
       <FrameBody frame={f} />
-      {f.draft && <BlankDraft frame={f} />}
+      {drawn && <DraftCanvas frame={f} />}
       <CompareSlider frameId={f.id} />
       <ViewingCover frame={f} />
       <FrameEdges frame={f} />

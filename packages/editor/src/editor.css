@@ -317,14 +317,6 @@
 .ed-skel-head { left: 22%; top: 5%; width: 74%; height: 9%; }
 .ed-skel-body { left: 22%; top: 19%; width: 74%; height: 74%; }
 @keyframes ed-fade { from { opacity: 0; } }
-/* A draft (the master doc's k-draft): the app's white with a dashed box inside, no app behind it yet. */
-.ed-draft::before {
-  content: "";
-  position: absolute;
-  inset: 20px;
-  border: calc(1.5 * var(--ed-px, 1px)) dashed var(--line-strong);
-  border-radius: 4px;
-}
 
 /* The frame header: name and route (or a Draft badge), the same size on screen at any zoom, as wide as the frame. */
 .ed-fh {

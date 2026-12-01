@@ -1,0 +1,138 @@
+/**
+ * The draft host's renderer (DR-7): a scene drawn as DOM, mounted once. Each layer reads only its own record and child
+ * list from the store, so an op re-renders the layers it changed and nothing remounts. Components draw from the
+ * wireframe kit (the project's own bundle is not loaded yet: shortcut, a placeholder box with its name; upgrade with the
+ * component bundle in DR-6). Tokens draw as `var(--<token>)`: the host page carries the project's token sheet.
+ */
+import { type CSSProperties, memo, useSyncExternalStore } from "react";
+import { WIREFRAME_COMPONENTS, WireframeRoot } from "@inspa/kit/wireframe";
+import type { Layer, Style, ValueRef } from "@inspa/protocol";
+import type { HostStore } from "./hostStore.js";
+
+/** A token is the project's CSS custom property by its listed name (`--color-accent`; `color-accent` is taken as the same). */
+export const tokenVar = (name: string): string => `var(${name.startsWith("--") ? name : `--${name}`})`;
+const ref = (v: ValueRef | undefined): string | undefined => (!v ? undefined : "token" in v ? tokenVar(v.token) : v.value);
+const px = (v: ValueRef | undefined): string | undefined => {
+  const r = ref(v);
+  return r && /^-?\d+(\.\d+)?$/.test(r) ? `${r}px` : r;
+};
+
+function paint(s: Style | undefined): CSSProperties {
+  if (!s) return {};
+  return {
+    background: ref(s.fill),
+    borderRadius: px(s.radius),
+    boxShadow: ref(s.shadow),
+    opacity: s.opacity,
+    ...(s.stroke ? { outline: `${s.strokeWidth ?? 1}px solid ${ref(s.stroke)}`, outlineOffset: `-${s.strokeWidth ?? 1}px` } : {}),
+  };
+}
+
+function place(l: Layer, inFlow: boolean): CSSProperties {
+  const { x, y, w, h, rotation } = l.box;
+  return {
+    position: inFlow ? "relative" : "absolute",
+    ...(inFlow ? {} : { left: x, top: y }),
+    width: l.sizing?.w === "fill" ? "100%" : l.sizing?.w === "hug" ? "auto" : w,
+    height: l.sizing?.h === "fill" ? "100%" : l.sizing?.h === "hug" ? "auto" : h,
+    ...(rotation ? { transform: `rotate(${rotation}deg)` } : {}),
+    boxSizing: "border-box",
+    ...(l.hidden ? { display: "none" } : {}),
+  };
+}
+
+function layout(l: Layer): CSSProperties {
+  if (l.kind !== "frame" || !l.layout || l.layout.mode === "free") return {};
+  if (l.layout.mode === "stack")
+    return {
+      display: "flex",
+      flexDirection: l.layout.direction,
+      flexWrap: l.layout.wrap ? "wrap" : "nowrap",
+      alignItems: l.layout.align === "stretch" ? "stretch" : l.layout.align,
+      gap: px(l.layout.gap),
+      padding: px(l.layout.padding),
+    };
+  return { display: "grid", gridTemplateColumns: l.layout.columns, gridTemplateRows: l.layout.rows, gap: px(l.layout.gap) };
+}
+
+function Body({ layer }: { layer: Layer }) {
+  switch (layer.kind) {
+    case "text":
+      return <span style={{ color: ref(layer.color), font: ref(layer.typeStyle) }}>{layer.text}</span>;
+    case "note":
+      return <span>{layer.text}</span>;
+    case "image":
+      return <img src={layer.src} alt={layer.alt ?? ""} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />;
+    case "path":
+      return (
+        <svg width="100%" height="100%" viewBox={`0 0 ${layer.box.w} ${layer.box.h}`} fill="none" stroke="currentColor" aria-hidden="true">
+          <path d={layer.d} />
+        </svg>
+      );
+    case "pencil":
+      return (
+        <svg width="100%" height="100%" viewBox={`0 0 ${layer.box.w} ${layer.box.h}`} fill="none" stroke="currentColor" aria-hidden="true">
+          <polyline points={layer.points.map((p) => p.join(",")).join(" ")} />
+        </svg>
+      );
+    case "line":
+    case "arrow": {
+      const [a, b] = layer.points;
+      return (
+        <svg width="100%" height="100%" viewBox={`0 0 ${layer.box.w} ${layer.box.h}`} fill="none" stroke="currentColor" aria-hidden="true" overflow="visible">
+          <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} />
+          {layer.kind === "arrow" && <polyline points={`${b[0] - 6},${b[1] - 6} ${b[0]},${b[1]} ${b[0] - 6},${b[1] + 6}`} />}
+        </svg>
+      );
+    }
+    case "component": {
+      const c = WIREFRAME_COMPONENTS.find((x) => x.name === layer.component);
+      if (!c) return <span className="inspa-draft-missing">{layer.component}</span>;
+      const C = c.component;
+      return (
+        <WireframeRoot style={{ width: "100%", height: "100%", pointerEvents: "none" }}>
+          <C size={{ width: "100%", height: "100%" }} {...(layer.props as object | undefined)} />
+        </WireframeRoot>
+      );
+    }
+    default:
+      return null;
+  }
+}
+
+// allow-raw-hex: the sticky-note palette is data the master doc fixes (E16 › DR-13), not editor chrome
+const NOTE_FILL = { yellow: "#fde9a8", blue: "#cfe3fb", green: "#d6f0dc", pink: "#f7d4e2", grey: "#e3e1da" } as const;
+
+const Node = memo(function Node({ store, id, inFlow }: { store: HostStore; id: string; inFlow: boolean }) {
+  const layer = useSyncExternalStore(store.subscribe, () => store.scene().layers[id]);
+  const kids = useSyncExternalStore(store.subscribe, () => store.scene().children[id]);
+  const selected = useSyncExternalStore(store.subscribe, () => store.selection().includes(id));
+  if (!layer) return null;
+  const flow = layer.kind === "frame" && !!layer.layout && layer.layout.mode !== "free";
+  const style: CSSProperties = {
+    ...place(layer, inFlow),
+    ...paint(layer.kind === "note" ? { fill: { value: NOTE_FILL[layer.color ?? "yellow"] }, ...layer.style } : layer.style),
+    ...layout(layer),
+    ...(layer.kind === "ellipse" ? { borderRadius: "50%" } : {}),
+    ...(layer.kind === "frame" && layer.clip ? { overflow: "hidden" } : {}),
+    ...(layer.kind === "note" ? { padding: 8, font: "12px/16px sans-serif" } : {}),
+    ...(selected ? { boxShadow: "0 0 0 1.5px var(--sel)" } : {}),
+  };
+  return (
+    <div data-layer={id} data-kind={layer.kind} data-selected={selected || undefined} style={style}>
+      <Body layer={layer} />
+      {kids?.map((c) => <Node key={c} store={store} id={c} inFlow={flow} />)}
+    </div>
+  );
+});
+
+/** The whole draft: every layer drawn on the canvas, at its own box. */
+export function SceneView({ store }: { store: HostStore }) {
+  const roots = useSyncExternalStore(store.subscribe, () => store.scene().children[""]);
+  const tokens = useSyncExternalStore(store.subscribe, store.tokens) as CSSProperties;
+  return (
+    <div data-scene style={{ position: "relative", width: "100%", height: "100%", ...tokens }}>
+      {roots?.map((id) => <Node key={id} store={store} id={id} inFlow={false} />)}
+    </div>
+  );
+}

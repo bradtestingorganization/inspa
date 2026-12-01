@@ -177,14 +177,12 @@ export { MakeCodeChip } from "./drafts/MakeCodeChip.js";
 export { MakeRealChip, linkedText } from "./drafts/MakeRealChip.js";
 export {
   BLANK_DRAFT_SIZE,
-  COMPONENT_DRAG_TYPE,
-  deleteItem as deleteBlankItem,
-  dropItem as dropBlankItem,
   type BlankCommands,
   type BlankDraftFact,
   type BlankItem,
   type BlankProps,
 } from "./drafts/blank.js";
+export { COMPONENT_DRAG_TYPE } from "./scene/draw.js";
 export { FrameMenuChip, frameMenuItems, type FrameMenuItem } from "./frames/FrameMenu.js";
 export { SizeChip, ThemeChip } from "./frames/ThemeChip.js";
 export { setSampleData, SampleChip } from "./frames/SampleChip.js";

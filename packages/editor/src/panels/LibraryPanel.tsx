@@ -183,8 +183,8 @@ function ComponentsTab() {
     };
     const drop = (e: DragEvent) => {
       if (!e.dataTransfer?.types.includes(CARD_MIME)) return;
-      // A blank draft takes the drop itself (drafts/BlankDraft.tsx).
-      if ((e.target as Element | null)?.closest?.('[data-testid="editor-blank-draft"]')) return setDragging(null);
+      // A draft canvas takes the drop itself (scene/DraftCanvas.tsx).
+      if ((e.target as Element | null)?.closest?.('[data-testid="editor-draft-canvas"]')) return setDragging(null);
       e.preventDefault();
       const r = canvas.getBoundingClientRect();
       const at = frameAt(doc.getState().frames, view.getState().camera, r, e.clientX, e.clientY);

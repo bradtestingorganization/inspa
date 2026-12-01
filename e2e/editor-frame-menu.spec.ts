@@ -295,10 +295,10 @@ test("an explore draft: Explore badge, Screens › Explore lists it, Make it rea
   await expect.poll(() => existsSync(join(app, "inspa", "drafts", "plans")), { timeout: 30_000 }).toBe(true);
   expect(readdirSync(join(app, "inspa", "drafts", "plans"))).toContain("A.tsx");
   await expect(draft).toHaveCount(0, { timeout: 30_000 });
-  // It is a Draft frame now, where the explore frame was: the Draft chip and its file in the header (FR-9).
+  // It is a draft frame now, where the explore frame was: its file in the header (no Draft chip, E16).
   const drafted = page.getByTestId("editor-frame").filter({ has: page.getByTestId("editor-frame-file").filter({ hasText: "inspa/drafts/plans/A.tsx" }) });
   await expect(drafted).toHaveCount(1, { timeout: 30_000 });
-  await expect(drafted.getByTestId("editor-frame-draft")).toHaveText("Draft");
+  await expect(drafted.getByTestId("editor-frame-draft")).toHaveCount(0);
   await expect(drafted.getByTestId("editor-frame-explore")).toHaveCount(0);
   await expect(drafted.locator("iframe")).toHaveAttribute("src", /\/__inspa\/proto\/plans/);
   await info.attach("explore-draft-frame.png", { body: await page.screenshot(), contentType: "image/png" });
@@ -308,7 +308,6 @@ test("an explore draft: Explore badge, Screens › Explore lists it, Make it rea
   // It stays on the canvas: the layout holds it.
   await page.reload();
   await expect(drafted).toHaveCount(1, { timeout: 30_000 });
-  await expect(drafted.getByTestId("editor-frame-draft")).toHaveText("Draft");
   await page.keyboard.press("ControlOrMeta+1");
   await expect(panel).toHaveAttribute("data-panel", "screens");
   await panel.getByTestId("screens-filter-explore").click();
