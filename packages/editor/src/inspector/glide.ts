@@ -6,14 +6,7 @@
  *
  * The geometry is pure and unit tested; `glide` and `flyTo` drive the view store on animation frames.
  */
-import {
-  CAMERA_SHIFT_MS,
-  cameraShiftProgress,
-  createFlight,
-  fitBox,
-  runFlight,
-  type Camera,
-} from "../camera.js";
+import { CAMERA_SHIFT_MS, cameraShiftProgress, createFlight, fitBox, runFlight, type Camera } from "../camera.js";
 import { HEADER_ROOM, type Frame } from "../doc.js";
 import { RAIL_LEFT, RAIL_WIDTH } from "../panels/geometry.js";
 import type { ViewStore } from "../view.js";
@@ -40,11 +33,7 @@ export const RAIL_EDGE = RAIL_LEFT + RAIL_WIDTH + EDGE;
 export const GLIDE_MS = CAMERA_SHIFT_MS;
 
 /** Where the inspector sits in a `vw` × `vh` canvas, `width` wide. */
-export function panelRect(
-  vw: number,
-  vh: number,
-  width: number,
-): { left: number; right: number; top: number; bottom: number } {
+export function panelRect(vw: number, vh: number, width: number): { left: number; right: number; top: number; bottom: number } {
   return {
     left: vw - EDGE - width,
     right: vw - EDGE,
@@ -58,12 +47,7 @@ export function panelRect(
  * 0 when they don't overlap. The selection's left edge never goes past the window's edge, so a selection wider than
  * the room left moves only as far as that.
  */
-export function clearShift(
-  sel: Rect,
-  panel: { left: number; top: number; bottom: number },
-  edge = EDGE,
-  gap = CLEAR,
-): number {
+export function clearShift(sel: Rect, panel: { left: number; top: number; bottom: number }, edge = EDGE, gap = CLEAR): number {
   if (sel.width <= 0 || sel.height <= 0) return 0;
   const across = sel.y < panel.bottom && sel.y + sel.height > panel.top;
   const overlap = sel.x + sel.width - panel.left;
@@ -73,10 +57,7 @@ export function clearShift(
 }
 
 /** A frame (and its header) on screen under `cam`. */
-export function frameRect(
-  f: Pick<Frame, "x" | "y" | "w" | "h">,
-  cam: Camera,
-): Rect {
+export function frameRect(f: Pick<Frame, "x" | "y" | "w" | "h">, cam: Camera): Rect {
   return {
     x: cam.x + f.x * cam.zoom,
     y: cam.y + (f.y - HEADER_ROOM) * cam.zoom,
@@ -86,11 +67,7 @@ export function frameRect(
 }
 
 /** An element's box (the frame's viewport px) on screen under `cam`. */
-export function elementRect(
-  f: Pick<Frame, "x" | "y">,
-  box: Rect,
-  cam: Camera,
-): Rect {
+export function elementRect(f: Pick<Frame, "x" | "y">, box: Rect, cam: Camera): Rect {
   return {
     x: cam.x + (f.x + box.x) * cam.zoom,
     y: cam.y + (f.y + box.y) * cam.zoom,
@@ -106,11 +83,7 @@ const clock = {
 };
 
 /** Stops `stop` when the camera changes to anything but what `mine` last set. */
-function stopOnInput(
-  view: ViewStore,
-  mine: { cam: Camera | null },
-  stop: () => void,
-): () => void {
+function stopOnInput(view: ViewStore, mine: { cam: Camera | null }, stop: () => void): () => void {
   return view.subscribe((s, prev) => {
     if (s.camera !== prev.camera && s.camera !== mine.cam) stop();
   });
@@ -158,26 +131,14 @@ export function glide(view: ViewStore, to: Camera, ms = GLIDE_MS): () => void {
  * IN-11: flies the camera to `f` (the F flight, spring.camera), fitting it in what the inspector leaves of a `vw` × `vh`
  * canvas, at most at 100%. Returns stop; any other camera change stops it too.
  */
-export function flyTo(
-  view: ViewStore,
-  f: Pick<Frame, "x" | "y" | "w" | "h">,
-  vw: number,
-  vh: number,
-  panelWidth: number,
-): () => void {
+export function flyTo(view: ViewStore, f: Pick<Frame, "x" | "y" | "w" | "h">, vw: number, vh: number, panelWidth: number): () => void {
   const insets = {
     top: 72,
     right: EDGE + panelWidth + CLEAR,
     bottom: 88,
     left: RAIL_EDGE,
   };
-  const to = fitBox(
-    { x: f.x, y: f.y - HEADER_ROOM, w: f.w, h: f.h + HEADER_ROOM },
-    vw,
-    vh,
-    insets,
-    1,
-  );
+  const to = fitBox({ x: f.x, y: f.y - HEADER_ROOM, w: f.w, h: f.h + HEADER_ROOM }, vw, vh, insets, 1);
   const { camera, reducedMotion } = view.getState();
   const flight = createFlight(camera, to, vw, vh, reducedMotion);
   const mine: { cam: Camera | null } = { cam: null };

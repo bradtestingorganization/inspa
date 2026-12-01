@@ -2,21 +2,8 @@
 import { describe, expect, it } from "vitest";
 import { createViewStore } from "../view.js";
 import { cameraShiftProgress } from "../camera.js";
-import {
-  clearShift,
-  elementRect,
-  frameRect,
-  GLIDE_MS,
-  panelRect,
-  RAIL_EDGE,
-} from "./glide.js";
-import {
-  chosenScope,
-  createInspectorStore,
-  INSPECTOR_MAX,
-  INSPECTOR_MIN,
-  INSPECTOR_WIDTH,
-} from "./store.js";
+import { clearShift, elementRect, frameRect, GLIDE_MS, panelRect, RAIL_EDGE } from "./glide.js";
+import { chosenScope, createInspectorStore, INSPECTOR_MAX, INSPECTOR_MIN, INSPECTOR_WIDTH } from "./store.js";
 
 describe("inspector store", () => {
   it("starts unpinned on Design at 296 px with no scope chosen", () => {
@@ -90,41 +77,23 @@ describe("camera geometry (E02: the selection never under chrome)", () => {
   });
 
   it("clear of the panel, above or below it, or empty: no move", () => {
-    expect(clearShift({ x: 100, y: 300, width: 80, height: 20 }, panel)).toBe(
-      0,
-    );
-    expect(clearShift({ x: 1300, y: 10, width: 80, height: 30 }, panel)).toBe(
-      0,
-    );
-    expect(clearShift({ x: 1300, y: 850, width: 80, height: 30 }, panel)).toBe(
-      0,
-    );
+    expect(clearShift({ x: 100, y: 300, width: 80, height: 20 }, panel)).toBe(0);
+    expect(clearShift({ x: 1300, y: 10, width: 80, height: 30 }, panel)).toBe(0);
+    expect(clearShift({ x: 1300, y: 850, width: 80, height: 30 }, panel)).toBe(0);
     expect(clearShift({ x: 1300, y: 300, width: 0, height: 0 }, panel)).toBe(0);
   });
 
   it("a selection wider than the room left moves only until its left edge meets the window's edge", () => {
-    expect(clearShift({ x: 40, y: 100, width: 1280, height: 700 }, panel)).toBe(
-      -28,
-    );
-    expect(clearShift({ x: 0, y: 100, width: 1440, height: 700 }, panel)).toBe(
-      0,
-    );
+    expect(clearShift({ x: 40, y: 100, width: 1280, height: 700 }, panel)).toBe(-28);
+    expect(clearShift({ x: 0, y: 100, width: 1440, height: 700 }, panel)).toBe(0);
   });
 
   it("with the rail's edge, a wide selection never moves under the rail column (12 to 52 px, #1089)", () => {
     expect(RAIL_EDGE).toBe(12 + 40 + 12);
     // The perf.spec case: a 1280-wide frame at x 40 would have moved to x 12, under the rail. It stays.
-    expect(
-      clearShift({ x: 40, y: 100, width: 1280, height: 700 }, panel, RAIL_EDGE),
-    ).toBe(0);
+    expect(clearShift({ x: 40, y: 100, width: 1280, height: 700 }, panel, RAIL_EDGE)).toBe(0);
     // Room to move: only until its left edge meets the rail's edge.
-    expect(
-      clearShift(
-        { x: 200, y: 100, width: 1280, height: 700 },
-        panel,
-        RAIL_EDGE,
-      ),
-    ).toBe(-(200 - RAIL_EDGE));
+    expect(clearShift({ x: 200, y: 100, width: 1280, height: 700 }, panel, RAIL_EDGE)).toBe(-(200 - RAIL_EDGE));
   });
 
   it("frames and elements on screen under the camera", () => {
@@ -135,13 +104,7 @@ describe("camera geometry (E02: the selection never under chrome)", () => {
       width: 200,
       height: 116,
     });
-    expect(
-      elementRect(
-        { x: 100, y: 100 },
-        { x: 20, y: 40, width: 60, height: 20 },
-        cam,
-      ),
-    ).toEqual({ x: 70, y: 90, width: 30, height: 10 });
+    expect(elementRect({ x: 100, y: 100 }, { x: 20, y: 40, width: 60, height: 20 }, cam)).toEqual({ x: 70, y: 90, width: 30, height: 10 });
   });
 
   it("the inspector's clear-shift runs on springs.camera over --dur-camera, not --ease-in-out (V3-01)", () => {

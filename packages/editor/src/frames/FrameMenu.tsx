@@ -12,15 +12,7 @@
  *
  * It joins every header through `registerFrameChip` when this module loads, at order 90 (the last chip).
  */
-import {
-  useCallback,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-} from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
@@ -37,13 +29,7 @@ import { commentTargetOf } from "../people/target.js";
 import { useRole } from "../people/useRole.js";
 import { usePresence } from "../sheets/Sheet.js";
 import { useLiquid } from "../useLiquid.js";
-import {
-  FRAME_MENU_LABEL,
-  frameMenuItems,
-  isReloadKey,
-  type FrameMenuItem,
-  type FrameMenuItemId,
-} from "./menuItems.js";
+import { FRAME_MENU_LABEL, frameMenuItems, isReloadKey, type FrameMenuItem, type FrameMenuItemId } from "./menuItems.js";
 
 export { frameMenuItems, type FrameMenuItem };
 import "@inspa/kit/menu.css";
@@ -51,21 +37,13 @@ import "./frame-menu.css";
 
 /** Hand the canvas an F for the selected frame: the flight stays bound in Canvas.tsx only. */
 function fly() {
-  document.dispatchEvent(
-    new KeyboardEvent("keydown", { key: "f", code: "KeyF", bubbles: true }),
-  );
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "f", code: "KeyF", bubbles: true }));
 }
 
 /** The ⋯ glyph, drawn (not typed) so the header's text stays the name and route. 16-unit grid, in currentColor. */
 function More() {
   return (
-    <svg
-      viewBox="0 0 16 16"
-      width="12"
-      height="12"
-      fill="currentColor"
-      aria-hidden="true"
-    >
+    <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true">
       <circle cx="3.5" cy="8" r="1.25" />
       <circle cx="8" cy="8" r="1.25" />
       <circle cx="12.5" cy="8" r="1.25" />
@@ -77,10 +55,8 @@ function More() {
 const openMenu = createStore<{
   open: { id: string; x: number; y: number } | null;
 }>(() => ({ open: null }));
-const setOpen = (open: { id: string; x: number; y: number } | null) =>
-  openMenu.setState({ open });
-const useOpen = (id: string) =>
-  useStore(openMenu, (s) => (s.open?.id === id ? s.open : null));
+const setOpen = (open: { id: string; x: number; y: number } | null) => openMenu.setState({ open });
+const useOpen = (id: string) => useStore(openMenu, (s) => (s.open?.id === id ? s.open : null));
 
 export function FrameMenuChip({ frame }: { frame: Frame }) {
   const chip = useRef<HTMLButtonElement>(null);
@@ -139,14 +115,8 @@ export function FrameMenuHost({ frame }: { frame: Frame }) {
   useEffect(() => {
     if (!reload || !live) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || !isReloadKey(e) || isTextField(e.target))
-        return;
-      if (
-        (e.target as Element | null)?.closest?.(
-          '[role="menu"], [role="dialog"]',
-        )
-      )
-        return;
+      if (e.defaultPrevented || !isReloadKey(e) || isTextField(e.target)) return;
+      if ((e.target as Element | null)?.closest?.('[role="menu"], [role="dialog"]')) return;
       const v = view.getState();
       if (v.selected !== id || v.selection.length !== 1) return;
       e.preventDefault();
@@ -163,18 +133,11 @@ export function FrameMenuHost({ frame }: { frame: Frame }) {
     [id],
   );
 
-  const chip = () =>
-    anchor.current
-      ?.closest(".v-fh")
-      ?.querySelector<HTMLElement>(".ed-fmenu-chip") ?? null;
+  const chip = () => anchor.current?.closest(".v-fh")?.querySelector<HTMLElement>(".ed-fmenu-chip") ?? null;
   const close = useCallback((refocus: boolean) => {
     setOpen(null);
     // Focus goes back to ⋯ when it is there; a right-click where it hides leaves focus where it was.
-    if (refocus)
-      anchor.current
-        ?.closest(".v-fh")
-        ?.querySelector<HTMLElement>(".ed-fmenu-chip")
-        ?.focus();
+    if (refocus) anchor.current?.closest(".v-fh")?.querySelector<HTMLElement>(".ed-fmenu-chip")?.focus();
   }, []);
 
   return (
@@ -187,10 +150,7 @@ export function FrameMenuHost({ frame }: { frame: Frame }) {
           closing={closing}
           onClose={close}
           opener={chip()}
-          host={
-            anchor.current?.closest<HTMLElement>("[data-editor]") ??
-            document.body
-          }
+          host={anchor.current?.closest<HTMLElement>("[data-editor]") ?? document.body}
         />
       )}
     </>
@@ -215,11 +175,7 @@ function FrameMenu({
   host: HTMLElement;
 }) {
   // OV-11: Lock from agents locks the frame's root element through the overlay's lock path when the host gives no slot.
-  const { commands, locked } = useFrameLock(
-    useFrameCommands(),
-    frame.id,
-    frame.name,
-  );
+  const { commands, locked } = useFrameLock(useFrameCommands(), frame.id, frame.name);
   const facts = useFrameFacts(frame.id);
   const slow = useFrameSlow(frame.id);
   const simple = useView((s) => s.depth === "draft");
@@ -250,18 +206,10 @@ function FrameMenu({
     const el = menu.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
-    const x =
-      at.x + r.width > window.innerWidth - 8
-        ? Math.max(8, window.innerWidth - 8 - r.width)
-        : at.x;
-    const y =
-      at.y + r.height > window.innerHeight - 8
-        ? Math.max(8, window.innerHeight - 8 - r.height)
-        : at.y;
+    const x = at.x + r.width > window.innerWidth - 8 ? Math.max(8, window.innerWidth - 8 - r.width) : at.x;
+    const y = at.y + r.height > window.innerHeight - 8 ? Math.max(8, window.innerHeight - 8 - r.height) : at.y;
     setPos({ x, y });
-    el.querySelector<HTMLElement>(
-      '[role="menuitem"]:not([aria-disabled="true"])',
-    )?.focus();
+    el.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])')?.focus();
   }, [at]);
   // It unfolds from the point it opened at (V3-01 Motion, liquid.enter on glide), after it is placed above: liquid owns
   // its data-state and data-motion. It leaves on the 120 ms fade toward that point (liquid.exit) while `closing`.
@@ -316,20 +264,12 @@ function FrameMenu({
       copyUrl: () => commands.copyUrl?.(id),
       compareWithMain: () => commands.compareWithMain?.(id),
       // The same: a frame in the selection takes the whole selection.
-      comment: () =>
-        view
-          .getState()
-          .openComment(commentTargetOf({ frame: { id, name: frame.name } })),
-      critDeck: () =>
-        view.getState().openTool({ kind: "crit", ids: inSelection(id) }),
-      exportImage: () =>
-        view.getState().openTool({ kind: "export", ids: inSelection(id) }),
+      comment: () => view.getState().openComment(commentTargetOf({ frame: { id, name: frame.name } })),
+      critDeck: () => view.getState().openTool({ kind: "crit", ids: inSelection(id) }),
+      exportImage: () => view.getState().openTool({ kind: "export", ids: inSelection(id) }),
       duplicateAsDraft: () => commands.duplicateAsDraft?.(id),
       reload: () => commands.reload?.(id),
-      makeReal: () =>
-        facts?.kind === "explore" && !facts?.proposal
-          ? commands.makeReal?.(id, "draft")
-          : commands.makeReal?.(id),
+      makeReal: () => (facts?.kind === "explore" && !facts?.proposal ? commands.makeReal?.(id, "draft") : commands.makeReal?.(id)),
       makeRealPage: () => commands.makeReal?.(id, "route"),
       slowData: () => commands.setDataSlow?.(id, !slow),
       lockFromAgents: () => commands.lockFromAgents?.(id),
@@ -342,17 +282,12 @@ function FrameMenu({
 
   // ↑ ↓ move between the live rows; Home and End go to the ends.
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    const rows = [
-      ...(menu.current?.querySelectorAll<HTMLElement>(
-        '[role^="menuitem"]:not([aria-disabled="true"])',
-      ) ?? []),
-    ];
+    const rows = [...(menu.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not([aria-disabled="true"])') ?? [])];
     if (!rows.length) return;
     const i = rows.indexOf(document.activeElement as HTMLElement);
     let next: HTMLElement | undefined;
     if (e.key === "ArrowDown") next = rows[(i + 1) % rows.length];
-    else if (e.key === "ArrowUp")
-      next = rows[(i - 1 + rows.length) % rows.length];
+    else if (e.key === "ArrowUp") next = rows[(i - 1 + rows.length) % rows.length];
     else if (e.key === "Home") next = rows[0];
     else if (e.key === "End") next = rows[rows.length - 1];
     if (!next) return;
