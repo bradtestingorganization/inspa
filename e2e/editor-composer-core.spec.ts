@@ -543,7 +543,7 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
-test("at 1280 and 1024 wide, the focused composer stays inside the window and clear of the toasts' corner", async ({ page }, info) => {
+test("at 1280 and 1024 wide, the focused composer stays inside the window, centred", async ({ page }, info) => {
   await open(page);
   for (const [w, h] of [
     [1280, 800],
@@ -561,7 +561,11 @@ test("at 1280 and 1024 wide, the focused composer stays inside the window and cl
       .toBe(true);
     const pair = await box(page.getByTestId("composer"));
     const tools = await box(page.locator(".ed-tisl"));
-    expect(Math.min(pair.x, tools.x)).toBeGreaterThanOrEqual(200);
+    // Nothing pushes it sideways any more (no navigator in its band, V3-05): the pair is centred in the window.
+    const left = Math.min(pair.x, tools.x);
+    const right = pair.x + pair.width;
+    expect(left).toBeGreaterThanOrEqual(12);
+    expect(Math.abs(left - (w - right))).toBeLessThanOrEqual(2);
     expect(Math.round(h - (pair.y + pair.height))).toBe(12);
     expect((await box(page.locator(".ed-comp .v-cbox"))).width).toBeGreaterThanOrEqual(280);
     await page.screenshot({ path: info.outputPath(`composer-focused-${w}.png`) });

@@ -83,7 +83,7 @@ const box = async (l: Locator) => {
 /** Every island showing in the top band (its box starts within 56 px of the top). */
 function topIslands(page: Page) {
   return page.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>(".ed .e-isl")]
+    Array.from(document.querySelectorAll<HTMLElement>(".ed .e-isl"))
       .filter((el) => {
         const r = el.getBoundingClientRect();
         const cs = getComputedStyle(el);
@@ -363,7 +363,7 @@ test("T-ISL-10: a draft file has no app status and no Send to dev, but Make it r
   for (const id of ["project-island", "people-island"]) {
     const text = await page
       .getByTestId(id)
-      .evaluate((n) => [n.textContent, ...[...n.querySelectorAll("[aria-label]")].map((e) => e.getAttribute("aria-label"))].join(" "));
+      .evaluate((n) => [n.textContent, ...Array.from(n.querySelectorAll("[aria-label]")).map((e) => e.getAttribute("aria-label"))].join(" "));
     expect(text, id).not.toMatch(GIT_WORDS);
   }
   // A repo file without "I ship code" has no git words either; with it, the branch chip appears.
@@ -372,7 +372,7 @@ test("T-ISL-10: a draft file has no app status and no Send to dev, but Make it r
   for (const id of ["project-island", "people-island"]) {
     const text = await page
       .getByTestId(id)
-      .evaluate((n) => [n.textContent, ...[...n.querySelectorAll("[aria-label]")].map((e) => e.getAttribute("aria-label"))].join(" "));
+      .evaluate((n) => [n.textContent, ...Array.from(n.querySelectorAll("[aria-label]")).map((e) => e.getAttribute("aria-label"))].join(" "));
     expect(text, id).not.toMatch(GIT_WORDS);
   }
   await open(page, { shipCode: true });
@@ -422,7 +422,7 @@ test("T-ISL-12: axe finds nothing on both islands and both menus; every icon-onl
   await check('[data-testid="project-menu"]');
   await page.keyboard.press("Escape");
   const unnamed = await page.evaluate(() =>
-    [...document.querySelectorAll<HTMLButtonElement>('[data-testid="project-island"] button, [data-testid="people-island"] button')]
+    Array.from(document.querySelectorAll<HTMLButtonElement>('[data-testid="project-island"] button, [data-testid="people-island"] button'))
       .filter((b) => !(b.textContent ?? "").trim() && !b.getAttribute("aria-label"))
       .map((b) => b.dataset.testid ?? b.className),
   );
