@@ -4,6 +4,7 @@
  */
 import { spawn as nodeSpawn, spawnSync, type ChildProcess, type SpawnOptions } from "node:child_process";
 import type { DetectedProject, PackageManager } from "../detect/index.js";
+import { dataEnv } from "../data-env.js";
 import { kitEnv } from "../kit-dir.js";
 import { killOnExit } from "./cleanup.js";
 import { recordGroup, watchGroup, type GroupLifeline } from "../launcher/owned.js";
@@ -185,7 +186,7 @@ export async function startDevServer(project: DetectedProject, opts: StartOption
       shell: windows,
       windowsHide: true,
       // INSPA_KIT_DIR (#713): where inspa's wireframe kit is, for drafts that import it (../kit-dir.ts).
-      env: { ...process.env, ...kitEnv(), BROWSER: "none", FORCE_COLOR: "0", ...opts.env },
+      env: { ...process.env, ...kitEnv(), ...dataEnv(project.dir), BROWSER: "none", FORCE_COLOR: "0", ...opts.env },
     });
   } catch (e) {
     throw new DevServerStartError(`Could not run \`${commandLine}\`: ${(e as Error).message}`, "spawn-failed", commandLine, "");

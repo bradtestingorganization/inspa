@@ -30,3 +30,7 @@ A file is `{ "status": 500, "headers": {}, "delay": 250, "body": ... }` (`DataFi
 - Migration: `planMigration(oldFiles): MigrationPlan` (pure), `migrateFixtures(root, { write? }): { plan, written, moved }`; the CLI is `inspa fixtures migrate [--write]` (dry run by default; `--write` moves the old flat files to `.inspa/recovered/fixtures/`, nothing is deleted).
 
 Limits (marked `shortcut:` in the code): tRPC transformers (superjson) are not applied; a GraphQL/tRPC fixture body is the operation's data; the CLI proxy adapter answers REST only (no request body, only `content-type` is sent), the service worker (DA-1) will do the rest.
+
+## `@inspa/data/register` (DA-2)
+
+`node --import @inspa/data/register`: patches `globalThis.fetch` so the dev server's own server-side fetch (server components, loaders, SSR) is answered from `INSPA_DATA_FIXTURES`, any host; unmatched requests go to the real fetch. The CLI sets `NODE_OPTIONS` and `INSPA_DATA_FIXTURES` only for a dev server it starts, and only with the new fixtures layout (`packages/cli/src/data-env.ts`). State: `INSPA_DATA_STATE`, else `data`; an `x-inspa-state` request header wins (limit: one state per server process, `shortcut:` in `register.ts`).
