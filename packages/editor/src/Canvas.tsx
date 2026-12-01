@@ -46,6 +46,7 @@ import { boxesInMarquee, gridSpacing, stepCamera, toCanvas, zoomCameraTo } from 
 import { createCameraMotion, listenPinch, useCameraMemory, WHEEL_IDLE_MS, type CameraMotion } from "./canvasCamera.js";
 import { isTextField } from "./keys.js";
 import { PeerCursors } from "./PeerCursors.js";
+import { CanvasLayerSlot } from "./cloud/SlotHosts.js";
 import { BlankDraft } from "./drafts/BlankDraft.js";
 import { FrameEdges } from "./frames/FrameEdges.js";
 import { FrameHeader } from "./frames/FrameHeader.js";
@@ -196,6 +197,8 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
         {/* Above the frames, so the source dot sits on the edge; routes stay 16 px clear of every frame. */}
         <ConnectorLayer frames={frames} arrows={arrows} zoom={connectorZoom} />
         <NotesLayer frames={frames} />
+        {/* SY-8: the Cloud bundle's canvas layer, over the frames and under the selection and overlay (#953). */}
+        <CanvasLayerSlot />
         <Guides />
         <SpreadBracket />
         <PeerCursors />

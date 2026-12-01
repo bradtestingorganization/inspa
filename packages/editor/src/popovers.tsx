@@ -27,6 +27,7 @@ import { useCommands, useDoc, useSession, useView, useViewApi } from "./stores.j
 import type { Popover as PopoverName } from "./view.js";
 import { exportMenuStore, exportTarget } from "./export/ExportMenu.js";
 import { useStore } from "zustand";
+import { guarded, MenuSlotItems, useSlot } from "./cloud/SlotHosts.js";
 
 /** Which island button opens each popover, to give focus back to it. */
 const TRIGGER: Record<PopoverName, string> = {
@@ -181,6 +182,14 @@ function MainMenu({ animate }: { animate: boolean }) {
       </Item>
       <Item cmd={c.whatsNew}>What's new</Item>
       <Item cmd={c.feedback}>Send feedback</Item>
+      {/* SY-8: the Cloud bundle's menu items, when it is mounted (#953). */}
+      <MenuSlotItems
+        render={(m) => (
+          <Item key={m.id} cmd={m.run} testId={`slot-menu-${m.id}`}>
+            {m.label}
+          </Item>
+        )}
+      />
       {c.quit ? (
         <>
           <span className="ed-sep" role="separator" />
@@ -466,6 +475,8 @@ function SharePop({ animate }: { animate: boolean }) {
   // A draft file's Share is a link only (SY-3): no Session rules row (shareWords).
   const words = shareWords(useView((v) => v.depth === "simple"));
   const [email, setEmail] = useState("");
+  // SY-8: the Cloud bundle's Share button (Private link and the like), when it is mounted (#953).
+  const shareSlot = useSlot("shareButton");
   const everyone = [...(you ? [you] : []), ...people.filter((p) => !p.agent)];
   const invite = c.invite && email.includes("@") ? () => c.invite!(email) : undefined;
   return (
@@ -547,6 +558,11 @@ function SharePop({ animate }: { animate: boolean }) {
         <Item role={undefined} cmd={c.copyPreviewUrl} testId="editor-share-copy">
           Copy local preview URL
         </Item>
+        {shareSlot && (
+          <Item role={undefined} cmd={guarded(shareSlot.run)} testId="slot-share-button">
+            {shareSlot.label}
+          </Item>
+        )}
       </div>
     </Pop>
   );

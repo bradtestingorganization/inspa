@@ -13,12 +13,15 @@ import { canHandOff, openHandoff } from "./keys.js";
 import { makeItReal } from "./drafts/makeItReal.js";
 import { initials, isIdle, personColor, personLine, presence, type Person } from "./session.js";
 import { useAgentMembers } from "./people/guests.js";
+import { AvatarSlot } from "./cloud/SlotHosts.js";
 import { useCommands, useSession, useSessionApi, useView, useViewApi } from "./stores.js";
 
 export function PeopleIsland() {
   const hidden = useView((s) => s.chromeHidden);
   return (
     <div className="e-isl e-tr ed-isl" role="group" aria-label="People" data-testid="people-island" data-hidden={hidden ? "" : undefined} inert={hidden}>
+      {/* SY-8: the Cloud bundle's avatar spot (SH-14 presence), empty unless it is mounted (#953). */}
+      <AvatarSlot />
       <Presence />
       <ExportButton />
       <ShareButton />

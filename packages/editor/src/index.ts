@@ -301,3 +301,7 @@ export { sketchOf, takeSketchMarks, useSketchMarks, type SketchMark } from "./ov
 export type { SystemApi, SystemFix, SystemFixPlan } from "./system/commands.js";
 export { confirm, type ConfirmOptions } from "./surfaces/Overlays.js";
 export { inBackground, runNotes, type NoteTarget, type NotifyCommand, type SystemNote } from "./surfaces/notify.js";
+// SY-8 UI surface (#953): the slot API Cloud's signed bundle is mounted with, and what the host passes to load it.
+export { SLOT_API_VERSION, type MenuItemFill, type MountFn, type RailPanelFill, type ShareButtonFill, type SlotApi } from "./cloud/slots.js";
+export { cloudStatusText, signedBytes, verifyBundle, type BundleCache, type BundleMount, type CloudStatus, type SignedBundle } from "./cloud/loader.js";
+export type { CloudHost } from "./cloud/useCloud.js";
