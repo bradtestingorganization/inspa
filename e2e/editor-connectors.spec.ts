@@ -683,6 +683,51 @@ test.describe("Flows (FR-14)", () => {
     await page.keyboard.press("ControlOrMeta+1");
     await expect(rows).toHaveCount(4);
 
+    // Remove a step: the × on a step row (and ⌫ on it) and the canvas badge's × take one screen out; the screen stays; Undo puts it back in place.
+    const flowScreens = async () =>
+      ((await (await fetch(new URL("/api/workspace", baseUrl))).json()) as { workspace: { flows?: { screens: string[] }[] } }).workspace.flows?.[0]?.screens;
+    await page.keyboard.press("ControlOrMeta+2");
+    await row.click();
+    await page.getByTestId("flows-list").getByRole("button", { name: "Remove Dashboard from Get paid" }).click();
+    await expect(page.getByTestId("flows-step")).toHaveCount(2);
+    await expect(page.getByText("Removed Dashboard from Get paid")).toBeVisible();
+    await expect(page.getByTestId("editor-frame")).toHaveCount(4);
+    await expect.poll(flowScreens).toEqual(["s3", "s2"]);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(page.getByTestId("flows-step")).toHaveCount(3);
+    expect(await page.getByTestId("flows-step").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.frameId))).toEqual(["s3", "s1", "s2"]);
+    await expect.poll(flowScreens).toEqual(["s3", "s1", "s2"]);
+    await page.getByTestId("flows-step").nth(2).focus();
+    await page.keyboard.press("Delete");
+    await expect.poll(flowScreens).toEqual(["s3", "s1"]);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect.poll(flowScreens).toEqual(["s3", "s1", "s2"]);
+    // On the canvas the badge on a frame has the same ×.
+    await page.keyboard.press("ControlOrMeta+2");
+    const badge = page.locator('[data-testid=editor-frame][data-frame="s1"] [data-testid=editor-step]');
+    await badge.hover();
+    await page.locator('[data-frame="s1"] [data-testid=editor-step-remove]').click();
+    await expect.poll(flowScreens).toEqual(["s3", "s2"]);
+    await expect(page.locator('[data-testid=editor-frame][data-frame="s1"]')).toHaveCount(1);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect.poll(flowScreens).toEqual(["s3", "s1", "s2"]);
+    await page.keyboard.press("ControlOrMeta+2");
+    // The last step asks Delete flow? instead (the flow is never left empty).
+    await page.getByTestId("flows-step-remove").nth(2).click();
+    await page.getByTestId("flows-step-remove").nth(1).click();
+    await expect.poll(flowScreens).toEqual(["s3"]);
+    await page.getByTestId("flows-step-remove").click();
+    await expect(page.getByTestId("flows-delete-confirm")).toContainText("Delete flow?");
+    await page.getByTestId("flows-delete-no").click();
+    await expect.poll(flowScreens).toEqual(["s3"]);
+    // Newest Undo first, then the older one: the flow is whole again.
+    await page.getByRole("button", { name: "Undo" }).last().click();
+    await page.getByRole("button", { name: "Undo" }).first().click();
+    await expect.poll(flowScreens).toEqual(["s3", "s1", "s2"]);
+    await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
+    await page.getByTestId("flows-row").click();
+    await page.keyboard.press("ControlOrMeta+1");
+
     // Delete flow: the menu asks first (the screens stay), ⌫ on the row asks the same, and the toast's Undo brings it back.
     await page.keyboard.press("ControlOrMeta+2");
     await row.click({ button: "right" });

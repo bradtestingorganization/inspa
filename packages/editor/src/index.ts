@@ -100,7 +100,7 @@ export {
   type DocStore,
   type Frame,
 } from "./doc.js";
-export { addNote, anchoredNote, frameUnder, NOTE_H, NOTE_W, notePosition, readFlows, writeFlow, type CanvasNote, type Flow } from "./flow/flows.js";
+export { addNote, anchoredNote, frameUnder, NOTE_H, NOTE_W, notePosition, readFlows, withoutStep, writeFlow, type CanvasNote, type Flow } from "./flow/flows.js";
 export {
   AUTO_LAYOUT_CAP,
   chainsFromLinks,

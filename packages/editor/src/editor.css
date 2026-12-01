@@ -755,6 +755,18 @@
 .ed-canvas .ed-fr[data-dim] { opacity: 0.3; }
 .ed-fr { transition: opacity var(--dur-2, 160ms) var(--ease-out); }
 .ed-stepn { position: absolute; left: calc(-10 * var(--ed-px, 1px)); top: calc(-10 * var(--ed-px, 1px)); z-index: 2; min-width: calc(20 * var(--ed-px, 1px)); height: calc(20 * var(--ed-px, 1px)); padding: 0 calc(5 * var(--ed-px, 1px)); box-sizing: border-box; border-radius: 999px; background: var(--ink); color: var(--on-ink); font: var(--fw-semibold) calc(11 * var(--ed-px, 1px)) / calc(20 * var(--ed-px, 1px)) var(--mono); text-align: center; pointer-events: none; }
+/* The badge's × (remove from flow): the badge grows to take it on hover or focus; the badge alone stays click-through. */
+.ed-stepn { display: inline-flex; align-items: center; }
+.ed-stepn { pointer-events: auto; }
+.ed-stepn-x { appearance: none; border: 0; background: transparent; color: inherit; font: inherit; padding: 0; width: 0; overflow: hidden; opacity: 0; cursor: pointer; }
+.ed-stepn:hover .ed-stepn-x, .ed-stepn:focus-within .ed-stepn-x { width: calc(14 * var(--ed-px, 1px)); opacity: 1; }
+.ed-stepn-x:focus-visible { outline: 1.5px solid var(--on-ink); outline-offset: 1px; border-radius: 999px; }
+.ed-flow-li { position: relative; }
+.ed-flow-x { position: absolute; right: 8px; top: 50%; translate: 0 -50%; width: 20px; height: 20px; border: 0; border-radius: var(--r-2, 6px); background: transparent; color: var(--muted); font: inherit; line-height: 1; cursor: pointer; opacity: 0; transition: opacity var(--dur-1, 100ms) var(--ease-out); }
+.ed-flow-li:hover .ed-flow-x, .ed-flow-li:focus-within .ed-flow-x { opacity: 1; }
+.ed-flow-x:hover { background: var(--fill-hover); color: var(--ink); }
+.ed-flow-x:focus-visible { outline: 1.5px solid var(--sel); outline-offset: -1.5px; }
+@media (prefers-reduced-motion: reduce) { .ed-flow-x { transition: none; } }
 .ed-flows { display: flex; flex-direction: column; gap: 2px; }
 .ed-flows-h { display: flex; flex: none; align-items: center; gap: 8px; padding: 2px 8px 6px 0; }
 .ed-flows-h .ed-flows-hint { flex: 1; min-width: 0; }

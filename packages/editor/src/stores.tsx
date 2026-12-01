@@ -196,6 +196,8 @@ export interface EditorCommands {
   newFlow?: (flow: Flow) => void;
   /** Deletes a flow from `inspa/canvas.json` by id; its screens stay. Without it the Flows panel offers no Delete flow. */
   removeFlow?: (id: string) => void;
+  /** Takes one screen out of a flow (the flow and the screen stay). Saving the whole flow again with `newFlow` puts the step back at its place. */
+  removeFlowStep?: (flowId: string, frameId: string) => void;
   /** Export as PNG, and the session's before shots (Changed, hold \): see present/host.ts. */
   tools?: ToolsHost;
 }

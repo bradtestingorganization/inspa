@@ -15,6 +15,7 @@
  */
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { newFlow as makeFlow, type Flow } from "../flow/flows.js";
+import { removeStep } from "../flow/removeStep.js";
 import { toast } from "../surfaces/toasts.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import type { PanelCamera } from "./flights.js";
@@ -71,7 +72,7 @@ export function FlowsPanel({
   onClose: () => void;
 }) {
   const view = useViewApi();
-  const { newFlow, removeFlow, addPreviewUrl } = useCommands();
+  const { newFlow, removeFlow, removeFlowStep, addPreviewUrl } = useCommands();
   const [deleting, setDeleting] = useState<string | null>(null);
   const loaded = useDoc((s) => s.loaded);
   const flows = useDoc((s) => s.flows);
@@ -116,6 +117,11 @@ export function FlowsPanel({
     setDeleting(null);
     if (view.getState().flow === f.id) view.getState().pickFlow(f.id);
     toast("Flow deleted", { ...(newFlow ? { undo: () => newFlow(f) } : {}) });
+  };
+  // Remove from flow: one screen out, the flow and the screen stay; the last step asks Delete flow instead.
+  const dropStep = (f: Flow, id: string) => {
+    const fr = frames.find((x) => x.id === id);
+    if (removeStep({ newFlow, removeFlowStep }, f, { id, name: fr?.name ?? "screen" }) === "last") setDeleting(f.id);
   };
   const go = (id: string) => {
     const f = frames.find((x) => x.id === id);
@@ -289,7 +295,7 @@ export function FlowsPanel({
                     {f.steps.map((id, i) => {
                       const fr = frames.find((x) => x.id === id);
                       return (
-                        <li key={`${id}-${i}`}>
+                        <li key={`${id}-${i}`} className="ed-flow-li">
                           <button
                             type="button"
                             className={`v-li ed-flow-step${id === selected ? " v-li--on" : ""}`}
@@ -297,10 +303,29 @@ export function FlowsPanel({
                             data-frame-id={id}
                             disabled={!fr}
                             onClick={() => go(id)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Delete" || e.key === "Backspace") {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                dropStep(f, id);
+                              }
+                            }}
                           >
                             <span className="d-num ed-step-num">{i + 1}</span>
                             <span className="ed-pan-name">{fr?.name ?? "Missing screen"}</span>
                           </button>
+                          {removeFlowStep && (
+                            <button
+                              type="button"
+                              className="ed-flow-x"
+                              data-testid="flows-step-remove"
+                              aria-label={`Remove ${fr?.name ?? "screen"} from ${f.name}`}
+                              title="Remove from flow"
+                              onClick={() => dropStep(f, id)}
+                            >
+                              ×
+                            </button>
+                          )}
                         </li>
                       );
                     })}

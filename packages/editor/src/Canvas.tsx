@@ -55,6 +55,8 @@ import { SpreadBracket } from "./frames/SpreadBracket.js";
 import { ConnectorLayer } from "./flow/ConnectorLayer.js";
 import { createConnectorZoom, type ConnectorZoom } from "./flow/connectorZoom.js";
 import { addNote, stepNumbers } from "./flow/flows.js";
+import { removeStep } from "./flow/removeStep.js";
+import { toast } from "./surfaces/toasts.js";
 import { focusNoteWhenDrawn, NotesLayer } from "./flow/NotesLayer.js";
 import { FlowRecorder } from "./flow/FlowRecorder.js";
 import { useArrange } from "./flow/useArrange.js";
@@ -245,14 +247,46 @@ const FrameView = memo(function FrameView({ frame: f, step, dim }: { frame: Fram
       <CompareSlider frameId={f.id} />
       <ViewingCover frame={f} />
       <FrameEdges frame={f} />
-      {step !== undefined && (
-        <span className="ed-stepn" aria-label={`Step ${step}`} data-testid="editor-step">
-          {step}
-        </span>
-      )}
+      {step !== undefined && <StepBadge frame={f} step={step} />}
     </div>
   );
 });
+
+/** A picked flow's step number on its frame; on hover or focus its × takes the screen out of the flow (the screen stays). */
+function StepBadge({ frame, step }: { frame: Frame; step: number }) {
+  const cmds = useCommands();
+  const view = useViewApi();
+  const picked = useView((s) => s.flow);
+  const flow = useDoc((s) => s.flows.find((x) => x.id === picked) ?? null);
+  const drop = () => {
+    if (!flow) return;
+    if (removeStep(cmds, flow, frame) !== "last") return;
+    // The last step: an empty flow is a Delete flow, so ask in a toast (the Flows panel may be closed).
+    const { removeFlow, newFlow } = cmds;
+    toast(`Delete ${flow.name}? It has no other screens`, {
+      action: {
+        label: "Delete flow",
+        run: () => {
+          removeFlow?.(flow.id);
+          view.getState().pickFlow(flow.id);
+          toast("Flow deleted", newFlow ? { undo: () => newFlow(flow) } : {});
+        },
+      },
+    });
+  };
+  return (
+    <span className="ed-stepn">
+      <span className="ed-stepn-n" aria-label={`Step ${step}`} data-testid="editor-step">
+        {step}
+      </span>
+      {cmds.removeFlowStep && flow && (
+        <button type="button" className="ed-stepn-x" data-testid="editor-step-remove" aria-label={`Remove ${frame.name} from ${flow.name}`} title="Remove from flow" onClick={drop}>
+          ×
+        </button>
+      )}
+    </span>
+  );
+}
 
 /**
  * Writes the camera to the world layer and the canvas grid, outside React, once per animation frame at most.

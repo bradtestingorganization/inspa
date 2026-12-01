@@ -29,6 +29,12 @@ export function flowLinks(flows: readonly Flow[]): { from: string; to: string }[
   return flows.flatMap((f) => f.steps.slice(1).map((to, i) => ({ from: f.steps[i]!, to })));
 }
 
+/** `flow` without its first step on `frameId` (the screen itself is untouched); the same flow when it has no such step. */
+export function withoutStep(flow: Flow, frameId: string): Flow {
+  const i = flow.steps.indexOf(frameId);
+  return i < 0 ? flow : { ...flow, steps: flow.steps.filter((_, j) => j !== i) };
+}
+
 /** The ink step numbers of a picked flow, by frame id (1-based). */
 export function stepNumbers(flow: Flow | null): Map<string, number> {
   return new Map((flow?.steps ?? []).map((id, i) => [id, i + 1]));
