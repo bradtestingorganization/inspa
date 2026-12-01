@@ -35,8 +35,72 @@
 :root[data-theme="dark"] .ed-canvas { --ed-dot: color-mix(in srgb, var(--white) 6%, transparent); }
 .ed-canvas[data-grid="none"] { background-image: none; }
 
-/* SH-7, SH-13: both islands are 40 px tall with a 4 px inset round 32 px buttons (v-isl). */
-.ed-isl { height: 40px; padding: 4px; gap: 2px; z-index: 3; font-size: 13px; }
+/* V3-05 › Anatomy: an island is 44 px tall, 6 px inset, radius 14, on the float ground, 2 px between its 32 px items. */
+.ed-isl { height: 44px; padding: 6px; gap: 2px; z-index: 3; font-size: 13px; border-radius: 14px; background: var(--float); }
+
+/*
+ * V3-05 › Motion. MO-ISL-1: when the editor opens the left island, then the right one 40 ms later, rise 8 px and fade
+ * in on soft (opacity only, 120 ms, under reduced motion). MO-ISL-2: ⌘\ sends every island toward its nearest edge (12
+ * px) on one 120 ms exit fade, all at once. MO-ISL-3: ⌘\ again brings them back on glide, 24 ms apart (top-left,
+ * top-right, side, composer); a second ⌘\ mid-way retargets from where each one is (CSS transitions). Reduced motion:
+ * opacity only, 120 ms.
+ */
+@keyframes v3-isl-in { from { opacity: 0; transform: translateY(-8px); } }
+@keyframes v3-isl-fade-in { from { opacity: 0; } }
+.ed-isl--top { animation: v3-isl-in var(--dur-soft) var(--spring-soft) backwards; }
+.ed-isl--top.e-tr { animation-delay: var(--stagger); }
+.ed .ed-isl--top { --e-from: translateY(-12px); }
+.ed .ed-rail[data-hidden] { transform: translateX(-12px); }
+.ed .ed-compwrap[data-hidden] { opacity: 0; transform: translateY(12px); visibility: hidden; pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .ed .ed-isl--top,
+  .ed .ed-rail,
+  .ed .ed-compwrap {
+    transition: transform var(--dur-glide) var(--spring-glide), opacity var(--dur-glide) var(--spring-glide), visibility 0s;
+  }
+  .ed .ed-isl--top.e-tr { transition-delay: 24ms; }
+  .ed .ed-rail { transition-delay: 48ms; }
+  .ed .ed-compwrap { transition-delay: 72ms; }
+  .ed :is(.ed-isl--top, .ed-rail, .ed-compwrap)[data-hidden] {
+    transition: transform var(--dur-fade) var(--ease-exit), opacity var(--dur-fade) var(--ease-exit), visibility 0s var(--dur-fade);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ed-isl--top { animation: v3-isl-fade-in var(--dur-fade) linear backwards; }
+  .ed :is(.ed-isl--top, .ed-rail, .ed-compwrap),
+  .ed :is(.ed-isl--top, .ed-rail, .ed-compwrap)[data-hidden] {
+    transform: none;
+    transition: opacity var(--dur-fade) linear, visibility 0s;
+  }
+  .ed :is(.ed-isl--top, .ed-rail, .ed-compwrap)[data-hidden] { transition: opacity var(--dur-fade) linear, visibility 0s var(--dur-fade); }
+}
+
+/* V3-05 state 12: the ⌘\ hint, an ink pill above the composer's place; it arrives on soft and leaves after 2 s. */
+.ed-chrome-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  z-index: 6;
+  margin-left: -120px;
+  box-sizing: border-box;
+  width: 240px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--r-pill);
+  background: var(--ink);
+  color: var(--on-ink);
+  font-size: 12px;
+  pointer-events: none;
+}
+.ed-chrome-hint b { font-weight: var(--fw-semibold); }
+.ed-chrome-hint .ed-kbd { margin: 0; color: inherit; opacity: 0.75; }
+
+/* Visually hidden, still read (the zoom figure's polite announcement). */
+.ed-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .ed :focus-visible { outline: none; box-shadow: var(--focus-ring); }
 
 /* Island buttons (v-tb): no chrome of their own; hover and press fill in the same frame (never animated). */
@@ -63,13 +127,43 @@
 }
 .ed-press:not([aria-disabled]):hover { background: var(--fill-hover); }
 .ed-press:not([aria-disabled]):active, .ed-press[aria-expanded="true"] { background: var(--fill-on); }
+/* MO-ISL-8: an island button sinks to .97 in 90 ms on pointer-down and springs back on snap (no scale, reduced). */
+@media (prefers-reduced-motion: no-preference) {
+  .ed-isl .ed-press:not(.ed-status) { transition: transform var(--dur-snap) var(--spring-snap); }
+  .ed-isl .ed-press:not(.ed-status, [aria-disabled="true"]):active { transform: scale(0.97); transition: transform var(--dur-1) var(--ease-exit); }
+}
 .ed-ic { width: 14px; height: 14px; flex: none; color: var(--muted); }
 .ed-ic--sm { width: 11px; height: 11px; color: currentColor; }
 .ed-mono { font-family: var(--mono); font-size: 11.5px; font-variant-numeric: tabular-nums; }
-.ed-div { width: 1px; height: 20px; background: var(--line); margin: 0 4px; flex: none; }
+.ed-div { width: 1px; height: 18px; background: var(--line); margin: 0 4px; flex: none; }
 
-/* SH-8: the mark, a 32 px button round the 22 px mark. */
-.ed-mark-btn { width: 32px; padding: 0; justify-content: center; }
+/* SH-8, V3-05 › Mark: a 32 px hit area round the 22 px mark. While any run works its outer ring takes the spark
+   conic gradient and winds (MO-ISL-4: it crossfades in over 220 ms, turns once per 2.4 s, ease-in-out); reduced
+   motion keeps a still spark ring. The ring is a 1.75 px band cut from a turning gradient, so the square never spins. */
+.ed-mark-btn { position: relative; width: 32px; padding: 0; justify-content: center; }
+.ed-mark-ring {
+  position: absolute;
+  inset: 1px;
+  border-radius: 9px;
+  padding: 1.75px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+.ed-mark-ring > i {
+  position: absolute;
+  inset: -50%;
+  background: conic-gradient(var(--spark-1), var(--spark-2), var(--spark-3), var(--spark-1));
+}
+.ed-mark-btn[data-working] .ed-mark-ring { opacity: 1; }
+@keyframes v3-wind { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: no-preference) {
+  .ed-mark-ring { transition: opacity var(--dur-3) var(--ease-in-out); }
+  .ed-mark-btn[data-working] .ed-mark-ring > i { animation: v3-wind var(--agent-wind) var(--ease-in-out) infinite; }
+}
 
 /* SH-9: the project name truncates at 180 px; the client in front of it (#278) at 120 px, so it never pushes the
    project's name out. */
@@ -96,9 +190,45 @@
 .ed-status[data-tone="sel"] { background: var(--sel-soft); color: var(--sel-text); }
 .ed-status[data-tone="err"] { background: var(--danger-soft); color: var(--danger); }
 .ed-status[data-tone="warn"] { background: var(--warn-soft); color: var(--warn); }
-.ed-status[data-state="starting"] .ed-dot { background: var(--warn); }
 .ed-status[data-state="preview"] { color: var(--ink-2); }
 .ed-press.ed-status:not([aria-disabled]):hover { box-shadow: inset 0 0 0 1px var(--line-strong); }
+/* V3-05 › App status: Running on --ok-soft with a live dot, Starting on --warn-soft with a 9 px quarter ring turning,
+   App stopped on --danger-soft. MO-ISL-5: the label rises 4 px into place on snap (a crossfade under reduced motion);
+   the pill's width change is liquid.morph (ProjectIsland.tsx), its content counter-scaled. */
+.ed-status-c { display: inline-flex; align-items: center; gap: 5px; }
+.ed-status[data-status="running"][data-tone="live"] { background: var(--ok-soft); color: var(--ok); }
+.ed-status[data-status="starting"] .ed-dot {
+  width: 9px;
+  height: 9px;
+  box-sizing: border-box;
+  background: none;
+  border: 1.5px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-top-color: currentColor;
+}
+@keyframes v3-turn { to { transform: rotate(360deg); } }
+@keyframes v3-label-in { from { opacity: 0; transform: translateY(4px); } }
+@media (prefers-reduced-motion: no-preference) {
+  .ed-status[data-status="starting"] .ed-dot { animation: v3-turn 0.9s linear infinite; }
+  .ed-status-l { animation: v3-label-in var(--dur-snap) var(--spring-snap) backwards; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ed-status-l { animation: k-fade var(--dur-fade) linear backwards; }
+}
+
+/* V3-05 state 10: a draft file's chip, where a repo file's app status sits. */
+.ed-draft-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  margin: 0 2px;
+  border-radius: var(--r-pill);
+  background: var(--fill);
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-weight: var(--fw-semibold);
+  flex: none;
+}
 
 /* SH-11: the session chip. Behind main shows a small count; a conflict turns it amber. */
 .ed-session .ed-mono { color: var(--muted); }
@@ -106,14 +236,24 @@
 .ed-session[data-conflict] { background: var(--warn-soft); }
 .ed-session[data-conflict] :is(.ed-ic, .ed-mono, .ed-behind) { color: var(--warn); }
 
-/* SH-12: History, a clock and the count; the count crossfades when a step lands. */
+/* SH-12, V3-05: History, the clock and its count in mono 12 --muted (none at zero). MO-ISL-6: a count rolls: the
+   old number rises 8 px and fades out, the new one comes up from 8 px on snap; reduced motion crossfades. */
 .ed-steps { padding: 0 8px; }
-.ed-steps .ed-count { color: var(--ink-2); }
+.ed-steps .ed-count { color: var(--muted); font-size: 12px; }
+.ed-roll { position: relative; display: inline-grid; overflow: hidden; }
+.ed-roll > span { grid-area: 1 / 1; }
+@keyframes v3-roll-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes v3-roll-out { to { opacity: 0; transform: translateY(-8px); } }
+.ed-roll-out { opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {
-  .ed-count[data-tick] { animation: k-fade var(--dur-fade) linear; }
+  .ed-roll-in[data-tick] { animation: v3-roll-in var(--dur-snap) var(--spring-snap) backwards; }
+  .ed-roll-out { animation: v3-roll-out var(--dur-fade) var(--ease-exit); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ed-roll-in[data-tick] { animation: k-fade var(--dur-fade) linear backwards; }
 }
 
-/* SH-14: presence, 26 px avatars overlapped 6 px; a working agent is the spark avatar; idle people at 60%. */
+/* SH-14, V3-05: presence, 24 px avatars overlapped 6 px; a working agent is the spark avatar; idle people at 60%. */
 .ed-avs { display: inline-flex; padding: 0 4px; flex: none; }
 .ed-av {
   appearance: none;
@@ -121,8 +261,8 @@
   margin: 0;
   padding: 0;
   position: relative;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   display: inline-flex;
   align-items: center;
@@ -163,11 +303,24 @@
 .ed-seg > button:hover { color: var(--ink); }
 .ed-seg > button[aria-checked="true"] { background: var(--paper); color: var(--ink); font-weight: var(--fw-semibold); box-shadow: var(--sh-1); }
 
-/* SH-17: Hand off, ink, the one primary in the window; with nothing ready it is fill and disabled. */
-.ed-handoff { appearance: none; border: 0; margin: 0; font: inherit; font-weight: var(--fw-semibold); background: var(--ink); color: var(--on-ink); cursor: pointer; }
+/* SH-16, V3-05: Share is a fill button. */
+.ed-fillbtn { background: var(--fill); padding: 0 12px; font-weight: var(--fw-medium); }
+
+/* SH-17, V3-05: Send to dev, ink, the one primary in the window, with its count in mono; with nothing to send it is
+   the fill and muted, and its tooltip says why. MO-ISL-7: becoming ready crossfades fill → ink and pulses once on
+   soft (1 → 1.04 → 1); going back has no pulse; reduced motion changes colour only. */
+.ed-handoff { appearance: none; border: 0; margin: 0; padding: 0 12px; font: inherit; font-weight: var(--fw-semibold); background: var(--ink); color: var(--on-ink); cursor: pointer; }
 .ed-handoff[data-on]:hover { background: color-mix(in srgb, var(--ink) 88%, var(--paper)); }
-.ed-handoff[aria-disabled] { background: var(--fill); color: var(--muted); cursor: default; }
-.ed-handoff-n { opacity: 0.75; }
+.ed-handoff[aria-disabled="true"] { background: var(--fill); color: var(--muted); cursor: default; }
+.ed-handoff-n { opacity: 0.75; font-size: 11px; }
+@keyframes v3-pulse { 50% { transform: scale(1.04); } }
+@media (prefers-reduced-motion: no-preference) {
+  .ed-isl .ed-handoff { transition: transform var(--dur-snap) var(--spring-snap), background-color var(--dur-fade) linear, color var(--dur-fade) linear; }
+  .ed-handoff[data-pulse] { animation: v3-pulse var(--dur-soft) var(--spring-soft); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ed-isl .ed-handoff { transition: background-color var(--dur-fade) linear, color var(--dur-fade) linear; }
+}
 .ed-amber { width: 6px; height: 6px; border-radius: 50%; background: var(--warn); flex: none; }
 
 /* Popovers under the islands (the kit panel's placement), over the canvas: v-menu and v-pop. */
@@ -237,11 +390,8 @@
 .ed-mark-stop1 { stop-color: var(--spark-1); }
 .ed-mark-stop2 { stop-color: var(--spark-2); }
 .ed-mark-stop3 { stop-color: var(--spark-3); }
-.ed-mark[data-working] .ed-mark-spiral { stroke: url(#ed-mark-spark); transform-box: view-box; transform-origin: 47.5% 47.5%; }
-@media (prefers-reduced-motion: no-preference) {
-  .ed-mark[data-working] .ed-mark-spiral { animation: ed-turn 2.4s linear infinite; }
-}
-@keyframes ed-turn { to { transform: rotate(360deg); } }
+/* V3-05 MO-ISL-4: the spiral takes the spark colours while the ring round the mark winds (one turning thing). */
+.ed-mark[data-working] .ed-mark-spiral { stroke: url(#ed-mark-spark); }
 
 /*
  * The infinite canvas (#312, part 2; C03 Canvas). The camera is written by Canvas.tsx outside React: the world
@@ -487,46 +637,48 @@
 }
 .ed-marquee[hidden] { display: none; }
 
-/*
- * The navigator (SH-4, E03; project/editor2.css .v-isl / .v-ib / .v-tb): bottom right, 12 px from both edges, 40 px
- * tall with a 4 px inset and 32 px buttons. Its --e-from (8 px down) is the kit's [data-hidden] pose for when ⌘\
- * hides all chrome (keys.ts); the minimap slides the same way.
- */
+/* Something pinned to the bottom-right corner (the composer keeps clear of it). */
 .ed-br { right: 12px; bottom: 12px; }
-.ed-nav { height: 40px; padding: 4px; gap: 2px; --e-from: translateY(8px); }
 .ed-ib { position: relative; width: 32px; height: 32px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-2); flex: none; }
 .ed-ib svg { width: 16px; height: 16px; }
 .ed-ib[aria-pressed="true"] { background: var(--fill-on); color: var(--ink); }
+/* V3-05 › Share island: the zoom %, mono 12 in tabular figures; it updates every camera frame (MO-ISL-14). */
 .ed-zoom {
-  height: 32px;
-  min-width: calc(4ch + 12px);
-  padding: 0 6px;
-  border-radius: 8px;
+  min-width: calc(4ch + 16px);
+  padding: 0 8px;
+  justify-content: center;
   font-family: var(--mono);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-  color: var(--ink);
 }
-.ed-div { width: 1px; height: 20px; background: var(--line); margin: 0 4px; flex: none; }
-:is(.ed-nav .ed-press, .ed-li, .ed-empty-card button):focus-visible { outline: none; box-shadow: 0 0 0 1px var(--paper), 0 0 0 3px var(--sel); }
+:is(.ed-isl .ed-press, .ed-li, .ed-empty-card button):focus-visible { outline: none; box-shadow: var(--focus-ring); }
 
-/* The zoom menu (.v-menu), above the navigator from its right edge; scale .97 → 1 and fade from that corner. */
-.ed-zoom-menu {
+/*
+ * V3-05 › Menus (.v3-menu): radius 12, padding 5, rows 30 tall with radius 7, 14 px icons in --muted, keys right in
+ * mono 11; it opens 6 px below its button. On liquid it grows from the button on glide and fades out toward it; ONE
+ * highlight pill glides between rows on snap (M7, surfaces/useGlidePill.ts), so the rows have no hover fill.
+ */
+.ed-pop--liquid { transition: none; }
+.ed-pop--liquid.ed-menu { position: absolute; min-width: 220px; width: auto; padding: 5px; gap: 1px; border-radius: 12px; background: var(--float); }
+.ed-pop--liquid .ed-li { position: relative; z-index: 1; height: 30px; border-radius: 7px; }
+.ed-pop--liquid .ed-li:hover,
+.ed-pop--liquid .ed-li:not(:disabled):hover { background: transparent; }
+.ed-pop--liquid .ed-li[aria-checked="true"] { background: transparent; }
+.ed-li-ic { width: 14px; height: 14px; flex: none; color: var(--muted); }
+.ed-menu-hl {
   position: absolute;
-  right: 12px;
-  bottom: 60px;
-  box-sizing: border-box;
-  width: 220px;
-  padding: 4px;
-  border-radius: 8px;
-  background: var(--paper);
-  box-shadow: var(--sh-3);
-  display: flex;
-  flex-direction: column;
-  transform-origin: 100% 100%;
+  left: 5px;
+  right: 5px;
+  top: 5px;
+  height: 30px;
+  z-index: 0;
+  border-radius: 7px;
+  background: var(--fill-hover);
+  opacity: 0;
+  pointer-events: none;
 }
-/* With the minimap open, the menu opens above it rather than over it. */
-.ed-zoom-menu[data-over-map] { bottom: calc(60px + 168px + 8px); }
+.ed-menu-hl[data-on] { opacity: 1; }
+.ed-zoom-menu { min-width: 220px; }
 .ed-li {
   appearance: none;
   border: 0;
@@ -551,24 +703,26 @@
 .ed-kbd { margin-left: auto; font: 11px var(--mono); color: var(--muted); }
 .ed-sep { height: 1px; background: var(--line); margin: 4px 6px; flex: none; }
 
-/* The minimap (SH-5): 232 × 168 above the navigator, the map scaled to the whole content box; it never scrolls. */
-.ed-minimap {
+/* The minimap (SH-5, V3-05 › Minimap): a 220 × 140 card under the share island (8 px gap, right edges aligned), radius
+   14, the map scaled to the whole content box; it never scrolls. liquid moves it (a morph out of the zoom menu's row,
+   an enter, the exit fade), so the kit's island transition is off for it. */
+.ed-mapcard { display: contents; }
+.ed .ed-minimap {
   position: absolute;
   right: 12px;
-  bottom: 60px;
+  top: calc(12px + 44px + 8px);
   box-sizing: border-box;
-  width: 232px;
-  height: 168px;
-  padding: 10px;
+  width: 220px;
+  height: 140px;
+  padding: 8px;
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 8px;
-  border-radius: 12px;
-  background: var(--paper);
+  border-radius: 14px;
+  background: var(--float);
   box-shadow: var(--sh-3);
-  transform-origin: 100% 100%;
-  --e-from: translateY(8px);
+  transform-origin: 100% 0;
+  transition: none;
 }
 /* Sized inline (MAP_INNER), so it contains itself: the view box moving inside it never lays out or repaints past it. */
 .ed-map { position: relative; flex: none; overflow: hidden; contain: strict; border-radius: 4px; cursor: pointer; touch-action: none; }
@@ -577,19 +731,13 @@
 .ed-map-fr { background: var(--white); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .ed-map-fr[data-draft] { background: repeating-linear-gradient(135deg, var(--fill) 0 3px, var(--white) 3px 6px); }
 .ed-map-fr[data-crashed] { box-shadow: inset 0 0 0 1.5px var(--danger); }
-.ed-map-view { border: 1.5px solid var(--ink); }
+.ed-map-view { border: 1.5px solid var(--sel); }
 .ed-map > .ed-map-you { pointer-events: auto; cursor: grab; }
 .ed-map[data-dragging] > .ed-map-you { cursor: grabbing; }
 .ed-map-view[data-person="1"] { border-color: var(--person-1); }
 .ed-map-view[data-person="2"] { border-color: var(--person-2); }
 .ed-map-view[data-person="3"] { border-color: var(--person-3); }
 .ed-map-view[data-person="4"] { border-color: var(--person-4); }
-.ed-map-cap { display: flex; align-items: center; gap: 8px; height: 16px; font-size: var(--fs-label); color: var(--muted); }
-.ed-map-who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ed-map-cap .ed-kbd { margin-left: 0; }
-
-/* The zoom menu and the minimap arrive on the shared 120 ms fade (V3-01 › The springs, fade), opacity only. */
-.ed-zoom-menu, .ed-minimap { animation: k-fade var(--dur-fade) var(--ease-fade) both; }
 
 /* The empty canvas (SH-6, .v-card): one card centred on the canvas, never a blank window. */
 .ed-empty-card {

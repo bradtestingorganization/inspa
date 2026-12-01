@@ -1,5 +1,5 @@
 /**
- * The minimap (master doc › E03 Canvas, SH-5): 232 × 168 above the navigator. M or the navigator's map button opens
+ * The minimap (master doc › E03 Canvas, SH-5; V3-05 Islands): a 220 × 140 card under the share island. M or the zoom menu's row opens
  * it, and it stays open until closed. It draws every frame at its place (drafts hatched, crashed screens outlined in
  * danger), your view in ink and teammates' views in their colours (`views`, fed by presence later, PP), and it never
  * scrolls: it scales to the whole content box (map-geometry.ts). A press jumps the camera there; dragging pans.
@@ -203,12 +203,8 @@ export function Minimap({
               />
             );
           })}
-        {fit && <span ref={box} className="ed-map-view ed-map-you" data-you="" data-testid="editor-minimap-view" />}
+        {fit && <span ref={box} className="ed-map-view ed-map-you" data-you="" data-testid="editor-minimap-view" {...tip(you ? `You · ${you}` : "You")} />}
       </div>
-      <span className="ed-map-cap">
-        <span className="ed-map-who">{you ? `You · ${you}` : "You"}</span>
-        <kbd className="ed-kbd">M</kbd>
-      </span>
     </div>
   );
 }

@@ -498,32 +498,34 @@ test("⇧Tab cycles the permission mode in the input only; an Auto run lifts the
   await expect(mode).toHaveAttribute("data-mode", "visual");
 });
 
-// CM-1 "never under a panel", for the bottom-right islands too (#609 part 13): the navigator (SH-4) and the minimap
-// (SH-5) share the composer's band. Focused, with and without an agent and with the minimap open, the pair keeps 12 px
-// clear of both, stays 720 px wide, and its bottom edge stays 12 px up.
+// CM-1 "never under a panel", for the islands too (#609 part 13). V3-05 (#1089 P1) took zoom and the minimap out of
+// the composer's band: the bottom-right navigator is gone, zoom lives in the share island and the minimap is a card
+// under it, at the top. Focused, with and without an agent and with the minimap open, the pair stays 720 px wide,
+// 12 px up and inside the window; nothing island-like shares its band, and opening the minimap never moves it.
 async function clearOfIslands(page: Page) {
   const pair = await box(page.getByTestId("composer"));
   const tools = page.locator(".ed-tisl");
   const left = (await tools.count()) ? Math.min(pair.x, (await box(tools)).x) : pair.x;
-  const nav = await box(page.getByTestId("editor-navigator"));
-  expect(pair.x + pair.width).toBeLessThanOrEqual(nav.x - 12 + 0.5);
+  await expect(page.getByTestId("editor-navigator")).toHaveCount(0);
   const map = page.getByTestId("editor-minimap");
   if (await map.isVisible()) {
     const m = await box(map);
-    if (pair.y < m.y + m.height) expect(pair.x + pair.width).toBeLessThanOrEqual(m.x - 12 + 0.5);
+    expect(m.y + m.height, "the minimap sits above the composer's band").toBeLessThan(pair.y);
   }
+  const vw = page.viewportSize()!.width;
+  expect(pair.x + pair.width).toBeLessThanOrEqual(vw - 12 + 0.5);
   expect(Math.round(900 - (pair.y + pair.height))).toBe(12);
   return { left, right: pair.x + pair.width };
 }
 
 for (const theme of ["light", "dark"] as const) {
-  test(`focused, the composer never sits under the navigator or the minimap (${theme})`, async ({ page }, info) => {
+  test(`focused, the composer has its band to itself; the minimap opens above it (${theme})`, async ({ page }, info) => {
     await open(page, theme, { noAgent: theme === "dark" });
     await page.keyboard.press("ControlOrMeta+k");
     await expect(page.getByTestId("composer")).toHaveAttribute("data-open", "");
     await expect.poll(async () => Math.round((await box(page.locator(".ed-comp .v-cbox"))).width)).toBe(720);
-    await clearOfIslands(page);
-    await page.screenshot({ path: info.outputPath(`composer-focused-navigator-${theme}.png`) });
+    const before = await clearOfIslands(page);
+    await page.screenshot({ path: info.outputPath(`composer-focused-${theme}.png`) });
     await page.keyboard.press("Escape");
 
     await page.keyboard.press("m");
@@ -531,23 +533,17 @@ for (const theme of ["light", "dark"] as const) {
     await page.keyboard.press("ControlOrMeta+k");
     await page.keyboard.type("Make overdue rows impossible to miss");
     await expect(page.getByTestId("composer")).toHaveAttribute("data-open", "");
-    await expect
-      .poll(async () => {
-        const pair = await box(page.getByTestId("composer"));
-        const m = await box(page.getByTestId("editor-minimap"));
-        return pair.x + pair.width <= m.x - 12 + 0.5;
-      })
-      .toBe(true);
     const { left, right } = await clearOfIslands(page);
-    const nav = await box(page.getByTestId("editor-navigator"));
-    expect(right).toBeLessThanOrEqual(nav.x - 12 + 0.5);
+    // The minimap moved nothing: the pair is where it was without it.
+    expect(Math.round(left)).toBe(Math.round(before.left));
+    expect(Math.round(right)).toBe(Math.round(before.right));
     expect(left).toBeGreaterThan(200);
     expect(Math.round((await box(page.locator(".ed-comp .v-cbox"))).width)).toBe(720);
     await page.screenshot({ path: info.outputPath(`composer-focused-minimap-${theme}.png`) });
   });
 }
 
-test("at 1280 and 1024 wide, the focused composer stays clear of the navigator and of the toasts' corner", async ({ page }, info) => {
+test("at 1280 and 1024 wide, the focused composer stays inside the window and clear of the toasts' corner", async ({ page }, info) => {
   await open(page);
   for (const [w, h] of [
     [1280, 800],
@@ -556,11 +552,11 @@ test("at 1280 and 1024 wide, the focused composer stays clear of the navigator a
     await page.setViewportSize({ width: w, height: h });
     await page.keyboard.press("ControlOrMeta+k");
     await expect(page.getByTestId("composer")).toHaveAttribute("data-open", "");
-    const nav = await box(page.getByTestId("editor-navigator"));
+    await expect(page.getByTestId("editor-navigator")).toHaveCount(0);
     await expect
       .poll(async () => {
         const p = await box(page.getByTestId("composer"));
-        return p.x + p.width <= nav.x - 12 + 0.5;
+        return p.x + p.width <= w - 12 + 0.5;
       })
       .toBe(true);
     const pair = await box(page.getByTestId("composer"));

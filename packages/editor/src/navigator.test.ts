@@ -44,11 +44,11 @@ const FRAMES = [
 ];
 
 describe("minimap geometry (SH-5)", () => {
-  it("draws in the 232 × 168 popover less its padding and caption", () => {
-    expect(MAP_W).toBe(232);
-    expect(MAP_H).toBe(168);
-    expect(MAP_INNER.w).toBe(212);
-    expect(MAP_INNER.h).toBeGreaterThan(100);
+  it("draws in the 220 × 140 card (V3-05) less its padding", () => {
+    expect(MAP_W).toBe(220);
+    expect(MAP_H).toBe(140);
+    expect(MAP_INNER.w).toBe(204);
+    expect(MAP_INNER.h).toBe(124);
     expect(MAP_INNER.h).toBeLessThan(MAP_H);
   });
 

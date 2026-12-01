@@ -53,7 +53,8 @@ export interface ShareIslandModel<P> {
 export function shareIslandModel<P = unknown>({ file, ready, people = [] }: { file: FileKind; ready: number; people?: readonly P[] }): ShareIslandModel<P> {
   const avatars = people.slice(0, MAX_AVATARS);
   const more = people.length - avatars.length;
-  const send: SendModel = file === "draft" ? { action: "make-real" } : ready > 0 ? { enabled: true, count: ready } : { enabled: false, reason: NOTHING_TO_SEND };
+  const send: SendModel =
+    file === "draft" ? { action: "make-real" } : ready > 0 ? { enabled: true, count: ready } : { enabled: false, reason: NOTHING_TO_SEND };
   return { send, avatars, more, moreLabel: more > 0 ? `+${more}` : null };
 }
 

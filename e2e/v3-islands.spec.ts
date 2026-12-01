@@ -30,7 +30,9 @@ let inspa: ChildProcess | undefined;
 let baseUrl = "";
 let hold: FakeHold | undefined;
 
-test.describe.configure({ mode: "serial" });
+// In order, in one worker, on one inspa: only T-ISL-07 runs the agent (so the project is fresh until it lands, and the
+// screenshots come before it), and T-ISL-09 restarts the app last.
+test.describe.configure({ mode: "default" });
 
 test.beforeAll(async () => {
   test.setTimeout(120_000);
@@ -188,7 +190,10 @@ test("T-ISL-05: the project menu, and arrow keys glide its one highlight pill", 
 const FIVE = ["project-island", "people-island", "editor-rail", "editor-inspector", "composer-wrap"];
 
 async function selectFrame(page: Page) {
-  await page.locator('[data-frame="s1"]').getByTestId("editor-frame-header").click({ position: { x: 24, y: 10 } });
+  await page
+    .locator('[data-frame="s1"]')
+    .getByTestId("editor-frame-header")
+    .click({ position: { x: 24, y: 10 } });
   await expect(page.getByTestId("editor-inspector")).not.toHaveAttribute("data-hidden", "");
 }
 
@@ -308,7 +313,7 @@ const tokenColor = (page: Page, token: string) =>
     return c;
   }, token);
 
-test("T-ISL-07, T-ISL-08: the mark winds while a run works; it lands, History counts 1 and Send to dev turns ink with 1", async ({ page }) => {
+async function runAndLand(page: Page) {
   test.setTimeout(180_000);
   hold!.hold();
   try {
@@ -346,30 +351,7 @@ test("T-ISL-07, T-ISL-08: the mark winds while a run works; it lands, History co
   await expect(send.getByTestId("editor-handoff-count")).toHaveText("1");
   const ink = await tokenColor(page, "--ink");
   await expect.poll(() => send.evaluate((n) => getComputedStyle(n).backgroundColor), { timeout: 3000 }).toBe(ink);
-});
-
-test("T-ISL-09: App status says Running, and a restart reads Starting, then Running", async ({ page }) => {
-  await open(page);
-  const chip = page.getByTestId("editor-app-state");
-  await expect(chip).toHaveText("Running", { timeout: 30_000 });
-  await expect(chip).toHaveAttribute("data-status", "running");
-  await expect(chip.getByRole("status")).toHaveCount(1);
-  // Restart from the log (the chip opens it): Starting, then Running.
-  let release: () => void = () => {};
-  const gate = new Promise<void>((r) => (release = r));
-  await page.route("**/api/app/restart", async (route) => {
-    await gate;
-    await route.continue();
-  });
-  await chip.click();
-  await expect(page.getByTestId("editor-status-log")).toBeVisible();
-  await page.getByTestId("editor-status-pop").getByRole("button", { name: "Restart" }).click();
-  await expect(chip).toHaveText("Starting");
-  await expect(chip).toHaveAttribute("data-status", "starting");
-  release();
-  await expect(chip).toHaveText("Running", { timeout: 60_000 });
-  await expect(chip).toHaveAttribute("data-status", "running");
-});
+}
 
 test("T-ISL-10: a draft file has no app status and no Send to dev, but Make it real; no git words in either island", async ({ page }) => {
   await open(page, { draft: true });
@@ -379,14 +361,18 @@ test("T-ISL-10: a draft file has no app status and no Send to dev, but Make it r
   await expect(page.getByTestId("editor-draft-chip")).toHaveText("Draft");
   await expect(page.getByTestId("editor-session")).toHaveCount(0);
   for (const id of ["project-island", "people-island"]) {
-    const text = await page.getByTestId(id).evaluate((n) => [n.textContent, ...[...n.querySelectorAll("[aria-label]")].map((e) => e.getAttribute("aria-label"))].join(" "));
+    const text = await page
+      .getByTestId(id)
+      .evaluate((n) => [n.textContent, ...[...n.querySelectorAll("[aria-label]")].map((e) => e.getAttribute("aria-label"))].join(" "));
     expect(text, id).not.toMatch(GIT_WORDS);
   }
   // A repo file without "I ship code" has no git words either; with it, the branch chip appears.
   await open(page);
   await expect(page.getByTestId("editor-session")).toHaveCount(0);
   for (const id of ["project-island", "people-island"]) {
-    const text = await page.getByTestId(id).evaluate((n) => [n.textContent, ...[...n.querySelectorAll("[aria-label]")].map((e) => e.getAttribute("aria-label"))].join(" "));
+    const text = await page
+      .getByTestId(id)
+      .evaluate((n) => [n.textContent, ...[...n.querySelectorAll("[aria-label]")].map((e) => e.getAttribute("aria-label"))].join(" "));
     expect(text, id).not.toMatch(GIT_WORDS);
   }
   await open(page, { shipCode: true });
@@ -441,4 +427,36 @@ test("T-ISL-12: axe finds nothing on both islands and both menus; every icon-onl
       .map((b) => b.dataset.testid ?? b.className),
   );
   expect(unnamed).toEqual([]);
+});
+
+test.describe("motion on", () => {
+  test.use({ reducedMotion: "no-preference" });
+  test("T-ISL-07, T-ISL-08: the mark winds while a run works; it lands, History counts 1 and Send to dev turns ink with 1", async ({ page }) => {
+    await runAndLand(page);
+  });
+});
+
+// Last: restarting the app's dev server takes the page down with it for a moment, so nothing runs after it.
+test("T-ISL-09: App status says Running, and a restart reads Starting, then Running", async ({ page }) => {
+  await open(page);
+  const chip = page.getByTestId("editor-app-state");
+  await expect(chip).toHaveText("Running", { timeout: 30_000 });
+  await expect(chip).toHaveAttribute("data-status", "running");
+  await expect(chip).toHaveAccessibleName("App running");
+  await expect(chip.getByRole("status")).toHaveCount(1);
+  // Restart from the log (the chip opens it): Starting, then Running.
+  let release: () => void = () => {};
+  const gate = new Promise<void>((r) => (release = r));
+  await page.route("**/api/app/restart", async (route) => {
+    await gate;
+    await route.continue();
+  });
+  await chip.click();
+  await expect(page.getByTestId("editor-status-log")).toBeVisible();
+  await page.getByTestId("editor-status-pop").getByRole("button", { name: "Restart" }).click();
+  await expect(chip).toHaveText("Starting");
+  await expect(chip).toHaveAttribute("data-status", "starting");
+  release();
+  await expect(chip).toHaveText("Running", { timeout: 60_000 });
+  await expect(chip).toHaveAttribute("data-status", "running");
 });

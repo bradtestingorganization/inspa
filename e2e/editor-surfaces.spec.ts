@@ -132,6 +132,10 @@ test("SF-2: an island popover sits 8 px from its opener, one at a time; Esc give
   const project = page.getByTestId("editor-project");
   await project.focus();
   await page.keyboard.press("Enter");
+  // V3-05: the name opens the project menu; Open project… opens the project's popover under the same button.
+  await expect(page.getByTestId("project-menu")).toBeVisible();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
   const pop = page.getByTestId("editor-project-pop");
   await expect(pop).toBeVisible();
   const a = await box(project);
@@ -165,6 +169,7 @@ test("SF-2: a popover wears sh-3 and closes when its anchor scrolls away", async
   await open(page);
   const project = page.getByTestId("editor-project");
   await project.click();
+  await page.getByTestId("project-menu-open").click();
   const pop = page.getByTestId("editor-project-pop");
   await expect(pop).toBeVisible();
   // sh-3: the kit's shadow token, the same value the popover's box-shadow computes to.

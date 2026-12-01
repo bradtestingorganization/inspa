@@ -1021,3 +1021,49 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     });
   });
 }
+
+// ---- #1089 P1 (V3-05 Islands): T-ISL-13, the project menu on liquid ----
+test.describe("motion on: the project menu (V3-05 T-ISL-13)", () => {
+  test.use({ reducedMotion: "no-preference" });
+
+  test("T-ISL-13: the project menu grows from its button on glide, compositor-only, and leaves on the fade", async ({ page }) => {
+    await open(page);
+    const sampling = sampleOpening(page, '[data-testid="project-menu"]');
+    // Its inline pose while it opens: liquid writes transform and opacity every frame (from scale .96 to rest).
+    const poses = page.evaluate(
+      () =>
+        new Promise<string[]>((resolve) => {
+          const seen: string[] = [];
+          const t0 = performance.now();
+          const tick = () => {
+            const el = document.querySelector<HTMLElement>('[data-testid="project-menu"]');
+            if (el?.style.transform) seen.push(el.style.transform);
+            if (el?.dataset.state === "open" || performance.now() - t0 > 3000) return resolve(seen);
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }),
+    );
+    await page.getByTestId("editor-project").click();
+    const samples = await sampling;
+    expect(samples.at(-1)?.state).toBe("open");
+    expect(
+      samples.some((s) => s.state === "opening"),
+      "it passes through opening",
+    ).toBe(true);
+    for (const s of samples) expect(s.motion).toBe("glide");
+    for (const p of new Set(samples.flatMap((s) => s.props))) expect(COMPOSITOR.has(p), `animated property ${p}`).toBe(true);
+    for (const e of new Set(samples.flatMap((s) => s.easings))) expect(e.startsWith("linear(")).toBe(true);
+    const seen = await poses;
+    expect(seen.length, "it moved over several frames").toBeGreaterThan(2);
+    expect(seen[0]).toMatch(/scale\(0\.9\d*, 0\.9\d*\)/);
+    // It leaves closing on the fade, inert, stays through it, and gives focus back to its button.
+    const span = await exitSpan(page, '[data-testid="project-menu"]');
+    await page.keyboard.press("Escape");
+    const { seen: states, closingMs } = await span();
+    expect(states).toContain("closing/fade/true");
+    expect(closingMs).toBeGreaterThanOrEqual(100);
+    await expect(page.getByTestId("project-menu")).toHaveCount(0);
+    await expect(page.getByTestId("editor-project")).toBeFocused();
+  });
+});
