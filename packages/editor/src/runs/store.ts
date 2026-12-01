@@ -320,7 +320,7 @@ export function pillParts(c: PillCounts, simple = false): { key: string; text: s
   const parts: { key: string; text: string }[] = [];
   if (simple) {
     if (c.running || c.queued) parts.push({ key: "running", text: "Working…" });
-    if (c.failed) parts.push({ key: "failed", text: "! Didn't land" });
+    if (c.failed) parts.push({ key: "failed", text: "Didn't land" });
     if (c.landed && !c.running && !c.queued && !c.needs) parts.push({ key: "landed", text: "✓ Landed" });
     if (c.needs) parts.push({ key: "needs", text: "Needs you" });
     return parts;
@@ -331,7 +331,7 @@ export function pillParts(c: PillCounts, simple = false): { key: string; text: s
       key: "queued",
       text: `${c.queued} queued${c.paused ? ", paused" : ""}`,
     });
-  if (c.failed) parts.push({ key: "failed", text: `! ${c.failed} failed` });
+  if (c.failed) parts.push({ key: "failed", text: `${c.failed} failed` });
   if (c.landed && !c.running && !c.queued && !c.needs) parts.push({ key: "landed", text: `✓ ${c.landed} landed` });
   if (c.needs) parts.push({ key: "needs", text: `${c.needs} needs you` });
   return parts;

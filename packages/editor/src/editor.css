@@ -741,7 +741,10 @@
 .ed-note:focus-within { box-shadow: var(--sh-1), inset 0 3px 0 var(--warn), 0 0 0 calc(2 * var(--ed-px, 1px)) var(--sel); }
 .ed-note-text::placeholder { color: var(--muted); }
 /* An image note (E12 SF-8): the picture itself on paper, no sticky stripe; its box keeps the picture's shape. */
-.ed-note--image { padding: 0; overflow: hidden; box-shadow: var(--sh-1); }
+.ed-note--image { padding: 0; overflow: hidden; box-shadow: var(--sh-1); cursor: default; }
+/* A picked image: a 3 px blue outline at any zoom, like a picked frame. */
+.ed-note--image[data-selected] { overflow: visible; box-shadow: 0 0 0 calc(3 * var(--ed-px, 1px)) var(--sel), var(--sh-1); }
+.ed-note--image[data-selected] .ed-note-img { overflow: hidden; }
 .ed-note-img { display: block; width: 100%; height: 100%; object-fit: cover; user-select: none; }
 
 /* Flows (E05 FR-14). A picked flow dims the frames outside it to 30% and numbers its steps in ink. */

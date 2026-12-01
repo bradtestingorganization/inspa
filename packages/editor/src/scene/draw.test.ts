@@ -39,7 +39,20 @@ describe("drawing", () => {
   it("every tool's op is a valid create, by drag or by click, inside a frame or on the canvas", () => {
     const tools: Exclude<Tool, "move">[] = ["frame", "rect", "ellipse", "line", "arrow", "text", "note"];
     for (const tool of tools)
-      for (const [a, b] of [[{ x: 150, y: 150 }, { x: 250, y: 210 }], [{ x: 250, y: 210 }, { x: 150, y: 150 }], [{ x: 150, y: 150 }, { x: 150, y: 150 }]] as const) {
+      for (const [a, b] of [
+        [
+          { x: 150, y: 150 },
+          { x: 250, y: 210 },
+        ],
+        [
+          { x: 250, y: 210 },
+          { x: 150, y: 150 },
+        ],
+        [
+          { x: 150, y: 150 },
+          { x: 150, y: 150 },
+        ],
+      ] as const) {
         const op = createFor(tool, a, b, "g", { x: 120, y: 120 });
         expect(() => applySceneOps(scene, [op]), `${tool} ${a.x},${a.y}`).not.toThrow();
         expect(op.op === "create" && op.layer.kind).toBe(tool);
@@ -55,6 +68,13 @@ describe("drawing", () => {
 
   it("a line dragged up and to the right runs bottom-left to top-right", () => {
     const op = createFor("line", { x: 0, y: 50 }, { x: 80, y: 0 }, null, { x: 0, y: 0 }, "l") as Extract<SceneOp, { op: "create" }>;
-    expect(op.layer).toMatchObject({ kind: "line", points: [[0, 50], [80, 0]], box: { w: 80, h: 50 } });
+    expect(op.layer).toMatchObject({
+      kind: "line",
+      points: [
+        [0, 50],
+        [80, 0],
+      ],
+      box: { w: 80, h: 50 },
+    });
   });
 });

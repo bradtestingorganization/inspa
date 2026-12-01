@@ -113,8 +113,11 @@ export interface EditorCommands {
   draftTicket?: (title: string, note: string) => Promise<{ number: number; url: string }>;
   /** The people island: Send to dev (⌘⇧↵), when there is no sheet. */
   handOff?: () => void;
-  /** The empty canvas (SH-6): Add a preview URL, Start a draft, Point at a route. */
+  /** The empty canvas (SH-6): Add a preview URL, Point at a route. */
   addPreviewUrl?: () => void;
+  /** E16: what is drawn on the canvas, read from and written to the canvas document (the workspace's `scene`). */
+  loadScene?: () => Promise<unknown | null>;
+  saveScene?: (scene: unknown) => void;
   startDraft?: () => void;
   pointAtRoute?: () => void;
   /** Import (PF "Open anything", #557): Figma on-ramp (in only, never out) and AI-builder projects. */

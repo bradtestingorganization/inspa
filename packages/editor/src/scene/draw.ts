@@ -3,11 +3,12 @@
  * layer it hits, and the scene op a drag becomes. Positions are in the draft's own px (the frame's top-left is 0, 0).
  */
 import type { Layer, Scene, SceneOp } from "@inspa/protocol";
+import type { DrawTool } from "../view.js";
 
 /** The drag type the Library puts on a component card (dropping one on a draft places it). */
 export const COMPONENT_DRAG_TYPE = "application/x-inspa-component";
 
-export type Tool = "move" | "frame" | "rect" | "ellipse" | "line" | "arrow" | "text" | "note";
+export type Tool = DrawTool;
 
 /** Key → tool (E16 tools table); ⇧L is the arrow. */
 export const TOOL_KEYS: Readonly<Record<string, Tool>> = { v: "move", f: "frame", r: "rect", o: "ellipse", l: "line", t: "text", n: "note" };
@@ -22,6 +23,13 @@ export const TOOLS: ReadonlyArray<{ tool: Tool; label: string; key: string }> = 
   { tool: "text", label: "Text", key: "T" },
   { tool: "note", label: "Sticky note", key: "N" },
 ];
+
+/** What a prompt says of the drawn layers it is about (E16: "Make this" reads them). */
+export function drawnContext(refs: readonly { name: string; kind: string; box: { x: number; y: number; w: number; h: number }; text?: string }[]): string {
+  if (!refs.length) return "";
+  const lines = refs.map((r) => `- ${r.name} (${r.kind}, ${r.box.w} × ${r.box.h} at ${r.box.x}, ${r.box.y})${r.text ? `: "${r.text}"` : ""}`);
+  return `\n\nDrawn on the canvas, selected:\n${lines.join("\n")}`;
+}
 
 export interface Pt {
   x: number;
@@ -92,7 +100,16 @@ export const CLICK_SIZE: Readonly<Record<Tool, { w: number; h: number }>> = {
   note: { w: 200, h: 150 },
 };
 
-const NAMES: Record<Tool, string> = { move: "", frame: "Frame", rect: "Rectangle", ellipse: "Ellipse", line: "Line", arrow: "Arrow", text: "Text", note: "Note" };
+const NAMES: Record<Tool, string> = {
+  move: "",
+  frame: "Frame",
+  rect: "Rectangle",
+  ellipse: "Ellipse",
+  line: "Line",
+  arrow: "Arrow",
+  text: "Text",
+  note: "Note",
+};
 
 let counter = 0;
 /** A layer id no other layer (or person) has: time, a counter and a random tail. */
@@ -110,9 +127,15 @@ export function createFor(tool: Exclude<Tool, "move">, a: Pt, b: Pt, parent: str
   const base = { id, name: NAMES[tool], parent, box };
   switch (tool) {
     case "frame":
-      return { op: "create", layer: { ...base, kind: "frame", layout: { mode: "free" }, style: { fill: { token: "--paper" }, stroke: { token: "--line" }, strokeWidth: 1 } } };
+      return {
+        op: "create",
+        layer: { ...base, kind: "frame", layout: { mode: "free" }, style: { fill: { token: "--paper" }, stroke: { token: "--line" }, strokeWidth: 1 } },
+      };
     case "rect":
-      return { op: "create", layer: { ...base, kind: "rect", style: { fill: { token: "--fill" }, stroke: { token: "--line-strong" }, strokeWidth: 1, radius: { value: "4" } } } };
+      return {
+        op: "create",
+        layer: { ...base, kind: "rect", style: { fill: { token: "--fill" }, stroke: { token: "--line-strong" }, strokeWidth: 1, radius: { value: "4" } } },
+      };
     case "ellipse":
       return { op: "create", layer: { ...base, kind: "ellipse", style: { fill: { token: "--fill" }, stroke: { token: "--line-strong" }, strokeWidth: 1 } } };
     case "line":
@@ -121,8 +144,24 @@ export function createFor(tool: Exclude<Tool, "move">, a: Pt, b: Pt, parent: str
       const down = (b.y - a.y) * (b.x - a.x) >= 0;
       const w = Math.max(box.w, 1);
       const h = Math.max(box.h, 1);
-      const points: [[number, number], [number, number]] = drag ? (down ? [[0, 0], [w, h]] : [[0, h], [w, 0]]) : [[0, 0], [w, 0]];
-      return { op: "create", layer: { ...base, kind: tool, box: { ...box, w, h: drag ? h : 1 }, points, style: { stroke: { token: "--ink" }, strokeWidth: 1.5 } } };
+      const points: [[number, number], [number, number]] = drag
+        ? down
+          ? [
+              [0, 0],
+              [w, h],
+            ]
+          : [
+              [0, h],
+              [w, 0],
+            ]
+        : [
+            [0, 0],
+            [w, 0],
+          ];
+      return {
+        op: "create",
+        layer: { ...base, kind: tool, box: { ...box, w, h: drag ? h : 1 }, points, style: { stroke: { token: "--ink" }, strokeWidth: 1.5 } },
+      };
     }
     case "text":
       return { op: "create", layer: { ...base, kind: "text", text: "Text", color: { token: "--ink" } } };

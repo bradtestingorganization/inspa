@@ -11,7 +11,8 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import type { AppState } from "./session.js";
 import { ExploreProjectCard } from "./drafts/ExploreProjectCard.js";
-import { useFrameCommands } from "./frames/facts.js";
+import { can } from "./people/roles.js";
+import { useRole } from "./people/useRole.js";
 import { useCommands, useDoc, useSession, useView, useViewApi } from "./stores.js";
 
 /** What the canvas shows: nothing yet (loading), the empty card, the frames dimmed (app stopped) or the frames. */
@@ -48,11 +49,10 @@ export function EmptyCanvas({ depth = "pro" }: { depth?: Depth }) {
   const count = useDoc((s) => s.frames.length);
   const app = useSession((s) => s.app.state);
   const project = useSession((s) => s.project);
-  const { addPreviewUrl, startDraft: hostStart, pointAtRoute } = useCommands();
-  // The host's own start, else a blank draft frame (the Draft tool's, FR-9) in the middle of the empty canvas.
-  const create = useFrameCommands().blank?.create;
+  const { addPreviewUrl, pointAtRoute } = useCommands();
+  // A new draft is the empty canvas itself (E16): Draw puts a tool in hand and you draw on it, no frame needed.
   const view = useViewApi();
-  const startDraft = hostStart ?? (create ? () => void create({ x: 0, y: 0 }).then((id) => id && view.getState().select(id)) : undefined);
+  const startDraw = can(useRole(), "edit") ? () => view.getState().setDraw("rect") : undefined;
   if (canvasState(loaded, count, app) !== "empty") return null;
   const words = emptyWords(project, depth);
   return (
@@ -70,14 +70,8 @@ export function EmptyCanvas({ depth = "pro" }: { depth?: Depth }) {
         >
           Add a preview URL
         </button>
-        <button
-          type="button"
-          className="ip-kit-btn ip-kit-btn--sm"
-          disabled={!startDraft}
-          title={startDraft ? undefined : "Arrives with the Draft tool (#312)"}
-          onClick={startDraft}
-        >
-          Start a draft
+        <button type="button" className="ip-kit-btn ip-kit-btn--sm" disabled={!startDraw} onClick={startDraw}>
+          Draw on the canvas
         </button>
         <button
           type="button"

@@ -3,12 +3,7 @@
  * `select` from its parent window only, applies them to the store, and answers `ready`, `applied` and `pick`. Anything
  * else, or a version it doesn't know, is ignored.
  */
-import {
-  DRAFT_HOST_VERSION,
-  DraftToHostMessageSchema,
-  type DraftToEditorMessage,
-  sceneFromJson,
-} from "@inspa/protocol";
+import { DRAFT_HOST_VERSION, DraftToHostMessageSchema, type DraftToEditorMessage, sceneFromJson } from "@inspa/protocol";
 import type { HostStore } from "./hostStore.js";
 
 /** The parts of a window the host uses, so a test can stand in for it. */
@@ -16,7 +11,10 @@ export interface HostWindow {
   parent: { postMessage(message: unknown, targetOrigin: string): void };
   addEventListener(type: "message", listener: (e: { data: unknown; source: unknown }) => void): void;
   removeEventListener(type: "message", listener: (e: { data: unknown; source: unknown }) => void): void;
-  document: { addEventListener(type: "pointerdown", l: (e: PointerEvent) => void): void; removeEventListener(type: "pointerdown", l: (e: PointerEvent) => void): void };
+  document: {
+    addEventListener(type: "pointerdown", l: (e: PointerEvent) => void): void;
+    removeEventListener(type: "pointerdown", l: (e: PointerEvent) => void): void;
+  };
 }
 
 /** Starts listening and tells the parent it is ready; returns a function that stops. */

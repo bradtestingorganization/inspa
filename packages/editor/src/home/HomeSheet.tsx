@@ -182,9 +182,9 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
       onClose();
       return c.startNew(kind);
     }
-    if (kind === "blank" && (create || c.startDraft)) {
+    if (kind === "blank") {
       onClose();
-      return create ? newDraft() : c.startDraft!();
+      return view.getState().setDraw("rect");
     }
     if (kind === "prompt" || kind === "open" || kind === "explore") return setStart(start === kind ? null : kind);
     c.startNew?.(kind);

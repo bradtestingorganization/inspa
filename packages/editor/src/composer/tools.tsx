@@ -11,12 +11,11 @@
  * Without an overlay store above (no live frames), there are no tools at all.
  */
 import { useContext, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactElement } from "react";
-import { toCanvas } from "../camera.js";
-import { useFrameCommands } from "../frames/facts.js";
-import { isTextField } from "../keys.js";
 import { OverlayContext } from "../overlay/selection.js";
 import { sketchOf } from "../overlay/sketch-marks.js";
-import { useViewApi } from "../stores.js";
+import { useView, useViewApi } from "../stores.js";
+import { TOOLS as DRAW_TOOLS } from "../scene/draw.js";
+import { DrawIcon } from "../scene/drawIcons.js";
 import { useStore } from "zustand";
 import { railCounts } from "../panels/counts.js";
 import { can } from "../people/roles.js";
@@ -116,37 +115,6 @@ const GLYPH: Record<ToolId, ReactElement> = {
   ),
 };
 
-/**
- * The Draft frame tool (D, E10 CM-2; FR-9): a blank draft centred in the view, selected, ready for components dropped
- * from the Library. An action, not a mode; shown only when the host can make one.
- */
-function useDraftFrame(): (() => void) | null {
-  // A role that can't edit (a reviewer, PP-10) makes no frames: no button and no D.
-  const canEdit = can(useRole(), "edit");
-  const blank = useFrameCommands().blank?.create;
-  const create = canEdit ? blank : undefined;
-  const view = useViewApi();
-  const make = create
-    ? () => {
-        const el = document.querySelector<HTMLElement>('[data-testid="editor-canvas"]');
-        const cam = view.getState().camera;
-        const at = toCanvas(cam, (el?.clientWidth ?? 0) / 2, (el?.clientHeight ?? 0) / 2);
-        void create(at).then((id) => id && view.getState().select(id));
-      }
-    : null;
-  useEffect(() => {
-    if (!make) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code !== "KeyD" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat || isTextField(e.target)) return;
-      e.preventDefault();
-      make();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  });
-  return make;
-}
-
 /** CM-2 hover timings (E10 state 8): open after 120 ms of hover, fold 300 ms after the pointer leaves. */
 export const OPEN_AFTER_MS = 120;
 export const FOLD_AFTER_MS = 300;
@@ -159,10 +127,16 @@ export const FOLD_AFTER_MS = 300;
  * composer is expanded leaves the input (the composer collapses and keeps its text as a draft), so the canvas has the
  * keys again.
  */
-export function ComposerTools({ folded }: { folded: boolean }) {
+export function ComposerTools({ folded: foldedIn }: { folded: boolean }) {
   const overlay = useContext(OverlayContext);
-  const draftFrame = useDraftFrame();
-  const canPrompt = can(useRole(), "prompt");
+  const role = useRole();
+  const canPrompt = can(role, "prompt");
+  // E16 Draw: a mode of the whole canvas. A role that can't edit (a reviewer, PP-10) has no Draw.
+  const canDraw = can(role, "edit");
+  const view = useViewApi();
+  const draw = useView((st) => st.draw);
+  // The Draw strip is the whole row: never folded to one tool.
+  const folded = foldedIn && draw === null;
   const startComment = useStore(railCounts, (s) => s.startComment);
   const hand = useSpaceHand();
   const interact = useSyncExternalStore(overlay ? overlay.subscribe : noSubscribe, () => overlay?.getState().interact ?? false);
@@ -235,7 +209,7 @@ export function ComposerTools({ folded }: { folded: boolean }) {
       </button>
     );
   };
-  const showDraft = draftFrame && !(folded && !opened);
+  const showDraw = canDraw && !(folded && !opened);
   const showComment = startComment && !(folded && !opened);
   return (
     <div
@@ -254,50 +228,82 @@ export function ComposerTools({ folded }: { folded: boolean }) {
         if (folded && !e.currentTarget.contains(e.relatedTarget as Node | null)) later(0, false);
       }}
     >
-      <div className="ed-tbar" role="radiogroup" aria-label="Tools" data-testid="composer-tools">
-        {tools.filter((t) => t.id !== "sketch").map(toolButton)}
-        {showDraft && (
+      {draw !== null ? (
+        <div key="draw" className="ed-tbar ed-tbar--draw" role="toolbar" aria-label="Draw tools" data-testid="composer-draw-strip">
           <button
-            key="draft"
             type="button"
-            aria-label="Draft frame"
-            className="v-ib"
-            {...tip("Draft frame", "D")}
-            data-testid="composer-tool-draft"
+            className="v-ib ed-draw-mode"
+            aria-pressed="true"
+            aria-label="Draw (Esc to leave)"
+            {...tip("Leave Draw", "Esc")}
+            data-testid="composer-tool-draw"
             onMouseDown={keepComposer}
-            onClick={() => {
-              draftFrame();
-              done();
-            }}
+            onClick={() => view.getState().setDraw(null)}
           >
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <rect x="2.5" y="3.5" width="11" height="9" rx="1" fill="none" stroke="currentColor" strokeWidth="1.3" strokeDasharray="2 1.6" />
-            </svg>
+            <DrawIcon tool="draw" />
           </button>
-        )}
-        {/* Sketch marks only travel with a prompt, so a role that can't prompt (a reviewer) has no Sketch. */}
-        {canPrompt && tools.filter((t) => t.id === "sketch").map(toolButton)}
-        {/* Comment C (E10 CM-2, E08 PN-9): an action, like Draft frame; it opens Comments with the field focused. */}
-        {showComment && (
-          <button
-            key="comment"
-            type="button"
-            aria-label="Comment"
-            className="v-ib"
-            {...tip("Comment", "C")}
-            data-testid="composer-tool-comment"
-            onMouseDown={keepComposer}
-            onClick={() => {
-              done();
-              startComment();
-            }}
-          >
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              {COMMENT}
-            </svg>
-          </button>
-        )}
-      </div>
+          <span className="ed-tdiv" aria-hidden="true" />
+          {DRAW_TOOLS.map(({ tool: t, label, key }) => (
+            <button
+              key={t}
+              type="button"
+              className="v-ib"
+              aria-pressed={draw === t}
+              aria-label={label}
+              {...tip(label, key)}
+              data-testid={`composer-draw-${t}`}
+              onMouseDown={keepComposer}
+              onClick={() => view.getState().setDraw(t)}
+            >
+              <DrawIcon tool={t} />
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div key="tools" className="ed-tbar" role="radiogroup" aria-label="Tools" data-testid="composer-tools">
+          {tools.filter((t) => t.id !== "sketch").map(toolButton)}
+          {showDraw && (
+            <button
+              key="draw"
+              type="button"
+              aria-label="Draw"
+              aria-pressed="false"
+              className="v-ib"
+              {...tip("Draw", "R")}
+              data-testid="composer-tool-draw"
+              onMouseDown={keepComposer}
+              onClick={() => {
+                done();
+                view.getState().setDraw("rect");
+              }}
+            >
+              <DrawIcon tool="draw" />
+            </button>
+          )}
+          {/* Sketch marks only travel with a prompt, so a role that can't prompt (a reviewer) has no Sketch. */}
+          {canPrompt && tools.filter((t) => t.id === "sketch").map(toolButton)}
+          {/* Comment C (E10 CM-2, E08 PN-9): an action, like Draw; it opens Comments with the field focused. */}
+          {showComment && (
+            <button
+              key="comment"
+              type="button"
+              aria-label="Comment"
+              className="v-ib"
+              {...tip("Comment", "C")}
+              data-testid="composer-tool-comment"
+              onMouseDown={keepComposer}
+              onClick={() => {
+                done();
+                startComment();
+              }}
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                {COMMENT}
+              </svg>
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

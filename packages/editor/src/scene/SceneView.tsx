@@ -121,7 +121,9 @@ const Node = memo(function Node({ store, id, inFlow }: { store: HostStore; id: s
   return (
     <div data-layer={id} data-kind={layer.kind} data-selected={selected || undefined} style={style}>
       <Body layer={layer} />
-      {kids?.map((c) => <Node key={c} store={store} id={c} inFlow={flow} />)}
+      {kids?.map((c) => (
+        <Node key={c} store={store} id={c} inFlow={flow} />
+      ))}
     </div>
   );
 });
@@ -132,7 +134,9 @@ export function SceneView({ store }: { store: HostStore }) {
   const tokens = useSyncExternalStore(store.subscribe, store.tokens) as CSSProperties;
   return (
     <div data-scene style={{ position: "relative", width: "100%", height: "100%", ...tokens }}>
-      {roots?.map((id) => <Node key={id} store={store} id={id} inFlow={false} />)}
+      {roots?.map((id) => (
+        <Node key={id} store={store} id={id} inFlow={false} />
+      ))}
     </div>
   );
 }

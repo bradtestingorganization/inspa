@@ -142,7 +142,11 @@ describe("/api/settings (#524)", () => {
       const first = (await (await fetch(url)).json()) as Body;
       expect(first.settings).toEqual({ schemaVersion: 1 });
       expect(first.resolved).toMatchObject({ provider: "claude", edit: "default", options: "default", plan: "default" });
-      expect(first.providers.map((p) => [p.id, p.available])).toEqual([["claude", true], ["openai", true], ["fake", true]]);
+      expect(first.providers.map((p) => [p.id, p.available])).toEqual([
+        ["claude", true],
+        ["openai", true],
+        ["fake", true],
+      ]);
       const headers = { "content-type": "application/json", origin: new URL(server.url).origin };
       const put = await fetch(url, { method: "PUT", headers, body: JSON.stringify({ model: "opus", optionsModel: "sonnet" }) });
       expect(put.status).toBe(200);

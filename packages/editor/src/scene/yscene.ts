@@ -9,18 +9,7 @@
  * front. The same op through `applySceneOp` (protocol) and `applyOp` here gives the same scene (yscene.test.ts).
  */
 import * as Y from "yjs";
-import {
-  ROOT,
-  type Layer,
-  type Scene,
-  type SceneJson,
-  type SceneOp,
-  checkSceneOp,
-  descendants,
-  emptyScene,
-  sceneFromJson,
-  sceneToJson,
-} from "@inspa/protocol";
+import { ROOT, type Layer, type Scene, type SceneJson, type SceneOp, checkSceneOp, descendants, emptyScene, sceneFromJson, sceneToJson } from "@inspa/protocol";
 
 const layersOf = (doc: Y.Doc) => doc.getMap<Y.Map<unknown>>("scene.layers");
 const childrenOf = (doc: Y.Doc) => doc.getMap<Y.Array<string>>("scene.children");
@@ -53,8 +42,7 @@ const attach = (doc: Y.Doc, id: string, parent: string, index?: number) => {
 
 /** The scene read lazily from the doc, one layer or child list at a time, so one op never reads the whole scene. */
 const lazyScene = (doc: Y.Doc): Scene => {
-  const lazy = <T>(read: (key: string) => T) =>
-    new Proxy({} as Record<string, T>, { get: (_, k) => (typeof k === "string" ? read(k) : undefined) });
+  const lazy = <T>(read: (key: string) => T) => new Proxy({} as Record<string, T>, { get: (_, k) => (typeof k === "string" ? read(k) : undefined) });
   return {
     layers: lazy((id) => layersOf(doc).get(id)?.toJSON() as Layer | undefined) as Record<string, Layer>,
     children: lazy((parent) => childrenOf(doc).get(parent)?.toArray()) as Record<string, string[]>,

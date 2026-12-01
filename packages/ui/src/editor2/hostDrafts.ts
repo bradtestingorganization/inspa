@@ -8,15 +8,7 @@
  * SY-3), the screen-group "Section draft" and Make it real as a hand-off button (it is a frame menu row now, and means
  * promoting a draft into the repo only).
  */
-import {
-  isWireframe,
-  type DocStore,
-  type Frame,
-  type FrameCommands,
-  type FrameFacts,
-  type FramesStore,
-  toast,
-} from "@inspa/editor";
+import { isWireframe, type DocStore, type Frame, type FrameCommands, type FrameFacts, type FramesStore, toast } from "@inspa/editor";
 import { useEffect, useRef, useState } from "react";
 import type { InspaApi } from "../api.js";
 import type { ExploreDraftRecord } from "@inspa/protocol";

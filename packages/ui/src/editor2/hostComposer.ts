@@ -68,6 +68,41 @@ export function promptContext(screen: { name: string; route: string }, mentions:
   return lines.join("\n");
 }
 
+/**
+ * A prompt with no screen to change (nothing selected, or a draft with no route): a request about the whole project.
+ * The agent is told the canvas's screens and the app's routes, and that the location it starts from is only where the
+ * app declares its routes: it may add a page, its route and whatever else the prompt needs, through the same tools an
+ * edit has (and Inspa's own MCP server when the agent is connected to it).
+ */
+export function projectContext(
+  frames: ReadonlyArray<{ name: string; route: string; draft?: boolean }>,
+  routes: readonly { path: string; source: string }[],
+  about: { name: string } | undefined,
+  mentions: readonly Mention[],
+  marks: readonly SketchMark[] = [],
+  anchor = "",
+): string {
+  const ctx = mentions.filter((m) => m.kind !== "agent");
+  const lines = [
+    "Project-level request: no screen is selected, so this is about the whole app, not one element.",
+    "Create what is asked for in the app: a new page with its route, components, styles, wherever they belong.",
+    ...(anchor ? [`Start from ${anchor}, where the app declares its routes; it is a starting point, not the only file to change.`] : []),
+    ...(about ? [`Selected: ${about.name} (a draft with no code yet).`] : []),
+    ...(frames.length
+      ? [
+          `Screens on the canvas: ${frames
+            .filter((f) => !f.draft && f.route)
+            .map((f) => `${f.name} (${f.route})`)
+            .join(", ")}`,
+        ]
+      : []),
+    ...(routes.length ? [`Routes in the app: ${[...new Set(routes.filter((r) => r.source !== "link").map((r) => r.path))].join(", ")}`] : []),
+  ];
+  if (ctx.length) lines.push(`Context: ${ctx.map((m) => `${m.kind} ${m.id}`).join(", ")}`);
+  for (const m of marks) lines.push(markLine(m));
+  return lines.join("\n");
+}
+
 /** A whole screen as the edit's selection: its route's source location, no element (the server reads only `src`). */
 export function screenSelection(src: string, screen: { name: string; w: number; h: number }): PromptDetail["selection"] {
   return {
@@ -160,8 +195,20 @@ export function createPrompt({ api, doc, runs, dispatch = sendEvent }: ComposerH
 
   const send = async (p: ComposerPrompt): Promise<void> => {
     const frame = p.target.frameId ? doc.getState().frames.find((f) => f.id === p.target.frameId) : undefined;
-    if (!frame) return fail(p.text, "Select a screen to change first.", p);
-    if (frame.draft || !frame.route) return fail(p.text, `${frame.name} isn't in the app yet, so there's no code to change.`, p);
+    if (!frame || frame.draft || !frame.route) {
+      // No screen to change: the prompt is about the whole project. It goes down the same run pipeline, anchored on the
+      // file that declares the app's routes, with the canvas and the routes in its context.
+      const all = await routeList();
+      const entry = all.find((r) => r.source === "router" && r.file) ?? all.find((r) => r.file && r.source !== "link");
+      if (!entry) return fail(p.text, "Couldn't find where this app declares its routes, so there is nowhere to start from.", p);
+      const anchor = `${entry.file}:${Math.max(1, entry.line || 1)}`;
+      return dispatch({
+        prompt: p.text,
+        selection: screenSelection(anchor, { name: "The app", w: 0, h: 0 }),
+        context: projectContext(doc.getState().frames, all, frame, p.mentions, p.marks, anchor),
+        ...promptExtras(p),
+      });
+    }
     // CM-4: an element is edited where it is written; no route lookup.
     const el = p.target.element;
     if (el)

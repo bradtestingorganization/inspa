@@ -27,9 +27,47 @@ const SAMPLE_OPS: SceneOp[] = [
   { op: "create", layer: { id: "p", kind: "path", parent: "f1", box, d: "M0 0L10 10" } },
   { op: "create", layer: { id: "img", kind: "image", parent: "f1", box, src: "a.png" } },
   { op: "create", layer: { id: "n", kind: "note", parent: null, box, text: "Empty state?", color: "yellow" } },
-  { op: "create", layer: { id: "a", kind: "arrow", parent: null, box, points: [[0, 0], [10, 10]], from: "n", to: "f1" } },
-  { op: "create", layer: { id: "pc", kind: "pencil", parent: null, box, points: [[0, 0], [5, 5]] } },
-  { op: "create", layer: { id: "l", kind: "line", parent: null, box, points: [[0, 0], [9, 9]] } },
+  {
+    op: "create",
+    layer: {
+      id: "a",
+      kind: "arrow",
+      parent: null,
+      box,
+      points: [
+        [0, 0],
+        [10, 10],
+      ],
+      from: "n",
+      to: "f1",
+    },
+  },
+  {
+    op: "create",
+    layer: {
+      id: "pc",
+      kind: "pencil",
+      parent: null,
+      box,
+      points: [
+        [0, 0],
+        [5, 5],
+      ],
+    },
+  },
+  {
+    op: "create",
+    layer: {
+      id: "l",
+      kind: "line",
+      parent: null,
+      box,
+      points: [
+        [0, 0],
+        [9, 9],
+      ],
+    },
+  },
   { op: "create", layer: rect("r", null) },
 ];
 
@@ -113,4 +151,3 @@ describe("draft host messages", () => {
     expect(DraftPatchMessageSchema.safeParse({ type: "inspa:draft-patch", host: 2, seq: 1, ops: [] }).success).toBe(false);
   });
 });
-

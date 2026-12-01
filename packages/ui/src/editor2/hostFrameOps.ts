@@ -34,7 +34,7 @@ export function useHostFrameOps(
   session: SessionStore,
   appUrl: () => Promise<string | null>,
   refresh: () => void,
-): { frames: FramesProp; commands: Pick<EditorCommands, "startDraft"> } {
+): { frames: FramesProp; commands: Pick<EditorCommands, "loadScene" | "saveScene"> } {
   const main = useRef<string | null>(null);
   return useMemo(() => {
     const store = frames.store;
@@ -208,12 +208,9 @@ export function useHostFrameOps(
     return {
       frames: { ...frames, commands: { ...frames.commands, ...commands } },
       commands: {
-        // The empty canvas's "Start a draft": a blank draft to the right of everything.
-        startDraft: () =>
-          void save((ws) => {
-            const right = Math.max(0, ...doc.getState().frames.map((f) => f.x + f.w));
-            return { ...ws, scratch: addDraft(ws.scratch ?? [], { x: right + 80 + 640, y: 400 }).items };
-          }),
+        // What is drawn on the canvas (E16) is the canvas document's `scene`, written with the layout.
+        loadScene: async () => (await api.getWorkspace!()).workspace.scene ?? null,
+        saveScene: (scene) => void save((ws) => ({ ...ws, scene })),
       },
     };
   }, [frames, api, doc, session, appUrl, refresh]);

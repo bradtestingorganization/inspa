@@ -13,31 +13,43 @@
 import type { AppViewports, FrameTheme } from "./facts.js";
 import { snapStops, stopNaming } from "./header.js";
 
+/** A device preset's height: Phone 390 × 844, Tablet 834 × 1112, Desktop 1440 × 900. Any other name keeps the frame's height. */
+const PRESET_HEIGHTS: Readonly<Record<string, number>> = { Phone: 844, Tablet: 1112, Desktop: 900 };
+
+/** "1440 × 900": width and height with the × sign (never an x). */
+export const sizeText = (w: number, h: number): string => `${w} × ${h}`;
+
 export interface SizeRow {
   id: string;
   /** "sm", "Phone", or the width for a breakpoint with no name. */
   label: string;
-  /** The width in mono on the right, or null when the label already is the width. */
+  /** "1440 × 900" in mono on the right. */
   hint: string | null;
   width: number;
+  /** What the frame is resized to: a preset's own height, else the frame's. */
+  height: number;
   group: "breakpoints" | "presets";
 }
 
 /** The size menu's rows: the app's breakpoints (Pro only), then the presets. Custom is drawn after them. */
-export function sizeRows(v: AppViewports, simple: boolean): SizeRow[] {
+export function sizeRows(v: AppViewports, simple: boolean, frameHeight = 800): SizeRow[] {
   const rows: SizeRow[] = [];
   if (!simple) {
     for (const b of [...v.breakpoints].sort((a, c) => a.width - c.width)) {
       rows.push({
         id: `bp:${b.name ?? b.width}`,
         label: b.name ?? String(b.width),
-        hint: b.name ? String(b.width) : null,
+        hint: sizeText(b.width, frameHeight),
         width: b.width,
+        height: frameHeight,
         group: "breakpoints",
       });
     }
   }
-  for (const p of v.presets) rows.push({ id: `preset:${p.name}`, label: p.name, hint: String(p.width), width: p.width, group: "presets" });
+  for (const p of v.presets) {
+    const height = PRESET_HEIGHTS[p.name] ?? frameHeight;
+    rows.push({ id: `preset:${p.name}`, label: p.name, hint: sizeText(p.width, height), width: p.width, height, group: "presets" });
+  }
   return rows;
 }
 

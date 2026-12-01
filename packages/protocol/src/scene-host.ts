@@ -32,11 +32,7 @@ export const DraftSelectMessageSchema = z.object({
   host: v,
   ids: z.array(z.string()),
 });
-export const DraftToHostMessageSchema = z.discriminatedUnion("type", [
-  DraftInitMessageSchema,
-  DraftPatchMessageSchema,
-  DraftSelectMessageSchema,
-]);
+export const DraftToHostMessageSchema = z.discriminatedUnion("type", [DraftInitMessageSchema, DraftPatchMessageSchema, DraftSelectMessageSchema]);
 export type DraftToHostMessage = z.infer<typeof DraftToHostMessageSchema>;
 
 /** Host → editor: the renderer loaded and waits for `init`. */
@@ -55,9 +51,5 @@ export const DraftPickMessageSchema = z.object({
   id: z.string().nullable(),
   additive: z.boolean().optional(),
 });
-export const DraftToEditorMessageSchema = z.discriminatedUnion("type", [
-  DraftReadyMessageSchema,
-  DraftAppliedMessageSchema,
-  DraftPickMessageSchema,
-]);
+export const DraftToEditorMessageSchema = z.discriminatedUnion("type", [DraftReadyMessageSchema, DraftAppliedMessageSchema, DraftPickMessageSchema]);
 export type DraftToEditorMessage = z.infer<typeof DraftToEditorMessageSchema>;

@@ -16,7 +16,7 @@ import { useView } from "../stores.js";
 import { COMING_SOON } from "./commands.js";
 import { useAppViewports, useFrameCommands, useFrameFacts } from "./facts.js";
 import { registerFrameChip, type FrameChip } from "./FrameHeader.js";
-import { currentRow, parseCustomWidth, sizeLabel, sizeRows, CUSTOM_MAX, CUSTOM_MIN } from "./sizes.js";
+import { currentRow, parseCustomWidth, sizeLabel, sizeRows, sizeText, CUSTOM_MAX, CUSTOM_MIN } from "./sizes.js";
 import "@inspa/kit/menu.css";
 import "./frame-chips.css";
 
@@ -199,7 +199,9 @@ export function SizeChip({ frame }: { frame: Frame }) {
         onDoubleClick={(e) => e.stopPropagation()}
         onClick={toggle}
       >
-        {label}
+        {/* The name and the size as one: "Desktop · 1440 × 900", "md · 1280 × 800", or just "1280 × 800" for a bare width. */}
+        {label.replace(/\s*·\s*\d+$/, "").replace(/^\d+$/, "")}
+        <span className="ed-sz">{sizeText(width, frame.h)}</span>
         <Chevron />
       </button>
       {at && (
@@ -214,13 +216,13 @@ export function SizeChip({ frame }: { frame: Frame }) {
 function SizeRows({ frame, width, simple, close }: { frame: Frame; width: number; simple: boolean; close: (refocus: boolean) => void }) {
   const viewports = useAppViewports();
   const commands = useFrameCommands();
-  const rows = sizeRows(viewports, simple);
+  const rows = sizeRows(viewports, simple, frame.h);
   const on = currentRow(rows, width);
   const [custom, setCustom] = useState<string | null>(null);
-  const apply = (w: number, alt: boolean) => {
+  const apply = (w: number, alt: boolean, h = frame.h) => {
     close(true);
-    if (alt && commands.addSized) commands.addSized(frame.id, w, frame.h);
-    else commands.resize?.(frame.id, w, frame.h);
+    if (alt && commands.addSized) commands.addSized(frame.id, w, h);
+    else commands.resize?.(frame.id, w, h);
   };
   const disabled = !commands.resize;
   const groups: { key: string; title: string | null; rows: typeof rows }[] = [
@@ -236,7 +238,7 @@ function SizeRows({ frame, width, simple, close }: { frame: Frame; width: number
           <div key={g.key} role="group" aria-label={g.title ?? "Devices"} className="ed-chipmenu-group">
             {g.title && <span className="v-gh">{g.title}</span>}
             {g.rows.map((r) => (
-              <ChipRow key={r.id} id={r.id} on={r.id === on} label={r.label} hint={r.hint} pick={(alt) => apply(r.width, alt)} />
+              <ChipRow key={r.id} id={r.id} on={r.id === on} label={r.label} hint={r.hint} pick={(alt) => apply(r.width, alt, r.height)} />
             ))}
           </div>
         ))}
@@ -244,7 +246,7 @@ function SizeRows({ frame, width, simple, close }: { frame: Frame; width: number
         <>
           <div className="v-sep" role="separator" />
           {custom === null ? (
-            <ChipRow id="custom" on={!on} label="Custom" hint={on ? null : String(width)} pick={() => setCustom(String(width))} />
+            <ChipRow id="custom" on={!on} label="Custom" hint={on ? null : sizeText(width, frame.h)} pick={() => setCustom(String(width))} />
           ) : (
             <label className="v-li ed-chipmenu-custom">
               <span>Width</span>

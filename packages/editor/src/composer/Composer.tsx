@@ -34,6 +34,7 @@ import { runView, type RunView } from "../runs/checkView.js";
 import { takeSketchMarks, useSketchMarks, type SketchMark } from "../overlay/sketch-marks.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import { viewingPlaceholder } from "../history/readOnly.js";
+import { drawnContext } from "../scene/draw.js";
 import { ThumbsContext, useThumb } from "../inspector/thumbs.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "../snapshots.js";
 import type { EditorCommands } from "../stores.js";
@@ -219,6 +220,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   const view = useViewApi();
   const frames = useDoc((d) => d.frames);
   const selection = useView((v) => v.selection);
+  const drawn = useView((v) => v.drawSelection);
   const hidden = useView((v) => v.chromeHidden);
   // SF-10: viewing a History step is read-only. The text stays and can be typed; sending waits for Back to now.
   const viewingAt = useView((v) => v.historyViewing?.at ?? null);
@@ -264,6 +266,18 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   );
   // The reviewer's note answers one send: new words or a new selection put the live hint back.
   useEffect(() => setReviewNote(null), [s.text, targets]);
+  /** The chip's ×: takes that target off the prompt and the canvas selection (nothing is deleted); -1 takes them all. */
+  const removeTarget = (i: number) => {
+    const gone = i < 0 ? targets : [targets[i]!];
+    const keepEls = elements.filter(
+      (e) => !gone.some((t) => t.frameId === e.frameId && (!t.element || (t.element.src === e.src && t.element.name === e.name))),
+    );
+    overlay?.getState().setSelection(keepEls);
+    // A screen stays selected only while an element of it does, or when it was not the chip taken off.
+    const keepFrames = [...new Set([...selection.filter((id) => !gone.some((t) => t.frameId === id)), ...keepEls.map((e) => e.frameId)])];
+    view.setState({ selection: keepFrames, selected: keepFrames[0] ?? null, focusedFrame: null });
+    inputRef.current?.focus();
+  };
   // CM-6: the marks the next prompt takes (those on the targets' live frames).
   const markCount = new Set(targets.flatMap((t) => marksFor(marks, t, frames))).size;
   const atWord = s.open && !s.goTo ? mentionQuery(s.text, caret) : null;
@@ -381,7 +395,9 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
       const typed = st.text.trim();
       if (typed && reviewer) return void comment(typed);
       if (!typed || !commands.prompt || viewingAt) return;
-      const text = st.skill ? `Use the "${st.skill}" skill: ${typed}` : typed;
+      const said = st.skill ? `Use the "${st.skill}" skill: ${typed}` : typed;
+      // E16: the drawn layers selected ride with the prompt, as an element selected would.
+      const text = said + drawnContext(view.getState().drawSelection);
       const to: PromptTarget[] = targets.length ? targets : [{ frameId: null, name: "" }];
       // CM-6: the sketch marks on the targets' live frames go with their prompts and leave the canvas (into history).
       const framed = [...new Set(to.flatMap((t) => marksFor(marks, t, frames).map((m) => m.frameId)))];
@@ -848,11 +864,57 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                   Drop to attach
                 </span>
               )}
-              {!s.goTo && targets.length > 0 && (
-                <span className="v-chip2 v-chip2--sel" data-testid="composer-target" title={targets.map((t) => t.name).join(", ")}>
-                  {chipLabel(targets)}
-                </span>
-              )}
+              {!s.goTo &&
+                targets.length > 0 &&
+                // One chip each for a few targets, so each can come off alone; a count chip past four.
+                (targets.length <= 4 ? targets.map((t, i) => ({ chip: t.name, label: t.name, i })) : [{ chip: chipLabel(targets), label: "all", i: -1 }]).map(
+                  ({ chip, label, i }) => (
+                    <span
+                      key={`${i}:${chip}`}
+                      className="v-chip2 v-chip2--sel"
+                      data-testid="composer-target"
+                      title={i < 0 ? targets.map((t) => t.name).join(", ") : chip}
+                    >
+                      {chip}
+                      <button
+                        type="button"
+                        className="ed-chip-x"
+                        aria-label={`Remove ${label === "all" ? chip : label}`}
+                        data-testid="composer-target-x"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                        }}
+                        onClick={() => removeTarget(i)}
+                      >
+                        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                          <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
+                        </svg>
+                      </button>
+                    </span>
+                  ),
+                )}
+              {!s.goTo &&
+                drawn.map((d) => (
+                  <span key={d.id} className="v-chip2 v-chip2--sel" data-testid="composer-draw-chip" title={d.name}>
+                    {d.name}
+                    <button
+                      type="button"
+                      className="ed-chip-x"
+                      aria-label={`Remove ${d.name}`}
+                      data-testid="composer-draw-chip-x"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                      }}
+                      onClick={() => view.getState().setDrawSelection(drawn.filter((x) => x.id !== d.id))}
+                    >
+                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                        <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
+                      </svg>
+                    </button>
+                  </span>
+                ))}
               {!s.goTo && <ContextChips />}
               {contextPicker.input}
               {!s.goTo && s.skill && (

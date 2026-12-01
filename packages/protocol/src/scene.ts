@@ -201,16 +201,13 @@ export function checkSceneOp(scene: SceneLookup, op: SceneOp): void {
     case "create":
       if (scene.layers[op.layer.id]) throw new SceneError(`layer ${op.layer.id} exists`);
       if (op.layer.parent !== null && !scene.layers[op.layer.parent]) throw new SceneError(`no parent ${op.layer.parent}`);
-      if (op.layer.parent !== null && scene.layers[op.layer.parent]?.kind !== "frame")
-        throw new SceneError(`${op.layer.parent} is not a frame`);
+      if (op.layer.parent !== null && scene.layers[op.layer.parent]?.kind !== "frame") throw new SceneError(`${op.layer.parent} is not a frame`);
       return;
     case "update": {
       const l = scene.layers[op.id];
       if (!l) throw new SceneError(`no layer ${op.id}`);
-      for (const k of [...Object.keys(op.patch), ...(op.unset ?? [])])
-        if (IMMUTABLE.has(k)) throw new SceneError(`${k} can't be updated`);
-      if (!LayerSchema.safeParse({ ...withoutKeys(l, op.unset), ...op.patch }).success)
-        throw new SceneError(`patch makes ${op.id} invalid`);
+      for (const k of [...Object.keys(op.patch), ...(op.unset ?? [])]) if (IMMUTABLE.has(k)) throw new SceneError(`${k} can't be updated`);
+      if (!LayerSchema.safeParse({ ...withoutKeys(l, op.unset), ...op.patch }).success) throw new SceneError(`patch makes ${op.id} invalid`);
       return;
     }
     case "move": {
@@ -227,8 +224,7 @@ export function checkSceneOp(scene: SceneLookup, op: SceneOp): void {
   }
 }
 
-const withoutKeys = (l: object, keys: readonly string[] = []) =>
-  Object.fromEntries(Object.entries(l).filter(([k]) => !keys.includes(k)));
+const withoutKeys = (l: object, keys: readonly string[] = []) => Object.fromEntries(Object.entries(l).filter(([k]) => !keys.includes(k)));
 
 /** The one thing the checks read: layers by id. The Yjs binding passes a view over its doc, so no op reads the whole scene. */
 export interface SceneLookup {
@@ -312,9 +308,7 @@ export type SceneJson = z.infer<typeof SceneJsonSchema>;
 const HEAD = ["id", "kind", "name", "parent", "box"];
 /** Identity and place first, the rest alphabetical: the same layer is the same text whoever wrote it (Yjs keeps keys unordered). */
 const canonical = (l: Layer): Layer =>
-  Object.fromEntries(
-    Object.entries(l).sort(([a], [b]) => (HEAD.indexOf(a) + 1 || 99) - (HEAD.indexOf(b) + 1 || 99) || a.localeCompare(b)),
-  ) as Layer;
+  Object.fromEntries(Object.entries(l).sort(([a], [b]) => (HEAD.indexOf(a) + 1 || 99) - (HEAD.indexOf(b) + 1 || 99) || a.localeCompare(b))) as Layer;
 
 export const sceneToList = (scene: Scene): Layer[] => descendants(scene, ROOT).map((id) => canonical(scene.layers[id]!));
 

@@ -1,0 +1,11 @@
+/* The canvas's drawing (scene/CanvasDraw.tsx, E16): in the world layer, in canvas px, above the frames. It takes no
+   pointer until a tool is in hand; then only the drawn layers do (the draw handler picks them). */
+.ed-draw { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: visible; pointer-events: none; }
+.ed-draw > [data-scene] { width: 0 !important; height: 0 !important; overflow: visible; }
+.ed-canvas[data-draw] .ed-draw [data-layer] { pointer-events: auto; }
+.ed-canvas[data-draw] { cursor: default; }
+.ed-canvas[data-draw]:not([data-draw="move"]) { cursor: crosshair; }
+.ed-draw-ghost { position: absolute; box-sizing: border-box; pointer-events: none; outline: calc(2 * var(--ed-px, 1px)) solid var(--sel); background: var(--sel-soft); }
+.ed-draw-ghost[data-kind="move"] { background: transparent; outline-style: dashed; }
+.ed-draw [data-selected] { outline: calc(2.5 * var(--ed-px, 1px)) solid var(--sel) !important; outline-offset: calc(1 * var(--ed-px, 1px)) !important; box-shadow: none !important; }
+.ed-dc-edit { position: absolute; box-sizing: border-box; resize: none; margin: 0; padding: 4px 6px; border: 0; outline: calc(1.5 * var(--ed-px, 1px)) solid var(--sel); background: var(--white); color: var(--ink); font: 14px / 1.35 var(--sans); pointer-events: auto; }

@@ -33,6 +33,18 @@ function writeConnectors(on: boolean): void {
   }
 }
 
+/** The draw tools (E16): move picks drawn layers, the rest draw one. */
+export type DrawTool = "move" | "frame" | "rect" | "ellipse" | "line" | "arrow" | "text" | "note";
+
+/** A drawn layer as the composer and the prompt see it. */
+export interface DrawnRef {
+  id: string;
+  name: string;
+  kind: string;
+  box: { x: number; y: number; w: number; h: number };
+  text?: string;
+}
+
 export type SettingsSection = "general" | "appearance" | "agents" | "connections" | "shortcuts" | (string & {});
 
 /**
@@ -108,6 +120,16 @@ export interface ViewState extends ViewData {
   selectMany: (ids: readonly string[]) => void;
   /** Selects a frame, or nothing with null. */
   select: (id: string | null) => void;
+  /** The image notes selected on the canvas (an image dropped on empty canvas): Delete removes them, with an Undo. */
+  selectedNotes: readonly string[];
+  /** Selects image notes; `keepFrames` leaves the frame selection as it is (the marquee adds both). */
+  setSelectedNotes: (ids: readonly string[], keepFrames?: boolean) => void;
+  /** Draw mode (E16 "Draw anywhere"): the tool in hand, or null when the canvas is in select mode. */
+  draw: DrawTool | null;
+  setDraw: (tool: DrawTool | null) => void;
+  /** The drawn layers selected (E16): they ride to the composer as chips, like a selected element. */
+  drawSelection: readonly DrawnRef[];
+  setDrawSelection: (refs: readonly DrawnRef[]) => void;
   /** The frame the camera was flown to (double-click, F): drawn with a blue tint until another thing is selected. */
   focusedFrame: string | null;
   focusFrame: (id: string | null) => void;
@@ -166,6 +188,13 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     selection: [],
     selected: null,
     focusedFrame: null,
+    selectedNotes: [],
+    setSelectedNotes: (ids, keepFrames = false) =>
+      set(() => (ids.length && !keepFrames ? { selectedNotes: ids, selected: null, selection: [] } : { selectedNotes: ids })),
+    draw: null,
+    drawSelection: [],
+    setDraw: (tool) => set((s) => (s.draw === tool ? s : { draw: tool, ...(tool === null ? { drawSelection: [] } : {}) })),
+    setDrawSelection: (refs) => set({ drawSelection: refs }),
     reducedMotion: readReducedMotion(),
     minimap: false,
     chromeHidden: false,
@@ -196,7 +225,7 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
       set((s) =>
         s.selected === id && s.selection.length === (id ? 1 : 0) && !s.selectedConnector
           ? s
-          : { selected: id, selection: id ? [id] : [], selectedConnector: null, focusedFrame: s.focusedFrame === id ? id : null },
+          : { selected: id, selection: id ? [id] : [], selectedConnector: null, selectedNotes: [], focusedFrame: s.focusedFrame === id ? id : null },
       ),
     focusFrame: (id) => set((s) => (s.focusedFrame === id ? s : { focusedFrame: id })),
     toggleMinimap: () => set((s) => ({ minimap: !s.minimap })),

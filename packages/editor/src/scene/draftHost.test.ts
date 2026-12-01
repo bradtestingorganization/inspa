@@ -56,7 +56,11 @@ describe("draft host", () => {
     const { el, bridge, doc, stop } = await setup();
     cleanup.push(stop);
     await act(async () => {
-      for (const op of [{ op: "create", layer: { id: "f", kind: "frame", parent: null, box } }, { op: "create", layer: rect("a", "f") }, { op: "create", layer: rect("b", "f") }] as SceneOp[])
+      for (const op of [
+        { op: "create", layer: { id: "f", kind: "frame", parent: null, box } },
+        { op: "create", layer: rect("a", "f") },
+        { op: "create", layer: rect("b", "f") },
+      ] as SceneOp[])
         bridge.apply(op);
     });
     const [f, a, b] = ["f", "a", "b"].map((id) => el.querySelector(`[data-layer="${id}"]`));
@@ -85,8 +89,10 @@ describe("draft host", () => {
     await act(async () => {
       for (let i = 0; i < 1000; i++) {
         const k = i % 20;
-        if (i % 10 === 0) bridge.apply({ op: "reorder", id: `r${k}`, index: i % 7 }); // z-order moves
-        else if (i % 10 === 5) bridge.apply({ op: "update", id: "r3", patch: { box: { ...box, x: i } } }); // the selected layer
+        if (i % 10 === 0)
+          bridge.apply({ op: "reorder", id: `r${k}`, index: i % 7 }); // z-order moves
+        else if (i % 10 === 5)
+          bridge.apply({ op: "update", id: "r3", patch: { box: { ...box, x: i } } }); // the selected layer
         else bridge.apply({ op: "update", id: `r${k}`, patch: { box: { ...box, y: i } } });
       }
     });
@@ -131,9 +137,17 @@ describe("draft host", () => {
     document.body.append(el);
     const doc = new Y.Doc();
     const listeners = new Set<(e: { data: unknown; source: unknown }) => void>();
-      const parent = { postMessage: (m: unknown) => bridge.receive(m as DraftToEditorMessage) };
-    const bridge: DraftBridge = createDraftBridge(doc, { post: (m) => listeners.forEach((l) => l({ data: m, source: parent })), onPick: (id) => picks.push(id) });
-    const win = { parent, document, addEventListener: (_: string, l: never) => listeners.add(l), removeEventListener: (_: string, l: never) => listeners.delete(l) };
+    const parent = { postMessage: (m: unknown) => bridge.receive(m as DraftToEditorMessage) };
+    const bridge: DraftBridge = createDraftBridge(doc, {
+      post: (m) => listeners.forEach((l) => l({ data: m, source: parent })),
+      onPick: (id) => picks.push(id),
+    });
+    const win = {
+      parent,
+      document,
+      addEventListener: (_: string, l: never) => listeners.add(l),
+      removeEventListener: (_: string, l: never) => listeners.delete(l),
+    };
     let stop!: () => void;
     await act(async () => {
       stop = mountDraftHost(el, win as unknown as Window);

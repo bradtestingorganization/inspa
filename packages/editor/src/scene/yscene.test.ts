@@ -14,7 +14,21 @@ const OPS: SceneOp[] = [
   { op: "create", layer: { id: "t", kind: "text", parent: "f1", box, text: "Due in 14 days" } },
   { op: "create", layer: { id: "b", kind: "component", parent: "card", box, component: "Button", props: { label: "Pay" } } },
   { op: "create", layer: { id: "n", kind: "note", parent: null, box, text: "Empty state?", color: "yellow" } },
-  { op: "create", layer: { id: "a", kind: "arrow", parent: null, box, points: [[0, 0], [4, 4]], from: "n", to: "f1" } },
+  {
+    op: "create",
+    layer: {
+      id: "a",
+      kind: "arrow",
+      parent: null,
+      box,
+      points: [
+        [0, 0],
+        [4, 4],
+      ],
+      from: "n",
+      to: "f1",
+    },
+  },
   { op: "create", layer: rect("r", null) },
   { op: "update", id: "t", patch: { text: "Due soon", box: { ...box, x: 12 } } },
   { op: "move", id: "t", parent: "card", index: 0 },

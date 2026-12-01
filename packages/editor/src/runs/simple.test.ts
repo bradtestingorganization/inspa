@@ -20,7 +20,7 @@ describe("draft file runs (SY-3)", () => {
   });
   it("a landing or a failure has no count either", () => {
     expect(pillParts(pillCounts({ runs: [run("a", "landed", { endedAt: 1500 })], paused: false }, 2000), true).map((p) => p.text)).toEqual(["✓ Landed"]);
-    expect(pillParts(pillCounts({ runs: [run("a", "failed", { endedAt: 1500 })], paused: false }, 2000), true).map((p) => p.text)).toEqual(["! Didn't land"]);
+    expect(pillParts(pillCounts({ runs: [run("a", "failed", { endedAt: 1500 })], paused: false }, 2000), true).map((p) => p.text)).toEqual(["Didn't land"]);
   });
   it("the tray is one list, newest first, of today's runs", () => {
     const now = Date.parse("2026-11-30T12:00:00Z");

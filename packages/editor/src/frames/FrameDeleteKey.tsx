@@ -6,15 +6,18 @@
 import { useContext, useEffect } from "react";
 import { isTextField } from "../keys.js";
 import { OverlayContext } from "../overlay/selection.js";
-import { useViewApi } from "../stores.js";
+import { useCommands, useDocApi, useViewApi } from "../stores.js";
+import { toast } from "../surfaces/toasts.js";
 import { useFrameCommands } from "./facts.js";
 
 export function FrameDeleteKey(): null {
   const view = useViewApi();
   const overlay = useContext(OverlayContext);
   const remove = useFrameCommands().remove;
+  const doc = useDocApi();
+  const { removeNote, addNote } = useCommands();
   useEffect(() => {
-    if (!remove) return;
+    if (!remove && !removeNote) return;
     const onKey = (e: KeyboardEvent) => {
       if ((e.key !== "Backspace" && e.key !== "Delete") || e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
       if (isTextField(e.target) || document.activeElement instanceof HTMLIFrameElement) return;
@@ -22,6 +25,20 @@ export function FrameDeleteKey(): null {
       if (o && (o.interact || o.selection.length)) return;
       const v = view.getState();
       if (v.sheet || v.historyViewing) return;
+      // Images picked on the canvas go the same way a frame does: Delete, then an Undo toast.
+      if (v.selectedNotes.length && removeNote) {
+        const gone = doc.getState().notes.filter((n) => v.selectedNotes.includes(n.id));
+        if (gone.length) {
+          e.preventDefault();
+          for (const n of gone) removeNote(n.id);
+          v.setSelectedNotes([]);
+          toast(gone.length === 1 ? "Removed image from canvas" : `Removed ${gone.length} images from canvas`, {
+            ...(addNote ? { undo: () => gone.forEach((n) => addNote(n)) } : {}),
+          });
+          return;
+        }
+      }
+      if (!remove) return;
       const ids = v.selection.length ? v.selection : v.selected ? [v.selected] : [];
       if (!ids.length) return;
       e.preventDefault();
@@ -29,6 +46,6 @@ export function FrameDeleteKey(): null {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [view, overlay, remove]);
+  }, [view, overlay, remove, doc, removeNote, addNote]);
   return null;
 }

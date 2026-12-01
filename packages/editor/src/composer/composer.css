@@ -106,3 +106,27 @@
 
 /* CM-3d: words still being heard, grey until they settle into the input. */
 .ed-heard { color: var(--ink-3); font-size: 12px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* E16 Draw: the strip takes the tools row's place above the input (same 48 px island, so nothing else moves). The Draw
+   key at its head is lit while the mode is on; the tool in hand is ink. It rises 6 px and fades in, as the tools do. */
+.ed-tbar--draw { animation: ed-strip-in var(--dur-3) var(--ease-out) both; }
+@keyframes ed-strip-in {
+  from { opacity: 0; transform: translateY(6px); }
+}
+.ed-tbar .v-ib svg { width: 16px; height: 16px; }
+.ed-tbar--draw .v-ib { color: var(--ink-2); }
+.ed-tbar--draw .v-ib:hover { color: var(--ink); }
+.ed-tbar--draw .v-ib[aria-pressed="true"] { background: var(--ink); color: var(--on-ink); }
+.ed-tbar--draw .ed-draw-mode[aria-pressed="true"] { background: var(--sel); color: var(--on-ink); }
+.ed-tbar--draw .v-ib:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.ed-tdiv { flex: none; width: 1px; align-self: stretch; margin: 6px 4px; background: var(--line); }
+@media (prefers-reduced-motion: reduce) {
+  .ed-tbar--draw { animation: none; }
+}
+
+/* A chip's × (E10 CM-4): the chip's own button, 16 px, in the chip's blue; it fills on hover and rings on focus. */
+.v-chip2 .ed-chip-x { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; margin: 0 -4px 0 4px; border-radius: 4px; color: inherit; cursor: default; opacity: 0.7; }
+.v-chip2 .ed-chip-x svg { width: 10px; height: 10px; }
+.v-chip2 .ed-chip-x:hover { opacity: 1; background: var(--sel-soft); }
+.v-chip2 .ed-chip-x:focus-visible { opacity: 1; box-shadow: var(--focus-ring); }
+.ed-tbar--draw .ed-draw-mode[aria-pressed="true"] { color: var(--on-sel); }

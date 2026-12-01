@@ -5,12 +5,7 @@
  * through `receive` (pass only messages whose source is this draft's iframe).
  */
 import type * as Y from "yjs";
-import {
-  DRAFT_HOST_VERSION,
-  DraftToEditorMessageSchema,
-  type DraftToHostMessage,
-  type SceneOp,
-} from "@inspa/protocol";
+import { DRAFT_HOST_VERSION, DraftToEditorMessageSchema, type DraftToHostMessage, type SceneOp } from "@inspa/protocol";
 import { applyOp, saveScene } from "./yscene.js";
 
 export interface DraftBridge {
@@ -41,8 +36,7 @@ export function createDraftBridge(doc: Y.Doc, opts: BridgeOptions): DraftBridge 
   let selection: readonly string[] = [];
   let pending: SceneOp | null = null;
   let tokens: Readonly<Record<string, string>> = {};
-  const init = () =>
-    opts.post({ type: "inspa:draft-init", host: DRAFT_HOST_VERSION, scene: saveScene(doc), selection: [...selection], tokens: { ...tokens } });
+  const init = () => opts.post({ type: "inspa:draft-init", host: DRAFT_HOST_VERSION, scene: saveScene(doc), selection: [...selection], tokens: { ...tokens } });
   const onTransaction = () => {
     if (!ready) return; // the host gets the whole scene when it says ready
     if (pending) opts.post({ type: "inspa:draft-patch", host: DRAFT_HOST_VERSION, seq: ++seq, ops: [pending] });
