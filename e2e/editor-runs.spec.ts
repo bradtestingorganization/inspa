@@ -197,6 +197,11 @@ test("⌘. stops my run and the stopped card offers Resume", async ({ page }) =>
   test.setTimeout(120_000);
   hold!.hold();
   await open(page);
+  // ⌘. cancels only this run, by its name: a cancel without one stops the server's newest edit, maybe another run's.
+  const cancels: unknown[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && new URL(r.url()).pathname === "/api/edit/cancel") cancels.push(r.postDataJSON());
+  });
   await send(page, "Tighter table rows");
   const pill = page.getByTestId("runs-pill");
   await expect(pill).toHaveText(/1 running/);
@@ -208,6 +213,8 @@ test("⌘. stops my run and the stopped card offers Resume", async ({ page }) =>
   await expect(card).toHaveAttribute("data-state", "stopped", {
     timeout: 30_000,
   });
+  expect(cancels.length).toBeGreaterThan(0);
+  for (const c of cancels) expect(c).toEqual({ runId: expect.any(String) });
   await expect(card).toContainText("Its steps are kept.");
   await expect(card.getByTestId("run-resume")).toBeVisible();
   expect(await page.getByTestId("runs-tray").innerText()).not.toMatch(GIT_WORDS);
