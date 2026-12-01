@@ -125,7 +125,8 @@ test("a text element, a box and a component each get their own bar, starting wit
   await click(page, ".page-header__title", { deep: true });
   await expect(bar(page)).toHaveAttribute("data-kind", "text");
   expect(await order(page)).toEqual(["style", "parent", "textColor", "bold", "italic", "underline", "link", "list", "align", "lock", "comment", "more"]);
-  await expect(page.getByRole("toolbar")).toHaveAttribute("aria-label", /styling/);
+  // The bar is a toolbar named for what it styles (the rail is a toolbar too since V3-06, so by role and name).
+  await expect(page.getByRole("toolbar", { name: /styling/ })).toHaveAttribute("data-testid", "editor-selbar");
   await expect(bar(page).getByText(/^ask/i)).toHaveCount(0);
   // component (the inspector opens over the right of the frame, so the page header's own title stands for it)
   await click(page, ".page-header__title");
@@ -161,7 +162,8 @@ test("a drawn rectangle gets the shape bar", async ({ page }) => {
 test("two elements get one bar over the group", async ({ page }) => {
   await open(page);
   await click(page, ".pill", { n: 0 });
-  await click(page, ".pill", { n: 1, shift: true });
+  // A pill clear of the bar, which sits 8 px below the first one (V3-03).
+  await click(page, ".pill", { n: 3, shift: true });
   await expect(bar(page)).toHaveAttribute("data-kind", "multi");
   expect(await order(page)).toEqual(["count", "alignMany", "stack", "wrap", "lock", "comment", "more"]);
   await expect(bar(page).locator(".ed-sbar-count")).toHaveText("2 elements");

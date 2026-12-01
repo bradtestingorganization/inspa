@@ -32,10 +32,8 @@ export type ControlId =
   | "comment"
   | "more";
 
-/** The pill sits this far above the selection, at screen size. */
+/** The bar sits this far below (or above) the selection, at screen size. */
 export const GAP = 8;
-/** Less than this much room above the selection and the bar goes below it. */
-export const FLIP_BELOW = 44;
 /** Keep this far from the window's edge. */
 export const EDGE = 8;
 /** Under this zoom the bar is not drawn. */
@@ -80,11 +78,11 @@ export interface PlaceOptions {
 const meets = (a: Rect, b: Rect) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 
 /**
- * The bar's top-left, in the canvas's own screen px. `anchor` is the selection's box on screen. The bar sits 8 px above
- * it, centred; below it when there is less than 44 px above (or, given the safe area, when above would leave it); and
- * never on the frame's header lane (V3-02 T-CV-03, T-CV-06): where above would cover the header, it goes below. x is
- * clamped to the frame's visible width and the safe area, then kept inside the window. (V3-03 moves the default below
- * the selection with the rest of its selection model, part 3 of #1089.)
+ * The bar's top-left, in the canvas's own screen px (V3-03 › Anatomy, "Selection bar"; T-SEL-01). `anchor` is the
+ * selection's box on screen. The bar sits 8 px BELOW it, centred; above only when below would cross the safe area's
+ * bottom and above fits under its top; never on the frame's header lane (V3-02 T-CV-03, T-CV-06). With room on neither
+ * side it stays inside the safe area over the selection's lower part. x is centred, clamped to the frame's visible
+ * width and the safe area, then kept inside the window.
  */
 export function placeBar(anchor: Rect, bar: { w: number; h: number }, win: { w: number; h: number }, zoom: number, opts: PlaceOptions = {}): Placement {
   const safe = opts.safe ?? { top: EDGE, left: EDGE, right: win.w - EDGE, bottom: win.h - EDGE };
@@ -98,15 +96,17 @@ export function placeBar(anchor: Rect, bar: { w: number; h: number }, win: { w: 
   }
   let x = Math.min(Math.max(wantX, lo), Math.max(lo, hi));
   x = Math.max(EDGE, Math.min(x, Math.max(EDGE, win.w - bar.w - EDGE)));
-  // y: above by default; below with no room above (under 44 px, or out of the safe area when one is given), or where
-  // above would land on the frame's header lane.
+  // y: below; above only when below would leave the safe area and above fits (and is off the header lane).
+  const bottom = Math.min(safe.bottom, win.h - EDGE);
   const belowY = anchor.y + anchor.h + GAP;
   const aboveY = anchor.y - GAP - bar.h;
   const onHeader = (y: number) => !!opts.header && meets({ x, y, w: bar.w, h: bar.h }, opts.header);
-  let below = anchor.y < FLIP_BELOW || (!!opts.safe && aboveY < safe.top) || onHeader(aboveY);
+  const fitsBelow = belowY + bar.h <= bottom;
+  const fitsAbove = aboveY >= Math.max(safe.top, EDGE) && !onHeader(aboveY);
+  let below = fitsBelow || !fitsAbove;
   let y = below ? belowY : aboveY;
   // Nowhere outside the selection: stay on screen (and inside the safe area) over the selection's lower part.
-  y = Math.max(EDGE, Math.min(y, Math.max(EDGE, Math.min(safe.bottom, win.h - EDGE) - bar.h)));
+  y = Math.max(EDGE, Math.min(y, Math.max(EDGE, bottom - bar.h)));
   if (onHeader(y) && opts.header) {
     y = opts.header.y + opts.header.h + GAP;
     below = true;
@@ -114,9 +114,16 @@ export function placeBar(anchor: Rect, bar: { w: number; h: number }, win: { w: 
   return { x, y, below, clamped: x !== wantX, visible: zoom >= MIN_ZOOM };
 }
 
-/** Under the bar's top-left edge: the blue name tag sits on the selection's top-left, under the bar when the bar is above. */
-export function tagPlacement(anchor: Rect, tag: { h: number }, below: boolean): { x: number; y: number } {
-  return { x: anchor.x, y: below ? anchor.y - tag.h - 2 : anchor.y };
+/** A ring whose top is this close (screen px) to its frame's top wears its tab inside (V3-03 › Name tab). */
+export const TAB_TUCK = 26;
+
+/**
+ * The name tab (V3-03 › Name tab, T-SEL-02): fused to the ring's top-left, outside above it; inside it (4 px down) when
+ * the ring's top is within TAB_TUCK of its frame's top (`frameTop`, on screen), so the frame's header lane stays clear.
+ */
+export function tagPlacement(anchor: Rect, tag: { h: number }, frameTop?: number): { x: number; y: number; inside: boolean } {
+  const inside = frameTop !== undefined && anchor.y - frameTop < TAB_TUCK;
+  return { x: anchor.x, y: inside ? anchor.y + 4 : anchor.y - tag.h, inside };
 }
 
 const TEXT_TAGS = new Set([
