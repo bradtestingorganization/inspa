@@ -15,6 +15,7 @@
  */
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { newFlow as makeFlow, type Flow } from "../flow/flows.js";
+import { toast } from "../surfaces/toasts.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import type { PanelCamera } from "./flights.js";
 import { flyTarget } from "./geometry.js";
@@ -45,11 +46,12 @@ export function flowId(name: string, flows: readonly Flow[]): string {
  * A flow row's short menu (E12 SF-3: "rail rows have their own short menus with the same verbs as their buttons"):
  * the row's click (Pick, or Put down when it is picked), then Play and Report, which the row shows once picked.
  */
-export function flowRowItems(h: { picked: boolean; steps: number; pick?: () => void; play?: () => void; report?: () => void }): MenuItem[] {
+export function flowRowItems(h: { picked: boolean; steps: number; pick?: () => void; play?: () => void; report?: () => void; remove?: () => void }): MenuItem[] {
   return [
     { id: "pick", label: h.picked ? "Put down" : "Pick", keys: "↵", run: h.pick },
     { id: "play", label: "Play", group: true, run: h.steps > 0 ? h.play : undefined },
     { id: "report", label: "Report", run: h.steps > 0 ? h.report : undefined },
+    { id: "delete", label: "Delete flow", keys: "⌫", group: true, run: h.remove },
   ];
 }
 
@@ -69,7 +71,8 @@ export function FlowsPanel({
   onClose: () => void;
 }) {
   const view = useViewApi();
-  const { newFlow, addPreviewUrl } = useCommands();
+  const { newFlow, removeFlow, addPreviewUrl } = useCommands();
+  const [deleting, setDeleting] = useState<string | null>(null);
   const loaded = useDoc((s) => s.loaded);
   const flows = useDoc((s) => s.flows);
   const frames = useDoc((s) => s.frames);
@@ -107,6 +110,13 @@ export function FlowsPanel({
     // The canvas's own keys (N for a note, arrows) leave the name field alone.
     e.stopPropagation();
   };
+  // Delete flow: the row asks first (the screens stay); the toast's Undo saves the flow again.
+  const doDelete = (f: Flow) => {
+    removeFlow?.(f.id);
+    setDeleting(null);
+    if (view.getState().flow === f.id) view.getState().pickFlow(f.id);
+    toast("Flow deleted", { ...(newFlow ? { undo: () => newFlow(f) } : {}) });
+  };
   const go = (id: string) => {
     const f = frames.find((x) => x.id === id);
     if (!f) return;
@@ -118,6 +128,9 @@ export function FlowsPanel({
   // The row menu reads the flows and the picked one when it opens, so it is registered once per panel.
   const flowsRef = useRef(flows);
   flowsRef.current = flows;
+  const removeRef = useRef(removeFlow);
+  removeRef.current = removeFlow;
+  const askRef = useRef(setDeleting);
   useEffect(
     () =>
       registerMenu("flows-row", (id) => {
@@ -131,6 +144,7 @@ export function FlowsPanel({
           // Play picks the flow as it starts (view.play), as the row's Play button does.
           play: () => view.getState().play({ flow: f.id, at: 0 }),
           report: () => view.getState().openTool({ kind: "report", flow: f.id }),
+          remove: removeRef.current ? () => askRef.current(f.id) : undefined,
         });
       }),
     [view],
@@ -218,6 +232,12 @@ export function FlowsPanel({
                       if (openMenu("flows-row", e.clientX, e.clientY, f.id)) e.preventDefault();
                     }}
                     onKeyDown={(e) => {
+                      if ((e.key === "Delete" || e.key === "Backspace") && removeFlow) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setDeleting(f.id);
+                        return;
+                      }
                       // The keyboard's way to the row's menu (the menu key, or Shift+F10), at the row's corner.
                       if (e.key !== "ContextMenu" && !(e.key === "F10" && e.shiftKey)) return;
                       const r = e.currentTarget.getBoundingClientRect();
@@ -253,6 +273,17 @@ export function FlowsPanel({
                     </button>
                   )}
                 </div>
+                {deleting === f.id && (
+                  <div className="ed-flow-confirm" role="alertdialog" aria-label={`Delete flow ${f.name}`} data-testid="flows-delete-confirm">
+                    <span>Delete flow? The {what} stay.</span>
+                    <button type="button" className="v-tb v-tb--fill" autoFocus data-testid="flows-delete-yes" onClick={() => doDelete(f)}>
+                      Delete
+                    </button>
+                    <button type="button" className="v-tb" data-testid="flows-delete-no" onClick={() => setDeleting(null)} onKeyDown={(e) => e.key === "Escape" && setDeleting(null)}>
+                      Cancel
+                    </button>
+                  </div>
+                )}
                 {on && (
                   <ol className="ed-flow-steps" aria-label={`${f.name} steps`}>
                     {f.steps.map((id, i) => {

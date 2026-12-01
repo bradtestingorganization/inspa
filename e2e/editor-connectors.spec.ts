@@ -682,6 +682,25 @@ test.describe("Flows (FR-14)", () => {
     await expect(page.getByTestId("editor-step")).toHaveCount(0);
     await page.keyboard.press("ControlOrMeta+1");
     await expect(rows).toHaveCount(4);
+
+    // Delete flow: the menu asks first (the screens stay), ⌫ on the row asks the same, and the toast's Undo brings it back.
+    await page.keyboard.press("ControlOrMeta+2");
+    await row.click({ button: "right" });
+    await page.getByRole("menuitem", { name: /Delete flow/ }).click();
+    await expect(page.getByTestId("flows-delete-confirm")).toContainText("Delete flow? The screens stay.");
+    await page.getByTestId("flows-delete-no").click();
+    await expect(row).toHaveCount(1);
+    await row.focus();
+    await page.keyboard.press("Backspace");
+    await page.getByTestId("flows-delete-yes").click();
+    await expect(row).toHaveCount(0);
+    await expect(page.getByTestId("editor-frame")).toHaveCount(4);
+    await expect(page.getByText("Flow deleted")).toBeVisible();
+    await expect.poll(async () => ((await (await fetch(new URL("/api/workspace", baseUrl))).json()) as { workspace: { flows?: unknown[] } }).workspace.flows ?? []).toEqual([]);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText("Get paid");
+    await expect.poll(async () => ((await (await fetch(new URL("/api/workspace", baseUrl))).json()) as { workspace: { flows?: unknown[] } }).workspace.flows?.length).toBe(1);
   });
 });
 

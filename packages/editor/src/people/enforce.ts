@@ -35,6 +35,7 @@ const EDITS = [
   "duplicateAsDraft",
   "lockFromAgents",
   "newFlow",
+  "removeFlow",
   "addPages",
   "addPreviewUrl",
   "startDraft",

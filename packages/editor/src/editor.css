@@ -759,6 +759,9 @@
 .ed-flows-h { display: flex; flex: none; align-items: center; gap: 8px; padding: 2px 8px 6px 0; }
 .ed-flows-h .ed-flows-hint { flex: 1; min-width: 0; }
 .ed-flows .ed-flows-new, .ed-flow .ed-flow-play { height: 24px; padding: 0 8px; font-size: var(--fs-small); }
+.ed-flow-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 8px 6px 14px; font-size: var(--fs-small); color: var(--ink); }
+.ed-flow-confirm > span { flex: 1 0 100%; }
+.ed-flow-confirm .v-tb { height: 24px; padding: 0 8px; font-size: var(--fs-small); }
 .ed-flows-new[aria-disabled="true"] { color: var(--muted); cursor: default; }
 .ed-flows-new[aria-disabled="true"]:hover { background: transparent; }
 .ed-flows-hint { padding: 2px 14px 4px; font-size: var(--fs-small); color: var(--muted); }

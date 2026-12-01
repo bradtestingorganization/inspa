@@ -22,11 +22,26 @@ export function withFlow(ws: WorkspaceDoc, f: Flow): WorkspaceDoc {
   return { ...ws, flows: [...(ws.flows ?? []).filter((x) => x.id !== f.id), saved] };
 }
 
+/** The layout without flow `id` (its screens stay). */
+export const withoutFlow = (ws: WorkspaceDoc, id: string): WorkspaceDoc => ({ ...ws, flows: (ws.flows ?? []).filter((x) => x.id !== id) });
+
 /** The editor's flow commands over the layout; none without a layout to save to. */
-export function flowsCommands(api: InspaApi, doc: DocStore): Pick<EditorCommands, "newFlow"> {
+export function flowsCommands(api: InspaApi, doc: DocStore): Pick<EditorCommands, "newFlow" | "removeFlow"> {
   if (!api.getWorkspace || !api.saveWorkspace) return {};
   let queue: Promise<void> = Promise.resolve();
   return {
+    removeFlow: (id) => {
+      const back = doc.getState().flows;
+      doc.getState().mirror({ flows: back.filter((x) => x.id !== id) });
+      queue = queue.then(async () => {
+        try {
+          const { workspace } = await api.getWorkspace!();
+          await api.saveWorkspace!(withoutFlow(workspace, id));
+        } catch {
+          doc.getState().mirror({ flows: back });
+        }
+      });
+    },
     newFlow: (f) => {
       const back = doc.getState().flows;
       const screens = new Set(

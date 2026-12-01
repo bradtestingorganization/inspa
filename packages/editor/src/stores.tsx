@@ -194,6 +194,8 @@ export interface EditorCommands {
    * + New is held disabled.
    */
   newFlow?: (flow: Flow) => void;
+  /** Deletes a flow from `inspa/canvas.json` by id; its screens stay. Without it the Flows panel offers no Delete flow. */
+  removeFlow?: (id: string) => void;
   /** Export as PNG, and the session's before shots (Changed, hold \): see present/host.ts. */
   tools?: ToolsHost;
 }
