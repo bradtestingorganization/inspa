@@ -134,7 +134,10 @@ describe("useHostFrameStatus", () => {
 });
 
 describe("frameUpdates from /api/config (FR-8, #560)", () => {
-  const cfg = { root: "/p", frameUpdates: { via: "redeploy", preview: "https://preview.example", message: "Your edits show after the preview is deployed again." } };
+  const cfg = {
+    root: "/p",
+    frameUpdates: { via: "redeploy", preview: "https://preview.example", message: "Your edits show after the preview is deployed again." },
+  };
 
   it("reads only the message, and nothing for a normal dev server or a malformed field", () => {
     expect(frameUpdatesMessage(cfg)).toBe("Your edits show after the preview is deployed again.");
