@@ -1,6 +1,6 @@
 // T-MO-03 (master doc › Canvas screens › V3-01 Motion, M3 "Compositor only"): parses every .css file under
 // packages/editor/src and packages/kit. No transition or @keyframes touches width, height, top, left, right, bottom,
-// margin, padding, filter or box-shadow; every timing function (the -timing-function longhands and the ones inside the
+// margin, padding, filter or box-shadow; no transition tweens a colour (V3-12 MO-TH-1: colour transitions are banned); every timing function (the -timing-function longhands and the ones inside the
 // transition and animation shorthands) is a var(--spring-*), a var(--ease-*) or linear.
 import { describe, expect, it } from "vitest";
 
@@ -31,6 +31,12 @@ function cssFiles(dir: string): string[] {
 /** Properties that make the browser lay out or repaint every frame (M3). Longhands count: margin-top, padding-left. */
 const BANNED =
   /^(?:width|height|min-width|max-width|min-height|max-height|top|left|right|bottom|inset(?:-[\w-]+)?|margin(?:-[\w-]+)?|padding(?:-[\w-]+)?|filter|box-shadow)$/;
+/**
+ * V3-12 MO-TH-1: a theme switch is one crossfade of the whole window, so no element transitions its own colour (nor
+ * `all`, which includes it). A fill that must fade does it with a layer's opacity.
+ */
+const COLOUR =
+  /^(?:all|color|background|background-color|border-color|border-(?:top|right|bottom|left|block|inline)(?:-(?:start|end))?-color|outline-color|text-decoration-color|caret-color|fill|stroke)$/;
 /** Literal timing functions: the keywords and the function forms. var(--spring-*), var(--ease-*) and linear pass. */
 const LITERAL_TIMING = /(?<![\w-])(?:ease|ease-in|ease-out|ease-in-out|step-start|step-end)(?![\w-])|(?<![\w-])(?:cubic-bezier|steps|linear)\(/g;
 const ALLOWED_TIMING = /^(?:var\(--spring-[\w-]+\)|var\(--ease-[\w-]+\)|linear)$/;
@@ -73,6 +79,7 @@ function scan(file: string): Problem[] {
       for (const part of splitTop(value)) {
         const first = part.split(/\s+/)[0] ?? "";
         if (BANNED.test(first)) problems.push({ file: rel, line: at, what: `${prop} moves ${first}` });
+        if (COLOUR.test(first)) problems.push({ file: rel, line: at, what: `${prop} tweens colour (${first})` });
       }
     }
     if (prop.endsWith("-timing-function")) {
