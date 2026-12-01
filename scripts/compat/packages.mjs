@@ -11,7 +11,16 @@ export const PACKAGES = [
   {
     name: "@inspa/next",
     dir: "packages/next",
-    required: ["package.json", "LICENSE", "dist/index.js", "dist/index.d.ts", "dist/loader.js", "dist/loader.d.ts", "dist/overlay-client.js", "dist/overlay-client.d.ts"],
+    required: [
+      "package.json",
+      "LICENSE",
+      "dist/index.js",
+      "dist/index.d.ts",
+      "dist/loader.js",
+      "dist/loader.d.ts",
+      "dist/overlay-client.js",
+      "dist/overlay-client.d.ts",
+    ],
     install: false,
   },
   { name: "@inspa/ui", dir: "packages/ui", required: ["package.json", "LICENSE", "dist/index.html", "dist/THIRD-PARTY-NOTICES.md"] },
