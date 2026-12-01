@@ -61,6 +61,11 @@ test.afterAll(async () => {
 
 const frame = (page: Page, id: string) => page.locator(`[data-frame="${id}"]`);
 const chip = (page: Page, id: string) => frame(page, id).getByTestId("editor-frame-state");
+/** V3-02 T-CV-07: a frame's header chips are hidden at rest and show on hover; hover its header lane. */
+const showChips = (page: Page, id: string) =>
+  frame(page, id)
+    .getByTestId("editor-frame-header")
+    .hover({ position: { x: 4, y: 12 } });
 const iframeSrc = (page: Page, id: string) => frame(page, id).locator("iframe").getAttribute("src");
 
 const savedScreen = (id: string) => {
@@ -105,6 +110,7 @@ test("the chip shows the state and the count; the menu lists fixtures first and 
   await expect(c.locator(".c")).toHaveText("5");
   await expect(c).toHaveAttribute("aria-label", "State: Data, 5 states");
 
+  await showChips(page, "s2");
   await c.click();
   const rows = await menuRows(page);
   // Ledgerly declares empty and error; the held request states follow. No pinned states are fed yet (FR-10).
@@ -133,6 +139,7 @@ test("picking Empty changes only that frame, and it is saved", async ({ page }) 
   const s2Before = await iframeSrc(page, "s2");
   expect(s2Before).not.toContain("state=");
 
+  await showChips(page, "s2");
   await chip(page, "s2").click();
   await page.getByTestId("editor-frame-state-menu").locator('[data-item="empty"]').click();
   await expect(page.getByTestId("editor-frame-state-menu")).toHaveCount(0);
@@ -159,6 +166,7 @@ test("picking Empty changes only that frame, and it is saved", async ({ page }) 
   await expect(chip(page, "s1")).toHaveAttribute("data-state", "");
 
   // Back to the live data, so the next test starts where it expects.
+  await showChips(page, "s2");
   await chip(page, "s2").click();
   await page.getByTestId("editor-frame-state-menu").locator('[data-item=""]').click();
   await expect(chip(page, "s2")).toHaveAttribute("data-state", "");
@@ -320,6 +328,7 @@ test("a pin is listed under Pinned in its screen's state menu; picking it restor
     await zoomTo(page, frame(page, "s2"));
     const c = chip(page, "s2");
     await expect(c.locator(".c")).toHaveText("6", { timeout: 30_000 });
+    await showChips(page, "s2");
     await c.click();
     const rows = await menuRows(page);
     expect(rows.map((r) => [r.id, r.group])).toEqual([
@@ -352,6 +361,7 @@ test("a pin is listed under Pinned in its screen's state menu; picking it restor
     if (process.env.INSPA_SHOTS) await page.screenshot({ path: join(process.env.INSPA_SHOTS, "state-picked-pin.png") });
 
     // Picking a fixture again leaves the pin: Empty loads in that frame and is saved, as before.
+    await showChips(page, "s2");
     await c.click();
     await page.getByTestId("editor-frame-state-menu").locator('[data-item="empty"]').click();
     await expect(c).toHaveAttribute("data-state", "empty");
@@ -360,6 +370,7 @@ test("a pin is listed under Pinned in its screen's state menu; picking it restor
     await expect.poll(() => savedScreen("s2").dataState).toBe("empty");
 
     // ⌥-picking the pin asks for no new frame: it already is one, and it never lands in the screen's saved states.
+    await showChips(page, "s2");
     await c.click();
     await page
       .getByTestId("editor-frame-state-menu")

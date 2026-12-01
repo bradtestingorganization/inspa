@@ -14,11 +14,19 @@ export const FIXING_LINE = "Trying one fix by itself…";
 /** What it says once that fix didn't bring the screen back (the runs' own words, E11 RN-10). */
 export const FIX_TRIED_LINE = "It tried one fix by itself, and that didn't work either.";
 
-/** A card action. `slot` names the `FrameCommands` slot it calls; the frame disables it when the host lacks it. */
+/**
+ * A card action. `slot` names the `FrameCommands` slot it calls; the frame disables it when the host lacks it.
+ * "askToFix" is the frame's own (V3-02 design 6): it puts the error into the composer for the designer to send.
+ */
 export interface StatusAction {
-  slot: "fixError" | "openFile" | "signIn";
+  slot: "fixError" | "openFile" | "signIn" | "askToFix";
   label: string;
   primary?: boolean;
+}
+
+/** What Ask to fix puts into the composer: the screen and its error (in Simple, the screen only: no messages). */
+export function askToFixText(screen: string, message: string, depth: Depth = "repo"): string {
+  return depth === "draft" ? `Fix the problem that stops ${screen} from showing.` : `Fix the error on ${screen}: ${message}`;
 }
 
 /** What a frame's status card says. `null` from {@link statusCard} means the frame shows its live content. */
@@ -68,12 +76,18 @@ export function statusCard(status: FrameStatusFact, depth: Depth = "repo", fix?:
           kind: "crashed",
           title: "This screen ran into a problem",
           body: fix === "tried" ? FIX_TRIED_LINE : "Something in the app stopped this screen from showing.",
-          actions: [{ slot: "fixError", label: "Try to fix it", primary: true }],
+          actions: [
+            { slot: "fixError", label: "Try to fix it", primary: true },
+            { slot: "askToFix", label: "Ask to fix" },
+          ],
         };
       }
       const detail = [status.message];
       if (status.source) detail.push(sourceLabel(status.source));
-      const actions: StatusAction[] = [{ slot: "fixError", label: "Fix it", primary: true }];
+      const actions: StatusAction[] = [
+        { slot: "fixError", label: "Fix it", primary: true },
+        { slot: "askToFix", label: "Ask to fix" },
+      ];
       if (status.source) actions.push({ slot: "openFile", label: "Open file" });
       return { kind: "crashed", title: "This screen crashed", detail, actions };
     }
@@ -102,7 +116,7 @@ export function statusChip(status: FrameStatusFact, depth: Depth = "repo", now: 
   switch (status.kind) {
     case "crashed":
       if (simple && fix === "trying") return { label: "Working…", tone: "off" };
-      return { label: simple ? "Problem" : "Crashed", tone: "err" };
+      return { label: simple ? "Problem" : "Error", tone: "err" };
     case "sign-in":
       return { label: "Sign in", tone: "off" };
     case "snapshot": {

@@ -37,6 +37,18 @@ export const SKELETON_MS = 300;
 /** A snapshot becomes live with a crossfade this long, in ms (linear; kept with reduced motion, SY-2). */
 export const CROSSFADE_MS = 120;
 
+/** A frame changing tier (V3-02 MO-CV-6): the new tier mounts under the old, which fades out over CROSSFADE_MS. */
+export interface TierChange {
+  from: Detail;
+  to: Detail;
+  crossfadeMs: number;
+}
+
+/** The crossfade for a frame going from `from` to `to`, or null when its tier did not change. */
+export function tierChange(from: Detail, to: Detail): TierChange | null {
+  return from === to ? null : { from, to, crossfadeMs: CROSSFADE_MS };
+}
+
 /** The tier a zoom asks for, before the budget, the camera and the snapshots have their say. */
 export function zoomTier(zoom: number): Detail {
   if (zoom < BLOCK_BELOW) return "block";

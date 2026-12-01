@@ -13,7 +13,8 @@
  * `Host` part is mounted in every header at every size, so what it holds (the frame menu a right-click opens) still
  * works where its chip hides.
  */
-import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType, type KeyboardEvent, type PointerEvent } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ComponentType, type KeyboardEvent, type PointerEvent } from "react";
+import { settleMs, springLinear, springs } from "@inspa/kit/motion";
 import type { Frame } from "../doc.js";
 import { useDoc, useView, useViewApi } from "../stores.js";
 import { useFrameEditing } from "../runs/editingFrames.js";
@@ -37,6 +38,15 @@ export interface FrameChip {
   /** Mounted in every header whether or not the chip shows: draws nothing in the header itself. */
   Host?: ComponentType<{ frame: Frame }>;
 }
+
+/**
+ * A header chip's tone (V3-02 › Header chips, T-CV-07): quiet (no border, muted) while the frame is at rest or hovered
+ * (CSS hides them at rest and fades them in on hover), an island (floating, with a shadow) while it is selected or
+ * focused. Every chip sets `data-tone` from this.
+ */
+export type ChipTone = "quiet" | "island";
+const ChipToneContext = createContext<ChipTone>("quiet");
+export const useChipTone = (): ChipTone => useContext(ChipToneContext);
 
 let chips: readonly FrameChip[] = [];
 const listeners = new Set<() => void>();
@@ -81,6 +91,7 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
   const sub = headerSub({ route: f.route, draft, parent }, facts?.file, mode);
   const [editing, setEditing] = useState(false);
   const agentEditing = useFrameEditing(f.id);
+  const tone: ChipTone = useView((s) => s.selected === f.id || s.selection.includes(f.id) || s.focusedFrame === f.id) ? "island" : "quiet";
 
   // The drag in progress (its `end`), so a second press or an unmount never leaves its listeners behind.
   const drag = useRef<((commit: boolean) => void) | null>(null);
@@ -136,6 +147,17 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
     const onCancel = (ev: globalThis.PointerEvent) => {
       if (ev.pointerId === id) end(false);
     };
+    // V3-02 MO-CV-9: Esc while dragging puts the frame back home, on snap.
+    const onKey = (ev: globalThis.KeyboardEvent) => {
+      if (ev.key !== "Escape" || !moved) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const dx = x - f.x;
+      const dy = y - f.y;
+      end(false);
+      if (!view.getState().reducedMotion && (dx || dy))
+        el.animate([{ translate: `${dx}px ${dy}px` }, { translate: "0px 0px" }], { duration: settleMs(springs.snap), easing: springLinear(springs.snap) });
+    };
     // Every way out ends here, once: a release saves the move; a cancel or a lost capture puts the frame back.
     const end = (commit: boolean) => {
       if (drag.current !== end) return;
@@ -143,6 +165,7 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("keydown", onKey, true);
       head.removeEventListener("lostpointercapture", onCancel);
       try {
         if (head.hasPointerCapture(id)) head.releasePointerCapture(id);
@@ -169,6 +192,7 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("keydown", onKey, true);
     head.addEventListener("lostpointercapture", onCancel);
   };
 
@@ -201,9 +225,11 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
           Pinned
         </span>
       )}
-      {shown.map(({ id, Chip }) => (
-        <Chip key={id} frame={f} />
-      ))}
+      <ChipToneContext.Provider value={tone}>
+        {shown.map(({ id, Chip }) => (
+          <Chip key={id} frame={f} />
+        ))}
+      </ChipToneContext.Provider>
       {all.map(({ id, Host }) => Host && <Host key={`${id}-host`} frame={f} />)}
     </div>
   );

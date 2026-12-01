@@ -203,20 +203,20 @@ test("Select parent on a drawn layer inside a drawn frame selects the frame", as
   await expect(ctl(page, "parent")).toHaveCount(0);
 });
 
-test("the bar follows the item on pan and zoom at its own size, flips below near the top, hides under 15% zoom", async ({ page }) => {
+test("the bar follows the item on pan and zoom at its own size, stays off the frame's header lane, hides under 15% zoom", async ({ page }) => {
   await open(page);
   await click(page, ".page-header__title", { deep: true });
   await expect(bar(page)).toBeVisible();
   const sel = () => rectOf(page, "editor-sel");
   const a = { bar: await rectOf(page, "editor-selbar"), sel: await sel() };
-  // 8 px above the selection, centred
-  expect(Math.abs(a.bar.y + a.bar.height + 8 - a.sel.y)).toBeLessThanOrEqual(1.5);
+  // The title is at the frame's top: above it is the frame's header lane, which nothing covers (V3-02 T-CV-06), so the
+  // bar is 8 px below the selection.
+  await expect(bar(page)).toHaveAttribute("data-below", "");
+  expect(Math.abs(a.sel.y + a.sel.height + 8 - a.bar.y)).toBeLessThanOrEqual(1.5);
   // zoom out: the bar is the same size, still on the selection
   await page.keyboard.press("Control+-");
   await expect(page.getByTestId("editor-zoom-pct")).not.toHaveText("100%");
-  await expect
-    .poll(async () => Math.abs((await rectOf(page, "editor-selbar")).y + (await rectOf(page, "editor-selbar")).height + 8 - (await sel()).y))
-    .toBeLessThanOrEqual(1.5);
+  await expect.poll(async () => Math.abs((await sel()).y + (await sel()).height + 8 - (await rectOf(page, "editor-selbar")).y)).toBeLessThanOrEqual(1.5);
   expect(Math.round((await rectOf(page, "editor-selbar")).height)).toBe(Math.round(a.bar.height));
   // the selection goes to the top edge: the bar flips below it
   const c = await canvasBox(page);

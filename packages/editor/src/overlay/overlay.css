@@ -12,6 +12,9 @@
 }
 .ed-ov-at { left: 0; top: 0; will-change: transform; }
 .ed-ov .k-selchip { z-index: 1; }
+/* V3-02 T-CV-06 / V3-03 › Name tab: near its frame's top the tab tucks inside the ring, off the header lane. There it
+   sits on the element it names, so it lets the pointer through to it (a double-click on the text still edits it). */
+.ed-ov .k-selchip[data-inside] { pointer-events: none; }
 .ed-ov-live {
   position: absolute;
   width: 1px;
