@@ -5,7 +5,7 @@
  */
 import type { Decision } from "@inspa/protocol";
 import { useMemo, useState } from "react";
-import { GlideHover } from "../surfaces/GlideHover.js";
+import { FilterThumb, GlideHover } from "../surfaces/GlideHover.js";
 import { useCommands, useDoc, useView } from "../stores.js";
 import { PanelHeader } from "./PanelHeader.js";
 import { PanelError, PanelState, Skeleton, useLoad } from "./PanelParts.js";
@@ -42,6 +42,7 @@ export function DecisionsPanel({ title, onClose }: { title: string; onClose: () 
     <>
       <PanelHeader title={title} {...(state.status === "ready" ? { count: all.length } : {})} onClose={onClose} />
       <div className="v-filters" role="group" aria-label="Show">
+        <FilterThumb />
         {(
           [
             ["all", "All"],

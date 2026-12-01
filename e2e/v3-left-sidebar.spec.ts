@@ -6,6 +6,7 @@
 // (panels/store.test.ts, panels/geometry.test.ts) and T-LS-14 is in e2e/v3-motion.spec.ts.
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
@@ -209,4 +210,117 @@ test("V3-06: ⌘6 opens Decisions (Comments is not a rail panel)", async ({ page
   await expect(side).toHaveAttribute("data-panel", "decisions");
   await expect(page.getByTestId("editor-panel").getByRole("heading", { name: "Decisions" })).toBeVisible();
   await expect(page.getByTestId("decisions-list").or(page.getByTestId("decisions-empty"))).toBeVisible();
+});
+
+// ---- P4 part 2: Layers, the filter marker, axe ----
+
+/** Ctrl-click (select an element) on the first status pill in the Invoices frame (s2). */
+async function selectPill(page: Page) {
+  const frame = page.locator('[data-frame="s2"] iframe.ed-app');
+  await expect(frame).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+  const pill = frame.contentFrame().locator(".pill").first();
+  await expect(pill).toBeVisible({ timeout: 60_000 });
+  await expect(async () => {
+    const f = await frame.evaluate((el: HTMLIFrameElement) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+    });
+    const r = await pill.evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      return { x: b.left, y: b.top, width: b.width, height: b.height };
+    });
+    const at = { x: f.x + (r.x + r.width / 2) * f.k, y: f.y + (r.y + r.height / 2) * f.k };
+    await page.mouse.move(at.x, at.y);
+    await page.keyboard.down("Control");
+    await page.mouse.move(at.x + 1, at.y);
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.keyboard.up("Control");
+    await expect(page.getByTestId("layers-tree").locator('[role=treeitem][aria-selected="true"]')).toHaveCount(1, { timeout: 2000 });
+  }).toPass({ timeout: 30_000 });
+}
+
+test("T-LS-08: Layers follows the canvas: the selected pill's path is open and selected; ← folds a node and the rows below move up", async ({ page }) => {
+  await open(page);
+  await page.mouse.click(720, 880);
+  await page.keyboard.press("ControlOrMeta+3");
+  await expect(page.getByTestId("editor-side")).toHaveAttribute("data-panel", "layers");
+  // Zoomed in on Invoices, so its frame is live.
+  await page
+    .locator('[data-frame="s2"]')
+    .getByTestId("editor-frame-header")
+    .dblclick({ position: { x: 24, y: 10 } });
+  await selectPill(page);
+  const tree = page.getByTestId("layers-tree");
+  const sel = tree.locator('[role=treeitem][aria-selected="true"]');
+  await expect(sel).toContainText(/StatusPill|span/);
+  // One highlight in the tree too (M7).
+  await expect(tree.locator('[data-glide="list-hover"]')).toHaveCount(1);
+  // Fold the selected row's parent: every row below it moves up.
+  const level = Number(await sel.getAttribute("aria-level"));
+  const parent = tree.locator(`[role=treeitem][aria-level="${level - 1}"][aria-expanded="true"]`).last();
+  await expect(parent).toBeVisible();
+  const rows = tree.locator("[role=treeitem]");
+  const n = await rows.count();
+  // Where each row sits in the tree's content (layout, so a list that scrolls when it gets shorter doesn't blur it).
+  const ys = async () => await rows.evaluateAll((els) => els.map((e) => [(e as HTMLElement).dataset.nodeId, (e as HTMLElement).offsetTop] as const));
+  const before = new Map(await ys());
+  const id = await parent.getAttribute("data-node-id");
+  await parent.focus();
+  await page.keyboard.press("ArrowLeft");
+  // MO-LS-7: the rows below FLIP up on the glide spring (a transform animation, its easing a linear() spring).
+  const flips = await rows.evaluateAll((els) => els.flatMap((e) => e.getAnimations().map((a) => String((a.effect as KeyframeEffect).getTiming().easing))));
+  expect(flips.length).toBeGreaterThan(0);
+  for (const e of flips) expect(e.startsWith("linear(")).toBe(true);
+  await expect(tree.locator(`[role=treeitem][data-node-id="${id}"]`)).toHaveAttribute("aria-expanded", "false");
+  await expect.poll(async () => (await rows.count()) < n).toBe(true);
+  await expect(async () => {
+    const after = await ys();
+    const idx = after.findIndex(([k]) => k === id);
+    const below = after.slice(idx + 1).filter(([k]) => before.has(k!));
+    expect(below.length).toBeGreaterThan(0);
+    for (const [k, y] of below) expect(y).toBeLessThan(before.get(k!)!);
+  }).toPass({ timeout: 3000 });
+});
+
+test("MO-LS-15: a filter row has one ink marker that glides to the pressed filter", async ({ page }) => {
+  await open(page);
+  await page.mouse.click(720, 880);
+  await page.keyboard.press("ControlOrMeta+1");
+  await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
+  const filters = page.getByTestId("editor-panel").locator(".v-filters").first();
+  const marker = filters.locator('[data-glide="filter"]');
+  await expect(marker).toHaveCount(1);
+  const drafts = page.getByTestId("screens-filter-drafts");
+  await drafts.click();
+  await expect(drafts).toHaveAttribute("aria-pressed", "true");
+  await expect(async () => {
+    const m = await box(marker);
+    const b = await box(drafts);
+    expect(Math.abs(m.x - b.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(m.y - b.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(m.width - b.width)).toBeLessThanOrEqual(1);
+  }).toPass({ timeout: 3000 });
+  // The pressed filter's own fill is the marker's: the button itself stays transparent.
+  const bg = await drafts.evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(["rgba(0, 0, 0, 0)", "transparent"]).toContain(bg);
+});
+
+test("T-LS-13 (axe): the rail and each of the six open panels have no violations", async ({ page }) => {
+  await open(page);
+  await page.mouse.click(720, 880);
+  const check = async (what: string) => {
+    const r = await new AxeBuilder({ page }).include('[data-testid="editor-side"]').analyze();
+    expect(
+      r.violations.map((v) => `${v.id}: ${v.nodes.map((x) => x.target.join(" ")).join(", ")}`),
+      what,
+    ).toEqual([]);
+  };
+  await check("rail");
+  for (const k of [1, 2, 3, 4, 5, 6]) {
+    await page.keyboard.press(`ControlOrMeta+${k}`);
+    await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
+    await page.waitForTimeout(500);
+    await check(`panel ${k}`);
+  }
 });
