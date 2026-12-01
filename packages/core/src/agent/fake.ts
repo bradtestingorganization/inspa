@@ -654,7 +654,13 @@ export class FakeAgent implements AgentAdapter {
     if (brief) {
       const changedFiles = writeFakeFixtures(brief, opts.cwd, (f) => opts.beforeWrite?.(f));
       for (const file of changedFiles) opts.onEvent?.({ type: "file-changed", message: `Wrote ${file}`, file });
-      return { changedFiles: changedFiles.sort(), summary: `FakeAgent wrote ${changedFiles.length} fixture files (pass ${brief.pass})`, usage: { ...FAKE_USAGE }, mode: "open", announced: true };
+      return {
+        changedFiles: changedFiles.sort(),
+        summary: `FakeAgent wrote ${changedFiles.length} fixture files (pass ${brief.pass})`,
+        usage: { ...FAKE_USAGE },
+        mode: "open",
+        announced: true,
+      };
     }
     const result = await this.runModes(task, opts);
     // #1592: every write was announced first, unless this run plays an adapter that cannot.

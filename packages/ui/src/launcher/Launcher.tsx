@@ -27,7 +27,12 @@ export function withBuild(editorUrl: string, prompt: string): string {
 
 /** The folder's own name, for a heading: the last part of its path. */
 export function folderName(path: string): string {
-  return path.split(/[\\/]+/).filter(Boolean).pop() ?? path;
+  return (
+    path
+      .split(/[\\/]+/)
+      .filter(Boolean)
+      .pop() ?? path
+  );
 }
 
 /** A step that is on screen: `done` and `report` are what its component is given. */
@@ -160,7 +165,8 @@ export function Launcher({ screens = foundScreens, steps = foundSteps, api: give
           // `app`: the app of a workspace that was chosen (#1608, steps/choose-app). Sent only when there is one.
           open: () => (opts?.app ? api.open(path, opts.url, opts.app) : api.open(path, opts?.url)),
         });
-        if (result.kind === "opened") (navigate ?? ((url: string) => window.location.assign(url)))(opts?.build ? withBuild(result.editorUrl, opts.build) : result.editorUrl);
+        if (result.kind === "opened")
+          (navigate ?? ((url: string) => window.location.assign(url)))(opts?.build ? withBuild(result.editorUrl, opts.build) : result.editorUrl);
         if (result.kind !== "failed") return;
         setFailure({ path, message: result.message });
         setOpening(null);
@@ -215,7 +221,10 @@ export function Launcher({ screens = foundScreens, steps = foundSteps, api: give
   }, [focusKey]);
 
   const count = progress ? stepCount(progress) : null;
-  const value = useMemo<LauncherContextValue>(() => ({ api, open, opening, failure, cancel, settle, stopping, pickFolder: picker }), [api, open, opening, failure, cancel, settle, stopping, picker]);
+  const value = useMemo<LauncherContextValue>(
+    () => ({ api, open, opening, failure, cancel, settle, stopping, pickFolder: picker }),
+    [api, open, opening, failure, cancel, settle, stopping, picker],
+  );
   const inHeader = screens.filter((s) => s.slot === "header");
   const onHome = screens.filter((s) => (s.slot ?? "home") === "home");
 
@@ -240,7 +249,9 @@ export function Launcher({ screens = foundScreens, steps = foundSteps, api: give
                 <Wordmark className="ipl-wordmark" />
               </h1>
               <h2 className="ipl-hero-title">Open your app</h2>
-              <p className="ipl-hero-line">inspa designs in the code you already have. Open a project and every route lands on the canvas, running, with your own components and tokens.</p>
+              <p className="ipl-hero-line">
+                inspa designs in the code you already have. Open a project and every route lands on the canvas, running, with your own components and tokens.
+              </p>
             </div>
             {failure ? (
               <p className="ipl-failure" id={FAILURE_ID} role="alert" data-testid="launcher-error">
@@ -257,7 +268,14 @@ export function Launcher({ screens = foundScreens, steps = foundSteps, api: give
           {inSetup && opening !== null ? (
             <section className="ipl-setup" aria-labelledby="ipl-setup-title" data-testid="launcher-setup" data-phase={phase}>
               {/* A heading of its own per step (the key): focus that moves to a new element is read out, focus that stays on one whose words changed is not. */}
-              <h2 key={`title:${focusKey}`} className="ipl-setup-title" id="ipl-setup-title" tabIndex={-1} ref={heading} aria-describedby={count ? COUNT_ID : undefined}>
+              <h2
+                key={`title:${focusKey}`}
+                className="ipl-setup-title"
+                id="ipl-setup-title"
+                tabIndex={-1}
+                ref={heading}
+                aria-describedby={count ? COUNT_ID : undefined}
+              >
                 {title}
               </h2>
               <p className="ipl-setup-path">{opening}</p>

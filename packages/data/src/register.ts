@@ -36,7 +36,8 @@ export function createFixtureFetch(opts: PatchOptions): Fetch {
           const body = req.method === "GET" || req.method === "HEAD" ? undefined : await req.clone().text();
           const state = req.headers.get("x-inspa-state") ?? opts.state;
           const res = matchWithWrites(set, store, { method: req.method, url: req.url, ...(body ? { body } : {}), ...(state ? { state } : {}) });
-          if (res.kind === "held") return await new Promise<Response>((_, reject) => req.signal.addEventListener("abort", () => reject(req.signal.reason), { once: true }));
+          if (res.kind === "held")
+            return await new Promise<Response>((_, reject) => req.signal.addEventListener("abort", () => reject(req.signal.reason), { once: true }));
           if (res.kind === "answer") {
             if (res.answer.delayMs > 0) await new Promise((r) => setTimeout(r, res.answer.delayMs));
             const { text, contentType } = answerBody(res.answer);

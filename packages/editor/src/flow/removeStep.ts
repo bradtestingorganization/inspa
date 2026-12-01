@@ -7,7 +7,11 @@ import { toast } from "../surfaces/toasts.js";
 import type { EditorCommands } from "../stores.js";
 import type { Flow } from "./flows.js";
 
-export function removeStep(cmds: Pick<EditorCommands, "newFlow" | "removeFlowStep">, flow: Flow, frame: { id: string; name: string }): "removed" | "last" | "none" {
+export function removeStep(
+  cmds: Pick<EditorCommands, "newFlow" | "removeFlowStep">,
+  flow: Flow,
+  frame: { id: string; name: string },
+): "removed" | "last" | "none" {
   if (!cmds.removeFlowStep || !flow.steps.includes(frame.id)) return "none";
   if (flow.steps.length < 2) return "last";
   cmds.removeFlowStep(flow.id, frame.id);

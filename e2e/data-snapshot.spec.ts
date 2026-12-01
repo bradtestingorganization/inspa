@@ -18,7 +18,13 @@ import { makeDemoCopy, removeDir } from "./helpers";
 
 const ID = "abcd2345";
 const PREFIX = "/ledgerly/";
-const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml" };
+const TYPES: Record<string, string> = {
+  ".html": "text/html",
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".json": "application/json",
+  ".svg": "image/svg+xml",
+};
 
 let app = "";
 let site = "";
@@ -48,7 +54,10 @@ test.beforeAll(async () => {
   fixture("empty", "GET api.invoices.json", []);
   fixture("error", "GET api.invoices.json", { status: 500, body: { message: "down" } });
   fixture("data", "GET api.customers.json", [{ name: "Recorded From A Real API" }]);
-  writeFileSync(join(app, "inspa", "fixtures", "_manifest.json"), JSON.stringify({ version: 1, endpoints: { "GET api.invoices": { from: "agent-run" }, "GET api.customers": { from: "recording" } } }));
+  writeFileSync(
+    join(app, "inspa", "fixtures", "_manifest.json"),
+    JSON.stringify({ version: 1, endpoints: { "GET api.invoices": { from: "agent-run" }, "GET api.customers": { from: "recording" } } }),
+  );
 
   const out = join(app, ".snapshot-build");
   await buildViteApp({ root: app, outDir: out });

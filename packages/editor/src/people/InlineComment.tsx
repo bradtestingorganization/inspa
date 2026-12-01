@@ -152,13 +152,7 @@ export function InlineComment() {
         <button type="button" className="v-tb v-tb--sm" onClick={cancel} data-testid="comment-inline-cancel">
           Cancel
         </button>
-        <button
-          type="button"
-          className="v-tb v-tb--sm v-tb--primary"
-          disabled={!text.trim() || busy}
-          onClick={post}
-          data-testid="comment-inline-post"
-        >
+        <button type="button" className="v-tb v-tb--sm v-tb--primary" disabled={!text.trim() || busy} onClick={post} data-testid="comment-inline-post">
           Post
         </button>
       </div>

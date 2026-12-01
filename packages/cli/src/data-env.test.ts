@@ -22,6 +22,9 @@ describe("dataEnv", () => {
     expect(dataEnv("/nonexistent-inspa-proj", {}, { registerUrl })).toEqual({});
   });
   it("accepts a plain path and turns it into a file URL", () => {
-    expect(dataEnv("/proj", {}, { registerUrl: "C:/Program Files/x/register.js".replace("C:", process.platform === "win32" ? "C:" : "/c"), hasLayout: () => true }).NODE_OPTIONS).toMatch(/--import file:\/\/\/.*Program%20Files/);
+    expect(
+      dataEnv("/proj", {}, { registerUrl: "C:/Program Files/x/register.js".replace("C:", process.platform === "win32" ? "C:" : "/c"), hasLayout: () => true })
+        .NODE_OPTIONS,
+    ).toMatch(/--import file:\/\/\/.*Program%20Files/);
   });
 });

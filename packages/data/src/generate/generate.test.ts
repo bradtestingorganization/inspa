@@ -34,10 +34,17 @@ describe("the brief", () => {
   it("carries the shapes, the project, the fixed brief and the machine-readable block", () => {
     const root = ledgerly();
     const { shapes } = findShapes(root);
-    const p = buildFixturesPrompt({ dir: "inspa/fixtures", endpoints: shapes, context: "Ledgerly: invoices for small teams", today: new Date("2026-11-30T00:00:00Z") });
+    const p = buildFixturesPrompt({
+      dir: "inspa/fixtures",
+      endpoints: shapes,
+      context: "Ledgerly: invoices for small teams",
+      today: new Date("2026-11-30T00:00:00Z"),
+    });
     for (const line of FIXED_BRIEF) expect(p).toContain(line);
     expect(p).toContain("never lorem ipsum");
-    expect(p).toContain("`GET api.invoices` -> file `GET api.invoices.json`: { id: string; customer: string; amountCents: number; due: string; status: \"Paid\" | \"Overdue\"; note?: string }[]");
+    expect(p).toContain(
+      '`GET api.invoices` -> file `GET api.invoices.json`: { id: string; customer: string; amountCents: number; due: string; status: "Paid" | "Overdue"; note?: string }[]',
+    );
     expect(p).toContain("Ledgerly: invoices for small teams");
     expect(p).toContain("<inspa-fixtures-brief>");
     expect(p).toContain("only write inside `inspa/fixtures/`");
@@ -100,7 +107,13 @@ describe("generateSampleData", () => {
     const s = dataStatus(root);
     expect(s.layout).toBe(true);
     expect(s.outOfDate).toBe(0);
-    expect(s.endpoints.find((e) => e.key === "GET api.invoices")).toMatchObject({ fixtures: { data: true, empty: true, error: true }, from: "agent-run", sample: true, outOfDate: false, handEdited: false });
+    expect(s.endpoints.find((e) => e.key === "GET api.invoices")).toMatchObject({
+      fixtures: { data: true, empty: true, error: true },
+      from: "agent-run",
+      sample: true,
+      outOfDate: false,
+      handEdited: false,
+    });
   });
 
   it("catches a bad fixture, sends it back once, and the retry fixes it", async () => {
@@ -135,7 +148,10 @@ describe("generateSampleData", () => {
   });
 
   it("with no agent nothing is invented; mocks still import", async () => {
-    const root = repo({ ...APP, "src/__mocks__/invoices.json": JSON.stringify([{ id: "i1", customer: "Acme", amountCents: 100, due: "2026-12-01", status: "Paid" }]) });
+    const root = repo({
+      ...APP,
+      "src/__mocks__/invoices.json": JSON.stringify([{ id: "i1", customer: "Acme", amountCents: 100, due: "2026-12-01", status: "Paid" }]),
+    });
     const res = await generateSampleData({ root, agent: null });
     expect(res.imported).toEqual(["GET api.invoices"]);
     expect(res.error).toBe("no-agent");
@@ -159,7 +175,10 @@ describe("generateSampleData", () => {
     expect(dataStatus(root).outOfDate).toBe(0);
     // Change Invoice: both calls read it, so make a second type for the list only.
     writeFileSync(path.join(root, "src/types.ts"), `${TYPES}export interface Customer { id: string }\n`);
-    writeFileSync(path.join(root, "src/api.ts"), `import type { Invoice, Customer } from "./types"; export const list = () => fetch("/api/invoices").then((r) => r.json() as Promise<Invoice[]>); export const one = (id: string) => fetch(\`/api/invoices/\${id}\`).then((r) => r.json() as Promise<Customer>);`);
+    writeFileSync(
+      path.join(root, "src/api.ts"),
+      `import type { Invoice, Customer } from "./types"; export const list = () => fetch("/api/invoices").then((r) => r.json() as Promise<Invoice[]>); export const one = (id: string) => fetch(\`/api/invoices/\${id}\`).then((r) => r.json() as Promise<Customer>);`,
+    );
     const s = dataStatus(root);
     expect(s.endpoints.filter((e) => e.outOfDate).map((e) => e.key)).toEqual(["GET api.invoices.[id]"]);
     expect(s.outOfDate).toBe(1);

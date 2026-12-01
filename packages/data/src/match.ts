@@ -10,12 +10,7 @@
  *   answered. Error files carry their own status, headers and delay.
  */
 
-import {
-  type DataFixture,
-  DataFixtureSchema,
-  type FixtureManifest,
-  FixtureManifestSchema,
-} from "@inspa/protocol";
+import { type DataFixture, DataFixtureSchema, type FixtureManifest, FixtureManifestSchema } from "@inspa/protocol";
 import { type FixtureKey, fixtureStem, matchPath, parseFixtureName } from "./codec.js";
 
 /** A fixture file as read: its state folder, its name (with or without `.json`) and its parsed JSON. */
@@ -88,7 +83,12 @@ export type MatchResult =
   | { kind: "none" }
   /** The `loading` state: a fixture exists, so the request is never answered. */
   | { kind: "held"; sources: string[] }
-  | { kind: "answer"; answer: FixtureAnswer; /** `state/stem` of each file used. */ sources: string[]; /** Path parameters (REST). */ params: Record<string, string> };
+  | {
+      kind: "answer";
+      answer: FixtureAnswer /** `state/stem` of each file used. */;
+      sources: string[] /** Path parameters (REST). */;
+      params: Record<string, string>;
+    };
 
 /** The body as the bytes to send and its content type. */
 export function answerBody(answer: FixtureAnswer): { text: string; contentType: string } {
@@ -134,7 +134,9 @@ function findRest(set: FixtureSet, state: string, method: string, url: URL, abso
 
 function findNamed(set: FixtureSet, state: string, kind: "gql" | "trpc", name: string, url: URL, absolute: boolean): Hit | null {
   for (const folder of folders(state)) {
-    const e = set.entries.find((x) => x.state === folder && x.key.kind === kind && (x.key.kind === "gql" ? x.key.operation : (x.key as { procedure: string }).procedure) === name);
+    const e = set.entries.find(
+      (x) => x.state === folder && x.key.kind === kind && (x.key.kind === "gql" ? x.key.operation : (x.key as { procedure: string }).procedure) === name,
+    );
     if (!e) continue;
     const host = entryHost(set, e);
     if (host && !(absolute && url.host === host)) continue;

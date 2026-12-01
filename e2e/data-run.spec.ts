@@ -71,10 +71,12 @@ async function showInvoices(page: Page): Promise<FrameLocator> {
   const url = new URL(src!, baseUrl);
   url.pathname = "/invoices";
   url.search = "";
-  await page.locator(APP_FRAME).first().evaluate((el, u) => ((el as HTMLIFrameElement).src = u), url.toString());
+  await page
+    .locator(APP_FRAME)
+    .first()
+    .evaluate((el, u) => ((el as HTMLIFrameElement).src = u), url.toString());
   return page.frameLocator(APP_FRAME).first();
 }
-
 
 test("Generate on the Missing data chip is a run in the tray and a step in History, and the table renders", async ({ page }, info) => {
   test.setTimeout(300_000);
@@ -92,7 +94,7 @@ test("Generate on the Missing data chip is a run in the tray and a step in Histo
 
   // The fixtures land and the table renders them with no manual reload.
   await expect(chip).toHaveCount(0, { timeout: 180_000 });
-  
+
   await expect(frame.getByText(/[1-9]\d* invoices/).first()).toBeVisible({ timeout: 30_000 });
   const written = join(app, "inspa", "fixtures", "data", "GET api.invoices.json");
   expect(existsSync(written)).toBe(true);

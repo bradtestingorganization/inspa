@@ -287,7 +287,14 @@ function StepBadge({ frame, step }: { frame: Frame; step: number }) {
         {step}
       </span>
       {cmds.removeFlowStep && flow && (
-        <button type="button" className="ed-stepn-x" data-testid="editor-step-remove" aria-label={`Remove ${frame.name} from ${flow.name}`} title="Remove from flow" onClick={drop}>
+        <button
+          type="button"
+          className="ed-stepn-x"
+          data-testid="editor-step-remove"
+          aria-label={`Remove ${frame.name} from ${flow.name}`}
+          title="Remove from flow"
+          onClick={drop}
+        >
           ×
         </button>
       )}

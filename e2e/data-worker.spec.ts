@@ -82,7 +82,10 @@ async function showState(page: Page, state: string | null): Promise<FrameLocator
   const url = new URL(src!, baseUrl);
   url.pathname = "/invoices";
   url.search = state ? `?__inspa_state=${state}` : "";
-  await page.locator(APP_FRAME).first().evaluate((el, u) => ((el as HTMLIFrameElement).src = u), url.toString());
+  await page
+    .locator(APP_FRAME)
+    .first()
+    .evaluate((el, u) => ((el as HTMLIFrameElement).src = u), url.toString());
   return page.frameLocator(APP_FRAME).first();
 }
 

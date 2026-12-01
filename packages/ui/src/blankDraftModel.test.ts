@@ -67,10 +67,20 @@ describe("blank drafts", () => {
     expect(
       parseBlankDrafts([
         { id: "a", draft: "Bad Name", x: 0, y: 0, w: 10, h: 10, items: [] },
-        { id: "b", draft: "ok", x: 0, y: 0, w: 10, h: 10, items: [{ id: "i", component: "Button", import: "b.tsx", props: { n: 1, f: () => 1, bad: { x: 1 } }, x: 0, y: 0, w: 5, h: 5 }, { id: "j" }] },
+        {
+          id: "b",
+          draft: "ok",
+          x: 0,
+          y: 0,
+          w: 10,
+          h: 10,
+          items: [{ id: "i", component: "Button", import: "b.tsx", props: { n: 1, f: () => 1, bad: { x: 1 } }, x: 0, y: 0, w: 5, h: 5 }, { id: "j" }],
+        },
         { id: "b", draft: "dup", x: 0, y: 0, w: 10, h: 10 },
         "nope",
       ]),
-    ).toEqual([{ id: "b", draft: "ok", x: 0, y: 0, w: 10, h: 10, items: [{ id: "i", component: "Button", import: "b.tsx", props: { n: 1 }, x: 0, y: 0, w: 5, h: 5 }] }]);
+    ).toEqual([
+      { id: "b", draft: "ok", x: 0, y: 0, w: 10, h: 10, items: [{ id: "i", component: "Button", import: "b.tsx", props: { n: 1 }, x: 0, y: 0, w: 5, h: 5 }] },
+    ]);
   });
 });

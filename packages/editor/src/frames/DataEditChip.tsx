@@ -50,7 +50,11 @@ export function DataEditChip({ frame }: { frame: Frame }) {
     if (wrong) return setNote(wrong);
     if (!saveDataState) return;
     setBusy(true);
-    const r = await saveDataState(frame.id, name.trim(), dirty.files.map((f) => ({ key: f.key, body: f.body })));
+    const r = await saveDataState(
+      frame.id,
+      name.trim(),
+      dirty.files.map((f) => ({ key: f.key, body: f.body })),
+    );
     setBusy(false);
     if (r.ok) {
       setNaming(false);
@@ -82,7 +86,9 @@ export function DataEditChip({ frame }: { frame: Frame }) {
         <ChipMenu label={`${frame.name}: ${text.label}`} at={at} opener={chip.current} onClose={close} testId="editor-frame-edited-menu">
           <div className="ed-gapmenu" role="none">
             {dirty.count > 0 && (
-              <p className="ed-gap-note">The app changed this frame's data. It lives in memory only: a reload puts it back, and nothing is written to your files unless you save it.</p>
+              <p className="ed-gap-note">
+                The app changed this frame's data. It lives in memory only: a reload puts it back, and nothing is written to your files unless you save it.
+              </p>
             )}
             {naming ? (
               <form
@@ -135,7 +141,14 @@ export function DataEditChip({ frame }: { frame: Frame }) {
                   </button>
                 )}
                 {setDataSlow && (
-                  <button type="button" role="switch" aria-checked={slow} className="ed-gap-btn" data-action="slow" onClick={() => setDataSlow(frame.id, !slow)}>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={slow}
+                    className="ed-gap-btn"
+                    data-action="slow"
+                    onClick={() => setDataSlow(frame.id, !slow)}
+                  >
                     {slow ? "Slow: on" : "Slow: off"}
                   </button>
                 )}

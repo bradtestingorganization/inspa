@@ -8,7 +8,11 @@ import { createDataStateApi } from "./data-state-api.js";
 const cleanup: Array<() => void> = [];
 afterEach(() => cleanup.splice(0).forEach((c) => c()));
 
-async function start(): Promise<{ root: string; save: (body: unknown) => Promise<{ status: number; json: Record<string, unknown> }>; states: () => Promise<unknown> }> {
+async function start(): Promise<{
+  root: string;
+  save: (body: unknown) => Promise<{ status: number; json: Record<string, unknown> }>;
+  states: () => Promise<unknown>;
+}> {
   const root = mkdtempSync(join(tmpdir(), "inspa-ds-"));
   mkdirSync(join(root, "inspa/fixtures/data"), { recursive: true });
   writeFileSync(join(root, "inspa/fixtures/data/GET api.invoices.json"), "[]");

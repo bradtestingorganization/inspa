@@ -79,7 +79,32 @@ export function tagPlacement(anchor: Rect, tag: { h: number }, below: boolean): 
   return { x: anchor.x, y: below ? anchor.y - tag.h - 2 : anchor.y };
 }
 
-const TEXT_TAGS = new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "span", "a", "label", "li", "strong", "em", "small", "b", "i", "td", "th", "dt", "dd", "blockquote", "code", "figcaption", "legend"]);
+const TEXT_TAGS = new Set([
+  "p",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "span",
+  "a",
+  "label",
+  "li",
+  "strong",
+  "em",
+  "small",
+  "b",
+  "i",
+  "td",
+  "th",
+  "dt",
+  "dd",
+  "blockquote",
+  "code",
+  "figcaption",
+  "legend",
+]);
 const SHAPE_TAGS = new Set(["img", "svg", "picture", "video", "canvas", "hr"]);
 
 /** The kind of a live element, from what the overlay knows (its tag, or the component it is an instance of). */

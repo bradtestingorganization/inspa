@@ -88,7 +88,13 @@ const emitRun = (d: DataRunDetail) => {
  * `GET /api/data/status` and tells the runs tray (`DATA_RUN_EVENT`) until it ends. Resolves once it has ended (so the
  * frame loads again on the real fixtures); a run that didn't land is an error with its failure line.
  */
-export async function generateAsRun(keys: string[], send: Post = post, read: Get = get, wait = 800, emit: (d: DataRunDetail) => void = emitRun): Promise<DataResult> {
+export async function generateAsRun(
+  keys: string[],
+  send: Post = post,
+  read: Get = get,
+  wait = 800,
+  emit: (d: DataRunDetail) => void = emitRun,
+): Promise<DataResult> {
   const first = await send("/api/data/generate", { endpoints: keys });
   const result = dataResult(first);
   const runId = field(first.json, "runId");
@@ -171,7 +177,12 @@ export function useHostDataGaps(): void {
       }
       if (type === "inspa:data-dirty") {
         const d = DataDirtyMessageSchema.safeParse(e.data);
-        if (d.success) setFrameDirty(id, d.data.count, d.data.files.map((f) => ({ key: f.key, body: f.body })));
+        if (d.success)
+          setFrameDirty(
+            id,
+            d.data.count,
+            d.data.files.map((f) => ({ key: f.key, body: f.body })),
+          );
         return;
       }
       const m = DataGapsMessageSchema.safeParse(e.data);

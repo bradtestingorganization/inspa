@@ -402,7 +402,13 @@ export function assembleSnapshot(opts: AssembleOptions): PagesFile[] {
           }
         : { path: `app/${f.path}`, data: f.data },
     );
-    return [{ path: "index.html", data: viewerHtml(record) }, { path: SNAPSHOT_RECORD, data: `${JSON.stringify(record, null, 2)}\n` }, ...shots.files, ...dataFiles, ...app];
+    return [
+      { path: "index.html", data: viewerHtml(record) },
+      { path: SNAPSHOT_RECORD, data: `${JSON.stringify(record, null, 2)}\n` },
+      ...shots.files,
+      ...dataFiles,
+      ...app,
+    ];
   }
   const app = opts.app.map((f) =>
     f === index
@@ -413,7 +419,13 @@ export function assembleSnapshot(opts: AssembleOptions): PagesFile[] {
       : { path: `app/${f.path}`, data: f.data },
   );
   const record = withOptions(opts.record);
-  return [{ path: "index.html", data: viewerHtml(record) }, { path: SNAPSHOT_RECORD, data: `${JSON.stringify(record, null, 2)}\n` }, ...shots.files, ...dataFiles, ...app];
+  return [
+    { path: "index.html", data: viewerHtml(record) },
+    { path: SNAPSHOT_RECORD, data: `${JSON.stringify(record, null, 2)}\n` },
+    ...shots.files,
+    ...dataFiles,
+    ...app,
+  ];
 }
 
 export interface PublishSnapshotOptions {

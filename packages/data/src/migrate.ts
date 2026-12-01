@@ -63,7 +63,10 @@ interface Placed {
 }
 
 export function planMigration(old: readonly OldFixturesFile[]): MigrationPlan {
-  const order = [...old].sort((a, b) => Number(b.name === "default") - Number(a.name === "default") || Number(a.name === "sample") - Number(b.name === "sample") || (a.name < b.name ? -1 : 1));
+  const order = [...old].sort(
+    (a, b) =>
+      Number(b.name === "default") - Number(a.name === "default") || Number(a.name === "sample") - Number(b.name === "sample") || (a.name < b.name ? -1 : 1),
+  );
   const placed: Placed[] = [];
   const sources: string[] = [];
   for (const file of order) {
@@ -75,7 +78,10 @@ export function planMigration(old: readonly OldFixturesFile[]): MigrationPlan {
   // The states the proxy derived at run time, written out for data endpoints that have no empty/error of their own.
   const data = placed.filter((p) => p.folder === "data");
   const derived = deriveStates(data.map((p) => p.fixture));
-  for (const [i, kind] of [[1, "empty"], [3, "error"]] as const) {
+  for (const [i, kind] of [
+    [1, "empty"],
+    [3, "error"],
+  ] as const) {
     const base = (f: Fixture): string => fixtureStem({ ...keyOf(f), query: undefined } as FixtureKey);
     const own = new Set(placed.filter((p) => p.folder === kind).map((p) => base(p.fixture)));
     (derived[i]?.fixtures ?? []).forEach((fixture, n) => {

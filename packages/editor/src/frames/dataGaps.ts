@@ -38,7 +38,10 @@ export function clearFrameGaps(frameId: string): void {
 /** The call is answered now (a fixture was saved) or the person is done with it: it leaves the list. */
 export function resolveGap(frameId: string, key: string, options: { dismiss?: boolean } = {}): void {
   if (options.dismiss) dismissed.set(frameId, (dismissed.get(frameId) ?? new Set()).add(key));
-  gaps.set(frameId, (gaps.get(frameId) ?? EMPTY).filter((g) => g.key !== key));
+  gaps.set(
+    frameId,
+    (gaps.get(frameId) ?? EMPTY).filter((g) => g.key !== key),
+  );
   emit();
 }
 

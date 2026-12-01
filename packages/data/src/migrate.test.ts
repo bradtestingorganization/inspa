@@ -39,7 +39,11 @@ describe("planMigration", () => {
   const plan = planMigration([{ name: "default", fixtures: recorded }]);
 
   it("puts recordings in data/ and derives empty/ and error/", () => {
-    const names = (s: string) => plan.files.filter((f) => f.state === s).map((f) => f.name).sort();
+    const names = (s: string) =>
+      plan.files
+        .filter((f) => f.state === s)
+        .map((f) => f.name)
+        .sort();
     expect(names("data")).toContain("GET api.me.json");
     expect(names("data")).toContain("GET api.invoices.json");
     expect(names("empty")).toEqual(names("data"));
@@ -78,7 +82,13 @@ describe("planMigration", () => {
     const [inv] = harToFixtures(har());
     const p = planMigration([
       { name: "default", fixtures: [{ ...inv!, urlPattern: "/api/a" }] },
-      { name: "sample", fixtures: [{ ...inv!, urlPattern: "/api/a", from: "synthetic", body: { sample: 1 } }, { ...inv!, urlPattern: "/api/b", from: "synthetic" }] },
+      {
+        name: "sample",
+        fixtures: [
+          { ...inv!, urlPattern: "/api/a", from: "synthetic", body: { sample: 1 } },
+          { ...inv!, urlPattern: "/api/b", from: "synthetic" },
+        ],
+      },
       { name: "gone", fixtures: [{ ...inv!, urlPattern: "/api/c", body: [] }] },
       { name: "broken", fixtures: [{ ...inv!, urlPattern: "/api/c", status: 503 }] },
     ]);
@@ -114,7 +124,11 @@ describe("migrateFixtures on disk", () => {
 describe("examples/ledgerly, without touching the app", () => {
   const seed = path.resolve(__dirname, "../../../examples/ledgerly");
   // The seeded invoices, read from the app's source text (no import across packages).
-  const invoices = [...readFileSync(path.join(seed, "src/data/invoices.ts"), "utf8").matchAll(/\{ id: "([^"]+)", customer: "([^"]+)", amountCents: ([\d_]+), due: "([^"]+)", status: "(\w+)" \}/g)].map((m) => ({
+  const invoices = [
+    ...readFileSync(path.join(seed, "src/data/invoices.ts"), "utf8").matchAll(
+      /\{ id: "([^"]+)", customer: "([^"]+)", amountCents: ([\d_]+), due: "([^"]+)", status: "(\w+)" \}/g,
+    ),
+  ].map((m) => ({
     id: m[1],
     customer: m[2],
     amountCents: Number((m[3] as string).replaceAll("_", "")),
@@ -150,7 +164,15 @@ describe("examples/ledgerly, without touching the app", () => {
 
   it("an old flat recording migrates to the same answers", () => {
     const root = scratch();
-    const old: Fixture = { method: "GET", urlPattern: "/api/invoices", status: 200, headers: { "content-type": "application/json" }, body: invoices, recordedAt: "2026-11-30T00:00:00Z", from: "http://localhost:5173" };
+    const old: Fixture = {
+      method: "GET",
+      urlPattern: "/api/invoices",
+      status: 200,
+      headers: { "content-type": "application/json" },
+      body: invoices,
+      recordedAt: "2026-11-30T00:00:00Z",
+      from: "http://localhost:5173",
+    };
     mkdirSync(path.join(root, "inspa/fixtures"), { recursive: true });
     writeFileSync(path.join(root, "inspa/fixtures/default.json"), serializeFixturesFile("default", [old]));
     migrateFixtures(root, { write: true });

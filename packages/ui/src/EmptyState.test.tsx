@@ -18,13 +18,7 @@ async function violations(node: Element) {
 
 describe("EmptyState", () => {
   it("renders the title, line and action", () => {
-    render(
-      <EmptyState
-        title="No components yet"
-        line="Pick an element on the page to start."
-        action={<button type="button">Pick an element</button>}
-      />,
-    );
+    render(<EmptyState title="No components yet" line="Pick an element on the page to start." action={<button type="button">Pick an element</button>} />);
     expect(screen.getByText("No components yet")).toHaveProperty("className", "ip-state-title");
     expect(screen.getByText("Pick an element on the page to start.")).toHaveProperty("className", "ip-state-line");
     expect(screen.getByRole("button", { name: "Pick an element" })).toBeTruthy();
@@ -38,7 +32,7 @@ describe("EmptyState", () => {
     expect(root.querySelector(".ip-state-line, .ip-state-action, .ip-state-icon")).toBeNull();
   });
 
-  it("draws the pixel empty icon for icon=\"empty\", hidden from assistive tech", () => {
+  it('draws the pixel empty icon for icon="empty", hidden from assistive tech', () => {
     render(<EmptyState icon="empty" title="No tokens" />);
     const icon = screen.getByTestId("empty-state-pixel");
     expect(icon.getAttribute("aria-hidden")).toBe("true");
@@ -102,7 +96,10 @@ describe("InlineError", () => {
 
 // Parses the CSS itself: vitest stubs CSS imports to an empty string.
 const here = dirname(fileURLToPath(import.meta.url));
-const read = (file: string) => readFileSync(join(here, file), "utf8").replace(/\r\n/g, "\n").replace(/\/\*[\s\S]*?\*\//g, "");
+const read = (file: string) =>
+  readFileSync(join(here, file), "utf8")
+    .replace(/\r\n/g, "\n")
+    .replace(/\/\*[\s\S]*?\*\//g, "");
 
 describe("states.css (#1153)", () => {
   const css = read("states.css");

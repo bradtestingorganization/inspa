@@ -176,7 +176,8 @@ function problemsOf(dir: string, keys: readonly string[], shapes: Map<string, Sh
         out.push({ key, state, errors: [`${state}/${fileOf(key)} was not written (or is not valid JSON)`] });
         continue;
       }
-      if (state === "error" && entry.fixture.status < 400) out.push({ key, state, errors: [`status ${entry.fixture.status}: an error fixture needs a 4xx or 5xx status`] });
+      if (state === "error" && entry.fixture.status < 400)
+        out.push({ key, state, errors: [`status ${entry.fixture.status}: an error fixture needs a 4xx or 5xx status`] });
       if (state === "empty") {
         const b = entry.fixture.body;
         if (!Array.isArray(b) || b.length) out.push({ key, state, errors: ["body: expected an empty list"] });
@@ -194,7 +195,12 @@ function sumUsage(a: AgentUsage | undefined, b: AgentUsage | undefined): AgentUs
   const inputTokens = add(a.inputTokens, b.inputTokens);
   const outputTokens = add(a.outputTokens, b.outputTokens);
   const costUsd = add(a.costUsd, b.costUsd);
-  return { ...a, ...(inputTokens !== undefined ? { inputTokens } : {}), ...(outputTokens !== undefined ? { outputTokens } : {}), ...(costUsd !== undefined ? { costUsd } : {}) };
+  return {
+    ...a,
+    ...(inputTokens !== undefined ? { inputTokens } : {}),
+    ...(outputTokens !== undefined ? { outputTokens } : {}),
+    ...(costUsd !== undefined ? { costUsd } : {}),
+  };
 }
 
 /** Delete a fixture file; the folder stays. */
@@ -224,17 +230,25 @@ export async function generateSampleData(options: GenerateOptions): Promise<Gene
     const exists = existsSync(dataFile(dir, key));
     if (exists && !explicit) continue; // fills gaps only; regenerating is asked for by key
     if (exists && isHandEdited(dir, manifest, key) && !options.confirm) {
-      result.needsConfirm.push({ key, reason: manifest.endpoints[key]?.from === "agent-run" || manifest.endpoints[key]?.from === "repo-mock" ? "edited by hand since it was generated" : "a fixture you made yourself", current: JSON.parse(read(dataFile(dir, key))!) });
+      result.needsConfirm.push({
+        key,
+        reason:
+          manifest.endpoints[key]?.from === "agent-run" || manifest.endpoints[key]?.from === "repo-mock"
+            ? "edited by hand since it was generated"
+            : "a fixture you made yourself",
+        current: JSON.parse(read(dataFile(dir, key))!),
+      });
       continue;
     }
     targets.push(key);
   }
   const protectedKeys = new Set(targets.filter((k) => existsSync(dataFile(dir, k)) && isHandEdited(dir, manifest, k)));
-  for (const key of targets) for (const state of GENERATED_STATES) {
-    const f = path.join(dir, state, `${key}.json`);
-    const t = read(f);
-    if (t !== undefined) backups.set(f, t);
-  }
+  for (const key of targets)
+    for (const state of GENERATED_STATES) {
+      const f = path.join(dir, state, `${key}.json`);
+      const t = read(f);
+      if (t !== undefined) backups.set(f, t);
+    }
   if (protectedKeys.size) {
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
     for (const [f, t] of backups) {
@@ -298,7 +312,12 @@ export async function generateSampleData(options: GenerateOptions): Promise<Gene
       });
       const run = async (fix?: FailedFixture[]) => {
         say(fix ? "Sending the fixtures that failed their shape back to the agent" : "Asking the agent for sample data");
-        const r = await agent.run(task(fix), { cwd: root, ...(options.signal ? { signal: options.signal } : {}), ...(options.runId ? { runId: options.runId } : {}), onEvent: (e) => say(e.message) });
+        const r = await agent.run(task(fix), {
+          cwd: root,
+          ...(options.signal ? { signal: options.signal } : {}),
+          ...(options.runId ? { runId: options.runId } : {}),
+          onEvent: (e) => say(e.message),
+        });
         result.passes++;
         result.usage = sumUsage(result.usage, r.usage);
         result.outside.push(...r.changedFiles.filter((f) => !f.startsWith("inspa/fixtures/") && !result.outside.includes(f)));
@@ -331,7 +350,10 @@ export async function generateSampleData(options: GenerateOptions): Promise<Gene
 
   // The manifest: shape hash, origin, Sample, and the hash of what was written.
   if (done.size) {
-    recordShapes(dir, [...done.keys()].flatMap((k) => (found.get(k) ? [found.get(k)!] : [])));
+    recordShapes(
+      dir,
+      [...done.keys()].flatMap((k) => (found.get(k) ? [found.get(k)!] : [])),
+    );
     const m = loadManifest(dir);
     for (const [key, from] of done) {
       const text = read(dataFile(dir, key));
@@ -341,7 +363,8 @@ export async function generateSampleData(options: GenerateOptions): Promise<Gene
   }
   for (const [f, before] of backups) {
     const after = read(f);
-    if (after !== undefined && after !== before && protectedKeys.has(path.basename(f, ".json"))) result.replaced.push({ file: path.relative(root, f).split(path.sep).join("/"), before, after });
+    if (after !== undefined && after !== before && protectedKeys.has(path.basename(f, ".json")))
+      result.replaced.push({ file: path.relative(root, f).split(path.sep).join("/"), before, after });
   }
   return result;
 }

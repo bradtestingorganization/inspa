@@ -35,7 +35,9 @@ describe("the proxy store reads the new layout (DA-3)", () => {
 describe("inspa fixtures migrate", () => {
   it("is a dry run until --write", () => {
     const r = mkdtempSync(path.join(tmpdir(), "inspa-layout-"));
-    createFixtureStore({ file: fixturesFilePath(r) }).add([{ method: "GET", urlPattern: "/api/me", status: 200, headers: {}, body: { n: 1 }, recordedAt: "", from: "x" }]);
+    createFixtureStore({ file: fixturesFilePath(r) }).add([
+      { method: "GET", urlPattern: "/api/me", status: 200, headers: {}, body: { n: 1 }, recordedAt: "", from: "x" },
+    ]);
     let out = "";
     const io = { out: (t: string) => void (out += t), err: (t: string) => void (out += t) };
     expect(runFixtures(["migrate"], io, r)).toBe(0);

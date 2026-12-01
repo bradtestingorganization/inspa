@@ -71,11 +71,16 @@ const callOf = (key: string): string => key.replace(/^(\S+) (.*)$/, (_m, method:
 
 /** The run's label (card and History step). */
 export const dataRunLabel = (written: number, updating: boolean): string =>
-  updating ? `Updated ${written} out-of-date ${written === 1 ? "fixture" : "fixtures"}` : `Generated sample data (${written} ${written === 1 ? "fixture" : "fixtures"})`;
+  updating
+    ? `Updated ${written} out-of-date ${written === 1 ? "fixture" : "fixtures"}`
+    : `Generated sample data (${written} ${written === 1 ? "fixture" : "fixtures"})`;
 
 /** The failure card's line: "2 fixtures didn't pass: GET /api/x: body[0].due missing". */
 export const dataRunFailure = (failed: GenerateResult["failed"]): string =>
-  `${failed.length === 1 ? "1 fixture didn't" : `${failed.length} fixtures didn't`} pass: ${failed.map((f) => `${callOf(f.key)}: ${f.errors[0] ?? "didn't match its shape"}`).join("; ")}`.slice(0, 1000);
+  `${failed.length === 1 ? "1 fixture didn't" : `${failed.length} fixtures didn't`} pass: ${failed.map((f) => `${callOf(f.key)}: ${f.errors[0] ?? "didn't match its shape"}`).join("; ")}`.slice(
+    0,
+    1000,
+  );
 
 const toRun = (runId: string, state: DataRun["state"], r?: GenerateResult, error?: string): DataRun => ({
   runId,
@@ -117,7 +122,13 @@ export function createDataApi(options: DataApiOptions) {
     let skipped: string[] = [];
     let pending: string[] | undefined = endpoints;
     if (mode !== "agent") {
-      const first = await generateSampleData({ root: options.root, agent: null, mode: "mocks", ...(endpoints ? { endpoints } : {}), ...(confirm ? { confirm } : {}) });
+      const first = await generateSampleData({
+        root: options.root,
+        agent: null,
+        mode: "mocks",
+        ...(endpoints ? { endpoints } : {}),
+        ...(confirm ? { confirm } : {}),
+      });
       ({ imported, needsConfirm, skipped } = first);
       pending = first.pending;
       latest = toRun(runId, "done", first);
@@ -128,13 +139,31 @@ export function createDataApi(options: DataApiOptions) {
       return sendJson(res, 200, { runId, imported, needsConfirm });
     }
     const agent = resolveAgent();
-    if (!agent) return sendJson(res, 409, { ok: false, reason: "no-agent", error: "no-agent", message: "No agent: nothing is generated. Connect an agent in Settings, paste JSON into a fixture, or write one by hand.", imported });
+    if (!agent)
+      return sendJson(res, 409, {
+        ok: false,
+        reason: "no-agent",
+        error: "no-agent",
+        message: "No agent: nothing is generated. Connect an agent in Settings, paste JSON into a fixture, or write one by hand.",
+        imported,
+      });
     latest = toRun(runId, "running");
     // A normal run: `running` on the bus, its written fixtures a session step, its cost on its card.
-    const stale = new Set(dataStatus(options.root).endpoints.filter((e) => e.outOfDate).map((e) => e.key));
+    const stale = new Set(
+      dataStatus(options.root)
+        .endpoints.filter((e) => e.outOfDate)
+        .map((e) => e.key),
+    );
     const updating = !!pending?.length && pending.every((k) => stale.has(k));
     const author = { agent: agent.name, ...(agent.model ? { model: agent.model } : {}) };
-    announce({ type: "run.created", runId, at: new Date().toISOString(), prompt: updating ? "Updating out-of-date fixtures" : "Generating sample data", author, state: "running" });
+    announce({
+      type: "run.created",
+      runId,
+      at: new Date().toISOString(),
+      prompt: updating ? "Updating out-of-date fixtures" : "Generating sample data",
+      author,
+      state: "running",
+    });
     const session = await options.session?.ensure().catch(() => undefined);
     const landed = async (r: GenerateResult | undefined, error?: string) => {
       const written = [...imported, ...(r?.generated ?? [])];
@@ -142,7 +171,9 @@ export function createDataApi(options: DataApiOptions) {
       const message = error ?? (r?.failed.length ? dataRunFailure(r.failed) : undefined);
       let step: number | undefined;
       if (session && written.length) {
-        const cp = await checkpoint(session, { kind: "prompt", prompt: label, summary: label, runId, author, ...(r?.usage ? { usage: r.usage } : {}) }).catch(() => undefined);
+        const cp = await checkpoint(session, { kind: "prompt", prompt: label, summary: label, runId, author, ...(r?.usage ? { usage: r.usage } : {}) }).catch(
+          () => undefined,
+        );
         if (cp) step = session.cur;
       }
       latest = {

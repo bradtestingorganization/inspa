@@ -12,7 +12,7 @@
  */
 
 export type FixtureKey =
-  | { kind: "rest"; method: string; /** `/api/invoices/[id]` */ path: string; query?: Record<string, string> }
+  | { kind: "rest"; method: string /** `/api/invoices/[id]` */; path: string; query?: Record<string, string> }
   | { kind: "gql"; operation: string }
   | { kind: "trpc"; procedure: string };
 

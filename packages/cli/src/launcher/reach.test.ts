@@ -3,7 +3,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { LIFELINE_IMPORT } from "./owned.js";
-import { buildIdentity, cliCommand, isCurrentLauncher, createLauncherReach, isLauncher, launcherUrlOf, readLauncherInfo, startLauncherChild, writeLauncherInfo, type StartedLauncher } from "./reach.js";
+import {
+  buildIdentity,
+  cliCommand,
+  isCurrentLauncher,
+  createLauncherReach,
+  isLauncher,
+  launcherUrlOf,
+  readLauncherInfo,
+  startLauncherChild,
+  writeLauncherInfo,
+  type StartedLauncher,
+} from "./reach.js";
 import { startLauncherServer, type LauncherServer } from "./server.js";
 
 let dir: string;
@@ -45,7 +56,15 @@ describe("the launcher record", () => {
 
   it("takes only a loopback http address", () => {
     expect(launcherUrlOf("http://localhost:4000/x?y=1")).toBe("http://localhost:4000/");
-    for (const bad of ["https://127.0.0.1:4000/", "http://evil.example:4000/", "http://127.0.0.1/", `http://${"u"}:${"p"}@127.0.0.1:4000/`, "javascript:alert(1)", 42]) expect(launcherUrlOf(bad)).toBeNull();
+    for (const bad of [
+      "https://127.0.0.1:4000/",
+      "http://evil.example:4000/",
+      "http://127.0.0.1/",
+      `http://${"u"}:${"p"}@127.0.0.1:4000/`,
+      "javascript:alert(1)",
+      42,
+    ])
+      expect(launcherUrlOf(bad)).toBeNull();
     writeFileSync(join(dir, "bad.json"), JSON.stringify({ url: "http://evil.example:80/", pid: 1 }));
     expect(readLauncherInfo(join(dir, "bad.json"))).toBeNull();
     writeFileSync(join(dir, "junk.json"), "{nope");

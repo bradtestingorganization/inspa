@@ -47,7 +47,14 @@ export function flowId(name: string, flows: readonly Flow[]): string {
  * A flow row's short menu (E12 SF-3: "rail rows have their own short menus with the same verbs as their buttons"):
  * the row's click (Pick, or Put down when it is picked), then Play and Report, which the row shows once picked.
  */
-export function flowRowItems(h: { picked: boolean; steps: number; pick?: () => void; play?: () => void; report?: () => void; remove?: () => void }): MenuItem[] {
+export function flowRowItems(h: {
+  picked: boolean;
+  steps: number;
+  pick?: () => void;
+  play?: () => void;
+  report?: () => void;
+  remove?: () => void;
+}): MenuItem[] {
   return [
     { id: "pick", label: h.picked ? "Put down" : "Pick", keys: "↵", run: h.pick },
     { id: "play", label: "Play", group: true, run: h.steps > 0 ? h.play : undefined },
@@ -285,7 +292,13 @@ export function FlowsPanel({
                     <button type="button" className="v-tb v-tb--fill" autoFocus data-testid="flows-delete-yes" onClick={() => doDelete(f)}>
                       Delete
                     </button>
-                    <button type="button" className="v-tb" data-testid="flows-delete-no" onClick={() => setDeleting(null)} onKeyDown={(e) => e.key === "Escape" && setDeleting(null)}>
+                    <button
+                      type="button"
+                      className="v-tb"
+                      data-testid="flows-delete-no"
+                      onClick={() => setDeleting(null)}
+                      onKeyDown={(e) => e.key === "Escape" && setDeleting(null)}
+                    >
                       Cancel
                     </button>
                   </div>

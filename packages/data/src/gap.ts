@@ -92,5 +92,11 @@ export function looksLikeApiCall(method: string, rawUrl: string, accept: string 
 export function gapOf(method: string, rawUrl: string, body?: unknown): DataGap {
   const url = new URL(rawUrl, "http://inspa.local");
   const key = gapKey(method, rawUrl, body);
-  return { key, method: method.toUpperCase(), path: `${url.pathname}${url.search}`, list: isListKey(key), ...(needsLiveHost(url.hostname) ? { needsLive: true } : {}) };
+  return {
+    key,
+    method: method.toUpperCase(),
+    path: `${url.pathname}${url.search}`,
+    list: isListKey(key),
+    ...(needsLiveHost(url.hostname) ? { needsLive: true } : {}),
+  };
 }

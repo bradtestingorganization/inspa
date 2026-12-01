@@ -48,7 +48,11 @@ function NewProject() {
     setBusy(true);
     setError(null);
     try {
-      const made = await api.post<Made>("/api/launcher/new", { ...(blankDraft ? { name: text } : { prompt: text }), kit, ...(location.trim() ? { location: location.trim() } : {}) });
+      const made = await api.post<Made>("/api/launcher/new", {
+        ...(blankDraft ? { name: text } : { prompt: text }),
+        kit,
+        ...(location.trim() ? { location: location.trim() } : {}),
+      });
       open(made.path, { build: made.prompt });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -64,8 +68,8 @@ function NewProject() {
           {blankDraft
             ? `A draft is a canvas not linked to a repo, saved in ${draftHome(prompt)} with a fresh session. Make it real later links it to your repository.`
             : kit === "html"
-            ? "Describe it. inspa starts a folder of HTML pages, tokens.css and partials, with no build step, and your agent designs the first page. Send to engineers hands it to their repository."
-            : "Describe it and pick a starter kit. inspa starts a React + Vite project from it, and your agent writes the first screen as a route in a new repo, so nothing gets rebuilt later."}
+              ? "Describe it. inspa starts a folder of HTML pages, tokens.css and partials, with no build step, and your agent designs the first page. Send to engineers hands it to their repository."
+              : "Describe it and pick a starter kit. inspa starts a React + Vite project from it, and your agent writes the first screen as a route in a new repo, so nothing gets rebuilt later."}
         </p>
       </div>
       <div className="ipl-new-composer">

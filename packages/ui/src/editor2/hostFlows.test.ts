@@ -87,7 +87,10 @@ describe("flows, host side (FR-14)", () => {
     expect(doc.getState().flows).toEqual([]);
     await vi.waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]!.flows).toEqual([]);
-    const failing = { getWorkspace: vi.fn(async () => ({ workspace: WS })), saveWorkspace: vi.fn(async () => Promise.reject(new Error("no"))) } as unknown as InspaApi;
+    const failing = {
+      getWorkspace: vi.fn(async () => ({ workspace: WS })),
+      saveWorkspace: vi.fn(async () => Promise.reject(new Error("no"))),
+    } as unknown as InspaApi;
     const doc2 = createDocStore(docOf(WS, null));
     flowsCommands(failing, doc2).removeFlow!("get-paid");
     await vi.waitFor(() => expect(doc2.getState().flows).toHaveLength(1));
@@ -109,7 +112,10 @@ describe("flows, host side (FR-14)", () => {
     expect(doc.getState().flows[1]?.steps).toEqual(["a"]);
     expect(doc.getState().frames).toHaveLength(docOf(ws, null).frames.length);
     await vi.waitFor(() => expect(saved[0]?.flows?.[1]?.screens).toEqual(["gone", "a"]));
-    const failing = { getWorkspace: vi.fn(async () => ({ workspace: ws })), saveWorkspace: vi.fn(async () => Promise.reject(new Error("no"))) } as unknown as InspaApi;
+    const failing = {
+      getWorkspace: vi.fn(async () => ({ workspace: ws })),
+      saveWorkspace: vi.fn(async () => Promise.reject(new Error("no"))),
+    } as unknown as InspaApi;
     const doc2 = createDocStore(docOf(ws, null));
     flowsCommands(failing, doc2).removeFlowStep!("get-paid", "b");
     await vi.waitFor(() => expect(doc2.getState().flows[1]?.steps).toEqual(["b", "a"]));

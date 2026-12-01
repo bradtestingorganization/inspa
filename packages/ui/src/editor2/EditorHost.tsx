@@ -434,7 +434,11 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   const pages = usePagesHost(api, doc, query);
   useHostConnectors(doc);
   useBranchFacts(store);
-  const toLauncher = (intent: LauncherIntent) => requestLauncher().then((url) => go(launcherLink(url, intent)), () => undefined);
+  const toLauncher = (intent: LauncherIntent) =>
+    requestLauncher().then(
+      (url) => go(launcherLink(url, intent)),
+      () => undefined,
+    );
   const chooseFolder = async () => {
     const pick = nativeFolderPicker();
     const folder = pick ? await pick().catch(() => null) : null;

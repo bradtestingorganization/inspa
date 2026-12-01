@@ -32,7 +32,10 @@ const norm = (key: string) => key.replace(/\[[^\]]*\]/g, "[]");
 const stem = (w: string) => w.toLowerCase().replace(/ies$/, "y").replace(/s$/, "");
 const isWrite = (k: string) => /^(?:POST|PUT|PATCH|DELETE) /.test(k);
 const lastWord = (key: string) => {
-  const segs = key.replace(/^\S+\s/, "").split(".").filter((s) => !s.startsWith("["));
+  const segs = key
+    .replace(/^\S+\s/, "")
+    .split(".")
+    .filter((s) => !s.startsWith("["));
   return stem(segs[segs.length - 1] ?? "");
 };
 
@@ -155,7 +158,12 @@ export function readRepoMocks(root: string, known: readonly string[]): MockRepor
       }
     }
     const visit = (n: ts.Node): void => {
-      if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && METHODS.has(n.expression.name.text) && /^(?:http|rest)$/.test(callName(n.expression).split(".")[0]!)) {
+      if (
+        ts.isCallExpression(n) &&
+        ts.isPropertyAccessExpression(n.expression) &&
+        METHODS.has(n.expression.name.text) &&
+        /^(?:http|rest)$/.test(callName(n.expression).split(".")[0]!)
+      ) {
         const first = n.arguments[0];
         const route = first && ts.isStringLiteralLike(first) ? routeOf(first.text) : undefined;
         const resolver = n.arguments[1];
