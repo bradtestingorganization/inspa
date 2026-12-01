@@ -1,0 +1,93 @@
+/**
+ * One gliding thumb per segmented control and tab list (master doc › V3-01 Motion › M7, glide; V3-07 Inspector ›
+ * Tabs, Applies to; MO-INS-4, MO-INS-5): `[data-glide="seg-thumb"]` carries the paper chip and travels between the
+ * items on snap (liquid.glide, transform only). The items have no chip of their own.
+ *
+ * The target is the thumb's own laid-out box (the box liquid.glide measures on its first call, read just before it)
+ * moved by the item's offset in the track and scaled to the item's size, so a track that moves or scales as a whole
+ * (the sheet entering, the body scrolling) never puts the thumb off its item. The first placement, a resize and
+ * reduced motion place it at once.
+ */
+import { liquid, prefersReducedMotion } from "@inspa/kit/motion";
+import { type RefObject, useLayoutEffect, useRef } from "react";
+
+type Box = { left: number; top: number; width: number; height: number };
+const bases = new WeakMap<HTMLElement, Box>();
+
+function baseOf(node: HTMLElement): Box {
+  let b = bases.get(node);
+  if (!b) {
+    const saved = node.style.transform;
+    node.style.transform = "";
+    const r = node.getBoundingClientRect();
+    node.style.transform = saved;
+    b = { left: r.left, top: r.top, width: r.width || 1, height: r.height || 1 };
+    bases.set(node, b);
+  }
+  return b;
+}
+
+/** Moves `thumb` onto `on` in their shared track: on snap when `animate`, else at once. */
+export function placeThumb(thumb: HTMLElement, on: HTMLElement, animate: boolean, reduced = false): void {
+  const b = baseOf(thumb);
+  const w = thumb.offsetWidth || 1;
+  const h = thumb.offsetHeight || 1;
+  const target = {
+    left: b.left + (on.offsetLeft - thumb.offsetLeft),
+    top: b.top + (on.offsetTop - thumb.offsetTop),
+    width: (b.width * on.offsetWidth) / w,
+    height: (b.height * on.offsetHeight) / h,
+  };
+  void liquid.glide(thumb, target, animate ? { spring: "snap", reduce: false } : { reduce: true });
+  if (animate) return;
+  // An instant placement still names the token it moves with (V3-01's contract), unless reduced motion said fade.
+  if (!reduced) thumb.dataset.motion = "snap";
+}
+
+/**
+ * Keeps the track's thumb on its current item (`[aria-checked=true]` or `[aria-selected=true]`): it glides when the
+ * current item changes, and follows a resize of the track at once.
+ */
+export function useSegThumb(track: RefObject<HTMLElement | null>, current: string | null): void {
+  const reduced = prefersReducedMotion();
+  const last = useRef<string | null | undefined>(undefined);
+  const seen = useRef("");
+  useLayoutEffect(() => {
+    const t = track.current;
+    const thumb = t?.querySelector<HTMLElement>(':scope > [data-glide="seg-thumb"]');
+    if (!t || !thumb) return;
+    const on = t.querySelector<HTMLElement>(':scope > [aria-checked="true"], :scope > [aria-selected="true"]');
+    thumb.hidden = !on;
+    if (!on) {
+      last.current = null;
+      return;
+    }
+    // A render that changed nothing leaves a glide in flight alone; the same item at a new size (a count arrived) is
+    // followed at once.
+    const geo = `${on.offsetLeft},${on.offsetWidth},${on.offsetTop},${on.offsetHeight}`;
+    if (last.current === current && seen.current === geo) return;
+    const animate = last.current !== undefined && last.current !== null && last.current !== current && !reduced;
+    last.current = current;
+    seen.current = geo;
+    placeThumb(thumb, on, animate, reduced);
+  });
+  useLayoutEffect(() => {
+    const t = track.current;
+    if (!t || typeof ResizeObserver === "undefined") return;
+    let w = t.offsetWidth;
+    const ro = new ResizeObserver(() => {
+      if (t.offsetWidth === w) return;
+      w = t.offsetWidth;
+      const thumb = t.querySelector<HTMLElement>(':scope > [data-glide="seg-thumb"]');
+      const on = t.querySelector<HTMLElement>(':scope > [aria-checked="true"], :scope > [aria-selected="true"]');
+      if (thumb && on) placeThumb(thumb, on, false, reduced);
+    });
+    ro.observe(t);
+    return () => ro.disconnect();
+  }, [track, reduced]);
+}
+
+/** The thumb element: first in its track, under the items. */
+export function SegThumb() {
+  return <span className="ed-seg-thumb" data-glide="seg-thumb" aria-hidden="true" />;
+}

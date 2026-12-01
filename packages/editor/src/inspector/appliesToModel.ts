@@ -11,7 +11,9 @@
  *   doesn't have.
  * - Counts come from the layers tree and the uses count (layers/matchingCount.ts); unknown, they are left out, never
  *   guessed.
- * - There is no "Just this" / "Everywhere" variant: Decisions 29 Nov (Files, not modes) removes Simple.
+ * - There is no Simple "Just this" variant: Decisions 29 Nov (Files, not modes) removes Simple.
+ * - V3-07 (1 Dec) names the Component choice "Everywhere" (This one · Like this n · Everywhere n); its id stays
+ *   `component`, so its test id is still editor-applies-component.
  */
 import type { LayerNode } from "@inspa/protocol";
 import { matchingCount } from "../layers/matchingCount.js";
@@ -71,7 +73,7 @@ export function appliesOptions(f: AppliesFacts): AppliesOption[] {
   const off = f.canCarry ? {} : { disabled: NO_CALL_SITE };
   const like: AppliesOption = { id: "like", label: "Like this", ...off };
   if (f.likeThis !== undefined) like.count = f.likeThis;
-  const component: AppliesOption = { id: "component", label: "Component" };
+  const component: AppliesOption = { id: "component", label: "Everywhere" };
   if (f.uses !== undefined) component.count = f.uses;
   return [{ id: "one", label: "This one", ...off }, like, component];
 }

@@ -56,6 +56,9 @@ async function mount(styling: string | null, breakpoints: readonly number[] | un
 
 /** ↑ then ↵ on Padding X: one write. */
 async function stepPaddingX() {
+  // V3-07 Sections: only Applies to, Props and the last edited section start open; Spacing may be folded.
+  const head = await screen.findByTestId("editor-design-spacing-head");
+  if (head.getAttribute("aria-expanded") !== "true") act(() => head.click());
   const input = await screen.findByRole("textbox", { name: "Padding X" });
   act(() => input.focus());
   fireEvent.keyDown(input, { key: "ArrowUp" });

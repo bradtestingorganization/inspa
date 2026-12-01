@@ -1,22 +1,29 @@
 /**
- * IN-14 Token picker (master doc › E09 Inspector, #547): the kit's `.v-tokpick`, opened from a field (⌥-click, or a
- * double-click on its token). It floats beside the field, left of the inspector. Its logic is ./tokenPickerModel.ts.
+ * IN-14 Token picker (master doc › V3-07 Inspector › Token picker; MO-INS-11 to MO-INS-13; was E09): the kit's
+ * `.v-tokpick`, 272 px wide, opened from a field (a click on its token chip, ⌥-click, ⌘⇧T, or a double-click on its
+ * token). Its logic is ./tokenPickerModel.ts.
  *
- * - A search box (name or value; a length or a colour lists the nearest first), then the tokens that fit the field,
- *   grouped (`.gh`): swatch or size, name, value, and its uses when the host knows them; the current one checked.
- * - An off-token value gets "Suggested: nearest (value)" first.
- * - "Use a raw value…" (flagged by Checks) and "Propose a new token…" (disabled until drafts carry it, MODE-Drafts).
- * - Fully keyboard-driven: focus starts in the search; ↑ ↓ move, ↵ applies, Esc closes, and focus goes back to the
- *   field. Hovering a row previews it on the frame, as the field does.
- * - Applying the value the field already has (the checked token, or the same raw value) only closes: no write, no run.
+ * - It grows out of the field (liquid.morph from the field's rect, glide) and sits under it with a 6 px gap, or above
+ *   it when there is no room below. It leaves on the 120 ms fade (liquid.exit).
+ * - A colour field shows its tokens as swatches, 8 to a row: ← → move by one, ↑ ↓ by a row, and one 2-tone focus ring
+ *   glides between them (snap); the focused token's name and value read under the grid. Other fields list their
+ *   tokens by name and value; ↑ ↓ move.
+ * - A search (name or value; a length or a colour lists the nearest first) filters either. Swatches and rows are
+ *   `role="option"` with `data-token`; the focused one is `aria-selected` and `data-highlighted`, and focus starts on
+ *   the field's current token.
+ * - "Make a token from this colour" (or value) and "Use a raw value…" (flagged by Checks) after the tokens.
+ * - Hovering or moving to a token previews it on the frame; ↵ or a click applies it; Esc closes and focus goes back to
+ *   the field. Applying the value the field already has only closes: no write, no run.
  */
 import "./tokenPicker.css";
+import { liquid, prefersReducedMotion } from "@inspa/kit/motion";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { isMixed, sameValue, type FieldValue, type Token } from "./fieldModel.js";
-import { canLand, moveRow, pickerModel, rowValue, startRow, type PickerRow } from "./tokenPickerModel.js";
+import { isMixed, resolvedText, sameValue, tokenLabel, type FieldValue, type Token } from "./fieldModel.js";
+import { placeThumb } from "./segThumb.js";
+import { canLand, moveRow, moveSwatch, pickerModel, rowValue, startRow, swatchAt, swatchGrid, type PickerRow } from "./tokenPickerModel.js";
 
 export interface TokenPickerProps {
-  /** The field it opened from: the picker sits beside it and focus goes back to it. */
+  /** The field it opened from: the picker grows out of it and focus goes back to it. */
   anchor: HTMLElement | null;
   /** The field's name, for the screen reader ("Fill"). */
   name: string;
@@ -26,7 +33,9 @@ export interface TokenPickerProps {
   kind: string;
   /** Show the tokens as colour swatches. */
   swatches?: boolean;
-  /** Same frame as the highlight moves: show this value on the frame. */
+  /** Leaving: the 120 ms fade, then the caller unmounts it. */
+  closing?: boolean;
+  /** Same frame as the focus moves: show this value on the frame. */
   onPreview?: (v: FieldValue) => void;
   /** IN-14 Make a token: adds `name: value` to the project's tokens and applies it. Left out, the row stays disabled. */
   onMake?: (name: string, value: string) => Promise<void>;
@@ -36,36 +45,70 @@ export interface TokenPickerProps {
   onClose: () => void;
 }
 
-const WIDTH = 268;
-const GAP = 8;
+const WIDTH = 272;
+const GAP = 6;
+const EDGE = 8;
 
-export function TokenPicker({ anchor, name, value, tokens, kind, swatches, onPreview, onPick, onMake, onClose }: TokenPickerProps) {
+export function TokenPicker({ anchor, name, value, tokens, kind, swatches, closing = false, onPreview, onPick, onMake, onClose }: TokenPickerProps) {
   const [making, setMaking] = useState(false);
   const [tokenName, setTokenName] = useState("");
   const [makeNote, setMakeNote] = useState<string | null>(null);
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
+  const grid = useRef<HTMLDivElement>(null);
+  const reduced = prefersReducedMotion();
   const [query, setQuery] = useState("");
   const model = useMemo(() => pickerModel(tokens, value, query, kind), [tokens, value, query, kind]);
-  const [at, setAt] = useState(() => startRow(model.rows, value));
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const sw = useMemo(() => (swatches ? swatchGrid(tokens, query) : null), [swatches, tokens, query]);
+  const current = !isMixed(value) && "token" in value ? value.token.name : null;
+  // Focus starts on the current token; for an off-token value, on the nearest one (the field says "Nearest is …" too).
+  const startSwatch = (g: typeof sw) => Math.max(0, g?.flat.findIndex((t) => t.name === (current ?? model.suggested?.name)) ?? 0);
+  const [at, setAt] = useState(() => (sw ? startSwatch(sw) : startRow(model.rows, value)));
+  const [pos, setPos] = useState<{ left: number; top: number; above: boolean } | null>(null);
 
-  useEffect(() => setAt(startRow(model.rows, query ? { raw: "" } : value)), [model, query, value]);
+  // A new search or a new set of tokens starts the focus again; a re-render with the same ones (a preview) leaves it.
+  const listKey = tokens.map((t) => t.name).join("|");
+  const started = useRef<string | null>(null);
+  useEffect(() => {
+    const key = `${query}\n${listKey}`;
+    if (started.current === null) {
+      started.current = key;
+      return;
+    }
+    if (started.current === key) return;
+    started.current = key;
+    if (sw) setAt(query ? 0 : startSwatch(sw));
+    else setAt(startRow(model.rows, query ? { raw: "" } : value));
+  }, [query, listKey]);
+
+  // Under the field (6 px gap), or above it when there is no room below; inside the window.
   useLayoutEffect(() => {
     const r = anchor?.getBoundingClientRect();
-    const panel = anchor?.closest<HTMLElement>("[data-testid='editor-inspector']")?.getBoundingClientRect();
-    if (!r) return setPos({ left: GAP, top: GAP });
-    const right = panel ? panel.left : r.left;
-    const top = Math.max(GAP, Math.min(r.top - 8, window.innerHeight - 420));
-    setPos({ left: Math.max(GAP, right - WIDTH - GAP), top });
+    if (!r) return setPos({ left: EDGE, top: EDGE, above: false });
+    const h = box.current?.offsetHeight || 360;
+    const above = r.bottom + GAP + h > window.innerHeight - EDGE && r.top - GAP - h >= EDGE;
+    const left = Math.max(EDGE, Math.min(r.right - WIDTH, window.innerWidth - EDGE - WIDTH));
+    setPos({ left, top: above ? r.top - GAP - h : Math.max(EDGE, Math.min(r.bottom + GAP, window.innerHeight - EDGE - h)), above });
   }, [anchor]);
-  // The highlighted row stays in view as ↑ ↓ move it.
-  useEffect(() => {
-    box.current?.querySelector<HTMLElement>("[data-highlighted]")?.scrollIntoView?.({ block: "nearest" });
-  }, [at, pos]);
-  // Focus starts in the search once the picker is placed (a hidden input can't take focus).
+
+  // MO-INS-11: it grows out of the field (the field's rect FLIPs into the picker's), on glide; it leaves on the fade.
   const placed = pos !== null;
+  const grown = useRef(false);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || !placed || grown.current) return;
+    grown.current = true;
+    const r = anchor?.getBoundingClientRect();
+    if (r && r.width && r.height) void liquid.morph(el, { left: r.left, top: r.top, width: r.width, height: r.height }, { spring: "glide", radius: 14 });
+    else void liquid.enter(el, { spring: "glide" });
+  }, [placed, anchor]);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (el && closing) void liquid.exit(el, { remove: false });
+  }, [closing]);
+
+  // Focus starts in the search once the picker is placed (a hidden input can't take focus).
   useEffect(() => {
     if (placed) search.current?.focus();
   }, [placed]);
@@ -77,17 +120,41 @@ export function TokenPicker({ anchor, name, value, tokens, kind, swatches, onPre
     return () => document.removeEventListener("pointerdown", down, true);
   }, [onClose]);
 
+  // MO-INS-12: the 2-tone ring glides between swatches (snap); it jumps under reduced motion.
+  const ringAt = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const g = grid.current;
+    const ring = g?.querySelector<HTMLElement>('[data-glide="swatch-ring"]');
+    const on = g?.querySelectorAll<HTMLElement>('[role="option"]')[at];
+    if (!ring || !on) return;
+    ring.hidden = false;
+    placeThumb(ring, on, ringAt.current !== null && ringAt.current !== at && !reduced, reduced);
+    ringAt.current = at;
+  }, [at, sw, reduced]);
+  // The focused row stays in view as ↑ ↓ move it.
+  useEffect(() => {
+    box.current?.querySelector<HTMLElement>("[data-highlighted]")?.scrollIntoView?.({ block: "nearest" });
+  }, [at, pos]);
+
   // IN-14 Make a token: from the field's own raw value (a stray value, or one just picked from the screen).
   const makeValue = onMake && !isMixed(value) && "raw" in value && value.raw ? value.raw : null;
-  const row = model.rows[at];
-  const apply = (r: PickerRow | undefined) => {
-    const v = r && canLand(r) ? rowValue(r) : null;
-    // The value the field already has (the checked row, highlighted on open): nothing to write, so no run; just close.
+  const apply = (v: FieldValue | null) => {
+    // The value the field already has (focused on open): nothing to write, so no run; just close.
     if (v && !isMixed(value) && sameValue(v, value)) onClose();
     else if (v) onPick(v);
   };
+  const applyRow = (r: PickerRow | undefined) => apply(r && canLand(r) ? rowValue(r) : null);
+  const focusSwatch = (i: number) => {
+    setAt(i);
+    const t = sw ? swatchAt(sw, i) : null;
+    if (t) onPreview?.({ token: t });
+  };
   const onKey = (e: React.KeyboardEvent) => {
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    if (e.target instanceof HTMLInputElement && e.target !== search.current) return;
+    if (sw && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) {
+      e.preventDefault();
+      focusSwatch(moveSwatch(at, e.key, sw.flat.length));
+    } else if (!sw && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
       e.preventDefault();
       const next = moveRow(model.rows, at, e.key === "ArrowDown" ? 1 : -1);
       setAt(next);
@@ -95,7 +162,10 @@ export function TokenPicker({ anchor, name, value, tokens, kind, swatches, onPre
       if (v) onPreview?.(v);
     } else if (e.key === "Enter") {
       e.preventDefault();
-      apply(row);
+      if (sw) {
+        const t = swatchAt(sw, at);
+        apply(t ? { token: t } : null);
+      } else applyRow(model.rows[at]);
     } else if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
@@ -106,26 +176,26 @@ export function TokenPicker({ anchor, name, value, tokens, kind, swatches, onPre
   let i = 0;
   const option = (r: PickerRow, label: React.ReactNode, right: React.ReactNode, extra: { swatch?: string; dim?: boolean; testId: string }) => {
     const n = i++;
-    const current = r.kind === "token" && !r.suggested && !isMixed(value) && "token" in value && value.token.name === r.token.name;
     const disabled = !canLand(r) && !(r.kind === "propose" && makeValue !== null);
     return (
       <div
         key={`${r.kind}-${n}`}
         id={`${id}-o${n}`}
         role="option"
-        className={["o", extra.dim && "dim"].filter(Boolean).join(" ")}
-        aria-selected={current}
+        className={["o", extra.dim && "dim", r.kind === "token" && r.token.name === current && !r.suggested && "on"].filter(Boolean).join(" ")}
+        aria-selected={!sw && n === at}
         aria-disabled={disabled || undefined}
-        data-highlighted={n === at ? "" : undefined}
+        data-highlighted={!sw && n === at ? "" : undefined}
+        data-token={r.kind === "token" ? r.token.name : undefined}
         data-testid={extra.testId}
         onPointerEnter={() => {
-          if (disabled) return;
+          if (disabled || sw) return;
           setAt(n);
           const v = rowValue(r);
           if (v) onPreview?.(v);
         }}
         onPointerDown={(e) => e.preventDefault()}
-        onClick={() => (r.kind === "propose" ? !disabled && setMaking(true) : !disabled && apply(r))}
+        onClick={() => (r.kind === "propose" ? !disabled && setMaking(true) : !disabled && applyRow(r))}
       >
         {extra.swatch !== undefined && <span className="v-sw" style={{ background: extra.swatch }} aria-hidden="true" />}
         <span className="n">{label}</span>
@@ -136,10 +206,11 @@ export function TokenPicker({ anchor, name, value, tokens, kind, swatches, onPre
   const tokenRow = (t: Token, suggested = false) =>
     option(
       { kind: "token", token: t, ...(suggested ? { suggested } : {}) },
-      suggested ? `Suggested: ${t.name}` : t.name,
-      t.uses !== undefined ? `${t.value} · ${t.uses} ${t.uses === 1 ? "use" : "uses"}` : t.value,
+      suggested ? `Suggested: ${tokenLabel(t.name)}` : tokenLabel(t.name),
+      t.uses !== undefined ? `${resolvedText({ token: t }) ?? t.value} · ${t.uses} ${t.uses === 1 ? "use" : "uses"}` : (resolvedText({ token: t }) ?? t.value),
       { ...(swatches ? { swatch: t.value } : {}), testId: suggested ? "editor-tokpick-suggested" : "editor-tokpick-token" },
     );
+  const focused = sw ? swatchAt(sw, at) : null;
 
   return (
     <div
@@ -148,7 +219,9 @@ export function TokenPicker({ anchor, name, value, tokens, kind, swatches, onPre
       role="dialog"
       aria-label={`Tokens for ${name}`}
       data-testid="editor-tokpick"
-      style={pos ? { left: pos.left, top: pos.top } : { visibility: "hidden" }}
+      data-above={pos?.above ? "" : undefined}
+      style={pos ? { left: pos.left, top: pos.top, width: WIDTH } : { visibility: "hidden", width: WIDTH }}
+      inert={closing}
       onKeyDown={onKey}
     >
       <label className="q">
@@ -157,7 +230,7 @@ export function TokenPicker({ anchor, name, value, tokens, kind, swatches, onPre
           role="combobox"
           aria-expanded="true"
           aria-controls={`${id}-list`}
-          aria-activedescendant={`${id}-o${at}`}
+          aria-activedescendant={sw ? `${id}-s${at}` : `${id}-o${at}`}
           aria-label="Search tokens"
           placeholder="Search tokens"
           spellCheck={false}
@@ -166,52 +239,98 @@ export function TokenPicker({ anchor, name, value, tokens, kind, swatches, onPre
           onChange={(e) => setQuery(e.target.value)}
         />
       </label>
-      <div className="ed-tokpick-list" role="listbox" id={`${id}-list`} aria-label={`${kind} tokens`}>
-        {model.suggested && tokenRow(model.suggested, true)}
-        {model.groups.map((g) => (
-          <div key={g.name} role="group" aria-label={g.name}>
-            <div className="gh" aria-hidden="true">
-              <span>{g.name}</span>
-              <span>{g.tokens.length}</span>
-            </div>
-            {g.tokens.map((t) => tokenRow(t))}
+      {sw ? (
+        <>
+          <div ref={grid} className="ed-swatches" role="listbox" id={`${id}-list`} aria-label={`${kind} tokens`}>
+            <span className="ed-swatch-ring" data-glide="swatch-ring" aria-hidden="true" hidden />
+            {sw.flat.map((t, n) => (
+              <div
+                key={t.name}
+                id={`${id}-s${n}`}
+                role="option"
+                className={t.name === current ? "sw on" : "sw"}
+                aria-selected={n === at}
+                aria-label={`${tokenLabel(t.name)}, ${resolvedText({ token: t }) ?? t.value}`}
+                data-highlighted={n === at ? "" : undefined}
+                data-token={t.name}
+                data-testid="editor-tokpick-token"
+                style={{ background: t.value }}
+                onPointerEnter={() => focusSwatch(n)}
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={() => apply({ token: t })}
+              >
+                <span className="n">{tokenLabel(t.name)}</span>
+              </div>
+            ))}
           </div>
-        ))}
-        {!model.groups.length && <p className="ed-tokpick-none">No tokens match.</p>}
-        <div className="sep" aria-hidden="true" />
-        {model.raw !== null &&
-          option({ kind: "raw", value: model.raw }, "Use a raw value…", `${model.raw} · flagged`, { dim: true, testId: "editor-tokpick-raw" })}
-        {making && makeValue !== null ? (
-          <form
-            className="ed-tokpick-make"
-            data-testid="editor-tokpick-make"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!tokenName.trim()) return;
-              onMake!(tokenName.trim(), makeValue).catch((err: unknown) => setMakeNote(err instanceof Error ? err.message : String(err)));
-            }}
-          >
-            <input
-              autoFocus
-              aria-label={`Name for the new token (${makeValue})`}
-              placeholder="--color-brand"
-              spellCheck={false}
-              value={tokenName}
-              onChange={(e) => setTokenName(e.target.value)}
-            />
-            {makeNote && (
-              <p className="ed-tokpick-none" role="status">
-                {makeNote}
-              </p>
-            )}
-          </form>
-        ) : (
-          option({ kind: "propose" }, makeValue !== null ? "Make a token…" : "Propose a new token…", "", { dim: true, testId: "editor-tokpick-propose" })
-        )}
-      </div>
+          {!sw.flat.length && <p className="ed-tokpick-none">No tokens match.</p>}
+          {focused && (
+            <p className="ed-tokpick-focus" aria-hidden="true">
+              <span className="v-sw" style={{ background: focused.value }} />
+              <span className="n">{tokenLabel(focused.name)}</span>
+              <span className="r">{resolvedText({ token: focused }) ?? focused.value}</span>
+            </p>
+          )}
+          <div className="ed-tokpick-list" role="listbox" aria-label="More">
+            <div className="sep" aria-hidden="true" />
+            {model.raw !== null &&
+              option({ kind: "raw", value: model.raw }, "Use a raw value…", `${model.raw} · flagged`, { dim: true, testId: "editor-tokpick-raw" })}
+            {makeRow()}
+          </div>
+        </>
+      ) : (
+        <div className="ed-tokpick-list" role="listbox" id={`${id}-list`} aria-label={`${kind} tokens`}>
+          {model.suggested && tokenRow(model.suggested, true)}
+          {model.groups.map((g) => (
+            <div key={g.name} role="group" aria-label={g.name}>
+              <div className="gh" aria-hidden="true">
+                <span>{g.name}</span>
+                <span>{g.tokens.length}</span>
+              </div>
+              {g.tokens.map((t) => tokenRow(t))}
+            </div>
+          ))}
+          {!model.groups.length && <p className="ed-tokpick-none">No tokens match.</p>}
+          <div className="sep" aria-hidden="true" />
+          {model.raw !== null &&
+            option({ kind: "raw", value: model.raw }, "Use a raw value…", `${model.raw} · flagged`, { dim: true, testId: "editor-tokpick-raw" })}
+          {makeRow()}
+        </div>
+      )}
       <p className="ed-tokpick-foot" aria-hidden="true">
-        ↑ ↓ move · ↵ applies · Esc closes
+        {sw ? "← → ↑ ↓ move · ↵ applies · Esc closes" : "↑ ↓ move · ↵ applies · Esc closes"}
       </p>
     </div>
   );
+
+  function makeRow() {
+    if (making && makeValue !== null)
+      return (
+        <form
+          className="ed-tokpick-make"
+          data-testid="editor-tokpick-make"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!tokenName.trim()) return;
+            onMake!(tokenName.trim(), makeValue).catch((err: unknown) => setMakeNote(err instanceof Error ? err.message : String(err)));
+          }}
+        >
+          <input
+            autoFocus
+            aria-label={`Name for the new token (${makeValue})`}
+            placeholder={swatches ? "color-brand" : "space-brand"}
+            spellCheck={false}
+            value={tokenName}
+            onChange={(e) => setTokenName(e.target.value)}
+          />
+          {makeNote && (
+            <p className="ed-tokpick-none" role="status">
+              {makeNote}
+            </p>
+          )}
+        </form>
+      );
+    const label = makeValue !== null ? (swatches ? "Make a token from this colour" : "Make a token from this value") : "Propose a new token…";
+    return option({ kind: "propose" }, label, "", { dim: true, testId: "editor-tokpick-propose" });
+  }
 }

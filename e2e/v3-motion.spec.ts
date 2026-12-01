@@ -201,7 +201,8 @@ test.describe("motion on", () => {
   test("T-MO-05: the inspector opens to data-state=open on glide, compositor-only, and leaves on the fade", async ({ page }) => {
     await open(page);
     const insp = page.getByTestId("editor-inspector");
-    await expect(insp).toBeHidden();
+    // V3-07 (T-INS-06): with nothing selected there is no sheet at all.
+    await expect(insp).toHaveCount(0);
     const sampling = sampleOpening(page, '[data-testid="editor-inspector"]');
     await selectFrame(page);
     const samples = await sampling;
@@ -213,10 +214,17 @@ test.describe("motion on", () => {
     for (const s of samples.filter((x) => x.state)) expect(s.motion).toBe("glide");
     for (const p of new Set(samples.flatMap((s) => s.props))) expect(COMPOSITOR.has(p), `animated property ${p}`).toBe(true);
     for (const e of new Set(samples.flatMap((s) => s.easings))) expect(e.startsWith("linear(")).toBe(true);
-    // Esc clears the selection: the inspector leaves on the fade and ends closed (hidden, still mounted).
+    // Esc clears the selection: the inspector leaves on the fade (closing, motion fade), then it is removed (V3-07
+    // T-INS-06: the sheet leaves instead of staying mounted and hidden).
+    await insp.evaluate((el) => {
+      const seen: string[] = [];
+      (window as unknown as { __inspSeen: string[] }).__inspSeen = seen;
+      new MutationObserver(() => seen.push(`${el.dataset.state}/${el.dataset.motion}`)).observe(el, { attributes: true });
+    });
     await page.keyboard.press("Escape");
-    await expect(insp).toHaveAttribute("data-state", "closed");
-    await expect(insp).toBeHidden();
+    await expect(insp).toHaveCount(0);
+    const seen = await page.evaluate(() => (window as unknown as { __inspSeen: string[] }).__inspSeen);
+    expect(seen, "it passed through closing on the fade").toContain("closing/fade");
   });
 
   test("T-MO-05: the run stack opens to data-state=open on glide, compositor-only", async ({ page }) => {
@@ -1021,6 +1029,82 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     });
   });
 }
+
+// T-INS-15 (master doc › V3-07 Inspector, MO-INS-4, MO-INS-7, MO-INS-11): unfolding a section animates clip-path, never
+// height; the token picker grows on the glide spring; the tabs' thumb glides on snap. liquid and the fold drive these on
+// requestAnimationFrame with inline styles, so the samples read the inline clip-path and data-motion each frame.
+test.describe("V3-07 inspector motion, motion on (T-INS-15)", () => {
+  test.use({ reducedMotion: "no-preference" });
+
+  test("T-INS-15: a section unfolds by clip-path at a fixed height; the picker opens on glide; the tab thumb glides on snap", async ({ page }) => {
+    await open(page);
+    await selectPill(page);
+    const insp = page.getByTestId("editor-inspector");
+    await expect(insp).toHaveAttribute("data-state", "open");
+    const head = page.getByTestId("editor-design-type-head");
+    await expect(head).toBeVisible({ timeout: 15_000 });
+    if ((await head.getAttribute("aria-expanded")) === "true") {
+      await head.click();
+      await expect(page.getByTestId("editor-design-type").locator("[data-fold-body]")).toHaveAttribute("data-state", "closed");
+    }
+    // Unfold Type and sample its body every frame until it is open.
+    const sampling = page.evaluate(
+      () =>
+        new Promise<Array<{ state: string; clip: string; height: number; motion: string }>>((resolve) => {
+          const out: Array<{ state: string; clip: string; height: number; motion: string }> = [];
+          const t0 = performance.now();
+          const tick = () => {
+            const body = document.querySelector<HTMLElement>('[data-testid="editor-design-type"] [data-fold-body]');
+            if (body && !body.hidden)
+              out.push({ state: body.dataset.state ?? "", clip: body.style.clipPath, height: body.offsetHeight, motion: body.dataset.motion ?? "" });
+            if ((body?.dataset.state === "open" && out.length > 1) || performance.now() - t0 > 10_000) return resolve(out);
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }),
+    );
+    await head.click();
+    const samples = await sampling;
+    expect(samples.at(-1)?.state).toBe("open");
+    const moving = samples.filter((s) => s.state === "opening");
+    expect(moving.length, "it was sampled while it opened").toBeGreaterThan(2);
+    expect(
+      moving.some((s) => /^inset\(/.test(s.clip)),
+      "the reveal is a clip-path",
+    ).toBe(true);
+    expect(new Set(moving.map((s) => s.height)).size, "its height never animates").toBe(1);
+    for (const s of moving) expect(s.motion).toBe("glide");
+
+    // The tabs' thumb glides to Code on snap.
+    const thumb = insp.locator('[role="tablist"] [data-glide="seg-thumb"]');
+    await page.getByTestId("editor-inspector-tab-code").click();
+    await expect(thumb).toHaveAttribute("data-motion", "snap");
+    await page.getByTestId("editor-inspector-tab-design").click();
+    await expect(thumb).toHaveAttribute("data-motion", "snap");
+
+    // The picker grows out of the fill field on glide and reaches open.
+    const colour = page.getByTestId("editor-design-colour-head");
+    if ((await colour.getAttribute("aria-expanded")) !== "true") await colour.click();
+    const picking = page.evaluate(
+      () =>
+        new Promise<string[]>((resolve) => {
+          const seen: string[] = [];
+          const t0 = performance.now();
+          const tick = () => {
+            const el = document.querySelector<HTMLElement>('[data-testid="editor-tokpick"]');
+            if (el) seen.push(`${el.dataset.state}/${el.dataset.motion}`);
+            if (el?.dataset.state === "open" || performance.now() - t0 > 10_000) return resolve(seen);
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }),
+    );
+    await page.getByTestId("editor-field-fill").locator("input").click();
+    const seen = await picking;
+    expect(seen, seen.join(" ")).toContain("opening/glide");
+    expect(seen.at(-1)).toBe("open/glide");
+  });
+});
 
 // ---- #1089 P1 (V3-05 Islands): T-ISL-13, the project menu on liquid ----
 test.describe("motion on: the project menu (V3-05 T-ISL-13)", () => {
