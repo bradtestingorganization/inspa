@@ -66,7 +66,7 @@ for (const scheme of ["dark", "light"] as const) {
       probe.remove();
       return c;
     });
-    const shape = await body(page, "s1").evaluate((el) => [...el.children].map((c) => `${c.tagName}.${c.className}${c.hasAttribute("data-loaded") ? "[loaded]" : ""}`).join(" "));
+    const shape = await body(page, "s1").evaluate((el) => Array.from(el.children).map((c) => `${c.tagName}.${c.className}${c.hasAttribute("data-loaded") ? "[loaded]" : ""}`).join(" "));
     expect(await bg(page, "s1"), shape).toBe(paper);
     if (scheme === "dark") expect(await bg(page, "s1")).not.toBe(WHITE);
     if (process.env.INSPA_SHOTS) await page.screenshot({ path: join(process.env.INSPA_SHOTS, `frame-loading-100ms-${scheme}.png`) });
