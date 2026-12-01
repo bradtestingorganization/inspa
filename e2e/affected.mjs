@@ -304,8 +304,13 @@ export function describe(sel) {
 
 /** The e2e shards ci.yml runs on a pull request (`e2e (1)` .. `e2e (4)`, all required checks in tools/board.py). */
 export const CI_SHARDS = 4;
-/** Selected projects per shard before the plan adds a shard: a shard's own setup is about a minute. */
-export const CI_PER_SHARD = 10;
+/**
+ * Selected projects per shard before the plan adds a shard: a shard's own setup (install, build, two servers) is
+ * about a minute, so a shard pays off only past a dozen projects. 12, not 10, since the editor had 30 editor-* specs
+ * (#1089): a kit change (every editor-* spec plus the always-run loop, about 31 to 36 projects) takes 3 of the 4
+ * shards and leaves one idle (#514).
+ */
+export const CI_PER_SHARD = 12;
 /** Projects the e2e shards never run: `perf` has its own job in ci.yml (INSPA_E2E_SKIP_PERF ignores its spec). */
 export const CI_SKIP = ["perf"];
 

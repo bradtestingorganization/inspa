@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe as group, expect, it } from "vitest";
 import {
+  CI_PER_SHARD,
   CI_SHARDS,
   CI_SKIP,
   ciPlan,
@@ -362,10 +363,15 @@ group("e2e/affected.mjs", () => {
     const names = all.map((p) => p.name).filter((p) => !CI_SKIP.includes(p) && p !== "loop");
     const specs = (n) => names.slice(0, n).map((p) => all.find((c) => c.name === p).spec);
     const shardsFor = (n) => ciPlan(specs(n), map).shards;
-    expect(shardsFor(9)).toBe(1); // 10 with the always-run project
-    expect(shardsFor(10)).toBe(2);
-    expect(shardsFor(29)).toBe(3);
-    expect(shardsFor(39)).toBe(4);
+    // CI_PER_SHARD is 12 (#1089): each shard takes up to 12 projects, the always-run one included.
+    expect(CI_PER_SHARD).toBe(12);
+    expect(shardsFor(11)).toBe(1); // 12 with the always-run project
+    expect(shardsFor(12)).toBe(2);
+    expect(shardsFor(23)).toBe(2);
+    expect(shardsFor(24)).toBe(3);
+    expect(shardsFor(35)).toBe(3);
+    expect(shardsFor(36)).toBe(4);
+    expect(shardsFor(44)).toBe(4); // capped at CI_SHARDS: 45 projects, just under half the 91-spec suite
     const total = all.length;
     const big = ciPlan(specs(Math.ceil(total / 2)), map);
     expect(big.all).toBe(true);
