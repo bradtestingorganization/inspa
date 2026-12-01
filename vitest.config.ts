@@ -19,6 +19,8 @@ const packagesTest = {
   alias: {
     "@inspa/core": fileURLToPath(new URL("./packages/core/src/index.ts", import.meta.url)),
     "@inspa/agents": fileURLToPath(new URL("./packages/agents/src/index.ts", import.meta.url)),
+    "@inspa/data/node": fileURLToPath(new URL("./packages/data/src/node.ts", import.meta.url)),
+    "@inspa/data": fileURLToPath(new URL("./packages/data/src/index.ts", import.meta.url)),
     "@inspa/vite-plugin/transform": fileURLToPath(new URL("./packages/vite-plugin/src/transform.ts", import.meta.url)),
     "@inspa/vite-plugin/preview-env": fileURLToPath(new URL("./packages/vite-plugin/src/preview-env.ts", import.meta.url)),
     // @inspa/next still imports the overlay by this name (packages/next/src/overlay-client.ts); it is @inspa/overlay's

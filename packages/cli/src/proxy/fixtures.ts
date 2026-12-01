@@ -31,6 +31,7 @@ import {
   type FixtureMode,
   type Har,
 } from "@inspa/core";
+import { answerAsFixture, createDataLayout } from "./data-layout.js";
 
 /** The largest response body recorded; a larger one passes through unrecorded. */
 export const MAX_FIXTURE_BYTES = 5 * 1024 * 1024;
@@ -84,6 +85,7 @@ export function createFixtureStore(options: ProxyFixturesOptions, log: (line: st
   let stamp = "";
   /** The file on disk is not a fixtures file: never written over. */
   let foreign = false;
+  const layout = createDataLayout(() => path.dirname(file));
 
   const load = (): Fixture[] => {
     const stat = statSync(file, { throwIfNoEntry: false });
@@ -117,7 +119,11 @@ export function createFixtureStore(options: ProxyFixturesOptions, log: (line: st
       mode = next;
     },
     list: () => [...load()],
-    match: (method, url) => matchFixture(load(), { method, url }),
+    match: (method, url) => {
+      // The new layout (`@inspa/data`) first; none in the folder, or no match: the old flat file, as before.
+      const hit = layout.match(method, url);
+      return hit?.kind === "answer" ? answerAsFixture(hit, method, url) : matchFixture(load(), { method, url });
+    },
     add: (fixtures) => {
       const existing = load();
       if (foreign) return false;

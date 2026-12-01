@@ -16,6 +16,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { deriveStates, findStateVariant, isFixturesName, stateResponse, type StateVariant } from "@inspa/core";
 import { FRAME_STATE_PARAM } from "@inspa/protocol/overlay/constants";
+import { createDataLayout, answerAsFixture } from "./data-layout.js";
 import { createFixtureStore, type FixtureStore, sendFixture } from "./fixtures.js";
 
 export const STATE_HEADER = "x-inspa-state";
@@ -75,6 +76,7 @@ export interface StateServer {
 
 export function createStateServer(store: FixtureStore, options: StateServerOptions = {}): StateServer {
   const name = path.basename(store.file, ".json");
+  const layout = createDataLayout(() => path.dirname(store.file));
   const others = new Map<string, FixtureStore>();
   const fileStore = (id: string): FixtureStore => {
     let s = others.get(id);
@@ -96,6 +98,25 @@ export function createStateServer(store: FixtureStore, options: StateServerOptio
   return {
     variant,
     answer: (req, res, url, id) => {
+      // The new layout (`@inspa/data`): the state's folder, `data/` for a missing file; `loading` is held, never answered.
+      const method = req.method ?? "GET";
+      const fromLayout = layout.match(method, url, id === name ? "data" : id);
+      if (fromLayout?.kind === "held") {
+        req.resume();
+        return true;
+      }
+      if (fromLayout?.kind === "answer") {
+        req.resume();
+        const sendIt = (): void => {
+          if (!res.destroyed) sendFixture(req, res, answerAsFixture(fromLayout, method, url), store.file);
+        };
+        if (fromLayout.answer.delayMs <= 0) sendIt();
+        else {
+          const timer = setTimeout(sendIt, fromLayout.answer.delayMs);
+          res.on("close", () => clearTimeout(timer));
+        }
+        return true;
+      }
       const v = variant(id);
       const hit = v && stateResponse(v, { method: req.method ?? "GET", url });
       if (!v || !hit) return false;
