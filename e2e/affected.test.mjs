@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe as group, expect, it } from "vitest";
 import {
+  CI_PER_SHARD,
   CI_SHARDS,
   CI_SKIP,
   ciPlan,
@@ -260,7 +261,10 @@ group("e2e/affected.mjs", () => {
       expect(sel.projects.sort(), f).toEqual([...loadHandWritten().always, ...editorSpecs].sort());
       const plan = ciPlan([f]);
       expect(plan.all, f).toBe(false);
-      expect(plan.shards, f).toBeLessThan(CI_SHARDS);
+      // Its shards follow the selection (one per CI_PER_SHARD projects), not the run-it-all fallback. With 30 editor-*
+      // specs that is all 4 shards, so the check is the rule itself, not "fewer than 4".
+      expect(plan.shards, f).toBe(Math.min(CI_SHARDS, Math.ceil(plan.projects.length / CI_PER_SHARD)));
+      expect(plan.projects.length, f).toBeLessThan(configProjects().length / 2);
       expect(plan.projects, f).toEqual(expect.arrayContaining(editorSpecs));
     }
     // The overlay imports tokens, fonts and canvas.css (overlay/src/kit-css.ts); the sheets the editor imports reach
