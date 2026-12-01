@@ -17,17 +17,7 @@
  * State is the panel store (store.ts), joined to the view store; ⌘\ (view.chromeHidden) hides the rail with the rest
  * of the chrome.
  */
-import {
-  Component,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-  type ErrorInfo,
-  type KeyboardEvent,
-  type PointerEvent,
-  type ReactNode,
-} from "react";
+import { Component, useContext, useEffect, useRef, useState, type ErrorInfo, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { useStore } from "zustand";
 import "@inspa/kit/shell.css";
 import "@inspa/kit/menu.css";

@@ -233,28 +233,13 @@ describe("@inspa/kit rail and panels (#461)", () => {
     expect(eDark).not.toMatch(/--measure:/);
   });
 
-  it("motion: the panel slides 8 px and fades in 220 ms ease-in-out, out in 140 ms ease-exit; reduced motion crossfades", () => {
-    const pose = rule(".v-pan:is([data-starting-style], [data-ending-style])");
-    expect(decl(pose, "opacity")).toBe("0");
-    expect(decl(pose, "transform")).toBe("translateX(-8px)");
-    const motion = block(css, "@media (prefers-reduced-motion: no-preference) {");
-    const inner = ruleOf(motion);
-    expect(decl(inner(".v-pan"), "transition")).toBe("transform var(--dur-3) var(--ease-in-out), opacity var(--dur-3) var(--ease-in-out)");
-    expect(decl(inner(".v-pan[data-ending-style]"), "transition")).toBe("transform var(--dur-2) var(--ease-exit), opacity var(--dur-2) var(--ease-exit)");
-    expect(tokens).toMatch(/--dur-3:\s*220ms;/);
-    expect(tokens).toMatch(/--dur-2:\s*140ms;/);
-    const reduce = block(css, "@media (prefers-reduced-motion: reduce) {");
-    const still = ruleOf(reduce);
-    expect(decl(still(".v-pan:is([data-starting-style], [data-ending-style])"), "transform")).toBe("none");
-    expect(decl(still(".v-pan"), "transition")).toBe("opacity 120ms linear");
-    // No transition outside those blocks: hover and press change fills in the same frame. Only transform and opacity move.
-    const outside = css
-      .replace(`@media (prefers-reduced-motion: no-preference) {${motion}}`, "")
-      .replace(`@media (prefers-reduced-motion: reduce) {${reduce}}`, "");
-    expect(outside).not.toMatch(/\btransition\s*:/);
-    for (const t of `${motion}${reduce}`.matchAll(/transition:\s*([^;]+);/g)) {
-      for (const part of t[1]!.split(",")) expect(part.trim().split(/\s+/)[0]).toMatch(/^(transform|opacity)$/);
-    }
+  it("motion (V3-01): the panel moves only on liquid (enter on glide, exit on the 120 ms fade), never a CSS transition", () => {
+    // liquid.enter / liquid.exit (motion.js) paint transform and opacity inline on every frame and own data-state;
+    // a CSS transition or a [data-starting-style] pose on .v-pan would lag behind them or fight them (T-MO-05, T-MO-06).
+    expect(css).not.toMatch(/\btransition\s*:/);
+    expect(css).not.toMatch(/\.v-pan[^{]*\[data-(starting|ending)-style\]/);
+    expect(css).not.toMatch(/prefers-reduced-motion/);
+    // The only keyframes left (the skeleton's fade-in) move transform or opacity only.
     for (const k of css.matchAll(/@keyframes\s+[\w-]+\s*\{([\s\S]*?\})\s*\}/g)) {
       for (const p of k[1]!.matchAll(/([\w-]+)\s*:/g)) expect(p[1]).toMatch(/^(transform|opacity)$/);
     }

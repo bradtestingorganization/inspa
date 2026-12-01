@@ -5,8 +5,8 @@
 // liquid drives its springs on requestAnimationFrame with inline transform and opacity, not the Web Animations API, so
 // while a surface opens `el.getAnimations()` holds only what CSS still runs on it. T-MO-05 asserts that whatever runs
 // there touches only transform, opacity and clip-path and is timed on the element's data-motion token (a stray
-// one-off keyframe or an ease-out transition fails it). The surfaces covered so far: the rail panel and the run stack.
-// The inspector, composer card, a menu and History follow in part 2b-ii (#1089).
+// one-off keyframe or an ease-out transition fails it). The surfaces covered so far: the rail panel, the inspector and the run stack.
+// The composer card, a menu and History follow in part 2b-ii (#1089).
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
@@ -46,6 +46,14 @@ async function open(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/", baseUrl).toString());
   await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });
+}
+
+/** Selects frame s1 from its header, which opens the inspector on it. */
+async function selectFrame(page: Page) {
+  await page
+    .locator('[data-frame="s1"]')
+    .getByTestId("editor-frame-header")
+    .click({ position: { x: 24, y: 10 } });
 }
 
 type Sample = {
@@ -116,7 +124,10 @@ test.describe("motion on", () => {
     const samples = await sampling;
     expect(samples.length, "the panel was sampled").toBeGreaterThan(0);
     expect(samples.at(-1)?.state).toBe("open");
-    expect(samples.some((s) => s.state === "opening"), "it passes through opening").toBe(true);
+    expect(
+      samples.some((s) => s.state === "opening"),
+      "it passes through opening",
+    ).toBe(true);
     // The panel grows out of the rail: a surface that changes shape, so glide (V3-01 › The springs).
     for (const s of samples) expect(s.motion).toBe("glide");
     const props = new Set(samples.flatMap((s) => s.props));
@@ -127,6 +138,27 @@ test.describe("motion on", () => {
     await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-state", "open");
   });
 
+  test("T-MO-05: the inspector opens to data-state=open on glide, compositor-only, and leaves on the fade", async ({ page }) => {
+    await open(page);
+    const insp = page.getByTestId("editor-inspector");
+    await expect(insp).toBeHidden();
+    const sampling = sampleOpening(page, '[data-testid="editor-inspector"]');
+    await selectFrame(page);
+    const samples = await sampling;
+    expect(samples.at(-1)?.state).toBe("open");
+    expect(
+      samples.some((s) => s.state === "opening"),
+      "it passes through opening",
+    ).toBe(true);
+    for (const s of samples.filter((x) => x.state)) expect(s.motion).toBe("glide");
+    for (const p of new Set(samples.flatMap((s) => s.props))) expect(COMPOSITOR.has(p), `animated property ${p}`).toBe(true);
+    for (const e of new Set(samples.flatMap((s) => s.easings))) expect(e.startsWith("linear(")).toBe(true);
+    // Esc clears the selection: the inspector leaves on the fade and ends closed (hidden, still mounted).
+    await page.keyboard.press("Escape");
+    await expect(insp).toHaveAttribute("data-state", "closed");
+    await expect(insp).toBeHidden();
+  });
+
   test("T-MO-05: the run stack opens to data-state=open on glide, compositor-only", async ({ page }) => {
     await open(page);
     const sampling = sampleOpening(page, '[data-testid="runs-tray"]');
@@ -134,7 +166,10 @@ test.describe("motion on", () => {
     const samples = await sampling;
     expect(samples.length, "the tray was sampled").toBeGreaterThan(0);
     expect(samples.at(-1)?.state).toBe("open");
-    expect(samples.some((s) => s.state === "opening"), "it passes through opening").toBe(true);
+    expect(
+      samples.some((s) => s.state === "opening"),
+      "it passes through opening",
+    ).toBe(true);
     for (const s of samples) expect(s.motion).toBe("glide");
     for (const p of new Set(samples.flatMap((s) => s.props))) expect(COMPOSITOR.has(p), `animated property ${p}`).toBe(true);
     for (const e of new Set(samples.flatMap((s) => s.easings))) expect(e.startsWith("linear(")).toBe(true);
@@ -199,6 +234,19 @@ test.describe("reduced motion", () => {
     await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-state", "open");
     const transform = await page.getByTestId("editor-panel").evaluate((el) => getComputedStyle(el).transform);
     expect(transform).toBe("none");
+  });
+
+  test("T-MO-07: the inspector still reaches open, with no transform and nothing over 120 ms", async ({ page }) => {
+    await open(page);
+    const sampling = sampleOpening(page, '[data-testid="editor-inspector"]');
+    await selectFrame(page);
+    const samples = await sampling;
+    expect(samples.at(-1)?.state).toBe("open");
+    for (const s of samples.filter((x) => x.state)) {
+      expect(s.motion).toBe("fade");
+      expect(s.transformKeyframe, "no transform keyframe under reduced motion").toBe(false);
+      for (const d of s.durations) expect(d).toBeLessThanOrEqual(120);
+    }
   });
 
   test("T-MO-07: the run stack still reaches open, with no transform and nothing over 120 ms", async ({ page }) => {

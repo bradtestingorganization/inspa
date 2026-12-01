@@ -81,12 +81,7 @@ export function Runs({ host }: { host: RunsHost }) {
   );
 
   return (
-    <div
-      className="ed-runs"
-      data-hidden={hidden || undefined}
-      data-anchored={at ? "" : undefined}
-      style={at ? runsAnchor(at) : undefined}
-    >
+    <div className="ed-runs" data-hidden={hidden || undefined} data-anchored={at ? "" : undefined} style={at ? runsAnchor(at) : undefined}>
       <div className="ed-sr" aria-live="polite" data-testid="runs-live" key={said.n}>
         {said.text}
       </div>
