@@ -8,7 +8,7 @@
  */
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { Camera } from "./doc.js";
-import { endGesture, enterComment, enterDraw, leaveDraw, toggleLock } from "./scene/mode.js";
+import { endGesture, enterDraw, leaveDraw, toggleLock } from "./scene/mode.js";
 import type { Depth } from "./session.js";
 
 /** A popover hung off an island (master doc › E07 Islands), or the navigator's zoom menu (E03 SH-4). One at a time. */
@@ -32,6 +32,32 @@ function writeConnectors(on: boolean): void {
   } catch {
     /* private mode: it just isn't kept */
   }
+}
+
+const COMMENTS_KEY = "inspa:show-comments";
+/** Comments are shown unless the person turned them off (C); kept across reloads. */
+function readComments(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(COMMENTS_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+function writeComments(on: boolean): void {
+  try {
+    globalThis.localStorage?.setItem(COMMENTS_KEY, on ? "1" : "0");
+  } catch {
+    /* private mode: it just isn't kept */
+  }
+}
+
+/** What a new comment is about: a live element (`src` + `nth`), a frame (`frame:<id>`) or a drawn layer (`layer:<id>`). */
+export interface CommentTarget {
+  src: string;
+  nth?: number;
+  name: string;
+  isComponent?: boolean;
+  frameId?: string;
 }
 
 /** The draw tools (E16). There is no Move tool: select mode picks, drags and deletes the layers. */
@@ -127,9 +153,13 @@ export interface ViewState extends ViewData {
   selectedNotes: readonly string[];
   /** Selects image notes; `keepFrames` leaves the frame selection as it is (the marquee adds both). */
   setSelectedNotes: (ids: readonly string[], keepFrames?: boolean) => void;
-  /** The Comment tool is on (C): the canvas is a comment cursor and a click on an element drops a pin there. */
-  commenting: boolean;
-  setCommenting: (on: boolean) => void;
+  /** C: comment pins and threads are drawn on the canvas. A plain visibility toggle; on by default, kept across reloads. */
+  showComments: boolean;
+  toggleComments: () => void;
+  setShowComments: (on: boolean) => void;
+  /** The object a new comment is being written on (the inline box), or null. Opening one turns the comments on. */
+  commentTarget: CommentTarget | null;
+  openComment: (t: CommentTarget | null) => void;
   /** Draw mode (E16 "Draw anywhere"): the tool in hand, or null when the canvas is in select mode. */
   draw: DrawTool | null;
   /** The tool stays after a gesture (Pencil, or any tool locked with a double-click, ⇧ or Q). */
@@ -204,8 +234,24 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     selected: null,
     focusedFrame: null,
     selectedNotes: [],
-    commenting: false,
-    setCommenting: (on) => set((s) => (s.commenting === on ? s : on ? enterComment(s) : { commenting: false })),
+    showComments: readComments(),
+    toggleComments: () =>
+      set((s) => {
+        writeComments(!s.showComments);
+        return { showComments: !s.showComments, commentTarget: null };
+      }),
+    setShowComments: (on) =>
+      set((s) => {
+        if (s.showComments === on) return s;
+        writeComments(on);
+        return on ? { showComments: on } : { showComments: on, commentTarget: null };
+      }),
+    commentTarget: null,
+    openComment: (t) =>
+      set((s) => {
+        if (t && !s.showComments) writeComments(true);
+        return { commentTarget: t, ...(t ? { showComments: true } : {}) };
+      }),
     // One selection at a time, kept in the setters (one `set`, no render in between): picking a frame, a note or a connector lets go
     // of the drawn layers, and picking layers lets go of those. Frames and layers may be picked together (a marquee, ⇧).
     setSelectedNotes: (ids, keepFrames = false) =>

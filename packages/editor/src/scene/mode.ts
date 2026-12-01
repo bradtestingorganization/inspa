@@ -1,5 +1,5 @@
 /**
- * The canvas's mode machine (E16): select, draw (a tool, one-shot or locked), comment, and interact (the overlay's own).
+ * The canvas's mode machine (E16): select, draw (a tool, one-shot or locked), and interact (the overlay's own).
  * Pure, so the whole table tests without a DOM. `view.ts` applies these through its setters; nothing else changes the
  * mode.
  *
@@ -10,26 +10,25 @@
  */
 import type { DrawTool } from "../view.js";
 
-export type Mode = "select" | "draw" | "comment" | "interact";
+export type Mode = "select" | "draw" | "interact";
 
 /** The part of the view store the mode lives in. */
 export interface ModeState {
   draw: DrawTool | null;
   /** The tool stays after a gesture (Pencil by default, any tool by a double-click, ⇧ or Q). */
   drawLocked: boolean;
-  commenting: boolean;
 }
 
-export const INITIAL_MODE: ModeState = { draw: null, drawLocked: false, commenting: false };
+export const INITIAL_MODE: ModeState = { draw: null, drawLocked: false };
 
-export const modeOf = (s: ModeState, interact = false): Mode => (s.draw !== null ? "draw" : s.commenting ? "comment" : interact ? "interact" : "select");
+export const modeOf = (s: ModeState, interact = false): Mode => (s.draw !== null ? "draw" : interact ? "interact" : "select");
 
 /** Tools that stay in hand after a stroke without being locked. */
 export const STICKY_TOOLS: ReadonlySet<DrawTool> = new Set(["pencil"]);
 
-/** Enter draw mode with `tool` (comment mode ends); Pencil is sticky, `locked` keeps any other. */
+/** Enter draw mode with `tool`; Pencil is sticky, `locked` keeps any other. */
 export function enterDraw(s: ModeState, tool: DrawTool, locked = false): ModeState {
-  return { ...s, draw: tool, drawLocked: locked || STICKY_TOOLS.has(tool), commenting: false };
+  return { ...s, draw: tool, drawLocked: locked || STICKY_TOOLS.has(tool) };
 }
 
 /** A gesture made its layer: a one-shot tool is done (back to select), a locked or sticky one stays. */
@@ -47,12 +46,8 @@ export function toggleLock(s: ModeState): ModeState {
   return s.draw === null ? s : { ...s, drawLocked: !s.drawLocked };
 }
 
-export function enterComment(s: ModeState): ModeState {
-  return { ...s, commenting: true, draw: null, drawLocked: false };
-}
-
 /** What Esc does now: the first rung of the ladder that applies. */
-export type EscStep = "menu" | "text-edit" | "gesture" | "drop-lock" | "end-tool" | "up-scope" | "clear-selection" | "leave-mode" | "none";
+export type EscStep = "menu" | "text-edit" | "gesture" | "drop-lock" | "end-tool" | "up-scope" | "clear-selection" | "none";
 
 export interface EscContext {
   menuOpen?: boolean;
@@ -65,7 +60,7 @@ export interface EscContext {
   commentBoxOpen?: boolean;
 }
 
-/** menu / text edit > end the gesture > drop the lock > a one-shot tool to select > up one scope > clear the selection > leave the mode. */
+/** menu / text edit > end the gesture > drop the lock > a one-shot tool to select > up one scope > clear the selection. */
 export function escStep(s: ModeState, c: EscContext = {}): EscStep {
   if (c.menuOpen) return "menu";
   if (c.textEditing) return "text-edit";
@@ -74,7 +69,6 @@ export function escStep(s: ModeState, c: EscContext = {}): EscStep {
   if (s.draw !== null) return "end-tool";
   if (c.scope) return "up-scope";
   if ((c.selection ?? 0) > 0) return "clear-selection";
-  if (s.commenting) return "leave-mode";
   return "none";
 }
 

@@ -7,7 +7,7 @@
  */
 import "@inspa/kit/people.css";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
-import { useCommands, useDoc, useSession, useViewApi } from "../stores.js";
+import { useCommands, useDoc, useSession, useView, useViewApi } from "../stores.js";
 import { OverlayContext } from "../overlay/selection.js";
 import { initials } from "../session.js";
 import type { ComposerCommands } from "../composer/Composer.js";
@@ -16,7 +16,7 @@ import { peopleApi } from "./api.js";
 import { clampOffset, useDragHandle, type Pt } from "./dragPop.js";
 import { MentionField } from "./MentionField.js";
 import { age, asksAgent, mentionsIn } from "./mentions.js";
-import { frameOfNote, noteSpot, useFrameLoop } from "./place.js";
+import { frameOfNote, spotOfNote, useFrameLoop } from "./place.js";
 import { can } from "./roles.js";
 import { useRole, useYou } from "./useRole.js";
 import { authorsOf, useThreads } from "./threads.js";
@@ -52,6 +52,7 @@ export function CommentPins() {
   const open = useThreads((s) => s.open);
   const openThread = useThreads((s) => s.openThread);
   const role = useRole();
+  const showComments = useView((s) => s.showComments);
   const layer = useRef<HTMLDivElement>(null);
   const drag = useRef<Pt>({ x: 0, y: 0 }); // the open thread's drag offset; Thread resets it on close
   const framesRef = useRef(frames);
@@ -69,7 +70,7 @@ export function CommentPins() {
       const node = root.querySelector<HTMLElement>(`[data-pin="${n.id}"]`);
       if (!node) continue;
       const slot = f ? (slots.set(f.id, (slots.get(f.id) ?? -1) + 1), slots.get(f.id)!) : 0;
-      const spot = f ? noteSpot(view, f, n.src, overlay?.getState().srcs[f.id], slot, n.nth ?? 0) : null;
+      const spot = spotOfNote(view, framesRef.current, n, overlay?.getState().srcs, slot);
       node.hidden = !spot;
       const pop = root.querySelector<HTMLElement>(`[data-thread="${n.id}"]`);
       if (pop) pop.hidden = !spot;
@@ -85,6 +86,10 @@ export function CommentPins() {
     }
   }, shown.length > 0);
 
+  useEffect(() => {
+    if (!showComments) openThread(null);
+  }, [showComments, openThread]);
+
   // Esc closes the thread (a mention list open in its field takes that Esc first).
   useEffect(() => {
     if (!open) return;
@@ -93,7 +98,7 @@ export function CommentPins() {
     return () => document.removeEventListener("keydown", esc);
   }, [open, openThread]);
 
-  if (!can(role, "see") || !shown.length) return null;
+  if (!showComments || !can(role, "see") || !shown.length) return null;
   const current = shown.find((n) => n.id === open);
   return (
     <div ref={layer} className="ed-ppl-pins" data-testid="comment-pins">

@@ -5,8 +5,8 @@
  *
  * The buttons call the existing handlers and never bind the keys again: V and I stay `useOverlayKeys.ts`'s
  * (`setInteract`, OV-14, #487), the Draw keys `scene/CanvasDraw.tsx`'s (E16), C the
- * rail's (E08 PN-9: open Comments with its field focused, through `railCounts.startComment`), Space the canvas's.
- * Comment is an action like Draw, left out while the host can't add a comment (never shown disabled). Space held
+ * rail's (E08 PN-9: show or hide the comments, through `railCounts.startComment`), Space the canvas's.
+ * Comment is a visibility toggle (aria-pressed), left out while the host can't add a comment (never shown disabled). Space held
  * is the hand: the canvas marks itself `data-space` and the active tool's slot shows the hand until Space is let go.
  * Without an overlay store above (no live frames), there are no tools at all.
  */
@@ -194,7 +194,7 @@ export function ComposerTools({ folded: foldedIn }: { folded: boolean }) {
   };
   const showDraw = canDraw && !(folded && !opened);
   const showComment = startComment && !(folded && !opened);
-  const commenting = useView((st) => st.commenting);
+  const showComments = useView((st) => st.showComments);
   return (
     <div
       className={`ed-tisl${folded ? " ed-tisl--fold" : ""}`}
@@ -267,14 +267,14 @@ export function ComposerTools({ folded: foldedIn }: { folded: boolean }) {
               <DrawIcon tool="draw" />
             </button>
           )}
-          {/* Comment C (E10 CM-2, E08 PN-9): an action, like Draw; it opens Comments with the field focused. */}
+          {/* Comment C (E10 CM-2, E08 PN-9): a toggle: comments shown on the canvas, or hidden. */}
           {showComment && (
             <button
               key="comment"
               type="button"
               aria-label="Comment"
-              aria-pressed={commenting}
-              className={`v-ib${commenting ? " v-ib--ink" : ""}`}
+              aria-pressed={showComments}
+              className={`v-ib${showComments ? " v-ib--ink" : ""}`}
               {...tip("Comment", "C")}
               data-testid="composer-tool-comment"
               onMouseDown={keepComposer}

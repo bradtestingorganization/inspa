@@ -21,6 +21,7 @@ export type FrameMenuItemId =
   | "copyUrl"
   | "compareWithMain"
   | "critDeck"
+  | "comment"
   | "exportImage"
   | "fillSample"
   | "slowData"
@@ -73,6 +74,8 @@ export interface MenuContext {
   live: boolean;
   /** Interact mode (#487) is wired: the editor gives its toggle. */
   interact?: boolean;
+  /** The person can comment and the host keeps comments (the Comment row shows). */
+  comment?: boolean;
   /** The host can shoot the app for Export as PNG (EditorCommands.tools.exportImage). */
   exportImage?: boolean;
   /** OV-11: the frame's root is locked from agents, so the row reads "Unlock from agents". */
@@ -103,6 +106,8 @@ const ROWS: readonly Row[] = [
   { id: "compareWithMain", label: "Compare with main", pro: true, page: true },
   // The Crit deck and Export as PNG are the editor's own sheets (present/Tools.tsx); both need a live page to shoot.
   { id: "critDeck", label: "Crit deck…", page: true },
+  // Comments are made from the object: this opens the new-comment box on the frame.
+  { id: "comment", label: "Comment" },
   { id: "exportImage", label: "Export as PNG…", page: true },
   // Decisions > Sample data: a frame with no data gets synthetic fixtures with the app's own shapes, labelled Sample.
   { id: "fillSample", label: "Fill with sample data", page: true },
@@ -123,11 +128,12 @@ export function frameMenuItems(commands: FrameCommands, ctx: MenuContext): Frame
   const out: FrameMenuItem[] = [];
   for (const r of ROWS) {
     if (r.pro && ctx.simple) continue;
+    if (r.id === "comment" && !ctx.comment) continue;
     if (r.id === "makeReal" && !ctx.explore) continue;
     if (r.id === "makeRealPage" && !ctx.exploreDraft) continue;
     let live: boolean;
     // Focus and Share link are the editor's own: Share link opens the Share popover (FR-17, SH-16) on this frame.
-    if (r.id === "focus" || r.id === "shareLink") live = true;
+    if (r.id === "focus" || r.id === "shareLink" || r.id === "comment") live = true;
     else if (r.id === "interact") live = !!ctx.interact;
     else if (r.id === "critDeck") live = ctx.live;
     else if (r.id === "exportImage") live = ctx.live && !!ctx.exportImage;

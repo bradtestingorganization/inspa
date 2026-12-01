@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { applySceneOps, emptyScene, type SceneOp } from "@inspa/protocol";
 import { createViewStore } from "../view.js";
 import { TOOLS, TOOL_KEYS, layersIn, pickInScope } from "./draw.js";
-import { INITIAL_MODE, endGesture, enterComment, enterDraw, escStep, leaveDraw, modeOf, pressTarget, selectionOf, toggleLock } from "./mode.js";
+import { INITIAL_MODE, endGesture, enterDraw, escStep, leaveDraw, modeOf, pressTarget, selectionOf, toggleLock } from "./mode.js";
 import { drawOps } from "./CanvasDraw.js";
 import { STROKE_ONLY } from "./SceneView.js";
 
@@ -12,12 +12,10 @@ const frameAt = (id: string, x: number, y: number, w: number, h: number): SceneO
 });
 
 describe("the mode machine (E16)", () => {
-  it("has the four modes and a transition table: tools enter draw, comment replaces draw, leaving goes back to select", () => {
+  it("has the three modes and a transition table: tools enter draw, leaving goes back to select", () => {
     expect(modeOf(INITIAL_MODE)).toBe("select");
     expect(modeOf(INITIAL_MODE, true)).toBe("interact");
     expect(modeOf(enterDraw(INITIAL_MODE, "rect"))).toBe("draw");
-    expect(modeOf(enterComment(enterDraw(INITIAL_MODE, "rect")))).toBe("comment");
-    expect(modeOf(enterDraw(enterComment(INITIAL_MODE), "frame"))).toBe("draw");
     expect(modeOf(leaveDraw(enterDraw(INITIAL_MODE, "rect")))).toBe("select");
   });
 
@@ -42,7 +40,6 @@ describe("the mode machine (E16)", () => {
     expect(escStep(tool, { scope: "f", selection: 2 })).toBe("end-tool");
     expect(escStep(INITIAL_MODE, { scope: "f", selection: 2 })).toBe("up-scope");
     expect(escStep(INITIAL_MODE, { selection: 2 })).toBe("clear-selection");
-    expect(escStep(enterComment(INITIAL_MODE), {})).toBe("leave-mode");
     expect(escStep(INITIAL_MODE, {})).toBe("none");
   });
 
