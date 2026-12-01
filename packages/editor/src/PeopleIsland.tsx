@@ -13,7 +13,7 @@ import { canHandOff, openHandoff } from "./keys.js";
 import { makeItReal } from "./drafts/makeItReal.js";
 import { initials, isIdle, personColor, personLine, presence, type Person } from "./session.js";
 import { useAgentMembers } from "./people/guests.js";
-import { AvatarSlot } from "./cloud/Slots.js";
+import { AvatarSlot } from "./cloud/SlotHosts.js";
 import { useCommands, useSession, useSessionApi, useView, useViewApi } from "./stores.js";
 
 export function PeopleIsland() {

@@ -8,7 +8,7 @@
  */
 import { useEffect, useState, type ReactNode } from "react";
 import { ShortcutList } from "../sheets/ShortcutsSheet.js";
-import { CloudConnection, useCloudEnabled } from "../cloud/Slots.js";
+import { CloudConnection, useCloudEnabled } from "../cloud/SlotHosts.js";
 import { Sheet } from "../sheets/Sheet.js";
 import { useCommands, useSession, useView, useViewApi, type ClientsInfo, type ConnectionsInfo } from "../stores.js";
 import type { SettingsSection } from "../view.js";

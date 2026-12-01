@@ -50,7 +50,7 @@ import type { SnapshotSource } from "./snapshots.js";
 import { EditorContext, type EditorCommands } from "./stores.js";
 import { FramesProvider, type FramesProp } from "./frames/facts.js";
 import { createViewStore, type ViewStore } from "./view.js";
-import { CloudSlotsContext, CloudUpdateNotice } from "./cloud/Slots.js";
+import { CloudSlotsContext, CloudUpdateNotice } from "./cloud/SlotHosts.js";
 import { useCloud, type CloudHost } from "./cloud/useCloud.js";
 
 export interface EditorProps {

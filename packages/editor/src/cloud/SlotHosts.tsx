@@ -139,9 +139,7 @@ export function CloudConnection() {
           {cloudStatusText(status)}
         </span>
       </span>
-      <span className={status.state === "mounted" ? "ed-set-tag ed-set-tag--on" : "ed-set-tag"}>
-        {status.state === "mounted" ? "Connected" : "Off"}
-      </span>
+      <span className={status.state === "mounted" ? "ed-set-tag ed-set-tag--on" : "ed-set-tag"}>{status.state === "mounted" ? "Connected" : "Off"}</span>
     </div>
   );
 }

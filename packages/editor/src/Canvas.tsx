@@ -46,7 +46,7 @@ import { boxesInMarquee, gridSpacing, stepCamera, toCanvas, zoomCameraTo } from 
 import { createCameraMotion, listenPinch, useCameraMemory, WHEEL_IDLE_MS, type CameraMotion } from "./canvasCamera.js";
 import { isTextField } from "./keys.js";
 import { PeerCursors } from "./PeerCursors.js";
-import { CanvasLayerSlot } from "./cloud/Slots.js";
+import { CanvasLayerSlot } from "./cloud/SlotHosts.js";
 import { BlankDraft } from "./drafts/BlankDraft.js";
 import { FrameEdges } from "./frames/FrameEdges.js";
 import { FrameHeader } from "./frames/FrameHeader.js";

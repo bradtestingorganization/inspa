@@ -55,7 +55,7 @@ import { ChecksPanel } from "./ChecksPanel.js";
 import { CommentsPanel } from "./CommentsPanel.js";
 import { LibraryPanel } from "./LibraryPanel.js";
 import { showsRejected } from "./screens.js";
-import { RailSlotButton, RailSlotPanel } from "../cloud/Slots.js";
+import { RailSlotButton, RailSlotPanel } from "../cloud/SlotHosts.js";
 import { createPanelStore, PANEL_MAX, PANEL_MIN, panelDef, panelLabel, panelsFor, type PanelId, type PanelStore } from "./store.js";
 
 /** The panel's element id, for the rail buttons' aria-controls. */

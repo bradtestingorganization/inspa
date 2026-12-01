@@ -27,7 +27,7 @@ import { useCommands, useDoc, useSession, useView, useViewApi } from "./stores.j
 import type { Popover as PopoverName } from "./view.js";
 import { exportMenuStore, exportTarget } from "./export/ExportMenu.js";
 import { useStore } from "zustand";
-import { guarded, MenuSlotItems, useSlot } from "./cloud/Slots.js";
+import { guarded, MenuSlotItems, useSlot } from "./cloud/SlotHosts.js";
 
 /** Which island button opens each popover, to give focus back to it. */
 const TRIGGER: Record<PopoverName, string> = {
