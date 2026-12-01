@@ -92,8 +92,9 @@ export function FrameMenuChip({ frame }: { frame: Frame }) {
 export function FrameMenuHost({ frame }: { frame: Frame }) {
   const anchor = useRef<HTMLSpanElement>(null);
   const open = useOpen(frame.id);
-  // V3-01 M4: a dismissed menu leaves on the 120 ms fade, so it stays mounted (closing, inert) through it.
-  const { shown: at, closing } = usePresence(open, false);
+  // V3-01 M4: a dismissed menu leaves on the 120 ms fade, so it stays mounted (closing, inert) through it, reduced
+  // motion included (M8).
+  const { shown: at, closing } = usePresence(open);
   const id = frame.id;
 
   useEffect(() => {

@@ -13,6 +13,14 @@
 .ed-banner-slot > .v-banner {
   pointer-events: auto;
 }
+/* A banner leaving on the fade and the next one entering share the one place (one grid cell, centred). */
+.ed-banner-slot {
+  display: grid;
+}
+.ed-banner-slot > .v-banner {
+  grid-area: 1 / 1;
+  justify-self: center;
+}
 
 /* SF-4: bottom left, above the rail's end, never over the composer. */
 .ed-toasts {

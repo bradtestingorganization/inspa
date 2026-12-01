@@ -7,7 +7,7 @@
  * Motion (master doc › V3-01 Motion): every sheet enters on the kit's liquid glide and leaves on the 120 ms fade
  * (`useLiquid`, which owns data-state and data-motion); closing takes no input meanwhile. Esc is never delayed: focus
  * goes back to the opener at once and the fade only plays out. The scrim keeps the kit's starting/ending pose fade.
- * Reduced motion turns the glide into the fade. `liquid={false}` keeps the old CSS pose (no sheet uses it today).
+ * Reduced motion turns the glide into the fade and keeps the exit fade. `liquid={false}` keeps the old CSS pose (no sheet uses it today).
  * Focus is trapped inside while it is open.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
@@ -142,22 +142,19 @@ export function Sheet({ size, title, subtitle, onClose, footer, children, testId
 }
 
 /**
- * Keeps a sheet on screen through its closing fade: `open` false sets `closing` for SHEET_CLOSE_MS (none with reduced
- * motion), then unmounts it. Returns what to render, or null.
+ * Keeps a sheet (or a menu) on screen through its closing fade: `open` false sets `closing` for SHEET_CLOSE_MS, then
+ * unmounts it. Reduced motion keeps the fade too (V3-01 M8: every movement becomes the 120 ms fade, and the exit is
+ * already one), so nothing blinks out. Returns what to render, or null.
  */
-export function usePresence<T>(value: T | null, reducedMotion: boolean): { shown: T | null; closing: boolean } {
+export function usePresence<T>(value: T | null): { shown: T | null; closing: boolean } {
   const [shown, setShown] = useState<T | null>(value);
   useEffect(() => {
     if (value !== null) {
       setShown(value);
       return;
     }
-    if (reducedMotion) {
-      setShown(null);
-      return;
-    }
     const t = setTimeout(() => setShown(null), SHEET_CLOSE_MS);
     return () => clearTimeout(t);
-  }, [value, reducedMotion]);
+  }, [value]);
   return { shown: value ?? shown, closing: value === null && shown !== null };
 }

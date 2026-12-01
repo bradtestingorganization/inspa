@@ -17,10 +17,9 @@ import { usePresence } from "./Sheet.js";
 
 export function Sheets({ settingsSections }: { settingsSections?: ExtraSettingsSection[] }) {
   const sheet = useView((s) => s.sheet);
-  const reduced = useView((s) => s.reducedMotion);
   const view = useViewApi();
   const opener = useRef<HTMLElement | null>(null);
-  const { shown, closing } = usePresence(sheet, reduced);
+  const { shown, closing } = usePresence(sheet);
 
   /** The last element outside a sheet that had focus: the opener, read before the sheet takes focus. */
   const lastFocus = useRef<HTMLElement | null>(null);

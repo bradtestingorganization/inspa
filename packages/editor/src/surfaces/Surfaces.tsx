@@ -9,7 +9,8 @@
  *   arrows walk, ↵ runs, Esc closes it alone (it stops there, so an open island popover stays) and focus goes back.
  *
  * Motion (master doc › V3-01 Motion): a toast and the banner arrive on their own, so they enter on liquid's soft spring
- * (`useLiquid`, data-state/data-motion); reduced motion makes that the 120 ms fade. The menu scales .97 → 1 and fades
+ * (`useLiquid`, data-state/data-motion); reduced motion makes that the 120 ms fade. Both leave on the 120 ms fade
+ * (useLeaving), reduced motion included. The menu scales .97 → 1 and fades
  * from the pointer corner in 80 ms, with no animation when a second menu replaces the first.
  */
 import "@inspa/kit/surfaces.css";
@@ -18,6 +19,7 @@ import "./surfaces.css";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 import { useSession, useView, useViewApi } from "../stores.js";
 import { useLiquid } from "../useLiquid.js";
+import { useLeaving } from "./useLeaving.js";
 import { escEndsViewing } from "../history/viewingKeys.js";
 import { pickBanner, sessionSignals } from "./banners.js";
 import { filterItems, menuItems, stepIndex, withSeparators, type MenuItem, type MenuTarget } from "./menu.js";
@@ -101,43 +103,68 @@ function BannerSlot() {
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [showsViewing, view]);
-  if (!banner) return null;
+  // The banner that stops being true leaves on the fade while the next one (if any) enters in the same place.
+  const shown = useLeaving(banner ? [banner] : [], (b) => b.kind);
+  if (!shown.length) return null;
   return (
     <div className="ed-banner-slot">
-      <Soft key={banner.kind} className={`v-banner v-banner--${banner.tone}`} role="status" data-testid="editor-banner" data-kind={banner.kind}>
-        {banner.text}
-        {banner.kind === "viewing" && (
-          <button
-            type="button"
-            onClick={() => view.getState().viewStep(null)}
-            aria-keyshortcuts="Escape"
-            {...tip("Back to now", "Esc")}
-            data-testid="history-back-to-now"
-          >
-            Back to now
-          </button>
-        )}
-      </Soft>
+      {shown.map(({ item: b, closing }) => (
+        <Soft
+          key={b.kind}
+          closing={closing}
+          className={`v-banner v-banner--${b.tone}`}
+          role={closing ? undefined : "status"}
+          data-testid={closing ? "editor-banner-leaving" : "editor-banner"}
+          data-kind={b.kind}
+        >
+          {b.text}
+          {b.kind === "viewing" && (
+            <button
+              type="button"
+              onClick={() => view.getState().viewStep(null)}
+              aria-keyshortcuts="Escape"
+              {...tip("Back to now", "Esc")}
+              data-testid={closing ? undefined : "history-back-to-now"}
+            >
+              Back to now
+            </button>
+          )}
+        </Soft>
+      ))}
     </div>
   );
 }
 
 /**
  * A surface that arrives on its own (V3-01 › soft: a toast, the banner): a span that enters on liquid's soft spring when
- * it mounts. It leaves at once when its store drops it (the toast timer and the banner signal own its life).
+ * it mounts and, once its store drops it (the toast timer and the banner signal own its life), leaves on the 120 ms
+ * fade while `closing` (useLeaving keeps it that long): inert, hidden from assistive tech, under a `-leaving` test id
+ * so the one that is there stays the only `editor-toast` / `editor-banner` of its kind.
  */
-function Soft({ children, ...props }: { children: ReactNode; className: string; role?: string; "data-testid": string; "data-kind"?: string }) {
+function Soft({
+  children,
+  closing = false,
+  ...props
+}: {
+  children: ReactNode;
+  closing?: boolean;
+  className: string;
+  role?: string | undefined;
+  "data-testid": string;
+  "data-kind"?: string;
+}) {
   const ref = useRef<HTMLSpanElement>(null);
-  useLiquid(ref, false, { spring: "soft" });
+  useLiquid(ref, closing, { spring: "soft" });
   return (
-    <span ref={ref} {...props}>
+    <span ref={ref} {...props} inert={closing || undefined} aria-hidden={closing || undefined}>
       {children}
     </span>
   );
 }
 
 function Toasts() {
-  const list = useSyncExternalStore(toasts.subscribe, toasts.list, toasts.list);
+  const now = useSyncExternalStore(toasts.subscribe, toasts.list, toasts.list);
+  const list = useLeaving(now, (t) => t.id);
   const ref = useRef<HTMLDivElement>(null);
   useClearOfComposer(ref, list.length > 0);
   if (!list.length) return null;
@@ -151,8 +178,8 @@ function Toasts() {
       onPointerEnter={() => toasts.pause()}
       onPointerLeave={() => toasts.resume()}
     >
-      {list.map((t) => (
-        <Soft key={t.id} className="v-toast ed-toast" data-testid="editor-toast">
+      {list.map(({ item: t, closing }) => (
+        <Soft key={t.id} closing={closing} className="v-toast ed-toast" data-testid={closing ? "editor-toast-leaving" : "editor-toast"}>
           {t.text}
           {t.undo ? (
             <button type="button" onClick={() => toasts.undo(t.id)}>
@@ -160,7 +187,7 @@ function Toasts() {
             </button>
           ) : null}
           {t.action ? (
-            <button type="button" onClick={() => toasts.act(t.id)} data-testid="editor-toast-action">
+            <button type="button" onClick={() => toasts.act(t.id)} data-testid={closing ? undefined : "editor-toast-action"}>
               {t.action.label}
             </button>
           ) : null}
