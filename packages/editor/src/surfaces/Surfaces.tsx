@@ -367,6 +367,7 @@ function MenuBody({ open, animate }: { open: OpenMenu; animate: boolean }) {
       aria-label={MENU_LABEL[open.target] ?? "Menu"}
       tabIndex={-1}
       data-testid="editor-context-menu"
+      data-surface="menu"
       data-target={open.target}
       style={{ ...place, transformOrigin: origin }}
       onKeyDown={onKey}

@@ -1,16 +1,18 @@
 /**
- * SF-5 tooltips (master doc › E12 Surfaces): name plus key, a 500 ms delay, then instant while moving along a toolbar,
- * placed away from the pointer's path. The timing and the placement are here, free of the DOM, so they are tested
- * without a page.
+ * SF-5 tooltips (master doc › Canvas screens › V3-11 Surfaces, which replaces E12's): name plus key, a 300 ms rest
+ * for the first one, then instant (the same element gliding) within 600 ms of one hiding, and at once on keyboard
+ * focus; placed away from the pointer's path. The timing and the placement are here, free of the DOM, so they are
+ * tested without a page (tips.test.ts, T-SF-04).
  */
 
-/** How long the pointer rests on a control before its tooltip shows. */
-export const TIP_DELAY = 500;
-/** After a tooltip hides, the next one within this window shows at once (moving along a toolbar). */
-export const TIP_WARM = 400;
+/** How long the pointer rests on a control before its tooltip shows (V3-11 SF-5). */
+export const TIP_DELAY = 300;
+/** After a tooltip hides, the next one within this window shows at once and the same element glides to it. */
+export const TIP_WARM = 600;
 
-/** The delay before showing a tooltip: none while warm (another one hid a moment ago), else TIP_DELAY. */
-export function tipDelay(now: number, lastHidAt: number | null): number {
+/** The delay before showing a tooltip: none on keyboard focus or while warm (another one hid a moment ago), else TIP_DELAY. */
+export function tipDelay(now: number, lastHidAt: number | null, keyboard = false): number {
+  if (keyboard) return 0;
   return lastHidAt !== null && now - lastHidAt <= TIP_WARM ? 0 : TIP_DELAY;
 }
 

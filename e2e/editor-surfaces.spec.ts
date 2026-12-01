@@ -50,7 +50,7 @@ async function open(page: Page) {
 
 const GIT_WORDS = /\b(commit|branch|PR|pull|push|main|merge)\b/i;
 
-test("SF-5: a tooltip waits 500 ms, names the control and its key, then the next one along the toolbar is instant", async ({ page }) => {
+test("SF-5: a tooltip waits 300 ms (V3-11), names the control and its key, then the next one along the toolbar is instant", async ({ page }) => {
   await open(page);
   const tip = page.getByTestId("editor-tooltip");
   const steps = page.getByTestId("editor-steps");
@@ -73,7 +73,7 @@ test("SF-5: a tooltip waits 500 ms, names the control and its key, then the next
     const w = window as unknown as { __over?: number; __shown?: number };
     return (w.__shown ?? 0) - (w.__over ?? 0);
   });
-  expect(waited).toBeGreaterThanOrEqual(490);
+  expect(waited).toBeGreaterThanOrEqual(290);
   await expect(tip).toHaveText("History⇧H");
   await expect(tip.locator("kbd")).toHaveText("⇧H");
   // Below the island, 8 px off, so it is not where the pointer came from.
