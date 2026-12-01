@@ -9,7 +9,9 @@
  *   (296 px, 280 to 420 by dragging the left edge).
  * - Its body scrolls; the header and the tabs stay.
  * - The scope menu sits outside the panel (which clips), above the islands, like any menu (E02 layer 7).
- * Motion: the kit's .v-insp [data-hidden] pose (in over 220 ms, out in 140 ms); nothing here moves.
+ * Motion (V3-01): it enters on liquid.enter (glide, from its right edge) and leaves on liquid.exit (the 120 ms fade),
+ * from Inspector.tsx, which set data-state and data-motion and paint transform and opacity inline. The kit's .v-insp
+ * transitions would lag behind those per-frame values, so here only visibility transitions: hidden waits out the fade.
  */
 .ed-insp {
   position: absolute;
@@ -18,6 +20,8 @@
   bottom: 64px;
   z-index: 1;
 }
+.ed-insp.v-insp { transition: visibility 0s; }
+.ed-insp.v-insp[data-hidden] { transition: visibility 0s var(--dur-fade, 120ms); }
 
 /* IN-1: the left edge drags the width; a 10 px band inside the panel's edge (its 14 px padding), the resize cursor on it. */
 .ed-insp-grip {

@@ -59,6 +59,7 @@ import { BreakpointsContext, useWriteScope } from "./writeScope.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "../snapshots.js";
 import { ThumbsContext, useThumb } from "./thumbs.js";
 import { viewingNote } from "../history/readOnly.js";
+import { useLiquid } from "../useLiquid.js";
 
 export interface InspectorProps {
   /** The widths the project's CSS declares (the host reads `/api/breakpoints`); none: Tailwind's default screens. */
@@ -99,6 +100,8 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
   const what = useMemo(() => inspected(selection, selected, frames), [selection, selected, frames]);
   const open = isOpen(what, pinned) && !chromeHidden;
   const root = useRef<HTMLElement>(null);
+  // V3-01 › enter, exit: in on the glide spring from its right edge, out on the 120 ms fade; liquid sets data-state.
+  useLiquid(root, !open, { spring: "glide", origin: "100% 50%" });
 
   // What it shows: the selection, or the pinned placeholder; while it leaves, what it showed last (no blank slide-out).
   const shown = useRef<Inspected | "empty">({ kind: "none" });
