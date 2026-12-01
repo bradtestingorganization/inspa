@@ -39,6 +39,11 @@ export interface Run {
   /** The files a failed run had changed before it stopped (the edit's `error.files`): what Undo the step puts back. */
   left?: string[];
   /**
+   * RN-10: the server held this failed step back (`error.failure`, #443): its files are already as they were, and the
+   * server's failure card takes one pick. Undo the step drops the held step; Retry goes from the last good step.
+   */
+  held?: boolean;
+  /**
    * The agent already tried one fix itself before this failure showed (`@inspa/protocol` `RunFailure.triedFix`). A
    * draft file's run does that on its first failure (E11 RN-10 and E04 FR-8, Simple; Decisions › Reliability).
    */

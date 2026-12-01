@@ -129,6 +129,12 @@ export function heldStepRefused(err: unknown): boolean {
   return reason === "not-fixed" || reason === "invalid-request";
 }
 
+/**
+ * RN-10: Undo the step on a failure whose step the server couldn't hold back (core's hold-back failed): there is no held
+ * step to drop, so the card says so rather than guessing at the files.
+ */
+export const FAILED_LEFT_UNDO = "This step wasn't kept aside, so it can't be undone from here.";
+
 /** What a fix card says when it couldn't start from the step that broke; Retry goes from the last good step. */
 export const HELD_STEP_GONE = "It couldn't start from the step that broke: that step changed or is gone. Retry from the last good step.";
 
@@ -305,6 +311,7 @@ export function createRunsController(
       at: Date.now(),
       endedAt: undefined,
       triedFix: undefined,
+      held: undefined,
     });
     const agent = session.getState().facts.agent ?? undefined;
     if (agent) patch(run.id, { agent });
@@ -483,6 +490,7 @@ export function createRunsController(
           error,
           hint: typeof hint === "string" && hint.trim() ? hint : undefined,
           left: changed.length ? changed : undefined,
+          held: heldJob ? true : undefined,
           ...(triedFix ? { triedFix: true } : {}),
         });
         store.getState().say(`${run.prompt} failed`);
@@ -599,6 +607,8 @@ ${p.context}`
       error: undefined,
       hint: undefined,
       left: undefined,
+      held: undefined,
+      needsError: undefined,
       endedAt: undefined,
       at: Date.now(),
     });
@@ -664,7 +674,18 @@ ${p.context}`
     },
     resume: requeue,
     // A card for a prompt the composer refused has no pending entry: the composer sends that prompt again.
-    retry: (id) => (pending.has(id) ? requeue(id) : void window.dispatchEvent(new CustomEvent("inspa:retry-prompt", { detail: { id } }))),
+    retry: (id) => {
+      if (!pending.has(id)) return void window.dispatchEvent(new CustomEvent("inspa:retry-prompt", { detail: { id } }));
+      // RN-10: a step the server held back takes one pick on its failure card. Retry picks retry-from-last-good, then
+      // runs the prompt again from the last good step (the held step's files are already back, so it goes either way).
+      const job = heldSteps.get(id);
+      if (!job) return requeue(id);
+      heldSteps.delete(id);
+      void postJson("/api/runs/resolve", { kind: "failure", runId: job, choice: "retry-from-last-good" }).then(
+        () => requeue(id),
+        () => requeue(id),
+      );
+    },
     // RN-10 Fix it: a new run on the same element, its prompt carrying the error; the failed card stays as it was.
     fix: (id) => {
       const r = store.getState().runs.find((x) => x.id === id);
@@ -679,6 +700,8 @@ ${p.context}`
       // #443: pick fix on the server's failure card, then start the fix from the held step. A pick the server refuses
       // (the card was pushed out) falls back to a fix from the last good step.
       heldSteps.delete(id);
+      // The server's card takes one pick: this one. The failed card no longer offers Undo the step.
+      patch(id, { held: undefined });
       void postJson("/api/runs/resolve", { kind: "failure", runId: job, choice: "fix" }).then(
         () => void queue({ ...rest, prompt: fixPrompt(r), isFix: true, fromHeldStep: job }),
         () => void queue({ ...rest, prompt: fixPrompt(r), isFix: true }),
@@ -864,6 +887,26 @@ ${p.context}`
     undo: (id) => {
       const runs = store.getState().runs;
       const r = runs.find((x) => x.id === id);
+      if (r?.state === "failed") {
+        // RN-10 Undo the step: pick undo-step on the server's failure card, which drops the held step. Its files are
+        // already back, so the session stays on the last good step and the card goes.
+        const job = heldSteps.get(id);
+        if (!job) {
+          patch(id, { needsError: r.left?.length ? FAILED_LEFT_UNDO : "This step has nothing held back to undo." });
+          return;
+        }
+        heldSteps.delete(id);
+        patch(id, { needsError: undefined, held: undefined });
+        void postJson("/api/runs/resolve", { kind: "failure", runId: job, choice: "undo-step" }).then(
+          () => {
+            store.getState().remove(id);
+            pending.delete(id);
+            store.getState().say(`${r.prompt}: step undone`);
+          },
+          (err) => patch(id, { needsError: (err as Error).message || "Couldn't undo the step." }),
+        );
+        return;
+      }
       // Any landed run: revert its own History step (later steps stay). `conflict` when a later step touched the same lines.
       if (r?.state === "landed" && r.stepN && api.sessionAction) {
         api.sessionAction("revert", { steps: [r.stepN] }).then(
