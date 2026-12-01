@@ -1,26 +1,27 @@
-// SY-3: a draft file's runs (master doc › E11 Runs, the Simple column; E14 SY-3 Runs row): the pill says "Working…"
-// and "Needs you", the tray is one list newest first, cards and the hold chip name no file, step or cost.
+// SY-3: a draft file's runs (master doc › E11 Runs, the Simple column; E14 SY-3 Runs row): a line says "Working…"
+// and "Needs you", Landed today is one list newest first, cards and the hold chip name no file, step or cost.
 import { describe, expect, it } from "vitest";
 import { allowLabel, approvalTitle, type Approval } from "./approval.js";
 import { failureWhere, TRIED_FIX_LINE, triedFixLine, TRYING_FIX } from "./failure.js";
 import { holdChip } from "./hold-geometry.js";
-import { canResend, pillCounts, pillParts, runMeta, simpleList, type Run } from "./store.js";
+import { canResend, lineWord, runMeta, segments, simpleList, type Run } from "./store.js";
 
 const run = (id: string, state: Run["state"], extra: Partial<Run> = {}): Run => ({ id, prompt: id, state, by: "me", at: 1000, ...extra });
 const GIT_WORDS = /\b(merge|branch|commit|ref|pull|push|PR)\b/i;
 
 describe("draft file runs (SY-3)", () => {
-  it("the pill says Working… and Needs you, with no counts", () => {
+  it("a line says Working… and Needs you, with no step segments (V3-09 RN-3)", () => {
     const needs = { kind: "approval" as const, id: "h", reasons: ["behaviour" as const] };
-    const runs = [run("a", "running"), run("b", "running"), run("c", "queued"), run("d", "running", { needs })];
-    const c = pillCounts({ runs, paused: true }, 2000);
-    expect(pillParts(c, true).map((p) => p.text)).toEqual(["Working…", "Needs you"]);
-    // Repo files keep their counts.
-    expect(pillParts(c).map((p) => p.text)).toEqual(["2 running", "1 queued, paused", "1 needs you"]);
+    expect(lineWord(run("a", "running", { step: 2, parts: 3 }), true)).toBe("Working…");
+    expect(lineWord(run("c", "queued"), true)).toBe("Queued");
+    expect(lineWord(run("d", "running", { needs }), true)).toBe("Needs you");
+    expect(segments(run("a", "running", { step: 2, parts: 3 }), true)).toEqual([]);
+    // Repo files keep their step.
+    expect(lineWord(run("a", "running", { step: 2, parts: 3 }))).toBe("Working, step 2 of 3");
   });
-  it("a landing or a failure has no count either", () => {
-    expect(pillParts(pillCounts({ runs: [run("a", "landed", { endedAt: 1500 })], paused: false }, 2000), true).map((p) => p.text)).toEqual(["✓ Landed"]);
-    expect(pillParts(pillCounts({ runs: [run("a", "failed", { endedAt: 1500 })], paused: false }, 2000), true).map((p) => p.text)).toEqual(["Didn't land"]);
+  it("a landing or a failure says so in a word", () => {
+    expect(lineWord(run("a", "landed", { endedAt: 1500 }), true)).toBe("Landed");
+    expect(lineWord(run("a", "failed", { endedAt: 1500 }), true)).toBe("Didn't land");
   });
   it("the tray is one list, newest first, of today's runs", () => {
     const now = Date.parse("2026-11-30T12:00:00Z");
@@ -57,8 +58,8 @@ describe("draft file runs (SY-3)", () => {
     expect(holdChip(r, { name: "the table" }, "me").rest).toBe("You · InvoiceTable.tsx · step 2 of 3");
   });
   it("no git words in any of it", () => {
-    const c = pillCounts({ runs: [run("a", "running"), run("b", "failed", { endedAt: 1500 })], paused: false }, 2000);
-    const words = [...pillParts(c, true).map((p) => p.text), failureWhere({ left: ["a.tsx"] }, true)].join(" ");
+    const lines = [run("a", "running"), run("b", "failed", { endedAt: 1500 }), run("c", "landed"), run("d", "stopped"), run("e", "queued")];
+    const words = [...lines.map((r) => lineWord(r, true)), failureWhere({ left: ["a.tsx"] }, true)].join(" ");
     expect(words).not.toMatch(GIT_WORDS);
   });
   it("the approval card asks in plain words, with no step (E11 RN-5 Simple)", () => {

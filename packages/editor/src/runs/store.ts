@@ -1,6 +1,6 @@
 /**
- * The runs in the new editor (#610, master doc › Canvas screens › E11 Runs, RN-1 to RN-3): a small zustand store of
- * run cards the host feeds, and the pure reads the pill and the tray draw from. The host owns the queue and the calls
+ * The runs in the new editor (#610; master doc › Canvas screens › V3-09 Runs, RN-1 to RN-3): a small zustand store of
+ * run cards the host feeds, and the pure reads the run stack draws from. The host owns the queue and the calls
  * (`packages/ui/src/editor2/hostRuns.ts`); the editor only draws the cards and asks through {@link RunsCommands}.
  *
  * A card shows only what an event carried: no step, file or cost until the engine sends them (#443, #444). Copy never
@@ -190,7 +190,8 @@ export interface RunsData {
   runs: Run[];
   paused: boolean;
   filter: RunsFilter;
-  trayOpen: boolean;
+  /** The stack is expanded (⌘J, or the summary line opened): every line, and the controls row with Landed today. */
+  expanded: boolean;
   /** The run the run inspector is open on (RN-3 click, C05), or null when it is closed. */
   inspecting: string | null;
   /** The last thing said to screen readers (SY-2), with a counter so the same words are said again. */
@@ -207,7 +208,7 @@ export interface RunsState extends RunsData {
   reorder(id: string, before: string): void;
   setPaused(paused: boolean): void;
   setFilter(filter: RunsFilter): void;
-  setTray(open: boolean): void;
+  setExpanded(expanded: boolean): void;
   /** Open the run inspector on run `id`, or close it (null). */
   inspect(id: string | null): void;
   say(text: string): void;
@@ -219,7 +220,7 @@ export const RUNS_EMPTY: RunsData = {
   runs: [],
   paused: false,
   filter: "everyone",
-  trayOpen: false,
+  expanded: false,
   inspecting: null,
   said: { text: "", n: 0 },
 };
@@ -261,16 +262,11 @@ export function createRunsStore(init: Partial<RunsData> = {}): RunsStore {
       }),
     setPaused: (paused) => set({ paused }),
     setFilter: (filter) => set({ filter }),
-    setTray: (trayOpen) => set({ trayOpen }),
+    setExpanded: (expanded) => set({ expanded }),
     inspect: (inspecting) => set({ inspecting }),
     say: (text) => set((s) => ({ said: { text, n: s.said.n + 1 } })),
   }));
 }
-
-/** "Landed" leaves the pill 10 s after the landing (RN-1). */
-export const LANDED_SHOWN_MS = 10_000;
-/** The pill hides when nothing has run for 10 minutes (RN-1). */
-export const PILL_IDLE_MS = 10 * 60_000;
 
 const LIVE: readonly RunState[] = ["waiting", "running", "landing", "conflict"];
 
@@ -282,63 +278,107 @@ export function needsYou(r: Run): boolean {
   return !!r.needs || r.state === "conflict" || (!!r.options && !r.options.picked) || !!r.plan || !!r.question;
 }
 
-export interface PillCounts {
-  running: number;
-  needs: number;
-  queued: number;
-  landed: number;
-  failed: number;
-  paused: boolean;
-}
+/** V3-09 RN-1: the stack shows three lines; more fold into one summary line. */
+export const MAX_LINES = 3;
 
-/** The pill's counts at `now` (RN-1): landings within the last 10 s; failures until the pill goes idle. */
-export function pillCounts(data: Pick<RunsData, "runs" | "paused">, now: number): PillCounts {
-  const c: PillCounts = {
-    running: 0,
-    needs: 0,
-    queued: 0,
-    landed: 0,
-    failed: 0,
-    paused: data.paused,
-  };
-  for (const r of data.runs) {
-    if (needsYou(r)) c.needs++;
-    else if (isLive(r)) c.running++;
-    else if (r.state === "queued") c.queued++;
-    else if (r.state === "landed" && now - (r.endedAt ?? r.at) < LANDED_SHOWN_MS) c.landed++;
-    else if (r.state === "failed" && now - (r.endedAt ?? r.at) < PILL_IDLE_MS) c.failed++;
-  }
-  return c;
-}
+/** A line's status (the DOM's `data-status`): needs you, failed, running, queued, landed or stopped. */
+export type LineStatus = "need" | "failed" | "running" | "queued" | "landed" | "stopped";
 
-/** Whether the pill has anything to say; it hides when it doesn't. */
-export function pillShown(c: PillCounts): boolean {
-  return c.running + c.needs + c.queued + c.landed + c.failed > 0;
+export function lineStatus(r: Run): LineStatus {
+  if (needsYou(r)) return "need";
+  if (r.state === "failed") return "failed";
+  if (r.state === "queued") return "queued";
+  if (r.state === "landed") return "landed";
+  if (r.state === "stopped") return "stopped";
+  return "running";
 }
 
 /**
- * The pill's words, in order; "needs you" is always last (RN-1). On a draft file (`simple`, SY-3) the pill says
- * "Working…" and "Needs you", with no counts or queue (E11 RN-1, Simple).
+ * The word a line's name starts with (V3-09 Keys and accessibility): "Needs you", "Working, step 2 of 3", "Queued",
+ * "Landed". A draft file's says "Working…" with no step (SY-3).
  */
-export function pillParts(c: PillCounts, simple = false): { key: string; text: string }[] {
-  const parts: { key: string; text: string }[] = [];
-  if (simple) {
-    if (c.running || c.queued) parts.push({ key: "running", text: "Working…" });
-    if (c.failed) parts.push({ key: "failed", text: "Didn't land" });
-    if (c.landed && !c.running && !c.queued && !c.needs) parts.push({ key: "landed", text: "✓ Landed" });
-    if (c.needs) parts.push({ key: "needs", text: "Needs you" });
-    return parts;
+export function lineWord(r: Run, simple = false): string {
+  switch (lineStatus(r)) {
+    case "need":
+      return "Needs you";
+    case "failed":
+      return "Didn't land";
+    case "queued":
+      return "Queued";
+    case "landed":
+      return "Landed";
+    case "stopped":
+      return "Stopped";
+    case "running":
+      if (simple) return "Working…";
+      if (r.state === "waiting") return "Waiting";
+      return r.step && r.parts ? `Working, step ${r.step} of ${r.parts}` : "Working";
   }
-  if (c.running) parts.push({ key: "running", text: `${c.running} running` });
-  if (c.queued)
-    parts.push({
-      key: "queued",
-      text: `${c.queued} queued${c.paused ? ", paused" : ""}`,
-    });
-  if (c.failed) parts.push({ key: "failed", text: `${c.failed} failed` });
-  if (c.landed && !c.running && !c.queued && !c.needs) parts.push({ key: "landed", text: `✓ ${c.landed} landed` });
-  if (c.needs) parts.push({ key: "needs", text: `${c.needs} needs you` });
-  return parts;
+}
+
+/** RN-3 step segments: done, active, pending; none on a draft file or when the engine sent no count (SY-3). */
+export function segments(r: Run, simple = false): Array<"done" | "active" | "pending"> {
+  if (simple || !r.step || !r.parts) return [];
+  const ended = r.state === "landed";
+  return Array.from({ length: r.parts }, (_, i) => (ended || i < r.step! - 1 ? "done" : i === r.step! - 1 ? "active" : "pending"));
+}
+
+export interface StackCounts {
+  total: number;
+  needs: number;
+  failed: number;
+  working: number;
+  queued: number;
+  landed: number;
+}
+
+export interface Stack {
+  /** Every line, top to bottom: needs you (and failures), landed or stopped for their 4 s, running newest first, queued. */
+  all: Run[];
+  /** Over {@link MAX_LINES} lines the stack shows one summary line until it is expanded (MO-RN-8). */
+  folded: boolean;
+  counts: StackCounts;
+}
+
+/**
+ * The run stack (V3-09 RN-1, MO-RN-5, MO-RN-11): the lines in their fixed order. `showing` holds the ended (landed or
+ * stopped) runs whose 4 s are not over (./landed.ts); any other ended run is in Landed today, not the stack.
+ */
+export function stackOf(runs: readonly Run[], showing: ReadonlySet<string>, filter: RunsFilter = "everyone", you: string | null = null): Stack {
+  const shown = filter === "mine" ? runs.filter((r) => r.by === you) : runs;
+  const need: Run[] = [];
+  const failed: Run[] = [];
+  const ended: Run[] = [];
+  const running: Run[] = [];
+  const queued: Run[] = [];
+  for (const r of shown) {
+    const st = lineStatus(r);
+    if (st === "need") need.push(r);
+    else if (st === "failed") failed.push(r);
+    else if (st === "queued") queued.push(r);
+    else if (st === "running") running.push(r);
+    else if (showing.has(r.id)) ended.push(r);
+  }
+  const newest = (a: Run, b: Run) => b.at - a.at;
+  ended.sort((a, b) => (b.endedAt ?? b.at) - (a.endedAt ?? a.at));
+  running.sort(newest);
+  const all = [...need, ...failed, ...ended, ...running, ...queued];
+  return {
+    all,
+    folded: all.length > MAX_LINES,
+    counts: { total: all.length, needs: need.length, failed: failed.length, working: running.length, queued: queued.length, landed: ended.length },
+  };
+}
+
+/** The summary line's words (V3-09 C): "5 runs · 1 needs you · 3 working · 1 queued". */
+export function summaryText(c: StackCounts): string {
+  const parts = [`${c.total} runs`];
+  if (c.needs) parts.push(`${c.needs} needs you`);
+  if (c.failed) parts.push(`${c.failed} failed`);
+  if (c.working) parts.push(`${c.working} working`);
+  if (c.queued) parts.push(`${c.queued} queued`);
+  if (c.landed) parts.push(`${c.landed} landed`);
+  return parts.join(" · ");
 }
 
 export interface RunGroups {

@@ -36,10 +36,8 @@ import { can, roleOf } from "./people/roles.js";
 import { useStore } from "zustand";
 import { RunsWash } from "./runs/Wash.js";
 import { FrameDeleteKey } from "./frames/FrameDeleteKey.js";
-import { LandedToast } from "./history/LandedToast.js";
 import { EDITOR_WRITES, OVERLAY_WRITES, readOnlyWhile } from "./history/readOnly.js";
 import { RunNotifications } from "./surfaces/Overlays.js";
-import { RunsPins } from "./runs/Pins.js";
 import { RunsEditing } from "./runs/EditingRing.js";
 import { RunsHold } from "./runs/Hold.js";
 import { RunsDecideBridge } from "./runs/DecideBridge.js";
@@ -144,9 +142,7 @@ export function Editor({
                 {runs && <RunsHold host={runs} />}
                 {runs && <RunsDecideBridge host={runs} />}
                 {runs && <RunsWash store={runs.store} />}
-                {runs && <LandedToast store={runs.store} />}
                 {runs && <RunNotifications store={runs.store} />}
-                {runs && <RunsPins host={runs} />}
                 <PeopleLayer />
                 <ProjectIsland {...(runs ? { runs: runs.store } : {})} />
                 <PeopleIsland />

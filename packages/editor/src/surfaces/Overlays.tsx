@@ -457,7 +457,7 @@ export function RunNotifications({ store }: { store: RunsStore }) {
           const { to } = note;
           send({ title: note.title, body: note.body, tag: note.tag }, () => {
             if (to.kind === "landed") view.getState().openHistory(store.getState().runs.find((r) => r.id === to.runId)?.stepN ?? null);
-            else store.getState().setTray(true);
+            else store.getState().setExpanded(true);
           });
         }
       }),

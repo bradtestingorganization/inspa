@@ -44,9 +44,8 @@ export { SHORTCUTS } from "./keys.js";
 export { type RunsHost } from "./runs/Runs.js";
 export {
   createRunsStore,
-  LANDED_SHOWN_MS,
-  pillCounts,
-  pillParts,
+  stackOf,
+  summaryText,
   runGroups,
   SOLO,
   type Run,
