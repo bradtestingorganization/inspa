@@ -1,0 +1,752 @@
+/**
+ * The selection bar (master doc › E16 Draw, DR-12 "Click a component: a bar that follows it"): a dark pill 8 px above the
+ * selection, at screen size at any zoom, with the quick styling for the kind of layer picked. It is a shortcut to what the
+ * inspector writes: a live element's edits go through the host's `writeStyle` (the inspector's own write), a drawn
+ * layer's through scene ops. Prompting stays in the composer (the selection rides there as a chip), so the bar has no Ask.
+ *
+ * Placed from the camera on requestAnimationFrame with transform only (docs/polish.md), hidden while a pointer is down on
+ * the canvas (a drag, a resize, a stroke) or while text is typed, back 150 ms after; hidden under 15% zoom.
+ *
+ * Keys: ⇧↑ selects the parent (a drawn layer's frame, or a live element's parent in the frame's box tree: the same walk
+ * as ⇧↵); ⌥Tab moves into the bar; inside it Tab, ⇧Tab and the arrows walk the controls (one tab stop), Esc leaves it and a
+ * second Esc is the canvas's own (it clears the selection).
+ */
+import "@inspa/kit/menu.css";
+import "./selection-bar.css";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { Layer, Scene, SceneOp, ValueRef } from "@inspa/protocol";
+import type { Frame } from "../doc.js";
+import { tokensOf } from "../inspector/designModel.js";
+import type { Token } from "../inspector/fieldModel.js";
+import { isTextField } from "../keys.js";
+import { CANVAS_ORIGIN, canvasScene } from "../scene/canvasScene.js";
+import { absOrigin, newLayerId } from "../scene/draw.js";
+import { applyOp, readScene } from "../scene/yscene.js";
+import { useCommands, useView, useViewApi } from "../stores.js";
+import type { DrawnRef } from "../view.js";
+import type { OverlayCommands } from "../overlay/commands.js";
+import { isLocked } from "../overlay/locks.js";
+import { useOverlay, type ElementRef, type OverlayStore } from "../overlay/selection.js";
+import {
+  ALIGN_MANY,
+  FALLBACK_TYPE_STYLES,
+  type AlignId,
+  type BarKind,
+  type ControlId,
+  alignBoxes,
+  boundsOf,
+  controlsFor,
+  isParentKey,
+  kindOfElement,
+  kindOfLayer,
+  parentLabel,
+  placeBar,
+  tabFrom,
+  tagPlacement,
+  RETURN_MS,
+  type Rect,
+} from "./barModel.js";
+
+export interface SelectionBarProps {
+  store: OverlayStore;
+  frames: readonly Frame[];
+  commands: OverlayCommands;
+  locks: readonly string[];
+  /** The element's parent in its frame's box tree (confined to an entered component), null at the top. */
+  parentOf: (e: ElementRef) => ElementRef | null;
+  /** The overlay's own Duplicate and Delete (⌘D, Delete): written to the code with no agent. */
+  structure: (op: "duplicate" | "delete") => void;
+  /** Text is being typed into the selected element. */
+  typing: boolean;
+  /** The canvas root: the bar is placed inside it. */
+  root: () => HTMLElement | null | undefined;
+}
+
+/** One pickable value: a project token first, else a raw one. */
+interface Choice {
+  id: string;
+  label: string;
+  /** Its colour, for a swatch. */
+  swatch?: string;
+  token?: string;
+  /** The raw value when it is not a token. */
+  value?: string;
+}
+
+const COMING = "Coming in the new editor";
+const ref = (c: Choice): ValueRef => (c.token ? { token: c.token } : { value: c.value ?? "" });
+const css = (c: Choice): string => (c.token ? (c.token.startsWith("--") ? `var(${c.token})` : c.token) : (c.value ?? ""));
+const tokenChoice = (t: Token): Choice => ({ id: t.name, label: t.name.replace(/^--/, ""), swatch: t.value, token: t.name });
+const rawChoices = (xs: readonly (string | [string, string])[]): Choice[] =>
+  xs.map((x) => (typeof x === "string" ? { id: x, label: x, value: x } : { id: x[1], label: x[0], value: x[1] }));
+
+/** The drawn layer as the composer's chip names it. */
+const drawnRef = (l: Layer): DrawnRef => ({
+  id: l.id,
+  name: l.name || l.kind,
+  kind: l.kind,
+  box: { x: l.box.x, y: l.box.y, w: l.box.w, h: l.box.h },
+  ...("text" in l && l.text ? { text: l.text } : {}),
+});
+
+/** What the bar is on, whichever of the two selections it is. */
+interface Target {
+  source: "scene" | "live";
+  kind: BarKind;
+  count: number;
+  name: string;
+  /** The first layer or element's kind word, for the style readout. */
+  detail: string;
+  layers: Layer[];
+  els: readonly ElementRef[];
+  parentName: string | null;
+  locked: boolean;
+}
+
+/** Where the target is, in the screen px of the canvas root. */
+function anchorOf(t: Target, scene: Scene, frames: readonly Frame[], cam: { x: number; y: number; zoom: number }): Rect | null {
+  const boxes: Rect[] = [];
+  if (t.source === "scene")
+    for (const l of t.layers) {
+      const o = absOrigin(scene, l.id);
+      boxes.push({ x: o.x, y: o.y, w: l.box.w, h: l.box.h });
+    }
+  else
+    for (const e of t.els) {
+      const f = frames.find((x) => x.id === e.frameId);
+      if (f) boxes.push({ x: f.x + e.box.x, y: f.y + e.box.y, w: e.box.width, h: e.box.height });
+    }
+  if (!boxes.length) return null;
+  const b = boundsOf(boxes);
+  return { x: cam.x + b.x * cam.zoom, y: cam.y + b.y * cam.zoom, w: b.w * cam.zoom, h: b.h * cam.zoom };
+}
+
+export function SelectionBar(props: SelectionBarProps) {
+  const { store, frames, commands, locks, parentOf, structure, typing, root } = props;
+  const view = useViewApi();
+  const editorCommands = useCommands();
+  const drawSel = useView((s) => s.drawSelection);
+  const tool = useView((s) => s.draw);
+  const reduced = useView((s) => s.reducedMotion);
+  const selection = useOverlay((s) => s.selection);
+  const interact = useOverlay((s) => s.interact);
+  const { doc } = canvasScene();
+  const [scene, setScene] = useState(() => readScene(doc));
+  useEffect(() => {
+    const sync = () => setScene(readScene(doc));
+    doc.on("afterTransaction", sync);
+    sync();
+    return () => doc.off("afterTransaction", sync);
+  }, [doc]);
+  const [tokens, setTokens] = useState<readonly Token[]>([]);
+  useEffect(() => {
+    let live = true;
+    editorCommands.getTokens?.().then(
+      (ts) => live && setTokens(ts),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [editorCommands]);
+
+  const target = useMemo<Target | null>(() => {
+    if (drawSel.length) {
+      const layers = drawSel.flatMap((r) => (scene.layers[r.id] ? [scene.layers[r.id]!] : []));
+      if (!layers.length) return null;
+      const l = layers[0]!;
+      const parent = layers.length === 1 && l.parent ? scene.layers[l.parent] : undefined;
+      return {
+        source: "scene",
+        kind: kindOfLayer(l, layers.length),
+        count: layers.length,
+        name: l.name || l.kind,
+        detail: l.kind === "component" ? l.component : l.kind,
+        layers,
+        els: [],
+        parentName: parent ? parent.name || parent.kind : null,
+        locked: layers.every((x) => x.locked),
+      };
+    }
+    if (selection.length && !interact) {
+      const e = selection[0]!;
+      const parent = selection.length === 1 ? parentOf(e) : null;
+      const key = commands.lockKeyOf;
+      return {
+        source: "live",
+        kind: kindOfElement(e, selection.length),
+        count: selection.length,
+        name: e.name,
+        detail: e.name,
+        layers: [],
+        els: selection,
+        parentName: parent ? parent.name : null,
+        locked: selection.every((x) => isLocked(locks, x.src, key)),
+      };
+    }
+    return null;
+  }, [drawSel, scene, selection, interact, parentOf, locks, commands.lockKeyOf]);
+
+  // Hidden while a pointer is down on the canvas (a drag, a resize, a stroke) and 150 ms after; while a drawing tool is in
+  // hand; while text is typed into the item; and under 15% zoom (placement).
+  const bar = useRef<HTMLDivElement>(null);
+  const tag = useRef<HTMLDivElement>(null);
+  const targetRef = useRef(target);
+  targetRef.current = target;
+  const framesRef = useRef(frames);
+  framesRef.current = frames;
+  const sceneRef = useRef(scene);
+  sceneRef.current = scene;
+  const schedule = useRef<() => void>(() => {});
+  const [typingScene, setTypingScene] = useState(false);
+  useEffect(() => {
+    const el = root();
+    if (!el) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const set = (on: boolean) => {
+      for (const n of [bar.current, tag.current]) if (n) n.toggleAttribute("data-suppressed", on);
+    };
+    const down = (e: PointerEvent) => {
+      const t = e.target as Element | null;
+      if (e.button !== 0 || !t || bar.current?.contains(t) || !el.contains(t)) return;
+      clearTimeout(timer);
+      set(true);
+    };
+    const up = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => set(false), RETURN_MS);
+    };
+    // The drawn text and notes are typed in a field of the draw layer.
+    const focus = (e: FocusEvent) => {
+      const t = e.target as Element | null;
+      setTypingScene(e.type === "focusin" && !!t && isTextField(t) && !!t.closest(".ed-draw"));
+    };
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+    document.addEventListener("focusin", focus);
+    document.addEventListener("focusout", focus);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+      document.removeEventListener("focusin", focus);
+      document.removeEventListener("focusout", focus);
+    };
+  }, [root]);
+
+  const hidden = !target || typing || typingScene || tool !== null;
+  useEffect(() => {
+    let raf = 0;
+    const draw = () => {
+      raf = 0;
+      const b = bar.current;
+      const t = targetRef.current;
+      const rootEl = root();
+      if (!b || !t || !rootEl) return;
+      const cam = view.getState().camera;
+      const a = anchorOf(t, sceneRef.current, framesRef.current, cam);
+      if (!a) return void (b.hidden = true);
+      const p = placeBar(a, { w: b.offsetWidth, h: b.offsetHeight }, { w: rootEl.clientWidth, h: rootEl.clientHeight }, cam.zoom);
+      b.hidden = !p.visible;
+      b.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px)`;
+      if (p.below) b.dataset.below = "";
+      else delete b.dataset.below;
+      const n = tag.current;
+      if (n) {
+        n.hidden = !p.visible || t.source !== "scene";
+        const q = tagPlacement(a, { h: n.offsetHeight || 20 }, p.below);
+        n.style.transform = `translate(${Math.round(q.x)}px, ${Math.round(q.y)}px)`;
+      }
+    };
+    const request = () => {
+      if (!raf) raf = requestAnimationFrame(draw);
+    };
+    schedule.current = request;
+    request();
+    const off = view.subscribe((v, prev) => {
+      if (v.camera !== prev.camera) request();
+    });
+    const offStore = store.subscribe(request);
+    window.addEventListener("resize", request);
+    return () => {
+      off();
+      offStore();
+      window.removeEventListener("resize", request);
+      if (raf) cancelAnimationFrame(raf);
+      schedule.current = () => {};
+    };
+  }, [view, store, root]);
+  // Placed again whenever what it is on, or what it holds, changes (its width changes with the controls).
+  useEffect(() => schedule.current(), [target, hidden, tokens]);
+
+  // ---- writes ----------------------------------------------------------------------------------------------------
+  const run = useCallback((ops: SceneOp[]) => doc.transact(() => ops.forEach((op) => applyOp(doc, op, CANVAS_ORIGIN)), CANVAS_ORIGIN), [doc]);
+  const patchStyle = (l: Layer, p: Record<string, unknown>): SceneOp => ({ op: "update", id: l.id, patch: { style: { ...l.style, ...p } } });
+  const [notice, setNotice] = useState<string | null>(null);
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const say = (text: string) => {
+    setNotice(text);
+    clearTimeout(noticeTimer.current);
+    noticeTimer.current = setTimeout(() => setNotice(null), 2500);
+  };
+  /** A live element's edit: the inspector's own write (`writeStyle`), one call per source written. */
+  const writeLive = async (prop: string, value: string, token?: string) => {
+    const t = targetRef.current;
+    if (!t || t.source !== "live" || !editorCommands.writeStyle) return say(COMING);
+    const seen = new Set<string>();
+    for (const e of t.els) {
+      if (seen.has(e.src)) continue;
+      seen.add(e.src);
+      const route = framesRef.current.find((f) => f.id === e.frameId)?.route;
+      try {
+        const ok = await editorCommands.writeStyle({
+          src: e.src,
+          changes: [{ prop, value, from: "", ...(token ? { token } : {}) }],
+          name: e.name,
+          isComponent: e.isComponent,
+          ...(e.usage ? { usage: e.usage } : {}),
+          ...(route ? { route } : {}),
+        });
+        if (ok === false) return say(`Couldn't write ${prop}`);
+      } catch {
+        return say(`Couldn't write ${prop}`);
+      }
+    }
+  };
+  /** `live` is the CSS property a live element takes; `scene` writes the drawn layer. */
+  const set = (live: string, scene: (l: Layer, c: Choice) => SceneOp | null) => (c: Choice) => {
+    const t = targetRef.current;
+    if (!t) return;
+    if (t.source === "live") void writeLive(live, css(c), c.token);
+    else run(t.layers.flatMap((l) => (scene(l, c) ? [scene(l, c)!] : [])));
+  };
+  const selectLayers = (ids: string[]) => {
+    const s = readScene(doc);
+    view.getState().setDrawSelection(ids.flatMap((id) => (s.layers[id] ? [drawnRef(s.layers[id]!)] : [])));
+  };
+  const selectParent = useCallback(() => {
+    const t = targetRef.current;
+    if (!t || t.count !== 1 || !t.parentName) return;
+    if (t.source === "scene") {
+      const p = t.layers[0]!.parent;
+      if (p) selectLayers([p]);
+    } else {
+      const up = parentOf(t.els[0]!);
+      if (up) store.getState().select(up);
+    }
+  }, [parentOf, store]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || !targetRef.current) return;
+      const inBar = !!bar.current?.contains(e.target as Node);
+      if (e.altKey && e.key === "Tab" && !e.metaKey && !e.ctrlKey) {
+        const first = bar.current?.querySelector<HTMLElement>("[data-ctl]");
+        if (first && !bar.current?.hidden) {
+          e.preventDefault();
+          first.focus();
+        }
+        return;
+      }
+      if (e.key === "Escape" && inBar && !bar.current?.querySelector("[role=menu]")) {
+        // Esc leaves the bar for the canvas; the second Esc is the canvas's own. Ahead of the canvas's capture listener.
+        e.preventDefault();
+        e.stopPropagation();
+        (document.activeElement as HTMLElement | null)?.blur?.();
+        const r = root();
+        if (r && !r.hasAttribute("tabindex")) r.tabIndex = -1;
+        r?.focus({ preventScroll: true });
+        return;
+      }
+      if (!isParentKey(e) || (!inBar && isTextField(e.target))) return;
+      if (!inBar && (e.target as Element | null)?.closest?.(".ed-isl, .ed-pop, .ed-rail, [role=dialog]")) return;
+      e.preventDefault();
+      selectParent();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [selectParent, root]);
+
+  // ---- the controls ----------------------------------------------------------------------------------------------
+  const colours = useMemo(() => {
+    const ts = tokensOf("colour", tokens).map(tokenChoice);
+    return ts.length ? ts : rawChoices([["Ink", "var(--ink)"], ["Blue", "var(--sel)"], ["Fill", "var(--fill)"], ["Paper", "var(--paper)"]]);
+  }, [tokens]);
+  const radii = useMemo(() => {
+    const ts = tokens.filter((t) => /radius|rounded|(^|-)r-\d/i.test(t.name)).map(tokenChoice);
+    return ts.length ? ts : rawChoices([["Square", "0px"], ["4", "4px"], ["8", "8px"], ["12", "12px"], ["Full", "999px"]]);
+  }, [tokens]);
+  const spaces = useMemo(() => {
+    const ts = tokensOf("space", tokens).map(tokenChoice);
+    return ts.length ? ts : rawChoices(["0px", "8px", "12px", "16px", "24px"]);
+  }, [tokens]);
+  const typeStyles = useMemo(() => {
+    const ts = tokens.filter((t) => /type|font|text-(xs|sm|base|lg|xl)|heading|body|label|caption/i.test(`${t.group ?? ""} ${t.name}`) && !/colou?r/i.test(t.name));
+    return ts.length ? ts.map(tokenChoice) : rawChoices([...FALLBACK_TYPE_STYLES]).map((c) => ({ ...c, token: c.label, value: undefined }));
+  }, [tokens]);
+
+  if (!target) return null;
+  const t = target;
+  const first = t.layers[0];
+  const rect = first?.kind === "rect";
+  const ids = controlsFor(t.kind, { hasParent: t.count === 1 && !!t.parentName, rectangle: rect });
+  const scn = t.source === "scene";
+  const sameParent = new Set(t.layers.map((l) => l.parent)).size === 1;
+  const pickerLabel = (c: ControlId): string =>
+    ({ style: "Type style", textColor: "Text colour", fill: "Fill", stroke: "Stroke", weight: "Stroke weight", radius: "Radius", padding: "Padding", layout: "Layout", align: "Align text" })[c as string] ?? c;
+  const cur = (c: Choice[], v: ValueRef | undefined) => (v ? c.find((x) => ("token" in v ? x.token === v.token : x.value === v.value)) : undefined);
+
+  const control = (id: ControlId): ReactNode => {
+    const live = t.source === "live";
+    const can = live ? !!editorCommands.writeStyle : true;
+    switch (id) {
+      case "count":
+        return <span className="ed-sbar-count" data-ctl>{`${t.count} ${scn ? "layers" : "elements"}`}</span>;
+      case "style": {
+        if (t.kind === "text") {
+          const ts = first && first.kind === "text" ? cur(typeStyles, first.typeStyle) : undefined;
+          return (
+            <Pick id={id} label={pickerLabel(id)} text={ts?.label ?? "Body"} options={typeStyles} disabled={live ? !can : first?.kind !== "text"} onPick={set("font-size", (l, c) => (l.kind === "text" ? { op: "update", id: l.id, patch: { typeStyle: ref(c) } } : null))} />
+          );
+        }
+        // A box, shape or path has no type style: the picker reads what it is. A component's is its variant.
+        return <Pick id={id} label={t.kind === "component" ? "Variant" : "Kind"} text={t.detail} options={[]} disabled />;
+      }
+      case "parent":
+        return (
+          <button type="button" className="ed-sbar-btn ed-sbar-parent" data-ctl data-testid="editor-selbar-parent" aria-label={`Select parent, ${t.parentName}`} title="Select parent  ⇧↑" onClick={selectParent}>
+            <span>{parentLabel(t.parentName ?? "")}</span>
+          </button>
+        );
+      case "textColor":
+        return <Pick id={id} label={pickerLabel(id)} text="A" swatch options={colours} disabled={scn ? t.kind !== "text" : !can} onPick={set("color", (l, c) => (l.kind === "text" ? { op: "update", id: l.id, patch: { color: ref(c) } } : null))} />;
+      case "fill":
+        return <Pick id={id} label={pickerLabel(id)} text="Fill" swatch options={colours} disabled={!can} onPick={set("background-color", (l, c) => patchStyle(l, { fill: ref(c) }))} />;
+      case "stroke":
+        return <Pick id={id} label={pickerLabel(id)} text="Stroke" swatch options={colours} disabled={!can} onPick={set("border-color", (l, c) => patchStyle(l, { stroke: ref(c) }))} />;
+      case "weight":
+        return <Pick id={id} label={pickerLabel(id)} text={`${first?.style?.strokeWidth ?? 1}`} options={rawChoices(["0", "1", "2", "4", "8"])} disabled={!can} onPick={(c) => (live ? void writeLive("border-width", `${c.value}px`) : run(t.layers.map((l) => patchStyle(l, { strokeWidth: Number(c.value) }))))} />;
+      case "radius":
+        return <Pick id={id} label={pickerLabel(id)} text="Radius" options={radii} disabled={!can} onPick={set("border-radius", (l, c) => patchStyle(l, { radius: ref(c) }))} />;
+      case "padding":
+        return (
+          <Pick
+            id={id}
+            label={pickerLabel(id)}
+            text="Padding"
+            options={spaces}
+            disabled={scn ? first?.kind !== "frame" || first.layout?.mode !== "stack" : !can}
+            title={scn && first?.kind === "frame" && first.layout?.mode !== "stack" ? "Padding needs a Stack layout" : undefined}
+            onPick={set("padding", (l, c) => (l.kind === "frame" && l.layout?.mode === "stack" ? { op: "update", id: l.id, patch: { layout: { ...l.layout, padding: ref(c) } } } : null))}
+          />
+        );
+      case "layout": {
+        const mode = first?.kind === "frame" ? (first.layout?.mode ?? "free") : "free";
+        const opts: Choice[] = [
+          { id: "free", label: "Free", value: "free" },
+          { id: "stack", label: "Stack", value: "stack" },
+          { id: "grid", label: "Grid", value: "grid" },
+        ];
+        return (
+          <Pick
+            id={id}
+            label={pickerLabel(id)}
+            text={mode[0]!.toUpperCase() + mode.slice(1)}
+            options={opts}
+            disabled={scn ? first?.kind !== "frame" : !can}
+            onPick={(c) => {
+              if (live) return void writeLive("display", c.id === "grid" ? "grid" : c.id === "stack" ? "flex" : "block");
+              run(
+                t.layers.flatMap((l) =>
+                  l.kind === "frame"
+                    ? [{ op: "update" as const, id: l.id, patch: { layout: c.id === "stack" ? { mode: "stack" as const, direction: "column" as const } : c.id === "grid" ? { mode: "grid" as const, columns: "1fr 1fr" } : { mode: "free" as const } } }]
+                    : [],
+                ),
+              );
+            }}
+          />
+        );
+      }
+      case "variant": {
+        const props = first?.kind === "component" ? Object.entries(first.props ?? {}).slice(0, 2) : [];
+        return <span className="ed-sbar-props" data-ctl tabIndex={-1} title="Variant and key props">{props.length ? props.map(([k, v]) => `${k}: ${String(v)}`).join(" · ") : t.detail}</span>;
+      }
+      case "bold":
+      case "italic":
+      case "underline": {
+        const css = { bold: ["font-weight", "700", "Bold  ⌘B"], italic: ["font-style", "italic", "Italic  ⌘I"], underline: ["text-decoration", "underline", "Underline  ⌘U"] }[id];
+        return <Btn id={id} label={css[2]!.split("  ")[0]!} title={css[2]!} disabled={scn || !can} onClick={() => void writeLive(css[0]!, css[1]!)}><span className={`ed-sbar-${id}`}>{id[0]!.toUpperCase()}</span></Btn>;
+      }
+      case "link":
+        return <Btn id={id} label="Link" title={`Link  ⌘K (${COMING})`} disabled><LinkIcon /></Btn>;
+      case "list":
+        return <Btn id={id} label="List" title={`List (${COMING})`} disabled><ListIcon /></Btn>;
+      case "align":
+        return (
+          <Pick id={id} label={pickerLabel(id)} text="Align" options={rawChoices([["Left", "left"], ["Centre", "center"], ["Right", "right"]])} disabled={scn || !can} onPick={(c) => void writeLive("text-align", c.value ?? "left")} />
+        );
+      case "boolean":
+        return <Btn id={id} label="Boolean" title={`Boolean (${COMING})`} disabled><span>∪</span></Btn>;
+      case "alignMany":
+        return (
+          <Pick
+            id={id}
+            label="Align"
+            text="Align"
+            options={ALIGN_MANY.map((a) => ({ id: a.id, label: a.label, value: a.id }))}
+            disabled={!scn || !sameParent}
+            title={!scn ? COMING : !sameParent ? "Layers must share a frame" : undefined}
+            onPick={(c) => {
+              const to = alignBoxes(t.layers.map((l) => ({ id: l.id, ...l.box })), c.id as AlignId);
+              run(t.layers.flatMap((l) => (to.has(l.id) ? [{ op: "update" as const, id: l.id, patch: { box: { ...l.box, ...to.get(l.id)! } } }] : [])));
+            }}
+          />
+        );
+      case "stack":
+        return <Btn id={id} label="Stack" title={scn ? "Stack  ⇧A" : COMING} disabled={!scn || !sameParent} onClick={() => wrap(true)}><span>Stack</span></Btn>;
+      case "wrap":
+        return <Btn id={id} label="Wrap in frame" title={scn ? "Wrap in frame" : COMING} disabled={!scn || !sameParent} onClick={() => wrap(false)}><span>Wrap in frame</span></Btn>;
+      case "lock":
+        return (
+          <Btn id={id} label={t.locked ? "Unlock" : "Lock"} title={`${t.locked ? "Unlock" : "Lock"}  L`} pressed={t.locked} disabled={!scn && !commands.setLock} onClick={toggleLock}>
+            <LockIcon />
+          </Btn>
+        );
+      case "comment":
+        return (
+          <Btn id={id} label="Comment" title="Comment  C" onClick={() => view.getState().setCommenting(true)}>
+            <CommentIcon />
+          </Btn>
+        );
+      case "more":
+        return (
+          <Pick
+            id={id}
+            label="More"
+            text="⋯"
+            icon
+            options={[
+              { id: "duplicate", label: "Duplicate", value: "⌘D" },
+              { id: "delete", label: "Delete", value: "⌫" },
+            ]}
+            onPick={(c) => (c.id === "duplicate" ? duplicate() : remove())}
+          />
+        );
+      default:
+        return null;
+    }
+  };
+
+  function toggleLock() {
+    if (scn) return run(t.layers.map((l) => ({ op: "update" as const, id: l.id, patch: { locked: !t.locked } })));
+    const key = commands.lockKeyOf;
+    const srcs = [...new Set(t.els.map((e) => e.src))].filter((s) => isLocked(locks, s, key) === t.locked);
+    void Promise.all(srcs.map((s) => commands.setLock?.(s, !t.locked))).catch(() => say("Couldn't change the lock"));
+  }
+  function duplicate() {
+    if (!scn) return structure("duplicate");
+    const ops: SceneOp[] = [];
+    const ids: string[] = [];
+    const copy = (l: Layer, parent: string | null, dx: number): string => {
+      const id = newLayerId();
+      ops.push({ op: "create", layer: { ...l, id, parent, box: { ...l.box, x: l.box.x + dx, y: l.box.y + dx } } as Layer });
+      for (const k of scene.children[l.id] ?? []) copy(scene.layers[k]!, id, 0);
+      return id;
+    };
+    for (const l of t.layers) ids.push(copy(l, l.parent, 16));
+    run(ops);
+    selectLayers(ids);
+  }
+  function remove() {
+    if (!scn) return structure("delete");
+    run(t.layers.map((l) => ({ op: "delete" as const, id: l.id })));
+    view.getState().setDrawSelection([]);
+  }
+  /** Wrap the picked layers in a new frame (Stack: with a Stack layout, ordered along its direction). */
+  function wrap(stack: boolean) {
+    const parent = t.layers[0]?.parent ?? null;
+    if (!sameParent || !t.layers.length) return;
+    const b = boundsOf(t.layers.map((l) => l.box));
+    const dir = b.w > b.h ? "row" : "column";
+    const kids = stack ? [...t.layers].sort((p, q) => (dir === "row" ? p.box.x - q.box.x : p.box.y - q.box.y)) : t.layers;
+    const id = newLayerId();
+    const ops: SceneOp[] = [
+      { op: "create", layer: { id, kind: "frame", parent, name: stack ? "Stack" : "Frame", box: { x: b.x, y: b.y, w: b.w, h: b.h }, ...(stack ? { layout: { mode: "stack", direction: dir } } : {}) } as Layer },
+    ];
+    for (const l of kids) {
+      ops.push({ op: "move", id: l.id, parent: id });
+      ops.push({ op: "update", id: l.id, patch: { box: { ...l.box, x: l.box.x - b.x, y: l.box.y - b.y } } });
+    }
+    run(ops);
+    selectLayers([id]);
+  }
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    const ctls = [...(bar.current?.querySelectorAll<HTMLElement>("[data-ctl]:not(:disabled)") ?? [])];
+    const at = ctls.indexOf(document.activeElement as HTMLElement);
+    if (at < 0 || e.altKey || e.metaKey || e.ctrlKey) return;
+    const next = e.key === "ArrowRight" ? at + 1 : e.key === "ArrowLeft" ? at - 1 : e.key === "Home" ? 0 : e.key === "End" ? ctls.length - 1 : null;
+    const tabTo = e.key === "Tab" ? tabFrom(at, ctls.length, e.shiftKey) : undefined;
+    const to = e.key === "Tab" ? tabTo : next === null ? undefined : Math.max(0, Math.min(ctls.length - 1, next));
+    if (to === undefined) return;
+    if (to === null) return; // Tab past either end leaves the bar
+    e.preventDefault();
+    ctls[to]!.focus();
+  };
+
+  return (
+    <>
+      <div
+        ref={bar}
+        className="ed-sbar"
+        role="toolbar"
+        aria-label={`${t.name} styling`}
+        aria-orientation="horizontal"
+        data-testid="editor-selbar"
+        data-kind={t.kind}
+        data-source={t.source}
+        data-reduced={reduced ? "" : undefined}
+        hidden={hidden}
+        onKeyDown={onKeyDown}
+      >
+        <Roving>{ids.map((id) => <span className="ed-sbar-slot" data-control={id} key={id}>{control(id)}</span>)}</Roving>
+        {notice && (
+          <span className="ed-sbar-note" role="status">
+            {notice}
+          </span>
+        )}
+      </div>
+      <div ref={tag} className="k-selchip ed-sbar-tag" data-testid="editor-selbar-tag" aria-hidden="true" hidden={hidden}>
+        {t.count > 1 ? `${t.count} layers` : t.name}
+      </div>
+    </>
+  );
+}
+
+/** One tab stop for the whole bar: the first control is tabbable, the rest are reached by the arrows (a toolbar's roving tabindex). */
+function Roving({ children }: { children: ReactNode }) {
+  const el = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const root = el.current;
+    if (!root) return;
+    const sync = () => {
+      const ctls = [...root.querySelectorAll<HTMLElement>("[data-ctl]")];
+      const active = ctls.find((c) => c === document.activeElement) ?? ctls.find((c) => !(c as HTMLButtonElement).disabled);
+      for (const c of ctls) c.tabIndex = c === active ? 0 : -1;
+    };
+    sync();
+    root.addEventListener("focusin", sync);
+    const mo = new MutationObserver(sync);
+    mo.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
+    return () => {
+      root.removeEventListener("focusin", sync);
+      mo.disconnect();
+    };
+  });
+  return (
+    <div ref={el} className="ed-sbar-row" style={{ display: "contents" }}>
+      {children}
+    </div>
+  );
+}
+
+function Btn({ id, label, title, pressed, disabled, onClick, children }: { id: ControlId; label: string; title: string; pressed?: boolean; disabled?: boolean; onClick?: () => void; children: ReactNode }) {
+  return (
+    <button type="button" className="ed-sbar-btn" data-ctl data-testid={`editor-selbar-${id}`} aria-label={label} title={title} aria-pressed={pressed} disabled={disabled} onClick={onClick}>
+      {children}
+    </button>
+  );
+}
+
+/** A control that opens a menu of choices, tokens first. */
+function Pick({ id, label, text, options, onPick, disabled, swatch, icon, title }: { id: ControlId; label: string; text: string; options: readonly Choice[]; onPick?: (c: Choice) => void; disabled?: boolean; swatch?: boolean; icon?: boolean; title?: string }) {
+  const [open, setOpen] = useState(false);
+  const wrap = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => !wrap.current?.contains(e.target as Node) && setOpen(false);
+    window.addEventListener("pointerdown", away, true);
+    return () => window.removeEventListener("pointerdown", away, true);
+  }, [open]);
+  const items = () => [...(wrap.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
+  return (
+    <span className="ed-sbar-pick" ref={wrap}>
+      <button
+        type="button"
+        className="ed-sbar-btn"
+        data-ctl
+        data-testid={`editor-selbar-${id}`}
+        aria-label={label}
+        aria-haspopup={options.length ? "menu" : undefined}
+        aria-expanded={options.length ? open : undefined}
+        title={title ?? (disabled && options.length ? `${label} (${COMING})` : label)}
+        disabled={disabled && options.length > 0}
+        data-readout={options.length ? undefined : ""}
+        onClick={() => options.length && setOpen((o) => !o)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown" && options.length) {
+            e.preventDefault();
+            e.stopPropagation();
+            setOpen(true);
+            setTimeout(() => items()[0]?.focus(), 0);
+          }
+        }}
+      >
+        {swatch && <i className="ed-sbar-sw" aria-hidden="true" />}
+        <span>{text}</span>
+        {!icon && options.length > 0 && <span className="ed-sbar-caret" aria-hidden="true">▾</span>}
+      </button>
+      {open && (
+        <div
+          className="v-menu ed-sbar-menu"
+          role="menu"
+          aria-label={label}
+          onKeyDown={(e) => {
+            const xs = items();
+            const at = xs.indexOf(document.activeElement as HTMLElement);
+            if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              setOpen(false);
+              wrap.current?.querySelector<HTMLElement>("[data-ctl]")?.focus();
+            } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              e.preventDefault();
+              e.stopPropagation();
+              xs[(at + (e.key === "ArrowDown" ? 1 : -1) + xs.length) % xs.length]?.focus();
+            }
+          }}
+        >
+          {options.map((o) => (
+            <button
+              type="button"
+              role="menuitem"
+              key={o.id}
+              className="v-li"
+              data-testid={`editor-selbar-opt-${o.id}`}
+              onClick={() => {
+                setOpen(false);
+                onPick?.(o);
+                wrap.current?.querySelector<HTMLElement>("[data-ctl]")?.focus();
+              }}
+            >
+              {o.swatch && <i className="ed-sbar-sw ed-sbar-sw--opt" style={{ background: o.swatch }} aria-hidden="true" />}
+              {o.label}
+              {id === "more" && o.value && <span className="k2">{o.value}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </span>
+  );
+}
+
+const svg = (d: string) => (
+  <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d={d} />
+  </svg>
+);
+const LockIcon = () => svg("M4.5 7.5h7v5.5h-7zM6 7.5V5.5a2 2 0 014 0v2");
+const CommentIcon = () => svg("M3 3.5h10v7H7l-3 2.5v-2.5H3z");
+const LinkIcon = () => svg("M6.5 9.5l3-3M7 5l1-1a2.5 2.5 0 013.5 3.5l-1 1M9 11l-1 1A2.5 2.5 0 014.5 8.5l1-1");
+const ListIcon = () => svg("M6 4.5h7M6 8h7M6 11.5h7M3 4.5h.01M3 8h.01M3 11.5h.01");

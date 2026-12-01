@@ -39,12 +39,13 @@ import { ReorderDrag } from "./ReorderDrag.js";
 import { ResizeHandles } from "./ResizeHandles.js";
 import { SpacingHandles } from "./SpacingHandles.js";
 import { SelectionChip } from "./SelectionChip.js";
+import { SelectionBar } from "../selectionBar/SelectionBar.js";
 import { panelLink } from "../panels/panelLink.js";
 import { registerLockAnnouncer } from "./frame-lock.js";
 import { isLocked, lockChip } from "./locks.js";
 import { useBoundaryKeys } from "./useBoundaryKeys.js";
 import { INTERACT_BANNER, interactMessage, useInteractAttr } from "./interact.js";
-import { useOverlayKeys } from "./useOverlayKeys.js";
+import { indexOf, useOverlayKeys, walkTo } from "./useOverlayKeys.js";
 import { useLockKeys, useLocks } from "./useLockKeys.js";
 import { useDirectEdit } from "./useDirectEdit.js";
 import { EDITING_TEXT_CHIP, textEditingOf } from "./text-editing.js";
@@ -187,6 +188,17 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     [boundary],
   );
   useOverlayKeys(store, keyDeps);
+  // DR-12: the selection bar's Select parent is ⇧↵'s walk (the frame's box tree, confined to an entered component).
+  const barParentOf = useCallback(
+    (e: ElementRef): ElementRef | null => {
+      const tree = trees.current.get(e.frameId)?.tree;
+      const at = tree && indexOf(tree, e);
+      const to = tree && at !== null && at !== undefined ? walkTo(tree, at, "parent") : null;
+      return tree && to !== null ? keyDeps.ref(e.frameId, tree, to) : null;
+    },
+    [keyDeps],
+  );
+  const barRoot = useCallback(() => layer.current?.parentElement, []);
   useInteractAttr(
     store,
     useCallback(() => layer.current?.parentElement, []),
@@ -676,6 +688,16 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
             />
           ))}
       </div>
+      <SelectionBar
+        store={store}
+        frames={frames}
+        commands={commands}
+        locks={locks}
+        parentOf={barParentOf}
+        structure={directEdit.structure}
+        typing={typing}
+        root={barRoot}
+      />
       {interact && (
         <div className="v-banner v-banner--quiet ed-interact-banner" role="status" data-testid="editor-interact-banner">
           {INTERACT_BANNER}

@@ -1,0 +1,256 @@
+// Playwright project `editor-selection-bar` (derived from this file, see e2e/projects.mjs): the selection bar that follows the
+// item (master doc › E16 Draw, DR-12) in the editor on examples/ledgerly's Invoices (fake agent):
+//   1. a text element gets the text bar, a box the box bar, a component the component bar (variant, no fill), each starting
+//      with the style picker, ending Lock, Comment and the menu, and with no Ask;
+//   2. a drawn rectangle gets the shape bar (fill, stroke, weight, radius);
+//   3. two elements get one bar over the group ("2 elements", Align, Stack, Wrap in frame);
+//   4. Select parent goes up (the button and ⇧↑), and is not there at the top level; for a drawn layer inside a frame too;
+//   5. the bar rides with the selection on pan and zoom at screen size, flips below near the top edge, hides while a pointer
+//      is down on the canvas (a drag) and returns, and is gone under 15% zoom;
+//   6. Esc leaves the bar, and a second Esc clears the selection.
+import type { ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
+import { expect, test, type Page } from "@playwright/test";
+import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+
+const WORKSPACE = {
+  schemaVersion: 2,
+  screens: [{ id: "s2", route: "/invoices", label: "Invoices", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 }],
+  sections: [],
+  flows: [],
+};
+
+let app = "";
+let inspa: ChildProcess | undefined;
+let baseUrl = "";
+
+test.beforeAll(async () => {
+  test.setTimeout(120_000);
+  app = makeDemoCopy(".e2e-editor-selbar-");
+  seedWorkspace(app, WORKSPACE);
+  const started = await startInspa(app);
+  inspa = started.child;
+  baseUrl = started.url;
+});
+
+test.afterAll(async () => {
+  if (inspa) await killTree(inspa);
+  if (app) await removeDir(app);
+  expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
+});
+
+test.beforeEach(async ({ page, request }) => {
+  const r = await request.get(new URL("/api/workspace", baseUrl).toString());
+  const ws = ((await r.json()) as { workspace: Record<string, unknown> }).workspace;
+  delete ws.scene;
+  await request.put(new URL("/api/workspace", baseUrl).toString(), { data: ws });
+  await page.addInitScript(() => localStorage.removeItem("inspa:canvas-scene"));
+});
+
+const bar = (page: Page) => page.getByTestId("editor-selbar");
+const ctl = (page: Page, id: string) => page.getByTestId(`editor-selbar-${id}`);
+/** The bar's controls, by the id on each slot, in order. */
+const order = (page: Page) => bar(page).locator("[data-control]").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.control));
+
+async function open(page: Page) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(new URL("/?editor=2", baseUrl).toString());
+  await expect(page.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+  await expect(page.frameLocator("iframe.ed-app").locator(".pill").first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
+}
+
+/** The on-screen centre of the `n`th element matching `css` inside the app frame. */
+async function centre(page: Page, css: string, n = 0) {
+  const f = await page.locator("iframe.ed-app").evaluate((el: HTMLIFrameElement) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+  });
+  const r = await page
+    .frameLocator("iframe.ed-app")
+    .locator(css)
+    .nth(n)
+    .evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+    });
+  return { x: f.x + r.x * f.k, y: f.y + r.y * f.k };
+}
+
+async function click(page: Page, css: string, opts: { deep?: boolean; shift?: boolean; n?: number } = {}) {
+  // The camera fits the frame when it opens: wait for the element to stop moving, then press where it settled.
+  let c = await centre(page, css, opts.n ?? 0);
+  await expect
+    .poll(async () => {
+      await page.waitForTimeout(120);
+      const d = await centre(page, css, opts.n ?? 0);
+      const moved = Math.hypot(d.x - c.x, d.y - c.y);
+      c = d;
+      return moved;
+    })
+    .toBeLessThan(0.5);
+  const mods = [...(opts.deep ? (["Control"] as const) : []), ...(opts.shift ? (["Shift"] as const) : [])];
+  for (const m of mods) await page.keyboard.down(m);
+  // The hover is the overlay's proof that it has the frame's boxes under the pointer.
+  await page.mouse.move(c.x, c.y);
+  await expect(page.getByTestId("editor-hover")).toBeVisible();
+  await page.mouse.down();
+  await page.mouse.up();
+  for (const m of mods) await page.keyboard.up(m);
+}
+
+const rectOf = (page: Page, testId: string) =>
+  page.getByTestId(testId).evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, width: r.width, height: r.height };
+  });
+
+async function drag(page: Page, a: [number, number], b: [number, number]) {
+  await page.mouse.move(a[0], a[1]);
+  await page.mouse.down();
+  await page.mouse.move((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, { steps: 4 });
+  await page.mouse.move(b[0], b[1], { steps: 4 });
+  await page.mouse.up();
+}
+
+const canvasBox = async (page: Page) => (await page.getByTestId("editor-canvas").boundingBox())!;
+
+test("a text element, a box and a component each get their own bar, starting with the style picker and with no Ask", async ({ page }) => {
+  await open(page);
+  // text
+  await click(page, ".page-header__title", { deep: true });
+  await expect(bar(page)).toHaveAttribute("data-kind", "text");
+  expect(await order(page)).toEqual(["style", "parent", "textColor", "bold", "italic", "underline", "link", "list", "align", "lock", "comment", "more"]);
+  await expect(page.getByRole("toolbar")).toHaveAttribute("aria-label", /styling/);
+  await expect(bar(page).getByText(/^ask/i)).toHaveCount(0);
+  // component (the inspector opens over the right of the frame, so the page header's own title stands for it)
+  await click(page, ".page-header__title");
+  await expect(bar(page)).toHaveAttribute("data-kind", "component");
+  const comp = (await order(page))!;
+  expect(comp).toContain("variant");
+  expect(comp).not.toContain("fill");
+  expect(comp).not.toContain("layout");
+  // box: a div
+  await click(page, ".invoice-table__customer", { deep: true });
+  await expect(bar(page)).toHaveAttribute("data-kind", "box");
+  const box = (await order(page))!;
+  expect(box[0]).toBe("style");
+  expect(box).toEqual(expect.arrayContaining(["textColor", "fill", "layout", "radius", "padding"]));
+  expect(box.slice(-3)).toEqual(["lock", "comment", "more"]);
+});
+
+test("a drawn rectangle gets the shape bar", async ({ page }) => {
+  await open(page);
+  const c = await canvasBox(page);
+  await page.mouse.click(c.x + c.width - 60, c.y + c.height / 2);
+  await page.keyboard.press("r");
+  await drag(page, [c.x + c.width - 300, c.y + 300], [c.x + c.width - 160, c.y + 380]);
+  await expect(bar(page)).toHaveAttribute("data-source", "scene");
+  await expect(bar(page)).toHaveAttribute("data-kind", "shape");
+  expect(await order(page)).toEqual(["style", "fill", "stroke", "weight", "radius", "lock", "comment", "more"]);
+  // the bar writes the layer: Radius from its menu
+  await ctl(page, "radius").click();
+  await page.getByRole("menuitem").first().click();
+  await expect(page.locator("[data-layer][data-selected]")).toHaveCount(1);
+});
+
+test("two elements get one bar over the group", async ({ page }) => {
+  await open(page);
+  await click(page, ".pill", { n: 0 });
+  await click(page, ".pill", { n: 1, shift: true });
+  await expect(bar(page)).toHaveAttribute("data-kind", "multi");
+  expect(await order(page)).toEqual(["count", "alignMany", "stack", "wrap", "lock", "comment", "more"]);
+  await expect(bar(page).locator(".ed-sbar-count")).toHaveText("2 elements");
+});
+
+test("Select parent goes up a layer, by the button and by ⇧↑, and is not there at the top", async ({ page }) => {
+  await open(page);
+  await click(page, ".pill");
+  const up = ctl(page, "parent");
+  await expect(up).toBeVisible();
+  const before = await up.textContent();
+  expect(before).toMatch(/^↑ \S+/);
+  const chip = page.getByTestId("editor-selchip");
+  const was = await chip.textContent();
+  await up.click();
+  await expect(chip).not.toHaveText(was!);
+  // ⇧↑ again walks further up, until there is no parent
+  for (let i = 0; i < 12 && (await ctl(page, "parent").count()); i++) {
+    const t = await chip.textContent();
+    await page.keyboard.press("Shift+ArrowUp");
+    await expect(chip).not.toHaveText(t!);
+  }
+  await expect(ctl(page, "parent")).toHaveCount(0);
+});
+
+test("Select parent on a drawn layer inside a drawn frame selects the frame", async ({ page }) => {
+  await open(page);
+  const c = await canvasBox(page);
+  const x = c.x + c.width - 420;
+  await page.mouse.click(x, c.y + c.height - 40);
+  await page.keyboard.press("f");
+  await drag(page, [x, c.y + 200], [x + 380, c.y + 500]);
+  await page.keyboard.press("r");
+  await drag(page, [x + 40, c.y + 260], [x + 160, c.y + 340]);
+  await expect(bar(page)).toHaveAttribute("data-kind", "shape");
+  await expect(ctl(page, "parent")).toBeVisible();
+  await page.keyboard.press("Shift+ArrowUp");
+  await expect(bar(page)).toHaveAttribute("data-kind", "box");
+  await expect(ctl(page, "parent")).toHaveCount(0);
+});
+
+test("the bar follows the item on pan and zoom at its own size, flips below near the top, hides under 15% zoom", async ({ page }) => {
+  await open(page);
+  await click(page, ".page-header__title", { deep: true });
+  await expect(bar(page)).toBeVisible();
+  const sel = () => rectOf(page, "editor-sel");
+  const a = { bar: await rectOf(page, "editor-selbar"), sel: await sel() };
+  // 8 px above the selection, centred
+  expect(Math.abs(a.bar.y + a.bar.height + 8 - a.sel.y)).toBeLessThanOrEqual(1.5);
+  // zoom out: the bar is the same size, still on the selection
+  await page.keyboard.press("Control+-");
+  await expect(page.getByTestId("editor-zoom-pct")).not.toHaveText("100%");
+  await expect.poll(async () => Math.abs((await rectOf(page, "editor-selbar")).y + (await rectOf(page, "editor-selbar")).height + 8 - (await sel()).y)).toBeLessThanOrEqual(1.5);
+  expect(Math.round((await rectOf(page, "editor-selbar")).height)).toBe(Math.round(a.bar.height));
+  // the selection goes to the top edge: the bar flips below it
+  const c = await canvasBox(page);
+  const now = await sel();
+  await page.mouse.move(c.x + c.width / 2, c.y + c.height / 2);
+  await page.mouse.wheel(0, now.y - c.y - 10);
+  await expect(bar(page)).toHaveAttribute("data-below", "");
+  const flipped = await rectOf(page, "editor-selbar");
+  const s2 = await sel();
+  expect(flipped.y).toBeGreaterThanOrEqual(s2.y + s2.height);
+  // under 15% the bar is not drawn
+  for (let i = 0; i < 5; i++) await page.keyboard.press("Control+-");
+  await expect(page.getByTestId("editor-zoom-pct")).toHaveText(/^(4|10)%$/);
+  await expect(bar(page)).toBeHidden();
+});
+
+test("the bar hides while a pointer is down on the canvas and is back 150 ms after", async ({ page }) => {
+  await open(page);
+  await click(page, ".page-header__title", { deep: true });
+  await expect(bar(page)).toBeVisible();
+  // a press on the selected item itself (a drag starts here): the bar steps aside
+  const at = await centre(page, ".page-header__title");
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await expect(bar(page)).toHaveAttribute("data-suppressed", "");
+  await page.mouse.up();
+  await expect(bar(page)).not.toHaveAttribute("data-suppressed", "", { timeout: 1000 });
+});
+
+test("Esc leaves the bar, a second Esc clears the selection; the bar is one tab stop", async ({ page }) => {
+  await open(page);
+  await click(page, ".page-header__title", { deep: true });
+  await page.keyboard.press("Alt+Tab");
+  await expect(bar(page).locator(":focus")).toHaveCount(1);
+  expect(await bar(page).locator("[data-ctl][tabindex='0']").count()).toBe(1);
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Escape");
+  await expect(bar(page).locator(":focus")).toHaveCount(0);
+  await expect(bar(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(bar(page)).toBeHidden();
+});

@@ -1,0 +1,120 @@
+/*
+ * The selection bar (E16 DR-12): a dark pill over the selection, in the canvas's screen space (not under the camera's
+ * scale, so it is the same size at any zoom). Inverse surface tokens only: --ink is the ground, --on-ink the text, in light
+ * and dark. Placed with transform by SelectionBar.tsx on requestAnimationFrame; the pointer reaches its controls (the
+ * overlay layer under it takes none).
+ */
+.ed-sbar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 36px;
+  padding: 0 4px;
+  border-radius: 18px;
+  background: var(--ink);
+  color: var(--on-ink);
+  box-shadow: var(--sh-2);
+  font: var(--fw-medium) var(--fs-small) / 1 var(--sans);
+  white-space: nowrap;
+  will-change: transform;
+}
+.ed-sbar[hidden],
+.ed-sbar-tag[hidden] { display: none; }
+/* Hidden during a drag, a resize, a stroke and typing; 150 ms after it ends it is back (SelectionBar.tsx). */
+.ed-sbar[data-suppressed],
+.ed-sbar-tag[data-suppressed] { opacity: 0; pointer-events: none; }
+.ed-sbar-slot { display: inline-flex; align-items: center; }
+/* A hairline between the kind's controls and Lock, Comment and the menu. */
+.ed-sbar-slot[data-control="lock"] { margin-left: 4px; padding-left: 4px; box-shadow: -1px 0 0 color-mix(in srgb, var(--on-ink) 22%, transparent); }
+
+.ed-sbar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: default;
+}
+/* Hover and press change the fill in the same frame, never animated (docs/polish.md). */
+.ed-sbar-btn:hover { background: color-mix(in srgb, var(--on-ink) 14%, transparent); }
+.ed-sbar-btn:active,
+.ed-sbar-btn[aria-pressed="true"],
+.ed-sbar-btn[aria-expanded="true"] { background: color-mix(in srgb, var(--on-ink) 24%, transparent); }
+.ed-sbar-btn:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--sel); }
+.ed-sbar-btn:disabled { opacity: 0.45; pointer-events: auto; }
+.ed-sbar-btn:disabled:hover { background: transparent; }
+.ed-sbar-parent { padding: 0 10px; max-width: 160px; }
+.ed-sbar-parent span { overflow: hidden; text-overflow: ellipsis; }
+.ed-sbar-caret { font-size: 9px; opacity: 0.7; }
+.ed-sbar-bold { font-weight: var(--fw-bold, 700); }
+.ed-sbar-italic { font-style: italic; font-family: serif; }
+.ed-sbar-underline { text-decoration: underline; }
+.ed-sbar-count,
+.ed-sbar-props { padding: 0 10px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.ed-sbar-props { opacity: 0.8; }
+.ed-sbar-sw {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--on-ink) 40%, transparent);
+}
+.ed-sbar-pick { position: relative; display: inline-flex; }
+.ed-sbar-menu {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 8px);
+  z-index: 1;
+  width: max-content;
+  min-width: 160px;
+  max-height: 260px;
+  overflow: auto;
+}
+.ed-sbar-sw--opt { flex: none; }
+.ed-sbar-note {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 6px);
+  translate: -50% 0;
+  padding: 4px 8px;
+  border-radius: var(--r-2);
+  background: var(--ink);
+  color: var(--on-ink);
+  font-size: var(--fs-label);
+}
+
+/* The name tag on the selection's top-left edge, under the bar: the kit's chip (blue means selected only). */
+.ed-sbar-tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  --k-color: var(--sel);
+  pointer-events: none;
+  will-change: transform;
+}
+
+/* The bar arrives with the selection: it fades in (opacity only: its transform is its place). */
+@media (prefers-reduced-motion: no-preference) {
+  .ed-sbar:not([hidden]) { animation: ed-sbar-in var(--dur-2) var(--ease-out) backwards; }
+  .ed-sbar[data-suppressed] { transition: opacity var(--dur-1) var(--ease-exit); }
+  .ed-sbar:not([data-suppressed]):not([hidden]) { transition: opacity var(--dur-2) var(--ease-out); }
+}
+@keyframes ed-sbar-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* A readout (what a box, shape or component is): not a control, so it is not dimmed like a disabled one. */
+.ed-sbar-btn[data-readout] { opacity: 0.75; }
+.ed-sbar-btn[data-readout]:hover { background: transparent; }
