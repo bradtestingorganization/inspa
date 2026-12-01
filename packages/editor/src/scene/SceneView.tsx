@@ -6,6 +6,7 @@
  */
 import { type CSSProperties, memo, useSyncExternalStore } from "react";
 import { WIREFRAME_COMPONENTS, WireframeRoot } from "@inspa/kit/wireframe";
+import "@inspa/kit/wireframe.css";
 import type { Layer, Style, ValueRef } from "@inspa/protocol";
 import type { HostStore } from "./hostStore.js";
 

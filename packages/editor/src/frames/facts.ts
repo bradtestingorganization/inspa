@@ -10,7 +10,6 @@
 import { createContext, createElement, useContext, type ReactNode } from "react";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
-import type { BlankDraftFact } from "../drafts/blank.js";
 import type { FrameCommands } from "./commands.js";
 
 export type { FrameCommands } from "./commands.js";
@@ -60,8 +59,6 @@ export interface FrameFacts {
   file?: string;
   /** A screen draft's take (#838): which draft, which letter, whether it is the picked one, and whether any is. */
   take?: { slug: string; letter: string; picked: boolean; decided: boolean };
-  /** A blank-canvas draft (#236): its folder name and the Library components placed on it. */
-  blank?: BlankDraftFact;
   /** An agent proposal sheet (Make component): promoted into the repo with Make it real, or discarded with Remove. */
   proposal?: { name: string };
   /** An explore draft in a pick (FR-19, P1-2): it lost one (Rejected), or `peers` are the options it can be picked over. */

@@ -1,9 +1,2 @@
-/* What is left of the blank draft's styles after FR-9 (the drop area is scene/draft-canvas.css now). */
 /* The explore project card's empty-canvas row (drafts/ExploreProjectCard.tsx). */
 .ed-empty-explore { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
-/* Make it real on a blank draft's header (drafts/MakeRealChip.tsx): the repo picker is a chip menu (.ed-chipmenu)
-   under the chip. */
-.ed-mr { display: inline-flex; flex: none; }
-.ed-mr-row { justify-content: flex-start; gap: 12px; width: 100%; text-align: left; }
-.ed-mr-row > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ed-mr-row .v-kind { flex: none; width: auto; height: auto; margin-left: auto; border: 0; border-radius: 0; }

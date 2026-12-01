@@ -44,7 +44,7 @@ export interface FrameCommands {
   makeReal?: (id: string, to?: "draft" | "route") => void;
   /** #838: pick this take of a screen draft (the frame's id is the take's). Never removes the others. */
   pickTake?: (id: string) => void;
-  /** #236: a blank draft frame takes Library components, arranges them freely, and makes code from them. */
+  /** #236: a new blank draft frame, and what the explore project starts from. */
   blank?: BlankCommands;
   /** Decisions > Sample data: make synthetic fixtures with the app's API shapes and show this frame with them. */
   fillSampleData?: (id: string) => void;

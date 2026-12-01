@@ -8,19 +8,16 @@
  * SY-3), the screen-group "Section draft" and Make it real as a hand-off button (it is a frame menu row now, and means
  * promoting a draft into the repo only).
  */
-import { isWireframe, type DocStore, type Frame, type FrameCommands, type FrameFacts, type FramesStore, toast } from "@inspa/editor";
+import { type DocStore, type Frame, type FrameCommands, type FrameFacts, type FramesStore, toast } from "@inspa/editor";
 import { useEffect, useRef, useState } from "react";
 import type { InspaApi } from "../api.js";
 import type { ExploreDraftRecord } from "@inspa/protocol";
 import type { ProposalInfo } from "../api/proposals.js";
 import type { PrototypeInfo } from "../api/prototypes.js";
-import { addBlankDraft, blankDraftsOf, draftLayout, removeDraft, withBlankDrafts, type BlankDraft } from "../blankDraftModel.js";
+import { addBlankDraft, blankDraftsOf, removeDraft, withBlankDrafts, type BlankDraft } from "../blankDraftModel.js";
 import { newId, type Screen, type WorkspaceDoc } from "../canvasModel.js";
 import { takeRoute } from "../CanvasProposals.js";
 import { docOf } from "./EditorHost.js";
-import { libraryUrl } from "../library.js";
-import { httpDraftCodegen } from "../modes/draftCodegen.js";
-import { draftLinkApi } from "../modes/draftLink-api.js";
 import { exploreDraftFrame, shownDraftFrames } from "../modes/draftFrames.js";
 import { exploreApi } from "../modes/explore-api.js";
 import { factsOf, withBoxes } from "./hostFrames.js";
@@ -107,20 +104,13 @@ export function withDrafts(
       facts[id] = { ...blank("draft", proto.file), viewport: f.w, take: { slug: proto.slug, letter, picked: picked === letter, decided: !!picked } };
     });
   }
-  // Blank-canvas drafts (#236): `bd:<id>` frames carrying what is placed on them.
+  // Blank-canvas drafts (#236): `bd:<id>` frames.
   for (const d of blanks) {
     const id = blankFrameId(d.id);
     frames.push({ id, name: d.draft, route: "", x: d.x, y: d.y, w: d.w, h: d.h, src: null, draft: true });
     facts[id] = {
       ...blank("draft", `inspa/drafts/${d.draft}/A.tsx`),
       viewport: d.w,
-      blank: {
-        draft: d.draft,
-        items: d.items.map((i) => ({
-          ...i,
-          src: isWireframe({ import: i.import }) ? null : libraryUrl(appUrl, { name: i.component, file: i.import }, i.props, null),
-        })),
-      },
     };
   }
   const bottom = frames.reduce((m, f) => Math.max(m, f.y + f.h), 0);
@@ -342,7 +332,7 @@ export function draftCommands(
   prev?: FrameCommands,
   place?: MadeRealPlace,
 ): Pick<FrameCommands, "pickTake" | "pickExplore" | "makeReal" | "blank" | "remove"> {
-  const blank = api?.getWorkspace && api.saveWorkspace ? blankCommands(api, facts, refresh) : undefined;
+  const blank = api?.getWorkspace && api.saveWorkspace ? blankCommands(api, refresh) : undefined;
   return {
     ...(blank ? { blank } : {}),
     // Remove: a blank draft leaves the layout, a proposal is discarded, an explore draft is thrown away with an Undo toast.
@@ -411,9 +401,9 @@ async function placeMadeReal(api: InspaApi, facts: FramesStore, place: MadeRealP
 /**
  * Blank drafts' commands (#236): each write reads the layout fresh, changes the one draft's `blankDrafts` entry and
  * saves, one after another (the same queue as the frame writes). The facts are mirrored at once so a move or a delete
- * is not waited for; a drop, a new draft and Make code reload the canvas through `refresh` once the daemon answers.
+ * is not waited for; a new draft reloads the canvas through `refresh` once the daemon answers.
  */
-function blankCommands(api: InspaApi, facts: FramesStore, refresh: () => void): NonNullable<FrameCommands["blank"]> & { removeDraft: (id: string) => void } {
+function blankCommands(api: InspaApi, refresh: () => void): NonNullable<FrameCommands["blank"]> & { removeDraft: (id: string) => void } {
   let queue: Promise<unknown> = Promise.resolve();
   const edit = <T>(f: (drafts: BlankDraft[], ws: WorkspaceDoc) => { drafts: BlankDraft[]; out: T }): Promise<T> => {
     const run = queue.then(async () => {
@@ -426,14 +416,6 @@ function blankCommands(api: InspaApi, facts: FramesStore, refresh: () => void): 
     return run;
   };
   const key = (frameId: string) => frameId.slice("bd:".length);
-  const codegen = httpDraftCodegen({ base: "", fetchImpl: (...a) => fetch(...a) });
-  const link = draftLinkApi({ base: "", fetchImpl: (...a) => fetch(...a) });
-  const draftOf = async (frameId: string): Promise<BlankDraft> => {
-    const { workspace } = await api.getWorkspace!();
-    const d = blankDraftsOf(workspace).find((x) => x.id === key(frameId));
-    if (!d) throw new Error("the draft is no longer on the canvas");
-    return d;
-  };
   return {
     exploreProject: async () => {
       try {
@@ -466,29 +448,6 @@ function blankCommands(api: InspaApi, facts: FramesStore, refresh: () => void): 
       }
     },
     removeDraft: (frameId) => void edit((drafts) => ({ drafts: removeDraft(drafts, key(frameId)), out: null })).then(refresh, refresh),
-    makeCode: async (frameId) => {
-      const r = await codegen.makeCode(draftLayout(await draftOf(frameId)));
-      return { file: r.file, items: r.items, offToken: (r as { offToken?: unknown[] }).offToken?.length ?? 0 };
-    },
-    // Make it real (FR-19, #722): the route links a draft that has code, so a draft with none gets it first.
-    linkTargets: async (frameId) => {
-      const d = await draftOf(frameId);
-      try {
-        return await link.targets(d.draft);
-      } catch (e) {
-        if ((e as { status?: number }).status !== 404) throw e;
-        await codegen.makeCode(draftLayout(d));
-        return link.targets(d.draft);
-      }
-    },
-    makeReal: async (frameId, to) => {
-      const d = await draftOf(frameId);
-      // The latest arrangement goes with it: the link reads what is on disk.
-      await codegen.makeCode(draftLayout(d));
-      const r = await link.link(d.draft, to);
-      refresh();
-      return { name: r.root.split(/[\\/]/).filter(Boolean).pop() ?? r.root, swapped: r.swapped, kept: r.kept, context: r.context };
-    },
   };
 }
 

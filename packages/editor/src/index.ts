@@ -168,18 +168,9 @@ export {
 export { ExploreBadge, isExplore } from "./frames/ExploreBadge.js";
 export { TakeChip } from "./drafts/TakeChip.js";
 export { ProposalChip } from "./drafts/ProposalChip.js";
-export { isWireframe, wireframeLibrary, WIREFRAME_FILE } from "./drafts/wireframe.js";
 export { ExplorePickChip } from "./drafts/ExplorePickChip.js";
 export { ExploreProjectCard } from "./drafts/ExploreProjectCard.js";
-export { MakeCodeChip } from "./drafts/MakeCodeChip.js";
-export { MakeRealChip, linkedText } from "./drafts/MakeRealChip.js";
-export {
-  BLANK_DRAFT_SIZE,
-  type BlankCommands,
-  type BlankDraftFact,
-  type BlankItem,
-  type BlankProps,
-} from "./drafts/blank.js";
+export { type BlankCommands } from "./drafts/blank.js";
 export { COMPONENT_DRAG_TYPE } from "./scene/draw.js";
 export { FrameMenuChip, frameMenuItems, type FrameMenuItem } from "./frames/FrameMenu.js";
 export { SizeChip, ThemeChip } from "./frames/ThemeChip.js";
