@@ -9,6 +9,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ShortcutList } from "../sheets/ShortcutsSheet.js";
 import { CloudConnection, useCloudEnabled } from "../cloud/SlotHosts.js";
+import { FilterThumb } from "../surfaces/GlideHover.js";
 import { Sheet } from "../sheets/Sheet.js";
 import { useCommands, useSession, useView, useViewApi, type ClientsInfo, type ConnectionsInfo } from "../stores.js";
 import type { SettingsSection } from "../view.js";
@@ -51,10 +52,11 @@ export function SettingsSheet({ onClose, closing, extra = [] }: { onClose: () =>
       subtitle="Agents drive inspa; inspa pulls from your tools. Keys stay on this computer."
       onClose={onClose}
       closing={closing}
-      testId="editor-settings"
+      testId="sheet-settings"
     >
       <div className="ed-set">
         <nav className="ed-set-nav" aria-label="Settings sections">
+          <FilterThumb on={'[aria-current="page"]'} name="nav-thumb" className="ed-nav-thumb" />
           {nav.map((n) => (
             <button
               key={n.id}

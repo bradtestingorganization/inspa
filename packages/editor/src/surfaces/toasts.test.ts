@@ -1,6 +1,6 @@
 // SF-4 (#585): three at most, 5 s each, every timer paused while the pointer is on the stack, Undo runs once, no full stop.
 import { describe, expect, it, vi } from "vitest";
-import { createToastQueue, MAX_TOASTS, TOAST_MS, toastText, type ToastClock } from "./toasts.js";
+import { createToastQueue, MAX_TOASTS, TOAST_ACTION_MS, TOAST_MS, toastText, type ToastClock } from "./toasts.js";
 
 function fakeClock() {
   let now = 0;
@@ -70,5 +70,21 @@ describe("SF-4 toasts", () => {
     expect(undo).toHaveBeenCalledTimes(1);
     expect(q.list()).toHaveLength(0);
     expect(toastText("Loading...")).toBe("Loading...");
+  });
+});
+
+describe("T-SF-03 (V3-11 SF-4): a toast with an action lives 8 s", () => {
+  it("5 s plain, 8 s with Undo or an action", () => {
+    expect(TOAST_MS).toBe(5000);
+    expect(TOAST_ACTION_MS).toBe(8000);
+    const { clock, advance } = fakeClock();
+    const q = createToastQueue(clock);
+    q.toast("Link copied");
+    q.toast("Overdue rows louder landed", { undo: () => {} });
+    q.toast("Checks found 2 issues", { action: { label: "Show", run: () => {} } });
+    advance(5000);
+    expect(q.list().map((t) => t.text)).toEqual(["Overdue rows louder landed", "Checks found 2 issues"]);
+    advance(3000);
+    expect(q.list()).toHaveLength(0);
   });
 });

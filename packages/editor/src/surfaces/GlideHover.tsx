@@ -12,14 +12,22 @@ import { glideTo, useGlidePill } from "./useGlidePill.js";
  * to the next one on snap when another is pressed; the pressed button draws no fill of its own (rail.css). Drop it into
  * the filter row (its parent).
  */
-export function FilterThumb() {
+export function FilterThumb({
+  on: pick = '[aria-pressed="true"]',
+  name = "filter",
+  className = "ed-filter-hl",
+}: {
+  on?: string;
+  name?: string;
+  className?: string;
+} = {}) {
   const thumb = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const m = thumb.current;
     const row = m?.parentElement;
     if (!m || !row) return;
     const place = (instant: boolean) => {
-      const on = row.querySelector<HTMLElement>('[aria-pressed="true"]');
+      const on = row.querySelector<HTMLElement>(pick);
       if (!on) {
         delete m.dataset.on;
         return;
@@ -28,10 +36,10 @@ export function FilterThumb() {
     };
     place(true);
     const mo = new MutationObserver(() => place(false));
-    mo.observe(row, { subtree: true, attributes: true, attributeFilter: ["aria-pressed"], childList: true });
+    mo.observe(row, { subtree: true, attributes: true, attributeFilter: ["aria-pressed", "aria-current"], childList: true });
     return () => mo.disconnect();
   }, []);
-  return <span ref={thumb} className="ed-filter-hl" data-glide="filter" aria-hidden="true" />;
+  return <span ref={thumb} className={className} data-glide={name} aria-hidden="true" />;
 }
 
 export function GlideHover({ rows, name = "list-hover" }: { rows: string; name?: string }) {

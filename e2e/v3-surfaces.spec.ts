@@ -140,3 +140,64 @@ test("T-SF-04 (e2e): keyboard focus shows a control's tooltip at once; Esc hides
   await page.keyboard.press("Escape");
   await expect(tip).toHaveCount(0);
 });
+
+// ---- P9 part 2: sheets ----
+
+/** The colour of the screen pixel at (x, y), from a screenshot of just that pixel. */
+async function pixel(page: Page, x: number, y: number): Promise<[number, number, number]> {
+  const png = await page.screenshot({ clip: { x, y, width: 1, height: 1 } });
+  return page.evaluate(async (b64) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${b64}`;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = 1;
+    c.height = 1;
+    const g = c.getContext("2d")!;
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, 1, 1).data;
+    return [d[0]!, d[1]!, d[2]!] as [number, number, number];
+  }, png.toString("base64"));
+}
+
+test("T-SF-09: Settings is a sheet that keeps the canvas visible (no full scrim); Share is a popover, not a sheet", async ({ page }) => {
+  await open(page);
+  // A point on the canvas just left of where the sheet will sit.
+  const probe = { x: 300, y: 450 };
+  await page.mouse.click(720, 880);
+  const before = await pixel(page, probe.x, probe.y);
+  await page.keyboard.press("ControlOrMeta+Comma");
+  const sheet = page.getByTestId("sheet-settings");
+  await expect(sheet).toHaveAttribute("data-state", "open");
+  await expect(sheet).toHaveAttribute("data-surface", "sheet");
+  await expect(sheet).toHaveAttribute("role", "dialog");
+  const after = await pixel(page, probe.x, probe.y);
+  for (let i = 0; i < 3; i++) expect(Math.abs(after[i]! - before[i]!), `channel ${i}: ${before} → ${after}`).toBeLessThanOrEqual(255 * 0.1);
+  // MO-SF-12: the Settings nav has one pill that glides to the picked section.
+  const thumb = sheet.locator('[data-glide="nav-thumb"]');
+  await expect(thumb).toHaveCount(1);
+  const tab = page.getByTestId("editor-settings-tab-connections");
+  await tab.click();
+  await expect(async () => {
+    const t = (await thumb.boundingBox())!;
+    const b = (await tab.boundingBox())!;
+    expect(Math.abs(t.y - b.y)).toBeLessThanOrEqual(1);
+  }).toPass({ timeout: 3000 });
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+
+  await page.getByTestId("editor-share").click();
+  const share = page.getByTestId("editor-share-pop");
+  await expect(share).toHaveAttribute("data-surface", "popover");
+  await expect(page.locator('[data-surface="sheet"]')).toHaveCount(0);
+});
+
+test("T-SF-12 (part): toasts, the confirm dialog and sheets carry data-surface", async ({ page }) => {
+  await open(page);
+  await page.getByTestId("editor-project").click();
+  await page.getByTestId("project-menu-copy").click();
+  const toast = page.getByTestId("editor-toast").first();
+  await expect(toast).toHaveAttribute("data-surface", "toast");
+  await page.keyboard.press("?");
+  await expect(page.getByTestId("editor-shortcuts-sheet")).toHaveAttribute("data-surface", "sheet");
+});
