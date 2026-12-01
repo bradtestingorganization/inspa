@@ -161,6 +161,31 @@ test("SF-2: an island popover sits 8 px from its opener, one at a time; Esc give
   await expect(sp).toHaveCount(0);
 });
 
+test("SF-2: a popover wears sh-3 and closes when its anchor scrolls away", async ({ page }) => {
+  await open(page);
+  const project = page.getByTestId("editor-project");
+  await project.click();
+  const pop = page.getByTestId("editor-project-pop");
+  await expect(pop).toBeVisible();
+  // sh-3: the kit's shadow token, the same value the popover's box-shadow computes to.
+  const shadow = await pop.evaluate((el) => {
+    const probe = document.createElement("div");
+    probe.style.boxShadow = "var(--sh-3)";
+    el.parentElement!.appendChild(probe);
+    const want = getComputedStyle(probe).boxShadow;
+    probe.remove();
+    return { got: getComputedStyle(el).boxShadow, want };
+  });
+  expect(shadow.want).not.toBe("none");
+  expect(shadow.got).toBe(shadow.want);
+  // Its anchor scrolled out of the window (here: no longer drawn), then a scroll: the popover goes with it.
+  await project.evaluate((el) => {
+    (el as HTMLElement).style.display = "none";
+    document.dispatchEvent(new Event("scroll"));
+  });
+  await expect(pop).toHaveCount(0);
+});
+
 /**
  * Fires a drag event at the element under (x, y), carrying a file: a PDF brief, or the PNG whose base64 bytes are
  * `png` (an image the canvas keeps as an image note); a folder entry instead when `folder` is set.
