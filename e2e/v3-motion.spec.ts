@@ -5,8 +5,9 @@
 // liquid drives its springs on requestAnimationFrame with inline transform and opacity, not the Web Animations API, so
 // while a surface opens `el.getAnimations()` holds only what CSS still runs on it. T-MO-05 asserts that whatever runs
 // there touches only transform, opacity and clip-path and is timed on the element's data-motion token (a stray
-// one-off keyframe or an ease-out transition fails it). The surfaces covered so far: the rail panel, the inspector and the run stack.
-// The composer card, a menu and History follow in part 2b-ii (#1089).
+// one-off keyframe or an ease-out transition fails it). The surfaces covered so far: the rail panel, the inspector, the
+// run stack and the composer card (liquid.morph: the capsule's field rising into the card). A menu and History follow
+// in a later part of #1089.
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
@@ -15,8 +16,26 @@ import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./
 const WORKSPACE = {
   schemaVersion: 2,
   screens: [
-    { id: "s1", route: "/dashboard", label: "Dashboard", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 },
-    { id: "s2", route: "/invoices", label: "Invoices", viewport: "desktop", x: 1440, y: 0, w: 1280, h: 800 },
+    {
+      id: "s1",
+      route: "/dashboard",
+      label: "Dashboard",
+      viewport: "desktop",
+      x: 0,
+      y: 0,
+      w: 1280,
+      h: 800,
+    },
+    {
+      id: "s2",
+      route: "/invoices",
+      label: "Invoices",
+      viewport: "desktop",
+      x: 1440,
+      y: 0,
+      w: 1280,
+      h: 800,
+    },
   ],
 };
 
@@ -41,11 +60,17 @@ test.afterAll(async () => {
 
 async function open(page: Page) {
   await page.route("**/api/drafts/file", (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ repoLinked: true }) }),
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ repoLinked: true }),
+    }),
   );
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(new URL("/", baseUrl).toString());
-  await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });
+  await expect(page.getByTestId("editor-frame")).toHaveCount(2, {
+    timeout: 30_000,
+  });
 }
 
 /** Selects frame s1 from its header, which opens the inspector on it. */
@@ -177,35 +202,37 @@ test.describe("motion on", () => {
 
   test("T-MO-06: closing the rail panel 100 ms after opening it never jumps, and it ends closed", async ({ page }) => {
     await open(page);
-    await page.getByTestId("rail-screens").click();
-    await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-state", /opening|open/);
-    // Six frames (about 100 ms) into the opening, close it, and sample the panel's x on every frame until it is gone.
+    // One evaluate: click the rail key at t0, click it again 100 ms later, and sample the panel's x on every frame
+    // until it is gone.
     const xs = await page.evaluate(
       () =>
-        new Promise<{ xs: number[]; last: string | null }>((resolve) => {
+        new Promise<{ xs: number[]; last: string | null; closedAt: number }>((resolve) => {
           const xs: number[] = [];
-          let frames = 0;
           let last: string | null = null;
-          let closed = false;
+          let closedAt = -1;
+          const key = () => document.querySelector<HTMLElement>('[data-testid="rail-screens"]');
           const t0 = performance.now();
+          key()?.click();
+          // A timer, not a frame count: the close lands 100 ms after the open click whatever the frame rate.
+          setTimeout(() => {
+            closedAt = performance.now() - t0;
+            key()?.click();
+          }, 100);
           const tick = () => {
             const el = document.querySelector<HTMLElement>('[data-testid="editor-panel"]');
             if (el) {
               xs.push(el.getBoundingClientRect().left);
               last = el.dataset.state ?? null;
             }
-            frames += 1;
-            if (frames === 6 && !closed) {
-              closed = true;
-              document.querySelector<HTMLElement>('[data-testid="rail-screens"]')?.click();
-            }
-            if ((closed && !el) || performance.now() - t0 > 3000) return resolve({ xs, last });
+            const now = performance.now();
+            if ((closedAt >= 0 && !el) || now - t0 > 3000) return resolve({ xs, last, closedAt });
             requestAnimationFrame(tick);
           };
           requestAnimationFrame(tick);
         }),
     );
-    expect(xs.xs.length).toBeGreaterThan(6);
+    expect(xs.closedAt, "closed about 100 ms after the open click").toBeLessThan(150);
+    expect(xs.xs.length).toBeGreaterThan(3);
     for (let i = 1; i < xs.xs.length; i++) {
       const jump = Math.abs((xs.xs[i] ?? 0) - (xs.xs[i - 1] ?? 0));
       expect(jump, `frame ${i}: x jumped ${jump} px`).toBeLessThanOrEqual(24);
@@ -213,6 +240,90 @@ test.describe("motion on", () => {
     // It ended closed: its last state was closing or closed, and it is unmounted.
     expect(["closing", "closed"]).toContain(xs.last);
     await expect(page.getByTestId("editor-panel")).toHaveCount(0);
+  });
+
+  test("T-MO-05: the composer card rises out of the capsule to data-state=open on glide, compositor-only", async ({ page }) => {
+    await open(page);
+    const box = page.getByTestId("composer-box");
+    await expect(box).toHaveAttribute("data-state", "closed");
+    const sampling = sampleOpening(page, '[data-testid="composer-box"]');
+    await page.getByTestId("composer-input").focus();
+    const samples = await sampling;
+    expect(samples.at(-1)?.state).toBe("open");
+    expect(
+      samples.some((s) => s.state === "opening"),
+      "it passes through opening",
+    ).toBe(true);
+    for (const s of samples) expect(s.motion).toBe("glide");
+    for (const p of new Set(samples.flatMap((s) => s.props))) expect(COMPOSITOR.has(p), `animated property ${p}`).toBe(true);
+    for (const e of new Set(samples.flatMap((s) => s.easings))) expect(e.startsWith("linear(")).toBe(true);
+    // At rest the FLIP is gone: no transform or clip left on the card.
+    const rest = await box.evaluate((el) => ({
+      t: el.style.transform,
+      c: el.style.clipPath,
+    }));
+    expect(rest).toEqual({ t: "", c: "" });
+  });
+
+  test("T-MO-06: Esc 100 ms after focusing the composer never jumps, and the card ends closed", async ({ page }) => {
+    await open(page);
+    await expect(page.getByTestId("composer-box")).toHaveAttribute("data-state", "closed");
+    type Edge = { top: number; x: number };
+    const run = await page.evaluate(
+      () =>
+        new Promise<{
+          rects: Edge[];
+          last: string | null;
+          escAt: number;
+          sawOpening: boolean;
+        }>((resolve) => {
+          const rects: Edge[] = [];
+          let last: string | null = null;
+          let escAt = -1;
+          let sawOpening = false;
+          const input = document.querySelector<HTMLTextAreaElement>('[data-testid="composer-input"]');
+          const t0 = performance.now();
+          input?.focus();
+          setTimeout(() => {
+            escAt = performance.now() - t0;
+            input?.dispatchEvent(
+              new KeyboardEvent("keydown", {
+                key: "Escape",
+                bubbles: true,
+                cancelable: true,
+              }),
+            );
+          }, 100);
+          const tick = () => {
+            const el = document.querySelector<HTMLElement>('[data-testid="composer-box"]');
+            if (el) {
+              const r = el.getBoundingClientRect();
+              rects.push({ top: r.top, x: r.left + r.width / 2 });
+              last = el.dataset.state ?? null;
+              if (last === "opening") sawOpening = true;
+            }
+            const now = performance.now();
+            if ((escAt >= 0 && last === "closed") || now - t0 > 3000) return resolve({ rects, last, escAt, sawOpening });
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }),
+    );
+    expect(run.sawOpening, "the card was mid-flight when Esc landed").toBe(true);
+    expect(run.escAt).toBeLessThan(150);
+    // The card's x is its centre: it grows out of the capsule on both sides (440 to 720 px wide), so each edge alone
+    // travels about 190 px and at the glide spring's peak speed (about 0.13 of the way per 60 Hz frame) a smooth edge
+    // moves about 24 px a frame. A snap to the card (or back) moves the centre about 55 px and the top about 40 px in
+    // one frame, so these two still catch any jump.
+    for (let i = 1; i < run.rects.length; i++) {
+      const a = run.rects[i - 1]!;
+      const b = run.rects[i]!;
+      for (const k of ["top", "x"] as const) {
+        const jump = Math.abs(b[k] - a[k]);
+        expect(jump, `frame ${i}: ${k} jumped ${jump} px`).toBeLessThanOrEqual(24);
+      }
+    }
+    expect(run.last).toBe("closed");
   });
 });
 
@@ -260,5 +371,20 @@ test.describe("reduced motion", () => {
       expect(s.transformKeyframe, "no transform keyframe under reduced motion").toBe(false);
       for (const d of s.durations) expect(d).toBeLessThanOrEqual(120);
     }
+  });
+
+  test("T-MO-07: the composer card still reaches open, with no transform and nothing over 120 ms", async ({ page }) => {
+    await open(page);
+    const sampling = sampleOpening(page, '[data-testid="composer-box"]');
+    await page.getByTestId("composer-input").focus();
+    const samples = await sampling;
+    expect(samples.at(-1)?.state).toBe("open");
+    for (const s of samples) {
+      expect(s.motion).toBe("fade");
+      expect(s.transformKeyframe, "no transform keyframe under reduced motion").toBe(false);
+      for (const d of s.durations) expect(d).toBeLessThanOrEqual(120);
+    }
+    const transform = await page.getByTestId("composer-box").evaluate((el) => getComputedStyle(el).transform);
+    expect(transform).toBe("none");
   });
 });

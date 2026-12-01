@@ -24,6 +24,7 @@ import {
 } from "react";
 import { useStore } from "zustand";
 import "@inspa/kit/composer.css";
+import { liquid } from "@inspa/kit/motion";
 import { ContextChips, useContextPicker } from "../context/ContextChips.js";
 import "./composer.css";
 import type { Frame } from "../doc.js";
@@ -203,6 +204,8 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   const [own] = useState(() => storeProp ?? createComposerStore());
   const store = storeProp ?? own;
   const s = useStore(store);
+  // The input box: the capsule's field and, focused, the card. One element, so the swap is a liquid morph.
+  const boxRef = useRef<HTMLDivElement>(null);
   const commands = useCommands() as EditorCommands & ComposerCommands;
   const view = useViewApi();
   const frames = useDoc((d) => d.frames);
@@ -263,7 +266,11 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
     overlay?.getState().setSelection(keepEls);
     // A screen stays selected only while an element of it does, or when it was not the chip taken off.
     const keepFrames = [...new Set([...selection.filter((id) => !gone.some((t) => t.frameId === id)), ...keepEls.map((e) => e.frameId)])];
-    view.setState({ selection: keepFrames, selected: keepFrames[0] ?? null, focusedFrame: null });
+    view.setState({
+      selection: keepFrames,
+      selected: keepFrames[0] ?? null,
+      focusedFrame: null,
+    });
     inputRef.current?.focus();
   };
   const atWord = s.open && !s.goTo ? mentionQuery(s.text, caret) : null;
@@ -298,7 +305,13 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   useEffect(() => {
     const st = store.getState();
     if (drawing && !aside.current) {
-      aside.current = { open: st.open, targetCleared: st.targetCleared, selection: view.getState().selection, selected: view.getState().selected, elements };
+      aside.current = {
+        open: st.open,
+        targetCleared: st.targetCleared,
+        selection: view.getState().selection,
+        selected: view.getState().selected,
+        elements,
+      };
       view.setState({ selection: [], selected: null });
       overlay?.getState().setSelection([]);
       st.setOpen(false);
@@ -352,6 +365,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   const minimap = useView((s) => s.minimap);
   usePlacement(wrapRef, setLeft, setRight, minimap);
   useAnchor(wrapRef, hidden, left, right);
+  useCardMorph(boxRef, s.open);
   useSecondEscape(store, inputRef, leftAt);
 
   const fly = useCallback(
@@ -395,7 +409,12 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
           useThreads.getState().set(next);
           if (!proposes(text, mentions) || !can(role, "propose")) continue;
           const pinned = [...next].reverse().find((x) => x.src === n.src && x.text === n.text);
-          await peopleApi.ask({ from: you, role: "Reviewer", ...n, ...(pinned ? { noteId: pinned.id } : {}) });
+          await peopleApi.ask({
+            from: you,
+            role: "Reviewer",
+            ...n,
+            ...(pinned ? { noteId: pinned.id } : {}),
+          });
         }
         store.getState().sent(text);
         await useThreads.getState().load();
@@ -867,8 +886,8 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
             if (!open) focus();
           }}
         >
-          <div className={open ? "v-cbox" : "v-in"} style={{ minWidth: open ? undefined : MIN_INPUT }}>
-            <div className={open ? "v-ctext" : "ed-cline"}>
+          <div ref={boxRef} className={open ? "v-cbox" : "v-in"} style={{ minWidth: open ? undefined : MIN_INPUT }} data-testid="composer-box">
+            <div className={open ? "v-ctext" : "ed-cline"} data-counter="">
               {s.goTo && (
                 <span className="v-chip2" data-testid="composer-goto">
                   Go to
@@ -1242,7 +1261,12 @@ function usePlacement(ref: React.RefObject<HTMLDivElement | null>, setLeft: (n: 
       // The navigator and the minimap (SH-4, SH-5) share the composer's band at the bottom right.
       const islands = [...host.querySelectorAll<HTMLElement>(":is(.ed-nav, .ed-minimap):not([data-hidden])")];
       const islandsLeft = islands.length ? Math.min(...islands.map((el) => el.getBoundingClientRect().left - hr.left)) : null;
-      const place = placeComposer({ width: hr.width, panelLeft, panelRight, islandsLeft });
+      const place = placeComposer({
+        width: hr.width,
+        panelLeft,
+        panelRight,
+        islandsLeft,
+      });
       setLeft(place.left);
       setRight(place.right);
     };
@@ -1270,6 +1294,58 @@ function usePlacement(ref: React.RefObject<HTMLDivElement | null>, setLeft: (n: 
       window.removeEventListener("resize", measure);
     };
   }, [ref, setLeft, setRight, minimap]);
+}
+
+/**
+ * V3-01 › morph: the capsule's field rises into the card and sinks back into it on the glide spring (M1: one body
+ * moves). The rect at the end of every commit is the next morph's `before`: it is read with the live transform, so a
+ * change of mind mid-flight starts from where the box is on screen. Declared after the placement and anchor effects so
+ * the box is already where it lands when morph measures it. liquid owns data-state (open: the card, closed: the field).
+ */
+function useCardMorph(ref: React.RefObject<HTMLDivElement | null>, open: boolean) {
+  const before = useRef<DOMRect | null>(null);
+  const was = useRef(open);
+  const follow = useRef(0);
+  const flight = useRef(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) {
+      before.current = null;
+      was.current = open;
+      return;
+    }
+    if (was.current !== open && before.current) {
+      const done = liquid.morph(el, before.current, {
+        spring: "glide",
+        to: open ? "open" : "closed",
+        radius: open ? 10 : 9,
+      });
+      // While it flies no commit happens, so follow it on screen every frame: Esc mid-flight (T-MO-06) then starts
+      // from where the box is, not from where this morph began.
+      cancelAnimationFrame(follow.current);
+      const mine = ++flight.current;
+      follow.current = requestAnimationFrame(function track() {
+        before.current = el.getBoundingClientRect();
+        follow.current = requestAnimationFrame(track);
+      });
+      void done.then(() => {
+        // A later morph (a change of mind) owns the follow now.
+        if (flight.current !== mine) return;
+        cancelAnimationFrame(follow.current);
+        before.current = el.isConnected ? el.getBoundingClientRect() : null;
+      });
+    } else if (!el.dataset.state) {
+      // First paint (or back from hidden chrome): it is simply where it is, no motion.
+      el.dataset.state = open ? "open" : "closed";
+      el.dataset.motion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "fade" : "glide";
+    }
+    was.current = open;
+  });
+  // After every commit, and after the morph above painted its frame-0 pose: the box's rect as it is on screen.
+  useLayoutEffect(() => {
+    before.current = ref.current?.getBoundingClientRect() ?? null;
+  });
+  useLayoutEffect(() => () => cancelAnimationFrame(follow.current), []);
 }
 
 /** CM-1: publishes the capsule's rect for the runs pill (RN-1, `useComposerAnchor()`). */

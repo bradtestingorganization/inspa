@@ -84,12 +84,8 @@
 @keyframes ed-tools-in {
   from { opacity: 0; transform: translateX(8px); }
 }
-/* Click in: the input box grows up from the capsule's bottom edge (the wrap's bottom never moves).
+/* Click in: the input box rises into the card on liquid.morph (Composer.tsx, V3-01 › morph), not a keyframe.
    Click out: the folded tools are mounted again and slide back in from the composer's side and fade. */
-.v-comp--open .v-cbox { transform-origin: 50% 100%; animation: ed-comp-in var(--dur-3) var(--ease-out) both; }
-@keyframes ed-comp-in {
-  from { opacity: 0.4; transform: translateY(6px) scale(0.96, 0.88); }
-}
 .ed-tisl:not(.ed-tisl--fold) .v-ib:not([aria-checked="true"]) { animation: ed-tools-back var(--dur-3) var(--ease-out) both; }
 @keyframes ed-tools-back {
   from { opacity: 0; transform: translateX(14px) scale(0.85); }
@@ -97,8 +93,7 @@
 /* Reduced motion: no slide, an instant swap. */
 @media (prefers-reduced-motion: reduce) {
   .ed-tisl[data-open] .v-ib:not([aria-checked="true"]),
-  .ed-tisl:not(.ed-tisl--fold) .v-ib:not([aria-checked="true"]),
-  .v-comp--open .v-cbox { animation: none; }
+  .ed-tisl:not(.ed-tisl--fold) .v-ib:not([aria-checked="true"]) { animation: none; }
 }
 /* Rows are <button>s: left-aligned, with a detail or shortcut pushed to the right edge (E10 CM-3). */
 .ed-cmenu .v-li { justify-content: flex-start; width: 100%; text-align: left; }

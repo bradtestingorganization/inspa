@@ -22,8 +22,14 @@ const px = (v: ValueRef | undefined): string | undefined => {
 export const STROKE_ONLY: ReadonlySet<string> = new Set(["pencil", "path", "line", "arrow"]);
 
 /** A stroke's colour and width for the svg (the layer's own tokens; the selection blue by default: it reads on the canvas and on a screen, in both themes). */
-function strokeOf(s: Style | undefined): { stroke: string; strokeWidth: number } {
-  return { stroke: ref(s?.stroke) ?? "var(--sel)", strokeWidth: s?.strokeWidth ?? 1.5 };
+function strokeOf(s: Style | undefined): {
+  stroke: string;
+  strokeWidth: number;
+} {
+  return {
+    stroke: ref(s?.stroke) ?? "var(--sel)",
+    strokeWidth: s?.strokeWidth ?? 1.5,
+  };
 }
 
 function paint(s: Style | undefined): CSSProperties {
@@ -33,7 +39,12 @@ function paint(s: Style | undefined): CSSProperties {
     borderRadius: px(s.radius),
     boxShadow: ref(s.shadow),
     opacity: s.opacity,
-    ...(s.stroke ? { outline: `${s.strokeWidth ?? 1}px solid ${ref(s.stroke)}`, outlineOffset: `-${s.strokeWidth ?? 1}px` } : {}),
+    ...(s.stroke
+      ? {
+          outline: `${s.strokeWidth ?? 1}px solid ${ref(s.stroke)}`,
+          outlineOffset: `-${s.strokeWidth ?? 1}px`,
+        }
+      : {}),
   };
 }
 
@@ -61,7 +72,12 @@ function layout(l: Layer): CSSProperties {
       gap: px(l.layout.gap),
       padding: px(l.layout.padding),
     };
-  return { display: "grid", gridTemplateColumns: l.layout.columns, gridTemplateRows: l.layout.rows, gap: px(l.layout.gap) };
+  return {
+    display: "grid",
+    gridTemplateColumns: l.layout.columns,
+    gridTemplateRows: l.layout.rows,
+    gap: px(l.layout.gap),
+  };
 }
 
 /** A text layer's words: whole-layer bold/italic/underline/align, a list (one item per line) and a link. */
@@ -104,9 +120,20 @@ function Body({ layer }: { layer: Layer }) {
       return <TextBody layer={layer} />;
     case "note":
       // A note is a yellow slip in both themes: its words are dark ink, not the theme's.
-      return <span style={{ color: "#3a2f12" }}>{layer.text}</span>;
+      return <span style={{ color: "var(--sticky-ink)" }}>{layer.text}</span>;
     case "image":
-      return <img src={layer.src} alt={layer.alt ?? ""} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />;
+      return (
+        <img
+          src={layer.src}
+          alt={layer.alt ?? ""}
+          style={{
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+            display: "block",
+          }}
+        />
+      );
     case "path":
       return (
         <svg
@@ -184,7 +211,14 @@ const Node = memo(function Node({ store, id, inFlow }: { store: HostStore; id: s
     ...place(layer, inFlow),
     ...(STROKE_ONLY.has(layer.kind)
       ? {}
-      : paint(layer.kind === "note" ? { fill: { value: NOTE_FILL[layer.color ?? "yellow"] }, ...layer.style } : layer.style)),
+      : paint(
+          layer.kind === "note"
+            ? {
+                fill: { value: NOTE_FILL[layer.color ?? "yellow"] },
+                ...layer.style,
+              }
+            : layer.style,
+        )),
     ...layout(layer),
     ...(layer.kind === "ellipse" ? { borderRadius: "50%" } : {}),
     ...(layer.kind === "frame" && layer.clip ? { overflow: "hidden" } : {}),
