@@ -11,13 +11,7 @@
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import {
-  killTree,
-  makeDemoCopy,
-  removeDir,
-  seedWorkspace,
-  startInspa,
-} from "./helpers";
+import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
   schemaVersion: 2,
@@ -61,10 +55,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   if (inspa) await killTree(inspa);
   if (app) await removeDir(app);
-  expect(
-    app && existsSync(app),
-    `demo copy ${app} should be removed`,
-  ).toBeFalsy();
+  expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
 async function open(page: Page) {
@@ -121,18 +112,9 @@ function sampleOpening(page: Page, selector: string): Promise<Sample[]> {
               if (a instanceof CSSTransition) props.add(a.transitionProperty);
               for (const k of eff.getKeyframes()) {
                 for (const p of Object.keys(k)) {
-                  if (
-                    [
-                      "offset",
-                      "easing",
-                      "composite",
-                      "computedOffset",
-                    ].includes(p)
-                  )
-                    continue;
+                  if (["offset", "easing", "composite", "computedOffset"].includes(p)) continue;
                   props.add(p);
-                  if (p === "transform" || p === "translate" || p === "scale")
-                    transformKeyframe = true;
+                  if (p === "transform" || p === "translate" || p === "scale") transformKeyframe = true;
                 }
               }
             }
@@ -140,17 +122,8 @@ function sampleOpening(page: Page, selector: string): Promise<Sample[]> {
               state: el.dataset.state ?? null,
               motion: el.dataset.motion ?? null,
               props: [...props],
-              easings: anims.map((a) =>
-                String(
-                  (a.effect as KeyframeEffect | null)?.getTiming().easing ?? "",
-                ),
-              ),
-              durations: anims.map((a) =>
-                Number(
-                  (a.effect as KeyframeEffect | null)?.getTiming().duration ??
-                    0,
-                ),
-              ),
+              easings: anims.map((a) => String((a.effect as KeyframeEffect | null)?.getTiming().easing ?? "")),
+              durations: anims.map((a) => Number((a.effect as KeyframeEffect | null)?.getTiming().duration ?? 0)),
               transformKeyframe,
             });
             if (el.dataset.state === "open") return resolve(out);
@@ -169,9 +142,7 @@ const COMPOSITOR = new Set(["transform", "opacity", "clip-path", "clipPath"]);
 test.describe("motion on", () => {
   test.use({ reducedMotion: "no-preference" });
 
-  test("T-MO-05: the rail panel opens to data-state=open on glide, compositor-only", async ({
-    page,
-  }) => {
+  test("T-MO-05: the rail panel opens to data-state=open on glide, compositor-only", async ({ page }) => {
     await open(page);
     const sampling = sampleOpening(page, '[data-testid="editor-panel"]');
     await page.getByTestId("rail-screens").click();
@@ -185,20 +156,14 @@ test.describe("motion on", () => {
     // The panel grows out of the rail: a surface that changes shape, so glide (V3-01 › The springs).
     for (const s of samples) expect(s.motion).toBe("glide");
     const props = new Set(samples.flatMap((s) => s.props));
-    for (const p of props)
-      expect(COMPOSITOR.has(p), `animated property ${p}`).toBe(true);
+    for (const p of props) expect(COMPOSITOR.has(p), `animated property ${p}`).toBe(true);
     // Any animation CSS still runs on it is timed on the glide spring, never an ease-out one-off.
     const easings = new Set(samples.flatMap((s) => s.easings));
     for (const e of easings) expect(e.startsWith("linear(")).toBe(true);
-    await expect(page.getByTestId("editor-panel")).toHaveAttribute(
-      "data-state",
-      "open",
-    );
+    await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-state", "open");
   });
 
-  test("T-MO-05: the inspector opens to data-state=open on glide, compositor-only, and leaves on the fade", async ({
-    page,
-  }) => {
+  test("T-MO-05: the inspector opens to data-state=open on glide, compositor-only, and leaves on the fade", async ({ page }) => {
     await open(page);
     const insp = page.getByTestId("editor-inspector");
     await expect(insp).toBeHidden();
@@ -210,21 +175,16 @@ test.describe("motion on", () => {
       samples.some((s) => s.state === "opening"),
       "it passes through opening",
     ).toBe(true);
-    for (const s of samples.filter((x) => x.state))
-      expect(s.motion).toBe("glide");
-    for (const p of new Set(samples.flatMap((s) => s.props)))
-      expect(COMPOSITOR.has(p), `animated property ${p}`).toBe(true);
-    for (const e of new Set(samples.flatMap((s) => s.easings)))
-      expect(e.startsWith("linear(")).toBe(true);
+    for (const s of samples.filter((x) => x.state)) expect(s.motion).toBe("glide");
+    for (const p of new Set(samples.flatMap((s) => s.props))) expect(COMPOSITOR.has(p), `animated property ${p}`).toBe(true);
+    for (const e of new Set(samples.flatMap((s) => s.easings))) expect(e.startsWith("linear(")).toBe(true);
     // Esc clears the selection: the inspector leaves on the fade and ends closed (hidden, still mounted).
     await page.keyboard.press("Escape");
     await expect(insp).toHaveAttribute("data-state", "closed");
     await expect(insp).toBeHidden();
   });
 
-  test("T-MO-05: the run stack opens to data-state=open on glide, compositor-only", async ({
-    page,
-  }) => {
+  test("T-MO-05: the run stack opens to data-state=open on glide, compositor-only", async ({ page }) => {
     await open(page);
     const sampling = sampleOpening(page, '[data-testid="runs-tray"]');
     await page.getByTestId("runs-pill").click();
@@ -236,57 +196,42 @@ test.describe("motion on", () => {
       "it passes through opening",
     ).toBe(true);
     for (const s of samples) expect(s.motion).toBe("glide");
-    for (const p of new Set(samples.flatMap((s) => s.props)))
-      expect(COMPOSITOR.has(p), `animated property ${p}`).toBe(true);
-    for (const e of new Set(samples.flatMap((s) => s.easings)))
-      expect(e.startsWith("linear(")).toBe(true);
+    for (const p of new Set(samples.flatMap((s) => s.props))) expect(COMPOSITOR.has(p), `animated property ${p}`).toBe(true);
+    for (const e of new Set(samples.flatMap((s) => s.easings))) expect(e.startsWith("linear(")).toBe(true);
   });
 
-  test("T-MO-06: closing the rail panel 100 ms after opening it never jumps, and it ends closed", async ({
-    page,
-  }) => {
+  test("T-MO-06: closing the rail panel 100 ms after opening it never jumps, and it ends closed", async ({ page }) => {
     await open(page);
     // One evaluate: click the rail key at t0, click it again 100 ms later, and sample the panel's x on every frame
     // until it is gone.
     const xs = await page.evaluate(
       () =>
-        new Promise<{ xs: number[]; last: string | null; closedAt: number }>(
-          (resolve) => {
-            const xs: number[] = [];
-            let last: string | null = null;
-            let closedAt = -1;
-            const key = () =>
-              document.querySelector<HTMLElement>(
-                '[data-testid="rail-screens"]',
-              );
-            const t0 = performance.now();
+        new Promise<{ xs: number[]; last: string | null; closedAt: number }>((resolve) => {
+          const xs: number[] = [];
+          let last: string | null = null;
+          let closedAt = -1;
+          const key = () => document.querySelector<HTMLElement>('[data-testid="rail-screens"]');
+          const t0 = performance.now();
+          key()?.click();
+          // A timer, not a frame count: the close lands 100 ms after the open click whatever the frame rate.
+          setTimeout(() => {
+            closedAt = performance.now() - t0;
             key()?.click();
-            // A timer, not a frame count: the close lands 100 ms after the open click whatever the frame rate.
-            setTimeout(() => {
-              closedAt = performance.now() - t0;
-              key()?.click();
-            }, 100);
-            const tick = () => {
-              const el = document.querySelector<HTMLElement>(
-                '[data-testid="editor-panel"]',
-              );
-              if (el) {
-                xs.push(el.getBoundingClientRect().left);
-                last = el.dataset.state ?? null;
-              }
-              const now = performance.now();
-              if ((closedAt >= 0 && !el) || now - t0 > 3000)
-                return resolve({ xs, last, closedAt });
-              requestAnimationFrame(tick);
-            };
+          }, 100);
+          const tick = () => {
+            const el = document.querySelector<HTMLElement>('[data-testid="editor-panel"]');
+            if (el) {
+              xs.push(el.getBoundingClientRect().left);
+              last = el.dataset.state ?? null;
+            }
+            const now = performance.now();
+            if ((closedAt >= 0 && !el) || now - t0 > 3000) return resolve({ xs, last, closedAt });
             requestAnimationFrame(tick);
-          },
-        ),
+          };
+          requestAnimationFrame(tick);
+        }),
     );
-    expect(
-      xs.closedAt,
-      "closed about 100 ms after the open click",
-    ).toBeLessThan(150);
+    expect(xs.closedAt, "closed about 100 ms after the open click").toBeLessThan(150);
     expect(xs.xs.length).toBeGreaterThan(3);
     for (let i = 1; i < xs.xs.length; i++) {
       const jump = Math.abs((xs.xs[i] ?? 0) - (xs.xs[i - 1] ?? 0));
@@ -297,9 +242,7 @@ test.describe("motion on", () => {
     await expect(page.getByTestId("editor-panel")).toHaveCount(0);
   });
 
-  test("T-MO-05: the composer card rises out of the capsule to data-state=open on glide, compositor-only", async ({
-    page,
-  }) => {
+  test("T-MO-05: the composer card rises out of the capsule to data-state=open on glide, compositor-only", async ({ page }) => {
     await open(page);
     const box = page.getByTestId("composer-box");
     await expect(box).toHaveAttribute("data-state", "closed");
@@ -312,10 +255,8 @@ test.describe("motion on", () => {
       "it passes through opening",
     ).toBe(true);
     for (const s of samples) expect(s.motion).toBe("glide");
-    for (const p of new Set(samples.flatMap((s) => s.props)))
-      expect(COMPOSITOR.has(p), `animated property ${p}`).toBe(true);
-    for (const e of new Set(samples.flatMap((s) => s.easings)))
-      expect(e.startsWith("linear(")).toBe(true);
+    for (const p of new Set(samples.flatMap((s) => s.props))) expect(COMPOSITOR.has(p), `animated property ${p}`).toBe(true);
+    for (const e of new Set(samples.flatMap((s) => s.easings))) expect(e.startsWith("linear(")).toBe(true);
     // At rest the FLIP is gone: no transform or clip left on the card.
     const rest = await box.evaluate((el) => ({
       t: el.style.transform,
@@ -324,15 +265,10 @@ test.describe("motion on", () => {
     expect(rest).toEqual({ t: "", c: "" });
   });
 
-  test("T-MO-06: Esc 100 ms after focusing the composer never jumps, and the card ends closed", async ({
-    page,
-  }) => {
+  test("T-MO-06: Esc 100 ms after focusing the composer never jumps, and the card ends closed", async ({ page }) => {
     await open(page);
-    await expect(page.getByTestId("composer-box")).toHaveAttribute(
-      "data-state",
-      "closed",
-    );
-    type Edge = { top: number; left: number; right: number };
+    await expect(page.getByTestId("composer-box")).toHaveAttribute("data-state", "closed");
+    type Edge = { top: number; x: number };
     const run = await page.evaluate(
       () =>
         new Promise<{
@@ -345,9 +281,7 @@ test.describe("motion on", () => {
           let last: string | null = null;
           let escAt = -1;
           let sawOpening = false;
-          const input = document.querySelector<HTMLTextAreaElement>(
-            '[data-testid="composer-input"]',
-          );
+          const input = document.querySelector<HTMLTextAreaElement>('[data-testid="composer-input"]');
           const t0 = performance.now();
           input?.focus();
           setTimeout(() => {
@@ -361,35 +295,32 @@ test.describe("motion on", () => {
             );
           }, 100);
           const tick = () => {
-            const el = document.querySelector<HTMLElement>(
-              '[data-testid="composer-box"]',
-            );
+            const el = document.querySelector<HTMLElement>('[data-testid="composer-box"]');
             if (el) {
               const r = el.getBoundingClientRect();
-              rects.push({ top: r.top, left: r.left, right: r.right });
+              rects.push({ top: r.top, x: r.left + r.width / 2 });
               last = el.dataset.state ?? null;
               if (last === "opening") sawOpening = true;
             }
             const now = performance.now();
-            if ((escAt >= 0 && last === "closed") || now - t0 > 3000)
-              return resolve({ rects, last, escAt, sawOpening });
+            if ((escAt >= 0 && last === "closed") || now - t0 > 3000) return resolve({ rects, last, escAt, sawOpening });
             requestAnimationFrame(tick);
           };
           requestAnimationFrame(tick);
         }),
     );
-    expect(run.sawOpening, "the card was mid-flight when Esc landed").toBe(
-      true,
-    );
+    expect(run.sawOpening, "the card was mid-flight when Esc landed").toBe(true);
     expect(run.escAt).toBeLessThan(150);
+    // The card's x is its centre: it grows out of the capsule on both sides (440 to 720 px wide), so each edge alone
+    // travels about 190 px and at the glide spring's peak speed (about 0.13 of the way per 60 Hz frame) a smooth edge
+    // moves about 24 px a frame. A snap to the card (or back) moves the centre about 55 px and the top about 40 px in
+    // one frame, so these two still catch any jump.
     for (let i = 1; i < run.rects.length; i++) {
       const a = run.rects[i - 1]!;
       const b = run.rects[i]!;
-      for (const k of ["top", "left", "right"] as const) {
+      for (const k of ["top", "x"] as const) {
         const jump = Math.abs(b[k] - a[k]);
-        expect(jump, `frame ${i}: ${k} jumped ${jump} px`).toBeLessThanOrEqual(
-          24,
-        );
+        expect(jump, `frame ${i}: ${k} jumped ${jump} px`).toBeLessThanOrEqual(24);
       }
     }
     expect(run.last).toBe("closed");
@@ -399,9 +330,7 @@ test.describe("motion on", () => {
 test.describe("reduced motion", () => {
   test.use({ reducedMotion: "reduce" });
 
-  test("T-MO-07: the rail panel still reaches open, with no transform and nothing over 120 ms", async ({
-    page,
-  }) => {
+  test("T-MO-07: the rail panel still reaches open, with no transform and nothing over 120 ms", async ({ page }) => {
     await open(page);
     const sampling = sampleOpening(page, '[data-testid="editor-panel"]');
     await page.getByTestId("rail-screens").click();
@@ -409,26 +338,16 @@ test.describe("reduced motion", () => {
     expect(samples.at(-1)?.state).toBe("open");
     for (const s of samples) {
       expect(s.motion).toBe("fade");
-      expect(
-        s.transformKeyframe,
-        "no transform keyframe under reduced motion",
-      ).toBe(false);
+      expect(s.transformKeyframe, "no transform keyframe under reduced motion").toBe(false);
       for (const d of s.durations) expect(d).toBeLessThanOrEqual(120);
     }
     // No slide: the panel's inline transform stays empty all the way.
-    await expect(page.getByTestId("editor-panel")).toHaveAttribute(
-      "data-state",
-      "open",
-    );
-    const transform = await page
-      .getByTestId("editor-panel")
-      .evaluate((el) => getComputedStyle(el).transform);
+    await expect(page.getByTestId("editor-panel")).toHaveAttribute("data-state", "open");
+    const transform = await page.getByTestId("editor-panel").evaluate((el) => getComputedStyle(el).transform);
     expect(transform).toBe("none");
   });
 
-  test("T-MO-07: the inspector still reaches open, with no transform and nothing over 120 ms", async ({
-    page,
-  }) => {
+  test("T-MO-07: the inspector still reaches open, with no transform and nothing over 120 ms", async ({ page }) => {
     await open(page);
     const sampling = sampleOpening(page, '[data-testid="editor-inspector"]');
     await selectFrame(page);
@@ -436,17 +355,12 @@ test.describe("reduced motion", () => {
     expect(samples.at(-1)?.state).toBe("open");
     for (const s of samples.filter((x) => x.state)) {
       expect(s.motion).toBe("fade");
-      expect(
-        s.transformKeyframe,
-        "no transform keyframe under reduced motion",
-      ).toBe(false);
+      expect(s.transformKeyframe, "no transform keyframe under reduced motion").toBe(false);
       for (const d of s.durations) expect(d).toBeLessThanOrEqual(120);
     }
   });
 
-  test("T-MO-07: the run stack still reaches open, with no transform and nothing over 120 ms", async ({
-    page,
-  }) => {
+  test("T-MO-07: the run stack still reaches open, with no transform and nothing over 120 ms", async ({ page }) => {
     await open(page);
     const sampling = sampleOpening(page, '[data-testid="runs-tray"]');
     await page.getByTestId("runs-pill").click();
@@ -454,17 +368,12 @@ test.describe("reduced motion", () => {
     expect(samples.at(-1)?.state).toBe("open");
     for (const s of samples) {
       expect(s.motion).toBe("fade");
-      expect(
-        s.transformKeyframe,
-        "no transform keyframe under reduced motion",
-      ).toBe(false);
+      expect(s.transformKeyframe, "no transform keyframe under reduced motion").toBe(false);
       for (const d of s.durations) expect(d).toBeLessThanOrEqual(120);
     }
   });
 
-  test("T-MO-07: the composer card still reaches open, with no transform and nothing over 120 ms", async ({
-    page,
-  }) => {
+  test("T-MO-07: the composer card still reaches open, with no transform and nothing over 120 ms", async ({ page }) => {
     await open(page);
     const sampling = sampleOpening(page, '[data-testid="composer-box"]');
     await page.getByTestId("composer-input").focus();
@@ -472,15 +381,10 @@ test.describe("reduced motion", () => {
     expect(samples.at(-1)?.state).toBe("open");
     for (const s of samples) {
       expect(s.motion).toBe("fade");
-      expect(
-        s.transformKeyframe,
-        "no transform keyframe under reduced motion",
-      ).toBe(false);
+      expect(s.transformKeyframe, "no transform keyframe under reduced motion").toBe(false);
       for (const d of s.durations) expect(d).toBeLessThanOrEqual(120);
     }
-    const transform = await page
-      .getByTestId("composer-box")
-      .evaluate((el) => getComputedStyle(el).transform);
+    const transform = await page.getByTestId("composer-box").evaluate((el) => getComputedStyle(el).transform);
     expect(transform).toBe("none");
   });
 });

@@ -24,35 +24,12 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-  expect,
-  type Frame,
-  type Locator,
-  type Page,
-  test,
-} from "@playwright/test";
+import { expect, type Frame, type Locator, type Page, test } from "@playwright/test";
 import { canvasWorkspace } from "./canvas-screens.mjs";
-import {
-  isWindows,
-  killTree,
-  makeDemoCopy,
-  product,
-  removeDir,
-  seedWorkspace,
-  startInspa,
-} from "./helpers";
+import { isWindows, killTree, makeDemoCopy, product, removeDir, seedWorkspace, startInspa } from "./helpers";
 import { startFakePresenceRoom } from "./fake-presence-room";
-import {
-  attributed,
-  attributionLine,
-  type LongTaskEntry,
-} from "./long-task-attribution.mjs";
-import {
-  conclude,
-  config as rules,
-  measureMetric,
-  type Result,
-} from "./perf-fitness";
+import { attributed, attributionLine, type LongTaskEntry } from "./long-task-attribution.mjs";
+import { conclude, config as rules, measureMetric, type Result } from "./perf-fitness";
 import { median, p95 } from "./perf-stats.mjs";
 
 interface Budget {
@@ -64,9 +41,7 @@ interface Budget {
   /** Not ms: what the numbers count (`hoverFrames`: animation frames). */
   unit?: string;
 }
-const config = JSON.parse(
-  readFileSync(join(product, "e2e", "perf-budgets.json"), "utf8"),
-) as {
+const config = JSON.parse(readFileSync(join(product, "e2e", "perf-budgets.json"), "utf8")) as {
   warmup: number;
   samples: number;
   budgets: Record<string, Budget>;
@@ -98,19 +73,13 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   if (inspa) await killTree(inspa);
   if (app) await removeDir(app);
-  expect(
-    app && existsSync(app),
-    `demo copy ${app} should be removed`,
-  ).toBeFalsy();
+  expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
 type Doc = Page | Frame;
 
 /** rAF intervals on `page` while `act` runs: each frame callback's time since the one before. */
-async function frameTimes(
-  page: Page,
-  act: () => Promise<void>,
-): Promise<number[]> {
+async function frameTimes(page: Page, act: () => Promise<void>): Promise<number[]> {
   await page.evaluate(() => {
     const w = window as unknown as { __ft: number[]; __ftOn: boolean };
     w.__ft = [];
@@ -150,10 +119,7 @@ function startDevServer(cwd: string): Promise<ChildProcess> {
   });
   let out = "";
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new Error(`the dev server did not start in 90s:\n${out}`)),
-      90_000,
-    );
+    const timer = setTimeout(() => reject(new Error(`the dev server did not start in 90s:\n${out}`)), 90_000);
     const onData = (buf: Buffer) => {
       out += buf.toString();
       // eslint-disable-next-line no-control-regex
@@ -191,16 +157,9 @@ function screenReady() {
   if (window.top !== window) return;
   window.addEventListener("message", (e: MessageEvent) => {
     const w = window as unknown as { __screenReadyAt?: number };
-    if (
-      w.__screenReadyAt !== undefined ||
-      (e.data as { type?: string } | null)?.type !== "inspa:ready"
-    )
-      return;
-    const screens = Array.from(
-      document.querySelectorAll<HTMLIFrameElement>("iframe.ed-app"),
-    );
-    if (screens.some((f) => f.contentWindow === e.source))
-      w.__screenReadyAt = Date.now();
+    if (w.__screenReadyAt !== undefined || (e.data as { type?: string } | null)?.type !== "inspa:ready") return;
+    const screens = Array.from(document.querySelectorAll<HTMLIFrameElement>("iframe.ed-app"));
+    if (screens.some((f) => f.contentWindow === e.source)) w.__screenReadyAt = Date.now();
   });
 }
 
@@ -230,20 +189,9 @@ function firstFrameProbe(skeletonMs: number) {
       f.live = performance.now();
       setTimeout(() => (f.tick = performance.now()), skeletonMs);
     }
-    if (
-      f.skeleton === undefined &&
-      document.querySelector('[data-testid="editor-frame-skeleton"]')
-    )
-      f.skeleton = performance.now();
-    if (
-      !f.snapshot &&
-      document.querySelector('[data-testid="editor-snapshot"]')
-    )
-      f.snapshot = true;
-    if (
-      f.loaded === undefined &&
-      document.querySelector("iframe.ed-app[data-loaded]")
-    ) {
+    if (f.skeleton === undefined && document.querySelector('[data-testid="editor-frame-skeleton"]')) f.skeleton = performance.now();
+    if (!f.snapshot && document.querySelector('[data-testid="editor-snapshot"]')) f.snapshot = true;
+    if (f.loaded === undefined && document.querySelector("iframe.ed-app[data-loaded]")) {
       f.loaded = performance.now();
       requestAnimationFrame(() => {
         f.shown = performance.now();
@@ -297,18 +245,14 @@ const longTasksStart = (doc: Doc) =>
         duration: e.duration,
       };
       if (e.entryType === "long-animation-frame") {
-        const scripts = (
-          (x.scripts as Array<Record<string, unknown>> | undefined) ?? []
-        ).map((s) => ({
+        const scripts = ((x.scripts as Array<Record<string, unknown>> | undefined) ?? []).map((s) => ({
           invoker: String(s.invoker ?? ""),
           invokerType: String(s.invokerType ?? ""),
           sourceURL: String(s.sourceURL ?? ""),
           sourceFunctionName: String(s.sourceFunctionName ?? ""),
           sourceCharPosition: Number(s.sourceCharPosition ?? -1),
           duration: Number(s.duration ?? 0),
-          forcedStyleAndLayoutDuration: Number(
-            s.forcedStyleAndLayoutDuration ?? 0,
-          ),
+          forcedStyleAndLayoutDuration: Number(s.forcedStyleAndLayoutDuration ?? 0),
         }));
         return {
           ...base,
@@ -318,9 +262,7 @@ const longTasksStart = (doc: Doc) =>
           scripts,
         };
       }
-      const a = (
-        x.attribution as Array<Record<string, unknown>> | undefined
-      )?.[0];
+      const a = (x.attribution as Array<Record<string, unknown>> | undefined)?.[0];
       return a
         ? {
             ...base,
@@ -347,10 +289,7 @@ const longTasksStart = (doc: Doc) =>
       }),
     };
     state.obs.observe({ type: "longtask" });
-    if (
-      PerformanceObserver.supportedEntryTypes.includes("long-animation-frame")
-    )
-      state.obs.observe({ type: "long-animation-frame" });
+    if (PerformanceObserver.supportedEntryTypes.includes("long-animation-frame")) state.obs.observe({ type: "long-animation-frame" });
     w.__lt = state;
   }, LONG_TASKS_KEPT);
 /**
@@ -396,8 +335,7 @@ const longTasksStop = async (doc: Doc) => {
 const hoverV2Start = (page: Page) =>
   page.evaluate(() => {
     const w = window as unknown as { __hv?: unknown };
-    if (w.__hv)
-      throw new Error("the new editor's hover is already being timed");
+    if (w.__hv) throw new Error("the new editor's hover is already being timed");
     const node = document.querySelector('[data-testid="editor-hover"]');
     if (!node) throw new Error("no editor-hover node");
     const s = {
@@ -431,12 +369,7 @@ const hoverV2Start = (page: Page) =>
     w.__hv = { s, stop };
   });
 /** How many outline moves `hoverV2Start` has timed so far. */
-const hoverV2Count = (page: Page) =>
-  page.evaluate(
-    () =>
-      (window as unknown as { __hv?: { s: { ms: number[] } } }).__hv?.s.ms
-        .length ?? 0,
-  );
+const hoverV2Count = (page: Page) => page.evaluate(() => (window as unknown as { __hv?: { s: { ms: number[] } } }).__hv?.s.ms.length ?? 0);
 /** Stop timing and return each move's ms and frames. */
 const hoverV2Stop = (page: Page) =>
   page.evaluate(() => {
@@ -458,14 +391,8 @@ const hoverV2Stop = (page: Page) =>
 const LIVE_FRAMES = 8;
 const LIVE_FROM = 0.4;
 /** The new editor's camera zoom, from its world layer's transform (matrix(zoom, 0, 0, zoom, x, y)). */
-const zoomOf = (page: Page) =>
-  page
-    .getByTestId("editor-world")
-    .evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a);
-const worldTransform = (page: Page) =>
-  page
-    .getByTestId("editor-world")
-    .evaluate((el) => getComputedStyle(el).transform);
+const zoomOf = (page: Page) => page.getByTestId("editor-world").evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a);
+const worldTransform = (page: Page) => page.getByTestId("editor-world").evaluate((el) => getComputedStyle(el).transform);
 /** ⌘/Ctrl + wheel about the window's centre until the new editor's zoom is in [lo, hi] (as editor-lod.spec.ts does). */
 async function zoomInto(page: Page, lo: number, hi: number): Promise<number> {
   const target = (lo + hi) / 2;
@@ -481,9 +408,7 @@ async function zoomInto(page: Page, lo: number, hi: number): Promise<number> {
     await page.keyboard.up("Control");
     await expect.poll(() => zoomOf(page)).not.toBe(z);
   }
-  throw new Error(
-    `could not reach a zoom in [${lo}, ${hi}]: at ${await zoomOf(page)}`,
-  );
+  throw new Error(`could not reach a zoom in [${lo}, ${hi}]: at ${await zoomOf(page)}`);
 }
 /**
  * The new editor's camera gestures, about the window's centre: a two-finger-scroll pan (the plain wheel pans in
@@ -510,24 +435,14 @@ function cameraGestures(page: Page) {
 }
 /** Still the canvas the 40x8 metrics are about: at 40% or more, with no more than 8 frames live. */
 async function expectLiveCanvas(page: Page) {
-  expect(
-    await zoomOf(page),
-    "the zoom stayed in the live tier",
-  ).toBeGreaterThanOrEqual(LIVE_FROM);
-  expect(
-    await page.locator("iframe.ed-app").count(),
-    "the live-frame budget held",
-  ).toBeLessThanOrEqual(LIVE_FRAMES);
+  expect(await zoomOf(page), "the zoom stayed in the live tier").toBeGreaterThanOrEqual(LIVE_FROM);
+  expect(await page.locator("iframe.ed-app").count(), "the live-frame budget held").toBeLessThanOrEqual(LIVE_FRAMES);
 }
 
 /** The long-task rows' statistic: the longest of all its gestures' longest tasks (0 for none). */
 const longestOf = (values: number[]) => Math.max(0, ...values);
 /** Let the last task of a gesture end (and its long-task entry be made): the next frame, then 50 ms. */
-const settle = (doc: Doc) =>
-  doc.evaluate(
-    () =>
-      new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 50))),
-  );
+const settle = (doc: Doc) => doc.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 50))));
 
 /**
  * `click` (#416, SY-6 "any click to a visible change 100 ms"): arm the next click in the page. `sel` matching
@@ -536,12 +451,7 @@ const settle = (doc: Doc) =>
  * change is in the DOM (the frame that paints it, like perfMarkNextFrame). Both in the page's own clock. `on` is the
  * event that starts it: `composerSuggest` arms a key the same way (`keydown`).
  */
-const armVisibleClick = (
-  page: Page,
-  sel: string,
-  present: boolean,
-  on: "pointerdown" | "keydown" = "pointerdown",
-) =>
+const armVisibleClick = (page: Page, sel: string, present: boolean, on: "pointerdown" | "keydown" = "pointerdown") =>
   page.evaluate(
     ({ sel, present, on }) => {
       const w = window as unknown as {
@@ -550,10 +460,7 @@ const armVisibleClick = (
       };
       w.__clickObs?.disconnect();
       const done = () => (document.querySelector(sel) !== null) === present;
-      if (done())
-        throw new Error(
-          `before the click, ${sel} is already ${present ? "there" : "gone"}`,
-        );
+      if (done()) throw new Error(`before the click, ${sel} is already ${present ? "there" : "gone"}`);
       const c: { down?: number; shown?: number } = {};
       w.__click = c;
       window.addEventListener(on, (e) => (c.down = e.timeStamp), {
@@ -614,10 +521,7 @@ async function centre(l: Locator) {
   return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
 }
 
-test("the editor, the daemon and the edit loop stay within the speed budgets", async ({
-  browser,
-  page,
-}) => {
+test("the editor, the daemon and the edit loop stay within the speed budgets", async ({ browser, page }) => {
   // Up to `rounds` rounds of every metric.
   test.setTimeout(300_000 * rules.rounds);
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -626,11 +530,7 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
    * Measure the budget `key`: rounds of `sample`, each one's p95 (or `stat`: devToCanvas has too few samples for a
    * p95 and takes their median); the median of the rounds is judged.
    */
-  const metric = async (
-    key: string,
-    sample: () => Promise<number[]>,
-    stat: (values: number[]) => number = p95,
-  ) => {
+  const metric = async (key: string, sample: () => Promise<number[]>, stat: (values: number[]) => number = p95) => {
     const b = config.budgets[key]!;
     results.push(
       await measureMetric(
@@ -675,16 +575,10 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
         timeout: 60_000,
       });
       const app2 = tab.frameLocator("iframe.ed-app");
-      const newInvoice2 = app2
-        .getByRole("button", { name: "New invoice" })
-        .first();
+      const newInvoice2 = app2.getByRole("button", { name: "New invoice" }).first();
       const export2 = app2.getByRole("button", { name: "Export" }).first();
       await expect(newInvoice2).toBeVisible({ timeout: 60_000 });
-      await expect(tab.getByTestId("editor-overlay")).toHaveAttribute(
-        "data-boxes",
-        /[1-9]/,
-        { timeout: 30_000 },
-      );
+      await expect(tab.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
       await tab.keyboard.press("Control+0");
       await tab.keyboard.press("Control+-");
       await expect(tab.getByTestId("editor-zoom-pct")).toHaveText("75%");
@@ -702,18 +596,13 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
       };
       /** Empty canvas: under the frame, clear of it and of the islands (checked, not assumed). */
       const emptyCanvas = async () => {
-        const b = (await tab
-          .getByTestId("editor-frame")
-          .first()
-          .boundingBox())!;
+        const b = (await tab.getByTestId("editor-frame").first().boundingBox())!;
         const p = { x: b.x + 200, y: Math.min(b.y + b.height + 80, 860) };
         // The composer (E10 CM-1) is centred between the open panels, so with the inspector open it moves left and can
         // sit on that point: step beside it (left if there's room, else right), still on bare canvas.
         // The tools island sits 8 px left of the composer (#883): step beside the pair, not into it.
         const comp = await tab.getByTestId("composer").boundingBox();
-        const tools = await tab
-          .getByTestId("composer-tools-island")
-          .boundingBox();
+        const tools = await tab.getByTestId("composer-tools-island").boundingBox();
         const c =
           comp && tools
             ? {
@@ -723,27 +612,14 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
                 height: comp.height,
               }
             : comp;
-        if (
-          c &&
-          p.x >= c.x - 8 &&
-          p.x <= c.x + c.width + 8 &&
-          p.y >= c.y - 8 &&
-          p.y <= c.y + c.height + 8
-        ) {
+        if (c && p.x >= c.x - 8 && p.x <= c.x + c.width + 8 && p.y >= c.y - 8 && p.y <= c.y + c.height + 8) {
           p.x = c.x - 40 > 120 ? c.x - 40 : c.x + c.width + 40;
         }
         const ok = await tab.evaluate(({ x, y }) => {
           const el = document.elementFromPoint(x, y);
-          return (
-            !!el?.closest('[data-testid="editor-canvas"]') &&
-            !el.closest(".ed-frame") &&
-            !el.closest("button")
-          );
+          return !!el?.closest('[data-testid="editor-canvas"]') && !el.closest(".ed-frame") && !el.closest("button");
         }, p);
-        expect(
-          ok,
-          `empty canvas at ${Math.round(p.x)},${Math.round(p.y)}`,
-        ).toBe(true);
+        expect(ok, `empty canvas at ${Math.round(p.x)},${Math.round(p.y)}`).toBe(true);
         return p;
       };
 
@@ -759,9 +635,7 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
             const before = await hoverV2Count(tab);
             const to = moves++ % 2 ? b : a;
             await tab.mouse.move(to.x, to.y);
-            await expect
-              .poll(() => hoverV2Count(tab), { timeout: 5_000 })
-              .toBeGreaterThan(before);
+            await expect.poll(() => hoverV2Count(tab), { timeout: 5_000 }).toBeGreaterThan(before);
           }
         } catch (e) {
           await hoverV2Stop(tab);
@@ -771,15 +645,11 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
       };
       await metric("hoverV2", () => hoverRun("ms"));
       await metric("hoverFramesV2", () => hoverRun("frames"));
-      await expect(tab.getByTestId("editor-hover")).toHaveAttribute(
-        "data-name",
-        /\S/,
-      );
+      await expect(tab.getByTestId("editor-hover")).toHaveAttribute("data-name", /\S/);
 
       // Any click → visible change: the minimap on and off, the frame selected by its header, the selection cleared on
       // empty canvas, in turn (pointerdown → the frame that paints it, armVisibleClick).
-      const minimapOn =
-        '[data-testid="editor-minimap-toggle"][aria-pressed="true"]';
+      const minimapOn = '[data-testid="editor-minimap-toggle"][aria-pressed="true"]';
       const selectedFrame = '[data-testid="editor-frame"][data-selected]';
       const header = tab.getByTestId("editor-frame-header").first();
       const startsOn = (await tab.locator(minimapOn).count()) > 0;
@@ -807,10 +677,7 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
         const p = await c.where();
         await armVisibleClick(tab, c.sel, c.present);
         await tab.mouse.click(p.x, p.y);
-        return visibleClickMs(
-          tab,
-          `${c.sel} ${c.present ? "on" : "off"} at ${Math.round(p.x)},${Math.round(p.y)}`,
-        );
+        return visibleClickMs(tab, `${c.sel} ${c.present ? "on" : "off"} at ${Math.round(p.x)},${Math.round(p.y)}`);
       };
       await metric("clickV2", async () => {
         const out: number[] = [];
@@ -848,18 +715,13 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
         async () => {
           const f = (await iframe.boundingBox())!;
           const y = f.y + Math.min(f.height / 3, 200);
-          for (let i = 0; i <= 20; i++)
-            await tab.mouse.move(
-              f.x + f.width * (0.1 + (0.8 * (i % 11)) / 10),
-              y + (i > 10 ? 40 : 0),
-            );
+          for (let i = 0; i <= 20; i++) await tab.mouse.move(f.x + f.width * (0.1 + (0.8 * (i % 11)) / 10), y + (i > 10 ? 40 : 0));
         },
         async () => {
           const p = await emptyCanvas();
           await tab.mouse.move(p.x, p.y);
           await tab.mouse.down();
-          for (let i = 1; i <= 10; i++)
-            await tab.mouse.move(p.x + i * 10, p.y - i * 16);
+          for (let i = 1; i <= 10; i++) await tab.mouse.move(p.x + i * 10, p.y - i * 16);
           await tab.mouse.up();
         },
         async () => {
@@ -868,8 +730,7 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
           const before = await worldTransform(tab);
           await tab.mouse.move(p.x, p.y);
           await tab.mouse.down({ button: "middle" });
-          for (let i = 1; i <= 20; i++)
-            await tab.mouse.move(p.x + dir * i * 4, p.y + dir * i * 2);
+          for (let i = 1; i <= 20; i++) await tab.mouse.move(p.x + dir * i * 4, p.y + dir * i * 2);
           await tab.mouse.up({ button: "middle" });
           // The drag really moved the camera.
           await expect.poll(() => worldTransform(tab)).not.toBe(before);
@@ -899,19 +760,14 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
       const rows = '[data-testid="composer-sugg"] [role="option"]';
       await input.click();
       await expect(input).toBeFocused();
-      await expect(tab.getByTestId("composer")).toHaveAttribute(
-        "data-open",
-        "",
-      );
+      await expect(tab.getByTestId("composer")).toHaveAttribute("data-open", "");
       await expect(input).toHaveValue("");
       await metric("composerSuggest", async () => {
         const out: number[] = [];
         for (let i = 0; i < WARMUP + SAMPLES; i++) {
           await armVisibleClick(tab, rows, true, "keydown");
           await tab.keyboard.press("/");
-          out.push(
-            await visibleClickMs(tab, `"/" in the composer → its suggestions`),
-          );
+          out.push(await visibleClickMs(tab, `"/" in the composer → its suggestions`));
           await tab.keyboard.press("Backspace");
           await expect(tab.locator(rows)).toHaveCount(0);
           await expect(input).toHaveValue("");
@@ -938,23 +794,18 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
     await metric("editOverhead", async () => {
       const out: number[] = [];
       for (let i = 0; i < WARMUP + SAMPLES; i++) {
-        const res = await page.request.post(
-          new URL("/api/edit", baseUrl).toString(),
-          {
-            headers,
-            data: {
-              selection: {
-                src: `${file}:${line}:11`,
-                component: "InvoiceTable",
-              },
-              prompt: `- padding: ${++edits}px`,
+        const res = await page.request.post(new URL("/api/edit", baseUrl).toString(), {
+          headers,
+          data: {
+            selection: {
+              src: `${file}:${line}:11`,
+              component: "InvoiceTable",
             },
+            prompt: `- padding: ${++edits}px`,
           },
-        );
+        });
         expect(res.status(), await res.text()).toBe(200);
-        const { session } = (await (
-          await page.request.get(new URL("/api/session", baseUrl).toString())
-        ).json()) as {
+        const { session } = (await (await page.request.get(new URL("/api/session", baseUrl).toString())).json()) as {
           session: {
             steps: Array<{
               timing?: {
@@ -991,15 +842,9 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
           try {
             await tab.addInitScript(firstFrameProbe, SKELETON_MS);
             await tab.goto(new URL("/", baseUrl).toString());
-            await tab.waitForFunction(
-              () =>
-                (window as unknown as { __ff: { shown?: number } }).__ff
-                  .shown !== undefined,
-              null,
-              {
-                timeout: 60_000,
-              },
-            );
+            await tab.waitForFunction(() => (window as unknown as { __ff: { shown?: number } }).__ff.shown !== undefined, null, {
+              timeout: 60_000,
+            });
             const f = await tab.evaluate(
               () =>
                 (
@@ -1017,24 +862,14 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
             );
             // Applies only when the thread ran a 300 ms timer well before the load; a starved runner is not a skeleton
             // the editor failed to show (#322). Each open says whether it applied, so the check is never silently off.
-            const applies =
-              !f.snapshot &&
-              f.tick !== undefined &&
-              f.loaded - f.tick > SKELETON_MARGIN;
-            const at = (t?: number) =>
-              t === undefined ? "-" : Math.round(t - f.live);
+            const applies = !f.snapshot && f.tick !== undefined && f.loaded - f.tick > SKELETON_MARGIN;
+            const at = (t?: number) => (t === undefined ? "-" : Math.round(t - f.live));
             console.log(
               `firstFrame open ${i + 1}: live ${Math.round(f.live)} ms, tick +${at(f.tick)}, skeleton +${at(f.skeleton)}, loaded +${at(f.loaded)}; skeleton check ${applies ? "applied" : "n/a"}`,
             );
             if (applies) {
-              expect(
-                f.skeleton,
-                `a frame that took ${Math.round(f.loaded - f.live)} ms to load showed its skeleton (SH-6)`,
-              ).toBeDefined();
-              expect(
-                f.skeleton!,
-                "the skeleton showed before the app",
-              ).toBeLessThan(f.loaded);
+              expect(f.skeleton, `a frame that took ${Math.round(f.loaded - f.live)} ms to load showed its skeleton (SH-6)`).toBeDefined();
+              expect(f.skeleton!, "the skeleton showed before the app").toBeLessThan(f.loaded);
             }
             out.push(Math.round(f.shown));
           } finally {
@@ -1077,35 +912,19 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
         (els) =>
           els.filter((el) => {
             const r = el.getBoundingClientRect();
-            return (
-              r.right > -r.width &&
-              r.left < innerWidth + r.width &&
-              r.bottom > -r.height &&
-              r.top < innerHeight + r.height
-            );
+            return r.right > -r.width && r.left < innerWidth + r.width && r.bottom > -r.height && r.top < innerHeight + r.height;
           }).length,
       );
-      expect(inReach, "frames in reach at this zoom").toBeGreaterThan(
-        LIVE_FRAMES,
-      );
-      await expect
-        .poll(() => tab.locator("iframe.ed-app").count(), { timeout: 30_000 })
-        .toBe(LIVE_FRAMES);
-      await expect(tab.locator("iframe.ed-app:not([data-loaded])")).toHaveCount(
-        0,
-        { timeout: 60_000 },
-      );
+      expect(inReach, "frames in reach at this zoom").toBeGreaterThan(LIVE_FRAMES);
+      await expect.poll(() => tab.locator("iframe.ed-app").count(), { timeout: 30_000 }).toBe(LIVE_FRAMES);
+      await expect(tab.locator("iframe.ed-app:not([data-loaded])")).toHaveCount(0, { timeout: 60_000 });
       const g = cameraGestures(tab);
 
       await metric("frame40x8", async () => {
         await g.there(); // warm-up
         await g.back();
         await g.zoom();
-        const out = [
-          ...(await frameTimes(tab, g.there)),
-          ...(await frameTimes(tab, g.back)),
-          ...(await frameTimes(tab, g.zoom)),
-        ];
+        const out = [...(await frameTimes(tab, g.there)), ...(await frameTimes(tab, g.back)), ...(await frameTimes(tab, g.zoom))];
         await expectLiveCanvas(tab);
         return out;
       });
@@ -1113,16 +932,8 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
       // The editor page's observer is the instrument: it sees an 80 ms task in the page and one in a live frame (Chromium
       // reports a live frame's long tasks to the editor's observer too, which also covers frames that go live
       // mid-gesture). If a browser ever stopped doing that, this fails instead of the metric reading 0.
-      expect(
-        await tab.evaluate(() =>
-          PerformanceObserver.supportedEntryTypes.includes("longtask"),
-        ),
-        "this browser reports long tasks",
-      ).toBe(true);
-      const live = (await (await tab
-        .locator("iframe.ed-app[data-loaded]")
-        .first()
-        .elementHandle())!.contentFrame())!;
+      expect(await tab.evaluate(() => PerformanceObserver.supportedEntryTypes.includes("longtask")), "this browser reports long tasks").toBe(true);
+      const live = (await (await tab.locator("iframe.ed-app[data-loaded]").first().elementHandle())!.contentFrame())!;
       for (const doc of [tab, live] as Doc[]) {
         await longTasksStart(tab);
         await doc.evaluate(
@@ -1191,14 +1002,9 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
             try {
               const res = await fetch(new URL("/api/health", started.url));
               const end = Date.now();
-              expect(res.status, "the daemon's health endpoint answers").toBe(
-                200,
-              );
+              expect(res.status, "the daemon's health endpoint answers").toBe(200);
               expect(((await res.json()) as { ok?: boolean }).ok).toBe(true);
-              expect(
-                started.log(),
-                "inspa attaches to the dev server that is already running",
-              ).toMatch(/Attaching to your dev server at/);
+              expect(started.log(), "inspa attaches to the dev server that is already running").toMatch(/Attaching to your dev server at/);
               out.push(end - t0);
             } finally {
               await killTree(child);
@@ -1217,30 +1023,15 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
             const t0 = Date.now();
             const started = await startInspa(dir);
             child = started.child;
-            expect(
-              started.log(),
-              "inspa attaches to the dev server that is already running",
-            ).toMatch(/Attaching to your dev server at/);
+            expect(started.log(), "inspa attaches to the dev server that is already running").toMatch(/Attaching to your dev server at/);
             const tab = await browser.newPage();
             try {
               await tab.addInitScript(screenReady);
               await tab.goto(started.url);
-              await tab.waitForFunction(
-                () =>
-                  (window as unknown as { __screenReadyAt?: number })
-                    .__screenReadyAt !== undefined,
-                null,
-                {
-                  timeout: 60_000,
-                },
-              );
-              out.push(
-                (await tab.evaluate(
-                  () =>
-                    (window as unknown as { __screenReadyAt: number })
-                      .__screenReadyAt,
-                )) - t0,
-              );
+              await tab.waitForFunction(() => (window as unknown as { __screenReadyAt?: number }).__screenReadyAt !== undefined, null, {
+                timeout: 60_000,
+              });
+              out.push((await tab.evaluate(() => (window as unknown as { __screenReadyAt: number }).__screenReadyAt)) - t0);
             } finally {
               await tab.close();
             }
@@ -1286,17 +1077,11 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
         await expect(tab.getByTestId("editor")).toBeVisible({
           timeout: 30_000,
         });
-        await expect(tab.locator("iframe.ed-app").first()).toHaveAttribute(
-          "data-loaded",
-          "",
-          { timeout: 60_000 },
-        );
+        await expect(tab.locator("iframe.ed-app").first()).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
       }
       const [a, b] = tabs as [Page, Page];
       try {
-        await expect
-          .poll(() => room.members(), { timeout: 15_000 })
-          .toBeGreaterThanOrEqual(2);
+        await expect.poll(() => room.members(), { timeout: 15_000 }).toBeGreaterThanOrEqual(2);
         // Two points on bare canvas in A, at least 150 px apart: the camera zoomed out (⌘0 then ⌘− four times) so the
         // frame leaves canvas free beside it, then the first such pair on a 40 px grid over the canvas's middle (islands and panels sit along its
         // edges, and some only show once there is activity), each checked as the click rows' `emptyCanvas` checks its
@@ -1306,14 +1091,10 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
         for (let i = 0; i < 4; i++) {
           const before = await a.getByTestId("editor-zoom-pct").textContent();
           await a.keyboard.press("Control+-");
-          await expect(a.getByTestId("editor-zoom-pct")).not.toHaveText(
-            before ?? "",
-          );
+          await expect(a.getByTestId("editor-zoom-pct")).not.toHaveText(before ?? "");
         }
         const points = await a.evaluate(() => {
-          const canvas = document
-            .querySelector('[data-testid="editor-canvas"]')!
-            .getBoundingClientRect();
+          const canvas = document.querySelector('[data-testid="editor-canvas"]')!.getBoundingClientRect();
           const bare: Array<{ x: number; y: number }> = [];
           for (let y = canvas.top + 160; y < canvas.bottom - 160; y += 40) {
             for (let x = canvas.left + 320; x < canvas.right - 320; x += 40) {
@@ -1321,17 +1102,13 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
               if (
                 el?.closest('[data-testid="editor-canvas"]') &&
                 !el.closest(".ed-frame") &&
-                !el.closest(
-                  'button, input, textarea, [role="toolbar"], [data-testid="composer"]',
-                )
+                !el.closest('button, input, textarea, [role="toolbar"], [data-testid="composer"]')
               )
                 bare.push({ x, y });
             }
           }
           const first = bare[0];
-          const second =
-            first &&
-            bare.find((p) => Math.hypot(p.x - first.x, p.y - first.y) >= 150);
+          const second = first && bare.find((p) => Math.hypot(p.x - first.x, p.y - first.y) >= 150);
           return first && second ? [first, second] : [];
         });
         expect(points, "two points on bare canvas in editor A").toHaveLength(2);
@@ -1349,34 +1126,23 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
         await a.evaluate(() => {
           const w = window as unknown as { __tcMoves: number[] };
           w.__tcMoves = [];
-          addEventListener(
-            "pointermove",
-            (e) => w.__tcMoves.push(performance.timeOrigin + e.timeStamp),
-            { capture: true, passive: true },
-          );
+          addEventListener("pointermove", (e) => w.__tcMoves.push(performance.timeOrigin + e.timeStamp), { capture: true, passive: true });
         });
         await b.evaluate(() => {
           const w = window as unknown as { __tcSeen: number[] };
           w.__tcSeen = [];
           let last = "";
           const tick = () => {
-            const el = document.querySelector(
-              '[data-testid="editor-peer-cursor"]',
-            );
+            const el = document.querySelector('[data-testid="editor-peer-cursor"]');
             const r = el?.getBoundingClientRect();
             const at = r ? `${Math.round(r.left)},${Math.round(r.top)}` : "";
-            if (at && last && at !== last)
-              w.__tcSeen.push(performance.timeOrigin + performance.now());
+            if (at && last && at !== last) w.__tcSeen.push(performance.timeOrigin + performance.now());
             if (at) last = at;
             requestAnimationFrame(tick);
           };
           requestAnimationFrame(tick);
         });
-        const read = (p: Page, key: string) =>
-          p.evaluate(
-            (k) => (window as unknown as Record<string, number[]>)[k] ?? [],
-            key,
-          );
+        const read = (p: Page, key: string) => p.evaluate((k) => (window as unknown as Record<string, number[]>)[k] ?? [], key);
         await metric("teammateCursor", async () => {
           const out: number[] = [];
           for (let i = 0; i < WARMUP + SAMPLES; i++) {
@@ -1409,9 +1175,7 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
   });
 
   // Every budget in the file was measured: a metric that is in the file and not in the run is a hole.
-  expect(results.map((r) => r.key).sort()).toEqual(
-    Object.keys(config.budgets).sort(),
-  );
+  expect(results.map((r) => r.key).sort()).toEqual(Object.keys(config.budgets).sort());
   await conclude("perf budgets (#742):", results, test.info());
 });
 
@@ -1424,9 +1188,7 @@ test("the editor, the daemon and the edit loop stay within the speed budgets", a
 // ("/", 1280 wide) clears it, which leaves the frame's left edge at x 12, under the rail's column (x 12 to 52). A
 // locator click on the header then waits forever ("<div class=v-railcol> intercepts pointer events", retried until
 // the test timeout), and a fixed offset (24 px) lands on the State chip instead.
-test("T-MO-08: opening and closing each liquid surface five times runs no main-thread task over 50 ms", async ({
-  browser,
-}) => {
+test("T-MO-08: opening and closing each liquid surface five times runs no main-thread task over 50 ms", async ({ browser }) => {
   test.setTimeout(120_000);
   const context = await browser.newContext({
     reducedMotion: "no-preference",
@@ -1470,8 +1232,7 @@ test("T-MO-08: opening and closing each liquid surface five times runs no main-t
               const y = r.top + r.height / 2;
               for (let x = r.left + 2; x < r.right; x += 2) {
                 const hit = document.elementFromPoint(x, y);
-                if (hit && h.contains(hit) && !hit.closest("button"))
-                  return { x, y };
+                if (hit && h.contains(hit) && !hit.closest("button")) return { x, y };
               }
               return null;
             });
@@ -1520,14 +1281,9 @@ test("T-MO-08: opening and closing each liquid surface five times runs no main-t
       }
       worst[s.name] = await longTasksStop(page);
     }
-    console.log(
-      `T-MO-08 longest task per surface (ms): ${JSON.stringify(worst)}`,
-    );
+    console.log(`T-MO-08 longest task per surface (ms): ${JSON.stringify(worst)}`);
     for (const [name, ms] of Object.entries(worst)) {
-      expect(
-        ms,
-        `${name}: longest main-thread task while opening and closing`,
-      ).toBeLessThanOrEqual(50);
+      expect(ms, `${name}: longest main-thread task while opening and closing`).toBeLessThanOrEqual(50);
     }
   } finally {
     await context.close();

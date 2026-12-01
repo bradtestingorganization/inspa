@@ -27,79 +27,27 @@
   min-width: 0;
   pointer-events: none;
 }
-.ed-compwrap > .ed-tisl,
-.ed-ccol > * {
-  pointer-events: auto;
-}
-.ed-comp {
-  max-width: 100%;
-}
-.ed-comp .v-in {
-  width: 440px;
-  max-width: 100%;
-}
-.ed-cline {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.ed-cline textarea {
-  height: 19px;
-  padding: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  line-height: 19px;
-}
-.ed-sugg {
-  width: 720px;
-  max-width: 100%;
-  box-sizing: border-box;
-}
-.ed-sugg .ed-sdesc {
-  color: var(--muted);
-}
+.ed-compwrap > .ed-tisl, .ed-ccol > * { pointer-events: auto; }
+.ed-comp { max-width: 100%; }
+.ed-comp .v-in { width: 440px; max-width: 100%; }
+.ed-cline { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; }
+.ed-cline textarea { height: 19px; padding: 0; overflow: hidden; white-space: nowrap; line-height: 19px; }
+.ed-sugg { width: 720px; max-width: 100%; box-sizing: border-box; }
+.ed-sugg .ed-sdesc { color: var(--muted); }
 /* CM-11 places with thumbnails: the kit's 44 x 30 .v-tn, so the row is the menu's 38 px thumbnail row (kit menu.css),
    not the suggestions' 32; the tile is cropped to the thumbnail, never stretched. */
-.ed-sugg .v-li:has(> .v-tn) {
-  height: 38px;
-}
-.ed-sugg img.v-tn {
-  object-fit: cover;
-  object-position: top left;
-}
-.ed-sugg .ed-sprompt {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+.ed-sugg .v-li:has(> .v-tn) { height: 38px; }
+.ed-sugg img.v-tn { object-fit: cover; object-position: top left; }
+.ed-sugg .ed-sprompt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The classic sheet (loaded beside the new editor) rings a focused textarea; the composer's field is ringed by its box. */
-.ed-comp :is(.v-ctext, .ed-cline) textarea:is(:focus, :focus-visible) {
-  outline: none;
-  box-shadow: none;
-  border: 0;
-}
+.ed-comp :is(.v-ctext, .ed-cline) textarea:is(:focus, :focus-visible) { outline: none; box-shadow: none; border: 0; }
 /* CM-3 menus rise from the composer's left edge, above it (kit .v-cmenu: 320 px, origin bottom left): the column is
    the composer's width, so its start is the composer's left edge. */
-.ed-cmenu {
-  align-self: flex-start;
-}
+.ed-cmenu { align-self: flex-start; }
 /* rail.css (Layers) also defines .v-kind as a 9 px glyph box; in the @ list it is the kind tag (composer.css), so undo the box. */
-.ed-cmenu .v-kind {
-  width: auto;
-  height: auto;
-  border: 0;
-  border-radius: 0;
-}
+.ed-cmenu .v-kind { width: auto; height: auto; border: 0; border-radius: 0; }
 /* CM-2 the tools island (#883): 48 px, 14 px radius, paper and sh-2 like the composer; 34 px buttons 2 px apart. */
-.ed-tisl {
-  position: relative;
-  flex: none;
-  height: 48px;
-}
+.ed-tisl { position: relative; flex: none; height: 48px; }
 .ed-tbar {
   box-sizing: border-box;
   display: flex;
@@ -112,28 +60,13 @@
   box-shadow: var(--sh-2);
   color: var(--ink);
 }
-.ed-tbar .v-ib {
-  width: 34px;
-  height: 34px;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 9px;
-}
+.ed-tbar .v-ib { width: 34px; height: 34px; min-height: 0; padding: 0; border: 0; border-radius: 9px; }
 /* The classic sheet's :where(button) fill (as rail.css undoes it): at rest a tool is clear; hover and ink still win. */
-.ed-tbar .v-ib:not(:hover, :active, .v-ib--ink) {
-  background: transparent;
-}
+.ed-tbar .v-ib:not(:hover, :active, .v-ib--ink) { background: transparent; }
 /* Folded (composer expanded): the island keeps a 46 px place, the active tool with a grip line under it. Open (hover
    or focus), the bar floats over the canvas from that place, right edge fixed, so the composer never moves. */
-.ed-tisl--fold {
-  width: 46px;
-}
-.ed-tisl--fold > .ed-tbar {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-}
+.ed-tisl--fold { width: 46px; }
+.ed-tisl--fold > .ed-tbar { position: absolute; right: 0; bottom: 0; }
 .ed-tisl--fold:not([data-open]) > .ed-tbar::after {
   content: "";
   position: absolute;
@@ -145,147 +78,54 @@
   border-radius: 1px;
   background: var(--line-strong);
 }
-.ed-tisl[data-open] > .ed-tbar {
-  z-index: 1;
-  box-shadow: var(--sh-3);
-}
+.ed-tisl[data-open] > .ed-tbar { z-index: 1; box-shadow: var(--sh-3); }
 /* Opening: the other tools slide in from the folded one and fade (140 ms, transform and opacity only). */
-.ed-tisl[data-open] .v-ib:not([aria-checked="true"]) {
-  animation: ed-tools-in var(--dur-2) var(--ease-out) both;
-}
+.ed-tisl[data-open] .v-ib:not([aria-checked="true"]) { animation: ed-tools-in var(--dur-2) var(--ease-out) both; }
 @keyframes ed-tools-in {
-  from {
-    opacity: 0;
-    transform: translateX(8px);
-  }
+  from { opacity: 0; transform: translateX(8px); }
 }
 /* Click in: the input box rises into the card on liquid.morph (Composer.tsx, V3-01 › morph), not a keyframe.
    Click out: the folded tools are mounted again and slide back in from the composer's side and fade. */
-.ed-tisl:not(.ed-tisl--fold) .v-ib:not([aria-checked="true"]) {
-  animation: ed-tools-back var(--dur-3) var(--ease-out) both;
-}
+.ed-tisl:not(.ed-tisl--fold) .v-ib:not([aria-checked="true"]) { animation: ed-tools-back var(--dur-3) var(--ease-out) both; }
 @keyframes ed-tools-back {
-  from {
-    opacity: 0;
-    transform: translateX(14px) scale(0.85);
-  }
+  from { opacity: 0; transform: translateX(14px) scale(0.85); }
 }
 /* Reduced motion: no slide, an instant swap. */
 @media (prefers-reduced-motion: reduce) {
   .ed-tisl[data-open] .v-ib:not([aria-checked="true"]),
-  .ed-tisl:not(.ed-tisl--fold) .v-ib:not([aria-checked="true"]) {
-    animation: none;
-  }
+  .ed-tisl:not(.ed-tisl--fold) .v-ib:not([aria-checked="true"]) { animation: none; }
 }
 /* Rows are <button>s: left-aligned, with a detail or shortcut pushed to the right edge (E10 CM-3). */
-.ed-cmenu .v-li {
-  justify-content: flex-start;
-  width: 100%;
-  text-align: left;
-}
-.ed-cmenu .v-li > :last-child:not(:first-child) {
-  margin-left: auto;
-}
+.ed-cmenu .v-li { justify-content: flex-start; width: 100%; text-align: left; }
+.ed-cmenu .v-li > :last-child:not(:first-child) { margin-left: auto; }
 
 /* CM-3d: words still being heard, grey until they settle into the input. */
-.ed-heard {
-  color: var(--ink-3);
-  font-size: 12px;
-  max-width: 220px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+.ed-heard { color: var(--ink-3); font-size: 12px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* E16 Draw: the strip takes the tools row's place above the input (same 48 px island, so nothing else moves). The Draw
    key at its head is lit while the mode is on; the tool in hand is ink. It rises 6 px and fades in, as the tools do. */
-.ed-tbar--draw {
-  animation: ed-strip-in var(--dur-3) var(--ease-out) both;
-}
+.ed-tbar--draw { animation: ed-strip-in var(--dur-3) var(--ease-out) both; }
 @keyframes ed-strip-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
+  from { opacity: 0; transform: translateY(6px); }
 }
-.ed-tbar .v-ib svg {
-  width: 16px;
-  height: 16px;
-}
-.ed-tbar--draw .v-ib {
-  color: var(--ink-2);
-}
-.ed-tbar--draw .v-ib:hover {
-  color: var(--ink);
-}
-.ed-tbar--draw .v-ib[aria-pressed="true"] {
-  background: var(--ink);
-  color: var(--on-ink);
-}
-.ed-tbar--draw .ed-draw-mode[aria-pressed="true"] {
-  background: var(--sel);
-  color: var(--on-ink);
-}
-.ed-tbar--draw .v-ib:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-.ed-tdiv {
-  flex: none;
-  width: 1px;
-  align-self: stretch;
-  margin: 6px 4px;
-  background: var(--line);
-}
+.ed-tbar .v-ib svg { width: 16px; height: 16px; }
+.ed-tbar--draw .v-ib { color: var(--ink-2); }
+.ed-tbar--draw .v-ib:hover { color: var(--ink); }
+.ed-tbar--draw .v-ib[aria-pressed="true"] { background: var(--ink); color: var(--on-ink); }
+.ed-tbar--draw .ed-draw-mode[aria-pressed="true"] { background: var(--sel); color: var(--on-ink); }
+.ed-tbar--draw .v-ib:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.ed-tdiv { flex: none; width: 1px; align-self: stretch; margin: 6px 4px; background: var(--line); }
 @media (prefers-reduced-motion: reduce) {
-  .ed-tbar--draw {
-    animation: none;
-  }
+  .ed-tbar--draw { animation: none; }
 }
 
 /* A chip's × (E10 CM-4): the chip's own button, 16 px, in the chip's blue; it fills on hover and rings on focus. */
-.v-chip2 .ed-chip-x {
-  all: unset;
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  margin: 0 -4px 0 4px;
-  border-radius: 4px;
-  color: inherit;
-  cursor: default;
-  opacity: 0.7;
-}
-.v-chip2 .ed-chip-x svg {
-  width: 10px;
-  height: 10px;
-}
-.v-chip2 .ed-chip-x:hover {
-  opacity: 1;
-  background: var(--sel-soft);
-}
-.v-chip2 .ed-chip-x:focus-visible {
-  opacity: 1;
-  box-shadow: var(--focus-ring);
-}
-.ed-tbar--draw .ed-draw-mode[aria-pressed="true"] {
-  color: var(--on-sel);
-}
+.v-chip2 .ed-chip-x { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; margin: 0 -4px 0 4px; border-radius: 4px; color: inherit; cursor: default; opacity: 0.7; }
+.v-chip2 .ed-chip-x svg { width: 10px; height: 10px; }
+.v-chip2 .ed-chip-x:hover { opacity: 1; background: var(--sel-soft); }
+.v-chip2 .ed-chip-x:focus-visible { opacity: 1; box-shadow: var(--focus-ring); }
+.ed-tbar--draw .ed-draw-mode[aria-pressed="true"] { color: var(--on-sel); }
 
 /* A locked tool: a small dot in the corner of its key. */
-.ed-tbar--draw .v-ib[data-locked] {
-  position: relative;
-}
-.ed-tbar--draw .v-ib[data-locked]::after {
-  content: "";
-  position: absolute;
-  right: 4px;
-  top: 4px;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--on-ink);
-  box-shadow: 0 0 0 1px var(--ink);
-}
+.ed-tbar--draw .v-ib[data-locked] { position: relative; }
+.ed-tbar--draw .v-ib[data-locked]::after { content: ""; position: absolute; right: 4px; top: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--on-ink); box-shadow: 0 0 0 1px var(--ink); }
