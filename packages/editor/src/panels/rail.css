@@ -72,6 +72,24 @@
 }
 .ed-list-hl[data-on] { opacity: 1; }
 
+/* MO-LS-15: a filter row's one ink marker (FilterThumb, data-glide=filter) carries the pressed filter's fill. */
+.ed-side .v-filters:has(> .ed-filter-hl) { position: relative; }
+.ed-side .v-filters:has(> .ed-filter-hl) > .v-filter { position: relative; z-index: 1; }
+.ed-side .v-filters:has(> .ed-filter-hl) > .v-filter[aria-pressed="true"] { background: transparent; }
+.ed-filter-hl {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 40px;
+  height: 24px;
+  z-index: 0;
+  border-radius: var(--r-pill);
+  background: var(--ink);
+  opacity: 0;
+  pointer-events: none;
+}
+.ed-filter-hl[data-on] { opacity: 1; }
+
 /* PN-10, V3-06 state 7: a decision is its pick, its reason and when · who · where. */
 .ed-dec-row { flex-direction: column; align-items: flex-start; gap: 2px; height: auto; padding-top: 6px; padding-bottom: 6px; white-space: normal; }
 .ed-dec-row b { font-weight: var(--fw-medium); }
