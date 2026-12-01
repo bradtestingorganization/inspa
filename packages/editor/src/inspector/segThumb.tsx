@@ -48,14 +48,15 @@ export function placeThumb(thumb: HTMLElement, on: HTMLElement, animate: boolean
  * Keeps the track's thumb on its current item (`[aria-checked=true]` or `[aria-selected=true]`): it glides when the
  * current item changes, and follows a resize of the track at once.
  */
-export function useSegThumb(track: RefObject<HTMLElement | null>, current: string | null): void {
+export function useSegThumb(track: RefObject<HTMLElement | null>, current: string | null, glide = "seg-thumb"): void {
   const reduced = prefersReducedMotion();
   const last = useRef<string | null | undefined>(undefined);
   const seen = useRef("");
   useLayoutEffect(() => {
     const t = track.current;
-    const thumb = t?.querySelector<HTMLElement>(':scope > [data-glide="seg-thumb"]');
-    if (!t || !thumb) return;
+    const thumb = t?.querySelector<HTMLElement>(`:scope > [data-glide="${glide}"]`);
+    // Not laid out (a hidden segment): nothing to measure until it shows again.
+    if (!t || !thumb || !t.offsetParent) return;
     const on = t.querySelector<HTMLElement>(':scope > [aria-checked="true"], :scope > [aria-selected="true"]');
     thumb.hidden = !on;
     if (!on) {
@@ -78,13 +79,13 @@ export function useSegThumb(track: RefObject<HTMLElement | null>, current: strin
     const ro = new ResizeObserver(() => {
       if (t.offsetWidth === w) return;
       w = t.offsetWidth;
-      const thumb = t.querySelector<HTMLElement>(':scope > [data-glide="seg-thumb"]');
+      const thumb = t.querySelector<HTMLElement>(`:scope > [data-glide="${glide}"]`);
       const on = t.querySelector<HTMLElement>(':scope > [aria-checked="true"], :scope > [aria-selected="true"]');
       if (thumb && on) placeThumb(thumb, on, false, reduced);
     });
     ro.observe(t);
     return () => ro.disconnect();
-  }, [track, reduced]);
+  }, [track, reduced, glide]);
 }
 
 /** The thumb element: first in its track, under the items. */
