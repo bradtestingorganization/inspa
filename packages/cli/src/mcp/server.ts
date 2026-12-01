@@ -11,6 +11,8 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import path from "node:path";
 import { ensureScratchDir } from "@inspa/core";
+import type { ScopeCoordinator } from "./coordination.js";
+import { coordinationTools } from "./coordination-tools.js";
 import { clearMcpPresence, writeMcpPresence } from "./presence.js";
 import { ALL_TOOLS } from "./tools/index.js";
 import type { McpTool, McpToolResult } from "./types.js";
@@ -22,6 +24,11 @@ export interface McpServerOptions {
   version?: string;
   /** Defaults to ALL_TOOLS (tests inject their own). */
   tools?: McpTool[];
+  /**
+   * The run scheduler's scope coordination (#199). Given, the server also offers `claim_scope`, `release_scope`,
+   * `report_progress` and `list_runs`, and every tool call renews the calling client's leases.
+   */
+  coordination?: ScopeCoordinator;
 }
 
 const errorResult = (text: string): McpToolResult => ({ isError: true, content: [{ type: "text", text }] });
@@ -33,7 +40,10 @@ export async function callTool(
   args: Record<string, unknown> | undefined,
   root: string,
   client?: string,
+  coordination?: ScopeCoordinator,
 ): Promise<McpToolResult> {
+  // #199: any call is a sign of life from this client, so its leases stay held.
+  coordination?.touch(client);
   const tool = tools.find((t) => t.name === name);
   if (!tool) return errorResult(`Unknown tool "${name}". Available: ${tools.map((t) => t.name).join(", ")}.`);
   try {
@@ -46,7 +56,7 @@ export async function callTool(
 /** Build the MCP server (not yet connected to a transport). */
 export function createMcpServer(opts: McpServerOptions): Server {
   const root = path.resolve(opts.root);
-  const tools = opts.tools ?? ALL_TOOLS;
+  const tools = [...(opts.tools ?? ALL_TOOLS), ...(opts.coordination ? coordinationTools(opts.coordination) : [])];
   const server = new Server(
     { name: "inspa", version: opts.version ?? "0.0.0" },
     {
@@ -62,7 +72,7 @@ export function createMcpServer(opts: McpServerOptions): Server {
   }));
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
     // #141: the client's name says which agent called (record_step credits it on the step).
-    const result = await callTool(tools, req.params.name, req.params.arguments, root, server.getClientVersion()?.name);
+    const result = await callTool(tools, req.params.name, req.params.arguments, root, server.getClientVersion()?.name, opts.coordination);
     return { ...result };
   });
   return server;
