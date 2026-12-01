@@ -60,6 +60,8 @@
   --spark-1: #7c3aed;
   --spark-2: #0891b2;
   --spark-3: #db2777;
+  /* The "being edited" ring (editor runs/editing.css): the same in light and dark, the loudest thing on the canvas. */
+  --agent-rainbow: conic-gradient(from 0deg, #ff3b6b, #ff9f1a, #ffd60a, #34d46b, #19b6ff, #7a5cff, #e04bd8, #ff3b6b);
   --agent: #be185d;
   /* The agent's soft fill (#562): a working tile or option's chip, the spark's resting ring. The master doc draws no
      agent soft, so this is Ink's value carried over unchanged (spark-3 at 10%); dark follows DS-Dark's soft-fill rule,

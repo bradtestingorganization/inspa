@@ -40,6 +40,7 @@ import { LandedToast } from "./history/LandedToast.js";
 import { EDITOR_WRITES, OVERLAY_WRITES, readOnlyWhile } from "./history/readOnly.js";
 import { RunNotifications } from "./surfaces/Overlays.js";
 import { RunsPins } from "./runs/Pins.js";
+import { RunsEditing } from "./runs/EditingRing.js";
 import { RunsHold } from "./runs/Hold.js";
 import { RunsHostContext } from "./runs/hostContext.js";
 import { RunInspector } from "./runs/RunInspector.js";
@@ -132,6 +133,7 @@ export function Editor({
               <div className="ed" data-testid="editor" data-editor="2" data-home={home ? "" : undefined}>
                 {/* The canvas, edge to edge under the islands: free frames joined by flow arrows. */}
                 <Canvas snapshots={snapshots} />
+                {runs && <RunsEditing host={runs} />}
                 {runs && <RunsHold host={runs} />}
                 {runs && <RunsWash store={runs.store} />}
                 {runs && <LandedToast store={runs.store} />}
