@@ -888,10 +888,6 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
       className="ed-compwrap"
       ref={wrapRef}
       style={{ left, right }}
-      // V3-04 › Regions: the last F6 region; it holds the suggestions too, so focus there is still the composer's.
-      role="region"
-      aria-label="Composer"
-      data-region="composer"
       data-testid="composer-wrap"
       data-hidden={hidden ? "" : undefined}
       inert={hidden}
@@ -917,7 +913,9 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
       {...dropProps}
     >
       {/* V3-08: one island. The tools are the first segment of the composer itself (below), not an island beside it. */}
-      <div className="ed-ccol">
+      {/* V3-04 › Regions: the last F6 region, the composer's own column (its glow fits the composer); it holds the
+          suggestions and menus too, so focus there is still the composer's. */}
+      <div className="ed-ccol" role="region" aria-label="Composer" data-region="composer">
         {open && mention && <MentionMenu rows={mention.rows} kind={mention.kind} active={mentionActive} onPick={pickMention} />}
         {open && menu === "plus" && <PlusMenu items={plusItems} tools={commands.mcpTools ?? []} onConnect={closeThen(openConnections)} />}
         {open && menu === "mode" && !draftFile && (

@@ -7,6 +7,7 @@
 import { useState } from "react";
 import { SHORTCUT_GROUPS } from "../keys.js";
 import type { Region } from "../focus.js";
+import { SearchGlyph } from "../panels/icons.js";
 import { regionOf } from "../regions.js";
 import { Sheet } from "./Sheet.js";
 
@@ -62,6 +63,7 @@ export function ShortcutsSheet({ onClose, closing }: { onClose: () => void; clos
   return (
     <Sheet size="md" title="Keyboard shortcuts" onClose={onClose} closing={closing} testId="editor-shortcuts-sheet">
       <label className="v-search ed-keys-filter">
+        <SearchGlyph />
         <input
           type="search"
           value={filter}
