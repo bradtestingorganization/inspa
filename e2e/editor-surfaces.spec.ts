@@ -457,6 +457,75 @@ test("SF-8: a link dropped on the canvas goes into the prompt; a drag that start
   await expect(page.getByTestId("editor-drop")).toHaveCount(0);
 });
 
+/** Fires a drag event at the element under (x, y) carrying a link, as a browser tab's address dragged in does (no files). */
+async function dragLink(page: Page, type: "dragenter" | "dragover" | "dragleave" | "drop", x: number, y: number, url: string) {
+  await page.evaluate(
+    ({ type, x, y, url }) => {
+      const target = document.elementFromPoint(x, y) ?? document.body;
+      const dt = new DataTransfer();
+      dt.setData("text/uri-list", `# dragged from a tab\r\n${url}`);
+      dt.setData("text/plain", url);
+      target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, dataTransfer: dt }));
+    },
+    { type, x, y, url },
+  );
+}
+
+// An address with git words in it: the overlay never shows the link itself, so none reach the screen.
+const LINK = "https://example.com/main/pull/42";
+
+test("SF-8: a link dropped on an element goes into the prompt as a reference for that element", async ({ page }) => {
+  await open(page);
+  const frame = page.getByTestId("editor-frame").first();
+  const { x, y } = await onTable(frame);
+  await dragLink(page, "dragenter", x, y, LINK);
+  await dragLink(page, "dragover", x, y, LINK);
+  await expect(page.getByTestId("editor-drop")).toHaveAttribute("data-target", "element");
+  // A held drag sends dragover again and again (every 50 ms or so): it names the element once the frame answers.
+  await expect
+    .poll(async () => {
+      await dragLink(page, "dragover", x, y, LINK);
+      return page.getByTestId("editor-drop-where").innerText();
+    })
+    .toMatch(/^Drop on [A-Z]\w+$/);
+  const picked = (await page.getByTestId("editor-drop-where").innerText()).replace(/^Drop on /, "");
+  await expect(page.getByTestId("editor-drop-does")).toHaveText("to attach as a reference");
+  expect(await page.getByTestId("editor-drop").innerText()).not.toMatch(GIT_WORDS);
+  await dragLink(page, "drop", x, y, LINK);
+  await expect(page.getByTestId("editor-drop")).toHaveCount(0);
+  // The link is in the prompt (once, not also typed in by the browser), and the prompt is about that element.
+  await expect(page.getByTestId("composer-input")).toHaveValue(LINK);
+  await expect(page.getByTestId("composer-target")).toContainText(picked);
+  await expect(page.getByTestId("editor-toast")).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.hasAttribute("data-ed-dropping"))).toBe(false);
+});
+
+test("SF-8: a link dropped on the canvas goes into the prompt; a drag that starts inside the editor shows nothing", async ({ page }) => {
+  await open(page);
+  const at = await emptyPoint(page);
+  await dragLink(page, "dragenter", at.x, at.y, LINK);
+  await expect(page.getByTestId("editor-drop-where")).toHaveText("Drop on the canvas");
+  // A link is never a folder or an image note: it says where it goes.
+  await expect(page.getByTestId("editor-drop-does")).toHaveText("to attach the link to your prompt");
+  expect(await page.getByTestId("editor-drop").innerText()).not.toMatch(GIT_WORDS);
+  await dragLink(page, "drop", at.x, at.y, LINK);
+  await expect(page.getByTestId("editor-drop")).toHaveCount(0);
+  await expect(page.getByTestId("composer-input")).toHaveValue(LINK);
+  await expect(page.getByTestId("editor-toast")).toHaveCount(0);
+
+  // A drag that began in this window (here a link in the chrome) is the editor's own: no overlay.
+  await page.evaluate(() => document.body.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: new DataTransfer() })));
+  await dragLink(page, "dragenter", at.x, at.y, LINK);
+  await dragLink(page, "dragover", at.x, at.y, LINK);
+  await expect(page.getByTestId("editor-drop")).toHaveCount(0);
+  await page.evaluate(() => document.body.dispatchEvent(new DragEvent("dragend", { bubbles: true })));
+  // Once it ends, a link from elsewhere shows it again.
+  await dragLink(page, "dragenter", at.x, at.y, LINK);
+  await expect(page.getByTestId("editor-drop")).toBeVisible();
+  await dragLink(page, "dragleave", at.x, at.y, LINK);
+  await expect(page.getByTestId("editor-drop")).toHaveCount(0);
+});
+
 test("SF-8: an image dropped on empty canvas becomes an image note where it landed, and stays after a reload", async ({ page }) => {
   await open(page);
   const png = tinyPng();
