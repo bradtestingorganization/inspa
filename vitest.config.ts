@@ -18,6 +18,7 @@ const packagesTest = {
   // Test packages against each other's source, so `npm test` works on a clean clone (no build).
   alias: {
     "@inspa/core": fileURLToPath(new URL("./packages/core/src/index.ts", import.meta.url)),
+    "@inspa/protocol/overlay/constants": fileURLToPath(new URL("./packages/protocol/src/overlay/constants.ts", import.meta.url)),
     "@inspa/protocol": fileURLToPath(new URL("./packages/protocol/src/index.ts", import.meta.url)),
     "@inspa/agents": fileURLToPath(new URL("./packages/agents/src/index.ts", import.meta.url)),
     "@inspa/data/node": fileURLToPath(new URL("./packages/data/src/node.ts", import.meta.url)),
