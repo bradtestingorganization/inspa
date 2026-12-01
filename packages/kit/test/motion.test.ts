@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { agent, dur, ease, flipTo, prefersReducedMotion, sampleSpring, spring, stagger } from "../motion.js";
+import { agent, dur, ease, flipTo, prefersReducedMotion, sampleSpring, settleMs, spring, springLinear, springs, stagger } from "../motion.js";
 
 const kit = join(dirname(fileURLToPath(import.meta.url)), "..");
 const tokensCss = readFileSync(join(kit, "tokens.css"), "utf8");
@@ -40,6 +40,11 @@ const DUR_CSS: Record<keyof typeof dur, string> = {
   3: "--dur-3",
   4: "--dur-4",
   settle: "--dur-settle",
+  snap: "--dur-snap",
+  glide: "--dur-glide",
+  soft: "--dur-soft",
+  camera: "--dur-camera",
+  fade: "--dur-fade",
 };
 const EASE_CSS: Record<keyof typeof ease, string> = { out: "--ease-out", inOut: "--ease-in-out", exit: "--ease-exit" };
 
@@ -241,5 +246,78 @@ describe("@inspa/kit/motion (#139)", () => {
       expect(queries).toEqual(["(prefers-reduced-motion: reduce)"]);
       expect(prefersReducedMotion({ matchMedia: () => ({ matches: false }) })).toBe(false);
     });
+  });
+});
+
+// V3 motion law (master doc › Canvas screens › V3-01 Motion): four springs, the fade, generated linear() curves.
+describe("V3 springs and the fade (V3-01)", () => {
+  const css = literals(motionCss);
+  const reduce = tokensCss.slice(tokensCss.indexOf("@media (prefers-reduced-motion: reduce)"));
+  const reduceBlock = reduce.slice(0, reduce.indexOf("}"));
+  /** The numbers of a `linear(...)` easing. */
+  function linearPoints(value: string): number[] {
+    const m = /^linear\(([^)]*)\)$/.exec(value.trim());
+    if (!m) throw new Error(`not a linear(): ${value}`);
+    return m[1]!.split(",").map((n) => Number(n.trim()));
+  }
+  function decl(name: string): string {
+    const m = new RegExp(`${name}\\s*:\\s*([^;]+);`).exec(motionCss);
+    if (!m) throw new Error(`${name} not in tokens.css`);
+    return m[1]!.trim();
+  }
+  const NAMES = ["snap", "glide", "soft", "camera"] as const;
+
+  it("T-MO-01: springs.snap/glide/soft/camera are 520/36, 300/26, 180/20, 260/32 (camera is spring.camera)", () => {
+    expect(springs).toEqual({
+      snap: { stiffness: 520, damping: 36 },
+      glide: { stiffness: 300, damping: 26 },
+      soft: { stiffness: 180, damping: 20 },
+      camera: { stiffness: 260, damping: 32 },
+    });
+    expect(springs.camera).toEqual(spring.camera);
+    expect(Object.isFrozen(springs) && Object.isFrozen(springs.snap)).toBe(true);
+  });
+
+  it("T-MO-01: the generated snap curve is the board's linear() string", () => {
+    expect(springLinear(springs.snap)).toBe(
+      "linear(0, 0.056, 0.183, 0.337, 0.49, 0.628, 0.743, 0.833, 0.901, 0.948, 0.98, 1, 1.011, 1.016, 1.018, 1.016, 1.014, 1.011, 1.009, 1.006, 1)",
+    );
+  });
+
+  it("T-MO-01: the linear() generated from each spring equals --spring-* in tokens.css to 3 decimals", () => {
+    for (const name of NAMES) {
+      const js = linearPoints(springLinear(springs[name]));
+      const fromCss = linearPoints(decl(`--spring-${name}`));
+      expect(fromCss.length, `--spring-${name} points`).toBe(js.length);
+      fromCss.forEach((v, i) => expect(v.toFixed(3), `--spring-${name}[${i}]`).toBe(js[i]!.toFixed(3)));
+      expect(js[0]).toBe(0);
+      expect(js[js.length - 1]).toBe(1);
+    }
+  });
+
+  it("T-MO-01: --dur-snap/glide/soft/camera equal each spring's settle time (±10 ms), and dur has them", () => {
+    for (const name of NAMES) {
+      const token = ms(css.get(`--dur-${name}`)!);
+      expect(Math.abs(token - settleMs(springs[name])), `--dur-${name} vs settle`).toBeLessThanOrEqual(10);
+      expect(dur[name]).toBe(token);
+    }
+    expect([dur.snap, dur.glide, dur.soft, dur.camera]).toEqual([320, 450, 580, 360]);
+  });
+
+  it("T-MO-01: the fade is 120 ms on --ease-exit", () => {
+    expect(ms(css.get("--dur-fade")!)).toBe(120);
+    expect(dur.fade).toBe(120);
+    expect(decl("--ease-fade")).toBe("var(--ease-exit)");
+  });
+
+  it("T-MO-02: reduced motion sets --dur-snap/glide/soft/camera to 0 ms and keeps --dur-fade at 120 ms", () => {
+    for (const name of NAMES) expect(reduceBlock, `--dur-${name}`).toMatch(new RegExp(`--dur-${name}: 0ms;`));
+    const fade = /--dur-fade\s*:\s*([^;]+);/.exec(reduceBlock);
+    if (fade) expect(ms(fade[1]!)).toBe(120);
+    expect(ms(css.get("--dur-fade")!)).toBe(120);
+  });
+
+  it("T-MO-02: the spring curves need no reduced-motion override (a zero duration is enough)", () => {
+    expect(reduceBlock).not.toMatch(/--spring-/);
   });
 });
