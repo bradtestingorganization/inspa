@@ -12,6 +12,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { OverlayContext, type ElementRef } from "../overlay/selection.js";
 import { useDoc, useView, useViewApi } from "../stores.js";
 import { isTextField } from "../keys.js";
+import { cancelComment, clampOffset, useDragHandle } from "./dragPop.js";
 import { peopleApi } from "./api.js";
 import { frameOfNote, noteSpot, useFrameLoop } from "./place.js";
 import { mentionsIn } from "./mentions.js";
@@ -34,6 +35,8 @@ export function InlineComment() {
   const field = useRef<HTMLTextAreaElement>(null);
   const targetRef = useRef(target);
   targetRef.current = target;
+  const { off, handle } = useDragHandle();
+  const came = useRef<HTMLElement | null>(null);
 
   // The comment cursor: the canvas shows it while the tool is on.
   useEffect(() => {
@@ -62,8 +65,12 @@ export function InlineComment() {
     });
   }, [on, overlay]);
   useEffect(() => {
-    if (target) field.current?.focus();
-  }, [target]);
+    off.current = { x: 0, y: 0 }; // a new pin, a fresh window
+    if (!target) return;
+    const a = document.activeElement;
+    came.current = a instanceof HTMLElement && a !== document.body && !box.current?.contains(a) ? a : null;
+    field.current?.focus();
+  }, [target, off]);
 
   // The box sits at the pin: the top-left of the element, following the camera and the page.
   useFrameLoop(() => {
@@ -77,7 +84,8 @@ export function InlineComment() {
     const host = el.parentElement;
     const left = Math.max(8, Math.min(spot.x + 30, (host?.clientWidth ?? 1200) - WIDTH - 8));
     const top = Math.max(8, Math.min(spot.y - 24, (host?.clientHeight ?? 800) - el.offsetHeight - 8));
-    el.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
+    const d = clampOffset({ x: left, y: top }, off.current, { w: WIDTH, h: el.offsetHeight }, { w: host?.clientWidth ?? 1200, h: host?.clientHeight ?? 800 });
+    el.style.transform = `translate(${Math.round(left + d.x)}px, ${Math.round(top + d.y)}px)`;
   }, on && !!target);
 
   const leave = () => {
@@ -86,7 +94,19 @@ export function InlineComment() {
     view.getState().setCommenting(false);
     overlay?.getState().setSelection([]);
   };
-  // Esc drops the box; a second Esc leaves the tool.
+  // Cancel and Esc: the draft and the pin go and the tool is left (⇧ keeps it); focus goes back to where it came from.
+  const cancel = (keepTool: boolean) => {
+    const next = cancelComment({ target: targetRef.current, text, commenting: on }, keepTool);
+    const back = came.current?.isConnected ? came.current : document.querySelector<HTMLElement>('[data-testid="composer-tool-comment"]');
+    setTarget(next.target);
+    setText(next.text);
+    setError(null);
+    overlay?.getState().setSelection([]);
+    view.getState().setCommenting(next.commenting);
+    back?.focus();
+  };
+  const cancelRef = useRef(cancel);
+  cancelRef.current = cancel;
   useEffect(() => {
     if (!on) return;
     const onKey = (e: KeyboardEvent) => {
@@ -94,15 +114,11 @@ export function InlineComment() {
       if (isTextField(e.target) && e.target !== field.current) return;
       e.preventDefault();
       e.stopPropagation();
-      if (targetRef.current) {
-        setTarget(null);
-        setText("");
-        overlay?.getState().setSelection([]);
-      } else view.getState().setCommenting(false);
+      cancelRef.current(e.shiftKey);
     };
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
-  }, [on, view, overlay]);
+  }, [on]);
 
   if (!on || !target) return null;
   const frame = frames.find((x) => x.id === target.frameId);
@@ -145,7 +161,10 @@ export function InlineComment() {
       style={{ width: WIDTH }}
       onPointerDown={(e) => e.stopPropagation()}
     >
-      <span className="ed-icom-on">{target.name}</span>
+      <div className="ed-icom-h" role="group" aria-label="Move comment window" {...handle()}>
+        <span className="ed-icom-grip" aria-hidden="true" />
+        <span className="ed-icom-on">{target.name}</span>
+      </div>
       <textarea
         ref={field}
         className="ed-icom-field"
@@ -167,7 +186,7 @@ export function InlineComment() {
         </span>
       )}
       <div className="ed-icom-a">
-        <button type="button" className="v-tb v-tb--sm" onClick={() => setTarget(null)} data-testid="comment-inline-cancel">
+        <button type="button" className="v-tb v-tb--sm" onClick={(e) => cancel(e.shiftKey)} data-testid="comment-inline-cancel">
           Cancel
         </button>
         <button
