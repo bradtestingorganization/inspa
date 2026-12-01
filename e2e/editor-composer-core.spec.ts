@@ -3,7 +3,7 @@
 // ported from the classic editor's composer spec (`git show 964a98c^:e2e/editor-composer.spec.ts`, deleted with the
 // classic editor in #885) onto the one editor, on examples/ledgerly with two screens (Dashboard, Invoices):
 //   1. ⌘K from the canvas focuses it; it grows upward to 720 px with its bottom edge fixed; Esc collapses it and
-//      keeps the text as a draft, Esc again clears it.
+//      keeps the text as a draft, and no Esc clears it (V3-04's Esc ladder).
 //   2. Typing a screen's name offers Go to (the prompt row last), and ↵ on it selects the screen; ⌘P opens Go to mode.
 //   3. With no agent connected (the default agent signed out), the prompt row and the control row say how to connect,
 //      and / still lists the commands, with no git words ("with the live version").
@@ -170,7 +170,7 @@ test("suggestions show within 50 ms of a key, and the composer never sits under 
     .toBeGreaterThanOrEqual((await box(page.getByTestId("editor-panel"))).x + (await box(page.getByTestId("editor-panel"))).width);
 });
 
-// Part 2 (#609): the @ list (CM-3c, CM-5) works with no agent wired, and Esc twice clears the draft (CM-1, Keys).
+// Part 2 (#609): the @ list (CM-3c, CM-5) works with no agent wired, and Esc twice keeps the draft (CM-1; V3-04's Esc ladder).
 for (const theme of ["light", "dark"] as const) {
   test(`@ lists the screens and agents; a pick is a grey chip (${theme})`, async ({ page }, info) => {
     await open(page, theme);
@@ -215,14 +215,17 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
-test("Esc leaves with the draft kept, Esc again clears it", async ({ page }) => {
+// V3-04 › The Esc ladder ("never losing a draft"): Esc leaves with the draft kept and gives the keys to the canvas;
+// the next Esc is the canvas's, and the draft stays.
+test("Esc leaves with the draft kept and focus on the canvas; Esc again keeps the draft", async ({ page }) => {
   await open(page);
   await page.keyboard.press("ControlOrMeta+k");
-  await page.keyboard.type("A draft to drop");
+  await page.keyboard.type("A draft to keep");
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("composer-input")).toHaveValue("A draft to drop");
+  await expect(page.getByTestId("composer-input")).toHaveValue("A draft to keep");
+  await expect(page.getByTestId("editor-canvas")).toBeFocused();
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("composer-input")).toHaveValue("");
+  await expect(page.getByTestId("composer-input")).toHaveValue("A draft to keep");
 });
 
 // Part 3 (#609, CM-10): the host wires the composer to the runs queue. With the fake agent connected, a prompt on a

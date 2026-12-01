@@ -182,6 +182,7 @@ export function Rail() {
       ref={ref}
       className="v-dock ed-rail ed-side"
       aria-label="Panels"
+      data-region="panels"
       data-testid="editor-side"
       data-open={shown ? "" : undefined}
       data-panel={shown ?? undefined}
