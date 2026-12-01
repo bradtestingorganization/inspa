@@ -1,7 +1,7 @@
 /**
  * The rail and the panel it opens (master doc › E08 Panels, PN-1 and PN-2; E14 System, SY-1 and SY-2), behind
  * INSPA_EDITOR=2. One island on the left edge, 12 px from the left and 64 px from the top: seven 32 px buttons
- * (Screens, Flows, Layers, Library, Checks, Comments, Decisions; Simple shows Pages, Flows, Library and Comments), and
+ * (Screens, Flows, Layers, Library, Checks, Comments; Simple shows Pages, Flows, Library and Comments), and
  * beside them the open panel, one at a time. ⌘1 to ⌘7 toggle each one and `\` closes it (panelKeys.ts). It is the "Panels"
  * landmark, after the islands in the document (SY-2's F6 order: islands, rail panel, canvas, inspector, composer).
  *
@@ -11,7 +11,7 @@
  * loading and an error state: the error state is a boundary round the panel's body, with Try again.
  *
  * Screens (PN-3, ScreensPanel.tsx), Flows (FR-14, FlowsPanel.tsx), Layers (PN-4, ../layers/LayersPanel.tsx), Library (PN-5 to PN-7), Checks (PN-8),
- * Comments (PN-9) and Decisions (PN-10) are each a body of their own file. When a panel opens over the selected frame,
+ * Comments (PN-9) is a body of its own file. When a panel opens over the selected frame,
  * the camera eases the frame clear (E02 Geometry).
  *
  * State is the panel store (store.ts), joined to the view store; ⌘\ (view.chromeHidden) hides the rail with the rest
@@ -50,7 +50,6 @@ import { useBackgroundChecks } from "./backgroundChecks.js";
 import { useDismissed } from "./dismissed.js";
 import { ScreensPanel } from "./ScreensPanel.js";
 import { FlowsPanel } from "./FlowsPanel.js";
-import { DecisionsPanel } from "./DecisionsPanel.js";
 import { ChecksPanel } from "./ChecksPanel.js";
 import { CommentsPanel } from "./CommentsPanel.js";
 import { LibraryPanel } from "./LibraryPanel.js";
@@ -94,13 +93,13 @@ export function Rail() {
   const commands = useContext(EditorContext)!.commands;
   const commandsRef = useRef(commands);
   commandsRef.current = commands;
-  // C: a comment on the selected element (E08 PN-9: "No comments. Press C and click anything."): opens Comments, field focused.
+  // C: the Comment tool (E08 PN-9: "No comments. Press C and click anything.").
   // The composer's Comment tool (E10 CM-2) calls the same action through railCounts.startComment.
   useEffect(() => {
+    // C turns the Comment tool on (a comment cursor on the canvas, the box at the pin); the panel is only the list.
     const start = () => {
       if (view.getState().chromeHidden) view.getState().toggleChrome();
-      store.getState().setOpen("comments");
-      railCounts.getState().requestCompose();
+      view.getState().setCommenting(!view.getState().commenting);
     };
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.code !== "KeyC" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || isTextField(e.target)) return;
@@ -252,7 +251,6 @@ function PanelFrame({
     };
   }, []);
   const title = panelLabel(panelDef(id), depth);
-  const commands = useContext(EditorContext)?.commands;
   const close = () => store.getState().close();
   return (
     <section
@@ -273,8 +271,6 @@ function PanelFrame({
           <FlowsPanel title={title} simple={depth === "simple"} width={width} camera={camera} onClose={close} />
         ) : id === "layers" ? (
           <LayersPanel title={title} onClose={close} />
-        ) : id === "decisions" ? (
-          <DecisionsPanel title={title} load={commands?.loadDecisions} open={commands?.openDecision} onClose={close} />
         ) : id === "library" ? (
           <LibraryPanel title={title} onClose={close} />
         ) : id === "checks" ? (

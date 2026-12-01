@@ -4,20 +4,21 @@
  * they work in a text field too; a key another handler already took (`defaultPrevented`) is left alone.
  */
 import { useEffect, type RefObject } from "react";
+import { useViewApi } from "../stores.js";
 import type { RunsCommands, RunsStore } from "./store.js";
 
 const STOPPABLE = new Set(["running", "waiting", "landing"]);
 
-export function useRunsKeys(store: RunsStore, commands: RunsCommands, you: string | null, pill: RefObject<HTMLElement | null>): void {
+export function useRunsKeys(store: RunsStore, commands: RunsCommands, you: string | null, _pill: RefObject<HTMLElement | null>): void {
+  const view = useViewApi();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing) return;
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
       if (!e.shiftKey && e.code === "KeyJ") {
+        // ⌘J opens or closes History, where the runs are (the Now section).
         e.preventDefault();
-        const open = store.getState().trayOpen;
-        store.getState().setTray(!open);
-        if (open) pill.current?.focus();
+        view.getState().toggleHistory();
         return;
       }
       if (e.code === "Period") {
@@ -31,5 +32,5 @@ export function useRunsKeys(store: RunsStore, commands: RunsCommands, you: strin
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [store, commands, you, pill]);
+  }, [store, commands, you, view]);
 }

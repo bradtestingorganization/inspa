@@ -80,7 +80,7 @@ export function emptyCanvasItems(h: {
     { id: "arrange", label: "Arrange by flow", group: true, run: h.arrange },
     { id: "rearrange", label: "Rearrange everything", run: h.rearrange },
     { id: "crit", label: "Crit deck…", run: h.critDeck },
-    { id: "connectors", label: "Show all connectors", keys: "⇧C", run: h.showConnectors },
+    { id: "connectors", label: "Show connectors", keys: "⇧C", run: h.showConnectors },
     { id: "hidden", label: "Show hidden connectors", run: h.showHidden },
     { id: "fit", label: "Fit all", keys: "⇧1", run: h.fitAll },
   ];

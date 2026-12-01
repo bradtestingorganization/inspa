@@ -35,7 +35,15 @@ export const peopleApi = {
     const v = await call<{ notes?: PinNote[]; you?: string | null }>("/api/session/notes");
     return { notes: notesOf(v), you: v.you ?? null };
   },
-  async addNote(req: { src: string; text: string; component?: string; route?: string; author?: string; mentions?: string[] }): Promise<PinNote[]> {
+  async addNote(req: {
+    src: string;
+    nth?: number;
+    text: string;
+    component?: string;
+    route?: string;
+    author?: string;
+    mentions?: string[];
+  }): Promise<PinNote[]> {
     return notesOf(await call("/api/session/notes", req));
   },
   async reply(id: string, text: string, author?: string, mentions?: string[]): Promise<PinNote[]> {

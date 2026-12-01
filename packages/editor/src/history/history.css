@@ -100,3 +100,41 @@
 .ed-hist-viewing-why { font-size: 13px; color: var(--muted); padding: 0 16px; text-align: center; }
 @keyframes ed-hist-view-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .ed-hist-viewing { animation: none; } }
+
+
+/* Now (history/HistorySheet.tsx): the runs in progress above the timeline, in the conversation column. */
+.ed-hist-now { flex: none; display: flex; flex-direction: column; gap: 6px; max-height: 40%; overflow: auto; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--paper); }
+.ed-hist-nowh { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
+.ed-hist-nowh b { color: var(--ink); font-weight: 600; }
+.ed-hist-nown { margin-right: auto; font: 10.5px var(--mono); }
+
+/* Compact: tighter entries (the same lines, one row less of air), 12 px type, a 220 px thumb for before and after. */
+.ed-hist-scroll { gap: 6px; padding: 8px 12px 10px; }
+.ed-hist-group, .ed-hist-slot { gap: 6px; }
+.ed-hist-turn { gap: 4px; padding: 6px 10px; border-radius: 8px; }
+.ed-hist-who { font-size: 11px; gap: 4px; }
+.ed-hist-ask { padding: 4px 8px; font-size: 12px; line-height: 16px; }
+.ed-hist-reply { gap: 2px; font-size: 11.5px; line-height: 15px; }
+.ed-hist-direct { font-size: 12px; }
+.ed-hist-meta { gap: 4px; }
+.ed-hist-pill { height: 20px; padding: 0 6px; font-size: 10.5px; }
+.ed-hist-day { font-size: 10.5px; }
+.ed-hist-dh { padding: 10px 16px 8px; }
+.ed-hist-list { gap: 6px; padding: 0 16px 12px; }
+.ed-hist-ch { gap: 12px; padding: 6px 8px; }
+.ed-hist-tx .n { font-size: 12px; }
+.ed-hist-tx .d { font-size: 11.5px; }
+.ed-hist-ba img, .ed-hist-ba i { height: 180px; }
+.ed-hist-follow { padding: 6px 12px 10px; }
+.ed-hist-fbox { min-height: 32px; }
+
+/* A pick in the timeline: one line, "Picked <name>", the other options as chips that truncate, the reason on a click. */
+.ed-hist-pick { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ed-hist-picked { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; color: var(--ink-2); }
+.ed-hist-picked b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 600; }
+.ed-hist-more { all: unset; margin-left: auto; padding: 0 6px; border-radius: 4px; font-size: 11px; color: var(--sel-text); cursor: default; }
+.ed-hist-more:hover { background: var(--sel-soft); }
+.ed-hist-more:focus-visible { box-shadow: var(--focus-ring); }
+.ed-hist-opts { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.ed-hist-opt { max-width: 100%; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; height: 20px; padding: 0 8px; border-radius: 999px; background: var(--fill); font-size: 10.5px; line-height: 20px; color: var(--muted); }
+.ed-hist-why { display: flex; flex-direction: column; gap: 2px; padding-left: 8px; border-left: 2px solid var(--line-strong); font-size: 11.5px; line-height: 15px; color: var(--ink-2); overflow-wrap: anywhere; }

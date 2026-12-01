@@ -64,17 +64,4 @@
 .ed-edit-notice:has(> button) { pointer-events: auto; }
 .ed-edit-notice > button { flex: none; white-space: nowrap; }
 
-.ed-element-bar {
-  position: absolute;
-  left: 50%;
-  /* Above the composer, never over the frame headers at the top of the canvas. */
-  bottom: 92px;
-  transform: translateX(-50%);
-  display: flex;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 10px;
-  background: var(--paper);
-  box-shadow: var(--sh-2);
-}
 .ed-ov .ed-sel-bounds { border-style: dashed; opacity: 0.6; }

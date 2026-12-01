@@ -4,6 +4,7 @@
  */
 import "./people.css";
 import { CommentPins } from "./CommentPins.js";
+import { InlineComment } from "./InlineComment.js";
 import { GuestApprovals, useGuestFeed } from "./guests.js";
 import { PeerMarkers, PeerSelections, useShareWhere } from "./PeerLayer.js";
 import { useThreadsFeed } from "./threads.js";
@@ -16,6 +17,7 @@ export function PeopleLayer() {
     <div className="ed-ppl" data-testid="people-layer">
       <PeerSelections />
       <CommentPins />
+      <InlineComment />
       <PeerMarkers />
       <GuestApprovals />
     </div>

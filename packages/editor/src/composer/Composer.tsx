@@ -31,9 +31,9 @@ import { createPanelCamera } from "../panels/flights.js";
 import { flyTarget } from "../panels/geometry.js";
 import { OverlayContext, type ElementRef } from "../overlay/selection.js";
 import { runView, type RunView } from "../runs/checkView.js";
-import { takeSketchMarks, useSketchMarks, type SketchMark } from "../overlay/sketch-marks.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import { viewingPlaceholder } from "../history/readOnly.js";
+import { drawnContext } from "../scene/draw.js";
 import { ThumbsContext, useThumb } from "../inspector/thumbs.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "../snapshots.js";
 import type { EditorCommands } from "../stores.js";
@@ -83,8 +83,6 @@ export interface ComposerPrompt {
   plan?: boolean;
   /** CM-6: the attached reference images, base64. */
   images?: Array<{ mediaType: string; data: string; name?: string }>;
-  /** CM-6: the sketch marks (OV-12) on the target's frame, taken by this prompt's run. */
-  marks?: SketchMark[];
   /** RN-11: the target's frame for the check pass (size, its states, the screens Used on names), as sent. */
   view?: RunView;
 }
@@ -172,11 +170,6 @@ export function chipLabel(targets: readonly PromptTarget[]): string {
   return `${targets.length} ${targets.every((t) => t.element) ? "elements" : "screens"}`;
 }
 
-/** CM-6: sketch marks read as a count ("2 marks"). */
-export function marksLabel(n: number): string {
-  return n === 1 ? "1 mark" : `${n} marks`;
-}
-
 /**
  * CM-6: the marks a prompt to `target` takes: those on its frame, when that frame is in the app (a live route). A
  * prompt with no screen, or to a draft, is refused by the host, so it takes none: they stay on the canvas (a draft's
@@ -184,11 +177,6 @@ export function marksLabel(n: number): string {
  */
 /** A prompt's `view` field, left out when there is none. */
 const withView = (view: RunView | undefined): { view?: RunView } => (view ? { view } : {});
-
-export function marksFor(marks: readonly SketchMark[], target: PromptTarget, frames: readonly Frame[]): SketchMark[] {
-  const f = target.frameId ? frames.find((x) => x.id === target.frameId) : undefined;
-  return f && !f.draft && f.route ? marks.filter((m) => m.frameId === f.id) : [];
-}
 
 /** State 1 and 2: the placeholder names what will change. */
 export function placeholderFor(targets: readonly PromptTarget[], canPrompt: boolean, reviewer = false): string {
@@ -219,6 +207,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   const view = useViewApi();
   const frames = useDoc((d) => d.frames);
   const selection = useView((v) => v.selection);
+  const drawn = useView((v) => v.drawSelection);
   const hidden = useView((v) => v.chromeHidden);
   // SF-10: viewing a History step is read-only. The text stays and can be typed; sending waits for Back to now.
   const viewingAt = useView((v) => v.historyViewing?.at ?? null);
@@ -256,16 +245,27 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   const [reviewNote, setReviewNote] = useState<string | null>(null);
   const elements = useElementSelection();
   const overlay = useContext(OverlayContext);
-  const marks = useSketchMarks();
   // ⌫ on an element chip sends the prompt to its screen; on a screen chip, to no target.
+  // In draw mode the composer shows only the drawn layers' chips: no screen or element targets.
+  const drawing = useView((v) => v.draw !== null);
   const targets = useMemo(
-    () => (s.targetCleared && !elements.length ? [] : targetsFor(selection, frames, elements, s.targetCleared)),
-    [selection, frames, elements, s.targetCleared],
+    () => (drawing || (s.targetCleared && !elements.length) ? [] : targetsFor(selection, frames, elements, s.targetCleared)),
+    [selection, frames, elements, s.targetCleared, drawing],
   );
   // The reviewer's note answers one send: new words or a new selection put the live hint back.
   useEffect(() => setReviewNote(null), [s.text, targets]);
-  // CM-6: the marks the next prompt takes (those on the targets' live frames).
-  const markCount = new Set(targets.flatMap((t) => marksFor(marks, t, frames))).size;
+  /** The chip's ×: takes that target off the prompt and the canvas selection (nothing is deleted); -1 takes them all. */
+  const removeTarget = (i: number) => {
+    const gone = i < 0 ? targets : [targets[i]!];
+    const keepEls = elements.filter(
+      (e) => !gone.some((t) => t.frameId === e.frameId && (!t.element || (t.element.src === e.src && t.element.name === e.name))),
+    );
+    overlay?.getState().setSelection(keepEls);
+    // A screen stays selected only while an element of it does, or when it was not the chip taken off.
+    const keepFrames = [...new Set([...selection.filter((id) => !gone.some((t) => t.frameId === id)), ...keepEls.map((e) => e.frameId)])];
+    view.setState({ selection: keepFrames, selected: keepFrames[0] ?? null, focusedFrame: null });
+    inputRef.current?.focus();
+  };
   const atWord = s.open && !s.goTo ? mentionQuery(s.text, caret) : null;
   const mq = atWord && atWord.start !== dismissed ? atWord : null;
   const hostMentions = commands.mentionables;
@@ -285,6 +285,39 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   // Keyed on which elements, not the array: a hot reload finding the same ones again keeps the chip off.
   const elementKey = elements.map((e) => `${e.frameId} ${e.src} ${e.nth}`).join("\n");
   useEffect(() => store.getState().setTargetCleared(false), [selection, elementKey, store]);
+
+  // Entering draw mode puts the composer and the selection aside: they are kept as they were, the selection cleared and the
+  // composer collapsed and blurred. Leaving restores both, unless a layer was drawn: then the layers are the selection.
+  const aside = useRef<{
+    open: boolean;
+    targetCleared: boolean;
+    selection: readonly string[];
+    selected: string | null;
+    elements: readonly ElementRef[];
+  } | null>(null);
+  useEffect(() => {
+    const st = store.getState();
+    if (drawing && !aside.current) {
+      aside.current = { open: st.open, targetCleared: st.targetCleared, selection: view.getState().selection, selected: view.getState().selected, elements };
+      view.setState({ selection: [], selected: null });
+      overlay?.getState().setSelection([]);
+      st.setOpen(false);
+      st.setGoTo(false);
+      st.setMenu(null);
+      (document.activeElement as HTMLElement | null)?.blur?.();
+    } else if (!drawing && aside.current) {
+      const was = aside.current;
+      aside.current = null;
+      if (view.getState().drawSelection.length) return;
+      view.setState({ selection: [...was.selection], selected: was.selected });
+      overlay?.getState().setSelection(was.elements);
+      // A selection brings the chip back (the effect above); the chip taken off stays off, and the box as it was.
+      setTimeout(() => {
+        store.getState().setTargetCleared(was.targetCleared);
+        if (was.open) store.getState().setOpen(true);
+      }, 0);
+    }
+  }, [drawing]);
 
   const focus = useCallback(() => {
     store.getState().setOpen(true);
@@ -381,11 +414,10 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
       const typed = st.text.trim();
       if (typed && reviewer) return void comment(typed);
       if (!typed || !commands.prompt || viewingAt) return;
-      const text = st.skill ? `Use the "${st.skill}" skill: ${typed}` : typed;
+      const said = st.skill ? `Use the "${st.skill}" skill: ${typed}` : typed;
+      // E16: the drawn layers selected ride with the prompt, as an element selected would.
+      const text = said + drawnContext(view.getState().drawSelection);
       const to: PromptTarget[] = targets.length ? targets : [{ frameId: null, name: "" }];
-      // CM-6: the sketch marks on the targets' live frames go with their prompts and leave the canvas (into history).
-      const framed = [...new Set(to.flatMap((t) => marksFor(marks, t, frames).map((m) => m.frameId)))];
-      const taken = overlay && framed.length ? takeSketchMarks(overlay, framed) : [];
       // Frozen now, one per target: a queued prompt keeps the selection, mode and agent it was sent with.
       const ps: ComposerPrompt[] = to.map((target) => ({
         text,
@@ -395,7 +427,6 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
         agent: promptAgent(st),
         mentions: st.mentions,
         ...(st.plan ? { plan: true } : {}),
-        ...(marksFor(taken, target, frames).length ? { marks: marksFor(taken, target, frames) } : {}),
         ...withView(runView(frames, target.frameId, target.element?.src, overlay?.getState().srcs)),
         images: st.attachments.flatMap((a) =>
           a.status === "attached" && a.data && a.mediaType ? [{ mediaType: a.mediaType, data: a.data, name: a.name }] : [],
@@ -410,7 +441,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
       }
       await run(ps);
     },
-    [store, commands, targets, run, overlay, marks, frames, reviewer, comment, viewingAt],
+    [store, commands, targets, run, overlay, frames, reviewer, comment, viewingAt],
   );
 
   // Back online: the queue goes, in the order it was sent. takeQueued empties it first, so a re-render can't send twice.
@@ -679,6 +710,31 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
     store.getState().setMenu(null);
   };
 
+  // A press outside collapses it even where blur never comes: the canvas swallows the press (no focus change), and a
+  // press inside a frame's iframe never reaches this document, but the window loses focus to the iframe.
+  const isOpen = s.open;
+  useEffect(() => {
+    if (!isOpen) return;
+    const leave = () => {
+      store.getState().setOpen(false);
+      store.getState().setGoTo(false);
+      store.getState().setMenu(null);
+      inputRef.current?.blur();
+    };
+    const onDown = (e: PointerEvent) => {
+      if (!wrapRef.current?.contains(e.target as Node | null)) leave();
+    };
+    const onWindowBlur = () => {
+      if (document.activeElement instanceof HTMLIFrameElement) leave();
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("blur", onWindowBlur);
+    return () => {
+      document.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("blur", onWindowBlur);
+    };
+  }, [isOpen, store]);
+
   // CM-1 dropping a file (dashed ring, "Drop to attach"); CM-6 the drop attaches through the host.
   const dropProps = canPrompt
     ? {
@@ -823,11 +879,57 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                   Drop to attach
                 </span>
               )}
-              {!s.goTo && targets.length > 0 && (
-                <span className="v-chip2 v-chip2--sel" data-testid="composer-target" title={targets.map((t) => t.name).join(", ")}>
-                  {chipLabel(targets)}
-                </span>
-              )}
+              {!s.goTo &&
+                targets.length > 0 &&
+                // One chip each for a few targets, so each can come off alone; a count chip past four.
+                (targets.length <= 4 ? targets.map((t, i) => ({ chip: t.name, label: t.name, i })) : [{ chip: chipLabel(targets), label: "all", i: -1 }]).map(
+                  ({ chip, label, i }) => (
+                    <span
+                      key={`${i}:${chip}`}
+                      className="v-chip2 v-chip2--sel"
+                      data-testid="composer-target"
+                      title={i < 0 ? targets.map((t) => t.name).join(", ") : chip}
+                    >
+                      {chip}
+                      <button
+                        type="button"
+                        className="ed-chip-x"
+                        aria-label={`Remove ${label === "all" ? chip : label}`}
+                        data-testid="composer-target-x"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                        }}
+                        onClick={() => removeTarget(i)}
+                      >
+                        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                          <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
+                        </svg>
+                      </button>
+                    </span>
+                  ),
+                )}
+              {!s.goTo &&
+                drawn.map((d) => (
+                  <span key={d.id} className="v-chip2 v-chip2--sel" data-testid="composer-draw-chip" title={d.name}>
+                    {d.name}
+                    <button
+                      type="button"
+                      className="ed-chip-x"
+                      aria-label={`Remove ${d.name}`}
+                      data-testid="composer-draw-chip-x"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                      }}
+                      onClick={() => view.getState().setDrawSelection(drawn.filter((x) => x.id !== d.id))}
+                    >
+                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                        <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
+                      </svg>
+                    </button>
+                  </span>
+                ))}
               {!s.goTo && <ContextChips />}
               {contextPicker.input}
               {!s.goTo && s.skill && (
@@ -836,11 +938,6 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                 </span>
               )}
               {!s.goTo && s.mentions.map((m) => <MentionChip key={`${m.kind}:${m.id}`} m={m} />)}
-              {!s.goTo && markCount > 0 && (
-                <span className="v-mention" data-testid="composer-marks" title="Sketch marks on the canvas; the next prompt takes them">
-                  {marksLabel(markCount)}
-                </span>
-              )}
               {!s.goTo &&
                 s.attachments.map((a) => (
                   <span key={a.id} className="v-mention" data-testid="composer-attachment" data-status={a.status} title={a.error ?? a.name}>

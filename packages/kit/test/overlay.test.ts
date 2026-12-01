@@ -123,10 +123,10 @@ describe("@inspa/kit overlay marks (#519)", () => {
     expect(decl(rule(".k-selchip:has(> .k-label-out)"), "overflow")).toBe("hidden");
   });
 
-  it("OV-4: multi-selection boxes hide their handles (E06's 7 px corners, canvas.css) and edge bars", () => {
+  it("OV-4: multi-selection boxes hide their handles (E06's 10 px corners, canvas.css) and edge bars", () => {
     expect(decl(rule(".k-sel--multi > :is(i, .k-edge)"), "display")).toBe("none");
-    expect(decl(canvas(".k-sel > i"), "width")).toBe("calc(7 * var(--k-px))");
-    expect(decl(canvas(".k-sel > i"), "height")).toBe("calc(7 * var(--k-px))");
+    expect(decl(canvas(".k-sel > i"), "width")).toBe("calc(10 * var(--k-px))");
+    expect(decl(canvas(".k-sel > i"), "height")).toBe("calc(10 * var(--k-px))");
   });
 
   it("OV-6: the gap is a 135° --measure stripe at 22% and 8%, 3 px bands; dragging is stronger with a one-pixel edge", () => {
@@ -141,17 +141,17 @@ describe("@inspa/kit overlay marks (#519)", () => {
     expect(decl(canvas(".k-pad"), "background")).toBe("var(--measure-soft)");
   });
 
-  it("OV-7: edge bars are 4 × 16 px, 2 px radius, --white with a 1.5 px ring in the box's colour, one per edge", () => {
+  it("OV-7: edge bars are 5 × 20 px, 2.5 px radius, --white with a 2 px ring in the box's colour, one per edge", () => {
     const bar = rule(".k-sel > .k-edge");
-    expect(atZoom1(decl(bar, "width"))).toBe("4px");
-    expect(atZoom1(decl(bar, "height"))).toBe("16px");
-    expect(atZoom1(decl(bar, "border-radius"))).toBe("2px");
+    expect(atZoom1(decl(bar, "width"))).toBe("5px");
+    expect(atZoom1(decl(bar, "height"))).toBe("20px");
+    expect(atZoom1(decl(bar, "border-radius"))).toBe("2.5px");
     expect(decl(bar, "background")).toBe("var(--white)");
-    expect(decl(bar, "box-shadow")).toBe("0 0 0 calc(1.5 * var(--k-px)) var(--k-color)");
+    expect(decl(bar, "box-shadow")).toBe("0 0 0 calc(2 * var(--k-px)) var(--k-color)");
     // The bar inherits the box's --k-color (a teammate's box, their colour): it never sets its own.
     expect(decl(bar, "--k-color")).toBeUndefined();
     const across = rule('.k-sel > .k-edge:is([data-edge="n"], [data-edge="s"])');
-    expect([atZoom1(decl(across, "width")), atZoom1(decl(across, "height"))]).toEqual(["16px", "4px"]);
+    expect([atZoom1(decl(across, "width")), atZoom1(decl(across, "height"))]).toEqual(["20px", "5px"]);
     for (const [edge, side, along] of [
       ["n", "top", "left"],
       ["s", "bottom", "left"],
@@ -159,8 +159,8 @@ describe("@inspa/kit overlay marks (#519)", () => {
       ["w", "left", "top"],
     ] as const) {
       const r = rule(`.k-sel > .k-edge[data-edge="${edge}"]`);
-      expect(atZoom1(decl(r, side)), edge).toBe("-2.5px");
-      expect(decl(r, along), edge).toBe("calc(50% - 8 * var(--k-px))");
+      expect(atZoom1(decl(r, side)), edge).toBe("-3.75px");
+      expect(decl(r, along), edge).toBe("calc(50% - 10 * var(--k-px))");
     }
   });
 

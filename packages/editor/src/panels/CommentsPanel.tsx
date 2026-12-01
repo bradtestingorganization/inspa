@@ -11,15 +11,10 @@
  */
 import { PROTOCOL_VERSION } from "@inspa/protocol";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useStore } from "zustand";
-import { overlayLink, onOverlayLink } from "../layers/overlayLink.js";
-import type { ElementRef } from "../overlay/selection.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import { peopleApi } from "../people/api.js";
-import { MentionField } from "../people/MentionField.js";
-import { mentionsIn } from "../people/mentions.js";
 import { can } from "../people/roles.js";
-import { authorsOf, useThreads } from "../people/threads.js";
+import { useThreads } from "../people/threads.js";
 import { useRole, useYou } from "../people/useRole.js";
 import type { ComposerCommands } from "../composer/Composer.js";
 import "./commands.js";
@@ -46,6 +41,16 @@ export function filterNotes(notes: readonly PinNote[], filter: Filter, query: st
     .filter((n) => (filter === "all" ? true : filter === "resolved" ? !!n.resolved : !n.resolved))
     .filter((n) => !q || n.text.toLowerCase().includes(q) || (n.component ?? "").toLowerCase().includes(q))
     .sort((a, b) => b.n - a.n);
+}
+
+/** The pins grouped by the component they are on, in the order their first pin appears (newest first). */
+export function groupByComponent(notes: readonly PinNote[]): [string, PinNote[]][] {
+  const by = new Map<string, PinNote[]>();
+  for (const n of notes) {
+    const name = n.component || "Element";
+    by.set(name, [...(by.get(name) ?? []), n]);
+  }
+  return [...by];
 }
 
 /** What counts toward the rail's orange badge: the open pins. */
@@ -222,48 +227,56 @@ export function CommentsPanel({ title, width, camera, onClose }: { title: string
             <b>{query.trim() ? `No comments match "${query.trim()}"` : filter === "resolved" ? "Nothing resolved yet" : "No open comments"}</b>
           </div>
         ) : (
-          shown.map((n) => (
-            <div key={n.id} role="group" aria-label={`Pin ${n.n}`}>
-              <button
-                type="button"
-                className={`v-thr${open === n.id ? " v-thr--on" : ""}`}
-                aria-pressed={open === n.id}
-                data-testid="comments-row"
-                data-note={n.id}
-                onClick={() => fly(n)}
-              >
-                <span className="t">
-                  <span className="v-thr-pin">{n.n}</span>
-                  <b>{n.component || "Element"}</b>
-                  {n.author && <span className="on">{n.author === you ? "You" : n.author}</span>}
-                  {n.detached && <span className="on">moved</span>}
-                  {!!n.replies?.length && <span className="r">{n.replies.length === 1 ? "1 reply" : `${n.replies.length} replies`}</span>}
-                  {n.resolved && <span className="on">resolved</span>}
-                </span>
-                <p>
-                  <Marked text={n.text} query={query} />
-                </p>
-                {n.route && <span className="m">{n.route}</span>}
-              </button>
-              {open === n.id && (
-                <div className="ed-lib-actions">
-                  {can(role, "comment") && (
-                    <button
-                      type="button"
-                      className="v-tb v-tb--sm"
-                      data-testid="comments-resolve"
-                      onClick={() => void act(peopleApi.resolve(n.id, !n.resolved, you))}
-                    >
-                      {n.resolved ? "Reopen" : "Resolve"}
-                    </button>
-                  )}
-                  {can(role, "edit") && (
-                    <button type="button" className="v-tb v-tb--sm" data-testid="comments-delete" onClick={() => void act(peopleApi.remove(n.id))}>
-                      Delete
-                    </button>
+          groupByComponent(shown).map(([name, list]) => (
+            <div key={name} className="ed-pan-group" role="group" aria-label={name}>
+              <span className="v-gh" data-testid="comments-group">
+                {name}
+                <span className="r">{list.length}</span>
+              </span>
+              {list.map((n) => (
+                <div key={n.id} role="group" aria-label={`Pin ${n.n}`}>
+                  <button
+                    type="button"
+                    className={`v-thr${open === n.id ? " v-thr--on" : ""}`}
+                    aria-pressed={open === n.id}
+                    data-testid="comments-row"
+                    data-note={n.id}
+                    onClick={() => fly(n)}
+                  >
+                    <span className="t">
+                      <span className="v-thr-pin">{n.n}</span>
+                      <b>{n.component || "Element"}</b>
+                      {n.author && <span className="on">{n.author === you ? "You" : n.author}</span>}
+                      {n.detached && <span className="on">moved</span>}
+                      {!!n.replies?.length && <span className="r">{n.replies.length === 1 ? "1 reply" : `${n.replies.length} replies`}</span>}
+                      {n.resolved && <span className="on">resolved</span>}
+                    </span>
+                    <p>
+                      <Marked text={n.text} query={query} />
+                    </p>
+                    {n.route && <span className="m">{n.route}</span>}
+                  </button>
+                  {open === n.id && (
+                    <div className="ed-lib-actions">
+                      {can(role, "comment") && (
+                        <button
+                          type="button"
+                          className="v-tb v-tb--sm"
+                          data-testid="comments-resolve"
+                          onClick={() => void act(peopleApi.resolve(n.id, !n.resolved, you))}
+                        >
+                          {n.resolved ? "Reopen" : "Resolve"}
+                        </button>
+                      )}
+                      {can(role, "edit") && (
+                        <button type="button" className="v-tb v-tb--sm" data-testid="comments-delete" onClick={() => void act(peopleApi.remove(n.id))}>
+                          Delete
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
-              )}
+              ))}
             </div>
           ))
         )}
@@ -271,7 +284,6 @@ export function CommentsPanel({ title, width, camera, onClose }: { title: string
     );
   };
 
-  const compose = useStore(railCounts, (r) => r.compose);
   return (
     <>
       <PanelHeader title={title} count={notes.state.status === "ready" ? counts.open : undefined} onClose={onClose} />
@@ -293,16 +305,10 @@ export function CommentsPanel({ title, width, camera, onClose }: { title: string
       </div>
       {body()}
       {can(role, "comment") ? (
-        <Compose
-          focusKey={compose}
-          frameRoute={frame?.route}
-          onPosted={(next) => {
-            notes.set(next);
-            setFilter("open");
-            if (next.length) store.openThread(next.reduce((m, x) => (x.n > m.n ? x : m), next[0]!).id);
-          }}
-          onError={setNote}
-        />
+        // The panel is the list; a new comment is made on the canvas with the Comment tool.
+        <div className="ed-ro-note" data-testid="comments-hint">
+          Press C, then click anything to comment on it.
+        </div>
       ) : role === "viewer" ? (
         <div className="ed-ro-note" data-testid="comments-readonly">
           Viewers can read comments, not write them.
@@ -314,88 +320,5 @@ export function CommentsPanel({ title, width, camera, onClose }: { title: string
         </div>
       )}
     </>
-  );
-}
-
-/** The selected element on this window's overlay, or none. */
-function useSelectedElement(): ElementRef | null {
-  const view = useViewApi();
-  const [el, setEl] = useState<ElementRef | null>(null);
-  useEffect(() => {
-    let off: (() => void) | null = null;
-    const attach = () => {
-      off?.();
-      const link = overlayLink(view);
-      if (!link) return setEl(null);
-      setEl(link.store.getState().selection[0] ?? null);
-      off = link.store.subscribe((s, p) => s.selection !== p.selection && setEl(s.selection[0] ?? null));
-    };
-    attach();
-    const un = onOverlayLink(view, attach);
-    return () => {
-      off?.();
-      un();
-    };
-  }, [view]);
-  return el;
-}
-
-/** Add a comment (C): pins it to the selected element, as the classic Note tool did. @ names someone. */
-function Compose({
-  focusKey,
-  frameRoute,
-  onPosted,
-  onError,
-}: {
-  focusKey: number;
-  frameRoute: string | undefined;
-  onPosted: (notes: PinNote[]) => void;
-  onError: (m: string | null) => void;
-}) {
-  const el = useSelectedElement();
-  const you = useYou();
-  const notes = useThreads((s) => s.notes);
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  const wrap = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (focusKey > 0) wrap.current?.querySelector("input")?.focus();
-  }, [focusKey]);
-  const post = () => {
-    if (!el || !text.trim() || busy) return;
-    setBusy(true);
-    onError(null);
-    peopleApi
-      .addNote({
-        src: el.src,
-        text: text.trim(),
-        author: you,
-        mentions: mentionsIn(text, authorsOf(notes)),
-        ...(el.isComponent ? { component: el.name } : {}),
-        ...(frameRoute ? { route: frameRoute } : {}),
-      })
-      .then(
-        (next) => {
-          setText("");
-          onPosted(next);
-        },
-        (e: unknown) => onError(e instanceof Error ? e.message : "Could not add the comment"),
-      )
-      .finally(() => setBusy(false));
-  };
-  return (
-    <div ref={wrap} className="ed-lib-form ed-comment-compose" data-testid="comments-compose">
-      <MentionField
-        value={text}
-        onChange={setText}
-        onSend={post}
-        label="Add a comment"
-        placeholder={el ? `Comment on ${el.name}` : "Select an element, then write"}
-        disabled={busy}
-      />
-      <button type="button" className="v-tb v-tb--sm v-tb--fill" disabled={!el || !text.trim() || busy} data-testid="comments-post" onClick={post}>
-        Post
-      </button>
-    </div>
   );
 }

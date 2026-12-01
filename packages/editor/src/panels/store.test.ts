@@ -13,7 +13,7 @@ function memory() {
 }
 
 describe("the rail's panels (PN-1)", () => {
-  it("seven, in rail order, on ⌘1 to ⌘7 (Flows second, #881); Simple shows Pages, Flows, Library and Comments", () => {
+  it("six, in rail order, on ⌘1 to ⌘6 (Flows second, #881; Decisions moved into History); Simple shows Pages, Flows, Library and Comments", () => {
     expect(PANELS.map((p) => [p.label, p.key])).toEqual([
       ["Screens", 1],
       ["Flows", 2],
@@ -21,9 +21,8 @@ describe("the rail's panels (PN-1)", () => {
       ["Library", 4],
       ["Checks", 5],
       ["Comments", 6],
-      ["Decisions", 7],
     ]);
-    expect(panelsFor("pro")).toHaveLength(7);
+    expect(panelsFor("pro")).toHaveLength(6);
     expect(panelsFor("simple").map((p) => panelLabel(p, "simple"))).toEqual(["Pages", "Flows", "Layers", "Library", "Comments"]);
   });
 
@@ -50,8 +49,6 @@ describe("the rail's panels (PN-1)", () => {
     view.getState().setDepth("simple");
     expect(s.getState().open).toBeNull();
     s.getState().toggle("checks");
-    s.getState().setOpen("decisions");
-    expect(s.getState().open).toBeNull();
     // A draft shows Layers (Decisions › "Files, not modes"; MODE-Drafts: layers in every file).
     s.getState().setOpen("layers");
     expect(s.getState().open).toBe("layers");
@@ -125,14 +122,14 @@ describe("the rail's keys (SY-1)", () => {
     ({ code, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, target: null, ...init }) as KeyboardEvent;
   const field = { closest: () => null, tagName: "INPUT", type: "text", isContentEditable: false } as unknown as EventTarget;
 
-  it("⌘1 to ⌘7 (Ctrl on Windows and Linux) toggle each panel, also from a text field", () => {
-    const ids = ["screens", "flows", "layers", "library", "checks", "comments", "decisions"];
+  it("⌘1 to ⌘6 (Ctrl on Windows and Linux) toggle each panel, also from a text field", () => {
+    const ids = ["screens", "flows", "layers", "library", "checks", "comments"];
     for (const [i, id] of ids.entries()) {
       expect(panelKeyAction(ev(`Digit${i + 1}`, { metaKey: true }), "pro", null)).toEqual({ toggle: id });
       expect(panelKeyAction(ev(`Numpad${i + 1}`, { ctrlKey: true }), "pro", null)).toEqual({ toggle: id });
     }
     expect(panelKeyAction(ev("Digit4", { metaKey: true, target: field }), "pro", "screens")).toEqual({ toggle: "library" });
-    expect(panelKeyAction(ev("Digit8", { metaKey: true }), "pro", null)).toBeNull();
+    expect(panelKeyAction(ev("Digit7", { metaKey: true }), "pro", null)).toBeNull();
     expect(panelKeyAction(ev("Digit1", { metaKey: true, shiftKey: true }), "pro", null)).toBeNull();
     expect(panelKeyAction(ev("Digit1"), "pro", null)).toBeNull();
   });

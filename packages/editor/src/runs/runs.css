@@ -6,10 +6,9 @@
  * composer; its height cap (60%, 50% under 760 px) is the kit's.
  */
 .ed-runs {
-  --ed-composer-w: min(560px, calc(100% - 24px));
   position: absolute;
-  left: calc(50% - var(--ed-composer-w) / 2);
-  bottom: 68px;
+  left: 12px;
+  bottom: 12px; /* bottom left, under the toasts (72 px up) */
   z-index: 30;
   display: flex;
   flex-direction: column;
@@ -85,3 +84,10 @@
 }
 .ed-run-line input::placeholder { color: var(--muted); }
 .ed-run-line input:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+
+/* The runs sit at the bottom left; the rail's open panel covers that corner, and Home hides them. */
+.ed:has(.ed-rail[data-open]) .ed-runs { display: none; }
+/* A card for a step that did not land, with a × to clear it from the list. */
+.ed-run-dismissable { position: relative; }
+.ed-run-x { position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); }
+.ed-run-x svg { width: 12px; height: 12px; }

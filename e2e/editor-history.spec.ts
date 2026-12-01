@@ -305,7 +305,6 @@ test("viewing a step is read-only everywhere: the inspector says so and writes n
   await selectInFrame(page, ".invoice-table .pill", "StatusPill");
   const inspector = page.getByTestId("editor-inspector");
   await expect(inspector).toHaveAttribute("data-context", /element|instance|component/, { timeout: 15_000 });
-  await expect(page.getByTestId("editor-elbar-delete")).toBeVisible();
   await expect(page.getByTestId("inspector-viewing")).toHaveCount(0);
 
   await page.keyboard.press("Shift+H");
@@ -321,8 +320,6 @@ test("viewing a step is read-only everywhere: the inspector says so and writes n
   // The inspector: one line says it's read-only, and the element's write buttons are gone.
   const note = page.getByTestId("inspector-viewing");
   await expect(note).toHaveText(`Viewing ${at} · read-only. Back to now to edit`);
-  await expect(page.getByTestId("editor-elbar-delete")).toHaveCount(0);
-  await expect(page.getByTestId("editor-elbar-duplicate")).toHaveCount(0);
   await page.waitForTimeout(250);
   await page.screenshot({ path: info.outputPath("viewing-read-only.png") });
 
@@ -358,7 +355,6 @@ test("viewing a step is read-only everywhere: the inspector says so and writes n
   await expect(input).not.toHaveAttribute("placeholder", /Viewing/);
   await page.keyboard.press("Escape");
   await selectInFrame(page, ".invoice-table .pill", "StatusPill");
-  await expect(page.getByTestId("editor-elbar-delete")).toBeVisible();
   // History still has its two entries: viewing added none.
   await page.keyboard.press("Shift+H");
   await expect(entries).toHaveCount(2);

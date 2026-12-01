@@ -46,7 +46,7 @@ import { boxesInMarquee, gridSpacing, stepCamera, toCanvas, zoomCameraTo } from 
 import { createCameraMotion, listenPinch, useCameraMemory, WHEEL_IDLE_MS, type CameraMotion } from "./canvasCamera.js";
 import { isTextField } from "./keys.js";
 import { PeerCursors } from "./PeerCursors.js";
-import { BlankDraft } from "./drafts/BlankDraft.js";
+import { CanvasDraw } from "./scene/CanvasDraw.js";
 import { FrameEdges } from "./frames/FrameEdges.js";
 import { FrameHeader } from "./frames/FrameHeader.js";
 import { ViewingCover } from "./history/ViewingCover.js";
@@ -159,7 +159,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
 
   // The empty canvas's menu (E12 SF-3): only what the canvas can do so far; the rest arrives with its slice. Fit all
   // from the menu is the person's input, like the navigator's (SH-2).
-  // Show all connectors is ⇧C; Show hidden connectors brings back the ones hidden from a connector's popover (E05).
+  // Show connectors is ⇧C; Show hidden connectors brings back the ones hidden from a connector's popover (E05).
   // Arrange by flow (FR-15) moves the frames through the host's frame moves; it is one undo step (⌘Z or the toast).
   const { arrange, rearrange } = useArrange(docApi, frameCommands, root);
   useEffect(
@@ -181,11 +181,12 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   // /arrange in the composer (FR-15) does what the canvas menu's Arrange by flow does.
   useEffect(() => (arrange ? registerCommand({ name: "arrange", description: "the screens by flow, left to right", run: arrange }) : undefined), [arrange]);
   useCheckInChromeCommand();
-  useCanvasInput({ view, root, marquee, frames: framesRef, fit, motion, touched, openMenu: openCanvasMenu, pointer, placeNote });
+  useCanvasInput({ view, root, marquee, frames: framesRef, fit, motion, touched, openMenu: openCanvasMenu, pointer, placeNote, docApi });
   useCanvasArrival(root);
 
+  const focusedAny = useView((s) => s.focusedFrame !== null);
   return (
-    <div ref={root} className="ed-canvas" role="region" aria-label="Canvas" data-testid="editor-canvas">
+    <div ref={root} className="ed-canvas" role="region" aria-label="Canvas" data-testid="editor-canvas" data-focused-any={focusedAny ? "" : undefined}>
       <div ref={marquee} className="ed-marquee" aria-hidden="true" data-testid="editor-marquee" hidden />
       <div ref={world} className="ed-world" data-testid="editor-world">
         <LodProvider value={lod}>
@@ -200,6 +201,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
         <SpreadBracket />
         <PeerCursors />
       </div>
+      <CanvasDraw root={root} world={world} />
       <OverlayLayer />
       <FlowRecorder />
       <BuildBanner />
@@ -215,6 +217,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
 /** One screen: its header above it, and under it the frame at its level of detail. Renders only when it or its selection changes. */
 const FrameView = memo(function FrameView({ frame: f, step, dim }: { frame: Frame; step?: number; dim?: boolean }) {
   const selected = useView((s) => s.selected === f.id || s.selection.includes(f.id));
+  const focused = useView((s) => s.focusedFrame === f.id);
   const histHover = useView((s) => s.historyHover.includes(f.id));
   const view = useViewApi();
   return (
@@ -225,6 +228,7 @@ const FrameView = memo(function FrameView({ frame: f, step, dim }: { frame: Fram
       data-frame={f.id}
       data-frame-name={f.name}
       data-selected={selected ? "" : undefined}
+      data-focused={focused ? "" : undefined}
       data-hist-hover={histHover ? "" : undefined}
       data-dim={dim ? "" : undefined}
       data-step={step}
@@ -238,7 +242,6 @@ const FrameView = memo(function FrameView({ frame: f, step, dim }: { frame: Fram
     >
       <FrameHeader frame={f} />
       <FrameBody frame={f} />
-      {f.draft && <BlankDraft frame={f} />}
       <CompareSlider frameId={f.id} />
       <ViewingCover frame={f} />
       <FrameEdges frame={f} />
@@ -347,6 +350,7 @@ function isControl(t: EventTarget | null): boolean {
 const MODIFIER_KEYS = new Set(["Shift", "Meta", "Control", "Alt", "CapsLock", "Fn", "OS"]);
 
 interface CanvasInput {
+  docApi: ReturnType<typeof useDocApi>;
   view: ViewStore;
   root: React.RefObject<HTMLDivElement | null>;
   marquee: React.RefObject<HTMLDivElement | null>;
@@ -364,7 +368,7 @@ interface CanvasInput {
 }
 
 /** Wheel, pinch, drag, the marquee, the canvas menu and the camera keys on the canvas. */
-function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, openMenu, pointer, placeNote }: CanvasInput) {
+function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, openMenu, pointer, placeNote, docApi }: CanvasInput) {
   useEffect(() => {
     const el = root.current;
     if (!el) return;
@@ -486,6 +490,13 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
       const p = toCanvas(c, a.x, a.y);
       const q = toCanvas(c, b.x, b.y);
       view.getState().selectMany(boxesInMarquee(frames.current, p.x, p.y, q.x, q.y));
+      // The images the marquee touches are picked with the frames.
+      const [x0, x1, y0, y1] = [Math.min(p.x, q.x), Math.max(p.x, q.x), Math.min(p.y, q.y), Math.max(p.y, q.y)];
+      const imgs = docApi
+        .getState()
+        .notes.filter((n) => n.image && n.x < x1 && n.x + n.w > x0 && n.y < y1 && n.y + n.image.h > y0)
+        .map((n) => n.id);
+      view.getState().setSelectedNotes(imgs, true);
     };
     const onUp = (e: PointerEvent) => {
       if (!drag || drag.id !== e.pointerId) return;
@@ -503,8 +514,18 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
       if (moved && mode === "pan") motion.settle();
     };
 
-    // Double-click on the canvas: nothing (SH-1, "No accidental frames or notes").
-    const onDblClick = (e: MouseEvent) => e.preventDefault();
+    // Double-click on empty canvas: nothing (SH-1, "No accidental frames or notes"). On a frame (not its header, which
+    // renames, and not what the overlay took: text, a component) it focuses the frame (E04 FR-1) and flies to it.
+    const onDblClick = (e: MouseEvent) => {
+      e.preventDefault();
+      const t = e.target as Element | null;
+      const id = t?.closest(".v-fh, .ed-isl, .ed-pop, button, input, textarea") ? undefined : t?.closest<HTMLElement>("[data-frame]")?.dataset.frame;
+      const frame = id ? frames.current.find((f) => f.id === id) : undefined;
+      if (!frame || overlayHandled(e)) return;
+      view.getState().focusFrame(frame.id);
+      touched.current = true;
+      motion.fly(fitCamera([frame], el.clientWidth, el.clientHeight));
+    };
 
     // Right-click on the empty canvas: the canvas menu at the pointer. A frame's own menu comes with its slice.
     const onContextMenu = (e: MouseEvent) => {
@@ -570,6 +591,7 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
         if (!frame) return;
         e.preventDefault();
         touched.current = true;
+        view.getState().focusFrame(frame.id);
         motion.fly(fitCamera([frame], w, h));
       } else if (placeNote && !mod && !e.altKey && !e.shiftKey && !e.repeat && e.code === "KeyN") {
         // N: a note where the pointer is (FR-16).
@@ -577,6 +599,9 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
         placeNote();
       } else if (e.key === "Escape" && !view.getState().popover && view.getState().selectedConnector) {
         view.getState().selectConnector(null);
+      } else if (e.key === "Escape" && !view.getState().popover && view.getState().focusedFrame) {
+        // The first Esc leaves focus (the frame stays selected); the next clears the selection.
+        view.getState().focusFrame(null);
       } else if (e.key === "Escape" && !view.getState().popover && view.getState().selected) {
         view.getState().select(null);
       }

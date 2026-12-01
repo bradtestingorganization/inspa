@@ -1,0 +1,49 @@
+/* The rainbow "being edited" ring and its spinners (Editing.tsx). The rainbow is the one part not drawn from tokens:
+   it is meant to be the loudest thing on the canvas, in light and dark. Landed and failed use --ok and --danger.
+   Only transform and opacity animate; reduced motion keeps the same ring still. */
+.ed-editing { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.ed-ring { position: absolute; left: 0; top: 0; box-sizing: border-box; will-change: transform; border-radius: var(--ed-r, 6px); }
+.ed-ring[hidden] { display: none; }
+.ed-ring-line {
+  position: absolute; inset: 0; box-sizing: border-box; padding: 2px; overflow: hidden; border-radius: inherit;
+  /* Ring only: the border box minus the content box. */
+  -webkit-mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(black 0 0) content-box exclude, linear-gradient(black 0 0);
+}
+.ed-ring-line > i {
+  position: absolute; left: 50%; top: 50%; width: var(--ed-d, 200px); height: var(--ed-d, 200px);
+  margin: calc(var(--ed-d, 200px) / -2) 0 0 calc(var(--ed-d, 200px) / -2);
+  background: var(--agent-rainbow);
+  animation: ed-ring-turn 2.4s linear infinite;
+}
+@keyframes ed-ring-turn { to { transform: rotate(360deg); } }
+
+/* The landing: one quick pulse in --ok (or --danger) with a check (or cross) badge at the corner, then gone. */
+.ed-ring > svg { display: none; }
+.ed-ring[data-phase="landed"] > svg, .ed-ring[data-phase="failed"] > svg {
+  display: block; position: absolute; right: -6px; top: -6px; width: 18px; height: 18px; padding: 3px; box-sizing: border-box;
+  border-radius: 50%; color: var(--paper); animation: ed-ring-out var(--dur-settle, 600ms) var(--ease-out, ease-out) 300ms forwards;
+}
+.ed-ring[data-phase="landed"] > svg { background: var(--ok); }
+.ed-ring[data-phase="failed"] > svg { background: var(--danger); }
+.ed-ring[data-phase="landed"] > .ed-ring-line > i, .ed-ring[data-phase="failed"] > .ed-ring-line > i { animation: ed-ring-out var(--dur-settle, 600ms) var(--ease-out, ease-out) 300ms forwards; }
+.ed-ring[data-phase="landed"] > .ed-ring-line > i { background: var(--ok); }
+.ed-ring[data-phase="failed"] > .ed-ring-line > i { background: var(--danger); }
+@keyframes ed-ring-out { from { opacity: 1; } to { opacity: 0; } }
+
+/* A small rainbow spinner: on the hold chip (element runs), the frame header and the Runs pill. */
+.ed-rainbow-dot {
+  position: relative; display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; overflow: hidden;
+  -webkit-mask: radial-gradient(circle, transparent 3px, black 3.5px); mask: radial-gradient(circle, transparent 3px, black 3.5px);
+}
+.ed-rainbow-dot::before {
+  content: ""; position: absolute; inset: 0; border-radius: 50%;
+  background: var(--agent-rainbow);
+  animation: ed-ring-turn 1s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ed-ring-line > i, .ed-rainbow-dot::before { animation: none; }
+  .ed-ring[data-phase="landed"] > svg, .ed-ring[data-phase="failed"] > svg,
+  .ed-ring[data-phase="landed"] > .ed-ring-line > i, .ed-ring[data-phase="failed"] > .ed-ring-line > i { animation: ed-ring-out 1ms linear 600ms forwards; }
+}

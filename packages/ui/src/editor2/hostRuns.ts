@@ -590,6 +590,8 @@ ${p.context}`
       by: me?.id ?? SOLO,
       ...(me?.name ? { byName: me.name } : {}),
       src: selection.src,
+      ...(rest.route ? { route: rest.route } : {}),
+      scope: selection.tag ? "element" : "screen",
       at: Date.now(),
     });
     pump();

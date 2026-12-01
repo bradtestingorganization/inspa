@@ -58,11 +58,6 @@ const GLYPHS: Record<PanelId, ReactNode> = {
       <path d="M2.5 3h11v7.5H7L4 13v-2.5H2.5z" />
     </Svg>
   ),
-  decisions: (
-    <Svg round>
-      <path d="M8 2v12M3 5h10M3 5l-1.5 4h3zM13 5l-1.5 4h3z" />
-    </Svg>
-  ),
 };
 
 export function PanelGlyph({ id }: { id: PanelId }) {

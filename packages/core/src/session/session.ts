@@ -852,6 +852,68 @@ export async function goTo(s: Session, n: number): Promise<void> {
   await save(s);
 }
 
+/** What {@link resetToStart} did: the files put back, the ones the session added that were removed, and where the copy of what was discarded is. */
+export interface ResetReport {
+  restored: string[];
+  removed: string[];
+  /** The folder (root-relative, under `.inspa/recovered/`) with the files as they were before the reset; none when nothing was discarded. */
+  recovered?: string;
+}
+
+/**
+ * Reset to the session's start (the "main" of Reset to main / Start over): every file goes back to checkpoint 0, whatever
+ * took it away from there: the steps, and also the edits that never became a step (a hand edit, a save by the dev
+ * server, an agent run outside a step). `goTo(s, 0)` could not: it does nothing at step 0 however much the files differ,
+ * and it refuses when a hand edit is in the way. Files the session did not add and that are not in checkpoint 0 (the
+ * person's own new files) are left. What is discarded is copied first to `.inspa/recovered/<time>-reset/`, and the
+ * session moves to step 0 with its steps kept in History (Redo and a click bring them back).
+ */
+export async function resetToStart(s: Session): Promise<ResetReport> {
+  const repo = await repoOf(s.root);
+  const start = shaOf(s.checkpoints, 0);
+  const now = await worktreeTree(s.root, start);
+  // From the files as they are to the start: M and A are put back from the start, D is a file the start doesn't have.
+  const todo = await changes(repo, now, start);
+  // The session's own new files may go; any other file the start lacks is the person's.
+  const added = new Set((await changes(repo, start, shaOf(s.checkpoints, s.cur))).filter((c) => c.status === "A").map((c) => c.path));
+  const put = todo.filter((c) => c.status !== "D");
+  const gone = todo.filter((c) => c.status === "D" && added.has(c.path));
+  const report: ResetReport = { restored: put.map((c) => rel(repo, c.path)).sort(), removed: gone.map((c) => rel(repo, c.path)).sort() };
+  if (put.length || gone.length) {
+    // A copy of everything about to change, before anything is written.
+    const dir = join(".inspa", "recovered", `${new Date().toISOString().replace(/[:.]/g, "-")}-reset`);
+    const copyOf = async (path: string) => {
+      const from = join(repo.top, path);
+      const bytes = await readFile(from).catch(() => undefined);
+      if (bytes === undefined) return;
+      const to = join(s.root, dir, rel(repo, path));
+      await mkdir(dirname(to), { recursive: true });
+      await writeFile(to, bytes);
+    };
+    await ensureScratchDir(s.root);
+    for (const c of [...put, ...gone]) await copyOf(c.path);
+    report.recovered = dir.replace(/\\/g, "/");
+    if (put.length) await writeFromCommit(repo, start, put);
+    const rootAbs = resolve(s.root);
+    for (const c of gone) {
+      const abs = join(repo.top, c.path);
+      await rm(abs, { force: true });
+      for (let d = dirname(abs); resolve(d).startsWith(rootAbs) && resolve(d) !== rootAbs; d = dirname(d)) {
+        try {
+          await rmdir(d);
+        } catch {
+          break;
+        }
+      }
+    }
+  }
+  if (s.cur !== 0) {
+    s.cur = 0;
+    await save(s);
+  }
+  return report;
+}
+
 /** goTo(cur - 1). Returns false (and does nothing) at checkpoint 0. */
 export async function undo(s: Session): Promise<boolean> {
   if (s.cur === 0) return false;

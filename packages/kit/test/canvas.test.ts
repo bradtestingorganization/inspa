@@ -55,11 +55,11 @@ describe("@inspa/kit canvas kit (#24)", () => {
     expect(pkg.files).toContain("canvas.css");
   });
 
-  it("selection: a 1.5 px stroke in the selection colour, four 7 px white handles on its corners", () => {
-    expect(decl(rule(".k-sel"), "border")).toBe("calc(1.5 * var(--k-px)) solid var(--k-color)");
+  it("selection: a 2.5 px stroke in the selection colour, four 10 px white handles on its corners", () => {
+    expect(decl(rule(".k-sel"), "border")).toBe("calc(2.5 * var(--k-px)) solid var(--k-color)");
     const handle = rule(".k-sel > i");
-    expect(decl(handle, "width")).toBe("calc(7 * var(--k-px))");
-    expect(decl(handle, "height")).toBe("calc(7 * var(--k-px))");
+    expect(decl(handle, "width")).toBe("calc(10 * var(--k-px))");
+    expect(decl(handle, "height")).toBe("calc(10 * var(--k-px))");
     expect(decl(handle, "background")).toBe("var(--white)");
     for (let n = 1; n <= 4; n++) expect(top.has(`.k-sel > i:nth-child(${n})`), `handle ${n}`).toBe(true);
     // Blue is you: the default colour is --sel; a teammate's selection takes their person colour.

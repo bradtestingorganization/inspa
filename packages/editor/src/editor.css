@@ -265,7 +265,8 @@
   background: var(--white);
   box-shadow: var(--sh-1);
 }
-.ed-fr[data-selected] > .ed-frame { box-shadow: 0 0 0 calc(1.5 * var(--ed-px, 1px)) var(--sel), var(--sh-1); }
+/* Selected: a 3 px blue outline at any zoom (--ed-px is 1 screen px). Focused (flown to with a double-click or F): the same outline, and the other frames dim (FR-1). */
+.ed-fr[data-selected] > .ed-frame { box-shadow: 0 0 0 calc(3 * var(--ed-px, 1px)) var(--sel), var(--sh-1); }
 /* C11: the frames the hovered History entry changed, outlined through the sheet's scrim. */
 .ed-fr[data-hist-hover] > .ed-frame { box-shadow: 0 0 0 calc(2 * var(--ed-px, 1px)) var(--sel), var(--sh-1); }
 /*
@@ -315,14 +316,6 @@
 .ed-skel-head { left: 22%; top: 5%; width: 74%; height: 9%; }
 .ed-skel-body { left: 22%; top: 19%; width: 74%; height: 74%; }
 @keyframes ed-fade { from { opacity: 0; } }
-/* A draft (the master doc's k-draft): the app's white with a dashed box inside, no app behind it yet. */
-.ed-draft::before {
-  content: "";
-  position: absolute;
-  inset: 20px;
-  border: calc(1.5 * var(--ed-px, 1px)) dashed var(--line-strong);
-  border-radius: 4px;
-}
 
 /* The frame header: name and route (or a Draft badge), the same size on screen at any zoom, as wide as the frame. */
 .ed-fh {
@@ -648,6 +641,8 @@
 .ed-sheet-layer[data-size="full"] { z-index: 2; }
 /* Full keeps the islands above it (12 px inset, 40 px tall): its header starts below them, so Close and the title stay reachable. */
 .ed-sheet-layer[data-size="full"] > .e-sheet--full { box-sizing: border-box; padding-top: 56px; }
+/* Home is its own top level (the islands are hidden): nothing to clear at the top, the sheet starts at the edge. */
+.ed[data-home] .ed-sheet-layer[data-size="full"] > .e-sheet--full { padding-top: 0; }
 .ed-sheet-layer[inert] > * { pointer-events: none; }
 .ed-sheet-x { width: 32px; height: 32px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-3); color: var(--muted); }
 
@@ -707,8 +702,6 @@
 .v-ib.ed-home-add svg { width: 13px; height: 13px; }
 /* Drawn at C02's 22 px, hit at 24 px. */
 .v-ib.ed-home-add::after { content: ""; position: absolute; inset: -1px; }
-.ed-home-ren { flex: none; height: 24px; padding: 0 6px; border-radius: var(--r-2, 6px); font-size: var(--fs-small); color: var(--muted); opacity: 0; }
-.ed-home-folder:hover .ed-home-ren, .ed-home-ren:focus-visible { opacity: 1; }
 .ed-home-name { height: 30px; box-sizing: border-box; padding: 0 10px; border: 0; border-radius: var(--r-3); background: var(--paper); box-shadow: inset 0 0 0 1px var(--sel); color: var(--ink); font: inherit; font-size: 13px; }
 .ed-home-body { flex: 1; min-width: 0; overflow: auto; padding: 20px 24px 24px; display: flex; flex-direction: column; gap: 24px; }
 .ed-home-sec { display: flex; flex-direction: column; gap: 10px; }
@@ -747,10 +740,17 @@
 .ed-note:focus-within { box-shadow: var(--sh-1), inset 0 3px 0 var(--warn), 0 0 0 calc(2 * var(--ed-px, 1px)) var(--sel); }
 .ed-note-text::placeholder { color: var(--muted); }
 /* An image note (E12 SF-8): the picture itself on paper, no sticky stripe; its box keeps the picture's shape. */
-.ed-note--image { padding: 0; overflow: hidden; box-shadow: var(--sh-1); }
+.ed-note--image { padding: 0; overflow: hidden; box-shadow: var(--sh-1); cursor: default; }
+/* A picked image: a 3 px blue outline at any zoom, like a picked frame. */
+.ed-note--image[data-selected] { overflow: visible; box-shadow: 0 0 0 calc(3 * var(--ed-px, 1px)) var(--sel), var(--sh-1); }
+.ed-note--image[data-selected] .ed-note-img { overflow: hidden; }
 .ed-note-img { display: block; width: 100%; height: 100%; object-fit: cover; user-select: none; }
 
 /* Flows (E05 FR-14). A picked flow dims the frames outside it to 30% and numbers its steps in ink. */
+/* E04 FR-1, focus: one frame is the subject, the rest step back (no tint over it). A dimmed frame stays clickable (a click
+   focuses it); only its live app stops taking the pointer. :where keeps this under the picked flow's 30% just below. */
+.ed-canvas[data-focused-any] .ed-fr:where(:not([data-focused])) { opacity: 0.55; }
+.ed-canvas[data-focused-any] .ed-fr:where(:not([data-focused])) .ed-app { pointer-events: none; }
 /* Later and as specific as a stopped app's 0.6, so a picked flow still dims to 30%. */
 .ed-canvas .ed-fr[data-dim] { opacity: 0.3; }
 .ed-fr { transition: opacity var(--dur-2, 160ms) var(--ease-out); }
@@ -837,3 +837,36 @@
 .ed-keys .ed-set-keys { gap: 0; }
 .ed-keys .ed-set-row { min-height: 28px; padding-block: 2px; background: none; }
 .ed-keys dd { display: flex; gap: 4px; align-items: center; }
+
+/* Home is its own top level: the open project stays loaded behind it, but everything of the project (canvas, headers, pins,
+   islands with the project's name, Share and Send to dev, panels, composer, runs, toasts) is out of sight and out of
+   reach. One rule on the shell: only the sheet layer, which holds Home, is left. */
+.ed[data-home] > :not(.ed-sheet-layer),
+.ed[data-home] .ed-toasts { visibility: hidden; pointer-events: none; }
+
+/* A card of the project that is open: the live "Open" mark (opening it resumes where the person was). */
+.ed-home-open { margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: var(--sel-soft); color: var(--sel-text); font-size: 10.5px; font-weight: 600; vertical-align: 1px; }
+
+/* Upload a file on Home (home/FileDrop.tsx): a dashed drop zone, the kinds in small type, one row per file. */
+.ed-home-drop[data-over] { box-shadow: inset 0 0 0 2px var(--sel); background: var(--sel-soft); transition: background var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out); }
+.ed-fd { display: flex; flex-direction: column; gap: 8px; }
+.ed-fd-zone { all: unset; box-sizing: border-box; display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: center; padding: 10px 12px; border-radius: 10px; box-shadow: inset 0 0 0 1.5px var(--line-strong); background: var(--paper); color: var(--ink-2); cursor: default; transition: background var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out); }
+.ed-fd-zone svg { grid-row: span 2; }
+.ed-fd-zone:hover { background: var(--fill-hover); }
+.ed-fd-zone:focus-visible { box-shadow: inset 0 0 0 1.5px var(--sel), var(--focus-ring); }
+.ed-fd-zone[data-over] { background: var(--sel-soft); box-shadow: inset 0 0 0 2px var(--sel); color: var(--sel-text); }
+.ed-fd-zone:disabled { opacity: 0.5; }
+.ed-fd-t { font-size: var(--fs-small); font-weight: 600; color: var(--ink); }
+.ed-fd-d { font-size: 11px; color: var(--muted); }
+.ed-fd-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.ed-fd-row { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 8px; border-radius: 6px; font-size: 12px; animation: ed-fd-in var(--dur-2) var(--ease-out) both; }
+.ed-fd-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.ed-fd-s { flex: none; font-size: 10.5px; color: var(--muted); }
+.ed-fd-st { flex: none; color: var(--muted); }
+.ed-fd-ok { color: var(--ok); }
+.ed-fd-err { color: var(--danger); }
+.ed-fd-row[data-state="uploading"] .ed-fd-st { animation: ed-fd-pulse 1.2s ease-in-out infinite alternate; }
+.ed-fd-clear { align-self: flex-start; }
+@keyframes ed-fd-in { from { opacity: 0; transform: translateY(4px); } }
+@keyframes ed-fd-pulse { from { opacity: 0.5; } }
+@media (prefers-reduced-motion: reduce) { .ed-fd-row, .ed-fd-row[data-state="uploading"] .ed-fd-st { animation: none; } .ed-home-drop[data-over], .ed-fd-zone { transition: none; } }

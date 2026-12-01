@@ -27,7 +27,9 @@ interface Made {
 }
 
 function NewProject() {
-  const { api, open, opening } = useLauncher();
+  const { api, open, opening, pickFolder } = useLauncher();
+  // Where to save it: empty is the projects folder; the desktop app has a folder dialog, a browser a typed path.
+  const [location, setLocation] = useState("");
   const [prompt, setPrompt] = useState("");
   const [kit, setKit] = useState<Kit>("kit");
   const [busy, setBusy] = useState(false);
@@ -39,7 +41,7 @@ function NewProject() {
     setBusy(true);
     setError(null);
     try {
-      const made = await api.post<Made>("/api/launcher/new", { prompt: text, kit });
+      const made = await api.post<Made>("/api/launcher/new", { prompt: text, kit, ...(location.trim() ? { location: location.trim() } : {}) });
       open(made.path, { build: made.prompt });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -77,7 +79,16 @@ function NewProject() {
           <span className="ipl-new-hint">{kit === "html" ? "HTML + CSS ·" : "React + Vite ·"}</span>
           <span className="ip-seg ipl-new-kits" role="radiogroup" aria-label="Starter kit">
             {KITS.map((k) => (
-              <button key={k.id} type="button" role="radio" aria-checked={kit === k.id} className="ip-toggle" title={k.title} onClick={() => setKit(k.id)} disabled={busy || opening !== null}>
+              <button
+                key={k.id}
+                type="button"
+                role="radio"
+                aria-checked={kit === k.id}
+                className="ip-toggle"
+                title={k.title}
+                onClick={() => setKit(k.id)}
+                disabled={busy || opening !== null}
+              >
                 {k.label}
               </button>
             ))}
@@ -86,6 +97,27 @@ function NewProject() {
             {busy ? "Starting…" : "Start"}
           </button>
         </div>
+      </div>
+      <div className="ipl-new-where">
+        <label className="ip-t-label" htmlFor="ipl-new-where">
+          Save in
+        </label>
+        <input
+          id="ipl-new-where"
+          className="ip-input ipl-new-path"
+          autoComplete="off"
+          spellCheck={false}
+          value={location}
+          placeholder="Default: your Inspa folder"
+          onChange={(e) => setLocation(e.target.value)}
+          disabled={busy || opening !== null}
+          data-testid="launcher-new-where"
+        />
+        {pickFolder && (
+          <button type="button" className="ip-toggle" disabled={busy || opening !== null} onClick={() => void pickFolder().then((f) => f && setLocation(f))}>
+            Browse…
+          </button>
+        )}
       </div>
       {error && (
         <p className="ipl-failure" role="alert">

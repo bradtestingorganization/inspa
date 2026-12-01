@@ -74,8 +74,8 @@ test("the rail: seven buttons at 12 / 64; ⌘1 opens Screens with every frame, �
   expect(r.y).toBe(64);
   expect(r.width).toBe(40);
   const buttons = rail.locator(".v-railcol").getByRole("button");
-  await expect(buttons).toHaveCount(7);
-  for (const [i, name] of ["Screens", "Flows", "Layers", "Library", "Checks", "Comments", "Decisions"].entries()) {
+  await expect(buttons).toHaveCount(6);
+  for (const [i, name] of ["Screens", "Flows", "Layers", "Library", "Checks", "Comments"].entries()) {
     await expect(buttons.nth(i)).toHaveAttribute("aria-label", name);
     // SF-5: the name and key show in the kit tooltip (data-tip), not a native title.
     await expect(buttons.nth(i)).toHaveAttribute("data-tip", name);
@@ -127,9 +127,9 @@ test("the rail: seven buttons at 12 / 64; ⌘1 opens Screens with every frame, �
   await expect(panel(page).locator(`[data-testid="library-card"][data-name="Button"]`)).toBeVisible({ timeout: 15_000 });
 });
 
-test("⌘1 to ⌘7 each open one panel, in rail order, and ⌘2 is Flows (#881)", async ({ page }) => {
+test("⌘1 to ⌘6 each open one panel, in rail order, and ⌘2 is Flows (#881)", async ({ page }) => {
   await open(page);
-  const ids = ["screens", "flows", "layers", "library", "checks", "comments", "decisions"];
+  const ids = ["screens", "flows", "layers", "library", "checks", "comments"];
   for (const [i, id] of ids.entries()) {
     await page.keyboard.press(`ControlOrMeta+${i + 1}`);
     await expect(panel(page)).toHaveCount(1);
@@ -137,9 +137,9 @@ test("⌘1 to ⌘7 each open one panel, in rail order, and ⌘2 is Flows (#881)"
     await expect(page.getByTestId(`rail-${id}`)).toHaveAttribute("aria-expanded", "true");
     await expect(page.locator(".v-railcol [aria-expanded=true]")).toHaveCount(1);
   }
-  await page.keyboard.press("ControlOrMeta+7");
+  await page.keyboard.press("ControlOrMeta+6");
   await expect(panel(page)).toHaveCount(0);
-  // The shortcuts sheet says ⌘1 to ⌘7.
+  // The shortcuts sheet says ⌘1 to ⌘6.
   await page.mouse.click(720, 450);
   await page.keyboard.press("?");
   const sheet = page.getByTestId("editor-shortcuts-sheet");
@@ -197,8 +197,6 @@ test("SF-3: a Flows row has its own menu with the row's verbs; ↵ picks, ⇧F10
   // Typing filters; ↵ runs the item: the same as the row's click.
   await page.keyboard.type("pic");
   await expect(menu.getByRole("menuitem")).toHaveText(["Pick↵"]);
-  // The "p" typed into the menu is the menu's: it doesn't also turn on Sketch (P).
-  await expect(page.getByTestId("composer-tool-sketch")).toHaveAttribute("aria-checked", "false");
   await page.keyboard.press("Enter");
   await expect(menu).toHaveCount(0);
   await expect(row).toHaveAttribute("aria-pressed", "true");

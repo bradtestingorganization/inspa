@@ -57,8 +57,17 @@ export function sessionCommands(
       const name = window.prompt("Session name", store.getState().session ?? "")?.trim();
       if (name) void act("rename", { name }, "Renamed the session");
     },
-    // Back to the session's start: the steps stay in History (goto 0), nothing is dropped.
-    resetToMain: () => void act("goto", { n: 0 }, "Reset to main"),
+    // Back to the session's start: every file, edits that never became a step included (goto 0 with `discard`). The steps
+    // stay in History, and a copy of what was discarded is kept under .inspa/recovered.
+    resetToMain: async () => {
+      try {
+        const r = await api.sessionAction!("goto", { n: 0, discard: true });
+        store.getState().mirror(stepsOf(r.session));
+        toast(r.files.length ? `Reset: ${r.files.length} file${r.files.length === 1 ? "" : "s"} back to the start. A copy is in ${r.recovered ?? ".inspa/recovered"}` : "Nothing to reset: the files are already at the start");
+      } catch (e) {
+        toast(e instanceof Error && e.message ? e.message : "Couldn't reset");
+      }
+    },
   };
 }
 

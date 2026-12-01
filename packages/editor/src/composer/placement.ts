@@ -38,6 +38,18 @@ export function placeComposer(opts: {
   pairWidth?: number;
 }): Placement {
   const { width, panelLeft, panelRight, islandsLeft, pairWidth = FOCUSED_PAIR } = opts;
+  // Opening a frame or a rail panel must not move the pair: it stays where it is with no panel while the window is wide
+  // enough for it beside the panels (the wrap's own 12 px side padding is empty, so its visible edge is that much nearer).
+  if (panelLeft > 0 || panelRight > 0) {
+    const still = place(width, 0, 0, islandsLeft, pairWidth);
+    const half = pairWidth / 2 - 12;
+    const centre = (still.left + width - still.right) / 2;
+    if (still.left === 0 && centre - half >= panelLeft && centre + half <= width - panelRight) return still;
+  }
+  return place(width, panelLeft, panelRight, islandsLeft, pairWidth);
+}
+
+function place(width: number, panelLeft: number, panelRight: number, islandsLeft: number | null, pairWidth: number): Placement {
   const areaRight = width - panelRight;
   // No islands, or they sit under the inspector, whose edge already bounds the pair.
   if (islandsLeft === null || islandsLeft >= areaRight) return { left: panelLeft, right: panelRight };

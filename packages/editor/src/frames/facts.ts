@@ -72,8 +72,6 @@ export interface FrameFacts {
     metrics?: readonly string[];
     peers: readonly string[];
   };
-  /** The fidelity dial (FR-18): how this frame is drawn; absent is Real. A view only. */
-  fidelity?: "lo-fi" | "mid" | "real";
 }
 
 /** One of the app's breakpoints: the `AppBreakpointSchema` shape of `app.viewports` (#441). */

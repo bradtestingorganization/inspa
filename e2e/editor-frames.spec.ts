@@ -276,17 +276,9 @@ test("double-click renames the canvas label; the draft has its chip; hover and s
   expect(savedScreen("s1")).toMatchObject({ id: "s1" });
 
   const draft = frame(page, "d1");
-  await expect(draft.getByTestId("editor-frame-draft")).toHaveText("Draft");
-  await expect(draft.getByTestId("editor-frame-draft")).toHaveClass(/v-chip--draft/);
-  await expect(draft.getByTestId("editor-frame-draft-empty")).toHaveText("Drag components here, or describe it");
-  // FR-9: the empty draft's words are drawn at screen size, so they read at fit zoom (13 px body type, 1.4 line).
-  const line = await draft.getByTestId("editor-frame-draft-empty").evaluate((el) => {
-    const r = document.createRange();
-    r.selectNodeContents(el);
-    return r.getClientRects()[0]!.height;
-  });
-  expect(line, "empty-draft line height on screen").toBeGreaterThan(15);
-  expect(line).toBeLessThan(22);
+  // E16: a draft is just a frame (no Draft chip, no dashed "drag components here" area).
+  await expect(draft.getByTestId("editor-frame-draft")).toHaveCount(0);
+  await expect(draft.getByTestId("editor-frame-draft-empty")).toHaveCount(0);
 
   const ring = (id: string) =>
     frame(page, id)
