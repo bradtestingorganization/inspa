@@ -23,6 +23,7 @@
 import type { IncomingMessage } from "node:http";
 import {
   AnswerRunRequestSchema,
+  AskRunRequestSchema,
   approveRunCommand,
   findCommand,
   rejectRunCommand,
@@ -32,7 +33,9 @@ import {
 } from "@inspa/protocol";
 import type { MiddlewareHandler } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { MAX_EDIT_BODY } from "./edit-routes/shared.js";
 import { JSON_HEADERS, type NodeEnv } from "./guard.js";
+import { GUEST_REFUSALS } from "./guest-runs.js";
 import { HOME_FOLDER_REFUSALS } from "./home-api.js";
 import { stashBody, type StashedBody } from "./http.js";
 import { DRAFTS_LOCATION_REFUSALS } from "./routes/drafts-location.js";
@@ -160,6 +163,15 @@ export const CHECKED_WRITES: ReadonlySet<string> = new Set([
   "runs.reject",
   "runs.answer",
   "runs.resolve",
+  // A run's question to the designer (MCP `ask_designer`; edit-api.ts reads it with the run cards' verbs, an empty body
+  // as `{}`, and parses it with this same schema), so a refusal is the route's own, through RUN_REFUSALS (#12).
+  "runs.ask",
+  // A guest's command, relayed by Cloud (guest-runs.ts reads with edit-routes/shared.ts `readBody`, up to
+  // MAX_EDIT_BODY for a run's reference images, an empty body as `{}`, and parses with this same schema). A refusal is
+  // the route's own 400 `bad-envelope`, through ROUTE_REFUSALS (`GUEST_REFUSALS`), and its body is read up to the
+  // route's own limit ({@link CHECKED_BODY_LIMITS}) (#12). Not here: `runs.guestHostLeft`, whose route reads no body
+  // (checking it would only refuse bodies it ignores), and `runs.followUp`, which has no route yet (not in COMMANDS).
+  "runs.guestCommand",
 ]);
 
 /** The route's refusal of an approve or reject body without an `id` (edit-api.ts `handleHeld`). */
@@ -179,8 +191,8 @@ function heldRefusal(command: Command): RouteRefusal {
   };
 }
 
-/** Answer or resolve: the route parses with the same schema and refuses in describeIssues' words. */
-function runsRouteRefusal(schema: typeof AnswerRunRequestSchema | typeof ResolveRunRequestSchema): RouteRefusal {
+/** Ask, answer or resolve: the route parses with the same schema and refuses in describeIssues' words. */
+function runsRouteRefusal(schema: typeof AskRunRequestSchema | typeof AnswerRunRequestSchema | typeof ResolveRunRequestSchema): RouteRefusal {
   return (body) => {
     if (!body || typeof body !== "object") return invalid(RUN_BODY_NOT_OBJECT);
     const parsed = schema.safeParse(body);
@@ -197,6 +209,7 @@ export const RUN_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
   [rejectRunCommand.name, heldRefusal(rejectRunCommand)],
   ["runs.answer", runsRouteRefusal(AnswerRunRequestSchema)],
   ["runs.resolve", runsRouteRefusal(ResolveRunRequestSchema)],
+  ["runs.ask", runsRouteRefusal(AskRunRequestSchema)],
 ]);
 
 /**
@@ -214,7 +227,8 @@ export type RouteRefusal = (body: unknown) => { status: ContentfulStatusCode; bo
  * prompt's, and a bad `scope` or `checks` left to core's words) and where drafts live (routes/drafts-location.ts
  * `DRAFTS_LOCATION_REFUSALS`: 400 `{ error: "Pick where drafts live: …" }`) and sharing a selection (selection-api.ts
  * `SELECTION_REFUSALS`: 400 `{ ok: false, error: <the route's sentence> }`) and the run cards' verbs ({@link RUN_REFUSALS}:
- * 400 `{ ok: false, error, reason: "invalid-request" }` in edit-api.ts's words).
+ * 400 `{ ok: false, error, reason: "invalid-request" }` in edit-api.ts's words) and a guest's command (guest-runs.ts
+ * `GUEST_REFUSALS`: 400 `{ ok: false, code: "bad-envelope", error: "Not a guest command: …", reason: "invalid-request" }`).
  */
 export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
   ...HOME_FOLDER_REFUSALS,
@@ -222,6 +236,7 @@ export const ROUTE_REFUSALS: ReadonlyMap<string, RouteRefusal> = new Map([
   ...DRAFTS_LOCATION_REFUSALS,
   ...SELECTION_REFUSALS,
   ...RUN_REFUSALS,
+  ...GUEST_REFUSALS,
 ]);
 
 /**
@@ -249,13 +264,24 @@ export const EMPTY_AS_OBJECT: ReadonlySet<string> = new Set([
   "runs.reject",
   "runs.answer",
   "runs.resolve",
+  "runs.ask",
+  // guest-runs.ts reads the envelope as `JSON.parse(raw || "{}")`.
+  "runs.guestCommand",
 ]);
 
 /**
- * The most the check reads into memory: the largest limit among {@link CHECKED_WRITES} (the edit routes'
- * `MAX_BODY`, 1 MiB). A handler with a smaller limit still applies it to the stashed bytes.
+ * The most the check reads into memory for a checked write not on {@link CHECKED_BODY_LIMITS}: the largest limit
+ * among the rest of {@link CHECKED_WRITES} (the edit routes' `MAX_BODY`, 1 MiB). A handler with a smaller limit still
+ * applies it to the stashed bytes.
  */
 export const MAX_CHECKED_BODY = 1024 * 1024;
+
+/**
+ * The checked writes whose route reads more than {@link MAX_CHECKED_BODY}: the check reads their body up to the
+ * route's own limit, so a body the route takes is never cut short by the check. A guest envelope carries an
+ * `/api/edit` body, reference images included (MAX_EDIT_BODY).
+ */
+export const CHECKED_BODY_LIMITS: ReadonlyMap<string, number> = new Map([["runs.guestCommand", MAX_EDIT_BODY]]);
 
 /** The query string as the handlers see it: one string per name, the first one given. */
 export function queryObject(search: URLSearchParams): Record<string, string> {
@@ -384,6 +410,8 @@ export interface CommandCheckOptions {
   writes?: ReadonlySet<string>;
   /** The largest body read for the check; {@link MAX_CHECKED_BODY} by default. */
   maxBody?: number;
+  /** Per-command limits over `maxBody`; {@link CHECKED_BODY_LIMITS} by default. */
+  bodyLimits?: ReadonlyMap<string, number>;
   /** The writes whose empty body is checked as `{}`; {@link EMPTY_AS_OBJECT} by default. */
   emptyAsObject?: ReadonlySet<string>;
   /** The writes that refuse in their route's words; {@link ROUTE_REFUSALS} by default. */
@@ -408,6 +436,7 @@ const refusal = (error: string): string => JSON.stringify({ ok: false, error, re
 export function commandCheck(opts: CommandCheckOptions = {}): MiddlewareHandler<NodeEnv> {
   const writes = opts.writes ?? CHECKED_WRITES;
   const maxBody = opts.maxBody ?? MAX_CHECKED_BODY;
+  const bodyLimits = opts.bodyLimits ?? CHECKED_BODY_LIMITS;
   const emptyAsObject = opts.emptyAsObject ?? EMPTY_AS_OBJECT;
   const refusals = opts.refusals ?? ROUTE_REFUSALS;
   return async (c, next) => {
@@ -416,7 +445,7 @@ export function commandCheck(opts: CommandCheckOptions = {}): MiddlewareHandler<
     if (refused) return c.body(refusal(refused.error), 400, JSON_HEADERS);
     const command = checkedWrite(c.req.method, url, writes);
     if (command) {
-      const body = await collectBody(c.env.incoming, maxBody);
+      const body = await collectBody(c.env.incoming, bodyLimits.get(command.name) ?? maxBody);
       const error = checkBody(command, body, emptyAsObject);
       if (error) {
         const own = refusals.get(command.name);
