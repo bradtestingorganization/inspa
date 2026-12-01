@@ -202,9 +202,13 @@ test("⌘. stops my run and the stopped card offers Resume", async ({ page }) =>
   page.on("request", (r) => {
     if (r.method() === "POST" && new URL(r.url()).pathname === "/api/edit/cancel") cancels.push(r.postDataJSON());
   });
+  // ⌘. before the edit is posted is honoured without a cancel (nothing to cancel yet): this test is about a stop
+  // after the post, so it waits for the post, and the cancel follows once the server names the edit.
+  const posted = page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname === "/api/edit");
   await send(page, "Tighter table rows");
   const pill = page.getByTestId("runs-pill");
   await expect(pill).toHaveText(/1 running/);
+  await posted;
   await page.keyboard.press("ControlOrMeta+Period");
   hold!.release();
   await page.keyboard.press("ControlOrMeta+j");
