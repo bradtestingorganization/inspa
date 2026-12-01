@@ -1,8 +1,7 @@
 /** The provider-neutral edit prompt (#1081): every adapter (claude, openai, cursor) sends this text. */
 import { describe, expect, it } from "vitest";
-import { buildClaudePrompt } from "./claude.js";
+import type { EditTask } from "./adapter.js";
 import { buildEditPrompt, describeAlso, describeScope } from "./prompt.js";
-import type { EditTask } from "./types.js";
 
 /** One task that exercises every block of the prompt: history, scope, also, variant, images, asset. */
 const FULL: EditTask = {
@@ -14,13 +13,22 @@ const FULL: EditTask = {
     surroundingStartLine: 5,
     tokens: [{ name: "--color-accent", value: "#4f46e5", file: "src/tokens.css" }],
     scope: { kind: "component", component: "Title", instance: "src/App.tsx:6:5", definition: "src/Title.tsx:3:1", uses: 4 },
-    also: [{ target: { file: "src/Footer.tsx", line: 12, component: "Footer" }, props: { id: "f" }, surroundingSource: "<h2>Total</h2>", surroundingStartLine: 12 }],
+    also: [
+      { target: { file: "src/Footer.tsx", line: 12, component: "Footer" }, props: { id: "f" }, surroundingSource: "<h2>Total</h2>", surroundingStartLine: 12 },
+    ],
   },
   variant: 1,
   variantCount: 3,
   direction: { name: "Bold", changes: ["font-size 16→24 (--text-xl)", "weight 600"] },
   history: [
-    { prompt: "tighten the table", src: "src/Table.tsx:10", component: "InvoiceTable", files: ["src/Table.tsx"], summary: "Smaller row padding", diff: "-  padding: 16px\n+  padding: 8px" },
+    {
+      prompt: "tighten the table",
+      src: "src/Table.tsx:10",
+      component: "InvoiceTable",
+      files: ["src/Table.tsx"],
+      summary: "Smaller row padding",
+      diff: "-  padding: 16px\n+  padding: 8px",
+    },
   ],
   images: [{ mediaType: "image/png", data: "iVBORw0KGgo=" }],
   asset: { path: "src/assets/logo.svg", importHint: 'Import it: import logo from "./assets/logo.svg";' },
@@ -29,10 +37,6 @@ const FULL: EditTask = {
 describe("edit prompt (#1081)", () => {
   it("is byte-for-byte the same full prompt (history, scope, also, variant, images, asset)", () => {
     expect(buildEditPrompt(FULL)).toMatchSnapshot();
-  });
-
-  it("claude.ts keeps buildClaudePrompt as an alias of buildEditPrompt", () => {
-    expect(buildClaudePrompt).toBe(buildEditPrompt);
   });
 
   it("builds a prompt with the element context, tokens and variant", () => {

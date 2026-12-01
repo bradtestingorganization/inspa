@@ -2,9 +2,12 @@
  * @inspa/agents: the agent layer (docs/architecture.md, Packages: adapter interface, Claude, Codex, Cursor, fake;
  * scheduler, leases, lanes). It moves here from `@inspa/core`'s src/agent in parts (#200). Part 1: the modules that
  * need nothing from core. Part 2: the adapter interface (adapter.ts) and the planner requests it names, then scoped
- * mode (mode.ts), then the marks of a Claude run's start (claude-marks.ts) with the SDK shapes it reads (claude-sdk.ts). `@inspa/core` re-exports all of this, so its callers are unchanged.
+ * mode (mode.ts), then the marks of a Claude run's start (claude-marks.ts) with the SDK shapes it reads (claude-sdk.ts), and the
+ * `ask_designer` MCP server a Claude run is given (claude-ask.ts), then the provider-neutral edit prompt (prompt.ts) with the
+ * prompt lines it builds on (prompt-parts.ts). `@inspa/core` re-exports all of this, so its callers are unchanged.
  */
 export * from "./adapter.js";
+export * from "./claude-ask.js";
 export * from "./claude-marks.js";
 export * from "./claude-sdk.js";
 export * from "./errors.js";
@@ -14,6 +17,8 @@ export * from "./leases.js";
 export * from "./mode.js";
 export * from "./paths.js";
 export * from "./plan-requests.js";
+export * from "./prompt.js";
+export * from "./prompt-parts.js";
 export * from "./provider.js";
 export * from "./token-files.js";
 export * from "./types.js";

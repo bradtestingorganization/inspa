@@ -10,20 +10,28 @@
  * Focus calls the canvas's own F flight (#405, Canvas.tsx): it selects the frame and hands the canvas an F, so F is
  * bound in one place only. Every other row calls its `FrameCommands` slot.
  *
+ * The Fidelity row (FR-18; master doc › E15, and E04's FR-11 row "Fidelity ⇧F") is the frame-size `.v-dial`: Lo-fi,
+ * Mid and Real as three `menuitemradio`s in a group, the level the frame shows checked (its own, else the canvas's).
+ * Picking one sets this frame's level (`setFidelity`, a view only) and keeps the menu open, so the levels can be
+ * compared in place; ← → move between them. The same dial sits in the header of a frame set off Real
+ * (drafts/FidelityDial.tsx), and ⇧F cycles the selected frame.
+ *
  * It joins every header through `registerFrameChip` when this module loads, at order 90 (the last chip).
  */
-import { fidelityOf, nextFidelity } from "@inspa/kit/fidelity";
-import { canvasFidelity } from "./fidelity.js";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { FIDELITIES, FIDELITY_LABELS, fidelityOf, type Fidelity } from "@inspa/kit/fidelity";
+import { useCanvasFidelity } from "./fidelity.js";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import type { Frame } from "../doc.js";
 import { useFrameLock } from "../overlay/frame-lock.js";
+import { OverlayContext } from "../overlay/selection.js";
 import { useCommands, useView, useViewApi } from "../stores.js";
 import { useFrameCommands, useFrameFacts } from "./facts.js";
 import { registerFrameChip, type FrameChip } from "./FrameHeader.js";
-import { FRAME_MENU_LABEL, frameMenuItems, type FrameMenuItem, type FrameMenuItemId } from "./menuItems.js";
+import { isTextField } from "../keys.js";
+import { FRAME_MENU_LABEL, frameMenuItems, isReloadKey, type FrameMenuItem, type FrameMenuItemId } from "./menuItems.js";
 
 export { frameMenuItems, type FrameMenuItem };
 import "@inspa/kit/menu.css";
@@ -97,6 +105,24 @@ export function FrameMenuHost({ frame }: { frame: Frame }) {
     head.addEventListener("contextmenu", onContext);
     return () => head.removeEventListener("contextmenu", onContext);
   }, [id]);
+  // ⌘R (the menu's Reload) reloads this frame alone when it is the one selected frame and the keyboard is free (not
+  // a text field, not another menu). Otherwise the key stays the browser's.
+  const view = useViewApi();
+  const reload = useFrameCommands().reload;
+  const live = !!frame.src;
+  useEffect(() => {
+    if (!reload || !live) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || !isReloadKey(e) || isTextField(e.target)) return;
+      if ((e.target as Element | null)?.closest?.('[role="menu"], [role="dialog"]')) return;
+      const v = view.getState();
+      if (v.selected !== id || v.selection.length !== 1) return;
+      e.preventDefault();
+      reload(id);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [id, live, reload, view]);
   // A header that goes away takes its open menu with it.
   useEffect(
     () => () => {
@@ -137,11 +163,15 @@ function FrameMenu({
   // OV-11: Lock from agents locks the frame's root element through the overlay's lock path when the host gives no slot.
   const { commands, locked } = useFrameLock(useFrameCommands(), frame.id, frame.name);
   const facts = useFrameFacts(frame.id);
+  const shownLevel = fidelityOf(facts?.fidelity, useCanvasFidelity());
   const simple = useView((s) => s.depth === "simple");
   const shipCode = useView((s) => s.shipCode);
   const view = useViewApi();
   const menu = useRef<HTMLDivElement>(null);
   const hostCommands = useCommands();
+  // OV-14: Interact is the overlay store's (the editor provides it above the canvas). A canvas mounted without one has
+  // no Interact, so the row stays disabled there.
+  const overlay = useContext(OverlayContext);
   const items = frameMenuItems(commands, {
     simple,
     ship: shipCode,
@@ -150,6 +180,7 @@ function FrameMenu({
     live: !!frame.src,
     exportImage: !!hostCommands.tools?.exportImage,
     locked,
+    interact: !!overlay,
   });
 
   // Keep the menu on screen: flip it left or up when it would run off the window.
@@ -197,6 +228,11 @@ function FrameMenu({
         view.getState().select(id);
         fly();
       },
+      // OV-14: Interact on this frame. Select it first, so ⌘⇧S (FR-10) and the banner's V act on the frame the menu was for.
+      interact: () => {
+        view.getState().select(id);
+        overlay?.getState().setInteract(true);
+      },
       // FR-17: the Share popover for this frame; a frame in the selection shares the whole selection.
       shareLink: () => {
         if (!view.getState().selection.includes(id)) view.getState().select(id);
@@ -213,17 +249,31 @@ function FrameMenu({
       reload: () => commands.reload?.(id),
       makeReal: () => (facts?.kind === "explore" && !facts?.proposal ? commands.makeReal?.(id, "draft") : commands.makeReal?.(id)),
       makeRealPage: () => commands.makeReal?.(id, "route"),
-      fidelity: () => commands.setFidelity?.(id, nextFidelity(fidelityOf(facts?.fidelity, canvasFidelity.getState().level))),
       lockFromAgents: () => commands.lockFromAgents?.(id),
       remove: () => commands.remove?.(id),
     };
-    onClose(item.id !== "focus");
+    // Focus and Interact hand the keyboard to the canvas (F's flight; V back to Select), so focus doesn't go back to ⋯.
+    onClose(item.id !== "focus" && item.id !== "interact");
     act[item.id]?.();
   };
 
-  // ↑ ↓ move between the live rows; Home and End go to the ends.
+  // FR-18: a level from the Fidelity row's dial. The menu stays open, so the person sees the frame change under it.
+  // Like the header's dial, a pick is the frame's own level even when it equals the canvas's, so it stays put when
+  // the canvas dial moves.
+  const pickFidelity = (level: Fidelity) => commands.setFidelity?.(frame.id, level);
+  // ← → move between the dial's levels (wrapping); ↵ and Space pick, as the buttons' own click.
+  const onDialKey = (e: ReactKeyboardEvent<HTMLSpanElement>) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    const radios = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
+    const i = radios.indexOf(document.activeElement as HTMLElement);
+    if (i < 0) return;
+    e.preventDefault();
+    radios[(i + (e.key === "ArrowRight" ? 1 : radios.length - 1)) % radios.length]?.focus();
+  };
+
+  // ↑ ↓ move between the live rows (the dial's levels count as rows); Home and End go to the ends.
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    const rows = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])') ?? [])];
+    const rows = [...(menu.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not([aria-disabled="true"])') ?? [])];
     if (!rows.length) return;
     const i = rows.indexOf(document.activeElement as HTMLElement);
     let next: HTMLElement | undefined;
@@ -257,28 +307,62 @@ function FrameMenu({
       {items.map((item) => (
         <div key={item.id} role="none" className="ed-fmenu-row">
           {item.sep && <div className="v-sep" role="separator" />}
-          <div
-            role="menuitem"
-            tabIndex={-1}
-            className={`v-li${item.disabled ? " v-li--dim" : ""}${item.danger ? " ed-fmenu-danger" : ""}`}
-            aria-disabled={item.disabled ? true : undefined}
-            title={item.title}
-            data-item={item.id}
-            onClick={() => run(item)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                run(item);
-              }
-            }}
-          >
-            <span>{item.label}</span>
-            {item.keys && (
-              <span className="k2">
-                <kbd>{item.keys}</kbd>
+          {item.id === "fidelity" ? (
+            <div
+              role="group"
+              aria-label={item.label}
+              className={`v-li ed-fmenu-fidelity${item.disabled ? " v-li--dim" : ""}`}
+              aria-disabled={item.disabled ? true : undefined}
+              title={item.title}
+              data-item={item.id}
+            >
+              <span aria-hidden="true">{item.label}</span>
+              <span className="v-dial" data-testid="editor-fmenu-dial" onKeyDown={onDialKey}>
+                {FIDELITIES.map((l) => (
+                  <button
+                    key={l}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={l === shownLevel}
+                    aria-disabled={item.disabled ? true : undefined}
+                    tabIndex={-1}
+                    data-testid={`editor-fmenu-fidelity-${l}`}
+                    onClick={() => !item.disabled && pickFidelity(l)}
+                  >
+                    {FIDELITY_LABELS[l]}
+                  </button>
+                ))}
               </span>
-            )}
-          </div>
+              {item.keys && (
+                <span className="k2">
+                  <kbd>{item.keys}</kbd>
+                </span>
+              )}
+            </div>
+          ) : (
+            <div
+              role="menuitem"
+              tabIndex={-1}
+              className={`v-li${item.disabled ? " v-li--dim" : ""}${item.danger ? " ed-fmenu-danger" : ""}`}
+              aria-disabled={item.disabled ? true : undefined}
+              title={item.title}
+              data-item={item.id}
+              onClick={() => run(item)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  run(item);
+                }
+              }}
+            >
+              <span>{item.label}</span>
+              {item.keys && (
+                <span className="k2">
+                  <kbd>{item.keys}</kbd>
+                </span>
+              )}
+            </div>
+          )}
         </div>
       ))}
     </div>,

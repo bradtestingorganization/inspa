@@ -60,6 +60,8 @@ export const openProjectCommand = defineCommand({
     path: FolderSchema,
     /** Attach to a dev server already running instead of starting one. */
     url: z.url({ protocol: /^https?$/ }).optional(),
+    /** With an https `url` signed by a company CA (#851): the full path of that CA's certificate file (PEM or DER). */
+    ca: z.string().trim().min(1).optional(),
     /** A name or a `path` from `chooseApp.apps`. */
     app: z.string().trim().min(1).optional(),
   }),
