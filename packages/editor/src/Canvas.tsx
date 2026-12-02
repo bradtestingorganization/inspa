@@ -25,7 +25,7 @@
  * The camera is this person's, saved per project in this browser (canvasCamera.ts), never in the canvas document.
  */
 import { targetsNow } from "./present/targets.js";
-import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties } from "react";
 import { liquid } from "@inspa/kit/motion";
 import { chromeScale, frameBounds, zoomAt, type Camera, type Frame } from "./doc.js";
 import { ChromeNotice, useCheckInChromeCommand } from "./frames/ChromeNotice.js";
@@ -55,6 +55,7 @@ import type { DrawnRef } from "./view.js";
 import { CanvasLayerSlot } from "./cloud/SlotHosts.js";
 import { FrameEdges } from "./frames/FrameEdges.js";
 import { FrameHeader } from "./frames/FrameHeader.js";
+import { openFrameRun, useFrameAura } from "./runs/editingFrames.js";
 import { ViewingCover } from "./history/ViewingCover.js";
 import { Guides } from "./frames/Guides.js";
 import { SpreadBracket } from "./frames/SpreadBracket.js";
@@ -398,6 +399,7 @@ const FrameView = memo(function FrameView({ frame: f, step, dim }: { frame: Fram
     >
       <FrameHeader frame={f} />
       <FrameBody frame={f} />
+      <FrameAura frame={f} />
       <CompareSlider frameId={f.id} />
       <ViewingCover frame={f} />
       <FrameEdges frame={f} />
@@ -405,6 +407,56 @@ const FrameView = memo(function FrameView({ frame: f, step, dim }: { frame: Fram
     </div>
   );
 });
+
+/** V3-09 frame aura (`editing-live`) and bottom-left agent tag(s) (`agent-tag`) outside `.ed-frame` so the aura blooms past the edge. */
+function FrameAura({ frame: f }: { frame: Frame }) {
+  const aura = useFrameAura(f.id);
+  if (!aura) return null;
+  return (
+    <>
+      <div
+        className="k-agent ed-aura"
+        data-testid="editing-live"
+        data-state={aura.state}
+        data-agent={aura.agent}
+        data-phase={aura.phase}
+        data-dim={aura.dim ? "" : undefined}
+        style={{ ["--ed-aura-dur" as string]: `${aura.periodMs}ms` } as CSSProperties}
+        aria-hidden="true"
+      />
+      {aura.state === "open" && aura.tags.length > 0 && (
+        <div className="ed-agenttags">
+          {aura.tags.map((t) => {
+            const parts: string[] = [];
+            if (t.simple) {
+              const label = t.target && !/\.\w+$/.test(t.target) ? t.target : "this screen";
+              parts.push(`Working on ${label}`);
+            } else {
+              if (t.target) parts.push(t.target);
+              if (t.step && t.parts) parts.push(`step ${t.step} of ${t.parts}`);
+            }
+            const rest = parts.join(" · ");
+            return (
+              <button
+                key={t.runId}
+                type="button"
+                className="ed-agenttag"
+                data-testid="agent-tag"
+                data-run={t.runId}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => openFrameRun(t.runId)}
+              >
+                <span className="ed-line-mark" data-mark={t.state === "waiting" ? "need" : "running"} aria-hidden="true" />
+                <b>{t.agent}</b>
+                {rest && <span className="ed-agenttag-what">{rest}</span>}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </>
+  );
+}
 
 /** A picked flow's step number on its frame; on hover or focus its × takes the screen out of the flow (the screen stays). */
 function StepBadge({ frame, step }: { frame: Frame; step: number }) {

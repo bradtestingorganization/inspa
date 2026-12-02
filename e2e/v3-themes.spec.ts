@@ -241,8 +241,8 @@ test.describe("forced colours", () => {
         "Forced colours hold",
         selection,
       ] as const);
-      const aura = page.getByTestId("runs-hold");
-      await expect(aura).toHaveCount(1, { timeout: 5000 });
+      const aura = page.getByTestId("editing-live");
+      await expect(aura).toHaveAttribute("data-state", "open", { timeout: 5000 });
       await expect(aura).toBeVisible();
       const look = await aura.evaluate((n) => ({
         name: getComputedStyle(n).animationName,

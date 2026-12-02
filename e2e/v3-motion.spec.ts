@@ -837,7 +837,7 @@ async function heldRun(page: Page, prompt: string, whileHeld: () => Promise<void
     await open(page);
     await selectStatusHeader(page);
     await sendOnStatus(page, prompt);
-    await expect(page.getByTestId("runs-hold")).toHaveCount(1, {
+    await expect(page.getByTestId("editing-live")).toHaveAttribute("data-state", "open", {
       timeout: 5000,
     });
     await whileHeld();
@@ -931,8 +931,8 @@ test.describe("reduced motion: the agent aura, a toast, another sheet (2b-v)", (
   test("T-MO-07: a held run's aura has animation-name none and still glows (M8); a toast reaches open on the fade", async ({ page }) => {
     test.setTimeout(180_000);
     await heldRun(page, "Aura holds still", async () => {
-      const aura = page.getByTestId("runs-hold");
-      await expect(aura).toBeVisible();
+      const aura = page.getByTestId("editing-live");
+      await expect(aura).toHaveAttribute("data-state", "open");
       const look = await aura.evaluate((n) => ({
         name: getComputedStyle(n).animationName,
         before: getComputedStyle(n, "::before").animationName,
@@ -946,7 +946,7 @@ test.describe("reduced motion: the agent aura, a toast, another sheet (2b-v)", (
       expect(look.bloom).not.toBe("none");
     });
     await expect(page.getByTestId("runs-stack")).not.toHaveAttribute("data-landed", "0", { timeout: 60_000 });
-    await expect(page.getByTestId("runs-hold")).toHaveCount(0);
+    await expect(page.getByTestId("editing-live")).toHaveAttribute("data-state", "closed");
     // V3-09 took the landed toast away; the toast here is the project menu's Copy link.
     await page.getByTestId("editor-project").click();
     const sampling = sampleOpening(page, '[data-testid="editor-toast"]', { timeout: 60_000, text: "link" });
@@ -1197,5 +1197,65 @@ test.describe("motion on: the project menu (V3-05 T-ISL-13)", () => {
     expect(closingMs).toBeGreaterThanOrEqual(100);
     await expect(page.getByTestId("project-menu")).toHaveCount(0);
     await expect(page.getByTestId("editor-project")).toBeFocused();
+  });
+});
+
+// ---- #1089 P7b (V3-09 Runs): T-RN-16, line <-> card morph + interruption <= 24 px ----
+test.describe("motion on: run line to card morph and interruption (V3-09 T-RN-16)", () => {
+  test.use({ reducedMotion: "no-preference" });
+
+  test("T-RN-16: line <-> card morphs touch only compositor props; folding 100 ms after open never jumps > 24 px", async ({ page }) => {
+    test.setTimeout(180_000);
+    await open(page);
+    hold!.hold();
+    try {
+      await selectStatusHeader(page);
+      await sendOnStatus(page, "Morph check step");
+      const card = page.getByTestId("runs-stack").getByTestId("run-card").first();
+      await expect(card).toBeVisible({ timeout: 5000 });
+      const title = card.getByTestId("run-line-title");
+      // Track top edge + active animations every rAF across open and quick fold interruption.
+      const tracking = page.evaluate(
+        () =>
+          new Promise<{ tops: number[]; props: string[]; easings: string[] }>((resolve) => {
+            const tops: number[] = [];
+            const props = new Set<string>();
+            const easings = new Set<string>();
+            const t0 = performance.now();
+            const tick = () => {
+              const c = document.querySelector<HTMLElement>('[data-testid="runs-stack"] [data-testid="run-card"]');
+              if (c) {
+                tops.push(c.getBoundingClientRect().top);
+                for (const a of c.getAnimations({ subtree: true })) {
+                  const eff = a.effect as KeyframeEffect | null;
+                  if (!eff) continue;
+                  easings.add(eff.getTiming().easing ?? "");
+                  for (const kf of eff.getKeyframes()) {
+                    for (const k of Object.keys(kf)) {
+                      if (k !== "offset" && k !== "easing" && k !== "composite" && k !== "computedOffset") props.add(k);
+                    }
+                  }
+                }
+              }
+              if (performance.now() - t0 > 900) return resolve({ tops, props: [...props], easings: [...easings] });
+              requestAnimationFrame(tick);
+            };
+            requestAnimationFrame(tick);
+          }),
+      );
+      await title.click();
+      await page.waitForTimeout(100);
+      await page.keyboard.press("Escape");
+      const res = await tracking;
+      for (const p of res.props) expect(COMPOSITOR.has(p), `animated prop ${p}`).toBe(true);
+      let maxJump = 0;
+      for (let i = 1; i < res.tops.length; i++) {
+        maxJump = Math.max(maxJump, Math.abs(res.tops[i]! - res.tops[i - 1]!));
+      }
+      expect(maxJump).toBeLessThanOrEqual(24);
+      await page.keyboard.press("ControlOrMeta+Period");
+    } finally {
+      hold!.release();
+    }
   });
 });

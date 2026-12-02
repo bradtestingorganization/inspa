@@ -217,8 +217,13 @@ test.describe("motion on", () => {
           if (m.type === "attributes" && (m.target as HTMLElement).dataset.testid === "composer")
             w.__shapes.push((m.target as HTMLElement).dataset.state ?? "");
         }
-        // The run is born: the target is edited live (the aura's live region says so while the run holds it).
-        if (document.querySelector('[data-testid="editing-live"]')?.textContent?.trim()) w.__live = true;
+        // The run is born: the target's frame wears the aura (or the runs live region announces it).
+        if (
+          document.querySelector('[data-testid="editing-live"][data-state="open"]') ||
+          document.querySelector('[data-testid="runs-live"]')?.textContent?.trim()
+        ) {
+          w.__live = true;
+        }
       }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["data-state"] });
     });
     await page.keyboard.press("Enter");
