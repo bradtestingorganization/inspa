@@ -528,7 +528,16 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         store,
         resolve: (frameId, src, nth) => {
           const tree = trees.current.get(frameId)?.tree;
-          return tree ? findAgain(tree, { frameId, src, nth, box: { x: 0, y: 0, width: 0, height: 0 }, name: "", isComponent: false }) : null;
+          if (!tree) return null;
+          const found = findAgain(tree, { frameId, src, nth, box: { x: 0, y: 0, width: 0, height: 0 }, name: "", isComponent: false });
+          if (found) return found;
+          // A component instance is found by its call site too (a Library insert answers with where it wrote the element);
+          // `file:line` without a column matches any column, as the page's own lookup does.
+          const site = (u: string | undefined) => !!u && (u === src || (src.split(":").length === 2 && u.startsWith(`${src}:`)));
+          const at = tree.nodes.filter((n) => site(n.box.usage) || (n.box.src !== src && site(n.box.src)))[nth];
+          // Not there yet: a page that changed with no message (an insert's hot reload) is asked for its boxes again.
+          if (!at) retry.current(frameId, false);
+          return at ? refOf(frameId, tree, at.i) : null;
         },
       }),
     [view, store],
