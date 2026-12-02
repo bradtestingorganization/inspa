@@ -75,6 +75,7 @@
   --code-del: #f0a6d4;
   --sh-1: 0 0 0 1px rgba(0, 0, 0, 0.35);
   --sh-2: 0 0 0 1px #36342f, 0 8px 24px rgba(0, 0, 0, 0.45);
+  --sh-isl: var(--sh-2);
   --sh-3: 0 0 0 1px #36342f, 0 24px 64px rgba(0, 0, 0, 0.6);
   --sh-frame: 0 0 0 1px rgba(0, 0, 0, 0.35);
   --sh-frame-drop: 0 0 0 1px rgba(0, 0, 0, 0.35);

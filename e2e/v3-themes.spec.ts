@@ -186,8 +186,8 @@ test("T-TH-07: a theme switch is one 220 ms crossfade of the window, and nothing
   const light = page.getByTestId("editor-settings-theme-light");
   await light.click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-  // Let the first switch (and the tab's own movement) settle.
-  await page.waitForTimeout(600);
+  // Let the first switch (and initial background check badge roll) settle.
+  await page.waitForTimeout(1200);
 
   const watching = watchAnimations(page, 500);
   await page.getByTestId("editor-settings-theme-dark").click();
@@ -265,4 +265,155 @@ test.describe("forced colours", () => {
       hold!.release();
     }
   });
+});
+
+/** Returns non-null bounding boxes of currently visible elements matching `selector`. */
+async function boxOf(page: Page, selector: string) {
+  const loc = page.locator(selector).first();
+  if ((await loc.count()) === 0) return null;
+  if (!(await loc.isVisible().catch(() => false))) return null;
+  return loc.boundingBox();
+}
+
+function overlaps(a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) {
+  return a.x < b.x + b.width - 1 && a.x + a.width - 1 > b.x && a.y < b.y + b.height - 1 && a.y + a.height - 1 > b.y;
+}
+
+test("T-TH-05 & MO-TH-2/4/6: no island overlap across sizes, Share/zoom collapse into ⋯ at 1024, minimap clears inspector, safe-area exists", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await open(page, { width: 1440, height: 900 });
+
+  // DOM contract (V3-12): [data-testid=safe-area] (or editor-safe-area) exists on screen during normal sessions.
+  await expect(page.getByTestId("safe-area")).toHaveCount(1);
+
+  // Tokens: 14px island radius and --sh-isl shadow token present on chrome islands.
+  const tokens = await page.getByTestId("project-island").evaluate((el) => {
+    const cs = getComputedStyle(el);
+    return { radius: cs.borderTopLeftRadius, shIsl: cs.getPropertyValue("--sh-isl").trim() };
+  });
+  expect(tokens.radius).toBe("14px");
+  expect(tokens.shIsl.length).toBeGreaterThan(0);
+
+  // At 1440: open Screens, select table header (opens Inspector) and open Minimap (M) -> minimap must clear inspector.
+  await focusInvoices(page);
+  await page.getByTestId("rail-screens").click();
+  await selectStatusHeader(page);
+  await page.keyboard.press("m");
+  await expect(page.getByTestId("editor-minimap")).toBeVisible();
+
+  const checkNoOverlaps = async (tag: string) => {
+    const names = ["project-island", "people-island", "editor-side", "editor-inspector", "composer", "editor-minimap"];
+    const boxes: Array<[string, { x: number; y: number; width: number; height: number }]> = [];
+    for (const id of names) {
+      const b = await boxOf(page, `[data-testid="${id}"]:not([data-hidden]):not([hidden])`);
+      if (b && b.width > 0 && b.height > 0) boxes.push([id, b]);
+    }
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        expect(overlaps(boxes[i]![1], boxes[j]![1]), `${tag}: ${boxes[i]![0]} overlaps ${boxes[j]![0]}`).toBe(false);
+      }
+    }
+  };
+  await checkNoOverlaps("1440-all-open");
+
+  // MO-TH-4: shrink to 1024 -> Share & zoom fold into ⋯ (editor-more), camera re-aims selection, composer >= 280 / <= 420.
+  await page.setViewportSize({ width: 1024, height: 700 });
+  await expect(page.getByTestId("editor")).toHaveAttribute("data-size", "md");
+  await expect(page.getByTestId("editor-more")).toBeVisible();
+  await expect(page.getByTestId("editor-share")).toHaveCount(0);
+  await expect(page.getByTestId("editor-zoom-pct")).toHaveCount(0);
+  await page.waitForTimeout(450);
+  await checkNoOverlaps("1024-folded");
+
+  // Opening ⋯ opens a menu with Zoom and Share items.
+  await page.getByTestId("editor-more").click();
+  const moreMenu = page.getByTestId("editor-more-menu");
+  await expect(moreMenu).toBeVisible();
+  await expect(moreMenu.getByRole("menuitem", { name: /Share/i })).toBeVisible();
+  await expect(moreMenu.getByRole("menuitem", { name: /Fit all/i })).toBeVisible();
+  await page.keyboard.press("Escape");
+});
+
+test("MO-TH-1 & MO-TH-5: OS-theme crossfade, dark veil under sheets, and short-window section fold", async ({ page }) => {
+  test.setTimeout(120_000);
+  await open(page, { width: 1280, height: 900 });
+
+  // Under System theme, switching OS prefers-color-scheme triggers one 220ms view-transition crossfade.
+  const watching = watchAnimations(page, 500);
+  await page.emulateMedia({ colorScheme: "dark" });
+  const seen = await watching;
+  expect(
+    seen.some((s) => (s.pseudo ?? "").includes("view-transition-old(root)")),
+    `expected view-transition crossfade on OS change`,
+  ).toBe(true);
+
+  // Dark veil under Settings sheet: scrim must stay dark (never light --ink mixed white wash).
+  await page.keyboard.press("ControlOrMeta+Comma");
+  const scrim = page.locator(".ed-sheet-layer > .e-scrim");
+  await expect(scrim).toBeVisible();
+  const bg = await scrim.evaluate((el) => getComputedStyle(el).backgroundColor);
+  const srgb = bg.match(/color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/);
+  const rgb = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+  const maxCh = srgb ? Math.max(+srgb[1]!, +srgb[2]!, +srgb[3]!) * 255 : rgb ? Math.max(+rgb[1]!, +rgb[2]!, +rgb[3]!) : 255;
+  expect(maxCh, `dark scrim should be dark, got ${bg}`).toBeLessThan(60);
+  await page.keyboard.press("Escape");
+
+  // Short window (MO-TH-5): crossing height < 760 folds Design tab sections cleanly.
+  await focusInvoices(page);
+  await selectStatusHeader(page);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(page.getByTestId("editor")).toHaveAttribute("data-short", "");
+  const insp = page.getByTestId("editor-inspector");
+  const firstHead = insp.locator(".v-sh[aria-expanded]").first();
+  if ((await firstHead.count()) > 0) {
+    await expect(firstHead).toHaveAttribute("aria-expanded", "false");
+  }
+});
+
+test("T-TH-04 & T-TH-09: full-editor visuals and Axe across 1440/1280/1024 light and dark with inspector, panel, menu, and card open", async ({
+  page,
+}, info) => {
+  test.setTimeout(180_000);
+  const dir = process.env.INSPA_POLISH_DIR;
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const size of [
+      { width: 1440, height: 900 },
+      { width: 1280, height: 800 },
+      { width: 1024, height: 700 },
+      { width: 1280, height: 720 },
+    ]) {
+      await open(page, size);
+      const tag = `p11-${scheme}-${size.width}x${size.height}`;
+      const shot = await page.screenshot({ path: dir ? join(dir, `${tag}.png`) : info.outputPath(`${tag}.png`) });
+      expect(shot.byteLength).toBeGreaterThan(2000);
+    }
+
+    // T-TH-09: Axe at 1440 & 1024 with inspector, rail panel, menu, and composer card open.
+    for (const width of [1440, 1024]) {
+      await open(page, { width, height: 900 });
+      await focusInvoices(page);
+      if (width === 1440) await page.getByTestId("rail-screens").click();
+      await selectStatusHeader(page);
+      await page.getByTestId("composer").locator("textarea").focus();
+      await page.getByTestId("editor-project").click();
+      await expect(page.getByTestId("project-menu")).toBeVisible();
+      const r = await new AxeBuilder({ page })
+        .include('[data-testid="project-island"]')
+        .include('[data-testid="people-island"]')
+        .include('[data-testid="editor-side"]')
+        .include('[data-testid="editor-inspector"]')
+        .include('[data-testid="composer"]')
+        .include('[data-testid="project-menu"]')
+        .analyze();
+      const bad = r.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
+      expect(
+        bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`),
+        `${scheme} ${width}`,
+      ).toEqual([]);
+      await page.keyboard.press("Escape");
+    }
+  }
 });

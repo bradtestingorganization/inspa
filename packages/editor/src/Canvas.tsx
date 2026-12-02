@@ -43,6 +43,7 @@ import { useCommands, useDoc, useDocApi, useSession, useView, useViewApi } from 
 import { announce } from "./regions.js";
 import { emptyCanvasItems, registerMenu } from "./surfaces/menu.js";
 import { openMenu as openSurfaceMenu } from "./surfaces/Surfaces.js";
+import { cameraNudge } from "./panels/geometry.js";
 import type { ViewStore } from "./view.js";
 import {
   boundCamera,
@@ -159,7 +160,7 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
     if (prev && (Math.abs(cur.x - prev.x) > 0.5 || Math.abs(cur.y - prev.y) > 0.5 || Math.abs(cur.zoom - prev.zoom) > 1e-4)) return;
     fit();
   };
-  useSafeAreaCamera(root, view, motion, safe, useContext(OverlayContext), refit);
+  useSafeAreaCamera(root, view, framesRef, motion, safe, useContext(OverlayContext), refit);
   // The person's fit (⇧1, the navigator, the canvas menu): the camera spring (V3-02 MO-CV-1).
   const glideFit = useCallback(() => {
     const el = root.current;
@@ -279,27 +280,34 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
       <PinDialog />
       <ChromeNotice />
       <Navigator onFit={personFit} onInput={personInput} onSettle={settle} canvas={root} />
-      {debugSafe && <SafeAreaDebug root={root} safe={safe} />}
+      <SafeAreaDebug root={root} safe={safe} debug={debugSafe} />
     </div>
   );
 }
 
-/** ?debug=safe (V3-02 › DOM contract): the computed safe rect, drawn so tests and people can read it. */
-function SafeAreaDebug({ root, safe }: { root: React.RefObject<HTMLDivElement | null>; safe: () => Insets }) {
+/** V3-12 DOM contract: invisible `[data-testid=safe-area]` holding the current safe rect; `?debug=safe` outlines `[data-testid=editor-safe-area]`. */
+function SafeAreaDebug({ root, safe, debug }: { root: React.RefObject<HTMLDivElement | null>; safe: () => Insets; debug: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
+  const dbg = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let raf = 0;
     const draw = () => {
       raf = requestAnimationFrame(draw);
-      const el = ref.current;
-      if (!el || !root.current) return;
+      if (!root.current) return;
       const s = safe();
-      el.style.inset = `${s.top}px ${s.right}px ${s.bottom}px ${s.left}px`;
+      const inset = `${s.top}px ${s.right}px ${s.bottom}px ${s.left}px`;
+      if (ref.current) ref.current.style.inset = inset;
+      if (dbg.current) dbg.current.style.inset = inset;
     };
     draw();
     return () => cancelAnimationFrame(raf);
   }, [root, safe]);
-  return <div ref={ref} className="ed-safe-debug" aria-hidden="true" data-testid="editor-safe-area" />;
+  return (
+    <>
+      <div ref={ref} className="ed-safe" aria-hidden="true" data-testid="safe-area" />
+      {debug && <div ref={dbg} className="ed-safe-debug" aria-hidden="true" data-testid="editor-safe-area" />}
+    </>
+  );
 }
 
 /**
@@ -315,6 +323,7 @@ function SafeAreaDebug({ root, safe }: { root: React.RefObject<HTMLDivElement | 
 function useSafeAreaCamera(
   root: React.RefObject<HTMLDivElement | null>,
   view: ViewStore,
+  framesRef: React.RefObject<readonly Frame[]>,
   motion: CameraMotion,
   safe: () => Insets,
   overlay: OverlayStore | null,
@@ -335,7 +344,19 @@ function useSafeAreaCamera(
       const h = el.clientHeight;
       const resized = w !== size.w || h !== size.h;
       size = { w, h };
-      if (!prev || resized || !view.getState().placed) return;
+      if (!prev || !view.getState().placed) return;
+      if (resized) {
+        // V3-12 MO-TH-2/6: when a resize narrows or widens the safe area with a selected frame, keep it clear inside the safe area.
+        const v = view.getState();
+        const f = v.selected ? framesRef.current.find((fr) => fr.id === v.selected) : undefined;
+        if (f) {
+          const fl = f.x * v.camera.zoom + v.camera.x;
+          const fr = (f.x + f.w) * v.camera.zoom + v.camera.x;
+          const dx = cameraNudge({ left: fl, right: fr }, { left: s.left, right: w - s.right });
+          if (Math.abs(dx) >= 1) motion.panBy(dx, 0, "camera");
+        }
+        return;
+      }
       // The top chrome changed (the pages bar came or went): the first open's fit, again, if the camera is still its.
       if (Math.abs(s.top - prev.top) >= 0.5) refit.current?.();
       const dl = s.left - prev.left;
@@ -373,7 +394,7 @@ function useSafeAreaCamera(
       mo.disconnect();
       ro?.disconnect();
     };
-  }, [root, view, motion, safe, overlay, refit]);
+  }, [root, view, framesRef, motion, safe, overlay, refit]);
 }
 
 /** One screen: its header above it, and under it the frame at its level of detail. Renders only when it or its selection changes. */

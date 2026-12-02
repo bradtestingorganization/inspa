@@ -43,6 +43,7 @@ import { RunsDecideBridge } from "./runs/DecideBridge.js";
 import { Surfaces } from "./surfaces/Surfaces.js";
 import type { Depth, SessionStore } from "./session.js";
 import { readShipCode } from "./settings/shipCode.js";
+import { watchOsThemeCrossfade } from "./settings/theme.js";
 import type { ExtraSettingsSection } from "./settings/SettingsSheet.js";
 import { Sheets } from "./sheets/Sheets.js";
 import { Tools } from "./present/Tools.js";
@@ -127,6 +128,7 @@ export function Editor({
   useWindowSize(view);
   useFirstRun();
   useFileDepth(session, view, depth);
+  useEffect(() => watchOsThemeCrossfade(), []);
   return (
     <EditorContext.Provider value={value}>
       <CloudSlotsContext.Provider value={cloudSlots}>
