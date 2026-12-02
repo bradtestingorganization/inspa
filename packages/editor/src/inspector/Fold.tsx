@@ -57,6 +57,7 @@ export function Fold({ section, title, summary, open, onToggle, actions, childre
   const [shown, setShown] = useState(open);
   const before = useRef<Array<{ node: HTMLElement; rect: Rect }>>([]);
   const toggled = useRef(false);
+  const wasOpen = useRef(open);
 
   const toggle = () => {
     toggled.current = true;
@@ -78,7 +79,9 @@ export function Fold({ section, title, summary, open, onToggle, actions, childre
   useLayoutEffect(() => {
     const el = body.current;
     const r = reveal.current;
-    if (!toggled.current) {
+    const changed = wasOpen.current !== open;
+    wasOpen.current = open;
+    if (!toggled.current && !changed) {
       // First render, or a change from outside (a remembered fold): no motion.
       setShown(open);
       r.p = open ? 1 : 0;

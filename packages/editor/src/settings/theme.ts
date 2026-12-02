@@ -55,3 +55,22 @@ export function writeTheme(theme: Theme, doc: Document = document): void {
     // Blocked storage: the theme holds until the page reloads.
   }
 }
+
+/**
+ * V3-12 MO-TH-1: when "System" is active and the OS toggles light/dark, run one 220 ms view-transition crossfade
+ * by temporarily holding the previous theme for the old snapshot and removing `data-theme` in the transition callback.
+ */
+export function watchOsThemeCrossfade(doc: Document = document): () => void {
+  const win = doc.defaultView;
+  const mq = typeof win?.matchMedia === "function" ? win.matchMedia("(prefers-color-scheme: dark)") : null;
+  if (!mq) return () => {};
+  const onChange = () => {
+    if (readTheme(doc) !== "system") return;
+    const root = doc.documentElement;
+    // mq.matches already holds the new OS value; pin the previous one momentarily so startViewTransition captures it.
+    root.setAttribute("data-theme", mq.matches ? "light" : "dark");
+    switchTheme(() => root.removeAttribute("data-theme"), doc);
+  };
+  mq.addEventListener?.("change", onChange);
+  return () => mq.removeEventListener?.("change", onChange);
+}

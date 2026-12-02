@@ -36,7 +36,7 @@
 .ed-canvas[data-grid="none"] { background-image: none; }
 
 /* V3-05 › Anatomy: an island is 44 px tall, 6 px inset, radius 14, on the float ground, 2 px between its 32 px items. */
-.ed-isl { height: 44px; padding: 6px; gap: 2px; z-index: 3; font-size: 13px; border-radius: 14px; background: var(--float); }
+.ed-isl { height: 44px; padding: 6px; gap: 2px; z-index: 3; font-size: 13px; border-radius: var(--r-isl, 14px); background: var(--float); box-shadow: var(--sh-isl); }
 
 /*
  * V3-05 › Motion. MO-ISL-1: when the editor opens the left island, then the right one 40 ms later, rise 8 px and fade
@@ -447,7 +447,8 @@
 @keyframes ed-tier-out { to { opacity: 0; } }
 /* The frames' list (V3-02 › Keys and accessibility): a box of no size at the world's origin, so frames place as before. */
 .ed-frames { position: absolute; left: 0; top: 0; width: 0; height: 0; }
-/* ?debug=safe (V3-02 › DOM contract): the safe area, outlined. */
+/* V3-12 › DOM contract: invisible `[data-testid=safe-area]`; `?debug=safe` outlines `[data-testid=editor-safe-area]`. */
+.ed-safe { position: absolute; z-index: 40; box-sizing: border-box; opacity: 0; pointer-events: none; }
 .ed-safe-debug { position: absolute; z-index: 40; box-sizing: border-box; outline: 1px dashed var(--danger); pointer-events: none; }
 
 /* A frame: the header above it, the app (or the draft) in it. Free on the canvas: nothing groups frames. */
@@ -460,6 +461,15 @@
   border-radius: 4px;
   background: var(--white);
   box-shadow: var(--sh-1);
+}
+/* V3-12: dark app frames get a 1 px 8% white edge so dark frames never melt into the dark canvas. */
+:root[data-theme="dark"] .ed-frame {
+  box-shadow: 0 0 0 calc(1 * var(--ed-px, 1px)) color-mix(in srgb, var(--white) 8%, transparent), var(--sh-frame);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ed-frame {
+    box-shadow: 0 0 0 calc(1 * var(--ed-px, 1px)) color-mix(in srgb, var(--white) 8%, transparent), var(--sh-frame);
+  }
 }
 /* Selected: a 3 px blue outline at any zoom (--ed-px is 1 screen px). Focused (flown to with a double-click or F): the same outline, and the other frames dim (FR-1). */
 .ed-fr[data-selected] > .ed-frame { box-shadow: 0 0 0 calc(3 * var(--ed-px, 1px)) var(--sel), var(--sh-1); }
@@ -543,6 +553,16 @@
   color: var(--ink-2);
   font-size: var(--fs-label);
   font-weight: var(--fw-semibold);
+}
+:root[data-theme="dark"] .ed-badge {
+  background: color-mix(in srgb, var(--white) 6%, transparent);
+  color: var(--muted);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ed-badge {
+    background: color-mix(in srgb, var(--white) 6%, transparent);
+    color: var(--muted);
+  }
 }
 .ed-badge--draft { background: repeating-linear-gradient(135deg, var(--fill) 0 4px, var(--paper) 4px 8px); box-shadow: inset 0 0 0 1px var(--line-strong); }
 
@@ -765,11 +785,18 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  border-radius: 14px;
+  border-radius: var(--r-isl, 14px);
   background: var(--float);
-  box-shadow: var(--sh-3);
+  box-shadow: var(--sh-isl, var(--sh-3));
   transform-origin: 100% 0;
   transition: none;
+}
+.ed:has(.ed-insp:not([data-hidden])) .ed-minimap {
+  right: calc(12px + var(--ed-insp-cur, 296px) + 12px);
+}
+.ed[data-size="lg"]:has(.ed-insp:not([data-hidden])) .ed-minimap,
+.ed[data-size="md"]:has(.ed-insp:not([data-hidden])) .ed-minimap {
+  right: calc(12px + 280px + 12px);
 }
 /* Sized inline (MAP_INNER), so it contains itself: the view box moving inside it never lays out or repaints past it. */
 .ed-map { position: relative; flex: none; overflow: hidden; contain: strict; border-radius: 4px; cursor: pointer; touch-action: none; }
@@ -831,8 +858,12 @@
 .ed-sheet-layer { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
 .ed-sheet-layer > * { pointer-events: auto; }
 .ed-sheet-layer[data-size="full"] { z-index: 2; }
-/* V3-11 SF-1: no full scrim; the canvas dims to 92% and stays visible behind a sheet (it still catches the press that closes it). */
+/* V3-11 SF-1 / V3-12: canvas dims lightly in light and wears a dark veil under sheets in dark (never light --ink wash). */
 .ed-sheet-layer > .e-scrim { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+:root[data-theme="dark"] .ed-sheet-layer > .e-scrim { background: color-mix(in srgb, var(--canvas) 40%, transparent); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ed-sheet-layer > .e-scrim { background: color-mix(in srgb, var(--canvas) 40%, transparent); }
+}
 /* Sheets and the confirm move on the liquid recipes (inline transform, opacity, clip-path): the kit's CSS poses stay out of their way. */
 .ed-sheet-layer > .e-sheet[data-motion], .v-confirm[data-motion] { transition: none; }
 /* Full keeps the islands above it (12 px inset, 40 px tall): its header starts below them, so Close and the title stay reachable. */

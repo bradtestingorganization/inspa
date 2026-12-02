@@ -21,7 +21,7 @@ import { isMinimapKey } from "./map-geometry.js";
 import type { ViewStore } from "./view.js";
 import { usePresence } from "./sheets/Sheet.js";
 import { Popover } from "./surfaces/Popover.js";
-import { useDoc, useView, useViewApi } from "./stores.js";
+import { useCommands, useDoc, useView, useViewApi } from "./stores.js";
 
 /**
  * − and + from the zoom the readout shows (rounded to 1%), so a step always changes the readout: a fit that lands at
@@ -73,9 +73,9 @@ export function Navigator({
 }) {
   const view = useViewApi();
   const minimap = useView((s) => s.minimap);
-  const menuOpen = useView((s) => s.popover === "zoom");
+  const pop = useView((s) => s.popover);
   const hidden = useView((s) => s.chromeHidden);
-  const menu = usePresence(menuOpen ? true : null);
+  const menu = usePresence<"zoom" | "more">(pop === "zoom" ? "zoom" : pop === "more" ? "more" : null);
   const map = usePresence(minimap ? true : null);
 
   /** The camera at `zoom`, about the middle of the window. */
@@ -99,7 +99,7 @@ export function Navigator({
           <Minimap canvas={canvas} hidden={hidden} onInput={onInput} />
         </MinimapCard>
       )}
-      {menu.shown && <ZoomMenu closing={menu.closing} onFit={onFit} onInput={onInput} zoomTo={zoomTo} canvas={canvas} />}
+      {menu.shown && <ZoomMenu kind={menu.shown} closing={menu.closing} onFit={onFit} onInput={onInput} zoomTo={zoomTo} canvas={canvas} />}
     </>
   );
 }
@@ -135,6 +135,7 @@ const ICON = {
   fit: "M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10",
   sel: "M4.5 4.5h7v7h-7zM2 2l1.5 1.5M14 2l-1.5 1.5M2 14l1.5-1.5M14 14l-1.5-1.5",
   map: "M2 4l4-1.5 4 1.5 4-1.5v9.5L10 13l-4-1.5L2 13zM6 2.5v9M10 4v9",
+  share: "M4 11V13.5h8V11M8 2.5v7M5.5 5L8 2.5 10.5 5",
 };
 
 function Row({
@@ -177,7 +178,7 @@ function Row({
         run(row);
         if (keepOpen) return;
         view.getState().open(null);
-        document.querySelector<HTMLElement>('[data-testid="editor-zoom-pct"]')?.focus();
+        document.querySelector<HTMLElement>('[data-testid="editor-zoom-pct"], [data-testid="editor-more"]')?.focus();
       }}
     >
       <svg
@@ -199,15 +200,18 @@ function Row({
 }
 
 const zoomAnchor = () => document.querySelector<HTMLElement>('[data-testid="editor-zoom-pct"]');
+const moreAnchor = () => document.querySelector<HTMLElement>('[data-testid="editor-more"]');
 
-/** The zoom menu under the zoom %, right edges aligned: arrow keys walk it, a pick closes it and gives focus back. */
+/** The zoom menu (or md overflow ⋯ menu, MO-TH-4) under its anchor, right edges aligned. */
 function ZoomMenu({
+  kind,
   closing,
   onFit,
   onInput,
   zoomTo,
   canvas,
 }: {
+  kind: "zoom" | "more";
   closing: boolean;
   onFit: () => void;
   onInput: () => void;
@@ -215,8 +219,10 @@ function ZoomMenu({
   canvas: RefObject<HTMLDivElement | null>;
 }) {
   const view = useViewApi();
+  const { share } = useCommands();
   const selected = useView((s) => s.selected);
   const minimap = useView((s) => s.minimap);
+  const pct = useView((s) => Math.round(s.camera.zoom * 100));
   const frame = useDoc((s) => (selected ? (s.frames.find((f) => f.id === selected) ?? null) : null));
   const onClose = useCallback(() => view.getState().open(null), [view]);
   const step = (dir: 1 | -1) => zoomTo(navigatorStep(view.getState().camera.zoom, dir));
@@ -226,15 +232,16 @@ function ZoomMenu({
     onInput();
     view.getState().setCamera(fitCamera([frame], el.clientWidth, el.clientHeight));
   };
+  const more = kind === "more";
   return (
     <Popover
-      anchor={zoomAnchor}
-      label="Zoom"
+      anchor={more ? moreAnchor : zoomAnchor}
+      label={more ? "Zoom and share" : "Zoom"}
       role="menu"
       onClose={onClose}
       side="r"
-      testId="editor-zoom-menu"
-      className="ed-menu ed-zoom-menu"
+      testId={more ? "editor-more-menu" : "editor-zoom-menu"}
+      className={more ? "v-menu--more ed-menu ed-zoom-menu" : "ed-menu ed-zoom-menu"}
       keepOpenOn=".ed-isl"
       gap={6}
       liquid
@@ -242,7 +249,7 @@ function ZoomMenu({
     >
       <Row icon="in" label="Zoom in" keys="⌘+" aria="Meta+Equal" testId="editor-zoom-in" run={() => step(1)} keepOpen />
       <Row icon="out" label="Zoom out" keys="⌘−" aria="Meta+Minus" testId="editor-zoom-out" run={() => step(-1)} keepOpen />
-      <Row icon="actual" label="100%" keys="⌘0" aria="Meta+0" testId="editor-zoom-100" run={() => zoomTo(1)} />
+      <Row icon="actual" label={more ? `100% (${pct}%)` : "100%"} keys="⌘0" aria="Meta+0" testId="editor-zoom-100" run={() => zoomTo(1)} />
       <span className="ed-sep" role="separator" />
       <Row icon="fit" label="Fit all" keys="⇧1" aria="Shift+1" testId="editor-fit" run={onFit} />
       <Row
@@ -268,6 +275,12 @@ function ZoomMenu({
           view.getState().toggleMinimap();
         }}
       />
+      {more && (
+        <>
+          <span className="ed-sep" role="separator" />
+          <Row icon="share" label="Share" keys="" testId="editor-more-share" run={() => (share ? share() : view.getState().open("share"))} keepOpen={!share} />
+        </>
+      )}
     </Popover>
   );
 }

@@ -26,6 +26,8 @@ import { useCommands, useFileDepth, useSession, useSessionApi, useView, useViewA
 export function PeopleIsland() {
   const hidden = useView((s) => s.chromeHidden);
   const draft = useView((s) => s.depth === "draft");
+  // V3-12 (SY-5 MO-TH-4): at md (1024–1279), Share and zoom collapse into the overflow ⋯ menu.
+  const tight = useSizeClass() === "md";
   return (
     <div
       className="e-isl e-tr ed-isl ed-isl--top"
@@ -36,13 +38,17 @@ export function PeopleIsland() {
       data-hidden={hidden ? "" : undefined}
       inert={hidden}
     >
-      <ZoomButton />
-      <span className="ed-div" aria-hidden="true" />
+      {!tight && (
+        <>
+          <ZoomButton />
+          <span className="ed-div" aria-hidden="true" />
+        </>
+      )}
       {/* SY-8: the Cloud bundle's avatar spot (SH-14 presence), empty unless it is mounted (#953). */}
       <AvatarSlot />
       <Presence />
       <ExportButton />
-      <ShareButton />
+      {tight ? <MoreButton /> : <ShareButton />}
       {draft ? <MakeReal /> : <SendToDev />}
     </div>
   );
@@ -137,12 +143,30 @@ function Presence() {
   );
 }
 
+function MoreButton() {
+  const open = useView((s) => s.popover === "more");
+  const view = useViewApi();
+  return (
+    <button
+      type="button"
+      className="ed-tb ed-press ed-more"
+      aria-haspopup="menu"
+      aria-expanded={open}
+      aria-label="More: zoom and share"
+      data-motion="snap"
+      {...tip("Zoom and share")}
+      data-testid="editor-more"
+      onClick={() => view.getState().toggle("more")}
+    >
+      ⋯
+    </button>
+  );
+}
+
 function ShareButton() {
   const popover = useView((s) => s.popover);
   const view = useViewApi();
   const { share } = useCommands();
-  // V3-12 (SY-5): under 1280 px (md) Share folds into the island's ⋯.
-  const tight = useSizeClass() === "md";
   return (
     <button
       type="button"
@@ -151,10 +175,9 @@ function ShareButton() {
       aria-expanded={popover === "share"}
       {...tip("Share this project")}
       data-testid="editor-share"
-      aria-label={tight ? "More: Share this project" : undefined}
       onClick={() => (share ? share() : view.getState().toggle("share"))}
     >
-      {tight ? "⋯" : "Share"}
+      Share
     </button>
   );
 }

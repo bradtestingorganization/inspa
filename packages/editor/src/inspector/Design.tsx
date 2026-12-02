@@ -21,6 +21,7 @@ import type { Frame } from "../doc.js";
 import { pickColourFromFrame } from "../overlay/eyedrop.js";
 import { OverlayContext, type ElementRef } from "../overlay/selection.js";
 import { useCommands } from "../stores.js";
+import { useShortWindow } from "../windowSize.js";
 import type { DesignChange } from "./commands.js";
 import {
   asField,
@@ -90,8 +91,16 @@ function useFolds(kind: SectionKind) {
   const memory = useMemo(() => createFoldMemory(storage()), []);
   const lastEdited = useInspector((s) => s.lastSection);
   const inspector = useInspectorApi();
-  const [chosen, setChosen] = useState<Set<SectionId> | null>(() => memory.get(kind));
-  const open = chosen ?? defaultOpen(kind, lastEdited);
+  const short = useShortWindow();
+  const [chosen, setChosen] = useState<Set<SectionId> | null>(() => (short ? new Set<SectionId>() : memory.get(kind)));
+  const prevShort = useRef(short);
+  useEffect(() => {
+    if (short === prevShort.current) return;
+    prevShort.current = short;
+    // V3-12 MO-TH-5: crossing below 760 px tall folds inspector sections to headers; widening back restores defaults.
+    setChosen(short ? new Set<SectionId>() : memory.get(kind));
+  }, [short, kind, memory]);
+  const open = chosen ?? (short ? new Set<SectionId>() : defaultOpen(kind, lastEdited));
   return {
     isOpen: (id: SectionId) => open.has(id),
     toggle: (id: SectionId) => {
@@ -99,7 +108,7 @@ function useFolds(kind: SectionKind) {
       if (next.has(id)) next.delete(id);
       else next.add(id);
       setChosen(next);
-      memory.set(kind, next);
+      if (!short) memory.set(kind, next);
     },
     edited: (id: SectionId) => {
       if (inspector.getState().lastSection !== id) inspector.getState().setLastSection(id);

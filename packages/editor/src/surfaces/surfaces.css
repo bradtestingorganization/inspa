@@ -211,18 +211,28 @@
 .ed[data-size="md"] [style*="--v-pan-w"] {
   --v-pan-w: 248px !important;
 }
-/* md: one side panel at a time. A rail panel opened over the inspector folds it until the panel closes. */
+/* md: one side panel at a time, and composer widths per size (V3-12). */
 .ed[data-size="md"][data-panel] .ed-insp {
   display: none;
 }
+.ed[data-size="md"] .ed-comp.v-comp[data-open] {
+  max-width: min(calc(var(--ed-capsule, 360px) + 60px), calc(100vw - 88px));
+}
 
-/* E14 SY-5: height under 760, the inspector's sections fold to their headers; a click on a header opens it. */
+/* E14 SY-5 / V3-12 MO-TH-5: under 760 px tall, short-window caps keep lists, run stacks, and inspector inside the window. */
 @media (max-height: 759px) {
   .ed-insp .v-sec:not([data-open]) > :not(.v-sh) {
     display: none;
   }
   .ed-insp .v-sec > .v-sh:not(button) {
     cursor: pointer;
+  }
+  .ed-side .v-pan {
+    max-height: calc(100vh - 88px);
+  }
+  .ed-stack {
+    max-height: 50vh;
+    overflow-y: auto;
   }
 }
 

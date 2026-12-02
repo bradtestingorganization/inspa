@@ -190,6 +190,15 @@ function RightSlotSheet({
   // V3-01 › enter, exit: in on the glide spring from its right edge, out on the 120 ms fade; liquid sets data-state.
   useLiquid(root, closing || hidden, { spring: "glide", origin: "100% 50%" });
   useShortFold(root);
+  const w = slotWidthFor(tenant, width);
+  useEffect(() => {
+    const ed = root.current?.closest<HTMLElement>('[data-testid="editor"]');
+    if (!ed) return;
+    ed.style.setProperty("--ed-insp-cur", `${w}px`);
+    return () => {
+      ed.style.removeProperty("--ed-insp-cur");
+    };
+  }, [w]);
   return (
     <section
       ref={root}
@@ -204,7 +213,7 @@ function RightSlotSheet({
       aria-hidden={closing || hidden ? true : undefined}
       data-hidden={hidden ? "" : undefined}
       inert={closing || hidden}
-      style={{ width: slotWidthFor(tenant, width) }}
+      style={{ width: w }}
     >
       {tenant === "inspect" && <WidthGrip />}
       {tenant === "history" ? (
