@@ -59,7 +59,7 @@ import { peopleApi } from "../people/api.js";
 import { useThreads } from "../people/threads.js";
 import { useRole, useYou } from "../people/useRole.js";
 import { tip } from "../surfaces/tips.js";
-import { focusCanvas } from "../regions.js";
+import { focusCanvas, pulseSelection } from "../regions.js";
 import { proposes, REVIEWER_PLACEHOLDER, reviewerHint, reviewerNotes, reviewerSendLabel } from "./review.js";
 
 export { registerCommand, type ComposerCommand } from "./commands.js";
@@ -758,6 +758,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
           // V3-04 › Esc rung 2: leave the composer with the draft kept and give the keys back to the canvas. The next
           // Esc is the canvas's (it clears the selection); no Esc ever drops the draft.
           if (!focusCanvas()) el.blur();
+          else pulseSelection();
         }
         return;
       case "untarget":
@@ -900,6 +901,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
       ref={wrapRef}
       style={{ left, right }}
       data-testid="composer-wrap"
+      data-state={hidden ? "closed" : "open"}
       data-hidden={hidden ? "" : undefined}
       inert={hidden}
       onBlur={onBlur}
@@ -919,7 +921,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
         e.preventDefault();
         e.stopPropagation();
         store.getState().setOpen(false);
-        focusCanvas();
+        if (focusCanvas()) pulseSelection();
       }}
       {...dropProps}
     >
@@ -1035,6 +1037,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                         type="button"
                         className="ed-chip-x"
                         aria-label={`Remove ${label === "all" ? chip : label}`}
+                        {...tip(`Remove ${label === "all" ? chip : label}`)}
                         data-testid="composer-target-x"
                         onMouseDown={(e) => {
                           e.preventDefault();
@@ -1056,6 +1059,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
                       type="button"
                       className="ed-chip-x"
                       aria-label={`Remove ${d.name}`}
+                      {...tip(`Remove ${d.name}`)}
                       data-testid="composer-draw-chip-x"
                       onMouseDown={(e) => {
                         e.preventDefault();

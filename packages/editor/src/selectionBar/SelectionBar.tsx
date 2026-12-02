@@ -22,6 +22,8 @@ import type { Frame } from "../doc.js";
 import { tokensOf } from "../inspector/designModel.js";
 import type { Token } from "../inspector/fieldModel.js";
 import { isTextField } from "../keys.js";
+import { announce } from "../regions.js";
+import { tip } from "../surfaces/tips.js";
 import { canvasSafeArea } from "../canvasCamera.js";
 import { headerLaneOnScreen } from "../frames/header.js";
 import { CANVAS_ORIGIN, canvasScene } from "../scene/canvasScene.js";
@@ -970,10 +972,19 @@ export function SelectionBar(props: SelectionBarProps) {
   };
 
   function toggleLock() {
-    if (scn) return run(t.layers.map((l) => ({ op: "update" as const, id: l.id, patch: { locked: !t.locked } })));
+    const name = t.els[0]?.name ?? t.layers[0]?.name ?? "element";
+    const word = `${!t.locked ? "Locked" : "Unlocked"} ${name}`;
+    if (scn) {
+      run(t.layers.map((l) => ({ op: "update" as const, id: l.id, patch: { locked: !t.locked } })));
+      announce(word);
+      return;
+    }
     const key = commands.lockKeyOf;
     const srcs = [...new Set(t.els.map((e) => e.src))].filter((s) => isLocked(locks, s, key) === t.locked);
-    void Promise.all(srcs.map((s) => commands.setLock?.(s, !t.locked))).catch(() => say("Couldn't change the lock"));
+    void Promise.all(srcs.map((s) => commands.setLock?.(s, !t.locked))).then(
+      () => announce(word),
+      () => say("Couldn't change the lock"),
+    );
   }
   function duplicate() {
     if (!scn) return structure("duplicate");
@@ -1117,6 +1128,8 @@ function Btn({
   onClick?: () => void;
   children: ReactNode;
 }) {
+  const keyMatch = title.match(/\s{2}(.+)$/);
+  const tipProps = keyMatch ? tip(label, keyMatch[1]) : tip(title);
   return (
     <button
       type="button"
@@ -1124,7 +1137,7 @@ function Btn({
       data-ctl
       data-testid={`editor-selbar-${id}`}
       aria-label={label}
-      title={title}
+      {...tipProps}
       aria-pressed={pressed}
       disabled={disabled}
       onClick={onClick}
@@ -1214,7 +1227,7 @@ function Pick({
         aria-label={label}
         aria-haspopup={options.length ? "menu" : undefined}
         aria-expanded={options.length ? open : undefined}
-        title={title ?? (disabled && options.length ? `${label} (${COMING})` : label)}
+        {...tip(title ?? (disabled && options.length ? `${label} (${COMING})` : label))}
         disabled={disabled && options.length > 0}
         data-readout={options.length ? undefined : ""}
         onClick={() => options.length && setOpen((o) => !o)}

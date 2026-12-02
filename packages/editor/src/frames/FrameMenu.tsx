@@ -24,6 +24,7 @@ import { useFrameSlow } from "./dataWrites.js";
 import { useFrameCommands, useFrameFacts } from "./facts.js";
 import { registerFrameChip, useChipTone, type FrameChip } from "./FrameHeader.js";
 import { isTextField } from "../keys.js";
+import { tip } from "../surfaces/tips.js";
 import { can } from "../people/roles.js";
 import { commentTargetOf } from "../people/target.js";
 import { useRole } from "../people/useRole.js";
@@ -80,6 +81,7 @@ export function FrameMenuChip({ frame }: { frame: Frame }) {
       type="button"
       className="v-chip ed-fmenu-chip"
       aria-label={FRAME_MENU_LABEL}
+      {...tip(FRAME_MENU_LABEL)}
       aria-haspopup="menu"
       aria-expanded={at ? true : undefined}
       data-open={at ? "" : undefined}

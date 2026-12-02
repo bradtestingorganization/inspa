@@ -4,7 +4,8 @@
  * it and focus goes back where it was (Sheets.tsx). Settings › Keyboard shortcuts shows the same list, unfiltered.
  * Windows and Linux: ⌘ is Ctrl, ⌥ is Alt.
  */
-import { useState } from "react";
+import { prefersReducedMotion, settleMs, springLinear, springs } from "@inspa/kit/motion";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { SHORTCUT_GROUPS } from "../keys.js";
 import type { Region } from "../focus.js";
 import { SearchGlyph } from "../panels/icons.js";
@@ -24,10 +25,30 @@ export function shortcutGroups(first: Region | null = null, filter = "") {
 }
 
 export function ShortcutList({ first = null, filter = "" }: { first?: Region | null; filter?: string }) {
+  const root = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el || prefersReducedMotion()) return;
+    const sections = el.querySelectorAll<HTMLElement>(".ed-set-sec");
+    sections.forEach((sec, idx) => {
+      sec.animate([{ opacity: 0 }, { opacity: 1 }], {
+        duration: settleMs(springs.snap),
+        easing: springLinear(springs.snap),
+        delay: idx * 24,
+        fill: "backwards",
+      });
+    });
+  }, []);
   return (
-    <div className="ed-keys" data-testid="editor-shortcuts">
-      {shortcutGroups(first, filter).map((g) => (
-        <section key={g.title} className="ed-set-sec" aria-label={g.title} data-group-region={g.region}>
+    <div ref={root} className="ed-keys" data-testid="editor-shortcuts">
+      {shortcutGroups(first, filter).map((g, idx) => (
+        <section
+          key={g.title}
+          className="ed-set-sec"
+          aria-label={g.title}
+          data-group-region={g.region}
+          style={{ ["--stagger-i" as string]: idx } as CSSProperties}
+        >
           <h3 className="ed-set-h">{g.title}</h3>
           <dl className="ed-set-keys">
             {g.rows.map((r) => (

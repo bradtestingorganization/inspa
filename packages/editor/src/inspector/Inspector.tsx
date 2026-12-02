@@ -24,6 +24,7 @@ import "@inspa/kit/inspector.css";
 import "@inspa/kit/menu.css";
 import "./inspector.css";
 import "./commands.js";
+import { tip } from "../surfaces/tips.js";
 import { CodeTab } from "./CodeTab.js";
 import { StressSection } from "./Stress.js";
 import { FrameRows } from "./FrameRows.js";
@@ -287,7 +288,7 @@ function CloseButton() {
       type="button"
       className="ed-insp-pin"
       aria-label="Close inspector"
-      title="Close (Esc on the canvas)"
+      {...tip("Close inspector", "Esc")}
       data-testid="editor-inspector-close"
       onClick={() => {
         overlay?.getState().select(null);

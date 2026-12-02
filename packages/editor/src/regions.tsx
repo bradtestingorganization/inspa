@@ -7,7 +7,7 @@
  * Entering the canvas focuses the canvas itself, never a control in a frame's header; with nothing selected it selects
  * the first frame, so the keys that follow (Tab, ↵) have a ring to walk from.
  */
-import { flipTo, springs } from "@inspa/kit/motion";
+import { flipTo, settleMs, springLinear, springs } from "@inspa/kit/motion";
 import { useEffect, useRef } from "react";
 import { nextRegion, REGIONS, type Region } from "./focus.js";
 import { useDocApi, useViewApi } from "./stores.js";
@@ -55,6 +55,24 @@ export function focusCanvas(): boolean {
   return true;
 }
 
+let pulseTimer = 0;
+
+/** MO-FO-4: Esc leaving the composer back to the canvas pulses the active selection ring once on snap. */
+export function pulseSelection(): void {
+  const sel = document.querySelector<HTMLElement>('[data-testid="editor-sel"]');
+  if (!sel) return;
+  window.clearTimeout(pulseTimer);
+  delete sel.dataset.pulse;
+  void sel.offsetWidth;
+  sel.dataset.pulse = "focus";
+  const clear = () => {
+    window.clearTimeout(pulseTimer);
+    if (sel.dataset.pulse === "focus") delete sel.dataset.pulse;
+  };
+  sel.addEventListener("animationend", clear, { once: true });
+  pulseTimer = window.setTimeout(clear, 350);
+}
+
 let politeEl: HTMLElement | null = null;
 let urgentEl: HTMLElement | null = null;
 
@@ -83,6 +101,7 @@ export function Regions() {
   const view = useViewApi();
   const doc = useDocApi();
   const glow = useRef<HTMLDivElement>(null);
+  const focusRing = useRef<HTMLDivElement>(null);
   const polite = useRef<HTMLDivElement>(null);
   const urgent = useRef<HTMLDivElement>(null);
 
@@ -95,19 +114,76 @@ export function Regions() {
     };
   }, []);
 
-  // data-focused: the one region that holds focus.
+  // data-focused: the one region that holds focus; MO-FO-1: editor-focus-ring enters on :focus-visible outside canvas.
   useEffect(() => {
+    let lastShown: HTMLElement | null = null;
+    const hideRing = () => {
+      const r = focusRing.current;
+      if (!r || r.hidden || r.dataset.state === "closing") return;
+      r.dataset.state = "closing";
+      lastShown = null;
+      for (const a of r.getAnimations()) a.cancel();
+      const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const a = r.animate([{ opacity: 1 }, { opacity: 0 }], { duration: reduced ? 120 : 80, easing: "linear", fill: "forwards" });
+      const done = () => {
+        if (r.dataset.state === "closing") {
+          r.dataset.state = "closed";
+          r.hidden = true;
+        }
+      };
+      a.onfinish = done;
+      a.oncancel = done;
+    };
+    const showRing = (el: HTMLElement) => {
+      const r = focusRing.current;
+      if (!r) return;
+      for (const a of r.getAnimations()) a.cancel();
+      const b = el.getBoundingClientRect();
+      if (b.width < 1 || b.height < 1) return;
+      const cs = getComputedStyle(el);
+      const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      r.hidden = false;
+      r.style.left = `${b.left}px`;
+      r.style.top = `${b.top}px`;
+      r.style.width = `${b.width}px`;
+      r.style.height = `${b.height}px`;
+      r.style.borderRadius = cs.borderRadius;
+      r.dataset.motion = reduced ? "fade" : "snap";
+      r.dataset.state = "open";
+      lastShown = el;
+      r.animate(
+        reduced
+          ? [{ opacity: 0 }, { opacity: 1 }]
+          : [
+              { opacity: 0, scale: 1.08 },
+              { opacity: 1, scale: 1 },
+            ],
+        reduced ? { duration: 120, easing: "linear" } : { duration: settleMs(springs.snap), easing: springLinear(springs.snap) },
+      );
+    };
     const mark = () => {
-      const at = document.activeElement?.closest<HTMLElement>("[data-region]") ?? null;
+      const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      const at = active?.closest<HTMLElement>("[data-region]") ?? null;
       for (const el of document.querySelectorAll<HTMLElement>("[data-region][data-focused]")) if (el !== at) el.removeAttribute("data-focused");
       if (at && !at.hasAttribute("data-focused")) at.setAttribute("data-focused", "");
+      const visible = !!active && active.closest(".ed") && !active.classList.contains("ed-canvas") && active.matches(":focus-visible");
+      if (visible && active) {
+        if (active !== lastShown) showRing(active);
+      } else {
+        hideRing();
+      }
     };
     const later = () => requestAnimationFrame(mark);
+    const onPointer = () => {
+      if (lastShown) hideRing();
+    };
     document.addEventListener("focusin", mark);
     document.addEventListener("focusout", later);
+    document.addEventListener("pointerdown", onPointer, true);
     return () => {
       document.removeEventListener("focusin", mark);
       document.removeEventListener("focusout", later);
+      document.removeEventListener("pointerdown", onPointer, true);
     };
   }, []);
 
@@ -206,6 +282,7 @@ export function Regions() {
 
   return (
     <>
+      <div ref={focusRing} className="ed-focus-ring" data-testid="editor-focus-ring" data-motion="snap" data-state="closed" aria-hidden="true" hidden />
       <div ref={glow} className="ed-region-glow" data-glide="focus-region" data-motion="snap" data-state="closed" aria-hidden="true" hidden />
       <div ref={polite} className="ed-sr" role="status" aria-live="polite" data-testid="editor-announce" />
       <div ref={urgent} className="ed-sr" aria-live="assertive" data-testid="editor-announce-urgent" />

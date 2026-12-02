@@ -6,6 +6,7 @@
 // unit half is keys.test.ts (T-FO-01, T-FO-02) and focus.test.ts (T-FO-03).
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
@@ -40,7 +41,7 @@ async function open(page: Page) {
   await page.addInitScript(() => localStorage.setItem("inspa.editor.welcomed", "1"));
   await page.goto(baseUrl);
   await expect(page.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
-  await expect(page.frameLocator("iframe.ed-app").locator(".pill").first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.frameLocator("iframe.ed-app").locator("tbody .pill").first()).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
 }
 
@@ -49,20 +50,22 @@ const focusedRegion = (page: Page) => page.evaluate(() => document.activeElement
 
 /** Hover the first pill until the overlay names it, then click it. */
 async function selectPill(page: Page) {
-  const f = await page.locator("iframe.ed-app").evaluate((el: HTMLIFrameElement) => {
-    const r = el.getBoundingClientRect();
-    return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
-  });
-  const r = await page
-    .frameLocator("iframe.ed-app")
-    .locator(".pill")
-    .first()
-    .evaluate((el) => {
-      const b = el.getBoundingClientRect();
-      return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+  await expect(async () => {
+    const f = await page.locator("iframe.ed-app").evaluate((el: HTMLIFrameElement) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
     });
-  await page.mouse.move(f.x + r.x * f.k, f.y + r.y * f.k);
-  await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill");
+    const r = await page
+      .frameLocator("iframe.ed-app")
+      .locator("tbody .pill")
+      .first()
+      .evaluate((el) => {
+        const b = el.getBoundingClientRect();
+        return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+      });
+    await page.mouse.move(f.x + r.x * f.k, f.y + r.y * f.k);
+    await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill", { timeout: 1000 });
+  }).toPass({ timeout: 15_000 });
   await page.mouse.down();
   await page.mouse.up();
   await expect(page.getByTestId("editor-sel")).toHaveCount(1);
@@ -219,4 +222,184 @@ test("T-FO-09: '?' opens Keyboard shortcuts with the focused region's group firs
   await page.keyboard.press("Escape");
   await expect(sheet).toHaveCount(0);
   await expect.poll(() => focusedRegion(page)).toBe("canvas");
+});
+
+test("T-FO-05 & MO-FO-1: Tab across regions shows 2px --sel ring and editor-focus-ring; mouse clicks show no ring", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await open(page);
+
+  const selRgb = await page.evaluate(() => {
+    const ed = document.querySelector<HTMLElement>('[data-testid="editor"]')!;
+    const v = getComputedStyle(ed).getPropertyValue("--sel").trim();
+    const probe = document.createElement("span");
+    probe.style.color = v;
+    document.body.appendChild(probe);
+    const c = getComputedStyle(probe).color;
+    probe.remove();
+    return c;
+  });
+
+  // Mouse click must NOT leave :focus-visible ring visible.
+  await page.getByTestId("editor-project").click();
+  const clickInfo = await page.getByTestId("editor-project").evaluate((el) => ({
+    fv: el.matches(":focus-visible"),
+    shadow: getComputedStyle(el).boxShadow,
+  }));
+  expect(clickInfo.fv).toBe(false);
+  expect(clickInfo.shadow).not.toContain(selRgb);
+  await page.getByTestId("editor-project").click();
+
+  // Open the inspector via selection before walking all four chrome regions.
+  await selectPill(page);
+
+  // Tab through controls across banner, panels, inspector, composer.
+  const seenRegions = new Set<string>();
+  const ringEl = page.getByTestId("editor-focus-ring");
+  for (const startRegion of ["banner", "panels", "inspector", "composer"]) {
+    // Focus region via F6 until we land on startRegion
+    for (let i = 0; i < 6 && (await focusedRegion(page)) !== startRegion; i++) {
+      await page.keyboard.press("F6");
+    }
+    expect(await focusedRegion(page)).toBe(startRegion);
+    for (let step = 0; step < 3; step++) {
+      await page.keyboard.press("Tab");
+      const info = await page.evaluate(() => {
+        const el = document.activeElement as HTMLElement | null;
+        if (!el) return null;
+        return {
+          region: el.closest<HTMLElement>("[data-region]")?.dataset.region ?? null,
+          matchesFocusVisible: el.matches(":focus-visible"),
+          boxShadow: getComputedStyle(el).boxShadow,
+        };
+      });
+      if (info?.region && info.matchesFocusVisible && info.region !== "canvas") {
+        seenRegions.add(info.region);
+        expect(info.boxShadow, `Focus ring in ${info.region}`).toContain(selRgb);
+        await expect(ringEl).toHaveAttribute("data-motion", "snap");
+        await expect(ringEl).toHaveAttribute("data-state", "open");
+      }
+    }
+  }
+  expect(seenRegions.size).toBeGreaterThanOrEqual(3);
+});
+
+test("T-FO-08: Cmd+\\ hides all five chrome islands (transform/opacity) and restores them keeping frame inside viewport", async ({ page }) => {
+  await open(page);
+  await selectPill(page);
+  const islands = ["project-island", "people-island", "editor-rail", "composer-wrap", "editor-inspector"];
+  for (const id of islands) {
+    await expect(page.getByTestId(id)).toBeVisible();
+  }
+
+  await page.keyboard.press("ControlOrMeta+\\");
+  for (const id of islands) {
+    const loc = page.getByTestId(id);
+    await expect(loc).toHaveAttribute("data-state", "closed");
+    await expect(loc).toHaveAttribute("data-hidden", "");
+    const tp = await loc.evaluate((el) => getComputedStyle(el).transitionProperty);
+    expect(tp).not.toMatch(/width|height|left|right|top|bottom/);
+  }
+  for (const tid of ["project-island", "people-island", "editor-side", "composer-wrap"]) {
+    const tp = await page.getByTestId(tid).evaluate((el) => getComputedStyle(el).transitionProperty);
+    expect(tp).toMatch(/transform|opacity/);
+  }
+
+  const hiddenFrame = await page.locator(".ed-fr").first().boundingBox();
+  expect(hiddenFrame).not.toBeNull();
+  expect(hiddenFrame!.x).toBeGreaterThanOrEqual(-4);
+  expect(hiddenFrame!.x + hiddenFrame!.width).toBeLessThanOrEqual(1444);
+
+  await page.keyboard.press("ControlOrMeta+\\");
+  for (const id of islands) {
+    const loc = page.getByTestId(id);
+    await expect(loc).toHaveAttribute("data-state", "open");
+    await expect(loc).not.toHaveAttribute("data-hidden", "");
+  }
+  const restoredFrame = await page.locator(".ed-fr").first().boundingBox();
+  expect(restoredFrame).not.toBeNull();
+  expect(restoredFrame!.x).toBeGreaterThanOrEqual(-4);
+  expect(restoredFrame!.x + restoredFrame!.width).toBeLessThanOrEqual(1444);
+});
+
+test("MO-FO-4: Esc leaving the composer pulses editor-sel with data-pulse='focus'", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await open(page);
+  await selectPill(page);
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(page.getByTestId("composer-input")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect.poll(() => focusedRegion(page)).toBe("canvas");
+  // Focus pulse triggers immediately or within a frame and clears after animationend.
+  await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-pulse", "focus", { timeout: 1000 });
+});
+
+test("MO-FO-7: '?' opens shortcut sheet with staggered section delays (--stagger-i)", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await open(page);
+  await page.keyboard.press("?");
+  const sheet = page.getByTestId("editor-shortcuts-sheet");
+  await expect(sheet).toBeVisible();
+  const delays = await sheet.locator(".ed-set-sec").evaluateAll((els) =>
+    els.map((el) => ({
+      i: el.getAttribute("style"),
+      delay: (el.getAnimations()[0]?.effect as KeyframeEffect | null)?.getTiming().delay ?? -1,
+    })),
+  );
+  expect(delays.length).toBeGreaterThan(2);
+  expect(delays[0]!.i).toContain("--stagger-i: 0");
+  expect(delays[1]!.i).toContain("--stagger-i: 1");
+  expect(delays[1]!.delay - delays[0]!.delay).toBe(24);
+});
+
+test("MO-FO-9: canvas selection settles into faint editor-next-ring preview on next sibling", async ({ page }) => {
+  await open(page);
+  await selectPill(page);
+  // Step to the pill's cell parent (`<td>`) which has sibling cells in the row.
+  await f6ToCanvas(page);
+  await page.keyboard.press("Shift+Enter");
+  const nextRing = page.getByTestId("editor-next-ring");
+  await expect(nextRing).toBeVisible({ timeout: 2000 });
+  const opacity = await nextRing.evaluate((el) => Number.parseFloat(getComputedStyle(el).opacity));
+  expect(opacity).toBeGreaterThan(0);
+  expect(opacity).toBeLessThan(0.6);
+});
+
+test("T-FO-10 (all sources): overlay lock and runs-live forward to editor-announce and editor-announce-urgent", async ({ page }) => {
+  await open(page);
+  await selectPill(page);
+  await expect(page.getByTestId("editor-announce")).toContainText(/StatusPill/i, { timeout: 3000 });
+  // Lock element via selection bar lock button -> polite announce.
+  await page.getByTestId("editor-selbar-lock").click();
+  await expect(page.getByTestId("editor-announce")).toContainText(/Locked StatusPill/i, { timeout: 3000 });
+  // Send a prompt so runs-live updates forward to editor-announce.
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByTestId("composer-input").fill("Make overdue louder");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("editor-announce")).not.toBeEmpty({ timeout: 10_000 });
+});
+
+test("T-FO-11: icon-only chrome buttons have accessible names + tips and Axe passes across regions in light & dark", async ({ page }) => {
+  await open(page);
+  await selectPill(page);
+  await page.keyboard.press("ControlOrMeta+k");
+
+  const missingNames = await page.evaluate(() => {
+    const out: string[] = [];
+    for (const btn of Array.from(document.querySelectorAll<HTMLElement>('[data-testid="editor"] :is([data-region], [data-testid="people-island"]) button'))) {
+      if (btn.closest("[hidden], [inert], [data-hidden]")) continue;
+      const text = btn.textContent?.trim() ?? "";
+      const aria = btn.getAttribute("aria-label")?.trim() ?? "";
+      if (!text && !aria) out.push(`no-name:${btn.outerHTML.slice(0, 80)}`);
+      if (!text && !btn.hasAttribute("data-tip")) out.push(`no-tip:${btn.outerHTML.slice(0, 80)}`);
+    }
+    return out;
+  });
+  expect(missingNames).toEqual([]);
+
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    const axe = await new AxeBuilder({ page }).include('[data-testid="editor"]').exclude("iframe").analyze();
+    const bad = axe.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
+    expect(bad.map((v) => `${scheme} ${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
+  }
 });

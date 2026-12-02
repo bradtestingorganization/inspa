@@ -40,6 +40,7 @@ import { OverlayLayer } from "./overlay/OverlayLayer.js";
 import { overlayHandled, OverlayContext, type OverlayStore } from "./overlay/selection.js";
 import type { SnapshotSource } from "./snapshots.js";
 import { useCommands, useDoc, useDocApi, useSession, useView, useViewApi } from "./stores.js";
+import { announce } from "./regions.js";
 import { emptyCanvasItems, registerMenu } from "./surfaces/menu.js";
 import { openMenu as openSurfaceMenu } from "./surfaces/Surfaces.js";
 import type { ViewStore } from "./view.js";
@@ -416,6 +417,15 @@ const FrameView = memo(function FrameView({ frame: f, step, dim }: { frame: Fram
 /** V3-09 frame aura (`editing-live`) and bottom-left agent tag(s) (`agent-tag`) outside `.ed-frame` so the aura blooms past the edge. */
 function FrameAura({ frame: f }: { frame: Frame }) {
   const aura = useFrameAura(f.id);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    const openNow = !!aura && aura.state === "open" && aura.tags.length > 0;
+    if (openNow && !wasOpen.current) {
+      const first = aura.tags[0]!;
+      announce(`${first.agent} is working on ${f.name}`, false);
+    }
+    wasOpen.current = openNow;
+  }, [aura, f.name]);
   if (!aura) return null;
   return (
     <>
