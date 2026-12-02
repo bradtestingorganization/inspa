@@ -40,7 +40,6 @@ import { FrameDeleteKey } from "./frames/FrameDeleteKey.js";
 import { EDITOR_WRITES, OVERLAY_WRITES, readOnlyWhile } from "./history/readOnly.js";
 import { RunNotifications } from "./surfaces/Overlays.js";
 import { RunsDecideBridge } from "./runs/DecideBridge.js";
-import { RunInspector } from "./runs/RunInspector.js";
 import { Surfaces } from "./surfaces/Surfaces.js";
 import type { Depth, SessionStore } from "./session.js";
 import { readShipCode } from "./settings/shipCode.js";
@@ -145,7 +144,7 @@ export function Editor({
                 <PeopleIsland />
                 <Rail />
                 <FrameDeleteKey />
-                <Inspector breakpoints={breakpoints} {...(snapshots ? { snapshots } : {})} />
+                <Inspector breakpoints={breakpoints} {...(snapshots ? { snapshots } : {})} {...(runs ? { runs } : {})} />
                 {(can(role, "prompt") || can(role, "comment")) && <Composer {...(snapshots ? { snapshots } : {})} />}
                 <Popovers />
                 <Sheets settingsSections={settingsSections} />
@@ -154,7 +153,6 @@ export function Editor({
                 <Tools />
                 <FlowPlay />
                 {runs && <Runs host={runs} />}
-                {runs && <RunInspector host={runs} />}
                 <CloudUpdateNotice />
                 {/* V3-04: F6's region walk and glow, and the editor's live regions. */}
                 <Regions />

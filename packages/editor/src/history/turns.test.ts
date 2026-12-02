@@ -360,16 +360,34 @@ describe("History: the app as it was at a step (SF-10, the Viewing banner)", () 
     expect(frameAtStep(steps, 1, { id: "f3", name: "Loose", route: null })).toEqual({ kind: "none" });
   });
 
-  it("viewing a step closes the sheet that covers the canvas, and Back to now clears it", () => {
+  it("viewing a step keeps History open in the right slot, and Back to now clears viewing", () => {
     const v = createViewStore();
     v.getState().openHistory(3);
     v.getState().setHistoryHover(["f1"]);
     v.getState().viewStep({ n: 3, at: "13:30" });
     expect(v.getState().historyViewing).toEqual({ n: 3, at: "13:30" });
-    expect(v.getState().sheet).toBeNull();
+    expect(v.getState().sheet).toBe("history");
     expect(v.getState().historyHover).toEqual([]);
     v.getState().viewStep(null);
     expect(v.getState().historyViewing).toBeNull();
+  });
+});
+
+describe("T-HI-01: pending running run at top & restore turns", () => {
+  it("prepends live running runs as pending turns at the top, above landed steps", async () => {
+    const mod = await import("./turns.js");
+    const steps: Step[] = [
+      { n: 1, kind: "prompt", label: "Tighter header", prompt: "Tighter header", runId: "r1", agent: "Claude", at: at(0, 14, 1) },
+      { n: 2, kind: "revert", label: 'Restored to "Start"', at: at(0, 14, 2) },
+    ];
+    const base = mod.entriesOf(steps, 2, "You");
+    const withRun = mod.withPendingRun(base, [
+      { id: "r2", prompt: "Overdue rows louder", state: "running", by: "you", agent: "Claude Code", at: at(0, 14, 5) },
+      { id: "r1", prompt: "Tighter header", state: "landed", by: "you", agent: "Claude", at: at(0, 14, 1) },
+    ]);
+    expect(withRun[0]).toMatchObject({ pending: true, prompt: "Overdue rows louder", agent: "Claude Code" });
+    expect(withRun[1]).toMatchObject({ kind: "revert", line: 'Restored to "Start"' });
+    expect(withRun[2]).toMatchObject({ kind: "prompt", prompt: "Tighter header" });
   });
 });
 

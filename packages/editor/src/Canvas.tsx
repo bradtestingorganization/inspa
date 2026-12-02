@@ -56,6 +56,8 @@ import { CanvasLayerSlot } from "./cloud/SlotHosts.js";
 import { FrameEdges } from "./frames/FrameEdges.js";
 import { FrameHeader } from "./frames/FrameHeader.js";
 import { openFrameRun, useFrameAura } from "./runs/editingFrames.js";
+import { canMutateWhileViewing } from "./history/readOnly.js";
+import { toast } from "./surfaces/toasts.js";
 import { ViewingCover } from "./history/ViewingCover.js";
 import { Guides } from "./frames/Guides.js";
 import { SpreadBracket } from "./frames/SpreadBracket.js";
@@ -63,7 +65,6 @@ import { ConnectorLayer } from "./flow/ConnectorLayer.js";
 import { createConnectorZoom, type ConnectorZoom } from "./flow/connectorZoom.js";
 import { addNote, stepNumbers } from "./flow/flows.js";
 import { removeStep } from "./flow/removeStep.js";
-import { toast } from "./surfaces/toasts.js";
 import { focusNoteWhenDrawn, NotesLayer } from "./flow/NotesLayer.js";
 import { FlowRecorder } from "./flow/FlowRecorder.js";
 import { useArrange } from "./flow/useArrange.js";
@@ -361,6 +362,8 @@ const FrameView = memo(function FrameView({ frame: f, step, dim }: { frame: Fram
   const selected = useView((s) => s.selected === f.id || s.selection.includes(f.id));
   const focused = useView((s) => s.focusedFrame === f.id);
   const histHover = useView((s) => s.historyHover.includes(f.id));
+  const viewing = useView((s) => s.historyViewing);
+  const isViewedTouched = !!viewing && (viewing.frames?.includes(f.id) ?? false);
   const view = useViewApi();
   const reduced = useView((s) => s.reducedMotion);
   // V3-02 MO-CV-10: a size change (the size chip, Desktop → Phone) is a FLIP of the frame's body from the old size to
@@ -387,6 +390,8 @@ const FrameView = memo(function FrameView({ frame: f, step, dim }: { frame: Fram
       data-selected={selected ? "" : undefined}
       data-focused={focused ? "" : undefined}
       data-hist-hover={histHover ? "" : undefined}
+      data-viewing={isViewedTouched ? String(viewing.turnsAgo ?? 0) : undefined}
+      data-viewing-dim={viewing && !isViewedTouched ? "" : undefined}
       data-dim={dim ? "" : undefined}
       data-step={step}
       data-testid="editor-frame"
@@ -706,6 +711,11 @@ function useCanvasInput({ view, root, marquee, frames, fit, motion, touched, ope
       // jsdom sends pointer events without a button; a browser always says which.
       const button = e.button ?? 0;
       if (button === 0 && frame && !space) {
+        const ro = canMutateWhileViewing(!!view.getState().historyViewing, "select");
+        if (!ro.ok) {
+          toast(ro.reason);
+          return;
+        }
         // The overlay selected an element in the frame (and the frame with it).
         // ⇧-click adds the frame to the selection (or takes it out), in the order clicked: New flow walks it so (FR-14).
         if (!overlayHandled(e)) {

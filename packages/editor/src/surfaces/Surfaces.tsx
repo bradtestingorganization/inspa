@@ -71,12 +71,19 @@ function BannerSlot() {
   const signals = useSession((s) => s.banners);
   const appState = useSession((s) => s.app.state);
   const following = useSession((s) => s.people.find((p) => p.id === s.following)?.name ?? null);
-  // Viewing a History step (SF-10): "Viewing 13:30 · Back to now".
-  const viewing = useView((s) => s.historyViewing?.at ?? null);
+  // Viewing a History step (V3-10 / SF-10): "Viewing 1 turn ago · read-only" (or "Viewing 13:30").
+  const viewingObj = useView((s) => s.historyViewing);
+  const viewingLabel = viewingObj
+    ? viewingObj.turnsAgo !== undefined && viewingObj.turnsAgo > 0
+      ? viewingObj.turnsAgo === 1
+        ? "1 turn ago · read-only"
+        : `${viewingObj.turnsAgo} turns ago · read-only`
+      : viewingObj.at
+    : null;
   const view = useViewApi();
   const banner = pickBanner({
     ...sessionSignals({ banners: signals, app: { state: appState } }, following),
-    ...(viewing ? { viewing } : {}),
+    ...(viewingLabel ? { viewing: viewingLabel } : {}),
   });
   // Esc while viewing (SF-6): Back to now, only while the Viewing banner is the one showing (a build broken or Following
   // banner outranks it and keeps its own Esc), and unless a sheet, popover or menu is above it or you are typing. It is
@@ -118,7 +125,7 @@ function BannerSlot() {
           data-surface="banner"
           data-kind={b.kind}
         >
-          {b.text}
+          {b.kind === "viewing" && !closing ? <span data-testid="history-viewing">{b.text}</span> : b.text}
           {b.kind === "viewing" && (
             <button
               type="button"

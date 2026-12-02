@@ -620,7 +620,7 @@ function historyOpenThenClose(page: Page) {
         let closedAt = -1;
         let stateAtClose: string | null = null;
         let t0 = -1;
-        const sheet = () => document.querySelector<HTMLElement>('[data-testid="history-sheet"]');
+        const sheet = () => document.querySelector<HTMLElement>('[data-testid="editor-inspector"][data-slot="history"]');
         const start = performance.now();
         // A MutationObserver fires right after the commit that mounts the sheet, before the next frame.
         const mounted = new MutationObserver(() => {
@@ -630,7 +630,7 @@ function historyOpenThenClose(page: Page) {
           setTimeout(() => {
             closedAt = performance.now() - t0;
             stateAtClose = sheet()?.dataset.state ?? null;
-            document.querySelector<HTMLElement>('[data-testid="history-sheet-close"]')?.click();
+            document.querySelector<HTMLElement>('[data-testid="history-close"]')?.click();
           }, 100);
         });
         mounted.observe(document.body, { childList: true, subtree: true });
@@ -643,7 +643,7 @@ function historyOpenThenClose(page: Page) {
           }),
         );
         const tick = () => {
-          const el = document.querySelector<HTMLElement>('[data-testid="history-sheet"]');
+          const el = document.querySelector<HTMLElement>('[data-testid="editor-inspector"][data-slot="history"]');
           if (el) {
             const r = el.getBoundingClientRect();
             xs.push(r.left);
@@ -687,7 +687,7 @@ test.describe("motion on: a menu and History (2b-iv-A)", () => {
 
   test("T-MO-05: History takes its slot to data-state=open on glide, compositor-only, and leaves on the fade", async ({ page }) => {
     await open(page);
-    const sampling = sampleOpening(page, '[data-testid="history-sheet"]');
+    const sampling = sampleOpening(page, '[data-testid="editor-inspector"][data-slot="history"]');
     await page.keyboard.press("Shift+H");
     const samples = await sampling;
     expect(samples.length, "History was sampled").toBeGreaterThan(0);
@@ -712,7 +712,7 @@ test.describe("motion on: a menu and History (2b-iv-A)", () => {
     // Record every data-state / data-motion the sheet takes from Esc until it unmounts: the exit is ~120 ms, too short
     // to poll for from outside the page.
     await page.evaluate(() => {
-      const el = document.querySelector<HTMLElement>('[data-testid="history-sheet"]');
+      const el = document.querySelector<HTMLElement>('[data-testid="editor-inspector"][data-slot="history"]');
       const seen: string[] = [];
       (window as unknown as { __histExit: string[] }).__histExit = seen;
       if (!el) return;
@@ -721,7 +721,7 @@ test.describe("motion on: a menu and History (2b-iv-A)", () => {
         attributeFilter: ["data-state", "data-motion"],
       });
     });
-    const sheet = page.getByTestId("history-sheet");
+    const sheet = page.locator('[data-testid="editor-inspector"][data-slot="history"]');
     await page.keyboard.press("Escape");
     await expect(sheet).toHaveCount(0);
     const exit = await page.evaluate(() => (window as unknown as { __histExit: string[] }).__histExit);
@@ -742,7 +742,7 @@ test.describe("motion on: a menu and History (2b-iv-A)", () => {
       expect(jump, `frame ${i}: moved ${jump} px`).toBeLessThanOrEqual(24);
     }
     expect(["closing", "closed"]).toContain(r.last);
-    await expect(page.getByTestId("history-sheet")).toHaveCount(0);
+    await expect(page.locator('[data-testid="editor-inspector"][data-slot="history"]')).toHaveCount(0);
   });
 });
 
@@ -766,7 +766,7 @@ test.describe("reduced motion: a menu and History (2b-iv-A)", () => {
 
   test("T-MO-07: History still reaches open, with no transform and nothing over 120 ms", async ({ page }) => {
     await open(page);
-    const sampling = sampleOpening(page, '[data-testid="history-sheet"]');
+    const sampling = sampleOpening(page, '[data-testid="editor-inspector"][data-slot="history"]');
     await page.keyboard.press("Shift+H");
     const samples = await sampling;
     expect(samples.at(-1)?.state).toBe("open");
@@ -775,7 +775,7 @@ test.describe("reduced motion: a menu and History (2b-iv-A)", () => {
       expect(s.transformKeyframe, "no transform keyframe under reduced motion").toBe(false);
       for (const d of s.durations) expect(d).toBeLessThanOrEqual(120);
     }
-    const transform = await page.getByTestId("history-sheet").evaluate((el) => getComputedStyle(el).transform);
+    const transform = await page.locator('[data-testid="editor-inspector"][data-slot="history"]').evaluate((el) => getComputedStyle(el).transform);
     expect(transform).toBe("none");
   });
 });
@@ -1133,6 +1133,8 @@ test.describe("V3-07 inspector motion, motion on (T-INS-15)", () => {
     // The picker grows out of the fill field on glide and reaches open.
     const colour = page.getByTestId("editor-design-colour-head");
     if ((await colour.getAttribute("aria-expanded")) !== "true") await colour.click();
+    await expect(page.getByTestId("editor-design-colour").locator("[data-fold-body]")).toHaveAttribute("data-state", "open");
+    await expect(page.getByTestId("editor-field-fill")).toHaveAttribute("data-token", /^--color-/);
     const picking = page.evaluate(
       () =>
         new Promise<string[]>((resolve) => {

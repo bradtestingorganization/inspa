@@ -210,6 +210,15 @@
   inset: 0;
   background: var(--paper);
 }
+.ed-cmp-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+  pointer-events: none;
+}
 .ed-cmp-app {
   position: absolute;
   left: 0;
@@ -237,7 +246,37 @@
 .ed-cmp-line::before {
   content: "";
   position: absolute;
-  inset: 0 calc(-8 * var(--ed-px, 1px));
+  inset: 0 calc(-10 * var(--ed-px, 1px));
+}
+.ed-cmp-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: var(--sh-isl);
+  transform: translate(-50%, -50%) scale(var(--ed-chrome, 1));
+  pointer-events: none;
+}
+.ed-cmp-knob svg {
+  width: 14px;
+  height: 14px;
+}
+@keyframes ed-cmp-wipe {
+  from { clip-path: inset(0 100% 0 0); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ed-cmp-pane {
+    animation: ed-cmp-wipe var(--dur-glide) var(--spring-glide) backwards;
+  }
+  .ed-cmp:not([data-dragging]) .ed-cmp-pane {
+    transition: clip-path var(--dur-snap) var(--spring-snap);
+  }
 }
 .ed-cmp-line:focus-visible {
   outline: none;

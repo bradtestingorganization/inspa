@@ -1401,11 +1401,11 @@ test("T-MO-08: opening and closing the frame menu, History and a sheet five time
         name: "History",
         open: async () => {
           await page.keyboard.press("Shift+H");
-          await reach("history-sheet", "open");
+          await reach("editor-inspector", "open");
         },
         close: async () => {
           await page.keyboard.press("Escape");
-          await reach("history-sheet", null);
+          await reach("editor-inspector", null);
         },
       },
       {

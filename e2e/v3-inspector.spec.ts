@@ -10,6 +10,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { fakeHold, type FakeHold } from "./fake-hold";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
 const WORKSPACE = {
@@ -22,18 +23,23 @@ const WORKSPACE = {
 let app = "";
 let inspa: ChildProcess | undefined;
 let baseUrl = "";
+let hold: FakeHold | undefined;
 
 test.beforeAll(async () => {
   test.setTimeout(120_000);
   app = makeDemoCopy(".e2e-v3-inspector-");
   seedWorkspace(app, WORKSPACE);
-  const started = await startInspa(app);
+  hold = fakeHold(app);
+  hold.release();
+  const started = await startInspa(app, hold.env);
   inspa = started.child;
   baseUrl = started.url;
 });
 
 test.afterAll(async () => {
+  hold?.release();
   if (inspa) await killTree(inspa);
+  hold?.remove();
   if (app) await removeDir(app);
   expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
@@ -255,8 +261,8 @@ test("T-INS-09: the fill chip opens the swatch picker on the current token; → 
   await selectPill(page);
   await unfold(page, "colour");
   const fill = page.getByTestId("editor-field-fill");
+  await expect(fill).toHaveAttribute("data-token", /^--color-/);
   const current = await fill.getAttribute("data-token");
-  expect(current).toMatch(/^--color-/);
   // A click on the chip: the chip lets the pointer through to the value under it, which opens the picker.
   await fill.locator("input").click();
   const picker = page.getByTestId("editor-tokpick");
@@ -373,5 +379,51 @@ test("T-INS-14: the sheet and the picker in light and dark, and axe finds nothin
     await shot("folded");
     await page.getByTestId("editor-inspector-tab-code").click();
     await shot("code");
+  }
+});
+
+test("T-INS-12: inspect, run, and history share one editor-inspector DOM element via data-tenant", async ({ page }) => {
+  await open(page);
+  await selectPill(page);
+  const slot = page.getByTestId("editor-inspector");
+  await expect(slot).toHaveAttribute("data-tenant", "inspect");
+  const handle = await slot.elementHandle();
+
+  hold!.hold();
+  try {
+    const lines = readFileSync(join(app, "src/billing/InvoiceTable.tsx"), "utf8").split(/\r?\n/);
+    const at = lines.findIndex((l) => l.includes("<th") && l.includes("Status")) + 1;
+    await page.evaluate(
+      ([src]) =>
+        window.dispatchEvent(
+          new CustomEvent("inspa:prompt", {
+            detail: { prompt: "Inspect tenant run", selection: { src, component: "InvoiceTable", tag: "th", text: "Status" } },
+          }),
+        ),
+      [`src/billing/InvoiceTable.tsx:${at}:11`],
+    );
+    const title = page.getByTestId("runs-stack").getByTestId("run-line-title").first();
+    await expect(title).toBeVisible({ timeout: 5000 });
+    await title.click();
+    const runOpen = page.getByTestId("runs-stack").getByTestId("run-open").first();
+    await expect(runOpen).toBeVisible({ timeout: 5000 });
+    await runOpen.click();
+
+    await expect(slot).toHaveAttribute("data-tenant", "run", { timeout: 5000 });
+    expect(await page.evaluate((el) => el === document.querySelector('[data-testid="editor-inspector"]'), handle)).toBe(true);
+
+    await page.keyboard.press("Escape");
+    await expect(slot).toHaveAttribute("data-tenant", "inspect", { timeout: 5000 });
+    expect(await page.evaluate((el) => el === document.querySelector('[data-testid="editor-inspector"]'), handle)).toBe(true);
+
+    await page.keyboard.press("Shift+H");
+    await expect(slot).toHaveAttribute("data-tenant", "history", { timeout: 5000 });
+    expect(await page.evaluate((el) => el === document.querySelector('[data-testid="editor-inspector"]'), handle)).toBe(true);
+
+    await page.keyboard.press("Escape");
+    await expect(slot).toHaveAttribute("data-tenant", "inspect", { timeout: 5000 });
+    await page.keyboard.press("ControlOrMeta+Period");
+  } finally {
+    hold!.release();
   }
 });

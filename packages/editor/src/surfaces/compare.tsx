@@ -1,17 +1,17 @@
 /**
- * Compare (E11 RN-8 options, E04 FR-11 "Compare with main"): a before and after slider inside a frame. The other
- * version (the original, or main) is drawn over the frame, shown up to a draggable line; ← → move the line, Esc or
- * Close leaves. The other side is a live app URL or another frame's source, so it is the real thing, not a picture.
+ * Compare (V3-10 MO-HI-6/7, T-HI-08; E11 RN-8 options; E04 FR-11): before-and-after slider inside a frame.
+ * Works with live URLs/frames OR History step shots, wipes in on mount (`clip-path`), has a 26 px draggable knob
+ * (`role="slider"`), moves 1:1 while dragging with snap settle on release, and steps 10% on ← / →.
  */
-import { useRef, useState, useSyncExternalStore } from "react";
-import { useDoc } from "../stores.js";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCommands, useDoc } from "../stores.js";
 
 export interface CompareTarget {
   /** The frame the slider sits in. */
   frameId: string;
-  /** What shows left of the line: another frame (by id) or a URL, with the name for its label. */
-  other: { frameId: string } | { src: string; label: string };
-  /** The label for the frame's own side. */
+  /** What shows on the comparison side: another frame, a URL, or a History step's before/after shots. */
+  other: { frameId: string } | { src: string; label: string } | { stepN: number; label?: string };
+  /** The label for the frame's own (after) side. */
   label?: string;
 }
 
@@ -31,32 +31,88 @@ export const useCompare = () =>
     () => current,
   );
 
+const KEY_STEP = 0.1;
+
 export function CompareSlider({ frameId }: { frameId: string }) {
   const cmp = useCompare();
   const frames = useDoc((s) => s.frames);
   if (!cmp || cmp.frameId !== frameId) return null;
   const f = frames.find((x) => x.id === frameId);
+  if (!f) return null;
+  if ("stepN" in cmp.other) {
+    return (
+      <StepSlider
+        key={`${frameId}-${cmp.other.stepN}`}
+        w={f.w}
+        h={f.h}
+        stepN={cmp.other.stepN}
+        before={cmp.other.label ?? "Before"}
+        after={cmp.label ?? "After"}
+      />
+    );
+  }
   const o = "frameId" in cmp.other ? frames.find((x) => x.id === (cmp.other as { frameId: string }).frameId) : null;
   const src = "src" in cmp.other ? cmp.other.src : (o?.src ?? null);
   const label = "label" in cmp.other ? cmp.other.label : (o?.name ?? "Original");
-  if (!f) return null;
   return <Slider w={f.w} h={f.h} src={src} before={label} after={cmp.label ?? f.name} />;
 }
 
-function Slider({ w, h, src, before, after }: { w: number; h: number; src: string | null; before: string; after: string }) {
+function StepSlider({ w, h, stepN, before, after }: { w: number; h: number; stepN: number; before: string; after: string }) {
+  const { loadStepShots } = useCommands();
+  const [shots, setShots] = useState<{ before?: string; after?: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    if (!loadStepShots) {
+      setShots({});
+      return;
+    }
+    loadStepShots(stepN).then(
+      (r) => live && setShots({ ...(r.before ? { before: r.before } : {}), ...(r.after ? { after: r.after } : {}) }),
+      () => live && setShots({}),
+    );
+    return () => {
+      live = false;
+    };
+  }, [stepN, loadStepShots]);
+  return <Slider w={w} h={h} src={null} beforeImg={shots?.before} afterImg={shots?.after} before={before} after={after} />;
+}
+
+function Slider({
+  w,
+  h,
+  src,
+  beforeImg,
+  afterImg,
+  before,
+  after,
+}: {
+  w: number;
+  h: number;
+  src: string | null;
+  beforeImg?: string;
+  afterImg?: string;
+  before: string;
+  after: string;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState(0.5);
-  const move = (x: number) => {
+  const [dragging, setDragging] = useState(false);
+  const move = (x: number, snapRound = false) => {
     const r = box.current?.getBoundingClientRect();
-    if (r && r.width) setAt(Math.min(1, Math.max(0, (x - r.left) / r.width)));
+    if (!r || !r.width) return;
+    const raw = Math.min(1, Math.max(0, (x - r.left) / r.width));
+    setAt(snapRound ? Math.round(raw * 100) / 100 : raw);
   };
   return (
-    <div ref={box} className="ed-cmp" data-testid="compare-slider" onPointerDown={(e) => e.stopPropagation()}>
+    <div ref={box} className="ed-cmp" data-testid="compare-slider" data-dragging={dragging ? "" : undefined} onPointerDown={(e) => e.stopPropagation()}>
+      {afterImg && <img className="ed-cmp-img" src={afterImg} alt={`${after} screen`} draggable={false} />}
       <div className="ed-cmp-pane" style={{ clipPath: `inset(0 ${(1 - at) * 100}% 0 0)` }}>
         {src ? (
           <iframe className="ed-cmp-app" src={src} title={`${before} (before)`} tabIndex={-1} width={w} height={h} />
+        ) : beforeImg ? (
+          <img className="ed-cmp-img" src={beforeImg} alt={`${before} screen`} draggable={false} />
         ) : (
-          <span className="ed-cmp-none">No page to compare with</span>
+          <span className="ed-cmp-none">{before}</span>
         )}
       </div>
       <span className="ed-cmp-tag ed-cmp-tag--a">{before}</span>
@@ -66,25 +122,41 @@ function Slider({ w, h, src, before, after }: { w: number; h: number; src: strin
         style={{ left: `${at * 100}%` }}
         role="slider"
         tabIndex={0}
-        aria-label="Compare"
+        aria-label="Before and after"
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.round(at * 100)}
         data-testid="compare-handle"
         onPointerDown={(e) => {
-          e.currentTarget.setPointerCapture(e.pointerId);
+          setDragging(true);
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            // synthetic pointer
+          }
           move(e.clientX);
         }}
         onPointerMove={(e) => e.buttons && move(e.clientX)}
+        onPointerUp={(e) => {
+          setDragging(false);
+          move(e.clientX, true);
+        }}
+        onPointerCancel={() => setDragging(false)}
         onKeyDown={(e) => {
-          if (e.key === "ArrowLeft") setAt((v) => Math.max(0, v - 0.05));
-          else if (e.key === "ArrowRight") setAt((v) => Math.min(1, v + 0.05));
+          if (e.key === "ArrowLeft") setAt((v) => Math.max(0, Math.round((v - KEY_STEP) * 100) / 100));
+          else if (e.key === "ArrowRight") setAt((v) => Math.min(1, Math.round((v + KEY_STEP) * 100) / 100));
           else if (e.key === "Escape") closeCompare();
           else return;
           e.preventDefault();
           e.stopPropagation();
         }}
-      />
+      >
+        <span className="ed-cmp-knob" aria-hidden="true">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M6 4L2.5 8 6 12M10 4l3.5 4L10 12" />
+          </svg>
+        </span>
+      </div>
       <button type="button" className="ip-kit-btn ip-kit-btn--sm ed-cmp-x" onClick={closeCompare} data-testid="compare-close">
         Close compare
       </button>

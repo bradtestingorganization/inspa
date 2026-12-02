@@ -720,7 +720,7 @@ test("SF-9: a run that lands while inspa is in the background notifies once; the
     w.__front = true;
     w.__notes[0]?.click();
   });
-  const sheet = page.getByTestId("history-sheet");
+  const sheet = page.getByTestId("history");
   await expect(sheet).toBeVisible();
-  await expect(sheet.locator('[data-testid="history-entry"][aria-selected="true"]')).toContainText("make the empty title red");
+  await expect(sheet.locator('[data-testid="history-entry"][data-selected="true"]')).toContainText("make the empty title red");
 });

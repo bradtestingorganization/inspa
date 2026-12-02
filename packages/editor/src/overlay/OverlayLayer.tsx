@@ -660,6 +660,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       // OV-14: a press on the canvas takes the keyboard back from an app frame (V works again).
       if (store.getState().interact && document.activeElement instanceof HTMLIFrameElement) document.activeElement.blur();
       if ((e.button ?? 0) !== 0 || (store.getState().interact && !(e.metaKey || e.ctrlKey))) return;
+      if (view.getState().historyViewing) return;
       const t = e.target as Element | null;
       if (!t?.closest?.(".ed-frame")) return;
       const hit = at(e, e.metaKey || e.ctrlKey);

@@ -1,138 +1,444 @@
-/* History and changes (C11): a Large sheet, the conversation on the left, the selected entry's changes on the right. */
-.e-sheet[data-testid="history-sheet"] .e-sheet-b { padding: 0; display: flex; min-height: 0; overflow: hidden; }
-.ed-hist-tools { display: flex; align-items: center; gap: 10px; margin-left: auto; margin-right: 8px; }
-.ed-hist-seg { width: 300px; }
-.ed-hist-search { width: 200px; }
-.ed-hist-body { flex: 1; display: grid; grid-template-columns: minmax(320px, 460px) minmax(0, 1fr); min-height: 0; }
-.ed-hist-chat { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--canvas); }
-.ed-hist-scroll { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 10px 14px 14px; }
-.ed-hist-group { display: flex; flex-direction: column; gap: 10px; }
-.ed-hist-slot { display: flex; flex-direction: column; gap: 10px; }
-.ed-hist-day { font-size: 11px; font-weight: 600; color: var(--muted); padding: 2px 2px 0; }
-.ed-hist-turn { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); cursor: default; outline: none; }
-.ed-hist-turn:hover { box-shadow: inset 0 0 0 1px var(--line-strong); }
-.ed-hist-turn[aria-selected="true"] { box-shadow: inset 0 0 0 1.5px var(--sel); }
-.ed-hist-turn:focus-visible { box-shadow: inset 0 0 0 1.5px var(--sel), 0 0 0 3px var(--sel-soft); }
-.ed-hist-turn[data-undone] { opacity: 0.6; }
-.ed-hist-who { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
-.ed-hist-who b { color: var(--ink); font-weight: 600; }
-.ed-hist-who .tm { margin-left: auto; font: 10.5px var(--mono); }
-.ed-hist-ask { align-self: flex-start; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 100%; padding: 7px 10px; border-radius: 10px 10px 10px 3px; background: var(--fill); font-size: 13px; line-height: 18px; color: var(--ink); }
-.ed-hist-reply { display: flex; flex-direction: column; gap: 4px; padding-left: 10px; border-left: 2px solid var(--line-strong); font-size: 12px; line-height: 17px; color: var(--ink-2); }
-.ed-hist-reply b { color: var(--ink); font-weight: 600; }
-.ed-hist-direct { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--ink); }
-.ed-hist-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.ed-hist-pill { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; background: var(--fill); font-size: 11px; font-weight: 600; color: var(--ink-2); }
-.ed-hist-pill[data-on] { background: var(--sel-soft); color: var(--sel-text); box-shadow: inset 0 0 0 1px var(--sel); }
-.ed-hist-pill--dim { background: none; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--muted); }
-.ed-hist-here { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 600; color: var(--sel-text); }
-.ed-hist-here::after { content: ""; flex: 1; height: 1.5px; background: var(--sel); }
-.ed-hist-follow { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 10px 14px 14px; border-top: 1px solid var(--line); background: var(--paper); }
-.ed-hist-fbox { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 4px 4px 4px 6px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line-strong); }
-.ed-hist-fbox:focus-within { box-shadow: inset 0 0 0 1.5px var(--sel); }
-.ed-hist-fbox textarea { all: unset; flex: 1; min-width: 0; max-height: 96px; overflow: auto; font-size: 13px; line-height: 18px; color: var(--ink); white-space: pre-wrap; field-sizing: content; }
-.ed-hist-fbox textarea:focus, .ed-hist-fbox textarea:focus-visible { outline: none; box-shadow: none; }
-.ed-hist-fbox textarea::placeholder { color: var(--muted); }
-.ed-hist-fbox .i-chip { flex: none; }
-.ed-hist-cap { font-size: 11px; color: var(--muted); }
-.ed-hist-det { display: flex; flex-direction: column; min-height: 0; overflow: auto; animation: k-fade var(--dur-fade) var(--ease-fade) both; }
-.ed-hist-open { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.ed-hist-dh { display: flex; align-items: flex-start; gap: 12px; padding: 16px 20px 12px; }
-.ed-hist-dh .t { font-size: 16px; font-weight: 600; color: var(--ink); }
-.ed-hist-dh .s { font-size: 12px; color: var(--muted); margin-top: 3px; }
-.ed-hist-acts { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
-.ed-hist-back { all: unset; display: inline-flex; gap: 4px; margin-bottom: 6px; font-size: 12px; font-weight: 600; color: var(--ink-2); cursor: pointer; border-radius: 4px; }
-.ed-hist-back:hover { color: var(--ink); }
-.ed-hist-back:focus-visible { box-shadow: 0 0 0 2px var(--sel); }
-.ed-hist-list { display: flex; flex-direction: column; gap: 8px; padding: 0 20px 16px; }
-.ed-hist-ch { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 10px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); }
-/* C11: a skipped behaviour change reads quieter, and its "after" is a hatch: it was not made. */
-.ed-hist-ch--off > .ed-hist-ba, .ed-hist-ch--off > .ed-hist-tx { opacity: 0.7; }
-.ed-hist-ba i.ed-hist-none { background: repeating-linear-gradient(135deg, var(--fill) 0 4px, var(--paper) 4px 8px); }
-.ed-hist-tx { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.ed-hist-tx .n { font-size: 13px; font-weight: 600; color: var(--ink); }
-.ed-hist-tx .d { font-size: 12px; color: var(--ink-2); }
-.ed-hist-tx .f { font: 11px var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* RN-12: the step's score chip sits at its own width under the file line. */
-.ed-hist-tx .v-score { align-self: flex-start; }
-.ed-hist-ba { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 20px; }
-.ed-hist-ba figure { margin: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.ed-hist-ba figcaption { font-size: 11px; font-weight: 600; color: var(--muted); }
-.ed-hist-ba img, .ed-hist-ba i { display: block; width: 100%; height: 236px; object-fit: contain; object-position: top left; border-radius: 8px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-strong); }
-.ed-hist-ba--sm { gap: 4px; padding: 0; }
-/* #1369: what both sides were shot in, or why there is no picture, under the large pair. */
-.ed-hist-shots { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.ed-hist-shot-in { font-size: 11.5px; }
-/* The after picture is still being taken: its slot breathes (polish.md: opacity 65→100%, 1.8 s alternate), still with reduced motion. */
-.ed-hist-ba i.ed-hist-pending { background: var(--fill); animation: ed-hist-pulse 1.8s var(--ease-in-out) infinite alternate; }
-@keyframes ed-hist-pulse { from { opacity: 0.65; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .ed-hist-ba i.ed-hist-pending { animation: none; } }
-.ed-hist-ba--sm figcaption { font: 9.5px var(--mono); text-align: center; order: 2; }
-.ed-hist-ba--sm img, .ed-hist-ba--sm i { height: 50px; border-radius: 4px; }
-.ed-hist-views { flex: none; width: 240px; }
-.ed-hist-view { animation: k-fade var(--dur-fade) var(--ease-fade) both; }
-.ed-hist-note { margin: 0; padding: 0 20px; font-size: 12.5px; color: var(--muted); }
-.ed-hist-code { margin: 0 20px; max-height: 320px; overflow: auto; }
-.ed-hist-slider { display: flex; flex-direction: column; gap: 6px; padding: 0 20px; }
-.ed-hist-slider-labels { display: flex; justify-content: space-between; font-size: 11px; font-weight: 600; color: var(--muted); }
-.ed-hist-slider-stage { position: relative; height: 236px; border-radius: 8px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-strong); overflow: hidden; display: grid; place-items: center; }
-.ed-hist-slider-stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; object-position: top left; }
-.ed-hist-slider-bar { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--sel); pointer-events: none; }
-.ed-hist-slider-why { font-size: 12px; color: var(--muted); }
-.ed-hist-slider input[type="range"] { width: 100%; accent-color: var(--sel); }
-.ed-hist-kv { display: grid; grid-template-columns: 110px minmax(0, 1fr); row-gap: 8px; column-gap: 12px; padding: 16px 20px 0; font-size: 12.5px; color: var(--ink); }
-.ed-hist-kv .k { color: var(--muted); }
-.ed-hist-ft { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 0 16px 0 20px; border-top: 1px solid var(--line); }
-/* SH-12: the History button's blue dot until a new step is seen. */
-.ed-steps { position: relative; }
-.ed-steps[data-new]::after { content: ""; position: absolute; top: 5px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--sel); box-shadow: 0 0 0 2px var(--paper); }
-@media (prefers-reduced-motion: reduce) {
-  .ed-hist-turn, .ed-hist-fbox { transition: none; }
+/*
+ * V3-10 History in the right slot (replaces E12 HistorySheet): 320 px timeline island sharing the right slot
+ * with Inspector and RunInspector. Zero custom one-off keyframes (`ed-hist-in` & `ed-hist-view-in` deleted).
+ * All transitions/keyframes use compositor properties (`opacity`, `transform`, `scale`, `clip-path`) + V3 tokens.
+ */
+.ed-hist-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  color: var(--ink);
 }
-.ed-hist-check[data-check="needs-look"] { color: var(--warn-text); }
+.ed-hist-header {
+  flex: none;
+  gap: 8px;
+}
+.ed-hist-header .t {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ed-hist-title {
+  font-size: 13px;
+  font-weight: var(--fw-semibold);
+}
+.ed-hist-count {
+  margin-right: auto;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--ink-2);
+  font: var(--fw-medium) 11px / 20px var(--mono);
+}
+.ed-hist-subtools {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ed-hist-search {
+  width: 100%;
+  box-sizing: border-box;
+}
+.ed-hist-seg {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  width: 100%;
+}
 
-/* A turn's person (C11): a 20 px avatar before their name. */
-.ed-hist-who .v-av { width: 20px; height: 20px; font-size: 8px; box-shadow: none; flex: none; }
-/* A step's time opens the app as it was then (SF-10). */
-.ed-hist-who button.tm { display: inline-flex; align-items: center; min-height: 24px; margin: -4px 0; border: 0; padding: 0 4px; border-radius: 4px; background: none; color: inherit; cursor: pointer; }
-.ed-hist-who .tm:hover { background: var(--fill); color: var(--ink); }
-.ed-hist-who .tm:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--sel); }
+/* Timeline track & single gliding scrub dot (MO-HI-3, T-HI-11) */
+.ed-hist-tl {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 14px 28px;
+}
+.ed-hist-tl::before {
+  content: "";
+  position: absolute;
+  left: 15px;
+  top: 12px;
+  bottom: 12px;
+  width: 1px;
+  background: var(--line-strong);
+  pointer-events: none;
+}
+.ed-hist-scrub {
+  position: absolute;
+  left: 11px;
+  top: 20px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ink);
+  box-shadow: 0 0 0 2px var(--paper);
+  pointer-events: none;
+  z-index: 2;
+}
 
-/* Viewing a History step: every frame read-only, as it was then (SF-10, the Viewing banner is SF-6). */
-.ed-hist-viewing { position: absolute; inset: 0; z-index: 4; border-radius: 4px; overflow: hidden; cursor: not-allowed; animation: k-fade var(--dur-fade) var(--ease-fade) both; }
-.ed-hist-viewing:not([data-view="live"]) { background: var(--paper); display: flex; align-items: center; justify-content: center; }
-.ed-hist-viewing img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; object-position: top left; }
-.ed-hist-viewing-why { font-size: 13px; color: var(--muted); padding: 0 16px; text-align: center; }
+.ed-hist-empty {
+  padding: 28px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ed-hist-empty b {
+  font-size: 13px;
+}
+.ed-hist-empty p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--muted);
+}
 
+/* Turn card (State 1, MO-HI-1/3/9) */
+.ed-turn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--line);
+  cursor: default;
+  outline: none;
+}
+.ed-turn:hover {
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.ed-turn[data-selected="true"],
+.ed-turn[data-viewing] {
+  box-shadow: inset 0 0 0 1.5px var(--sel);
+}
+.ed-turn:focus-visible {
+  box-shadow: var(--focus-ring), inset 0 0 0 1.5px var(--sel);
+}
+.ed-turn[data-undone] {
+  opacity: 0.6;
+}
+.ed-turn-who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.ed-turn-who b {
+  color: var(--ink);
+  font-weight: var(--fw-semibold);
+}
+.ed-turn-who .v-av {
+  width: 18px;
+  height: 18px;
+  font-size: 8px;
+  box-shadow: none;
+  flex: none;
+}
+.ed-turn-who .tm {
+  font: 10.5px var(--mono);
+}
+.ed-turn-badge {
+  margin-left: auto;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--ink-2);
+  font: var(--fw-medium) 10.5px / 18px var(--sans);
+}
+.ed-turn-badge--view {
+  background: var(--sel-soft);
+  color: var(--sel-text);
+}
 
+/* Pending run dot at top of timeline (MO-HI-10) */
+.ed-turn-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px dashed var(--spark-2);
+  flex: none;
+}
+.ed-turn-prompt {
+  font-size: 12.5px;
+  line-height: 17px;
+  font-weight: var(--fw-medium);
+  color: var(--ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.ed-turn-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.ed-turn-changes {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 2px;
+}
+.ed-turn-ch {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 5px 6px;
+  border-radius: 7px;
+  background: var(--fill);
+}
+.ed-turn-ch-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+.ed-turn-ch-info .n {
+  font-size: 11.5px;
+  font-weight: var(--fw-medium);
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ed-turn-ch-info .f {
+  font: 10px var(--mono);
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ed-turn-acts {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+  margin-top: 2px;
+}
+.ed-turn-skipped {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px;
+  border-radius: 7px;
+  background: var(--fill);
+  font-size: 11.5px;
+}
+.ed-turn-pick {
+  font-size: 11.5px;
+  color: var(--ink-2);
+}
 
-/* Compact: tighter entries (the same lines, one row less of air), 12 px type, a 220 px thumb for before and after. */
-.ed-hist-scroll { gap: 6px; padding: 8px 12px 10px; }
-.ed-hist-group, .ed-hist-slot { gap: 6px; }
-.ed-hist-turn { gap: 4px; padding: 6px 10px; border-radius: 8px; }
-.ed-hist-who { font-size: 11px; gap: 4px; }
-.ed-hist-ask { padding: 4px 8px; font-size: 12px; line-height: 16px; }
-.ed-hist-reply { gap: 2px; font-size: 11.5px; line-height: 15px; }
-.ed-hist-direct { font-size: 12px; }
-.ed-hist-meta { gap: 4px; }
-.ed-hist-pill { height: 20px; padding: 0 6px; font-size: 10.5px; }
-.ed-hist-day { font-size: 10.5px; }
-.ed-hist-dh { padding: 10px 16px 8px; }
-.ed-hist-list { gap: 6px; padding: 0 16px 12px; }
-.ed-hist-ch { gap: 12px; padding: 6px 8px; }
-.ed-hist-tx .n { font-size: 12px; }
-.ed-hist-tx .d { font-size: 11.5px; }
-.ed-hist-ba img, .ed-hist-ba i { height: 180px; }
-.ed-hist-follow { padding: 6px 12px 10px; }
-.ed-hist-fbox { min-height: 32px; }
+/* Opened change view (State 2, inside 320 px slot) */
+.ed-hist-open {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 12px 12px;
+  gap: 10px;
+}
+.ed-hist-dh {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+}
+.ed-hist-dh .t {
+  font-size: 14px;
+  font-weight: var(--fw-semibold);
+}
+.ed-hist-dh .s {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.ed-hist-back {
+  all: unset;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px;
+  margin-left: -4px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: var(--fw-semibold);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.ed-hist-back:hover {
+  color: var(--ink);
+}
+.ed-hist-back:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+.ed-hist-ba {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.ed-hist-ba figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.ed-hist-ba figcaption {
+  font-size: 10.5px;
+  font-weight: var(--fw-semibold);
+  color: var(--muted);
+}
+.ed-hist-ba img,
+.ed-hist-ba i {
+  display: block;
+  width: 100%;
+  height: 110px;
+  object-fit: cover;
+  object-position: top left;
+  border-radius: 6px;
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.ed-hist-ba--sm {
+  gap: 3px;
+}
+.ed-hist-ba--sm figcaption {
+  display: none;
+}
+.ed-hist-ba--sm img,
+.ed-hist-ba--sm i {
+  height: 28px;
+  border-radius: 3px;
+}
+.ed-hist-ba i.ed-hist-pending {
+  background: var(--fill);
+}
+.ed-hist-note {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.ed-hist-kv {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  row-gap: 6px;
+  column-gap: 8px;
+  font-size: 12px;
+}
+.ed-hist-kv .k {
+  color: var(--muted);
+}
+.ed-hist-code {
+  max-height: 200px;
+  overflow: auto;
+  margin: 0;
+}
+.ed-hist-ft {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
 
-/* A pick in the timeline: one line, "Picked <name>", the other options as chips that truncate, the reason on a click. */
-.ed-hist-pick { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.ed-hist-picked { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; color: var(--ink-2); }
-.ed-hist-picked b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 600; }
-.ed-hist-more { all: unset; margin-left: auto; padding: 0 6px; border-radius: 4px; font-size: 11px; color: var(--sel-text); cursor: default; }
-.ed-hist-more:hover { background: var(--sel-soft); }
-.ed-hist-more:focus-visible { box-shadow: var(--focus-ring); }
-.ed-hist-opts { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
-.ed-hist-opt { max-width: 100%; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; height: 20px; padding: 0 8px; border-radius: 999px; background: var(--fill); font-size: 10.5px; line-height: 20px; color: var(--muted); }
-.ed-hist-why { display: flex; flex-direction: column; gap: 2px; padding-left: 8px; border-left: 2px solid var(--line-strong); font-size: 11.5px; line-height: 15px; color: var(--ink-2); overflow-wrap: anywhere; }
+/* Top island blue dot on History button until new step is seen. */
+.ed-steps {
+  position: relative;
+}
+.ed-steps[data-new]::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sel);
+  box-shadow: 0 0 0 2px var(--paper);
+}
+
+/* Canvas viewing presentation (V3-10 MO-HI-4, T-HI-07): changed frame gets 1.5 px ink ring + 160 ms crossfade,
+   untouched frames step back to 55% opacity (no grey not-allowed cover over frames). */
+.ed-fr[data-viewing] > .ed-frame {
+  box-shadow: 0 0 0 calc(1.5 * var(--ed-px, 1px)) var(--ink), var(--sh-1);
+}
+.ed-fr[data-viewing-dim] {
+  opacity: 0.55;
+}
+.ed-hist-viewing {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border-radius: 4px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.ed-hist-viewing:not([data-view="live"]) {
+  background: var(--paper);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ed-hist-viewing img {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+}
+.ed-hist-viewing-why {
+  font-size: 13px;
+  color: var(--muted);
+  padding: 0 16px;
+  text-align: center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ed-turn {
+    animation: k-fade var(--dur-fade) linear calc(var(--ed-hi-i, 0) * 24ms) both;
+    transition: transform var(--dur-snap) var(--spring-snap);
+  }
+  .ed-turn:hover {
+    transform: scale(1.01);
+  }
+  .ed-turn-dot {
+    animation: k-breathe 1.8s var(--ease-in-out) infinite alternate;
+  }
+  .ed-hist-ba i.ed-hist-pending {
+    animation: k-breathe 1.8s var(--ease-in-out) infinite alternate;
+  }
+  .ed-hist-view {
+    animation: k-fade var(--dur-fade) linear both;
+  }
+  .ed-hist-viewing {
+    animation: k-fade 160ms var(--ease-out) both;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ed-turn,
+  .ed-turn-dot,
+  .ed-hist-ba i.ed-hist-pending {
+    animation: none;
+    transition: none;
+  }
+  .ed-hist-viewing {
+    animation: k-fade 160ms linear both;
+  }
+}

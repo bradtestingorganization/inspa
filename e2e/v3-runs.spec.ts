@@ -189,7 +189,7 @@ test("T-RN-02 (e2e): hovering a landed line keeps it; leaving lets its 4 s run o
   await expect(l2).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
   await l2.getByTestId("run-see-change").click();
   await expect(l2).toHaveCount(0, { timeout: 1000 });
-  await expect(page.getByTestId("history-sheet")).toBeVisible();
+  await expect(page.getByTestId("history")).toBeVisible();
 });
 
 // T-RN-07: Visual only is on by default, so `fake:sort` (it adds a sort to the file: a behaviour change) is held.
