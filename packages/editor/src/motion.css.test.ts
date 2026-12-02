@@ -134,9 +134,8 @@ describe("T-MO-03: editor and kit CSS move on the compositor, on the V3 curves (
   });
 });
 
-// V3-01 & V3-09 › Done when: the old one-off keyframes are deleted or rewritten as a recipe. These (#1089 P0 part
-// 2b-iv-B, P7b V3-09) now use the kit's shared k-fade, v3-wind, or liquid in script; neither a declaration nor a user is left.
-describe("V3-01 / V3-09 Done when: one-off ed-* keyframes are gone (#1089 2b-iv-B, P7b)", () => {
+// V3-01, V3-09 & V3-10 › Done when: the old one-off keyframes are deleted or rewritten as a recipe.
+describe("V3-01 / V3-09 / V3-10 Done when: one-off ed-* keyframes are gone", () => {
   const GONE = [
     "ed-f-in",
     "ed-f-spring",
@@ -151,6 +150,8 @@ describe("V3-01 / V3-09 Done when: one-off ed-* keyframes are gone (#1089 2b-iv-
     "ed-ring-turn",
     "ed-ring-out",
     "ed-tray-rise",
+    "ed-hist-in",
+    "ed-hist-view-in",
   ];
   const files = cssFiles(join(root, "packages/editor/src"));
 

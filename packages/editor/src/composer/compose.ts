@@ -4,10 +4,12 @@
  * The composer opens with the text and the element chip, and takes focus; nothing is sent until the person sends it.
  */
 import type { Mention } from "./mentions.js";
+import type { PromptTarget } from "./Composer.js";
 
 export interface ComposeRequest {
   text: string;
   mentions?: readonly Mention[];
+  target?: PromptTarget;
 }
 
 const subs = new Set<(r: ComposeRequest) => void>();

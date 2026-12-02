@@ -61,15 +61,22 @@ import { BreakpointsContext, useWriteScope } from "./writeScope.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "../snapshots.js";
 import { ThumbsContext, useThumb } from "./thumbs.js";
 import { viewingNote } from "../history/readOnly.js";
+import { activeTenant, slotWidthFor, type SlotTenant } from "../history/slot.js";
+import { HistoryPanel } from "../history/HistoryPanel.js";
+import { RunInspectorBody } from "../runs/RunInspector.js";
+import type { RunsHost } from "../runs/Runs.js";
 import { useLiquid } from "../useLiquid.js";
 import { useFoldOrder } from "../windowSize.js";
 import { liquid } from "@inspa/kit/motion";
+import { useStore } from "zustand";
 
 export interface InspectorProps {
   /** The widths the project's CSS declares (the host reads `/api/breakpoints`); none: Tailwind's default screens. */
   breakpoints?: readonly number[];
   /** Where Used on's thumbnails come from: the canvas's snapshot tiles (SH-3); none, empty tiles. */
   snapshots?: SnapshotSource;
+  /** Runs host so the shared right slot can switch to the Run tenant in place (`T-INS-12`). */
+  runs?: RunsHost;
 }
 
 /** IN-11: six thumbnails, then "+n". */
@@ -90,33 +97,44 @@ function selectionRect(what: Inspected, cam: { x: number; y: number; zoom: numbe
   return el ? elementRect(what.frame, el.box, cam) : null;
 }
 
-export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorProps) {
+const EMPTY_RUNS_STORE = {
+  getState: () => ({ inspecting: null as string | null }),
+  subscribe: () => () => {},
+} as unknown as RunsHost["store"];
+
+export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS, runs }: InspectorProps) {
   const view = useViewApi();
   const store = useInspectorApi();
   const selection = useOverlay((s) => s.selection);
   const selected = useView((s) => s.selected);
+  const sheet = useView((s) => s.sheet);
   const chromeHidden = useView((s) => s.chromeHidden);
   const frames = useDoc((s) => s.frames);
+  const runInspecting = useStore(runs?.store ?? EMPTY_RUNS_STORE, (s) => s.inspecting);
   const what = useMemo(() => inspected(selection, selected, frames), [selection, selected, frames]);
-  // V3-07: the sheet is there only while something is selected; with nothing it leaves and the canvas gets the room.
-  const selectedNow = isOpen(what, false);
-  const open = selectedNow && !chromeHidden;
-  // V3-12 fold order: from 1024 to 1279 the inspector opening folds the rail panel, and closing brings it back.
-  useFoldOrder(view, selectedNow);
-  // V3-05 MO-ISL-2/3: ⌘\ hides it with the other islands (data-hidden, inert, its exit fade) but keeps it mounted, so
-  // ⌘\ again brings the same sheet back; only an empty selection takes it away.
-  const { shown: present, closing } = usePresence(selectedNow ? true : null);
+  // V3-07 / V3-10: one right-slot island hosts inspect, run, or history cleanly, keeping underlying selection intact.
+  const hasSelection = isOpen(what, false);
+  const tenant = activeTenant({ historyOpen: sheet === "history", runInspecting, hasSelection });
+  const open = tenant !== null && !chromeHidden;
+  // V3-12 fold order: from 1024 to 1279 the right slot opening folds the rail panel, and closing brings it back.
+  useFoldOrder(view, tenant !== null);
+  // V3-05 MO-ISL-2/3: ⌘\ hides it with the other islands (data-hidden, inert, its exit fade) but keeps it mounted.
+  const { shown: present, closing } = usePresence(tenant ? true : null);
 
-  // What it shows: the selection; while it leaves, what it showed last (no blank slide-out).
+  // Remember last selection and tenant so an exit fade never slides out blank.
   const shown = useRef<Inspected>({ kind: "none" });
-  if (selectedNow) shown.current = what;
+  if (hasSelection) shown.current = what;
+  const shownTenant = useRef<SlotTenant>("inspect");
+  if (tenant) shownTenant.current = tenant;
   const content = shown.current;
+  const active = tenant ?? shownTenant.current;
 
-  // E02 Geometry, MO-INS-1: opening over the selection, the camera makes room so the selection clears the sheet.
-  const wasOpen = useRef(false);
+  // E02 Geometry, MO-INS-1: opening the inspector over the selection eases the camera so the selection clears the sheet.
+  const wasInspectOpen = useRef(false);
   useEffect(() => {
-    const opening = open && !wasOpen.current;
-    wasOpen.current = open;
+    const inspectOpen = active === "inspect" && open;
+    const opening = inspectOpen && !wasInspectOpen.current;
+    wasInspectOpen.current = inspectOpen;
     if (!opening) return;
     const canvas = document.querySelector<HTMLElement>(".ed .ed-canvas");
     const vw = canvas?.clientWidth ?? 0;
@@ -126,28 +144,45 @@ export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorPr
     const r = selectionRect(what, cam);
     const dx = r ? clearShift(r, panelRect(vw, vh, store.getState().width), RAIL_EDGE) : 0;
     if (dx) glide(view, { ...cam, x: cam.x + dx });
-  }, [open, what, view, store]);
+  }, [active, open, what, view, store]);
 
-  if (!present || content.kind === "none") return null;
-  return <InspectorSheet content={content} closing={closing} hidden={chromeHidden} breakpoints={breakpoints} snapshots={snapshots} />;
+  if (!present || (active === "inspect" && content.kind === "none")) return null;
+  return (
+    <RightSlotSheet
+      tenant={active}
+      content={content}
+      closing={closing}
+      hidden={chromeHidden}
+      breakpoints={breakpoints}
+      snapshots={snapshots}
+      runs={runs}
+      onCloseHistory={() => view.getState().openSheet(null)}
+    />
+  );
 }
 
-/** The sheet itself, mounted while something is selected and for its exit after (MO-INS-1, MO-INS-2). */
-function InspectorSheet({
+/** The shared right-slot island, mounted while inspect, run, or history is active and for its exit fade (MO-INS-1/2, T-INS-12). */
+function RightSlotSheet({
+  tenant,
   content,
   closing,
   hidden,
   breakpoints,
   snapshots,
+  runs,
+  onCloseHistory,
 }: {
-  content: Exclude<Inspected, { kind: "none" }>;
+  tenant: SlotTenant;
+  content: Inspected;
   closing: boolean;
   /** ⌘\ hid the chrome: it fades out with the islands and takes no input, still mounted. */
   hidden: boolean;
   breakpoints: readonly number[] | undefined;
   snapshots: SnapshotSource;
+  runs?: RunsHost;
+  onCloseHistory: () => void;
 }) {
-  // SF-10: viewing a History step, the fields are read-only (Editor.tsx leaves the writes out) and a line says why.
+  // SF-10: viewing a History step, the fields are read-only and a line says why.
   const viewingAt = useView((s) => s.historyViewing?.at ?? null);
   const width = useInspector((s) => s.width);
   const root = useRef<HTMLElement>(null);
@@ -159,27 +194,36 @@ function InspectorSheet({
       ref={root}
       className="v-insp ed-insp"
       role="complementary"
-      aria-label="Inspector"
+      aria-label={tenant === "history" ? "History" : tenant === "run" ? "Run" : "Inspector"}
       data-region="inspector"
       data-testid="editor-inspector"
-      data-tenant="inspect"
-      data-context={content.kind}
+      data-tenant={tenant}
+      data-slot={tenant === "inspect" ? "inspector" : tenant}
+      data-context={tenant === "inspect" ? content.kind : tenant}
       aria-hidden={closing || hidden ? true : undefined}
       data-hidden={hidden ? "" : undefined}
       inert={closing || hidden}
-      style={{ width }}
+      style={{ width: slotWidthFor(tenant, width) }}
     >
-      <WidthGrip />
-      {viewingAt && (
-        <p className="ed-insp-viewing" role="status" data-testid="inspector-viewing">
-          {viewingNote(viewingAt)}
-        </p>
-      )}
-      <BreakpointsContext.Provider value={breakpoints}>
-        <ThumbsContext.Provider value={snapshots}>
-          <Body what={content} canvas={() => canvasOf(root.current)} />
-        </ThumbsContext.Provider>
-      </BreakpointsContext.Provider>
+      {tenant === "inspect" && <WidthGrip />}
+      {tenant === "history" ? (
+        <HistoryPanel onClose={onCloseHistory} runs={runs} />
+      ) : tenant === "run" && runs ? (
+        <RunInspectorBody host={runs} />
+      ) : content.kind !== "none" ? (
+        <>
+          {viewingAt && (
+            <p className="ed-insp-viewing" role="status" data-testid="inspector-viewing">
+              {viewingNote(viewingAt)}
+            </p>
+          )}
+          <BreakpointsContext.Provider value={breakpoints}>
+            <ThumbsContext.Provider value={snapshots}>
+              <Body what={content} canvas={() => canvasOf(root.current)} />
+            </ThumbsContext.Provider>
+          </BreakpointsContext.Provider>
+        </>
+      ) : null}
     </section>
   );
 }

@@ -117,7 +117,7 @@ test("Generate on the Missing data chip is a run in the tray and a step in Histo
 
   // History has it as a step with the same label.
   await page.getByTestId("editor-steps").click();
-  const sheet = page.getByTestId("history-sheet");
+  const sheet = page.getByTestId("history");
   await expect(sheet).toBeVisible();
   await expect(sheet.getByTestId("history-entry").filter({ hasText: label }).first()).toBeVisible();
   await page.screenshot({ path: info.outputPath("history.png") });

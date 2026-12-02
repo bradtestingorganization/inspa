@@ -134,8 +134,8 @@ export interface ViewData {
   historySeenAt: number;
   /** The frames the History entry under the pointer changed (C11): outlined on the canvas while it is hovered. */
   historyHover: readonly string[];
-  /** The History step being viewed (SF-10 › click a step's time): its number and time ("13:30"), or null for now. */
-  historyViewing: { n: number; at: string } | null;
+  /** The History step being viewed (V3-10 / SF-10): its step number, time ("13:30"), turns ago count, and touched frame ids. */
+  historyViewing: { n: number; at: string; turnsAgo?: number; frames?: readonly string[] } | null;
 }
 
 export interface ViewState extends ViewData {
@@ -208,8 +208,8 @@ export interface ViewState extends ViewData {
   openHistory: (at?: number | null) => void;
   /** ⇧H: opens History on the latest entry, or closes it when it is open. */
   toggleHistory: () => void;
-  /** Shows the app as it was after a step (closing the sheet, which covers the canvas), or back to now with null. */
-  viewStep: (v: { n: number; at: string } | null) => void;
+  /** Previews the app at step `v` in place without closing History in the right slot, or returns to now with null. */
+  viewStep: (v: { n: number; at: string; turnsAgo?: number; frames?: readonly string[] } | null) => void;
 }
 
 export type ViewStore = StoreApi<ViewState>;
@@ -331,7 +331,7 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
         return { allConnectors: !s.allConnectors };
       }),
     setHoveredFrame: (id) => set((s) => (s.hoveredFrame === id ? s : { hoveredFrame: id })),
-    viewStep: (v) => set((s) => (v ? { historyViewing: v, historyHover: [], sheet: s.sheet === "history" ? null : s.sheet } : { historyViewing: null })),
+    viewStep: (v) => set(() => (v ? { historyViewing: v, historyHover: [] } : { historyViewing: null })),
     setHistoryHover: (ids) => set((s) => (!ids.length && !s.historyHover.length ? s : { historyHover: ids })),
     setDragging: (d) => set((s) => (!d && !s.dragging ? s : { dragging: d })),
     selectConnector: (id) =>

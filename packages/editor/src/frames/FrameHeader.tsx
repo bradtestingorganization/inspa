@@ -91,6 +91,10 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
   const sub = headerSub({ route: f.route, draft, parent }, facts?.file, mode);
   const [editing, setEditing] = useState(false);
   const agentEditing = useFrameEditing(f.id);
+  const viewing = useView((s) => s.historyViewing);
+  const viewedHere = !!viewing && (viewing.frames?.includes(f.id) ?? false);
+  const viewedLabel =
+    viewedHere && viewing?.turnsAgo !== undefined && viewing.turnsAgo > 0 ? (viewing.turnsAgo === 1 ? "1 turn ago" : `${viewing.turnsAgo} turns ago`) : null;
   const tone: ChipTone = useView((s) => s.selected === f.id || s.selection.includes(f.id) || s.focusedFrame === f.id) ? "island" : "quiet";
 
   // The drag in progress (its `end`), so a second press or an unmount never leaves its listeners behind.
@@ -214,6 +218,11 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
         <b title={commands.rename ? "Double-click to rename" : undefined}>{f.name}</b>
       )}
       {agentEditing && <span className="ed-rainbow-dot" aria-hidden="true" data-testid="editing-frame-dot" />}
+      {viewedLabel && (
+        <span className="v-chip" data-testid="editor-frame-viewing">
+          {viewedLabel}
+        </span>
+      )}
       {sub && (
         <span className="m" data-testid={draft ? "editor-frame-file" : undefined}>
           {sub}

@@ -258,14 +258,21 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   // ⌫ on an element chip sends the prompt to its screen; on a screen chip, to no target.
   // In draw mode the composer shows only the drawn layers' chips: no screen or element targets.
   const drawing = useView((v) => v.draw !== null);
+  const [composeTarget, setComposeTarget] = useState<PromptTarget | null>(null);
   const targets = useMemo(
-    () => (drawing || (s.targetCleared && !elements.length) ? [] : targetsFor(selection, frames, elements, s.targetCleared)),
-    [selection, frames, elements, s.targetCleared, drawing],
+    () =>
+      drawing || (s.targetCleared && !elements.length)
+        ? []
+        : elements.length || selection.length || !composeTarget
+          ? targetsFor(selection, frames, elements, s.targetCleared)
+          : [composeTarget],
+    [selection, frames, elements, s.targetCleared, drawing, composeTarget],
   );
   // The reviewer's note answers one send: new words or a new selection put the live hint back.
   useEffect(() => setReviewNote(null), [s.text, targets]);
   /** The chip's ×: takes that target off the prompt and the canvas selection (nothing is deleted); -1 takes them all. */
   const removeTargets = (indexes: readonly number[]) => {
+    setComposeTarget(null);
     const gone = indexes.map((i) => targets[i]!).filter(Boolean);
     const keepEls = elements.filter(
       (e) => !gone.some((t) => t.frameId === e.frameId && (!t.element || (t.element.src === e.src && t.element.name === e.name))),
@@ -298,7 +305,10 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   // A new selection brings its chip back.
   // Keyed on which elements, not the array: a hot reload finding the same ones again keeps the chip off.
   const elementKey = elements.map((e) => `${e.frameId} ${e.src} ${e.nth}`).join("\n");
-  useEffect(() => store.getState().setTargetCleared(false), [selection, elementKey, store]);
+  useEffect(() => {
+    store.getState().setTargetCleared(false);
+    if (elements.length || selection.length) setComposeTarget(null);
+  }, [selection, elementKey, elements.length, selection.length, store]);
 
   // Entering draw mode puts the composer and the selection aside: they are kept as they were, the selection cleared and the
   // composer collapsed and blurred. Leaving restores both, unless a layer was drawn: then the layers are the selection.
@@ -350,6 +360,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
         const st = store.getState();
         st.setText(r.text);
         for (const m of r.mentions ?? []) if (!st.mentions.some((x) => x.kind === m.kind && x.id === m.id)) st.addMention(m);
+        setComposeTarget(r.target ?? null);
         st.setOpen(true);
         requestAnimationFrame(() => inputRef.current?.focus());
       }),
@@ -499,6 +510,7 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
       }));
       // MO-CM-10: where the words are on screen when they leave (the drop starts there).
       const words = inputRef.current?.getBoundingClientRect() ?? null;
+      setComposeTarget(null);
       st.sent(text);
       if (commands.offline) {
         // CM-1 / CM-10 offline: prompts queue locally and go, in order, once the connection is back.

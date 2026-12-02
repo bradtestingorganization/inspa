@@ -30,6 +30,8 @@ import { useRole } from "../people/useRole.js";
 import { usePresence } from "../sheets/Sheet.js";
 import { useLiquid } from "../useLiquid.js";
 import { GlideHover } from "../surfaces/GlideHover.js";
+import { canMutateWhileViewing } from "../history/readOnly.js";
+import { toast } from "../surfaces/toasts.js";
 import { FRAME_MENU_LABEL, frameMenuItems, isReloadKey, type FrameMenuItem, type FrameMenuItemId } from "./menuItems.js";
 
 export { frameMenuItems, type FrameMenuItem };
@@ -60,10 +62,13 @@ const setOpen = (open: { id: string; x: number; y: number } | null) => openMenu.
 const useOpen = (id: string) => useStore(openMenu, (s) => (s.open?.id === id ? s.open : null));
 
 export function FrameMenuChip({ frame }: { frame: Frame }) {
+  const view = useViewApi();
   const tone = useChipTone();
   const chip = useRef<HTMLButtonElement>(null);
   const at = useOpen(frame.id);
   const toggle = () => {
+    const ro = canMutateWhileViewing(!!view.getState().historyViewing, "frameMenu");
+    if (!ro.ok) return toast(ro.reason);
     if (at) return setOpen(null);
     const r = chip.current?.getBoundingClientRect();
     if (r) setOpen({ id: frame.id, x: r.left, y: r.bottom + 4 });
@@ -106,6 +111,8 @@ export function FrameMenuHost({ frame }: { frame: Frame }) {
     const onContext = (e: MouseEvent) => {
       e.preventDefault();
       e.stopPropagation();
+      const ro = canMutateWhileViewing(!!view.getState().historyViewing, "frameMenu");
+      if (!ro.ok) return toast(ro.reason);
       setOpen({ id, x: e.clientX, y: e.clientY });
     };
     head.addEventListener("contextmenu", onContext);

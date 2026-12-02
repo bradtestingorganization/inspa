@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { optionName } from "./HistorySheet.js";
+import { optionName } from "./HistoryPanel.js";
 
 describe("a pick in the timeline shows options by name", () => {
   it("uses a short summary as the name, else the letter; long text never becomes a name", () => {
