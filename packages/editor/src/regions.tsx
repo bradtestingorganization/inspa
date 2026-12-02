@@ -166,7 +166,9 @@ export function Regions() {
       const at = active?.closest<HTMLElement>("[data-region]") ?? null;
       for (const el of document.querySelectorAll<HTMLElement>("[data-region][data-focused]")) if (el !== at) el.removeAttribute("data-focused");
       if (at && !at.hasAttribute("data-focused")) at.setAttribute("data-focused", "");
-      const visible = !!active && active.closest(".ed") && !active.classList.contains("ed-canvas") && active.matches(":focus-visible");
+      // Inner inputs whose parent box draws the focus ring (.v-cbox, search bars) suppress their own outline.
+      const suppressed = !!active?.closest(".ed-comp .v-ctext, .ed-comp .ed-cline, .ed-keys-filter, .ed-rail .v-search");
+      const visible = !!active && !!active.closest(".ed") && !active.classList.contains("ed-canvas") && !suppressed && active.matches(":focus-visible");
       if (visible && active) {
         if (active !== lastShown) showRing(active);
       } else {
