@@ -66,6 +66,7 @@ export function Popover({
 }: PopoverProps) {
   const ref = useRef<HTMLDivElement>(null);
   const pill = useRef<HTMLSpanElement>(null);
+  const arrowRef = useRef<HTMLSpanElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
 
@@ -89,6 +90,17 @@ export function Popover({
       el.style.transformOrigin = at.origin;
       if (at.above) el.dataset.above = "";
       else delete el.dataset.above;
+      const ar = arrowRef.current;
+      if (ar) {
+        ar.dataset.edge = at.arrow.edge;
+        if (at.arrow.edge === "top" || at.arrow.edge === "bottom") {
+          ar.style.left = `${at.arrow.offset}px`;
+          ar.style.top = "";
+        } else {
+          ar.style.top = `${at.arrow.offset}px`;
+          ar.style.left = "";
+        }
+      }
     };
     place(false);
     const moved = () => place(true);
@@ -188,6 +200,7 @@ export function Popover({
       onKeyDown={onKey}
     >
       {liquid && role === "menu" ? <span ref={pill} className="ed-menu-hl" data-glide="menu-hover" aria-hidden="true" /> : null}
+      {role === "dialog" ? <span ref={arrowRef} className="ed-pop-arrow" data-testid="editor-popover-arrow" aria-hidden="true" /> : null}
       {children}
     </div>
   );

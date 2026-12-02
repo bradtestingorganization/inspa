@@ -1089,7 +1089,7 @@
 /* Home is its own top level: the open project stays loaded behind it, but everything of the project (canvas, headers, pins,
    islands with the project's name, Share and Send to dev, panels, composer, runs, toasts) is out of sight and out of
    reach. One rule on the shell: only the sheet layer, which holds Home, is left. */
-.ed[data-home] > :not(.ed-sheet-layer),
+.ed[data-home] > :not(.ed-sheet-layer, .ed-confirm-scrim),
 .ed[data-home] .ed-toasts { visibility: hidden; pointer-events: none; }
 
 /* A card of the project that is open: the live "Open" mark (opening it resumes where the person was). */

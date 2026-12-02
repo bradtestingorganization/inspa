@@ -152,6 +152,9 @@ describe("V3-01 / V3-09 / V3-10 Done when: one-off ed-* keyframes are gone", () 
     "ed-tray-rise",
     "ed-hist-in",
     "ed-hist-view-in",
+    "ed-toast-in",
+    "ed-banner-in",
+    "ed-pop-in",
   ];
   const files = cssFiles(join(root, "packages/editor/src"));
 

@@ -44,7 +44,18 @@ import { announce } from "./regions.js";
 import { emptyCanvasItems, registerMenu } from "./surfaces/menu.js";
 import { openMenu as openSurfaceMenu } from "./surfaces/Surfaces.js";
 import type { ViewStore } from "./view.js";
-import { boundCamera, boxesInMarquee, fitFrames, gridSpacing, NO_INSETS, stepCamera, toCanvas, zoomCameraTo, type Insets } from "./camera.js";
+import {
+  boundCamera,
+  boxesInMarquee,
+  fitFrames,
+  gridSpacing,
+  NO_INSETS,
+  stepCamera,
+  toCanvas,
+  zoomCameraTo,
+  type Camera as CamState,
+  type Insets,
+} from "./camera.js";
 import { canvasSafeArea, createCameraMotion, listenPinch, useCameraMemory, WHEEL_IDLE_MS, type CameraMotion } from "./canvasCamera.js";
 import { isTextField } from "./keys.js";
 import { PeerCursors } from "./PeerCursors.js";
@@ -129,17 +140,24 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
   const lod = useLevelOfDetail(root, snapshots);
   // The safe area (V3-02): the canvas between the open islands, plus 24 px. Fit, focus and first open aim at it.
   const safe = useCallback((): Insets => (root.current ? canvasSafeArea(root.current) : NO_INSETS), []);
+  const lastFit = useRef<CamState | null>(null);
   // First open (and the pages' own fit): the camera starts at the fit, no motion.
   const fit = useCallback(() => {
     const el = root.current;
     if (!el) return;
-    view.getState().setCamera(fitFrames(frames, el.clientWidth, el.clientHeight, safe()));
+    const next = fitFrames(frames, el.clientWidth, el.clientHeight, safe());
+    lastFit.current = next;
+    view.getState().setCamera(next);
   }, [frames, view, safe]);
   // Chrome along the top that arrives after the first open's fit (the pages bar): fit again, while the camera is still
-  // the fit's and not the person's, so no header lane ends under it.
+  // the fit's and not the person's (or a panel's Focus/Go to), so no header lane ends under it.
   const refit = useRef(() => {});
   refit.current = () => {
-    if (!touched.current) fit();
+    if (touched.current) return;
+    const cur = view.getState().camera;
+    const prev = lastFit.current;
+    if (prev && (Math.abs(cur.x - prev.x) > 0.5 || Math.abs(cur.y - prev.y) > 0.5 || Math.abs(cur.zoom - prev.zoom) > 1e-4)) return;
+    fit();
   };
   useSafeAreaCamera(root, view, motion, safe, useContext(OverlayContext), refit);
   // The person's fit (⇧1, the navigator, the canvas menu): the camera spring (V3-02 MO-CV-1).

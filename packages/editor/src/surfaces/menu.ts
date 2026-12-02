@@ -13,8 +13,17 @@ export interface MenuItem {
   keys?: string;
   /** Starts a new group: a separator goes above it. */
   group?: boolean;
-  /** Left out when missing (no handler yet). */
+  /** Danger action: placed last after a separator. */
+  danger?: boolean;
+  /** Nested submenu items (MO-SF-3). */
+  children?: readonly MenuItem[];
+  /** Left out when missing (no handler yet, unless children provide actions). */
   run?: (() => void) | undefined;
+}
+
+/** Runnable submenu entries of `item` (MO-SF-3). */
+export function submenuItems(item: MenuItem): MenuItem[] {
+  return (item.children ?? []).filter((c) => typeof c.run === "function" || submenuItems(c).length > 0);
 }
 
 /** What a target's menu shows for the thing it opened on (a rail row's id, say). */
@@ -34,7 +43,7 @@ export function registerMenu(target: MenuTarget, items: MenuItems | readonly Men
 /** The items a target's menu shows: only those with a handler. */
 export function menuItems(target: MenuTarget, context?: unknown): MenuItem[] {
   const fn = registry.get(target);
-  return fn ? fn(context).filter((i) => typeof i.run === "function") : [];
+  return fn ? fn(context).filter((i) => typeof i.run === "function" || submenuItems(i).length > 0) : [];
 }
 
 const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();

@@ -109,7 +109,7 @@ test("SF-5: a tooltip waits 300 ms (V3-11), names the control and its key, then 
 
 test("SF-5: a press hides the tooltip and Esc still closes the popover it opened, focus back on its button", async ({ page }) => {
   await open(page);
-  const steps = page.getByTestId("editor-steps");
+  const steps = page.getByTestId("editor-app-state");
   await steps.hover();
   await expect(page.getByTestId("editor-tooltip")).toBeVisible({ timeout: 1_500 });
   await steps.click();
@@ -550,8 +550,11 @@ for (const [width, height] of [
     await page.keyboard.type("and the overdue rows red");
     await expect.poll(overlaps).toEqual([]);
     await expect(page.getByTestId("editor-toast")).toHaveCount(1);
-    // Still bottom left: the stack starts 12 px in from the editor's left edge.
-    expect(Math.round((await box(page.getByTestId("editor-toasts"))).x)).toBe(12);
+    // V3-11 T-SF-06: centred on the composer (±4 px) and >= 8 px above its top.
+    const toastBox = await box(page.getByTestId("editor-toasts"));
+    const compBox = await box(page.getByTestId("composer"));
+    expect(Math.abs(toastBox.x + toastBox.width / 2 - (compBox.x + compBox.width / 2))).toBeLessThanOrEqual(4);
+    expect(toastBox.y + toastBox.height).toBeLessThanOrEqual(compBox.y - 6);
     await page.screenshot({ path: test.info().outputPath(`sf4-toast-composer-${width}.png`) });
   });
 }

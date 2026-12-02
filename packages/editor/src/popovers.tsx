@@ -152,7 +152,7 @@ function Item({
   children: ReactNode;
   kbd?: string;
   right?: ReactNode;
-  role?: "menuitem" | undefined;
+  role?: "menuitem" | null;
   testId?: string;
   danger?: boolean;
   title?: string;
@@ -164,7 +164,7 @@ function Item({
   return (
     <button
       type="button"
-      role={role}
+      {...(role ? { role } : {})}
       className="ed-li ed-press"
       aria-disabled={!cmd || undefined}
       data-danger={danger ? "" : undefined}
@@ -609,7 +609,7 @@ function SharePop({ animate }: { animate: boolean }) {
       <span className="ed-hr" />
       <div className="ed-share-group">
         <Item
-          role={undefined}
+          role={null}
           cmd={() =>
             view.getState().openTool({
               kind: "crit",
@@ -621,7 +621,7 @@ function SharePop({ animate }: { animate: boolean }) {
           Crit deck…
         </Item>
         <Item
-          role={undefined}
+          role={null}
           cmd={
             c.tools?.exportImage
               ? () =>
@@ -640,15 +640,15 @@ function SharePop({ animate }: { animate: boolean }) {
       <span className="ed-hr" />
       <div className="ed-share-group">
         {words.sessionRules && (
-          <Item role={undefined} cmd={c.sessionRules} title={CLOUD} right={<span className="ed-cloud">Cloud</span>} testId="editor-share-rules">
+          <Item role={null} cmd={c.sessionRules} title={CLOUD} right={<span className="ed-cloud">Cloud</span>} testId="editor-share-rules">
             Session rules
           </Item>
         )}
-        <Item role={undefined} cmd={c.copyPreviewUrl} testId="editor-share-copy">
+        <Item role={null} cmd={c.copyPreviewUrl} testId="editor-share-copy">
           Copy local preview URL
         </Item>
         {shareSlot && (
-          <Item role={undefined} cmd={guarded(shareSlot.run)} testId="slot-share-button">
+          <Item role={null} cmd={guarded(shareSlot.run)} testId="slot-share-button">
             {shareSlot.label}
           </Item>
         )}

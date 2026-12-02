@@ -393,11 +393,11 @@ test("a run is one turn with its changes count; hand off opens from the top rail
   await expect(sheet).toHaveCount(0);
 
   await page.getByTestId("editor-handoff").click();
-  await expect(page.getByTestId("handoff-sheet")).toBeVisible();
+  await expect(page.getByTestId("sheet-send")).toBeVisible();
   await page.waitForTimeout(250);
   await page.screenshot({ path: info.outputPath("send-to-dev-footer.png") });
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("handoff-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("sheet-send")).toHaveCount(0);
 });
 
 test("one change opened: Side by side, Code view, and interactive canvas compare slider", async ({ page }, info) => {

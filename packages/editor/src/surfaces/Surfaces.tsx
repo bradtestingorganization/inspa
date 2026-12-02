@@ -16,16 +16,18 @@
 import "@inspa/kit/surfaces.css";
 import "@inspa/kit/menu.css";
 import "./surfaces.css";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
+import { liquid } from "@inspa/kit/motion";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { useSession, useView, useViewApi } from "../stores.js";
 import { useLiquid } from "../useLiquid.js";
+import { useGlidePill } from "./useGlidePill.js";
 import { useLeaving } from "./useLeaving.js";
 import { escEndsViewing } from "../history/viewingKeys.js";
 import { pickBanner, sessionSignals } from "./banners.js";
-import { filterItems, menuItems, stepIndex, withSeparators, type MenuItem, type MenuTarget } from "./menu.js";
+import { filterItems, menuItems, stepIndex, submenuItems, withSeparators, type MenuItem, type MenuTarget } from "./menu.js";
 import { createSurfaceStack } from "./stack.js";
 import { toasts } from "./toasts.js";
-import { TOASTS_BOTTOM, toastsBottom } from "./toastPlace.js";
+import { toastsPlace } from "./toastPlace.js";
 import { tip } from "./tips.js";
 import { ConfirmDialog, DropOverlay, SystemNotifications } from "./Overlays.js";
 import { Tooltips } from "./Tooltips.js";
@@ -111,10 +113,30 @@ function BannerSlot() {
     return () => window.removeEventListener("keydown", onKey, true);
   }, [showsViewing, view]);
   // The banner that stops being true leaves on the fade while the next one (if any) enters in the same place.
+  const slotRef = useRef<HTMLDivElement>(null);
+  const lastRect = useRef<{ kind: string; rect: DOMRect } | null>(null);
+  const kind = banner?.kind ?? null;
+  useLayoutEffect(() => {
+    const active = slotRef.current?.querySelector<HTMLElement>('[data-testid="editor-banner"]');
+    if (!kind || !active) {
+      lastRect.current = null;
+      return;
+    }
+    const prev = lastRect.current;
+    const next = active.getBoundingClientRect();
+    lastRect.current = { kind, rect: next };
+    if (prev && prev.kind !== kind && prev.rect.width > 0) {
+      void liquid.morph(
+        active,
+        { left: prev.rect.left, top: prev.rect.top, width: prev.rect.width, height: prev.rect.height },
+        { spring: "glide", radius: 999 },
+      );
+    }
+  }, [kind]);
   const shown = useLeaving(banner ? [banner] : [], (b) => b.kind);
   if (!shown.length) return null;
   return (
-    <div className="ed-banner-slot">
+    <div ref={slotRef} className="ed-banner-slot">
       {shown.map(({ item: b, closing }) => (
         <Soft
           key={b.kind}
@@ -158,6 +180,12 @@ function Soft({
   closing?: boolean;
   className: string;
   role?: string | undefined;
+  style?: CSSProperties;
+  inert?: boolean | undefined;
+  onPointerDown?: (e: React.PointerEvent<HTMLSpanElement>) => void;
+  onPointerMove?: (e: React.PointerEvent<HTMLSpanElement>) => void;
+  onPointerUp?: (e: React.PointerEvent<HTMLSpanElement>) => void;
+  onKeyDown?: (e: KeyboardEvent<HTMLSpanElement>) => void;
   "data-testid": string;
   "data-kind"?: string;
   "data-surface": "toast" | "banner";
@@ -165,7 +193,7 @@ function Soft({
   const ref = useRef<HTMLSpanElement>(null);
   useLiquid(ref, closing, { spring: "soft" });
   return (
-    <span ref={ref} {...props} inert={closing || undefined} aria-hidden={closing || undefined}>
+    <span ref={ref} {...props} inert={closing || props.inert || undefined} aria-hidden={closing || props.inert || undefined}>
       {children}
     </span>
   );
@@ -175,8 +203,10 @@ function Toasts() {
   const now = useSyncExternalStore(toasts.subscribe, toasts.list, toasts.list);
   const list = useLeaving(now, (t) => t.id);
   const ref = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ id: number; startY: number; dy: number; el: HTMLSpanElement } | null>(null);
   useClearOfComposer(ref, list.length > 0);
   if (!list.length) return null;
+  const activeIds = now.map((t) => t.id);
   return (
     <div
       ref={ref}
@@ -187,67 +217,100 @@ function Toasts() {
       onPointerEnter={() => toasts.pause()}
       onPointerLeave={() => toasts.resume()}
     >
-      {list.map(({ item: t, closing }) => (
-        <Soft key={t.id} closing={closing} className="v-toast ed-toast" data-surface="toast" data-testid={closing ? "editor-toast-leaving" : "editor-toast"}>
-          {t.text}
-          {t.undo ? (
-            <button type="button" onClick={() => toasts.undo(t.id)}>
-              Undo
-            </button>
-          ) : null}
-          {t.action ? (
-            <button type="button" onClick={() => toasts.act(t.id)} data-testid={closing ? undefined : "editor-toast-action"}>
-              {t.action.label}
-            </button>
-          ) : null}
-        </Soft>
-      ))}
+      {list.map(({ item: t, closing }) => {
+        const idx = activeIds.indexOf(t.id);
+        const age = idx < 0 ? 0 : activeIds.length - 1 - idx;
+        const scale = age === 0 ? 1 : age === 1 ? 0.96 : 0.92;
+        const opacity = age === 0 ? undefined : age === 1 ? 0.7 : 0.45;
+        const style: CSSProperties | undefined = !closing && age > 0 ? { transform: `translateY(${-28 * age}px) scale(${scale})`, opacity } : undefined;
+        return (
+          <span key={t.id} className="ed-toast-slot" style={style} inert={!closing && age > 0 ? true : undefined}>
+            <Soft
+              closing={closing}
+              inert={!closing && age > 0}
+              className="v-toast ed-toast"
+              data-surface="toast"
+              data-testid={closing ? "editor-toast-leaving" : "editor-toast"}
+              onPointerDown={(e) => {
+                if (closing || age > 0 || (e.target as HTMLElement).closest("button")) return;
+                drag.current = { id: t.id, startY: e.clientY, dy: 0, el: e.currentTarget };
+              }}
+              onPointerMove={(e) => {
+                const d = drag.current;
+                if (!d || d.id !== t.id) return;
+                d.dy = Math.max(0, e.clientY - d.startY);
+                d.el.style.transform = d.dy > 0 ? `translateY(${d.dy}px)` : "";
+              }}
+              onPointerUp={() => {
+                const d = drag.current;
+                if (!d || d.id !== t.id) return;
+                drag.current = null;
+                d.el.style.transform = "";
+                if (d.dy >= 40) toasts.dismiss(t.id);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && !closing && age === 0) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  toasts.dismiss(t.id);
+                }
+              }}
+            >
+              {t.text}
+              {t.undo ? (
+                <button type="button" onClick={() => toasts.undo(t.id)}>
+                  Undo
+                </button>
+              ) : null}
+              {t.action ? (
+                <button type="button" onClick={() => toasts.act(t.id)} data-testid={closing ? undefined : "editor-toast-action"}>
+                  {t.action.label}
+                </button>
+              ) : null}
+            </Soft>
+          </span>
+        );
+      })}
     </div>
   );
 }
 
-/**
- * SF-4: the stack never sits over the composer. The composer grows upward as it expands (an attachment, a target chip,
- * more lines, its suggestions list), and moves when panels open, so its box, its wrap (which grows when the list
- * mounts), the stack and the window are watched; when the stack shares columns with the box or the list it rises above
- * them (toastPlace.ts). Observers only: no per-frame loop.
- */
 function useClearOfComposer(ref: { current: HTMLDivElement | null }, shown: boolean) {
   useLayoutEffect(() => {
     const stack = ref.current;
     if (!shown || !stack) return;
     const host = (stack.offsetParent as HTMLElement | null) ?? stack.parentElement;
     if (!host) return;
+    const boxOf = (selector: string) => {
+      const r = host.querySelector<HTMLElement>(selector)?.getBoundingClientRect();
+      return r && r.width > 0 && r.height > 0 ? { left: r.left, right: r.right, top: r.top } : null;
+    };
     const place = () => {
-      // The box and, while it shows, its suggestions list above it: both are the composer.
-      const parts = ["composer", "composer-sugg"]
-        .map((id) => host.querySelector<HTMLElement>(`[data-testid="${id}"]`)?.getBoundingClientRect())
-        .filter((r): r is DOMRect => !!r && r.width > 0);
+      const hr = host.getBoundingClientRect();
       const s = stack.getBoundingClientRect();
-      const bottom = toastsBottom({
-        hostBottom: host.getBoundingClientRect().bottom,
-        stack: { left: s.left, right: s.right },
-        composer: parts.length
-          ? {
-              left: Math.min(...parts.map((r) => r.left)),
-              right: Math.max(...parts.map((r) => r.right)),
-              top: Math.min(...parts.map((r) => r.top)),
-            }
-          : null,
+      const p = toastsPlace({
+        host: { width: hr.width, height: hr.height, bottom: hr.bottom, left: hr.left },
+        stackSize: { width: s.width || 240, height: s.height || 40 },
+        composer: boxOf('[data-testid="composer"]'),
+        card: boxOf('[data-testid="composer-sugg"]'),
+        runStack: boxOf('[data-testid="runs-stack"]:not([data-empty])'),
       });
-      // A lift by transform, so the move animates without layout (docs/polish.md).
-      stack.style.setProperty("--ed-toasts-lift", `${bottom - TOASTS_BOTTOM}px`);
+      stack.style.setProperty("--ed-toasts-x", `${p.centerX}px`);
+      stack.style.setProperty("--ed-toasts-y", `${-p.bottom}px`);
     };
     place();
     const watch = typeof ResizeObserver === "function" ? new ResizeObserver(place) : null;
     watch?.observe(stack);
-    for (const id of ["composer", "composer-wrap"]) {
+    for (const id of ["composer", "composer-wrap", "runs-stack"]) {
       const el = host.querySelector(`[data-testid="${id}"]`);
       if (el) watch?.observe(el);
     }
+    const mo = typeof MutationObserver === "function" ? new MutationObserver(place) : null;
+    mo?.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-empty", "data-open", "data-state"] });
     window.addEventListener("resize", place);
     return () => {
       watch?.disconnect();
+      mo?.disconnect();
       window.removeEventListener("resize", place);
     };
   }, [ref, shown]);
@@ -276,13 +339,21 @@ function ContextMenu() {
   return <MenuBody key={`${open.target}:${open.x}:${open.y}`} open={open} animate={!swapped} />;
 }
 
-function MenuBody({ open, animate }: { open: OpenMenu; animate: boolean }) {
+function MenuBody({ open }: { open: OpenMenu; animate: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
+  const pill = useRef<HTMLSpanElement>(null);
   const [query, setQuery] = useState("");
   const [at, setAt] = useState(-1);
+  const [sub, setSub] = useState<{ index: number; items: MenuItem[] } | null>(null);
   const all = menuItems(open.target, open.context);
   const shown = filterItems(all, query);
   const rows = withSeparators(shown, all);
+
+  useLiquid(ref, false, {
+    spring: "glide",
+    origin: `${open.x + MENU_W > window.innerWidth - 8 ? "right" : "left"} ${open.y + all.length * MENU_ROW + 48 > window.innerHeight - 8 ? "bottom" : "top"}`,
+  });
+  useGlidePill(ref, pill, '[role="menuitem"]');
 
   // Inside the window: flip left or up from the pointer when it would run off.
   const h = all.length * MENU_ROW + 48;
@@ -296,17 +367,7 @@ function MenuBody({ open, animate }: { open: OpenMenu; animate: boolean }) {
     const el = ref.current;
     if (!el) return;
     el.focus();
-    if (!animate) return;
-    el.setAttribute("data-starting-style", "");
-    let second = 0;
-    const first = requestAnimationFrame(() => {
-      second = requestAnimationFrame(() => el.removeAttribute("data-starting-style"));
-    });
-    return () => {
-      cancelAnimationFrame(first);
-      cancelAnimationFrame(second);
-    };
-  }, [animate]);
+  }, []);
 
   // A press anywhere else closes it, with no refocus (the press put focus where it wanted).
   useEffect(() => {
@@ -325,24 +386,53 @@ function MenuBody({ open, animate }: { open: OpenMenu; animate: boolean }) {
 
   const run = (item: MenuItem | undefined) => {
     if (!item) return;
+    const kids = submenuItems(item);
+    if (kids.length > 0 && !item.run) {
+      setSub({ index: shown.indexOf(item), items: kids });
+      return;
+    }
     surfaces.close("menu", true);
     item.run?.();
   };
+
+  const hoverTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
 
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Escape") {
       // Esc closes only the top surface: it stops here, so an island popover under it stays open.
       e.preventDefault();
       e.stopPropagation();
+      if (sub) {
+        setSub(null);
+        return;
+      }
       if (query) {
         setQuery("");
         setAt(-1);
       } else surfaces.closeTop();
       return;
     }
+    if (e.key === "ArrowLeft" && sub) {
+      e.preventDefault();
+      e.stopPropagation();
+      setSub(null);
+      return;
+    }
+    if (e.key === "ArrowRight" && at >= 0) {
+      const cur = shown[at];
+      const kids = cur ? submenuItems(cur) : [];
+      if (kids.length) {
+        e.preventDefault();
+        e.stopPropagation();
+        setSub({ index: at, items: kids });
+      }
+      return;
+    }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       e.stopPropagation();
+      setSub(null);
       setAt((i) => stepIndex(i, shown.length, e.key === "ArrowDown" ? 1 : -1));
       return;
     }
@@ -382,32 +472,56 @@ function MenuBody({ open, animate }: { open: OpenMenu; animate: boolean }) {
       onKeyDown={onKey}
       onContextMenu={(e) => e.preventDefault()}
     >
+      <span ref={pill} className="ed-list-hl" data-glide="menu-hover" aria-hidden="true" />
       {query ? (
         <span className="v-li v-li--dim ed-ctx-q" data-testid="editor-context-filter">
           {query}
         </span>
       ) : null}
       {rows.length ? (
-        rows.map(({ item, sep }, n) => (
-          <span key={item.id} style={{ display: "contents" }}>
-            {sep ? <span className="v-sep" role="separator" /> : null}
-            <button
-              type="button"
-              role="menuitem"
-              className="v-li"
-              tabIndex={-1}
-              data-testid={`editor-ctx-${item.id}`}
-              {...(n === at ? { "data-highlighted": "" } : {})}
-              onPointerEnter={() => setAt(n)}
-              onClick={() => run(item)}
-            >
-              {item.label}
-              {item.keys ? <span className="k2">{item.keys}</span> : null}
-            </button>
-          </span>
-        ))
+        rows.map(({ item, sep }, n) => {
+          const kids = submenuItems(item);
+          return (
+            <span key={item.id} style={{ display: "contents" }}>
+              {sep ? <span className="v-sep" role="separator" /> : null}
+              <button
+                type="button"
+                role="menuitem"
+                aria-haspopup={kids.length ? "menu" : undefined}
+                aria-expanded={kids.length ? sub?.index === n : undefined}
+                className="v-li"
+                tabIndex={-1}
+                data-testid={`editor-ctx-${item.id}`}
+                {...(n === at ? { "data-highlighted": "" } : {})}
+                onPointerEnter={() => {
+                  setAt(n);
+                  window.clearTimeout(hoverTimer.current);
+                  if (kids.length) {
+                    hoverTimer.current = window.setTimeout(() => setSub({ index: n, items: kids }), 120);
+                  } else if (sub) {
+                    setSub(null);
+                  }
+                }}
+                onClick={() => run(item)}
+              >
+                {item.label}
+                {item.keys ? <span className="k2">{item.keys}</span> : kids.length ? <span className="k2">›</span> : null}
+              </button>
+            </span>
+          );
+        })
       ) : (
         <span className="v-none">Nothing matches</span>
+      )}
+      {sub && (
+        <div className="v-menu ed-ctx-sub" role="menu" data-surface="menu" data-state="open" data-motion="snap" style={{ top: sub.index * MENU_ROW }}>
+          {sub.items.map((child) => (
+            <button key={child.id} type="button" role="menuitem" className="v-li" data-testid={`editor-ctx-${child.id}`} onClick={() => run(child)}>
+              {child.label}
+              {child.keys ? <span className="k2">{child.keys}</span> : null}
+            </button>
+          ))}
+        </div>
       )}
     </div>
   );

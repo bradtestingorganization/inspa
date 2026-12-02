@@ -55,7 +55,7 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
 
   if (load.s !== "ready") {
     return (
-      <Sheet size="md" title="Send to dev" onClose={onClose} closing={closing} testId="handoff-sheet">
+      <Sheet size="md" title="Send to dev" onClose={onClose} closing={closing} testId="sheet-send">
         <p className="ed-empty" role={load.s === "failed" ? "alert" : undefined}>
           {load.s === "loading" ? "Reading your changes…" : load.why}
         </p>
@@ -113,7 +113,7 @@ export function HandoffSheet({ onClose, closing }: { onClose: () => void; closin
       subtitle={`${n} of ${info.steps.length} ${info.steps.length === 1 ? "change" : "changes"} will go`}
       onClose={onClose}
       closing={closing}
-      testId="handoff-sheet"
+      testId="sheet-send"
       footer={
         result ? (
           <button type="button" className="ip-kit-btn" onClick={onClose}>

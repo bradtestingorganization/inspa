@@ -4,7 +4,7 @@
  * to the composer, and a folder opens as a project) and system notifications (SF-9: when a run lands or needs you while
  * inspa is in the background, the host's `notify` says so; clicking it returns to the place, notify.ts).
  */
-import { liquid } from "@inspa/kit/motion";
+import { flipTo, liquid, springs } from "@inspa/kit/motion";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { attachFilesToComposer, attachToComposer } from "../composer/attach.js";
 import type { RunsStore } from "../runs/store.js";
@@ -118,10 +118,11 @@ export function ConfirmDialog() {
       // Esc closes only this, the top surface, at once.
       e.preventDefault();
       e.stopPropagation();
+      e.stopImmediatePropagation();
       settle(false);
     };
-    document.addEventListener("keydown", onKey, true);
-    return () => document.removeEventListener("keydown", onKey, true);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [p]);
   if (!p) return null;
   return (
@@ -180,11 +181,18 @@ function elementRect(frameId: string, box: { x: number; y: number; width: number
  * overlay's own coordinates; null for a centred box.
  */
 function boxOver(over: DropTarget | null, layer: HTMLElement | null): { left: number; top: number; width: number; height: number } | null {
-  if (over?.kind !== "element" || !over.frame || !layer) return null;
+  if (!over || !layer) return null;
+  const l = layer.getBoundingClientRect();
+  if (over.kind === "composer") {
+    const comp = document.querySelector<HTMLElement>('[data-testid="composer"]');
+    if (!comp) return null;
+    const c = comp.getBoundingClientRect();
+    return c.width > 0 && c.height > 0 ? { left: c.left - l.left, top: c.top - l.top, width: c.width, height: c.height } : null;
+  }
+  if (over.kind !== "element" || !over.frame) return null;
   const frame = document.querySelector<HTMLElement>(`[data-frame="${CSS.escape(over.frame)}"]`);
   if (!frame) return null;
   const f = (over.el && elementRect(over.frame, over.el.box)) || frame.getBoundingClientRect();
-  const l = layer.getBoundingClientRect();
   // Kept inside the overlay, so a frame partly off screen still shows its whole message.
   const left = Math.max(f.left, l.left) - l.left;
   const top = Math.max(f.top, l.top) - l.top;
@@ -230,15 +238,31 @@ export function DropOverlay() {
   const box = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
   const [rect, setRect] = useState<ReturnType<typeof boxOver>>(null);
+  const prevBoxRect = useRef<{ left: number; top: number; width: number; height: number } | null>(null);
   useEnter(box, over !== null);
   // The drag shield lives exactly as long as the overlay: on with the first file drag, off at the drop or the leave.
   const dragging = over !== null;
   useEffect(() => {
-    if (!dragging) return;
+    if (!dragging) {
+      prevBoxRect.current = null;
+      return;
+    }
     document.documentElement.setAttribute("data-ed-dropping", "");
     return () => document.documentElement.removeAttribute("data-ed-dropping");
   }, [dragging]);
-  useLayoutEffect(() => setRect(boxOver(over, layer.current)), [over]);
+  useLayoutEffect(() => {
+    setRect(boxOver(over, layer.current));
+  }, [over]);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || !over) return;
+    const next = el.getBoundingClientRect();
+    const prev = prevBoxRect.current;
+    prevBoxRect.current = { left: next.left, top: next.top, width: next.width, height: next.height };
+    if (prev && prev.width > 0 && (Math.abs(prev.left - next.left) > 1 || Math.abs(prev.top - next.top) > 1 || Math.abs(prev.width - next.width) > 1)) {
+      flipTo(el, prev, { spring: springs.snap });
+    }
+  }, [over, rect]);
   useEffect(() => {
     let depth = 0;
     // Each frame's box tree, asked once per drag (the drag shield keeps the page from answering hit tests itself).
@@ -403,7 +427,7 @@ export function DropOverlay() {
   if (!over) return null;
   const text = dropText(over, images, link);
   return (
-    <div ref={layer} className="ed-drop" data-testid="editor-drop" data-surface="drop" data-target={over.kind}>
+    <div ref={layer} className="ed-drop" data-testid="editor-drop" data-surface="drop" data-state="open" data-motion="snap" data-target={over.kind}>
       <div
         ref={box}
         className="v-drop ed-drop-box"
