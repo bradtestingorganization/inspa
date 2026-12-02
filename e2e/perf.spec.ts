@@ -1201,6 +1201,7 @@ test("T-MO-08: opening and closing each liquid surface five times runs no main-t
     await expect(page.getByTestId("editor-frame").first()).toBeVisible({
       timeout: 30_000,
     });
+    const side = page.getByTestId("editor-side");
     const panel = page.getByTestId("editor-panel");
     const insp = page.getByTestId("editor-inspector");
     const tray = page.getByTestId("runs-controls");
@@ -1214,10 +1215,11 @@ test("T-MO-08: opening and closing each liquid surface five times runs no main-t
         name: "rail panel",
         open: async () => {
           await page.getByTestId("rail-screens").click();
-          await expect(panel).toHaveAttribute("data-state", "open");
+          await expect(side).toHaveAttribute("data-state", "open");
         },
         close: async () => {
           await page.getByTestId("rail-screens").click();
+          await expect(side).toHaveAttribute("data-state", "closed");
           await expect(panel).toHaveCount(0);
         },
       },
@@ -1271,6 +1273,8 @@ test("T-MO-08: opening and closing each liquid surface five times runs no main-t
         },
       },
     ];
+    // The first-run welcome toast leaves 5 s after mount: let it go first so its exit doesn't land in the first round.
+    await expect(page.getByTestId("editor-toasts")).toHaveCount(0, { timeout: 15_000 });
     for (const s of surfaces) {
       await s.open();
       await s.close();
@@ -1422,6 +1426,8 @@ test("T-MO-08: opening and closing the frame menu, History and a sheet five time
     // the first surface's.
     await expect(page.getByTestId("editor-toasts")).toHaveCount(0, { timeout: 15_000 });
     header = (await page.getByTestId("editor-frame-header").first().boundingBox())!;
+    // The first-run welcome toast leaves 5 s after mount: let it go first so its exit doesn't land in the first round.
+    await expect(page.getByTestId("editor-toasts")).toHaveCount(0, { timeout: 15_000 });
     for (const s of surfaces) {
       await s.open();
       await s.close();

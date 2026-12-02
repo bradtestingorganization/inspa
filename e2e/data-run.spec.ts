@@ -87,6 +87,9 @@ test("Generate on the Missing data chip is a run in the tray and a step in Histo
   await expect(frame.getByText("0 invoices")).toBeVisible({ timeout: 30_000 });
   const chip = page.getByTestId("editor-frame-gaps");
   await expect(chip).toContainText("Missing data", { timeout: 15_000 });
+  // V3-02: header chips are hidden at rest until the header is hovered (or the frame selected).
+  await page.getByTestId("editor-frame-header").first().hover();
+  await expect(chip).toBeVisible();
   await chip.click();
   const menu = page.getByTestId("editor-frame-gaps-menu");
   await menu.locator('[data-action="generate"]').click();
