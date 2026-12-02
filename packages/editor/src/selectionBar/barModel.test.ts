@@ -73,19 +73,24 @@ describe("placeBar", () => {
 });
 
 describe("controlsFor", () => {
-  it("starts with the style picker, then Select parent, and ends Lock, Comment, more; never Ask", () => {
+  it("starts with likeThis when there are matches, never repeats the element name, and ends Ask, Comment, Lock, more", () => {
     for (const k of ["text", "box", "component", "shape", "path"] as const) {
-      const c = controlsFor(k, { hasParent: true });
-      expect(c.slice(0, 2)).toEqual(["style", "parent"]);
-      expect(c.slice(-3)).toEqual(["lock", "comment", "more"]);
-      expect(c).not.toContain("ask" as never);
+      const c = controlsFor(k, { hasParent: true, matches: 3 });
+      expect(c[0]).toBe("likeThis");
+      expect(c).toContain("parent");
+      expect(c.slice(-4)).toEqual(["ask", "comment", "lock", "more"]);
+      expect(c).not.toContain("name" as never);
+    }
+    expect(controlsFor("box", { hasParent: false, matches: 1 })).not.toContain("likeThis");
+  });
+  it("gives only text a type-style picker so non-text kinds never repeat the element's name", () => {
+    expect(controlsFor("text")).toEqual(["style", "textColor", "bold", "italic", "underline", "link", "list", "align", "ask", "comment", "lock", "more"]);
+    for (const k of ["box", "component", "shape", "path"] as const) {
+      expect(controlsFor(k)).not.toContain("style");
     }
   });
   it("has no Select parent at the top level", () => {
     expect(controlsFor("box", { hasParent: false })).not.toContain("parent");
-  });
-  it("gives text its type controls", () => {
-    expect(controlsFor("text")).toEqual(["style", "textColor", "bold", "italic", "underline", "link", "list", "align", "lock", "comment", "more"]);
   });
   it("gives a box layout, radius and padding, and a component its variant instead of fill and layout", () => {
     expect(controlsFor("box")).toEqual(expect.arrayContaining(["fill", "layout", "radius", "padding"]));
@@ -100,7 +105,11 @@ describe("controlsFor", () => {
     expect(controlsFor("path")).toContain("boolean");
   });
   it("gives a group the count, Align, Stack and Wrap in frame, and no style picker", () => {
-    expect(controlsFor("multi")).toEqual(["count", "alignMany", "stack", "wrap", "lock", "comment", "more"]);
+    expect(controlsFor("multi")).toEqual(["count", "alignMany", "stack", "wrap", "ask", "comment", "lock", "more"]);
+  });
+  it("gives all-like-this the count and Just this one, and text-editing Bold, Italic, Style and Done", () => {
+    expect(controlsFor("component", { allLike: true })).toEqual(["likeCount", "justThisOne"]);
+    expect(controlsFor("text", { editingText: true })).toEqual(["bold", "italic", "style", "done"]);
   });
 });
 

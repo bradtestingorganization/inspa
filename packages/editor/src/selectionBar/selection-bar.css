@@ -14,22 +14,46 @@
   gap: 2px;
   height: 36px;
   padding: 0 4px;
-  border-radius: 18px;
+  border-radius: 12px;
   background: var(--ink);
   color: var(--on-ink);
-  box-shadow: var(--sh-2);
+  box-shadow: var(--sh-lift, var(--sh-2));
   font: var(--fw-medium) var(--fs-small) / 1 var(--sans);
   white-space: nowrap;
   will-change: transform;
 }
 .ed-sbar[hidden],
 .ed-sbar-tag[hidden] { display: none; }
-/* Hidden during a drag, a resize, a stroke and typing; 150 ms after it ends it is back (SelectionBar.tsx). */
+/* Hidden during a drag, a resize, a stroke, typing, and camera spring (MO-SEL-7); back after settling. */
 .ed-sbar[data-suppressed],
+.ed-sbar[data-cam-moving],
 .ed-sbar-tag[data-suppressed] { opacity: 0; pointer-events: none; }
 .ed-sbar-slot { display: inline-flex; align-items: center; }
-/* A hairline between the kind's controls and Lock, Comment and the menu. */
-.ed-sbar-slot[data-control="lock"] { margin-left: 4px; padding-left: 4px; box-shadow: -1px 0 0 color-mix(in srgb, var(--on-ink) 22%, transparent); }
+/* Hairlines between the groups and Ask / Just this one / Done. */
+.ed-sbar-slot[data-control="ask"],
+.ed-sbar-slot[data-control="justThisOne"],
+.ed-sbar-slot[data-control="done"],
+.ed-sbar-slot[data-control="parent"]:has(~ .ed-sbar-slot) {
+  margin-left: 4px;
+  padding-left: 4px;
+  box-shadow: -1px 0 0 color-mix(in srgb, var(--on-ink) 22%, transparent);
+}
+.ed-sbar-slot[data-control="likeThis"] {
+  margin-right: 4px;
+  padding-right: 4px;
+  box-shadow: 1px 0 0 color-mix(in srgb, var(--on-ink) 22%, transparent);
+}
+.ed-sbar-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--on-ink) 14%, transparent);
+  font-size: 11px;
+}
 
 .ed-sbar-btn {
   display: inline-flex;
@@ -110,11 +134,37 @@
   will-change: transform;
 }
 
-/* The bar arrives with the selection: it fades in (opacity only: its transform is its place). */
+/* The bar enters once with the first selection (MO-SEL-2), exits on clear (MO-SEL-4), and never replays on moves (T-SEL-07). */
 @media (prefers-reduced-motion: no-preference) {
-  .ed-sbar:not([hidden]) { animation: k-fade var(--dur-fade) linear backwards; }
-  .ed-sbar[data-suppressed] { transition: opacity var(--dur-1) var(--ease-exit); }
-  .ed-sbar:not([data-suppressed]):not([hidden]) { transition: opacity var(--dur-2) var(--ease-out); }
+  .ed-sbar[data-state="entering"]:not([hidden]) { animation: ed-sbar-enter var(--dur-snap) var(--spring-snap) both; }
+  .ed-sbar[data-state="closing"]:not([hidden]) { animation: ed-sbar-exit var(--dur-exit, 120ms) var(--ease-exit) both; pointer-events: none; }
+  .ed-sbar[data-suppressed],
+  .ed-sbar[data-cam-moving] { transition: opacity var(--dur-1) var(--ease-exit); }
+  .ed-sbar:not([data-suppressed]):not([data-cam-moving]):not([hidden]) { transition: opacity var(--dur-fade, 80ms) var(--ease-out); }
+  .ed-sbar-btn { transition: scale var(--dur-press, 90ms) var(--spring-snap); }
+  .ed-sbar-btn:active { scale: 0.97; }
+}
+@keyframes ed-sbar-enter {
+  from {
+    opacity: 0;
+    scale: 0.96;
+    translate: 0 -4px;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+    translate: 0 0;
+  }
+}
+@keyframes ed-sbar-exit {
+  from {
+    opacity: 1;
+    scale: 1;
+  }
+  to {
+    opacity: 0;
+    scale: 0.98;
+  }
 }
 
 /* A readout (what a box, shape or component is): not a control, so it is not dimmed like a disabled one. */

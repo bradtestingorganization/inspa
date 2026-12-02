@@ -34,7 +34,7 @@ import {
   type OverlayStore,
 } from "./selection.js";
 import { HoverLockChip, LockGlyph } from "./LockMark.js";
-import { LikeRings } from "./LikeRings.js";
+import { LikeRings, type MarqueePreview } from "./LikeRings.js";
 import { Measure } from "./Measure.js";
 import { ElementMarquee } from "./ElementMarquee.js";
 import { ReorderDrag } from "./ReorderDrag.js";
@@ -149,8 +149,44 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   const viewSimple = useRef(simple);
   viewSimple.current = simple;
   const selection = useOverlay((s) => s.selection);
+  const likeAll = useOverlay((s) => s.likeAll);
   const interact = useOverlay((s) => s.interact);
   const unsized = useOverlay((s) => s.unsized);
+  const reducedMotion = useView((s) => s.reducedMotion);
+  // MO-SEL-2 / MO-SEL-4: ring + tab + bar share one lifecycle state (entering -> open -> closing on exit).
+  const [ringState, setRingState] = useState<"entering" | "open" | "closing">("open");
+  const [closingSel, setClosingSel] = useState<readonly ElementRef[]>([]);
+  const prevSelCount = useRef(0);
+  const [marqueePreview, setMarqueePreview] = useState<MarqueePreview | null>(null);
+  const marqueeRectRef = useRef<ScreenRect | null>(null);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const prev = prevSelCount.current;
+    prevSelCount.current = selection.length;
+    if (selection.length > 0) {
+      setClosingSel([]);
+      if (prev === 0) {
+        setRingState("entering");
+        timer = setTimeout(() => setRingState("open"), reducedMotion ? 0 : 220);
+      } else {
+        setRingState("open");
+      }
+      return () => clearTimeout(timer);
+    }
+    if (prev > 0 && !reducedMotion) {
+      setRingState("closing");
+      timer = setTimeout(() => {
+        setClosingSel([]);
+        setRingState("open");
+      }, 120);
+      return () => clearTimeout(timer);
+    }
+    setClosingSel([]);
+    setRingState("open");
+  }, [selection, reducedMotion]);
+  useEffect(() => {
+    if (selection.length > 0) setClosingSel(selection);
+  }, [selection]);
   // OV-10: the entered component instance, if any (its own store; ↵ enters, Esc leaves, double-click enters).
   const boundary = boundaryOf(store);
   const inside = useStore(boundary, (s) => s.inside);
@@ -305,54 +341,68 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
           lockChipEl.style.transform = `translate(${hr.x}px, ${p.y}px)`;
         }
       }
-      const boxes = el.querySelectorAll<HTMLElement>("[data-testid=editor-sel]");
-      let first: ScreenRect | null = null;
-      // A single selection that follows another glides there on snap; from nothing, from several, or under reduced
-      // motion it is there at once. A camera move places it at once too: on the canvas the ring follows the camera
-      // without lag (V3-01 › glide). Any other draw (a hover) leaves a ring in flight alone.
+      const ringNode = el.querySelector<HTMLElement>("[data-testid=editor-sel]");
+      const memberNodes = el.querySelectorAll<HTMLElement>("[data-testid=editor-sel-bounds]");
+      let primaryRect: ScreenRect | null = null;
+      // V3-03 T-SEL-03 / MO-SEL-3 / MO-SEL-10: one ring in the whole editor (around single element or union of multi);
+      // member rings sit inside for multi-selection. From nothing -> instant; selection -> next glides on snap;
+      // marquee release seeds glide from the marquee rect. Camera moves place at once.
       const cam = view.getState().camera;
       const camMoved = cam !== lastCam;
       lastCam = cam;
       const reduced = view.getState().reducedMotion;
-      const one = s.selection.length === 1 ? s.selection[0]! : null;
-      const key = one ? `${one.frameId}|${one.src}|${one.nth}` : null;
-      const follows = key !== null && lastKey !== null && key !== lastKey;
-      lastKey = key;
-      s.selection.forEach((e, i) => {
-        const r = toScreen(e.frameId, e.box);
-        const node = boxes[i];
-        if (!node || !r) return;
-        if (i === 0) first = r;
-        if (!one) {
-          place(node, r);
-          return;
-        }
-        if (!follows && !camMoved && ring.flying(node)) return;
-        node.style.width = `${r.width}px`;
-        node.style.height = `${r.height}px`;
-        ring.to(node, r.x, r.y, follows, reduced);
-      });
-      // OV-4: the selection's shared bounds, one quiet box round all of it.
-      const bounds = el.querySelector<HTMLElement>("[data-testid=editor-sel-bounds]");
-      if (bounds && s.selection.length > 1) {
-        const rs = s.selection.map((e) => toScreen(e.frameId, e.box)).filter((r): r is NonNullable<typeof r> => !!r);
+      const sel = s.selection;
+      const selKey = sel.length ? sel.map((e) => `${e.frameId}|${e.src}|${e.nth}`).join(";") : null;
+      const follows = selKey !== null && lastKey !== null && selKey !== lastKey;
+      lastKey = selKey;
+      if (sel.length && ringNode) {
+        const rs = sel.map((e) => toScreen(e.frameId, e.box)).filter((r): r is NonNullable<typeof r> => !!r);
         if (rs.length) {
-          const x1 = Math.min(...rs.map((r) => r.x));
-          const y1 = Math.min(...rs.map((r) => r.y));
-          place(bounds, { x: x1, y: y1, width: Math.max(...rs.map((r) => r.x + r.width)) - x1, height: Math.max(...rs.map((r) => r.y + r.height)) - y1 });
+          const union: ScreenRect =
+            rs.length === 1
+              ? rs[0]!
+              : (() => {
+                  const x1 = Math.min(...rs.map((r) => r.x));
+                  const y1 = Math.min(...rs.map((r) => r.y));
+                  return {
+                    x: x1,
+                    y: y1,
+                    width: Math.max(...rs.map((r) => r.x + r.width)) - x1,
+                    height: Math.max(...rs.map((r) => r.y + r.height)) - y1,
+                  };
+                })();
+          primaryRect = union;
+          const marq = marqueeRectRef.current;
+          marqueeRectRef.current = null;
+          if (marq && !reduced) {
+            ringNode.style.width = `${marq.width}px`;
+            ringNode.style.height = `${marq.height}px`;
+            ring.to(ringNode, marq.x, marq.y, false, true);
+          }
+          if (follows || camMoved || marq || !ring.flying(ringNode)) {
+            ringNode.style.width = `${union.width}px`;
+            ringNode.style.height = `${union.height}px`;
+            ring.to(ringNode, union.x, union.y, (follows && !camMoved) || (!!marq && !reduced), reduced);
+          }
+        }
+        if (sel.length > 1) {
+          sel.forEach((e, i) => {
+            const mr = toScreen(e.frameId, e.box);
+            const mNode = memberNodes[i];
+            if (mNode && mr) place(mNode, mr);
+          });
         }
       }
       const chip = el.querySelector<HTMLElement>("[data-testid=editor-selchip]");
-      if (chip && first) {
-        const r = first as { x: number; y: number; width: number; height: number };
+      if (chip && primaryRect) {
+        const r = primaryRect;
         // The frame's top on screen: a selection near it wears the chip inside, off the header lane (V3-02 T-CV-06).
-        const frameTop = s.selection[0] ? toScreen(s.selection[0].frameId, { x: 0, y: 0, width: 0, height: 0 })?.y : undefined;
-        const p = chipPlacement(r, chip.offsetHeight || 20, 0, 4, frameTop);
+        const frameTop = sel[0] ? toScreen(sel[0].frameId, { x: 0, y: 0, width: 0, height: 0 })?.y : undefined;
+        const p = chipPlacement(r, chip.offsetHeight || 18, 0, 4, frameTop);
         if (p.inside) chip.dataset.inside = "";
         else delete chip.dataset.inside;
         // The ring's tab rides with it, on the same glide (V3-01 snap: "the selection ring and its tab").
-        if (!one) chip.style.transform = `translate(${r.x}px, ${p.y}px)`;
-        else if (follows || camMoved || !ring.flying(chip)) ring.to(chip, r.x, p.y, follows, reduced);
+        if (follows || camMoved || !ring.flying(chip)) ring.to(chip, r.x, p.y, follows && !camMoved, reduced);
         if (p.below) chip.dataset.below = "";
         else delete chip.dataset.below;
       }
@@ -390,7 +440,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   }, [view, store, boundary]);
   useEffect(() => {
     schedule.current();
-  }, [locks, typing]);
+  }, [locks, typing, inside, selection]);
 
   // SY-2: the selection, said in a polite live region.
   useEffect(() => {
@@ -729,27 +779,45 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     };
   }, [view, store, boundary]);
 
-  const multi = selection.length > 1;
-  const first = selection[0];
-  const reducedMotion = useView((s) => s.reducedMotion);
+  const activeSel = selection.length > 0 ? selection : ringState === "closing" ? closingSel : [];
+  const multi = activeSel.length > 1;
+  const first = activeSel[0];
+  // Matching count for "Like this · n" and the tab badge (same src + usage as LikeRings).
+  const firstTree = first ? trees.current.get(first.frameId)?.tree : undefined;
+  const likeMatches = useMemo(() => {
+    if (!first || multi || !firstTree) return [] as ElementRef[];
+    return firstTree.nodes
+      .filter((n) => n.box.src === first.src && (n.box.usage ?? "") === (first.usage ?? ""))
+      .map((n) => refOf(first.frameId, firstTree, n.i));
+  }, [first, multi, firstTree]);
   // OV-3 "Click: shows it in Layers": the rail's Layers panel opens to the selection. Not in Simple, which has no Layers.
   const showInLayers = useCallback(() => panelLink(view)?.getState().setOpen("layers"), [view]);
   const canShow = !simple && !!panelLink(view);
   const chipLocked = !!first && isLocked(locks, first.src, commands.lockKeyOf);
   const chipInside = !!inside && !simple && !!first && !multi && first.frameId === inside.frameId && first.src === inside.src && first.nth === inside.nth;
+  const doneTextEdit = useCallback(() => {
+    if (!first) return;
+    bridges.current.get(first.frameId)?.bridge.post({ type: "inspa:text-commit-request" as never, version: PROTOCOL_VERSION } as never);
+    const frameEl = [...(layer.current?.parentElement?.querySelectorAll<HTMLElement>("[data-frame]") ?? [])].find((f) => f.dataset.frame === first.frameId);
+    const iframe = frameEl?.querySelector("iframe");
+    iframe?.blur();
+  }, [first]);
   return (
     <>
       <div ref={layer} className="ed-ov" aria-hidden="true" data-testid="editor-overlay">
         <div className="k-hover ed-ov-at" data-testid="editor-hover" hidden />
-        {selection.map((e, i) => (
+        {activeSel.length > 0 && (
           <div
-            key={multi ? `${e.src}#${e.nth}` : "primary"}
+            key="sel-ring"
             className="k-sel ed-ov-at"
             data-testid="editor-sel"
-            data-name={e.name}
-            data-glide={multi ? undefined : "sel-ring"}
+            data-name={first!.name}
+            data-glide="sel-ring"
+            data-state={ringState}
+            data-count={likeAll ? likeAll.count : activeSel.length}
+            data-editing={typing ? "" : undefined}
           >
-            {!multi && i === 0 && !typing && unsized !== elementKey(e) && (
+            {!multi && !typing && unsized !== elementKey(first!) && (
               <>
                 <i />
                 <i />
@@ -758,12 +826,15 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
               </>
             )}
           </div>
-        ))}
-        {multi && <div className="k-sel k-sel--multi ed-ov-at ed-sel-bounds" data-testid="editor-sel-bounds" />}
+        )}
+        {multi &&
+          activeSel.map((e, i) => (
+            <div key={elementKey(e)} className="k-sel k-sel--multi ed-ov-at ed-sel-member" data-testid="editor-sel-bounds" data-member={i} />
+          ))}
         <BoundaryMark inside={simple ? null : inside} />
         <HoverLockChip />
         <Measure treeOf={treeOf} />
-        <LikeRings treeOf={treeOf} />
+        <LikeRings treeOf={treeOf} marquee={marqueePreview} />
         {!typing && (
           <>
             <SpacingHandles treeOf={treeOf} />
@@ -771,18 +842,27 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
             <ReorderDrag store={store} treeOf={treeOf} notify={notify} />
           </>
         )}
-        <ElementMarquee store={store} treeOf={treeOf} refOf={refOf} />
-        {selection.length > 0 &&
+        <ElementMarquee
+          store={store}
+          treeOf={treeOf}
+          refOf={refOf}
+          onPreview={setMarqueePreview}
+          onCommitRect={(r) => {
+            marqueeRectRef.current = r;
+          }}
+        />
+        {activeSel.length > 0 &&
           (typing ? (
-            <SelectionChip key="typing" className="k-selchip ed-ov-at" text={EDITING_TEXT_CHIP} instant={reducedMotion} onShow={null} />
+            <SelectionChip key="typing" className="k-selchip ed-ov-at" text={EDITING_TEXT_CHIP} instant={reducedMotion} onShow={null} state={ringState} />
           ) : chipLocked && !chipInside ? (
             <SelectionChip
               key="lock"
               className="k-selchip k-selchip--lock ed-ov-at"
-              text={lockChip(multi ? chipText(selection, simple) : first!.name)}
+              text={lockChip(multi ? chipText(activeSel, simple) : first!.name)}
               instant={reducedMotion}
               onShow={canShow ? showInLayers : null}
               locked
+              state={ringState}
             >
               <LockGlyph />
             </SelectionChip>
@@ -790,9 +870,10 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
             <SelectionChip
               key={chipInside ? "inside" : "chip"}
               className={chipInside ? "k-selchip k-selchip--component ed-ov-at" : "k-selchip ed-ov-at"}
-              text={chipInside ? insideChip(inside) : chipText(selection, simple)}
+              text={chipInside ? insideChip(inside) : chipText(activeSel, simple, likeAll?.count)}
               instant={reducedMotion}
               onShow={canShow ? showInLayers : null}
+              state={ringState}
             />
           ))}
       </div>
@@ -805,6 +886,9 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         structure={directEdit.structure}
         typing={typing}
         root={barRoot}
+        likeMatches={likeMatches}
+        ringState={ringState}
+        onDoneText={doneTextEdit}
       />
       {interact && (
         <div className="v-banner v-banner--quiet ed-interact-banner" role="status" data-testid="editor-interact-banner">

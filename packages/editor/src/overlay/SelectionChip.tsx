@@ -59,6 +59,7 @@ export function SelectionChip({
   instant,
   onShow,
   locked = false,
+  state,
   children,
 }: {
   className: string;
@@ -66,6 +67,7 @@ export function SelectionChip({
   instant: boolean;
   onShow: (() => void) | null;
   locked?: boolean;
+  state?: "entering" | "open" | "closing";
   children?: ReactNode;
 }) {
   const label = (
@@ -74,9 +76,10 @@ export function SelectionChip({
     </ChipLabel>
   );
   const lockAttr = locked ? { "data-locked": "" } : {};
+  const stateAttr = state ? { "data-state": state } : {};
   if (!onShow)
     return (
-      <div className={className} data-testid="editor-selchip" {...lockAttr}>
+      <div className={className} data-testid="editor-selchip" {...lockAttr} {...stateAttr}>
         {label}
       </div>
     );
@@ -89,6 +92,7 @@ export function SelectionChip({
       title="Show in Layers"
       onClick={onShow}
       {...lockAttr}
+      {...stateAttr}
     >
       {label}
     </button>

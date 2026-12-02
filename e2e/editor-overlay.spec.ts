@@ -116,9 +116,9 @@ test("OV-1: hovering a StatusPill outlines it at its on-screen rect, at 50% and 
     await expect(page.getByTestId("editor-hover")).toBeVisible();
     await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", "StatusPill");
     near(await rectOf(page, "editor-hover"), pill);
-    // A 1 px dashed line on screen whatever the zoom.
+    // V3-03 Hover outline: a 1 px solid line on screen whatever the zoom.
     const border = await page.getByTestId("editor-hover").evaluate((el) => getComputedStyle(el).borderTopWidth + " " + getComputedStyle(el).borderTopStyle);
-    expect(border).toBe("1px dashed");
+    expect(border).toBe("1px solid");
   }
 });
 
@@ -152,7 +152,8 @@ test("OV-3 / OV-4: a click selects a StatusPill (◇ StatusPill), ⇧-click adds
   await page.mouse.up();
   await page.keyboard.up("Shift");
   await expect(page.getByTestId("editor-selchip")).toHaveText("2 · StatusPill");
-  await expect(page.getByTestId("editor-sel")).toHaveCount(2);
+  await expect(page.getByTestId("editor-sel")).toHaveCount(1);
+  await expect(page.getByTestId("editor-sel-bounds")).toHaveCount(2);
   // Each box of a multi-selection is drawn without handles.
   await expect(page.locator("[data-testid=editor-sel] > i")).toHaveCount(0);
   // Escape clears the selection, the frame's and the elements'.

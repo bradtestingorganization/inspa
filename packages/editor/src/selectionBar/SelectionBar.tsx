@@ -12,9 +12,11 @@
  * second Esc is the canvas's own (it clears the selection).
  */
 import { commentTargetOf } from "../people/target.js";
+import { compose } from "../composer/compose.js";
 import "@inspa/kit/menu.css";
 import "./selection-bar.css";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { flipTo, liquid } from "@inspa/kit/motion";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Layer, Scene, SceneOp, ValueRef } from "@inspa/protocol";
 import type { Frame } from "../doc.js";
 import { tokensOf } from "../inspector/designModel.js";
@@ -65,6 +67,12 @@ export interface SelectionBarProps {
   typing: boolean;
   /** The canvas root: the bar is placed inside it. */
   root: () => HTMLElement | null | undefined;
+  /** Visible matching elements for "Like this · n" and docking under the lowest like-ring. */
+  likeMatches?: readonly ElementRef[];
+  /** Shared ring lifecycle state (entering | open | closing). */
+  ringState?: "entering" | "open" | "closing";
+  /** Commits live inline text editing when Done is pressed. */
+  onDoneText?: () => void;
 }
 
 /** One pickable value: a project token first, else a raw one. */
@@ -109,7 +117,13 @@ interface Target {
 }
 
 /** Where the target is, in the screen px of the canvas root. */
-function anchorOf(t: Target, scene: Scene, frames: readonly Frame[], cam: { x: number; y: number; zoom: number }): Rect | null {
+function anchorOf(
+  t: Target,
+  scene: Scene,
+  frames: readonly Frame[],
+  cam: { x: number; y: number; zoom: number },
+  allLikeBoxes?: readonly ElementRef[],
+): Rect | null {
   const boxes: Rect[] = [];
   if (t.source === "scene")
     for (const l of t.layers) {
@@ -117,7 +131,7 @@ function anchorOf(t: Target, scene: Scene, frames: readonly Frame[], cam: { x: n
       boxes.push({ x: o.x, y: o.y, w: l.box.w, h: l.box.h });
     }
   else
-    for (const e of t.els) {
+    for (const e of allLikeBoxes && allLikeBoxes.length > 1 ? allLikeBoxes : t.els) {
       const f = frames.find((x) => x.id === e.frameId);
       if (f) boxes.push({ x: f.x + e.box.x, y: f.y + e.box.y, w: e.box.width, h: e.box.height });
     }
@@ -127,13 +141,14 @@ function anchorOf(t: Target, scene: Scene, frames: readonly Frame[], cam: { x: n
 }
 
 export function SelectionBar(props: SelectionBarProps) {
-  const { store, frames, commands, locks, parentOf, structure, typing, root } = props;
+  const { store, frames, commands, locks, parentOf, structure, typing, root, likeMatches = [], ringState, onDoneText } = props;
   const view = useViewApi();
   const editorCommands = useCommands();
   const drawSel = useView((s) => s.drawSelection);
   const tool = useView((s) => s.draw);
   const reduced = useView((s) => s.reducedMotion);
   const selection = useOverlay((s) => s.selection);
+  const likeAll = useOverlay((s) => s.likeAll);
   const interact = useOverlay((s) => s.interact);
   const { doc } = canvasScene();
   const [scene, setScene] = useState(() => readScene(doc));
@@ -193,17 +208,37 @@ export function SelectionBar(props: SelectionBarProps) {
   }, [drawSel, scene, selection, interact, parentOf, locks, commands.lockKeyOf]);
 
   // Hidden while a pointer is down on the canvas (a drag, a resize, a stroke) and 150 ms after; while a drawing tool is in
-  // hand; while text is typed into the item; and under 15% zoom (placement).
+  // hand; while drawn text is typed into the item; and under 15% zoom (placement). Inline live-text editing keeps
+  // the bar visible as Text controls (V3-03 MO-SEL-9).
   const bar = useRef<HTMLDivElement>(null);
   const tag = useRef<HTMLDivElement>(null);
-  const targetRef = useRef(target);
-  targetRef.current = target;
+  const lastTargetRef = useRef<Target | null>(null);
+  if (target) lastTargetRef.current = target;
+  const activeTarget = target ?? (ringState === "closing" ? lastTargetRef.current : null);
+  const targetRef = useRef(activeTarget);
+  targetRef.current = activeTarget;
   const framesRef = useRef(frames);
   framesRef.current = frames;
   const sceneRef = useRef(scene);
   sceneRef.current = scene;
+  const likeAllRef = useRef(likeAll);
+  likeAllRef.current = likeAll;
+  const likeMatchesRef = useRef(likeMatches);
+  likeMatchesRef.current = likeMatches;
   const schedule = useRef<() => void>(() => {});
   const [typingScene, setTypingScene] = useState(false);
+  // MO-SEL-9: FLIP bar width when toggling inline text editing.
+  const flipBeforeRef = useRef<DOMRect | null>(null);
+  const prevTypingRef = useRef(typing);
+  if (prevTypingRef.current !== typing) {
+    prevTypingRef.current = typing;
+    if (bar.current && !reduced) flipBeforeRef.current = bar.current.getBoundingClientRect();
+  }
+  useLayoutEffect(() => {
+    const before = flipBeforeRef.current;
+    flipBeforeRef.current = null;
+    if (before && bar.current && !reduced) void flipTo(bar.current, before);
+  }, [typing, reduced]);
   useEffect(() => {
     const el = root();
     if (!el) return;
@@ -241,12 +276,34 @@ export function SelectionBar(props: SelectionBarProps) {
     };
   }, [root]);
 
-  const hidden = !target || typing || typingScene || tool !== null;
+  const hidden = !activeTarget || typingScene || tool !== null;
   const barHidden = useRef(hidden);
   barHidden.current = hidden;
-  useEffect(() => setLinkOpen(false), [target?.layers[0]?.id]);
+  useEffect(() => setLinkOpen(false), [activeTarget?.layers[0]?.id]);
   useEffect(() => {
     let raf = 0;
+    let lastCam = view.getState().camera;
+    let lastKey: string | null = null;
+    let lastBelow: boolean | null = null;
+    let camTimer: ReturnType<typeof setTimeout> | undefined;
+    let flipTimer: ReturnType<typeof setTimeout> | undefined;
+    let base: { left: number; top: number; width: number; height: number } | null = null;
+    const placeBarAt = (b: HTMLElement, x: number, y: number, animate: boolean, isReduced: boolean) => {
+      if (!base) {
+        const saved = b.style.transform;
+        b.style.transform = "";
+        const r = b.getBoundingClientRect();
+        b.style.transform = saved;
+        base = { left: r.left, top: r.top, width: r.width || 1, height: r.height || 36 };
+      }
+      // Keep the kit glide at scale 1 (translate only) so changing bar width between modes never stretches text.
+      const targetRect = { left: base.left + Math.round(x), top: base.top + Math.round(y), width: base.width, height: base.height };
+      if (!animate || isReduced) {
+        void liquid.glide(b, targetRect, { reduce: true });
+      } else {
+        void liquid.glide(b, targetRect, { spring: "snap", reduce: false });
+      }
+    };
     const draw = () => {
       raf = 0;
       const b = bar.current;
@@ -254,7 +311,18 @@ export function SelectionBar(props: SelectionBarProps) {
       const rootEl = root();
       if (!b || !t || !rootEl) return;
       const cam = view.getState().camera;
-      const a = anchorOf(t, sceneRef.current, framesRef.current, cam);
+      const camMoved = cam !== lastCam;
+      lastCam = cam;
+      const isReduced = view.getState().reducedMotion;
+      if (camMoved && !isReduced && lastKey !== null) {
+        b.dataset.camMoving = "";
+        clearTimeout(camTimer);
+        camTimer = setTimeout(() => {
+          if (bar.current) delete bar.current.dataset.camMoving;
+        }, 80);
+      }
+      const curLikeAll = likeAllRef.current;
+      const a = anchorOf(t, sceneRef.current, framesRef.current, cam, curLikeAll ? likeMatchesRef.current : undefined);
       if (!a) return void (b.hidden = true);
       // V3-02 / V3-03: below the selection inside the safe area, clamped to its frame, never on the frame's header lane.
       const W = rootEl.clientWidth;
@@ -268,7 +336,33 @@ export function SelectionBar(props: SelectionBarProps) {
         ...(frame && f ? { frame, header: headerLaneOnScreen(f, cam) } : {}),
       });
       b.hidden = !p.visible;
-      b.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px)`;
+      const key =
+        t.source === "live"
+          ? `${t.els.map((e) => `${e.frameId}|${e.src}|${e.nth}`).join(";")}|${curLikeAll ? "like" : "one"}`
+          : `s:${t.layers.map((l) => l.id).join(";")}`;
+      const follows = lastKey !== null && key !== lastKey;
+      lastKey = key;
+      const flipped = lastBelow !== null && p.below !== lastBelow;
+      lastBelow = p.below;
+
+      clearTimeout(flipTimer);
+      if (flipped && !isReduced && !camMoved) {
+        // MO-SEL-6: fade out 80ms, move, fade in 140ms on the other side with translateY(+-4px -> 0).
+        const animOut = b.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 80, easing: "linear" });
+        flipTimer = setTimeout(() => {
+          animOut.cancel();
+          placeBarAt(b, p.x, p.y, false, isReduced);
+          b.animate(
+            [
+              { opacity: 0, translate: `0 ${p.below ? -4 : 4}px` },
+              { opacity: 1, translate: "0 0" },
+            ],
+            { duration: 140, easing: "ease-out" },
+          );
+        }, 80);
+      } else {
+        placeBarAt(b, p.x, p.y, follows && !camMoved, isReduced);
+      }
       if (p.below) b.dataset.below = "";
       else delete b.dataset.below;
       // V3-03 DOM contract: which side of the selection the bar is on.
@@ -276,7 +370,7 @@ export function SelectionBar(props: SelectionBarProps) {
       const n = tag.current;
       if (n) {
         n.hidden = !p.visible || t.source !== "scene";
-        const q = tagPlacement(a, { h: n.offsetHeight || 20 }, frame?.y);
+        const q = tagPlacement(a, { h: n.offsetHeight || 18 }, frame?.y);
         n.style.transform = `translate(${Math.round(q.x)}px, ${Math.round(q.y)}px)`;
         if (q.inside) n.dataset.inside = "";
         else delete n.dataset.inside;
@@ -297,11 +391,13 @@ export function SelectionBar(props: SelectionBarProps) {
       offStore();
       window.removeEventListener("resize", request);
       if (raf) cancelAnimationFrame(raf);
+      clearTimeout(camTimer);
+      clearTimeout(flipTimer);
       schedule.current = () => {};
     };
   }, [view, store, root]);
   // Placed again whenever what it is on, or what it holds, changes (its width changes with the controls).
-  useEffect(() => schedule.current(), [target, hidden, tokens]);
+  useEffect(() => schedule.current(), [activeTarget, hidden, tokens, likeAll, likeMatches, typing]);
 
   // ---- writes ----------------------------------------------------------------------------------------------------
   const run = useCallback((ops: SceneOp[]) => doc.transact(() => ops.forEach((op) => applyOp(doc, op, CANVAS_ORIGIN)), CANVAS_ORIGIN), [doc]);
@@ -448,11 +544,19 @@ export function SelectionBar(props: SelectionBarProps) {
     return ts.length ? ts.map(tokenChoice) : rawChoices([...FALLBACK_TYPE_STYLES]).map((c) => ({ ...c, token: c.label, value: undefined }));
   }, [tokens]);
 
-  if (!target) return null;
-  const t = target;
+  if (!activeTarget) return null;
+  const t = activeTarget;
   const first = t.layers[0];
   const rect = first?.kind === "rect";
-  const ids = controlsFor(t.kind, { hasParent: t.count === 1 && !!t.parentName, rectangle: rect });
+  const liveMatches = t.source === "live" && t.els.length === 1 ? likeMatches.length : 0;
+  const allLike = !!likeAll && t.source === "live" && t.els.length === 1;
+  const ids = controlsFor(t.kind, {
+    hasParent: t.count === 1 && !!t.parentName,
+    rectangle: rect,
+    matches: liveMatches,
+    allLike,
+    editingText: typing,
+  });
   const scn = t.source === "scene";
   const sameParent = new Set(t.layers.map((l) => l.parent)).size === 1;
   const tl = scn && first?.kind === "text" ? first : undefined;
@@ -474,10 +578,44 @@ export function SelectionBar(props: SelectionBarProps) {
     const live = t.source === "live";
     const can = live ? !!editorCommands.writeStyle : true;
     switch (id) {
+      case "likeThis":
+        return (
+          <button
+            type="button"
+            className="ed-sbar-btn ed-sbar-like"
+            data-ctl
+            data-testid="editor-selbar-like"
+            title="All like this  ⌘⇧A"
+            onClick={() => {
+              const e = t.els[0];
+              if (!e) return;
+              store.getState().setLikeAll({
+                frameId: e.frameId,
+                src: e.src,
+                ...(e.usage ? { usage: e.usage } : {}),
+                count: liveMatches,
+              });
+            }}
+          >
+            {`Like this · ${liveMatches > 40 ? "40+" : liveMatches}`}
+          </button>
+        );
+      case "likeCount":
+        return (
+          <span className="ed-sbar-count" data-testid="editor-selbar-like-count">
+            {`${likeAll?.count ?? liveMatches} ${t.name}`}
+          </span>
+        );
+      case "justThisOne":
+        return (
+          <button type="button" className="ed-sbar-btn" data-ctl data-testid="editor-selbar-just-one" onClick={() => store.getState().setLikeAll(null)}>
+            Just this one
+          </button>
+        );
       case "count":
         return <span className="ed-sbar-count" data-ctl>{`${t.count} ${scn ? "layers" : "elements"}`}</span>;
       case "style": {
-        if (t.kind === "text") {
+        if (t.kind === "text" || typing) {
           const ts = first && first.kind === "text" ? cur(typeStyles, first.typeStyle) : undefined;
           return (
             <Pick
@@ -490,8 +628,7 @@ export function SelectionBar(props: SelectionBarProps) {
             />
           );
         }
-        // A box, shape or path has no type style: the picker reads what it is. A component's is its variant.
-        return <Pick id={id} label={t.kind === "component" ? "Variant" : "Kind"} text={t.detail} options={[]} disabled />;
+        return null;
       }
       case "parent":
         return (
@@ -623,7 +760,7 @@ export function SelectionBar(props: SelectionBarProps) {
         const props = first?.kind === "component" ? Object.entries(first.props ?? {}).slice(0, 2) : [];
         return (
           <span className="ed-sbar-props" data-ctl tabIndex={-1} title="Variant and key props">
-            {props.length ? props.map(([k, v]) => `${k}: ${String(v)}`).join(" · ") : t.detail}
+            {props.length ? props.map(([k, v]) => `${k}: ${String(v)}`).join(" · ") : "Default"}
           </span>
         );
       }
@@ -754,12 +891,52 @@ export function SelectionBar(props: SelectionBarProps) {
             <span>Wrap in frame</span>
           </Btn>
         );
+      case "ask":
+        return (
+          <Btn
+            id={id}
+            label="Ask about this"
+            title="Ask about this"
+            onClick={() => {
+              const e = t.els[0];
+              compose({
+                text: "",
+                ...(e
+                  ? {
+                      target: {
+                        frameId: e.frameId,
+                        name: e.name,
+                        element: {
+                          src: e.src,
+                          name: e.name,
+                          isComponent: e.isComponent,
+                          box: e.box,
+                          ...(e.usage ? { usage: e.usage } : {}),
+                        },
+                      },
+                    }
+                  : {}),
+              });
+            }}
+          >
+            <SparkIcon />
+          </Btn>
+        );
+      case "done":
+        return (
+          <button type="button" className="ed-sbar-btn ed-sbar-done" data-ctl data-testid="editor-selbar-done" title="Done  ↵" onClick={() => onDoneText?.()}>
+            <span>Done</span>
+            <span className="ed-sbar-kbd" aria-hidden="true">
+              ↵
+            </span>
+          </button>
+        );
       case "lock":
         return (
           <Btn
             id={id}
-            label={t.locked ? "Unlock" : "Lock"}
-            title={`${t.locked ? "Unlock" : "Lock"}  L`}
+            label={t.locked ? "Unlock" : "Lock from agents"}
+            title={`${t.locked ? "Unlock" : "Lock from agents"}  L`}
             pressed={t.locked}
             disabled={!scn && !commands.setLock}
             onClick={toggleLock}
@@ -865,11 +1042,13 @@ export function SelectionBar(props: SelectionBarProps) {
         ref={bar}
         className="ed-sbar"
         role="toolbar"
-        aria-label={`${t.name} styling`}
+        aria-label={typing ? "Text" : allLike ? `Selection, ${likeAll?.count ?? liveMatches}` : `${t.name} styling`}
         aria-orientation="horizontal"
         data-testid="editor-selbar"
         data-kind={t.kind}
         data-source={t.source}
+        data-state={ringState ?? "open"}
+        data-mode={typing ? "text-edit" : allLike ? "like-all" : undefined}
         data-reduced={reduced ? "" : undefined}
         hidden={hidden}
         onKeyDown={onKeyDown}
@@ -1116,6 +1295,7 @@ const svg = (d: string) => (
   </svg>
 );
 const LockIcon = () => svg("M4.5 7.5h7v5.5h-7zM6 7.5V5.5a2 2 0 014 0v2");
+const SparkIcon = () => svg("M8 1.8l1.5 3.7 3.7 1.5-3.7 1.5L8 12.2 6.5 8.5 2.8 7l3.7-1.5z");
 const CommentIcon = () => svg("M3 3.5h10v7H7l-3 2.5v-2.5H3z");
 const LinkIcon = () => svg("M6.5 9.5l3-3M7 5l1-1a2.5 2.5 0 013.5 3.5l-1 1M9 11l-1 1A2.5 2.5 0 014.5 8.5l1-1");
 const ListIcon = () => svg("M6 4.5h7M6 8h7M6 11.5h7M3 4.5h.01M3 8h.01M3 11.5h.01");
