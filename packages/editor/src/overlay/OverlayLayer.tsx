@@ -21,7 +21,8 @@ import { BoundaryMark } from "./Boundary.js";
 import { boundaryAnnounce, boundaryOf, canEnter, confine, insideChip } from "./boundary-geometry.js";
 import { createBridge, frameOrigin, type Bridge } from "./bridge.js";
 import { type NoticeOffer, useOverlayCommands } from "./commands.js";
-import { buildTree, chipPlacement, EMPTY_TREE, hitTest, refOf, type BoxTree } from "./hit.js";
+import { buildTree, chipPlacement, EMPTY_TREE, hitTest, refOf, siblingOf, type BoxTree } from "./hit.js";
+import { announce } from "../regions.js";
 import {
   announceText,
   chipText,
@@ -202,6 +203,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   locksRef.current = { locks, keyOf: commands.lockKeyOf };
   const [announceLock] = useState(() => (text: string) => {
     if (live.current) live.current.textContent = text;
+    announce(text);
   });
   useLockKeys(store, commands, locks, announceLock);
   useEffect(() => registerLockAnnouncer(store, announceLock), [store, announceLock]);
@@ -294,6 +296,8 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     const el = layer.current;
     if (!el) return;
     let raf = 0;
+    let nextTimer = 0;
+    let lastNextKey = "";
     const ring = createRingGlide();
     // What the last draw saw: the single selection's element (null for none or several) and the camera.
     let lastKey: string | null = null;
@@ -393,6 +397,35 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
           });
         }
       }
+      const nextNode = el.querySelector<HTMLElement>("[data-testid=editor-next-ring]");
+      const typingNow = textEditingOf(store).getState().editing !== null;
+      const single = !typingNow && sel.length === 1;
+      const nextKey = single ? `${selKey}@${cam.x},${cam.y},${cam.zoom}` : "";
+      if (nextKey !== lastNextKey) {
+        lastNextKey = nextKey;
+        window.clearTimeout(nextTimer);
+        if (nextNode) {
+          nextNode.hidden = true;
+          nextNode.dataset.state = "closed";
+        }
+        if (nextKey) {
+          nextTimer = window.setTimeout(() => {
+            const cur = store.getState().selection;
+            const n = el.querySelector<HTMLElement>("[data-testid=editor-next-ring]");
+            if (!n || cur.length !== 1 || textEditingOf(store).getState().editing !== null) return;
+            const firstEl = cur[0]!;
+            const tree = trees.current.get(firstEl.frameId)?.tree;
+            if (!tree) return;
+            const idx = indexOf(tree, firstEl);
+            const sib = idx !== null ? siblingOf(tree, idx, 1) : null;
+            const nr = sib !== null ? toScreen(firstEl.frameId, tree.nodes[sib]!.box) : null;
+            if (!nr) return;
+            place(n, nr);
+            n.hidden = false;
+            n.dataset.state = "open";
+          }, 80);
+        }
+      }
       const chip = el.querySelector<HTMLElement>("[data-testid=editor-selchip]");
       if (chip && primaryRect) {
         const r = primaryRect;
@@ -435,6 +468,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       offStore();
       offBoundary();
       if (raf) cancelAnimationFrame(raf);
+      window.clearTimeout(nextTimer);
       schedule.current = () => {};
     };
   }, [view, store, boundary]);
@@ -459,7 +493,9 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       // "md, light": the frame's size and theme, in the words its header chips use (announce.ts).
       const facts = framesStore.getState();
       const words = frame ? frameWords(frame, selectFrame(facts, frame.id), facts.viewports, viewSimple.current) : [];
-      node.textContent = gone ? "The selected element is gone after a reload. Selection cleared." : announceText(s.selection, frame?.name, likeThis, words);
+      const msg = gone ? "The selected element is gone after a reload. Selection cleared." : announceText(s.selection, frame?.name, likeThis, words);
+      node.textContent = msg;
+      announce(msg);
       lost.current = false;
     });
   }, [store, framesStore]);
@@ -467,7 +503,11 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     const node = live.current;
     if (!node) return;
     return boundary.subscribe((b, prev) => {
-      if (b.inside !== prev.inside) node.textContent = boundaryAnnounce(b.inside, prev.inside);
+      if (b.inside !== prev.inside) {
+        const msg = boundaryAnnounce(b.inside, prev.inside);
+        node.textContent = msg;
+        announce(msg);
+      }
     });
   }, [boundary]);
 
@@ -806,6 +846,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     <>
       <div ref={layer} className="ed-ov" aria-hidden="true" data-testid="editor-overlay">
         <div className="k-hover ed-ov-at" data-testid="editor-hover" hidden />
+        <div className="k-next ed-ov-at" data-testid="editor-next-ring" data-state="closed" hidden />
         {activeSel.length > 0 && (
           <div
             key="sel-ring"

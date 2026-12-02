@@ -117,6 +117,14 @@
   box-shadow: 0 0 0 2px var(--sel), 0 0 0 8px var(--sel-soft, color-mix(in srgb, var(--sel) 18%, transparent));
 }
 .ed-region-glow[hidden] { display: none; }
+.ed-focus-ring {
+  position: fixed;
+  z-index: 41;
+  box-sizing: border-box;
+  pointer-events: none;
+  box-shadow: var(--focus-ring);
+}
+.ed-focus-ring[hidden] { display: none; }
 /* V3-04 › Shortcut sheet: the filter field at the top, in the field's inset ring (V3-04 › Field focus), one ring only. */
 .ed .ed-keys-filter { margin-bottom: 12px; }
 .ed .ed-keys-filter input:focus-visible { box-shadow: none; }

@@ -74,6 +74,15 @@
   border: var(--k-px) solid color-mix(in srgb, var(--k-color) 55%, transparent);
   border-radius: 3px;
 }
+.ed-ov .k-next {
+  position: absolute;
+  box-sizing: border-box;
+  border: var(--k-px) dashed color-mix(in srgb, var(--sel) 55%, transparent);
+  border-radius: 3px;
+  opacity: 0.35;
+  pointer-events: none;
+}
+.ed-ov .k-next[hidden] { display: none; }
 .ed-ov .k-sel {
   border-width: calc(1.5 * var(--k-px));
 }
@@ -116,6 +125,21 @@
   .ed-ov .k-sel[data-editing]::after {
     animation: k-fade var(--dur-fade) linear both;
   }
+  .ed-ov .k-sel[data-pulse="focus"] {
+    animation: ed-sel-focus-pulse var(--dur-snap) var(--spring-snap);
+  }
+  .ed-ov .k-next[data-state="open"] {
+    animation: ed-next-in var(--dur-fade) linear both;
+  }
+}
+
+@keyframes ed-next-in {
+  from { opacity: 0; }
+  to { opacity: 0.35; }
+}
+@keyframes ed-sel-focus-pulse {
+  0%, 100% { scale: 1; }
+  40% { scale: 1.04; }
 }
 
 @keyframes ed-sel-enter {

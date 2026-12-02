@@ -199,6 +199,7 @@ export function Rail() {
         aria-orientation="vertical"
         aria-label="Panel buttons"
         data-testid="editor-rail"
+        data-state={hidden ? "closed" : "open"}
         data-hidden={hidden ? "" : undefined}
         inert={hidden}
         onKeyDown={onRailKey}

@@ -16,6 +16,7 @@ import "@inspa/kit/runs.css";
 import "./runs.css";
 import { useComposerAnchor } from "../composer/anchor.js";
 import { useDocApi, useSession, useView, useViewApi } from "../stores.js";
+import { announce } from "../regions.js";
 import { createPanelCamera } from "../panels/flights.js";
 import { flyTarget } from "../panels/geometry.js";
 import {
@@ -57,6 +58,10 @@ export function Runs({ host }: { host: RunsHost }) {
   const filter = useStore(store, (s) => s.filter);
   const expanded = useStore(store, (s) => s.expanded);
   const said = useStore(store, (s) => s.said);
+  useEffect(() => {
+    if (!said.text) return;
+    announce(said.text, /\bneeds you\b/i.test(said.text));
+  }, [said.n, said.text]);
   const hidden = useView((s) => s.chromeHidden);
   // A draft file (no repo) draws the Simple column (SY-3): the depth follows the file.
   const simple = useView((s) => s.depth === "draft");

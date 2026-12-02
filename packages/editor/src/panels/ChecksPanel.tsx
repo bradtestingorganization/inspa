@@ -28,6 +28,7 @@ import "./library.css";
 import type { CheckRow } from "./commands.js";
 import { isLiveFrame, useBridgeFor, useFrameBridge } from "./frameBridge.js";
 import type { Frame } from "../doc.js";
+import { tip } from "../surfaces/tips.js";
 import { railCounts } from "./counts.js";
 import { activeRows, dismissedChecks, useDismissed } from "./dismissed.js";
 import { PanelHeader } from "./PanelHeader.js";
@@ -219,7 +220,7 @@ function AllChecks({ title, onClose, live }: { title: string; onClose: () => voi
             Fix all
           </button>
         )}
-        <button type="button" className="v-ib" aria-label={`Close ${title}`} title="Close (\\)" onClick={onClose} data-testid="editor-panel-close">
+        <button type="button" className="v-ib" aria-label={`Close ${title}`} {...tip("Close", "\\")} onClick={onClose} data-testid="editor-panel-close">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
             <path d="M4 4l8 8M12 4l-8 8" />
           </svg>
@@ -382,7 +383,7 @@ function FrameChecks({ title, onClose, frame, bridge }: { title: string; onClose
           Fix all
         </button>
       )}
-      <button type="button" className="v-ib" aria-label={`Close ${title}`} title="Close (\)" onClick={onClose} data-testid="editor-panel-close">
+      <button type="button" className="v-ib" aria-label={`Close ${title}`} {...tip("Close", "\\")} onClick={onClose} data-testid="editor-panel-close">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
           <path d="M4 4l8 8M12 4l-8 8" />
         </svg>
