@@ -1,7 +1,7 @@
 // Playwright project `editor-history` (derived from this file, see e2e/projects.mjs): History and changes (#880; master
 // doc › Canvas screens › C11 · A run lands, C11 · History and changes, C11 · One change opened; E12 SF-10, E07 SH-12)
 // on a copy of Ledgerly with the fake agent:
-//   1. A run lands: the landed toast and the run card both offer See changes, the History button gets its blue dot,
+//   1. A run lands: its landed line (V3-09) and its run card both offer See changes, the History button gets its blue dot,
 //      and each way in opens the sheet on that turn.
 //   2. The conversation: the prompt turn (prompt bubble, target chip, the agent's reply) and the direct edit as its own
 //      entry, grouped by day; the filters and search narrow it.
@@ -68,7 +68,7 @@ async function open(page: Page) {
   await page.mouse.click(720, 450);
 }
 
-test("a run lands: toast, run card and the History dot each open the sheet on that turn", async ({ page }, info) => {
+test("a run lands: its landed line, its run card and the History dot each open the sheet on that turn", async ({ page }, info) => {
   test.setTimeout(120_000);
   await open(page);
   const history = page.getByTestId("editor-steps");
@@ -85,12 +85,13 @@ test("a run lands: toast, run card and the History dot each open the sheet on th
     { src: `${REL}:${line}:7` },
   );
 
-  // 1. The landed toast offers See changes, and the History button has its dot.
-  const toastAction = page.getByTestId("editor-toast-action");
-  await expect(toastAction).toHaveText("See changes", { timeout: 60_000 });
+  // 1. The run's landed line offers See changes (V3-09: it took the landed toast's place), and the History button has
+  // its dot.
+  const seeLine = page.getByTestId("runs-stack").getByTestId("run-see-change");
+  await expect(seeLine).toHaveText("See changes", { timeout: 60_000 });
   await expect(history).toHaveAttribute("data-new", "", { timeout: 15_000 });
-  await page.screenshot({ path: info.outputPath("landed-toast.png") });
-  await toastAction.click();
+  await page.screenshot({ path: info.outputPath("landed-line.png") });
+  await seeLine.click();
   const sheet = page.getByTestId("history-sheet");
   await expect(sheet).toBeVisible();
   const selected = sheet.locator('[data-testid="history-entry"][aria-selected="true"]');
@@ -106,17 +107,17 @@ test("a run lands: toast, run card and the History dot each open the sheet on th
   await expect(sheet).toHaveCount(0);
   await expect(history).toBeFocused();
 
-  // The run card's See changes opens it on the same turn. Pressed from the keyboard: the welcome toast can sit over the
-  // runs pill for a moment and take a mouse click.
+  // The run's See changes opens it on the same turn. Its landed line leaves after 4 s (V3-09 MO-RN-12); then the run
+  // is under Landed today in the expanded stack (⌘J). Pressed from the keyboard: a toast can sit over the stack for a
+  // moment and take a mouse click.
   const press = async (testId: string) => {
     const el = page.getByTestId(testId).first();
     await el.focus();
     await page.keyboard.press("Enter");
   };
-  await press("runs-pill");
-  const seeChanges = page.getByTestId("run-see-changes").first();
-  await expect(page.getByTestId("runs-group-ended").or(seeChanges).first()).toBeVisible();
-  if (!(await seeChanges.isVisible())) await press("runs-group-ended");
+  await expect(page.getByTestId("runs-stack").locator('[data-status="landed"]')).toHaveCount(0, { timeout: 10_000 });
+  await page.keyboard.press("ControlOrMeta+j");
+  await press("runs-group-ended");
   await press("run-see-changes");
   await expect(sheet.locator('[data-testid="history-entry"][aria-selected="true"]')).toContainText("make the empty title red");
   await page.keyboard.press("Escape");
@@ -340,7 +341,7 @@ test("viewing a step is read-only everywhere: the inspector says so and writes n
   await page.keyboard.press("Enter");
   await expect(input).toHaveValue("make the pill rounder");
   await page.waitForTimeout(1500);
-  await expect(page.getByTestId("runs-pill")).toHaveText("Runs");
+  await expect(page.getByTestId("runs-stack").locator('[data-status="running"], [data-status="queued"]')).toHaveCount(0);
   expect(srcSnapshot()).toBe(before);
 
   // Back to now: the note goes, the element bar's writes come back, and the kept prompt can be sent.

@@ -96,9 +96,9 @@ test("when the one fix fails too, the card says so in plain words, and nothing t
   writeFileSync(failFile, "crash\n");
   const prompts = await open(page, () => undefined);
   await send(page, "Make the totals louder");
-  const pill = page.getByTestId("runs-pill");
-  await expect(pill).toContainText("Didn't land", { timeout: 60_000 });
-  await pill.click();
+  // V3-09: the failed run's line says Didn't land and opens as its failure card (MO-RN-14).
+  const failed = page.getByTestId("runs-stack").locator('[data-status="failed"]');
+  await expect(failed).toHaveAccessibleName(/^Didn't land/, { timeout: 60_000 });
   const card = page.getByTestId("run-failure");
   await expect(card).toBeVisible();
   await expect(card.getByTestId("run-failure-tried")).toHaveText("It tried one fix by itself, and that didn't work either.");

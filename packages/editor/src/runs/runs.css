@@ -1,36 +1,86 @@
 /*
- * Where the runs sit in the new editor (#610, E11 RN-1 and RN-2). The look is the kit's (@inspa/kit/runs.css); this is
- * only placement. The pill is 8 px above the composer's top-left corner: CM-1 is 48 px tall and 12 px above the
- * bottom (so the pill's bottom is 68 px up), centred on the canvas, and --ed-composer-w is its width until the
- * composer (#609) exports its anchor. The tray opens upward from the pill, 8 px above it, so it never covers the
- * composer; its height cap (60%, 50% under 760 px) is the kit's.
+ * The run stack (master doc › V3-09 Runs, RN-1, RN-2): a column 6 px apart with the composer's x and width, its bottom
+ * 8 px above the capsule (or the decide strip); Runs.tsx sets left, width and bottom from the composer's anchor (the
+ * fallback below is the capsule's centred place). Lines are 40 px, radius 14, on the islands' paper and shadow; the
+ * one that needs you wears the note ring. A line grown into a card keeps its x and width and grows upward.
  */
-.ed-runs {
+.ed-stack {
   position: absolute;
-  left: 12px;
-  bottom: 12px; /* bottom left, under the toasts (72 px up) */
+  left: 50%;
+  bottom: 72px;
   z-index: 30;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
+  justify-content: flex-end;
+  gap: 6px;
+  width: 520px;
+  max-height: 60%;
   pointer-events: none;
+  translate: -50% 0;
 }
-.ed-runs > * { pointer-events: auto; }
-.ed-runs[data-hidden] { visibility: hidden; }
-.ed-runs[data-hidden] > * { pointer-events: none; }
-.ed-runs .ed-sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
+.ed-stack[data-anchored] { translate: none; }
+@media (max-height: 760px) { .ed-stack { max-height: 50%; } }
+.ed-stack > * { pointer-events: auto; }
+.ed-stack[data-hidden] { visibility: hidden; }
+.ed-stack[data-hidden] > * { pointer-events: none; }
+.ed-stack .ed-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ed-stack-list, .ed-stack-ended { display: flex; flex-direction: column; gap: 6px; min-height: 0; margin: 0; padding: 0; overflow: auto; list-style: none; }
+.ed-line-item { position: relative; border-radius: 14px; }
+.ed-line-item:focus { outline: none; }
+.ed-line-item:focus-visible { box-shadow: var(--focus-ring); }
+.ed-line {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 40px;
+  padding: 0 6px 0 12px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: var(--sh-2);
+  color: var(--ink);
+  font: var(--fw-regular) var(--fs-small) / 1 var(--sans);
+  text-align: left;
   white-space: nowrap;
+  cursor: default;
 }
-.ed-runpill-part { display: inline-flex; align-items: center; gap: 6px; }
-/* The tray takes focus when it opens (so Esc reaches it); the dialog itself draws no ring: blue only means selected. */
-.ed-runs .ed-tray:is(:focus, :focus-visible) { outline: none; box-shadow: var(--sh-3); }
-.ed-runs-group:not(:has(.v-run)) .v-gh { color: var(--muted); }
+:root[data-theme="dark"] .ed-line { box-shadow: 0 0 0 1px var(--line); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ed-line { box-shadow: 0 0 0 1px var(--line); } }
+.ed-line-item[data-need] > .ed-line, .ed-line--summary[data-need] { box-shadow: var(--sh-2), 0 0 0 2px var(--note); }
+.ed-line-item[data-status="queued"] > .ed-line { opacity: 0.62; }
+.ed-line-mark { display: inline-grid; flex: none; place-items: center; width: 16px; height: 16px; border-radius: 50%; font: var(--fw-bold) 10px / 1 var(--sans); }
+.ed-line-mark[data-mark="running"] { background: conic-gradient(var(--spark-1), var(--spark-2), var(--spark-3), var(--spark-1)); }
+.ed-line-mark[data-mark="queued"] { box-shadow: inset 0 0 0 1.5px var(--line-strong); }
+.ed-line-mark[data-mark="need"] { background: var(--note); color: var(--on-ink); }
+.ed-line-mark[data-mark="failed"] { background: var(--danger); color: var(--on-ink); }
+.ed-line-mark[data-mark="landed"] { background: var(--ok); color: var(--on-ink); }
+.ed-line-mark[data-mark="stopped"] { background: var(--fill); color: var(--ink-2); font-size: 8px; }
+.ed-line-title { flex: 1 1 auto; min-width: 0; padding: 0; overflow: hidden; border: 0; background: none; color: inherit; font: var(--fw-semibold) var(--fs-small) / 1.2 var(--sans); text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: default; }
+.ed-line-title:focus-visible { outline: none; border-radius: 4px; box-shadow: var(--focus-ring); }
+.ed-line-where, .ed-line-note { flex: none; color: var(--muted); font-size: var(--fs-label); }
+.ed-line-segs { display: inline-flex; flex: none; gap: 3px; }
+.ed-line-seg { width: 14px; height: 4px; border-radius: 2px; background: var(--fill); }
+.ed-line-seg[data-seg="done"] { background: var(--ok); }
+.ed-line-seg[data-seg="active"] { background: var(--spark-2); }
+.ed-line-acts { display: inline-flex; flex: none; align-items: center; gap: 4px; }
+.ed-line-act { height: 28px; padding: 0 10px; border: 0; border-radius: 9px; background: var(--fill); color: var(--ink); font: var(--fw-semibold) var(--fs-label) / 1 var(--sans); cursor: default; }
+.ed-line-act:hover { background: var(--fill-hover); }
+.ed-line-act--primary { background: var(--ink); color: var(--on-ink); }
+.ed-line-act--primary:hover { background: var(--ink); }
+.ed-line-act:disabled { opacity: 0.5; }
+.ed-line-act:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.ed-line-kbd { flex: none; color: var(--muted); font: var(--fw-medium) var(--fs-label) / 1 var(--sans); }
+/* V3-09 C: the folded stack, a deck: two pages peek behind the summary line. */
+.ed-line--summary { position: relative; }
+.ed-line-pages, .ed-line-pages::before { position: absolute; left: 8px; right: 8px; top: -4px; height: 8px; border-radius: 10px 10px 0 0; background: var(--paper); box-shadow: var(--sh-1); content: ""; z-index: -1; }
+.ed-line-pages::before { left: 8px; right: 8px; top: -4px; opacity: 0.7; }
+/* A line grown into its card (MO-RN-6): the E11 card body, full width, with a fold button in its corner. */
+.ed-line-item > .v-card, .ed-line-item > .v-run, .ed-line-item > .ed-run-dismissable { box-sizing: border-box; width: 100%; max-width: none; border-radius: 16px; }
+.ed-line-fold { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; }
+.ed-stack-ctl { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 14px; background: var(--paper); box-shadow: var(--sh-2); }
+.ed-stack-ctl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ed-run-word { color: var(--ink-2); }
 .ed-run-grip { align-self: center; color: var(--muted); cursor: grab; letter-spacing: -2px; padding-right: 2px; }
 .ed-run-error { font-family: var(--mono); color: var(--danger); }
@@ -85,11 +135,6 @@
 .ed-run-line input::placeholder { color: var(--muted); }
 .ed-run-line input:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 
-/* Anchored on the composer (Runs.tsx sets left/top from its rect): the column ends 8 px above the capsule, the tray over the pill. */
-.ed-runs[data-anchored] { bottom: auto; transform: translateY(-100%); }
-/* The tray opens on liquid.enter (Runs.tsx), not a CSS keyframe; the kit's v2 tray transition would lag behind the
-   spring's per-frame inline values, so the editor's tray has none. */
-.ed-runs .ed-tray { transition: none; }
 /* A card for a step that did not land, with a × to clear it from the list. */
 .ed-run-dismissable { position: relative; }
 .ed-run-x { position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); }

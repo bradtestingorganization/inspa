@@ -87,6 +87,9 @@ test("Generate on the Missing data chip is a run in the tray and a step in Histo
   await expect(frame.getByText("0 invoices")).toBeVisible({ timeout: 30_000 });
   const chip = page.getByTestId("editor-frame-gaps");
   await expect(chip).toContainText("Missing data", { timeout: 15_000 });
+  // V3-02: header chips are hidden at rest until the header is hovered (or the frame selected).
+  await page.getByTestId("editor-frame-header").first().hover();
+  await expect(chip).toBeVisible();
   await chip.click();
   const menu = page.getByTestId("editor-frame-gaps-menu");
   await menu.locator('[data-action="generate"]').click();
@@ -100,17 +103,17 @@ test("Generate on the Missing data chip is a run in the tray and a step in Histo
   expect(existsSync(written)).toBe(true);
   expect(JSON.parse(readFileSync(join(app, "inspa", "fixtures", "_manifest.json"), "utf8")).endpoints["GET api.invoices"].from).toBe("agent-run");
 
-  // The run is in the tray, with its label and agent.
+  // The run is in the run stack with its label; once its landed line has left (V3-09, 4 s), under Landed today in
+  // the expanded stack (⌘J), with its agent.
   const label = /Generated sample data \(\d+ fixtures?\)/;
-  await page.getByTestId("runs-pill").first().focus();
-  await page.keyboard.press("Enter");
-  const tray = page.getByTestId("runs-tray");
-  await expect(tray).toBeVisible();
-  if (!(await tray.getByText(label).first().isVisible())) await page.getByTestId("runs-group-ended").click();
-  await expect(tray.getByText(label).first()).toBeVisible();
-  await expect(tray).toContainText("fake");
+  const stack = page.getByTestId("runs-stack");
+  await expect(stack.locator('[data-status="landed"]')).toHaveCount(0, { timeout: 10_000 });
+  await page.keyboard.press("ControlOrMeta+j");
+  await page.getByTestId("runs-group-ended").click();
+  await expect(stack.getByTestId("runs-list").getByText(label).first()).toBeVisible();
+  await expect(stack.getByTestId("runs-list")).toContainText("fake");
   await page.screenshot({ path: info.outputPath("tray.png") });
-  await page.keyboard.press("Escape");
+  await page.keyboard.press("ControlOrMeta+j");
 
   // History has it as a step with the same label.
   await page.getByTestId("editor-steps").click();

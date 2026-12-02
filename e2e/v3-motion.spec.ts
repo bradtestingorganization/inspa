@@ -108,9 +108,9 @@ function sampleOpening(page: Page, selector: string, opts: { timeout?: number; t
         const out: Sample[] = [];
         const t0 = performance.now();
         const tick = () => {
-          // With `text`, the first match that holds it (one toast among several).
+          // With `text`, the first match that holds it, in any case (one toast among several).
           const el = text
-            ? Array.from(document.querySelectorAll<HTMLElement>(sel)).find((e) => e.textContent?.includes(text))
+            ? Array.from(document.querySelectorAll<HTMLElement>(sel)).find((e) => e.textContent?.toLowerCase().includes(text.toLowerCase()))
             : document.querySelector<HTMLElement>(sel);
           if (el) {
             const anims = el.getAnimations({ subtree: true });
@@ -280,10 +280,11 @@ test.describe("motion on", () => {
 
   test("T-MO-05: the run stack opens to data-state=open on glide, compositor-only", async ({ page }) => {
     await open(page);
-    const sampling = sampleOpening(page, '[data-testid="runs-tray"]');
-    await page.getByTestId("runs-pill").click();
+    // V3-09: ⌘J expands the run stack; its controls row is the surface that opens.
+    const sampling = sampleOpening(page, '[data-testid="runs-controls"]');
+    await page.keyboard.press("ControlOrMeta+j");
     const samples = await sampling;
-    expect(samples.length, "the tray was sampled").toBeGreaterThan(0);
+    expect(samples.length, "the stack was sampled").toBeGreaterThan(0);
     expect(samples.at(-1)?.state).toBe("open");
     expect(
       samples.some((s) => s.state === "opening"),
@@ -461,8 +462,9 @@ test.describe("reduced motion", () => {
 
   test("T-MO-07: the run stack still reaches open, with no transform and nothing over 120 ms", async ({ page }) => {
     await open(page);
-    const sampling = sampleOpening(page, '[data-testid="runs-tray"]');
-    await page.getByTestId("runs-pill").click();
+    // V3-09: ⌘J expands the run stack; its controls row is the surface that opens.
+    const sampling = sampleOpening(page, '[data-testid="runs-controls"]');
+    await page.keyboard.press("ControlOrMeta+j");
     const samples = await sampling;
     expect(samples.at(-1)?.state).toBe("open");
     for (const s of samples) {
@@ -866,17 +868,15 @@ const recorded = (page: Page, key: string) => page.evaluate((key) => (window as 
 test.describe("motion on: a toast, the frame menu's exit, the other sheets (2b-v)", () => {
   test.use({ reducedMotion: "no-preference" });
 
-  test("T-MO-05: a toast (a run landing) arrives on soft, compositor-only, to data-state=open", async ({ page }) => {
+  test("T-MO-05: a toast (Copy link) arrives on soft, compositor-only, to data-state=open", async ({ page }) => {
     test.setTimeout(180_000);
-    let sampling: Promise<Sample[]> | undefined;
-    await heldRun(page, "Toast on soft", async () => {
-      // The landed toast is the one holding the prompt; any other toast (the welcome one) is left out.
-      sampling = sampleOpening(page, '[data-testid="editor-toast"]', {
-        timeout: 60_000,
-        text: "Toast on soft landed",
-      });
-    });
-    const samples = await sampling!;
+    // V3-09 took the landed toast away (the run's own line says it), so the toast here is the project menu's Copy link
+    // ("Link copied", or "Couldn't copy the link" where the clipboard is shut); the welcome toast is left out.
+    await open(page);
+    await page.getByTestId("editor-project").click();
+    const sampling = sampleOpening(page, '[data-testid="editor-toast"]', { timeout: 60_000, text: "link" });
+    await page.getByTestId("project-menu-copy").click();
+    const samples = await sampling;
     expect(samples.length, "the toast was sampled").toBeGreaterThan(0);
     expect(samples.at(-1)?.state).toBe("open");
     expect(
@@ -887,9 +887,6 @@ test.describe("motion on: a toast, the frame menu's exit, the other sheets (2b-v
     for (const s of samples) expect(s.motion).toBe("soft");
     for (const p of new Set(samples.flatMap((s) => s.props))) expect(COMPOSITOR.has(p), `animated property ${p}`).toBe(true);
     for (const e of new Set(samples.flatMap((s) => s.easings))) expect(e.startsWith("linear(")).toBe(true);
-    await expect(page.getByTestId("runs-pill")).toHaveText(/✓ \d+ landed/, {
-      timeout: 60_000,
-    });
   });
 
   test("M4: the frame menu leaves on the 120 ms fade (closing, inert), then unmounts", async ({ page }) => {
@@ -931,9 +928,8 @@ test.describe("motion on: a toast, the frame menu's exit, the other sheets (2b-v
 test.describe("reduced motion: the agent aura, a toast, another sheet (2b-v)", () => {
   test.use({ reducedMotion: "reduce" });
 
-  test("T-MO-07: a held run's aura has animation-name none and still glows (M8); its landed toast reaches open on the fade", async ({ page }) => {
+  test("T-MO-07: a held run's aura has animation-name none and still glows (M8); a toast reaches open on the fade", async ({ page }) => {
     test.setTimeout(180_000);
-    let sampling: Promise<Sample[]> | undefined;
     await heldRun(page, "Aura holds still", async () => {
       const aura = page.getByTestId("runs-hold");
       await expect(aura).toBeVisible();
@@ -948,22 +944,20 @@ test.describe("reduced motion: the agent aura, a toast, another sheet (2b-v)", (
       expect(look.before).toBe("none");
       expect(look.glow).not.toBe("none");
       expect(look.bloom).not.toBe("none");
-      sampling = sampleOpening(page, '[data-testid="editor-toast"]', {
-        timeout: 60_000,
-        text: "Aura holds still landed",
-      });
     });
-    const samples = await sampling!;
+    await expect(page.getByTestId("runs-stack")).not.toHaveAttribute("data-landed", "0", { timeout: 60_000 });
+    await expect(page.getByTestId("runs-hold")).toHaveCount(0);
+    // V3-09 took the landed toast away; the toast here is the project menu's Copy link.
+    await page.getByTestId("editor-project").click();
+    const sampling = sampleOpening(page, '[data-testid="editor-toast"]', { timeout: 60_000, text: "link" });
+    await page.getByTestId("project-menu-copy").click();
+    const samples = await sampling;
     expect(samples.at(-1)?.state).toBe("open");
     for (const s of samples) {
       expect(s.motion).toBe("fade");
       expect(s.transformKeyframe, "no transform keyframe under reduced motion").toBe(false);
       for (const d of s.durations) expect(d).toBeLessThanOrEqual(120);
     }
-    await expect(page.getByTestId("runs-pill")).toHaveText(/✓ \d+ landed/, {
-      timeout: 60_000,
-    });
-    await expect(page.getByTestId("runs-hold")).toHaveCount(0);
   });
 
   test("T-MO-07: another sheet (Keyboard shortcuts) still reaches open, with no transform and nothing over 120 ms", async ({ page }) => {
