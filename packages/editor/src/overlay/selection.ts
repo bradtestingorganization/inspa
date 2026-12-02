@@ -24,6 +24,14 @@ export interface ElementRef {
   usage?: string;
 }
 
+/** Active "All like this" bloom (V3-03 Stage 3, ⌘⇧A / "Like this · n"): rings all matches while keeping one primary selection. */
+export interface LikeAll {
+  frameId: string;
+  src: string;
+  usage?: string;
+  count: number;
+}
+
 export interface OverlayData {
   hover: ElementRef | null;
   /** The selected elements, the first one primary. */
@@ -34,6 +42,8 @@ export interface OverlayData {
   srcs: Readonly<Record<string, readonly string[]>>;
   /** OV-2: the selected element whose size can't be set (inline, contents, none), as `elementKey`: no handles on it. */
   unsized: string | null;
+  /** V3-03 All like this: rings bloom across every match while the primary ring holds one element. */
+  likeAll: LikeAll | null;
 }
 
 export interface OverlayState extends OverlayData {
@@ -43,6 +53,7 @@ export interface OverlayState extends OverlayData {
   /** Replaces the selection (⌘⇧A, a hot reload finding it again). */
   setSelection: (els: readonly ElementRef[]) => void;
   setInteract: (on: boolean) => void;
+  setLikeAll: (like: LikeAll | null) => void;
 }
 
 export type OverlayStore = StoreApi<OverlayState>;
@@ -66,10 +77,11 @@ export function createOverlayStore(view: ViewStore): OverlayStore {
     interact: false,
     srcs: {},
     unsized: null,
+    likeAll: null,
     setHover: (e) => set((s) => (s.hover === e || (s.hover && e && sameElement(s.hover, e) && s.hover.box === e.box) ? s : { hover: e })),
     select: (e, add = false) => {
       if (!e) {
-        if (get().selection.length) set({ selection: [] });
+        if (get().selection.length || get().likeAll) set({ selection: [], likeAll: null });
         return;
       }
       const cur = get().selection;
@@ -78,19 +90,20 @@ export function createOverlayStore(view: ViewStore): OverlayStore {
       if (add && cur.length && cur[0]!.frameId === e.frameId) {
         next = cur.some((c) => sameElement(c, e)) ? cur.filter((c) => !sameElement(c, e)) : [...cur, e];
       } else next = [e];
-      set({ selection: next });
+      set({ selection: next, likeAll: null });
       if (next.length) view.getState().select(e.frameId);
     },
     setSelection: (els) => {
-      set({ selection: els });
+      set({ selection: els, likeAll: null });
       if (els.length) view.getState().select(els[0]!.frameId);
     },
-    setInteract: (on) => set((s) => (s.interact === on ? s : { interact: on, hover: on ? null : s.hover })),
+    setInteract: (on) => set((s) => (s.interact === on ? s : { interact: on, hover: on ? null : s.hover, likeAll: on ? null : s.likeAll })),
+    setLikeAll: (likeAll) => set({ likeAll }),
   }));
   view.subscribe((v, prev) => {
     if (v.selected === prev.selected) return;
     const sel = store.getState().selection;
-    if (sel.length && sel[0]!.frameId !== v.selected) store.setState({ selection: [] });
+    if (sel.length && sel[0]!.frameId !== v.selected) store.setState({ selection: [], likeAll: null });
   });
   return store;
 }
@@ -104,12 +117,62 @@ export function useOverlay<U>(selector: (s: OverlayState) => U): U {
   return useStore(store, selector);
 }
 
-/** The chip's words (OV-3, OV-4): "◇ StatusPill" for a component, "td" for an element, "2 · StatusPill" for several. */
-export function chipText(sel: readonly ElementRef[], simple = false): string {
+/** The chip's words (OV-3, OV-4, V3-03): "◇ StatusPill" for a component, "td" for an element, "StatusPill · 2" for like-this, "2 · StatusPill" for multi. */
+export function chipText(sel: readonly ElementRef[], simple = false, likeCount = 0): string {
   const first = sel[0];
   if (!first) return "";
   const name = first.isComponent && !simple ? `◇ ${first.name}` : first.name;
-  return sel.length > 1 ? `${sel.length} · ${first.name}` : name;
+  if (sel.length > 1) return `${sel.length} · ${first.name}`;
+  if (likeCount > 1) return `${name} · ${likeCount > 40 ? "40+" : likeCount}`;
+  return name;
+}
+
+export type RingPhase = "entering" | "open" | "closing";
+
+export interface RingRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface MemberRing {
+  id: string;
+  rect: RingRect;
+}
+
+export interface RingModel {
+  state: RingPhase;
+  from: RingRect | null;
+  to: RingRect;
+  count: number;
+  members: readonly MemberRing[];
+}
+
+export function unionRect(rects: readonly RingRect[]): RingRect {
+  const x1 = Math.min(...rects.map((r) => r.x));
+  const y1 = Math.min(...rects.map((r) => r.y));
+  const x2 = Math.max(...rects.map((r) => r.x + r.width));
+  const y2 = Math.max(...rects.map((r) => r.y + r.height));
+  return { x: x1, y: y1, width: x2 - x1, height: y2 - y1 };
+}
+
+/**
+ * V3-03 T-SEL-03: one ring state transition.
+ * First selection enters from null; moving A -> B glides from A to B; clearing transitions to "closing";
+ * multi-selection yields one union ring plus one member ring per selected element id.
+ */
+export function nextRing(prev: RingModel | null, sel: readonly ElementRef[]): RingModel | null {
+  if (!sel.length) {
+    if (!prev || prev.state === "closing") return prev;
+    return { ...prev, state: "closing", from: prev.to, to: prev.to };
+  }
+  const to = sel.length === 1 ? sel[0]!.box : unionRect(sel.map((e) => e.box));
+  const members: MemberRing[] = sel.length > 1 ? sel.map((e) => ({ id: elementKey(e), rect: e.box })) : [];
+  if (!prev || prev.state === "closing") {
+    return { state: "entering", from: null, to, count: sel.length, members };
+  }
+  return { state: "open", from: prev.to, to, count: sel.length, members };
 }
 
 /**

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createViewStore } from "../view.js";
-import { announceText, chipText, createOverlayStore, type ElementRef } from "./selection.js";
+import { announceText, chipText, createOverlayStore, nextRing, type ElementRef } from "./selection.js";
 
 const el = (frameId: string, nth = 0, extra: Partial<ElementRef> = {}): ElementRef => ({
   frameId,
@@ -63,5 +63,31 @@ describe("chipText and announceText", () => {
     expect(announceText([el("s2")], "Invoices", 3)).toBe("StatusPill, component, on Invoices. 3 like this.");
     expect(announceText([el("s2")], "Invoices", 1)).toBe("StatusPill, component, on Invoices");
     expect(announceText([el("s2"), el("s2", 1)], "Invoices", 3)).toBe("2 selected: StatusPill, component, on Invoices. 3 like this.");
+  });
+});
+
+describe("V3-03 T-SEL-03: one ring model", () => {
+  it("selecting A then B yields one ring whose from = A's rect and to = B's rect; clearing yields closing; multi yields union + members", () => {
+    const a = el("s2", 0, { box: { x: 10, y: 20, width: 60, height: 22 } });
+    const b = el("s2", 1, { box: { x: 10, y: 74, width: 80, height: 24 } });
+    const r1 = nextRing(null, [a]);
+    expect(r1).toMatchObject({ state: "entering", from: null, to: a.box, count: 1, members: [] });
+
+    const r2 = nextRing(r1, [b]);
+    expect(r2).toMatchObject({ state: "open", from: a.box, to: b.box, count: 1, members: [] });
+
+    const r3 = nextRing(r2, []);
+    expect(r3).toMatchObject({ state: "closing", from: b.box, to: b.box });
+
+    const multi = nextRing(r3, [a, b]);
+    expect(multi).toMatchObject({
+      state: "entering",
+      count: 2,
+      to: { x: 10, y: 20, width: 80, height: 78 },
+      members: [
+        { id: "s2|StatusPill.tsx:3:10|0", rect: a.box },
+        { id: "s2|StatusPill.tsx:3:10|1", rect: b.box },
+      ],
+    });
   });
 });

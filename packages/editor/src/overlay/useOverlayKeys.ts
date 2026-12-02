@@ -93,9 +93,14 @@ export function useOverlayKeys(store: OverlayStore, deps: OverlayKeysDeps): void
         const all = sameSource(tree, at)
           .map((i) => deps.ref(first.frameId, tree, i))
           .filter((r): r is ElementRef => !!r);
-        // The primary stays first.
-        const rest = all.filter((r) => !(r.src === first.src && r.nth === first.nth));
-        s.setSelection([all.find((r) => r.src === first.src && r.nth === first.nth) ?? first, ...rest]);
+        if (all.length > 1) {
+          s.setLikeAll({
+            frameId: first.frameId,
+            src: first.src,
+            ...(first.usage ? { usage: first.usage } : {}),
+            count: all.length,
+          });
+        }
         return;
       }
       const to = walkTo(tree, at, act.walk);

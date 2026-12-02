@@ -17,16 +17,41 @@
 .ed-like--pulse {
   animation: ed-like-pulse var(--dur-soft) var(--spring-soft) both;
 }
+.ed-like--fade {
+  animation: k-fade var(--dur-fade) linear both;
+}
+.ed-like--exit {
+  animation: ed-like-exit var(--dur-exit, 120ms) var(--ease-exit) both;
+}
+.ed-like--marq {
+  opacity: 0;
+  transition: opacity var(--dur-1) var(--ease-out);
+}
+.ed-like--marq[data-lit] {
+  opacity: 1;
+}
 @keyframes ed-like-pulse {
   from {
     opacity: 0;
-    scale: 1.15;
+    scale: 1.12;
   }
   to {
     opacity: 1;
     scale: 1;
   }
 }
+@keyframes ed-like-exit {
+  from {
+    opacity: 1;
+    scale: 1;
+  }
+  to {
+    opacity: 0;
+    scale: 1.12;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  .ed-like--pulse { animation: none; }
+  .ed-like--pulse { animation: k-fade var(--dur-fade) linear both; }
+  .ed-like--exit { animation: none; opacity: 0; }
+  .ed-like--marq { transition: none; }
 }

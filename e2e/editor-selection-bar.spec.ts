@@ -124,10 +124,10 @@ test("a text element, a box and a component each get their own bar, starting wit
   // text
   await click(page, ".page-header__title", { deep: true });
   await expect(bar(page)).toHaveAttribute("data-kind", "text");
-  expect(await order(page)).toEqual(["style", "parent", "textColor", "bold", "italic", "underline", "link", "list", "align", "lock", "comment", "more"]);
+  expect(await order(page)).toEqual(["style", "parent", "textColor", "bold", "italic", "underline", "link", "list", "align", "ask", "comment", "lock", "more"]);
   // The bar is a toolbar named for what it styles (the rail is a toolbar too since V3-06, so by role and name).
   await expect(page.getByRole("toolbar", { name: /styling/ })).toHaveAttribute("data-testid", "editor-selbar");
-  await expect(bar(page).getByText(/^ask/i)).toHaveCount(0);
+  await expect(ctl(page, "ask")).toBeVisible();
   // component (the inspector opens over the right of the frame, so the page header's own title stands for it)
   await click(page, ".page-header__title");
   await expect(bar(page)).toHaveAttribute("data-kind", "component");
@@ -135,13 +135,13 @@ test("a text element, a box and a component each get their own bar, starting wit
   expect(comp).toContain("variant");
   expect(comp).not.toContain("fill");
   expect(comp).not.toContain("layout");
-  // box: a div
+  // box: a div (never repeats element name)
   await click(page, ".invoice-table__customer", { deep: true });
   await expect(bar(page)).toHaveAttribute("data-kind", "box");
   const box = (await order(page))!;
-  expect(box[0]).toBe("style");
+  expect(box).not.toContain("style");
   expect(box).toEqual(expect.arrayContaining(["textColor", "fill", "layout", "radius", "padding"]));
-  expect(box.slice(-3)).toEqual(["lock", "comment", "more"]);
+  expect(box.slice(-4)).toEqual(["ask", "comment", "lock", "more"]);
 });
 
 test("a drawn rectangle gets the shape bar", async ({ page }) => {
@@ -152,7 +152,7 @@ test("a drawn rectangle gets the shape bar", async ({ page }) => {
   await drag(page, [c.x + c.width - 300, c.y + 300], [c.x + c.width - 160, c.y + 380]);
   await expect(bar(page)).toHaveAttribute("data-source", "scene");
   await expect(bar(page)).toHaveAttribute("data-kind", "shape");
-  expect(await order(page)).toEqual(["style", "fill", "stroke", "weight", "radius", "lock", "comment", "more"]);
+  expect(await order(page)).toEqual(["fill", "stroke", "weight", "radius", "ask", "comment", "lock", "more"]);
   // the bar writes the layer: Radius from its menu
   await ctl(page, "radius").click();
   await page.getByRole("menuitem").first().click();
@@ -165,7 +165,7 @@ test("two elements get one bar over the group", async ({ page }) => {
   // A pill clear of the bar, which sits 8 px below the first one (V3-03).
   await click(page, ".pill", { n: 3, shift: true });
   await expect(bar(page)).toHaveAttribute("data-kind", "multi");
-  expect(await order(page)).toEqual(["count", "alignMany", "stack", "wrap", "lock", "comment", "more"]);
+  expect(await order(page)).toEqual(["count", "alignMany", "stack", "wrap", "ask", "comment", "lock", "more"]);
   await expect(bar(page).locator(".ed-sbar-count")).toHaveText("2 elements");
 });
 
