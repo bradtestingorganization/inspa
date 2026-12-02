@@ -21,7 +21,7 @@
   bottom: 12px;
   z-index: 1;
 }
-.ed-insp.v-insp { transition: none; }
+.ed-insp.v-insp { border-radius: var(--r-isl, 14px); transition: none; }
 
 /*
  * V3-07 Tabs and Applies to (MO-INS-4, MO-INS-5; V3-01 M7): a 3 px padded --fill track, 26 px items, and ONE paper
