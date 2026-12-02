@@ -520,7 +520,7 @@ test("RN-12: the landed step shows its on-system score in History and in Send to
   await expect(sheet).toHaveCount(0);
 
   await page.getByTestId("editor-handoff").click();
-  const handoff = page.getByTestId("handoff-sheet");
+  const handoff = page.getByTestId("sheet-send");
   await expect(handoff.getByTestId("handoff-score")).toHaveText("On-system 75%", { timeout: 30_000 });
   await expect(handoff.getByTestId("handoff-onsystem")).toContainText("1 checked step");
   expect(await handoff.innerText()).not.toMatch(GIT_WORDS);

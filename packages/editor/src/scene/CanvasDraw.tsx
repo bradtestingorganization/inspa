@@ -348,9 +348,15 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         e.preventDefault();
         e.stopPropagation();
       };
+      const inUi =
+        isTextField(e.target) ||
+        editing ||
+        !!document.querySelector("[role=menu]") ||
+        (e.target instanceof Element &&
+          !!e.target.closest('[role="listbox"], [role="tree"], [role="dialog"], [role="alertdialog"], .ed-insp, .ed-isl, .ed-pop, .e-sheet'));
       // Esc: the composer's own first (a text field has it), then a menu, then the ladder.
       if (e.key === "Escape") {
-        if (isTextField(e.target) || editing || v.popover || document.querySelector("[role=menu]")) return;
+        if (inUi || v.popover) return;
         const step = escStep(v, { gesture: !!dragRef.current, scope: scopeRef.current, selection: v.drawSelection.length });
         if (step === "none") return;
         eat();
@@ -364,8 +370,8 @@ export function CanvasDraw({ root, world }: { root: RefObject<HTMLDivElement | n
         } else if (step === "clear-selection") select([]);
         return;
       }
-      // An open menu takes the keys (typing filters it: "props" must not pick the Rectangle tool at R).
-      if (isTextField(e.target) || editing || document.querySelector("[role=menu]")) return;
+      // An open menu or panel/inspector control takes the keys (typing filters it; F on a Screens row focuses the screen).
+      if (inUi) return;
       // ⌘Z and ⇧⌘Z undo and redo the drawing whenever it has something to undo (one stroke, one step; the selection is left as it is).
       if (mod && (k === "z" || k === "y")) {
         const redo = k === "y" || e.shiftKey;

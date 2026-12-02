@@ -22,14 +22,20 @@
   justify-self: center;
 }
 
-/* SF-4: bottom left, above the rail's end, never over the composer. */
+/* SF-4: centred on the composer, 8 px above the topmost of composer / card / run stack (MO-SF-7/8/9). */
 .ed-toasts {
   position: absolute;
-  left: 12px;
-  bottom: 72px; /* above the composer capsule */
+  left: 0;
+  bottom: 0;
   z-index: 45;
-  /* Never over the composer: Surfaces.tsx lifts the stack above the composer's box when that expands under it. */
-  transform: translateY(calc(-1 * var(--ed-toasts-lift, 0px)));
+  display: grid;
+  justify-items: center;
+  align-items: end;
+  width: max-content;
+  transform: translate3d(calc(var(--ed-toasts-x, 50vw) - 50%), var(--ed-toasts-y, -72px), 0);
+}
+.ed-toasts > .ed-toast-slot {
+  grid-area: 1 / 1;
 }
 
 /* SF-3: the context menu, at the pointer. */
@@ -53,15 +59,38 @@
 }
 
 /* Toasts and banners arrive on liquid's soft spring in script (Surfaces.tsx, V3-01 › soft); reduced motion makes it
-   the 120 ms fade. No CSS animation of their own, and not the kit's .v-toast ease-out transition, which would chase
-   liquid's inline transform and opacity. */
+   the 120 ms fade. Stack position glides in step with the composer/runs stack below (MO-SF-9). */
 .ed-toast {
   transition: none;
 }
 @media (prefers-reduced-motion: no-preference) {
   .ed-toasts {
-    transition: transform var(--dur-2) var(--ease-out);
+    transition: transform var(--dur-glide) var(--spring-glide);
   }
+  .ed-toast-slot {
+    transition: transform var(--dur-soft) var(--spring-soft), opacity var(--dur-fade) linear;
+  }
+}
+
+/* SF-3 Popover 12 px anchor arrow. */
+.ed-pop-arrow {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  background: var(--float, var(--paper));
+  transform: translate(-50%, -50%) rotate(45deg);
+  pointer-events: none;
+}
+.ed-pop-arrow[data-edge="top"] { top: 0; transform: translate(-50%, -50%) rotate(45deg); }
+.ed-pop-arrow[data-edge="bottom"] { bottom: 0; transform: translate(-50%, 50%) rotate(45deg); }
+.ed-pop-arrow[data-edge="left"] { left: 0; transform: translate(-50%, -50%) rotate(45deg); }
+.ed-pop-arrow[data-edge="right"] { right: 0; transform: translate(50%, -50%) rotate(45deg); }
+
+/* MO-SF-3 Submenu sliding beside its parent row. */
+.ed-ctx-sub {
+  position: absolute;
+  left: calc(100% + 4px);
+  min-width: 180px;
 }
 
 /* SF-7: the confirm dialog (the kit's .v-confirm, 420 px), centred over a 20% ink scrim. SF-8: the drop overlay
@@ -94,7 +123,7 @@
   align-items: center;
   gap: 6px;
 }
-.ed-drop[data-target="element"] .ed-drop-box[style] {
+.ed-drop .ed-drop-box[style] {
   position: absolute;
   width: auto;
   min-height: 0;

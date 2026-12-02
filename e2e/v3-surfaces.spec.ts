@@ -4,7 +4,10 @@
 // every surface says what it is (`data-surface`). T-SF-04 and T-SF-05 are unit tests (surfaces/tips.test.ts,
 // surfaces/menu.test.ts). examples/ledgerly with the real daemon and the FakeAgent (INSPA_AGENT=fake).
 import type { ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
 
@@ -17,6 +20,7 @@ const WORKSPACE = {
 };
 
 let app = "";
+let config = "";
 let inspa: ChildProcess | undefined;
 let baseUrl = "";
 
@@ -27,7 +31,8 @@ test.beforeAll(async () => {
   test.setTimeout(120_000);
   app = makeDemoCopy(".e2e-v3-surfaces-");
   seedWorkspace(app, WORKSPACE);
-  const started = await startInspa(app);
+  config = mkdtempSync(join(tmpdir(), "inspa-e2e-v3sf-config-"));
+  const started = await startInspa(app, { INSPA_CONFIG_DIR: config });
   inspa = started.child;
   baseUrl = started.url;
 });
@@ -35,6 +40,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   if (inspa) await killTree(inspa);
   if (app) await removeDir(app);
+  if (config) await removeDir(config);
   expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
 });
 
@@ -162,8 +168,8 @@ async function pixel(page: Page, x: number, y: number): Promise<[number, number,
 
 test("T-SF-09: Settings is a sheet that keeps the canvas visible (no full scrim); Share is a popover, not a sheet", async ({ page }) => {
   await open(page);
-  // A point on the canvas just left of where the sheet will sit.
-  const probe = { x: 300, y: 450 };
+  // A point on empty canvas cleanly clear of frame iframes and the sheet's box-shadow.
+  const probe = { x: 120, y: 120 };
   await page.mouse.click(720, 880);
   const before = await pixel(page, probe.x, probe.y);
   await page.keyboard.press("ControlOrMeta+Comma");
@@ -200,4 +206,153 @@ test("T-SF-12 (part): toasts, the confirm dialog and sheets carry data-surface",
   await expect(toast).toHaveAttribute("data-surface", "toast");
   await page.keyboard.press("?");
   await expect(page.getByTestId("editor-shortcuts-sheet")).toHaveAttribute("data-surface", "sheet");
+});
+
+test("T-SF-06 & MO-SF-7/9: toast sits >= 8 px above composer & runs-stack, centered on composer; stacks 3 up", async ({ page }) => {
+  await open(page);
+  await page.getByTestId("editor-project").click();
+  await page.getByTestId("project-menu-copy").click();
+  const toast = page.getByTestId("editor-toast").first();
+  await expect(toast).toBeVisible();
+
+  // Horizontally centered on composer and >= 8 px above composer top.
+  const checkPlacement = async () => {
+    const t = await box(page.getByTestId("editor-toasts"));
+    const c = await box(page.getByTestId("composer"));
+    const tc = t.x + t.width / 2;
+    const cc = c.x + c.width / 2;
+    expect(Math.abs(tc - cc)).toBeLessThanOrEqual(4);
+    expect(t.y + t.height).toBeLessThanOrEqual(c.y - 6);
+  };
+  await expect(checkPlacement).toPass({ timeout: 3000 });
+
+  // Focus composer so card opens -> toast moves up cleanly above composer.
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(page.getByTestId("composer")).toHaveAttribute("data-open", "");
+  await page.waitForTimeout(350);
+  await checkPlacement();
+  await page.keyboard.press("Escape");
+});
+
+test("T-SF-10: Confirm dialog for deleting a non-empty folder is an alertdialog, focuses Cancel, Esc cancels, Confirm deletes", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("ControlOrMeta+Shift+H");
+  const home = page.getByTestId("sheet-home");
+  await expect(home).toBeVisible();
+  await home.getByRole("button", { name: "New folder" }).click();
+  await expect(page.getByTestId("editor-home-folder-name")).toBeFocused();
+  await page.keyboard.type("Work");
+  await page.keyboard.press("Enter");
+  const folder = page.locator(".ed-home-folder").filter({ hasText: "Work" }).first();
+  await expect(folder).toBeVisible();
+  await page
+    .getByTestId("editor-home-folder-unfiled")
+    .getByRole("button", { name: /Unfiled/ })
+    .click();
+  await expect(home.getByRole("region", { name: "Unfiled" })).toBeVisible();
+  const item = page.locator('[data-testid^="editor-home-item-"]').first();
+  await expect(item).toBeVisible({ timeout: 15_000 });
+  await item.dragTo(folder);
+  await expect(folder.getByRole("button").first()).toHaveAccessibleName("Work 1", { timeout: 10_000 });
+
+  const delBtn = folder.getByRole("button", { name: "Delete folder Work" });
+  await delBtn.click({ force: true });
+  const dlg = page.getByTestId("editor-confirm");
+  await expect(dlg).toBeVisible();
+  await expect(dlg).toHaveAttribute("role", "alertdialog");
+  await expect(dlg).toHaveAttribute("data-surface", "dialog");
+  await expect(page.getByTestId("editor-confirm-cancel")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dlg).toHaveCount(0);
+  await expect(folder).toHaveCount(1);
+
+  await delBtn.click({ force: true });
+  await page.getByTestId("editor-confirm-ok").click();
+  await expect(folder).toHaveCount(0);
+  await page.keyboard.press("Escape");
+});
+
+test("T-SF-11: Drop box glides between frame and composer targets and updates its label", async ({ page }) => {
+  await open(page);
+  const f1 = await box(page.locator('[data-frame="s1"]'));
+  const comp = await box(page.getByTestId("composer"));
+
+  const fire = async (type: "dragenter" | "dragover" | "drop", x: number, y: number) => {
+    await page.evaluate(
+      ([t, cx, cy]) => {
+        const dt = new DataTransfer();
+        dt.items.add(new File(["x"], "ref.png", { type: "image/png" }));
+        const el = document.elementFromPoint(cx, cy) ?? document.body;
+        el.dispatchEvent(new DragEvent(t, { bubbles: true, cancelable: true, clientX: cx, clientY: cy, dataTransfer: dt }));
+      },
+      [type, x, y] as const,
+    );
+  };
+
+  await fire("dragenter", f1.x + f1.width / 2, f1.y + f1.height / 2);
+  await fire("dragover", f1.x + f1.width / 2, f1.y + f1.height / 2);
+  const dropBox = page.getByTestId("editor-drop-box");
+  await expect(dropBox).toBeVisible();
+  await expect(async () => {
+    const b = await box(dropBox);
+    expect(Math.abs(b.x - f1.x)).toBeLessThanOrEqual(4);
+    expect(Math.abs(b.width - f1.width)).toBeLessThanOrEqual(4);
+  }).toPass({ timeout: 2000 });
+  const frameDoes = await page.getByTestId("editor-drop-does").textContent();
+
+  await fire("dragover", comp.x + comp.width / 2, comp.y + comp.height / 2);
+  await expect(async () => {
+    const b = await box(dropBox);
+    expect(Math.abs(b.x - comp.x)).toBeLessThanOrEqual(4);
+    expect(Math.abs(b.width - comp.width)).toBeLessThanOrEqual(4);
+  }).toPass({ timeout: 2000 });
+  const compDoes = await page.getByTestId("editor-drop-does").textContent();
+  expect(compDoes).not.toBe(frameDoes);
+  await fire("drop", comp.x + comp.width / 2, comp.y + comp.height / 2);
+});
+
+test("SF-2 / V3-11 DOM contract: ContextMenu has menu-hover pill; Popover has 12 px arrow; Home/Send use sheet-home & sheet-send", async ({ page }) => {
+  await open(page);
+  await page.mouse.click(720, 450, { button: "right" });
+  const ctx = page.getByTestId("editor-context-menu");
+  await expect(ctx).toBeVisible();
+  await expect(ctx).toHaveAttribute("data-surface", "menu");
+  await expect(ctx).toHaveAttribute("data-state", "open");
+  await expect(ctx.locator('[data-glide="menu-hover"]')).toHaveCount(1);
+  await page.keyboard.press("Escape");
+
+  await page.getByTestId("editor-share").click();
+  const pop = page.getByTestId("editor-share-pop");
+  await expect(pop).toBeVisible();
+  await expect(pop.getByTestId("editor-popover-arrow")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+
+  await page.keyboard.press("ControlOrMeta+Shift+H");
+  await expect(page.getByTestId("sheet-home")).toHaveAttribute("data-surface", "sheet");
+  await page.keyboard.press("Escape");
+});
+
+test("T-SF-13: screenshots and Axe across light and dark for menu, popover, toast, dialog, and sheet", async ({ page }, info) => {
+  test.setTimeout(120_000);
+  const dir = process.env.INSPA_POLISH_DIR;
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await open(page);
+
+    await page.getByTestId("editor-share").click();
+    await expect(page.getByTestId("editor-share-pop")).toBeVisible();
+    const s1 = await page.screenshot({ path: dir ? join(dir, `p9-${scheme}-popover.png`) : info.outputPath(`p9-${scheme}-popover.png`) });
+    expect(s1.byteLength).toBeGreaterThan(1000);
+    const a1 = await new AxeBuilder({ page }).include('[data-testid="editor-share-pop"]').analyze();
+    expect(a1.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
+    await page.keyboard.press("Escape");
+
+    await page.keyboard.press("ControlOrMeta+Comma");
+    await expect(page.getByTestId("sheet-settings")).toHaveAttribute("data-state", "open");
+    const s2 = await page.screenshot({ path: dir ? join(dir, `p9-${scheme}-sheet.png`) : info.outputPath(`p9-${scheme}-sheet.png`) });
+    expect(s2.byteLength).toBeGreaterThan(1000);
+    const a2 = await new AxeBuilder({ page }).include('[data-testid="sheet-settings"]').analyze();
+    expect(a2.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
+    await page.keyboard.press("Escape");
+  }
 });

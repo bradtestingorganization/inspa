@@ -351,7 +351,7 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
             : { t: "Recent", d: "Across all folders" };
 
   return (
-    <Sheet size="full" title="Home" subtitle="Your projects, designs and drafts" onClose={onClose} closing={closing} testId="editor-home">
+    <Sheet size="full" title="Home" subtitle="Your projects, designs and drafts" onClose={onClose} closing={closing} testId="sheet-home">
       <div className="ed-home">
         <nav className="ed-home-nav" aria-label="Home">
           {/* The brand (C01 Welcome, Overview): the outlined logo (brand/inspa-logo.svg), with the doc's line. Only this header is branded. */}

@@ -86,7 +86,8 @@ export function Sheet({ size, title, subtitle, onClose, footer, children, testId
     if (closing) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        // A field that takes Esc itself (a name being typed) keeps it; the next Esc closes the sheet.
+        // A field or surface above the sheet (e.g. confirm alertdialog, context menu) takes Esc itself.
+        if (document.querySelector('[role="alertdialog"], [data-surface="dialog"], [role="menu"]')) return;
         if (e.target instanceof Element && e.target.closest("[data-keeps-esc]")) return;
         e.preventDefault();
         e.stopPropagation();
