@@ -587,3 +587,78 @@ test("V3-06 Keys: Enter on a Library card places it with the keyboard: arrows pi
   await expect(placing).toHaveCount(0);
   await expect(page.getByTestId("library-note")).toHaveText(/^Button placed in \S+/, { timeout: 30_000 });
 });
+
+test("T-LS-13 (visuals): six panels, loading, empty, and error in light and dark (18 shots)", async ({ page }, info) => {
+  test.setTimeout(180_000);
+  const dir = process.env.INSPA_POLISH_DIR;
+  let count = 0;
+  const snap = async (name: string) => {
+    const buf = await page.getByTestId("editor-side").screenshot({ path: dir ? join(dir, `${name}.png`) : info.outputPath(`${name}.png`) });
+    expect(buf.byteLength, name).toBeGreaterThan(1000);
+    count++;
+  };
+
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await open(page);
+    await page.mouse.click(720, 880);
+
+    // 1-6: each of the six panels open
+    for (const [k, name] of [
+      [1, "screens"],
+      [2, "flows"],
+      [3, "layers"],
+      [4, "library"],
+      [5, "checks"],
+      [6, "decisions"],
+    ] as const) {
+      await page.keyboard.press(`ControlOrMeta+${k}`);
+      await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
+      await expect(page.getByTestId("editor-side")).toHaveAttribute("data-panel", name);
+      await page.waitForTimeout(350);
+      await snap(`p4-${scheme}-${k}-${name}`);
+    }
+
+    // 7: loading state (hang /api/workspace)
+    let hang = true;
+    await page.route("**/api/workspace", async (route) => {
+      if (route.request().method() !== "GET" || !hang) return route.fallback();
+      await new Promise(() => undefined);
+    });
+    await page.goto(new URL("/", baseUrl).toString());
+    await page.getByTestId("rail-screens").click();
+    await expect(page.getByTestId("screens-loading")).toBeVisible({ timeout: 30_000 });
+    await snap(`p4-${scheme}-7-loading`);
+    hang = false;
+    await page.unroute("**/api/workspace");
+
+    // 8: empty state ([] screens)
+    await page.route("**/api/workspace", (route) =>
+      route.request().method() === "GET"
+        ? route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ schemaVersion: 2, screens: [] }) })
+        : route.fallback(),
+    );
+    await page.reload();
+    await page.getByTestId("rail-screens").click();
+    await expect(page.getByTestId("screens-empty")).toBeVisible({ timeout: 30_000 });
+    await snap(`p4-${scheme}-8-empty`);
+    await page.unroute("**/api/workspace");
+
+    // 9: error state (500 on /api/components)
+    await page.route("**/api/components", (route) =>
+      route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "src/components/index.ts has a syntax error on line 12" }),
+      }),
+    );
+    await page.reload();
+    await expect(page.getByTestId("editor-frame")).toHaveCount(SCREENS.length, { timeout: 30_000 });
+    await page.mouse.click(720, 880);
+    await page.keyboard.press("ControlOrMeta+4");
+    await expect(page.getByTestId("panel-error")).toBeVisible({ timeout: 30_000 });
+    await snap(`p4-${scheme}-9-error`);
+    await page.unroute("**/api/components");
+  }
+  expect(count).toBe(18);
+});
