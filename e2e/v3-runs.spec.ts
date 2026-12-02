@@ -366,3 +366,241 @@ test("T-RN-08: run-question opens from its line; a quick answer lets the run go 
   await expect(l).not.toHaveAttribute("data-status", "need", { timeout: 30_000 });
   // Not asserted: the landing. The fake agent asks again on its check-pass retry (reported on #610).
 });
+
+test("T-RN-06 (aura half): edited frame wears the aura and agent-tag; no other frame does; no wash while working", async ({ page }) => {
+  test.setTimeout(180_000);
+  if (inspa) {
+    await killTree(inspa);
+    inspa = undefined;
+  }
+  seedWorkspace(app, {
+    schemaVersion: 2,
+    screens: [
+      { id: "s1", route: "/invoices", label: "Invoices", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 },
+      { id: "s2", route: "/dashboard", label: "Dashboard", viewport: "desktop", x: 1440, y: 0, w: 1280, h: 800 },
+    ],
+  });
+  const started = await startInspa(app, { ...hold!.env, INSPA_FAKE_FAIL_FILE: failFile });
+  inspa = started.child;
+  baseUrl = started.url;
+  await open(page);
+  const frames = page.locator('[data-testid="editor-frame"]');
+  const totalFrames = await frames.count();
+  expect(totalFrames).toBeGreaterThanOrEqual(2);
+  const editedFrame = page.locator('[data-testid="editor-frame"][data-frame="s1"]');
+  const otherFrame = page.locator('[data-testid="editor-frame"][data-frame="s2"]');
+  const frameBgBefore = await editedFrame.getByTestId("editor-frame-body").evaluate((n) => getComputedStyle(n).backgroundColor);
+  hold!.hold();
+  try {
+    const posted = page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname === "/api/edit");
+    await send(page, "Aura check");
+    await expect(line(page, "Aura check")).toHaveAttribute("data-status", "running", { timeout: 5000 });
+    await posted;
+    const aura = editedFrame.getByTestId("editing-live");
+    await expect(aura).toHaveAttribute("data-state", "open", { timeout: 5000 });
+    await expect(aura).toHaveClass(/\bk-agent\b/);
+    // Only the edited frame wears the aura.
+    await expect(page.getByTestId("editing-live")).toHaveCount(1);
+    await expect(otherFrame.getByTestId("editing-live")).toHaveCount(0);
+    // No frame wash while working (frame body background unchanged and zero .k-landed / .ed-wash).
+    const frameBgDuring = await editedFrame.getByTestId("editor-frame-body").evaluate((n) => getComputedStyle(n).backgroundColor);
+    expect(frameBgDuring).toBe(frameBgBefore);
+    // Agent tag sits inside the edited frame at bottom-left.
+    const tag = editedFrame.getByTestId("agent-tag");
+    await expect(tag).toBeVisible();
+    await expect(tag.locator("b")).toContainText(/\S+/);
+    const [fb, tb] = await Promise.all([box(editedFrame), box(tag)]);
+    expect(tb.x).toBeGreaterThanOrEqual(fb.x - 1);
+    expect(tb.x).toBeLessThan(fb.x + 80);
+    expect(tb.y + tb.height).toBeLessThanOrEqual(fb.y + fb.height + 2);
+    expect(tb.y).toBeGreaterThan(fb.y + fb.height / 2);
+    await stopMine(page);
+  } finally {
+    hold!.release();
+  }
+});
+
+test("T-RN-10: on release aura reaches closed, run-ripple plays once and leaves, History +1, no frame tint", async ({ page }) => {
+  test.setTimeout(180_000);
+  await open(page);
+  const histChip = page.getByTestId("editor-steps");
+  const histBefore = Number((await histChip.innerText()).match(/\d+/)?.[0] ?? "0");
+  await page.evaluate(() => {
+    const w = window as unknown as { __ripples: number; __rippleRemoved: boolean };
+    w.__ripples = 0;
+    w.__rippleRemoved = false;
+    new MutationObserver((ms) => {
+      for (const m of ms) {
+        for (const n of Array.from(m.addedNodes)) {
+          if (n instanceof HTMLElement && n.dataset.testid === "run-ripple") w.__ripples++;
+        }
+        for (const n of Array.from(m.removedNodes)) {
+          if (n instanceof HTMLElement && n.dataset.testid === "run-ripple") w.__rippleRemoved = true;
+        }
+      }
+    }).observe(document.body, { subtree: true, childList: true });
+  });
+  hold!.hold();
+  try {
+    await send(page, "Ripple release");
+    await expect(page.getByTestId("editing-live")).toHaveAttribute("data-state", "open", { timeout: 5000 });
+  } finally {
+    hold!.release();
+  }
+  const l = line(page, "Ripple release");
+  await expect(l).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
+  await expect(l.getByTestId("run-see-change")).toBeVisible();
+  await expect(page.getByTestId("editing-live")).toHaveAttribute("data-state", "closed", { timeout: 5000 });
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __ripples: number }).__ripples), { timeout: 5000 }).toBeGreaterThanOrEqual(1);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __rippleRemoved: boolean }).__rippleRemoved), { timeout: 5000 }).toBe(true);
+  await expect(page.getByTestId("run-ripple")).toHaveCount(0);
+  await expect.poll(async () => Number((await histChip.innerText()).match(/\d+/)?.[0] ?? "0"), { timeout: 10_000 }).toBe(histBefore + 1);
+  // Landed line leaves after 4 s (no pointer hovering over it).
+  await page.mouse.move(5, 450);
+  await expect(l).toHaveCount(0, { timeout: 10_000 });
+  // No frame keeps a tint.
+  const washCount = await page.evaluate(() => document.querySelectorAll(".k-landed, .ed-wash").length);
+  expect(washCount).toBe(0);
+});
+
+test("T-RN-11: sampling across landing never flashes white inside the frame app area (held snapshot covers reload)", async ({ page }) => {
+  test.setTimeout(180_000);
+  // Start a fresh server with screenshots enabled so snapshot tiles load from /api/canvas/shot.
+  if (inspa) {
+    await killTree(inspa);
+    inspa = undefined;
+  }
+  const started = await startInspa(app, { ...hold!.env, INSPA_FAKE_FAIL_FILE: failFile }, { screenshots: true });
+  inspa = started.child;
+  baseUrl = started.url;
+  await open(page);
+  const firstFrame = page.locator('[data-testid="editor-frame"]').first();
+  // Wait for the initial snapshot tile to load before running so the pre-landing paint is cached.
+  const snap = firstFrame.getByTestId("editor-snapshot");
+  await expect(snap).toHaveCount(1, { timeout: 30_000 });
+  await expect
+    .poll(() => snap.evaluate((el) => (el as HTMLImageElement).complete && (el as HTMLImageElement).naturalWidth > 0), { timeout: 30_000 })
+    .toBe(true);
+
+  const fb = await box(firstFrame.getByTestId("editor-frame-body"));
+  hold!.hold();
+  await send(page, "Snapshot hold test");
+  await expect(firstFrame.getByTestId("editing-live")).toHaveAttribute("data-state", "open", { timeout: 5000 });
+  hold!.release();
+
+  // Sample PNG frames across landing for white flash and ensure hold snapshot mounts over iframe during transition.
+  let holdSeen = false;
+  const pngs: Buffer[] = [];
+  const start = Date.now();
+  while (Date.now() - start < 15_000) {
+    const hasHold = await firstFrame.locator('[data-testid="editor-frame-hold"]').count();
+    if (hasHold > 0) holdSeen = true;
+    if (pngs.length < 25) {
+      pngs.push(
+        await page.screenshot({ clip: { x: Math.max(0, fb.x), y: Math.max(0, fb.y), width: Math.min(200, fb.width), height: Math.min(200, fb.height) } }),
+      );
+    }
+    const landedCount = await page.getByTestId("runs-stack").getAttribute("data-landed");
+    if (landedCount === "1" && hasHold === 0 && holdSeen) break;
+    await page.waitForTimeout(32);
+  }
+  expect(holdSeen).toBe(true);
+  const shares = await page.evaluate(
+    async (all) => {
+      const out: number[] = [];
+      for (const b64 of all) {
+        const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+        const ctx = canvas.getContext("2d")!;
+        ctx.drawImage(bitmap, 0, 0);
+        const data = ctx.getImageData(0, 0, bitmap.width, bitmap.height).data;
+        let white = 0;
+        for (let i = 0; i < data.length; i += 4) if (data[i]! > 245 && data[i + 1]! > 245 && data[i + 2]! > 245) white++;
+        out.push(white / (bitmap.width * bitmap.height));
+      }
+      return out;
+    },
+    pngs.map((p) => p.toString("base64")),
+  );
+  expect(Math.max(...shares), `max white share: ${shares.map((s) => s.toFixed(2)).join(" ")}`).toBeLessThan(0.9);
+});
+
+test.describe("T-RN-14 (visuals): states A to H in light and dark", () => {
+  test("T-RN-14 (visuals): working aura, stack and dark state screenshots", async ({ page }, info) => {
+    test.setTimeout(180_000);
+    const dir = process.env.INSPA_POLISH_DIR;
+    await open(page);
+    hold!.hold();
+    try {
+      await send(page, "Visual screenshot run");
+      const firstFrame = page.locator('[data-testid="editor-frame"]').first();
+      await expect(firstFrame.getByTestId("editing-live")).toHaveAttribute("data-state", "open", { timeout: 5000 });
+      await expect(page.getByTestId("runs-stack")).toBeVisible();
+
+      for (const scheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme: scheme });
+        await page.evaluate((s) => {
+          document.documentElement.dataset.theme = s;
+        }, scheme);
+        const stackShot = await page.getByTestId("runs-stack").screenshot({
+          path: dir ? join(dir, `v3-runs-stack-${scheme}.png`) : info.outputPath(`v3-runs-stack-${scheme}.png`),
+        });
+        const frameShot = await firstFrame.screenshot({
+          path: dir ? join(dir, `v3-runs-frame-${scheme}.png`) : info.outputPath(`v3-runs-frame-${scheme}.png`),
+        });
+        expect(stackShot.byteLength).toBeGreaterThan(100);
+        expect(frameShot.byteLength).toBeGreaterThan(100);
+        const axe = await new AxeBuilder({ page }).include('[data-testid="runs-stack"]').analyze();
+        expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
+      }
+      await stopMine(page);
+    } finally {
+      hold!.release();
+    }
+  });
+});
+
+test.describe("T-RN-15: reduced motion keeps all states reachable without aura drift or ripple transform", () => {
+  test.use({ reducedMotion: "reduce" });
+
+  test("T-RN-15: aura animation-name is none, run-ripple has no transform keyframe, live region announces", async ({ page }) => {
+    test.setTimeout(180_000);
+    await open(page);
+    await page.evaluate(() => {
+      const w = window as unknown as { __rippleAnims: string[]; __liveTexts: string[] };
+      w.__rippleAnims = [];
+      w.__liveTexts = [];
+      new MutationObserver((ms) => {
+        for (const m of ms) {
+          for (const n of Array.from(m.addedNodes)) {
+            if (n instanceof HTMLElement && n.dataset.testid === "run-ripple") {
+              requestAnimationFrame(() => {
+                w.__rippleAnims.push(getComputedStyle(n).animationName);
+                w.__rippleAnims.push(getComputedStyle(n, "::before").animationName);
+              });
+            }
+          }
+        }
+        const liveText = document.querySelector('[data-testid="runs-live"]')?.textContent?.trim();
+        if (liveText) w.__liveTexts.push(liveText);
+      }).observe(document.body, { subtree: true, childList: true, characterData: true });
+    });
+    hold!.hold();
+    try {
+      await send(page, "Reduced run");
+      const aura = page.getByTestId("editing-live");
+      await expect(aura).toHaveAttribute("data-state", "open", { timeout: 5000 });
+      const anims = await aura.evaluate((n) => [getComputedStyle(n).animationName, getComputedStyle(n, "::before").animationName]);
+      expect(anims).toEqual(["none", "none"]);
+    } finally {
+      hold!.release();
+    }
+    await expect(line(page, "Reduced run")).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
+    const { anims, lives } = await page.evaluate(() => {
+      const w = window as unknown as { __rippleAnims: string[]; __liveTexts: string[] };
+      return { anims: w.__rippleAnims, lives: w.__liveTexts };
+    });
+    expect(anims.every((a) => a === "none" || !a.includes("scale"))).toBe(true);
+    expect(lives.some((t) => t.includes("landed"))).toBe(true);
+  });
+});

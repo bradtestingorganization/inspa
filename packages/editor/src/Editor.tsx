@@ -35,12 +35,10 @@ import { PeopleLayer } from "./people/PeopleLayer.js";
 import { restrictCommands, restrictOverlay } from "./people/enforce.js";
 import { can, roleOf } from "./people/roles.js";
 import { useStore } from "zustand";
-import { RunsWash } from "./runs/Wash.js";
+import { RunsCanvas } from "./runs/RunsCanvas.js";
 import { FrameDeleteKey } from "./frames/FrameDeleteKey.js";
 import { EDITOR_WRITES, OVERLAY_WRITES, readOnlyWhile } from "./history/readOnly.js";
 import { RunNotifications } from "./surfaces/Overlays.js";
-import { RunsEditing } from "./runs/EditingRing.js";
-import { RunsHold } from "./runs/Hold.js";
 import { RunsDecideBridge } from "./runs/DecideBridge.js";
 import { RunInspector } from "./runs/RunInspector.js";
 import { Surfaces } from "./surfaces/Surfaces.js";
@@ -139,10 +137,8 @@ export function Editor({
               <div className="ed" data-testid="editor" data-editor="2" data-home={home ? "" : undefined}>
                 {/* The canvas, edge to edge under the islands: free frames joined by flow arrows. */}
                 <Canvas snapshots={snapshots} />
-                {runs && <RunsEditing host={runs} />}
-                {runs && <RunsHold host={runs} />}
+                {runs && <RunsCanvas host={runs} />}
                 {runs && <RunsDecideBridge host={runs} />}
-                {runs && <RunsWash store={runs.store} />}
                 {runs && <RunNotifications store={runs.store} />}
                 <PeopleLayer />
                 <ProjectIsland {...(runs ? { runs: runs.store } : {})} />

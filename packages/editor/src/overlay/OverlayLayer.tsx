@@ -478,6 +478,9 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         if (m.type === "inspa:page-srcs") store.setState((s) => ({ srcs: { ...s.srcs, [f.id]: m.srcs } }));
         if (m.type === "inspa:ready") askSrcs();
         if (m.type === "inspa:ready" || m.type === "inspa:source" || m.type === "inspa:hot-update") refresh(f.id);
+        if (m.type === "inspa:ready" || m.type === "inspa:hot-update") {
+          for (const fn of paintListeners.current) fn(f.id);
+        }
         // OV-14: V and ⌘-click while the app's frame has the keyboard, forwarded by the in-frame overlay.
         const act = interactMessage(m, store.getState().interact);
         if (act && "interact" in act) store.getState().setInteract(false);
@@ -507,7 +510,10 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     // A frame's load (capture: load does not bubble) means a new page: ask for its boxes.
     const onLoad = (e: Event) => {
       const id = (e.target as Element | null)?.closest?.<HTMLElement>("[data-frame]")?.dataset.frame;
-      if (id && e.target instanceof HTMLIFrameElement) refresh(id);
+      if (id && e.target instanceof HTMLIFrameElement) {
+        refresh(id);
+        for (const fn of paintListeners.current) fn(id);
+      }
     };
     root.addEventListener("load", onLoad, true);
     // The page may have changed with no message (its data arrived, a timer ran): a frame is asked again when the
@@ -520,6 +526,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     return () => root.removeEventListener("load", onLoad, true);
   }, [frames, store, boundary]);
   const retry = useRef<(id: string, entered: boolean) => void>(() => {});
+  const paintListeners = useRef(new Set<(frameId: string) => void>());
 
   // The Layers panel (PN-4) selects and hovers through this store, and finds an element's box in these trees.
   useEffect(
@@ -538,6 +545,26 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
           // Not there yet: a page that changed with no message (an insert's hot reload) is asked for its boxes again.
           if (!at) retry.current(frameId, false);
           return at ? refOf(frameId, tree, at.i) : null;
+        },
+        boxesFor: (frameId, sources) => {
+          const tree = trees.current.get(frameId)?.tree;
+          if (!tree || !sources.length) return [];
+          const stripLoc = (s: string) => s.replace(/:\d+(?::\d+)?$/, "");
+          const match = (cand: string, q: string) => {
+            if (cand === q || cand.endsWith(`/${q}`) || q.endsWith(`/${cand}`)) return true;
+            const fc = stripLoc(cand);
+            const fq = stripLoc(q);
+            return !!fc && !!fq && (fc === fq || fc.endsWith(`/${fq}`) || fq.endsWith(`/${fc}`));
+          };
+          return tree.nodes
+            .filter((n) => !!n.box.src && sources.some((q) => match(n.box.src!, q) || (n.box.usage ? match(n.box.usage, q) : false)))
+            .map((n) => refOf(frameId, tree, n.i));
+        },
+        onFramePaint: (fn) => {
+          paintListeners.current.add(fn);
+          return () => {
+            paintListeners.current.delete(fn);
+          };
         },
       }),
     [view, store],

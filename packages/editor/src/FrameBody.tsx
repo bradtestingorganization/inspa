@@ -13,13 +13,15 @@
  * changes tier (detail.ts plans from the camera subscription).
  */
 import "@inspa/kit/canvas.css";
+import "./runs/editing.css";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createDetailStore, type DetailStore } from "./detail.js";
 import type { Frame } from "./doc.js";
 import { CROSSFADE_MS, showSkeleton, SKELETON_MS, tierChange, zoomTier, type Detail, type TierChange } from "./lod.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "./snapshots.js";
-import { EditorContext } from "./stores.js";
+import { EditorContext, useView } from "./stores.js";
 import { FrameStatus, useFrameStatusClass, useShowsSnapshot } from "./frames/FrameStatus.js";
+import { useFrameHolding, useFrameRipples, useFrameSkeletons } from "./runs/editingFrames.js";
 
 interface LodContextValue {
   detail: DetailStore;
@@ -97,6 +99,28 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
   // FR-8: a snapshot or a broken build fades the frame; a snapshot shows its last picture, not the app.
   const status = useFrameStatusClass(f.id);
   const stopped = useShowsSnapshot(f.id);
+  const reduced = useView((s) => s.reducedMotion);
+  const skeletons = useFrameSkeletons(f.id);
+  const ripples = useFrameRipples(f.id);
+  const holding = useFrameHolding(f.id);
+  const [settledSnap, setSettledSnap] = useState<string | null>(null);
+  const [holdBanner, setHoldBanner] = useState<{ url: string; closing: boolean } | null>(null);
+  useEffect(() => {
+    if (holding) {
+      const url = settledSnap ?? snap;
+      if (url) setHoldBanner({ url, closing: false });
+      return;
+    }
+    setHoldBanner((cur) => {
+      if (!cur) return null;
+      return reduced ? null : { ...cur, closing: true };
+    });
+  }, [holding, settledSnap, snap, reduced]);
+  useEffect(() => {
+    if (!holdBanner?.closing) return;
+    const t = setTimeout(() => setHoldBanner(null), CROSSFADE_MS);
+    return () => clearTimeout(t);
+  }, [holdBanner]);
   // V3-02 MO-CV-5: the frame says when it has first painted (`data-painted` on its .ed-fr), so the first open raises it
   // only then: at once for a block, a snapshot or a draft, and for a live app when it has loaded.
   const box = useRef<HTMLDivElement>(null);
@@ -136,10 +160,45 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
           decoding="async"
           data-testid="editor-snapshot"
           onError={(e) => (e.currentTarget.style.display = "none")}
-          onLoad={(e) => (e.currentTarget.style.display = "")}
+          onLoad={(e) => {
+            e.currentTarget.style.display = "";
+            if (e.currentTarget.naturalWidth > 0) setSettledSnap(e.currentTarget.currentSrc || snap);
+          }}
         />
       )}
       {live && f.src && <LiveApp key={f.src} frame={f} src={f.src} snapshot={!!snap} onPaint={markPainted} />}
+      {holdBanner && (
+        <img
+          className="ed-snap ed-snap--hold"
+          src={holdBanner.url}
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+          data-testid="editor-frame-hold"
+          data-state={holdBanner.closing ? "closing" : "open"}
+          onTransitionEnd={() => {
+            if (holdBanner.closing) setHoldBanner(null);
+          }}
+        />
+      )}
+      {skeletons.map((s) => (
+        <div
+          key={s.key}
+          className="ed-run-skel"
+          data-testid="run-skeleton"
+          aria-hidden="true"
+          style={{ transform: `translate(${s.x}px, ${s.y}px)`, width: s.width, height: s.height }}
+        />
+      ))}
+      {ripples.map((r) => (
+        <div
+          key={r.key}
+          className="ed-run-ripple"
+          data-testid="run-ripple"
+          aria-hidden="true"
+          style={{ left: r.x, top: r.y, width: r.width, height: r.height, animationDelay: `${r.delayMs ?? 0}ms` }}
+        />
+      ))}
       {out && (out.change.from === "block" || out.tile) && (
         <div
           key={out.key}

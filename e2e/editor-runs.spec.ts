@@ -104,6 +104,7 @@ async function selectHeader(page: Page, frameId?: string) {
       x: f.x + (r.x + r.width / 2) * f.k,
       y: f.y + (r.y + r.height / 2) * f.k,
     };
+    await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
     await page.mouse.move(at.x, at.y);
     await page.keyboard.down("Control");
     await page.mouse.move(at.x + 1, at.y);
@@ -565,88 +566,43 @@ for (const motion of ["no-preference", "reduce"] as const) {
     // Select the "Status" header on the canvas, as a designer does before sending a prompt on it.
     const th = page.frameLocator("iframe.ed-app").locator("th", { hasText: "Status" }).first();
     await expect(th).toBeVisible({ timeout: 60_000 });
-    const f = await page.locator("iframe.ed-app").evaluate((el: HTMLIFrameElement) => {
-      const r = el.getBoundingClientRect();
-      return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
-    });
-    const r = await th.evaluate((el) => {
-      const b = el.getBoundingClientRect();
-      return {
-        x: b.left,
-        y: b.top,
-        width: b.width,
-        height: b.height,
-        src: el.getAttribute("data-inspa-src") ?? "",
-      };
-    });
     // The spec's prompts are sent on this header (`selection.src`, from the source file); the frame writes the same place.
-    expect(r.src === selection.src || r.src.endsWith(`/${selection.src}`)).toBe(true);
-    // ⌘-click (Ctrl) reaches the deepest element, the header cell, not the InvoiceTable instance round it.
-    const at = {
-      x: f.x + (r.x + r.width / 2) * f.k,
-      y: f.y + (r.y + r.height / 2) * f.k,
-    };
-    await page.mouse.move(at.x, at.y);
-    await page.keyboard.down("Control");
-    await page.mouse.move(at.x + 1, at.y);
-    await page.mouse.down();
-    await page.mouse.up();
-    await page.keyboard.up("Control");
+    const rSrc = await th.evaluate((el) => el.getAttribute("data-inspa-src") ?? "");
+    expect(rSrc === selection.src || rSrc.endsWith(`/${selection.src}`)).toBe(true);
+    await selectHeader(page);
     const sel = page.getByTestId("editor-sel");
     await expect(sel).toHaveCount(1);
     await expect(sel).toHaveAttribute("data-name", "th");
 
-    // Every wash drawn from here on, with where it was drawn (it lasts 600 ms, too short to poll for). Since #885 the
-    // frame's overlay draws it (packages/overlay features/landed.ts) on `inspa:landed`, so it is watched in the frame.
-    const app = (await (await page.locator("iframe.ed-app").first().elementHandle())!.contentFrame())!;
-    await app.evaluate(() => {
-      type Wash = {
-        cls: string;
-        anim: string;
-        opacity: string;
-        rect: DOMRect;
-        th: DOMRect | null;
-      };
-      const w = window as unknown as { __washes: Wash[] };
-      w.__washes = [];
+    // V3-09 RN-4 & RN-9: track ink ripples on landing instead of old .k-landed wash inside iframe.
+    await page.evaluate(() => {
+      const w = window as unknown as { __ripples: number };
+      w.__ripples = 0;
       new MutationObserver((list) => {
-        for (const m of list)
+        for (const m of list) {
           for (const n of Array.from(m.addedNodes)) {
-            if (!(n instanceof HTMLElement) || !/\bk-landed\b/.test(n.className)) continue;
-            requestAnimationFrame(() => {
-              const th = Array.from(document.querySelectorAll("th")).find((t) => t.textContent?.includes("Status"));
-              w.__washes.push({
-                cls: n.className,
-                anim: getComputedStyle(n, "::after").animationName,
-                opacity: getComputedStyle(n, "::after").opacity,
-                rect: n.getBoundingClientRect(),
-                th: th?.getBoundingClientRect() ?? null,
-              });
-            });
+            if (n instanceof HTMLElement && n.dataset.testid === "run-ripple") w.__ripples++;
           }
-      }).observe(document.documentElement, { childList: true, subtree: true });
+        }
+      }).observe(document.body, { childList: true, subtree: true });
     });
-    const washCount = () => app.evaluate(() => (window as unknown as { __washes: unknown[] }).__washes.length);
+    const rippleCount = () => page.evaluate(() => (window as unknown as { __ripples: number }).__ripples);
 
     await send(page, "Status header in caps");
     await expect(lineOf(page, "Status header in caps")).toHaveAttribute("data-status", "running", { timeout: 1000 });
-    // RN-4: within 1 s the header wears the agent's aura, at its box, with the chip above it naming the run.
-    const aura = page.getByTestId("runs-hold");
-    await expect(aura).toHaveCount(1, { timeout: 1000 });
+    // V3-09 RN-4: within 1 s the edited frame wears the aura and agent-tag at its bottom-left.
+    const frame = page.locator('[data-testid="editor-frame"]').first();
+    const aura = frame.getByTestId("editing-live");
+    await expect(aura).toHaveAttribute("data-state", "open", { timeout: 1000 });
     await expect(aura).toBeVisible();
-    const chip = page.getByTestId("runs-hold-chip");
-    await expect(chip).toBeVisible();
-    // The agent in plain ink (<b>), then whose run and what it works on (the fake agent sends no file or step).
-    await expect(chip.locator("b")).toHaveText("fake");
-    await expect(chip).toHaveText(/^fake\s*You · on th$/);
-    expect(await chip.textContent()).not.toMatch(GIT_WORDS);
-    const [ab, sb, cb] = await Promise.all([aura.boundingBox(), sel.boundingBox(), chip.boundingBox()]);
-    // Within 1.5 px: both are drawn on the same box, but CI once measured them 1.08 px apart (sub-pixel rounding).
-    for (const k of ["x", "y", "width", "height"] as const) expect(Math.abs(ab![k] - sb![k])).toBeLessThanOrEqual(1.5);
-    // Under the box at its left edge, clear of the selection's name chip on its top edge.
-    expect(cb!.y).toBeGreaterThanOrEqual(ab!.y + ab!.height);
-    expect(Math.abs(cb!.x - ab!.x)).toBeLessThanOrEqual(1);
-    // The hairline on the box, the blooms on its ::before, which drifts (V3-01 M3: compositor only) unless motion is reduced.
+    const tag = frame.getByTestId("agent-tag");
+    await expect(tag).toBeVisible();
+    await expect(tag.locator("b")).toHaveText("fake");
+    await expect(tag).toContainText("th");
+    expect(await tag.textContent()).not.toMatch(GIT_WORDS);
+    const [fb, tb] = await Promise.all([frame.boundingBox(), tag.boundingBox()]);
+    expect(tb!.x).toBeGreaterThanOrEqual(fb!.x - 1);
+    expect(tb!.y + tb!.height).toBeLessThanOrEqual(fb!.y + fb!.height + 2);
     const look = await aura.evaluate((n) => [
       getComputedStyle(n).boxShadow,
       getComputedStyle(n, "::before").boxShadow,
@@ -658,51 +614,16 @@ for (const motion of ["no-preference", "reduce"] as const) {
     // The blue selection is left alone: it is still drawn on the header.
     await expect(sel).toHaveAttribute("data-name", "th");
     await page.waitForTimeout(500);
-    expect(await washCount()).toBe(0);
+    expect(await rippleCount()).toBe(0);
     hold!.release();
     await expect(stack(page)).toHaveAttribute("data-landed", "1", { timeout: 60_000 });
-    await expect(aura).toHaveCount(0);
-    // One wash, on the header's box in the frame, and gone after its 600 ms.
-    await expect.poll(washCount, { timeout: 10_000 }).toBe(1);
-    const washes = await app.evaluate(() =>
-      (
-        window as unknown as {
-          __washes: {
-            cls: string;
-            anim: string;
-            opacity: string;
-            rect: DOMRect;
-            th: DOMRect | null;
-          }[];
-        }
-      ).__washes.map((x) => ({
-        cls: x.cls,
-        anim: x.anim,
-        opacity: x.opacity,
-        rect: {
-          x: x.rect.x,
-          y: x.rect.y,
-          width: x.rect.width,
-          height: x.rect.height,
-        },
-        th: x.th && {
-          x: x.th.x,
-          y: x.th.y,
-          width: x.th.width,
-          height: x.th.height,
-        },
-      })),
-    );
-    expect(washes[0]!.cls).toBe("k-landed");
-    // It settles (the kit's k-settle, 600 ms); reduced motion: the same wash, still, without the animation.
-    if (motion === "reduce") expect([washes[0]!.anim, washes[0]!.opacity]).toEqual(["none", "1"]);
-    else expect(washes[0]!.anim).toBe("k-settle");
-    expect(washes[0]!.th).not.toBeNull();
-    for (const k of ["x", "y", "width", "height"] as const) expect(Math.abs(washes[0]!.rect[k] - washes[0]!.th![k])).toBeLessThanOrEqual(1);
-    await expect.poll(() => app.evaluate(() => document.querySelectorAll(".k-landed").length), { timeout: 1500 }).toBe(0);
-    // Once per landing: nothing more washes while the run stays landed.
+    await expect(aura).toHaveAttribute("data-state", "closed", { timeout: 5000 });
+    // One-time ink ripple over changed box, gone after settling; never repeated.
+    await expect.poll(rippleCount, { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
+    await expect(page.getByTestId("run-ripple")).toHaveCount(0, { timeout: 2000 });
+    const countAfterLand = await rippleCount();
     await page.waitForTimeout(1500);
-    expect(await washCount()).toBe(1);
+    expect(await rippleCount()).toBe(countAfterLand);
   });
 }
 
@@ -831,8 +752,8 @@ test("CM-10: Send from the composer clears the input; the run is in the pill and
     const sent = Date.now();
     await expect(input).toHaveValue("", { timeout: 1000 });
     await expect(lineOf(page, "Status header in small caps")).toHaveAttribute("data-status", "running", { timeout: 1000 });
-    await expect(page.getByTestId("runs-hold")).toHaveCount(1, { timeout: 1000 });
-    await expect(page.getByTestId("runs-hold")).toBeVisible({ timeout: 1000 });
+    await expect(page.getByTestId("editing-live")).toHaveAttribute("data-state", "open", { timeout: 1000 });
+    await expect(page.getByTestId("editing-live")).toBeVisible({ timeout: 1000 });
     expect(Date.now() - sent).toBeLessThan(1000);
   } finally {
     hold!.release();
@@ -1199,7 +1120,7 @@ test("RN-3: the hold chip and a card's title open the run inspector; Esc closes 
   try {
     await selectHeader(page);
     await send(page, "Inspect this run");
-    const chip = page.getByTestId("runs-hold-chip");
+    const chip = page.getByTestId("agent-tag");
     await expect(chip).toBeVisible({ timeout: 5000 });
     await chip.click();
     const insp = page.getByTestId("run-inspector");
@@ -1355,8 +1276,8 @@ test("SY-3: a draft file's runs say Working…, list newest first, name no file,
     const working = lineOf(page, "Draft rows louder");
     await expect(working).toHaveAccessibleName(/^Working…, Draft rows louder/, { timeout: 1000 });
     await expect(working.locator(".ed-line-seg")).toHaveCount(0);
-    // The hold chip: "Working on …", no file or step (E11 RN-4 Simple).
-    const chip = page.getByTestId("runs-hold-chip");
+    // The agent tag: "Working on …", no file or step (V3-09 SY-3).
+    const chip = page.getByTestId("agent-tag");
     await expect(chip).toBeVisible({ timeout: 5000 });
     await expect(chip).toContainText("Working on");
     expect(await chip.innerText()).not.toMatch(FILE_STEP_COST);
