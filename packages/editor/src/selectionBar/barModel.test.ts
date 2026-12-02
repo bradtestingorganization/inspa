@@ -17,20 +17,20 @@ const win = { w: 1000, h: 700 };
 const bar = { w: 400, h: 36 };
 
 describe("placeBar", () => {
-  it("sits 8px above the selection, centred", () => {
+  // V3-03 T-SEL-01: below by default; above only when below would cross the safe area's bottom; never on the header.
+  it("T-SEL-01: sits 8px below the selection by default, centred", () => {
     const p = placeBar({ x: 300, y: 200, w: 200, h: 100 }, bar, win, 1);
-    expect(p).toMatchObject({ x: 200, y: 156, below: false, clamped: false, visible: true });
+    expect(p).toMatchObject({ x: 200, y: 308, below: true, clamped: false, visible: true });
+    // At the window's top too (a frame's root under its header).
+    expect(placeBar({ x: 300, y: 10, w: 200, h: 100 }, bar, win, 1)).toMatchObject({ y: 118, below: true });
   });
-  it("flips below when there are fewer than 44px above", () => {
-    expect(placeBar({ x: 300, y: 43, w: 200, h: 100 }, bar, win, 1)).toMatchObject({ y: 151, below: true });
-    expect(placeBar({ x: 300, y: 44, w: 200, h: 100 }, bar, win, 1).below).toBe(false);
-  });
-  // V3-02 T-CV-03 / T-CV-06: the bar stays in the canvas's safe area and never lands on a frame's header lane.
-  it("goes below when above would leave the safe area", () => {
-    const safe = { top: 80, left: 76, right: 1364, bottom: 806 };
+  it("T-SEL-01: goes above only when below would cross the safe area's bottom (and above fits)", () => {
+    const safe = { top: 80, left: 76, right: 1364, bottom: 706 };
     const big = { w: 1440, h: 900 };
-    expect(placeBar({ x: 300, y: 130, w: 200, h: 100 }, bar, big, 1, { safe })).toMatchObject({ y: 86, below: false });
-    expect(placeBar({ x: 300, y: 120, w: 200, h: 100 }, bar, big, 1, { safe })).toMatchObject({ y: 228, below: true });
+    expect(placeBar({ x: 300, y: 500, w: 200, h: 100 }, bar, big, 1, { safe })).toMatchObject({ y: 608, below: true });
+    expect(placeBar({ x: 300, y: 600, w: 200, h: 100 }, bar, big, 1, { safe })).toMatchObject({ y: 556, below: false });
+    // Without a safe area, the window less its edge is the limit.
+    expect(placeBar({ x: 300, y: 600, w: 200, h: 80 }, bar, win, 1)).toMatchObject({ y: 556, below: false });
   });
   it("is centred and clamped inside the frame's visible box and the safe area", () => {
     const safe = { top: 80, left: 76, right: 1364, bottom: 806 };
@@ -41,15 +41,15 @@ describe("placeBar", () => {
     expect(placeBar({ x: 600, y: 200, w: 200, h: 20 }, bar, big, 1, { safe, frame })).toMatchObject({ x: 500, clamped: false });
     expect(placeBar({ x: 40, y: 200, w: 40, h: 20 }, bar, big, 1, { safe }).x).toBe(76);
   });
-  it("never lands on the frame's header lane: where above would cover it, it goes below", () => {
+  it("T-SEL-01: never lands on the frame's header lane, even where it must go above", () => {
     const big = { w: 1000, h: 800 };
     const header = { x: 100, y: 152, w: 400, h: 24 };
-    // A selection at the frame's top (180): above (136 to 172) would cover the header, so the bar is below.
-    const p = placeBar({ x: 150, y: 180, w: 200, h: 100 }, bar, big, 1, { header });
-    expect(p).toMatchObject({ y: 288, below: true });
-    // Even pressed against the safe area's bottom, it is never on the lane.
-    const q = placeBar({ x: 150, y: 180, w: 200, h: 380 }, bar, big, 1, { safe: { top: 80, left: 0, right: 1000, bottom: 500 }, header });
+    // A tall selection at the frame's top (180): below crosses the safe bottom, above (136 to 172) would cover the
+    // header, so it stays on the selection's lower part, inside the safe area.
+    const safe = { top: 80, left: 0, right: 1000, bottom: 500 };
+    const q = placeBar({ x: 150, y: 180, w: 200, h: 380 }, bar, big, 1, { safe, header });
     expect(q.y + bar.h <= header.y || q.y >= header.y + header.h).toBe(true);
+    expect(q.y + bar.h).toBeLessThanOrEqual(500);
   });
   it("slides in from the window edge instead of leaving it", () => {
     expect(placeBar({ x: -50, y: 300, w: 100, h: 50 }, bar, win, 1)).toMatchObject({ x: 8, clamped: true });
@@ -62,9 +62,13 @@ describe("placeBar", () => {
     expect(placeBar({ x: 0, y: 100, w: 10, h: 10 }, bar, win, 0.14).visible).toBe(false);
     expect(placeBar({ x: 0, y: 100, w: 10, h: 10 }, bar, win, 0.15).visible).toBe(true);
   });
-  it("puts the name tag under the bar's side: on the edge, or above the selection when the bar is below", () => {
-    expect(tagPlacement({ x: 5, y: 100, w: 10, h: 10 }, { h: 20 }, false)).toEqual({ x: 5, y: 100 });
-    expect(tagPlacement({ x: 5, y: 100, w: 10, h: 10 }, { h: 20 }, true)).toEqual({ x: 5, y: 78 });
+  // V3-03 T-SEL-02: the name tab is fused to the ring's top-left, outside above it; inside (4 px down) when the ring's
+  // top is within 26 px of its frame's top, so the header lane stays clear.
+  it("T-SEL-02: the tab sits above the ring's top-left, and tucks inside near the frame's top", () => {
+    expect(tagPlacement({ x: 5, y: 100, w: 10, h: 10 }, { h: 18 })).toEqual({ x: 5, y: 82, inside: false });
+    expect(tagPlacement({ x: 5, y: 100, w: 10, h: 10 }, { h: 18 }, 60)).toEqual({ x: 5, y: 82, inside: false });
+    expect(tagPlacement({ x: 5, y: 100, w: 10, h: 10 }, { h: 18 }, 75)).toEqual({ x: 5, y: 104, inside: true });
+    expect(tagPlacement({ x: 5, y: 100, w: 10, h: 10 }, { h: 18 }, 100)).toEqual({ x: 5, y: 104, inside: true });
   });
 });
 

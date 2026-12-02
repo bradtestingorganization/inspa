@@ -83,8 +83,10 @@ export function ProjectIsland({ runs }: { runs?: RunsStore }) {
   return (
     <div
       className="e-isl e-tl ed-isl ed-isl--top"
-      role="group"
+      // V3-04 › Regions: the first F6 region; the people island beside it is reached from it by Tab.
+      role="banner"
       aria-label="Project"
+      data-region="banner"
       data-testid="project-island"
       data-state={hidden ? "closed" : "open"}
       data-hidden={hidden ? "" : undefined}

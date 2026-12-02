@@ -26,6 +26,7 @@ import { useEditorKeys } from "./keys.js";
 import { useFirstRun, useShellCommands } from "./shellCommands.js";
 import { useWindowSize } from "./windowSize.js";
 import { Rail } from "./panels/Rail.js";
+import { Regions } from "./regions.js";
 import { PeopleIsland } from "./PeopleIsland.js";
 import { Popovers } from "./popovers.js";
 import { ChromeHint, ProjectIsland } from "./ProjectIsland.js";
@@ -159,6 +160,8 @@ export function Editor({
                 {runs && <Runs host={runs} />}
                 {runs && <RunInspector host={runs} />}
                 <CloudUpdateNotice />
+                {/* V3-04: F6's region walk and glow, and the editor's live regions. */}
+                <Regions />
               </div>
             </InspectorProvider>
           </OverlayCommandsContext.Provider>

@@ -1374,8 +1374,9 @@ test("T-MO-08: opening and closing the frame menu, History and a sheet five time
           }),
         [testId, state] as const,
       );
-    // A bare point of the frame's header for the right-click, found once (a locator click's checks are protocol work too).
-    const header = (await page.getByTestId("editor-frame-header").first().boundingBox())!;
+    // A bare point of the frame's header for the right-click, found once (a locator click's checks are protocol work too),
+    // after the canvas has settled: the first fit is redone when the chrome's top inset arrives (V3-02 safe-area fit).
+    let header = { x: 0, y: 0, width: 0, height: 0 };
     const surfaces: Array<{
       name: string;
       open: () => Promise<void>;
@@ -1420,6 +1421,7 @@ test("T-MO-08: opening and closing the frame menu, History and a sheet five time
     // The first-run welcome toast (C01) leaves 5 s after the editor mounts: let it go first, so its exit is not read as
     // the first surface's.
     await expect(page.getByTestId("editor-toasts")).toHaveCount(0, { timeout: 15_000 });
+    header = (await page.getByTestId("editor-frame-header").first().boundingBox())!;
     for (const s of surfaces) {
       await s.open();
       await s.close();

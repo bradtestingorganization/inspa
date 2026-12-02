@@ -223,6 +223,9 @@ export function Canvas({ snapshots }: { snapshots?: SnapshotSource }) {
       className="ed-canvas"
       role="region"
       aria-label={`Canvas, ${frames.length} ${frames.length === 1 ? "screen" : "screens"}`}
+      // V3-04: the canvas region takes focus itself (F6, Esc out of the composer: regions.tsx focusCanvas, which makes
+      // it focusable then); its focus is the selection ring.
+      data-region="canvas"
       data-testid="editor-canvas"
       data-focused-any={focusedAny ? "" : undefined}
       data-placed={placed ? "" : undefined}

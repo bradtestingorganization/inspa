@@ -20,7 +20,7 @@ export const TOOLS: ReadonlyArray<{ tool: Tool; label: string; key: string }> = 
   { tool: "ellipse", label: "Ellipse", key: "O" },
   { tool: "line", label: "Line", key: "L" },
   { tool: "arrow", label: "Arrow", key: "⇧L" },
-  { tool: "pencil", label: "Pencil", key: "⇧P" },
+  { tool: "pencil", label: "Pencil", key: "P" },
   { tool: "text", label: "Text", key: "T" },
 ];
 

@@ -25,8 +25,8 @@ import "./commands.js";
 import type { LibAsset, LibComponent, LibToken, LibTokenRef, SystemAuditLite } from "./commands.js";
 import { useFrameBridge } from "./frameBridge.js";
 import { sceneDrop } from "../scene/sceneDrop.js";
-import { CARD_MIME, frameAt, landingPoint, spotIn, toScreen, type DropSpot } from "./libraryDrag.js";
-import { frameCentre, hideNativeDragImage, pulseInserted, startGhost, type Ghost, type GhostHost } from "./libraryGhost.js";
+import { boxTreeOf, CARD_MIME, frameAt, landingPoint, slotsIn, spotIn, toScreen, type DropSpot } from "./libraryDrag.js";
+import { hideNativeDragImage, pulseInserted, startGhost, type Ghost, type GhostHost } from "./libraryGhost.js";
 import { createBridge, frameOrigin } from "../overlay/bridge.js";
 import { iframeOf } from "../layers/LayersPanel.js";
 import type { Frame } from "../doc.js";
@@ -148,6 +148,7 @@ function ComponentsTab() {
           bridge?.post({ type: "inspa:select-src", version: PROTOCOL_VERSION, src: r.src });
           const f = doc.getState().frames.find((x) => x.id === el.frameId);
           if (f) void pulseInserted(ghostHost()!, f, r.src);
+          selectWhenThere(el.frameId, r.src);
         },
         (e: unknown) => setNote({ text: `Couldn't add <${c.name}>: ${reasonOf(e)}`, err: true }),
       );
@@ -199,7 +200,8 @@ function ComponentsTab() {
       .catch((err: unknown) => (spot.where === "inside" && /void|inside|can't hold|leaf/i.test(reasonOf(err)) ? put("after") : Promise.reject(err)))
       .then(
         (res) => {
-          setNote({ text: res.message || `Added <${c.name}> in ${spot.name}` });
+          // V3-06 › Keys: the live region says what landed where ("StatusPill placed in InvoiceTable").
+          setNote({ text: `${c.name} placed in ${spot.name}` });
           settled(frame, res.src);
         },
         (err: unknown) => setNote({ text: `Couldn't add <${c.name}>: ${reasonOf(err)}`, err: true }),
@@ -214,6 +216,15 @@ function ComponentsTab() {
     b.post({ type: "inspa:select-src", version: PROTOCOL_VERSION, src });
     b.close();
     void pulseInserted(host, frame, src);
+    // MO-LS-11: the new element's selection ring takes over from the ghost. The canvas's overlay selects it once the
+    // frame's boxes (after the hot reload) have it.
+    selectWhenThere(frame.id, src);
+  };
+  const selectWhenThere = (frameId: string, src: string, tries = 40) => {
+    const link = overlayLink(view);
+    const found = link?.resolve(frameId, src, 0);
+    if (found) return link!.store.getState().select(found);
+    if (tries > 0) setTimeout(() => selectWhenThere(frameId, src, tries - 1), 250);
   };
   useEffect(() => {
     if (!dragging || !panels?.insertComponent) return;
@@ -260,42 +271,93 @@ function ComponentsTab() {
         commit(c, spot, at.frame);
       });
     };
+    // MO-LS-9 › Interrupted: Esc puts the ghost back on its card and nothing lands.
+    const esc = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      ghostRef.current?.end();
+      ghostRef.current = null;
+      setDragging(null);
+    };
+    window.addEventListener("keydown", esc, true);
     document.addEventListener("dragover", track, true);
     canvas.addEventListener("dragover", over);
     canvas.addEventListener("drop", drop);
     return () => {
+      window.removeEventListener("keydown", esc, true);
       document.removeEventListener("dragover", track, true);
       canvas.removeEventListener("dragover", over);
       canvas.removeEventListener("drop", drop);
     };
   }, [dragging, panels, doc, view]);
 
-  // Enter on a card places it (E08 PN-5 keyboard): in the selected element, else on the selected screen, else on the
-  // screen at the middle of the canvas, with the same settle as a drop (the ghost flies from the card to the spot).
+  // V3-06 › Keys, Library drag's keyboard path: Enter on a card enters placing (`library-placing`): the slots of the
+  // selected element (else of the selected screen, else the screen at the canvas's middle) show as the insertion line;
+  // ↑ ↓ (or ← →) pick a slot, Enter drops it there (the ghost flies from the card), Esc cancels.
+  const [keyPlace, setKeyPlace] = useState<{ c: LibComponent; frame: Frame; slots: DropSpot[]; i: number; card: HTMLElement } | null>(null);
   const placeByKey = async (c: LibComponent, card: HTMLElement) => {
     setNote(null);
+    setPlacing(null);
     const host = ghostHost();
-    const cr = card.getBoundingClientRect();
-    const fly = (to: { x: number; y: number } | null) =>
-      host && to && startGhost(host, card, { x: cr.left + cr.width / 2, y: cr.top + cr.height / 2 }).land(to);
     const sel = overlayLink(view)?.store.getState().selection[0];
-    if (sel) {
-      fly(frameCentre(sel.frameId));
-      return insertInto(c, sel);
-    }
     const frames = doc.getState().frames;
-    const picked = frames.find((f) => f.id === view.getState().selected && !f.draft && f.src);
     const centre = host?.canvas.getBoundingClientRect();
-    const at = picked
-      ? { frame: picked, x: picked.w / 2, y: picked.h / 2 }
-      : centre && frameAt(frames, view.getState().camera, centre, centre.left + centre.width / 2, centre.top + centre.height / 2);
-    if (!at || !host) return setNote({ text: "Select a screen first, then pick where the component goes.", err: true });
-    const spot = await spotIn(at.frame, at.x, at.y);
-    if (!spot) return setNote({ text: "That screen didn't say what is there.", err: true });
-    const p = landingPoint(spot);
-    fly(toScreen(at.frame, view.getState().camera, host.canvas.getBoundingClientRect(), p.x, p.y));
-    commit(c, spot, at.frame);
+    const frame =
+      (sel && frames.find((f) => f.id === sel.frameId)) ||
+      frames.find((f) => f.id === view.getState().selected && !f.draft && f.src) ||
+      (centre ? frameAt(frames, view.getState().camera, centre, centre.left + centre.width / 2, centre.top + centre.height / 2)?.frame : undefined);
+    if (!frame || !host) return setNote({ text: "Select a screen first, then pick where the component goes.", err: true });
+    const tree = await boxTreeOf(frame);
+    const slots = tree ? slotsIn(tree, frame.id, sel ? (sel.usage ?? sel.src) : null) : [];
+    if (!slots.length) return setNote({ text: "That screen didn't say what is there.", err: true });
+    setKeyPlace({ c, frame, slots, i: 0, card });
   };
+  useEffect(() => {
+    const host = ghostHost();
+    if (!keyPlace || !host) return;
+    const { c, frame, slots, i, card } = keyPlace;
+    const slot = slots[i]!;
+    // The slot, drawn as a drag draws it: the 2 px line (or the marker in an empty container).
+    const lay = document.createElement("div");
+    lay.className = "ed-ld";
+    lay.setAttribute("aria-hidden", "true");
+    lay.dataset.testid = "library-slot";
+    const mark = document.createElement("div");
+    mark.className = slot.line ? "ed-ld-line" : "ed-ld-mark";
+    mark.setAttribute("data-on", "");
+    lay.appendChild(mark);
+    const cam = view.getState().camera;
+    const r = host.canvas.getBoundingClientRect();
+    const at = slot.line ?? { x: slot.marker!.x, y: slot.marker!.y, w: 0, h: 0 };
+    const p = toScreen(frame, cam, r, at.x, at.y);
+    mark.style.transform = `translate3d(${p.x}px, ${p.y}px, 0)`;
+    if (slot.line) {
+      mark.style.width = `${Math.max(2, slot.line.w * cam.zoom)}px`;
+      mark.style.height = `${Math.max(2, slot.line.h * cam.zoom)}px`;
+    }
+    document.body.appendChild(lay);
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      const step = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
+      if (!step && e.key !== "Enter" && e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (step) return setKeyPlace((k) => (k ? { ...k, i: (k.i + step + k.slots.length) % k.slots.length } : k));
+      setKeyPlace(null);
+      if (e.key === "Escape") return;
+      const cr = card.getBoundingClientRect();
+      const land = landingPoint(slot);
+      startGhost(host, card, { x: cr.left + cr.width / 2, y: cr.top + cr.height / 2 }).land(
+        toScreen(frame, view.getState().camera, host.canvas.getBoundingClientRect(), land.x, land.y),
+      );
+      commit(c, slot, frame);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      lay.remove();
+    };
+  }, [keyPlace, view]);
 
   const pick = (c: LibComponent) => {
     setNote(null);
@@ -321,7 +383,7 @@ function ComponentsTab() {
   if (state.status === "none")
     return <PanelState title="Library isn't available here" body="This project can't list its components yet." testid="library-none" />;
   if (state.status === "loading") return <Skeleton label="Components" thumb={false} />;
-  if (state.status === "error") return <PanelError title="Components didn't load" message={state.message} onRetry={reload} />;
+  if (state.status === "error") return <PanelError title="Couldn't read your components" message={state.message} onRetry={reload} />;
   const { components, harness } = state.data;
   const shown = filterComponents(components, query);
   const groups = groupByFolder(shown);
@@ -414,14 +476,20 @@ function ComponentsTab() {
         </div>
       )}
       {detail && <ComponentDetail component={detail} all={components} onNote={(text, err) => setNote({ text, ...(err ? { err } : {}) })} />}
-      {placing ? (
+      {keyPlace ? (
+        <div className="ed-lib-note" role="status" data-testid="library-placing" data-slot={keyPlace.i}>
+          Placing &lt;{keyPlace.c.name}&gt; in {keyPlace.slots[keyPlace.i]!.name}: arrows pick the slot, Enter places it, Esc cancels.
+        </div>
+      ) : placing ? (
         <div className="ed-lib-note" role="status" data-testid="library-placing">
           Pick the element &lt;{placing.name}&gt; goes in on the screen. Esc cancels.
         </div>
       ) : (
         <Note note={note?.text ?? null} kind={note?.err ? "err" : undefined} />
       )}
-      {!placing && !note && <p className="ed-lib-hint">Select an element, then click a component to add it inside. Only components that live in this repo.</p>}
+      {!placing && !keyPlace && !note && (
+        <p className="ed-lib-hint">Select an element, then click a component to add it inside. Only components that live in this repo.</p>
+      )}
     </>
   );
 }

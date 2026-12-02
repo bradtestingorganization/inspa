@@ -4,8 +4,9 @@
 // glides through each list. Six panels on ⌘1 to ⌘6: Screens, Flows, Layers, Library, Checks, Decisions.
 // examples/ledgerly with the real daemon and the FakeAgent (INSPA_AGENT=fake); T-LS-01/02 are unit tests
 // (panels/store.test.ts, panels/geometry.test.ts) and T-LS-14 is in e2e/v3-motion.spec.ts.
-import type { ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { execFileSync, type ChildProcess } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
@@ -37,6 +38,10 @@ test.beforeAll(async () => {
   test.setTimeout(120_000);
   app = makeDemoCopy(".e2e-v3-left-sidebar-");
   seedWorkspace(app, WORKSPACE);
+  // T-LS-10 needs a finding Fix can write: the board's own "13px gap in PageHeader" (nearest space-3), in the copy only.
+  const header = join(app, "src/layout/PageHeader.css");
+  writeFileSync(header, readFileSync(header, "utf8").replace("gap: var(--space-4);", "gap: 13px;"));
+  execFileSync("git", ["commit", "-qam", "an off-token gap for T-LS-10", "--no-gpg-sign"], { cwd: app });
   const started = await startInspa(app);
   inspa = started.child;
   baseUrl = started.url;
@@ -221,22 +226,23 @@ async function selectPill(page: Page) {
   const pill = frame.contentFrame().locator(".pill").first();
   await expect(pill).toBeVisible({ timeout: 60_000 });
   await expect(async () => {
-    const f = await frame.evaluate((el: HTMLIFrameElement) => {
-      const r = el.getBoundingClientRect();
-      return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
-    });
-    const r = await pill.evaluate((el) => {
-      const b = el.getBoundingClientRect();
-      return { x: b.left, y: b.top, width: b.width, height: b.height };
-    });
-    const at = { x: f.x + (r.x + r.width / 2) * f.k, y: f.y + (r.y + r.height / 2) * f.k };
+    // A selection's bar (V3-02: below it when it sits on the table's header) can cover the pill: clear it first, as
+    // editor-overlay does, so the press reaches the cell.
+    if (await page.getByTestId("editor-selbar").isVisible()) {
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("editor-selbar")).toBeHidden();
+    }
+    // The pill's box on the page, through the frame's scale (Playwright maps the iframe's transform itself).
+    const b = (await pill.boundingBox())!;
+    const at = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
     await page.mouse.move(at.x, at.y);
     await page.keyboard.down("Control");
     await page.mouse.move(at.x + 1, at.y);
     await page.mouse.down();
     await page.mouse.up();
     await page.keyboard.up("Control");
-    await expect(page.getByTestId("layers-tree").locator('[role=treeitem][aria-selected="true"]')).toHaveCount(1, { timeout: 2000 });
+    // A click measured while the camera still moved lands on a neighbour cell: measure and click again until it is the pill.
+    await expect(page.getByTestId("layers-tree").locator('[role=treeitem][aria-selected="true"]')).toContainText(/StatusPill|span/, { timeout: 2000 });
   }).toPass({ timeout: 30_000 });
 }
 
@@ -245,15 +251,53 @@ test("T-LS-08: Layers follows the canvas: the selected pill's path is open and s
   await page.mouse.click(720, 880);
   await page.keyboard.press("ControlOrMeta+3");
   await expect(page.getByTestId("editor-side")).toHaveAttribute("data-panel", "layers");
-  // Zoomed in on Invoices, so its frame is live.
+  // Zoomed in on Invoices, so its frame is live: select it from its header and ⇧2 to it (V3-02: a double-click on the
+  // header renames the screen now). The inspector it opens has made its room before the pill is pressed.
   await page
     .locator('[data-frame="s2"]')
     .getByTestId("editor-frame-header")
-    .dblclick({ position: { x: 24, y: 10 } });
+    .click({ position: { x: 24, y: 10 } });
+  await page.keyboard.press("Shift+Digit2");
+  // The camera's flight to it settles before the pill is measured (V3-02's camera spring runs longer than a fixed wait).
+  let last = "";
+  await expect(async () => {
+    const b = JSON.stringify(await page.locator('[data-frame="s2"]').boundingBox());
+    const same = b === last;
+    last = b;
+    expect(same).toBe(true);
+  }).toPass({ timeout: 10_000, intervals: [150] });
+  // The canvas is the camera's: nothing scrolls it natively (#1089: a click on a frame's header, then Layers' row
+  // reveal, scrolled the overflow box by 106 px, so the frames were drawn left of the overlay's hit boxes and a
+  // Ctrl-press on the Status pill selected the Due cell beside it).
+  const scrolls = async () =>
+    page.evaluate(() =>
+      [".ed", ".ed-canvas"].map((s) => {
+        const el = document.querySelector(s)!;
+        return [el.scrollLeft, el.scrollTop];
+      }),
+    );
+  expect(await scrolls()).toEqual([
+    [0, 0],
+    [0, 0],
+  ]);
+  expect(
+    await page.evaluate(() => {
+      const el = document.querySelector(".ed-canvas")!;
+      el.scrollLeft = 50;
+      el.scrollTop = 50;
+      return [el.scrollLeft, el.scrollTop];
+    }),
+  ).toEqual([0, 0]);
   await selectPill(page);
+  expect(await scrolls()).toEqual([
+    [0, 0],
+    [0, 0],
+  ]);
   const tree = page.getByTestId("layers-tree");
   const sel = tree.locator('[role=treeitem][aria-selected="true"]');
   await expect(sel).toContainText(/StatusPill|span/);
+  // MO-LS-8: the selected row is in view inside the tree's own scroller.
+  await expect(sel).toBeInViewport();
   // One highlight in the tree too (M7).
   await expect(tree.locator('[data-glide="list-hover"]')).toHaveCount(1);
   // Fold the selected row's parent: every row below it moves up.
@@ -323,4 +367,223 @@ test("T-LS-13 (axe): the rail and each of the six open panels have no violations
     await page.waitForTimeout(500);
     await check(`panel ${k}`);
   }
+});
+
+// ---- P4 part 3: Checks Fix, the panels' states ----
+
+/** "Checks, 4 issues" → 4 (V3-06 › Keys: the rail button names its count). */
+const issues = async (page: Page) => {
+  const m = /, (\d+) issues?$/.exec((await page.getByTestId("rail-checks").getAttribute("aria-label")) ?? "");
+  return m ? Number(m[1]) : 0;
+};
+
+test("T-LS-10: Checks › Fix on the first fixable row: the row leaves the list and the rail's count goes down by one", async ({ page }) => {
+  test.setTimeout(90_000);
+  await open(page);
+  // The screen's page is read live: pick Dashboard from Screens (the camera flies to it), then Checks.
+  await page.mouse.click(720, 880);
+  await page.keyboard.press("ControlOrMeta+1");
+  await page.getByRole("listbox", { name: "Screens" }).getByRole("option").filter({ hasText: "/dashboard" }).click();
+  await expect(page.locator('[data-frame="s1"]')).toHaveAttribute("data-selected", "");
+  await expect(page.locator('[data-frame="s1"] iframe.ed-app')).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+  await page.keyboard.press("ControlOrMeta+5");
+  await expect(page.getByTestId("editor-side")).toHaveAttribute("data-panel", "checks");
+  const list = page.getByTestId("checks-list");
+  await expect(list).toBeVisible({ timeout: 30_000 });
+  const fixable = list.getByTestId("checks-row").filter({ has: page.getByTestId("checks-fix") });
+  await expect(fixable.first()).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => issues(page), { timeout: 20_000 }).toBeGreaterThan(0);
+  const before = await issues(page);
+  const row = fixable.first();
+  const what = (await row.locator(".t").textContent()) ?? "";
+  await row.getByTestId("checks-fix").click();
+  // MO-LS-12: the row's dot becomes a check at once (data-fixed), then the row leaves.
+  await expect(list.getByTestId("checks-row").filter({ hasText: what }).first()).toHaveAttribute("data-fixed", "", { timeout: 2000 });
+  await expect(list.getByTestId("checks-row").filter({ hasText: what })).toHaveCount(0, { timeout: 30_000 });
+  await expect.poll(() => issues(page), { timeout: 30_000 }).toBe(before - 1);
+  await expect(page.getByTestId("rail-checks")).toHaveAttribute("aria-label", new RegExp(`, ${before - 1} issues?$`));
+});
+
+test("T-LS-11: states: loading shows 5 skeleton rows, empty says Add a screen, an error says Try again and refetches", async ({ page }) => {
+  // Loading: the screens never arrive.
+  let hang = true;
+  await page.route("**/api/workspace", async (route) => {
+    if (route.request().method() !== "GET" || !hang) return route.fallback();
+    await new Promise(() => undefined);
+  });
+  await page.addInitScript(() => {
+    try {
+      localStorage.setItem("inspa.editor.welcomed", "1");
+    } catch {
+      // Storage blocked: the defaults hold.
+    }
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(new URL("/", baseUrl).toString());
+  await page.getByTestId("rail-screens").click();
+  const loading = page.getByTestId("screens-loading");
+  await expect(loading).toBeVisible({ timeout: 30_000 });
+  await expect(loading.locator(".v-li--skel")).toHaveCount(5);
+  // MO-LS-13: a band moves across each skeleton row (a transform on a pseudo-element), rows offset 120 ms.
+  const bands = await loading.locator(".v-li--skel").evaluateAll((rows) =>
+    rows.map((r) => {
+      const cs = getComputedStyle(r, "::after");
+      return { name: cs.animationName, dur: cs.animationDuration, delay: cs.animationDelay };
+    }),
+  );
+  expect(bands.every((b) => b.name !== "none" && b.dur === "1.8s")).toBe(true);
+  expect(bands.map((b) => b.delay)).toEqual(["0s", "0.12s", "0.24s", "0.36s", "0.48s"]);
+
+  // Empty: no screens.
+  hang = false;
+  await page.unroute("**/api/workspace");
+  await page.route("**/api/workspace", (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ schemaVersion: 2, screens: [] }) })
+      : route.fallback(),
+  );
+  await page.reload();
+  await page.getByTestId("rail-screens").click();
+  const empty = page.getByTestId("screens-empty");
+  await expect(empty).toBeVisible({ timeout: 30_000 });
+  await expect(empty.getByRole("button", { name: "Add a screen" })).toBeVisible();
+  await expect(empty).toContainText("inspa adds a screen for each route it finds");
+
+  // Error: the library's endpoint fails; Try again asks again.
+  await page.unroute("**/api/workspace");
+  let fail = true;
+  await page.route("**/api/components", (route) =>
+    fail
+      ? route.fulfill({
+          status: 500,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "src/components/index.ts has a syntax error on line 12" }),
+        })
+      : route.fallback(),
+  );
+  await page.reload();
+  await expect(page.getByTestId("editor-frame")).toHaveCount(SCREENS.length, { timeout: 30_000 });
+  await page.mouse.click(720, 880);
+  await page.keyboard.press("ControlOrMeta+4");
+  const error = page.getByTestId("panel-error");
+  await expect(error).toBeVisible({ timeout: 30_000 });
+  await expect(error).toContainText("Couldn't read your components");
+  await expect(error).toContainText("syntax error on line 12");
+  fail = false;
+  await error.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByTestId("panel-error")).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByTestId("library-components").or(page.getByTestId("library-empty"))).toBeVisible();
+});
+
+test("MO-LS-16: a Screens row's click flies to its frame and the frame's ring pulses once (scale 1 → 1.01 → 1)", async ({ page }) => {
+  await open(page);
+  await page.mouse.click(720, 880);
+  await page.keyboard.press("ControlOrMeta+1");
+  await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
+  const frame = page.locator('[data-frame="s3"]');
+  await page.getByTestId("screens-list").getByTestId("screens-row").filter({ hasText: "/customers" }).click();
+  await expect(frame).toHaveAttribute("data-selected", "");
+  await expect(frame).toHaveAttribute("data-pulse", "");
+  const ring = await frame.evaluate((el) => {
+    const a = el.getAnimations({ subtree: true }).find((x) => (x as CSSAnimation).animationName === "ed-ring-pulse");
+    const k = (a?.effect as KeyframeEffect | undefined)?.getKeyframes() ?? [];
+    return k.map((f) => [String(f.opacity), String(f.transform)]);
+  });
+  expect(ring).toEqual([
+    ["0.5", "scale(1)"],
+    ["1", "scale(1.01)"],
+    ["1", "scale(1)"],
+  ]);
+  // Once: it ends, and the selected frame keeps its own ring.
+  await expect(frame).not.toHaveAttribute("data-pulse", "", { timeout: 3000 });
+});
+
+// ---- P4 part 4: Library drag (these write to the demo copy, so they run last) ----
+
+/** Zoom in on Invoices (s2) so its page is live, and wait for the camera to settle. */
+async function liveInvoices(page: Page) {
+  await page
+    .locator('[data-frame="s2"]')
+    .getByTestId("editor-frame-header")
+    .click({ position: { x: 24, y: 10 } });
+  await page.keyboard.press("Shift+Digit2");
+  let last = "";
+  await expect(async () => {
+    const b = JSON.stringify(await page.locator('[data-frame="s2"]').boundingBox());
+    const same = b === last;
+    last = b;
+    expect(same).toBe(true);
+  }).toPass({ timeout: 10_000, intervals: [150] });
+  await expect(page.locator('[data-frame="s2"] iframe.ed-app')).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+}
+
+/** The x scale of an element's computed transform (1 for none). */
+const scaleOf = (l: Locator) =>
+  l.evaluate((el) => {
+    const t = getComputedStyle(el).transform;
+    return t === "none" ? 1 : new DOMMatrixReadOnly(t).a;
+  });
+
+test("T-LS-09: Library: a card drags out as a lifted ghost (1.04); Esc puts it back; a drop on Invoices inserts it and selects it", async ({ page }) => {
+  test.setTimeout(120_000);
+  await open(page);
+  await page.mouse.click(720, 880);
+  await liveInvoices(page);
+  await page.keyboard.press("ControlOrMeta+4");
+  const card = page.getByTestId("editor-panel").locator('[data-testid="library-card"][data-name="Button"]');
+  await expect(card).toBeVisible({ timeout: 30_000 });
+  const frame = await box(page.locator('[data-frame="s2"]'));
+  const c = await box(card);
+  const ghost = page.getByTestId("library-ghost");
+
+  // Esc during the drag: the ghost goes, the card comes back to full opacity, nothing is written.
+  const diff = () => execFileSync("git", ["diff", "--stat"], { cwd: app, encoding: "utf8" });
+  const before = diff();
+  await page.mouse.move(c.x + c.width / 2, c.y + c.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(c.x + c.width / 2 + 12, c.y + c.height / 2, { steps: 3 });
+  await page.mouse.move(frame.x + frame.width / 2, frame.y + 60, { steps: 6 });
+  await expect(ghost).toHaveCount(1);
+  await expect.poll(() => scaleOf(ghost)).toBeCloseTo(1.04, 3);
+  await expect.poll(() => card.evaluate((el) => Number(getComputedStyle(el).opacity))).toBeCloseTo(0.4, 2);
+  await page.keyboard.press("Escape");
+  await expect(ghost).toHaveCount(0, { timeout: 3000 });
+  await expect.poll(() => card.evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(1);
+  await page.mouse.up();
+  expect(diff()).toBe(before);
+
+  // A drop near the top of the Invoices page (its header): the element is written and the overlay selects it.
+  await card.dragTo(page.locator('[data-frame="s2"]'), { targetPosition: { x: frame.width / 2, y: 40 } });
+  await expect.poll(diff, { timeout: 30_000 }).not.toBe(before);
+  expect(execFileSync("git", ["diff"], { cwd: app, encoding: "utf8" })).toContain("<Button");
+  await expect(page.getByTestId("editor-selchip").first()).toContainText("Button", { timeout: 30_000 });
+});
+
+test("V3-06 Keys: Enter on a Library card places it with the keyboard: arrows pick the slot, Esc cancels, Enter drops and says where", async ({ page }) => {
+  test.setTimeout(120_000);
+  await open(page);
+  await page.mouse.click(720, 880);
+  await liveInvoices(page);
+  await page.keyboard.press("ControlOrMeta+4");
+  const card = page.getByTestId("editor-panel").locator('[data-testid="library-card"][data-name="Button"]');
+  await expect(card).toBeVisible({ timeout: 30_000 });
+  const placing = page.getByTestId("library-placing");
+  const slot = page.getByTestId("library-slot");
+  await card.focus();
+  await page.keyboard.press("Enter");
+  await expect(placing).toBeVisible({ timeout: 10_000 });
+  await expect(placing).toHaveAttribute("data-slot", "0");
+  await expect(slot).toHaveCount(1);
+  await page.keyboard.press("ArrowDown");
+  await expect(placing).toHaveAttribute("data-slot", "1");
+  await page.keyboard.press("Escape");
+  await expect(placing).toHaveCount(0);
+  await expect(slot).toHaveCount(0);
+
+  await card.focus();
+  await page.keyboard.press("Enter");
+  await expect(placing).toBeVisible({ timeout: 10_000 });
+  await page.keyboard.press("Enter");
+  await expect(placing).toHaveCount(0);
+  await expect(page.getByTestId("library-note")).toHaveText(/^Button placed in \S+/, { timeout: 30_000 });
 });

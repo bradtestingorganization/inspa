@@ -141,8 +141,8 @@ function ShareButton() {
   const popover = useView((s) => s.popover);
   const view = useViewApi();
   const { share } = useCommands();
-  // SY-5: under 1280 px Share folds into the island's ⋯.
-  const tight = useSizeClass() === "tight";
+  // V3-12 (SY-5): under 1280 px (md) Share folds into the island's ⋯.
+  const tight = useSizeClass() === "md";
   return (
     <button
       type="button"

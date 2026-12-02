@@ -61,6 +61,7 @@ import { DecisionsPanel } from "./DecisionsPanel.js";
 import { LibraryPanel } from "./LibraryPanel.js";
 import { showsRejected } from "./screens.js";
 import { RailSlotButton, RailSlotPanel } from "../cloud/SlotHosts.js";
+import { RollingCount } from "../ProjectIsland.js";
 import { createPanelStore, PANEL_MAX, PANEL_MIN, PANEL_WIDTH, panelDef, panelLabel, panelsFor, snapWidth, type PanelId, type PanelStore } from "./store.js";
 
 /** The panel's element id, for the rail buttons' aria-controls. */
@@ -89,7 +90,8 @@ export function Rail() {
       if (s.open === prev.open) return;
       try {
         if (s.open) localStorage.setItem("inspa:open-panel", s.open);
-        else localStorage.removeItem("inspa:open-panel");
+        // A panel the fold order put away is still the person's open panel.
+        else if (!s.folded) localStorage.removeItem("inspa:open-panel");
       } catch {
         // Private window.
       }
@@ -138,6 +140,7 @@ export function Rail() {
     );
   }, [commands]);
   const open = useStore(store, (s) => s.open);
+  const folded = useStore(store, (s) => (s.open ? null : s.folded));
   useBackgroundChecks(open);
   const width = useStore(store, (s) => s.width);
   const depth = useView((s) => s.depth);
@@ -180,6 +183,7 @@ export function Rail() {
       ref={ref}
       className="v-dock ed-rail ed-side"
       aria-label="Panels"
+      data-region="panels"
       data-testid="editor-side"
       data-open={shown ? "" : undefined}
       data-panel={shown ?? undefined}
@@ -219,7 +223,12 @@ export function Rail() {
               onClick={() => store.getState().toggle(p.id)}
             >
               <PanelGlyph id={p.id} />
-              {n ? <span className="v-count v-count--ink">{n}</span> : null}
+              {n ? (
+                <span className="v-count v-count--ink">
+                  {/* MO-LS-12: the count rolls when a finding is fixed or dismissed (MO-ISL-6). */}
+                  <RollingCount value={n} testId={`rail-${p.id}-count`} />
+                </span>
+              ) : null}
             </button>
           );
         })}
@@ -232,7 +241,21 @@ export function Rail() {
           }}
         />
       </div>
-      {shown && <PanelFrame id={shown} closing={closing} width={width} depth={depth} store={store} camera={camera} />}
+      {/* V3-12 DOM contract: the island's panel part, with data-folded-by while the fold order has put it away. It lays
+          out as its panel alone (display: contents), so the panel still sits right after the rail. */}
+      <div
+        className="ed-rail-panel"
+        data-testid="rail-panel"
+        data-state={open ? "open" : "closed"}
+        data-panel={open ?? folded ?? undefined}
+        data-folded-by={folded ? "inspector" : undefined}
+      >
+        {shown && <PanelFrame id={shown} closing={closing} width={width} depth={depth} store={store} camera={camera} />}
+      </div>
+      {/* V3-12 › Announcements: the fold says what it did and how to undo it. */}
+      <span className="ed-sr" role="status" aria-live="polite" data-testid="rail-fold-note">
+        {folded ? `${panelLabel(panelDef(folded), depth)} panel hidden to make room. Close the inspector to bring it back.` : ""}
+      </span>
       <RailSlotPanel open={cloudOpen && !open} />
     </nav>
   );

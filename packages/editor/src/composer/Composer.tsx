@@ -59,6 +59,7 @@ import { peopleApi } from "../people/api.js";
 import { useThreads } from "../people/threads.js";
 import { useRole, useYou } from "../people/useRole.js";
 import { tip } from "../surfaces/tips.js";
+import { focusCanvas } from "../regions.js";
 import { proposes, REVIEWER_PLACEHOLDER, reviewerHint, reviewerNotes, reviewerSendLabel } from "./review.js";
 
 export { registerCommand, type ComposerCommand } from "./commands.js";
@@ -245,7 +246,6 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   const [caret, setCaret] = useState(0);
   // Esc on the @ list closes it for that @word (its start); typing another @ opens it again.
   const [dismissed, setDismissed] = useState(-1);
-  const leftAt = useRef<{ at: number; first: Event } | null>(null);
 
   const canPrompt = !!commands.prompt;
   // A reviewer in a shared session can't prompt: what they write is a comment, and @agent proposes a change (PP-7).
@@ -373,7 +373,6 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
   usePlacement(wrapRef, setLeft, setRight, minimap);
   useAnchor(wrapRef, hidden, left, right);
   useCardMorph(boxRef, s.open);
-  useSecondEscape(store, inputRef, leftAt);
 
   const fly = useCallback(
     (f: Frame) => {
@@ -744,10 +743,9 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
         e.preventDefault();
         if (st.goTo) st.setGoTo(false);
         else {
-          // Esc leaves with the draft kept; Esc again (now on the canvas, within a moment) clears it.
-          // This Esc still bubbles to the document: remember it, so it isn't taken for the second one.
-          leftAt.current = { at: Date.now(), first: e.nativeEvent };
-          el.blur();
+          // V3-04 › Esc rung 2: leave the composer with the draft kept and give the keys back to the canvas. The next
+          // Esc is the canvas's (it clears the selection); no Esc ever drops the draft.
+          if (!focusCanvas()) el.blur();
         }
         return;
       case "untarget":
@@ -893,10 +891,30 @@ export function Composer({ store: storeProp, snapshots = NO_SNAPSHOTS }: { store
       data-hidden={hidden ? "" : undefined}
       inert={hidden}
       onBlur={onBlur}
+      onKeyDown={(e) => {
+        // V3-04 › Esc rung 1: a menu opened from the composer's own buttons (+, the agent, the mode) closes first, focus
+        // staying on the button that opened it; the composer, its draft and the selection are kept. (In the input,
+        // the input's own keys do this.)
+        if (e.key !== "Escape" || e.target === inputRef.current || deciding) return;
+        if (menu && menu !== "mention") {
+          e.preventDefault();
+          e.stopPropagation();
+          store.getState().setMenu(null);
+          return;
+        }
+        // Rung 2 from one of the composer's controls: fold it with the draft kept, the keys back to the canvas.
+        if (!store.getState().open) return;
+        e.preventDefault();
+        e.stopPropagation();
+        store.getState().setOpen(false);
+        focusCanvas();
+      }}
       {...dropProps}
     >
       {/* V3-08: one island. The tools are the first segment of the composer itself (below), not an island beside it. */}
-      <div className="ed-ccol">
+      {/* V3-04 › Regions: the last F6 region, the composer's own column (its glow fits the composer); it holds the
+          suggestions and menus too, so focus there is still the composer's. */}
+      <div className="ed-ccol" role="region" aria-label="Composer" data-region="composer">
         {open && mention && <MentionMenu rows={mention.rows} kind={mention.kind} active={mentionActive} onPick={pickMention} />}
         {open && menu === "plus" && <PlusMenu items={plusItems} tools={commands.mcpTools ?? []} onConnect={closeThen(openConnections)} />}
         {open && menu === "mode" && !draftFile && (
@@ -1463,24 +1481,4 @@ function useAnchor(ref: React.RefObject<HTMLDivElement | null>, hidden: boolean,
     };
     // A panel opening moves the capsule without resizing it, so its placement re-runs this too.
   }, [ref, hidden, left, right]);
-}
-
-/** "Esc leaves, again clears": an Esc that reaches the document soon after the composer was left clears the draft. */
-function useSecondEscape(
-  store: ComposerStore,
-  inputRef: React.RefObject<HTMLTextAreaElement | null>,
-  leftAt: React.MutableRefObject<{ at: number; first: Event } | null>,
-) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const left = leftAt.current;
-      if (e.key !== "Escape" || !left || e === left.first) return;
-      if (document.activeElement === inputRef.current) return;
-      const recent = Date.now() - left.at < 1500;
-      leftAt.current = null;
-      if (recent) store.getState().setText("");
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [store, inputRef, leftAt]);
 }
