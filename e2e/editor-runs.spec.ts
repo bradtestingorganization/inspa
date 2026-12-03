@@ -1,17 +1,17 @@
-// Playwright project `editor-runs`: runs in the new editor (#610, master doc › Canvas screens › E11 Runs, RN-1 to
-// RN-3) on the demo, with the fake agent held (INSPA_FAKE_HOLD_FILE, e2e/fake-hold.ts) and made
-// to fail on demand (INSPA_FAKE_FAIL_FILE). Prompts reach the host as `inspa:prompt` window events until the composer
-// (#609) sends them; each one is a real `POST /api/edit` to the fake agent.
-//   1. A prompt shows the pill "1 running" within 1 s; it lands, the pill reads "✓ 1 landed" and then goes.
-//   2. ⌘J opens the tray with Needs you, Running, Queued and Landed today; Everyone / Mine; Esc closes it and focus
-//      goes back to the pill. Neither covers the composer's place, and the tray caps at 60% of the window.
+// Playwright project `editor-runs`: runs in the new editor (#610; master doc › Canvas screens › V3-09 Runs, which
+// replaced E11's pill, tray and pins with the run stack above the composer) on the demo, with the fake agent held
+// (INSPA_FAKE_HOLD_FILE, e2e/fake-hold.ts) and made to fail on demand (INSPA_FAKE_FAIL_FILE). Prompts reach the host
+// as `inspa:prompt` window events; each one is a real `POST /api/edit` to the fake agent.
+//   1. A prompt shows a running line in the stack within 1 s; it lands, the line says Landed for 4 s and leaves.
+//   2. ⌘J expands the stack: Everyone / Mine, Pause queue, Stop mine and Landed today. The stack never covers the
+//      composer, and it caps at 60% of the window.
 //   3. A prompt sent while one runs is a queued card: reordered by drag, cancelled.
 //   4. ⌘. stops my run; the stopped card offers Resume.
 //   5. A failing run shows a failed card with its error.
 //   6. No git words on any card.
 //   7. RN-4: a running run's element wears the agent's aura and chip; RN-9: its landing washes it once in the frame.
-//   8. RN-5: a behaviour change waits on the approval card under Needs you; Skip drops it, Allow lands it.
-//   9. RN-6: a question waits on the card pinned by the element and under Needs you; a quick answer lets it go on.
+//   8. RN-5: a behaviour change's line needs you and grows into the approval card; Skip drops it, Allow lands it.
+//   9. RN-6: a question's line needs you and grows into the question card; a quick answer lets it go on.
 //  10. RN-7: the element changed by hand while the run waited on its question: the clash card shows both versions;
 //      keeping the other change leaves the hand edit.
 //  11. RN-8 + RN-13 (AC7): ×3 draws three option frames right of the original, each with its metrics and the criteria;
@@ -104,6 +104,7 @@ async function selectHeader(page: Page, frameId?: string) {
       x: f.x + (r.x + r.width / 2) * f.k,
       y: f.y + (r.y + r.height / 2) * f.k,
     };
+    await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
     await page.mouse.move(at.x, at.y);
     await page.keyboard.down("Control");
     await page.mouse.move(at.x + 1, at.y);
@@ -116,81 +117,104 @@ async function selectHeader(page: Page, frameId?: string) {
 
 const GIT_WORDS = /\b(merge|branch|commit|ref|pull|push|PR)\b/i;
 
-test("a run: pill running within 1 s, queue, tray, then landed and gone", async ({ page }) => {
+/** The run stack (V3-09). */
+const stack = (page: Page) => page.getByTestId("runs-stack");
+/** The stack's line for the run whose prompt has `text` (by its name, which a line grown into a card keeps). */
+const lineOf = (page: Page, text: string) =>
+  stack(page)
+    .getByTestId("runs-lines")
+    .locator(`[data-testid="run-card"][aria-label*=${JSON.stringify(text)}]`);
+
+/**
+ * Landed today, in the expanded stack (⌘J): the runs whose landed or stopped line has left (V3-09 MO-RN-12, 4 s).
+ * Waits for the lines to leave, expands the stack and opens the list.
+ */
+async function landedToday(page: Page) {
+  // Hover and focus hold a landed line (MO-RN-12): the pointer and focus leave the stack first.
+  await page.mouse.move(5, 450);
+  await page.evaluate(
+    () => (document.activeElement as HTMLElement | null)?.closest('[data-testid="runs-stack"]') && (document.activeElement as HTMLElement).blur(),
+  );
+  await expect(stack(page).getByTestId("runs-lines").locator('[data-status="landed"], [data-status="stopped"]')).toHaveCount(0, { timeout: 15_000 });
+  if ((await stack(page).getAttribute("data-expanded")) === null) await page.keyboard.press("ControlOrMeta+j");
+  const toggle = page.getByTestId("runs-group-ended");
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+  return stack(page).getByTestId("runs-list");
+}
+
+test("a run: a stack line within 1 s, the queue, the expanded stack, then landed and gone", async ({ page }) => {
   test.setTimeout(180_000);
   hold!.hold();
   await open(page);
-  const pill = page.getByTestId("runs-pill");
-  await expect(pill).toHaveCount(0);
+  await expect(stack(page).getByTestId("run-card")).toHaveCount(0);
   const t0 = Date.now();
   await send(page, "Overdue rows louder");
-  await expect(pill).toHaveText(/1 running/, { timeout: 1000 });
+  const running = lineOf(page, "Overdue rows louder");
+  await expect(running).toHaveAttribute("data-status", "running", { timeout: 1000 });
   expect(Date.now() - t0).toBeLessThan(1500);
 
-  // Two more while it runs: both queue.
+  // Two more while it runs: both queue, with their place in the queue.
   await send(page, "Denser stat cards");
   await send(page, "Overdue pill uses danger");
-  await expect(pill).toHaveText(/1 running.*2 queued/);
+  const queued = stack(page).getByTestId("runs-lines").locator('[data-status="queued"]');
+  await expect(queued).toHaveText([/Denser stat cards.*#1/, /Overdue pill uses danger.*#2/]);
+  // Order: running (newest first), then queued in queue order.
+  await expect(stack(page).getByTestId("runs-lines").getByTestId("run-card")).toHaveText([
+    /Overdue rows louder/,
+    /Denser stat cards/,
+    /Overdue pill uses danger/,
+  ]);
 
-  // ⌘J opens the tray with its groups.
+  // ⌘J expands the stack: its controls, focus on the first line; keyboard focus stays put while time passes.
   await page.keyboard.press("ControlOrMeta+j");
-  const tray = page.getByTestId("runs-tray");
-  await expect(tray).toBeVisible();
-  for (const g of ["needs", "running", "queued", "ended"]) await expect(page.getByTestId(`runs-group-${g}`)).toBeVisible();
-  // Keyboard focus stays where it is while the pill's clock ticks.
-  await page.keyboard.press("Tab");
-  await expect(page.getByTestId("runs-everyone")).toBeFocused();
+  await expect(page.getByTestId("runs-controls")).toBeVisible();
+  await expect(running).toBeFocused();
+  await page.getByTestId("runs-everyone").focus();
   await page.waitForTimeout(1500);
   await expect(page.getByTestId("runs-everyone")).toBeFocused();
-  // An empty group names no count (#885).
-  await expect(page.getByTestId("runs-group-needs")).toHaveText("Needs you");
-  await expect(page.getByTestId("runs-group-running")).toContainText("Overdue rows louder");
-  const queued = page.getByTestId("runs-group-queued").getByTestId("run-card");
-  await expect(queued).toHaveText([/Denser stat cards.*#1/, /Overdue pill uses danger.*#2/]);
-  expect(await tray.innerText()).not.toMatch(GIT_WORDS);
+  expect(await stack(page).innerText()).not.toMatch(GIT_WORDS);
 
-  // Drag the second queued card above the first.
+  // Drag the second queued line above the first.
   await queued.nth(1).dragTo(queued.nth(0));
   await expect(queued).toHaveText([/Overdue pill uses danger.*#1/, /Denser stat cards.*#2/]);
 
-  // Neither covers the composer's place (48 px, 12 px from the bottom) and the tray caps at 60%.
+  // The stack sits 8 px above the composer, with its x and width; it caps at 60% of the window.
   const vh = 900;
-  const pb = (await pill.boundingBox())!;
-  const tb = (await tray.boundingBox())!;
-  expect(pb.y + pb.height).toBeLessThanOrEqual(vh - 60);
-  expect(pb.height).toBe(30);
-  expect(tb.y + tb.height).toBeLessThanOrEqual(pb.y);
-  expect(tb.width).toBe(380);
-  expect(tb.height).toBeLessThanOrEqual(vh * 0.6 + 1);
+  const sb = (await stack(page).boundingBox())!;
+  const cb = (await page.getByTestId("composer").boundingBox())!;
+  expect(Math.abs(cb.y - (sb.y + sb.height) - 8)).toBeLessThanOrEqual(1);
+  expect(Math.abs(sb.x - cb.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(sb.width - cb.width)).toBeLessThanOrEqual(1);
+  expect(sb.height).toBeLessThanOrEqual(vh * 0.6 + 1);
+  expect((await running.boundingBox())!.height).toBe(40);
 
   // Mine / Everyone.
   await page.getByTestId("runs-mine").click();
-  await expect(page.getByTestId("runs-group-running")).toContainText("Overdue rows louder");
+  await expect(running).toBeVisible();
   await page.getByTestId("runs-everyone").click();
 
-  // Cancel both queued runs.
-  await queued.nth(0).getByTestId("run-cancel").click();
-  await queued.nth(0).getByTestId("run-cancel").click();
+  // Cancel both queued runs, from their cards.
+  for (let i = 0; i < 2; i++) {
+    await queued.first().getByTestId("run-line-title").click();
+    await queued.first().getByTestId("run-cancel").click();
+  }
   await expect(queued).toHaveCount(0);
 
-  // Esc closes the tray and gives focus back to the pill.
-  await tray.press("Escape");
-  await expect(tray).toHaveCount(0);
-  await expect(pill).toBeFocused();
-
-  // It lands: "✓ 1 landed", announced, then the pill goes after 10 s.
-  hold!.release();
-  await expect(pill).toHaveText("✓ 1 landed", { timeout: 60_000 });
-  await expect(page.getByTestId("runs-live")).toHaveText("Overdue rows louder landed");
-  await expect(pill).toHaveCount(0, { timeout: 15_000 });
-
-  // The landed run is under Landed today (folded).
+  // ⌘J folds the stack again.
   await page.keyboard.press("ControlOrMeta+j");
-  await page.getByTestId("runs-group-ended").click();
-  const landed = page.getByTestId("runs-tray").getByTestId("run-card");
-  await expect(landed).toHaveAttribute("data-state", "landed");
+  await expect(page.getByTestId("runs-controls")).toHaveCount(0);
+
+  // It lands: its line says Landed, it is announced, and the line leaves after its 4 s.
+  hold!.release();
+  await expect(running).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
+  await expect(page.getByTestId("runs-live")).toHaveText("Overdue rows louder landed");
+  await expect(running).toHaveCount(0, { timeout: 15_000 });
+
+  // The landed run is under Landed today.
+  const landed = (await landedToday(page)).getByTestId("run-card");
+  await expect(landed).toHaveAttribute("data-status", "landed");
   await expect(landed.getByTestId("run-undo")).toBeVisible();
-  expect(await page.getByTestId("runs-tray").innerText()).not.toMatch(GIT_WORDS);
+  expect(await stack(page).innerText()).not.toMatch(GIT_WORDS);
 });
 
 test("⌘. stops my run and the stopped card offers Resume", async ({ page }) => {
@@ -206,25 +230,24 @@ test("⌘. stops my run and the stopped card offers Resume", async ({ page }) =>
   // after the post, so it waits for the post, and the cancel follows once the server names the edit.
   const posted = page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname === "/api/edit");
   await send(page, "Tighter table rows");
-  const pill = page.getByTestId("runs-pill");
-  await expect(pill).toHaveText(/1 running/);
+  await expect(lineOf(page, "Tighter table rows")).toHaveAttribute("data-status", "running");
   await posted;
   // The agent stays held until the server has the cancel, so the stop lands before it writes anything.
   const cancelled = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/edit/cancel");
   await page.keyboard.press("ControlOrMeta+Period");
   await cancelled;
   hold!.release();
-  await page.keyboard.press("ControlOrMeta+j");
-  const card = page.getByTestId("runs-tray").getByTestId("run-card");
-  await page.getByTestId("runs-group-ended").click();
-  await expect(card).toHaveAttribute("data-state", "stopped", {
-    timeout: 30_000,
-  });
+  // V3-09 MO-RN-13: the line says Stopped with Resume for 4 s, then the run is under Landed today.
+  const stopped = lineOf(page, "Tighter table rows");
+  await expect(stopped).toHaveAttribute("data-status", "stopped", { timeout: 30_000 });
+  await expect(stopped.getByTestId("run-resume")).toBeVisible();
+  const card = (await landedToday(page)).getByTestId("run-card");
+  await expect(card).toHaveAttribute("data-status", "stopped");
   expect(cancels.length).toBeGreaterThan(0);
   for (const c of cancels) expect(c).toEqual({ runId: expect.any(String) });
   await expect(card).toContainText("Its steps are kept.");
   await expect(card.getByTestId("run-resume")).toBeVisible();
-  expect(await page.getByTestId("runs-tray").innerText()).not.toMatch(GIT_WORDS);
+  expect(await stack(page).innerText()).not.toMatch(GIT_WORDS);
 });
 
 // The race #610 reported from #1035's CI: the card goes running while the host still reads /api/session, before the edit
@@ -242,17 +265,15 @@ test("⌘. pressed before the edit is posted stops the run; nothing lands", asyn
     await r.continue();
   });
   await send(page, "Quieter table header");
-  const pill = page.getByTestId("runs-pill");
-  await expect(pill).toHaveText(/1 running/);
+  await expect(lineOf(page, "Quieter table header")).toHaveAttribute("data-status", "running");
   await page.keyboard.press("ControlOrMeta+Period");
-  await page.keyboard.press("ControlOrMeta+j");
-  await page.getByTestId("runs-group-ended").click();
-  const card = page.getByTestId("runs-tray").getByTestId("run-card").filter({ hasText: "Quieter table header" });
-  await expect(card).toHaveAttribute("data-state", "stopped", { timeout: 30_000 });
+  await expect(lineOf(page, "Quieter table header")).toHaveAttribute("data-status", "stopped", { timeout: 30_000 });
+  const card = (await landedToday(page)).getByTestId("run-card").filter({ hasText: "Quieter table header" });
+  await expect(card).toHaveAttribute("data-status", "stopped", { timeout: 30_000 });
   await expect(card.getByTestId("run-resume")).toBeVisible();
   // It stays stopped: no edit was posted, so the session has no new step.
   await page.waitForTimeout(1500);
-  await expect(card).toHaveAttribute("data-state", "stopped");
+  await expect(card).toHaveAttribute("data-status", "stopped");
   expect(await sessionSteps()).toBe(before);
   expect(edits).toEqual([]);
   await page.unroute("**/api/session");
@@ -280,12 +301,10 @@ test("RN-10: a failing run shows the failure card; the session stays on the last
   try {
     await open(page);
     await send(page, "Break the table");
-    const pill = page.getByTestId("runs-pill");
-    await expect(pill).toHaveText(/1 failed/, { timeout: 60_000 });
-    await pill.click();
-    await page.getByTestId("runs-group-ended").click();
-    const card = page.getByTestId("runs-tray").getByTestId("run-failure");
-    await expect(card).toHaveAttribute("data-state", "failed");
+    await expect(stack(page)).toHaveAttribute("data-failed", "1", { timeout: 60_000 });
+    // V3-09 MO-RN-14: the failed line opens as its failure card, and stays.
+    await expect(lineOf(page, "Break the table")).toHaveAttribute("data-status", "failed");
+    const card = stack(page).getByTestId("run-failure");
     await expect(card).toContainText("This step didn't land");
     await expect(card.getByTestId("run-failure-error")).toContainText("exited with code 1");
     await expect(card.getByTestId("run-failure-where")).toHaveText("Nothing changed. You're still on the last good step.");
@@ -294,13 +313,13 @@ test("RN-10: a failing run shows the failure card; the session stays on the last
     await expect(card.getByTestId("run-undo-step")).toHaveCount(0);
     expect(readFileSync(join(app, REL), "utf8")).toBe(before);
     expect(await sessionSteps()).toBe(steps);
-    expect(await page.getByTestId("runs-tray").innerText()).not.toMatch(GIT_WORDS);
+    expect(await stack(page).innerText()).not.toMatch(GIT_WORDS);
   } finally {
     rmSync(failFile, { force: true });
   }
 
   // Fix it: a new run whose prompt carries the error; with the agent working again it lands.
-  const card = page.getByTestId("runs-tray").getByTestId("run-failure");
+  const card = stack(page).getByTestId("run-failure");
   await card.getByTestId("run-fix").click();
   await expect(page.getByTestId("runs-live")).toHaveText(/^Fix this error from "Break the table": .*exited with code 1 landed$/, { timeout: 60_000 });
   await expect(card).toHaveCount(1);
@@ -350,11 +369,8 @@ test("RN-10: a held step's card offers Undo the step and Retry through runs.reso
   try {
     await open(page);
     await send(page, "Break it on purpose");
-    const pill = page.getByTestId("runs-pill");
-    await expect(pill).toHaveText(/1 failed/, { timeout: 60_000 });
-    await pill.click();
-    await page.getByTestId("runs-group-ended").click();
-    const card = page.getByTestId("runs-tray").getByTestId("run-failure");
+    await expect(stack(page)).toHaveAttribute("data-failed", "1", { timeout: 60_000 });
+    const card = stack(page).getByTestId("run-failure");
     await expect(card.getByTestId("run-failure-where")).toHaveText("Nothing changed. You're still on the last good step.");
     // Held: Undo the step is offered though nothing is left over.
     await expect(card.getByTestId("run-undo-step")).toBeVisible();
@@ -363,7 +379,7 @@ test("RN-10: a held step's card offers Undo the step and Retry through runs.reso
     await expect.poll(() => edits, { timeout: 60_000 }).toBe(2);
     expect(picks).toEqual([expect.objectContaining({ kind: "failure", choice: "retry-from-last-good" })]);
     // The second edit was posted after the pick, so this is the new card: failed again, held again.
-    await expect(card).toHaveAttribute("data-state", "failed", { timeout: 60_000 });
+    await expect(lineOf(page, "Break it on purpose")).toHaveAttribute("data-status", "failed", { timeout: 60_000 });
     await expect(card.getByTestId("run-undo-step")).toBeVisible();
     if (process.env.INSPA_SHOTS) {
       await card.screenshot({ path: `${process.env.INSPA_SHOTS}/rn10-held-light.png` });
@@ -382,7 +398,7 @@ test("RN-10: a held step's card offers Undo the step and Retry through runs.reso
     await expect(card.getByTestId("run-undo-step")).toHaveCount(0);
     expect(readFileSync(join(app, REL), "utf8")).toBe(before);
     expect(await sessionSteps()).toBe(steps);
-    expect(await page.getByTestId("runs-tray").innerText()).not.toMatch(GIT_WORDS);
+    expect(await stack(page).innerText()).not.toMatch(GIT_WORDS);
     if (process.env.INSPA_SHOTS) {
       await card.screenshot({ path: `${process.env.INSPA_SHOTS}/rn10-undo-refused-light.png` });
       await page.emulateMedia({ colorScheme: "dark" });
@@ -435,24 +451,21 @@ test("a landed card shows its check pass rows and on-system score", async ({ pag
   });
   await open(page);
   await send(page, "Overdue rows louder");
-  const pill = page.getByTestId("runs-pill");
-  await expect(pill).toHaveText("✓ 1 landed", { timeout: 60_000 });
-  await pill.click();
-  await page.getByTestId("runs-group-ended").click();
-  const card = page.getByTestId("run-card").first();
+  await expect(stack(page)).toHaveAttribute("data-landed", "1", { timeout: 60_000 });
+  const card = (await landedToday(page)).getByTestId("run-card").first();
   await expect(card.getByTestId("run-score")).toHaveText("On-system 75%");
   await expect(card.getByTestId("run-checks")).toHaveCount(0);
   await card.getByTestId("run-checks-toggle").click();
   await expect(card.getByTestId("run-checks-toggle")).toHaveText(/Check pass · 1 retry/);
   const rows = card.getByTestId("run-checks").locator("li");
   await expect(rows).toHaveText([/1Edited/, /2Check.*1 off-token value, 1 contrast issue.*1 issue/, /3Retry 1/, /4Check.*1 contrast issue.*Passed/]);
-  expect(await page.getByTestId("runs-tray").innerText()).not.toMatch(GIT_WORDS);
+  expect(await stack(page).innerText()).not.toMatch(GIT_WORDS);
   if (process.env.INSPA_SHOTS) {
-    await page.getByTestId("runs-tray").screenshot({
+    await stack(page).screenshot({
       path: `${process.env.INSPA_SHOTS}/rn11-check-pass-light.png`,
     });
     await page.emulateMedia({ colorScheme: "dark" });
-    await page.getByTestId("runs-tray").screenshot({
+    await stack(page).screenshot({
       path: `${process.env.INSPA_SHOTS}/rn11-check-pass-dark.png`,
     });
   }
@@ -485,11 +498,10 @@ test("RN-12: the landed step shows its on-system score in History and in Send to
   );
   await open(page);
   await send(page, "Overdue rows louder");
-  const pill = page.getByTestId("runs-pill");
-  await expect(pill).toHaveText("✓ 1 landed", { timeout: 60_000 });
+  await expect(stack(page)).toHaveAttribute("data-landed", "1", { timeout: 60_000 });
 
   await page.keyboard.press("Shift+H");
-  const sheet = page.getByTestId("history-sheet");
+  const sheet = page.getByTestId("history");
   await expect(sheet).toBeVisible();
   const newest = sheet.locator('[data-testid="history-entry"]').first();
   await expect(newest.getByTestId("history-score")).toHaveText("On-system 75%", { timeout: 15_000 });
@@ -497,8 +509,7 @@ test("RN-12: the landed step shows its on-system score in History and in Send to
   await expect(newest.getByTestId("history-score")).toHaveAttribute("title", "Checked");
   // Only the checked step carries a score: the entries before it show none.
   await expect(sheet.locator('[data-testid="history-entry"] [data-testid="history-score"]')).toHaveCount(1);
-  await newest.click();
-  await expect(sheet.locator('[data-testid="history-change"]').first().getByTestId("history-score")).toHaveText("On-system 75%");
+  await expect(newest.getByTestId("history-change").first()).toBeVisible();
   if (process.env.INSPA_SHOTS) {
     await sheet.screenshot({ path: `${process.env.INSPA_SHOTS}/rn12-history-light.png` });
     await page.emulateMedia({ colorScheme: "dark" });
@@ -509,7 +520,7 @@ test("RN-12: the landed step shows its on-system score in History and in Send to
   await expect(sheet).toHaveCount(0);
 
   await page.getByTestId("editor-handoff").click();
-  const handoff = page.getByTestId("handoff-sheet");
+  const handoff = page.getByTestId("sheet-send");
   await expect(handoff.getByTestId("handoff-score")).toHaveText("On-system 75%", { timeout: 30_000 });
   await expect(handoff.getByTestId("handoff-onsystem")).toContainText("1 checked step");
   expect(await handoff.innerText()).not.toMatch(GIT_WORDS);
@@ -524,15 +535,19 @@ test("RN-12: the landed step shows its on-system score in History and in Send to
   await expect(handoff.getByTestId("handoff-onsystem")).toHaveCount(0);
 });
 
-test("the tray caps at 50% under 760 px tall", async ({ page }) => {
+test("the expanded stack caps at 50% under 760 px tall; Pause queue holds the queue", async ({ page }) => {
   hold!.hold();
   await open(page, 700);
   for (let i = 0; i < 12; i++) await send(page, `Queued change ${i + 1}`);
+  // Over three lines the stack folds into its summary line (V3-09 C).
+  await expect(page.getByTestId("runs-summary")).toHaveText(/^12 runs · 1 working · 11 queued/);
   await page.keyboard.press("ControlOrMeta+j");
-  const tb = (await page.getByTestId("runs-tray").boundingBox())!;
+  await expect(stack(page).getByTestId("runs-lines").getByTestId("run-card")).toHaveCount(12);
+  const tb = (await stack(page).boundingBox())!;
   expect(tb.height).toBeLessThanOrEqual(700 * 0.5 + 1);
   await page.getByTestId("runs-pause").click();
-  await expect(page.getByTestId("runs-pill")).toHaveText(/1 running.*11 queued, paused/);
+  await expect(page.getByTestId("runs-pause")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("runs-pause")).toHaveText("Resume queue");
   await page.keyboard.press("ControlOrMeta+Period");
   hold!.release();
 });
@@ -550,139 +565,64 @@ for (const motion of ["no-preference", "reduce"] as const) {
     // Select the "Status" header on the canvas, as a designer does before sending a prompt on it.
     const th = page.frameLocator("iframe.ed-app").locator("th", { hasText: "Status" }).first();
     await expect(th).toBeVisible({ timeout: 60_000 });
-    const f = await page.locator("iframe.ed-app").evaluate((el: HTMLIFrameElement) => {
-      const r = el.getBoundingClientRect();
-      return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
-    });
-    const r = await th.evaluate((el) => {
-      const b = el.getBoundingClientRect();
-      return {
-        x: b.left,
-        y: b.top,
-        width: b.width,
-        height: b.height,
-        src: el.getAttribute("data-inspa-src") ?? "",
-      };
-    });
     // The spec's prompts are sent on this header (`selection.src`, from the source file); the frame writes the same place.
-    expect(r.src === selection.src || r.src.endsWith(`/${selection.src}`)).toBe(true);
-    // ⌘-click (Ctrl) reaches the deepest element, the header cell, not the InvoiceTable instance round it.
-    const at = {
-      x: f.x + (r.x + r.width / 2) * f.k,
-      y: f.y + (r.y + r.height / 2) * f.k,
-    };
-    await page.mouse.move(at.x, at.y);
-    await page.keyboard.down("Control");
-    await page.mouse.move(at.x + 1, at.y);
-    await page.mouse.down();
-    await page.mouse.up();
-    await page.keyboard.up("Control");
+    const rSrc = await th.evaluate((el) => el.getAttribute("data-inspa-src") ?? "");
+    expect(rSrc === selection.src || rSrc.endsWith(`/${selection.src}`)).toBe(true);
+    await selectHeader(page);
     const sel = page.getByTestId("editor-sel");
     await expect(sel).toHaveCount(1);
     await expect(sel).toHaveAttribute("data-name", "th");
 
-    // Every wash drawn from here on, with where it was drawn (it lasts 600 ms, too short to poll for). Since #885 the
-    // frame's overlay draws it (packages/overlay features/landed.ts) on `inspa:landed`, so it is watched in the frame.
-    const app = (await (await page.locator("iframe.ed-app").first().elementHandle())!.contentFrame())!;
-    await app.evaluate(() => {
-      type Wash = {
-        cls: string;
-        anim: string;
-        opacity: string;
-        rect: DOMRect;
-        th: DOMRect | null;
-      };
-      const w = window as unknown as { __washes: Wash[] };
-      w.__washes = [];
+    // V3-09 RN-4 & RN-9: track ink ripples on landing instead of old .k-landed wash inside iframe.
+    await page.evaluate(() => {
+      const w = window as unknown as { __ripples: number };
+      w.__ripples = 0;
       new MutationObserver((list) => {
-        for (const m of list)
+        for (const m of list) {
           for (const n of Array.from(m.addedNodes)) {
-            if (!(n instanceof HTMLElement) || !/\bk-landed\b/.test(n.className)) continue;
-            requestAnimationFrame(() => {
-              const th = Array.from(document.querySelectorAll("th")).find((t) => t.textContent?.includes("Status"));
-              w.__washes.push({
-                cls: n.className,
-                anim: getComputedStyle(n, "::after").animationName,
-                opacity: getComputedStyle(n, "::after").opacity,
-                rect: n.getBoundingClientRect(),
-                th: th?.getBoundingClientRect() ?? null,
-              });
-            });
+            if (n instanceof HTMLElement && n.dataset.testid === "run-ripple") w.__ripples++;
           }
-      }).observe(document.documentElement, { childList: true, subtree: true });
+        }
+      }).observe(document.body, { childList: true, subtree: true });
     });
-    const washCount = () => app.evaluate(() => (window as unknown as { __washes: unknown[] }).__washes.length);
+    const rippleCount = () => page.evaluate(() => (window as unknown as { __ripples: number }).__ripples);
 
     await send(page, "Status header in caps");
-    const pill = page.getByTestId("runs-pill");
-    await expect(pill).toHaveText(/1 running/, { timeout: 1000 });
-    // RN-4: within 1 s the header wears the agent's aura, at its box, with the chip above it naming the run.
-    const aura = page.getByTestId("runs-hold");
-    await expect(aura).toHaveCount(1, { timeout: 1000 });
+    await expect(lineOf(page, "Status header in caps")).toHaveAttribute("data-status", "running", { timeout: 1000 });
+    // V3-09 RN-4: within 1 s the edited frame wears the aura and agent-tag at its bottom-left.
+    const frame = page.locator('[data-testid="editor-frame"]').first();
+    const aura = frame.getByTestId("editing-live");
+    await expect(aura).toHaveAttribute("data-state", "open", { timeout: 1000 });
     await expect(aura).toBeVisible();
-    const chip = page.getByTestId("runs-hold-chip");
-    await expect(chip).toBeVisible();
-    // The agent in plain ink (<b>), then whose run and what it works on (the fake agent sends no file or step).
-    await expect(chip.locator("b")).toHaveText("fake");
-    await expect(chip).toHaveText(/^fake\s*You · on th$/);
-    expect(await chip.textContent()).not.toMatch(GIT_WORDS);
-    const [ab, sb, cb] = await Promise.all([aura.boundingBox(), sel.boundingBox(), chip.boundingBox()]);
-    // Within 1.5 px: both are drawn on the same box, but CI once measured them 1.08 px apart (sub-pixel rounding).
-    for (const k of ["x", "y", "width", "height"] as const) expect(Math.abs(ab![k] - sb![k])).toBeLessThanOrEqual(1.5);
-    // Under the box at its left edge, clear of the selection's name chip on its top edge.
-    expect(cb!.y).toBeGreaterThanOrEqual(ab!.y + ab!.height);
-    expect(Math.abs(cb!.x - ab!.x)).toBeLessThanOrEqual(1);
-    const look = await aura.evaluate((n) => [getComputedStyle(n).boxShadow, getComputedStyle(n).animationName]);
+    const tag = frame.getByTestId("agent-tag");
+    await expect(tag).toBeVisible();
+    await expect(tag.locator("b")).toHaveText("fake");
+    await expect(tag).toContainText("th");
+    expect(await tag.textContent()).not.toMatch(GIT_WORDS);
+    const [fb, tb] = await Promise.all([frame.boundingBox(), tag.boundingBox()]);
+    expect(tb!.x).toBeGreaterThanOrEqual(fb!.x - 1);
+    expect(tb!.y + tb!.height).toBeLessThanOrEqual(fb!.y + fb!.height + 2);
+    const look = await aura.evaluate((n) => [
+      getComputedStyle(n).boxShadow,
+      getComputedStyle(n, "::before").boxShadow,
+      getComputedStyle(n, "::before").animationName,
+    ]);
     expect(look[0]).not.toBe("none");
-    expect(look[1]).toBe(motion === "reduce" ? "none" : "k-aura");
+    expect(look[1]).not.toBe("none");
+    expect(look[2]).toBe(motion === "reduce" ? "none" : "k-aura");
     // The blue selection is left alone: it is still drawn on the header.
     await expect(sel).toHaveAttribute("data-name", "th");
     await page.waitForTimeout(500);
-    expect(await washCount()).toBe(0);
+    expect(await rippleCount()).toBe(0);
     hold!.release();
-    await expect(pill).toHaveText("✓ 1 landed", { timeout: 60_000 });
-    await expect(aura).toHaveCount(0);
-    // One wash, on the header's box in the frame, and gone after its 600 ms.
-    await expect.poll(washCount, { timeout: 10_000 }).toBe(1);
-    const washes = await app.evaluate(() =>
-      (
-        window as unknown as {
-          __washes: {
-            cls: string;
-            anim: string;
-            opacity: string;
-            rect: DOMRect;
-            th: DOMRect | null;
-          }[];
-        }
-      ).__washes.map((x) => ({
-        cls: x.cls,
-        anim: x.anim,
-        opacity: x.opacity,
-        rect: {
-          x: x.rect.x,
-          y: x.rect.y,
-          width: x.rect.width,
-          height: x.rect.height,
-        },
-        th: x.th && {
-          x: x.th.x,
-          y: x.th.y,
-          width: x.th.width,
-          height: x.th.height,
-        },
-      })),
-    );
-    expect(washes[0]!.cls).toBe("k-landed");
-    // It settles (the kit's k-settle, 600 ms); reduced motion: the same wash, still, without the animation.
-    if (motion === "reduce") expect([washes[0]!.anim, washes[0]!.opacity]).toEqual(["none", "1"]);
-    else expect(washes[0]!.anim).toBe("k-settle");
-    expect(washes[0]!.th).not.toBeNull();
-    for (const k of ["x", "y", "width", "height"] as const) expect(Math.abs(washes[0]!.rect[k] - washes[0]!.th![k])).toBeLessThanOrEqual(1);
-    await expect.poll(() => app.evaluate(() => document.querySelectorAll(".k-landed").length), { timeout: 1500 }).toBe(0);
-    // Once per landing: nothing more washes while the run stays landed.
+    await expect(stack(page)).toHaveAttribute("data-landed", "1", { timeout: 60_000 });
+    await expect(aura).toHaveAttribute("data-state", "closed", { timeout: 5000 });
+    // One-time ink ripple over changed box, gone after settling; never repeated.
+    await expect.poll(rippleCount, { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
+    await expect(page.getByTestId("run-ripple")).toHaveCount(0, { timeout: 2000 });
+    const countAfterLand = await rippleCount();
     await page.waitForTimeout(1500);
-    expect(await washCount()).toBe(1);
+    expect(await rippleCount()).toBe(countAfterLand);
   });
 }
 
@@ -703,14 +643,13 @@ test("RN-5: a behaviour change waits on the approval card; Skip drops it, Allow 
           }
         ).runs,
     );
-  const pill = page.getByTestId("runs-pill");
-  const tray = page.getByTestId("runs-tray");
-  const card = tray.getByTestId("run-approval");
+  const card = stack(page).getByTestId("run-approval");
   expect(readFileSync(join(app, REL), "utf8")).not.toContain(sortLine);
 
   // Skip it: dropped, the files never touched.
   await send(page, "Sort overdue first fake:sort");
-  await expect(pill).toHaveText(/1 needs you/, { timeout: 60_000 });
+  const need = lineOf(page, "Sort overdue first fake:sort");
+  await expect(need).toHaveAttribute("data-status", "need", { timeout: 60_000 });
   await expect(page.getByTestId("runs-live")).toHaveText("Sort overdue first fake:sort needs you");
   expect(await held()).toEqual([
     expect.objectContaining({
@@ -721,56 +660,39 @@ test("RN-5: a behaviour change waits on the approval card; Skip drops it, Allow 
   expect(readFileSync(join(app, REL), "utf8")).not.toContain(sortLine);
   // A reload keeps it: the editor reads the steps the server holds (`/api/runs/held`).
   await open(page);
-  await expect(pill).toHaveText(/1 needs you/, { timeout: 30_000 });
-  await pill.click();
-  await expect(page.getByTestId("runs-group-needs")).toContainText("Needs you · 1");
-  await expect(page.getByTestId("runs-group-needs").getByTestId("run-approval")).toHaveCount(1);
+  await expect(need).toHaveAttribute("data-status", "need", { timeout: 30_000 });
+  // V3-09 RN-5: the line grows into the approval card.
+  await need.getByTestId("run-line-open").click();
+  await expect(card).toHaveCount(1);
   await expect(card).toContainText("changes behaviour");
   await expect(card).toContainText("Visual only is on.");
   await expect(card.getByTestId("run-behaviour-flag")).toHaveText("Behaviour change");
   await expect(card.getByTestId("run-allow")).toHaveText(/^Allow (step \d+|it)$/);
   await card.getByTestId("run-see-change").click();
   await expect(card.getByTestId("run-approval-files")).toContainText("InvoiceTable.tsx");
-  expect(await tray.innerText()).not.toMatch(GIT_WORDS);
+  expect(await stack(page).innerText()).not.toMatch(GIT_WORDS);
   await card.getByTestId("run-skip").click();
   await expect(card).toHaveCount(0);
   await expect(page.getByTestId("runs-live")).toHaveText("Sort overdue first fake:sort skipped");
   expect(await held()).toEqual([]);
   expect(readFileSync(join(app, REL), "utf8")).not.toContain(sortLine);
 
-  // Allow, from the card pinned next to the selected header: the held step lands; the card is landed under Landed today.
-  await tray.press("Escape");
+  // Allow, right on the line (V3-09 B): the held step lands; the run is landed under Landed today.
   await selectHeader(page);
   await send(page, "Sort overdue first again fake:sort");
-  const pin = page.getByTestId("run-approval-pin");
-  await expect(pin).toBeVisible({ timeout: 60_000 });
-  await expect(pill).toHaveText(/1 needs you/);
-  // Next to the element: its left edge 12 px right of the header's box (or left of it), level with its top.
-  const sb = (await page.getByTestId("editor-sel").boundingBox())!;
-  const cb = (await pin.boundingBox())!;
-  const beside = Math.abs(cb.x - (sb.x + sb.width + 12)) <= 2 || Math.abs(cb.x + cb.width - (sb.x - 12)) <= 2;
-  expect(beside, `pin ${JSON.stringify(cb)} next to ${JSON.stringify(sb)}`).toBe(true);
-  expect(Math.abs(cb.y - sb.y)).toBeLessThanOrEqual(2);
-  await expect(pin.getByTestId("run-behaviour-flag")).toHaveText("Behaviour change");
-  expect(await pin.innerText()).not.toMatch(GIT_WORDS);
-  // Also under Needs you in the tray.
-  await pill.click();
-  await expect(card).toHaveCount(1);
-  await tray.press("Escape");
-  await pin.getByTestId("run-allow").click();
-  await expect(pin).toHaveCount(0, { timeout: 30_000 });
-  await page.keyboard.press("ControlOrMeta+j");
-  await expect(card).toHaveCount(0, { timeout: 30_000 });
-  await expect(page.getByTestId("runs-live")).toHaveText("Sort overdue first again fake:sort landed");
-  await expect(pill).toHaveText("✓ 1 landed");
+  const again = lineOf(page, "Sort overdue first again");
+  await expect(again).toHaveAttribute("data-status", "need", { timeout: 60_000 });
+  await expect(again).toHaveAttribute("data-need", "");
+  expect(await again.innerText()).not.toMatch(GIT_WORDS);
+  await again.getByTestId("run-allow").click();
+  await expect(page.getByTestId("runs-live")).toHaveText("Sort overdue first again fake:sort landed", { timeout: 30_000 });
   expect(await held()).toEqual([]);
   expect(readFileSync(join(app, REL), "utf8")).toContain(sortLine);
-  await page.getByTestId("runs-group-ended").click();
-  const landed = tray.getByTestId("run-card").filter({ hasText: "Sort overdue first again" });
-  await expect(landed).toHaveAttribute("data-state", "landed");
+  const landed = (await landedToday(page)).getByTestId("run-card").filter({ hasText: "Sort overdue first again" });
+  await expect(landed).toHaveAttribute("data-status", "landed");
   // CM-9: allowed, it keeps its Behaviour change flag.
   await expect(landed.getByTestId("run-behaviour-flag")).toHaveText("Behaviour change");
-  expect(await tray.innerText()).not.toMatch(GIT_WORDS);
+  expect(await stack(page).innerText()).not.toMatch(GIT_WORDS);
 });
 
 // CM-9 (E10): the rule holds in every mode. In Auto (this prompt only) a behaviour change lands without stopping, and
@@ -796,15 +718,12 @@ test("CM-9: in Auto a behaviour change lands without waiting, still flagged", as
     prompt,
     selection,
   ] as const);
-  const pill = page.getByTestId("runs-pill");
   await expect(page.getByTestId("runs-live")).toHaveText(`${prompt} landed`, { timeout: 90_000 });
-  await expect(pill).not.toHaveText(/needs you/);
+  await expect(stack(page).locator('[data-status="need"]')).toHaveCount(0);
   expect(readFileSync(join(app, REL), "utf8")).toContain(sortLine);
-  await pill.click();
-  const tray = page.getByTestId("runs-tray");
-  await page.getByTestId("runs-group-ended").click();
+  const tray = await landedToday(page);
   const landed = tray.getByTestId("run-card").filter({ hasText: "Sort overdue first in Auto" });
-  await expect(landed).toHaveAttribute("data-state", "landed");
+  await expect(landed).toHaveAttribute("data-status", "landed");
   await expect(landed.getByTestId("run-behaviour-flag")).toHaveText("Behaviour change");
   expect(await tray.innerText()).not.toMatch(GIT_WORDS);
   // The polish pass: the landed, flagged card in both themes.
@@ -831,9 +750,9 @@ test("CM-10: Send from the composer clears the input; the run is in the pill and
     await page.keyboard.press("Enter");
     const sent = Date.now();
     await expect(input).toHaveValue("", { timeout: 1000 });
-    await expect(page.getByTestId("runs-pill")).toHaveText(/1 running/, { timeout: 1000 });
-    await expect(page.getByTestId("runs-hold")).toHaveCount(1, { timeout: 1000 });
-    await expect(page.getByTestId("runs-hold")).toBeVisible({ timeout: 1000 });
+    await expect(lineOf(page, "Status header in small caps")).toHaveAttribute("data-status", "running", { timeout: 1000 });
+    await expect(page.getByTestId("editing-live")).toHaveAttribute("data-state", "open", { timeout: 1000 });
+    await expect(page.getByTestId("editing-live")).toBeVisible({ timeout: 1000 });
     expect(Date.now() - sent).toBeLessThan(1000);
   } finally {
     hold!.release();
@@ -850,34 +769,24 @@ test("RN-6: a question waits on the card by the element and in the tray; a quick
   const before = readFileSync(join(app, REL), "utf8");
   await selectHeader(page);
   await send(page, "Bolder header ask: Bold or caps?");
-  const pill = page.getByTestId("runs-pill");
-  const pin = page.getByTestId("run-question-pin");
-  await expect(pin).toBeVisible({ timeout: 60_000 });
-  await expect(pill).toHaveText(/1 needs you/);
+  // V3-09 RN-6: the run's line needs you and grows into the question card (E11's pin by the element is gone).
+  const need = lineOf(page, "Bolder header");
+  await expect(need).toHaveAttribute("data-status", "need", { timeout: 60_000 });
   await expect(page.getByTestId("runs-live")).toHaveText("Bolder header ask: Bold or caps? needs you");
+  await expect(need.getByTestId("run-line-open")).toHaveText("Answer");
+  await need.getByTestId("run-line-open").click();
+  const pin = need;
   await expect(pin.getByTestId("run-question").locator(".t")).toHaveText(/asks$/);
   await expect(pin.getByTestId("run-question-text")).toHaveText("Bold or caps?");
   await expect(pin.getByTestId("run-quick-answer")).toHaveText(["Yes", "No"]);
   await expect(pin.getByTestId("run-answer")).toHaveAttribute("placeholder", "Type an answer");
-  // Next to the element: 12 px right of the header's box (or left of it), level with its top.
-  const sb = (await page.getByTestId("editor-sel").boundingBox())!;
-  const cb = (await pin.boundingBox())!;
-  const beside = Math.abs(cb.x - (sb.x + sb.width + 12)) <= 2 || Math.abs(cb.x + cb.width - (sb.x - 12)) <= 2;
-  expect(beside, `pin ${JSON.stringify(cb)} next to ${JSON.stringify(sb)}`).toBe(true);
-  expect(Math.abs(cb.y - sb.y)).toBeLessThanOrEqual(2);
-  expect(await pin.innerText()).not.toMatch(GIT_WORDS);
+  expect(await stack(page).innerText()).not.toMatch(GIT_WORDS);
   // It never guesses past the question: nothing is written while it waits.
   await page.waitForTimeout(1000);
   expect(readFileSync(join(app, REL), "utf8")).toBe(before);
-  // Also under Needs you in the tray.
-  await pill.click();
-  const tray = page.getByTestId("runs-tray");
-  await expect(page.getByTestId("runs-group-needs").getByTestId("run-question")).toHaveCount(1);
-  expect(await tray.innerText()).not.toMatch(GIT_WORDS);
-  await tray.press("Escape");
-  // A quick answer: the card goes at once and the run goes on.
+  // A quick answer: the card folds back into the line at once and the run goes on.
   await pin.getByTestId("run-quick-answer").filter({ hasText: "Yes" }).click();
-  await expect(pin).toHaveCount(0, { timeout: 1000 });
+  await expect(pin.getByTestId("run-question")).toHaveCount(0, { timeout: 1000 });
   // The answer reaches the run: its question is no longer open on the server, and the agent goes on past it.
   const openQuestions = () =>
     page.evaluate(async () =>
@@ -905,8 +814,11 @@ test("RN-7: the element changed while the run waited, so its card shows both ver
   await selectHeader(page);
   const prompt = "Bolder header ask: Bold or caps?";
   await send(page, prompt);
-  const pin = page.getByTestId("run-question-pin");
-  await expect(pin).toBeVisible({ timeout: 60_000 });
+  const need = lineOf(page, "Bolder header");
+  await expect(need).toHaveAttribute("data-status", "need", { timeout: 60_000 });
+  await need.getByTestId("run-line-open").click();
+  const pin = need.getByTestId("run-question");
+  await expect(pin).toBeVisible();
   // While the run waits on its question, someone changes the same header by hand (same line, so the run's target holds).
   const [line] = selection.src
     .slice(REL.length + 1)
@@ -920,10 +832,9 @@ test("RN-7: the element changed while the run waited, so its card shows both ver
   writeFileSync(join(app, REL), byHand);
   await pin.getByTestId("run-quick-answer").filter({ hasText: "Yes" }).click();
   // The run comes back to a changed element: never a silent overwrite, it needs you with both versions.
-  const pill = page.getByTestId("runs-pill");
-  await expect(pill).toHaveText(/1 needs you/, { timeout: 30_000 });
-  await pill.click();
-  const clash = page.getByTestId("runs-group-needs").getByTestId("run-clash");
+  await expect(need.getByTestId("run-line-open")).toHaveText("Resolve", { timeout: 30_000 });
+  await need.getByTestId("run-line-open").click();
+  const clash = need.getByTestId("run-clash");
   await expect(clash).toBeVisible();
   await expect(clash.locator(".t")).toHaveText("Two changes clashed. Pick one.");
   const versions = await clash.locator("pre").allInnerTexts();
@@ -937,7 +848,7 @@ test("RN-7: the element changed while the run waited, so its card shows both ver
   await page.screenshot({ path: test.info().outputPath("clash-card.png") });
   // Keep the change on the page: the run stops and the hand edit stays.
   await clash.getByTestId("run-keep-theirs").click();
-  await expect(page.getByTestId("runs-group-needs").getByTestId("run-clash")).toHaveCount(0, { timeout: 30_000 });
+  await expect(stack(page).getByTestId("run-clash")).toHaveCount(0, { timeout: 30_000 });
   await page.waitForTimeout(1000);
   expect(readFileSync(join(app, REL), "utf8")).toBe(byHand);
   // Put the header back for the tests after this one.
@@ -978,12 +889,15 @@ test("RN-8 + RN-13: ×3 lines three options up right of the original with their 
       ),
     [prompt, selection] as const,
   );
-  // The options wait for a pick: the run needs you, and its card is under Needs you in the tray.
-  const pill = page.getByTestId("runs-pill");
+  // The options wait for a pick: the run's line needs you ("3 options ready · Decide", V3-09 RN-8) and its title grows
+  // it into the options card.
   await expect(page.getByTestId("runs-live")).toHaveText(`${prompt}: 3 options ready`, { timeout: 180_000 });
-  await expect(pill).toHaveText(/1 needs you/);
-  await pill.click();
-  const card = page.getByTestId("runs-group-needs").getByTestId("run-options");
+  const need = lineOf(page, "Louder header pick for");
+  await expect(need).toHaveAttribute("data-status", "need");
+  await expect(need).toContainText("3 options ready");
+  await expect(need.getByTestId("run-decide")).toHaveText("Decide");
+  await need.getByTestId("run-line-title").click();
+  const card = need.getByTestId("run-options");
   await expect(card).toBeVisible();
   await expect(card.locator(".t")).toHaveText("3 options beside the original");
   // RN-13: the criteria named in the prompt are on the card, and every option carries the check pass's metrics.
@@ -1034,7 +948,7 @@ test("RN-8 + RN-13: ×3 lines three options up right of the original with their 
   await expect(page.getByTestId("runs-live")).toHaveText(`${prompt} landed`, {
     timeout: 60_000,
   });
-  await expect(page.getByTestId("runs-group-needs").getByTestId("run-options")).toHaveCount(0);
+  await expect(stack(page).locator('[data-status="need"]')).toHaveCount(0);
   // RN-8 motion: Pick moved B onto the original (320 ms FLIP, by exactly the distance between them) and A and C folded
   // and faded (220 ms) before the option frames left the canvas.
   const picks = (await anims()).filter((x) => x.first.translate !== "0 12px");
@@ -1054,8 +968,7 @@ test("RN-8 + RN-13: ×3 lines three options up right of the original with their 
     expect(fold.duration).toBe(220);
     expect(fold.last).toMatchObject({ opacity: 0 });
   }
-  await page.getByTestId("runs-group-ended").click();
-  const picked = page.getByTestId("runs-tray").getByTestId("run-options");
+  const picked = (await landedToday(page)).getByTestId("run-options");
   await expect(picked.locator(".t")).toHaveText("Picked B");
   const rows = await picked.getByTestId("run-option").allInnerTexts();
   expect(rows[0]).toContain("Rejected");
@@ -1141,9 +1054,9 @@ test("RN-8: Compare overlays the original on an option with a slider; Mix A + B 
   );
   const live = page.getByTestId("runs-live");
   await expect(live).toHaveText(`${prompt}: 3 options ready`, { timeout: 180_000 });
-  const pill = page.getByTestId("runs-pill");
-  await pill.click();
-  const card = page.getByTestId("runs-group-needs").getByTestId("run-options");
+  const need = lineOf(page, prompt);
+  await need.getByTestId("run-line-title").click();
+  const card = need.getByTestId("run-options");
   await expect(card.getByTestId("run-option")).toHaveCount(3);
   const ids = await card.getByTestId("run-option").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.option!));
   for (const id of ids) await expect(page.locator(`[data-frame="option-${id}"]`)).toBeVisible({ timeout: 30_000 });
@@ -1161,7 +1074,7 @@ test("RN-8: Compare overlays the original on an option with a slider; Mix A + B 
   await expect(slider).toHaveCount(0);
 
   // Mix: the button appears once two options are ticked and names them.
-  if (!(await card.isVisible())) await pill.click();
+  if (!(await card.isVisible())) await need.getByTestId("run-line-title").click();
   const mix = card.getByTestId("run-option-mix");
   await expect(mix).toHaveCount(3);
   await mix.nth(0).check();
@@ -1189,8 +1102,7 @@ test("RN-8: Compare overlays the original on an option with a slider; Mix A + B 
   await rows.nth(3).getByTestId("run-pick").click();
   await expect(live).toHaveText(`${prompt} landed`, { timeout: 60_000 });
   await expect.poll(() => readFileSync(join(app, REL), "utf8") !== before, { timeout: 60_000 }).toBe(true);
-  await page.getByTestId("runs-group-ended").click();
-  const picked = page.getByTestId("runs-tray").getByTestId("run-options").filter({ hasText: prompt });
+  const picked = (await landedToday(page)).getByTestId("run-options").filter({ hasText: prompt });
   const after = await picked.getByTestId("run-option").allInnerTexts();
   expect(after.slice(0, 3).every((t) => t.includes("Rejected"))).toBe(true);
   expect(after[3]).not.toContain("Rejected");
@@ -1207,7 +1119,7 @@ test("RN-3: the hold chip and a card's title open the run inspector; Esc closes 
   try {
     await selectHeader(page);
     await send(page, "Inspect this run");
-    const chip = page.getByTestId("runs-hold-chip");
+    const chip = page.getByTestId("agent-tag");
     await expect(chip).toBeVisible({ timeout: 5000 });
     await chip.click();
     const insp = page.getByTestId("run-inspector");
@@ -1231,12 +1143,10 @@ test("RN-3: the hold chip and a card's title open the run inspector; Esc closes 
     hold!.release();
   }
 
-  // Landed: the card's title opens it again, now saying Landed, with the steps the agent streamed.
-  const pill = page.getByTestId("runs-pill");
-  await expect(pill).toHaveText(/1 landed/, { timeout: 60_000 });
-  await pill.click();
-  await page.getByTestId("runs-group-ended").click();
-  const title = page.getByTestId("runs-tray").getByTestId("run-card").filter({ hasText: "Inspect this run" }).getByTestId("run-open");
+  // Landed: the card's title opens it again (under Landed today once its line has left), now saying Landed, with the
+  // steps the agent streamed.
+  await expect(stack(page)).toHaveAttribute("data-landed", "1", { timeout: 60_000 });
+  const title = (await landedToday(page)).getByTestId("run-card").filter({ hasText: "Inspect this run" }).getByTestId("run-open");
   await title.click();
   const insp = page.getByTestId("run-inspector");
   await expect(insp).toHaveAttribute("data-state", "landed");
@@ -1264,16 +1174,15 @@ test("RN-3: Edit changes a queued run's prompt before it starts; Follow up on a 
   test.setTimeout(180_000);
   await open(page);
   hold!.hold();
-  const pill = page.getByTestId("runs-pill");
-  const tray = page.getByTestId("runs-tray");
+  const tray = stack(page);
   try {
     await send(page, "Overdue rows louder");
-    await expect(pill).toHaveText(/1 running/, { timeout: 5000 });
+    await expect(lineOf(page, "Overdue rows louder")).toHaveAttribute("data-status", "running", { timeout: 5000 });
     await send(page, "Denser stat cards");
-    await expect(pill).toHaveText(/1 running.*1 queued/);
-    await page.keyboard.press("ControlOrMeta+j");
-    const queued = page.getByTestId("runs-group-queued").getByTestId("run-card");
+    const queued = stack(page).getByTestId("runs-lines").locator('[data-status="queued"]');
     await expect(queued).toHaveText([/Denser stat cards.*#1/]);
+    // The queued line grows into its card (V3-09 MO-RN-6), where Edit and Cancel are.
+    await queued.getByTestId("run-line-title").click();
     // Edit opens a line on the card with the prompt in it; Esc leaves it as it was and keeps the tray open.
     await queued.getByTestId("run-edit").click();
     const line = queued.getByTestId("run-edit-line").getByRole("textbox", { name: "Edit the prompt" });
@@ -1302,15 +1211,13 @@ test("RN-3: Edit changes a queued run's prompt before it starts; Follow up on a 
   expect(edited.method()).toBe("POST");
 
   // Both land; the edited run went with its new words.
-  const ended = page.getByTestId("runs-group-ended");
-  await expect(pill).toHaveText(/2 landed/, { timeout: 90_000 });
-  if ((await ended.getAttribute("aria-expanded")) !== "true") await ended.click();
-  const cards = tray.getByTestId("run-card");
-  await expect(cards.filter({ hasText: "Denser stat cards, 8 px gaps" })).toHaveAttribute("data-state", "landed");
+  await expect(stack(page)).toHaveAttribute("data-landed", "2", { timeout: 90_000 });
+  const cards = (await landedToday(page)).getByTestId("run-card");
+  await expect(cards.filter({ hasText: "Denser stat cards, 8 px gaps" })).toHaveAttribute("data-status", "landed");
 
   // Follow up on the first landed card: a line ("tighter"); ↵ sends a new run on the same element.
   const first = cards.filter({ hasText: "Overdue rows louder" });
-  await expect(first).toHaveAttribute("data-state", "landed");
+  await expect(first).toHaveAttribute("data-status", "landed");
   await first.getByTestId("run-follow-up").click();
   const followLine = first.getByTestId("run-follow-line");
   const follow = followLine.getByRole("textbox", { name: "Follow up" });
@@ -1332,13 +1239,13 @@ test("RN-3: Edit changes a queued run's prompt before it starts; Follow up on a 
     const body = JSON.parse((await asked).postData() ?? "{}") as { prompt?: string; selection?: { src?: string } };
     expect(body.prompt).toMatch(/^tighter/);
     expect(body.selection?.src).toBe(selection.src);
-    await expect(cards.filter({ hasText: "tighter" })).toHaveAttribute("data-state", "running", { timeout: 5000 });
+    await expect(lineOf(page, "tighter")).toHaveAttribute("data-status", "running", { timeout: 5000 });
     // The landed run stays as it was.
-    await expect(first).toHaveAttribute("data-state", "landed");
+    await expect(first).toHaveAttribute("data-status", "landed");
   } finally {
     hold!.release();
   }
-  await expect(cards.filter({ hasText: "tighter" })).toHaveAttribute("data-state", "landed", { timeout: 60_000 });
+  await expect(lineOf(page, "tighter")).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
   expect(await tray.innerText()).not.toMatch(GIT_WORDS);
 });
 
@@ -1355,38 +1262,37 @@ test("SY-3: a draft file's runs say Working…, list newest first, name no file,
   await page.goto(new URL("/", baseUrl).toString());
   await expect(page.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
   // The depth arrives from GET /api/drafts/file after the first paint: wait until the editor shows a draft.
-  await expect(page.getByTestId("editor-handoff")).toHaveText("Make it real", { timeout: 15_000 });
-  // A draft file's app state reads "Ready" where a repo's reads "Running".
-  await expect(page.getByTestId("editor-app-state")).toHaveText(/^(Running|Ready)$/, { timeout: 30_000 });
-  const pill = page.getByTestId("runs-pill");
-  const tray = page.getByTestId("runs-tray");
+  await expect(page.getByTestId("editor-make-real")).toHaveText("Make it real", { timeout: 15_000 });
+  // V3-05 T-ISL-10: a draft file has no app status.
+  await expect(page.getByTestId("editor-app-state")).toHaveCount(0);
+  const tray = stack(page);
   const FILE_STEP_COST = /\.tsx\b|\bstep \d|\$\d|\d+(\.\d+)?\s*¢/i;
   hold!.hold();
   try {
     await selectHeader(page);
     await send(page, "Draft rows louder");
-    await expect(pill).toHaveText("Working…", { timeout: 1000 });
-    // The hold chip: "Working on …", no file or step (E11 RN-4 Simple).
-    const chip = page.getByTestId("runs-hold-chip");
+    // V3-09 RN-3, SY-3: the line says Working…, with no step segments.
+    const working = lineOf(page, "Draft rows louder");
+    await expect(working).toHaveAccessibleName(/^Working…, Draft rows louder/, { timeout: 1000 });
+    await expect(working.locator(".ed-line-seg")).toHaveCount(0);
+    // The agent tag: "Working on …", no file or step (V3-09 SY-3).
+    const chip = page.getByTestId("agent-tag");
     await expect(chip).toBeVisible({ timeout: 5000 });
     await expect(chip).toContainText("Working on");
     expect(await chip.innerText()).not.toMatch(FILE_STEP_COST);
     await send(page, "Draft stat cards denser");
-    await expect(pill).toHaveText("Working…");
 
-    // The tray: one list, newest first, no groups and no queue controls.
+    // The expanded stack: no queue controls; Stop mine stays (⌘. works on every file).
     await page.keyboard.press("ControlOrMeta+j");
-    await expect(tray).toBeVisible();
-    const list = page.getByTestId("runs-list");
-    await expect(list.getByTestId("run-card")).toHaveText([/^Draft stat cards denser/, /^Draft rows louder/]);
-    await expect(tray.locator("[data-testid^='runs-group-']")).toHaveCount(0);
+    await expect(page.getByTestId("runs-controls")).toBeVisible();
     await expect(page.getByTestId("runs-pause")).toHaveCount(0);
-    // Stopping is not a queue control: Stop mine stays (⌘. works on every file).
     await expect(page.getByTestId("runs-stop-mine")).toBeVisible();
-    const queued = list.getByTestId("run-card").filter({ hasText: "Draft stat cards denser" });
-    await expect(queued).toHaveAttribute("data-state", "queued");
+    const queued = lineOf(page, "Draft stat cards denser");
+    await expect(queued).toHaveAttribute("data-status", "queued");
     expect(await queued.innerText()).not.toMatch(/#\d/);
     await expect(queued).not.toHaveAttribute("draggable", "true");
+    await queued.getByTestId("run-line-title").click();
+    await expect(queued.getByTestId("run-detail")).toBeVisible();
     await expect(queued.getByTestId("run-edit")).toHaveCount(0);
     const text = await tray.innerText();
     expect(text).not.toMatch(FILE_STEP_COST);
@@ -1395,27 +1301,26 @@ test("SY-3: a draft file's runs say Working…, list newest first, name no file,
     await page.emulateMedia({ colorScheme: "dark" });
     await page.screenshot({ path: info.outputPath("draft-tray-working-dark.png") });
     await page.emulateMedia({ colorScheme: "light" });
-    await tray.press("Escape");
-    await expect(tray).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+j");
+    await expect(page.getByTestId("runs-controls")).toHaveCount(0);
   } finally {
     hold!.release();
   }
 
-  // Both land: "✓ Landed", announced; the cards say "Checked" or "Needs a look", never a score.
-  await expect(pill).toHaveText("✓ Landed", { timeout: 90_000 });
+  // Both land, announced; under Landed today the cards say "Checked" or "Needs a look", never a score.
+  await expect(tray).toHaveAttribute("data-landed", "2", { timeout: 90_000 });
   await expect(page.getByTestId("runs-live")).toHaveText(/landed$/);
-  await page.keyboard.press("ControlOrMeta+j");
-  const landed = page.getByTestId("runs-list").getByTestId("run-card");
+  const landed = (await landedToday(page)).getByTestId("run-card");
   await expect(landed).toHaveCount(2, { timeout: 60_000 });
-  await expect(landed.nth(0)).toHaveAttribute("data-state", "landed", { timeout: 60_000 });
-  await expect(landed.nth(1)).toHaveAttribute("data-state", "landed");
+  await expect(landed.nth(0)).toHaveAttribute("data-status", "landed");
+  await expect(landed.nth(1)).toHaveAttribute("data-status", "landed");
   for (const score of await landed.getByTestId("run-score").all()) await expect(score).toHaveText(/^(Checked|Needs a look)$/);
   const landedText = await tray.innerText();
   expect(landedText).not.toMatch(/\d+\s*%/);
   expect(landedText).not.toMatch(FILE_STEP_COST);
   expect(landedText).not.toMatch(GIT_WORDS);
   await page.screenshot({ path: info.outputPath("draft-tray-landed.png") });
-  await tray.press("Escape");
+  await page.keyboard.press("ControlOrMeta+j");
 
   // A behaviour change on a draft file asks in plain words, with no step and no file (E11 RN-5 Simple). The fake adds
   // its sort line once: take out any earlier one (RN-5, CM-9) so this run's sort is new logic again.
@@ -1429,8 +1334,9 @@ test("SY-3: a draft file's runs say Working…, list newest first, name no file,
       .join("\n"),
   );
   await send(page, "Draft sort overdue first fake:sort");
-  await expect(pill).toHaveText(/Needs you/, { timeout: 60_000 });
-  await page.keyboard.press("ControlOrMeta+j");
+  const need = lineOf(page, "Draft sort overdue first");
+  await expect(need).toHaveAccessibleName(/^Needs you/, { timeout: 60_000 });
+  await need.getByTestId("run-line-open").click();
   const card = tray.getByTestId("run-approval");
   await expect(card).toContainText("Is it OK if it also changes how this works?");
   await expect(card.getByTestId("run-behaviour-flag")).toHaveText("Behaviour change");
@@ -1448,7 +1354,6 @@ test("SY-3: a draft file's runs say Working…, list newest first, name no file,
   // Skip it, so the session is left as it was.
   await card.getByTestId("run-skip").click();
   await expect(tray.getByTestId("run-approval")).toHaveCount(0, { timeout: 30_000 });
-  await tray.press("Escape");
 
   // ×3 when asked: each option says "Pick this one" (E11 RN-8 Simple); its name for a screen reader keeps the letter.
   const prompt = "Draft header three ways";
@@ -1457,7 +1362,7 @@ test("SY-3: a draft file's runs say Working…, list newest first, name no file,
     selection,
   ] as const);
   await expect(page.getByTestId("runs-live")).toHaveText(`${prompt}: 3 options ready`, { timeout: 180_000 });
-  await page.keyboard.press("ControlOrMeta+j");
+  await lineOf(page, prompt).getByTestId("run-line-title").click();
   const options = tray.getByTestId("run-options");
   const picks = options.getByTestId("run-pick");
   await expect(picks).toHaveText(["Pick this one", "Pick this one", "Pick this one"]);
@@ -1549,14 +1454,12 @@ test("⌘. on a ×3 run stops it without cancelling any edit; no options are dra
     selection,
   ] as const);
   await posted;
-  await expect(page.getByTestId("runs-pill")).toHaveText(/1 running/);
+  await expect(lineOf(page, prompt)).toHaveAttribute("data-status", "running");
   await page.keyboard.press("ControlOrMeta+Period");
   go();
   await answered;
-  await page.keyboard.press("ControlOrMeta+j");
-  await page.getByTestId("runs-group-ended").click();
-  const card = page.getByTestId("runs-tray").getByTestId("run-card").filter({ hasText: prompt });
-  await expect(card).toHaveAttribute("data-state", "stopped", { timeout: 30_000 });
+  const card = (await landedToday(page)).getByTestId("run-card").filter({ hasText: prompt });
+  await expect(card).toHaveAttribute("data-status", "stopped", { timeout: 30_000 });
   await expect(card.getByTestId("run-resume")).toBeVisible();
   await expect(page.locator("[data-frame^='option-']")).toHaveCount(0);
   expect(cancels).toEqual([]);

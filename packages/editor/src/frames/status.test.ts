@@ -22,13 +22,14 @@ describe("frame status card (FR-8)", () => {
     expect(card?.detail).toEqual(["TypeError: items is undefined", "InvoiceTable.tsx:42"]);
     expect(card?.actions.map((a) => [a.slot, a.label])).toEqual([
       ["fixError", "Fix it"],
+      ["askToFix", "Ask to fix"],
       ["openFile", "Open file"],
     ]);
   });
   it("crashed without a source has no file line and no Open file", () => {
     const card = statusCard({ kind: "crashed", message: "Error: boom" });
     expect(card?.detail).toEqual(["Error: boom"]);
-    expect(card?.actions.map((a) => a.slot)).toEqual(["fixError"]);
+    expect(card?.actions.map((a) => a.slot)).toEqual(["fixError", "askToFix"]);
   });
   it("crashed in Simple: plain sentences, no file path, no stack, Try to fix it", () => {
     const card = statusCard(CRASH, "draft");
@@ -36,7 +37,10 @@ describe("frame status card (FR-8)", () => {
     const text = JSON.stringify(card);
     expect(text).not.toContain("InvoiceTable");
     expect(text).not.toContain("TypeError");
-    expect(card?.actions).toEqual([{ slot: "fixError", label: "Try to fix it", primary: true }]);
+    expect(card?.actions).toEqual([
+      { slot: "fixError", label: "Try to fix it", primary: true },
+      { slot: "askToFix", label: "Ask to fix" },
+    ]);
   });
   it("sign-in says what to do and offers Sign in in this frame", () => {
     const card = statusCard({ kind: "sign-in", from: "/settings", to: "/login" });
@@ -53,7 +57,7 @@ describe("frame status card (FR-8)", () => {
 
 describe("frame status chip", () => {
   it("crashed is a danger chip", () => {
-    expect(statusChip(CRASH)).toEqual({ label: "Crashed", tone: "err" });
+    expect(statusChip(CRASH)).toEqual({ label: "Error", tone: "err" });
     expect(statusChip(CRASH, "draft")).toEqual({ label: "Problem", tone: "err" });
   });
   it("snapshot carries its age", () => {
@@ -127,11 +131,14 @@ describe("a draft file's one fix by itself (FR-8 Simple)", () => {
     const card = statusCard(CRASH, "draft", "tried");
     expect(card?.body).toBe(FIX_TRIED_LINE);
     expect(card?.detail).toBeUndefined();
-    expect(card?.actions).toEqual([{ slot: "fixError", label: "Try to fix it", primary: true }]);
+    expect(card?.actions).toEqual([
+      { slot: "fixError", label: "Try to fix it", primary: true },
+      { slot: "askToFix", label: "Ask to fix" },
+    ]);
     expect(statusChip(CRASH, "draft", NOW, "tried")).toEqual({ label: "Problem", tone: "err" });
   });
   it("a repo file (Pro) keeps its own card whatever the mark", () => {
     expect(statusCard(CRASH, "repo", "trying")).toEqual(statusCard(CRASH, "repo"));
-    expect(statusChip(CRASH, "repo", NOW, "trying")).toEqual({ label: "Crashed", tone: "err" });
+    expect(statusChip(CRASH, "repo", NOW, "trying")).toEqual({ label: "Error", tone: "err" });
   });
 });

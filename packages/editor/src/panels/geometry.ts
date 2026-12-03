@@ -2,21 +2,24 @@
  * Where the rail sits and where the camera goes from it (master doc › E02 Inventory, Geometry; E08 PN-2, PN-3), pure
  * so it can be tested without a DOM:
  *
- * - The rail is 12 px from the left and 64 px from the top, 40 px wide; an open panel adds its width beside it.
+ * - The side island is 12 px from the left and 64 px from the top: the 44 px rail, and with a panel open a 1 px
+ *   hairline and the panel beside it (V3-06 › Anatomy).
  * - A row's click flies the camera to its frame: the frame centred in the canvas left clear of the panel, at the
  *   zoom you're at unless it doesn't fit there, when the camera zooms out until it does.
  * - A row's double-click focuses the frame, as F does (SH-2): the frame fitted at most at 100%.
  * - "Selection never under chrome. When a panel opens over it, the camera eases it clear by the overlap plus 24 px."
  *
- * The camera moves use camera.ts (fitBox, createFlight, runFlight); the ease clear of the panel is a straight 220 ms
- * on the in-out curve (docs/polish.md, Panels), not the F flight's spring.
+ * The camera moves use camera.ts (fitBox, createFlight, runFlight); the ease clear of the panel is a straight shift
+ * on springs.camera over --dur-camera, 360 ms (V3-01 Motion: the camera moves on that spring only).
  */
-import { fitBox, type Box, type Camera, type Flight, type Insets } from "../camera.js";
+import { CAMERA_SHIFT_MS, cameraShiftProgress, fitBox, type Box, type Camera, type Flight, type Insets } from "../camera.js";
 import { HEADER_ROOM } from "../doc.js";
 
 export const RAIL_LEFT = 12;
 export const RAIL_TOP = 64;
-export const RAIL_WIDTH = 40;
+export const RAIL_WIDTH = 44;
+/** The hairline between the rail and an open panel. */
+export const RAIL_HAIRLINE = 1;
 /** How far a moved camera keeps a frame from the panel's edge (E02: "the overlap plus 24 px"). */
 export const CLEAR = 24;
 /** The open dock reaches down to 12 px from the bottom. */
@@ -25,14 +28,42 @@ export const RAIL_BOTTOM = 12;
 /** The canvas edges the camera keeps a flown-to frame inside, with no panel open (as fit, doc.ts FIT_INSETS). */
 const BASE_INSETS: Insets = { top: 72, right: 48, bottom: 88, left: 48 };
 
-/** The screen x of the panel's right edge, with the panel `width` px wide (border-box, so its hairline is inside). */
+/** The screen x of the side island's right edge, with the panel `width` px wide. */
 export function panelRight(width: number): number {
-  return RAIL_LEFT + RAIL_WIDTH + width;
+  return RAIL_LEFT + RAIL_WIDTH + RAIL_HAIRLINE + width;
+}
+
+/** The gap V3-06's safe area keeps from the inspector's edge (T-LS-02: 1440 - 12 - 296 - 16 = 1116). */
+export const INSPECTOR_GAP = 16;
+
+/**
+ * V3-06 › Safe area: the window's x span left for the canvas, minus every open island: right of the side island (the
+ * rail alone when no panel is open) and left of the inspector (or the window's 12 px edge).
+ */
+export function safeArea(open: { panel: number | null; inspector: number | null }, vw: number): { left: number; right: number } {
+  const left = open.panel == null ? RAIL_LEFT + RAIL_WIDTH : panelRight(open.panel);
+  const right = open.inspector == null ? vw - RAIL_LEFT : vw - RAIL_LEFT - open.inspector - INSPECTOR_GAP;
+  return { left, right };
+}
+
+/**
+ * MO-LS-4: the x pan that brings a frame (its screen span) fully inside the safe area; 0 when it is inside already. A
+ * frame wider than the safe area has its left edge brought in.
+ */
+export function cameraNudge(frame: { left: number; right: number }, safe: { left: number; right: number }): number {
+  if (frame.left < safe.left) return safe.left - frame.left;
+  if (frame.right > safe.right) return Math.max(safe.right - frame.right, safe.left - frame.left);
+  return 0;
 }
 
 /** The canvas left for the frames: under the islands, and right of the open panel by CLEAR, if one is open. */
 export function insetsFor(panelWidth: number | null): Insets {
-  return panelWidth == null ? BASE_INSETS : { ...BASE_INSETS, left: Math.max(BASE_INSETS.left, panelRight(panelWidth) + CLEAR) };
+  return panelWidth == null
+    ? BASE_INSETS
+    : {
+        ...BASE_INSETS,
+        left: Math.max(BASE_INSETS.left, panelRight(panelWidth) + CLEAR),
+      };
 }
 
 /** A frame with the header above it, in canvas px. */
@@ -86,10 +117,10 @@ export function cubicBezier(x1: number, y1: number, x2: number, y2: number): (t:
 
 /** --ease-in-out (docs/polish.md). */
 export const easeInOut = cubicBezier(0.65, 0, 0.35, 1);
-/** --dur-3: the panel opening, and the camera shift with it. */
-export const SHIFT_MS = 220;
+/** --dur-camera: the camera shift clear of an opening panel (V3-01: the camera moves on springs.camera only). */
+export const SHIFT_MS = CAMERA_SHIFT_MS;
 
-/** The camera easing from `from` to `to` in a straight line on --ease-in-out, as a camera.ts Flight for runFlight. */
+/** The camera easing from `from` to `to` in a straight line on springs.camera, as a camera.ts Flight for runFlight. */
 export function shiftFlight(from: Camera, to: Camera, reducedMotion = false, duration = SHIFT_MS): Flight {
   const ms = reducedMotion ? 0 : duration;
   return {
@@ -99,8 +130,12 @@ export function shiftFlight(from: Camera, to: Camera, reducedMotion = false, dur
     at: (t) => {
       if (ms <= 0 || t >= ms) return to;
       if (t <= 0) return from;
-      const p = easeInOut(t / ms);
-      return { zoom: from.zoom + (to.zoom - from.zoom) * p, x: from.x + (to.x - from.x) * p, y: from.y + (to.y - from.y) * p };
+      const p = cameraShiftProgress(t, ms);
+      return {
+        zoom: from.zoom + (to.zoom - from.zoom) * p,
+        x: from.x + (to.x - from.x) * p,
+        y: from.y + (to.y - from.y) * p,
+      };
     },
   };
 }

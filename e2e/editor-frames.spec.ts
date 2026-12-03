@@ -2,8 +2,8 @@
 // (#486, master doc › E04 Frames, FR-1, FR-2, FR-9) on examples/ledgerly, behind ?editor=2:
 //   1. the header is 22 px tall and sits 6 px above its frame at 25%, 100% and 200%; under 15% the block carries the name;
 //   2. dragging a header moves the frame, and the move is saved (still there after a reload);
-//   3. dragging the right edge snaps to one of the app's stops, says which in words while dragging, and is saved;
-//   4. double-click renames the canvas label; a draft shows the hatched Draft chip; hover and selected rings show.
+//   3. double-click renames the canvas label; a draft shows the hatched Draft chip; hover and selected rings show;
+//   4. dragging the right edge snaps to one of the app's stops, says which in words while dragging, and is saved.
 import type { ChildProcess } from "node:child_process";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -137,7 +137,7 @@ async function wheelTo(page: Page, lo: number, hi: number): Promise<number> {
 
 const frame = (page: Page, id: string) => page.locator(`[data-frame="${id}"]`);
 
-test("the header is 22 px tall, 6 px above its frame, at 20%, 25%, 100% and 200%; under 15% the block carries the name", async ({ page }) => {
+test("the header lane is 24 px tall, 4 px above its frame (V3-02), at 20%, 25%, 100% and 200%; under 15% the block carries the name", async ({ page }) => {
   await open(page);
   for (const want of [100, 200, 25, 20]) {
     // The zoom keys step 25 → 10, so 20% (between --ed-chrome's 25% floor and SH-3's 15%) is a ⌃-wheel zoom.
@@ -148,8 +148,8 @@ test("the header is 22 px tall, 6 px above its frame, at 20%, 25%, 100% and 200%
     expect(at).toBeGreaterThanOrEqual(15);
     const f = await box(frame(page, "s1").locator(".ed-frame"));
     const h = await box(frame(page, "s1").getByTestId("editor-frame-header"));
-    expect(Math.abs(h.height - 22), `header height at ${at}%`).toBeLessThan(0.6);
-    expect(Math.abs(f.y - (h.y + h.height) - 6), `header gap at ${at}%`).toBeLessThan(0.6);
+    expect(Math.abs(h.height - 24), `header height at ${at}%`).toBeLessThan(0.6);
+    expect(Math.abs(f.y - (h.y + h.height) - 4), `header gap at ${at}%`).toBeLessThan(0.6);
   }
   // Under 15% only the name shows: in the frame's block at screen size (SH-3, #454), in place of the header.
   const at = await zoomTo(page, 10);
@@ -235,6 +235,39 @@ test("a one-step flick out of the header still moves the frame, and a later hove
   expect(await place()).toEqual({ left: `${before.x}px`, top: `${savedScreen("s2").y}px`, moving: false });
 });
 
+test("double-click renames the canvas label; the draft has its chip; hover and selected rings; only canvas.json changes", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("Shift+!");
+  await settle(page);
+  const name = frame(page, "s1").getByTestId("editor-frame-header").locator("b");
+  await name.dblclick();
+  const field = page.getByTestId("editor-frame-rename");
+  await field.fill("Overview");
+  await field.press("Enter");
+  await expect(frame(page, "s1").getByTestId("editor-frame-header")).toContainText("Overview");
+  await expect.poll(() => savedScreen("s1").label).toBe("Overview");
+  expect(savedScreen("s1")).toMatchObject({ id: "s1" });
+
+  const draft = frame(page, "d1");
+  // E16: a draft is just a frame (no Draft chip, no dashed "drag components here" area).
+  await expect(draft.getByTestId("editor-frame-draft")).toHaveCount(0);
+  await expect(draft.getByTestId("editor-frame-draft-empty")).toHaveCount(0);
+
+  const ring = (id: string) =>
+    frame(page, id)
+      .locator(".ed-frame")
+      .evaluate((el) => getComputedStyle(el).boxShadow);
+  const rest = await ring("s2");
+  await frame(page, "s2").locator(".ed-frame").hover();
+  await expect.poll(() => ring("s2")).not.toBe(rest);
+  await frame(page, "s2").locator(".ed-frame").click();
+  await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
+
+  const after = git(["status", "--porcelain"]).split("\n").filter(Boolean);
+  const before = gitBefore.split("\n").filter(Boolean);
+  expect(after.filter((l) => !before.includes(l) && !l.includes("inspa/"))).toEqual([]);
+});
+
 test("dragging the right edge snaps to a stop, says which, and is saved", async ({ page }) => {
   await open(page);
   await page.keyboard.press("Shift+!");
@@ -262,49 +295,12 @@ test("dragging the right edge snaps to a stop, says which, and is saved", async 
   expect(await frame(page, "s1").evaluate((el) => el.style.width)).toBe(`${target.width}px`);
 });
 
-test("double-click renames the canvas label; the draft has its chip; hover and selected rings; only canvas.json changes", async ({ page }) => {
-  await open(page);
-  await page.keyboard.press("Shift+!");
-  await settle(page);
-  const name = frame(page, "s1").getByTestId("editor-frame-header").locator("b");
-  await name.dblclick();
-  const field = page.getByTestId("editor-frame-rename");
-  await field.fill("Overview");
-  await field.press("Enter");
-  await expect(frame(page, "s1").getByTestId("editor-frame-header")).toContainText("Overview");
-  await expect.poll(() => savedScreen("s1").label).toBe("Overview");
-  expect(savedScreen("s1")).toMatchObject({ id: "s1" });
-
-  const draft = frame(page, "d1");
-  await expect(draft.getByTestId("editor-frame-draft")).toHaveText("Draft");
-  await expect(draft.getByTestId("editor-frame-draft")).toHaveClass(/v-chip--draft/);
-  await expect(draft.getByTestId("editor-frame-draft-empty")).toHaveText("Drag components here, or describe it");
-  // FR-9: the empty draft's words are drawn at screen size, so they read at fit zoom (13 px body type, 1.4 line).
-  const line = await draft.getByTestId("editor-frame-draft-empty").evaluate((el) => {
-    const r = document.createRange();
-    r.selectNodeContents(el);
-    return r.getClientRects()[0]!.height;
-  });
-  expect(line, "empty-draft line height on screen").toBeGreaterThan(15);
-  expect(line).toBeLessThan(22);
-
-  const ring = (id: string) =>
-    frame(page, id)
-      .locator(".ed-frame")
-      .evaluate((el) => getComputedStyle(el).boxShadow);
-  const rest = await ring("s2");
-  await frame(page, "s2").locator(".ed-frame").hover();
-  await expect.poll(() => ring("s2")).not.toBe(rest);
-  await frame(page, "s2").locator(".ed-frame").click();
-  await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
-
-  const after = git(["status", "--porcelain"]).split("\n").filter(Boolean);
-  const before = gitBefore.split("\n").filter(Boolean);
-  expect(after.filter((l) => !before.includes(l) && !l.includes("inspa/"))).toEqual([]);
-});
-
 test("⇧S spreads a frame's states under a bracket with its label; Collapse folds them back (FR-7)", async ({ page }) => {
   await open(page);
+  // Let s2's live iframe report inspa:ready (Data5) before Shift+! zooms out to snapshot LOD and unmounts it.
+  await page.keyboard.press("Control+0");
+  await expect(frame(page, "s2").locator("iframe")).toHaveAttribute("data-loaded", "", { timeout: 15_000 });
+  await expect(frame(page, "s2").getByTestId("editor-frame-state")).toContainText("5", { timeout: 10_000 });
   await page.keyboard.press("Shift+!");
   await settle(page);
   await frame(page, "s2").getByTestId("editor-frame-header").locator("b").click();

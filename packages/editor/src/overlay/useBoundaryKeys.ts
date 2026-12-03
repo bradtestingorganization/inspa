@@ -30,6 +30,7 @@ export function useBoundaryKeys(overlay: OverlayStore, boundary: BoundaryStore, 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isTextField(e.target)) return;
+      if (e.target instanceof Element && e.target.closest('[role="menu"], [role="dialog"], [role="alertdialog"], .ed-pop, .e-sheet')) return;
       const act = boundaryKey(e, overlay, boundary, simple);
       if (!act) return;
       e.preventDefault();

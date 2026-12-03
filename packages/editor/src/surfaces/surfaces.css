@@ -10,16 +10,32 @@
   transform: translateX(-50%);
   pointer-events: none;
 }
-.ed-banner-slot > .v-banner { pointer-events: auto; }
+.ed-banner-slot > .v-banner {
+  pointer-events: auto;
+}
+/* A banner leaving on the fade and the next one entering share the one place (one grid cell, centred). */
+.ed-banner-slot {
+  display: grid;
+}
+.ed-banner-slot > .v-banner {
+  grid-area: 1 / 1;
+  justify-self: center;
+}
 
-/* SF-4: bottom left, above the rail's end, never over the composer. */
+/* SF-4: centred on the composer, 8 px above the topmost of composer / card / run stack (MO-SF-7/8/9). */
 .ed-toasts {
   position: absolute;
-  left: 12px;
-  bottom: 72px; /* above the composer capsule */
+  left: 0;
+  bottom: 0;
   z-index: 45;
-  /* Never over the composer: Surfaces.tsx lifts the stack above the composer's box when that expands under it. */
-  transform: translateY(calc(-1 * var(--ed-toasts-lift, 0px)));
+  display: grid;
+  justify-items: center;
+  align-items: end;
+  width: max-content;
+  transform: translate3d(calc(var(--ed-toasts-x, 50vw) - 50%), var(--ed-toasts-y, -72px), 0);
+}
+.ed-toasts > .ed-toast-slot {
+  grid-area: 1 / 1;
 }
 
 /* SF-3: the context menu, at the pointer. */
@@ -30,75 +46,300 @@
   width: 248px;
 }
 /* The menu holds focus for its keys; blue means selected only, so the menu itself never shows a ring (its rows do). */
-.ed-ctx:is(:focus, :focus-visible) { outline: none; box-shadow: var(--sh-3); }
-.ed-ctx-q { font-family: var(--mono); }
+.ed-ctx:is(:focus, :focus-visible) {
+  outline: none;
+  box-shadow: var(--sh-3);
+}
+.ed-ctx-q {
+  font-family: var(--mono);
+}
 /* A row with no key keeps its name on the left (an editor button rule centres flex buttons). */
-.ed-ctx .v-li { justify-content: flex-start; }
+.ed-ctx .v-li {
+  justify-content: flex-start;
+}
 
+/* Toasts and banners arrive on liquid's soft spring in script (Surfaces.tsx, V3-01 › soft); reduced motion makes it
+   the 120 ms fade. Stack position glides in step with the composer/runs stack below (MO-SF-9). */
+.ed-toast {
+  transition: none;
+}
 @media (prefers-reduced-motion: no-preference) {
-  .ed-toasts { transition: transform var(--dur-2) var(--ease-out); }
-  .ed-toast { animation: ed-toast-in var(--dur-3) var(--ease-out); }
-  .ed-banner-slot > .v-banner { animation: ed-banner-in var(--dur-3) var(--ease-out); }
+  .ed-toasts {
+    transition: transform var(--dur-glide) var(--spring-glide);
+  }
+  .ed-toast-slot {
+    transition: transform var(--dur-soft) var(--spring-soft), opacity var(--dur-fade) linear;
+  }
 }
-@media (prefers-reduced-motion: reduce) {
-  .ed-toast,
-  .ed-banner-slot > .v-banner { animation: ed-fade-in var(--dur-2) linear; }
+
+/* SF-3 Popover 12 px anchor arrow. */
+.ed-pop-arrow {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  background: var(--float, var(--paper));
+  transform: translate(-50%, -50%) rotate(45deg);
+  pointer-events: none;
 }
-@keyframes ed-toast-in { from { opacity: 0; transform: translateY(12px); } }
-@keyframes ed-banner-in { from { opacity: 0; transform: translateY(-8px); } }
-@keyframes ed-fade-in { from { opacity: 0; } }
+.ed-pop-arrow[data-edge="top"] { top: 0; transform: translate(-50%, -50%) rotate(45deg); }
+.ed-pop-arrow[data-edge="bottom"] { bottom: 0; transform: translate(-50%, 50%) rotate(45deg); }
+.ed-pop-arrow[data-edge="left"] { left: 0; transform: translate(-50%, -50%) rotate(45deg); }
+.ed-pop-arrow[data-edge="right"] { right: 0; transform: translate(50%, -50%) rotate(45deg); }
+
+/* MO-SF-3 Submenu sliding beside its parent row. */
+.ed-ctx-sub {
+  position: absolute;
+  left: calc(100% + 4px);
+  min-width: 180px;
+}
 
 /* SF-7: the confirm dialog (the kit's .v-confirm, 420 px), centred over a 20% ink scrim. SF-8: the drop overlay
    covers the window and takes no input, so the element under the pointer still says where a drop lands. SF-5: the
    one tooltip, placed by Tooltips.tsx, above everything and never in the way. */
-.ed-confirm-scrim { position: absolute; inset: 0; z-index: 70; display: grid; place-items: center; background: color-mix(in srgb, var(--ink) 20%, transparent); }
-.ed-drop { position: absolute; inset: 0; z-index: 65; display: grid; place-items: center; pointer-events: none; }
-.ed-drop-box { width: 280px; min-height: 140px; }
+.ed-confirm-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--ink) 20%, transparent);
+}
+.ed-drop {
+  position: absolute;
+  inset: 0;
+  z-index: 65;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.ed-drop-box {
+  width: 280px;
+  min-height: 140px;
+}
 /* Over a frame, the box covers that frame (Overlays.tsx places it), so it is clear which one gets the reference. */
-.ed-drop-label { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.ed-drop[data-target="element"] .ed-drop-box[style] { position: absolute; width: auto; min-height: 0; }
+.ed-drop-label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.ed-drop .ed-drop-box[style] {
+  position: absolute;
+  width: auto;
+  min-height: 0;
+}
 /* The frame shows through its box (a light tint of the selection colour), so it is clear what gets the reference;
    the words sit on their own solid sel-soft label, so they stay readable over any app. */
-.ed-drop[data-target="element"] .ed-drop-box { background: var(--sel-soft); }
+.ed-drop[data-target="element"] .ed-drop-box {
+  background: var(--sel-soft);
+}
 /* sel-soft is see-through, so the label lays it over the paper colour to stay solid in both themes. */
-.ed-drop[data-target="element"] .ed-drop-label { padding: 12px 18px; border-radius: 10px; background: linear-gradient(var(--sel-soft), var(--sel-soft)), var(--paper); box-shadow: var(--sh-2); }
+.ed-drop[data-target="element"] .ed-drop-label {
+  padding: 12px 18px;
+  border-radius: 10px;
+  background: linear-gradient(var(--sel-soft), var(--sel-soft)), var(--paper);
+  box-shadow: var(--sh-2);
+}
 /* A small element (a pill, a button) keeps its ring in view: the words sit on one line just below it. */
-.ed-drop[data-target="element"] .ed-drop-box[data-small] .ed-drop-label { position: absolute; top: calc(100% + 8px); left: 50%; transform: translateX(-50%); white-space: nowrap; }
+.ed-drop[data-target="element"] .ed-drop-box[data-small] .ed-drop-label {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
 /* The drag shield: while files are dragged over the window the frames' iframes take no pointer, so the drag stays
    with the editor (an iframe would swallow it and the overlay would lose its target). Cleared with the overlay. It
    wins over Interact and Alt, which give the frames the pointer. */
-:root[data-ed-dropping] iframe { pointer-events: none !important; }
-.ed-tip { position: fixed; z-index: 90; }
-@media (prefers-reduced-motion: no-preference) {
-  .ed-confirm-scrim { animation: ed-fade-in var(--dur-3) var(--ease-out); }
-  .ed-drop-box { transition: opacity var(--dur-1) var(--ease-out); }
+:root[data-ed-dropping] iframe {
+  pointer-events: none !important;
 }
-.ed-drop-box[data-starting-style] { opacity: 0; }
+.ed-tip {
+  position: fixed;
+  z-index: 90;
+}
+/* MO-SF-6: a hidden tooltip stays for the warm window, faded and inert, so the next one glides out of it. */
+.ed-tip[data-leaving] { opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .ed-tip[data-leaving] { transition: opacity var(--dur-1) var(--ease-exit); }
+}
 
-/* E14 SY-5: window sizes. The stores set the widths inline, so the narrower sizes win with !important. */
-.ed { min-width: 1024px; min-height: 640px; }
-.ed[data-size="mid"] .ed-insp,
-.ed[data-size="tight"] .ed-insp { width: 280px !important; }
-.ed[data-size="mid"] .ed-panel-frame,
-.ed[data-size="mid"] [style*="--v-pan-w"],
-.ed[data-size="tight"] [style*="--v-pan-w"] { --v-pan-w: 248px !important; }
-.ed[data-size="tight"][data-panel] .ed-insp { display: none; }
+/*
+ * M7 (V3-01; V3-06 MO-LS-5; V3-11 MO-SF-2): one highlight per list or menu (GlideHover, data-glide=list-hover or
+ * menu-hover) that glides to the row under the pointer or focus. Rows keep no hover fill of their own and draw over it.
+ */
+.ed-list-hl {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: 0;
+  height: var(--row, 28px);
+  z-index: 0;
+  border-radius: 6px;
+  background: var(--fill-hover);
+  opacity: 0;
+  pointer-events: none;
+}
+.ed-list-hl[data-on] { opacity: 1; }
+.v-menu:has(> .ed-list-hl) .v-li { position: relative; z-index: 1; }
+.v-menu:has(> .ed-list-hl) :is(button, a, [role^="menuitem"]).v-li:hover,
+.v-menu:has(> .ed-list-hl) .v-li[data-highlighted] { background: transparent; }
+@media (prefers-reduced-motion: no-preference) {
+  .ed-confirm-scrim {
+    animation: k-fade var(--dur-fade) linear;
+  }
+  .ed-drop-box {
+    transition: opacity var(--dur-1) var(--ease-out);
+  }
+}
+.ed-drop-box[data-starting-style] {
+  opacity: 0;
+}
 
-/* E14 SY-5: height under 760, the inspector's sections fold to their headers; a click on a header opens it. */
+/* V3-12 window sizes (windowSize.ts, layout/safeArea.ts): xl 1440 and up, lg 1280 to 1439, md 1024 to 1279. The
+   stores set the widths inline, so the narrower sizes win with !important. */
+.ed {
+  min-width: 1024px;
+  min-height: 640px;
+}
+.ed[data-size="lg"] .ed-insp,
+.ed[data-size="md"] .ed-insp {
+  width: 280px !important;
+}
+.ed[data-size="lg"] .ed-panel-frame,
+.ed[data-size="lg"] [style*="--v-pan-w"],
+.ed[data-size="md"] [style*="--v-pan-w"] {
+  --v-pan-w: 248px !important;
+}
+/* md: one side panel at a time, and composer widths per size (V3-12). */
+.ed[data-size="md"][data-panel] .ed-insp {
+  display: none;
+}
+.ed[data-size="md"] .ed-comp.v-comp[data-open] {
+  max-width: min(calc(var(--ed-capsule, 360px) + 60px), calc(100vw - 88px));
+}
+
+/* E14 SY-5 / V3-12 MO-TH-5: under 760 px tall, short-window caps keep lists, run stacks, and inspector inside the window. */
 @media (max-height: 759px) {
-  .ed-insp .v-sec:not([data-open]) > :not(.v-sh) { display: none; }
-  .ed-insp .v-sec > .v-sh:not(button) { cursor: pointer; }
+  .ed-insp .v-sec:not([data-open]) > :not(.v-sh) {
+    display: none;
+  }
+  .ed-insp .v-sec > .v-sh:not(button) {
+    cursor: pointer;
+  }
+  .ed-side .v-pan {
+    max-height: calc(100vh - 88px);
+  }
+  .ed-stack {
+    max-height: 50vh;
+    overflow-y: auto;
+  }
 }
 
 /* Compare: a before and after slider inside a frame. Sizes in canvas px, so the chrome scales back by --ed-px. */
-.ed-cmp { position: absolute; inset: 0; z-index: 3; overflow: hidden; background: var(--paper); }
-.ed-cmp-pane { position: absolute; inset: 0; background: var(--paper); }
-.ed-cmp-app { position: absolute; left: 0; top: 0; border: 0; pointer-events: none; }
-.ed-cmp-none { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: calc(13 * var(--ed-px, 1px)); }
-.ed-cmp-line { position: absolute; top: 0; bottom: 0; width: calc(2 * var(--ed-px, 1px)); margin-left: calc(-1 * var(--ed-px, 1px)); background: var(--sel); cursor: ew-resize; }
-.ed-cmp-line::before { content: ""; position: absolute; inset: 0 calc(-8 * var(--ed-px, 1px)); }
-.ed-cmp-line:focus-visible { outline: none; box-shadow: 0 0 0 calc(3 * var(--ed-px, 1px)) var(--sel); }
-.ed-cmp-tag { position: absolute; top: calc(8 * var(--ed-px, 1px)); padding: calc(2 * var(--ed-px, 1px)) calc(8 * var(--ed-px, 1px)); border-radius: calc(999 * var(--ed-px, 1px)); background: var(--ink); color: var(--paper); font-size: calc(11 * var(--ed-px, 1px)); }
-.ed-cmp-tag--a { left: calc(8 * var(--ed-px, 1px)); }
-.ed-cmp-tag--b { right: calc(8 * var(--ed-px, 1px)); }
-.ed-cmp-x { position: absolute; left: 50%; bottom: calc(8 * var(--ed-px, 1px)); transform: translateX(-50%) scale(var(--ed-chrome, 1)); transform-origin: bottom center; }
+.ed-cmp {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  overflow: hidden;
+  background: var(--paper);
+}
+.ed-cmp-pane {
+  position: absolute;
+  inset: 0;
+  background: var(--paper);
+}
+.ed-cmp-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+  pointer-events: none;
+}
+.ed-cmp-app {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border: 0;
+  pointer-events: none;
+}
+.ed-cmp-none {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: calc(13 * var(--ed-px, 1px));
+}
+.ed-cmp-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: calc(2 * var(--ed-px, 1px));
+  margin-left: calc(-1 * var(--ed-px, 1px));
+  background: var(--sel);
+  cursor: ew-resize;
+}
+.ed-cmp-line::before {
+  content: "";
+  position: absolute;
+  inset: 0 calc(-10 * var(--ed-px, 1px));
+}
+.ed-cmp-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: var(--sh-isl);
+  transform: translate(-50%, -50%) scale(var(--ed-chrome, 1));
+  pointer-events: none;
+}
+.ed-cmp-knob svg {
+  width: 14px;
+  height: 14px;
+}
+@keyframes ed-cmp-wipe {
+  from { clip-path: inset(0 100% 0 0); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ed-cmp-pane {
+    animation: ed-cmp-wipe var(--dur-glide) var(--spring-glide) backwards;
+  }
+  .ed-cmp:not([data-dragging]) .ed-cmp-pane {
+    transition: clip-path var(--dur-snap) var(--spring-snap);
+  }
+}
+.ed-cmp-line:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 calc(3 * var(--ed-px, 1px)) var(--sel);
+}
+.ed-cmp-tag {
+  position: absolute;
+  top: calc(8 * var(--ed-px, 1px));
+  padding: calc(2 * var(--ed-px, 1px)) calc(8 * var(--ed-px, 1px));
+  border-radius: calc(999 * var(--ed-px, 1px));
+  background: var(--ink);
+  color: var(--paper);
+  font-size: calc(11 * var(--ed-px, 1px));
+}
+.ed-cmp-tag--a {
+  left: calc(8 * var(--ed-px, 1px));
+}
+.ed-cmp-tag--b {
+  right: calc(8 * var(--ed-px, 1px));
+}
+.ed-cmp-x {
+  position: absolute;
+  left: 50%;
+  bottom: calc(8 * var(--ed-px, 1px));
+  transform: translateX(-50%) scale(var(--ed-chrome, 1));
+  transform-origin: bottom center;
+}

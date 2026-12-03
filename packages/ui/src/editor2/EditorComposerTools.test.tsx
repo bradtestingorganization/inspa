@@ -1,5 +1,5 @@
-// The composer's Comment tool and the Space hand (#609, master doc › E10 Composer CM-2), mounted in a real Editor under
-// jsdom. Comment C is an action that calls the rail's C handler (E08 PN-9: open Comments with its field focused), shown
+// The composer's Comment toggle and the Space hand (#609, master doc › E10 Composer CM-2), mounted in a real Editor under
+// jsdom. Comment C is a toggle that calls the rail's C handler (comments shown or hidden on the canvas), shown
 // only while the host can add a comment; Space held over the canvas shows the hand in the active tool's slot.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createDocStore, createSessionStore, createViewStore, Editor, NO_SNAPSHOTS, type EditorCommands, type Frame } from "@inspa/editor";
@@ -33,22 +33,25 @@ const canComment: EditorCommands = {
   panels: { loadNotes: async () => [], addNote: async () => ({ id: "n1", n: 1, text: "", resolved: false }) },
 } as unknown as EditorCommands;
 
-describe("the composer's Comment tool and hand (E10 CM-2)", () => {
+describe("the composer's Comment toggle and hand (E10 CM-2)", () => {
   it("is left out while the host can't add a comment", () => {
     mount({} as EditorCommands);
     expect(screen.queryByTestId("composer-tool-select")).toBeTruthy();
     expect(screen.queryByTestId("composer-tool-comment")).toBeNull();
   });
 
-  it("comes last, reads 'Comment (C)', and opens Comments like C", async () => {
+  it("comes last, reads 'Comment (C)', and toggles the comments like C (on by default)", async () => {
     mount(canComment);
     const comment = screen.getByTestId("composer-tool-comment");
     expect(comment.getAttribute("data-tip")).toBe("Comment");
     expect(comment.getAttribute("data-tip-key")).toBe("C");
     const ids = [...screen.getByTestId("composer-tools").querySelectorAll("button")].map((b) => b.dataset.testid);
     expect(ids.at(-1)).toBe("composer-tool-comment");
+    expect(comment.getAttribute("aria-pressed")).toBe("true");
     await act(async () => fireEvent.click(comment));
-    expect(screen.getByTestId("editor-panel").dataset.panel).toBe("comments");
+    expect(screen.getByTestId("composer-tool-comment").getAttribute("aria-pressed")).toBe("false");
+    await act(async () => fireEvent.keyDown(document.body, { key: "c", code: "KeyC" }));
+    expect(screen.getByTestId("composer-tool-comment").getAttribute("aria-pressed")).toBe("true");
   });
 
   it("shows the hand in the active tool's slot while Space is held over the canvas", async () => {

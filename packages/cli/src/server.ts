@@ -243,12 +243,18 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
     }
     res.writeHead(200, {
       "content-type": MIME[extname(file)] ?? "application/octet-stream",
+      // The draft host (DR-7) runs in a sandboxed iframe with an opaque origin, which sends `Origin: null`: its script,
+      // styles and fonts only load with CORS. These are the UI's own public static files (Host is checked above).
+      ...(req.headers.origin === "null" ? { "access-control-allow-origin": "*" } : {}),
     });
     createReadStream(file).pipe(res);
   };
   // The commands the router serves as Hono handlers given the body (command-routes.ts, #12): the project writes so far.
   const commands = createProjectWrites({ ...(projectRoot ? { projectRoot } : {}) });
   const server = createServer(createDaemonListener({ token, port: () => boundPort, handle, commands }));
+  // Keep local HTTP/1.1 sockets open longer than Node's 5 s default so bursty client requests don't hit close races.
+  server.keepAliveTimeout = 60_000;
+  server.headersTimeout = 65_000;
 
   // WebSocket upgrades pass the same Host/Origin checks as every request (guard.ts); the event socket (#12) is the
   // one WebSocket route.

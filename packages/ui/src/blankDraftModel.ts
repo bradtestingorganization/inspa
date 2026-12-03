@@ -1,9 +1,8 @@
 /**
  * Blank-canvas drafts (#236, master doc › MODE-Drafts and C03-Canvas, Designer panel P0-7): an empty draft frame on the
  * canvas that library components are dragged into and arranged freely. Each placed item is the real component (its
- * Library harness render) with its default props, at a free position and size inside the draft. "Make code" hands the
- * arrangement (`draftLayout`) to the drafts lane's codegen (./draftCodegen.ts), which turns it into on-system flex/grid
- * code in `inspa/drafts/<draft>/`.
+ * Library harness render) with its default props, at a free position and size inside the draft. What is left of the
+ * feature is the saved shape and the frame geometry; arranging items and "Make code" are gone (E16).
  *
  * Saved with the canvas layout as the workspace's `blankDrafts`. Pure; unit-tested. Every change returns a new list, so
  * the canvas's Undo takes back one step at a time.
@@ -37,17 +36,7 @@ export interface BlankDraft {
   items: BlankDraftItem[];
 }
 
-/** What "Make code" sends to the codegen port: the draft's name and its items, in the draft's coordinates. */
-export interface BlankDraftLayout {
-  draft: string;
-  items: Array<Pick<BlankDraftItem, "component" | "import" | "props" | "x" | "y" | "w" | "h">>;
-}
-
 export const BLANK_DRAFT_SIZE = { w: 1280, h: 800 };
-/** The size a dropped component gets until it is resized. */
-export const ITEM_SIZE = { w: 320, h: 160 };
-/** The smallest an item can be resized to. */
-export const MIN_ITEM = 24;
 /** Most items one draft keeps, and most drafts a canvas keeps. */
 export const MAX_ITEMS = 60;
 export const MAX_BLANK_DRAFTS = 40;
@@ -147,66 +136,6 @@ export function removeDraft(drafts: readonly BlankDraft[], id: string): BlankDra
 /** Move a whole draft frame (its items keep their places inside it). */
 export function moveDraft(drafts: readonly BlankDraft[], id: string, dx: number, dy: number): BlankDraft[] {
   return drafts.map((d) => (d.id === id ? { ...d, x: Math.round(d.x + dx), y: Math.round(d.y + dy) } : d));
-}
-
-/** `box` kept inside a draft of size `w` × `h`: shrunk to fit, then moved in. */
-function clampBox(box: { x: number; y: number; w: number; h: number }, w: number, h: number) {
-  const bw = Math.round(Math.min(Math.max(box.w, MIN_ITEM), w));
-  const bh = Math.round(Math.min(Math.max(box.h, MIN_ITEM), h));
-  return { x: Math.round(Math.min(Math.max(box.x, 0), w - bw)), y: Math.round(Math.min(Math.max(box.y, 0), h - bh)), w: bw, h: bh };
-}
-
-/**
- * Drop a component into a draft: centred on `at` (the drop point, in the draft's coordinates) at `ITEM_SIZE` (or
- * `size`), kept inside the draft. Over `MAX_ITEMS` nothing is added (`id` is null).
- */
-export function dropItem(
-  drafts: readonly BlankDraft[],
-  draftId: string,
-  c: { component: string; import: string; props?: LibraryProps },
-  at: { x: number; y: number },
-  size: { w: number; h: number } = ITEM_SIZE,
-): { drafts: BlankDraft[]; id: string | null } {
-  const d = drafts.find((x) => x.id === draftId);
-  if (!d || d.items.length >= MAX_ITEMS) return { drafts: [...drafts], id: null };
-  const id = newId("bi");
-  // No pointer position (a keyboard drop): the middle of the draft.
-  if (!finite(at.x) || !finite(at.y)) at = { x: d.w / 2, y: d.h / 2 };
-  const box = clampBox({ x: at.x - size.w / 2, y: at.y - size.h / 2, w: size.w, h: size.h }, d.w, d.h);
-  const item: BlankDraftItem = { id, component: c.component, import: c.import, props: { ...(c.props ?? {}) }, ...box };
-  return { drafts: drafts.map((x) => (x.id === draftId ? { ...x, items: [...x.items, item] } : x)), id };
-}
-
-const patchItem = (drafts: readonly BlankDraft[], draftId: string, itemId: string, f: (i: BlankDraftItem, d: BlankDraft) => BlankDraftItem | null): BlankDraft[] =>
-  drafts.map((d) => {
-    if (d.id !== draftId || !d.items.some((i) => i.id === itemId)) return d;
-    return { ...d, items: d.items.flatMap((i) => (i.id === itemId ? (f(i, d) ?? []) : [i])) };
-  });
-
-/** Move an item by (dx, dy), kept inside its draft. */
-export function moveItem(drafts: readonly BlankDraft[], draftId: string, itemId: string, dx: number, dy: number): BlankDraft[] {
-  return patchItem(drafts, draftId, itemId, (i, d) => ({ ...i, ...clampBox({ x: i.x + dx, y: i.y + dy, w: i.w, h: i.h }, d.w, d.h) }));
-}
-
-/** Resize an item from its top-left corner (at least `MIN_ITEM`, never past the draft's edge). */
-export function resizeItem(drafts: readonly BlankDraft[], draftId: string, itemId: string, size: { w: number; h: number }): BlankDraft[] {
-  return patchItem(drafts, draftId, itemId, (i, d) => ({
-    ...i,
-    w: Math.round(Math.min(Math.max(size.w, MIN_ITEM), d.w - i.x)),
-    h: Math.round(Math.min(Math.max(size.h, MIN_ITEM), d.h - i.y)),
-  }));
-}
-
-export function deleteItem(drafts: readonly BlankDraft[], draftId: string, itemId: string): BlankDraft[] {
-  return patchItem(drafts, draftId, itemId, () => null);
-}
-
-/** The draft's arrangement for the codegen port: its items in reading order (top to bottom, then left to right). */
-export function draftLayout(d: BlankDraft): BlankDraftLayout {
-  const items = [...d.items]
-    .sort((a, b) => a.y - b.y || a.x - b.x || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-    .map(({ component, import: from, props, x, y, w, h }) => ({ component, import: from, props: { ...props }, x, y, w, h }));
-  return { draft: d.draft, items };
 }
 
 /** The workspace's blank drafts (none when absent). */

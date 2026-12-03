@@ -30,9 +30,6 @@ function frameUpdatesField(frameUpdates: FrameUpdates | undefined): { frameUpdat
  * `GET /api/health`, `/api/config` and (when the CLI provides it) `/api/setup` (#184).
  * `/api/config` also says the app's `framework` and `styling` when they can be told (#165), worked out
  * from the project's files on the first request (they walk the tree) and kept for the server's life.
- * It says `editor: 2` when `INSPA_EDITOR=2` (#339): the browser can't read env vars, so the editor's
- * switch (Settings › New editor, master doc › E00 Editor overhaul) reads it from here. Any other value,
- * or none, leaves the field out.
  * With `inspa --url https://…` (a deployed preview, #851) it says `frameUpdates` (read on each request, so `local.url` shows
  * once the clone's dev server runs, ../attach/local-frame.ts): whether the frame shows an edit after
  * the preview is deployed again (`via: "redeploy"`) or the folder could run a local dev server (`via: "local"`), with
@@ -58,7 +55,6 @@ export const createMetaRoutes: RouteFactory = (ctx) => {
         root: ctx.projectRoot,
         ...(project ? { project } : {}),
         ...projectStack(),
-        ...(process.env.INSPA_EDITOR === "2" ? { editor: 2 } : {}),
         ...frameUpdatesField(ctx.frameUpdates?.()),
       });
     if (path === "/api/setup" && ctx.setup) return reply(res, ctx.setup());

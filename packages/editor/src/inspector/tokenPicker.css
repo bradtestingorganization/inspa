@@ -1,13 +1,7 @@
-/* IN-14 Token picker (#547): layout only; the look is the kit's .v-tokpick (@inspa/kit/inspector.css). */
-/* Above the islands, like the scope menu (E02 layer 7, inspector.css .ed-insp-menu). */
-.ed-tokpick { position: fixed; z-index: 4; max-height: min(420px, calc(100vh - 16px)); transform-origin: top right; }
-/* docs/polish.md, menus and popovers: scale .97 to 1 and a fade from the trigger side, 80 ms ease-out; still under reduced motion. */
-@media (prefers-reduced-motion: no-preference) {
-  .ed-tokpick { animation: ed-tokpick-in 80ms var(--ease-out); }
-}
-@keyframes ed-tokpick-in {
-  from { opacity: 0; transform: scale(0.97); }
-}
+/* IN-14 Token picker (V3-07 › Token picker; #547): layout only; the look is the kit's .v-tokpick (@inspa/kit/inspector.css). */
+/* Above the islands, like the scope menu (E02 layer 7, inspector.css .ed-insp-menu). 272 px, radius 14, --sh-lift. */
+.ed-tokpick { position: fixed; z-index: 4; max-height: min(440px, calc(100vh - 16px)); border-radius: 14px; box-shadow: var(--sh-lift, var(--sh-3)); }
+/* It grows out of its field and leaves on the fade (liquid.morph / liquid.exit, inline transform and opacity): no CSS motion here. */
 .ed-tokpick-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .ed-tokpick-none { margin: 0; padding: 6px 8px; color: var(--muted); font-size: var(--fs-label); }
 .ed-tokpick-foot { margin: 4px 0 0; padding: 4px 8px 0; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--fs-label); }
@@ -15,3 +9,35 @@
 .ed .ed-tokpick .q > input:focus-visible { outline: none; box-shadow: none; }
 .ed-tokpick-make { padding: 4px 8px 8px; }
 .ed-tokpick-make input { width: 100%; box-sizing: border-box; }
+.ed-tokpick .o .n { font-family: var(--mono); }
+
+/*
+ * The scale as swatches, 8 to a row (T-INS-03). One 2-tone focus ring (paper inside, --sel outside) glides between them
+ * on snap ([data-glide="swatch-ring"], MO-INS-12); the current token has a hairline tick under it.
+ */
+.ed-swatches { position: relative; display: grid; grid-template-columns: repeat(8, 24px); gap: 6px; justify-content: space-between; padding: 4px 2px 6px; }
+.ed-swatches > .sw {
+  position: relative;
+  z-index: 1;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--line);
+  cursor: default;
+}
+.ed-swatches > .sw.on::after { content: ""; position: absolute; right: 6px; bottom: -4px; left: 6px; height: 2px; border-radius: 1px; background: var(--ink); }
+.ed-swatches > .sw > .n { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ed-swatch-ring {
+  position: absolute;
+  top: 4px;
+  left: 2px;
+  z-index: 2;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--sel);
+  pointer-events: none;
+}
+.ed-tokpick-focus { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; padding: 6px 8px; border-radius: var(--r-2); background: var(--fill); font-size: var(--fs-small); }
+.ed-tokpick-focus .n { flex: 1 1 auto; min-width: 0; overflow: hidden; font-family: var(--mono); white-space: nowrap; }
+.ed-tokpick-focus .r { flex: none; color: var(--muted); font-family: var(--mono); }

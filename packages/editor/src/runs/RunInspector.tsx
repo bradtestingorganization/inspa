@@ -7,7 +7,7 @@
  * A section shows only what the run carried (`runInspector`). Esc or Close shuts it and gives focus back to whatever
  * opened it; a run that goes closes it too (the store's `remove`).
  */
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useStore } from "zustand";
 import "@inspa/kit/inspector.css";
 import "@inspa/kit/islands.css";
@@ -21,7 +21,7 @@ import { SOLO } from "./store.js";
 
 const STOPPABLE = new Set(["running", "waiting", "landing"]);
 
-export function RunInspector({ host }: { host: RunsHost }) {
+export function RunInspectorBody({ host, onClose }: { host: RunsHost; onClose?: () => void }) {
   const { store, commands } = host;
   const id = useStore(store, (s) => s.inspecting);
   const run = useStore(store, (s) => (s.inspecting ? s.runs.find((r) => r.id === s.inspecting) : undefined));
@@ -29,19 +29,8 @@ export function RunInspector({ host }: { host: RunsHost }) {
   const shipCode = useView((s) => s.shipCode);
   const you = useSession((s) => s.you?.id ?? SOLO);
   const [terminal, setTerminal] = useState(false);
-  const panel = useRef<HTMLElement>(null);
-  // Whatever had focus when it opened (the card's title, the hold chip) gets it back on close.
+  const panel = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
-
-  // It slides in from the kit's pose (`.v-insp[data-starting-style]`, IN-1 motion) before the first paint.
-  useLayoutEffect(() => {
-    const node = panel.current;
-    if (!id || !node) return;
-    node.setAttribute("data-starting-style", "");
-    void node.offsetWidth;
-    const raf = requestAnimationFrame(() => node.removeAttribute("data-starting-style"));
-    return () => cancelAnimationFrame(raf);
-  }, [id]);
 
   useEffect(() => {
     if (!id) return;
@@ -51,7 +40,6 @@ export function RunInspector({ host }: { host: RunsHost }) {
     panel.current?.focus();
   }, [id]);
 
-  // A run that was removed while open: forget it.
   useEffect(() => {
     if (id && !run) store.getState().inspect(null);
   }, [id, run, store]);
@@ -60,6 +48,7 @@ export function RunInspector({ host }: { host: RunsHost }) {
   const m = runInspector(run, { simple, shipCode });
   const close = () => {
     store.getState().inspect(null);
+    onClose?.();
     const back = opener.current;
     opener.current = null;
     if (back?.isConnected) back.focus();
@@ -76,16 +65,7 @@ export function RunInspector({ host }: { host: RunsHost }) {
   const score = check && !simple ? scoreText(check.result.score) : null;
 
   return (
-    <aside
-      ref={panel}
-      className="v-insp ed-run-insp"
-      data-testid="run-inspector"
-      data-run={run.id}
-      data-state={run.state}
-      aria-label={`Inspector, run: ${run.prompt}`}
-      tabIndex={-1}
-      onKeyDown={onKey}
-    >
+    <div ref={panel} className="ed-run-insp-slot" data-testid="run-inspector" data-run={run.id} data-state={run.state} tabIndex={-1} onKeyDown={onKey}>
       <div className="v-ih">
         <div className="t">
           <Mark run={run} />
@@ -185,6 +165,11 @@ export function RunInspector({ host }: { host: RunsHost }) {
           </section>
         )}
       </div>
-    </aside>
+    </div>
   );
+}
+
+/** Legacy wrapper kept only if mounted standalone without the shared right slot. */
+export function RunInspector({ host }: { host: RunsHost }) {
+  return <RunInspectorBody host={host} />;
 }

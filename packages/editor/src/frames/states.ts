@@ -78,13 +78,18 @@ export function cycleState(facts: Pick<FrameFacts, "states" | "current">, dir: 1
 }
 
 /** The fixture states for an app that declares `values` on its query parameter (#291), then the held request states (#307). */
-export function fixtureStates(decl: { query: string; values: readonly string[] } | null): FrameStateFact[] {
+export function fixtureStates(
+  decl: { query: string; values: readonly string[] } | null,
+  extra: readonly { id: string; label: string }[] = [],
+): FrameStateFact[] {
   const declared = decl?.values ?? [];
   const label = (v: string) => v.charAt(0).toUpperCase() + v.slice(1).replace(/[-_]/g, " ");
   const out: FrameStateFact[] = [{ id: LIVE_STATE, label: "Data", kind: "fixture", count: 0 }];
   for (const v of declared) if (v) out.push({ id: v, label: label(v), kind: "fixture", count: 0 });
   if (!declared.includes("loading")) out.push({ id: "loading", label: "Loading", kind: "fixture", count: 0 });
   if (!declared.includes("request-error")) out.push({ id: "request-error", label: "Request error", kind: "fixture", count: 0 });
+  // DA-7: the project's own fixture states (Signed out, and the ones Save as state made).
+  for (const e of extra) if (!out.some((s) => s.id === e.id)) out.push({ id: e.id, label: e.label, kind: "fixture", count: 0 });
   return out;
 }
 

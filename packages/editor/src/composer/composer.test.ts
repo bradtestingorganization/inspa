@@ -8,11 +8,10 @@ import { activeIndex, GIT_WORDS, MAX_ROWS, suggestions } from "./suggest.js";
 import { inputKey } from "./useComposerKeys.js";
 import { AGENTS, agentName, dropQuery, MAX_MENTIONS, mentionables, mentionQuery, mentionRows } from "./mentions.js";
 import { composerRect, setComposerRect } from "./anchor.js";
-import { chipLabel, marksFor, marksLabel, offlineNote, placeholderFor, targetsFor, type ComposerPrompt, type PromptTarget } from "./Composer.js";
+import { chipLabel, offlineNote, placeholderFor, targetsFor, type ComposerPrompt, type PromptTarget } from "./Composer.js";
 import { proposes, REVIEWER_PLACEHOLDER, reviewerHint, reviewerNotes, reviewerSendLabel } from "./review.js";
-import type { SketchMark } from "../overlay/sketch-marks.js";
 import type { ElementRef } from "../overlay/selection.js";
-import { activeTool, FOLD_AFTER_MS, OPEN_AFTER_MS, TOOLS, visibleTools } from "./tools.js";
+import { activeTool, TOOLS } from "./tools.js";
 
 const frame = (id: string, name: string, route = `/${id}`): Frame => ({ id, name, route, x: 0, y: 0, w: 100, h: 100, src: null });
 const FRAMES = [frame("inv", "Invoices"), frame("ovd", "Invoices · Overdue"), frame("set", "Settings")];
@@ -225,7 +224,7 @@ describe("the target chip (CM-4)", () => {
     expect(t).toHaveLength(1);
     expect(t[0]).toMatchObject({ frameId: "inv", name: "StatusPill", element: { src: "src/StatusPill.tsx:4:3", usage: "src/App.tsx:20:9" } });
     expect(chipLabel(t)).toBe("StatusPill");
-    expect(placeholderFor(t, true)).toBe("Describe a change to StatusPill");
+    expect(placeholderFor(t, true)).toBe("Describe a change");
   });
 
   it("several elements read the count, one target each; several frames read screens", () => {
@@ -294,46 +293,17 @@ describe("offline (CM-1, CM-10)", () => {
 });
 
 describe("tools (CM-2)", () => {
-  it("are Select V, Interact I and Sketch P, the ones with a handler; Comment waits for its own", () => {
-    expect(TOOLS.map((t) => `${t.name} ${t.key}`)).toEqual(["Select V", "Interact I", "Sketch P"]);
+  it("are Select V and Interact I, the ones with a handler (Draw has its own strip); Comment waits for its own", () => {
+    expect(TOOLS.map((t) => `${t.name} ${t.key}`)).toEqual(["Select V", "Interact I"]);
   });
 
-  it("make Sketch the active tool while it is on, else Interact or Select", () => {
-    expect(activeTool(false, false)).toBe("select");
-    expect(activeTool(true, false)).toBe("interact");
-    expect(activeTool(false, true)).toBe("sketch");
-    expect(visibleTools(TOOLS, activeTool(false, true), true).map((t) => t.id)).toEqual(["sketch"]);
+  it("make Interact the active tool while it is on, else Select", () => {
+    expect(activeTool(false)).toBe("select");
+    expect(activeTool(true)).toBe("interact");
   });
 
-  it("show every tool at rest or open, and fold to the active one while the composer is expanded (#883)", () => {
-    expect(visibleTools(TOOLS, "select", false).map((t) => t.id)).toEqual(["select", "interact", "sketch"]);
-    expect(visibleTools(TOOLS, "select", true).map((t) => t.id)).toEqual(["select"]);
-    expect(visibleTools(TOOLS, "interact", true).map((t) => t.id)).toEqual(["interact"]);
-  });
-
-  it("open after 120 ms of hover and fold 300 ms after the pointer leaves (E10 state 8)", () => {
-    expect(OPEN_AFTER_MS).toBe(120);
-    expect(FOLD_AFTER_MS).toBe(300);
-  });
-});
-
-describe("sketch marks on a prompt (CM-6)", () => {
-  const mark = (id: string, frameId: string): SketchMark => ({ id, kind: "ring", frameId, points: [{ x: 0, y: 0 }], target: null });
-  const marks = [mark("a", "inv"), mark("b", "inv"), mark("c", "set")];
-
-  it("read as a count", () => {
-    expect(marksLabel(1)).toBe("1 mark");
-    expect(marksLabel(2)).toBe("2 marks");
-  });
-
-  it("go with the prompt to their own live frame; a prompt with no screen or to a draft takes none", () => {
-    const frames = [...FRAMES, { ...frame("dr", "Sketchpad", ""), draft: true }];
-    const all = [...marks, mark("d", "dr")];
-    expect(marksFor(all, { frameId: "inv", name: "Invoices" }, frames).map((m) => m.id)).toEqual(["a", "b"]);
-    expect(marksFor(all, { frameId: "ovd", name: "Invoices · Overdue" }, frames)).toEqual([]);
-    expect(marksFor(all, { frameId: null, name: "" }, frames)).toEqual([]);
-    expect(marksFor(all, { frameId: "dr", name: "Sketchpad" }, frames)).toEqual([]);
-  });
+  // V3-08 (1 Dec) replaces E10 #883's folding island (hover to open, fold after 300 ms) with a segment of the composer
+  // that steps aside inside the card; its behaviour is e2e: v3-composer.spec.ts T-CM-06/07.
 });
 
 describe("the reviewer's composer (E10, No agent yet / reviewer; PP-7)", () => {

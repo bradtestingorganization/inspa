@@ -1,0 +1,204 @@
+/*
+ * Frame-side run visuals (V3-09 Runs):
+ * - `.ed-aura.k-agent`: soft aura on the edited frame; 3.2 s drift while working, 6 s dimmed while waiting;
+ *   drains on land/stop/fail (`opacity 1 -> 0`, `scale 1 -> .985`, 320 ms `--ease-out`).
+ * - `.ed-agenttag`: stacked pill(s) inside the frame bottom-left.
+ * - `.ed-run-skel`: spark-tinted shimmer translating horizontally (-100% -> 100%, 1.8 s linear loop) clipped to the
+ *   rewritten element's box; snaps on box move (`transform var(--dur-snap) var(--spring-snap)`).
+ * - `.ed-run-ripple`: landing ink ripple per changed region (`scale .6 -> 1.1`, `opacity .18 -> 0`, 700 ms `--ease-out`).
+ * - `.ed-rainbow-dot`: frame header spinner using shared `v3-wind`.
+ * Strict compositor-only transforms/opacity so `T-MO-03` & `motion.css.test.ts` pass.
+ */
+.ed-aura {
+  position: absolute;
+  inset: 0;
+  border-radius: 4px;
+  pointer-events: none;
+  z-index: 4;
+}
+.ed-aura[data-state="open"] {
+  opacity: 1;
+  transform: scale(1);
+}
+.ed-aura[data-dim] {
+  opacity: 0.6;
+}
+.ed-aura[data-state="closing"] {
+  opacity: 0;
+  transform: scale(0.985);
+}
+.ed-aura[data-state="closed"] {
+  opacity: 0;
+  visibility: hidden;
+  box-shadow: none;
+}
+.ed-aura[data-state="closed"]::before {
+  opacity: 0;
+  animation: none;
+}
+:root[data-theme="dark"] .ed-aura[data-state="open"]::before {
+  filter: saturate(1.15);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ed-aura[data-state="open"]::before {
+    filter: saturate(1.15);
+  }
+}
+
+.ed-agenttags {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: flex-start;
+  gap: 4px;
+  pointer-events: none;
+  transform: scale(var(--ed-chrome, 1));
+  transform-origin: 0 100%;
+}
+.ed-agenttag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  max-width: 280px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--float);
+  box-shadow: var(--sh-isl);
+  color: var(--ink-2);
+  font: var(--fw-regular) var(--fs-label) / 1 var(--sans);
+  white-space: nowrap;
+  pointer-events: auto;
+  cursor: default;
+}
+.ed-agenttag > b {
+  color: var(--ink);
+  font-weight: var(--fw-semibold);
+}
+.ed-agenttag-what {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Skeleton over the element box being rewritten inside .ed-frame (MO-RN-3). */
+.ed-run-skel {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: hidden;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--spark-2) 10%, transparent);
+  pointer-events: none;
+  z-index: 2;
+}
+.ed-run-skel::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--spark-1) 24%, transparent) 45%,
+    color-mix(in srgb, var(--spark-2) 26%, transparent) 55%,
+    transparent 100%
+  );
+}
+@keyframes ed-skel-sweep {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+
+/* One-time landing ink ripple over changed boxes (MO-RN-10). */
+.ed-run-ripple {
+  position: absolute;
+  border-radius: 6px;
+  pointer-events: none;
+  z-index: 3;
+  overflow: visible;
+}
+.ed-run-ripple::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: inherit;
+  background: radial-gradient(circle, color-mix(in srgb, var(--ink) 80%, transparent) 0%, color-mix(in srgb, var(--ink) 35%, transparent) 55%, transparent 78%);
+  opacity: 0;
+}
+@keyframes ed-run-ripple {
+  0% { opacity: 0.18; transform: scale(0.6); }
+  100% { opacity: 0; transform: scale(1.1); }
+}
+
+/* Snapshot hold above live iframe across landing HMR reload (MO-RN-9). */
+.ed-snap--hold {
+  z-index: 3;
+  opacity: 1;
+}
+.ed-snap--hold[data-state="closing"] {
+  opacity: 0;
+}
+
+/* Frame header spinner dot (kept from E11 for MO-RN-14, spinning via shared v3-wind). */
+.ed-rainbow-dot {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  overflow: hidden;
+  -webkit-mask: radial-gradient(circle, transparent 3px, black 3.5px);
+  mask: radial-gradient(circle, transparent 3px, black 3.5px);
+}
+.ed-rainbow-dot::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--agent-rainbow);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ed-aura {
+    transition: opacity 320ms var(--ease-out), transform 320ms var(--ease-out);
+  }
+  .ed-aura[data-state="open"]::before {
+    animation-duration: var(--ed-aura-dur, 3200ms);
+  }
+  .ed-run-skel {
+    transition: transform var(--dur-snap) var(--spring-snap), opacity 120ms linear;
+  }
+  .ed-run-skel::before {
+    animation: ed-skel-sweep 1.8s linear infinite;
+  }
+  .ed-run-ripple::before {
+    animation: ed-run-ripple 700ms var(--ease-out) both;
+    animation-delay: inherit;
+  }
+  .ed-snap--hold {
+    transition: opacity 120ms linear;
+  }
+  .ed-rainbow-dot::before {
+    animation: v3-wind 1s linear infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ed-aura,
+  .ed-aura::before,
+  .ed-run-skel::before,
+  .ed-rainbow-dot::before {
+    animation: none;
+  }
+  .ed-aura[data-state="open"]::before {
+    animation: none;
+  }
+  .ed-run-ripple::before {
+    animation: k-fade 400ms linear reverse both;
+    opacity: 0.1;
+  }
+}

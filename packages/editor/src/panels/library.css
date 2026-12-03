@@ -45,3 +45,30 @@
 .ed-comment-compose { align-items: flex-end; padding: 8px; border-top: 1px solid var(--line); }
 .ed-comment-compose textarea { flex: 1 1 0; min-width: 0; resize: none; padding: 4px 6px; border: 0; border-radius: var(--r-2); background: var(--paper); color: var(--ink); font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--sans); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .ed-comment-compose textarea:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+
+/* Dragging a card onto the canvas (libraryGhost.ts): a live ghost, the lit target, the insertion bar. Transform and opacity only. */
+.ed-lg { font-family: var(--sans); color: var(--ink); position: fixed; top: 0; left: 0; z-index: 1000; pointer-events: none; will-change: transform; }
+.ed-lg-in { position: relative; width: 100%; height: 100%; border-radius: var(--r-2); transition: transform var(--dur-3) var(--ease-out); will-change: transform; }
+/* MO-LS-9: the lift shadow fades in with the lift (a layer of its own: opacity only, never a shadow tween). */
+.ed-lg-in::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; box-shadow: var(--sh-2); pointer-events: none; animation: ed-lg-shadow var(--dur-fade) linear; }
+@keyframes ed-lg-shadow { from { opacity: 0; } }
+.ed-lg .v-libc { width: 100%; height: 100%; pointer-events: none; }
+.ed-lg[data-invalid] .ed-lg-in { box-shadow: 0 0 0 1.5px var(--danger), var(--sh-2); }
+/* V3-06 MO-LS-9: the source card dims to 40% while its ghost is out. */
+.v-libc[data-dragging] { opacity: 0.4; }
+.ed-ld { position: fixed; inset: 0; z-index: 999; pointer-events: none; }
+.ed-ld > * { position: absolute; top: 0; left: 0; opacity: 0; will-change: transform; }
+.ed-ld > [data-on] { opacity: 1; }
+.ed-ld-box { box-sizing: border-box; border-radius: 2px; background: var(--sel-soft); box-shadow: inset 0 0 0 1.5px var(--sel); }
+/* MO-LS-10: the 2 px insertion line glides between slots on snap (reduced motion: it jumps). */
+.ed-ld-line { background: var(--sel); border-radius: 1px; box-shadow: 0 0 0 2px var(--sel-soft); transition: transform var(--dur-snap) var(--spring-snap); }
+.ed-ld-mark { width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--sel); box-shadow: 0 0 0 3px var(--sel-soft); }
+.ed-lg-pulse { position: fixed; top: 0; left: 0; z-index: 999; box-sizing: border-box; pointer-events: none; box-shadow: 0 0 0 2px var(--sel); border-radius: 2px; }
+/* A native drag's events go to the page under the pointer: the frames must not take them, or the canvas stops hearing the drag. */
+.ed-canvas[data-lib-drag] iframe { pointer-events: none; }
+.ed-canvas[data-lib-drag] .ed-fr { opacity: 0.6; transition: opacity var(--dur-2) var(--ease-out); }
+.ed-canvas[data-lib-drag] .ed-fr[data-lib-over] { opacity: 1; }
+.ed-canvas[data-lib-drag] .ed-fr[data-lib-over] > .ed-frame { box-shadow: 0 0 0 calc(2 * var(--ed-px, 1px)) var(--sel), var(--sh-2); }
+@media (prefers-reduced-motion: reduce) {
+  .ed-lg-in, .ed-ld-line, .ed-canvas[data-lib-drag] .ed-fr { transition: none; }
+}

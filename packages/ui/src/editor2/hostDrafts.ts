@@ -8,33 +8,16 @@
  * SY-3), the screen-group "Section draft" and Make it real as a hand-off button (it is a frame menu row now, and means
  * promoting a draft into the repo only).
  */
-import {
-  dropBlankItem,
-  isWireframe,
-  WIREFRAME_FILE,
-  wireframeLibrary,
-  type BlankItem,
-  type DocStore,
-  type Frame,
-  type FrameCommands,
-  type FrameFacts,
-  type FramesStore,
-  sketchDraftName,
-  type SketchDraftMark,
-  toast,
-} from "@inspa/editor";
-import { useEffect, useRef, useState } from "react";
+import { type DocStore, type Frame, type FrameCommands, type FrameFacts, type FramesStore, toast } from "@inspa/editor";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { InspaApi } from "../api.js";
 import type { ExploreDraftRecord } from "@inspa/protocol";
 import type { ProposalInfo } from "../api/proposals.js";
 import type { PrototypeInfo } from "../api/prototypes.js";
-import { addBlankDraft, blankDraftsOf, draftLayout, removeDraft, withBlankDrafts, type BlankDraft } from "../blankDraftModel.js";
+import { addBlankDraft, blankDraftsOf, removeDraft, withBlankDrafts, type BlankDraft } from "../blankDraftModel.js";
 import { newId, type Screen, type WorkspaceDoc } from "../canvasModel.js";
 import { takeRoute } from "../CanvasProposals.js";
 import { docOf } from "./EditorHost.js";
-import { initialProps, libraryUrl } from "../library.js";
-import { httpDraftCodegen } from "../modes/draftCodegen.js";
-import { draftLinkApi } from "../modes/draftLink-api.js";
 import { exploreDraftFrame, shownDraftFrames } from "../modes/draftFrames.js";
 import { exploreApi } from "../modes/explore-api.js";
 import { factsOf, withBoxes } from "./hostFrames.js";
@@ -121,20 +104,13 @@ export function withDrafts(
       facts[id] = { ...blank("draft", proto.file), viewport: f.w, take: { slug: proto.slug, letter, picked: picked === letter, decided: !!picked } };
     });
   }
-  // Blank-canvas drafts (#236): `bd:<id>` frames carrying what is placed on them.
+  // Blank-canvas drafts (#236): `bd:<id>` frames.
   for (const d of blanks) {
     const id = blankFrameId(d.id);
     frames.push({ id, name: d.draft, route: "", x: d.x, y: d.y, w: d.w, h: d.h, src: null, draft: true });
     facts[id] = {
       ...blank("draft", `inspa/drafts/${d.draft}/A.tsx`),
       viewport: d.w,
-      blank: {
-        draft: d.draft,
-        items: d.items.map((i) => ({
-          ...i,
-          src: isWireframe({ import: i.import }) ? null : libraryUrl(appUrl, { name: i.component, file: i.import }, i.props, null),
-        })),
-      },
     };
   }
   const bottom = frames.reduce((m, f) => Math.max(m, f.y + f.h), 0);
@@ -345,29 +321,6 @@ export async function makeExploreDraftReal(
 }
 
 /**
- * Make this on a frame's sketch (P0-12, #449, #775; PF-Explore "Sketch to lo-fi draft"): `POST /api/sketch-drafts`
- * makes one lo-fi explore draft from the marks, built from the project's components (the starter kit when it has none),
- * with no agent run. Over a screen it carries the screen as its parent, so it sits beside it. The canvas reloads and
- * the toast names the draft; a refusal says why in its own words. Resolves true when the draft was made.
- */
-export async function makeSketchDraft(marks: readonly SketchDraftMark[], frame: { name: string; route?: string }, refresh: () => void): Promise<boolean> {
-  const name = sketchDraftName(frame.name);
-  let reply: Record<string, unknown>;
-  try {
-    reply = await call("POST", "/api/sketch-drafts", { marks, name, ...(frame.route ? { parent: { route: frame.route } } : {}) });
-  } catch (e) {
-    toast(`Couldn't make a draft from this sketch: ${sentence(e)}`);
-    return false;
-  }
-  refresh();
-  const kept = Array.isArray(reply.explore) ? reply.explore.length : 0;
-  const made = typeof reply.name === "string" ? reply.name : name;
-  // No design open: the takes came back but nothing kept them on the canvas.
-  toast(kept ? `Made a lo-fi draft, ${made}` : `Made a lo-fi draft, ${made}, but open a design to keep it on the canvas`);
-  return kept > 0;
-}
-
-/**
  * The frame commands drafts add: Pick on a take (`POST /api/prototypes/pick`, one session step that writes
  * `status: picked B` and keeps every take) and Make it real on an explore draft (`POST /api/explore-drafts/<id>/make-real`
  * into inspa/drafts/ or onto a page). Both reload the canvas through `refresh` after the daemon answers.
@@ -378,16 +331,10 @@ export function draftCommands(
   api?: InspaApi,
   prev?: FrameCommands,
   place?: MadeRealPlace,
-): Pick<FrameCommands, "pickTake" | "pickExplore" | "makeReal" | "blank" | "remove" | "makeSketch"> {
-  const blank = api?.getWorkspace && api.saveWorkspace ? blankCommands(api, facts, refresh) : undefined;
+): Pick<FrameCommands, "pickTake" | "pickExplore" | "makeReal" | "blank" | "remove"> {
+  const blank = api?.getWorkspace && api.saveWorkspace ? blankCommands(api, refresh) : undefined;
   return {
     ...(blank ? { blank } : {}),
-    makeSketch: (id, marks) => {
-      const f = place?.doc.getState().frames.find((x) => x.id === id);
-      // A screen's route makes it the draft's parent; a draft frame has none.
-      const route = facts.getState().frames[id]?.kind === "route" ? f?.route : undefined;
-      return makeSketchDraft(marks, { name: f?.name ?? "sketch", ...(route ? { route } : {}) }, refresh);
-    },
     // Remove: a blank draft leaves the layout, a proposal is discarded, an explore draft is thrown away with an Undo toast.
     remove: (id: string) => {
       if (id.startsWith("bd:") && blank) blank.removeDraft(id);
@@ -454,9 +401,9 @@ async function placeMadeReal(api: InspaApi, facts: FramesStore, place: MadeRealP
 /**
  * Blank drafts' commands (#236): each write reads the layout fresh, changes the one draft's `blankDrafts` entry and
  * saves, one after another (the same queue as the frame writes). The facts are mirrored at once so a move or a delete
- * is not waited for; a drop, a new draft and Make code reload the canvas through `refresh` once the daemon answers.
+ * is not waited for; a new draft reloads the canvas through `refresh` once the daemon answers.
  */
-function blankCommands(api: InspaApi, facts: FramesStore, refresh: () => void): NonNullable<FrameCommands["blank"]> & { removeDraft: (id: string) => void } {
+function blankCommands(api: InspaApi, refresh: () => void): NonNullable<FrameCommands["blank"]> & { removeDraft: (id: string) => void } {
   let queue: Promise<unknown> = Promise.resolve();
   const edit = <T>(f: (drafts: BlankDraft[], ws: WorkspaceDoc) => { drafts: BlankDraft[]; out: T }): Promise<T> => {
     const run = queue.then(async () => {
@@ -469,37 +416,7 @@ function blankCommands(api: InspaApi, facts: FramesStore, refresh: () => void): 
     return run;
   };
   const key = (frameId: string) => frameId.slice("bd:".length);
-  let library: Promise<Awaited<ReturnType<NonNullable<InspaApi["getComponentLibrary"]>>> | null> | null = null;
-  const codegen = httpDraftCodegen({ base: "", fetchImpl: (...a) => fetch(...a) });
-  const link = draftLinkApi({ base: "", fetchImpl: (...a) => fetch(...a) });
-  const draftOf = async (frameId: string): Promise<BlankDraft> => {
-    const { workspace } = await api.getWorkspace!();
-    const d = blankDraftsOf(workspace).find((x) => x.id === key(frameId));
-    if (!d) throw new Error("the draft is no longer on the canvas");
-    return d;
-  };
   return {
-    drop: async (frameId, c, at) => {
-      library ??= api.getComponentLibrary?.().catch(() => null) ?? Promise.resolve(null);
-      const lib = await library;
-      const wf = c.file === WIREFRAME_FILE && wireframeLibrary().some((x) => x.name === c.name);
-      const e = lib?.harness ? lib.components.find((x) => x.name === c.name && x.file === c.file) : undefined;
-      if (!e && !wf) return;
-      await edit((drafts) => {
-        const d = drafts.find((x) => x.id === key(frameId));
-        if (!d) return { drafts, out: null };
-        const r = dropBlankItem(d.items, d, { component: e?.name ?? c.name, import: e?.file ?? c.file, props: e ? initialProps(e) : {} }, at);
-        return { drafts: drafts.map((x) => (x.id === d.id ? { ...x, items: r.items } : x)), out: null };
-      }).then(refresh, refresh);
-    },
-    setItems: (frameId, items: readonly BlankItem[]) => {
-      const f = facts.getState().frames[frameId];
-      if (f?.blank) facts.getState().mirror({ frames: { ...facts.getState().frames, [frameId]: { ...f, blank: { ...f.blank, items } } } });
-      void edit((drafts) => ({
-        drafts: drafts.map((d) => (d.id === key(frameId) ? { ...d, items: items.map(({ src: _src, ...i }) => i) } : d)),
-        out: null,
-      })).then(refresh, refresh);
-    },
     exploreProject: async () => {
       try {
         const res = await fetch("/api/explore");
@@ -531,29 +448,6 @@ function blankCommands(api: InspaApi, facts: FramesStore, refresh: () => void): 
       }
     },
     removeDraft: (frameId) => void edit((drafts) => ({ drafts: removeDraft(drafts, key(frameId)), out: null })).then(refresh, refresh),
-    makeCode: async (frameId) => {
-      const r = await codegen.makeCode(draftLayout(await draftOf(frameId)));
-      return { file: r.file, items: r.items, offToken: (r as { offToken?: unknown[] }).offToken?.length ?? 0 };
-    },
-    // Make it real (FR-19, #722): the route links a draft that has code, so a draft with none gets it first.
-    linkTargets: async (frameId) => {
-      const d = await draftOf(frameId);
-      try {
-        return await link.targets(d.draft);
-      } catch (e) {
-        if ((e as { status?: number }).status !== 404) throw e;
-        await codegen.makeCode(draftLayout(d));
-        return link.targets(d.draft);
-      }
-    },
-    makeReal: async (frameId, to) => {
-      const d = await draftOf(frameId);
-      // The latest arrangement goes with it: the link reads what is on disk.
-      await codegen.makeCode(draftLayout(d));
-      const r = await link.link(d.draft, to);
-      refresh();
-      return { name: r.root.split(/[\\/]/).filter(Boolean).pop() ?? r.root, swapped: r.swapped, kept: r.kept, context: r.context };
-    },
   };
 }
 
@@ -647,5 +541,5 @@ export function useHostDrafts(api: InspaApi, doc: DocStore, facts: FramesStore, 
     window.addEventListener("inspa:drafts-changed", on);
     return () => window.removeEventListener("inspa:drafts-changed", on);
   }, []);
-  return () => setTick((t) => t + 1);
+  return useCallback(() => setTick((t) => t + 1), []);
 }

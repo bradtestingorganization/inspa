@@ -16,7 +16,7 @@
  *   .v-scope        IN-3 the scope chip: a 22 px mono pill on the selection tint ("md · light"); a <button> opens the
  *                   scope menu
  *   .v-tabs         IN-12 the Design and Code tab strip: 32 px tabs 16 px apart over a hairline; the current tab
- *                   (.on, [aria-selected="true"], Base UI's [data-active]) gets a 2 px ink underline
+ *                   (.on, [aria-selected="true"], Base UI's [data-active]) is ink and semibold (no underline)
  *   .v-sec .v-sh    a section and its header (.n a count or an action on the right). The new shell uses these; the E00
  *                   .e-sec and .e-sec-t (@inspa/kit/islands.css) are the same part and stay for the E00 panel.
  *                   A <button class="v-sh" aria-expanded> folds its section to the header (aria-expanded="false"):
@@ -175,14 +175,12 @@ button.v-scope:is(:hover, [aria-expanded="true"], [data-popup-open]) { box-shado
   color: var(--muted);
   font: var(--fw-regular) var(--fs-small) / 1 var(--sans);
   white-space: nowrap;
-  box-shadow: inset 0 -2px 0 transparent;
   cursor: default;
 }
 .v-tabs > :hover { color: var(--ink); }
 .v-tabs > :is(.on, [aria-selected="true"], [data-active]) {
   color: var(--ink);
   font-weight: var(--fw-semibold);
-  box-shadow: inset 0 -2px 0 var(--ink);
 }
 
 /* Sections: the first one under the tabs or the header has no rule above it */
@@ -610,7 +608,6 @@ button.v-scope,
 .v-f:has(> :focus-visible) { outline: none; background: var(--paper); box-shadow: var(--focus-ring); }
 .v-f--warn:is(.v-f--focus, :focus-visible, :has(> :focus-visible)) { box-shadow: inset 0 0 0 1px var(--warn), var(--focus-ring); }
 .v-tabs > :focus-visible { outline: none; box-shadow: var(--focus-ring); }
-.v-tabs > :is(.on, [aria-selected="true"], [data-active]):focus-visible { box-shadow: inset 0 -2px 0 var(--ink), var(--focus-ring); }
 .v-iseg > :focus-visible { outline: none; box-shadow: var(--focus-ring-inset); }
 .v-iseg > :is(.on, [aria-pressed="true"], [aria-checked="true"], [data-pressed], [data-checked]):focus-visible { box-shadow: var(--focus-ring-inset), var(--sh-1); }
 .v-tokpick .q:has(> :focus-visible) { background: var(--paper); box-shadow: var(--focus-ring); }

@@ -27,21 +27,55 @@ export interface Token {
 export const MIXED = Symbol("mixed");
 export type Mixed = typeof MIXED;
 
-/** What a field holds: a token, a raw CSS value, or Mixed. */
-export type FieldValue = { token: Token } | { raw: string } | Mixed;
+/**
+ * What a field holds: a token, a raw CSS value (with the nearest token when it is off-token), a CSS variable that is no
+ * token the project lists (its name and computed value, V3-07 › Value resolution), or Mixed.
+ */
+export type FieldValue = { token: Token } | { raw: string; suggestion?: Token } | { variable: string; computed: string } | Mixed;
 
 export const isMixed = (v: FieldValue): v is Mixed => v === MIXED;
 
-/** The value's words in the field: the token's name, the raw value, or "Mixed". */
+/** The value's words as data: the token's own name (`--space-2`), the variable, the raw value, or "Mixed". */
 export function fieldText(v: FieldValue): string {
   if (isMixed(v)) return "Mixed";
-  return "token" in v ? v.token.name : v.raw;
+  if ("token" in v) return v.token.name;
+  return "variable" in v ? `--${v.variable}` : v.raw;
 }
 
-/** The value in CSS (what the frame previews): the token's value, or the raw value; null for Mixed. */
+/** A token's name as people read it (V3-07 › Value resolution): the design system's name, without the dashes. */
+export const tokenLabel = (name: string) => name.replace(/^--/, "");
+
+/**
+ * What the field shows (T-INS-01): the token's name without dashes (`space-2`), an unknown variable's name, the raw
+ * value, or "Mixed". Never a `--` name and never `var(`.
+ */
+export function displayValue(v: FieldValue): string {
+  if (isMixed(v)) return "Mixed";
+  if ("token" in v) return tokenLabel(v.token.name);
+  if ("variable" in v) return v.variable;
+  return v.raw;
+}
+
+/** A px size as the field's right-hand value: "8", "13.5". */
+const pxText = (n: number) => String(Math.round(n * 100) / 100);
+
+/**
+ * The resolved value beside a token chip (V3-07 › Fields): its size in px ("8") or its colour as hex ("#fee2e2"); an
+ * unknown variable's computed value. Null when there is nothing to add (a raw value already says itself; Mixed).
+ */
+export function resolvedText(v: FieldValue): string | null {
+  if (isMixed(v) || "raw" in v) return null;
+  const value = "token" in v ? v.token.value : v.computed;
+  const px = "token" in v && v.token.px !== undefined ? v.token.px : parseLength(value);
+  if (px !== null) return pxText(px);
+  return hexOf(value) ?? (value.trim() || null);
+}
+
+/** The value in CSS (what the frame previews): the token's value, a variable's computed value, or the raw value; null for Mixed. */
 export function cssValue(v: FieldValue): string | null {
   if (isMixed(v)) return null;
-  return "token" in v ? v.token.value : v.raw;
+  if ("token" in v) return v.token.value;
+  return "variable" in v ? v.computed : v.raw;
 }
 
 /** One CSS length in px: "13px" 13, "0.5rem" 8 (16 px to the rem), "0" 0; anything else null. */
@@ -58,7 +92,7 @@ export function parseLength(text: string, rem = 16): number | null {
 export function pxOf(v: FieldValue): number | null {
   if (isMixed(v)) return null;
   if ("token" in v) return v.token.px ?? parseLength(v.token.value);
-  return parseLength(v.raw);
+  return parseLength("variable" in v ? v.computed : v.raw);
 }
 
 /** The tokens that have a size, smallest first: what ↑ ↓ step along. */
@@ -124,14 +158,15 @@ export function scrubValue(startPx: number, dx: number, shift = false): FieldVal
 export function completeToken(typed: string, tokens: readonly Token[]): Token | null {
   const q = typed.trim().toLowerCase();
   if (!q) return null;
-  return tokens.find((t) => t.name.toLowerCase().startsWith(q)) ?? tokens.find((t) => t.name.toLowerCase().includes(q)) ?? null;
+  const names = (t: Token) => [t.name.toLowerCase(), tokenLabel(t.name).toLowerCase()];
+  return tokens.find((t) => names(t).some((n) => n.startsWith(q))) ?? tokens.find((t) => names(t).some((n) => n.includes(q))) ?? null;
 }
 
 /** What typing `text` into a field means: a token by its exact name, or a raw value (a bare number is px). */
 export function parseTyped(text: string, tokens: readonly Token[]): FieldValue | null {
   const t = text.trim();
   if (!t) return null;
-  const token = tokens.find((k) => k.name.toLowerCase() === t.toLowerCase());
+  const token = tokens.find((k) => k.name.toLowerCase() === t.toLowerCase() || tokenLabel(k.name).toLowerCase() === t.toLowerCase());
   if (token) return { token };
   if (/^-?\d*\.?\d+$/.test(t)) return { raw: `${t}px` };
   return { raw: t };
@@ -141,7 +176,7 @@ export function parseTyped(text: string, tokens: readonly Token[]): FieldValue |
 export function sharedValue(values: readonly FieldValue[]): FieldValue {
   if (!values.length) return MIXED;
   const first = values[0]!;
-  const key = (v: FieldValue) => (isMixed(v) ? null : "token" in v ? `t:${v.token.name}` : `r:${v.raw}`);
+  const key = (v: FieldValue) => (isMixed(v) ? null : "token" in v ? `t:${v.token.name}` : "variable" in v ? `v:${v.variable}` : `r:${v.raw}`);
   const k = key(first);
   return k !== null && values.every((v) => key(v) === k) ? first : MIXED;
 }
@@ -149,4 +184,107 @@ export function sharedValue(values: readonly FieldValue[]): FieldValue {
 /** Whether two field values are the same edit. */
 export function sameValue(a: FieldValue, b: FieldValue): boolean {
   return sharedValue([a, b]) !== MIXED || (isMixed(a) && isMixed(b));
+}
+
+/** `#rrggbb` (or `#rrggbbaa`) for an `rgb()`/`rgba()` or hex colour; null for anything else. */
+export function hexOf(value: string): string | null {
+  const t = value.trim().toLowerCase();
+  if (/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/.test(t)) return t;
+  const m = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/.exec(t);
+  if (!m) return null;
+  const h = (n: number) => Math.max(0, Math.min(255, n)).toString(16).padStart(2, "0");
+  const a = m[4] === undefined ? 1 : m[4].endsWith("%") ? Number(m[4].slice(0, -1)) / 100 : Number(m[4]);
+  return `#${h(Number(m[1]))}${h(Number(m[2]))}${h(Number(m[3]))}${a < 1 ? h(Math.round(a * 255)) : ""}`;
+}
+
+const hexRgb = (h: string) => {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(h.trim());
+  if (!m) return null;
+  const x = m[1]!.length === 3 ? [...m[1]!].map((c) => c + c).join("") : m[1]!;
+  return `rgb(${parseInt(x.slice(0, 2), 16)}, ${parseInt(x.slice(2, 4), 16)}, ${parseInt(x.slice(4, 6), 16)})`;
+};
+
+/** A colour in the form `getComputedStyle` gives it (`rgb(r, g, b)`), so a token's `#hex` matches a computed value. */
+export function normColour(v: string): string {
+  const t = v.trim().toLowerCase();
+  return hexRgb(t) ?? t.replace(/\s+/g, " ").replace(/rgba\((\d+), (\d+), (\d+), 1\)/, "rgb($1, $2, $3)");
+}
+
+const rgbOf = (v: string): [number, number, number] | null => {
+  const m = /^rgba?\((\d+), (\d+), (\d+)/.exec(normColour(v));
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+};
+
+/** How far apart two colours are (RGB distance); null when either isn't a colour. */
+export function colourDistance(a: string, b: string): number | null {
+  const x = rgbOf(a);
+  const y = rgbOf(b);
+  if (!x || !y) return null;
+  return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
+}
+
+/** The token nearest a raw value: by size for a length, by colour for a colour. */
+export function nearestTo(raw: string, tokens: readonly Token[]): Token | null {
+  const px = parseLength(raw);
+  if (px !== null) {
+    const n = nearestToken(px, scaleOf(tokens));
+    return n ? (tokens.find((t) => t.name === n.name) ?? n) : null;
+  }
+  let best: { t: Token; d: number } | null = null;
+  for (const t of tokens) {
+    const d = colourDistance(t.value, raw);
+    if (d !== null && (!best || d < best.d)) best = { t, d };
+  }
+  return best?.t ?? null;
+}
+
+const VAR = /^var\(\s*--([\w-]+)\s*(?:,[^)]*)?\)$/i;
+
+/**
+ * T-INS-01 (master doc › V3-07 Inspector › Value resolution): a CSS value as a field value. `var(--x)` is the token
+ * named x; a variable the project doesn't list keeps its name and `computed`; a value that is a token's value (by size,
+ * or by colour) is that token; anything else is raw, with the nearest token as its suggestion when it is off-token.
+ */
+export function fieldValueFrom(value: string, tokens: readonly Token[], computed?: string): FieldValue {
+  const v = value.trim();
+  const m = VAR.exec(v);
+  if (m) {
+    const name = m[1]!;
+    const token = tokens.find((t) => t.name === `--${name}` || t.name === name);
+    return token ? { token } : { variable: name, computed: (computed ?? "").trim() };
+  }
+  const px = parseLength(v);
+  const byValue =
+    px !== null ? tokens.find((t) => (t.px ?? parseLength(t.value)) === px) : rgbOf(v) ? tokens.find((t) => normColour(t.value) === normColour(v)) : undefined;
+  if (byValue) return { token: byValue };
+  const raw: FieldValue = { raw: v };
+  if (!isOffToken(raw, tokens)) return raw;
+  const suggestion = nearestTo(v, tokens);
+  return suggestion ? { raw: v, suggestion } : raw;
+}
+
+/** Scrub: one token step for every 12 px of drag (V3-07 › Scrub). */
+export const SCRUB_STEP_PX = 12;
+
+/**
+ * A scrub from `start` (T-INS-04): `move(dx)` steps token to token along the field's scale, one per 12 px of drag;
+ * with ⌥ (or no scale) it moves raw px, 1 px for every 2 px; `cancel()` gives back the start value (Esc).
+ */
+export function createScrub(start: FieldValue, tokens: readonly Token[]) {
+  const scale = scaleOf(tokens);
+  const step = (dx: number) => Math.trunc(dx / SCRUB_STEP_PX);
+  return {
+    step,
+    move(dx: number, alt = false): FieldValue {
+      if (alt || !scale.length) {
+        const px = pxOf(start);
+        return px === null ? start : scrubValue(px, dx);
+      }
+      const n = step(dx);
+      let v = start;
+      for (let i = 0; i < Math.abs(n); i++) v = stepValue(v, tokens, n > 0 ? 1 : -1);
+      return v;
+    },
+    cancel: (): FieldValue => start,
+  };
 }

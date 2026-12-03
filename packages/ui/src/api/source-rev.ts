@@ -25,6 +25,8 @@
  * This module listens to the frames' messages itself, so no caller has to pass the selection along.
  */
 
+import { PROTOCOL_VERSION } from "../protocol.js";
+
 export const SELECTION_UPDATE_HEADER = "X-Inspa-Selection-Update";
 /** The request header with the current selection's tokens (#1754, see `withSelection`). */
 export const SELECTION_TOKENS_HEADER = "X-Inspa-Selection-Tokens";
@@ -300,7 +302,8 @@ export function withSelection(fetchImpl: typeof fetch, catchUpMs = CATCH_UP_MS, 
       .clone()
       .json()
       .catch(() => null)) as { reason?: unknown; why?: unknown; at?: unknown } | null;
-    if (answer?.reason !== "stale-source" || (answer.why !== "rev" && answer.why !== "mark") || typeof answer.at !== "string" || !sent.has(answer.at)) return res;
+    if (answer?.reason !== "stale-source" || (answer.why !== "rev" && answer.why !== "mark") || typeof answer.at !== "string" || !sent.has(answer.at))
+      return res;
     // The token went out before Inspa's own edit of that file landed on the page (#1754): its hot update
     // is on its way, and on a busy machine it can take several seconds.
     const own = ownEditOf(answer.at, sent.get(answer.at)!);
@@ -325,6 +328,48 @@ export function withSelection(fetchImpl: typeof fetch, catchUpMs = CATCH_UP_MS, 
 /** The mark part of a token: what is written at its location. */
 const markOf = (token: string): string => token.slice(token.lastIndexOf(".") + 1);
 
+/** A source location as an editor request names one (`src/A.tsx:42:5`): a file with an extension, a line and a column. */
+const SOURCE_LOCATION = /^[^\s:][^:\n]*\.[A-Za-z]+:\d+:\d+$/;
+
+/** The locations a JSON body names that no held token covers (a plain location next to the selection's tokens). */
+function untokened(value: unknown, into: Set<string>, depth = 0): void {
+  if (typeof value === "string") {
+    if (value.length <= 512 && SOURCE_LOCATION.test(value) && !tokens.has(value)) into.add(value);
+  } else if (depth <= 12 && isObject(value)) for (const item of Object.values(value)) untokened(item, into, depth + 1);
+}
+
+/** How long a location waits for the page's proof (see `proveLocations`). */
+const PROOF_WAIT_MS = 1500;
+
+/**
+ * Editor 2 selects on the canvas without the frame's `inspa:select` (its overlay reads the boxes), so the tokens
+ * held can be those of an earlier selection made another way (a Checks or Comments row, the layers tree): a request
+ * naming the element selected now would go with the header of the old one and be refused for want of a token. The
+ * frames are asked to describe each such location again, as `inspa:select-src` does for a panel's row, and the
+ * request goes with the token the page proves for it now, which is the one the selection has.
+ */
+async function proveLocations(locations: Set<string>): Promise<boolean> {
+  const frames = typeof document === "undefined" ? [] : [...document.querySelectorAll("iframe")];
+  if (!frames.length) return false;
+  // One at a time: each `inspa:select` replaces the held tokens whole, so the proofs are collected and put back together.
+  const proven = new Map<string, string>();
+  for (const src of locations) {
+    const waiting = newTokenFor(src, undefined, PROOF_WAIT_MS);
+    for (const frame of frames) {
+      try {
+        frame.contentWindow?.postMessage({ type: "inspa:select-src", version: PROTOCOL_VERSION, src }, "*");
+      } catch {
+        // a frame that cannot be reached does not prove anything
+      }
+    }
+    await waiting;
+    const token = tokens.get(src);
+    if (token !== undefined) proven.set(src, token);
+  }
+  if (proven.size) tokens = new Map([...tokens, ...proven]);
+  return proven.size > 0;
+}
+
 /** One request, bound to the selection as it is when it is made (see `withSelection`). */
 function sendOnce(fetchImpl: typeof fetch): typeof fetch {
   return async (rawInput, rawInit) => {
@@ -333,16 +378,29 @@ function sendOnce(fetchImpl: typeof fetch): typeof fetch {
     const renewed = typeof headed?.body === "string" ? renewBody(headed.body) : headed?.body;
     const init = renewed === headed?.body ? headed : { ...headed, body: renewed };
     const path = pathOf(input);
+    // A location of the body the selection holds no token for is proven again by the page first (see `proveLocations`);
+    // a request that got one goes bound at once, as the paths the server has refused a plain location on do.
+    let proved = false;
+    if (typeof init?.body === "string") {
+      const missing = new Set<string>();
+      try {
+        untokened(JSON.parse(init.body), missing);
+      } catch {
+        // not JSON: no locations to prove
+      }
+      if (missing.size) proved = await proveLocations(missing);
+    }
     // The request is bound now, from the selection as it is when the request is made: if it has
     // to go again, what goes is this, not whatever the selection has become by then.
     const url = typeof input === "string" ? bindUrl(input) : input;
     const body = typeof init?.body === "string" ? bindBody(init.body) : init?.body;
     const bound = async (): Promise<Response> => {
-      const res = url === input && body === init?.body ? await fetchImpl(input, init) : await fetchImpl(url, { ...init, ...(body === undefined ? {} : { body }) });
+      const res =
+        url === input && body === init?.body ? await fetchImpl(input, init) : await fetchImpl(url, { ...init, ...(body === undefined ? {} : { body }) });
       noteSelectionUpdate(res.headers?.get?.(SELECTION_UPDATE_HEADER) ?? null);
       return res;
     };
-    if (tokenPaths.has(path)) return bound();
+    if (proved || tokenPaths.has(path)) return bound();
     const res = await fetchImpl(input, init);
     // An edit that held a location to the header's token tells its new token here too.
     noteSelectionUpdate(res.headers?.get?.(SELECTION_UPDATE_HEADER) ?? null);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MarkBox } from "@inspa/protocol";
-import { buildTree, childOf, chipPlacement, hitTest, nameOf, parentOf, refOf, sameSource, siblingOf } from "./hit.js";
+import { buildTree, childOf, chipPlacement, hasHandles, hitTest, nameOf, parentOf, refOf, sameSource, siblingOf } from "./hit.js";
 
 const box = (src: string, x: number, y: number, width: number, height: number, extra: Partial<MarkBox> = {}): MarkBox => ({
   src,
@@ -102,5 +102,21 @@ describe("the chip", () => {
     expect(chipPlacement({ y: 100, height: 20 }, 20)).toEqual({ y: 76, below: false });
     expect(chipPlacement({ y: 10, height: 20 }, 20)).toEqual({ y: 34, below: true });
     expect(chipPlacement({ y: 30, height: 20 }, 20, 10)).toEqual({ y: 54, below: true });
+  });
+  it("T-SEL-04: corner handles only on boxes that can size: a box, a component, a shape, the frame's root; none on text or table cells", () => {
+    const block = { display: "block" };
+    expect(hasHandles({ name: "div", isComponent: false }, block)).toBe(true);
+    expect(hasHandles({ name: "StatusPill", isComponent: true }, { display: "inline-flex" })).toBe(true);
+    expect(hasHandles({ name: "img", isComponent: false }, { display: "inline" })).toBe(true);
+    expect(hasHandles({ name: "App", isComponent: true }, block)).toBe(true);
+    for (const tag of ["h1", "p", "span", "a", "label", "li"]) expect(hasHandles({ name: tag, isComponent: false }, block), tag).toBe(false);
+    for (const tag of ["td", "th"]) expect(hasHandles({ name: tag, isComponent: false }, { display: "table-cell" }), tag).toBe(false);
+    // An element whose size can't be set at all keeps none either (OV-2).
+    expect(hasHandles({ name: "div", isComponent: false }, { display: "contents" })).toBe(false);
+  });
+  it("tucks inside the box when it is within 26 px of its frame's top, off the header lane (V3-02 T-CV-06)", () => {
+    expect(chipPlacement({ y: 120, height: 40 }, 20, 0, 4, 100)).toEqual({ y: 124, below: false, inside: true });
+    expect(chipPlacement({ y: 125, height: 40 }, 20, 0, 4, 100)).toEqual({ y: 129, below: false, inside: true });
+    expect(chipPlacement({ y: 126, height: 40 }, 20, 0, 4, 100)).toEqual({ y: 102, below: false });
   });
 });

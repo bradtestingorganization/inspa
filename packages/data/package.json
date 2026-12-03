@@ -1,0 +1,44 @@
+{
+  "name": "@inspa/data",
+  "version": "0.2.0",
+  "private": true,
+  "description": "inspa's data layer without a backend: the fixture matcher (pure, service-worker safe) and the node reader, writer and migration for inspa/fixtures/.",
+  "license": "SEE LICENSE IN LICENSE",
+  "type": "module",
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./node": {
+      "types": "./dist/node.d.ts",
+      "import": "./dist/node.js"
+    },
+    "./sw": "./dist/sw.bundle.js",
+    "./register": {
+      "types": "./dist/register.d.ts",
+      "import": "./dist/register.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.map"
+  ],
+  "scripts": {
+    "build": "node ../../scripts/tsc-cached.mjs -p tsconfig.json && node scripts/build-sw.mjs",
+    "typecheck": "node ../../scripts/tsc-cached.mjs -p tsconfig.json --noEmit",
+    "test": "vitest run --root ../.. packages/data"
+  },
+  "dependencies": {
+    "@inspa/core": "0.2.0",
+    "@inspa/protocol": "0.2.0",
+    "typescript": "~5.9.3",
+    "zod": "^4.6.7"
+  }
+}

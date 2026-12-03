@@ -1,6 +1,22 @@
 // The Design tab's data (#547): computed values read as tokens, padding from its longhands, and what a write puts in CSS.
 import { describe, expect, it } from "vitest";
-import { asField, boxFour, boxFrom, boxSides, boxUsed, cssOf, normColour, paddingFrom, sharedStyles, sideChange, tokensOf, uneven } from "./designModel.js";
+import {
+  asField,
+  boxFour,
+  boxFrom,
+  boxSides,
+  boxUsed,
+  createFoldMemory,
+  cssOf,
+  defaultOpen,
+  foldSummary,
+  normColour,
+  paddingFrom,
+  sharedStyles,
+  sideChange,
+  tokensOf,
+  uneven,
+} from "./designModel.js";
 import { MIXED, type Token } from "./fieldModel.js";
 
 const TOKENS: Token[] = [
@@ -9,6 +25,50 @@ const TOKENS: Token[] = [
   { name: "--radius-pill", value: "12px" },
   { name: "--color-danger", value: "#dc2626" },
 ];
+
+// T-INS-02 (master doc › V3-07 Inspector › Sections): 44 px headers that fold; open by default are Applies to, Props
+// and the section holding the last edited field; a folded header sums its values; the open set is kept per kind.
+describe("T-INS-02 folds", () => {
+  it("opens Applies to, Props and the last edited section for a component; the rest fold", () => {
+    expect([...defaultOpen("component")].sort()).toEqual(["applies", "props"]);
+    expect([...defaultOpen("component", "colour")].sort()).toEqual(["applies", "colour", "props"]);
+  });
+
+  it("an element has no Applies to or Props: its Spacing opens instead", () => {
+    expect([...defaultOpen("element")]).toEqual(["spacing"]);
+    expect([...defaultOpen("element", "type")].sort()).toEqual(["spacing", "type"]);
+  });
+
+  it("a folded header sums its values", () => {
+    expect(foldSummary(["space-2", "space-0"])).toBe("space-2 · space-0");
+    expect(foldSummary(["text-xs", "", "600"])).toBe("text-xs · 600");
+    expect(foldSummary(["a", "b", "c", "d"])).toBe("a · b · c");
+    expect(foldSummary([])).toBe("");
+  });
+
+  it("keeps the open set per kind", () => {
+    const mem = new Map<string, string>();
+    const storage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) };
+    const folds = createFoldMemory(storage);
+    expect(folds.get("component")).toBeNull();
+    folds.set("component", new Set(["applies", "type"]));
+    expect([...(folds.get("component") ?? [])].sort()).toEqual(["applies", "type"]);
+    expect(folds.get("element")).toBeNull();
+    // A new memory over the same storage (a reload) reads it back.
+    expect([...(createFoldMemory(storage).get("component") ?? [])].sort()).toEqual(["applies", "type"]);
+    // Storage that throws (a private window) only forgets.
+    const broken = createFoldMemory({
+      getItem: () => {
+        throw new Error("denied");
+      },
+      setItem: () => {
+        throw new Error("denied");
+      },
+    });
+    expect(() => broken.set("component", new Set(["type"]))).not.toThrow();
+    expect(broken.get("component")).toBeNull();
+  });
+});
 
 describe("IN-7 four sides and margin", () => {
   const longhands = { "margin-top": "0px", "margin-right": "4px", "margin-bottom": "12px", "margin-left": "4px" };

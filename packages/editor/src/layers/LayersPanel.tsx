@@ -21,8 +21,13 @@
  * TODO(#504): lock on hover, through OV-11's lock, once #504 is on main.
  */
 import "./layers.css";
+import { DrawnLayers } from "../scene/DrawnLayers.js";
 import type { LayerNode } from "@inspa/protocol";
+import { prefersReducedMotion } from "@inspa/kit/motion";
+import { useRowFlip } from "../panels/rowFlip.js";
+import { revealRow } from "./scrollRow.js";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { GlideHover } from "../surfaces/GlideHover.js";
 import { createBridge, frameOrigin, type Bridge } from "../overlay/bridge.js";
 import { sameElement, type ElementRef } from "../overlay/selection.js";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
@@ -136,6 +141,7 @@ export function LayersPanel({ title, onClose }: { title: string; onClose: () => 
   return (
     <>
       <PanelHeader title={title} scope={live?.name} onClose={onClose} />
+      <DrawnLayers />
       {live ? (
         <FrameLayers key={live.id} frameId={live.id} src={live.src!} title={title} />
       ) : (
@@ -159,6 +165,7 @@ function FrameLayers({ frameId, src, title }: { frameId: string; src: string; ti
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   const [active, setActive] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
+  useRowFlip(list, "[role=treeitem]", "node-id");
   const uid = useId();
   const { writeStyle, getUses, panels } = useCommands();
   const moveElement = panels?.moveElement;
@@ -196,7 +203,8 @@ function FrameLayers({ frameId, src, title }: { frameId: string; src: string; ti
   useEffect(() => {
     if (!primary) return;
     const el = [...(list.current?.querySelectorAll<HTMLElement>("[role=treeitem]") ?? [])].find((r) => r.dataset.nodeId === primary);
-    el?.scrollIntoView?.({ block: "nearest" });
+    // MO-LS-8: a smooth scroll of the tree's own scroller (a jump under reduced motion); nothing around it scrolls.
+    if (el) revealRow(el, list.current?.closest(".ed-side") ?? null, prefersReducedMotion());
   }, [primary, open]);
 
   // First look: the top two levels open.
@@ -462,6 +470,7 @@ function FrameLayers({ frameId, src, title }: { frameId: string; src: string; ti
           onKeyDown={onTreeKey}
           onPointerLeave={() => hover(null)}
         >
+          <GlideHover rows="[role=treeitem]" />
           {rows.map((r) => (
             <LayerItem
               key={r.node.id}

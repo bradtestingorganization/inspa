@@ -11,7 +11,7 @@
 import { memo, useEffect } from "react";
 import { attachToComposer, composerListening } from "../composer/attach.js";
 import type { Frame } from "../doc.js";
-import { useCommands, useDoc, useDocApi, useView } from "../stores.js";
+import { useCommands, useDoc, useDocApi, useView, useViewApi } from "../stores.js";
 import { registerMenu } from "../surfaces/menu.js";
 import { openMenu } from "../surfaces/Surfaces.js";
 import { notePosition, noteToPrompt, type CanvasNote } from "./flows.js";
@@ -83,6 +83,8 @@ function fitHeight(el: HTMLTextAreaElement | null): void {
 
 const NoteView = memo(function NoteView({ note, frame }: { note: CanvasNote; frame: Frame | undefined }) {
   const commands = useCommands();
+  const view = useViewApi();
+  const picked = useView((s) => s.selectedNotes.includes(note.id));
   const at = notePosition(note, frame ? [frame] : []);
   if (note.image)
     return (
@@ -91,7 +93,14 @@ const NoteView = memo(function NoteView({ note, frame }: { note: CanvasNote; fra
         data-note={note.id}
         data-anchor={note.anchor?.frame}
         data-testid="editor-note"
+        data-selected={picked ? "" : undefined}
         style={{ left: at.x, top: at.y, width: note.w, height: note.image.h }}
+        // A press picks the image (⇧ adds it); Delete then removes it, and the toast's Undo brings it back.
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          const cur = view.getState().selectedNotes;
+          view.getState().setSelectedNotes(e.shiftKey ? (cur.includes(note.id) ? cur.filter((i) => i !== note.id) : [...cur, note.id]) : [note.id]);
+        }}
         onContextMenu={(e) => {
           if (openMenu("note", e.clientX, e.clientY, note.id)) e.preventDefault();
         }}

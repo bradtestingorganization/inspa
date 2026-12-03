@@ -1,0 +1,24 @@
+/* The canvas's drawing (scene/CanvasDraw.tsx, E16): in the world layer, in canvas px, above the frames. It takes no
+   pointer until a tool is in hand; then only the drawn layers do (the draw handler picks them). */
+.ed-draw { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: visible; pointer-events: none; z-index: 1; }
+.ed-draw > [data-scene] { width: 0 !important; height: 0 !important; overflow: visible; }
+.ed-canvas[data-draw] .ed-draw [data-layer] { pointer-events: auto; }
+.ed-canvas[data-draw] { cursor: default; }
+.ed-canvas[data-draw]:not([data-draw="move"]) { cursor: crosshair; }
+.ed-draw-ghost { position: absolute; box-sizing: border-box; pointer-events: none; outline: calc(2 * var(--ed-px, 1px)) solid var(--sel); background: var(--sel-soft); }
+.ed-draw-ghost[data-kind="move"] { background: transparent; outline-style: dashed; }
+.ed-draw [data-selected] { outline: calc(2.5 * var(--ed-px, 1px)) solid var(--sel) !important; outline-offset: calc(1 * var(--ed-px, 1px)) !important; box-shadow: none !important; }
+.ed-dc-edit { position: absolute; box-sizing: border-box; resize: none; margin: 0; padding: 4px 6px; border: 0; outline: calc(1.5 * var(--ed-px, 1px)) solid var(--sel); background: var(--white); color: var(--ink); font: 14px / 1.35 var(--sans); pointer-events: auto; }
+.ed-draw-stroke { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.ed-draw-stroke polyline { fill: none; stroke: var(--sel); stroke-width: calc(2 * var(--ed-px, 1px)); stroke-linecap: round; stroke-linejoin: round; }
+
+/* A drawn frame at the top level is a sketch: its name tag says so, above the frame at screen size. Text and strokes inside
+   default to its ink; nested frames keep the neutral wireframe look. */
+.ed-draw [data-sketch] { color: var(--sketch-frame-ink); }
+.ed-sketch-tag { position: absolute; left: 0; top: calc(-18 * var(--ed-px, 1px)); display: inline-flex; align-items: center; height: calc(16 * var(--ed-px, 1px)); padding: 0 calc(6 * var(--ed-px, 1px)); border-radius: calc(4 * var(--ed-px, 1px)); background: var(--fill); color: var(--muted); font: 600 calc(10 * var(--ed-px, 1px)) / 1 var(--sans); letter-spacing: 0.02em; pointer-events: none; }
+
+/* Select mode owns the layers: always pointer-active, above the frames and what is in them. A thin stroke is easy to hit:
+   its hit area reaches 8 px (screen) past the line. */
+.ed-draw [data-layer] { pointer-events: auto; }
+.ed-draw :is([data-kind="pencil"], [data-kind="line"], [data-kind="arrow"], [data-kind="path"])::after { content: ""; position: absolute; inset: calc(-8 * var(--ed-px, 1px)); }
+.ed-draw a { pointer-events: none; cursor: inherit; }

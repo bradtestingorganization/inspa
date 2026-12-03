@@ -10,6 +10,10 @@ export interface OverlayLink {
   store: OverlayStore;
   /** The element written at `src` (the `nth` of them) on `frameId`, with its box, or null until the frame's boxes came. */
   resolve: (frameId: string, src: string, nth: number) => ElementRef | null;
+  /** Every stamped element on `frameId` matching any `file` / `src` (for run skeletons and landing ripples). */
+  boxesFor?: (frameId: string, sources: readonly string[]) => ElementRef[];
+  /** Called whenever a frame paints / reloads (`inspa:ready`, `inspa:hot-update`, `load`). */
+  onFramePaint?: (fn: (frameId: string) => void) => () => void;
 }
 
 const links = new WeakMap<ViewStore, OverlayLink>();

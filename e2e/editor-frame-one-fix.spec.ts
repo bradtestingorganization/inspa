@@ -82,7 +82,7 @@ async function open(page: Page): Promise<string[]> {
   await page.goto(new URL("/", baseUrl).toString());
   await expect(page.getByTestId("editor-rail")).toBeVisible({ timeout: 30_000 });
   // The depth arrives from GET /api/drafts/file after the first paint: wait until the editor shows a draft.
-  await expect(page.getByTestId("editor-handoff")).toHaveText("Make it real", { timeout: 15_000 });
+  await expect(page.getByTestId("editor-make-real")).toHaveText("Make it real", { timeout: 15_000 });
   await expect(page.locator('[data-frame="s1"] iframe').first()).toBeAttached({ timeout: 30_000 });
   await page.waitForFunction(() => ((window as unknown as { __inspaReady?: number }).__inspaReady ?? 0) > 0, null, { timeout: 30_000 });
   return prompts;
@@ -106,11 +106,11 @@ test("a crashed draft frame tries one fix by itself; it lands and the screen com
   hold?.hold();
   const prompts = await open(page);
   await crash(page);
-  const card = page.getByTestId("editor-frame-status");
+  const card = page.getByTestId("editor-frame-status-card");
   await expect(card).toHaveAttribute("data-fix", "trying", { timeout: 15_000 });
   await expect(card).toContainText("Trying one fix by itself…");
   await expect(card.locator("button")).toHaveCount(0);
-  await expect(page.getByTestId("editor-frame-status-chip")).toHaveText("Working…");
+  await expect(page.getByTestId("editor-frame-status")).toHaveText("Working…");
   // Retrying, not a one-off read: the fake fix can land and take the card away before a bare innerText runs.
   await expect(card).not.toContainText(GIT_WORDS);
   // Its toast and run card say it plainly too: no error text, no stack.
@@ -119,7 +119,7 @@ test("a crashed draft frame tries one fix by itself; it lands and the screen com
   hold?.release();
   // The fix lands, the frame loads again, and the overlay's ready clears the crash.
   await expect(card).toHaveCount(0, { timeout: 60_000 });
-  await expect(page.getByTestId("editor-frame-status-chip")).toHaveCount(0);
+  await expect(page.getByTestId("editor-frame-status")).toHaveCount(0);
   expect(prompts).toHaveLength(1);
   // The card names the fix plainly; the error goes to the agent with it.
   expect(prompts[0]).toContain("Fix the problem on Invoices");
@@ -133,14 +133,14 @@ test("when the one fix fails, the card says so in plain words and the designer g
   writeFileSync(failFile, "crash\n");
   const prompts = await open(page);
   await crash(page);
-  const card = page.getByTestId("editor-frame-status");
+  const card = page.getByTestId("editor-frame-status-card");
   await expect(card).toHaveAttribute("data-fix", "tried", { timeout: 60_000 });
   await expect(card).toContainText("It tried one fix by itself, and that didn't work either.");
   await expect(card.getByRole("button", { name: "Try to fix it" })).toBeVisible();
   // Plain sentences on a draft file: no stack, no file and line.
   await expect(card.getByTestId("editor-frame-status-detail")).toHaveCount(0);
   expect(await card.innerText()).not.toMatch(GIT_WORDS);
-  await expect(page.getByTestId("editor-frame-status-chip")).toHaveText("Problem");
+  await expect(page.getByTestId("editor-frame-status")).toHaveText("Problem");
   await page.screenshot({ path: info.outputPath("frame-fix-tried.png") });
   await card.screenshot({ path: info.outputPath("frame-fix-tried-card.png") });
   // Nothing tries a second time by itself.

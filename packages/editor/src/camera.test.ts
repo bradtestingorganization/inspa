@@ -1,8 +1,13 @@
+import { springs } from "@inspa/kit/motion";
 import { describe, expect, it } from "vitest";
 import {
   boundCamera,
   boxesInMarquee,
   CAMERA_MAX_ZOOM,
+  createCameraSpring,
+  fitFrames,
+  HEADER_LANE,
+  safeArea,
   CAMERA_MIN_ZOOM,
   createFlight,
   easeCamera,
@@ -14,6 +19,7 @@ import {
   runFlight,
   saveCamera,
   springProgress,
+  SPRING_CAMERA,
   readoutStep,
   stepCamera,
   stepZoom,
@@ -357,5 +363,149 @@ describe("the saved camera (SH-2: per person, per project)", () => {
     saveCamera("p", { x: NaN, y: 0, zoom: 1 }, s);
     // A camera that is not a number is never saved over the last one.
     expect(s.m.get("inspa.editor.camera:p")).toBe('{"x":"1","y":2,"zoom":1}');
+  });
+});
+
+describe("the camera runs on the kit's JS spring, not the CSS --spring-camera curve (V3-01, #1089)", () => {
+  it("SPRING_CAMERA is springs.camera, mass 1, not a copy that can drift", () => {
+    expect(SPRING_CAMERA).toEqual({ ...springs.camera, mass: 1 });
+  });
+});
+
+// V3-02 Canvas (master doc › Canvas screens › V3-02): fit, focus and first open aim at the safe area, the canvas left
+// between the open islands plus 24 px, computed in one place and passed to fitBox everywhere.
+describe("the safe area (V3-02 T-CV-01, T-CV-02)", () => {
+  const open = { vw: 1440, vh: 900, left: { open: true, right: 304 }, inspector: { open: true, left: 1132 }, composerTop: 730 };
+
+  it("T-CV-01: is the window minus the top islands, the side island, the inspector and the composer stack, plus 24 px", () => {
+    expect(safeArea(open)).toEqual({ top: 80, left: 328, right: 332, bottom: 194 });
+  });
+
+  it("T-CV-01: with nothing open the left inset is the rail's right edge + 24, and the right is 24 from the window", () => {
+    const shut = safeArea({ vw: 1440, vh: 900, left: { open: false, right: 52 }, inspector: { open: false, left: 1132 }, composerTop: 840 });
+    expect(shut).toEqual({ top: 80, left: 76, right: 24, bottom: 84 });
+  });
+
+  it("T-CV-01: a closed inspector takes no room, and the chrome's top edge can be lower than the islands (a bar under them)", () => {
+    const s = safeArea({ ...open, inspector: { open: false, left: 1132 }, top: 108 });
+    expect(s).toEqual({ top: 132, left: 328, right: 24, bottom: 194 });
+  });
+
+  it("T-CV-02: the fitted box lies fully inside the safe rect for 1, 6 and 40 frames, at most at 100%", () => {
+    const insets = safeArea(open);
+    for (const n of [1, 6, 40]) {
+      const frames = Array.from({ length: n }, (_, i) => ({ x: (i % 8) * 1440, y: Math.floor(i / 8) * 1000, w: 1280, h: 800 }));
+      const box = unionBox(frames)!;
+      const cam = fitBox(box, 1440, 900, insets);
+      expect(cam.zoom).toBeLessThanOrEqual(1);
+      const l = box.x * cam.zoom + cam.x;
+      const t = box.y * cam.zoom + cam.y;
+      const r = (box.x + box.w) * cam.zoom + cam.x;
+      const b = (box.y + box.h) * cam.zoom + cam.y;
+      expect(l).toBeGreaterThanOrEqual(insets.left - 1e-6);
+      expect(t).toBeGreaterThanOrEqual(insets.top - 1e-6);
+      expect(r).toBeLessThanOrEqual(1440 - insets.right + 1e-6);
+      expect(b).toBeLessThanOrEqual(900 - insets.bottom + 1e-6);
+    }
+    // A small box is shown at its real size, never zoomed past 100%.
+    expect(fitBox({ x: 0, y: 0, w: 200, h: 100 }, 1440, 900, insets).zoom).toBe(1);
+  });
+
+  it("T-CV-02: fitFrames keeps the 28 px header lane inside the safe area too, and focus uses the same insets", () => {
+    const insets = safeArea(open);
+    const frames = [
+      { x: 0, y: 0, w: 1280, h: 800 },
+      { x: 1440, y: 0, w: 1280, h: 800 },
+      { x: 0, y: 1000, w: 1280, h: 800 },
+    ];
+    for (const cam of [fitFrames(frames, 1440, 900, insets), fitFrames([frames[1]!], 1440, 900, insets)]) {
+      const top = 0 * cam.zoom + cam.y;
+      expect(top - HEADER_LANE).toBeGreaterThanOrEqual(insets.top - 1e-6);
+    }
+    const one = fitFrames([frames[1]!], 1440, 900, insets);
+    expect(1440 * one.zoom + one.x).toBeGreaterThanOrEqual(insets.left - 1e-6);
+    expect(2720 * one.zoom + one.x).toBeLessThanOrEqual(1440 - insets.right + 1e-6);
+    expect(800 * one.zoom + one.y).toBeLessThanOrEqual(900 - insets.bottom + 1e-6);
+  });
+});
+
+// V3-02 MO-CV-1 (V3-01 M2): fit, ⇧2, ⌘0 and the zoom keys run on springs.camera, retargetable without a jump.
+describe("the camera spring (V3-02 MO-CV-1)", () => {
+  const W = 1440;
+  const H = 900;
+  /** A frame's centre on screen under `c`: what a person sees move. */
+  const at = (c: { x: number; y: number; zoom: number }, p = { x: 640, y: 400 }) => ({ x: p.x * c.zoom + c.x, y: p.y * c.zoom + c.y });
+
+  it("lands exactly on its target and reports done", () => {
+    const s = createCameraSpring({ x: 0, y: 0, zoom: 0.4 }, W, H);
+    s.retarget({ x: -300, y: 120, zoom: 0.8 });
+    let c = s.camera();
+    let t = 0;
+    while (!s.done() && t < 3000) {
+      t += 16;
+      c = s.step(16);
+    }
+    expect(s.done()).toBe(true);
+    expect(c).toEqual({ x: -300, y: 120, zoom: 0.8 });
+    // springs.camera has no overshoot (ζ 0.99): it settles in well under a second.
+    expect(t).toBeLessThan(900);
+  });
+
+  it("never overshoots: the zoom moves one way only", () => {
+    const s = createCameraSpring({ x: 0, y: 0, zoom: 0.4 }, W, H);
+    s.retarget({ x: 0, y: 0, zoom: 1 });
+    let last = 0.4;
+    while (!s.done()) {
+      const z = s.step(16).zoom;
+      expect(z).toBeGreaterThanOrEqual(last - 1e-9);
+      expect(z).toBeLessThanOrEqual(1 + 1e-9);
+      last = z;
+    }
+  });
+
+  it("a retarget 100 ms in keeps the velocity: the path bends, it never jumps", () => {
+    const s = createCameraSpring({ x: 0, y: 0, zoom: 0.4 }, W, H);
+    s.retarget({ x: -200, y: 60, zoom: 0.45 });
+    const b = { x: -420, y: 40, zoom: 0.6 };
+    let prev = at(s.camera());
+    let biggest = 0;
+    let lastStep = 0;
+    let worstKink = 0;
+    for (let ms = 0; !s.done() && ms < 3000; ) {
+      if (ms === 96) s.retarget(b);
+      ms += 16;
+      const p = at(s.step(16));
+      const d = Math.hypot(p.x - prev.x, p.y - prev.y);
+      biggest = Math.max(biggest, d);
+      worstKink = Math.max(worstKink, Math.abs(d - lastStep));
+      lastStep = d;
+      prev = p;
+    }
+    expect(s.camera()).toEqual(b);
+    // Per 16 ms frame a frame's centre never jumps: the largest step stays under the 40 px of T-CV-08.
+    expect(biggest).toBeLessThan(40);
+    // And the retarget bends the path instead of restarting it: no frame-to-frame change of speed over 12 px.
+    expect(worstKink).toBeLessThan(12);
+  });
+
+  it("is time-based: one 48 ms step lands where three 16 ms steps do (to a pixel)", () => {
+    const one = createCameraSpring({ x: 0, y: 0, zoom: 0.5 }, W, H);
+    const three = createCameraSpring({ x: 0, y: 0, zoom: 0.5 }, W, H);
+    one.retarget({ x: -500, y: 200, zoom: 0.9 });
+    three.retarget({ x: -500, y: 200, zoom: 0.9 });
+    const a = one.step(48);
+    three.step(16);
+    three.step(16);
+    const b = three.step(16);
+    expect(Math.abs(a.x - b.x)).toBeLessThan(1);
+    expect(Math.abs(a.y - b.y)).toBeLessThan(1);
+    expect(Math.abs(a.zoom - b.zoom)).toBeLessThan(1e-3);
+  });
+
+  it("jumps with reduced motion", () => {
+    const s = createCameraSpring({ x: 0, y: 0, zoom: 0.5 }, W, H, true);
+    s.retarget({ x: 10, y: 20, zoom: 1 });
+    expect(s.done()).toBe(true);
+    expect(s.camera()).toEqual({ x: 10, y: 20, zoom: 1 });
   });
 });

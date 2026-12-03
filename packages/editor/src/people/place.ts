@@ -4,6 +4,9 @@ import type { Frame } from "../doc.js";
 import { overlayLink } from "../layers/overlayLink.js";
 import type { ViewStore } from "../view.js";
 import type { PinNote } from "../panels/commands.js";
+import { absOrigin } from "../scene/draw.js";
+import { canvasScene } from "../scene/canvasScene.js";
+import { readScene } from "../scene/yscene.js";
 
 export interface Spot {
   x: number;
@@ -28,6 +31,37 @@ export function noteSpot(view: ViewStore, f: Frame, src: string, srcs: readonly 
   if (el) return { x: x + (f.x + el.box.x) * zoom, y: y + (f.y + el.box.y) * zoom, detached: false };
   if (srcs && !srcs.includes(src)) return { x: x + f.x * zoom + slot * 28, y: y + f.y * zoom - 4, detached: true };
   return null;
+}
+
+/** A note about a whole frame or a drawn layer has no source location: its `src` is `frame:<id>` or `layer:<id>`. */
+export const frameAnchor = (id: string): string => `frame:${id}`;
+export const layerAnchor = (id: string): string => `layer:${id}`;
+
+/**
+ * Where a note's pin goes: `noteSpot` for an element note, the top-left of the frame or the drawn layer for the others
+ * (null while that frame or layer is gone). `at` is the note's own `frameOfNote` frame, for element notes.
+ */
+export function spotOfNote(
+  view: ViewStore,
+  frames: readonly Frame[],
+  n: Pick<PinNote, "src" | "route" | "nth">,
+  srcs: Readonly<Record<string, readonly string[]>> | undefined,
+  slot: number,
+): Spot | null {
+  const { x, y, zoom } = view.getState().camera;
+  if (n.src.startsWith("frame:")) {
+    const f = frames.find((x) => x.id === n.src.slice(6));
+    return f ? { x: x + f.x * zoom, y: y + f.y * zoom, detached: false } : null;
+  }
+  if (n.src.startsWith("layer:")) {
+    const scene = readScene(canvasScene().doc);
+    const id = n.src.slice(6);
+    if (!scene.layers[id]) return null;
+    const o = absOrigin(scene, id);
+    return { x: x + o.x * zoom, y: y + o.y * zoom, detached: false };
+  }
+  const f = frameOfNote(frames, n);
+  return f ? noteSpot(view, f, n.src, srcs?.[f.id], slot, n.nth ?? 0) : null;
 }
 
 /** Runs `fn` every animation frame while mounted (the camera and the elements move without React knowing). */

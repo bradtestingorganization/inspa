@@ -25,7 +25,7 @@
  * keep them in step. Which draft folders are screens is @inspa/core's `screenDraftSlugs`, the same
  * rule as the plugin's `listPrototypes`.
  */
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -37,7 +37,6 @@ import {
   componentCatalog,
   DRAFT_ARRANGEMENT_FILE,
   DRAFT_FIRST_TAKE,
-  DRAFT_INTENT_FILE,
   draftDir,
   DraftShotQueue,
   DRAFTS_PATH,
@@ -82,10 +81,8 @@ import {
   type SketchLibraryComponent,
   type SketchMark,
 } from "@inspa/core";
-import { type ContextEntry, moveDraftContextToProject } from "./context-store.js";
 import type { EditApiOptions } from "./edit-api.js";
 import { editState, readBody, sendJson } from "./edit-routes/shared.js";
-import { readRecents, recentsPath } from "./launcher/recents.js";
 import { starterFiles } from "./launcher/starter.js";
 
 /** Where a sketch Build sent is kept, by the prototype's slug (git-ignored: `.inspa/` ignores itself). */
@@ -645,11 +642,7 @@ export function exploreStarterSketchDraft(root: string, marks: readonly SketchMa
  *   PUT  /api/drafts/<name>/arrangement { placements } (or the editor's `{ draft, items }`)
  *                                                    → { ok, name, file, files, layout, offToken, step? }
  *   GET  /api/drafts/<name>/arrangement             → { name, placements }
- *   GET  /api/drafts/<name>/link                    → { name, targets: [{ path, name, here }] } (the repo picker's list)
- *   POST /api/drafts/<name>/link { to? }            → { ok, name, root, file, files, context, placements, swapped, kept, step? }
  *   GET  /api/drafts/file                           → { repoLinked } (the canvas's file depth, {@link projectRepoLinked})
- *     Make it real ({@link makeDraftReal}): `to` is an absolute project folder from {@link draftLinkTargets} (this
- *     project when left out); any other path is a 403 and nothing is written.
  *
  * A placement is core's `DraftPlacement` (`{ id, component, importPath, x, y, width, height, props? }`) or the
  * editor's item (`{ component, import, props, x, y, w, h }`, `draftLayout` in packages/ui/src/blankDraftModel.ts);
@@ -747,147 +740,6 @@ export type DraftPromptLibrary = "kit" | "repo";
 /** `"kit"` when `root` has no component library of its own (a repo-less draft), else `"repo"`. */
 export function draftPromptLibrary(root: string): DraftPromptLibrary {
   return blankDraftLibrary(root).some((c) => c.id === undefined) ? "repo" : "kit";
-}
-
-/** A placed wireframe kit part matched to the repo component that takes its place. */
-export interface KitSwap {
-  /** The placement's id. */
-  id: string;
-  /** The kit part (`WF-Button`). */
-  from: string;
-  /** The repo's component and its file. */
-  to: { name: string; file: string };
-}
-
-/**
- * The repo component a kit part becomes: the one named like the part (`WFButton` → `Button`), else the one whose name
- * ends with it (`PrimaryButton`), else none. Ties go to the first in the catalog.
- */
-function repoPartFor(kitName: string, own: readonly BlankLibraryEntry[]): BlankLibraryEntry | undefined {
-  const base = kitName.replace(/^WF/, "").toLowerCase();
-  return own.find((c) => c.name.toLowerCase() === base) ?? own.find((c) => c.name.toLowerCase().endsWith(base));
-}
-
-/**
- * The wireframe kit swapped for the repo's components (master doc › Decisions › Wireframe kit: "a draft linked to a
- * repo swaps to that repo's components"). Each placed kit part with a repo match takes that component, its file and
- * only its text as `children` (other kit props are the kit's); one with no match stays a kit part, so nothing on the
- * canvas is lost.
- * Positions and sizes never change: linking doesn't move the canvas.
- */
-export function swapKitPlacements(
-  placements: readonly DraftPlacement[],
-  library: readonly BlankLibraryEntry[],
-): { placements: DraftPlacement[]; swapped: KitSwap[]; kept: string[] } {
-  const own = library.filter((c) => c.id === undefined);
-  const swapped: KitSwap[] = [];
-  const kept: string[] = [];
-  const out = placements.map((p) => {
-    if (noExt(p.importPath) !== noExt(WIREFRAME_IMPORT)) return { ...p };
-    const kit = WIREFRAME_KIT.find((c) => c.name === p.component);
-    const to = repoPartFor(p.component, own);
-    if (!to) {
-      kept.push(p.id);
-      return { ...p };
-    }
-    swapped.push({ id: p.id, from: kit?.id ?? p.component, to: { name: to.name, file: to.file } });
-    const next: DraftPlacement = { ...p, component: to.name, importPath: to.file };
-    delete next.props;
-    // The kit's text (`label`, `text`) becomes the component's children, so a swapped button still says "Save".
-    const children = p.props?.children ?? p.props?.label ?? p.props?.text;
-    if (typeof children === "string" || typeof children === "number") next.props = { children };
-    return next;
-  });
-  return { placements: out, swapped, kept };
-}
-
-/** What linking a draft to a repo did. */
-export interface DraftLink {
-  /** The draft's own context, now in the repo's `inspa/context/`, by its new names. */
-  context: ContextEntry[];
-  /** The draft's placements with the kit swapped for the repo's components (`swapKitPlacements`). */
-  placements: DraftPlacement[];
-  swapped: KitSwap[];
-  /** Kit parts the repo has nothing like: they stay kit parts. */
-  kept: string[];
-}
-
-/**
- * Make it real for a draft (FR-19; master doc › Decisions › Words, Context, Wireframe kit): link draft `draft` (held
- * in `from`, the project or computer that keeps it) to the repo at `toRoot`. It never converts or moves the canvas:
- * the draft's own context moves into the repo's `inspa/context/` (#595's store), and its placed kit parts become the
- * repo's components. From then on the draft is a repo file (`fileDepth({ repoLinked: true })`).
- */
-export function linkDraftToRepo(opts: { from: string; draft: string; toRoot: string; placements: readonly DraftPlacement[] }): DraftLink {
-  const swap = swapKitPlacements(opts.placements, blankDraftLibrary(opts.toRoot));
-  const context = moveDraftContextToProject(opts.from, opts.draft, opts.toRoot);
-  return { context, ...swap };
-}
-
-/** What Make it real wrote for a blank draft: the link, plus the draft's files in the repo (root-relative to it). */
-export interface DraftMadeReal extends DraftLink {
-  name: string;
-  /** The repo the draft is now linked to. */
-  root: string;
-  /** The draft's take in the repo: `inspa/drafts/<name>/A.tsx`. */
-  file: string;
-  files: string[];
-}
-
-/**
- * Make it real, written (FR-19): link blank draft `draft`, held in `from`, to the repo at `toRoot`
- * ({@link linkDraftToRepo}: its context moves into the repo's `inspa/context/`, its kit parts become the repo's
- * components), then write it into that repo's `inspa/drafts/<draft>/` with the swapped arrangement, so it renders
- * with the repo's components. The arrangement's positions and sizes never change, and its intent record comes with
- * it. The copy in `from` is left as it was (apart from the context, which moved): nothing is deleted.
- * Refuses (BlankDraftError) a draft that isn't a blank draft (404), or a repo that already holds a draft by that
- * name (409), before anything moves.
- */
-export async function makeDraftReal(opts: { from: string; draft: string; toRoot: string }): Promise<DraftMadeReal> {
-  const { from, draft, toRoot } = opts;
-  if (!isDraftName(draft)) throw new BlankDraftError(400, "invalid-name", BAD_NAME);
-  const placements = isBlankDraft(from, draft) ? readBlankArrangement(from, draft) : undefined;
-  if (!placements) throw new BlankDraftError(404, "not-found", "There is no blank draft with that name.");
-  const same = path.resolve(from) === path.resolve(toRoot);
-  if (!same && existsSync(draftDir(toRoot, draft))) throw new BlankDraftError(409, "exists", "That project already has a draft with this name.");
-  const link = linkDraftToRepo({ from, draft, toRoot, placements });
-  // The intent record first: the write below makes a fresh one only when the draft has none.
-  const intent = path.join(draftDir(from, draft), DRAFT_INTENT_FILE);
-  const copied = !same && existsSync(intent);
-  if (copied) {
-    mkdirSync(draftDir(toRoot, draft), { recursive: true });
-    copyFileSync(intent, path.join(draftDir(toRoot, draft), DRAFT_INTENT_FILE));
-  }
-  const w = await writeBlankDraft(toRoot, draft, link.placements);
-  const files = copied ? [...w.files, `${DRAFTS_PATH}/${draft}/${DRAFT_INTENT_FILE}`] : w.files;
-  return { ...link, name: draft, root: toRoot, file: screenDraftFile(draft), files };
-}
-
-/**
- * The repos a draft served from `root` may be linked to: `root` itself and the projects this computer has opened
- * (the launcher's recents, `recentsPath()`), by real path. Make it real picks one of them (Terms › Make it real:
- * "link it to a repo and choose where it lands"); a path that is none of them is never written to.
- */
-export function draftLinkTargets(root: string, recentsFile: string = recentsPath()): string[] {
-  const real = (p: string) => {
-    try {
-      return realpathSync(p);
-    } catch {
-      return path.resolve(p);
-    }
-  };
-  const out = [real(root)];
-  let recents: ReturnType<typeof readRecents> = [];
-  try {
-    recents = readRecents(recentsFile);
-  } catch {
-    /* an unreadable recents file: only this project */
-  }
-  for (const r of recents) {
-    const p = real(r.path);
-    if (!out.includes(p) && existsSync(p)) out.push(p);
-  }
-  return out;
 }
 
 /**
@@ -1067,45 +919,6 @@ export function createBlankDraftApi(opts: EditApiOptions) {
     }
   }
 
-  /** `POST /api/drafts/<name>/link { to? }`: Make it real for a blank draft ({@link makeDraftReal}). */
-  async function link(req: IncomingMessage, res: ServerResponse, raw: string): Promise<void> {
-    if (req.method !== "POST" && req.method !== "GET") return methodNotAllowed(res, "GET, POST");
-    let name: string;
-    try {
-      name = decodeURIComponent(raw);
-    } catch {
-      throw new BlankDraftError(400, "invalid-name", BAD_NAME);
-    }
-    if (!isDraftName(name)) throw new BlankDraftError(400, "invalid-name", BAD_NAME);
-    if (req.method === "GET") {
-      // The repo picker's list: this project first, then the projects this computer has opened.
-      if (!isBlankDraft(opts.root, name)) throw new BlankDraftError(404, "not-found", "There is no blank draft with that name.");
-      const targets = draftLinkTargets(opts.root).map((p, i) => ({ path: p, name: path.basename(p), here: i === 0 }));
-      return sendJson(res, 200, { name, targets });
-    }
-    const o = await body(req, {});
-    if (!o || typeof o !== "object" || Array.isArray(o)) throw new BlankDraftError(400, "invalid-request", "The body must be a JSON object.");
-    const to = (o as Record<string, unknown>).to;
-    if (to !== undefined && (typeof to !== "string" || !to || !path.isAbsolute(to)))
-      throw new BlankDraftError(400, "invalid-request", "Pick the project to link the draft to.");
-    const targets = draftLinkTargets(opts.root);
-    let toRoot = targets[0]!;
-    if (typeof to === "string") {
-      let real: string;
-      try {
-        real = realpathSync(to);
-      } catch {
-        real = path.resolve(to);
-      }
-      if (!targets.includes(real)) throw new BlankDraftError(403, "unknown-project", "That isn't a project inspa has opened on this computer.");
-      toRoot = real;
-    }
-    if (!isBlankDraft(opts.root, name)) throw new BlankDraftError(404, "not-found", "There is no blank draft with that name.");
-    assertInDesignerScope(toRoot, blankDraftFiles(toRoot, name));
-    const meta = { prompt: `Made draft ${name} real`, summary: "Linked to a project; its context moved with it" };
-    return step(res, meta, async () => ({ ok: true as const, ...(await makeDraftReal({ from: opts.root, draft: name, toRoot })) }));
-  }
-
   async function handle(req: IncomingMessage, res: ServerResponse, p: string): Promise<void> {
     if (p === `${BLANK_DRAFTS_PATH}file`) {
       if (req.method !== "GET") return methodNotAllowed(res, "GET");
@@ -1125,8 +938,6 @@ export function createBlankDraftApi(opts: EditApiOptions) {
         return { ok: true, name, href: prototypeHref(name), file: screenDraftFile(name), files: w.files };
       });
     }
-    const l = /^\/api\/drafts\/([^/]+)\/link$/.exec(p);
-    if (l) return link(req, res, l[1]!);
     const m = /^\/api\/drafts\/([^/]+)\/arrangement$/.exec(p);
     if (!m) throw new BlankDraftError(404, "not-found", "No such route.");
     let name: string;
@@ -1166,12 +977,7 @@ export function createBlankDraftApi(opts: EditApiOptions) {
   }
 
   return function route(req: IncomingMessage, res: ServerResponse, p: string): boolean {
-    if (
-      p !== `${BLANK_DRAFTS_PATH}blank` &&
-      p !== `${BLANK_DRAFTS_PATH}file` &&
-      !(p.startsWith(BLANK_DRAFTS_PATH) && (p.endsWith("/arrangement") || p.endsWith("/link")))
-    )
-      return false;
+    if (p !== `${BLANK_DRAFTS_PATH}blank` && p !== `${BLANK_DRAFTS_PATH}file` && !(p.startsWith(BLANK_DRAFTS_PATH) && p.endsWith("/arrangement"))) return false;
     handle(req, res, p).catch((e: unknown) => {
       if (res.headersSent) return;
       if (e instanceof BlankDraftError) return sendJson(res, e.status, { ok: false, error: e.message, reason: e.reason });

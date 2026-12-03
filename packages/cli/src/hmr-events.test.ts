@@ -132,11 +132,18 @@ describe("createHmrEvents", () => {
     s.signal(hmr("vite", update(2)));
     s.signal(hmr("vite", update(2)));
     expect(s.events()).toHaveLength(2);
+    // A frame's socket held back past the window: the same update (its timestamp says so) is still one...
+    s.tick(5_000);
+    s.signal(hmr("vite", update(2)));
+    expect(s.events()).toHaveLength(2);
+    // ...and a later save's update (a new timestamp) is another.
+    s.signal(hmr("vite", update(3)));
+    expect(s.events()).toHaveLength(3);
     // The same message long after is a new update (a full reload carries no timestamp).
     s.signal(hmr("vite", { type: "full-reload", path: "*" }));
     s.tick(5_000);
     s.signal(hmr("vite", { type: "full-reload", path: "*" }));
-    expect(s.events()).toHaveLength(4);
+    expect(s.events()).toHaveLength(5);
   });
 
   it("dedupes Next builds by their message (the hash), per dev server kind", () => {

@@ -14,6 +14,7 @@ import {
   planDetail,
   showSkeleton,
   SKELETON_MS,
+  tierChange,
   warmFrames,
   zoomTier,
   type LodFrame,
@@ -261,5 +262,26 @@ describe("showSkeleton", () => {
     expect(showSkeleton(300, false, false)).toBe(true);
     expect(showSkeleton(5000, true, false)).toBe(false);
     expect(showSkeleton(5000, false, true)).toBe(false);
+  });
+});
+
+// V3-02 T-CV-04: the tier edges stay; a tier change is an in-place 120 ms crossfade (MO-CV-6).
+describe("tier changes (V3-02 T-CV-04)", () => {
+  it("keeps the tier edges: blocks under 15%, snapshots to 40%, 8 live", () => {
+    expect(BLOCK_BELOW).toBe(0.15);
+    expect(LIVE_FROM).toBe(0.4);
+    expect(MAX_LIVE).toBe(8);
+  });
+  it("a change of tier is a 120 ms crossfade from the old to the new; no change is null", () => {
+    expect(tierChange("block", "snapshot")).toEqual({ from: "block", to: "snapshot", crossfadeMs: 120 });
+    expect(tierChange("snapshot", "live")).toEqual({ from: "snapshot", to: "live", crossfadeMs: 120 });
+    expect(tierChange("live", "block")).toEqual({ from: "live", to: "block", crossfadeMs: 120 });
+    expect(tierChange("live", "live")).toBeNull();
+  });
+  it("the skeleton shows only when the paint takes longer than 300 ms", () => {
+    expect(SKELETON_MS).toBe(300);
+    expect(showSkeleton(299, false, false)).toBe(false);
+    expect(showSkeleton(300, false, false)).toBe(true);
+    expect(showSkeleton(1000, true, false)).toBe(false);
   });
 });

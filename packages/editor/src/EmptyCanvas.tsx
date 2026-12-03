@@ -3,16 +3,20 @@
  *
  * - **No routes**: a card centred on the canvas, "No screens found in <project>", with three ways in (Add a preview
  *   URL, Start a draft, Point at a route). Simple depth words it without routes: "No pages found yet".
- * - **First open**: the frames rise 8 px and fade in, 220 ms each, 40 ms apart, once, when they first arrive (never
- *   again when the document changes). Reduced motion: no motion, they are simply there.
+ * - **First open** (V3-02 MO-CV-5): each frame rises 12 px and fades in on soft after its first paint, 40 ms apart in
+ *   flow order, once (useCanvasArrival). Reduced motion: opacity only, 120 ms, together. Frames added later enter
+ *   where they land (MO-CV-11). The empty card enters on soft with its buttons staggered (MO-CV-12).
  * - **App stopped**: the frames stay, at 60% opacity, as the blocks or snapshots they last showed, and the app status
  *   on the project island says Stopped.
  */
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import type { AppState } from "./session.js";
 import { ExploreProjectCard } from "./drafts/ExploreProjectCard.js";
-import { useFrameCommands } from "./frames/facts.js";
+import { can } from "./people/roles.js";
+import { useRole } from "./people/useRole.js";
 import { useCommands, useDoc, useSession, useView, useViewApi } from "./stores.js";
+import { useLiquid } from "./useLiquid.js";
+import { liquid } from "@inspa/kit/motion";
 
 /** What the canvas shows: nothing yet (loading), the empty card, the frames dimmed (app stopped) or the frames. */
 export type CanvasState = "loading" | "empty" | "stopped" | "frames";
@@ -49,21 +53,43 @@ export function EmptyCanvas({ depth = "repo" }: { depth?: Depth }) {
   const count = useDoc((s) => s.frames.length);
   const app = useSession((s) => s.app.state);
   const project = useSession((s) => s.project);
-  const { addPreviewUrl, startDraft: hostStart, pointAtRoute } = useCommands();
-  // The host's own start, else a blank draft frame (the Draft tool's, FR-9) in the middle of the empty canvas.
-  const create = useFrameCommands().blank?.create;
+  const { addPreviewUrl, pointAtRoute } = useCommands();
+  // A new draft is the empty canvas itself (E16): Draw puts a tool in hand and you draw on it, no frame needed.
   const view = useViewApi();
-  const startDraft = hostStart ?? (create ? () => void create({ x: 0, y: 0 }).then((id) => id && view.getState().select(id)) : undefined);
+  const startDraw = can(useRole(), "edit") ? () => view.getState().setDraw("rect") : undefined;
   if (canvasState(loaded, count, app) !== "empty") return null;
+  return <EmptyCard depth={depth} project={project} addPreviewUrl={addPreviewUrl} pointAtRoute={pointAtRoute} startDraw={startDraw} />;
+}
+
+/**
+ * The empty card (V3-02 design 8, MO-CV-12): it enters on soft from scale .96 and 6 px down (liquid.enter, which sets
+ * data-state), and its buttons fade up after it, 24 ms apart (`data-stagger`). Reduced motion: opacity only.
+ */
+function EmptyCard({
+  depth,
+  project,
+  addPreviewUrl,
+  pointAtRoute,
+  startDraw,
+}: {
+  depth: Depth;
+  project: string | null;
+  addPreviewUrl: (() => void) | undefined;
+  pointAtRoute: (() => void) | undefined;
+  startDraw: (() => void) | undefined;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLiquid(ref, false, { spring: "soft" });
   const words = emptyWords(project, depth);
   return (
     // ed-pop: a press on the card is not a pan of the canvas under it.
-    <div className="ed-pop ed-empty-card" role="region" aria-label={words.title} data-testid="editor-canvas-empty">
+    <div ref={ref} className="ed-pop ed-empty-card" role="region" aria-label={words.title} data-testid="editor-canvas-empty">
       <span className="ed-empty-t">{words.title}</span>
       <span>{words.body}</span>
       <div className="ed-empty-a">
         <button
           type="button"
+          data-stagger=""
           className="ip-kit-btn ip-kit-btn--primary ip-kit-btn--sm"
           disabled={!addPreviewUrl}
           title={addPreviewUrl ? undefined : "Arrives with Connections (#312)"}
@@ -71,17 +97,12 @@ export function EmptyCanvas({ depth = "repo" }: { depth?: Depth }) {
         >
           Add a preview URL
         </button>
-        <button
-          type="button"
-          className="ip-kit-btn ip-kit-btn--sm"
-          disabled={!startDraft}
-          title={startDraft ? undefined : "Arrives with the Draft tool (#312)"}
-          onClick={startDraft}
-        >
-          Start a draft
+        <button type="button" data-stagger="" className="ip-kit-btn ip-kit-btn--sm" disabled={!startDraw} onClick={startDraw}>
+          Draw on the canvas
         </button>
         <button
           type="button"
+          data-stagger=""
           className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm"
           disabled={!pointAtRoute}
           title={pointAtRoute ? undefined : "Arrives with the Screens panel (#312)"}
@@ -95,10 +116,19 @@ export function EmptyCanvas({ depth = "repo" }: { depth?: Depth }) {
   );
 }
 
+/** At most this many frames rise one after another; the rest rise with the last of them (V3-02 MO-CV-5). */
+export const RISE_MAX_SEQUENCE = 8;
+/** The rise waits for the first frames' first paint at most this long; then the ones still loading rise under their skeleton. */
+export const PAINT_WAIT_MS = 2500;
+
 /**
- * The canvas's arrival and stopped states, on the canvas element (outside React, like the camera): `data-app` says
- * the app's state (a stopped app dims the frames), and `data-arriving` plays the first-open rise once, with each
- * frame's place in the order as `--ed-i`.
+ * The canvas's arrival and stopped states, on the canvas element and its frames (outside React, like the camera):
+ * `data-app` says the app's state (a stopped app dims the frames), and the first open plays once (V3-02 MO-CV-5,
+ * T-CV-09): the camera is already at the fit; every frame waits, hidden, for its first paint (`data-painted`, set by
+ * FrameBody: at once for a block or a snapshot, on load for a live app), then they rise 12 px and fade in on the soft
+ * spring in flow order, 40 ms apart (8 in sequence at most). Each frame says `data-state` opening, then open. A camera
+ * move while they arrive lets the rest rise at once. Reduced motion: opacity only, 120 ms, together. Frames added
+ * later are simply open.
  */
 export function useCanvasArrival(root: RefObject<HTMLDivElement | null>) {
   const app = useSession((s) => s.app.state);
@@ -106,13 +136,8 @@ export function useCanvasArrival(root: RefObject<HTMLDivElement | null>) {
   const count = useDoc((s) => s.frames.length);
   const reduced = useView((s) => s.reducedMotion);
   const arrived = useRef(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
-    },
-    [],
-  );
+  const cleanup = useRef<(() => void) | null>(null);
+  useEffect(() => () => cleanup.current?.(), []);
 
   useLayoutEffect(() => {
     const el = root.current;
@@ -122,12 +147,71 @@ export function useCanvasArrival(root: RefObject<HTMLDivElement | null>) {
   // Before the first paint of the frames, so none of them shows before it rises.
   useLayoutEffect(() => {
     const el = root.current;
-    if (!el || arrived.current || !loaded || count === 0) return;
+    if (!el) return;
+    const frames = () => Array.from(el.querySelectorAll<HTMLElement>(".ed-frames > [data-frame]"));
+    if (arrived.current) {
+      // A frame added after the first open (V3-02 MO-CV-11) enters where it lands, from scale .96 on soft; liquid sets
+      // its data-state (reduced motion: opacity only, 120 ms).
+      for (const f of frames()) if (!f.dataset.state) void liquid.enter(f, { spring: "soft", reduce: reduced });
+      return;
+    }
+    if (!loaded || count === 0) return;
     arrived.current = true;
-    if (reduced) return;
-    el.querySelectorAll<HTMLElement>("[data-frame]").forEach((f, i) => f.style.setProperty("--ed-i", String(i)));
+    const first = frames();
     el.dataset.arriving = "";
-    // Once, for the frames that came first: frames added later appear without it.
-    timer.current = setTimeout(() => delete el.dataset.arriving, riseTotal(count) + 50);
+    if (reduced) el.dataset.arriveNow = "";
+    first.forEach((f, i) => {
+      f.style.setProperty("--ed-i", String(Math.min(i, RISE_MAX_SEQUENCE - 1)));
+      f.dataset.state = "closed";
+    });
+    const done = new Set<HTMLElement>();
+    const onEnd = (e: AnimationEvent) => {
+      const f = e.target as HTMLElement;
+      if (!first.includes(f) || (e.animationName !== "ed-arrive" && e.animationName !== "k-fade") || f.dataset.state !== "opening") return;
+      f.dataset.state = "open";
+      done.add(f);
+      if (done.size === first.length) finish();
+    };
+    // Any camera input while they arrive: the rest rise at once, no stagger left to wait for.
+    const hurry = () => {
+      el.dataset.arriveNow = "";
+    };
+    let wait: ReturnType<typeof setTimeout> | null = null;
+    let mo: MutationObserver | null = null;
+    let safety: ReturnType<typeof setTimeout> | null = null;
+    const finish = () => {
+      if (wait) clearTimeout(wait);
+      if (safety) clearTimeout(safety);
+      mo?.disconnect();
+      el.removeEventListener("animationend", onEnd);
+      el.removeEventListener("wheel", hurry);
+      el.removeEventListener("pointerdown", hurry);
+      for (const f of first) if (f.isConnected) f.dataset.state = "open";
+      delete el.dataset.arriving;
+      delete el.dataset.arriveNow;
+      cleanup.current = null;
+    };
+    cleanup.current = finish;
+    let started = false;
+    const start = () => {
+      if (started) return;
+      started = true;
+      mo?.disconnect();
+      if (wait) clearTimeout(wait);
+      for (const f of first) f.dataset.state = "opening";
+      // animationend opens each one; whatever never animates (hidden, detached) is open soon after the last should be.
+      safety = setTimeout(finish, riseTotal(Math.min(first.length, RISE_MAX_SEQUENCE)) + 1000);
+    };
+    const painted = () => first.every((f) => f.hasAttribute("data-painted") || !f.isConnected);
+    el.addEventListener("animationend", onEnd);
+    el.addEventListener("wheel", hurry, { passive: true });
+    el.addEventListener("pointerdown", hurry);
+    // Reduced motion keeps the meaning (they arrive) without the wait: together, at once.
+    if (reduced || painted()) start();
+    else {
+      mo = new MutationObserver(() => painted() && start());
+      for (const f of first) mo.observe(f, { attributes: true, attributeFilter: ["data-painted"] });
+      wait = setTimeout(start, PAINT_WAIT_MS);
+    }
   }, [root, loaded, count, reduced]);
 }

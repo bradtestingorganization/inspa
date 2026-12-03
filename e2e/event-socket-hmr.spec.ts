@@ -51,14 +51,26 @@ test("a saved file is one hmr.applied naming it, however many frames got the hot
 
   // The daemon's event socket, collecting frames in the page.
   await page.evaluate(() => {
-    const w = window as unknown as { frames_: unknown[]; ws_: WebSocket };
+    const w = window as unknown as { frames_: unknown[]; at_: number[]; ws_: WebSocket };
     w.frames_ = [];
+    w.at_ = [];
     w.ws_ = new WebSocket(`${location.origin.replace(/^http/, "ws")}/api/events`);
-    w.ws_.onmessage = (m) => w.frames_.push(JSON.parse(String(m.data)));
+    w.ws_.onmessage = (m) => {
+      w.frames_.push(JSON.parse(String(m.data)));
+      w.at_.push(Date.now());
+    };
     return new Promise((r) => (w.ws_.onopen = r));
   });
   const frames = () => page.evaluate(() => (window as unknown as { frames_: Frame[] }).frames_);
   const hmrEvents = async () => (await frames()).filter((f) => f.event?.type === "hmr.applied");
+  /** Every hmr.applied with when the socket delivered it: a copy held back past the dedupe window shows as a late one. */
+  const hmrSaid = async () => {
+    const [fs, at] = await page.evaluate(() => {
+      const w = window as unknown as { frames_: Frame[]; at_: number[] };
+      return [w.frames_, w.at_] as const;
+    });
+    return fs.flatMap((f, i) => (f.event?.type === "hmr.applied" ? [{ at: at[i], files: f.event.files, ms: f.event.ms }] : []));
+  };
 
   // Two tabs of the app, each with its own hot-reload socket through the proxy.
   const tabs = [await context.newPage(), await context.newPage()];
@@ -88,7 +100,7 @@ test("a saved file is one hmr.applied naming it, however many frames got the hot
   // Both tabs heard the update; give the second socket's copy time to arrive, then count.
   await page.waitForTimeout(1_500);
   const events = await hmrEvents();
-  expect(events, JSON.stringify(events)).toHaveLength(1);
+  expect(events, JSON.stringify(await hmrSaid())).toHaveLength(1);
   expect(events[0]!.event!.files).toContain(REL);
   // A save made outside Inspa: file.changed says so, and the hot update has no time from an Inspa write.
   expect(events[0]!.event!.ms).toBeUndefined();
@@ -98,9 +110,10 @@ test("a saved file is one hmr.applied naming it, however many frames got the hot
   // A second save is a second update.
   writeFileSync(file, readFileSync(file, "utf8").replace('<th scope="col">State</th>', '<th scope="col">Status</th>'));
   await expect(tabs[0]!.getByRole("columnheader", { name: "Status" })).toBeVisible({ timeout: 30_000 });
-  await expect.poll(async () => (await hmrEvents()).length, { timeout: 10_000 }).toBe(2);
+  await expect.poll(async () => (await hmrEvents()).length, { timeout: 10_000, message: log }).toBeGreaterThanOrEqual(2);
   await page.waitForTimeout(1_500);
-  expect(await hmrEvents()).toHaveLength(2);
+  const after = await hmrEvents();
+  expect(after, JSON.stringify(await hmrSaid())).toHaveLength(2);
   for (const tab of tabs) await tab.close();
 });
 

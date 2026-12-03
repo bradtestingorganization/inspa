@@ -225,13 +225,19 @@ test.describe("motion assets (#726)", () => {
   test("the Motion section picks every duration and easing token, and flags a raw value", async ({ page }) => {
     await open(page);
     const durations = await page.locator('#pick .o[data-kind="duration"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-token")));
-    expect(durations).toEqual(["--dur-instant", "--dur-1", "--dur-2", "--dur-3", "--dur-4", "--dur-settle"]);
+    // The steps shortest first, then the V3 springs' settle times and the fade (#1089, V3-01)
+    expect(durations).toEqual([
+      ...["--dur-instant", "--dur-1", "--dur-2", "--dur-3", "--dur-4", "--dur-settle"],
+      ...["--dur-snap", "--dur-glide", "--dur-soft", "--dur-camera", "--dur-fade"],
+    ]);
     for (const token of durations) {
       await page.locator(`#pick .o[data-token="${token}"]`).click();
       await expect(page.locator("#f-dur .tk")).toHaveText(token!.slice(2));
       const ms = await page.evaluate((t) => getComputedStyle(document.documentElement).getPropertyValue(t!).trim(), token);
       await expect(page.locator("#f-dur .u")).toHaveText(ms);
       await expect(page.locator(`#pick .o[data-token="${token}"]`)).toHaveClass(/\bon\b/);
+      // Two tokens share a value (--dur-4 and --dur-snap are both 320 ms): the pick is the token, so only one is on
+      await expect(page.locator('#pick .o[data-kind="duration"].on')).toHaveCount(1);
       await expect(page.locator("#f-dur")).not.toHaveClass(/v-f--warn/);
     }
     await page.locator('#pick .o[data-token="--dur-3"]').click();

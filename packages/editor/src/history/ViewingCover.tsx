@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import type { Frame } from "../doc.js";
 import { useCommands, useSession, useView } from "../stores.js";
 import { frameAtStep } from "./turns.js";
+import "./history.css";
 
 export function ViewingCover({ frame }: { frame: Frame }) {
   const viewing = useView((s) => s.historyViewing);

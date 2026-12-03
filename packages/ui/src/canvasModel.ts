@@ -288,6 +288,8 @@ export interface WorkspaceDoc {
   scratch?: ScratchItem[];
   /** Blank-canvas drafts (#236, blankDraftModel.ts): library components arranged freely; absent = none. */
   blankDrafts?: BlankDraft[];
+  /** What is drawn on the canvas (E16): the scene as `sceneToJson` writes it (the server checks it); absent = nothing. */
+  scene?: unknown;
 }
 
 /** The camera and a box in canvas px live with the view store (#15), which stands alone. */
@@ -351,6 +353,7 @@ export function parseDoc(v: unknown): WorkspaceDoc {
   const sections = parseSections(ws.sections, screens, components, scratch);
   const flows = parseFlows(ws.flows, screens);
   const blankDrafts = parseBlankDrafts(ws.blankDrafts);
+  const scene = ws.scene && typeof ws.scene === "object" && Array.isArray((ws.scene as { layers?: unknown }).layers) ? ws.scene : undefined;
   return {
     schemaVersion: 2,
     screens,
@@ -360,6 +363,7 @@ export function parseDoc(v: unknown): WorkspaceDoc {
     ...(components.length ? { components } : {}),
     ...(scratch.length ? { scratch } : {}),
     ...(blankDrafts.length ? { blankDrafts } : {}),
+    ...(scene ? { scene } : {}),
   };
 }
 
@@ -810,6 +814,8 @@ export function screenRoute(s: Screen, decl: DataStates | null): string {
     if (decl?.values.includes(v)) return withDataState(s.route, decl.query, v);
     if (v === "loading") return withRequestHold(s.route, { mode: "loading" });
     if (v === "request-error") return withRequestHold(s.route, { mode: "error" });
+    // DA-7: a saved state or Signed out is a fixtures folder; the data worker reads it from the frame URL's `__inspa_state`.
+    if (v !== "empty" && v !== "error" && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(v)) return withDataState(s.route, "__inspa_state", v);
   } catch {
     return s.route;
   }

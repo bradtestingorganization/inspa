@@ -1,31 +1,37 @@
 /**
- * RN-1 the runs pill, RN-2 the runs tray and RN-3 the run cards (#610, master doc › Canvas screens › E11 Runs), on
- * the kit's v2 runs classes (@inspa/kit/runs.css). The pill sits 8 px above the composer's top-left corner; until the
- * composer (#609) exports its anchor, it uses CM-1's geometry (48 px tall, 12 px from the bottom, centred) and the
- * composer's widest width. The tray opens upward from the pill, so neither covers the composer.
+ * The run stack (master doc › Canvas screens › V3-09 Runs, RN-1 to RN-13): every run is one line in a stack that grows
+ * out of the top of the composer, with the composer's x and width and its bottom 8 px above the capsule (or the decide
+ * strip). The line that needs you leads; a landed (or stopped) line says so for 4 s, then leaves; over three lines the
+ * stack folds into one summary line (⌘J, hover or click expands it). Approval, question, plan, clash, failure and a
+ * run's detail are the line grown into a card (MO-RN-6). The card bodies below are the E11 cards (@inspa/kit/runs.css).
  *
  * A polite live region says when a run lands or needs you (E14 SY-2).
  */
-import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { flipTo, liquid, springs } from "@inspa/kit/motion";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useStore } from "zustand";
 import "@inspa/kit/menu.css";
 import "@inspa/kit/shell.css";
 import "@inspa/kit/runs.css";
 import "./runs.css";
+import { useComposerAnchor } from "../composer/anchor.js";
 import { useDocApi, useSession, useView, useViewApi } from "../stores.js";
+import { announce } from "../regions.js";
 import { createPanelCamera } from "../panels/flights.js";
 import { flyTarget } from "../panels/geometry.js";
 import {
   canResend,
-  pillCounts,
-  pillParts,
-  pillShown,
+  lineStatus,
+  lineWord,
   runCost,
   runGroups,
   runMeta,
+  segments,
   simpleList,
   SOLO,
+  stackOf,
   STATE_WORD,
+  summaryText,
   type Run,
   type RunsCommands,
   type RunsStore,
@@ -35,152 +41,511 @@ import { allowLabel, approvalRule, approvalSummary, approvalTitle } from "./appr
 import { closeCompare, openCompare } from "../surfaces/compare.js";
 import { errorLine, failureTitle, failureWhere, triedFixLine } from "./failure.js";
 import { useRunsKeys } from "./useRunsKeys.js";
-import { useComposerAnchor } from "../composer/anchor.js";
+import { createLineLife, newlyEnded, type LineLife } from "./landed.js";
+import { useLiquid } from "../useLiquid.js";
 
 export interface RunsHost {
   store: RunsStore;
   commands: RunsCommands;
 }
 
-/** Re-render every second while something on the pill can time out (the landed fade). */
-function useNow(active: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!active) return;
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, [active]);
-  return active ? now : Date.now();
-}
+/** MO-RN-8: the expanded stack folds 600 ms after the pointer leaves it. */
+export const FOLD_AFTER_MS = 600;
 
 export function Runs({ host }: { host: RunsHost }) {
-  const { store, commands } = host;
+  const { store } = host;
   const runs = useStore(store, (s) => s.runs);
-  const paused = useStore(store, (s) => s.paused);
-  const open = useStore(store, (s) => s.trayOpen);
+  const filter = useStore(store, (s) => s.filter);
+  const expanded = useStore(store, (s) => s.expanded);
   const said = useStore(store, (s) => s.said);
+  useEffect(() => {
+    if (!said.text) return;
+    announce(said.text, /\bneeds you\b/i.test(said.text));
+  }, [said.n, said.text]);
   const hidden = useView((s) => s.chromeHidden);
-  // A draft file (no repo) draws the Simple column of E11 (SY-3): the depth follows the file.
+  // A draft file (no repo) draws the Simple column (SY-3): the depth follows the file.
   const simple = useView((s) => s.depth === "draft");
   const you = useSession((s) => s.you?.id ?? SOLO);
-  const pill = useRef<HTMLButtonElement>(null);
-  // RN-1: 8 px above the composer's top-left corner, wherever it grows to (the CSS placement is the fallback).
-  const anchor = useComposerAnchor();
-  const now = useNow(runs.length > 0);
-  const counts = pillCounts({ runs, paused }, now);
-  const shown = pillShown(counts) || open;
-  useRunsKeys(store, commands, you, pill);
+  const at = useComposerAnchor();
+  const root = useRef<HTMLElement>(null);
 
-  const close = useCallback(
-    (focusPill: boolean) => {
-      store.getState().setTray(false);
-      if (focusPill) pill.current?.focus();
-    },
-    [store],
+  // MO-RN-11..13: an ended line's 4 s; when they are over it leaves the stack for Landed today.
+  const [showing, setShowing] = useState<ReadonlySet<string>>(() => new Set());
+  const life = useMemo(
+    () =>
+      createLineLife(undefined, (id) =>
+        setShowing((cur) => {
+          const next = new Set(cur);
+          next.delete(id);
+          return next;
+        }),
+      ),
+    [],
+  );
+  useEffect(() => () => life.dispose(), [life]);
+  useEffect(
+    () =>
+      store.subscribe((s, prev) => {
+        if (s.runs === prev.runs) return;
+        const ended = newlyEnded(s.runs, prev.runs);
+        if (!ended.length) return;
+        for (const r of ended) life.start(r.id);
+        setShowing((cur) => new Set([...cur, ...ended.map((r) => r.id)]));
+      }),
+    [store, life],
   );
 
+  const stack = stackOf(runs, showing, filter, you);
+  // MO-RN-8: hovering the summary expands the stack; leaving folds it after 600 ms.
+  const [hover, setHover] = useState(false);
+  const foldTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(foldTimer.current), []);
+  const open = expanded || hover || !stack.folded;
+  // Native enter and leave on the section: React's emulated ones miss the leave when the hovered summary line was
+  // swapped for the lines under a pointer that never moved.
+  const folded = stack.folded;
+  const foldedRef = useRef(folded);
+  foldedRef.current = folded;
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const enter = () => {
+      clearTimeout(foldTimer.current);
+      if (foldedRef.current) setHover(true);
+    };
+    const leave = () => {
+      clearTimeout(foldTimer.current);
+      foldTimer.current = setTimeout(() => setHover(false), FOLD_AFTER_MS);
+    };
+    el.addEventListener("pointerenter", enter);
+    el.addEventListener("pointerleave", leave);
+    return () => {
+      el.removeEventListener("pointerenter", enter);
+      el.removeEventListener("pointerleave", leave);
+    };
+  }, []);
+  const focusFirst = useCallback(() => {
+    requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('[data-testid="run-card"]')?.focus());
+  }, []);
+  useRunsKeys(store, host.commands, you, focusFirst);
+
+  const onKey = (e: ReactKeyboardEvent) => {
+    const lines = [...(root.current?.querySelectorAll<HTMLElement>('[data-testid="run-card"]') ?? [])];
+    const at = lines.findIndex((l) => l === document.activeElement);
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && at >= 0) {
+      e.preventDefault();
+      lines[Math.max(0, Math.min(lines.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)))]?.focus();
+      return;
+    }
+    if (e.key === "Escape" && (expanded || hover)) {
+      // Esc folds the stack (a card's own Esc folds the card first, and stops there).
+      e.preventDefault();
+      e.stopPropagation();
+      store.getState().setExpanded(false);
+      setHover(false);
+    }
+  };
+
+  const style = at ? { left: at.left, width: at.width, bottom: `calc(100% - ${at.top - 8}px)` } : undefined;
   return (
-    <div
-      className="ed-runs"
+    <section
+      ref={root}
+      className="ed-stack"
+      role="region"
+      aria-label="Runs"
+      data-testid="runs-stack"
+      data-folded={stack.folded && !open ? "" : undefined}
+      data-expanded={expanded ? "" : undefined}
+      data-empty={stack.all.length || expanded ? undefined : ""}
+      // What the session's runs came to, readable without opening the stack (the E11 pill's counts).
+      data-landed={runs.filter((r) => r.state === "landed").length}
+      data-failed={runs.filter((r) => r.state === "failed").length}
       data-hidden={hidden || undefined}
-      style={
-        anchor
-          ? {
-              left: anchor.left,
-              top: anchor.top - 8,
-              bottom: "auto",
-              transform: "translateY(-100%)",
-            }
-          : undefined
-      }
+      data-anchored={at ? "" : undefined}
+      style={style}
+      onKeyDown={onKey}
     >
       <div className="ed-sr" aria-live="polite" data-testid="runs-live" key={said.n}>
         {said.text}
       </div>
-      {open && <Tray host={host} you={you} now={now} onClose={close} pill={pill} />}
-      {shown && (
+      {expanded && <StackControls host={host} you={you} showing={showing} />}
+      {stack.folded && !open ? (
         <button
-          ref={pill}
           type="button"
-          className={`v-runpill ed-runpill${counts.failed && !counts.running ? " v-runpill--fail" : ""}`}
-          data-testid="runs-pill"
-          aria-expanded={open}
-          aria-haspopup="dialog"
+          className="ed-line ed-line--summary"
+          data-testid="runs-summary"
+          data-need={stack.counts.needs ? "" : undefined}
+          aria-expanded={false}
           aria-keyshortcuts="Meta+J"
-          title="Runs (⌘J)"
-          onClick={() => store.getState().setTray(!open)}
+          onClick={() => {
+            store.getState().setExpanded(true);
+            focusFirst();
+          }}
         >
-          {pillParts(counts, simple).map((p) =>
-            p.key === "needs" ? (
-              <span key={p.key} className="nd">
-                <span className="v-dot" aria-hidden="true" />
-                {p.text}
-              </span>
-            ) : (
-              <span key={p.key} className="ed-runpill-part">
-                {p.key === "running" && <span className="v-ring" aria-hidden="true" />}
-                {p.key === "queued" && <span className="v-ring v-ring--q" aria-hidden="true" />}
-                {p.text}
-              </span>
-            ),
+          <span className="ed-line-pages" aria-hidden="true" />
+          {stack.counts.needs > 0 && (
+            <span className="ed-line-mark" data-mark="need" aria-hidden="true">
+              !
+            </span>
           )}
-          {!pillParts(counts, simple).length && <span>Runs</span>}
+          <span className="ed-line-title">{summaryText(stack.counts)}</span>
+          <kbd className="ed-line-kbd">⌘J</kbd>
         </button>
+      ) : (
+        <StackList runs={stack.all} host={host} you={you} simple={simple} life={life} />
       )}
-    </div>
+    </section>
   );
 }
 
-function Tray({
+/** The lines, top to bottom; a line that moves (needs you, landed) slides to its place (FLIP, snap). */
+function StackList({ runs, host, you, simple, life }: { runs: Run[]; host: RunsHost; you: string | null; simple: boolean; life: LineLife }) {
+  const list = useRef<HTMLUListElement>(null);
+  const rects = useRef(new Map<string, DOMRect>());
+  useLayoutEffect(() => {
+    const next = new Map<string, DOMRect>();
+    for (const el of list.current?.querySelectorAll<HTMLElement>(":scope > [data-run]") ?? []) {
+      const id = el.dataset.run!;
+      const was = rects.current.get(id);
+      if (was) flipTo(el, was, { spring: springs.snap });
+      next.set(id, el.getBoundingClientRect());
+    }
+    rects.current = next;
+  });
+  return (
+    <ul ref={list} className="ed-stack-list" role="list" data-testid="runs-lines">
+      {runs.map((r) => (
+        <RunLine key={r.id} run={r} host={host} you={you} simple={simple} life={life} />
+      ))}
+    </ul>
+  );
+}
+
+/** Which card a line grows into (MO-RN-6), or null when it has none of its own (it opens the detail card). */
+function cardOf(run: Run): "question" | "clash" | "plan" | "options" | "approval" | "failure" | "detail" {
+  if (run.question) return "question";
+  if (run.merge && run.state === "conflict") return "clash";
+  if (run.plan) return "plan";
+  if (run.options) return "options";
+  if (run.needs?.kind === "approval") return "approval";
+  if (run.state === "failed") return "failure";
+  return "detail";
+}
+
+/**
+ * One run's line (RN-2): its mark, title, where, step segments and one or two actions; the title grows it into its
+ * card. A failure opens as its card (MO-RN-14). Hover or focus pauses a landed line's 4 s.
+ */
+function RunLine({ run, host, you, simple, life }: { run: Run; host: RunsHost; you: string | null; simple: boolean; life: LineLife }) {
+  const { commands } = host;
+  const status = lineStatus(run);
+  const card = cardOf(run);
+  const [open, setOpen] = useState(card === "failure");
+  const li = useRef<HTMLLIElement>(null);
+  const morphFrom = useRef<DOMRect | null>(null);
+  const view = useViewApi();
+  const doc = useDocApi();
+  const frameName = useDocFrameName(run.route);
+
+  // A card whose reason went (allowed, answered, picked) folds back into the line; a new failure opens its card.
+  const lastCard = useRef(card);
+  useEffect(() => {
+    if (lastCard.current === card) return;
+    lastCard.current = card;
+    // Folding returns focus to the line when it was in the card (the answered card's button is already gone).
+    const a = document.activeElement;
+    const had = !a || a === document.body || !!li.current?.contains(a);
+    if (li.current) morphFrom.current = li.current.getBoundingClientRect();
+    setOpen(card === "failure");
+    if (had && card !== "failure") requestAnimationFrame(() => li.current?.focus());
+  }, [card]);
+
+  // MO-RN-1: the line enters from the composer's top edge (soft).
+  useLayoutEffect(() => {
+    if (li.current) void liquid.enter(li.current, { spring: "soft", origin: "50% 100%" });
+  }, []);
+  // MO-RN-6: the line <-> card item morphs smoothly on glide (without top jumping), and the card's body owns data-state.
+  const firstLayout = useRef(true);
+  useLayoutEffect(() => {
+    const el = li.current;
+    if (!el) return;
+    const body = open ? (el.querySelector<HTMLElement>(':scope [role="group"][data-run]') ?? (el.firstElementChild as HTMLElement | null)) : null;
+    if (firstLayout.current) {
+      firstLayout.current = false;
+      if (body) body.dataset.state = "open";
+      return;
+    }
+    const from = morphFrom.current;
+    morphFrom.current = null;
+    if (!from) {
+      if (body) body.dataset.state = "open";
+      return;
+    }
+    const p = liquid.morph(el, from, { spring: "glide", radius: open ? 16 : 14 });
+    if (body) {
+      body.dataset.motion = el.dataset.motion ?? "glide";
+      body.dataset.state = el.dataset.state ?? "open";
+      void p.then(() => {
+        if (body.isConnected && el.dataset.state) body.dataset.state = el.dataset.state;
+      });
+    }
+  }, [open]);
+
+  const toggle = (next: boolean) => {
+    if (li.current) morphFrom.current = li.current.getBoundingClientRect();
+    setOpen(next);
+    if (!next) requestAnimationFrame(() => li.current?.focus());
+    else requestAnimationFrame(() => li.current?.querySelector<HTMLElement>("button:not([disabled]), input, textarea")?.focus());
+  };
+
+  // MO-RN-16: follow a run: the camera glides to its frame.
+  const follow = () => {
+    const frames = doc.getState().frames;
+    const f = frames.find((x) => x.route === run.route && !x.id.startsWith("option-") && !x.draft);
+    if (!f) return;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    createPanelCamera(view, () => ({ w, h })).fly(flyTarget(view.getState().camera, f, w, h, null));
+  };
+
+  const ended = status === "landed" || status === "stopped";
+  const pause = ended ? () => life.pause(run.id) : undefined;
+  const resume = ended ? () => life.resume(run.id) : undefined;
+  const word = lineWord(run, simple);
+  // A queued line is dragged to reorder the queue (RN-3); its place in the queue is on the line ("Queued · #2").
+  const { store } = host;
+  const position = useStore(store, (s) => s.runs.filter((r) => r.state === "queued").findIndex((r) => r.id === run.id) + 1);
+  const drag =
+    status === "queued" && !simple
+      ? {
+          draggable: true,
+          onDragStart: (e: DragEvent) => {
+            e.dataTransfer.setData(DRAG_TYPE, run.id);
+            e.dataTransfer.effectAllowed = "move";
+          },
+          onDragOver: (e: DragEvent) => {
+            if (e.dataTransfer.types.includes(DRAG_TYPE)) e.preventDefault();
+          },
+          onDrop: (e: DragEvent) => {
+            const id = e.dataTransfer.getData(DRAG_TYPE);
+            if (!id) return;
+            e.preventDefault();
+            store.getState().reorder(id, run.id);
+          },
+        }
+      : {};
+
+  return (
+    <li
+      ref={li}
+      className="ed-line-item"
+      data-testid="run-card"
+      data-run={run.id}
+      data-status={status}
+      data-need={status === "need" ? "" : undefined}
+      data-open={open ? "" : undefined}
+      aria-label={`${word}, ${run.prompt}`}
+      tabIndex={0}
+      {...drag}
+      onPointerEnter={pause}
+      onPointerLeave={resume}
+      onFocus={pause}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) resume?.();
+      }}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) {
+          if (e.key === "Escape" && open && card !== "failure") {
+            e.preventDefault();
+            e.stopPropagation();
+            toggle(false);
+          }
+          return;
+        }
+        if (e.key === "Enter") {
+          e.preventDefault();
+          // ↵ opens the line's card; an ended line has none, so it follows the run instead (MO-RN-16).
+          if (ended) follow();
+          else toggle(!open);
+        } else if (e.key === "Escape" && open && card !== "failure") {
+          e.preventDefault();
+          e.stopPropagation();
+          toggle(false);
+        }
+      }}
+    >
+      {open ? (
+        <LineCard run={run} host={host} you={you} card={card} onFold={card === "failure" ? undefined : () => toggle(false)} />
+      ) : (
+        // A click on the line (not on a button) follows the run (MO-RN-16).
+        // biome-ignore lint/a11y/useKeyWithClickEvents: the line's own Enter follows it (onKeyDown above).
+        <div className="ed-line" data-mark={status} onClick={(e) => !(e.target as HTMLElement).closest("button") && follow()}>
+          <LineMark status={status} />
+          <button type="button" className="ed-line-title" data-testid="run-line-title" aria-expanded={false} title={run.prompt} onClick={() => toggle(true)}>
+            {ended ? `${word} · ${run.prompt}` : run.prompt}
+          </button>
+          {frameName && !ended && <span className="ed-line-where">{frameName}</span>}
+          <Segments run={run} simple={simple} />
+          <LineActions
+            run={run}
+            commands={commands}
+            word={status === "queued" && !simple ? `${word} · #${position}` : word}
+            onOpen={() => toggle(true)}
+            onLeave={() => life.leave(run.id)}
+          />
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** The name of the frame at `route` (the line's "where"), or null. */
+function useDocFrameName(route: string | undefined): string | null {
+  const doc = useDocApi();
+  const frames = useStore(doc, (s) => s.frames);
+  if (!route) return null;
+  return frames.find((f) => f.route === route && !f.id.startsWith("option-") && !f.draft)?.name ?? null;
+}
+
+/** RN-2 the leading mark: orb working, ! needs you, ring queued, tick landed, red ! failed, square stopped. */
+function LineMark({ status }: { status: ReturnType<typeof lineStatus> }) {
+  const glyph = status === "need" || status === "failed" ? "!" : status === "landed" ? "✓" : status === "stopped" ? "■" : "";
+  return (
+    <span className="ed-line-mark" data-mark={status} aria-hidden="true">
+      {glyph}
+    </span>
+  );
+}
+
+/** RN-3 step segments: 14 × 4 px bars, done green, active spark, pending grey; none on a draft file. */
+function Segments({ run, simple }: { run: Run; simple: boolean }) {
+  const segs = segments(run, simple);
+  if (!segs.length) return null;
+  return (
+    <span className="ed-line-segs" aria-hidden="true">
+      {segs.map((s, i) => (
+        <span key={i} className="ed-line-seg" data-seg={s} />
+      ))}
+    </span>
+  );
+}
+
+/** The one or two actions right on a line (V3-09 B): Stop, Allow, Answer, Decide, See changes, Resume. */
+function LineActions({ run, commands, word, onOpen, onLeave }: { run: Run; commands: RunsCommands; word: string; onOpen: () => void; onLeave: () => void }) {
+  const view = useViewApi();
+  const btn = (label: string, fn: (() => void) | undefined, testid: string, primary = false) => (
+    <button type="button" className={`ed-line-act${primary ? " ed-line-act--primary" : ""}`} data-testid={testid} disabled={!fn} onClick={fn}>
+      {label}
+    </button>
+  );
+  const status = lineStatus(run);
+  if (status === "need") {
+    if (run.needs?.kind === "approval" && !run.question && !run.plan && !run.options)
+      return (
+        <span className="ed-line-acts">
+          {btn("See it", onOpen, "run-line-open")}
+          {btn("Allow", commands.approve && (() => commands.approve!(run.id)), "run-allow", true)}
+        </span>
+      );
+    if (run.options && !run.options.picked)
+      return (
+        <span className="ed-line-acts">
+          <span className="ed-line-note">{`${run.options.items.length} options ready`}</span>
+          {btn("Decide", () => document.querySelector<HTMLElement>('[data-testid="composer-decide-option"][aria-checked="true"]')?.focus(), "run-decide", true)}
+        </span>
+      );
+    const label = run.question ? "Answer" : run.plan ? "Review" : "Resolve";
+    return <span className="ed-line-acts">{btn(label, onOpen, "run-line-open", true)}</span>;
+  }
+  if (status === "running") return <span className="ed-line-acts">{btn("Stop", commands.stop && (() => commands.stop!([run.id])), "run-stop")}</span>;
+  if (status === "queued") return <span className="ed-line-note">{word}</span>;
+  if (status === "landed")
+    return (
+      <span className="ed-line-acts">
+        {btn(
+          "See changes",
+          () => {
+            view.getState().openHistory(run.stepN ?? null);
+            onLeave();
+          },
+          "run-see-change",
+          true,
+        )}
+      </span>
+    );
+  if (status === "stopped" && canResend(commands, run.id))
+    return <span className="ed-line-acts">{btn("Resume", commands.resume && (() => commands.resume!(run.id)), "run-resume", true)}</span>;
+  return null;
+}
+
+/** The line grown into its card: the E11 card for what the run needs, else its detail (check pass, steps, actions). */
+function LineCard({
+  run,
   host,
   you,
-  now,
-  onClose,
-  pill,
+  card,
+  onFold,
 }: {
+  run: Run;
   host: RunsHost;
   you: string | null;
-  now: number;
-  onClose: (focusPill: boolean) => void;
-  pill: React.RefObject<HTMLButtonElement | null>;
+  card: ReturnType<typeof cardOf>;
+  onFold?: (() => void) | undefined;
 }) {
+  const body = (() => {
+    switch (card) {
+      case "question":
+        return <QuestionCard run={run} commands={host.commands} />;
+      case "clash":
+        return <ClashCard run={run} commands={host.commands} />;
+      case "plan":
+        return <PlanCard run={run} commands={host.commands} />;
+      case "options":
+        return <OptionsCard run={run} commands={host.commands} />;
+      case "approval":
+        return <ApprovalCard run={run} commands={host.commands} you={you} />;
+      case "failure":
+        return <DismissableFailure run={run} host={host} you={you} />;
+      default:
+        return <PlainRunCard run={run} host={host} you={you} detail />;
+    }
+  })();
+  return (
+    <>
+      {body}
+      {onFold && (
+        <button type="button" className="v-ib ed-line-fold" aria-label="Fold" title="Fold (Esc)" data-testid="run-fold" onClick={onFold}>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+            <path d="M4 6l4 4 4-4" />
+          </svg>
+        </button>
+      )}
+    </>
+  );
+}
+
+/**
+ * The expanded stack's controls (⌘J; the board is silent on them, #1089): whose runs, pause the queue, stop mine, and
+ * Landed today (the runs whose line has left, until History holds them, V3-10).
+ */
+function StackControls({ host, you, showing }: { host: RunsHost; you: string | null; showing: ReadonlySet<string> }) {
   const { store, commands } = host;
   const runs = useStore(store, (s) => s.runs);
   const filter = useStore(store, (s) => s.filter);
   const paused = useStore(store, (s) => s.paused);
-  const [landedOpen, setLandedOpen] = useState(false);
   const simple = useView((s) => s.depth === "draft");
-  const tray = useRef<HTMLDivElement>(null);
-  const g = runGroups(runs, filter, you, now);
+  const [landedOpen, setLandedOpen] = useState(false);
+  const ctl = useRef<HTMLDivElement>(null);
+  // The expanded stack's controls rise out of the stack on the glide spring (V3-01 › enter); liquid sets data-state.
+  useLiquid(ctl, false, { spring: "glide", origin: "50% 100%" });
+  const now = Date.now();
   const mine = runs.filter((r) => r.by === you && (r.state === "running" || r.state === "waiting" || r.state === "landing")).map((r) => r.id);
-
-  // Focus moves into the tray once, when it opens; the pill's clock re-renders it every second.
-  useEffect(() => {
-    tray.current?.focus();
-  }, []);
-
-  useEffect(() => {
-    const onDown = (e: PointerEvent) => {
-      const t = e.target as Node;
-      if (tray.current?.contains(t) || pill.current?.contains(t)) return;
-      onClose(false);
-    };
-    document.addEventListener("pointerdown", onDown);
-    return () => document.removeEventListener("pointerdown", onDown);
-  }, [onClose, pill]);
-
-  const onKey = (e: ReactKeyboardEvent) => {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      onClose(true);
-    }
-  };
-
+  const ended = (simple ? simpleList(runs, filter, you, now) : runGroups(runs, filter, you, now).ended).filter(
+    (r) => (r.state === "landed" || r.state === "stopped") && !showing.has(r.id),
+  );
   return (
-    <div ref={tray} className="v-tray ed-tray" role="dialog" aria-label="Runs" tabIndex={-1} data-testid="runs-tray" onKeyDown={onKey}>
-      <div className="hd">
-        <b>Runs</b>
+    <div ref={ctl} className="ed-stack-ctl" data-testid="runs-controls" role="group" aria-label="Run controls">
+      <div className="ed-stack-ctl-row">
         <div className="v-seg" role="group" aria-label="Whose runs">
           <button type="button" aria-pressed={filter === "everyone"} data-testid="runs-everyone" onClick={() => store.getState().setFilter("everyone")}>
             Everyone
@@ -189,8 +554,6 @@ function Tray({
             Mine
           </button>
         </div>
-      </div>
-      <div className="ctl">
         {!simple && (
           <button type="button" className="v-act" data-testid="runs-pause" aria-pressed={paused} onClick={() => store.getState().setPaused(!paused)}>
             {paused ? "Resume queue" : "Pause queue"}
@@ -206,42 +569,48 @@ function Tray({
         >
           Stop mine ⌘.
         </button>
+        <button type="button" className="v-act" aria-expanded={landedOpen} data-testid="runs-group-ended" onClick={() => setLandedOpen(!landedOpen)}>
+          Landed today{ended.length > 0 ? ` ${ended.length}` : ""} {landedOpen ? "▾" : "▸"}
+        </button>
       </div>
-      {simple ? (
-        // SY-3, E11 RN-2 Simple: one list, newest first; no groups and no queue controls.
-        <section className="ed-runs-group" data-testid="runs-list" aria-label="Today">
-          {simpleList(runs, filter, you, now).map((r) => (
-            <RunCard key={r.id} run={r} host={host} you={you} />
+      {landedOpen && (
+        <ul className="ed-stack-ended" role="list" aria-label="Landed today" data-testid="runs-list">
+          {ended.map((r) => (
+            <li
+              key={r.id}
+              className="ed-line-item"
+              data-testid="run-card"
+              data-run={r.id}
+              data-status={lineStatus(r)}
+              aria-label={`${lineWord(r, simple)}, ${r.prompt}`}
+            >
+              {r.options ? <OptionsCard run={r} commands={commands} /> : <PlainRunCard run={r} host={host} you={you} />}
+            </li>
           ))}
-        </section>
-      ) : (
-        <>
-          <Group id="needs" title="Needs you" runs={g.needs} host={host} you={you} />
-          <Group id="running" title="Running" runs={g.running} host={host} you={you} />
-          <Group id="queued" title="Queued" runs={g.queued} host={host} you={you} />
-          <Group id="failed" title="Didn't land" runs={g.failed} host={host} you={you} />
-          <button type="button" className="v-gh" aria-expanded={landedOpen} data-testid="runs-group-ended" onClick={() => setLandedOpen(!landedOpen)}>
-            Landed today
-            <span className="r">
-              {g.ended.length > 0 && `${g.ended.length} `}
-              {landedOpen ? "▾" : "▸"}
-            </span>
-          </button>
-          {landedOpen && g.ended.map((r) => <RunCard key={r.id} run={r} host={host} you={you} />)}
-        </>
+        </ul>
       )}
     </div>
   );
 }
 
-function Group({ id, title, runs, host, you }: { id: string; title: string; runs: Run[]; host: RunsHost; you: string | null }) {
+/** A failure's card with its × (it stays until dismissed or acted on). */
+function DismissableFailure({ run, host, you }: { run: Run; host: RunsHost; you: string | null }) {
   return (
-    <section className="ed-runs-group" data-testid={`runs-group-${id}`} aria-label={title}>
-      <div className="v-gh">{runs.length > 0 ? `${title} · ${runs.length}` : title}</div>
-      {runs.map((r) => (
-        <RunCard key={r.id} run={r} host={host} you={you} />
-      ))}
-    </section>
+    <div className="ed-run-dismissable" data-testid="run-failure-wrap">
+      <FailureCard run={run} commands={host.commands} you={you} />
+      <button
+        type="button"
+        className="v-ib ed-run-x"
+        aria-label="Dismiss"
+        title="Dismiss"
+        data-testid="run-dismiss"
+        onClick={() => host.store.getState().remove(run.id)}
+      >
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+          <path d="M4 4l8 8M12 4l-8 8" />
+        </svg>
+      </button>
+    </div>
   );
 }
 
@@ -377,7 +746,7 @@ export function FailureCard({ run, commands, you }: { run: Run; commands: RunsCo
   const whole = (run.error ?? "").trim();
   const again = canResend(commands, run.id);
   return (
-    <div className="v-card v-card--fail ed-failure" data-testid="run-failure" data-run={run.id} data-state="failed" role="group" aria-label={failureTitle(run)}>
+    <div className="v-card v-card--fail ed-failure" data-testid="run-failure" data-run={run.id} role="group" aria-label={failureTitle(run)}>
       <div className="t">
         <span className="v-ic v-ic--danger" aria-hidden="true">
           !
@@ -717,17 +1086,8 @@ function ClashCard({ run, commands }: { run: Run; commands: RunsCommands }) {
   );
 }
 
-function RunCard({ run, host, you }: { run: Run; host: RunsHost; you: string | null }) {
-  if (run.question) return <QuestionCard run={run} commands={host.commands} />;
-  if (run.merge && run.state === "conflict") return <ClashCard run={run} commands={host.commands} />;
-  if (run.plan) return <PlanCard run={run} commands={host.commands} />;
-  if (run.options) return <OptionsCard run={run} commands={host.commands} />;
-  if (run.needs?.kind === "approval") return <ApprovalCard run={run} commands={host.commands} you={you} />;
-  if (run.state === "failed") return <FailureCard run={run} commands={host.commands} you={you} />;
-  return <PlainRunCard run={run} host={host} you={you} />;
-}
-
-function PlainRunCard({ run, host, you }: { run: Run; host: RunsHost; you: string | null }) {
+/** A run's detail: the line's card when it has nothing to ask (`detail`, its check pass open), and Landed today's rows. */
+function PlainRunCard({ run, host, you, detail = false }: { run: Run; host: RunsHost; you: string | null; detail?: boolean }) {
   const { store, commands } = host;
   const [errorShown, setErrorShown] = useState(false);
   const [feed, setFeed] = useState(false);
@@ -769,14 +1129,7 @@ function PlainRunCard({ run, host, you }: { run: Run; host: RunsHost; you: strin
       : {};
 
   return (
-    <div
-      className={`v-run${run.needs ? " v-run--need" : ""}${dim ? " v-run--dim" : ""}`}
-      ref={card}
-      data-testid="run-card"
-      data-run={run.id}
-      data-state={run.state}
-      {...drag}
-    >
+    <div className={`v-run${run.needs ? " v-run--need" : ""}${dim ? " v-run--dim" : ""}`} ref={card} data-testid="run-detail" {...drag}>
       <div className="h">
         <Mark run={run} />
         {/* RN-3: click opens the run inspector on the run (C05). */}
@@ -814,7 +1167,7 @@ function PlainRunCard({ run, host, you }: { run: Run; host: RunsHost; you: strin
           {run.context.length > 3 ? ` +${run.context.length - 3}` : ""}
         </div>
       ) : null}
-      {run.check && !simple && <CheckPass run={run} />}
+      {run.check && !simple && <CheckPass run={run} open={detail} />}
       {!simple && (run.log?.length || run.changed?.length) ? (
         <div className="s">
           <button type="button" className="v-act" data-testid="run-activity-toggle" aria-expanded={feed} onClick={() => setFeed(!feed)}>
@@ -957,8 +1310,9 @@ function Score({ run, simple }: { run: Run; simple: boolean }) {
 }
 
 /** RN-11: Edited → Check → Retry 1 → Check, folded under the card's line until asked for. */
-function CheckPass({ run }: { run: Run }) {
-  const [open, setOpen] = useState(false);
+function CheckPass({ run, open: initial = false }: { run: Run; open?: boolean }) {
+  // Open from the start in a line's card (V3-09 F: opening a running line shows its check pass).
+  const [open, setOpen] = useState(initial);
   const check = run.check!;
   const rows = checkRows(check, run.file);
   return (

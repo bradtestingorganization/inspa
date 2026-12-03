@@ -76,7 +76,7 @@ describe("session words", () => {
   it("the running state in a word", () => {
     expect(appStateLabel("running")).toBe("Running");
     expect(appStateLabel("starting")).toBe("Starting");
-    expect(appStateLabel("stopped")).toBe("Stopped");
+    expect(appStateLabel("stopped")).toBe("App stopped");
     expect(appStateLabel("none")).toBe("No app");
   });
 

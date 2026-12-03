@@ -7,15 +7,16 @@
  */
 import "@inspa/kit/people.css";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
-import { useCommands, useDoc, useSession, useViewApi } from "../stores.js";
+import { useCommands, useDoc, useSession, useView, useViewApi } from "../stores.js";
 import { OverlayContext } from "../overlay/selection.js";
 import { initials } from "../session.js";
 import type { ComposerCommands } from "../composer/Composer.js";
 import type { PinNote } from "../panels/commands.js";
 import { peopleApi } from "./api.js";
+import { clampOffset, useDragHandle, type Pt } from "./dragPop.js";
 import { MentionField } from "./MentionField.js";
 import { age, asksAgent, mentionsIn } from "./mentions.js";
-import { frameOfNote, noteSpot, useFrameLoop } from "./place.js";
+import { frameOfNote, spotOfNote, useFrameLoop } from "./place.js";
 import { can } from "./roles.js";
 import { useRole, useYou } from "./useRole.js";
 import { authorsOf, useThreads } from "./threads.js";
@@ -51,7 +52,9 @@ export function CommentPins() {
   const open = useThreads((s) => s.open);
   const openThread = useThreads((s) => s.openThread);
   const role = useRole();
+  const showComments = useView((s) => s.showComments);
   const layer = useRef<HTMLDivElement>(null);
+  const drag = useRef<Pt>({ x: 0, y: 0 }); // the open thread's drag offset; Thread resets it on close
   const framesRef = useRef(frames);
   framesRef.current = frames;
   const shown = useMemo(() => notes.filter((n) => !n.resolved || n.id === open), [notes, open]);
@@ -67,7 +70,7 @@ export function CommentPins() {
       const node = root.querySelector<HTMLElement>(`[data-pin="${n.id}"]`);
       if (!node) continue;
       const slot = f ? (slots.set(f.id, (slots.get(f.id) ?? -1) + 1), slots.get(f.id)!) : 0;
-      const spot = f ? noteSpot(view, f, n.src, overlay?.getState().srcs[f.id], slot) : null;
+      const spot = spotOfNote(view, framesRef.current, n, overlay?.getState().srcs, slot);
       node.hidden = !spot;
       const pop = root.querySelector<HTMLElement>(`[data-thread="${n.id}"]`);
       if (pop) pop.hidden = !spot;
@@ -77,10 +80,15 @@ export function CommentPins() {
       if (pop) {
         const left = Math.max(EDGE, Math.min(spot.x + 30, root.clientWidth - POP_W - EDGE));
         const top = Math.max(EDGE, Math.min(spot.y - 24, root.clientHeight - pop.offsetHeight - EDGE));
-        pop.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
+        const d = clampOffset({ x: left, y: top }, drag.current, { w: POP_W, h: pop.offsetHeight }, { w: root.clientWidth, h: root.clientHeight }, EDGE);
+        pop.style.transform = `translate(${Math.round(left + d.x)}px, ${Math.round(top + d.y)}px)`;
       }
     }
   }, shown.length > 0);
+
+  useEffect(() => {
+    if (!showComments) openThread(null);
+  }, [showComments, openThread]);
 
   // Esc closes the thread (a mention list open in its field takes that Esc first).
   useEffect(() => {
@@ -90,7 +98,7 @@ export function CommentPins() {
     return () => document.removeEventListener("keydown", esc);
   }, [open, openThread]);
 
-  if (!can(role, "see") || !shown.length) return null;
+  if (!showComments || !can(role, "see") || !shown.length) return null;
   const current = shown.find((n) => n.id === open);
   return (
     <div ref={layer} className="ed-ppl-pins" data-testid="comment-pins">
@@ -108,13 +116,15 @@ export function CommentPins() {
           </button>
         </div>
       ))}
-      {current && <Thread key={current.id} note={current} />}
+      {current && <Thread key={current.id} note={current} drag={drag} />}
     </div>
   );
 }
 
 /** PP-6: the thread. */
-function Thread({ note: n }: { note: PinNote }) {
+function Thread({ note: n, drag }: { note: PinNote; drag: { current: Pt } }) {
+  const { handle } = useDragHandle(drag);
+  useEffect(() => () => void (drag.current = { x: 0, y: 0 }), [drag]);
   const commands = useCommands() as ReturnType<typeof useCommands> & ComposerCommands;
   const role = useRole();
   const you = useYou();
@@ -205,7 +215,7 @@ function Thread({ note: n }: { note: PinNote }) {
 
   return (
     <div className="v-pop v-pop--thread ed-ppl-thread" role="dialog" aria-label={`Comment ${n.n}`} data-thread={n.id} data-testid="comment-thread">
-      <div className="v-thread-h">
+      <div className="v-thread-h" role="group" aria-label="Move comment window" {...handle()}>
         <span className="v-pin v-pin--sm" style={{ position: "static" }}>
           {n.n}
         </span>

@@ -5,7 +5,7 @@
 //      does `\` (but not while typing in the search, where `\` and M are just typing). ⌘1 to ⌘7 each open one panel.
 //   2. A click on a row flies the camera to that frame and selects it; Find a screen filters the rows and marks the
 //      hit.
-//   3. Dragging the panel's edge stops at 400 px, and a reload keeps the width and the open panel.
+//   3. Dragging the panel's edge stops at 360 px (V3-06), and a reload keeps the width and the open panel.
 // Screenshots of the open panel in light and dark go to the test's output folder (the polish pass); INSPA_E2E_VIDEO=1
 // also records a video of the run.
 import type { ChildProcess } from "node:child_process";
@@ -67,15 +67,15 @@ async function open(page: Page) {
 const panel = (page: Page) => page.getByTestId("editor-panel");
 const rows = (page: Page) => page.getByRole("listbox", { name: "Screens" }).getByRole("option");
 
-test("the rail: seven buttons at 12 / 64; ⌘1 opens Screens with every frame, ⌘1 and \\ close it", async ({ page }) => {
+test("the rail: six buttons at 12 / 64 (V3-06: 44 wide); ⌘1 opens Screens with every frame, ⌘1 and \\ close it", async ({ page }) => {
   const rail = await open(page);
   const r = await box(rail);
   expect(r.x).toBe(12);
   expect(r.y).toBe(64);
-  expect(r.width).toBe(40);
-  const buttons = rail.locator(".v-railcol").getByRole("button");
-  await expect(buttons).toHaveCount(7);
-  for (const [i, name] of ["Screens", "Flows", "Layers", "Library", "Checks", "Comments", "Decisions"].entries()) {
+  expect(r.width).toBe(44);
+  const buttons = rail.getByRole("button");
+  await expect(buttons).toHaveCount(6);
+  for (const [i, name] of ["Screens", "Flows", "Layers", "Library", "Checks", "Decisions"].entries()) {
     await expect(buttons.nth(i)).toHaveAttribute("aria-label", name);
     // SF-5: the name and key show in the kit tooltip (data-tip), not a native title.
     await expect(buttons.nth(i)).toHaveAttribute("data-tip", name);
@@ -98,8 +98,9 @@ test("the rail: seven buttons at 12 / 64; ⌘1 opens Screens with every frame, �
   await expect(panel(page).getByTestId("flows-row")).toHaveCount(0);
   await expect(panel(page).getByTestId("flows-new")).toHaveCount(0);
   const p = await box(panel(page));
-  expect(p.width).toBe(264);
-  expect(p.x).toBe(12 + 40);
+  // V3-06 › Anatomy: 248 wide, after the 44 px rail and its 1 px hairline.
+  expect(p.width).toBe(248);
+  expect(p.x).toBe(12 + 44 + 1);
 
   await page.keyboard.press("ControlOrMeta+1");
   await expect(page.getByRole("button", { name: "Screens", exact: true })).toHaveAttribute("aria-expanded", "false");
@@ -127,9 +128,9 @@ test("the rail: seven buttons at 12 / 64; ⌘1 opens Screens with every frame, �
   await expect(panel(page).locator(`[data-testid="library-card"][data-name="Button"]`)).toBeVisible({ timeout: 15_000 });
 });
 
-test("⌘1 to ⌘7 each open one panel, in rail order, and ⌘2 is Flows (#881)", async ({ page }) => {
+test("⌘1 to ⌘6 each open one panel, in rail order, and ⌘2 is Flows (#881)", async ({ page }) => {
   await open(page);
-  const ids = ["screens", "flows", "layers", "library", "checks", "comments", "decisions"];
+  const ids = ["screens", "flows", "layers", "library", "checks", "decisions"];
   for (const [i, id] of ids.entries()) {
     await page.keyboard.press(`ControlOrMeta+${i + 1}`);
     await expect(panel(page)).toHaveCount(1);
@@ -137,15 +138,15 @@ test("⌘1 to ⌘7 each open one panel, in rail order, and ⌘2 is Flows (#881)"
     await expect(page.getByTestId(`rail-${id}`)).toHaveAttribute("aria-expanded", "true");
     await expect(page.locator(".v-railcol [aria-expanded=true]")).toHaveCount(1);
   }
-  await page.keyboard.press("ControlOrMeta+7");
+  await page.keyboard.press("ControlOrMeta+6");
   await expect(panel(page)).toHaveCount(0);
-  // The shortcuts sheet says ⌘1 to ⌘7.
+  // The shortcuts sheet says ⌘1 to ⌘6.
   await page.mouse.click(720, 450);
   await page.keyboard.press("?");
   const sheet = page.getByTestId("editor-shortcuts-sheet");
   // ⌘ is Ctrl on Windows and Linux.
   const railRow = sheet.locator(".ed-set-row").filter({ hasText: "Rail panels" });
-  await expect(railRow.locator("dd")).toHaveText(/^(⌘|Ctrl\+)1 to (⌘|Ctrl\+)7$/);
+  await expect(railRow.locator("dd")).toHaveText(/^(⌘|Ctrl\+)1 to (⌘|Ctrl\+)6$/);
   await page.keyboard.press("Escape");
 });
 
@@ -170,7 +171,7 @@ test("the Flows panel lists the flow; picking it expands its steps, a step flies
   await expect(page.locator('[data-frame="s2"]').getByTestId("editor-step")).toHaveText("2");
   // A step flies to its frame and selects it.
   await steps.nth(2).click();
-  await expect(page.getByRole("group", { name: "Customers, /customers" })).toHaveAttribute("data-selected", "");
+  await expect(page.getByRole("listitem", { name: "Customers, /customers" })).toHaveAttribute("data-selected", "");
   // Play walks the flow full-window.
   await panel(page).getByTestId("flows-play").click();
   await expect(page.getByTestId("flow-play")).toBeVisible();
@@ -192,13 +193,11 @@ test("SF-3: a Flows row has its own menu with the row's verbs; ↵ picks, ⇧F10
   const menu = page.getByTestId("editor-context-menu");
   await expect(menu).toHaveAttribute("data-target", "flows-row");
   await expect(menu).toHaveAccessibleName("Flow menu");
-  await expect(menu.getByRole("menuitem")).toHaveText(["Pick↵", "Play", "Report"]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["Pick↵", "Play", "Report", "Delete flow⌫"]);
   expect(await menu.innerText()).not.toMatch(/\b(commit|branch|PR|pull|push|main|merge)\b/i);
   // Typing filters; ↵ runs the item: the same as the row's click.
   await page.keyboard.type("pic");
   await expect(menu.getByRole("menuitem")).toHaveText(["Pick↵"]);
-  // The "p" typed into the menu is the menu's: it doesn't also turn on Sketch (P).
-  await expect(page.getByTestId("composer-tool-sketch")).toHaveAttribute("aria-checked", "false");
   await page.keyboard.press("Enter");
   await expect(menu).toHaveCount(0);
   await expect(row).toHaveAttribute("aria-pressed", "true");
@@ -260,13 +259,13 @@ test("SF-3: a Library card has its own menu with the card's verbs; ⇧F10 opens 
 test("a row's click flies to its frame and selects it; Find a screen filters and marks the hit", async ({ page }) => {
   await open(page);
   await page.keyboard.press("ControlOrMeta+1");
-  const customers = page.getByRole("group", { name: "Customers, /customers" });
+  const customers = page.getByRole("listitem", { name: "Customers, /customers" });
   const before = await box(customers);
   await rows(page).filter({ hasText: "Customers" }).click();
   await expect(customers).toHaveAttribute("data-selected", "");
   await expect(rows(page).filter({ hasText: "Customers" })).toHaveAttribute("aria-selected", "true");
   // The flight ends with the frame centred in the canvas right of the panel.
-  const free = { left: 12 + 40 + 264 + 24, right: 1440 - 48 };
+  const free = { left: 12 + 44 + 1 + 248 + 24, right: 1440 - 48 };
   await expect
     .poll(async () => {
       const b = await box(customers);
@@ -274,7 +273,7 @@ test("a row's click flies to its frame and selects it; Find a screen filters and
     })
     .toBe(0);
   expect((await box(customers)).x).not.toBe(before.x);
-  expect((await box(customers)).x).toBeGreaterThan(12 + 40 + 264);
+  expect((await box(customers)).x).toBeGreaterThan(12 + 44 + 1 + 248);
 
   const search = page.getByRole("textbox", { name: "Find a screen" });
   await search.fill("invo");
@@ -284,7 +283,7 @@ test("a row's click flies to its frame and selects it; Find a screen filters and
   await expect(panel(page).getByText("No screens match “nothing like it”")).toBeVisible();
 });
 
-test("the edge drags the panel to 400 at most, and a reload keeps the width", async ({ page }) => {
+test("the edge drags the panel to 360 at most (V3-06), and a reload keeps the width", async ({ page }) => {
   await open(page);
   await page.keyboard.press("ControlOrMeta+1");
   const edge = page.getByRole("separator", { name: "Panel width" });
@@ -294,17 +293,17 @@ test("the edge drags the panel to 400 at most, and a reload keeps the width", as
   await page.mouse.move(e.x + 100, e.y + 200, { steps: 4 });
   await page.mouse.move(e.x + 300, e.y + 200, { steps: 4 });
   await page.mouse.up();
-  await expect(edge).toHaveAttribute("aria-valuenow", "400");
-  expect((await box(panel(page))).width).toBe(400);
+  await expect(edge).toHaveAttribute("aria-valuenow", "360");
+  expect((await box(panel(page))).width).toBe(360);
 
   await page.reload();
   await expect(page.getByTestId("editor-frame")).toHaveCount(4, { timeout: 30_000 });
-  // The open panel survives the reload too (Rail.tsx, `inspa:open-panel`): Screens comes back open at 400, no ⌘1 needed
+  // The open panel survives the reload too (Rail.tsx, `inspa:open-panel`): Screens comes back open at 360, no ⌘1 needed
   // (a ⌘1 here would race the restore and close it).
   await expect(page.getByRole("button", { name: "Screens", exact: true })).toHaveAttribute("aria-expanded", "true");
   await expect(panel(page)).toBeVisible();
-  await expect(edge).toHaveAttribute("aria-valuenow", "400");
-  expect((await box(panel(page))).width).toBe(400);
+  await expect(edge).toHaveAttribute("aria-valuenow", "360");
+  expect((await box(panel(page))).width).toBe(360);
   // ⌘1 still closes the restored panel.
   await page.keyboard.press("ControlOrMeta+1");
   await expect(panel(page)).toHaveCount(0);
@@ -350,7 +349,7 @@ test("no long task over 50 ms while the edge drags or a row's flight runs; popov
   for (let i = 1; i <= 12; i++) await page.mouse.move(e.x + i * 8, e.y + 300);
   await page.mouse.up();
   await rows(page).filter({ hasText: "Customers" }).click();
-  await expect(page.getByRole("group", { name: "Customers, /customers" })).toHaveAttribute("data-selected", "");
+  await expect(page.getByRole("listitem", { name: "Customers, /customers" })).toHaveAttribute("data-selected", "");
   await page.waitForTimeout(600);
   const long = await page.evaluate(() => (window as unknown as { __long: number[] }).__long);
   // Timing is noise on CI's loaded runners (INSPA_E2E_SKIP_PERF, as the perf spec): recorded there, asserted locally.
@@ -377,12 +376,12 @@ test.describe("reduced motion, at 2x", () => {
   test("a row's click moves the camera at once, with no flight", async ({ page }, info) => {
     await open(page);
     await page.keyboard.press("ControlOrMeta+1");
-    const customers = page.getByRole("group", { name: "Customers, /customers" });
+    const customers = page.getByRole("listitem", { name: "Customers, /customers" });
     await rows(page).filter({ hasText: "Customers" }).click();
     // Two frames later the camera is already where it lands.
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     const b = await box(customers);
-    const free = { left: 12 + 40 + 264 + 24, right: 1440 - 48 };
+    const free = { left: 12 + 44 + 1 + 248 + 24, right: 1440 - 48 };
     expect(Math.abs(b.x + b.width / 2 - (free.left + free.right) / 2)).toBeLessThan(1);
     await page.screenshot({ path: info.outputPath("screens-panel-reduced-2x.png") });
   });

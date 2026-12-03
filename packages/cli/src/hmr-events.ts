@@ -16,10 +16,11 @@
  *   rebuild started). The `ok` a new socket is greeted with comes with no `invalid` before it, so it is not one;
  *   `still-ok` (nothing changed) is not one either.
  *
- * **Once per update.** Every open frame has its own hot-reload socket and hears the same update; it is said once. The
- * same message (Vite's carries its update's `timestamp`, Next's the build's `hash`) within `dedupeMs` is the same
- * update; for webpack-dev-server the first `ok` after an `invalid` takes it, and the other sockets' `ok`s find none
- * waiting. No timers: nothing to close.
+ * **Once per update.** Every open frame has its own hot-reload socket and hears the same update; it is said once. Vite's
+ * update carries its own `timestamp`, so the same one heard much later on another frame's socket (a busy machine can
+ * hold one back) is still that update; Next's `built` (the build's `hash`) is the same within `dedupeMs`. For
+ * webpack-dev-server the first `ok` after an `invalid` takes it, and the other sockets' `ok`s find none waiting. No
+ * timers: nothing to close.
  *
  * **`ms`**: from Inspa's write to the update, when the update names files and Inspa wrote one of them within
  * {@link HMR_WRITE_WINDOW_MS} (`@inspa/core`'s write marks; the newest write counts). An update that names no files
@@ -37,6 +38,11 @@ import type { AppSignal, HmrKind } from "./proxy/app-signals.js";
 
 /** How long the same hot-reload message, heard on another frame's socket, counts as the same update (ms). */
 export const HMR_DEDUPE_MS = 1000;
+/**
+ * How long a Vite update's message is kept: it carries the update's own `timestamp`, so a copy heard much later on
+ * another frame's socket is still that update (a busy machine can hold one back past {@link HMR_DEDUPE_MS}).
+ */
+export const HMR_UPDATE_DEDUPE_MS = 60_000;
 /** A write this long before an update can be the one it applies (ms); older ones give no `ms`. */
 export const HMR_WRITE_WINDOW_MS = 10_000;
 /** `hmr.applied.files` is at most this long (the schema's cap). */
@@ -77,6 +83,17 @@ function nextUpdate(msg: Record<string, unknown>): HmrUpdate {
   return Array.isArray(msg.errors) && msg.errors.length ? null : { files: [] };
 }
 
+/** Vite's own time for an update (`updates[].timestamp`), or null when the message carries none (a full reload). */
+function viteUpdateAt(message: unknown): number | null {
+  const msg = record(message);
+  if (!msg || msg.type !== "update") return null;
+  for (const u of Array.isArray(msg.updates) ? msg.updates : []) {
+    const t = record(u)?.timestamp;
+    if (typeof t === "number" && Number.isFinite(t)) return t;
+  }
+  return null;
+}
+
 /**
  * Whether one hot-reload message is an update, and its project files. webpack-dev-server's `ok` and `warnings` say an
  * update only after an `invalid` ({@link createHmrEvents} keeps that); this reads them as one.
@@ -94,7 +111,10 @@ export interface HmrEventsOptions {
   events: Pick<EventBus, "publish">;
   /** The project folder (the files an update names are made relative to it; others are left out). */
   root: string;
-  /** The same message within this long is the same update (default {@link HMR_DEDUPE_MS}). */
+  /**
+   * The same message within this long is the same update (default {@link HMR_DEDUPE_MS}); a Vite update, which carries
+   * its own `timestamp`, is the same update for {@link HMR_UPDATE_DEDUPE_MS}.
+   */
   dedupeMs?: number;
   /** The clock in ms (tests). */
   now?: () => number;
@@ -113,8 +133,8 @@ export function createHmrEvents(opts: HmrEventsOptions): HmrEvents {
   const dedupeMs = opts.dedupeMs ?? HMR_DEDUPE_MS;
   const now = opts.now ?? Date.now;
   const wroteAt = opts.wroteAt ?? ((abs: string) => inspaWroteAt(abs));
-  /** The messages said lately, by `via` and text, with when. */
-  const recent = new Map<string, number>();
+  /** The messages said lately, by `via` and text, with when and how long a repeat counts as the same update. */
+  const recent = new Map<string, { at: number; window: number }>();
   /** webpack-dev-server started a rebuild that no socket has said `ok` for yet. */
   let webpackRebuilding = false;
 
@@ -134,11 +154,11 @@ export function createHmrEvents(opts: HmrEventsOptions): HmrEvents {
     }
   };
 
-  const seenLately = (key: string): boolean => {
+  const seenLately = (key: string, window: number): boolean => {
     const t = now();
-    for (const [k, at] of recent) if (t - at > dedupeMs) recent.delete(k);
+    for (const [k, v] of recent) if (t - v.at > v.window) recent.delete(k);
     if (recent.has(key)) return true;
-    recent.set(key, t);
+    recent.set(key, { at: t, window });
     return false;
   };
 
@@ -157,7 +177,10 @@ export function createHmrEvents(opts: HmrEventsOptions): HmrEvents {
         }
         const update = hmrUpdateOf(signal.via, signal.message, opts.root);
         if (!update) return;
-        if (seenLately(`${signal.via}\n${JSON.stringify(signal.message)}`)) return;
+        // Vite's update says when it was made: the same one heard on another frame's socket is the same update however
+        // late it arrives. A message with no such identity (a full reload, Next's build hash) counts once per window.
+        const window = signal.via === "vite" && viteUpdateAt(signal.message) !== null ? HMR_UPDATE_DEDUPE_MS : dedupeMs;
+        if (seenLately(`${signal.via}\n${JSON.stringify(signal.message)}`, window)) return;
         publish(update);
       } catch (e) {
         opts.onError?.(e);

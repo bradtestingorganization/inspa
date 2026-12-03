@@ -13,8 +13,8 @@ import { PROTOCOL_VERSION, type UiToOverlayMessage } from "@inspa/protocol";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { useCommands, useDoc, useView, useViewApi } from "../stores.js";
 import { createBridge, frameOrigin, type Bridge } from "./bridge.js";
+import { hasHandles } from "./hit.js";
 import {
-  canResize,
   handleRects,
   hugChanges,
   isHug,
@@ -90,7 +90,8 @@ export function ResizeHandles() {
       if (!live || !styles) return;
       hug.current = { width: isHug(styles["authored-width"]), height: isHug(styles["authored-height"]) };
       // OV-2: an element whose size can't be set (inline text, contents, none) gets no handles: the box alone.
-      const fixed = canResize(styles, sel.isComponent ? "" : sel.name) ? null : key;
+      // V3-03 T-SEL-04: and no handles on text or a table cell either.
+      const fixed = hasHandles(sel, styles) ? null : key;
       if (overlay && overlay.getState().unsized !== fixed) overlay.setState({ unsized: fixed });
     });
     return () => {

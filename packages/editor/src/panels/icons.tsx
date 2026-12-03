@@ -53,11 +53,7 @@ const GLYPHS: Record<PanelId, ReactNode> = {
       <path d="M5.5 8.2l1.8 1.8 3.4-3.6" />
     </Svg>
   ),
-  comments: (
-    <Svg>
-      <path d="M2.5 3h11v7.5H7L4 13v-2.5H2.5z" />
-    </Svg>
-  ),
+  // V3-Editor's Decisions glyph: a balance.
   decisions: (
     <Svg round>
       <path d="M8 2v12M3 5h10M3 5l-1.5 4h3zM13 5l-1.5 4h3z" />

@@ -304,6 +304,8 @@ export interface SessionActionResult {
   session: SessionInfo | null;
   /** Files that changed on disk. */
   files: string[];
+  /** Reset to the start: where a copy of what was discarded is kept (under `.inspa/recovered/`). */
+  recovered?: string;
 }
 
 /** Multi-select (#277): keep the well-formed `{ src, component? }` entries of a step's `also`. */
@@ -404,7 +406,7 @@ export interface SessionApi {
    */
   sessionAction?(
     action: SessionAction,
-    body?: { n?: number; steps?: number[]; name?: string; id?: string; reason?: string | null },
+    body?: { n?: number; steps?: number[]; name?: string; id?: string; reason?: string | null; discard?: boolean },
   ): Promise<SessionActionResult>;
   /** Fork session (#493): the repo's sessions to switch between (`GET /api/session/list`). */
   listSessions?(): Promise<SessionSummary[]>;
@@ -473,7 +475,11 @@ export function sessionApi({ base, fetchImpl, call }: Http): SessionApi {
         const files = Array.isArray(body.files) ? strings(body.files) : undefined;
         throw new ApiError(msg, res.ok ? 500 : res.status, typeof body.reason === "string" ? body.reason : undefined, files);
       }
-      return { session: parseSession(body.session), files: strings(body.files) };
+      return {
+        session: parseSession(body.session),
+        files: strings(body.files),
+        ...(typeof body.recovered === "string" ? { recovered: body.recovered } : {}),
+      };
     },
     async sessionHandoff(req) {
       const res = await fetchImpl(`${base}/api/session/handoff`, {

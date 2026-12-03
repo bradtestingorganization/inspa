@@ -82,7 +82,9 @@ function biomeFormat(text) {
 
 export function build() {
   const require = createRequire(path.join(pkg, "package.json"));
-  return biomeFormat(kitModule(readFileSync(require.resolve("@inspa/kit/canvas.css"), "utf8"), readFileSync(TOKENS, "utf8")));
+  // CRLF checkouts (Windows autocrlf) read the sources with CRLF; the checked-in module is LF.
+  const lf = (file) => readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+  return biomeFormat(kitModule(lf(require.resolve("@inspa/kit/canvas.css")), lf(TOKENS)));
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -90,7 +92,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (process.argv.includes("--check")) {
     let now = "";
     try {
-      now = readFileSync(OUT, "utf8");
+      now = readFileSync(OUT, "utf8").replace(/\r\n/g, "\n");
     } catch {
       // missing
     }

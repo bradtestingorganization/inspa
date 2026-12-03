@@ -4,16 +4,23 @@ import { describe, expect, it } from "vitest";
 import {
   completeToken,
   cssValue,
+  displayValue,
   fieldText,
+  fieldValueFrom,
+  isMixed,
   isOffToken,
   MIXED,
   nearestToken,
   parseLength,
   parseTyped,
+  pxOf,
+  resolvedText,
+  tokenLabel,
   scaleOf,
   scrubValue,
   sharedValue,
   stepValue,
+  type FieldValue,
   type Token,
 } from "./fieldModel.js";
 import { namedBreakpoints, sizeAt } from "./scope.js";
@@ -107,6 +114,62 @@ describe("tokens", () => {
     for (const raw of ["0px", "0", "transparent", "rgba(0, 0, 0, 0)", "none", "auto", "normal"]) expect(isOffToken({ raw }, SPACE)).toBe(false);
     expect(nearestToken(13, scaleOf(SPACE))?.name).toBe("space-3");
     expect(nearestToken(10, scaleOf(SPACE))?.name).toBe("space-2");
+  });
+});
+
+// T-INS-01 (master doc › V3-07 Inspector › Value resolution): var(--x) is the token named x, an unknown variable shows
+// its name and computed value, a raw value with a near token says which; nothing displays a `--` name or `var(`.
+// The board's example token is `text-lg` for var(--font-size-lg); this project's tokens are named by their variable
+// (`/api/tokens` lists `--font-size-lg`), so the token is `--font-size-lg`, shown as `font-size-lg`.
+describe("T-INS-01 value resolution", () => {
+  const TYPE: Token[] = [
+    { name: "--font-size-sm", value: "14px" },
+    { name: "--font-size-lg", value: "17px" },
+  ];
+  const SPACING: Token[] = [
+    { name: "--space-2", value: "8px" },
+    { name: "--space-3", value: "12px" },
+    { name: "--space-4", value: "16px" },
+  ];
+
+  it("resolves var(--x) to the token named x", () => {
+    const v = fieldValueFrom("var(--font-size-lg)", TYPE);
+    expect(v).toEqual({ token: TYPE[1] });
+    expect(displayValue(v)).toBe("font-size-lg");
+  });
+
+  it("keeps an unknown variable as its name and computed value", () => {
+    const v = fieldValueFrom("var(--unknown)", TYPE, "17px");
+    expect(v).toEqual({ variable: "unknown", computed: "17px" });
+    expect(displayValue(v)).toBe("unknown");
+    expect(resolvedText(v)).toBe("17");
+  });
+
+  it("names the nearest token for an off-token raw value", () => {
+    const v = fieldValueFrom("13px", SPACING);
+    expect(v).toMatchObject({ raw: "13px" });
+    expect(!isMixed(v) && "raw" in v ? v.suggestion?.name : null).toBe("--space-3");
+    expect(displayValue(v)).toBe("13px");
+  });
+
+  it("a computed value that is a token's value is that token", () => {
+    expect(fieldValueFrom("12px", SPACING)).toEqual({ token: SPACING[1] });
+    expect(resolvedText(fieldValueFrom("12px", SPACING))).toBe("12");
+  });
+
+  it("never displays a -- name or var( for any of them", () => {
+    const all: FieldValue[] = [fieldValueFrom("var(--font-size-lg)", TYPE), fieldValueFrom("var(--unknown)", TYPE, "17px"), fieldValueFrom("13px", SPACING)];
+    for (const v of all) {
+      expect(displayValue(v).startsWith("--")).toBe(false);
+      expect(displayValue(v)).not.toContain("var(");
+    }
+    expect(displayValue(MIXED)).toBe("Mixed");
+    expect(tokenLabel("--color-danger-bg")).toBe("color-danger-bg");
+  });
+
+  it("previews and sizes a variable by its computed value", () => {
+    expect(cssValue({ variable: "unknown", computed: "17px" })).toBe("17px");
+    expect(pxOf({ variable: "unknown", computed: "17px" })).toBe(17);
   });
 });
 

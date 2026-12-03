@@ -175,7 +175,7 @@ describe("@inspa/kit inspector (#313)", () => {
       expect(raw).toMatch(/\.e-scope\s+the same part as \.v-scope/);
     });
 
-    it("IN-12 tabs: 32 px, 16 px apart over a --line rule; the current one gets a 2 px ink inset underline", () => {
+    it("IN-12 tabs: 32 px, 16 px apart over a --line rule; the current one is ink and semibold, with no underline", () => {
       const row = rule(".v-tabs");
       expect(decl(row, "gap")).toBe("16px");
       expect(decl(row, "padding")).toBe("0 var(--pad-panel)");
@@ -185,15 +185,13 @@ describe("@inspa/kit inspector (#313)", () => {
       expect(decl(tab, "color")).toBe("var(--muted)");
       expect(decl(tab, "font")).toBe("var(--fw-regular) var(--fs-small) / 1 var(--sans)");
       const cur = rule(on(".v-tabs > "));
-      expect(decl(cur, "box-shadow")).toBe("inset 0 -2px 0 var(--ink)");
+      expect(decl(cur, "box-shadow")).toBeUndefined();
       expect(decl(cur, "color")).toBe("var(--ink)");
       expect(decl(cur, "font-weight")).toBe("var(--fw-semibold)");
       expect(px(".v-tabs > :hover", "color")).toBe("var(--ink)");
-      // The whole ring: outside the tab (no clipping track around it, 14 px of padding to the frame's edge), and the
-      // current tab keeps its underline under the ring.
+      // The whole ring: outside the tab (no clipping track around it, 14 px of padding to the frame's edge).
       expect(px(".v-tabs > :focus-visible", "box-shadow")).toBe(ring);
       expect(px(".v-tabs > :focus-visible", "outline")).toBe("none");
-      expect(px(`${on(".v-tabs > ")}:focus-visible`, "box-shadow")).toBe(`inset 0 -2px 0 var(--ink), ${ring}`);
       expect(decl(row, "overflow")).toBeUndefined();
     });
 

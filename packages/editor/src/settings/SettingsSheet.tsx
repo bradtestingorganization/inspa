@@ -9,11 +9,13 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ShortcutList } from "../sheets/ShortcutsSheet.js";
 import { CloudConnection, useCloudEnabled } from "../cloud/SlotHosts.js";
+import { FilterThumb } from "../surfaces/GlideHover.js";
 import { Sheet } from "../sheets/Sheet.js";
 import { useCommands, useSession, useView, useViewApi, type ClientsInfo, type ConnectionsInfo } from "../stores.js";
 import type { SettingsSection } from "../view.js";
 import { writeShipCode } from "./shipCode.js";
-import { THEMES, readTheme, writeTheme, type Theme } from "./theme.js";
+import { flushSync } from "react-dom";
+import { THEMES, readTheme, switchTheme, writeTheme, type Theme } from "./theme.js";
 import "@inspa/kit/tokens-neutral.css";
 import "@inspa/kit/tokens-dark.css";
 import "@inspa/kit/sheets.css";
@@ -51,10 +53,11 @@ export function SettingsSheet({ onClose, closing, extra = [] }: { onClose: () =>
       subtitle="Agents drive inspa; inspa pulls from your tools. Keys stay on this computer."
       onClose={onClose}
       closing={closing}
-      testId="editor-settings"
+      testId="sheet-settings"
     >
       <div className="ed-set">
         <nav className="ed-set-nav" aria-label="Settings sections">
+          <FilterThumb on={'[aria-current="page"]'} name="nav-thumb" className="ed-nav-thumb" />
           {nav.map((n) => (
             <button
               key={n.id}
@@ -121,9 +124,13 @@ function General() {
  */
 function Appearance() {
   const [theme, setTheme] = useState<Theme>(() => readTheme());
+  // V3-12 MO-TH-1: one crossfade of the whole window; the picked swatch is already checked in the new snapshot.
   const pick = (t: Theme) => {
-    setTheme(t);
-    writeTheme(t);
+    if (t === theme) return;
+    switchTheme(() => {
+      flushSync(() => setTheme(t));
+      writeTheme(t);
+    });
   };
   return (
     <section className="ed-set-sec">
@@ -379,6 +386,13 @@ function Connections() {
         {info ? <CostCaps info={info} /> : null}
       </section>
 
+      <section className="ed-set-sec" data-testid="editor-conn-data">
+        <h3 className="ed-set-h">
+          Data <span className="ed-set-hd">Where a frame's calls go when no fixture answers</span>
+        </h3>
+        {info ? <LiveUrl key={info.liveUrl ?? ""} liveUrl={info.liveUrl} save={c.saveSettings} /> : null}
+      </section>
+
       {/* SY-8: whether the signed Cloud bundle is mounted, and why not when it was refused (#953). Only once the host loads Cloud. */}
       {cloudEnabled && (
         <section className="ed-set-sec" data-testid="editor-conn-cloud">
@@ -545,6 +559,61 @@ function CostCap({
         />
         / day
       </span>
+    </div>
+  );
+}
+
+/** DA-6: the Live URL. Optional: with none, a call no fixture answers shows a Missing data chip on its frame. Read only, never recorded. */
+function LiveUrl({ liveUrl, save }: { liveUrl?: string; save?: (p: { liveUrl: string | null }) => Promise<void> }) {
+  const [value, setValue] = useState(liveUrl ?? "");
+  const [saved, setSaved] = useState(liveUrl ?? "");
+  const [state, setState] = useState<"idle" | "saved" | "removed" | "failed">("idle");
+  const [reason, setReason] = useState("");
+  const commit = () => {
+    const next = value.trim();
+    if (!save || next === saved) return;
+    save({ liveUrl: next || null }).then(
+      () => {
+        setSaved(next);
+        setState(next ? "saved" : "removed");
+      },
+      (e: unknown) => {
+        setReason(e instanceof Error && e.message ? e.message : "Couldn't save it");
+        setState("failed");
+      },
+    );
+  };
+  return (
+    <div className="ed-set-row">
+      <span className="ed-set-n">
+        <label htmlFor="ed-live-url">
+          <b>Live URL</b>
+        </label>
+        <span className="ed-set-d">
+          Optional. Calls with no fixture go to this API instead, read only and never recorded. With none, they show Missing data on the frame.
+          <span role={state === "failed" ? "alert" : undefined} data-testid="editor-conn-liveurl-state">
+            {state === "saved" ? " · Saved" : state === "removed" ? " · Removed" : state === "failed" ? ` · ${reason}` : ""}
+          </span>
+        </span>
+      </span>
+      <input
+        id="ed-live-url"
+        className="ed-set-in"
+        type="url"
+        placeholder="https://api.example.com"
+        value={value}
+        disabled={!save}
+        title={save ? undefined : NOT_YET}
+        data-testid="editor-conn-liveurl"
+        onChange={(e) => {
+          setValue(e.target.value);
+          setState("idle");
+        }}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") commit();
+        }}
+      />
     </div>
   );
 }

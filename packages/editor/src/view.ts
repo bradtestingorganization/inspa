@@ -8,15 +8,70 @@
  */
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { Camera } from "./doc.js";
+import { endGesture, enterDraw, leaveDraw, toggleLock } from "./scene/mode.js";
 import type { Depth } from "./session.js";
 
-/** A popover hung off an island (master doc › E07 Islands), or the navigator's zoom menu (E03 SH-4). One at a time. */
-export type Popover = "menu" | "project" | "status" | "session" | "share" | "export" | "zoom";
+/** A popover hung off an island (master doc › E07 Islands; V3-05: project/zoom; V3-12: more ⋯). One at a time. */
+export type Popover = "menu" | "project-menu" | "project" | "status" | "session" | "share" | "export" | "zoom" | "more";
 
 /** A sheet (master doc › E12 SF-1): one at a time, over the canvas. */
 export type SheetId = "shortcuts" | "settings" | "home" | "handoff" | "system" | "sessions" | "import" | "route" | "preview" | "history";
 
 /** The Settings sheet's sections (C10); a host adds its own by id (EditorProps.settingsSections). */
+const CONNECTORS_KEY = "inspa:show-connectors";
+function readConnectors(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(CONNECTORS_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+function writeConnectors(on: boolean): void {
+  try {
+    globalThis.localStorage?.setItem(CONNECTORS_KEY, on ? "1" : "0");
+  } catch {
+    /* private mode: it just isn't kept */
+  }
+}
+
+const COMMENTS_KEY = "inspa:show-comments";
+/** Comments are shown unless the person turned them off (C); kept across reloads. */
+function readComments(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(COMMENTS_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+function writeComments(on: boolean): void {
+  try {
+    globalThis.localStorage?.setItem(COMMENTS_KEY, on ? "1" : "0");
+  } catch {
+    /* private mode: it just isn't kept */
+  }
+}
+
+/** What a new comment is about: a live element (`src` + `nth`), a frame (`frame:<id>`) or a drawn layer (`layer:<id>`). */
+export interface CommentTarget {
+  src: string;
+  nth?: number;
+  name: string;
+  isComponent?: boolean;
+  frameId?: string;
+}
+
+/** The draw tools (E16). There is no Move tool: select mode picks, drags and deletes the layers. */
+export type DrawTool = "frame" | "note" | "rect" | "ellipse" | "line" | "arrow" | "pencil" | "text";
+
+/** A drawn layer as the composer and the prompt see it. */
+export interface DrawnRef {
+  id: string;
+  name: string;
+  kind: string;
+  box: { x: number; y: number; w: number; h: number };
+  text?: string;
+}
+
 export type SettingsSection = "general" | "appearance" | "agents" | "connections" | "shortcuts" | (string & {});
 
 /**
@@ -47,6 +102,8 @@ export interface ViewData {
   selection: readonly string[];
   /** The selected frame's id, or null. */
   selected: string | null;
+  /** The focused frame (E04 FR-1; double-click): the others dim. Only ever a selected frame; it follows a single click to another frame. */
+  focusedFrame: string | null;
   /** `prefers-reduced-motion`, read once when the editor opens (docs/polish.md). */
   reducedMotion: boolean;
   /** The minimap above the navigator (SH-5): M or the map button opens it, and it stays open until closed. */
@@ -55,7 +112,7 @@ export interface ViewData {
   chromeHidden: boolean;
   /** The open file's depth (SY-3): "draft" or "repo", a fact of the file (`fileDepth` adds "I ship code"). The host sets it; nobody switches it. */
   depth: Depth;
-  /** ⇧C (E05, SY-1): every connector at full strength with its label. */
+  /** ⇧C (E05, SY-1): the connector and flow arrows are drawn on the canvas. Off by default; kept across reloads. */
   allConnectors: boolean;
   /** The frame under the pointer (E05): its connectors are at full strength, like the selected frame's. */
   hoveredFrame: string | null;
@@ -77,8 +134,8 @@ export interface ViewData {
   historySeenAt: number;
   /** The frames the History entry under the pointer changed (C11): outlined on the canvas while it is hovered. */
   historyHover: readonly string[];
-  /** The History step being viewed (SF-10 › click a step's time): its number and time ("13:30"), or null for now. */
-  historyViewing: { n: number; at: string } | null;
+  /** The History step being viewed (V3-10 / SF-10): its step number, time ("13:30"), turns ago count, and touched frame ids. */
+  historyViewing: { n: number; at: string; turnsAgo?: number; frames?: readonly string[] } | null;
 }
 
 export interface ViewState extends ViewData {
@@ -92,6 +149,35 @@ export interface ViewState extends ViewData {
   selectMany: (ids: readonly string[]) => void;
   /** Selects a frame, or nothing with null. */
   select: (id: string | null) => void;
+  /** The image notes selected on the canvas (an image dropped on empty canvas): Delete removes them, with an Undo. */
+  selectedNotes: readonly string[];
+  /** Selects image notes; `keepFrames` leaves the frame selection as it is (the marquee adds both). */
+  setSelectedNotes: (ids: readonly string[], keepFrames?: boolean) => void;
+  /** C: comment pins and threads are drawn on the canvas. A plain visibility toggle; on by default, kept across reloads. */
+  showComments: boolean;
+  toggleComments: () => void;
+  setShowComments: (on: boolean) => void;
+  /** The object a new comment is being written on (the inline box), or null. Opening one turns the comments on. */
+  commentTarget: CommentTarget | null;
+  openComment: (t: CommentTarget | null) => void;
+  /** Draw mode (E16 "Draw anywhere"): the tool in hand, or null when the canvas is in select mode. */
+  draw: DrawTool | null;
+  /** The tool stays after a gesture (Pencil, or any tool locked with a double-click, ⇧ or Q). */
+  drawLocked: boolean;
+  /** One gesture made its layer: a one-shot tool goes back to select (`keep`: ⇧ held, the tool stays). */
+  endGesture: (keep?: boolean) => void;
+  /** Leave draw mode (V, Esc, the strip's Draw key). */
+  leaveDraw: () => void;
+  /** Q: lock the tool in hand, or let the lock go. */
+  toggleDrawLock: () => void;
+  setDraw: (tool: DrawTool | null, locked?: boolean) => void;
+  /** The drawn layers selected (E16): they ride to the composer as chips, like a selected element. */
+  drawSelection: readonly DrawnRef[];
+  setDrawSelection: (refs: readonly DrawnRef[]) => void;
+  /** Frames and drawn layers picked together (a marquee, the Layers panel): one set, the other kinds let go. */
+  pickMany: (frames: readonly string[], layers: readonly DrawnRef[]) => void;
+  /** Focuses a frame (selecting it), or clears the focus with null and keeps the selection (Esc). */
+  focusFrame: (id: string | null) => void;
   /** Opens or closes the minimap. */
   toggleMinimap: () => void;
   /** ⌘\: hides all chrome, or brings it back. Hiding closes any open popover. */
@@ -101,7 +187,7 @@ export interface ViewState extends ViewData {
   openSheet: (id: SheetId | null, section?: SettingsSection) => void;
   setSettingsSection: (s: SettingsSection) => void;
   setShipCode: (on: boolean) => void;
-  /** ⇧C: shows every connector at full strength, or back to the selected frame's. */
+  /** ⇧C: shows the connector and flow arrows, or hides them. */
   toggleConnectors: () => void;
   setHoveredFrame: (id: string | null) => void;
   /** Outlines these frames for the hovered History entry, or none with an empty list. */
@@ -122,8 +208,8 @@ export interface ViewState extends ViewData {
   openHistory: (at?: number | null) => void;
   /** ⇧H: opens History on the latest entry, or closes it when it is open. */
   toggleHistory: () => void;
-  /** Shows the app as it was after a step (closing the sheet, which covers the canvas), or back to now with null. */
-  viewStep: (v: { n: number; at: string } | null) => void;
+  /** Previews the app at step `v` in place without closing History in the right slot, or returns to now with null. */
+  viewStep: (v: { n: number; at: string; turnsAgo?: number; frames?: readonly string[] } | null) => void;
 }
 
 export type ViewStore = StoreApi<ViewState>;
@@ -146,11 +232,54 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     placed: false,
     selection: [],
     selected: null,
+    focusedFrame: null,
+    selectedNotes: [],
+    showComments: readComments(),
+    toggleComments: () =>
+      set((s) => {
+        writeComments(!s.showComments);
+        return { showComments: !s.showComments, commentTarget: null };
+      }),
+    setShowComments: (on) =>
+      set((s) => {
+        if (s.showComments === on) return s;
+        writeComments(on);
+        return on ? { showComments: on } : { showComments: on, commentTarget: null };
+      }),
+    commentTarget: null,
+    openComment: (t) =>
+      set((s) => {
+        if (t && !s.showComments) writeComments(true);
+        return { commentTarget: t, ...(t ? { showComments: true } : {}) };
+      }),
+    // One selection at a time, kept in the setters (one `set`, no render in between): picking a frame, a note or a connector lets go
+    // of the drawn layers, and picking layers lets go of those. Frames and layers may be picked together (a marquee, ⇧).
+    setSelectedNotes: (ids, keepFrames = false) =>
+      set(() => (ids.length && !keepFrames ? { selectedNotes: ids, selected: null, selection: [], drawSelection: [] } : { selectedNotes: ids })),
+    draw: null,
+    drawLocked: false,
+    drawSelection: [],
+    // Every change of mode goes through scene/mode.ts. Leaving draw mode keeps the selection (the layer a gesture made
+    // stays selected); only the person clears it.
+    setDraw: (tool, locked) => set((s) => (tool === null ? leaveDraw(s) : enterDraw(s, tool, locked))),
+    endGesture: (keep) => set((s) => endGesture(s, keep)),
+    leaveDraw: () => set((s) => leaveDraw(s)),
+    toggleDrawLock: () => set((s) => toggleLock(s)),
+    setDrawSelection: (refs) => set(refs.length ? { drawSelection: refs, selectedNotes: [], selectedConnector: null } : { drawSelection: refs }),
+    pickMany: (frames, layers) =>
+      set((s) => ({
+        selection: [...frames],
+        selected: frames[0] ?? null,
+        selectedConnector: null,
+        selectedNotes: layers.length ? [] : s.selectedNotes,
+        focusedFrame: s.focusedFrame && frames.length === 1 ? frames[0]! : null,
+        drawSelection: layers,
+      })),
     reducedMotion: readReducedMotion(),
     minimap: false,
     chromeHidden: false,
     depth: "repo",
-    allConnectors: false,
+    allConnectors: readConnectors(),
     hoveredFrame: null,
     dragging: null,
     selectedConnector: null,
@@ -170,14 +299,23 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
       set((s) =>
         s.selection.length === ids.length && s.selection.every((id, i) => id === ids[i]) && !s.selectedConnector
           ? s
-          : { selection: [...ids], selected: ids[0] ?? null, selectedConnector: null },
+          : { selection: [...ids], selected: ids[0] ?? null, selectedConnector: null, focusedFrame: s.focusedFrame && ids.length === 1 ? ids[0]! : null },
       ),
     select: (id) =>
       set((s) =>
         s.selected === id && s.selection.length === (id ? 1 : 0) && !s.selectedConnector
           ? s
-          : { selected: id, selection: id ? [id] : [], selectedConnector: null },
+          : {
+              selected: id,
+              selection: id ? [id] : [],
+              selectedConnector: null,
+              selectedNotes: [],
+              focusedFrame: s.focusedFrame && id ? id : null,
+              ...(id ? { drawSelection: [] } : {}),
+            },
       ),
+    focusFrame: (id) =>
+      set((s) => (id === null ? (s.focusedFrame ? { focusedFrame: null } : s) : { focusedFrame: id, selected: id, selection: [id], selectedConnector: null })),
     toggleMinimap: () => set((s) => ({ minimap: !s.minimap })),
     toggleChrome: () => set((s) => (s.chromeHidden ? { chromeHidden: false } : { chromeHidden: true, popover: null })),
     setDepth: (d) => set((s) => (s.depth === d ? s : { depth: d })),
@@ -187,13 +325,19 @@ export function createViewStore(init: Partial<ViewData> = {}): ViewStore {
     openSheet: (id, section) => set((s) => (id ? { sheet: id, popover: null, settingsSection: section ?? s.settingsSection } : { sheet: null })),
     setSettingsSection: (section) => set((s) => (s.settingsSection === section ? s : { settingsSection: section })),
     setShipCode: (on) => set((s) => (s.shipCode === on ? s : { shipCode: on })),
-    toggleConnectors: () => set((s) => ({ allConnectors: !s.allConnectors })),
+    toggleConnectors: () =>
+      set((s) => {
+        writeConnectors(!s.allConnectors);
+        return { allConnectors: !s.allConnectors };
+      }),
     setHoveredFrame: (id) => set((s) => (s.hoveredFrame === id ? s : { hoveredFrame: id })),
-    viewStep: (v) => set((s) => (v ? { historyViewing: v, historyHover: [], sheet: s.sheet === "history" ? null : s.sheet } : { historyViewing: null })),
+    viewStep: (v) => set(() => (v ? { historyViewing: v, historyHover: [] } : { historyViewing: null })),
     setHistoryHover: (ids) => set((s) => (!ids.length && !s.historyHover.length ? s : { historyHover: ids })),
     setDragging: (d) => set((s) => (!d && !s.dragging ? s : { dragging: d })),
     selectConnector: (id) =>
-      set((s) => (s.selectedConnector === id ? s : id ? { selectedConnector: id, selected: null, selection: [] } : { selectedConnector: null })),
+      set((s) =>
+        s.selectedConnector === id ? s : id ? { selectedConnector: id, selected: null, selection: [], drawSelection: [] } : { selectedConnector: null },
+      ),
     hideConnector: (id) =>
       set((s) => ({
         hiddenConnectors: s.hiddenConnectors.includes(id) ? s.hiddenConnectors : [...s.hiddenConnectors, id],

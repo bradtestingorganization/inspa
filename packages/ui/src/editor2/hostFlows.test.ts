@@ -4,7 +4,7 @@ import type { InspaApi } from "../api.js";
 import type { WorkspaceDoc } from "../canvasModel.js";
 import { docOf } from "./EditorHost.js";
 import { withFound } from "./hostConnectors.js";
-import { flowsCommands, flowsOf, withFlow } from "./hostFlows.js";
+import { flowsCommands, flowsOf, withFlow, withoutFlow, withoutFlowStep } from "./hostFlows.js";
 
 const WS = {
   schemaVersion: 2,
@@ -72,6 +72,53 @@ describe("flows, host side (FR-14)", () => {
     flowsCommands(failing, doc2).newFlow!({ id: "y", name: "Y", steps: ["a", "b"] });
     expect(doc2.getState().flows).toHaveLength(2);
     await vi.waitFor(() => expect(doc2.getState().flows).toHaveLength(1));
+  });
+
+  it("removeFlow drops the flow at once and in the saved layout, never a screen; a failed save puts it back", async () => {
+    expect(withoutFlow(WS, "get-paid").flows).toEqual([]);
+    expect(withoutFlow(WS, "get-paid").screens).toEqual(WS.screens);
+    const doc = createDocStore(docOf(WS, null));
+    const saved: WorkspaceDoc[] = [];
+    const api = {
+      getWorkspace: vi.fn(async () => ({ workspace: WS })),
+      saveWorkspace: vi.fn(async (ws: WorkspaceDoc) => void saved.push(ws)),
+    } as unknown as InspaApi;
+    flowsCommands(api, doc).removeFlow!("get-paid");
+    expect(doc.getState().flows).toEqual([]);
+    await vi.waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]!.flows).toEqual([]);
+    const failing = {
+      getWorkspace: vi.fn(async () => ({ workspace: WS })),
+      saveWorkspace: vi.fn(async () => Promise.reject(new Error("no"))),
+    } as unknown as InspaApi;
+    const doc2 = createDocStore(docOf(WS, null));
+    flowsCommands(failing, doc2).removeFlow!("get-paid");
+    await vi.waitFor(() => expect(doc2.getState().flows).toHaveLength(1));
+  });
+
+  it("removeFlowStep takes one screen out of the flow, in the layout too; a failed save puts it back; saving the flow again keeps its place", async () => {
+    const ws = { ...WS, flows: [{ id: "other", name: "Other", screens: ["c"] }, ...(WS.flows ?? [])] } as WorkspaceDoc;
+    expect(withoutFlowStep(ws, "get-paid", "b").flows?.[1]?.screens).toEqual(["gone", "a"]);
+    expect(withoutFlowStep(ws, "get-paid", "b").screens).toEqual(ws.screens);
+    // Saving a flow again (Undo) keeps its place in the list.
+    expect(withFlow(ws, { id: "other", name: "Other", steps: ["c"] }).flows?.map((f) => f.id)).toEqual(["other", "get-paid"]);
+    const doc = createDocStore(docOf(ws, null));
+    const saved: WorkspaceDoc[] = [];
+    const api = {
+      getWorkspace: vi.fn(async () => ({ workspace: ws })),
+      saveWorkspace: vi.fn(async (w: WorkspaceDoc) => void saved.push(w)),
+    } as unknown as InspaApi;
+    flowsCommands(api, doc).removeFlowStep!("get-paid", "b");
+    expect(doc.getState().flows[1]?.steps).toEqual(["a"]);
+    expect(doc.getState().frames).toHaveLength(docOf(ws, null).frames.length);
+    await vi.waitFor(() => expect(saved[0]?.flows?.[1]?.screens).toEqual(["gone", "a"]));
+    const failing = {
+      getWorkspace: vi.fn(async () => ({ workspace: ws })),
+      saveWorkspace: vi.fn(async () => Promise.reject(new Error("no"))),
+    } as unknown as InspaApi;
+    const doc2 = createDocStore(docOf(ws, null));
+    flowsCommands(failing, doc2).removeFlowStep!("get-paid", "b");
+    await vi.waitFor(() => expect(doc2.getState().flows[1]?.steps).toEqual(["b", "a"]));
   });
 
   it("offers no flow command without a layout to save to", () => {

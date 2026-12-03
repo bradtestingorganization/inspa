@@ -4,12 +4,14 @@
  * body that scrolls, an optional footer with the primary action on the right. Medium is 720 px wide and at most 80% of
  * the window tall, Large stands 48 px from every edge, Full is the whole window (the islands stay above it).
  *
- * Motion (docs/polish.md, "Dialogs"): it mounts in the kit's [data-starting-style] pose and rises 8 px and fades in
- * 220 ms; closing sets [data-ending-style] and it leaves in 140 ms, taking no input meanwhile. Esc is never delayed:
- * focus goes back to the opener at once and the fade only plays out. Reduced motion shows and hides at once.
+ * Motion (master doc › V3-01 Motion): every sheet enters on the kit's liquid glide and leaves on the 120 ms fade
+ * (the liquid recipes, which own data-state and data-motion; V3-11 MO-SF-11: it grows from the button that opened it); closing takes no input meanwhile. Esc is never delayed: focus
+ * goes back to the opener at once and the fade only plays out. The scrim keeps the kit's starting/ending pose fade.
+ * Reduced motion turns the glide into the fade and keeps the exit fade. `liquid={false}` keeps the old CSS pose (no sheet uses it today).
  * Focus is trapped inside while it is open.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { liquid as liquidRecipes } from "@inspa/kit/motion";
 
 export type SheetSize = "md" | "lg" | "full";
 
@@ -31,12 +33,38 @@ export interface SheetProps {
   tools?: ReactNode;
   /** Asked first on Esc: true when the sheet went back one level itself (an open change goes back to its list). */
   onEscape?: () => boolean;
+  /**
+   * The sheet itself enters and exits on the kit's liquid recipes (V3-01 Motion: glide in, the 120 ms fade out), which
+   * own its data-state and data-motion, instead of the starting/ending pose. The scrim keeps its fade. On by default.
+   */
+  liquid?: boolean;
 }
 
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export function Sheet({ size, title, subtitle, onClose, footer, children, testId, closing, tools, onEscape }: SheetProps) {
+export function Sheet({ size, title, subtitle, onClose, footer, children, testId, closing, tools, onEscape, liquid = true }: SheetProps) {
   const ref = useRef<HTMLDivElement>(null);
+  // V3-11 MO-SF-11: a sheet grows from the button that opened it (the control focused when it mounts, if it is on
+  // screen and outside the sheet): liquid.morph from that button's rect, its 20 px corners kept by the clip. Opened by
+  // a key, it enters on glide. It leaves on the 120 ms fade either way.
+  const [opener] = useState(() => {
+    const a = typeof document === "undefined" ? null : document.activeElement;
+    if (!(a instanceof HTMLElement) || a === document.body) return null;
+    const r = a.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
+  });
+  const entered = useRef(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!liquid || !el) return;
+    if (closing) {
+      if (entered.current) void liquidRecipes.exit(el, { remove: false });
+      return;
+    }
+    entered.current = true;
+    if (opener) void liquidRecipes.morph(el, opener, { spring: "glide", radius: 20 });
+    else void liquidRecipes.enter(el, { spring: "glide" });
+  }, [liquid, closing, opener]);
   const [starting, setStarting] = useState(true);
   const titleId = `${testId ?? "sheet"}-title`;
 
@@ -58,7 +86,8 @@ export function Sheet({ size, title, subtitle, onClose, footer, children, testId
     if (closing) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        // A field that takes Esc itself (a name being typed) keeps it; the next Esc closes the sheet.
+        // A field or surface above the sheet (e.g. confirm alertdialog, context menu) takes Esc itself. Ignore closing ones.
+        if (document.querySelector('[role="alertdialog"]:not([inert]), [data-surface="dialog"]:not([inert]), [role="menu"]:not([inert])')) return;
         if (e.target instanceof Element && e.target.closest("[data-keeps-esc]")) return;
         e.preventDefault();
         e.stopPropagation();
@@ -95,7 +124,16 @@ export function Sheet({ size, title, subtitle, onClose, footer, children, testId
       {size !== "full" ? (
         <div className="e-scrim" {...pose} onPointerDown={closing ? undefined : onClose} data-testid={testId ? `${testId}-scrim` : undefined} />
       ) : null}
-      <div ref={ref} className={`e-sheet e-sheet--${size}`} role="dialog" aria-modal="true" aria-labelledby={titleId} data-testid={testId} {...pose}>
+      <div
+        ref={ref}
+        className={`e-sheet e-sheet--${size}`}
+        role="dialog"
+        data-surface="sheet"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        data-testid={testId}
+        {...(liquid ? {} : pose)}
+      >
         <header className="e-sheet-h">
           <div className="t">
             <h2 id={titleId}>{title}</h2>
@@ -123,22 +161,19 @@ export function Sheet({ size, title, subtitle, onClose, footer, children, testId
 }
 
 /**
- * Keeps a sheet on screen through its closing fade: `open` false sets `closing` for SHEET_CLOSE_MS (none with reduced
- * motion), then unmounts it. Returns what to render, or null.
+ * Keeps a sheet (or a menu) on screen through its closing fade: `open` false sets `closing` for SHEET_CLOSE_MS, then
+ * unmounts it. Reduced motion keeps the fade too (V3-01 M8: every movement becomes the 120 ms fade, and the exit is
+ * already one), so nothing blinks out. Returns what to render, or null.
  */
-export function usePresence<T>(value: T | null, reducedMotion: boolean): { shown: T | null; closing: boolean } {
+export function usePresence<T>(value: T | null): { shown: T | null; closing: boolean } {
   const [shown, setShown] = useState<T | null>(value);
   useEffect(() => {
     if (value !== null) {
       setShown(value);
       return;
     }
-    if (reducedMotion) {
-      setShown(null);
-      return;
-    }
     const t = setTimeout(() => setShown(null), SHEET_CLOSE_MS);
     return () => clearTimeout(t);
-  }, [value, reducedMotion]);
+  }, [value]);
   return { shown: value ?? shown, closing: value === null && shown !== null };
 }

@@ -85,10 +85,9 @@
  * menu.css's. Keyboard focus is the kit ring (--focus-ring); rows and the drag edge, which sit against an edge, draw it
  * inside. Disabled dims to 0.45.
  *
- * Motion (docs/polish.md, Panels): the island takes the panel's width at once (nothing animates width); the panel
- * slides 8 px out from the rail and fades in 220 ms (--dur-3) ease-in-out, from Base UI's [data-starting-style], and
- * leaves in 140 ms on the exit curve ([data-ending-style]). Reduced motion keeps a 120 ms linear crossfade (polish.md's
- * crossfade time) and drops the slide: the tokens zero every duration under reduced motion, so this one is a literal.
+ * Motion (V3-01 Motion): the island takes the panel's width at once (nothing animates width); the panel enters on
+ * @inspa/kit/motion's liquid.enter (glide spring, from the rail) and leaves on liquid.exit (120 ms fade), which set
+ * data-state and data-motion. Reduced motion is a 120 ms opacity crossfade with no slide.
  *
  * Colours come only from the inspa tokens (@inspa/kit/tokens.css; .e-dark from @inspa/kit/tokens-dark.css): load them
  * first. Thumbnails are the user's app, so they keep --white in both themes.
@@ -560,19 +559,9 @@ button.v-lock:hover { color: var(--ink); }
 /* Disabled: dimmed, no hover or press. */
 :is(.v-filter, .v-tw, .v-dec, .v-pan-edge, .v-lock, .v-libc, .v-chk, .v-thr):is(:disabled, [aria-disabled="true"]) { opacity: 0.45; pointer-events: none; }
 
-/* Open and close: the pose the panel slides from and back to. */
-.v-pan:is([data-starting-style], [data-ending-style]) { opacity: 0; transform: translateX(-8px); }
-
-@media (prefers-reduced-motion: no-preference) {
-  .v-pan { transition: transform var(--dur-3) var(--ease-in-out), opacity var(--dur-3) var(--ease-in-out); }
-  .v-pan[data-ending-style] { transition: transform var(--dur-2) var(--ease-exit), opacity var(--dur-2) var(--ease-exit); }
-}
-
-/* Reduced motion: no slide, a crossfade. */
-@media (prefers-reduced-motion: reduce) {
-  .v-pan:is([data-starting-style], [data-ending-style]) { transform: none; }
-  .v-pan { transition: opacity 120ms linear; }
-}
+/* Open and close: the panel enters and exits on @inspa/kit/motion's liquid recipes (V3-01: enter on glide from the
+   rail, exit on the 120 ms fade; a crossfade under reduced motion), which set data-state and data-motion and paint
+   transform and opacity inline. No CSS transition here: one would lag behind the spring's per-frame values. */
 
 /* A skeleton waits 300 ms, then crossfades in over 120 ms (docs/polish.md: no spinner under 400 ms, a skeleton only
    after 300). Waiting is not movement, so reduced motion keeps it. */

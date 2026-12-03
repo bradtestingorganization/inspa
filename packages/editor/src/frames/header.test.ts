@@ -1,6 +1,51 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_VIEWPORTS, type AppViewports } from "./facts.js";
-import { headerMode, headerSub, modeKey, modeOf, resizeLabel, snapStops, snapWidth } from "./header.js";
+import { placeBar } from "../selectionBar/barModel.js";
+import { HEADER_GAP, HEADER_H, headerLane, headerLaneOnScreen, headerMode, headerSub, modeKey, modeOf, resizeLabel, snapStops, snapWidth } from "./header.js";
+
+// V3-02 T-CV-03: every frame has its own 24 px header lane, 4 px above it, that nothing covers.
+describe("the header lane (V3-02 T-CV-03)", () => {
+  const f = { x: 100, y: 200, w: 1280, h: 800 };
+  it("sits at frame.y − 28 in world space at 100%, 24 px tall", () => {
+    expect(HEADER_H).toBe(24);
+    expect(HEADER_GAP).toBe(4);
+    expect(headerLane(f, 1)).toEqual({ x: 100, y: 172, w: 1280, h: 24 });
+  });
+  it("is 24 px tall on screen at 25%, 100% and 400% (counter-scaled), always 4 px above the frame", () => {
+    for (const zoom of [0.25, 1, 4]) {
+      const cam = { x: 30, y: -40, zoom };
+      const r = headerLaneOnScreen(f, cam);
+      expect(r.h).toBeCloseTo(24, 6);
+      const frameTop = f.y * zoom + cam.y;
+      expect(frameTop - (r.y + r.h)).toBeCloseTo(4, 6);
+      expect(r.x).toBeCloseTo(f.x * zoom + cam.x, 6);
+    }
+  });
+  it("never intersects the selection bar placeBar() puts on any selection in the frame (50 random selections)", () => {
+    // A seeded walk so a failure reproduces.
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+    const win = { w: 1440, h: 900 };
+    const safe = { top: 80, left: 76, right: 1416, bottom: 816 };
+    for (let i = 0; i < 50; i++) {
+      const zoom = 0.2 + rnd() * 0.9;
+      const cam = { x: 76 + rnd() * 200, y: 120 + rnd() * 100, zoom };
+      const header = headerLaneOnScreen(f, cam);
+      const fx = f.x * zoom + cam.x;
+      const fy = f.y * zoom + cam.y;
+      const fw = f.w * zoom;
+      const fh = f.h * zoom;
+      // A selection anywhere in the frame, from a pill to the frame's root.
+      const w = Math.max(8, rnd() * fw);
+      const h = Math.max(8, rnd() * fh);
+      const anchor = { x: fx + rnd() * (fw - w), y: i % 5 === 0 ? fy : fy + rnd() * (fh - h), w, h };
+      const bar = { w: 160 + rnd() * 240, h: 36 };
+      const p = placeBar(anchor, bar, win, zoom, { safe, frame: { x: fx, y: fy, w: fw, h: fh }, header });
+      const apart = p.x + bar.w <= header.x || p.x >= header.x + header.w || p.y + bar.h <= header.y || p.y >= header.y + header.h;
+      expect(apart, `selection ${i}: bar ${JSON.stringify(p)} vs header ${JSON.stringify(header)}`).toBe(true);
+    }
+  });
+});
 
 const VIEWPORTS: AppViewports = {
   breakpoints: [

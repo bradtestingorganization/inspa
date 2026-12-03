@@ -67,10 +67,11 @@ describe("a Vite app with a custom envPrefix and envDir", () => {
   it("reads the prefixes and env folder from the app's own config", async () => {
     const config = await readViteEnvConfig(app);
     expect(config.prefixes).toEqual(["APP_", "VITE_"]);
-    expect(config.envDir).toBe(path.join(app, "config", "env"));
+    const envDir = path.join(app, "config", "env").replace(/\\/g, "/"); // the config reports forward slashes
+    expect(config.envDir).toBe(envDir);
     expect(await builtEnvOptions(app)).toEqual({
       prefixes: ["APP_", "VITE_"],
-      envDirs: [path.join(app, "config", "env")],
+      envDirs: [envDir],
     });
   }, 30_000);
 

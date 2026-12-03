@@ -47,3 +47,13 @@
 .ed-sys-hrow { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 8px; font-size: 13px; }
 .ed-sys-hrow .ed-sys-meta { flex: none; }
 @media (prefers-reduced-motion: reduce) { .ed-sys-uses b { transition: none; } }
+
+/* Compact: rows of 28 px, 12 px type, tighter lists and panes (the same information, denser). */
+.ed-sys-tabs { padding: 6px 12px 0; }
+.ed-sys-tab { height: 28px; padding: 0 10px; font-size: 12px; }
+.ed-sys-list, .ed-sys-health { gap: 6px; padding: 8px 12px; }
+.ed-sys-detail { flex-basis: 320px; padding: 8px 12px; }
+.ed-sys-tok, .ed-sys-hrow { min-height: 28px; gap: 8px; font-size: 12px; }
+.ed-sys-sw { width: 16px; height: 16px; }
+.ed-sys-stats { gap: 16px; padding: 4px 0 8px; }
+.ed-sys-plan { margin: 6px 0 8px; padding: 8px 10px; }

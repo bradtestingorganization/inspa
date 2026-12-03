@@ -1,6 +1,6 @@
 // History on the event socket (#12): step.added from every step core records, step.moved from History's moves.
 import { execFileSync } from "node:child_process";
-import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -112,6 +112,37 @@ describe("History on the event socket (#12)", () => {
     expect(cp1.summary).toBe("Kept");
     expect(s.cur).toBe(1);
     expect(errors).toHaveLength(1);
+  });
+});
+
+describe("Reset to main over POST /api/session/goto { n: 0, discard: true }", () => {
+  it("puts back the files, including an edit that never became a step, keeps a copy, and moves the canvas to the start", async () => {
+    await state.ensure();
+    await writeFile(path.join(repo, "note.txt"), "v1\n");
+    expect((await state.act("checkpoint", { summary: "v1" })).status).toBe(200);
+    // Later edits with no step recorded: a plain goto 0 would refuse them as hand edits.
+    await writeFile(path.join(repo, "note.txt"), "edited by hand, never recorded\n");
+    expect((await state.act("goto", { n: 0 })).status).toBe(409);
+
+    const r = await state.act("goto", { n: 0, discard: true });
+    expect(r.status).toBe(200);
+    const body = r.body as { ok: boolean; files: string[]; recovered?: string; session: { cur: number } };
+    expect(body.files).toEqual(["note.txt"]);
+    // (A Windows checkout with core.autocrlf writes CRLF: the line endings are the repo's, the text is v0.)
+    expect((await readFile(path.join(repo, "note.txt"), "utf8")).replace(/\r\n/g, "\n")).toBe("v0\n");
+    expect(body.session.cur).toBe(0);
+    expect(body.recovered).toMatch(/^\.inspa\/recovered\/.+-reset$/);
+    expect((await readFile(path.join(repo, body.recovered!, "note.txt"), "utf8")).replace(/\r\n/g, "\n")).toBe("edited by hand, never recorded\n");
+    // The step is still in History.
+    expect(state.current()!.checkpoints).toHaveLength(2);
+  });
+
+  it("with nothing to reset it succeeds and reports no files and no copy", async () => {
+    await state.ensure();
+    const r = await state.act("goto", { n: 0, discard: true });
+    expect(r.status).toBe(200);
+    expect((r.body as { files: string[]; recovered?: string }).files).toEqual([]);
+    expect((r.body as { recovered?: string }).recovered).toBeUndefined();
   });
 });
 

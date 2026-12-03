@@ -8,6 +8,7 @@
  * the view store (#376's `Camera`), so the two are interchangeable. The canvas wires these to input; nothing here
  * reads the DOM or the clock except `runFlight`, which takes its clock and frame scheduler as arguments.
  */
+import { springs } from "@inspa/kit/motion";
 
 /** The camera: a point at canvas (cx, cy) is drawn at screen (cx * zoom + x, cy * zoom + y). */
 export interface Camera {
@@ -120,6 +121,130 @@ export function fitBox(box: Box, vw: number, vh: number, insets: Insets = NO_INS
   };
 }
 
+// ---- The safe area (V3-02 Canvas › Anatomy, "Safe area"; T-CV-01, T-CV-02) ----
+
+/** The margin the safe area keeps inside the chrome, in screen px. */
+export const SAFE_MARGIN = 24;
+/** The bottom of the top islands (12 px from the top, 44 px tall). */
+export const ISLANDS_BOTTOM = 56;
+/** A frame's header lane on screen: 24 px tall and 4 px above the frame (V3-02 › Header lane). */
+export const HEADER_LANE = 28;
+
+/** The open chrome a safe area is cut from, in the canvas's screen px. */
+export interface Chrome {
+  vw: number;
+  vh: number;
+  /** The side island (rail, and the panel when it is open): its right edge. */
+  left: { open: boolean; right: number };
+  /** The inspector: its left edge; a closed inspector takes no room. */
+  inspector: { open: boolean; left: number };
+  /** The top of the composer stack (the composer and the run stack above it). */
+  composerTop: number;
+  /** The lowest top edge of chrome along the top (the islands, or a bar under them); the islands' 56 when omitted. */
+  top?: number;
+}
+
+/**
+ * The safe area: what fit, focus and first open aim at. The canvas minus the top islands, the side island (rail or
+ * rail and panel), the inspector when it is open and the composer stack, plus 24 px, as insets from the window's
+ * edges. Computed here only; the canvas reads the chrome's rects and passes this to fitBox everywhere.
+ */
+export function safeArea(c: Chrome): Insets {
+  return {
+    top: Math.max(0, c.top ?? ISLANDS_BOTTOM) + SAFE_MARGIN,
+    left: Math.max(0, c.left.right) + SAFE_MARGIN,
+    right: (c.inspector.open ? Math.max(0, c.vw - c.inspector.left) : 0) + SAFE_MARGIN,
+    bottom: Math.max(0, c.vh - c.composerTop) + SAFE_MARGIN,
+  };
+}
+
+/**
+ * The camera that shows `frames` whole in the safe area `insets`, with each frame's 28 px header lane above it (the
+ * lane is screen-sized, so it is room on screen, not canvas px), centred, at most at `maxZoom`.
+ */
+export function fitFrames(frames: readonly Box[], vw: number, vh: number, insets: Insets, maxZoom = 1): Camera {
+  const box = unionBox(frames);
+  if (!box) return { x: vw / 2, y: vh / 2, zoom: 1 };
+  return fitBox(box, vw, vh, { ...insets, top: insets.top + HEADER_LANE }, maxZoom);
+}
+
+// ---- The camera spring (V3-02 MO-CV-1; V3-01 M2 "springs, not timers") ----
+
+export interface CameraSpring {
+  /** A new target: the camera bends toward it from where it is, keeping its velocity. */
+  retarget: (to: Camera) => void;
+  /** Advances `ms` (any length: it integrates in small fixed steps) and returns the camera. */
+  step: (ms: number) => Camera;
+  camera: () => Camera;
+  target: () => Camera;
+  /** At rest on the target. */
+  done: () => boolean;
+}
+
+/** The integration step: small enough that a 16 ms frame and three 5.33 ms ones land in the same place. */
+const SPRING_DT_S = 1 / 1000;
+
+/**
+ * springs.camera (260 / 32, mass 1; no overshoot) on the camera, retargetable: the window's centre travels in canvas px
+ * and the zoom in log space (so a zoom in and a zoom out feel the same), each on the same spring. Time-based, so a
+ * dropped frame never bends the path. With reduced motion it jumps.
+ */
+export function createCameraSpring(
+  from: Camera,
+  vw: number,
+  vh: number,
+  reducedMotion = false,
+  spring: { stiffness: number; damping: number } = SPRING_CAMERA,
+): CameraSpring {
+  const { stiffness: k, damping: d } = spring;
+  const centre = (c: Camera) => toCanvas(c, vw / 2, vh / 2);
+  let cur = { ...from };
+  let goal = { ...from };
+  let p = { ...centre(from), lz: Math.log(from.zoom) };
+  let v = { x: 0, y: 0, lz: 0 };
+  let t = { ...p };
+  let rest = true;
+  const settle = () => {
+    cur = { ...goal };
+    p = { ...centre(goal), lz: Math.log(goal.zoom) };
+    v = { x: 0, y: 0, lz: 0 };
+    rest = true;
+  };
+  return {
+    retarget: (to) => {
+      goal = { ...to };
+      t = { ...centre(to), lz: Math.log(to.zoom) };
+      rest = false;
+      if (reducedMotion) settle();
+    },
+    step: (ms) => {
+      if (rest) return cur;
+      let left = Math.max(0, ms) / 1000;
+      while (left > 1e-9) {
+        const h = Math.min(SPRING_DT_S, left);
+        left -= h;
+        // Semi-implicit Euler: velocity first, then position.
+        v.x += (-k * (p.x - t.x) - d * v.x) * h;
+        v.y += (-k * (p.y - t.y) - d * v.y) * h;
+        v.lz += (-k * (p.lz - t.lz) - d * v.lz) * h;
+        p.x += v.x * h;
+        p.y += v.y * h;
+        p.lz += v.lz * h;
+      }
+      const zoom = clampCameraZoom(Math.exp(p.lz));
+      cur = { zoom, x: vw / 2 - p.x * zoom, y: vh / 2 - p.y * zoom };
+      // At rest when everything is within a quarter pixel on screen and still.
+      const off = Math.max(Math.abs(cur.x - goal.x), Math.abs(cur.y - goal.y), Math.abs(cur.zoom - goal.zoom) * Math.max(vw, vh));
+      const speed = Math.max(Math.abs(v.x), Math.abs(v.y)) * zoom + Math.abs(v.lz) * Math.max(vw, vh);
+      if (off < 0.25 && speed < 5) settle();
+      return cur;
+    },
+    camera: () => cur,
+    target: () => goal,
+    done: () => rest,
+  };
+}
+
 /** The box round `boxes`, or null when there are none. */
 export function unionBox(boxes: readonly Box[]): Box | null {
   if (!boxes.length) return null;
@@ -164,7 +289,11 @@ export function boundCamera(cam: Camera, content: Box | null, vw: number, vh: nu
   const cx = Math.min(content.x + content.w + hw, Math.max(content.x - hw, c.x));
   const cy = Math.min(content.y + content.h + hh, Math.max(content.y - hh, c.y));
   if (cx === c.x && cy === c.y) return cam;
-  return { zoom: cam.zoom, x: vw / 2 - cx * cam.zoom, y: vh / 2 - cy * cam.zoom };
+  return {
+    zoom: cam.zoom,
+    x: vw / 2 - cx * cam.zoom,
+    y: vh / 2 - cy * cam.zoom,
+  };
 }
 
 /** How fast the camera eases back inside the bounds: the gap shrinks by e every this many ms. */
@@ -179,15 +308,22 @@ const SNAP_PX = 0.5;
 export function easeCamera(cam: Camera, target: Camera, dt: number, reducedMotion = false): Camera {
   if (reducedMotion) return target;
   const a = 1 - Math.exp(-Math.max(0, dt) / BOUNDS_EASE_MS);
-  const next = { zoom: cam.zoom + (target.zoom - cam.zoom) * a, x: cam.x + (target.x - cam.x) * a, y: cam.y + (target.y - cam.y) * a };
+  const next = {
+    zoom: cam.zoom + (target.zoom - cam.zoom) * a,
+    x: cam.x + (target.x - cam.x) * a,
+    y: cam.y + (target.y - cam.y) * a,
+  };
   if (Math.abs(next.x - target.x) < SNAP_PX && Math.abs(next.y - target.y) < SNAP_PX && Math.abs(next.zoom - target.zoom) < 1e-4) return target;
   return next;
 }
 
 // ---- The F flight (SH-2, docs/polish.md: spring.camera, 280 to 520 ms, out a little, travel, in) ----
 
-/** spring.camera (docs/polish.md): Motion's spring, mass 1. */
-export const SPRING_CAMERA = Object.freeze({ stiffness: 260, damping: 32, mass: 1 });
+/**
+ * The kit's springs.camera (V3-01 Motion), mass 1, integrated here in JS: never the CSS --spring-camera linear(),
+ * whose 360 ms envelope reaches only 0.976 before its last step to 1 (#1089).
+ */
+export const SPRING_CAMERA = Object.freeze({ ...springs.camera, mass: 1 });
 export const FLIGHT_MIN_MS = 280;
 export const FLIGHT_MAX_MS = 520;
 
@@ -216,6 +352,19 @@ function settleSeconds(): number {
 const SPRING_SETTLE_S = settleSeconds();
 /** The spring's progress at its settle point: the flight divides by it, so it reaches exactly 1 at `duration`. */
 const SPRING_SETTLE_P = springProgress(SPRING_SETTLE_S);
+
+/** --dur-camera (V3-01 › The springs): how long a short camera shift (clearing a panel or the inspector) lasts. */
+export const CAMERA_SHIFT_MS = 360;
+
+/**
+ * springs.camera's progress (0 to 1) `ms` into a camera shift `duration` long: the spring's settle rescaled to
+ * `duration`, so it reaches exactly 1 there, as the F flight does. No overshoot (the camera never bounces).
+ */
+export function cameraShiftProgress(ms: number, duration = CAMERA_SHIFT_MS): number {
+  if (ms <= 0) return 0;
+  if (ms >= duration) return 1;
+  return Math.min(1, springProgress((ms / duration) * SPRING_SETTLE_S) / SPRING_SETTLE_P);
+}
 
 export interface Flight {
   from: Camera;

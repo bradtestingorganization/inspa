@@ -19,6 +19,7 @@ import type { EditPlan, EditPlanRequest } from "../edit-plan.js";
 import { writeFileAtomic } from "../atomic-write.js";
 import { applyMediaRule, parseMediaStyles } from "../breakpoints.js";
 import { applyStateRule } from "../state-rules.js";
+import { parseFixturesBrief, writeFakeFixtures } from "./fake-fixtures.js";
 import { addUnionMember, copyVariantRules, parseAddVariant } from "../add-variant.js";
 
 /** Fallback colours for `--inspa-fake-<letter>`, by variant index (cycles). */
@@ -648,6 +649,19 @@ export class FakeAgent implements AgentAdapter {
   async run(task: EditTask, opts: RunOptions): Promise<EditResult> {
     throwIfAborted(opts.signal);
     assertKnownSandbox("FakeAgent", task.sandbox);
+    // DA-4: "Generate sample data" (fake-fixtures.ts): writes fixtures from the brief's shapes instead of editing JSX.
+    const brief = parseFixturesBrief(task.prompt);
+    if (brief) {
+      const changedFiles = writeFakeFixtures(brief, opts.cwd, (f) => opts.beforeWrite?.(f));
+      for (const file of changedFiles) opts.onEvent?.({ type: "file-changed", message: `Wrote ${file}`, file });
+      return {
+        changedFiles: changedFiles.sort(),
+        summary: `FakeAgent wrote ${changedFiles.length} fixture files (pass ${brief.pass})`,
+        usage: { ...FAKE_USAGE },
+        mode: "open",
+        announced: true,
+      };
+    }
     const result = await this.runModes(task, opts);
     // #1592: every write was announced first, unless this run plays an adapter that cannot.
     return { ...result, announced: !fakeConduct(task.prompt, this.options).silent };

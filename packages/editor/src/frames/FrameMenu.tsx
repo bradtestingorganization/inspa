@@ -10,16 +10,8 @@
  * Focus calls the canvas's own F flight (#405, Canvas.tsx): it selects the frame and hands the canvas an F, so F is
  * bound in one place only. Every other row calls its `FrameCommands` slot.
  *
- * The Fidelity row (FR-18; master doc › E15, and E04's FR-11 row "Fidelity ⇧F") is the frame-size `.v-dial`: Lo-fi,
- * Mid and Real as three `menuitemradio`s in a group, the level the frame shows checked (its own, else the canvas's).
- * Picking one sets this frame's level (`setFidelity`, a view only) and keeps the menu open, so the levels can be
- * compared in place; ← → move between them. The same dial sits in the header of a frame set off Real
- * (drafts/FidelityDial.tsx), and ⇧F cycles the selected frame.
- *
  * It joins every header through `registerFrameChip` when this module loads, at order 90 (the last chip).
  */
-import { FIDELITIES, FIDELITY_LABELS, fidelityOf, type Fidelity } from "@inspa/kit/fidelity";
-import { useCanvasFidelity } from "./fidelity.js";
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { useStore } from "zustand";
@@ -28,9 +20,19 @@ import type { Frame } from "../doc.js";
 import { useFrameLock } from "../overlay/frame-lock.js";
 import { OverlayContext } from "../overlay/selection.js";
 import { useCommands, useView, useViewApi } from "../stores.js";
+import { useFrameSlow } from "./dataWrites.js";
 import { useFrameCommands, useFrameFacts } from "./facts.js";
-import { registerFrameChip, type FrameChip } from "./FrameHeader.js";
+import { registerFrameChip, useChipTone, type FrameChip } from "./FrameHeader.js";
 import { isTextField } from "../keys.js";
+import { tip } from "../surfaces/tips.js";
+import { can } from "../people/roles.js";
+import { commentTargetOf } from "../people/target.js";
+import { useRole } from "../people/useRole.js";
+import { usePresence } from "../sheets/Sheet.js";
+import { useLiquid } from "../useLiquid.js";
+import { GlideHover } from "../surfaces/GlideHover.js";
+import { canMutateWhileViewing } from "../history/readOnly.js";
+import { toast } from "../surfaces/toasts.js";
 import { FRAME_MENU_LABEL, frameMenuItems, isReloadKey, type FrameMenuItem, type FrameMenuItemId } from "./menuItems.js";
 
 export { frameMenuItems, type FrameMenuItem };
@@ -54,14 +56,20 @@ function More() {
 }
 
 /** The one open frame menu, if any, and where: the ⋯ chip opens it under itself, a right-click at the pointer. */
-const openMenu = createStore<{ open: { id: string; x: number; y: number } | null }>(() => ({ open: null }));
+const openMenu = createStore<{
+  open: { id: string; x: number; y: number } | null;
+}>(() => ({ open: null }));
 const setOpen = (open: { id: string; x: number; y: number } | null) => openMenu.setState({ open });
 const useOpen = (id: string) => useStore(openMenu, (s) => (s.open?.id === id ? s.open : null));
 
 export function FrameMenuChip({ frame }: { frame: Frame }) {
+  const view = useViewApi();
+  const tone = useChipTone();
   const chip = useRef<HTMLButtonElement>(null);
   const at = useOpen(frame.id);
   const toggle = () => {
+    const ro = canMutateWhileViewing(!!view.getState().historyViewing, "frameMenu");
+    if (!ro.ok) return toast(ro.reason);
     if (at) return setOpen(null);
     const r = chip.current?.getBoundingClientRect();
     if (r) setOpen({ id: frame.id, x: r.left, y: r.bottom + 4 });
@@ -73,10 +81,12 @@ export function FrameMenuChip({ frame }: { frame: Frame }) {
       type="button"
       className="v-chip ed-fmenu-chip"
       aria-label={FRAME_MENU_LABEL}
+      {...tip(FRAME_MENU_LABEL)}
       aria-haspopup="menu"
       aria-expanded={at ? true : undefined}
       data-open={at ? "" : undefined}
       data-testid="editor-frame-menu-chip"
+      data-tone={tone}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={toggle}
     >
@@ -91,7 +101,10 @@ export function FrameMenuChip({ frame }: { frame: Frame }) {
  */
 export function FrameMenuHost({ frame }: { frame: Frame }) {
   const anchor = useRef<HTMLSpanElement>(null);
-  const at = useOpen(frame.id);
+  const open = useOpen(frame.id);
+  // V3-01 M4: a dismissed menu leaves on the 120 ms fade, so it stays mounted (closing, inert) through it, reduced
+  // motion included (M8).
+  const { shown: at, closing } = usePresence(open);
   const id = frame.id;
 
   useEffect(() => {
@@ -100,6 +113,8 @@ export function FrameMenuHost({ frame }: { frame: Frame }) {
     const onContext = (e: MouseEvent) => {
       e.preventDefault();
       e.stopPropagation();
+      const ro = canMutateWhileViewing(!!view.getState().historyViewing, "frameMenu");
+      if (!ro.ok) return toast(ro.reason);
       setOpen({ id, x: e.clientX, y: e.clientY });
     };
     head.addEventListener("contextmenu", onContext);
@@ -141,7 +156,16 @@ export function FrameMenuHost({ frame }: { frame: Frame }) {
   return (
     <>
       <span ref={anchor} style={{ display: "none" }} aria-hidden="true" />
-      {at && <FrameMenu frame={frame} at={at} onClose={close} opener={chip()} host={anchor.current?.closest<HTMLElement>("[data-editor]") ?? document.body} />}
+      {at && (
+        <FrameMenu
+          frame={frame}
+          at={at}
+          closing={closing}
+          onClose={close}
+          opener={chip()}
+          host={anchor.current?.closest<HTMLElement>("[data-editor]") ?? document.body}
+        />
+      )}
     </>
   );
 }
@@ -149,12 +173,15 @@ export function FrameMenuHost({ frame }: { frame: Frame }) {
 function FrameMenu({
   frame,
   at,
+  closing,
   onClose,
   opener,
   host,
 }: {
   frame: Frame;
   at: { x: number; y: number };
+  /** Playing its exit fade: it takes no input and no keys. */
+  closing: boolean;
   onClose: (refocus: boolean) => void;
   /** The chip that opened it: a press on it toggles the menu itself. Any other press, another frame's chip too, closes it. */
   opener: HTMLElement | null;
@@ -163,12 +190,13 @@ function FrameMenu({
   // OV-11: Lock from agents locks the frame's root element through the overlay's lock path when the host gives no slot.
   const { commands, locked } = useFrameLock(useFrameCommands(), frame.id, frame.name);
   const facts = useFrameFacts(frame.id);
-  const shownLevel = fidelityOf(facts?.fidelity, useCanvasFidelity());
+  const slow = useFrameSlow(frame.id);
   const simple = useView((s) => s.depth === "draft");
   const shipCode = useView((s) => s.shipCode);
   const view = useViewApi();
   const menu = useRef<HTMLDivElement>(null);
   const hostCommands = useCommands();
+  const role = useRole();
   // OV-14: Interact is the overlay store's (the editor provides it above the canvas). A canvas mounted without one has
   // no Interact, so the row stays disabled there.
   const overlay = useContext(OverlayContext);
@@ -179,7 +207,9 @@ function FrameMenu({
     exploreDraft: facts?.kind === "explore" && !facts?.proposal,
     live: !!frame.src,
     exportImage: !!hostCommands.tools?.exportImage,
+    comment: !!hostCommands.panels?.addNote && can(role, "comment"),
     locked,
+    slow,
     interact: !!overlay,
   });
 
@@ -194,8 +224,12 @@ function FrameMenu({
     setPos({ x, y });
     el.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])')?.focus();
   }, [at]);
+  // It unfolds from the point it opened at (V3-01 Motion, liquid.enter on glide), after it is placed above: liquid owns
+  // its data-state and data-motion. It leaves on the 120 ms fade toward that point (liquid.exit) while `closing`.
+  useLiquid(menu, closing, { spring: "glide", origin: "0 0" });
 
   useEffect(() => {
+    if (closing) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       e.preventDefault();
@@ -213,7 +247,7 @@ function FrameMenu({
       document.removeEventListener("keydown", onKey, true);
       document.removeEventListener("pointerdown", onDown, true);
     };
-  }, [onClose, opener]);
+  }, [onClose, opener, closing]);
 
   const inSelection = (id: string): string[] => {
     const sel = view.getState().selection;
@@ -243,12 +277,14 @@ function FrameMenu({
       copyUrl: () => commands.copyUrl?.(id),
       compareWithMain: () => commands.compareWithMain?.(id),
       // The same: a frame in the selection takes the whole selection.
+      comment: () => view.getState().openComment(commentTargetOf({ frame: { id, name: frame.name } })),
       critDeck: () => view.getState().openTool({ kind: "crit", ids: inSelection(id) }),
       exportImage: () => view.getState().openTool({ kind: "export", ids: inSelection(id) }),
       duplicateAsDraft: () => commands.duplicateAsDraft?.(id),
       reload: () => commands.reload?.(id),
       makeReal: () => (facts?.kind === "explore" && !facts?.proposal ? commands.makeReal?.(id, "draft") : commands.makeReal?.(id)),
       makeRealPage: () => commands.makeReal?.(id, "route"),
+      slowData: () => commands.setDataSlow?.(id, !slow),
       lockFromAgents: () => commands.lockFromAgents?.(id),
       remove: () => commands.remove?.(id),
     };
@@ -257,21 +293,7 @@ function FrameMenu({
     act[item.id]?.();
   };
 
-  // FR-18: a level from the Fidelity row's dial. The menu stays open, so the person sees the frame change under it.
-  // Like the header's dial, a pick is the frame's own level even when it equals the canvas's, so it stays put when
-  // the canvas dial moves.
-  const pickFidelity = (level: Fidelity) => commands.setFidelity?.(frame.id, level);
-  // ← → move between the dial's levels (wrapping); ↵ and Space pick, as the buttons' own click.
-  const onDialKey = (e: ReactKeyboardEvent<HTMLSpanElement>) => {
-    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-    const radios = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
-    const i = radios.indexOf(document.activeElement as HTMLElement);
-    if (i < 0) return;
-    e.preventDefault();
-    radios[(i + (e.key === "ArrowRight" ? 1 : radios.length - 1)) % radios.length]?.focus();
-  };
-
-  // ↑ ↓ move between the live rows (the dial's levels count as rows); Home and End go to the ends.
+  // ↑ ↓ move between the live rows; Home and End go to the ends.
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     const rows = [...(menu.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not([aria-disabled="true"])') ?? [])];
     if (!rows.length) return;
@@ -293,6 +315,8 @@ function FrameMenu({
       role="menu"
       aria-label={`${frame.name} menu`}
       data-testid="editor-frame-menu"
+      data-surface="menu"
+      inert={closing || undefined}
       style={{ left: pos.x, top: pos.y }}
       onKeyDown={onKeyDown}
       // A portal still bubbles React events up its React tree (the header, the frame, the canvas): keep them here.
@@ -304,65 +328,33 @@ function FrameMenu({
         e.stopPropagation();
       }}
     >
+      {/* V3-11 SF-2, M7: one highlight that glides between the rows (rows keep no hover fill of their own). */}
+      <GlideHover rows="[role=menuitem]" name="menu-hover" />
       {items.map((item) => (
         <div key={item.id} role="none" className="ed-fmenu-row">
           {item.sep && <div className="v-sep" role="separator" />}
-          {item.id === "fidelity" ? (
-            <div
-              role="group"
-              aria-label={item.label}
-              className={`v-li ed-fmenu-fidelity${item.disabled ? " v-li--dim" : ""}`}
-              aria-disabled={item.disabled ? true : undefined}
-              title={item.title}
-              data-item={item.id}
-            >
-              <span aria-hidden="true">{item.label}</span>
-              <span className="v-dial" data-testid="editor-fmenu-dial" onKeyDown={onDialKey}>
-                {FIDELITIES.map((l) => (
-                  <button
-                    key={l}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={l === shownLevel}
-                    aria-disabled={item.disabled ? true : undefined}
-                    tabIndex={-1}
-                    data-testid={`editor-fmenu-fidelity-${l}`}
-                    onClick={() => !item.disabled && pickFidelity(l)}
-                  >
-                    {FIDELITY_LABELS[l]}
-                  </button>
-                ))}
+          <div
+            role="menuitem"
+            tabIndex={-1}
+            className={`v-li${item.disabled ? " v-li--dim" : ""}${item.danger ? " ed-fmenu-danger" : ""}`}
+            aria-disabled={item.disabled ? true : undefined}
+            title={item.title}
+            data-item={item.id}
+            onClick={() => run(item)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                run(item);
+              }
+            }}
+          >
+            <span>{item.label}</span>
+            {item.keys && (
+              <span className="k2">
+                <kbd>{item.keys}</kbd>
               </span>
-              {item.keys && (
-                <span className="k2">
-                  <kbd>{item.keys}</kbd>
-                </span>
-              )}
-            </div>
-          ) : (
-            <div
-              role="menuitem"
-              tabIndex={-1}
-              className={`v-li${item.disabled ? " v-li--dim" : ""}${item.danger ? " ed-fmenu-danger" : ""}`}
-              aria-disabled={item.disabled ? true : undefined}
-              title={item.title}
-              data-item={item.id}
-              onClick={() => run(item)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  run(item);
-                }
-              }}
-            >
-              <span>{item.label}</span>
-              {item.keys && (
-                <span className="k2">
-                  <kbd>{item.keys}</kbd>
-                </span>
-              )}
-            </div>
-          )}
+            )}
+          </div>
         </div>
       ))}
     </div>,
@@ -370,6 +362,12 @@ function FrameMenu({
   );
 }
 
-export const FRAME_MENU_CHIP: FrameChip = { id: "menu", order: 90, kind: "other", Chip: FrameMenuChip, Host: FrameMenuHost };
+export const FRAME_MENU_CHIP: FrameChip = {
+  id: "menu",
+  order: 90,
+  kind: "other",
+  Chip: FrameMenuChip,
+  Host: FrameMenuHost,
+};
 
 registerFrameChip(FRAME_MENU_CHIP);

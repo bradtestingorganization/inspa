@@ -4,13 +4,15 @@
  * the canvas. Canvas.tsx writes --ed-chrome (the scale that keeps chrome its size on screen, down to 25%), --ed-px (one
  * screen pixel in canvas px) and --k-zoom; each frame sets --ed-w, its width in canvas px. Tokens only, no hex.
  */
-/* FR-2: 22 px at screen size, 6 px above the frame, never wider than the frame on screen (the name truncates first).
-   The header holds its size down to 15% (below that SH-3's block carries the name), past --ed-chrome's 25% floor. */
+/* V3-02 › Header lane: 24 px tall at screen size, 4 px above the frame (frame y − 28), as wide as the frame on screen
+   (the name truncates first). It counter-scales with zoom down to 15% (below that SH-3's block carries the name).
+   header.ts's headerLane is the same geometry, for the layout tests and the selection bar. */
 .ed-fr > .v-fh {
   --fh-s: calc(1 / max(var(--k-zoom, 1), 0.15));
   left: 0;
-  bottom: calc(100% + 6px * var(--fh-s));
-  max-width: calc(var(--ed-w, 240) * 1px / var(--fh-s));
+  height: 24px;
+  bottom: calc(100% + 4px * var(--fh-s));
+  width: calc(var(--ed-w, 240) * 1px / var(--fh-s));
   transform: scale(var(--fh-s));
   transform-origin: 0 100%;
   cursor: default;
@@ -35,8 +37,43 @@
 }
 .v-fh-rename:focus-visible { box-shadow: inset 0 0 0 1px var(--line-strong), var(--focus-ring); }
 
-/* FR-1: hover is a 1 px line-strong ring; selected is editor.css's 1.5 px blue ring. No handles. */
-.ed-fr:hover:not([data-selected]) > .ed-frame { box-shadow: 0 0 0 var(--ed-px, 1px) var(--line-strong), var(--sh-1); }
+/* V3-02 design 2: hover is a 1 px blue ring at 45 %; selected is editor.css's blue ring, drawn from the frame rect only. */
+.ed-fr:hover:not([data-selected]) > .ed-frame { box-shadow: 0 0 0 var(--ed-px, 1px) color-mix(in srgb, var(--sel) 45%, transparent), var(--sh-1); }
+
+/* V3-02 › Header chips (T-CV-07, MO-CV-8): 20 px, radius 5. Hidden at rest; on hover they fade in quiet (no border,
+   muted text) in 80 ms; on selection they become islands: an under-layer with the paper fill and the island shadow
+   fades in and grows from scale .96 on the snap spring. Nothing moves on hover. The status chip (a word, V3-02 FR-8)
+   always shows. Reduced motion: no fade, no grow. */
+.ed-fr > .v-fh .v-chip { isolation: isolate; height: 20px; border-radius: 5px; background: transparent; box-shadow: none; color: var(--muted); }
+.ed-fr > .v-fh .v-chip.ed-gapchip { background: var(--warn-soft); color: var(--warn-text); }
+.ed-fr > .v-fh .v-chip::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--paper);
+  box-shadow: var(--sh-1);
+  opacity: 0;
+  transform: scale(0.96);
+  transition: opacity var(--dur-snap) var(--spring-snap), transform var(--dur-snap) var(--spring-snap);
+}
+.ed-fr > .v-fh .v-chip[data-tone="island"] { color: var(--ink-2); }
+.ed-fr > .v-fh .v-chip[data-tone="island"]::after { opacity: 1; transform: none; }
+.ed-fr > .v-fh :is(.v-chip, .m) { transition: opacity var(--dur-1) linear, visibility 0s linear 0s; }
+.ed-fr:not(:hover, [data-selected], [data-focused]) > .v-fh .v-chip:not(.v-chip--err, .v-chip--pin, .v-chip--explore, :is([data-testid="editor-frame-status"], [data-testid="editor-frame-edited"], [data-testid="editor-frame-gaps"], [data-testid="editor-frame-explore"]), [data-open], :focus-visible) {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity var(--dur-1) linear, visibility 0s linear var(--dur-1);
+}
+.ed-fr[data-focused] > .v-fh b { color: var(--sel-text); font-weight: var(--fw-semibold); }
+/* MO-CV-2: a focused frame's chips fade in 80 ms after the camera lands. */
+.ed-canvas[data-flying] .ed-fr[data-focused] > .v-fh .v-chip { opacity: 0; transition: none; }
+.ed-fr[data-focused] > .v-fh .v-chip { transition: opacity var(--dur-1) linear var(--dur-1); }
+@media (prefers-reduced-motion: reduce) {
+  .ed-fr > .v-fh :is(.v-chip, .m),
+  .ed-fr > .v-fh .v-chip::after { transition: none; }
+}
 
 /* The viewport edges: invisible strips just outside the frame, 8 px on screen. */
 .v-fr-edge { position: absolute; z-index: 1; }
@@ -66,21 +103,6 @@
   transform: scale(var(--ed-chrome, 1));
   transform-origin: 0 50%;
 }
-
-/* FR-9: an empty draft's dashed area (editor.css draws the dashes) and its words, over the frame's body, at screen size
-   so they read at fit zoom. A block body (SH-3) has no dashes, so no words either. */
-.v-fr-empty {
-  position: absolute;
-  inset: 20px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--muted);
-  font: var(--fw-regular) calc(var(--fs-body) * var(--ed-chrome, 1)) / 1.4 var(--sans);
-  text-align: center;
-  pointer-events: none;
-}
-.ed-fr > .ed-frame[data-detail="block"] ~ .v-fr-empty { display: none; }
 
 /* FR-1: ⌥-scroll scrolls inside the frame (FrameEdges.tsx sets data-ed-alt while ⌥ is held). */
 :root[data-ed-alt] .ed-fr .ed-app { pointer-events: auto; }

@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import { useFrameCommands } from "../frames/facts.js";
 import { useViewApi } from "../stores.js";
+import "./blank-draft.css";
 
 export function ExploreProjectCard() {
   const blank = useFrameCommands().blank;

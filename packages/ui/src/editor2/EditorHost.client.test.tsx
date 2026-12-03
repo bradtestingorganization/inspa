@@ -43,6 +43,8 @@ function mount(api: InspaApi) {
 async function openProject() {
   await waitFor(() => expect(screen.getByTestId("editor-project").textContent).toContain("Ledgerly"));
   fireEvent.click(screen.getByTestId("editor-project"));
+  // V3-05: the name opens the project menu; Open project… opens the project's popover.
+  fireEvent.click(screen.getByTestId("project-menu-open"));
   return screen.getByTestId("editor-project-pop");
 }
 
@@ -88,6 +90,8 @@ describe("client in the new editor (#278)", () => {
     expect(screen.getByTestId("editor-project").textContent).toBe("Acme·Ledgerly");
     expect(screen.getByTestId("editor-project").getAttribute("data-tip")).toBe("Acme · Ledgerly");
     fireEvent.click(screen.getByTestId("editor-project"));
+    // V3-05: the name opens the project menu; Open project… opens the project's popover.
+    fireEvent.click(screen.getByTestId("project-menu-open"));
     const client = within(screen.getByTestId("editor-project-pop")).getByTestId("editor-project-client");
     expect(client.textContent).toContain("ClientAcme");
     expect(client.textContent).toContain("Agentclaude · opus");
@@ -112,6 +116,8 @@ describe("client in the new editor (#278)", () => {
     mount(fakeApi(async () => leaky));
     await waitFor(() => expect(screen.getByTestId("editor-client").textContent).toBe("Acme"));
     fireEvent.click(screen.getByTestId("editor-project"));
+    // V3-05: the name opens the project menu; Open project… opens the project's popover.
+    fireEvent.click(screen.getByTestId("project-menu-open"));
     expect(document.body.textContent).not.toContain("KEY-");
   });
 });

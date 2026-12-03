@@ -12,9 +12,13 @@
  * No git words here (Terms).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FileDrop, useFileUploads } from "./FileDrop.js";
 import { useFrameCommands } from "../frames/facts.js";
 import { Sheet } from "../sheets/Sheet.js";
-import { nextFolderName } from "./folderName.js";
+import { Logo } from "../Logo.js";
+import { confirm } from "../surfaces/Overlays.js";
+import { toast } from "../surfaces/toasts.js";
+import { deleteFolderAsk, nextFolderName } from "./folderName.js";
 import {
   useCommands,
   useDocApi,
@@ -177,9 +181,14 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
   };
   const begin = (kind: StartCard) => {
     if (kind === "import") return view.getState().openSheet("import");
-    if (kind === "blank" && (create || c.startDraft)) {
+    // A blank start or a prompt makes a NEW project: the launcher's New project asks where to save it.
+    if ((kind === "blank" || kind === "prompt") && c.startNew) {
       onClose();
-      return create ? newDraft() : c.startDraft!();
+      return c.startNew(kind);
+    }
+    if (kind === "blank") {
+      onClose();
+      return view.getState().setDraw("rect");
     }
     if (kind === "prompt" || kind === "open" || kind === "explore") return setStart(start === kind ? null : kind);
     c.startNew?.(kind);
@@ -277,6 +286,18 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
     if (renameFolder) await folderCall(() => renameFolder(id, name));
   };
 
+  /** The x on a folder: only the grouping goes (its projects return to Unfiled). A full folder asks first; an empty one goes with an Undo. */
+  const removeFolder = async (id: string) => {
+    const { deleteFolder, createFolder } = c;
+    const f = info?.folders.find((x) => x.id === id);
+    if (!deleteFolder || !f) return;
+    const ask = deleteFolderAsk(f.name, info?.items[id]?.length ?? f.count);
+    if (ask && !(await confirm({ ...ask, action: "Delete folder", danger: true }))) return;
+    if (!(await folderCall(() => deleteFolder(id)))) return;
+    if (pick.kind === "folder" && pick.id === id) setPick({ kind: "all" });
+    if (!ask) toast(`Deleted ${f.name}`, createFolder ? { undo: () => void folderCall(() => createFolder(f.name)) } : undefined);
+  };
+
   /** The + beside Folders (C02): makes a folder at once, opens it and puts its name into rename. */
   const making = useRef(false);
   const newFolder = async () => {
@@ -330,9 +351,16 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
             : { t: "Recent", d: "Across all folders" };
 
   return (
-    <Sheet size="full" title="Home" subtitle="Your projects, designs and drafts" onClose={onClose} closing={closing} testId="editor-home">
+    <Sheet size="full" title="Home" subtitle="Your projects, designs and drafts" onClose={onClose} closing={closing} testId="sheet-home">
       <div className="ed-home">
         <nav className="ed-home-nav" aria-label="Home">
+          {/* The brand (C01 Welcome, Overview): the outlined logo (brand/inspa-logo.svg), with the doc's line. Only this header is branded. */}
+          <div className="ed-home-brand" data-testid="editor-home-brand">
+            <Logo className="ed-home-logo" />
+            <span className="ed-home-tag">
+              Design on the <em>real</em> product
+            </span>
+          </div>
           <label className="ed-home-search">
             <input
               ref={search}
@@ -392,17 +420,20 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
                     <span className="ed-home-row-t">{f.name}</span>
                     <span className="ed-home-n ed-mono">{f.count}</span>
                   </button>
-                  <button
-                    type="button"
-                    className="ed-home-ren ed-press"
-                    aria-label={`Rename ${f.name}`}
-                    aria-disabled={!c.renameFolder || undefined}
-                    title={c.renameFolder ? "Rename" : NOT_YET}
-                    onClick={() => c.renameFolder && setNaming({ id: f.id, name: f.name })}
-                    data-testid={`editor-home-rename-${f.id}`}
-                  >
-                    Rename
-                  </button>
+                  {c.deleteFolder ? (
+                    <button
+                      type="button"
+                      className="ed-home-del"
+                      aria-label={`Delete folder ${f.name}`}
+                      title="Delete folder (its projects move back to Home)"
+                      onClick={() => void removeFolder(f.id)}
+                      data-testid={`editor-home-folder-delete-${f.id}`}
+                    >
+                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+                        <path d="M4 4l8 8M12 4l-8 8" />
+                      </svg>
+                    </button>
+                  ) : null}
                 </div>
               ),
             )}
@@ -492,11 +523,19 @@ export function HomeSheet({ onClose, closing }: { onClose: () => void; closing?:
                     dragged.current = null;
                     setOver(null);
                   }}
-                  onClick={() => c.openItem?.(e.item)}
+                  // The project that is open is still loaded behind Home (camera, selection, panels, runs): opening
+                  // it again just closes Home and the person is back where they were. Another project is switched to.
+                  onClick={() => (e.item.project === openProject ? onClose() : c.openItem?.(e.item))}
                   data-testid={`editor-home-item-${e.key}`}
+                  data-open={e.item.project === openProject ? "" : undefined}
                 >
                   <span className="ed-home-card-t">
                     <b>{e.name}</b> <span className="ed-home-kind">{e.kind}</span>
+                    {e.item.project === openProject && (
+                      <span className="ed-home-open" data-testid="editor-home-open">
+                        Open
+                      </span>
+                    )}
                   </span>
                   <span className="ed-home-card-d">{e.source}</span>
                   {layout === "list" ? <span className="ed-home-card-d">{folderName(e.folder)}</span> : null}
@@ -690,30 +729,52 @@ function AddContext({ projectName, onAdd }: { projectName: string; onAdd?: (inpu
     }
   };
 
-  const onFile = (file: File) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const data = String(reader.result ?? "");
-      void send({ kind: "file", name: file.name, contentBase64: data.slice(data.indexOf(",") + 1) });
+  // Files: one row each (uploading, added, or the error with a Retry). Dropped anywhere over Home, they land here.
+  const uploads = useFileUploads(async (name, contentBase64) => {
+    if (!onAdd) throw new Error(NOT_YET);
+    await onAdd({ kind: "file", name, contentBase64 });
+  });
+  const [over, setOver] = useState(false);
+  useEffect(() => {
+    if (!onAdd) return;
+    let depth = 0;
+    const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
+    const enter = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      depth++;
+      setOver(true);
     };
-    reader.readAsDataURL(file);
-  };
+    const leave = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      depth = Math.max(0, depth - 1);
+      if (!depth) setOver(false);
+    };
+    const overIt = (e: DragEvent) => hasFiles(e) && e.preventDefault();
+    const drop = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      depth = 0;
+      setOver(false);
+      const files = [...(e.dataTransfer?.files ?? [])];
+      if (files.length) {
+        setMode("file");
+        uploads.add(files);
+      }
+    };
+    document.addEventListener("dragenter", enter);
+    document.addEventListener("dragleave", leave);
+    document.addEventListener("dragover", overIt);
+    document.addEventListener("drop", drop);
+    return () => {
+      document.removeEventListener("dragenter", enter);
+      document.removeEventListener("dragleave", leave);
+      document.removeEventListener("dragover", overIt);
+      document.removeEventListener("drop", drop);
+    };
+  }, [onAdd]);
 
   return (
-    <section
-      className="ed-home-sec ed-home-drop"
-      aria-label="Add context"
-      data-testid="editor-home-add-context"
-      onDragOver={(e) => {
-        if (onAdd && e.dataTransfer?.types.includes("Files")) e.preventDefault();
-      }}
-      onDrop={(e) => {
-        const file = e.dataTransfer?.files[0];
-        if (!file) return;
-        e.preventDefault();
-        onFile(file);
-      }}
-    >
+    <section className="ed-home-sec ed-home-drop" aria-label="Add context" data-testid="editor-home-add-context" data-over={over ? "" : undefined}>
       <h3>Add context or drop files here</h3>
       <span className="ed-home-hd">Saved to {projectName}. Every agent run on it can read it.</span>
       <div className="ed-home-modes">
@@ -733,7 +794,7 @@ function AddContext({ projectName, onAdd }: { projectName: string; onAdd?: (inpu
         ))}
       </div>
       {mode === "file" ? (
-        <input type="file" aria-label="File to add" disabled={busy} onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
+        <FileDrop over={over} disabled={!onAdd} rows={uploads.rows} onFiles={uploads.add} onRetry={uploads.retry} onClear={uploads.clear} />
       ) : mode === "link" ? (
         <form
           className="ed-home-form"

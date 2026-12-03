@@ -9,18 +9,17 @@ import { SessionsSheet } from "../sessions/SessionsSheet.js";
 import { ImportSheet } from "../import/ImportSheet.js";
 import { PreviewUrlSheet, RouteSheet } from "../import/StartSheets.js";
 import { ShortcutsSheet } from "./ShortcutsSheet.js";
-import { HistorySheet } from "../history/HistorySheet.js";
 import { HomeSheet } from "../home/HomeSheet.js";
 import { SettingsSheet, type ExtraSettingsSection } from "../settings/SettingsSheet.js";
 import { useView, useViewApi } from "../stores.js";
 import { usePresence } from "./Sheet.js";
 
 export function Sheets({ settingsSections }: { settingsSections?: ExtraSettingsSection[] }) {
-  const sheet = useView((s) => s.sheet);
-  const reduced = useView((s) => s.reducedMotion);
+  // V3-10: History lives in the right slot (`Inspector`), never as a modal Sheet covering the canvas.
+  const sheet = useView((s) => (s.sheet === "history" ? null : s.sheet));
   const view = useViewApi();
   const opener = useRef<HTMLElement | null>(null);
-  const { shown, closing } = usePresence(sheet, reduced);
+  const { shown, closing } = usePresence(sheet);
 
   /** The last element outside a sheet that had focus: the opener, read before the sheet takes focus. */
   const lastFocus = useRef<HTMLElement | null>(null);
@@ -37,12 +36,6 @@ export function Sheets({ settingsSections }: { settingsSections?: ExtraSettingsS
     if (sheet) {
       if (!opener.current) {
         const a = lastFocus.current;
-        // History (C11) gives focus back to the History button, however it was opened (⇧H, a run card, a toast).
-        const history = sheet === "history" ? document.querySelector<HTMLElement>('[data-testid="editor-steps"]') : null;
-        if (history) {
-          opener.current = history;
-          return;
-        }
         // Opened from the mark's menu, which closes as the sheet opens: focus goes back to the mark.
         opener.current = a && a.isConnected && !a.closest(".ed-pop") ? a : document.querySelector<HTMLElement>('[data-testid="editor-mark"]');
       }
@@ -63,6 +56,5 @@ export function Sheets({ settingsSections }: { settingsSections?: ExtraSettingsS
   if (shown === "route") return <RouteSheet onClose={close} closing={closing} />;
   if (shown === "preview") return <PreviewUrlSheet onClose={close} closing={closing} />;
   if (shown === "system") return <SystemSheet onClose={close} closing={closing} />;
-  if (shown === "history") return <HistorySheet onClose={close} closing={closing} />;
   return null;
 }
