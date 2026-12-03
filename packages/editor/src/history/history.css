@@ -1,6 +1,6 @@
 /*
  * V3-10 History in the right slot (replaces E12 HistorySheet): 320 px timeline island sharing the right slot
- * with Inspector and RunInspector. Zero custom one-off keyframes (`ed-hist-in` & `ed-hist-view-in` deleted).
+ * with Inspector and RunInspector. Zero custom one-off keyframes.
  * All transitions/keyframes use compositor properties (`opacity`, `transform`, `scale`, `clip-path`) + V3 tokens.
  */
 .ed-hist-panel {

@@ -384,7 +384,23 @@ function useSafeAreaCamera(
         check();
       });
     };
-    const mo = new MutationObserver(soon);
+    const mo = new MutationObserver((records) => {
+      for (const r of records) {
+        if (r.type === "childList") {
+          soon();
+          return;
+        }
+        if (
+          r.target instanceof Element &&
+          r.target.matches(
+            '[data-testid="editor-side"], [data-testid="editor-panel"], [data-testid="editor-inspector"], .ed-isl, [data-testid="composer"], [data-testid="editor-runs"], [data-testid="editor-pages-bar"], [data-testid="editor-rail"]',
+          )
+        ) {
+          soon();
+          return;
+        }
+      }
+    });
     mo.observe(el.ownerDocument.body, { subtree: true, attributes: true, attributeFilter: ["data-state", "data-hidden"] });
     // The canvas's own chrome coming and going (the pages bar): its direct children only.
     mo.observe(el, { childList: true });

@@ -252,6 +252,9 @@ export async function startInspaServer(opts: InspaServerOptions): Promise<InspaS
   // The commands the router serves as Hono handlers given the body (command-routes.ts, #12): the project writes so far.
   const commands = createProjectWrites({ ...(projectRoot ? { projectRoot } : {}) });
   const server = createServer(createDaemonListener({ token, port: () => boundPort, handle, commands }));
+  // Keep local HTTP/1.1 sockets open longer than Node's 5 s default so bursty client requests don't hit close races.
+  server.keepAliveTimeout = 60_000;
+  server.headersTimeout = 65_000;
 
   // WebSocket upgrades pass the same Host/Origin checks as every request (guard.ts); the event socket (#12) is the
   // one WebSocket route.

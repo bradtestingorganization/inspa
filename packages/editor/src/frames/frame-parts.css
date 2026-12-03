@@ -45,6 +45,7 @@
    fades in and grows from scale .96 on the snap spring. Nothing moves on hover. The status chip (a word, V3-02 FR-8)
    always shows. Reduced motion: no fade, no grow. */
 .ed-fr > .v-fh .v-chip { isolation: isolate; height: 20px; border-radius: 5px; background: transparent; box-shadow: none; color: var(--muted); }
+.ed-fr > .v-fh .v-chip.ed-gapchip { background: var(--warn-soft); color: var(--warn-text); }
 .ed-fr > .v-fh .v-chip::after {
   content: "";
   position: absolute;
@@ -60,7 +61,7 @@
 .ed-fr > .v-fh .v-chip[data-tone="island"] { color: var(--ink-2); }
 .ed-fr > .v-fh .v-chip[data-tone="island"]::after { opacity: 1; transform: none; }
 .ed-fr > .v-fh :is(.v-chip, .m) { transition: opacity var(--dur-1) linear, visibility 0s linear 0s; }
-.ed-fr:not(:hover, [data-selected], [data-focused]) > .v-fh .v-chip:not(.v-chip--err, .v-chip--pin, .v-chip--explore, :is([data-testid="editor-frame-status"], [data-testid="editor-frame-edited"], [data-testid="editor-frame-explore"]), [data-open], :focus-visible) {
+.ed-fr:not(:hover, [data-selected], [data-focused]) > .v-fh .v-chip:not(.v-chip--err, .v-chip--pin, .v-chip--explore, :is([data-testid="editor-frame-status"], [data-testid="editor-frame-edited"], [data-testid="editor-frame-gaps"], [data-testid="editor-frame-explore"]), [data-open], :focus-visible) {
   opacity: 0;
   visibility: hidden;
   transition: opacity var(--dur-1) linear, visibility 0s linear var(--dur-1);

@@ -68,10 +68,22 @@ async function open(page: Page, id: string) {
  */
 async function wideEnough(page: Page, id: string) {
   await frame(page, id).scrollIntoViewIfNeeded();
-  if (((await frame(page, id).boundingBox())?.width ?? 0) >= 280) return;
-  await frame(page, id).getByTestId("editor-frame-header").click();
+  const fbox = await frame(page, id).boundingBox();
+  const hbox = await frame(page, id).getByTestId("editor-frame-header").boundingBox();
+  const cbox = await page.getByTestId("composer-wrap").boundingBox();
+  const covered = !!(hbox && cbox && hbox.y + hbox.height > cbox.y - 8 && hbox.x + hbox.width > cbox.x && hbox.x < cbox.x + cbox.width);
+  if ((fbox?.width ?? 0) >= 280 && !covered) return;
+  if (covered) {
+    await page.mouse.move(720, 450);
+    await page.mouse.wheel(0, 160);
+    await page.waitForTimeout(150);
+  }
+  await frame(page, id)
+    .getByTestId("editor-frame-header")
+    .click({ position: { x: 24, y: 10 } });
   await page.keyboard.press("Shift+@");
   await expect(frame(page, id).getByTestId("editor-frame-menu-chip")).toHaveCount(1);
+  await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
   await frame(page, id).scrollIntoViewIfNeeded();
 }
 
@@ -109,7 +121,7 @@ test("Make it real on a page puts an explore draft onto a page and says its rout
   await page.screenshot({ path: info.outputPath("made-real-toast.png") });
   await expect(frame(page, "plans")).toHaveCount(0, { timeout: 15_000 });
   // It lands on the canvas where the explore frame was, as the page's frame (#1022).
-  await expect(page.getByRole("group", { name: "plans page, /plans" })).toHaveCount(1, { timeout: 15_000 });
+  await expect(page.getByRole("listitem", { name: "plans page, /plans" })).toHaveCount(1, { timeout: 15_000 });
   expect(git(app, "status", "--porcelain", "-uall")).toMatch(/src\/pages\/.*plans/i);
 });
 
@@ -125,7 +137,7 @@ test("a draft that can't go onto a page says why, and Keep as a draft moves it i
   await t.getByTestId("editor-toast-action").click();
   await expect(toast(page).filter({ hasText: "Made calm real as the draft calm" })).toBeVisible({ timeout: 15_000 });
   await expect(frame(page, "calm")).toHaveCount(0, { timeout: 15_000 });
-  await expect(page.getByRole("group", { name: "calm page, /__inspa/proto/calm" })).toHaveCount(1, { timeout: 15_000 });
+  await expect(page.getByRole("listitem", { name: "calm page, /__inspa/proto/calm" })).toHaveCount(1, { timeout: 15_000 });
   expect(existsSync(path.join(app, "inspa", "drafts", "calm", "A.tsx"))).toBe(true);
   expect(existsSync(path.join(app, "inspa", "drafts", "calm", "split.css"))).toBe(true);
 });

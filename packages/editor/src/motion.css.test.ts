@@ -13,7 +13,9 @@ interface Fs {
 const fsModule = "node:fs";
 const { readdirSync, readFileSync, statSync } = (await import(/* @vite-ignore */ fsModule)) as Fs;
 const join = (...parts: string[]) => parts.join("/").replace(/\/+/g, "/");
-const root = decodeURIComponent(new URL("../../..", import.meta.url).pathname).replace(/\/$/, "");
+const root = decodeURIComponent(new URL("../../..", import.meta.url).pathname)
+  .replace(/^\/([A-Za-z]:)/, "$1")
+  .replace(/\/$/, "");
 const relative = (from: string, to: string) => to.slice(from.length + 1);
 const DIRS = [join(root, "packages/editor/src"), join(root, "packages/kit")];
 

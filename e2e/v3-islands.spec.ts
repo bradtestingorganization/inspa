@@ -389,6 +389,7 @@ test.describe("visuals", () => {
       const left = page.getByTestId("project-island");
       const right = page.getByTestId("people-island");
       await expect(page.getByTestId("editor-app-state")).toHaveText("Running", { timeout: 30_000 });
+      await page.evaluate(() => document.fonts.ready);
       await expect(left).toHaveScreenshot(`project-island-${scheme}.png`, { mask, animations: "disabled", maxDiffPixelRatio: 0.01 });
       await expect(right).toHaveScreenshot(`people-island-${scheme}.png`, { mask, animations: "disabled", maxDiffPixelRatio: 0.01 });
       await page.getByTestId("editor-zoom-pct").click();

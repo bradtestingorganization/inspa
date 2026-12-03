@@ -1103,7 +1103,7 @@ function Roving({ children }: { children: ReactNode }) {
       root.removeEventListener("focusin", sync);
       mo.disconnect();
     };
-  });
+  }, []);
   return (
     <div ref={el} className="ed-sbar-row" style={{ display: "contents" }}>
       {children}

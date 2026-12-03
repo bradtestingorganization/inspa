@@ -305,7 +305,7 @@ export function describe(sel) {
 /** The e2e shards ci.yml runs on a pull request (`e2e (1)` .. `e2e (4)`, all required checks in tools/board.py). */
 export const CI_SHARDS = 4;
 /** Selected projects per shard before the plan adds a shard: a shard's own setup is about a minute. */
-export const CI_PER_SHARD = 10;
+export const CI_PER_SHARD = 12;
 /** Projects the e2e shards never run: `perf` has its own job in ci.yml (INSPA_E2E_SKIP_PERF ignores its spec). */
 export const CI_SKIP = ["perf"];
 

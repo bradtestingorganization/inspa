@@ -194,7 +194,13 @@ test("T-INS-07: Like this rings every match on the canvas and the thumb glides o
   const visible = await page
     .frameLocator(FRAME)
     .locator(".invoice-table .pill")
-    .evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().bottom <= innerHeight).length);
+    .evaluateAll(
+      (els) =>
+        els.filter((e) => {
+          const r = e.getBoundingClientRect();
+          return r.bottom > 0 && r.top < innerHeight;
+        }).length,
+    );
   expect(visible).toBeGreaterThan(1);
   expect(visible).toBeLessThanOrEqual(n);
   await like.click();

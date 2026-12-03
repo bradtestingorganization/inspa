@@ -198,7 +198,18 @@ test("sign-in answers the fake user; the Signed out state answers 401", async ({
   expect(login).toMatchObject({ status: 200, body: { user: USER, token: "inspa-fake-token" } });
 
   await show(page, "signed-out");
-  await expect.poll(async () => (await call(page, "GET", "/api/me")).status, { timeout: 30_000 }).toBe(401);
+  await expect
+    .poll(
+      async () => {
+        try {
+          return (await call(page, "GET", "/api/me")).status;
+        } catch {
+          return 0;
+        }
+      },
+      { timeout: 30_000 },
+    )
+    .toBe(401);
   expect((await call(page, "GET", "/api/me")).body).toEqual({ error: "unauthorized" });
 
   // V3-02 T-CV-07: a frame's chips show on hover (hidden at rest).

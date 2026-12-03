@@ -57,6 +57,8 @@ const mode = (page: Page) => page.getByTestId("editor-canvas").getAttribute("dat
 async function open(page: Page) {
   await page.goto(new URL("/", baseUrl).toString());
   await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });
+  // Wait for the late pages bar to mount and trigger refit before measuring frame screen coordinates.
+  await expect(page.getByTestId("editor-pages-bar")).toBeVisible({ timeout: 15_000 });
 }
 
 /** A drag on the canvas, in a few steps so the draw handler sees it as one gesture. */

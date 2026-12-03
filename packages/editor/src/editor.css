@@ -664,6 +664,7 @@
   transform-origin: 0 0;
   transform: scale(calc(1 / var(--k-zoom, 1))) translate(-50%, 18px);
 }
+.ed-conn-pop[data-flip="above"] { transform: scale(calc(1 / var(--k-zoom, 1))) translate(-50%, calc(-100% - 18px)); }
 .ed-conn-pop-h { display: flex; align-items: center; gap: 8px; }
 .ed-conn-pop-h b { flex: 1; color: var(--ink); font-size: 13px; font-weight: var(--fw-semibold, 600); }
 .ed-conn-pop-kind { padding: 0 6px; border-radius: 4px; background: var(--sel-soft); color: var(--sel-text); font-size: 11px; line-height: 18px; }

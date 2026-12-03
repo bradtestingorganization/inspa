@@ -16,7 +16,7 @@
  */
 import { PROTOCOL_VERSION, type MarkBox, type TreeMessage } from "@inspa/protocol";
 import { FROM_PREFIX } from "../present/presentSrc.js";
-import { memo, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { chromeScale, HEADER_ROOM, type Arrow, type Frame } from "../doc.js";
 import { sourceLabel } from "../frames/status.js";
 import { iframeOf } from "../layers/LayersPanel.js";
@@ -300,6 +300,16 @@ const KIND_NAME = { link: "Link", redirect: "Redirect", opens: "Opens", seen: "S
  */
 function ConnectorPopover({ c, frames, onHide, onPlay }: { c: ConnectorLayout; frames: readonly Frame[]; onHide: () => void; onPlay: () => void }) {
   const { openSource } = useCommands();
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    delete node.dataset.flip;
+    const r = node.getBoundingClientRect();
+    const comp = node.ownerDocument.querySelector<HTMLElement>('[data-testid="composer"]')?.getBoundingClientRect();
+    const bottomLimit = comp ? Math.min(window.innerHeight - 12, comp.top - 12) : window.innerHeight - 12;
+    if (r.bottom > bottomLimit && r.top - r.height - 36 >= 64) node.dataset.flip = "above";
+  }, [c.id, c.label.x, c.label.y]);
   const from = frames.find((f) => f.id === c.from);
   const to = frames.find((f) => f.id === c.to);
   const found = !c.kind ? "A step of a flow" : c.kind === "seen" ? "Seen in Interact mode" : "In the code";
@@ -307,7 +317,14 @@ function ConnectorPopover({ c, frames, onHide, onPlay }: { c: ConnectorLayout; f
   const go = c.source && openSource ? `${c.source.file}:${c.source.line}` : null;
   const why = !c.source ? "Seen in Interact mode: there is no line in the code to open" : "Opening the code isn't wired in this editor yet";
   return (
-    <div className="ed-conn-pop" role="dialog" aria-label="Connector" data-testid="editor-connector-popover" style={{ left: c.label.x, top: c.label.y }}>
+    <div
+      ref={ref}
+      className="ed-conn-pop"
+      role="dialog"
+      aria-label="Connector"
+      data-testid="editor-connector-popover"
+      style={{ left: c.label.x, top: c.label.y }}
+    >
       <div className="ed-conn-pop-h">
         <b>Connector</b>
         <span className="ed-conn-pop-kind">{c.kind ? KIND_NAME[c.kind] : "Flow"}</span>

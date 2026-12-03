@@ -72,7 +72,7 @@ test.beforeAll(async () => {
     windowsHide: true,
   });
   for (let i = 0; i < 300 && !(await isUp(`http://127.0.0.1:${devPort}/`)); i++) await new Promise((r) => setTimeout(r, 200));
-  const started = await startInspa(app, {}, { args: ["--url", `http://127.0.0.1:${devPort}`, "--proxy"] });
+  const started = await startInspa(app, { INSPA_AGENT: "none" }, { args: ["--url", `http://127.0.0.1:${devPort}`, "--proxy"] });
   inspa = started.child;
   baseUrl = started.url;
 });

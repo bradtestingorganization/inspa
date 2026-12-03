@@ -172,8 +172,8 @@
 .ed-decide-keep:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .ed-decide-pick[aria-disabled="true"] { background: var(--fill); color: var(--muted); }
 .ed-decide-pick:focus-visible { outline: none; box-shadow: var(--focus-ring); }
-.ed [data-frame][data-dim] { opacity: 0.55; transition: opacity var(--dur-fade) linear; }
+.ed [data-frame^="option-"][data-dim] { opacity: 0.55; transition: opacity var(--dur-fade) linear; }
 .ed-comp .ed-f-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) {
-  .ed [data-frame][data-dim] { transition: none; }
+  .ed [data-frame^="option-"][data-dim] { transition: none; }
 }

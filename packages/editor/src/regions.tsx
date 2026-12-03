@@ -122,22 +122,26 @@ export function Regions() {
       if (!r || r.hidden || r.dataset.state === "closing") return;
       r.dataset.state = "closing";
       lastShown = null;
-      for (const a of r.getAnimations()) a.cancel();
+      for (const a of r.getAnimations?.() ?? []) a.cancel();
       const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const a = r.animate([{ opacity: 1 }, { opacity: 0 }], { duration: reduced ? 120 : 80, easing: "linear", fill: "forwards" });
       const done = () => {
         if (r.dataset.state === "closing") {
           r.dataset.state = "closed";
           r.hidden = true;
         }
       };
-      a.onfinish = done;
-      a.oncancel = done;
+      const a = r.animate?.([{ opacity: 1 }, { opacity: 0 }], { duration: reduced ? 120 : 80, easing: "linear", fill: "forwards" });
+      if (a) {
+        a.onfinish = done;
+        a.oncancel = done;
+      } else {
+        done();
+      }
     };
     const showRing = (el: HTMLElement) => {
       const r = focusRing.current;
       if (!r) return;
-      for (const a of r.getAnimations()) a.cancel();
+      for (const a of r.getAnimations?.() ?? []) a.cancel();
       const b = el.getBoundingClientRect();
       if (b.width < 1 || b.height < 1) return;
       const cs = getComputedStyle(el);
@@ -151,7 +155,7 @@ export function Regions() {
       r.dataset.motion = reduced ? "fade" : "snap";
       r.dataset.state = "open";
       lastShown = el;
-      r.animate(
+      r.animate?.(
         reduced
           ? [{ opacity: 0 }, { opacity: 1 }]
           : [

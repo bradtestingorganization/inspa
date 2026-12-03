@@ -150,7 +150,13 @@ test.describe("reduced motion", () => {
     const visible = await page
       .frameLocator("iframe.ed-app")
       .locator(".invoice-table .pill")
-      .evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().bottom <= innerHeight).length);
+      .evaluateAll(
+        (els) =>
+          els.filter((e) => {
+            const r = e.getBoundingClientRect();
+            return r.bottom > 0 && r.top < innerHeight;
+          }).length,
+      );
     expect(visible).toBeGreaterThan(1);
     await likeBtn.click();
     await expect(page.getByTestId("editor-sel")).toHaveCount(1);

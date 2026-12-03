@@ -292,7 +292,9 @@ export function snapshotsFor(search: string, doc?: DocStore, frames?: FramesStor
   return doc ? createDaemonSnapshots(doc, frames) : NO_SNAPSHOTS;
 }
 
-export function EditorHost({ api: apiProp, search, go = (url) => window.location.assign(url), room, store: storeProp, doc: docProp }: EditorHostProps) {
+const defaultGo = (url: string) => window.location.assign(url);
+
+export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: storeProp, doc: docProp }: EditorHostProps) {
   const api = useMemo(() => apiProp ?? createApi(), [apiProp]);
   const [own] = useState(() => storeProp ?? createSessionStore());
   const store = storeProp ?? own;

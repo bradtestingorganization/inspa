@@ -317,6 +317,8 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       raf = 0;
       const s = store.getState();
       const hover = el.querySelector<HTMLElement>("[data-testid=editor-hover]")!;
+      const chip = el.querySelector<HTMLElement>("[data-testid=editor-selchip]");
+      const chipH = chip ? chip.offsetHeight || 18 : 18;
       const hr = s.hover && !s.interact ? toScreen(s.hover.frameId, s.hover.box) : null;
       hover.hidden = !hr;
       if (hr) {
@@ -426,12 +428,11 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
           }, 80);
         }
       }
-      const chip = el.querySelector<HTMLElement>("[data-testid=editor-selchip]");
       if (chip && primaryRect) {
         const r = primaryRect;
         // The frame's top on screen: a selection near it wears the chip inside, off the header lane (V3-02 T-CV-06).
         const frameTop = sel[0] ? toScreen(sel[0].frameId, { x: 0, y: 0, width: 0, height: 0 })?.y : undefined;
-        const p = chipPlacement(r, chip.offsetHeight || 18, 0, 4, frameTop);
+        const p = chipPlacement(r, chipH, 0, 4, frameTop);
         if (p.inside) chip.dataset.inside = "";
         else delete chip.dataset.inside;
         // The ring's tab rides with it, on the same glide (V3-01 snap: "the selection ring and its tab").

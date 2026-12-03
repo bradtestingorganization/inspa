@@ -1263,8 +1263,8 @@ test("SY-3: a draft file's runs say Working…, list newest first, name no file,
   await expect(page.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
   // The depth arrives from GET /api/drafts/file after the first paint: wait until the editor shows a draft.
   await expect(page.getByTestId("editor-make-real")).toHaveText("Make it real", { timeout: 15_000 });
-  // A draft file's app state reads "Ready" where a repo's reads "Running".
-  await expect(page.getByTestId("editor-app-state")).toHaveText(/^(Running|Ready)$/, { timeout: 30_000 });
+  // V3-05 T-ISL-10: a draft file has no app status.
+  await expect(page.getByTestId("editor-app-state")).toHaveCount(0);
   const tray = stack(page);
   const FILE_STEP_COST = /\.tsx\b|\bstep \d|\$\d|\d+(\.\d+)?\s*¢/i;
   hold!.hold();

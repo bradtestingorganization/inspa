@@ -9,7 +9,7 @@
  * promoting a draft into the repo only).
  */
 import { type DocStore, type Frame, type FrameCommands, type FrameFacts, type FramesStore, toast } from "@inspa/editor";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { InspaApi } from "../api.js";
 import type { ExploreDraftRecord } from "@inspa/protocol";
 import type { ProposalInfo } from "../api/proposals.js";
@@ -541,5 +541,5 @@ export function useHostDrafts(api: InspaApi, doc: DocStore, facts: FramesStore, 
     window.addEventListener("inspa:drafts-changed", on);
     return () => window.removeEventListener("inspa:drafts-changed", on);
   }, []);
-  return () => setTick((t) => t + 1);
+  return useCallback(() => setTick((t) => t + 1), []);
 }

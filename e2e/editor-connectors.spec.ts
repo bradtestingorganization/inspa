@@ -810,6 +810,7 @@ test.describe("Canvas notes (FR-16)", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(new URL("/", baseUrl).toString());
     await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });
+    await expect(page.getByTestId("editor-pages-bar")).toBeVisible({ timeout: 15_000 });
     const dash = page.locator('[data-frame="s1"]');
     const fb = (await dash.boundingBox())!;
     // N is the Draw tool's sticky note now; this note is the menu's "Add a note", put where the pointer last was: the
@@ -839,12 +840,19 @@ test.describe("Canvas notes (FR-16)", () => {
     await expect.poll(async () => Math.round((await note.boundingBox())!.y)).toBe(Math.round(nb.y));
 
     // Dashboard dragged right: its note goes with it, and the saved layout agrees after a reload.
-    // Grabbed clear of Invoices, which now covers the left end of Dashboard's header.
+    // Re-read Dashboard after Invoices opened the inspector (which pans the camera), and grab clear of Invoices.
     const cover = (await page.locator('[data-frame="s2"]').boundingBox())!;
-    await dragHeader(page, "s1", cover.x + cover.width - fb.x + 30, 300, 0);
-    const fb2 = (await dash.boundingBox())!;
-    expect(fb2.x - fb.x).toBeGreaterThan(200);
-    await expect.poll(async () => Math.round((await note.boundingBox())!.x - fb2.x)).toBe(Math.round(nb.x - fb.x));
+    const fbNow = (await dash.boundingBox())!;
+    await dragHeader(page, "s1", cover.x + cover.width - fbNow.x + 24, 300, 0);
+    // Selecting 1280px Dashboard with Inspector open triggers clearShift (~143px left camera pan), so check world displacement.
+    expect(await dash.evaluate((el) => Number.parseFloat(el.style.left))).toBeGreaterThan(200);
+    await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
+    await expect
+      .poll(async () => {
+        const fb2 = (await dash.boundingBox())!;
+        return Math.abs((await note.boundingBox())!.x - fb2.x - (nb.x - fb.x));
+      })
+      .toBeLessThan(2);
     await page.waitForTimeout(500);
     await page.reload();
     await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });

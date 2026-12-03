@@ -299,6 +299,10 @@ test("⇧S spreads a frame's states under a bracket with its label; Collapse fol
   await open(page);
   await page.keyboard.press("Shift+!");
   await settle(page);
+  // Wait for any live iframe to report inspa:ready before spreading so StateChip doesn't change count mid-assertion.
+  if (await frame(page, "s2").locator('iframe[src^="http"]').count()) {
+    await expect(frame(page, "s2").locator("iframe")).toHaveAttribute("data-loaded", "", { timeout: 15_000 });
+  }
   await frame(page, "s2").getByTestId("editor-frame-header").locator("b").click();
   await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
   await page.keyboard.press("Shift+S");
