@@ -297,12 +297,12 @@ test("double-click renames the canvas label; the draft has its chip; hover and s
 
 test("⇧S spreads a frame's states under a bracket with its label; Collapse folds them back (FR-7)", async ({ page }) => {
   await open(page);
+  // Let s2's live iframe report inspa:ready (Data5) before Shift+! zooms out to snapshot LOD and unmounts it.
+  await page.keyboard.press("Control+0");
+  await expect(frame(page, "s2").locator("iframe")).toHaveAttribute("data-loaded", "", { timeout: 15_000 });
+  await expect(frame(page, "s2").getByTestId("editor-frame-state")).toContainText("5", { timeout: 10_000 });
   await page.keyboard.press("Shift+!");
   await settle(page);
-  // Wait for any live iframe to report inspa:ready before spreading so StateChip doesn't change count mid-assertion.
-  if (await frame(page, "s2").locator('iframe[src^="http"]').count()) {
-    await expect(frame(page, "s2").locator("iframe")).toHaveAttribute("data-loaded", "", { timeout: 15_000 });
-  }
   await frame(page, "s2").getByTestId("editor-frame-header").locator("b").click();
   await expect(frame(page, "s2")).toHaveAttribute("data-selected", "");
   await page.keyboard.press("Shift+S");

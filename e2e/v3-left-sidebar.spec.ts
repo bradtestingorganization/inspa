@@ -481,14 +481,48 @@ test("MO-LS-16: a Screens row's click flies to its frame and the frame's ring pu
   await page.keyboard.press("ControlOrMeta+1");
   await expect(page.getByTestId("editor-side")).toHaveAttribute("data-state", "open");
   const frame = page.locator('[data-frame="s3"]');
+  // Watch data-pulse and its 220 ms CSS animation in the page so fast/busy runs don't finish between CDP roundtrips.
+  const observed = page.evaluate(
+    () =>
+      new Promise<{ pulsed: boolean; ring: Array<[string, string]> }>((resolve) => {
+        const el = document.querySelector<HTMLElement>('[data-frame="s3"]');
+        if (!el) return resolve({ pulsed: false, ring: [] });
+        let pulsed = el.hasAttribute("data-pulse");
+        let ring: Array<[string, string]> = [];
+        const readRing = () => {
+          const a = el.getAnimations({ subtree: true }).find((x) => (x as CSSAnimation).animationName === "ed-ring-pulse");
+          const k = (a?.effect as KeyframeEffect | undefined)?.getKeyframes() ?? [];
+          if (k.length) ring = k.map((f) => [String(f.opacity), String(f.transform)]);
+        };
+        if (pulsed) readRing();
+        const obs = new MutationObserver(() => {
+          if (el.hasAttribute("data-pulse")) {
+            pulsed = true;
+            readRing();
+          }
+        });
+        obs.observe(el, { attributes: true, attributeFilter: ["data-pulse"] });
+        el.addEventListener(
+          "animationstart",
+          (ev) => {
+            if ((ev as AnimationEvent).animationName === "ed-ring-pulse") {
+              readRing();
+              obs.disconnect();
+              resolve({ pulsed: pulsed || el.hasAttribute("data-pulse"), ring });
+            }
+          },
+          { once: true },
+        );
+        setTimeout(() => {
+          obs.disconnect();
+          resolve({ pulsed, ring });
+        }, 5000);
+      }),
+  );
   await page.getByTestId("screens-list").getByTestId("screens-row").filter({ hasText: "/customers" }).click();
   await expect(frame).toHaveAttribute("data-selected", "");
-  await expect(frame).toHaveAttribute("data-pulse", "");
-  const ring = await frame.evaluate((el) => {
-    const a = el.getAnimations({ subtree: true }).find((x) => (x as CSSAnimation).animationName === "ed-ring-pulse");
-    const k = (a?.effect as KeyframeEffect | undefined)?.getKeyframes() ?? [];
-    return k.map((f) => [String(f.opacity), String(f.transform)]);
-  });
+  const { pulsed, ring } = await observed;
+  expect(pulsed).toBe(true);
   expect(ring).toEqual([
     ["0.5", "scale(1)"],
     ["1", "scale(1.01)"],

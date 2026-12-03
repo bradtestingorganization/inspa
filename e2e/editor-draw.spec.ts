@@ -266,7 +266,12 @@ test("a Library card dropped on the empty canvas becomes a component layer", asy
   await page.keyboard.press("ControlOrMeta+4");
   const card = page.getByTestId("editor-panel").locator('[data-testid="library-card"][data-name="Button"]');
   await expect(card).toBeVisible({ timeout: 15_000 });
-  await card.dragTo(page.getByTestId("editor-canvas"), { targetPosition: { x: 700, y: 560 } });
+  // Drop on empty canvas below s1 (s1/s2 positions depend on the V3-02 safe-area fit once Library is open).
+  const fb = await page.locator('[data-frame="s1"]').boundingBox();
+  if (!fb) throw new Error("no frame");
+  await card.dragTo(page.getByTestId("editor-canvas"), {
+    targetPosition: { x: Math.round(fb.x + fb.width / 2), y: Math.round(fb.y + fb.height) + 32 },
+  });
   await expect(page.locator('[data-layer][data-kind="component"]')).toHaveCount(1);
   await expect(chips(page)).toHaveCount(1);
 });

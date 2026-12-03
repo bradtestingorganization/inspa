@@ -178,7 +178,7 @@ function ComponentsTab() {
   // Drag a card onto a frame: the canvas hears the drop (frames are shielded), and the spot is found in the frame.
   const doc = useDocApi();
   const [detail, setDetail] = useState<LibComponent | null>(null);
-  const [dragging, setDragging] = useState<LibComponent | null>(null);
+  const draggingRef = useRef<LibComponent | null>(null);
   const ghostRef = useRef<Ghost | null>(null);
   const ghostHost = (): GhostHost | null => {
     const canvas = document.querySelector<HTMLElement>(".ed-canvas");
@@ -227,7 +227,7 @@ function ComponentsTab() {
     if (tries > 0) setTimeout(() => selectWhenThere(frameId, src, tries - 1), 250);
   };
   useEffect(() => {
-    if (!dragging || !panels?.insertComponent) return;
+    if (!panels?.insertComponent) return;
     const canvas = document.querySelector<HTMLElement>(".ed-canvas");
     if (!canvas) return;
     // The canvas-level scene takes the drop where no live screen is, and on a drawn frame (which wins over a screen under it).
@@ -238,32 +238,34 @@ function ComponentsTab() {
     };
     // The pointer, for the ghost: dragover fires on the document wherever the pointer is (never 0,0 but at the very end).
     const track = (e: DragEvent) => {
+      if (!draggingRef.current) return;
       if (e.dataTransfer?.types.includes(CARD_MIME) && (e.clientX || e.clientY))
         ghostRef.current?.move(e.clientX, e.clientY, blank(e), canvas.contains(e.target as Node));
     };
     const over = (e: DragEvent) => {
-      if (!e.dataTransfer?.types.includes(CARD_MIME)) return;
+      if (!draggingRef.current || !e.dataTransfer?.types.includes(CARD_MIME)) return;
       e.preventDefault();
       // Off a screen the cursor says not-allowed (the browser's), and no drop is fired.
       e.dataTransfer.dropEffect = blank(e) || ghostRef.current?.valid(e.clientX, e.clientY) ? "copy" : "none";
     };
     const drop = (e: DragEvent) => {
-      if (!e.dataTransfer?.types.includes(CARD_MIME)) return;
+      const c = draggingRef.current;
+      if (!c || !e.dataTransfer?.types.includes(CARD_MIME)) return;
       e.preventDefault();
       if (blank(e)) {
         // A component layer in the scene, with the same settle as any drop.
         ghostRef.current?.land({ x: e.clientX, y: e.clientY });
         ghostRef.current = null;
-        sceneDrop()?.put({ name: dragging.name, props: cardProps(dragging) }, e.clientX, e.clientY);
-        return setDragging(null);
+        sceneDrop()?.put({ name: c.name, props: cardProps(c) }, e.clientX, e.clientY);
+        draggingRef.current = null;
+        return;
       }
       const r = canvas.getBoundingClientRect();
       const at = frameAt(doc.getState().frames, view.getState().camera, r, e.clientX, e.clientY);
-      const c = dragging;
       const lit = ghostRef.current?.spot();
       ghostRef.current?.land();
       ghostRef.current = null;
-      setDragging(null);
+      draggingRef.current = null;
       if (!at) return setNote({ text: "Drop it on a screen.", err: true });
       // The spot the canvas was showing is the one that lands; the screen is asked again only if it hadn't answered.
       void (lit && lit.frameId === at.frame.id ? Promise.resolve(lit) : spotIn(at.frame, at.x, at.y)).then((spot) => {
@@ -273,12 +275,12 @@ function ComponentsTab() {
     };
     // MO-LS-9 › Interrupted: Esc puts the ghost back on its card and nothing lands.
     const esc = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (!draggingRef.current || e.key !== "Escape") return;
       e.preventDefault();
       e.stopPropagation();
       ghostRef.current?.end();
       ghostRef.current = null;
-      setDragging(null);
+      draggingRef.current = null;
     };
     window.addEventListener("keydown", esc, true);
     document.addEventListener("dragover", track, true);
@@ -290,7 +292,7 @@ function ComponentsTab() {
       canvas.removeEventListener("dragover", over);
       canvas.removeEventListener("drop", drop);
     };
-  }, [dragging, panels, doc, view]);
+  }, [panels, doc, view]);
 
   // V3-06 › Keys, Library drag's keyboard path: Enter on a card enters placing (`library-placing`): the slots of the
   // selected element (else of the selected screen, else the screen at the canvas's middle) show as the insertion line;
@@ -424,13 +426,13 @@ function ComponentsTab() {
                           hideNativeDragImage(e.nativeEvent);
                           const host = ghostHost();
                           ghostRef.current = host ? startGhost(host, e.currentTarget, { x: e.clientX, y: e.clientY }) : null;
-                          setDragging(c);
+                          draggingRef.current = c;
                         }}
                         onDragEnd={() => {
                           // A drag that didn't land (Esc, or dropped off the canvas): the ghost flies back to its card.
                           ghostRef.current?.end();
                           ghostRef.current = null;
-                          setDragging(null);
+                          draggingRef.current = null;
                         }}
                         disabled={!panels?.insertComponent}
                         onClick={() => pick(c)}

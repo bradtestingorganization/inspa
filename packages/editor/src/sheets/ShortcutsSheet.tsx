@@ -4,8 +4,7 @@
  * it and focus goes back where it was (Sheets.tsx). Settings › Keyboard shortcuts shows the same list, unfiltered.
  * Windows and Linux: ⌘ is Ctrl, ⌥ is Alt.
  */
-import { prefersReducedMotion, settleMs, springLinear, springs } from "@inspa/kit/motion";
-import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { memo, useState, type CSSProperties } from "react";
 import { SHORTCUT_GROUPS } from "../keys.js";
 import type { Region } from "../focus.js";
 import { SearchGlyph } from "../panels/icons.js";
@@ -24,23 +23,9 @@ export function shortcutGroups(first: Region | null = null, filter = "") {
     .filter((g) => g.rows.length > 0);
 }
 
-export function ShortcutList({ first = null, filter = "" }: { first?: Region | null; filter?: string }) {
-  const root = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const el = root.current;
-    if (!el || prefersReducedMotion()) return;
-    const sections = el.querySelectorAll<HTMLElement>(".ed-set-sec");
-    sections.forEach((sec, idx) => {
-      sec.animate([{ opacity: 0 }, { opacity: 1 }], {
-        duration: settleMs(springs.snap),
-        easing: springLinear(springs.snap),
-        delay: idx * 24,
-        fill: "backwards",
-      });
-    });
-  }, []);
+export const ShortcutList = memo(function ShortcutList({ first = null, filter = "" }: { first?: Region | null; filter?: string }) {
   return (
-    <div ref={root} className="ed-keys" data-testid="editor-shortcuts">
+    <div className="ed-keys" data-testid="editor-shortcuts">
       {shortcutGroups(first, filter).map((g, idx) => (
         <section
           key={g.title}
@@ -75,7 +60,7 @@ export function ShortcutList({ first = null, filter = "" }: { first?: Region | n
       ))}
     </div>
   );
-}
+});
 
 export function ShortcutsSheet({ onClose, closing }: { onClose: () => void; closing: boolean }) {
   // The region that had focus when "?" was pressed, read before the sheet takes focus.

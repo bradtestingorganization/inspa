@@ -45,10 +45,12 @@ async function open(page: Page) {
   await expect(page.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   await expect(page.frameLocator("iframe.ed-app").locator(".pill").first()).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
+  await expect(page.getByTestId("editor-pages-bar")).toBeVisible({ timeout: 15_000 });
   // 75%: ⌘0 then ⌘−, the overlay spec's own way; wait for the camera spring to settle.
   await page.keyboard.press("Control+0");
   await page.keyboard.press("Control+-");
   await expect(page.getByTestId("editor-zoom-pct")).toHaveText("75%");
+  await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
   await expect
     .poll(async () => {
       const a = (await inApp(page, ".pill", 0)).x;
@@ -340,8 +342,12 @@ test.describe("motion on", () => {
       await open(page);
       // 1. hover
       const p0 = await inApp(page, ".pill", 0);
-      await page.mouse.move(p0.x + p0.width / 2, p0.y + p0.height / 2);
-      await expect(page.getByTestId("editor-hover")).toBeVisible();
+      await expect
+        .poll(async () => {
+          await page.mouse.move(p0.x + p0.width / 2, p0.y + p0.height / 2);
+          return await page.getByTestId("editor-hover").isVisible();
+        })
+        .toBe(true);
       await page.screenshot({ path: info.outputPath(`sel-${theme}-1-hover.png`) });
       // 2. selected
       await page.mouse.down();

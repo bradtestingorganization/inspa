@@ -233,6 +233,11 @@ test("Slow adds 1.5 s to every request of the frame", async ({ page }, info) => 
   await expect(frame.getByText("2 invoices")).toBeVisible({ timeout: 30_000 });
   expect((await call(page, "GET", "/api/invoices")).ms).toBeLessThan(1000);
 
+  // V3-02 T-CV-07: a frame's chips show on hover (hidden at rest).
+  await page
+    .locator('[data-frame="s1"]')
+    .getByTestId("editor-frame-header")
+    .hover({ position: { x: 4, y: 12 } });
   await page.locator('[data-frame="s1"]').getByRole("button", { name: "Frame menu" }).click();
   await page.getByRole("menuitem", { name: "Slow data" }).click();
   await expect(page.getByTestId("editor-frame-edited")).toContainText("Slow data");

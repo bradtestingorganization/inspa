@@ -242,7 +242,7 @@ function RunLine({ run, host, you, simple, life }: { run: Run; host: RunsHost; y
   const card = cardOf(run);
   const [open, setOpen] = useState(card === "failure");
   const li = useRef<HTMLLIElement>(null);
-  const lineRect = useRef<DOMRect | null>(null);
+  const morphFrom = useRef<DOMRect | null>(null);
   const view = useViewApi();
   const doc = useDocApi();
   const frameName = useDocFrameName(run.route);
@@ -255,6 +255,7 @@ function RunLine({ run, host, you, simple, life }: { run: Run; host: RunsHost; y
     // Folding returns focus to the line when it was in the card (the answered card's button is already gone).
     const a = document.activeElement;
     const had = !a || a === document.body || !!li.current?.contains(a);
+    if (li.current) morphFrom.current = li.current.getBoundingClientRect();
     setOpen(card === "failure");
     if (had && card !== "failure") requestAnimationFrame(() => li.current?.focus());
   }, [card]);
@@ -263,20 +264,35 @@ function RunLine({ run, host, you, simple, life }: { run: Run; host: RunsHost; y
   useLayoutEffect(() => {
     if (li.current) void liquid.enter(li.current, { spring: "soft", origin: "50% 100%" });
   }, []);
-  // MO-RN-6: the line grows into its card (bottom-anchored, glide) and the card's body owns data-state.
+  // MO-RN-6: the line <-> card item morphs smoothly on glide (without top jumping), and the card's body owns data-state.
+  const firstLayout = useRef(true);
   useLayoutEffect(() => {
     const el = li.current;
     if (!el) return;
-    if (!open) {
-      lineRect.current = el.getBoundingClientRect();
+    const body = open ? (el.querySelector<HTMLElement>(':scope [role="group"][data-run]') ?? (el.firstElementChild as HTMLElement | null)) : null;
+    if (firstLayout.current) {
+      firstLayout.current = false;
+      if (body) body.dataset.state = "open";
       return;
     }
-    const body = el.querySelector<HTMLElement>(':scope [role="group"][data-run]') ?? (el.firstElementChild as HTMLElement | null);
-    if (body && lineRect.current) void liquid.morph(body, lineRect.current, { spring: "glide", radius: 16 });
-    if (body && !lineRect.current) body.dataset.state = "open";
+    const from = morphFrom.current;
+    morphFrom.current = null;
+    if (!from) {
+      if (body) body.dataset.state = "open";
+      return;
+    }
+    const p = liquid.morph(el, from, { spring: "glide", radius: open ? 16 : 14 });
+    if (body) {
+      body.dataset.motion = el.dataset.motion ?? "glide";
+      body.dataset.state = el.dataset.state ?? "open";
+      void p.then(() => {
+        if (body.isConnected && el.dataset.state) body.dataset.state = el.dataset.state;
+      });
+    }
   }, [open]);
 
   const toggle = (next: boolean) => {
+    if (li.current) morphFrom.current = li.current.getBoundingClientRect();
     setOpen(next);
     if (!next) requestAnimationFrame(() => li.current?.focus());
     else requestAnimationFrame(() => li.current?.querySelector<HTMLElement>("button:not([disabled]), input, textarea")?.focus());

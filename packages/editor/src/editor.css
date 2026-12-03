@@ -1117,6 +1117,10 @@
 .ed-keys .ed-set-keys { gap: 0; }
 .ed-keys .ed-set-row { min-height: 28px; padding-block: 2px; background: none; }
 .ed-keys dd { display: flex; gap: 4px; align-items: center; }
+@keyframes ed-sec-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .ed-keys .ed-set-sec { animation: ed-sec-in var(--dur-snap) var(--spring-snap) calc(var(--stagger-i, 0) * 24ms) backwards; }
+}
 
 /* Home is its own top level: the open project stays loaded behind it, but everything of the project (canvas, headers, pins,
    islands with the project's name, Share and Send to dev, panels, composer, runs, toasts) is out of sight and out of
