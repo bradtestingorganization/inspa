@@ -1237,30 +1237,35 @@ test.describe("motion on: run line to card morph and interruption (V3-09 T-RN-16
       const card = page.getByTestId("runs-stack").getByTestId("run-card").first();
       await expect(card).toBeVisible({ timeout: 5000 });
       const title = card.getByTestId("run-line-title");
-      // Track top edge + active animations every rAF across open and quick fold interruption.
+      // Track top edge + active animations every rAF across open and quick fold interruption. Reading the animations'
+      // keyframes is the expensive part, so it runs every fourth frame; the top edge is read every frame (the jump is
+      // measured per frame, and a heavy loop of its own would starve the very frames it measures).
       const tracking = page.evaluate(
         () =>
-          new Promise<{ tops: number[]; props: string[]; easings: string[] }>((resolve) => {
-            const tops: number[] = [];
+          new Promise<{ samples: { t: number; top: number }[]; props: string[]; easings: string[] }>((resolve) => {
+            const samples: { t: number; top: number }[] = [];
             const props = new Set<string>();
             const easings = new Set<string>();
             const t0 = performance.now();
-            const tick = () => {
+            let n = 0;
+            const tick = (now: number) => {
               const c = document.querySelector<HTMLElement>('[data-testid="runs-stack"] [data-testid="run-card"]');
               if (c) {
-                tops.push(c.getBoundingClientRect().top);
-                for (const a of c.getAnimations({ subtree: true })) {
-                  const eff = a.effect as KeyframeEffect | null;
-                  if (!eff) continue;
-                  easings.add(eff.getTiming().easing ?? "");
-                  for (const kf of eff.getKeyframes()) {
-                    for (const k of Object.keys(kf)) {
-                      if (k !== "offset" && k !== "easing" && k !== "composite" && k !== "computedOffset") props.add(k);
+                samples.push({ t: now, top: c.getBoundingClientRect().top });
+                if (n++ % 4 === 0) {
+                  for (const a of c.getAnimations({ subtree: true })) {
+                    const eff = a.effect as KeyframeEffect | null;
+                    if (!eff) continue;
+                    easings.add(eff.getTiming().easing ?? "");
+                    for (const kf of eff.getKeyframes()) {
+                      for (const k of Object.keys(kf)) {
+                        if (k !== "offset" && k !== "easing" && k !== "composite" && k !== "computedOffset") props.add(k);
+                      }
                     }
                   }
                 }
               }
-              if (performance.now() - t0 > 900) return resolve({ tops, props: [...props], easings: [...easings] });
+              if (performance.now() - t0 > 900) return resolve({ samples, props: [...props], easings: [...easings] });
               requestAnimationFrame(tick);
             };
             requestAnimationFrame(tick);
@@ -1272,10 +1277,15 @@ test.describe("motion on: run line to card morph and interruption (V3-09 T-RN-16
       const res = await tracking;
       for (const p of res.props) expect(COMPOSITOR.has(p), `animated prop ${p}`).toBe(true);
       let maxJump = 0;
-      for (let i = 1; i < res.tops.length; i++) {
-        maxJump = Math.max(maxJump, Math.abs(res.tops[i]! - res.tops[i - 1]!));
+      let worstDt = 0;
+      for (let i = 1; i < res.samples.length; i++) {
+        const jump = Math.abs(res.samples[i]!.top - res.samples[i - 1]!.top);
+        if (jump > maxJump) {
+          maxJump = jump;
+          worstDt = res.samples[i]!.t - res.samples[i - 1]!.t;
+        }
       }
-      expect(maxJump).toBeLessThanOrEqual(24);
+      expect(maxJump, `biggest step ${maxJump.toFixed(1)} px in ${worstDt.toFixed(1)} ms`).toBeLessThanOrEqual(24);
       await page.keyboard.press("ControlOrMeta+Period");
     } finally {
       hold!.release();

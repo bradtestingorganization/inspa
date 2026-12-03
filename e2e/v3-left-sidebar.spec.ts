@@ -391,7 +391,7 @@ const settledIssues = async (page: Page) => {
   return last;
 };
 
-test("T-LS-10: Checks › Fix on the first fixable row: the row leaves the list and the rail's count goes down by one", async ({ page }) => {
+test("T-LS-10: Checks › Fix on the first fixable row: the row leaves the list and the rail's count drops by the screens that share it", async ({ page }) => {
   test.setTimeout(120_000);
   await open(page);
   // The screen's page is read live: pick Dashboard from Screens (the camera flies to it), then Checks.
@@ -410,12 +410,15 @@ test("T-LS-10: Checks › Fix on the first fixable row: the row leaves the list 
   expect(before, "the rail counts the screens' findings once they have all reported").toBeGreaterThan(0);
   const row = fixable.first();
   const what = (await row.locator(".t").textContent()) ?? "";
+  // One finding is one row across screens: "4 screens: A, B, C, D". Fix writes the element once, which clears it on
+  // every screen that has it, so the rail loses one per screen (the row's own ×N is occurrences within one screen).
+  const shares = Number(/^(\d+) screens?:/.exec((await row.locator(".m").textContent()) ?? "")?.[1] ?? 1);
   await row.getByTestId("checks-fix").click();
   // MO-LS-12: the row's dot becomes a check at once (data-fixed), then the row leaves.
   await expect(list.getByTestId("checks-row").filter({ hasText: what }).first()).toHaveAttribute("data-fixed", "", { timeout: 2000 });
   await expect(list.getByTestId("checks-row").filter({ hasText: what })).toHaveCount(0, { timeout: 30_000 });
-  await expect.poll(() => issues(page), { timeout: 30_000 }).toBe(before - 1);
-  await expect(page.getByTestId("rail-checks")).toHaveAttribute("aria-label", new RegExp(`, ${before - 1} issues?$`));
+  await expect.poll(() => issues(page), { timeout: 30_000 }).toBe(before - shares);
+  await expect(page.getByTestId("rail-checks")).toHaveAttribute("aria-label", new RegExp(`, ${before - shares} issues?$`));
 });
 
 test("T-LS-11: states: loading shows 5 skeleton rows, empty says Add a screen, an error says Try again and refetches", async ({ page }) => {
@@ -580,6 +583,9 @@ test("T-LS-09: Library: a card drags out as a lifted ghost (1.04); Esc puts it b
   await page.keyboard.press("ControlOrMeta+4");
   const card = page.getByTestId("editor-panel").locator('[data-testid="library-card"][data-name="Button"]');
   await expect(card).toBeVisible({ timeout: 30_000 });
+  // The card is draggable once the host can insert components (`panels.insertComponent`); a drag before that does
+  // nothing at all, so wait for it rather than for the card's first paint.
+  await expect(card).toHaveAttribute("draggable", "true", { timeout: 30_000 });
   const frame = await box(page.locator('[data-frame="s2"]'));
   const c = await box(card);
   const ghost = page.getByTestId("library-ghost");
