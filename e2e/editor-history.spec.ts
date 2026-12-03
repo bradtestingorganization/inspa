@@ -566,7 +566,9 @@ type SheetFrame = { t: number; o: number; y: number; state: string | null; motio
 
 /**
  * Samples the History sheet's opacity and rise every frame from now until `until` holds ("settled": shown, opaque and
- * in place; "gone": unmounted), or 5 s. The sheet may not exist yet when it starts.
+ * in place; "gone": unmounted), or 5 s. The sheet may not exist yet when it starts: a MutationObserver records its
+ * first frame at mount (a microtask after commit, before paint), so a busy main thread cannot skip the enter pose, and
+ * the rAF loop then follows it to rest.
  */
 async function sampleSheet(page: Page, until: "settled" | "gone"): Promise<SheetFrame[]> {
   return page.evaluate(
@@ -574,27 +576,53 @@ async function sampleSheet(page: Page, until: "settled" | "gone"): Promise<Sheet
       new Promise<SheetFrame[]>((resolve) => {
         const out: SheetFrame[] = [];
         const t0 = performance.now();
-        const tick = () => {
-          const el = document.querySelector<HTMLElement>('[data-testid="editor-inspector"][data-slot="history"]');
-          let done: boolean;
-          if (el) {
-            const cs = getComputedStyle(el);
-            const m = cs.transform === "none" ? null : new DOMMatrixReadOnly(cs.transform);
-            const x = m ? Math.abs(m.m41) + Math.abs(m.m42) + Math.abs(1 - m.m11) : 0;
-            const f = {
-              t: Math.round(performance.now() - t0),
-              o: Number(cs.opacity),
-              y: x,
-              state: el.dataset.state ?? null,
-              motion: el.dataset.motion ?? null,
-            };
-            out.push(f);
-            done = until === "settled" && f.o === 1 && f.y === 0 && f.state === "open";
-          } else done = until === "gone" && out.length > 0;
-          if (done || performance.now() - t0 > 5000) resolve(out);
-          else requestAnimationFrame(tick);
+        const selector = '[data-testid="editor-inspector"][data-slot="history"]';
+        const read = (): SheetFrame | null => {
+          const el = document.querySelector<HTMLElement>(selector);
+          if (!el) return null;
+          const cs = getComputedStyle(el);
+          const m = cs.transform === "none" ? null : new DOMMatrixReadOnly(cs.transform);
+          const x = m ? Math.abs(m.m41) + Math.abs(m.m42) + Math.abs(1 - m.m11) : 0;
+          const f = {
+            t: Math.round(performance.now() - t0),
+            o: Number(cs.opacity),
+            y: x,
+            state: el.dataset.state ?? null,
+            motion: el.dataset.motion ?? null,
+          };
+          out.push(f);
+          return f;
         };
-        requestAnimationFrame(tick);
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          resolve(out);
+        };
+        const tick = () => {
+          if (done) return;
+          const f = read();
+          if (f ? until === "settled" && f.o === 1 && f.y === 0 && f.state === "open" : until === "gone" && out.length > 0) {
+            finish();
+            return;
+          }
+          if (performance.now() - t0 > 5000) {
+            finish();
+            return;
+          }
+          requestAnimationFrame(tick);
+        };
+        const obs = new MutationObserver(() => {
+          if (!read()) return;
+          obs.disconnect();
+          requestAnimationFrame(tick);
+        });
+        obs.observe(document.body, { childList: true, subtree: true });
+        // Already mounted (a reopen mid-exit, or a sheet closing): sample it now.
+        if (read()) {
+          obs.disconnect();
+          requestAnimationFrame(tick);
+        }
       }),
     until,
   );

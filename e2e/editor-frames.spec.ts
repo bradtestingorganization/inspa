@@ -2,8 +2,8 @@
 // (#486, master doc › E04 Frames, FR-1, FR-2, FR-9) on examples/ledgerly, behind ?editor=2:
 //   1. the header is 22 px tall and sits 6 px above its frame at 25%, 100% and 200%; under 15% the block carries the name;
 //   2. dragging a header moves the frame, and the move is saved (still there after a reload);
-//   3. dragging the right edge snaps to one of the app's stops, says which in words while dragging, and is saved;
-//   4. double-click renames the canvas label; a draft shows the hatched Draft chip; hover and selected rings show.
+//   3. double-click renames the canvas label; a draft shows the hatched Draft chip; hover and selected rings show;
+//   4. dragging the right edge snaps to one of the app's stops, says which in words while dragging, and is saved.
 import type { ChildProcess } from "node:child_process";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -235,33 +235,6 @@ test("a one-step flick out of the header still moves the frame, and a later hove
   expect(await place()).toEqual({ left: `${before.x}px`, top: `${savedScreen("s2").y}px`, moving: false });
 });
 
-test("dragging the right edge snaps to a stop, says which, and is saved", async ({ page }) => {
-  await open(page);
-  await page.keyboard.press("Shift+!");
-  await settle(page);
-  type Stop = { name?: string; width: number };
-  const v = await page.evaluate(async () => (await (await fetch("/api/app/viewports")).json()) as { breakpoints: Stop[]; presets: Stop[] });
-  const presets = !v.breakpoints.length;
-  const stops = [...(presets ? v.presets : v.breakpoints)].sort((a, b) => a.width - b.width);
-  const zoom = (await box(frame(page, "s1").locator(".ed-frame"))).width / 1280;
-  const edge = await box(frame(page, "s1").getByTestId("editor-frame-edge-right"));
-  // Aim 20 canvas px past the widest stop under 1280: inside SNAP_PX, so it snaps back to that stop.
-  const target = stops.filter((s) => s.width < 1260).at(-1)!;
-  // The words: a breakpoint names the widths from it up to the next ("md · 768 → lg 1024"); a device preset names
-  // only its own width, so a 1280 frame is no Tablet on an app with no breakpoints ("1280 → Tablet 834").
-  const named = (w: number) => (presets ? stops.find((s) => s.width === w) : stops.filter((s) => s.width <= w).at(-1));
-  const from = named(1280)?.name;
-  const label = `${from ? `${from} · ` : ""}1280 → ${target.name ? `${target.name} ` : ""}${target.width}`;
-  await page.mouse.move(edge.x + edge.width / 2, edge.y + 100);
-  await page.mouse.down();
-  await page.mouse.move(edge.x + edge.width / 2 - (1280 - target.width - 20) * zoom, edge.y + 100, { steps: 8 });
-  await expect(page.getByTestId("editor-frame-measure")).toHaveText(label);
-  await page.mouse.up();
-  await expect(page.getByTestId("editor-frame-measure")).toHaveCount(0);
-  await expect.poll(() => savedScreen("s1").w).toBe(target.width);
-  expect(await frame(page, "s1").evaluate((el) => el.style.width)).toBe(`${target.width}px`);
-});
-
 test("double-click renames the canvas label; the draft has its chip; hover and selected rings; only canvas.json changes", async ({ page }) => {
   await open(page);
   await page.keyboard.press("Shift+!");
@@ -293,6 +266,33 @@ test("double-click renames the canvas label; the draft has its chip; hover and s
   const after = git(["status", "--porcelain"]).split("\n").filter(Boolean);
   const before = gitBefore.split("\n").filter(Boolean);
   expect(after.filter((l) => !before.includes(l) && !l.includes("inspa/"))).toEqual([]);
+});
+
+test("dragging the right edge snaps to a stop, says which, and is saved", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("Shift+!");
+  await settle(page);
+  type Stop = { name?: string; width: number };
+  const v = await page.evaluate(async () => (await (await fetch("/api/app/viewports")).json()) as { breakpoints: Stop[]; presets: Stop[] });
+  const presets = !v.breakpoints.length;
+  const stops = [...(presets ? v.presets : v.breakpoints)].sort((a, b) => a.width - b.width);
+  const zoom = (await box(frame(page, "s1").locator(".ed-frame"))).width / 1280;
+  const edge = await box(frame(page, "s1").getByTestId("editor-frame-edge-right"));
+  // Aim 20 canvas px past the widest stop under 1280: inside SNAP_PX, so it snaps back to that stop.
+  const target = stops.filter((s) => s.width < 1260).at(-1)!;
+  // The words: a breakpoint names the widths from it up to the next ("md · 768 → lg 1024"); a device preset names
+  // only its own width, so a 1280 frame is no Tablet on an app with no breakpoints ("1280 → Tablet 834").
+  const named = (w: number) => (presets ? stops.find((s) => s.width === w) : stops.filter((s) => s.width <= w).at(-1));
+  const from = named(1280)?.name;
+  const label = `${from ? `${from} · ` : ""}1280 → ${target.name ? `${target.name} ` : ""}${target.width}`;
+  await page.mouse.move(edge.x + edge.width / 2, edge.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(edge.x + edge.width / 2 - (1280 - target.width - 20) * zoom, edge.y + 100, { steps: 8 });
+  await expect(page.getByTestId("editor-frame-measure")).toHaveText(label);
+  await page.mouse.up();
+  await expect(page.getByTestId("editor-frame-measure")).toHaveCount(0);
+  await expect.poll(() => savedScreen("s1").w).toBe(target.width);
+  expect(await frame(page, "s1").evaluate((el) => el.style.width)).toBe(`${target.width}px`);
 });
 
 test("⇧S spreads a frame's states under a bracket with its label; Collapse folds them back (FR-7)", async ({ page }) => {

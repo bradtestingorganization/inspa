@@ -377,8 +377,22 @@ const issues = async (page: Page) => {
   return m ? Number(m[1]) : 0;
 };
 
+/** The rail's count once every screen's background audit has reported: it grows as each read lands (up to 3 s each). */
+const settledIssues = async (page: Page) => {
+  let last = -1;
+  let stable = 0;
+  for (let i = 0; i < 80; i++) {
+    const now = await issues(page);
+    stable = now > 0 && now === last ? stable + 1 : 0;
+    last = now;
+    if (stable >= 10) return now; // 5 s with no new finding: longer than one frame's read can take (ASK_MS 3 s)
+    await page.waitForTimeout(500);
+  }
+  return last;
+};
+
 test("T-LS-10: Checks › Fix on the first fixable row: the row leaves the list and the rail's count goes down by one", async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   await open(page);
   // The screen's page is read live: pick Dashboard from Screens (the camera flies to it), then Checks.
   await page.mouse.click(720, 880);
@@ -392,8 +406,8 @@ test("T-LS-10: Checks › Fix on the first fixable row: the row leaves the list 
   await expect(list).toBeVisible({ timeout: 30_000 });
   const fixable = list.getByTestId("checks-row").filter({ has: page.getByTestId("checks-fix") });
   await expect(fixable.first()).toBeVisible({ timeout: 30_000 });
-  await expect.poll(() => issues(page), { timeout: 20_000 }).toBeGreaterThan(0);
-  const before = await issues(page);
+  const before = await settledIssues(page);
+  expect(before, "the rail counts the screens' findings once they have all reported").toBeGreaterThan(0);
   const row = fixable.first();
   const what = (await row.locator(".t").textContent()) ?? "";
   await row.getByTestId("checks-fix").click();

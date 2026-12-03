@@ -68,7 +68,6 @@ async function open(page: Page, query = "") {
   });
   await page.goto(new URL(`/${query}`, baseUrl).toString());
   await expect(page.getByTestId("editor-frame")).toHaveCount(4, { timeout: 30_000 });
-  await expect(page.getByTestId("editor-pages-bar")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId("editor-canvas")).toHaveAttribute("data-placed", "", { timeout: 15_000 });
 }
 

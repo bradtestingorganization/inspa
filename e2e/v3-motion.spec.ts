@@ -128,11 +128,23 @@ function sampleOpening(page: Page, selector: string, opts: { timeout?: number; t
                 }
               }
             }
+            // Chromium reports a CSS `linear()` timing function (the --spring-* tokens) as plain `linear`; read the
+            // element's computed timing function so a spring is still visible, while a genuinely linear one-off stays
+            // `linear` and fails the spring check below.
+            const easingOf = (a: Animation) => {
+              const eff = a.effect as KeyframeEffect | null;
+              const reported = String(eff?.getTiming().easing ?? "");
+              if (reported !== "linear" || !eff) return reported;
+              const target = eff.target as Element | null;
+              const cs = target ? getComputedStyle(target) : null;
+              const css = a instanceof CSSTransition ? cs?.transitionTimingFunction : cs?.animationTimingFunction;
+              return css?.includes("linear(") ? css : reported;
+            };
             out.push({
               state: el.dataset.state ?? null,
               motion: el.dataset.motion ?? null,
               props: [...props],
-              easings: anims.map((a) => String((a.effect as KeyframeEffect | null)?.getTiming().easing ?? "")),
+              easings: anims.map(easingOf),
               durations: anims.map((a) => Number((a.effect as KeyframeEffect | null)?.getTiming().duration ?? 0)),
               transformKeyframe,
             });
@@ -145,6 +157,15 @@ function sampleOpening(page: Page, selector: string, opts: { timeout?: number; t
       }),
     [selector, opts.timeout ?? 3000, opts.text ?? ""] as const,
   );
+}
+
+/**
+ * Every animation a sample saw is timed on a spring: `linear(...)`, the `--spring-*` tokens. sampleOpening resolves a
+ * CSS animation's `linear()` timing function (which Chromium reports as plain `linear`) from the element's computed
+ * style, so an ease-out transition or a stray `ease` still fails here.
+ */
+function expectSpringEasings(samples: Sample[]) {
+  for (const e of new Set(samples.flatMap((s) => s.easings))) expect(e.startsWith("linear("), `easing ${e}`).toBe(true);
 }
 
 /**
@@ -264,7 +285,7 @@ test.describe("motion on", () => {
     ).toBe(true);
     for (const s of samples.filter((x) => x.state)) expect(s.motion).toBe("glide");
     for (const p of new Set(samples.flatMap((s) => s.props))) expect(COMPOSITOR.has(p), `animated property ${p}`).toBe(true);
-    for (const e of new Set(samples.flatMap((s) => s.easings))) expect(e.startsWith("linear(")).toBe(true);
+    expectSpringEasings(samples);
     // Esc clears the selection: the inspector leaves on the fade (closing, motion fade), then it is removed (V3-07
     // T-INS-06: the sheet leaves instead of staying mounted and hidden).
     await insp.evaluate((el) => {
@@ -292,7 +313,7 @@ test.describe("motion on", () => {
     ).toBe(true);
     for (const s of samples) expect(s.motion).toBe("glide");
     for (const p of new Set(samples.flatMap((s) => s.props))) expect(COMPOSITOR.has(p), `animated property ${p}`).toBe(true);
-    for (const e of new Set(samples.flatMap((s) => s.easings))) expect(e.startsWith("linear(")).toBe(true);
+    expectSpringEasings(samples);
   });
 
   test("T-MO-06: closing the rail panel 100 ms after opening it never jumps, and it ends closed", async ({ page }) => {
@@ -353,7 +374,7 @@ test.describe("motion on", () => {
     ).toBe(true);
     for (const s of samples) expect(s.motion).toBe("glide");
     for (const p of new Set(samples.flatMap((s) => s.props))) expect(COMPOSITOR.has(p), `animated property ${p}`).toBe(true);
-    for (const e of new Set(samples.flatMap((s) => s.easings))) expect(e.startsWith("linear(")).toBe(true);
+    expectSpringEasings(samples);
     // At rest the FLIP is gone: no transform or clip left on the card.
     const rest = await box.evaluate((el) => ({
       t: el.style.transform,
@@ -678,7 +699,7 @@ test.describe("motion on: a menu and History (2b-iv-A)", () => {
     // Menus and popovers unfolding are glide (V3-01 › The springs).
     for (const s of samples) expect(s.motion).toBe("glide");
     for (const p of new Set(samples.flatMap((s) => s.props))) expect(COMPOSITOR.has(p), `animated property ${p}`).toBe(true);
-    for (const e of new Set(samples.flatMap((s) => s.easings))) expect(e.startsWith("linear(")).toBe(true);
+    expectSpringEasings(samples);
     // Still a working menu: its first item has focus, and Esc closes it.
     await expect(page.getByTestId("editor-frame-menu").getByRole("menuitem").first()).toBeFocused();
     await page.keyboard.press("Escape");
@@ -886,7 +907,7 @@ test.describe("motion on: a toast, the frame menu's exit, the other sheets (2b-v
     // A toast arrives on its own: soft (V3-01 › The springs).
     for (const s of samples) expect(s.motion).toBe("soft");
     for (const p of new Set(samples.flatMap((s) => s.props))) expect(COMPOSITOR.has(p), `animated property ${p}`).toBe(true);
-    for (const e of new Set(samples.flatMap((s) => s.easings))) expect(e.startsWith("linear(")).toBe(true);
+    expectSpringEasings(samples);
   });
 
   test("M4: the frame menu leaves on the 120 ms fade (closing, inert), then unmounts", async ({ page }) => {
@@ -914,7 +935,7 @@ test.describe("motion on: a toast, the frame menu's exit, the other sheets (2b-v
     ).toBe(true);
     for (const s of samples) expect(s.motion).toBe("glide");
     for (const p of new Set(samples.flatMap((s) => s.props))) expect(COMPOSITOR.has(p), `animated property ${p}`).toBe(true);
-    for (const e of new Set(samples.flatMap((s) => s.easings))) expect(e.startsWith("linear(")).toBe(true);
+    expectSpringEasings(samples);
     await recordExit(page, '[data-testid="editor-shortcuts-sheet"]', "__sheetExit");
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("editor-shortcuts-sheet")).toHaveCount(0);
@@ -1187,7 +1208,7 @@ test.describe("motion on: the project menu (V3-05 T-ISL-13)", () => {
     ).toBe(true);
     for (const s of samples) expect(s.motion).toBe("glide");
     for (const p of new Set(samples.flatMap((s) => s.props))) expect(COMPOSITOR.has(p), `animated property ${p}`).toBe(true);
-    for (const e of new Set(samples.flatMap((s) => s.easings))) expect(e.startsWith("linear(")).toBe(true);
+    expectSpringEasings(samples);
     const seen = await poses;
     expect(seen.length, "it moved over several frames").toBeGreaterThan(2);
     expect(seen[0]).toMatch(/scale\(0\.9\d*, 0\.9\d*\)/);

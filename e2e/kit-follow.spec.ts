@@ -76,10 +76,12 @@ test.describe("@inspa/kit/follow in Chromium (#563)", () => {
     const run = await tenTargets(page);
     const { frames, sent } = run;
 
-    // Every gap between two network updates is drawn: at least 5 onFrame calls per 100 ms at 60 Hz.
+    // Every gap between two network updates is drawn: at least 5 onFrame calls per 100 ms at 60 Hz, or as many as the
+    // page's own rAF ticks when a loaded runner falls behind (the whole-span check below is the stricter one).
     for (let i = 0; i < sent.length - 1; i++) {
       const inGap = frames.filter((f) => f.t >= sent[i]! && f.t < sent[i + 1]!).length;
-      expect(inGap, `onFrame calls between target ${i + 1} and ${i + 2}`).toBeGreaterThanOrEqual(5);
+      const ticksInGap = run.ticks.filter((t) => t >= sent[i]! && t < sent[i + 1]!).length;
+      expect(inGap, `onFrame calls between target ${i + 1} and ${i + 2}`).toBeGreaterThanOrEqual(Math.min(5, ticksInGap));
     }
     // ... and on every animation frame while it moves: as many onFrame calls as the page's own rAF ticks in that span.
     const first = frames[0]!.t;

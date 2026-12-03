@@ -483,6 +483,15 @@ test("T-RN-11: sampling across landing never flashes white inside the frame app 
     .toBe(true);
 
   const fb = await box(firstFrame.getByTestId("editor-frame-body"));
+  // Watch for editor-frame-hold in the DOM: it can mount and unmount inside one screenshot IPC round-trip, so the
+  // sampling loop below may never catch it. Installed before the run starts, so its first mount is not missed.
+  await page.evaluate(() => {
+    const w = window as unknown as { __holdSeen?: boolean };
+    w.__holdSeen = !!document.querySelector('[data-testid="editor-frame-hold"]');
+    new MutationObserver(() => {
+      if (document.querySelector('[data-testid="editor-frame-hold"]')) w.__holdSeen = true;
+    }).observe(document.body, { subtree: true, childList: true });
+  });
   hold!.hold();
   await send(page, "Snapshot hold test");
   await expect(firstFrame.getByTestId("editing-live")).toHaveAttribute("data-state", "open", { timeout: 5000 });
@@ -490,6 +499,7 @@ test("T-RN-11: sampling across landing never flashes white inside the frame app 
 
   // Sample PNG frames across landing for white flash and ensure hold snapshot mounts over iframe during transition.
   let holdSeen = false;
+  const observerSawHold = () => page.evaluate(() => (window as unknown as { __holdSeen?: boolean }).__holdSeen === true);
   const pngs: Buffer[] = [];
   const start = Date.now();
   while (Date.now() - start < 15_000) {
@@ -501,10 +511,10 @@ test("T-RN-11: sampling across landing never flashes white inside the frame app 
       );
     }
     const landedCount = await page.getByTestId("runs-stack").getAttribute("data-landed");
-    if (landedCount === "1" && hasHold === 0 && holdSeen) break;
+    if (landedCount === "1" && hasHold === 0 && (holdSeen || (await observerSawHold()))) break;
     await page.waitForTimeout(32);
   }
-  expect(holdSeen).toBe(true);
+  expect(holdSeen || (await observerSawHold()), "the held snapshot mounted over the frame").toBe(true);
   const shares = await page.evaluate(
     async (all) => {
       const out: number[] = [];
