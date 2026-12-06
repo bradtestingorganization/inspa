@@ -103,7 +103,10 @@ describe("@inspa/kit/motion: the Motion section's helpers (#726)", () => {
     const names = [...css.keys()].filter((n) => n.startsWith("--dur-"));
     expect(motionTokens.duration.map((o) => o.token)).toEqual(names);
     for (const o of motionTokens.duration) expect(`${o.ms}ms`, o.token).toBe(css.get(o.token));
-    expect(motionTokens.duration.map((o) => o.ms)).toEqual([dur.instant, dur[1], dur[2], dur[3], dur[4], dur.settle]);
+    expect(motionTokens.duration.map((o) => o.ms)).toEqual([
+      ...[dur.instant, dur[1], dur[2], dur[3], dur[4], dur.settle],
+      ...[dur.snap, dur.glide, dur.soft, dur.camera, dur.fade],
+    ]);
   });
 
   it("offers every easing of tokens.css as the same curve, then the three springs from motion.js", () => {

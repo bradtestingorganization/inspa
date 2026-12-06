@@ -1,7 +1,86 @@
 import { describe, expect, it } from "vitest";
 import type { ElementRef } from "../overlay/selection.js";
-import { newlyLanded, washTargets } from "./landed.js";
+import { createLineLife, LINE_MS, newlyEnded, newlyLanded, washTargets, type LineClock } from "./landed.js";
 import type { Run } from "./store.js";
+
+/** A hand-wound clock: tests never wait. */
+function fakeClock() {
+  let t = 0;
+  let timers: { at: number; fn: () => void; id: number }[] = [];
+  let next = 1;
+  const clock: LineClock = {
+    now: () => t,
+    setTimeout: (fn, ms) => {
+      const id = next++;
+      timers.push({ at: t + ms, fn, id });
+      return id;
+    },
+    clearTimeout: (id) => {
+      timers = timers.filter((x) => x.id !== id);
+    },
+  };
+  const tick = (ms: number) => {
+    t += ms;
+    for (const x of timers.filter((y) => y.at <= t)) {
+      timers = timers.filter((y) => y.id !== x.id);
+      x.fn();
+    }
+  };
+  return { clock, tick };
+}
+
+// T-RN-02 (master doc › V3-09 Runs, MO-RN-11, MO-RN-12, MO-RN-13): a landed line's 4 s.
+describe("T-RN-02 the landed line's lifetime", () => {
+  it("lives 4 s, then leaves", () => {
+    const { clock, tick } = fakeClock();
+    const left: string[] = [];
+    const life = createLineLife(clock, (id) => left.push(id));
+    expect(LINE_MS).toBe(4000);
+    life.start("a");
+    expect(life.showing()).toEqual(["a"]);
+    tick(3999);
+    expect(left).toEqual([]);
+    tick(1);
+    expect(left).toEqual(["a"]);
+    expect(life.showing()).toEqual([]);
+  });
+
+  it("pauses while hovered or focused and resumes with the time left", () => {
+    const { clock, tick } = fakeClock();
+    const left: string[] = [];
+    const life = createLineLife(clock, (id) => left.push(id));
+    life.start("a");
+    tick(1000);
+    life.pause("a");
+    tick(60_000);
+    expect(left).toEqual([]);
+    life.resume("a");
+    tick(2999);
+    expect(left).toEqual([]);
+    tick(1);
+    expect(left).toEqual(["a"]);
+  });
+
+  it("See changes removes it at once", () => {
+    const { clock, tick } = fakeClock();
+    const left: string[] = [];
+    const life = createLineLife(clock, (id) => left.push(id));
+    life.start("a");
+    life.leave("a");
+    expect(left).toEqual(["a"]);
+    tick(5000);
+    expect(left).toEqual(["a"]);
+  });
+
+  it("a stopped run's line is the same: it ends, says Stopped, and gets the same 4 s", () => {
+    const before = [run("a", "running"), run("b", "running"), run("c", "landed", 3)];
+    const after = [run("a", "stopped", 9), run("b", "landed", 9), run("c", "landed", 3)];
+    expect(newlyEnded(after, before).map((r) => r.id)).toEqual(["a", "b"]);
+    expect(newlyEnded(after, after)).toEqual([]);
+    // A run that was already over when the stack mounted never gets a line.
+    expect(newlyEnded([run("d", "landed", 1)], [run("d", "landed", 1)])).toEqual([]);
+  });
+});
 
 const run = (id: string, state: Run["state"], endedAt?: number, src?: string): Run => ({ id, prompt: id, state, by: "you", at: 1, endedAt, src });
 const el = (src: string, nth = 0): ElementRef => ({ frameId: "f1", src, nth, box: { x: 1, y: 2, width: 3, height: 4 }, name: "th", isComponent: false });

@@ -98,14 +98,23 @@ describe("IN-13 Field", () => {
     expect(onCommit).toHaveBeenLastCalledWith(at("space-1"));
   });
 
-  it("dragging the label scrubs and commits on release", () => {
+  // V3-07 › Scrub (T-INS-04, 1 Dec, over E09's 1 px per 2 px): dragging steps token to token, one per 12 px; ⌥ drags px.
+  it("dragging the label scrubs token to token and commits on release", () => {
     const { field, onPreview, onCommit } = mount(at("space-2"));
     const label = field.querySelector(".k")!;
     pointer(label, "pointerdown", { clientX: 100 });
-    pointer(label, "pointermove", { clientX: 110 });
+    pointer(label, "pointermove", { clientX: 112 });
+    expect(onPreview).toHaveBeenLastCalledWith(at("space-3"));
+    pointer(label, "pointerup", { clientX: 112 });
+    expect(onCommit).toHaveBeenCalledWith(at("space-3"));
+  });
+
+  it("⌥ while dragging scrubs raw px, 1 px for every 2 px", () => {
+    const { field, onPreview } = mount(at("space-2"));
+    const label = field.querySelector(".k")!;
+    pointer(label, "pointerdown", { clientX: 100 });
+    pointer(label, "pointermove", { clientX: 110, altKey: true });
     expect(onPreview).toHaveBeenLastCalledWith({ raw: "13px" });
-    pointer(label, "pointerup", { clientX: 110 });
-    expect(onCommit).toHaveBeenCalledWith({ raw: "13px" });
   });
 
   it("⌥-click opens the token picker", () => {

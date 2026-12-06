@@ -50,7 +50,7 @@ async function openChecks(page: Page, reload = false) {
   // Select the screen from Screens, then open Checks on it.
   if ((await page.getByTestId("rail-screens").getAttribute("aria-expanded")) !== "true") await page.getByTestId("rail-screens").click();
   await page.getByRole("listbox", { name: "Screens" }).getByRole("option").filter({ hasText: "Dashboard" }).click();
-  await expect(page.getByRole("group", { name: "Dashboard, /dashboard" })).toHaveAttribute("data-selected", "");
+  await expect(page.getByRole("listitem", { name: "Dashboard, /dashboard" })).toHaveAttribute("data-selected", "");
   await page.getByTestId("rail-checks").click();
   await expect(page.getByTestId("checks-list")).toBeVisible({ timeout: 20_000 });
 }
@@ -58,7 +58,8 @@ async function openChecks(page: Page, reload = false) {
 const count = (page: Page) => page.getByTestId("editor-panel-count");
 const badge = async (page: Page) => {
   const label = (await page.getByTestId("rail-checks").getAttribute("aria-label")) ?? "";
-  const m = /, (\d+)$/.exec(label);
+  // V3-06 › Keys: the button names its count as "Checks, 4 issues".
+  const m = /, (\d+) issues?$/.exec(label);
   return m ? Number(m[1]) : 0;
 };
 

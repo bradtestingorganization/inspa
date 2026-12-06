@@ -40,3 +40,8 @@ function subscribe(cb: () => void): () => void {
 export function useComposerAnchor(): ComposerRect | null {
   return useSyncExternalStore(subscribe, composerRect, composerRect);
 }
+
+/** Where the runs column ends: 8 px above the capsule's top-left corner (RN-1); the column grows upward from there. */
+export function runsAnchor(r: ComposerRect): { left: number; top: number } {
+  return { left: r.left, top: r.top - 8 };
+}

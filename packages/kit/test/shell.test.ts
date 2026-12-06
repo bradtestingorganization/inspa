@@ -237,7 +237,7 @@ describe("@inspa/kit shell v2 (#417)", () => {
   });
 
   it("the working mark winds its line (stroke-dashoffset) from the centre, 2.4 s ease-in-out, never rotating; still under reduce", () => {
-    expect(decl(rule(":is(.v-mark--working, .v-mark[data-working]) .v-mark-spiral", noPref), "animation")).toBe("v-wind 2.4s ease-in-out infinite");
+    expect(decl(rule(":is(.v-mark--working, .v-mark[data-working]) .v-mark-spiral", noPref), "animation")).toBe("v-wind 2.4s var(--ease-in-out) infinite");
     const wind = block(css, "@keyframes v-wind {");
     expect([...wind.matchAll(/([\w-]+)\s*:/g)].map((m) => m[1])).toEqual(["stroke-dashoffset", "stroke-dashoffset"]);
     // No mark or spiral is ever transformed or rotated (the zoom menu and minimap scale from their corner, #604).

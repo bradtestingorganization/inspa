@@ -13,9 +13,12 @@
  * `Host` part is mounted in every header at every size, so what it holds (the frame menu a right-click opens) still
  * works where its chip hides.
  */
-import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType, type KeyboardEvent, type PointerEvent } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ComponentType, type KeyboardEvent, type PointerEvent } from "react";
+import { settleMs, springLinear, springs } from "@inspa/kit/motion";
 import type { Frame } from "../doc.js";
 import { useDoc, useView, useViewApi } from "../stores.js";
+import { useFrameEditing } from "../runs/editingFrames.js";
+import "../runs/editing.css";
 import { useFrameCommands, useFrameFacts } from "./facts.js";
 import { useFrameSnap } from "./Guides.js";
 import { headerMode, headerSub, modeKey, modeOf, type ChipsShown } from "./header.js";
@@ -35,6 +38,15 @@ export interface FrameChip {
   /** Mounted in every header whether or not the chip shows: draws nothing in the header itself. */
   Host?: ComponentType<{ frame: Frame }>;
 }
+
+/**
+ * A header chip's tone (V3-02 › Header chips, T-CV-07): quiet (no border, muted) while the frame is at rest or hovered
+ * (CSS hides them at rest and fades them in on hover), an island (floating, with a shadow) while it is selected or
+ * focused. Every chip sets `data-tone` from this.
+ */
+export type ChipTone = "quiet" | "island";
+const ChipToneContext = createContext<ChipTone>("quiet");
+export const useChipTone = (): ChipTone => useContext(ChipToneContext);
 
 let chips: readonly FrameChip[] = [];
 const listeners = new Set<() => void>();
@@ -71,14 +83,19 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
   const mode = modeOf(useView((s) => modeKey(headerMode(f.w * s.camera.zoom, s.camera.zoom, s.depth === "draft"))));
   const all = useAllChips();
   const shown = chipsShown(all, mode.chips);
-  // A Draft frame (FR-9): a blank draft, or one that renders an inspa/drafts/ file (a take, a made-real explore draft).
-  // Its header shows the file; the Draft chip is left to the chips a take or a proposal already carries (Take A, Pick).
+  // A draft frame: a drawn one, or one that renders an inspa/drafts/ file (a take, a made-real explore draft). Its header
+  // shows the file; there is no Draft chip any more (E16: a drawn frame is just a frame).
   const draft = !!f.draft || facts?.kind === "draft";
-  const draftChip = !!f.draft || (draft && !facts?.take && !facts?.proposal);
   // A pinned state's header names the screen it was pinned from (FR-10).
   const parent = useDoc((s) => (f.recipe !== undefined && f.stateOf ? s.frames.find((x) => x.id === f.stateOf)?.name : undefined));
   const sub = headerSub({ route: f.route, draft, parent }, facts?.file, mode);
   const [editing, setEditing] = useState(false);
+  const agentEditing = useFrameEditing(f.id);
+  const viewing = useView((s) => s.historyViewing);
+  const viewedHere = !!viewing && (viewing.frames?.includes(f.id) ?? false);
+  const viewedLabel =
+    viewedHere && viewing?.turnsAgo !== undefined && viewing.turnsAgo > 0 ? (viewing.turnsAgo === 1 ? "1 turn ago" : `${viewing.turnsAgo} turns ago`) : null;
+  const tone: ChipTone = useView((s) => s.selected === f.id || s.selection.includes(f.id) || s.focusedFrame === f.id) ? "island" : "quiet";
 
   // The drag in progress (its `end`), so a second press or an unmount never leaves its listeners behind.
   const drag = useRef<((commit: boolean) => void) | null>(null);
@@ -134,6 +151,17 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
     const onCancel = (ev: globalThis.PointerEvent) => {
       if (ev.pointerId === id) end(false);
     };
+    // V3-02 MO-CV-9: Esc while dragging puts the frame back home, on snap.
+    const onKey = (ev: globalThis.KeyboardEvent) => {
+      if (ev.key !== "Escape" || !moved) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const dx = x - f.x;
+      const dy = y - f.y;
+      end(false);
+      if (!view.getState().reducedMotion && (dx || dy))
+        el.animate([{ translate: `${dx}px ${dy}px` }, { translate: "0px 0px" }], { duration: settleMs(springs.snap), easing: springLinear(springs.snap) });
+    };
     // Every way out ends here, once: a release saves the move; a cancel or a lost capture puts the frame back.
     const end = (commit: boolean) => {
       if (drag.current !== end) return;
@@ -141,6 +169,7 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("keydown", onKey, true);
       head.removeEventListener("lostpointercapture", onCancel);
       try {
         if (head.hasPointerCapture(id)) head.releasePointerCapture(id);
@@ -167,6 +196,7 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("keydown", onKey, true);
     head.addEventListener("lostpointercapture", onCancel);
   };
 
@@ -187,14 +217,15 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
       ) : (
         <b title={commands.rename ? "Double-click to rename" : undefined}>{f.name}</b>
       )}
+      {agentEditing && <span className="ed-rainbow-dot" aria-hidden="true" data-testid="editing-frame-dot" />}
+      {viewedLabel && (
+        <span className="v-chip" data-testid="editor-frame-viewing">
+          {viewedLabel}
+        </span>
+      )}
       {sub && (
         <span className="m" data-testid={draft ? "editor-frame-file" : undefined}>
           {sub}
-        </span>
-      )}
-      {draftChip && (
-        <span className="v-chip v-chip--draft" data-testid="editor-frame-draft">
-          Draft
         </span>
       )}
       {/* A pinned frame (FR-10); a screen showing one of its pins through the state chip is still its screen. */}
@@ -203,9 +234,11 @@ export function FrameHeader({ frame: f }: { frame: Frame }) {
           Pinned
         </span>
       )}
-      {shown.map(({ id, Chip }) => (
-        <Chip key={id} frame={f} />
-      ))}
+      <ChipToneContext.Provider value={tone}>
+        {shown.map(({ id, Chip }) => (
+          <Chip key={id} frame={f} />
+        ))}
+      </ChipToneContext.Provider>
       {all.map(({ id, Host }) => Host && <Host key={`${id}-host`} frame={f} />)}
     </div>
   );

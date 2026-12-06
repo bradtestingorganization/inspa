@@ -12,7 +12,7 @@ import type { Frame } from "../doc.js";
 import { useView } from "../stores.js";
 import type { FrameTheme } from "./facts.js";
 import { useAppViewports, useFrameCommands, useFrameFacts } from "./facts.js";
-import { registerFrameChip, type FrameChip } from "./FrameHeader.js";
+import { registerFrameChip, useChipTone, type FrameChip } from "./FrameHeader.js";
 import { ChipAction, ChipMenu, ChipRow, Chevron, SizeChip, useChipMenu } from "./SizeChip.js";
 import { hasThemeChip, themeLabel, THEMES } from "./sizes.js";
 
@@ -54,6 +54,7 @@ export function ThemeIcon({ theme }: { theme: FrameTheme }) {
 }
 
 export function ThemeChip({ frame }: { frame: Frame }) {
+  const tone = useChipTone();
   const facts = useFrameFacts(frame.id);
   const viewports = useAppViewports();
   const commands = useFrameCommands();
@@ -75,6 +76,7 @@ export function ThemeChip({ frame }: { frame: Frame }) {
         data-open={at ? "" : undefined}
         data-theme-value={theme}
         data-testid="editor-frame-theme"
+        data-tone={tone}
         onPointerDown={(e) => e.stopPropagation()}
         onDoubleClick={(e) => e.stopPropagation()}
         onClick={toggle}

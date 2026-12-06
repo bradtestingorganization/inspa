@@ -36,6 +36,10 @@
       "dependsOn": ["^build"],
       "outputs": ["dist/**", "$TURBO_ROOT$/node_modules/.cache/tsc/packages-agents-tsconfig.build.tsbuildinfo"]
     },
+    "@inspa/data#build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**", "$TURBO_ROOT$/node_modules/.cache/tsc/packages-data-tsconfig.build.tsbuildinfo"]
+    },
     "@inspa/protocol#build": {
       "dependsOn": ["^build"],
       "outputs": ["dist/**", "$TURBO_ROOT$/node_modules/.cache/tsc/packages-protocol-tsconfig.build.tsbuildinfo"]

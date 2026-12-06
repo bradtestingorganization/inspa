@@ -120,11 +120,41 @@ export function nameOf(tree: BoxTree, n: BoxNode): string {
   return isInstance(tree, n) && n.box.component ? n.box.component : n.box.tag;
 }
 
+/** Text and table cells: their size follows their content and their table, so they get no handles (V3-03 › Handles). */
+const NO_HANDLES = /^(p|h[1-6]|span|a|label|li|strong|em|small|b|i|code|blockquote|figcaption|legend|dt|dd|td|th|caption)$/i;
+/** Elements whose size is set by their content even when they are inline (an image, a field, an embed). */
+const REPLACED_TAGS = /^(img|svg|video|canvas|iframe|input|textarea|select|picture|object|embed)$/i;
+
+/**
+ * V3-03 T-SEL-04 (OV-6, OV-7): corner handles only on boxes that can size: a box, a component, a shape, the frame's
+ * root. Never on text or a table cell, and never on what can't be sized at all (display contents or none, or inline
+ * unless replaced: OV-2).
+ */
+export function hasHandles(el: { name: string; isComponent: boolean }, styles: Readonly<Record<string, string>> | undefined): boolean {
+  const display = (styles?.display ?? "").trim();
+  if (display === "contents" || display === "none") return false;
+  if (!el.isComponent && NO_HANDLES.test(el.name)) return false;
+  return display !== "inline" || (!el.isComponent && REPLACED_TAGS.test(el.name));
+}
+
+/** A selection this close (screen px) to its frame's top wears its tab inside the ring (V3-03 › Name tab). */
+export const TUCK_PX = 26;
+
 /**
  * OV-3: where the chip goes. Above the box (its bottom `gap` px over the box's top); below the box when there is no
- * room above inside the canvas (`top` is the canvas's top edge in the same coordinates).
+ * room above inside the canvas (`top` is the canvas's top edge in the same coordinates). With `frameTop` (the frame's
+ * top on screen), a box within TUCK_PX of it takes the chip inside, 4 px down, so the header lane stays clear.
  */
-export function chipPlacement(box: { y: number; height: number }, chipHeight: number, top = 0, gap = 4): { y: number; below: boolean } {
+export function chipPlacement(
+  box: { y: number; height: number },
+  chipHeight: number,
+  top = 0,
+  gap = 4,
+  frameTop?: number,
+): { y: number; below: boolean; inside?: boolean } {
+  // V3-02 / V3-03: the frame's header lane is never covered. A selection whose top is within TUCK_PX of its frame's top
+  // wears the tab inside its ring instead of above it, in the header lane.
+  if (frameTop !== undefined && box.y - frameTop < TUCK_PX) return { y: box.y + 4, below: false, inside: true };
   const above = box.y - gap - chipHeight;
   if (above >= top) return { y: above, below: false };
   return { y: box.y + box.height + gap, below: true };

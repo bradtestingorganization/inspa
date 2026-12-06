@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe as group, expect, it } from "vitest";
 import {
+  CI_PER_SHARD,
   CI_SHARDS,
   CI_SKIP,
   ciPlan,
@@ -248,17 +249,18 @@ group("e2e/affected.mjs", () => {
     expect(editorSpecs).toEqual(expect.arrayContaining(["editor-frames", "editor-lod", "editor-overlay", "editor-panels"]));
     // Which kit sheets run everything is derived from the editor's imports (editorKitSheets), so the kit files that
     // run only the editor specs are picked the same way: the test stays green when the editor imports a new sheet.
+    const map = loadMap();
     const editorSheets = editorKitSheets();
     const kitOnly = ["runs.css", "bar.css", "frames.css", "tokens-dark.css", "composer.css", "inspector.css", "reorder.css"]
       .map((s) => `packages/kit/${s}`)
       .filter((f) => !editorSheets.includes(f));
     expect(kitOnly.length).toBeGreaterThan(0);
     for (const f of [...kitOnly, "packages/kit/motion.js", "packages/kit/reorder.d.ts", "packages/kit/fidelity.js"]) {
-      const sel = select([f]);
+      const sel = select([f], map);
       expect(sel.all, f).toBe(false);
       expect(sel.unmapped, f).toEqual([]);
       expect(sel.projects.sort(), f).toEqual([...loadHandWritten().always, ...editorSpecs].sort());
-      const plan = ciPlan([f]);
+      const plan = ciPlan([f], map);
       expect(plan.all, f).toBe(false);
       expect(plan.shards, f).toBeLessThan(CI_SHARDS);
       expect(plan.projects, f).toEqual(expect.arrayContaining(editorSpecs));
@@ -267,8 +269,8 @@ group("e2e/affected.mjs", () => {
     // packages/ui's built CSS through the @inspa/editor root (editor2/EditorHost.tsx imports it); kit's exports
     // resolve them all: every spec.
     for (const f of ["packages/kit/tokens.css", "packages/kit/fonts.css", "packages/kit/canvas.css", "packages/kit/package.json", ...editorSheets]) {
-      expect(select([f]).all, f).toBe(true);
-      expect(ciPlan([f]).all, f).toBe(true);
+      expect(select([f], map).all, f).toBe(true);
+      expect(ciPlan([f], map).all, f).toBe(true);
     }
   });
 
@@ -362,10 +364,10 @@ group("e2e/affected.mjs", () => {
     const names = all.map((p) => p.name).filter((p) => !CI_SKIP.includes(p) && p !== "loop");
     const specs = (n) => names.slice(0, n).map((p) => all.find((c) => c.name === p).spec);
     const shardsFor = (n) => ciPlan(specs(n), map).shards;
-    expect(shardsFor(9)).toBe(1); // 10 with the always-run project
-    expect(shardsFor(10)).toBe(2);
-    expect(shardsFor(29)).toBe(3);
-    expect(shardsFor(39)).toBe(4);
+    expect(shardsFor(CI_PER_SHARD - 1)).toBe(1); // CI_PER_SHARD with the always-run project
+    expect(shardsFor(CI_PER_SHARD)).toBe(2);
+    expect(shardsFor(CI_PER_SHARD * 2)).toBe(3);
+    expect(shardsFor(CI_PER_SHARD * 3)).toBe(4);
     const total = all.length;
     const big = ciPlan(specs(Math.ceil(total / 2)), map);
     expect(big.all).toBe(true);

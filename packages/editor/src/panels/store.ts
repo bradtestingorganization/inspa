@@ -4,15 +4,18 @@
  * overlay/selection.ts), joined to the view store: when the depth turns Simple, a panel Simple doesn't show closes.
  *
  * The width is remembered per person in this browser's storage, best effort: a private window or blocked storage
- * just starts at 264 px next time.
+ * just starts at 248 px next time (V3-06 › Anatomy: 248 by default, 220 to 360, a soft detent at 248).
  */
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { Depth } from "../session.js";
 import type { ViewStore } from "../view.js";
 import type { ScreenFilter } from "./screens.js";
 
-/** The rail's seven panels, in rail order (PN-1; Flows is FR-14, drawn on E05; Decisions is PN-10, drawn on E15). */
-export type PanelId = "screens" | "flows" | "layers" | "library" | "checks" | "comments" | "decisions";
+/**
+ * The rail's six panels, in rail order (V3-06; Flows is FR-14, drawn on E05; Decisions is PN-10). Comments is a Cloud
+ * extension (Decisions, 30 Nov): it lives in the extension's rail slot, never here.
+ */
+export type PanelId = "screens" | "flows" | "layers" | "library" | "checks" | "decisions";
 
 export interface PanelDef {
   id: PanelId;
@@ -20,8 +23,8 @@ export interface PanelDef {
   label: string;
   /** Its name in Simple, when it differs (SY-3: Screens are Pages). */
   simpleLabel?: string;
-  /** ⌘1 to ⌘7 (SY-1). */
-  key: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+  /** ⌘1 to ⌘6 (SY-1). */
+  key: 1 | 2 | 3 | 4 | 5 | 6;
 }
 
 export const PANELS: readonly PanelDef[] = Object.freeze([
@@ -30,8 +33,7 @@ export const PANELS: readonly PanelDef[] = Object.freeze([
   { id: "layers", label: "Layers", key: 3 },
   { id: "library", label: "Library", key: 4 },
   { id: "checks", label: "Checks", key: 5 },
-  { id: "comments", label: "Comments", key: 6 },
-  { id: "decisions", label: "Decisions", key: 7 },
+  { id: "decisions", label: "Decisions", key: 6 },
 ]);
 
 /**
@@ -42,7 +44,7 @@ export const PANELS: readonly PanelDef[] = Object.freeze([
  * shows "frames, layers, the Library and the wireframe kit", and MODE-Drafts says "Layers: shown: designers expect
  * layers in every file", later than E08's line. One place to change.
  */
-export const SIMPLE_PANELS: ReadonlySet<PanelId> = new Set<PanelId>(["screens", "flows", "layers", "library", "comments"]);
+export const SIMPLE_PANELS: ReadonlySet<PanelId> = new Set<PanelId>(["screens", "flows", "layers", "library", "decisions"]);
 
 /** The rail's buttons at `depth`, in rail order. */
 export function panelsFor(depth: Depth): readonly PanelDef[] {
@@ -61,14 +63,22 @@ export function panelDef(id: PanelId): PanelDef {
   return PANELS.find((p) => p.id === id)!;
 }
 
-/** PN-2: 264 px, 220 to 400 by dragging the edge (E02 Geometry). */
-export const PANEL_WIDTH = 264;
+/** V3-06 › Anatomy: 248 px, 220 to 360 by dragging the edge. */
+export const PANEL_WIDTH = 248;
 export const PANEL_MIN = 220;
-export const PANEL_MAX = 400;
+export const PANEL_MAX = 360;
+/** Let go within this many px of 248 and the panel glides to 248 (MO-LS-14). */
+export const PANEL_DETENT = 8;
 
 export function clampWidth(w: number): number {
   if (!Number.isFinite(w)) return PANEL_WIDTH;
   return Math.round(Math.min(PANEL_MAX, Math.max(PANEL_MIN, w)));
+}
+
+/** The width a drag ends at: clamped, and 248 when it is within the detent. */
+export function snapWidth(w: number): number {
+  const c = clampWidth(w);
+  return Math.abs(c - PANEL_WIDTH) <= PANEL_DETENT ? PANEL_WIDTH : c;
 }
 
 export const WIDTH_KEY = "inspa.editor.panelWidth";
@@ -84,7 +94,7 @@ function storageOr(storage?: Storage2 | null): Storage2 | null {
   }
 }
 
-/** The width this person left the panel at, or 264 (never resized here, storage blocked, or a bad value). */
+/** The width this person left the panel at, or 248 (never resized here, storage blocked, or a bad value). */
 export function loadWidth(storage?: Storage2 | null): number {
   try {
     const raw = storageOr(storage)?.getItem(WIDTH_KEY);
@@ -107,10 +117,15 @@ export function saveWidth(w: number, storage?: Storage2 | null): void {
 export interface PanelData {
   /** The open panel, or null: one at a time. */
   open: PanelId | null;
-  /** The panel frame's width in px, 220 to 400. */
+  /** The panel frame's width in px, 220 to 360. */
   width: number;
   /** The Screens panel's filter (PN-3), kept while the panel is closed: Drafts also decides what the canvas shows. */
   screensFilter: ScreenFilter;
+  /**
+   * The panel the fold order put away (V3-12, 1024 to 1279: the inspector opened), brought back when the inspector
+   * closes. Null when nothing is folded; `open` is null while it is.
+   */
+  folded: PanelId | null;
 }
 
 export interface PanelState extends PanelData {
@@ -123,6 +138,8 @@ export interface PanelState extends PanelData {
   /** Sets the width (clamped) and remembers it. */
   setWidth: (w: number) => void;
   setScreensFilter: (f: ScreenFilter) => void;
+  /** The fold order (layout/foldOrder.ts) sets what shows and what it folded; the person's own toggles clear the fold. */
+  setFold: (open: PanelId | null, folded: PanelId | null) => void;
 }
 
 export type PanelStore = StoreApi<PanelState>;
@@ -139,9 +156,11 @@ export function createPanelStore(view: ViewStore, opts: PanelStoreOptions = {}):
     open: null,
     width: loadWidth(opts.storage),
     screensFilter: "all",
-    toggle: (id) => set((s) => (s.open === id ? { open: null } : shownAt(id, depth()) ? { open: id } : s)),
-    setOpen: (id) => set((s) => (s.open === id || (id && !shownAt(id, depth())) ? s : { open: id })),
-    close: () => set((s) => (s.open === null ? s : { open: null })),
+    folded: null,
+    toggle: (id) => set((s) => (s.open === id ? { open: null, folded: null } : shownAt(id, depth()) ? { open: id, folded: null } : s)),
+    setOpen: (id) => set((s) => (s.open === id || (id && !shownAt(id, depth())) ? s : { open: id, folded: null })),
+    close: () => set((s) => (s.open === null && s.folded === null ? s : { open: null, folded: null })),
+    setFold: (open, folded) => set((s) => (s.open === open && s.folded === folded ? s : { open: open && shownAt(open, depth()) ? open : null, folded })),
     setWidth: (w) => {
       const width = clampWidth(w);
       set((s) => (s.width === width ? s : { width }));

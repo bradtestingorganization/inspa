@@ -84,7 +84,7 @@ test("a route that throws says 'This screen crashed' in its frame, with the mess
   });
   await page.keyboard.press("Shift+!");
 
-  const card = frame(page, "s2").getByTestId("editor-frame-status");
+  const card = frame(page, "s2").getByTestId("editor-frame-status-card");
   await expect(card).toHaveAttribute("data-status", "crashed", {
     timeout: 30_000,
   });
@@ -93,12 +93,12 @@ test("a route that throws says 'This screen crashed' in its frame, with the mess
   const detail = card.getByTestId("editor-frame-status-detail");
   await expect(detail).toContainText("items is undefined");
   await expect(detail).toContainText(`InvoiceTable.tsx:${line}`);
-  const chip = frame(page, "s2").getByTestId("editor-frame-status-chip");
+  const chip = frame(page, "s2").getByTestId("editor-frame-status");
   await expect(chip).toBeVisible();
   await expect(chip).toHaveClass(/v-chip--err/);
   // The neighbour is live: no card, no status chip.
+  await expect(frame(page, "s1").getByTestId("editor-frame-status-card")).toHaveCount(0);
   await expect(frame(page, "s1").getByTestId("editor-frame-status")).toHaveCount(0);
-  await expect(frame(page, "s1").getByTestId("editor-frame-status-chip")).toHaveCount(0);
   if (process.env.INSPA_SHOTS)
     await page.screenshot({
       path: join(process.env.INSPA_SHOTS, "frame-crashed.png"),
@@ -201,10 +201,10 @@ test("in Simple (a draft file) the crashed card is a plain sentence: no file pat
     timeout: 30_000,
   });
   // The depth arrives from GET /api/drafts/file after the first paint: wait until the editor shows a draft.
-  await expect(page.getByTestId("editor-handoff")).toHaveText("Make it real", { timeout: 15_000 });
+  await expect(page.getByTestId("editor-make-real")).toHaveText("Make it real", { timeout: 15_000 });
   await page.keyboard.press("Shift+!");
 
-  const card = frame(page, "s2").getByTestId("editor-frame-status");
+  const card = frame(page, "s2").getByTestId("editor-frame-status-card");
   await expect(card).toHaveAttribute("data-status", "crashed", {
     timeout: 30_000,
   });
@@ -214,7 +214,7 @@ test("in Simple (a draft file) the crashed card is a plain sentence: no file pat
   expect(text).not.toContain("InvoiceTable");
   expect(text).not.toMatch(/\.tsx|:\d+\b/);
   expect(text).not.toContain("items is undefined");
-  await expect(frame(page, "s1").getByTestId("editor-frame-status")).toHaveCount(0);
+  await expect(frame(page, "s1").getByTestId("editor-frame-status-card")).toHaveCount(0);
   if (process.env.INSPA_SHOTS)
     await page.screenshot({
       path: join(process.env.INSPA_SHOTS, "frame-crashed-simple.png"),
@@ -315,25 +315,25 @@ test.describe("through the proxy", () => {
 
   test("a route answering 302 → /login shows the sign-in card, says so politely, and Sign in in this frame lets the app through", async ({ page }) => {
     await open(page);
-    const card = frame(page, "p2").getByTestId("editor-frame-status");
+    const card = frame(page, "p2").getByTestId("editor-frame-status-card");
     await expect(card).toHaveAttribute("data-status", "sign-in", { timeout: 30_000 });
     await expect(card.locator("b")).toHaveText("This page needs a sign-in");
     await expect(card).toContainText("Sign in once here; inspa keeps the session for this project only.");
-    await expect(frame(page, "p2").getByTestId("editor-frame-status-chip")).toHaveText("Sign in");
+    await expect(frame(page, "p2").getByTestId("editor-frame-status")).toHaveText("Sign in");
     // SY-2: the change is said in a polite live region.
     const live = frame(page, "p2").getByTestId("editor-frame-status-live");
     await expect(live).toHaveAttribute("aria-live", "polite");
     await expect(live).toHaveText("Account needs a sign-in");
     // The neighbour isn't behind a sign-in.
-    await expect(frame(page, "p1").getByTestId("editor-frame-status")).toHaveCount(0);
+    await expect(frame(page, "p1").getByTestId("editor-frame-status-card")).toHaveCount(0);
     if (process.env.INSPA_SHOTS) await page.screenshot({ path: join(process.env.INSPA_SHOTS, "frame-sign-in.png") });
 
     await card.getByRole("button", { name: "Sign in in this frame" }).click();
+    await expect(frame(page, "p2").getByTestId("editor-frame-status-card")).toHaveCount(0);
     await expect(frame(page, "p2").getByTestId("editor-frame-status")).toHaveCount(0);
-    await expect(frame(page, "p2").getByTestId("editor-frame-status-chip")).toHaveCount(0);
     // It stays away through the next status reads (the host reads them every 3 s).
     await page.waitForTimeout(4_000);
-    await expect(frame(page, "p2").getByTestId("editor-frame-status")).toHaveCount(0);
+    await expect(frame(page, "p2").getByTestId("editor-frame-status-card")).toHaveCount(0);
   });
 
   test("a compile error dims every frame and shows exactly one banner; fixing it brings them back", async ({ page }) => {
@@ -349,7 +349,7 @@ test.describe("through the proxy", () => {
       for (const id of ["p1", "p2"]) {
         await expect(frame(page, id).getByTestId("editor-frame-body")).toHaveClass(/v-frame--dim/);
         // Frames don't repeat it: no card about the build in any frame.
-        await expect(frame(page, id).locator('[data-testid="editor-frame-status"][data-status="crashed"]')).toHaveCount(0);
+        await expect(frame(page, id).locator('[data-testid="editor-frame-status-card"][data-status="crashed"]')).toHaveCount(0);
       }
       if (process.env.INSPA_SHOTS) await page.screenshot({ path: join(process.env.INSPA_SHOTS, "frame-build-broken.png") });
     } finally {
@@ -363,14 +363,14 @@ test.describe("through the proxy", () => {
   test("stopping the app turns a live frame into a snapshot, said in the header and the live region", async ({ page }) => {
     await open(page);
     await expect(frame(page, "p1").getByTestId("editor-frame-body")).not.toHaveClass(/v-frame--snap/);
-    await expect(frame(page, "p2").getByTestId("editor-frame-status")).toHaveAttribute("data-status", "sign-in", { timeout: 30_000 });
+    await expect(frame(page, "p2").getByTestId("editor-frame-status-card")).toHaveAttribute("data-status", "sign-in", { timeout: 30_000 });
     await killTree(pvite!);
     await expect(frame(page, "p1").getByTestId("editor-frame-body")).toHaveClass(/v-frame--snap/, { timeout: 30_000 });
     // "Snapshot", with its age when the frame has a canvas shot ("Snapshot · 2 min").
-    await expect(frame(page, "p1").getByTestId("editor-frame-status-chip")).toHaveText(/^Snapshot( · .+)?$/);
+    await expect(frame(page, "p1").getByTestId("editor-frame-status")).toHaveText(/^Snapshot( · .+)?$/);
     await expect(frame(page, "p1").getByTestId("editor-frame-status-live")).toHaveText("Dashboard shows a snapshot");
     // A frame waiting for a sign-in keeps it (packages/cli/src/frame-status.ts): it still needs one when the app is back.
-    await expect(frame(page, "p2").getByTestId("editor-frame-status")).toHaveAttribute("data-status", "sign-in");
+    await expect(frame(page, "p2").getByTestId("editor-frame-status-card")).toHaveAttribute("data-status", "sign-in");
     if (process.env.INSPA_SHOTS) await page.screenshot({ path: join(process.env.INSPA_SHOTS, "frame-snapshot.png") });
   });
 });

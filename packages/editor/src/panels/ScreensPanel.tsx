@@ -11,6 +11,7 @@
  * Its states (PN-2): skeleton rows while the document loads (shown only after 300 ms, the kit's), "No screens yet"
  * with Add a preview URL when there are none, and a line saying so when the filter or search keeps none.
  */
+import { FilterThumb, GlideHover } from "../surfaces/GlideHover.js";
 import { useChangedIds } from "../present/changed.js";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { Frame } from "../doc.js";
@@ -40,6 +41,16 @@ import {
 } from "./screens.js";
 
 const SKELETON = ["58%", "44%", "66%", "50%", "40%"];
+
+/** MO-LS-16: the frame's ring pulses once (rail.css `[data-pulse]`); a second click restarts it. */
+function pulseRing(id: string): void {
+  const el = [...document.querySelectorAll<HTMLElement>(".ed-fr[data-frame]")].find((e) => e.dataset.frame === id);
+  if (!el) return;
+  el.removeAttribute("data-pulse");
+  void el.offsetWidth;
+  el.setAttribute("data-pulse", "");
+  el.addEventListener("animationend", () => el.removeAttribute("data-pulse"), { once: true });
+}
 /** Read when the panel is drawn on its own (tests, stories): the filter is then the panel's own state. */
 const NO_PANELS = createStore(() => ({ screensFilter: "all" as ScreenFilter }));
 
@@ -60,7 +71,9 @@ export function ScreensPanel({
   panels?: PanelStore;
 }) {
   const view = useViewApi();
-  const { addPreviewUrl } = useCommands();
+  const { addPreviewUrl, pointAtRoute } = useCommands();
+  // V3-06 › Empty: "Add a screen" adds one by hand (a route), else points inspa at a URL.
+  const addScreen = pointAtRoute ?? addPreviewUrl;
   const frames = useDoc((s) => s.frames);
   const arrows = useDoc((s) => s.arrows);
   const loaded = useDoc((s) => s.loaded);
@@ -103,6 +116,8 @@ export function ScreensPanel({
     view.getState().select(f.id);
     const { w, h } = canvasSize(list.current);
     camera.fly(focus ? focusTarget(f, w, h, width) : flyTarget(view.getState().camera, f, w, h, width));
+    // V3-06 MO-LS-16: the frame's ring pulses once (scale 1 → 1.01 → 1, its opacity .5 → 1); reduced motion: no pulse.
+    if (!view.getState().reducedMotion) pulseRing(f.id);
   };
 
   // A row's own short menu (E12 SF-3, "rail rows have their own short menus with the same verbs as their buttons"):
@@ -213,6 +228,7 @@ export function ScreensPanel({
         />
       </label>
       <div className="v-filters" role="group" aria-label="Show">
+        <FilterThumb />
         {(counts.changed > 0 || filter === "changed" ? [...SCREEN_FILTERS, CHANGED_FILTER] : SCREEN_FILTERS).map((f) => {
           const n = f.id === "all" ? 0 : counts[f.id];
           return (
@@ -244,15 +260,15 @@ export function ScreensPanel({
         <div className="v-list" id={`${uid}-list`}>
           <div className="v-pstate" data-testid="screens-empty">
             <b>{simple ? "No pages yet" : "No screens yet"}</b>
-            <span>Point inspa at your running app and its {what}s show here.</span>
+            <span>inspa adds a {what} for each route it finds. Add one by hand, or point it at a URL.</span>
             <button
               type="button"
               className="v-tb v-tb--fill"
-              aria-disabled={addPreviewUrl ? undefined : "true"}
-              title={addPreviewUrl ? undefined : "Coming in the new editor"}
-              onClick={() => addPreviewUrl?.()}
+              aria-disabled={addScreen ? undefined : "true"}
+              title={addScreen ? undefined : "Coming in the new editor"}
+              onClick={() => addScreen?.()}
             >
-              Add a preview URL
+              Add a {what}
             </button>
           </div>
         </div>
@@ -262,6 +278,7 @@ export function ScreensPanel({
         </div>
       ) : (
         <div ref={list} className="v-list" role="listbox" aria-label={title} id={`${uid}-list`} data-testid="screens-list" onKeyDown={onListKey}>
+          <GlideHover rows='[data-testid="screens-row"]' />
           {groups.map(
             (g) =>
               g.rows.length > 0 && (

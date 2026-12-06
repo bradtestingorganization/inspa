@@ -29,7 +29,7 @@ describe("the canvas kit's sheet in the overlay (#63)", () => {
     const read = new Set([...KIT_CSS.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]!).filter((n) => !n.startsWith("--k-")));
     for (const name of read) expect(token(name), name).toBeTruthy();
     expect(token("--sel")).toBe("#2f5bff");
-    expect(token("--measure")).toBe("#e2366f");
+    expect(token("--measure")).toBe("#e0367a");
     expect(token("--note")).toBe("#c2410c");
     expect(["--person-1", "--person-2", "--person-3", "--person-4"].map(token)).toEqual(["#08875c", "#0e7490", "#7c3aed", "#ab26b8"]);
   });

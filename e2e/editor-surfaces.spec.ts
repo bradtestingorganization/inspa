@@ -50,7 +50,7 @@ async function open(page: Page) {
 
 const GIT_WORDS = /\b(commit|branch|PR|pull|push|main|merge)\b/i;
 
-test("SF-5: a tooltip waits 500 ms, names the control and its key, then the next one along the toolbar is instant", async ({ page }) => {
+test("SF-5: a tooltip waits 300 ms (V3-11), names the control and its key, then the next one along the toolbar is instant", async ({ page }) => {
   await open(page);
   const tip = page.getByTestId("editor-tooltip");
   const steps = page.getByTestId("editor-steps");
@@ -73,7 +73,7 @@ test("SF-5: a tooltip waits 500 ms, names the control and its key, then the next
     const w = window as unknown as { __over?: number; __shown?: number };
     return (w.__shown ?? 0) - (w.__over ?? 0);
   });
-  expect(waited).toBeGreaterThanOrEqual(490);
+  expect(waited).toBeGreaterThanOrEqual(290);
   await expect(tip).toHaveText("History⇧H");
   await expect(tip.locator("kbd")).toHaveText("⇧H");
   // Below the island, 8 px off, so it is not where the pointer came from.
@@ -109,7 +109,7 @@ test("SF-5: a tooltip waits 500 ms, names the control and its key, then the next
 
 test("SF-5: a press hides the tooltip and Esc still closes the popover it opened, focus back on its button", async ({ page }) => {
   await open(page);
-  const steps = page.getByTestId("editor-steps");
+  const steps = page.getByTestId("editor-app-state");
   await steps.hover();
   await expect(page.getByTestId("editor-tooltip")).toBeVisible({ timeout: 1_500 });
   await steps.click();
@@ -131,6 +131,10 @@ test("SF-2: an island popover sits 8 px from its opener, one at a time; Esc give
   await open(page);
   const project = page.getByTestId("editor-project");
   await project.focus();
+  await page.keyboard.press("Enter");
+  // V3-05: the name opens the project menu; Open project… opens the project's popover under the same button.
+  await expect(page.getByTestId("project-menu")).toBeVisible();
+  await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   const pop = page.getByTestId("editor-project-pop");
   await expect(pop).toBeVisible();
@@ -165,6 +169,7 @@ test("SF-2: a popover wears sh-3 and closes when its anchor scrolls away", async
   await open(page);
   const project = page.getByTestId("editor-project");
   await project.click();
+  await page.getByTestId("project-menu-open").click();
   const pop = page.getByTestId("editor-project-pop");
   await expect(pop).toBeVisible();
   // sh-3: the kit's shadow token, the same value the popover's box-shadow computes to.
@@ -545,8 +550,11 @@ for (const [width, height] of [
     await page.keyboard.type("and the overdue rows red");
     await expect.poll(overlaps).toEqual([]);
     await expect(page.getByTestId("editor-toast")).toHaveCount(1);
-    // Still bottom left: the stack starts 12 px in from the editor's left edge.
-    expect(Math.round((await box(page.getByTestId("editor-toasts"))).x)).toBe(12);
+    // V3-11 T-SF-06: centred on the composer (±4 px) and >= 8 px above its top.
+    const toastBox = await box(page.getByTestId("editor-toasts"));
+    const compBox = await box(page.getByTestId("composer"));
+    expect(Math.abs(toastBox.x + toastBox.width / 2 - (compBox.x + compBox.width / 2))).toBeLessThanOrEqual(4);
+    expect(toastBox.y + toastBox.height).toBeLessThanOrEqual(compBox.y - 6);
     await page.screenshot({ path: test.info().outputPath(`sf4-toast-composer-${width}.png`) });
   });
 }
@@ -715,7 +723,7 @@ test("SF-9: a run that lands while inspa is in the background notifies once; the
     w.__front = true;
     w.__notes[0]?.click();
   });
-  const sheet = page.getByTestId("history-sheet");
+  const sheet = page.getByTestId("history");
   await expect(sheet).toBeVisible();
-  await expect(sheet.locator('[data-testid="history-entry"][aria-selected="true"]')).toContainText("make the empty title red");
+  await expect(sheet.locator('[data-testid="history-entry"][data-selected="true"]')).toContainText("make the empty title red");
 });

@@ -1,0 +1,414 @@
+// V3-03 Selection (master doc › Canvas screens › V3-03), the e2e half on the ledgerly demo with the fake agent, one
+// Invoices frame: T-SEL-05 (one ring, the bar 8 px below it, off the header), T-SEL-06 (the frame's root: the tab
+// inside the ring, the bar below the frame's top), T-SEL-07 (motion on: Tab glides the same ring on snap and the bar
+// never replays its enter), T-SEL-08 (⌘⇧A selects every pill like this one), T-SEL-09 (measure is magenta, never
+// blue) and T-SEL-12 (the announcement). The unit half is barModel.test.ts (T-SEL-01, T-SEL-02).
+import type { ChildProcess } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+
+const WORKSPACE = {
+  schemaVersion: 2,
+  screens: [{ id: "s2", route: "/invoices", label: "Invoices", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 }],
+  sections: [],
+  flows: [],
+};
+
+let app = "";
+let inspa: ChildProcess | undefined;
+let baseUrl = "";
+
+test.beforeAll(async () => {
+  test.setTimeout(120_000);
+  app = makeDemoCopy(".e2e-v3-selection-");
+  seedWorkspace(app, WORKSPACE);
+  const started = await startInspa(app);
+  inspa = started.child;
+  baseUrl = started.url;
+});
+
+test.afterAll(async () => {
+  if (inspa) await killTree(inspa);
+  if (app) await removeDir(app);
+  expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
+});
+
+type Rect = { x: number; y: number; width: number; height: number };
+
+async function open(page: Page) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // A reload restores the last selection ("inspa:last-selection") and opens its inspector over the right of the canvas,
+  // where the pill T-SEL-13 hovers in its second theme can sit: every open starts with nothing selected.
+  await page.addInitScript(() => {
+    localStorage.setItem("inspa.editor.welcomed", "1");
+    localStorage.removeItem("inspa:last-selection");
+  });
+  await page.goto(baseUrl);
+  await expect(page.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
+  await expect(page.frameLocator("iframe.ed-app").locator(".pill").first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
+  await expect(page.getByTestId("editor-pages-bar")).toBeVisible({ timeout: 15_000 });
+  // 75%: ⌘0 then ⌘−, the overlay spec's own way; wait for the camera spring to settle.
+  await page.keyboard.press("Control+0");
+  await page.keyboard.press("Control+-");
+  await expect(page.getByTestId("editor-zoom-pct")).toHaveText("75%");
+  await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
+  await expect
+    .poll(async () => {
+      const a = (await inApp(page, ".pill", 0)).x;
+      await page.waitForTimeout(80);
+      return Math.abs((await inApp(page, ".pill", 0)).x - a);
+    })
+    .toBeLessThan(0.5);
+}
+
+/** The on-screen rect of `selector`'s `n`th match in the app frame. */
+async function inApp(page: Page, selector: string, n = 0): Promise<Rect> {
+  const f = await page.locator("iframe.ed-app").evaluate((el: HTMLIFrameElement) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+  });
+  const r = await page
+    .frameLocator("iframe.ed-app")
+    .locator(selector)
+    .nth(n)
+    .evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      return { x: b.left, y: b.top, width: b.width, height: b.height };
+    });
+  return { x: f.x + r.x * f.k, y: f.y + r.y * f.k, width: r.width * f.k, height: r.height * f.k };
+}
+
+async function rectOf(page: Page, testId: string): Promise<Rect> {
+  return page
+    .getByTestId(testId)
+    .first()
+    .evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.left, y: r.top, width: r.width, height: r.height };
+    });
+}
+
+const meets = (a: Rect, b: Rect) => a.x < b.x + b.width - 0.5 && a.x + a.width > b.x + 0.5 && a.y < b.y + b.height - 0.5 && a.y + a.height > b.y + 0.5;
+
+/** Hover `selector`'s match until the overlay names it, then click; waits for the camera to settle. */
+async function select(page: Page, selector: string, name: string, n = 0) {
+  const r = await inApp(page, selector, n);
+  await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+  await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", name);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(page.getByTestId("editor-sel")).toHaveCount(1);
+  await expect
+    .poll(async () => {
+      const x = (await inApp(page, selector, n)).x;
+      await page.waitForTimeout(100);
+      return Math.abs((await inApp(page, selector, n)).x - x);
+    })
+    .toBeLessThan(0.5);
+}
+
+test.describe("reduced motion", () => {
+  test("T-SEL-05: a click on a pill: exactly one ring; the bar sits 8 px below it and off the frame's header", async ({ page }) => {
+    await open(page);
+    await select(page, ".pill", "StatusPill");
+    await expect(page.locator('[data-glide="sel-ring"]')).toHaveCount(1);
+    const ring = await rectOf(page, "editor-sel");
+    await expect(page.getByTestId("editor-selbar")).toBeVisible();
+    await expect(page.getByTestId("editor-selbar")).toHaveAttribute("data-side", "below");
+    const bar = await rectOf(page, "editor-selbar");
+    expect(Math.abs(bar.y - (ring.y + ring.height + 8)), `bar top ${bar.y} vs ring bottom ${ring.y + ring.height} + 8`).toBeLessThanOrEqual(1);
+    expect(meets(bar, await rectOf(page, "editor-frame-header"))).toBe(false);
+    await expect(page.getByTestId("editor-selbar")).toHaveAttribute("role", "toolbar");
+  });
+
+  test("T-SEL-06: the frame's root: the tab is inside the ring, off the header; the bar is below", async ({ page }) => {
+    await open(page);
+    // The app's root fills the frame: Shift+Enter from the sidebar's brand walks up to it.
+    await select(page, ".sidebar__brand", "Sidebar");
+    for (let i = 0; i < 6; i++) {
+      const name = await page.getByTestId("editor-sel").getAttribute("data-name");
+      if (name === "App") break;
+      await page.keyboard.press("Shift+Enter");
+    }
+    await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-name", "App");
+    const ring = await rectOf(page, "editor-sel");
+    const tab = await rectOf(page, "editor-selchip");
+    const header = await rectOf(page, "editor-frame-header");
+    expect(tab.y, "tab inside the ring").toBeGreaterThanOrEqual(ring.y - 0.5);
+    expect(meets(tab, header)).toBe(false);
+    await expect(page.getByTestId("editor-selchip")).toHaveAttribute("data-inside", "");
+    const bar = await rectOf(page, "editor-selbar");
+    expect(meets(bar, header)).toBe(false);
+    await expect(page.getByTestId("editor-selbar")).toHaveAttribute("data-side", "below");
+  });
+
+  // "Like this" blooms thin rings on matches and shows the count on the tab; "Just this one" leaves 0 like rings.
+  test("T-SEL-08: ⌘⇧A / Like this blooms rings, tab counts them, Just this one leaves 0 like rings", async ({ page }) => {
+    await open(page);
+    await select(page, ".pill", "StatusPill");
+    const likeBtn = page.getByTestId("editor-selbar-like");
+    await expect(likeBtn).toBeVisible();
+    const n = Number(((await likeBtn.textContent()) ?? "").match(/(\d+)/)?.[1] ?? "0");
+    expect(n).toBeGreaterThan(1);
+    const visible = await page
+      .frameLocator("iframe.ed-app")
+      .locator(".invoice-table .pill")
+      .evaluateAll(
+        (els) =>
+          els.filter((e) => {
+            const r = e.getBoundingClientRect();
+            return r.bottom > 0 && r.top < innerHeight;
+          }).length,
+      );
+    expect(visible).toBeGreaterThan(1);
+    await likeBtn.click();
+    await expect(page.getByTestId("editor-sel")).toHaveCount(1);
+    await expect(page.getByTestId("editor-overlay").locator("[data-like]")).toHaveCount(visible);
+    await expect(page.getByTestId("editor-selchip")).toContainText(`· ${n}`);
+    await page.getByTestId("editor-selbar-just-one").click();
+    await expect(page.getByTestId("editor-overlay").locator("[data-like]")).toHaveCount(0);
+    await expect(page.getByTestId("editor-sel")).toHaveCount(1);
+    // ⌘⇧A also blooms all like this; Esc clears the selection and rings.
+    await page.keyboard.press("ControlOrMeta+Shift+a");
+    await expect(page.getByTestId("editor-overlay").locator("[data-like]")).toHaveCount(visible);
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("editor-sel")).toHaveCount(0);
+    await expect(page.getByTestId("editor-overlay").locator("[data-like]")).toHaveCount(0);
+  });
+
+  test("T-SEL-10: double-click heading: contenteditable with soft halo, bar morphs to Done, typing + Enter writes source, Esc ladder", async ({ page }) => {
+    await open(page);
+    const pageSrc = join(app, "src", "billing", "InvoicesPage.tsx");
+    const before = readFileSync(pageSrc, "utf8");
+    expect(before).toContain('title="Invoices"');
+    const h = await inApp(page, "h1");
+    await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
+    await expect(page.getByTestId("editor-hover")).toBeVisible();
+    await page.mouse.dblclick(h.x + h.width / 2, h.y + h.height / 2);
+    const appFrame = page.frameLocator("iframe.ed-app");
+    await expect(appFrame.locator("h1[contenteditable]")).toHaveCount(1, { timeout: 10_000 });
+    await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-editing", "");
+    await expect(page.getByTestId("editor-selbar")).toBeVisible();
+    await expect(page.getByTestId("editor-selbar")).toHaveAttribute("data-mode", "text-edit");
+    await expect(page.getByTestId("editor-selbar-done")).toBeVisible();
+    const editDone = page.waitForResponse((res) => res.url().includes("/api/text-edit"));
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("Bills");
+    await page.keyboard.press("Enter");
+    await editDone;
+    await expect.poll(() => readFileSync(pageSrc, "utf8"), { timeout: 15_000 }).toContain('title="Bills"');
+    await expect(page.getByTestId("editor-sel")).not.toHaveAttribute("data-editing", "");
+    // Second double-click then Esc leaves text editing first, second Esc clears selection.
+    await page.mouse.dblclick(h.x + h.width / 2, h.y + h.height / 2);
+    await expect(appFrame.locator("h1[contenteditable]")).toHaveCount(1, { timeout: 10_000 });
+    await page.keyboard.press("Escape");
+    await expect(appFrame.locator("h1[contenteditable]")).toHaveCount(0, { timeout: 10_000 });
+    await expect(page.getByTestId("editor-sel")).not.toHaveAttribute("data-editing", "");
+    await expect(page.getByTestId("editor-sel")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("editor-sel")).toHaveCount(0);
+    // Revert source change via Cmd+Z so subsequent tests see clean Invoices.
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(() => readFileSync(pageSrc, "utf8"), { timeout: 15_000 }).toBe(before);
+  });
+
+  test("T-SEL-11: marquee across two rows: live like-rings while dragging, two member rings + union on release, marquee gone", async ({ page }) => {
+    await open(page);
+    const p0 = await inApp(page, ".pill", 0);
+    const p1 = await inApp(page, ".pill", 1);
+    const x1 = Math.min(p0.x, p1.x) - 16;
+    const y1 = Math.min(p0.y, p1.y) - 12;
+    const x2 = Math.max(p0.x + p0.width, p1.x + p1.width) + 16;
+    const y2 = Math.max(p0.y + p0.height, p1.y + p1.height) + 12;
+    await page.keyboard.down("Shift");
+    await page.mouse.move(x1, y1);
+    await page.mouse.down();
+    await page.mouse.move(x2, y2, { steps: 6 });
+    await expect(page.getByTestId("editor-element-marquee")).toBeVisible();
+    await page.mouse.up();
+    await page.keyboard.up("Shift");
+    await expect(page.getByTestId("editor-element-marquee")).toBeHidden();
+    await expect(page.getByTestId("editor-sel")).toHaveCount(1);
+    const members = page.getByTestId("editor-sel-bounds").locator("[data-member]");
+    const mCount = (await page.locator('[data-testid="editor-sel-bounds"][data-member]').count()) || (await members.count());
+    expect(mCount).toBeGreaterThanOrEqual(2);
+  });
+
+  test("T-SEL-09: hold ⌥ over a second pill: the measure line is magenta, never blue, and its label is a number", async ({ page }) => {
+    await open(page);
+    await select(page, ".pill", "StatusPill");
+    const b = await inApp(page, ".pill", 1);
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.keyboard.down("Alt");
+    const line = page.getByTestId("editor-measure-line").first();
+    await expect(line).toBeVisible();
+    const colour = await line.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return [s.backgroundColor, s.borderTopColor, s.borderLeftColor, s.color].find((c) => c && c !== "rgba(0, 0, 0, 0)" && c !== "rgb(0, 0, 0)") ?? "";
+    });
+    expect(colour).toBe("rgb(224, 54, 122)");
+    await expect(page.getByTestId("editor-measure-label").first()).toHaveText(/\d/);
+    await page.keyboard.up("Alt");
+  });
+
+  test("T-SEL-12: selecting a pill announces it with its frame", async ({ page }) => {
+    await open(page);
+    await select(page, ".pill", "StatusPill");
+    await expect(page.getByTestId("editor-overlay-live")).toContainText("StatusPill");
+    await expect(page.getByTestId("editor-overlay-live")).toContainText("on Invoices");
+  });
+});
+
+test.describe("motion on", () => {
+  test.use({ reducedMotion: "no-preference" });
+
+  test("T-SEL-07: Tab glides the same ring on snap, transform only, and the bar never replays its enter", async ({ page }) => {
+    await open(page);
+    await select(page, ".pill", "StatusPill");
+    await expect(page.getByTestId("editor-selbar")).toBeVisible();
+    await page.waitForTimeout(600);
+    // Mark the ring and the bar nodes, then Tab: the same nodes, the ring moving on transform only.
+    await page.evaluate(() => {
+      (document.querySelector('[data-glide="sel-ring"]') as HTMLElement & { __mark?: number }).__mark = 1;
+      (document.querySelector('[data-testid="editor-selbar"]') as HTMLElement & { __mark?: number }).__mark = 1;
+    });
+    const seen = page.evaluate(
+      () =>
+        new Promise<{ props: string[]; motion: string | null; barFade: boolean; same: boolean }>((resolve) => {
+          const props = new Set<string>();
+          let barFade = false;
+          let motion: string | null = null;
+          const t0 = performance.now();
+          const tick = () => {
+            const ring = document.querySelector<HTMLElement>('[data-glide="sel-ring"]');
+            const bar = document.querySelector<HTMLElement>('[data-testid="editor-selbar"]');
+            if (ring) {
+              motion = ring.dataset.motion ?? motion;
+              for (const a of ring.getAnimations())
+                for (const k of (a.effect as KeyframeEffect).getKeyframes())
+                  for (const p of Object.keys(k)) if (!["offset", "easing", "composite", "computedOffset"].includes(p)) props.add(p);
+            }
+            if (bar)
+              for (const a of bar.getAnimations())
+                for (const k of (a.effect as KeyframeEffect).getKeyframes()) if (k.opacity !== undefined && Number(k.opacity) === 0) barFade = true;
+            if (performance.now() - t0 > 700)
+              return resolve({
+                props: [...props],
+                motion,
+                barFade,
+                same: (ring as (HTMLElement & { __mark?: number }) | null)?.__mark === 1 && (bar as (HTMLElement & { __mark?: number }) | null)?.__mark === 1,
+              });
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }),
+    );
+    await page.keyboard.press("Tab");
+    const r = await seen;
+    expect(r.same, "the ring and the bar are the same nodes").toBe(true);
+    expect(r.motion).toBe("snap");
+    for (const p of r.props) expect(["transform", "translate", "scale"]).toContain(p);
+    expect(r.barFade, "the bar does not fade in again").toBe(false);
+  });
+
+  test("MO-SEL-2/4/5/12: enter grow, staggered 24ms like-ring bloom, exit closing, and lock chip toggle", async ({ page }) => {
+    await open(page);
+    const p0 = await inApp(page, ".pill", 0);
+    await page.mouse.move(p0.x + p0.width / 2, p0.y + p0.height / 2);
+    await expect(page.getByTestId("editor-hover")).toBeVisible();
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-state", /^(entering|open)$/);
+    await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-state", "open", { timeout: 2000 });
+    await page.keyboard.press("l");
+    await expect(page.getByTestId("editor-selchip")).toContainText("locked");
+    await page.keyboard.press("l");
+    await expect(page.getByTestId("editor-selchip")).not.toContainText("locked");
+    await page.keyboard.press("ControlOrMeta+Shift+a");
+    await expect(page.getByTestId("editor-overlay").locator("[data-like]").first()).toBeVisible();
+    const delays = await page
+      .getByTestId("editor-overlay")
+      .locator("[data-like]")
+      .evaluateAll((els) => els.slice(0, 6).map((e) => getComputedStyle(e).animationDelay));
+    expect(delays.length).toBeGreaterThan(1);
+    expect(delays).toContain("0.024s");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("editor-sel")).toHaveCount(0);
+  });
+
+  test("T-SEL-13: visuals across 8 states in light and dark + axe on bar", async ({ page }, info) => {
+    test.setTimeout(120_000);
+    for (const theme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      await open(page);
+      // 1. hover
+      const p0 = await inApp(page, ".pill", 0);
+      await expect
+        .poll(async () => {
+          await page.mouse.move(p0.x + p0.width / 2, p0.y + p0.height / 2);
+          return await page.getByTestId("editor-hover").isVisible();
+        })
+        .toBe(true);
+      await page.screenshot({ path: info.outputPath(`sel-${theme}-1-hover.png`) });
+      // 2. selected
+      await page.mouse.down();
+      await page.mouse.up();
+      await expect(page.getByTestId("editor-selbar")).toBeVisible();
+      await page.waitForTimeout(350);
+      if (theme === "light") {
+        const axe = await new AxeBuilder({ page }).include('[data-testid="editor-selbar"]').analyze();
+        expect(axe.violations).toEqual([]);
+      }
+      await page.screenshot({ path: info.outputPath(`sel-${theme}-2-selected.png`) });
+      // 3. like-this
+      await page.getByTestId("editor-selbar-like").click();
+      await expect(page.getByTestId("editor-selbar-just-one")).toBeVisible();
+      await page.waitForTimeout(350);
+      await page.screenshot({ path: info.outputPath(`sel-${theme}-3-like-this.png`) });
+      await page.getByTestId("editor-selbar-just-one").click();
+      // 4. locked
+      await page.keyboard.press("l");
+      await expect(page.getByTestId("editor-selchip")).toContainText("locked");
+      await page.screenshot({ path: info.outputPath(`sel-${theme}-4-locked.png`) });
+      await page.keyboard.press("l");
+      // 5. measure (hold Alt over second pill)
+      const p1 = await inApp(page, ".pill", 1);
+      await page.mouse.move(p1.x + p1.width / 2, p1.y + p1.height / 2);
+      await page.keyboard.down("Alt");
+      await expect(page.getByTestId("editor-measure-line").first()).toBeVisible();
+      await page.screenshot({ path: info.outputPath(`sel-${theme}-5-measure.png`) });
+      await page.keyboard.up("Alt");
+      // 6. frame root (App)
+      await page.keyboard.press("Escape");
+      await select(page, ".sidebar__brand", "Sidebar");
+      for (let i = 0; i < 6; i++) {
+        if ((await page.getByTestId("editor-sel").getAttribute("data-name")) === "App") break;
+        await page.keyboard.press("Shift+Enter");
+      }
+      await expect(page.getByTestId("editor-selchip")).toHaveAttribute("data-inside", "");
+      await page.screenshot({ path: info.outputPath(`sel-${theme}-6-root.png`) });
+      // 7. marquee
+      await page.keyboard.press("Escape");
+      await page.keyboard.down("Shift");
+      await page.mouse.move(p0.x - 16, p0.y - 12);
+      await page.mouse.down();
+      await page.mouse.move(p1.x + p1.width + 16, p1.y + p1.height + 12, { steps: 4 });
+      await expect(page.getByTestId("editor-element-marquee")).toBeVisible();
+      await page.screenshot({ path: info.outputPath(`sel-${theme}-7-marquee.png`) });
+      await page.mouse.up();
+      await page.keyboard.up("Shift");
+      // 8. text edit
+      await page.keyboard.press("Escape");
+      const h = await inApp(page, "h1");
+      await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
+      await page.mouse.dblclick(h.x + h.width / 2, h.y + h.height / 2);
+      await expect(page.frameLocator("iframe.ed-app").locator("h1[contenteditable]")).toHaveCount(1, { timeout: 10_000 });
+      await page.screenshot({ path: info.outputPath(`sel-${theme}-8-text-edit.png`) });
+      await page.keyboard.press("Escape");
+    }
+  });
+});

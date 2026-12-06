@@ -29,6 +29,7 @@
 import { existsSync } from "node:fs";
 import { readFile, rename } from "node:fs/promises";
 import path from "node:path";
+import { SceneJsonSchema, type SceneJson } from "@inspa/protocol";
 import { writeFileAtomic } from "./atomic-write.js";
 import { isDraftName } from "./design-workspace.js";
 import { parsePins, type WorkspacePin } from "./frame-pins.js";
@@ -206,6 +207,8 @@ export interface Workspace {
   scratch?: WorkspaceScratch[];
   /** Blank-canvas drafts (#236); absent = none. */
   blankDrafts?: WorkspaceBlankDraft[];
+  /** What is drawn on the canvas (E16 "Draw anywhere", DR-1): the one scene, as `sceneToJson` writes it; absent = nothing drawn. */
+  scene?: SceneJson;
 }
 
 export interface LoadedWorkspace {
@@ -311,6 +314,7 @@ export function parseWorkspace(v: unknown): Workspace {
   const flows = parseFlows(o.flows, seen);
   const scratch = parseScratch(o.scratch);
   const blankDrafts = parseBlankDrafts(o.blankDrafts);
+  const drawn = SceneJsonSchema.safeParse(o.scene);
   return {
     schemaVersion: 2,
     screens,
@@ -321,6 +325,7 @@ export function parseWorkspace(v: unknown): Workspace {
     ...(components.length ? { components } : {}),
     ...(scratch.length ? { scratch } : {}),
     ...(blankDrafts.length ? { blankDrafts } : {}),
+    ...(drawn.success && drawn.data.layers.length ? { scene: drawn.data } : {}),
   };
 }
 

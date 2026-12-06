@@ -1,25 +1,73 @@
 import { describe, expect, it } from "vitest";
-import { createRunsStore, LANDED_SHOWN_MS, pillCounts, pillParts, pillShown, runGroups, runMeta, STATE_WORD, type Run } from "./store.js";
+import { createRunsStore, lineStatus, lineWord, MAX_LINES, runGroups, runMeta, segments, stackOf, STATE_WORD, summaryText, type Run } from "./store.js";
 
 const run = (id: string, state: Run["state"], extra: Partial<Run> = {}): Run => ({ id, prompt: `prompt ${id}`, state, by: "me", at: 1000, ...extra });
+const NEEDS = { kind: "approval" as const, id: "h", reasons: ["behaviour" as const] };
 
-describe("runs pill (RN-1)", () => {
-  it("counts by state with needs you always last", () => {
-    const runs = [run("a", "running", { needs: { kind: "approval", id: "h", reasons: ["behaviour"] } }), run("b", "running"), run("c", "running")];
-    const c = pillCounts({ runs, paused: false }, 2000);
-    expect(pillParts(c).map((p) => p.text)).toEqual(["2 running", "1 needs you"]);
+// T-RN-01 (master doc › V3-09 Runs, RN-1, MO-RN-5, MO-RN-8, MO-RN-11): the run stack's order and its fold.
+describe("T-RN-01 the run stack", () => {
+  it("orders needs you, landed (for its 4 s), running newest first, queued", () => {
+    const runs = [
+      run("old", "running", { at: 1 }),
+      run("q1", "queued", { at: 2 }),
+      run("new", "running", { at: 5 }),
+      run("q2", "queued", { at: 3 }),
+      run("done", "landed", { at: 4, endedAt: 9 }),
+      run("gone", "landed", { at: 0, endedAt: 2 }),
+    ];
+    // "gone" landed earlier and its 4 s are over: it is not in the set of ended lines still showing.
+    const s = stackOf(runs, new Set(["done"]));
+    // Over three lines: folded, with the summary's counts.
+    expect(s.folded).toBe(true);
+    expect(s.counts).toEqual({ total: 5, needs: 0, failed: 0, working: 2, queued: 2, landed: 1 });
+    expect(s.all.map((r) => r.id)).toEqual(["done", "new", "old", "q1", "q2"]);
   });
-  it("says queued and paused", () => {
-    expect(pillParts(pillCounts({ runs: [run("a", "queued")], paused: true }, 0)).map((p) => p.text)).toEqual(["1 queued, paused"]);
+
+  it("a run needing you is first even when it is the oldest; a failure leads with it", () => {
+    const runs = [run("a", "running", { at: 1, needs: NEEDS }), run("b", "running", { at: 2 }), run("c", "failed", { at: 3, endedAt: 4 })];
+    const s = stackOf(runs, new Set());
+    expect(s.all.map((r) => r.id)).toEqual(["a", "c", "b"]);
+    expect(s.folded).toBe(false);
+    expect(s.all).toHaveLength(3);
   });
-  it("shows landed for 10 s, then hides", () => {
-    const runs = [run("a", "landed", { endedAt: 5000 })];
-    expect(pillParts(pillCounts({ runs, paused: false }, 6000)).map((p) => p.text)).toEqual(["✓ 1 landed"]);
-    const later = pillCounts({ runs, paused: false }, 5000 + LANDED_SHOWN_MS + 1);
-    expect(pillShown(later)).toBe(false);
+
+  it("folds only over three lines, and the summary says what is there", () => {
+    expect(MAX_LINES).toBe(3);
+    const four = [run("a", "running", { needs: NEEDS }), run("b", "running"), run("c", "running"), run("d", "running"), run("e", "queued")];
+    const s = stackOf(four, new Set());
+    expect(s.folded).toBe(true);
+    expect(summaryText(s.counts)).toBe("5 runs · 1 needs you · 3 working · 1 queued");
+    expect(summaryText({ total: 4, needs: 0, failed: 1, working: 2, queued: 0, landed: 1 })).toBe("4 runs · 1 failed · 2 working · 1 landed");
   });
-  it("shows failures", () => {
-    expect(pillParts(pillCounts({ runs: [run("a", "failed", { endedAt: 1 })], paused: false }, 2)).map((p) => p.text)).toEqual(["! 1 failed"]);
+
+  it("filters to mine", () => {
+    const runs = [run("a", "running"), run("b", "running", { by: "maya" })];
+    expect(stackOf(runs, new Set(), "mine", "me").all.map((r) => r.id)).toEqual(["a"]);
+  });
+
+  it("each line's status and the word its name starts with", () => {
+    expect(lineStatus(run("a", "running", { needs: NEEDS }))).toBe("need");
+    expect(lineStatus(run("a", "running"))).toBe("running");
+    expect(lineStatus(run("a", "waiting"))).toBe("running");
+    expect(lineStatus(run("a", "queued"))).toBe("queued");
+    expect(lineStatus(run("a", "landed"))).toBe("landed");
+    expect(lineStatus(run("a", "stopped"))).toBe("stopped");
+    expect(lineStatus(run("a", "failed"))).toBe("failed");
+    expect(lineWord(run("a", "running", { step: 2, parts: 3 }))).toBe("Working, step 2 of 3");
+    expect(lineWord(run("a", "running"))).toBe("Working");
+    expect(lineWord(run("a", "running", { step: 2, parts: 3 }), true)).toBe("Working…");
+    expect(lineWord(run("a", "running", { needs: NEEDS }))).toBe("Needs you");
+    expect(lineWord(run("a", "queued"))).toBe("Queued");
+    expect(lineWord(run("a", "landed"))).toBe("Landed");
+    expect(lineWord(run("a", "stopped"))).toBe("Stopped");
+    expect(lineWord(run("a", "failed"))).toBe("Didn't land");
+  });
+
+  it("step segments: done, active, pending; none for a draft file or an unknown count (RN-3, SY-3)", () => {
+    expect(segments(run("a", "running", { step: 2, parts: 3 }))).toEqual(["done", "active", "pending"]);
+    expect(segments(run("a", "landed", { step: 3, parts: 3 }))).toEqual(["done", "done", "done"]);
+    expect(segments(run("a", "running", { step: 2, parts: 3 }), true)).toEqual([]);
+    expect(segments(run("a", "running"))).toEqual([]);
   });
 });
 
@@ -40,7 +88,7 @@ describe("run card Edit (RN-3)", () => {
   });
 });
 
-describe("runs tray (RN-2)", () => {
+describe("Landed today and the queue (RN-2, in the expanded stack)", () => {
   it("groups runs and filters to mine", () => {
     const now = Date.now();
     const runs = [

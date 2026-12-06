@@ -9,7 +9,7 @@ const FIX = "run `npm run fix-barrel -w packages/core` (from product/) to rewrit
 // index.ts is merged with git's `union` driver (product/.gitattributes), which is only
 // safe while the file holds nothing but sorted, one-per-line `export * from` statements.
 describe("core barrel (src/index.ts)", () => {
-  const source = readFileSync(new URL("./index.ts", import.meta.url), "utf8");
+  const source = readFileSync(new URL("./index.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n"); // CRLF checkouts
   const code = source
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .split("\n")
@@ -30,18 +30,67 @@ describe("core barrel (src/index.ts)", () => {
   // that used to be named explicitly in index.ts.
   it("still exposes the public API", () => {
     for (const name of [
-      "formatSourceLabel", "parseSourceLocation",
-      "FakeAgent", "applyFakeEdit", "fakeEditFor", "variantLetter", "FAKE_PALETTE",
-      "ClaudeAgent", "checkToolUse", "buildClaudePrompt", "buildEditPrompt", "describeHistory", "describeAlso", "ALLOWED_TOOLS", "DISALLOWED_TOOLS",
-      "isInside", "resolveInside", "getAgent", "AGENT_NAMES",
-      "runEdit", "projectContext", "minimalContext", "isEditRunning", "DEFAULT_EDIT_TIMEOUT_MS", "scopeContext", "describeScope",
-      "snapshotTree", "diffSnapshots", "buildContext",
-      "runChecks", "hasHardFailure", "nodeVersionOk", "checkNode", "checkGit", "checkVitePlugin", "checkGh",
-      "checkAgent", "VITE_CONFIG_NAMES", "CLAUDE_SDK", "nodeDoctorDeps", "coreModuleDir",
-      "addInspaPlugin", "PLUGIN_PACKAGE",
-      "tryAgent", "buildTrialContext", "firstJsxLine", "claudeHint", "DEFAULT_DEMO_DIR", "DEFAULT_FILE",
-      "createSession", "loadSession", "listSessions", "checkpoint", "goTo", "undo", "redo", "diff", "stepDiff",
-      "dropStep", "SessionConflictError", "buildFileDiff",
+      "formatSourceLabel",
+      "parseSourceLocation",
+      "FakeAgent",
+      "applyFakeEdit",
+      "fakeEditFor",
+      "variantLetter",
+      "FAKE_PALETTE",
+      "ClaudeAgent",
+      "checkToolUse",
+      "buildClaudePrompt",
+      "buildEditPrompt",
+      "describeHistory",
+      "describeAlso",
+      "ALLOWED_TOOLS",
+      "DISALLOWED_TOOLS",
+      "isInside",
+      "resolveInside",
+      "getAgent",
+      "AGENT_NAMES",
+      "runEdit",
+      "projectContext",
+      "minimalContext",
+      "isEditRunning",
+      "DEFAULT_EDIT_TIMEOUT_MS",
+      "scopeContext",
+      "describeScope",
+      "snapshotTree",
+      "diffSnapshots",
+      "buildContext",
+      "runChecks",
+      "hasHardFailure",
+      "nodeVersionOk",
+      "checkNode",
+      "checkGit",
+      "checkVitePlugin",
+      "checkGh",
+      "checkAgent",
+      "VITE_CONFIG_NAMES",
+      "CLAUDE_SDK",
+      "nodeDoctorDeps",
+      "coreModuleDir",
+      "addInspaPlugin",
+      "PLUGIN_PACKAGE",
+      "tryAgent",
+      "buildTrialContext",
+      "firstJsxLine",
+      "claudeHint",
+      "DEFAULT_DEMO_DIR",
+      "DEFAULT_FILE",
+      "createSession",
+      "loadSession",
+      "listSessions",
+      "checkpoint",
+      "goTo",
+      "undo",
+      "redo",
+      "diff",
+      "stepDiff",
+      "dropStep",
+      "SessionConflictError",
+      "buildFileDiff",
     ]) {
       expect(core).toHaveProperty(name);
     }
@@ -61,9 +110,7 @@ describe("core barrel (src/index.ts)", () => {
       'export * from "./b.js";',
       "",
     ].join("\n");
-    expect(fixBarrel(mangled)).toBe(
-      '/**\n * doc\n */\n\nexport * from "./a.js";\nexport * from "./b.js";\nexport * from "./c/d.js";\n',
-    );
+    expect(fixBarrel(mangled)).toBe('/**\n * doc\n */\n\nexport * from "./a.js";\nexport * from "./b.js";\nexport * from "./c/d.js";\n');
     expect(fixBarrel(source)).toBe(source);
   });
 });

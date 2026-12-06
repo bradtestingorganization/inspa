@@ -18,7 +18,7 @@ import type { Frame } from "../doc.js";
 import { useDoc, useView } from "../stores.js";
 import { COMING_SOON } from "./commands.js";
 import { useFrameCommands, useFrameFacts, type FrameStateFact } from "./facts.js";
-import { registerFrameChip, type FrameChip } from "./FrameHeader.js";
+import { registerFrameChip, useChipTone, type FrameChip } from "./FrameHeader.js";
 import { ChipMenu, Chevron, useChipMenu } from "./SizeChip.js";
 import { isSpreadOf } from "./spread.js";
 import { chipText, currentState, menuStates, stateHint, stateLabelOf } from "./states.js";
@@ -62,6 +62,7 @@ function ActionRow({ id, label, keys, run }: { id: string; label: string; keys?:
 }
 
 export function StateChip({ frame }: { frame: Frame }) {
+  const tone = useChipTone();
   const facts = useFrameFacts(frame.id);
   const commands = useFrameCommands();
   const simple = useView((s) => s.depth === "draft");
@@ -98,6 +99,7 @@ export function StateChip({ frame }: { frame: Frame }) {
         data-open={at ? "" : undefined}
         data-state={cur}
         data-testid="editor-frame-state"
+        data-tone={tone}
         onPointerDown={(e) => e.stopPropagation()}
         onDoubleClick={(e) => e.stopPropagation()}
         onClick={toggle}

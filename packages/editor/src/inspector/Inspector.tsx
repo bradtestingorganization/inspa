@@ -24,12 +24,13 @@ import "@inspa/kit/inspector.css";
 import "@inspa/kit/menu.css";
 import "./inspector.css";
 import "./commands.js";
+import { tip } from "../surfaces/tips.js";
 import { CodeTab } from "./CodeTab.js";
 import { StressSection } from "./Stress.js";
 import { FrameRows } from "./FrameRows.js";
 import { SlotsSection } from "./Structure.js";
-import { Summary } from "./Summary.js";
 import {
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -42,7 +43,9 @@ import {
 import type { Frame } from "../doc.js";
 import { useFrameCommands } from "../frames/facts.js";
 import { checkInChrome, chromeTargets, openFailureText, openInDefaultBrowser, type OpenResult } from "../frames/checkInChrome.js";
-import { useOverlay, type ElementRef } from "../overlay/selection.js";
+import { OverlayContext, useOverlay, type ElementRef } from "../overlay/selection.js";
+import { usePresence } from "../sheets/Sheet.js";
+import { SegThumb, useSegThumb } from "./segThumb.js";
 import { useCommands, useDoc, useSession, useView, useViewApi } from "../stores.js";
 import { parseSrcLocation, usedOn, type BlastTarget } from "../usedOn.js";
 import { frameOf, inspected, isOpen, multiSummary, multiTitle, sourceLabel, type Inspected } from "./context.js";
@@ -51,7 +54,7 @@ import { useFrameTree } from "../layers/LayersPanel.js";
 import { appliesCounts, appliesOptions, appliesTarget, validAppliesTo, type AppliesFacts, type AppliesTo as AppliesChoice } from "./appliesToModel.js";
 import { DesignSections } from "./Design.js";
 import { PropsSection } from "./Props.js";
-import { clearShift, elementRect, flyTo, frameRect, glide, panelRect } from "./glide.js";
+import { clearShift, elementRect, flyTo, frameRect, glide, panelRect, RAIL_EDGE } from "./glide.js";
 import { scopeText, sizeOptions, themeOptions, type Scope, type SizeAt, type Theme } from "./scope.js";
 import { useShortFold } from "../surfaces/shortFold.js";
 import { INSPECTOR_MAX, INSPECTOR_MIN, useInspector, useInspectorApi } from "./store.js";
@@ -59,12 +62,22 @@ import { BreakpointsContext, useWriteScope } from "./writeScope.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "../snapshots.js";
 import { ThumbsContext, useThumb } from "./thumbs.js";
 import { viewingNote } from "../history/readOnly.js";
+import { activeTenant, slotWidthFor, type SlotTenant } from "../history/slot.js";
+import { HistoryPanel } from "../history/HistoryPanel.js";
+import { RunInspectorBody } from "../runs/RunInspector.js";
+import type { RunsHost } from "../runs/Runs.js";
+import { useLiquid } from "../useLiquid.js";
+import { useFoldOrder } from "../windowSize.js";
+import { liquid } from "@inspa/kit/motion";
+import { useStore } from "zustand";
 
 export interface InspectorProps {
   /** The widths the project's CSS declares (the host reads `/api/breakpoints`); none: Tailwind's default screens. */
   breakpoints?: readonly number[];
   /** Where Used on's thumbnails come from: the canvas's snapshot tiles (SH-3); none, empty tiles. */
   snapshots?: SnapshotSource;
+  /** Runs host so the shared right slot can switch to the Run tenant in place (`T-INS-12`). */
+  runs?: RunsHost;
 }
 
 /** IN-11: six thumbnails, then "+n". */
@@ -85,70 +98,142 @@ function selectionRect(what: Inspected, cam: { x: number; y: number; zoom: numbe
   return el ? elementRect(what.frame, el.box, cam) : null;
 }
 
-export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS }: InspectorProps) {
+const EMPTY_RUNS_STORE = {
+  getState: () => ({ inspecting: null as string | null }),
+  subscribe: () => () => {},
+} as unknown as RunsHost["store"];
+
+export function Inspector({ breakpoints, snapshots = NO_SNAPSHOTS, runs }: InspectorProps) {
   const view = useViewApi();
   const store = useInspectorApi();
   const selection = useOverlay((s) => s.selection);
   const selected = useView((s) => s.selected);
+  const sheet = useView((s) => s.sheet);
   const chromeHidden = useView((s) => s.chromeHidden);
-  // SF-10: viewing a History step, the fields are read-only (Editor.tsx leaves the writes out) and a line says why.
-  const viewingAt = useView((s) => s.historyViewing?.at ?? null);
   const frames = useDoc((s) => s.frames);
-  const pinned = useInspector((s) => s.pinned);
-  const width = useInspector((s) => s.width);
+  const runInspecting = useStore(runs?.store ?? EMPTY_RUNS_STORE, (s) => s.inspecting);
   const what = useMemo(() => inspected(selection, selected, frames), [selection, selected, frames]);
-  const open = isOpen(what, pinned) && !chromeHidden;
-  const root = useRef<HTMLElement>(null);
+  // V3-07 / V3-10: one right-slot island hosts inspect, run, or history cleanly, keeping underlying selection intact.
+  const hasSelection = isOpen(what, false);
+  const tenant = activeTenant({ historyOpen: sheet === "history", runInspecting, hasSelection });
+  const open = tenant !== null && !chromeHidden;
+  // V3-12 fold order: from 1024 to 1279 the right slot opening folds the rail panel, and closing brings it back.
+  useFoldOrder(view, tenant !== null);
+  // V3-05 MO-ISL-2/3: ⌘\ hides it with the other islands (data-hidden, inert, its exit fade) but keeps it mounted.
+  const { shown: present, closing } = usePresence(tenant ? true : null);
 
-  // What it shows: the selection, or the pinned placeholder; while it leaves, what it showed last (no blank slide-out).
-  const shown = useRef<Inspected | "empty">({ kind: "none" });
-  if (open) shown.current = what.kind === "none" ? "empty" : what;
+  // Remember last selection and tenant so an exit fade never slides out blank.
+  const shown = useRef<Inspected>({ kind: "none" });
+  if (hasSelection) shown.current = what;
+  const shownTenant = useRef<SlotTenant>("inspect");
+  if (tenant) shownTenant.current = tenant;
   const content = shown.current;
+  const active = tenant ?? shownTenant.current;
 
-  // E02 Geometry: opening over the selection eases the camera so the selection clears the panel by 24 px.
-  const wasOpen = useRef(false);
+  // E02 Geometry, MO-INS-1: opening the inspector over the selection eases the camera so the selection clears the sheet.
+  const wasInspectOpen = useRef(false);
   useEffect(() => {
-    const opening = open && !wasOpen.current;
-    wasOpen.current = open;
+    const inspectOpen = active === "inspect" && open;
+    const opening = inspectOpen && !wasInspectOpen.current;
+    wasInspectOpen.current = inspectOpen;
     if (!opening) return;
-    const canvas = canvasOf(root.current);
+    const canvas = document.querySelector<HTMLElement>(".ed .ed-canvas");
     const vw = canvas?.clientWidth ?? 0;
     const vh = canvas?.clientHeight ?? 0;
     if (!vw || !vh) return;
     const cam = view.getState().camera;
     const r = selectionRect(what, cam);
-    const dx = r ? clearShift(r, panelRect(vw, vh, store.getState().width)) : 0;
+    const dx = r ? clearShift(r, panelRect(vw, vh, store.getState().width), RAIL_EDGE) : 0;
     if (dx) glide(view, { ...cam, x: cam.x + dx });
-  }, [open, what, view, store]);
+  }, [active, open, what, view, store]);
 
+  if (!present || (active === "inspect" && content.kind === "none")) return null;
+  return (
+    <RightSlotSheet
+      tenant={active}
+      content={content}
+      closing={closing}
+      hidden={chromeHidden}
+      breakpoints={breakpoints}
+      snapshots={snapshots}
+      runs={runs}
+      onCloseHistory={() => view.getState().openSheet(null)}
+    />
+  );
+}
+
+/** The shared right-slot island, mounted while inspect, run, or history is active and for its exit fade (MO-INS-1/2, T-INS-12). */
+function RightSlotSheet({
+  tenant,
+  content,
+  closing,
+  hidden,
+  breakpoints,
+  snapshots,
+  runs,
+  onCloseHistory,
+}: {
+  tenant: SlotTenant;
+  content: Inspected;
+  closing: boolean;
+  /** ⌘\ hid the chrome: it fades out with the islands and takes no input, still mounted. */
+  hidden: boolean;
+  breakpoints: readonly number[] | undefined;
+  snapshots: SnapshotSource;
+  runs?: RunsHost;
+  onCloseHistory: () => void;
+}) {
+  // SF-10: viewing a History step, the fields are read-only and a line says why.
+  const viewingAt = useView((s) => s.historyViewing?.at ?? null);
+  const width = useInspector((s) => s.width);
+  const root = useRef<HTMLElement>(null);
+  // V3-01 › enter, exit: in on the glide spring from its right edge, out on the 120 ms fade; liquid sets data-state.
+  useLiquid(root, closing || hidden, { spring: "glide", origin: "100% 50%" });
   useShortFold(root);
+  const w = slotWidthFor(tenant, width);
+  useEffect(() => {
+    const ed = root.current?.closest<HTMLElement>('[data-testid="editor"]');
+    if (!ed) return;
+    ed.style.setProperty("--ed-insp-cur", `${w}px`);
+    return () => {
+      ed.style.removeProperty("--ed-insp-cur");
+    };
+  }, [w]);
   return (
     <section
       ref={root}
       className="v-insp ed-insp"
-      aria-label="Inspector"
+      role="complementary"
+      aria-label={tenant === "history" ? "History" : tenant === "run" ? "Run" : "Inspector"}
+      data-region="inspector"
       data-testid="editor-inspector"
-      data-context={content === "empty" ? "empty" : content.kind}
-      data-hidden={open ? undefined : ""}
-      aria-hidden={open ? undefined : true}
-      inert={!open}
-      style={{ width }}
+      data-tenant={tenant}
+      data-slot={tenant === "inspect" ? "inspector" : tenant}
+      data-context={tenant === "inspect" ? content.kind : tenant}
+      aria-hidden={closing || hidden ? true : undefined}
+      data-hidden={hidden ? "" : undefined}
+      inert={closing || hidden}
+      style={{ width: w }}
     >
-      <WidthGrip />
-      {viewingAt && (
-        <p className="ed-insp-viewing" role="status" data-testid="inspector-viewing">
-          {viewingNote(viewingAt)}
-        </p>
-      )}
-      {content === "empty" ? (
-        <Empty />
-      ) : content.kind === "none" ? null : (
-        <BreakpointsContext.Provider value={breakpoints}>
-          <ThumbsContext.Provider value={snapshots}>
-            <Body what={content} canvas={() => canvasOf(root.current)} />
-          </ThumbsContext.Provider>
-        </BreakpointsContext.Provider>
-      )}
+      {tenant === "inspect" && <WidthGrip />}
+      {tenant === "history" ? (
+        <HistoryPanel onClose={onCloseHistory} runs={runs} />
+      ) : tenant === "run" && runs ? (
+        <RunInspectorBody host={runs} />
+      ) : content.kind !== "none" ? (
+        <>
+          {viewingAt && (
+            <p className="ed-insp-viewing" role="status" data-testid="inspector-viewing">
+              {viewingNote(viewingAt)}
+            </p>
+          )}
+          <BreakpointsContext.Provider value={breakpoints}>
+            <ThumbsContext.Provider value={snapshots}>
+              <Body what={content} canvas={() => canvasOf(root.current)} />
+            </ThumbsContext.Provider>
+          </BreakpointsContext.Provider>
+        </>
+      ) : null}
     </section>
   );
 }
@@ -203,39 +288,26 @@ function WidthGrip() {
   );
 }
 
-function PinButton() {
-  const store = useInspectorApi();
-  const pinned = useInspector((s) => s.pinned);
+/** V3-07 Header: close. It clears the selection, so the sheet leaves (as Esc on the canvas does). */
+function CloseButton() {
+  const view = useViewApi();
+  const overlay = useContext(OverlayContext);
   return (
     <button
       type="button"
       className="ed-insp-pin"
-      aria-pressed={pinned}
-      aria-label={pinned ? "Unpin the inspector" : "Pin the inspector open"}
-      title={pinned ? "Unpin: close when nothing is selected" : "Pin: keep open when nothing is selected"}
-      data-testid="editor-inspector-pin"
-      onClick={() => store.getState().setPinned(!pinned)}
+      aria-label="Close inspector"
+      {...tip("Close inspector", "Esc")}
+      data-testid="editor-inspector-close"
+      onClick={() => {
+        overlay?.getState().select(null);
+        view.getState().select(null);
+      }}
     >
-      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M6 2.5h4l-.5 4 2 2v1h-7v-1l2-2z" />
-        <path d="M8 9.5v4" />
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" aria-hidden="true">
+        <path d="M4 4l8 8M12 4l-8 8" />
       </svg>
     </button>
-  );
-}
-
-/** IN-15 Nothing, pinned: one line, and the pin to let it close. */
-function Empty() {
-  return (
-    <>
-      <div className="ed-insp-empty" data-testid="editor-inspector-empty">
-        <p>Select anything in your app</p>
-        <PinButton />
-      </div>
-      <div className="ed-insp-body">
-        <Summary />
-      </div>
-    </>
   );
 }
 
@@ -288,27 +360,40 @@ function SelectionContext({ what, canvas }: { what: Exclude<Inspected, { kind: "
     store.getState().setTab(next);
     e.currentTarget.querySelector<HTMLElement>(`[data-tab="${next}"]`)?.focus();
   };
+  const track = useRef<HTMLDivElement>(null);
+  // The tab this sheet opened on arrives with the sheet; a body only enters on its own once the tab has switched.
+  const lastTab = useRef(current);
+  const switched = useRef(false);
+  if (lastTab.current !== current) {
+    lastTab.current = current;
+    switched.current = true;
+  }
+  // MO-INS-4: one thumb glides between Design and Code.
+  useSegThumb(track, current);
+  // MO-INS-3: another selection keeps the sheet's shape; its name and source crossfade in place.
+  const who = multi ? `multi:${what.els.length}` : `${el.frameId}|${el.src}|${el.nth}`;
   return (
     <>
       <div className="v-ih" data-testid="editor-inspector-header">
         <div className="t">
           {kind && <KindIcon kind={kind} />}
-          <span className="n" data-testid="editor-inspector-name">
+          <span key={who} className="n ed-xfade" data-testid="editor-inspector-name">
             {name}
           </span>
           {frame && <ScopeChip frame={frame} />}
-          <PinButton />
+          <CloseButton />
         </div>
         {multi ? (
-          <span className="src" data-testid="editor-inspector-src">
+          <span key={who} className="src ed-xfade" data-testid="editor-inspector-src">
             {multiSummary(what.els)}
           </span>
         ) : (
-          <SourceLine src={el.src} frame={frame} open={commands.openSource} />
+          <SourceLine key={who} src={el.src} frame={frame} open={commands.openSource} />
         )}
       </div>
       {
-        <div className="v-tabs" role="tablist" aria-label="Inspector tabs" onKeyDown={onTabKey}>
+        <div ref={track} className="v-iseg ed-seg ed-tabs" role="tablist" aria-label="Inspector tabs" onKeyDown={onTabKey}>
+          <SegThumb />
           {tabs.map((t) => (
             <button
               key={t.id}
@@ -327,7 +412,7 @@ function SelectionContext({ what, canvas }: { what: Exclude<Inspected, { kind: "
           ))}
         </div>
       }
-      <div className="ed-insp-body" role="tabpanel" id={`${ids}-panel`} aria-labelledby={`${ids}-${current}`}>
+      <TabBody key={current} id={`${ids}-panel`} labelledBy={`${ids}-${current}`} animate={switched.current}>
         {current === "code" ? (
           <CodeTab els={multi ? what.els : [what.el]} />
         ) : // IN-4 Applies to, then the Design sections (#547), then IN-11 Used on; IN-5 Props comes with the rest of #547.
@@ -335,12 +420,26 @@ function SelectionContext({ what, canvas }: { what: Exclude<Inspected, { kind: "
           <ComponentDesign el={what.el} frame={frame} canvas={canvas} />
         ) : (
           <>
-            <DesignSections frame={frame} els={multi ? what.els : [what.el]} />
+            <DesignSections frame={frame} els={multi ? what.els : [what.el]} kind="element" />
             {multi && <UsedOnSection el={what.els[0]!} els={what.els} edit={null} canvas={canvas} />}
           </>
         )}
-      </div>
+      </TabBody>
     </>
+  );
+}
+
+/** MO-INS-4: a tab's body comes in on glide (y 6 → 0, from its top edge) as the thumb glides; the old one is gone at once. */
+function TabBody({ id, labelledBy, animate, children }: { id: string; labelledBy: string; animate: boolean; children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (animate && ref.current) void liquid.enter(ref.current, { spring: "glide", origin: "50% 0%" });
+    // Only on mount: a body that stays is not entered again.
+  }, []);
+  return (
+    <div ref={ref} className="ed-insp-body" role="tabpanel" id={id} aria-labelledby={labelledBy}>
+      {children}
+    </div>
   );
 }
 
@@ -354,10 +453,10 @@ function SourceLine({ src, frame, open }: { src: string; frame: Frame | null; op
       data-testid="editor-inspector-src"
       // Like every command the host doesn't have yet: in place, aria-disabled, with a tooltip that says so.
       aria-disabled={open ? undefined : true}
-      title={open ? `Open ${label} in your editor` : "Opening the source isn't wired in this editor yet (#312)"}
+      title={open ? `Open ${label} in your editor` : label}
       onClick={open ? () => open(src) : undefined}
     >
-      {label}
+      {label.replace(/^.*\//, "")}
       {frame ? ` · on ${frame.name}` : ""}
     </button>
   );
@@ -524,12 +623,30 @@ function ComponentDesign({ el, frame, canvas }: { el: ElementRef; frame: Frame |
   const facts: AppliesFacts = { canCarry: !!commands.writeStyle, ...counts };
   const choice = validAppliesTo(chosen?.src === el.src ? chosen.choice : "component", facts);
   const edit = useMemo(() => appliesTarget(choice, el.src), [choice, el.src]);
+  const options = appliesOptions(facts);
+  // MO-INS-5: Like this rings every element in the scope on the canvas (overlay/LikeRings.tsx draws them).
+  const inspector = useInspectorApi();
+  useEffect(() => {
+    if (choice !== "like") return;
+    inspector.getState().setLike({ frameId: el.frameId, src: el.src, ...(el.usage ? { usage: el.usage } : {}) });
+    return () => inspector.getState().setLike(null);
+  }, [choice, el.frameId, el.src, el.usage, inspector]);
+  // V3-07 Announcements: "Applies to Like this, 3 elements" on a scope change (not on select: the overlay says that).
+  const [said, setSaid] = useState("");
+  const pick = (next: AppliesChoice) => {
+    setChosen({ src: el.src, choice: next });
+    const o = options.find((x) => x.id === next);
+    if (o) setSaid(`Applies to ${o.label}${o.count !== undefined ? `, ${o.count} ${o.count === 1 ? "element" : "elements"}` : ""}`);
+  };
   return (
     <>
-      <AppliesTo options={appliesOptions(facts)} value={choice} onChange={(next) => setChosen({ src: el.src, choice: next })} />
+      <AppliesTo options={options} value={choice} onChange={pick} />
+      <p className="ed-f-vh" role="status" aria-live="polite" data-testid="editor-inspector-live">
+        {said}
+      </p>
       <PropsSection el={el} {...(frame?.route ? { route: frame.route } : {})} />
       {el.usage && <SlotsSection site={el.usage} {...(frame?.route ? { route: frame.route } : {})} version={0} onDone={() => undefined} />}
-      <DesignSections frame={frame} els={[el]} appliesTo={choice} />
+      <DesignSections frame={frame} els={[el]} appliesTo={choice} kind="component" />
       <UsedOnSection el={el} edit={edit} canvas={canvas} />
     </>
   );
@@ -664,7 +781,7 @@ function FrameContext({ frame }: { frame: Frame }) {
           <span className="n" data-testid="editor-inspector-name">
             {frame.name}
           </span>
-          <PinButton />
+          <CloseButton />
         </div>
         {/* The frame's source file joins the route when the doc store carries it (#486); Simple shows no paths. */}
         {(frame.route || frame.draft) && (

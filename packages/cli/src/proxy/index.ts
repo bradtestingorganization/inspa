@@ -121,6 +121,7 @@ import { adjustFramingHeaders, createMetaCspRewriter, frameAncestorsFor, isLoopb
 import { adjustSetCookieHeaders, checkedHost, hostnameOf, rewriteLocation } from "./session.js";
 import { connectionRefused, failureLine, refuseConnection, requestProblem } from "./request-check.js";
 import { createFixtureStore, fixturesFilePath, recordResponse, sendFixture, type FixtureControl, type ProxyFixturesOptions } from "./fixtures.js";
+import { createDataWorker } from "./data-worker.js";
 import { createStateServer, STATE_HEADER, stateIdOf, stripStateParam } from "./states.js";
 import { type AppSignalListener, redirectRoute, safeSignal } from "./app-signals.js";
 
@@ -166,6 +167,8 @@ export interface ProxyOptions {
   root: string;
   /** Port to listen on (127.0.0.1). Default: a free port picked by the OS. */
   port?: number;
+  /** The built data service worker (DA-1). Default: `@inspa/data/sw`; null: none, so frames get no worker. */
+  dataWorkerFile?: string | null;
   /** Directory of the built overlay modules (holds `client.js` and `client.bundle.js`). Default: `defaultOverlayDir()`. */
   overlayDir?: string;
   /** Pass `X-Frame-Options` and `Content-Security-Policy` through unchanged (`--keep-headers`, #1448). */
@@ -248,8 +251,15 @@ export const INJECTED_SELECTOR = `script[src^="${CLIENT_PATH}"], script[src^="${
  * started keeps running when its element is removed, and this module runs before the app's own
  * module scripts (document order), so the head React hydrates is the one the server rendered.
  */
-export function clientSource(root: string): string {
-  const meta = JSON.stringify({ version: 1, root: root.replace(/\\/g, "/"), runtimeSource: true, sourceRev: SOURCE_REV_PATH, buildRootPath: BUILD_ROOT_PATH });
+export function clientSource(root: string, dataWorker: string | null = null): string {
+  const meta = JSON.stringify({
+    version: 1,
+    root: root.replace(/\\/g, "/"),
+    runtimeSource: true,
+    sourceRev: SOURCE_REV_PATH,
+    buildRootPath: BUILD_ROOT_PATH,
+    ...(dataWorker ? { dataWorker } : {}),
+  });
   return [
     `const meta = ${meta};`,
     `const injected = typeof document !== "undefined" ? [...document.querySelectorAll(${JSON.stringify(INJECTED_SELECTOR)})] : [];`,
@@ -429,7 +439,7 @@ function fetchModule(target: string, url: string, agent: http.Agent): Promise<st
 }
 
 /** Serve the proxy's own URLs (`/__inspa/*`). `early`: the early script's source, or null when there is none. */
-function serveReserved(req: IncomingMessage, res: ServerResponse, root: string, overlayDir: string, early: string | null): void {
+function serveReserved(req: IncomingMessage, res: ServerResponse, root: string, overlayDir: string, early: string | null, dataWorker: string | null): void {
   let pathname: string;
   try {
     pathname = decodeURIComponent((req.url ?? "/").split(/[?#]/)[0]!);
@@ -444,7 +454,7 @@ function serveReserved(req: IncomingMessage, res: ServerResponse, root: string, 
   }
   const js = "text/javascript; charset=utf-8";
   if (pathname === CLIENT_PATH) {
-    const bytes = Buffer.from(clientSource(root));
+    const bytes = Buffer.from(clientSource(root, dataWorker));
     res.writeHead(200, { "Content-Type": js, "Content-Length": bytes.length, "Cache-Control": "no-store" });
     res.end(req.method === "HEAD" ? undefined : bytes);
     return;
@@ -551,6 +561,8 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
     ? createStateServer(stateStore, { log, ...(options.stateLoadingDelayMs === undefined ? {} : { loadingDelayMs: options.stateLoadingDelayMs }) })
     : null;
 
+  const dataWorker = createDataWorker(typeof options.root === "string" && path.isAbsolute(options.root) ? options.root : undefined, options.dataWorkerFile);
+
   const requestTimeout = options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
   const server = http.createServer(
     {
@@ -603,7 +615,9 @@ export function startProxy(options: ProxyOptions): Promise<ProxyHandle> {
       return;
     }
     if (url.startsWith(RESERVED_PREFIX)) {
-      serveReserved(req, res, options.root, overlayDir, early);
+      // DA-1: the data worker and its fixtures (./data-worker.ts); `client.js` tells the overlay about it when there are some.
+      if (dataWorker.serve(req, res)) return;
+      serveReserved(req, res, options.root, overlayDir, early, dataWorker.meta());
       return;
     }
     // Vite's pre-bundled `react/jsx-dev-runtime`: answered with a module that wraps the real one (./react19/vite-runtime.ts).

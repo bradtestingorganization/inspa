@@ -26,10 +26,19 @@ interface Made {
   prompt: string;
 }
 
+/** `?draft=blank` (the editor's Home: Blank draft): a new standalone project with an empty canvas, named, no prompt. */
+export const isBlankDraft = (search: string): boolean => new URLSearchParams(search).get("draft") === "blank";
+
+/** Where a draft lands when no folder is chosen. */
+export const draftHome = (name: string): string => `~/Inspa/${name.trim().replace(/[\\/]+/g, "-") || "<name>"}`;
+
 function NewProject() {
-  const { api, open, opening } = useLauncher();
+  const { api, open, opening, pickFolder } = useLauncher();
+  // Where to save it: empty is the projects folder; the desktop app has a folder dialog, a browser a typed path.
+  const [location, setLocation] = useState("");
   const [prompt, setPrompt] = useState("");
-  const [kit, setKit] = useState<Kit>("kit");
+  const blankDraft = isBlankDraft(window.location.search);
+  const [kit, setKit] = useState<Kit>(blankDraft ? "blank" : "kit");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const submit = async (e: FormEvent) => {
@@ -39,7 +48,11 @@ function NewProject() {
     setBusy(true);
     setError(null);
     try {
-      const made = await api.post<Made>("/api/launcher/new", { prompt: text, kit });
+      const made = await api.post<Made>("/api/launcher/new", {
+        ...(blankDraft ? { name: text } : { prompt: text }),
+        kit,
+        ...(location.trim() ? { location: location.trim() } : {}),
+      });
       open(made.path, { build: made.prompt });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -50,19 +63,21 @@ function NewProject() {
   return (
     <form className="ipl-new" onSubmit={(e) => void submit(e)} data-testid="launcher-new">
       <div className="ipl-new-head">
-        <h2 className="ipl-section-title">Starting from zero?</h2>
+        <h2 className="ipl-section-title">{blankDraft ? "New draft" : "Starting from zero?"}</h2>
         <p className="ipl-new-line">
-          {kit === "html"
-            ? "Describe it. inspa starts a folder of HTML pages, tokens.css and partials, with no build step, and your agent designs the first page. Send to engineers hands it to their repository."
-            : "Describe it and pick a starter kit. inspa starts a React + Vite project from it, and your agent writes the first screen as a route in a new repo, so nothing gets rebuilt later."}
+          {blankDraft
+            ? `A draft is a canvas not linked to a repo, saved in ${draftHome(prompt)} with a fresh session. Make it real later links it to your repository.`
+            : kit === "html"
+              ? "Describe it. inspa starts a folder of HTML pages, tokens.css and partials, with no build step, and your agent designs the first page. Send to engineers hands it to their repository."
+              : "Describe it and pick a starter kit. inspa starts a React + Vite project from it, and your agent writes the first screen as a route in a new repo, so nothing gets rebuilt later."}
         </p>
       </div>
       <div className="ipl-new-composer">
         <textarea
           className="ipl-new-text"
-          aria-label="Describe what you are making"
-          rows={2}
-          placeholder="A habit tracker for small teams, with a daily view and team streaks"
+          aria-label={blankDraft ? "Name this draft" : "Describe what you are making"}
+          rows={blankDraft ? 1 : 2}
+          placeholder={blankDraft ? "Untitled draft" : "A habit tracker for small teams, with a daily view and team streaks"}
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
           onKeyDown={(e) => {
@@ -77,7 +92,16 @@ function NewProject() {
           <span className="ipl-new-hint">{kit === "html" ? "HTML + CSS ·" : "React + Vite ·"}</span>
           <span className="ip-seg ipl-new-kits" role="radiogroup" aria-label="Starter kit">
             {KITS.map((k) => (
-              <button key={k.id} type="button" role="radio" aria-checked={kit === k.id} className="ip-toggle" title={k.title} onClick={() => setKit(k.id)} disabled={busy || opening !== null}>
+              <button
+                key={k.id}
+                type="button"
+                role="radio"
+                aria-checked={kit === k.id}
+                className="ip-toggle"
+                title={k.title}
+                onClick={() => setKit(k.id)}
+                disabled={busy || opening !== null}
+              >
                 {k.label}
               </button>
             ))}
@@ -86,6 +110,27 @@ function NewProject() {
             {busy ? "Starting…" : "Start"}
           </button>
         </div>
+      </div>
+      <div className="ipl-new-where">
+        <label className="ip-t-label" htmlFor="ipl-new-where">
+          Save in
+        </label>
+        <input
+          id="ipl-new-where"
+          className="ip-input ipl-new-path"
+          autoComplete="off"
+          spellCheck={false}
+          value={location}
+          placeholder={blankDraft ? `Default: ${draftHome(prompt)}` : "Default: your Inspa folder"}
+          onChange={(e) => setLocation(e.target.value)}
+          disabled={busy || opening !== null}
+          data-testid="launcher-new-where"
+        />
+        {pickFolder && (
+          <button type="button" className="ip-toggle" disabled={busy || opening !== null} onClick={() => void pickFolder().then((f) => f && setLocation(f))}>
+            Browse…
+          </button>
+        )}
       </div>
       {error && (
         <p className="ipl-failure" role="alert">

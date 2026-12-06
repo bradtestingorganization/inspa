@@ -101,23 +101,3 @@ describe("frame menu: Make it real (FR-19)", () => {
     expect(rows.every((r) => r.title === "Coming in the new editor")).toBe(true);
   });
 });
-
-describe("frame menu: Fidelity dial (FR-18)", () => {
-  const setFidelity = () => {};
-  it("is live with ⇧F once the host can set a frame's level, on a live frame and a draft, in Pro and Simple", () => {
-    for (const ctx of [
-      { simple: false, explore: false, live: true },
-      { simple: true, explore: false, live: true },
-      { simple: false, explore: true, live: false },
-    ]) {
-      const row = frameMenuItems({ setFidelity }, ctx).find((i) => i.id === "fidelity");
-      expect(row).toMatchObject({ label: "Fidelity", keys: "⇧F", disabled: false });
-      expect(row?.title).toBeUndefined();
-    }
-  });
-
-  it("stays disabled with the tooltip where the host has no setFidelity", () => {
-    const row = frameMenuItems({}, { simple: false, explore: false, live: true }).find((i) => i.id === "fidelity");
-    expect(row).toMatchObject({ disabled: true, title: "Coming in the new editor" });
-  });
-});

@@ -1,6 +1,9 @@
 // Types for @inspa/kit/motion (motion.js): the motion tokens and Motion springs (#139).
 
-/** Durations in ms, the same values as tokens.css's --dur-instant, --dur-1 ... --dur-4, --dur-settle. */
+/**
+ * Durations in ms, the same values as tokens.css's --dur-instant, --dur-1 ... --dur-4, --dur-settle, and the V3 springs'
+ * settle times --dur-snap, --dur-glide, --dur-soft, --dur-camera plus the 120 ms --dur-fade (V3-01 Motion).
+ */
 export declare const dur: {
   readonly instant: 0;
   readonly 1: 80;
@@ -8,6 +11,11 @@ export declare const dur: {
   readonly 3: 220;
   readonly 4: 320;
   readonly settle: 600;
+  readonly snap: 320;
+  readonly glide: 450;
+  readonly soft: 580;
+  readonly camera: 360;
+  readonly fade: 120;
 };
 
 /** The agent at work in ms, the same values as tokens.css's --agent-aura, --agent-aura-out, --agent-breathe, --agent-wind. */
@@ -98,3 +106,48 @@ export declare function motionCurvePath(curve: string | SpringOptions, w?: numbe
 
 /** A CSS easing and duration for a curve: a CSS curve as it is (with `fallbackMs`), a spring as `linear(...)`. */
 export declare function motionTiming(curve: string | SpringOptions, fallbackMs?: number): { easing: string; ms: number };
+
+/** The V3 springs (V3-01 Motion, mass 1): snap, glide, soft and camera (the same as `spring.camera`). */
+export declare const springs: {
+  readonly snap: { readonly stiffness: 520; readonly damping: 36 };
+  readonly glide: { readonly stiffness: 300; readonly damping: 26 };
+  readonly soft: { readonly stiffness: 180; readonly damping: 20 };
+  readonly camera: { readonly stiffness: 260; readonly damping: 32 };
+};
+/** A V3 spring's name, as data-motion spells it. */
+export type SpringName = keyof typeof springs;
+
+/** The ms a spring released from rest takes to settle (envelope under 0.3%): snap 323, glide 447, soft 581, camera 363. */
+export declare function settleMs(spring: SpringOptions): number;
+/** The spring's position at `ms`, from rest at 0 towards 1, overshoot included. */
+export declare function springAt(spring: SpringOptions, ms: number): number;
+/** The spring as a CSS `linear()` over `settleMs`: 21 points, 3 decimals, ending at 1 (tokens.css's --spring-*). */
+export declare function springLinear(spring: SpringOptions): string;
+
+/**
+ * What every liquid recipe takes: a rAF to drive it (tests pass a fake), reduced motion (read from the window when left
+ * out) and the spring, by name or value.
+ */
+export interface LiquidOptions {
+  readonly raf?: (cb: (time: number) => void) => unknown;
+  readonly reduce?: boolean;
+  readonly spring?: SpringName | SpringOptions;
+}
+
+/**
+ * The V3 recipes (V3-01 › Five recipes). Each sets the DOM contract: data-state (opening | open | closing | closed)
+ * and data-motion (snap | glide | soft | camera | fade). Each promise resolves when the motion ends or is interrupted.
+ */
+export declare const liquid: {
+  /** A surface appears from its origin: scale .96, y 6 px, opacity 0 to rest; `[data-stagger]` rows fade up after it. */
+  enter(el: HTMLElement, options?: LiquidOptions & { origin?: { x: number; y: number } | string }): Promise<void>;
+  /** A surface leaves: a 120 ms fade to scale .98 on --ease-exit, then removed (or left closed with `remove: false`). */
+  exit(el: HTMLElement, options?: LiquidOptions & { remove?: boolean }): Promise<void>;
+  /** FLIP from `before` into its place now; `[data-counter]` counter-scales; `radius` keeps corners with clip-path. */
+  morph(el: HTMLElement, before: RectLike, options?: LiquidOptions & { radius?: number; to?: "open" | "closed" }): Promise<void>;
+  /**
+   * One persistent marker travels to `toRect` with transform only (snap unless named). With `offset`, `toRect.left` and
+   * `toRect.top` are the translation itself and the size never scales (a marker whose own width changes).
+   */
+  glide(marker: HTMLElement, toRect: RectLike, options?: LiquidOptions & { offset?: boolean }): Promise<void>;
+};

@@ -5,7 +5,7 @@
  * `aria-disabled` and the "Coming in the new editor" tooltip, as slice 1 does.
  */
 import type { BlankCommands } from "../drafts/blank.js";
-import type { SketchDraftMark } from "../drafts/sketchDraft.js";
+import type { DataResult } from "./dataGaps.js";
 import type { FrameTheme } from "./facts.js";
 
 /** The tooltip on a frame control whose command the host does not offer yet. */
@@ -48,22 +48,22 @@ export interface FrameCommands {
   makeReal?: (id: string, to?: "draft" | "route") => void;
   /** #838: pick this take of a screen draft (the frame's id is the take's). Never removes the others. */
   pickTake?: (id: string) => void;
-  /** #236: a blank draft frame takes Library components, arranges them freely, and makes code from them. */
+  /** #236: a new blank draft frame, and what the explore project starts from. */
   blank?: BlankCommands;
   /** Decisions > Sample data: make synthetic fixtures with the app's API shapes and show this frame with them. */
   fillSampleData?: (id: string) => void;
+  /** DA-6: the Missing data chip's Generate: the designer's agent makes fixtures for these calls (`POST /api/data/generate`). */
+  generateData?: (id: string, keys: string[]) => Promise<DataResult>;
+  /** DA-6: the chip's Paste JSON: write this body as the call's fixture (`POST /api/data/fixture`), then the frame loads again. */
+  saveFixture?: (id: string, key: string, body: unknown, status?: number) => Promise<DataResult>;
+  /** DA-7: Reset data: drop the frame's in-memory writes and load it again on the files as they are. */
+  resetData?: (id: string) => void;
+  /** DA-7: Save as state: write the frame's edited collections into a new state folder (`POST /api/data/save-state`). */
+  saveDataState?: (id: string, name: string, files: { key: string; body: unknown }[]) => Promise<DataResult>;
+  /** DA-7: Slow on adds 1.5 s to every request this frame makes (for this editor session). */
+  setDataSlow?: (id: string, on: boolean) => void;
   /** FR-19: pick this explore draft over its peers; they stay as explore drafts, marked Rejected with the reason. */
   pickExplore?: (id: string) => void;
-  /**
-   * P0-12 (PF-Explore, "Sketch to lo-fi draft"): Make this on a frame's sketch marks. One lo-fi explore draft built from
-   * the project's components (the starter kit when it has none), beside the frame; no agent run. Resolves true when it
-   * was made (the marks can leave the canvas), false when the host said why it couldn't.
-   */
-  makeSketch?: (id: string, marks: readonly SketchDraftMark[]) => Promise<boolean>;
-  /** FR-18: draw this frame at Lo-fi, Mid or Real. A view only: the code never changes. */
-  setFidelity?: (id: string, level: "lo-fi" | "mid" | "real") => void;
-  /** FR-18: draw every frame without a level of its own at this level (the whole-canvas dial). A view only. */
-  setCanvasFidelity?: (level: "lo-fi" | "mid" | "real") => void;
   reload?: (id: string) => void;
   copyUrl?: (id: string) => void;
   /** #235: open these frames (the frame, or the whole selection it is in) in Chrome, one window each, in this order. Call it in the click's own task. */

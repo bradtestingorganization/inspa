@@ -8,6 +8,9 @@ import { makeItReal } from "./drafts/makeItReal.js";
 import type { SessionReader } from "./session.js";
 import type { EditorCommands } from "./stores.js";
 import type { ViewStore } from "./view.js";
+import type { Region } from "./focus.js";
+
+export { escRung, nextRegion, routeKey, type EscRung, type EscState, type KeyAction, type KeyFocus, type Region } from "./focus.js";
 
 /** A focused text field (or anything editable) owns the keyboard. */
 export function isTextField(t: EventTarget | null): boolean {
@@ -25,28 +28,6 @@ export function isTextField(t: EventTarget | null): boolean {
 export function canHandOff(session: SessionReader, commands: EditorCommands): boolean {
   const { handoff } = session.getState();
   return (!!commands.handOff || !!commands.loadHandoff) && handoff.available && handoff.ready > 0;
-}
-
-const REGIONS = [
-  '[data-testid="project-island"]',
-  '[data-testid="editor-rail"]',
-  '[data-testid="editor-canvas"]',
-  '[data-testid="editor-inspector"]',
-  '[data-testid="composer"]',
-  '[data-testid="people-island"]',
-];
-
-/** F6: focus moves to the next region that is on screen; a region with no focusable child takes focus itself. */
-function cycleRegion(step: 1 | -1): void {
-  const els = REGIONS.map((q) => document.querySelector<HTMLElement>(q)).filter(
-    (el): el is HTMLElement => !!el && !el.hasAttribute("inert") && el.offsetParent !== null,
-  );
-  if (els.length === 0) return;
-  const at = els.findIndex((el) => el.contains(document.activeElement));
-  const next = els[(at + step + els.length) % els.length]!;
-  const target = next.querySelector<HTMLElement>('button:not([disabled]), [href], input, textarea, [tabindex]:not([tabindex="-1"])') ?? next;
-  if (!target.hasAttribute("tabindex") && target === next) target.setAttribute("tabindex", "-1");
-  target.focus();
 }
 
 /** Send to dev: the sheet when the host has one, else its own command. */
@@ -68,27 +49,34 @@ export const SHORTCUTS: ReadonlyArray<{ keys: string; label: string }> = [
   { keys: "⇧H", label: "History" },
   { keys: "⌘⇧↵", label: "Send to dev" },
   { keys: "M", label: "Minimap" },
-  { keys: "⇧C", label: "Show all connectors" },
+  { keys: "⇧C", label: "Show connectors" },
   { keys: "N", label: "Add a note" },
   { keys: "Esc", label: "Close a popover or sheet" },
 ];
 
 /** SY-1, the keyboard map as the E14 board groups it. Each row is a label and the keys, in order. */
-export const SHORTCUT_GROUPS: ReadonlyArray<{ title: string; rows: ReadonlyArray<{ label: string; keys: readonly string[] }> }> = [
+export const SHORTCUT_GROUPS: ReadonlyArray<{
+  title: string;
+  /** The region its keys work in (V3-04 › Shortcut sheet: the focused region's group comes first). */
+  region: Region | "anywhere";
+  rows: ReadonlyArray<{ label: string; keys: readonly string[] }>;
+}> = [
   {
     title: "Tools",
+    region: "canvas",
     rows: [
       { label: "Select", keys: ["V"] },
       { label: "Interact", keys: ["I"] },
       { label: "Draft frame", keys: ["D"] },
       { label: "Sketch", keys: ["P"] },
-      { label: "Comment", keys: ["C"] },
+      { label: "Show or hide comments", keys: ["C"] },
       { label: "Note", keys: ["N"] },
       { label: "Pan (hold)", keys: ["Space"] },
     ],
   },
   {
     title: "Camera and frames",
+    region: "canvas",
     rows: [
       { label: "Zoom in, out", keys: ["⌘+", "⌘−"] },
       { label: "100%", keys: ["⌘0"] },
@@ -99,12 +87,12 @@ export const SHORTCUT_GROUPS: ReadonlyArray<{ title: string; rows: ReadonlyArray
       { label: "Spread", keys: ["⇧S"] },
       { label: "Pin current state", keys: ["⌘⇧S"] },
       { label: "All connectors", keys: ["⇧C"] },
-      { label: "Fidelity: Lo-fi · Mid · Real", keys: ["⇧F"] },
       { label: "Reload frame", keys: ["⌘R"] },
     ],
   },
   {
     title: "Selection and edits",
+    region: "canvas",
     rows: [
       { label: "Child · parent", keys: ["↵", "⇧↵"] },
       { label: "Next · previous sibling", keys: ["Tab", "⇧Tab"] },
@@ -120,6 +108,7 @@ export const SHORTCUT_GROUPS: ReadonlyArray<{ title: string; rows: ReadonlyArray
   },
   {
     title: "Composer and runs",
+    region: "composer",
     rows: [
       { label: "Composer", keys: ["⌘K"] },
       { label: "Go to", keys: ["⌘P"] },
@@ -134,10 +123,11 @@ export const SHORTCUT_GROUPS: ReadonlyArray<{ title: string; rows: ReadonlyArray
   },
   {
     title: "Chrome",
+    region: "anywhere",
     rows: [
       { label: "Hide all chrome", keys: ["⌘\\"] },
       { label: "Close side panel", keys: ["\\"] },
-      { label: "Rail panels", keys: ["⌘1", "to", "⌘7"] },
+      { label: "Rail panels", keys: ["⌘1", "to", "⌘6"] },
       { label: "History", keys: ["⇧H"] },
       { label: "Next region", keys: ["F6"] },
       { label: "Home · Settings", keys: ["⌘⇧H", "⌘,"] },
@@ -169,12 +159,6 @@ export function useEditorKeys(view: ViewStore, session: SessionReader, commands:
         view.getState().toggleChrome();
         // Focus never stays on a hidden island.
         if (hiding && document.activeElement instanceof HTMLElement && document.activeElement.closest(".ed-isl, .ed-pop")) document.activeElement.blur();
-        return;
-      }
-      // F6 / ⇧F6: the next region (islands, panels, canvas, inspector, composer), SY-1.
-      if (e.key === "F6" && !cmd && !e.altKey) {
-        e.preventDefault();
-        cycleRegion(e.shiftKey ? -1 : 1);
         return;
       }
       // An inspector field that isn't mid-edit (focus came back after a pick or Enter) leaves ⌘Z to the session.

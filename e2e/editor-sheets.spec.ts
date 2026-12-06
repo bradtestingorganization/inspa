@@ -149,6 +149,12 @@ test.describe("sheets: Settings, Connections, Home, Add context, Share (#586)", 
     const home = page.getByRole("dialog", { name: "Home" });
     await expect(home).toBeVisible();
     await expect(home).toHaveClass(/e-sheet--full/);
+    // Home is its own top level: nothing of the loaded project shows through (its name, Share, Send to dev, the composer,
+    // the runs, History, the frames and their headers, pins).
+    for (const id of ["editor-project", "editor-share", "editor-handoff", "editor-steps", "composer-wrap", "runs-stack", "editor-rail", "editor-inspector"]) {
+      await expect(page.getByTestId(id), id).toBeHidden();
+    }
+    await expect(page.getByTestId("editor-frame").first()).toBeHidden();
 
     // C02 (#884): New folder is a + beside the Folders heading, not a row, and there is no drag hint under the folders.
     const nav = home.getByRole("navigation", { name: "Home" });

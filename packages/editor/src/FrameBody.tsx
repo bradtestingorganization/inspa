@@ -13,13 +13,15 @@
  * changes tier (detail.ts plans from the camera subscription).
  */
 import "@inspa/kit/canvas.css";
+import "./runs/editing.css";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createDetailStore, type DetailStore } from "./detail.js";
 import type { Frame } from "./doc.js";
-import { CROSSFADE_MS, showSkeleton, SKELETON_MS, zoomTier, type Detail } from "./lod.js";
+import { CROSSFADE_MS, showSkeleton, SKELETON_MS, tierChange, zoomTier, type Detail, type TierChange } from "./lod.js";
 import { NO_SNAPSHOTS, type SnapshotSource } from "./snapshots.js";
-import { EditorContext } from "./stores.js";
+import { EditorContext, useView } from "./stores.js";
 import { FrameStatus, useFrameStatusClass, useShowsSnapshot } from "./frames/FrameStatus.js";
+import { useFrameHolding, useFrameRipples, useFrameSkeletons } from "./runs/editingFrames.js";
 
 interface LodContextValue {
   detail: DetailStore;
@@ -97,8 +99,53 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
   // FR-8: a snapshot or a broken build fades the frame; a snapshot shows its last picture, not the app.
   const status = useFrameStatusClass(f.id);
   const stopped = useShowsSnapshot(f.id);
+  const reduced = useView((s) => s.reducedMotion);
+  const skeletons = useFrameSkeletons(f.id);
+  const ripples = useFrameRipples(f.id);
+  const holding = useFrameHolding(f.id);
+  const [settledSnap, setSettledSnap] = useState<string | null>(null);
+  const [holdBanner, setHoldBanner] = useState<{ url: string; closing: boolean } | null>(null);
+  useEffect(() => {
+    if (holding) {
+      const url = settledSnap ?? snap;
+      if (url) setHoldBanner({ url, closing: false });
+      return;
+    }
+    setHoldBanner((cur) => {
+      if (!cur) return null;
+      return reduced ? null : { ...cur, closing: true };
+    });
+  }, [holding, settledSnap, snap, reduced]);
+  useEffect(() => {
+    if (!holdBanner?.closing) return;
+    const t = setTimeout(() => setHoldBanner(null), CROSSFADE_MS);
+    return () => clearTimeout(t);
+  }, [holdBanner]);
+  // V3-02 MO-CV-5: the frame says when it has first painted (`data-painted` on its .ed-fr), so the first open raises it
+  // only then: at once for a block, a snapshot or a draft, and for a live app when it has loaded.
+  const box = useRef<HTMLDivElement>(null);
+  const markPainted = useCallback(() => {
+    const fr = box.current?.closest<HTMLElement>("[data-frame]");
+    if (fr && !fr.hasAttribute("data-painted")) fr.dataset.painted = "";
+  }, []);
+  const live = detail === "live" && !!f.src && !stopped;
+  useLayoutEffect(() => {
+    if (!live || snap) markPainted();
+  }, [live, snap, markPainted]);
+  // V3-02 MO-CV-6: a tier change crossfades in place. The new tier mounts under the old, which stays on top as a
+  // picture (its block, or its snapshot tile) and fades out over 120 ms; a change during the fade swaps the target and
+  // restarts it, never two fades stacked. Opacity only, so it stays with reduced motion.
+  const [out, setOut] = useState<{ key: number; change: TierChange; tile: string | null } | null>(null);
+  const was = useRef<{ detail: Detail; tile: string | null }>({ detail, tile: snap });
+  useLayoutEffect(() => {
+    const prev = was.current;
+    was.current = { detail, tile: snap };
+    const change = tierChange(prev.detail, detail);
+    if (!change || f.draft) return;
+    setOut((o) => ({ key: (o?.key ?? 0) + 1, change, tile: prev.tile }));
+  }, [detail, snap, f.draft]);
   return (
-    <div className={`${draft ? "ed-frame ed-draft" : "ed-frame"}${status ? ` ${status}` : ""}`} data-detail={detail} data-testid="editor-frame-body">
+    <div ref={box} className={`${draft ? "ed-frame ed-draft" : "ed-frame"}${status ? ` ${status}` : ""}`} data-detail={detail} data-testid="editor-frame-body">
       {detail === "block" && (
         <span className="ed-block-name" data-testid="editor-frame-block">
           {f.name}
@@ -113,17 +160,64 @@ export const FrameBody = memo(function FrameBody({ frame: f }: { frame: Frame })
           decoding="async"
           data-testid="editor-snapshot"
           onError={(e) => (e.currentTarget.style.display = "none")}
-          onLoad={(e) => (e.currentTarget.style.display = "")}
+          onLoad={(e) => {
+            e.currentTarget.style.display = "";
+            if (e.currentTarget.naturalWidth > 0) setSettledSnap(e.currentTarget.currentSrc || snap);
+          }}
         />
       )}
-      {detail === "live" && f.src && !stopped && <LiveApp key={f.src} frame={f} src={f.src} snapshot={!!snap} />}
+      {live && f.src && <LiveApp key={f.src} frame={f} src={f.src} snapshot={!!snap} onPaint={markPainted} />}
+      {holdBanner && (
+        <img
+          className="ed-snap ed-snap--hold"
+          src={holdBanner.url}
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+          data-testid="editor-frame-hold"
+          data-state={holdBanner.closing ? "closing" : "open"}
+          onTransitionEnd={() => {
+            if (holdBanner.closing) setHoldBanner(null);
+          }}
+        />
+      )}
+      {skeletons.map((s) => (
+        <div
+          key={s.key}
+          className="ed-run-skel"
+          data-testid="run-skeleton"
+          aria-hidden="true"
+          style={{ transform: `translate(${s.x}px, ${s.y}px)`, width: s.width, height: s.height }}
+        />
+      ))}
+      {ripples.map((r) => (
+        <div
+          key={r.key}
+          className="ed-run-ripple"
+          data-testid="run-ripple"
+          aria-hidden="true"
+          style={{ left: r.x, top: r.y, width: r.width, height: r.height, animationDelay: `${r.delayMs ?? 0}ms` }}
+        />
+      ))}
+      {out && (out.change.from === "block" || out.tile) && (
+        <div
+          key={out.key}
+          className="ed-tier-out"
+          aria-hidden="true"
+          data-from={out.change.from}
+          data-testid="editor-frame-tier-out"
+          onAnimationEnd={() => setOut((o) => (o?.key === out.key ? null : o))}
+        >
+          {out.change.from === "block" ? <span className="ed-block-name">{f.name}</span> : <img className="ed-snap" src={out.tile!} alt="" draggable={false} />}
+        </div>
+      )}
       {detail !== "block" && <FrameStatus frame={f} />}
     </div>
   );
 });
 
 /** The live app over the snapshot: hidden until it loads, then a 120 ms crossfade. A skeleton only after 300 ms. */
-function LiveApp({ frame: f, src, snapshot }: { frame: Frame; src: string; snapshot: boolean }) {
+function LiveApp({ frame: f, src, snapshot, onPaint }: { frame: Frame; src: string; snapshot: boolean; onPaint: () => void }) {
   const [loaded, setLoaded] = useState(false);
   const [late, setLate] = useState(false);
   // The app has finished fading in: what was under it can go.
@@ -169,7 +263,10 @@ function LiveApp({ frame: f, src, snapshot }: { frame: Frame; src: string; snaps
         width={f.w}
         height={f.h}
         data-loaded={loaded ? "" : undefined}
-        onLoad={() => setLoaded(true)}
+        onLoad={() => {
+          setLoaded(true);
+          onPaint();
+        }}
       />
       {lost && f.recipe !== undefined && (
         <div className="v-fstat" role="alert" data-testid="editor-frame-unreachable">

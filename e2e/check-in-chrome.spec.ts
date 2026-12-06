@@ -49,6 +49,13 @@ async function open(page: Page) {
   await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });
   await page.keyboard.press("Shift+!");
   await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
+  // V3-02 safe-area fit puts the 1804px vertical stack under 40% (picture LOD); step up to 50% and pan slightly down so s1's header clears top islands.
+  await page.keyboard.press("Control+=");
+  await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
+  await page.mouse.move(720, 450);
+  await page.mouse.wheel(0, -120);
+  await page.waitForTimeout(200);
+  await expect(page.getByTestId("editor-zoom-pct")).toHaveText("50%");
   // Both frames have a live page before anything opens.
   for (const id of ["s1", "s2"]) await expect(frame(page, id).locator("iframe")).toHaveAttribute("src", /^https?:/, { timeout: 30_000 });
 }

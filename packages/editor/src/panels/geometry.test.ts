@@ -7,22 +7,63 @@ import type { Camera, FlightClock } from "../camera.js";
 import { HEADER_ROOM } from "../doc.js";
 import { createViewStore } from "../view.js";
 import { createPanelCamera } from "./flights.js";
-import { clearOfPanel, CLEAR, easeInOut, flyTarget, focusTarget, frameBox, insetsFor, panelRight, SHIFT_MS, shiftFlight } from "./geometry.js";
+import { CAMERA_SHIFT_MS, cameraShiftProgress } from "../camera.js";
+import {
+  cameraNudge,
+  clearOfPanel,
+  CLEAR,
+  easeInOut,
+  flyTarget,
+  focusTarget,
+  frameBox,
+  insetsFor,
+  panelRight,
+  safeArea,
+  SHIFT_MS,
+  shiftFlight,
+} from "./geometry.js";
 
 const VW = 1440;
 const VH = 900;
 const frame = { x: 1000, y: 400, w: 1280, h: 800 };
 const screenBox = (cam: Camera, f = frame) => {
   const b = frameBox(f);
-  return { left: b.x * cam.zoom + cam.x, right: (b.x + b.w) * cam.zoom + cam.x, top: b.y * cam.zoom + cam.y, bottom: (b.y + b.h) * cam.zoom + cam.y };
+  return {
+    left: b.x * cam.zoom + cam.x,
+    right: (b.x + b.w) * cam.zoom + cam.x,
+    top: b.y * cam.zoom + cam.y,
+    bottom: (b.y + b.h) * cam.zoom + cam.y,
+  };
 };
 
+describe("T-LS-02: the canvas safe area and the camera nudge (V3-06 › Safe area)", () => {
+  it("safeArea({panel: 248, inspector: 296}) at 1440 × 900 runs x 305 → 1116", () => {
+    expect(safeArea({ panel: 248, inspector: 296 }, VW)).toEqual({ left: 305, right: 1116 });
+    // Closed: the rail alone (44 wide); no inspector: the right window edge's 12 px.
+    expect(safeArea({ panel: null, inspector: null }, VW)).toEqual({ left: 12 + 44, right: VW - 12 });
+  });
+
+  it("cameraNudge brings a covered frame fully inside, and is 0 when it is inside already", () => {
+    const safe = { left: 305, right: 1116 };
+    expect(cameraNudge({ left: 400, right: 900 }, safe)).toBe(0);
+    expect(cameraNudge({ left: 200, right: 700 }, safe)).toBe(105);
+    expect(cameraNudge({ left: 900, right: 1200 }, safe)).toBe(-84);
+    // Wider than the safe area: its left edge comes in, the rest runs under the inspector.
+    expect(cameraNudge({ left: 100, right: 1400 }, safe)).toBe(205);
+  });
+});
+
 describe("rail geometry", () => {
-  it("the panel's edge is 12 + 40 + its width; the free canvas starts 24 px past it", () => {
-    expect(panelRight(264)).toBe(316);
-    expect(insetsFor(264).left).toBe(316 + CLEAR);
+  it("the panel's edge is 12 + 44 + 1 + its width (V3-06); the free canvas starts 24 px past it", () => {
+    expect(panelRight(248)).toBe(305);
+    expect(insetsFor(248).left).toBe(305 + CLEAR);
     expect(insetsFor(null).left).toBe(48);
-    expect(frameBox(frame)).toEqual({ x: 1000, y: 400 - HEADER_ROOM, w: 1280, h: 800 + HEADER_ROOM });
+    expect(frameBox(frame)).toEqual({
+      x: 1000,
+      y: 400 - HEADER_ROOM,
+      w: 1280,
+      h: 800 + HEADER_ROOM,
+    });
   });
 
   it("a click keeps the zoom when the frame fits there, centred right of the panel", () => {
@@ -89,14 +130,23 @@ describe("the camera moves", () => {
     return { clock, tick, pending: () => queue.size };
   }
 
-  it("the ease clear of a panel is 220 ms on --ease-in-out, a jump under reduced motion", () => {
+  it("the ease clear of a panel runs on springs.camera over --dur-camera (V3-01), a jump under reduced motion", () => {
     const from = { x: 0, y: 0, zoom: 1 };
     const to = { x: 100, y: 0, zoom: 1 };
     const f = shiftFlight(from, to);
-    expect(f.duration).toBe(SHIFT_MS);
+    expect(SHIFT_MS).toBe(CAMERA_SHIFT_MS);
+    expect(f.duration).toBe(360);
     expect(f.at(0)).toEqual(from);
-    expect(f.at(SHIFT_MS / 2).x).toBeCloseTo(50, 1);
-    expect(f.at(SHIFT_MS * 0.25).x).toBeLessThan(25);
+    // The spring's curve, not --ease-in-out's symmetric S: it leaves fast and settles slowly, never past the target.
+    for (let t = 0; t <= SHIFT_MS; t += 12) expect(f.at(t).x).toBeCloseTo(100 * cameraShiftProgress(t), 6);
+    expect(f.at(SHIFT_MS / 2).x).toBeGreaterThan(75);
+    let last = 0;
+    for (let t = 0; t <= SHIFT_MS; t += 6) {
+      const x = f.at(t).x;
+      expect(x).toBeGreaterThanOrEqual(last);
+      expect(x).toBeLessThanOrEqual(100);
+      last = x;
+    }
     expect(f.at(SHIFT_MS)).toEqual(to);
     expect(shiftFlight(from, to, true).duration).toBe(0);
     expect(easeInOut(0)).toBe(0);

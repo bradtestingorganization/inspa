@@ -1,6 +1,6 @@
 // Connectors on the editor's canvas (master doc › E05 Flow, FR-12; #742), on the Ledgerly demo with INSPA_AGENT=fake:
 //   1. A connector is routed round a frame in its way (orthogonal, with rounded corners), from a dot on its source.
-//   2. Strength: 35% until its frame is selected, then full; ⇧C shows every connector at full strength.
+//   2. Strength: 35% until its frame is selected, then full. They are off by default; ⇧C (or the canvas menu) shows and hides them.
 //   3. Below 15% zoom it is straight, frame to frame, with no dot.
 // The connectors are the links found in Ledgerly's code (its nav links every screen to every other, each with a
 // kind); a flow draws none of its own. These specs follow the nav link Dashboard → Customers (`flowLine`).
@@ -21,6 +21,11 @@ import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./
 /** The nav link Dashboard → Customers, found in the code: Invoices stands between them. */
 const FLOW = ".ed-conn-c[data-kind=link]:has([data-testid=editor-flow][data-from=s1][data-to=s3])";
 const flowLine = (page: Page) => page.locator(`${FLOW} [data-testid=editor-flow]`);
+
+// The arrows are off until asked (⇧C); these specs are about the arrows, so each page starts with them on.
+test.beforeEach(async ({ context }) => {
+  await context.addInitScript(() => localStorage.setItem("inspa:show-connectors", "1"));
+});
 
 test.describe("connectors (FR-12, FR-13)", () => {
   const WORKSPACE = {
@@ -87,14 +92,9 @@ test.describe("connectors (FR-12, FR-13)", () => {
     await page.mouse.move(700, 880);
     await expect(line).toHaveAttribute("data-strength", "0.35");
 
-    // ⇧C: every connector at full strength, and again to go back.
+    // ⇧C hides them all, and again brings them back.
     await page.keyboard.press("Shift+KeyC");
-    await expect(page.getByTestId("editor-connectors")).toHaveAttribute("data-all", "");
-    await expect(line).toHaveAttribute("data-strength", "1");
-    // Every one: each link found in the code.
-    const all = page.getByTestId("editor-flow");
-    expect(await all.count()).toBeGreaterThan(1);
-    await expect.poll(() => all.evaluateAll((els) => els.every((el) => el.getAttribute("data-strength") === "1"))).toBe(true);
+    await expect(page.getByTestId("editor-connectors")).toHaveCount(0);
     await page.keyboard.press("Shift+KeyC");
     await expect(line).toHaveAttribute("data-strength", "0.35");
 
@@ -128,6 +128,8 @@ test.describe("connectors (FR-12, FR-13)", () => {
 
   test("connectors: hover, live re-route on drag, select with its popover, Hide and Show hidden from the canvas menu", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
+    // The first-run welcome toast sits over the canvas's bottom-left corner, where this test right-clicks the canvas.
+    await page.addInitScript(() => localStorage.setItem("inspa.editor.welcomed", "1"));
     await page.goto(new URL("/", baseUrl).toString());
     await expect(page.getByTestId("editor-frame")).toHaveCount(3, { timeout: 30_000 });
     const line = flowLine(page);
@@ -216,8 +218,10 @@ test.describe("connectors (FR-12, FR-13)", () => {
     const opened = await page.evaluate(() => (window as unknown as { __opened: string }).__opened);
     expect(opened.endsWith(`/${label}`)).toBe(true);
     // It names a real file of the project: the path is absolute, from the daemon's root.
-    const file = "/" + opened.slice("vscode://file/".length).replace(/:\d+(:\d+)?$/, "");
-    expect(file.startsWith(app), `${file} is in the project`).toBe(true);
+    // (On Windows the path is `C:/...`, with no leading slash.)
+    const named = opened.slice("vscode://file/".length).replace(/:\d+(:\d+)?$/, "");
+    const file = /^[A-Za-z]:/.test(named) ? named : "/" + named;
+    expect(file.startsWith(app.replaceAll("\\", "/")), `${file} is in the project`).toBe(true);
     expect(existsSync(file), `${file} exists`).toBe(true);
     // The connector is the selection: no frame is selected with it.
     await expect(page.locator("[data-frame][data-selected]")).toHaveCount(0);
@@ -230,11 +234,10 @@ test.describe("connectors (FR-12, FR-13)", () => {
     await page.getByRole("menuitem", { name: /Show hidden connectors/ }).click();
     await expect(line).toHaveCount(1);
 
-    // Show all connectors from the canvas menu is ⇧C.
+    // Show connectors from the canvas menu is ⇧C: here they are on, so it hides them.
     await page.mouse.click(empty.x, empty.y, { button: "right" });
-    await page.getByRole("menuitem", { name: /Show all connectors/ }).click();
-    await expect(page.getByTestId("editor-connectors")).toHaveAttribute("data-all", "");
-    await expect(line).toHaveAttribute("data-strength", "1");
+    await page.getByRole("menuitem", { name: /Show connectors/ }).click();
+    await expect(page.getByTestId("editor-connectors")).toHaveCount(0);
   });
 });
 
@@ -360,7 +363,7 @@ test.describe("Arrange by flow respects hand-moved frames (FR-15)", () => {
       "Arrange by flow",
       "Rearrange everything",
       "Crit deck…",
-      "Show all connectors⇧C",
+      "Show connectors⇧C",
       "Show hidden connectors",
       "Fit all⇧1",
     ]);
@@ -683,6 +686,74 @@ test.describe("Flows (FR-14)", () => {
     await expect(page.getByTestId("editor-step")).toHaveCount(0);
     await page.keyboard.press("ControlOrMeta+1");
     await expect(rows).toHaveCount(4);
+
+    // Remove a step: the × on a step row (and ⌫ on it) and the canvas badge's × take one screen out; the screen stays; Undo puts it back in place.
+    const flowScreens = async () =>
+      ((await (await fetch(new URL("/api/workspace", baseUrl))).json()) as { workspace: { flows?: { screens: string[] }[] } }).workspace.flows?.[0]?.screens;
+    await page.keyboard.press("ControlOrMeta+2");
+    await row.click();
+    await page.getByTestId("flows-list").getByRole("button", { name: "Remove Dashboard from Get paid" }).click();
+    await expect(page.getByTestId("flows-step")).toHaveCount(2);
+    await expect(page.getByText("Removed Dashboard from Get paid")).toBeVisible();
+    await expect(page.getByTestId("editor-frame")).toHaveCount(4);
+    await expect.poll(flowScreens).toEqual(["s3", "s2"]);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(page.getByTestId("flows-step")).toHaveCount(3);
+    expect(await page.getByTestId("flows-step").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.frameId))).toEqual(["s3", "s1", "s2"]);
+    await expect.poll(flowScreens).toEqual(["s3", "s1", "s2"]);
+    await page.getByTestId("flows-step").nth(2).focus();
+    await page.keyboard.press("Delete");
+    await expect.poll(flowScreens).toEqual(["s3", "s1"]);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect.poll(flowScreens).toEqual(["s3", "s1", "s2"]);
+    // On the canvas the badge on a frame has the same ×.
+    await page.keyboard.press("ControlOrMeta+2");
+    const badge = page.locator('[data-testid=editor-frame][data-frame="s1"] [data-testid=editor-step]');
+    await badge.hover();
+    await page.locator('[data-frame="s1"] [data-testid=editor-step-remove]').click();
+    await expect.poll(flowScreens).toEqual(["s3", "s2"]);
+    await expect(page.locator('[data-testid=editor-frame][data-frame="s1"]')).toHaveCount(1);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect.poll(flowScreens).toEqual(["s3", "s1", "s2"]);
+    await page.keyboard.press("ControlOrMeta+2");
+    // The last step asks Delete flow? instead (the flow is never left empty).
+    await page.getByTestId("flows-step-remove").nth(2).click();
+    await page.getByTestId("flows-step-remove").nth(1).click();
+    await expect.poll(flowScreens).toEqual(["s3"]);
+    await page.getByTestId("flows-step-remove").click();
+    await expect(page.getByTestId("flows-delete-confirm")).toContainText("Delete flow?");
+    await page.getByTestId("flows-delete-no").click();
+    await expect.poll(flowScreens).toEqual(["s3"]);
+    // Newest Undo first, then the older one: the flow is whole again.
+    await page.getByRole("button", { name: "Undo" }).last().click();
+    await page.getByRole("button", { name: "Undo" }).first().click();
+    await expect.poll(flowScreens).toEqual(["s3", "s1", "s2"]);
+    await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
+    await page.getByTestId("flows-row").click();
+    await page.keyboard.press("ControlOrMeta+1");
+
+    // Delete flow: the menu asks first (the screens stay), ⌫ on the row asks the same, and the toast's Undo brings it back.
+    await page.keyboard.press("ControlOrMeta+2");
+    await row.click({ button: "right" });
+    await page.getByRole("menuitem", { name: /Delete flow/ }).click();
+    await expect(page.getByTestId("flows-delete-confirm")).toContainText("Delete flow? The screens stay.");
+    await page.getByTestId("flows-delete-no").click();
+    await expect(row).toHaveCount(1);
+    await row.focus();
+    await page.keyboard.press("Backspace");
+    await page.getByTestId("flows-delete-yes").click();
+    await expect(row).toHaveCount(0);
+    await expect(page.getByTestId("editor-frame")).toHaveCount(4);
+    await expect(page.getByText("Flow deleted")).toBeVisible();
+    await expect
+      .poll(async () => ((await (await fetch(new URL("/api/workspace", baseUrl))).json()) as { workspace: { flows?: unknown[] } }).workspace.flows ?? [])
+      .toEqual([]);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText("Get paid");
+    await expect
+      .poll(async () => ((await (await fetch(new URL("/api/workspace", baseUrl))).json()) as { workspace: { flows?: unknown[] } }).workspace.flows?.length)
+      .toBe(1);
   });
 });
 
@@ -735,14 +806,19 @@ test.describe("Canvas notes (FR-16)", () => {
     await expect(page.locator(`[data-frame="${id}"]`)).not.toHaveAttribute("data-moving", "");
   };
 
-  test("canvas notes: N anchors to the frame, a frame dropped over it doesn't take it, Turn into a prompt", async ({ page }) => {
+  test("canvas notes: Add a note anchors to the frame, a frame dropped over it doesn't take it, Turn into a prompt", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(new URL("/", baseUrl).toString());
     await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });
+    await expect(page.getByTestId("editor-pages-bar")).toBeVisible({ timeout: 15_000 });
     const dash = page.locator('[data-frame="s1"]');
     const fb = (await dash.boundingBox())!;
+    // N is the Draw tool's sticky note now; this note is the menu's "Add a note", put where the pointer last was: the
+    // menu opens on empty canvas, the pointer moves onto Dashboard, and ↵ runs its first item.
+    await page.mouse.click(5, 895, { button: "right" });
+    await expect(page.getByTestId("editor-context-menu").getByRole("menuitem").first()).toHaveText(/^Add a note/);
     await page.mouse.move(fb.x + 30, fb.y + 30);
-    await page.keyboard.press("n");
+    await page.keyboard.press("Enter");
     const note = page.getByTestId("editor-note");
     await expect(note).toHaveCount(1);
     await expect(note).toHaveAttribute("data-anchor", "s1");
@@ -764,12 +840,19 @@ test.describe("Canvas notes (FR-16)", () => {
     await expect.poll(async () => Math.round((await note.boundingBox())!.y)).toBe(Math.round(nb.y));
 
     // Dashboard dragged right: its note goes with it, and the saved layout agrees after a reload.
-    // Grabbed clear of Invoices, which now covers the left end of Dashboard's header.
+    // Re-read Dashboard after Invoices opened the inspector (which pans the camera), and grab clear of Invoices.
     const cover = (await page.locator('[data-frame="s2"]').boundingBox())!;
-    await dragHeader(page, "s1", cover.x + cover.width - fb.x + 30, 300, 0);
-    const fb2 = (await dash.boundingBox())!;
-    expect(fb2.x - fb.x).toBeGreaterThan(200);
-    await expect.poll(async () => Math.round((await note.boundingBox())!.x - fb2.x)).toBe(Math.round(nb.x - fb.x));
+    const fbNow = (await dash.boundingBox())!;
+    await dragHeader(page, "s1", cover.x + cover.width - fbNow.x + 24, 300, 0);
+    // Selecting 1280px Dashboard with Inspector open triggers clearShift (~143px left camera pan), so check world displacement.
+    expect(await dash.evaluate((el) => Number.parseFloat(el.style.left))).toBeGreaterThan(200);
+    await expect(page.getByTestId("editor-canvas")).not.toHaveAttribute("data-flying", "");
+    await expect
+      .poll(async () => {
+        const fb2 = (await dash.boundingBox())!;
+        return Math.abs((await note.boundingBox())!.x - fb2.x - (nb.x - fb.x));
+      })
+      .toBeLessThan(2);
     await page.waitForTimeout(500);
     await page.reload();
     await expect(page.getByTestId("editor-frame")).toHaveCount(2, { timeout: 30_000 });

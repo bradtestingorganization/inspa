@@ -35,6 +35,10 @@ export interface HistoryEntry {
   undone: boolean;
   /** Behaviour changes in it the designer skipped (#879): not made, so no step; Run it now starts them again. */
   skipped?: readonly SkippedRun[];
+  /** A run currently running or waiting, shown at the top of the timeline (V3-10 T-HI-01, MO-HI-10). */
+  pending?: boolean;
+  /** Run id of a pending turn. */
+  runId?: string;
 }
 
 /**
@@ -416,4 +420,43 @@ export function followUpTarget(e: HistoryEntry, frames: readonly TargetFrame[], 
     name,
     ...(src ? { element: { src, name, isComponent: !!step?.component, box: { x: 0, y: 0, width: 0, height: 0 } } } : {}),
   };
+}
+
+export interface PendingRunInput {
+  id: string;
+  prompt: string;
+  state: string;
+  by: string;
+  byName?: string;
+  agent?: string;
+  at: number;
+}
+
+/**
+ * Prepends active (`running`, `waiting`, `landing`) runs as pending turns at the top of the timeline (T-HI-01, MO-HI-10).
+ */
+export function withPendingRun(entries: readonly HistoryEntry[], runs: readonly PendingRunInput[], you: string | null = "you"): HistoryEntry[] {
+  const active = runs.filter((r) => r.state === "running" || r.state === "waiting" || r.state === "landing");
+  if (!active.length) return [...entries];
+  const pending: HistoryEntry[] = active
+    .slice()
+    .sort((a, b) => b.at - a.at)
+    .map((r, i) => {
+      const mine = !r.by || r.by === you || r.by.toLowerCase() === "you";
+      return {
+        id: -(1_000_000_000 + r.at + i),
+        kind: "prompt",
+        steps: [],
+        who: mine ? "You" : (r.byName ?? r.by),
+        mine,
+        agent: r.agent ?? "Claude",
+        prompt: r.prompt,
+        line: "Working…",
+        at: r.at,
+        undone: false,
+        pending: true,
+        runId: r.id,
+      };
+    });
+  return [...pending, ...entries];
 }

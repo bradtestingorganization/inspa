@@ -1,22 +1,26 @@
 /**
- * The rail and the panel it opens (master doc › E08 Panels, PN-1 and PN-2; E14 System, SY-1 and SY-2), behind
- * INSPA_EDITOR=2. One island on the left edge, 12 px from the left and 64 px from the top: seven 32 px buttons
- * (Screens, Flows, Layers, Library, Checks, Comments, Decisions; Simple shows Pages, Flows, Library and Comments), and
- * beside them the open panel, one at a time. ⌘1 to ⌘7 toggle each one and `\` closes it (panelKeys.ts). It is the "Panels"
- * landmark, after the islands in the document (SY-2's F6 order: islands, rail panel, canvas, inspector, composer).
+ * The rail and the panel it opens (master doc › Canvas screens › V3-06 Left sidebar, which replaces E08 PN-1 and
+ * PN-2; E14 System, SY-1 and SY-2). ONE island (`editor-side`) on the left edge, 12 px from the left, from 64 px down
+ * to 12 px from the bottom: the 44 px rail of six 32 px buttons (Screens, Flows, Layers, Library, Checks, Decisions;
+ * a draft shows Pages, Flows, Layers, Library and Decisions) and, beside it after a 1 px hairline, the open panel, one at
+ * a time. ⌘1 to ⌘6 toggle each one and `\` closes it (panelKeys.ts). Comments is a Cloud extension: its rail slot
+ * (RailSlotButton) is the only way in. It is the "Panels" landmark, after the islands in the document (SY-2's F6
+ * order: islands, rail panel, canvas, inspector, composer).
  *
- * The panel frame (PN-2) is 264 px wide, 220 to 400 by dragging its edge or with the arrow keys on it, remembered per
- * person. It opens in 220 ms and closes in 140 ms (the kit's [data-starting-style] / [data-ending-style] poses, as
- * the island popovers do); switching from one panel to another swaps its body in place. Each panel has an empty, a
- * loading and an error state: the error state is a boundary round the panel's body, with Try again.
+ * The panel (V3-06 › Anatomy) is 248 px wide, 220 to 360 by dragging its edge (a soft detent at 248) or with the arrow
+ * keys on it, remembered per person. Opening grows the island out of the rail by clip-path on the glide spring and
+ * closing pulls it back (useSideMorph: MO-LS-1, 2); switching panels keeps the shape, the content rises in again and
+ * one marker glides between the rail's buttons (MO-LS-3). Each panel has an empty, a loading and an error state: the
+ * error state is a boundary round the panel's body, with Try again.
  *
- * Screens (PN-3, ScreensPanel.tsx), Flows (FR-14, FlowsPanel.tsx), Layers (PN-4, ../layers/LayersPanel.tsx), Library (PN-5 to PN-7), Checks (PN-8),
- * Comments (PN-9) and Decisions (PN-10) are each a body of their own file. When a panel opens over the selected frame,
- * the camera eases the frame clear (E02 Geometry).
+ * Screens (PN-3, ScreensPanel.tsx), Flows (FR-14, FlowsPanel.tsx), Layers (PN-4, ../layers/LayersPanel.tsx), Library
+ * (PN-5 to PN-7), Checks (PN-8) and Decisions (PN-10, DecisionsPanel.tsx) are each a body of their own file. When a
+ * panel opens over the selected frame, the camera eases the frame clear (E02 Geometry, MO-LS-4).
  *
  * State is the panel store (store.ts), joined to the view store; ⌘\ (view.chromeHidden) hides the rail with the rest
  * of the chrome.
  */
+import { dur, prefersReducedMotion, springLinear, springs } from "@inspa/kit/motion";
 import {
   Component,
   useContext,
@@ -28,6 +32,7 @@ import {
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { useStore } from "zustand";
 import "@inspa/kit/shell.css";
@@ -35,6 +40,7 @@ import "@inspa/kit/menu.css";
 import "@inspa/kit/rail.css";
 import "./rail.css";
 import { EditorContext, useView, useViewApi } from "../stores.js";
+import { glideTo } from "../surfaces/useGlidePill.js";
 import { tip } from "../surfaces/tips.js";
 import type { Depth } from "../session.js";
 import { createPanelCamera, type PanelCamera } from "./flights.js";
@@ -50,18 +56,18 @@ import { useBackgroundChecks } from "./backgroundChecks.js";
 import { useDismissed } from "./dismissed.js";
 import { ScreensPanel } from "./ScreensPanel.js";
 import { FlowsPanel } from "./FlowsPanel.js";
-import { DecisionsPanel } from "./DecisionsPanel.js";
 import { ChecksPanel } from "./ChecksPanel.js";
-import { CommentsPanel } from "./CommentsPanel.js";
+import { DecisionsPanel } from "./DecisionsPanel.js";
 import { LibraryPanel } from "./LibraryPanel.js";
 import { showsRejected } from "./screens.js";
 import { RailSlotButton, RailSlotPanel } from "../cloud/SlotHosts.js";
-import { createPanelStore, PANEL_MAX, PANEL_MIN, panelDef, panelLabel, panelsFor, type PanelId, type PanelStore } from "./store.js";
+import { RollingCount } from "../ProjectIsland.js";
+import { createPanelStore, PANEL_MAX, PANEL_MIN, PANEL_WIDTH, panelDef, panelLabel, panelsFor, snapWidth, type PanelId, type PanelStore } from "./store.js";
 
 /** The panel's element id, for the rail buttons' aria-controls. */
 export const PANEL_ELEMENT_ID = "ed-panel";
-/** How long a closing panel stays mounted: its 140 ms exit, and a little more (jsdom never ends a transition). */
-export const EXIT_MS = 160;
+/** How long a closing panel stays mounted: its 120 ms liquid exit, and a little more. */
+export const EXIT_MS = dur.glide + 40;
 /** One arrow press on the edge; with Shift, four. */
 export const EDGE_STEP = 8;
 
@@ -84,7 +90,8 @@ export function Rail() {
       if (s.open === prev.open) return;
       try {
         if (s.open) localStorage.setItem("inspa:open-panel", s.open);
-        else localStorage.removeItem("inspa:open-panel");
+        // A panel the fold order put away is still the person's open panel.
+        else if (!s.folded) localStorage.removeItem("inspa:open-panel");
       } catch {
         // Private window.
       }
@@ -95,14 +102,10 @@ export function Rail() {
   const commands = useContext(EditorContext)!.commands;
   const commandsRef = useRef(commands);
   commandsRef.current = commands;
-  // C: a comment on the selected element (E08 PN-9: "No comments. Press C and click anything."): opens Comments, field focused.
-  // The composer's Comment tool (E10 CM-2) calls the same action through railCounts.startComment.
+  // C: show or hide the comments on the canvas (a plain toggle; a new one is made from the selected object).
+  // The composer's Comment button calls the same action through railCounts.startComment.
   useEffect(() => {
-    const start = () => {
-      if (view.getState().chromeHidden) view.getState().toggleChrome();
-      store.getState().setOpen("comments");
-      railCounts.getState().requestCompose();
-    };
+    const start = () => view.getState().toggleComments();
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.code !== "KeyC" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || isTextField(e.target)) return;
       if (!commandsRef.current.panels?.addNote) return;
@@ -137,6 +140,7 @@ export function Rail() {
     );
   }, [commands]);
   const open = useStore(store, (s) => s.open);
+  const folded = useStore(store, (s) => (s.open ? null : s.folded));
   useBackgroundChecks(open);
   const width = useStore(store, (s) => s.width);
   const depth = useView((s) => s.depth);
@@ -170,27 +174,48 @@ export function Rail() {
     if (a instanceof HTMLElement && ref.current?.contains(a)) a.blur();
   }, [hidden]);
 
+  const sideState = useSideMorph(ref, shown, closing, width);
+  const railRef = useRef<HTMLDivElement>(null);
+  const marker = useRef<HTMLSpanElement>(null);
+  useRailMarker(railRef, marker, open);
   return (
     <nav
       ref={ref}
-      className="v-dock ed-rail"
+      className="v-dock ed-rail ed-side"
       aria-label="Panels"
-      data-testid="editor-rail"
+      data-region="panels"
+      data-testid="editor-side"
       data-open={shown ? "" : undefined}
+      data-panel={shown ?? undefined}
+      data-state={sideState}
+      data-motion={prefersReducedMotion() ? "fade" : "glide"}
       data-hidden={hidden ? "" : undefined}
       inert={hidden}
     >
-      <div className="v-railcol">
+      <div
+        ref={railRef}
+        className="v-railcol"
+        role="toolbar"
+        aria-orientation="vertical"
+        aria-label="Panel buttons"
+        data-testid="editor-rail"
+        data-state={hidden ? "closed" : "open"}
+        data-hidden={hidden ? "" : undefined}
+        inert={hidden}
+        onKeyDown={onRailKey}
+      >
+        {/* M7: one marker carries the open panel's fill between the buttons (V3-06 › Rail). */}
+        <span ref={marker} className="ed-rail-hl" data-glide="rail-active" aria-hidden="true" />
         {panelsFor(depth).map((p) => {
           const label = panelLabel(p, depth);
           const on = open === p.id;
-          const n = p.id === "checks" ? checksTotal(counts.checksBy, dismissed) : p.id === "comments" ? counts.comments : null;
+          const n = p.id === "checks" ? checksTotal(counts.checksBy, dismissed) : null;
           return (
             <button
               key={p.id}
               type="button"
               className="v-ib"
-              aria-label={n ? `${label}, ${n}` : label}
+              aria-label={n ? `${label}, ${n} ${n === 1 ? "issue" : "issues"}` : label}
               {...tip(label, `⌘${p.key}`, "right")}
               aria-keyshortcuts={`Meta+${p.key} Control+${p.key}`}
               aria-expanded={on}
@@ -199,7 +224,12 @@ export function Rail() {
               onClick={() => store.getState().toggle(p.id)}
             >
               <PanelGlyph id={p.id} />
-              {n ? <span className={`v-count${p.id === "checks" ? " v-count--ink" : ""}`}>{n}</span> : null}
+              {n ? (
+                <span className="v-count v-count--ink">
+                  {/* MO-LS-12: the count rolls when a finding is fixed or dismissed (MO-ISL-6). */}
+                  <RollingCount value={n} testId={`rail-${p.id}-count`} />
+                </span>
+              ) : null}
             </button>
           );
         })}
@@ -212,10 +242,138 @@ export function Rail() {
           }}
         />
       </div>
-      {shown && <PanelFrame id={shown} closing={closing} width={width} depth={depth} store={store} camera={camera} />}
+      {/* V3-12 DOM contract: the island's panel part, with data-folded-by while the fold order has put it away. It lays
+          out as its panel alone (display: contents), so the panel still sits right after the rail. */}
+      <div
+        className="ed-rail-panel"
+        data-testid="rail-panel"
+        data-state={open ? "open" : "closed"}
+        data-panel={open ?? folded ?? undefined}
+        data-folded-by={folded ? "inspector" : undefined}
+      >
+        {shown && <PanelFrame id={shown} closing={closing} width={width} depth={depth} store={store} camera={camera} />}
+      </div>
+      {/* V3-12 › Announcements: the fold says what it did and how to undo it. */}
+      <span className="ed-sr" role="status" aria-live="polite" data-testid="rail-fold-note">
+        {folded ? `${panelLabel(panelDef(folded), depth)} panel hidden to make room. Close the inspector to bring it back.` : ""}
+      </span>
       <RailSlotPanel open={cloudOpen && !open} />
     </nav>
   );
+}
+
+/** The island's corner radius, kept by the clip while it grows and shrinks (V3-06 › Anatomy, radius 14). */
+const SIDE_RADIUS = 14;
+const clipFor = (right: number, bottom: number) => `inset(0px ${right}px ${bottom}px 0px round ${SIDE_RADIUS}px)`;
+
+/**
+ * MO-LS-1, MO-LS-2 (V3-06 › Motion; V3-01 morph on glide): the rail and its panel are one island. Opening lays the
+ * panel out at full width and reveals it with a clip-path that runs from the rail's edge to the panel's on the glide
+ * spring (a Web Animation, so its easing is --spring-glide's linear()); closing runs it back, and an interrupted one
+ * reverses from where it is. Width is never animated. Switching panels keeps the shape (no clip runs). Reduced
+ * motion: the panel fades in over 120 ms instead. Returns the island's data-state.
+ */
+function useSideMorph(ref: RefObject<HTMLElement | null>, shown: PanelId | null, closing: boolean, width: number): SideState {
+  const [state, setState] = useState<SideState>(shown ? "open" : "closed");
+  const anim = useRef<Animation | null>(null);
+  const want = useRef<SideState>(shown ? "open" : "closed");
+  const was = useRef<{ shown: boolean; closing: boolean }>({ shown: !!shown, closing });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const prev = was.current;
+    was.current = { shown: !!shown, closing };
+    if (!el) return;
+    const opening = !!shown && !closing && (!prev.shown || prev.closing);
+    const leaving = !!shown && closing && !prev.closing;
+    if (!opening && !leaving) {
+      if (!shown) {
+        // The panel is gone: the closed clip (held by fill) goes with it, so the rail shows whole.
+        anim.current?.cancel();
+        anim.current = null;
+        setState("closed");
+      }
+      return;
+    }
+    const target: SideState = opening ? "open" : "closed";
+    want.current = target;
+    // No Web Animations here (a test DOM): it is simply there, or gone.
+    if (typeof el.animate !== "function") return setState(target);
+    const reduce = prefersReducedMotion();
+    const running = anim.current && anim.current.playState === "running" ? anim.current : null;
+    if (running) {
+      // Interrupted: reverse from where it is, with the spring's own curve; its finish handler reads `want`.
+      running.reverse();
+      setState(opening ? "opening" : "closing");
+      return;
+    }
+    anim.current?.cancel();
+    let a: Animation;
+    if (reduce) {
+      const pan = el.querySelector<HTMLElement>(".v-pan");
+      a = (pan ?? el).animate([{ opacity: opening ? 0 : 1 }, { opacity: opening ? 1 : 0 }], { duration: dur.fade, easing: "linear", fill: "both" });
+    } else {
+      // The panel's width past the rail, and the island's height below the rail's own: the clip opens both, so the
+      // rail stretches sideways and down into the panel (V3-06: "the rail grows into its panel").
+      const right = width + 1;
+      const rail = el.querySelector<HTMLElement>(".v-railcol");
+      const bottom = Math.max(0, el.offsetHeight - (rail?.offsetHeight ?? el.offsetHeight));
+      const shut = clipFor(right, bottom);
+      const whole = clipFor(0, 0);
+      a = el.animate([{ clipPath: opening ? shut : whole }, { clipPath: opening ? whole : shut }], {
+        duration: dur.glide,
+        easing: GLIDE,
+        fill: "both",
+      });
+    }
+    anim.current = a;
+    setState(opening ? "opening" : "closing");
+    a.finished.then(
+      () => {
+        if (anim.current !== a) return;
+        setState(want.current);
+        // Open: let the clip go, so the island draws its own corners and a resize isn't held by a stale clip.
+        // Closed: the clip holds until the panel unmounts (above), or a reopen replaces it.
+        if (want.current === "open") {
+          anim.current = null;
+          a.cancel();
+        }
+      },
+      () => undefined,
+    );
+    // The width is read at the start only: a later resize doesn't re-run the morph.
+  }, [ref, shown, closing]);
+  return state;
+}
+
+type SideState = "opening" | "open" | "closing" | "closed";
+const GLIDE = springLinear(springs.glide);
+
+/**
+ * M7 / MO-LS-3: one marker (`[data-glide=rail-active]`) carries the open panel's fill between the rail's buttons on
+ * snap (liquid.glide); it fades out when no panel is open. Jumps under reduced motion (liquid's rule).
+ */
+function useRailMarker(rail: RefObject<HTMLElement | null>, marker: RefObject<HTMLElement | null>, open: PanelId | null): void {
+  useLayoutEffect(() => {
+    const m = marker.current;
+    const btn = open ? rail.current?.querySelector<HTMLElement>(`[data-testid="rail-${open}"]`) : null;
+    if (!m) return;
+    if (!btn) {
+      delete m.dataset.on;
+      return;
+    }
+    // From no panel it appears in place; between panels it glides (MO-LS-3).
+    glideTo(m, btn, m.dataset.on === undefined);
+  }, [rail, marker, open]);
+}
+
+/** V3-06 › Keys: the rail is a toolbar; ↑ and ↓ move between its buttons. */
+function onRailKey(e: KeyboardEvent<HTMLDivElement>) {
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+  const buttons = [...e.currentTarget.querySelectorAll<HTMLElement>("button")];
+  const at = buttons.indexOf(document.activeElement as HTMLElement);
+  if (at < 0) return;
+  e.preventDefault();
+  buttons[(at + (e.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length]?.focus();
 }
 
 /**
@@ -251,33 +409,39 @@ function PanelFrame({
   store: PanelStore;
   camera: PanelCamera;
 }) {
+  // The island's clip reveals it (useSideMorph); its content rises in on each open and each switch (MO-LS-1, 3: the
+  // shape leads, the content follows 40 ms later, editor's rail.css), keyed by the panel so a switch replays it.
+  const title = panelLabel(panelDef(id), depth);
+  const close = () => store.getState().close();
   const ref = useRef<HTMLElement>(null);
-  // Slides in from the kit's pose on mount: two frames, so the pose is drawn once before it is let go.
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el) return;
-    el.setAttribute("data-starting-style", "");
-    let second = 0;
-    const first = requestAnimationFrame(() => {
-      second = requestAnimationFrame(() => el.removeAttribute("data-starting-style"));
-    });
-    return () => {
-      cancelAnimationFrame(first);
-      cancelAnimationFrame(second);
-    };
-  }, []);
-  const title = panelLabel(panelDef(id), depth);
-  const commands = useContext(EditorContext)?.commands;
-  const close = () => store.getState().close();
+    if (!el || typeof el.animate !== "function" || prefersReducedMotion()) return;
+    for (const c of el.children) {
+      if (!(c instanceof HTMLElement) || c.classList.contains("v-pan-edge")) continue;
+      c.animate(
+        [
+          { opacity: 0, transform: "translateY(6px)" },
+          { opacity: 1, transform: "none" },
+        ],
+        {
+          duration: dur.glide,
+          delay: 40,
+          easing: GLIDE,
+          fill: "backwards",
+        },
+      );
+    }
+  }, [id]);
   return (
     <section
       ref={ref}
+      key={id}
       className="v-pan"
       id={PANEL_ELEMENT_ID}
       aria-label={title}
       data-testid="editor-panel"
       data-panel={id}
-      data-ending-style={closing ? "" : undefined}
       inert={closing}
       style={{ ["--v-pan-w" as string]: `${width}px` }}
     >
@@ -288,14 +452,12 @@ function PanelFrame({
           <FlowsPanel title={title} simple={depth === "draft"} width={width} camera={camera} onClose={close} />
         ) : id === "layers" ? (
           <LayersPanel title={title} onClose={close} />
-        ) : id === "decisions" ? (
-          <DecisionsPanel title={title} load={commands?.loadDecisions} open={commands?.openDecision} onClose={close} />
         ) : id === "library" ? (
           <LibraryPanel title={title} onClose={close} />
         ) : id === "checks" ? (
           <ChecksPanel title={title} onClose={close} />
         ) : (
-          <CommentsPanel title={title} width={width} camera={camera} onClose={close} />
+          <DecisionsPanel title={title} onClose={close} />
         )}
       </PanelBoundary>
       <PanelEdge store={store} width={width} />
@@ -357,11 +519,14 @@ function PanelEdge({ store, width }: { store: PanelStore; width: number }) {
     if (!drag.current || drag.current.id !== e.pointerId) return;
     drag.current = null;
     setDragging(false);
+    // V3-06 MO-LS-14: let go within 8 px of 248 and it lands on 248 (the soft detent).
+    store.getState().setWidth(snapWidth(store.getState().width));
   };
+  // ← → by 8 (Shift: 32), Home resets 248 (V3-06 › Keys), End is the widest.
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const step = e.shiftKey ? EDGE_STEP * 4 : EDGE_STEP;
     const w = store.getState().width;
-    const next = e.key === "ArrowLeft" ? w - step : e.key === "ArrowRight" ? w + step : e.key === "Home" ? PANEL_MIN : e.key === "End" ? PANEL_MAX : null;
+    const next = e.key === "ArrowLeft" ? w - step : e.key === "ArrowRight" ? w + step : e.key === "Home" ? PANEL_WIDTH : e.key === "End" ? PANEL_MAX : null;
     if (next === null) return;
     e.preventDefault();
     store.getState().setWidth(next);

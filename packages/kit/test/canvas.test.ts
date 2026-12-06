@@ -55,11 +55,11 @@ describe("@inspa/kit canvas kit (#24)", () => {
     expect(pkg.files).toContain("canvas.css");
   });
 
-  it("selection: a 1.5 px stroke in the selection colour, four 7 px white handles on its corners", () => {
-    expect(decl(rule(".k-sel"), "border")).toBe("calc(1.5 * var(--k-px)) solid var(--k-color)");
+  it("selection: a 2.5 px stroke in the selection colour, four 10 px white handles on its corners", () => {
+    expect(decl(rule(".k-sel"), "border")).toBe("calc(2.5 * var(--k-px)) solid var(--k-color)");
     const handle = rule(".k-sel > i");
-    expect(decl(handle, "width")).toBe("calc(7 * var(--k-px))");
-    expect(decl(handle, "height")).toBe("calc(7 * var(--k-px))");
+    expect(decl(handle, "width")).toBe("calc(10 * var(--k-px))");
+    expect(decl(handle, "height")).toBe("calc(10 * var(--k-px))");
     expect(decl(handle, "background")).toBe("var(--white)");
     for (let n = 1; n <= 4; n++) expect(top.has(`.k-sel > i:nth-child(${n})`), `handle ${n}`).toBe(true);
     // Blue is you: the default colour is --sel; a teammate's selection takes their person colour.
@@ -82,18 +82,21 @@ describe("@inspa/kit canvas kit (#24)", () => {
     expect(decl(chip, "white-space")).toBe("nowrap");
   });
 
-  it("the agent (29 Nov): an aura of box-shadow blooms in the three spark colours, k-aura 3.2 s ease-in-out alternate, no comet", () => {
+  it("the agent (29 Nov, V3-01 M3): a hairline on the box, spark blooms on ::before that drift (k-aura 3.2 s ease-in-out alternate) on transform and opacity only, no comet", () => {
     const aura = rule(".k-agent");
-    const shadow = decl(aura, "box-shadow")!;
-    // A hairline for the exact edge, then soft blooms, one per spark colour, as tokens mixed with transparent.
-    expect(shadow).toMatch(/^0 0 0 var\(--k-px\) color-mix\(in srgb, var\(--k-s1\) 45%, transparent\)/);
+    // A hairline for the exact edge on the box itself, as a token mixed with transparent; it never animates.
+    expect(decl(aura, "box-shadow")).toBe("0 0 0 var(--k-px) color-mix(in srgb, var(--k-s1) 45%, transparent)");
     for (const n of [1, 2, 3]) expect(decl(aura, `--k-s${n}`)).toBe(`var(--spark-${n})`);
-    expect(noPref).toMatch(/\.k-agent \{ animation: k-aura 3\.2s ease-in-out infinite alternate; \}/);
+    // The soft blooms, one per spark colour, on a ::before layer the size of the box.
+    const blooms = rule(".k-agent::before");
+    for (const n of [1, 2, 3]) expect(decl(blooms, "box-shadow")).toContain(`color-mix(in srgb, var(--k-s${n})`);
+    expect([decl(blooms, "content"), decl(blooms, "position"), decl(blooms, "inset"), decl(blooms, "pointer-events")]).toEqual(['""', "absolute", "0", "none"]);
+    expect(noPref).toMatch(/\.k-agent::before \{ animation: k-aura 3\.2s var\(--ease-in-out\) infinite alternate; \}/);
+    expect(noPref).not.toMatch(/\.k-agent \{ animation/);
+    // The drift moves the layer (transform) and breathes it (opacity): never box-shadow, so it stays on the compositor.
     const frames = block(css, "@keyframes k-aura {");
-    for (const n of [1, 2, 3]) expect(frames).toContain(`var(--k-s${n})`);
-    expect([...frames.matchAll(/([\w-]+)\s*:/g)].map((m) => m[1])).toEqual(["box-shadow", "box-shadow", "box-shadow"]);
-    // The comet is gone: no ::before on the agent, no angle property, no conic sweep.
-    expect([...top.keys()].filter((sel) => sel.includes("k-agent") && sel.includes("::before"))).toEqual([]);
+    expect(new Set([...frames.matchAll(/([\w-]+)\s*:/g)].map((m) => m[1]))).toEqual(new Set(["opacity", "transform"]));
+    // The comet is gone: no angle property, no conic sweep.
     expect(css).not.toMatch(/@property|--k-a\b|k-comet|conic-gradient/);
   });
 
@@ -107,10 +110,12 @@ describe("@inspa/kit canvas kit (#24)", () => {
     expect(decl(rule(".k-agentchip .v-av, .k-agentchip img"), "width")).toBe("16px");
   });
 
-  it("reduced motion: nothing animates; the aura stays as its still resting box-shadow", () => {
+  it("reduced motion: nothing animates; the aura stays as its still hairline and blooms", () => {
     const outside = css.replace(noPref, "");
     expect(outside).not.toMatch(/(^|[;{\s])(animation|transition)\s*:/);
     expect(decl(rule(".k-agent"), "box-shadow")).toBeDefined();
+    expect(decl(rule(".k-agent::before"), "box-shadow")).toBeDefined();
+    expect(decl(rule(".k-agent::before"), "opacity")).toBeUndefined();
     expect(reduce).not.toMatch(/k-agent/);
   });
 
@@ -121,8 +126,8 @@ describe("@inspa/kit canvas kit (#24)", () => {
     const names = [...css.matchAll(/@keyframes\s+(k-[\w-]+)/g)].map((m) => m[1]!);
     expect(names).toEqual(["k-fade", "k-aura", "k-aura-out", "k-settle", "k-rise", "k-fold", "k-breathe"]);
     for (const name of names) {
-      // The aura drifts and lands as a box-shadow (DS-Canvas, 29 Nov); everything else is opacity or transform.
-      const allowed = name.startsWith("k-aura") ? ["box-shadow"] : ["opacity", "transform"];
+      // Every keyframe, the aura's included (V3-01 M3), moves only opacity or transform.
+      const allowed = ["opacity", "transform"];
       for (const [, prop] of block(css, `@keyframes ${name} {`).matchAll(/([\w-]+)\s*:/g)) {
         expect(allowed, `${name}: ${prop}`).toContain(prop);
       }
@@ -196,15 +201,18 @@ describe("@inspa/kit canvas kit (#24)", () => {
     expect(noPref).toMatch(/\.k-undone::after \{ animation: k-settle var\(--dur-3\) var\(--ease-out\) both; \}/);
   });
 
-  it("the aura lands (DS-Canvas): it fades out over 320 ms on the box itself while the 600 ms blue wash plays on ::after", () => {
+  it("the aura lands (DS-Canvas): its blooms (::before) fade out over 320 ms while the 600 ms blue wash plays on ::after", () => {
     expect(decl(rule(".k-agent.k-landed"), "box-shadow")).toBe("none");
-    expect(noPref).toMatch(/\.k-agent\.k-landed \{ animation: k-aura-out 320ms var\(--ease-out\) both; \}/);
-    const out = block(css, "@keyframes k-aura-out {");
-    expect(block(out, "to {")).not.toMatch(/var\(--k-s\d\)/);
-    // The two compose: the fade is the box's own box-shadow, the wash its ::after, and both run (neither hides the other).
+    // At rest after landing (and at once under reduced motion) the blooms are gone; with motion they fade on opacity.
+    expect(decl(rule(".k-agent.k-landed::before"), "opacity")).toBe("0");
+    expect(noPref).toMatch(/\.k-agent\.k-landed::before \{ animation: k-aura-out 320ms var\(--ease-out\) both; \}/);
+    const out = block(css, "@keyframes k-aura-out {").replace(/\s+/g, " ").trim();
+    expect(out).toBe("from { opacity: 1; } to { opacity: 0; }");
+    // The two compose: the fade is the ::before blooms, the wash the ::after, and both run (neither hides the other).
     expect(noPref).toMatch(/\.k-landed::after \{ animation: k-settle var\(--dur-settle\) var\(--ease-out\) both; \}/);
     expect(decl(rule(".k-agent.k-landed"), "opacity")).toBeUndefined();
-    const landing = [...noPref.matchAll(/(\.k-(?:landed|undone)::(?:before|after)) \{ animation: ([^;]+);/g)];
+    // The wash is ::after only (the aura's own fade, .k-agent.k-landed::before, is its own rule, checked above).
+    const landing = [...noPref.matchAll(/^\s+(\.k-(?:landed|undone)::(?:before|after)) \{ animation: ([^;]+);/gm)];
     expect(landing.map((m) => m[1])).toEqual([".k-landed::after", ".k-undone::after"]);
   });
 
@@ -321,7 +329,7 @@ describe("@inspa/kit canvas kit: pending states (#270)", () => {
   });
 
   it("the skeleton breathes (29 Nov): opacity 0.65 to 1, 1.8 s ease-in-out, infinite alternate; no sweep", () => {
-    expect(anim(".k-skel")).toEqual(["k-breathe", "1.8s", "ease-in-out", "infinite", "alternate"]);
+    expect(anim(".k-skel")).toEqual(["k-breathe", "1.8s", "var(--ease-in-out)", "infinite", "alternate"]);
     expect(props("k-breathe")).toEqual(["opacity", "opacity"]);
     expect(block(css, "@keyframes k-breathe {").replace(/\s+/g, " ").trim()).toBe("from { opacity: 0.65; } to { opacity: 1; }");
     expect(css).not.toMatch(/k-shimmer|translateX/);

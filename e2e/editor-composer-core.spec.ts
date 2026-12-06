@@ -3,7 +3,7 @@
 // ported from the classic editor's composer spec (`git show 964a98c^:e2e/editor-composer.spec.ts`, deleted with the
 // classic editor in #885) onto the one editor, on examples/ledgerly with two screens (Dashboard, Invoices):
 //   1. ⌘K from the canvas focuses it; it grows upward to 720 px with its bottom edge fixed; Esc collapses it and
-//      keeps the text as a draft, Esc again clears it.
+//      keeps the text as a draft, and no Esc clears it (V3-04's Esc ladder).
 //   2. Typing a screen's name offers Go to (the prompt row last), and ↵ on it selects the screen; ⌘P opens Go to mode.
 //   3. With no agent connected (the default agent signed out), the prompt row and the control row say how to connect,
 //      and / still lists the commands, with no git words ("with the live version").
@@ -81,7 +81,8 @@ async function open(page: Page, theme: "light" | "dark" = "light", opts: { noAge
 test("⌘K focuses the composer, it grows upward with its bottom fixed, Esc keeps the draft", async ({ page }, info) => {
   const composer = await open(page);
   const idle = await box(composer);
-  expect(idle.height).toBe(48);
+  // V3-08 Anatomy: the capsule is 52 px.
+  expect(idle.height).toBe(52);
   expect(Math.round(900 - (idle.y + idle.height))).toBe(12);
   await page.screenshot({ path: info.outputPath("composer-idle-light.png") });
 
@@ -91,13 +92,15 @@ test("⌘K focuses the composer, it grows upward with its bottom fixed, Esc keep
   const focused = await box(composer);
   expect(focused.height).toBeGreaterThan(idle.height);
   expect(Math.abs(focused.y + focused.height - (idle.y + idle.height))).toBeLessThanOrEqual(1);
-  expect(Math.round((await box(page.locator(".ed-comp .v-cbox"))).width)).toBe(720);
+  // V3-08: the card is the capsule (520) plus 60: 580 wide.
+  expect(Math.round((await box(composer)).width)).toBe(580);
 
   await page.keyboard.type("Make overdue rows impossible to miss");
   await page.keyboard.press("Escape");
   await expect(composer).not.toHaveAttribute("data-open", "");
   await expect(page.getByTestId("composer-input")).toHaveValue("Make overdue rows impossible to miss");
-  expect((await box(composer)).height).toBe(48);
+  // V3-08 Anatomy: back to the 52 px capsule.
+  expect((await box(composer)).height).toBe(52);
 });
 
 test("a screen's name offers Go to and ↵ selects it; ⌘P opens Go to mode", async ({ page }, info) => {
@@ -167,7 +170,7 @@ test("suggestions show within 50 ms of a key, and the composer never sits under 
     .toBeGreaterThanOrEqual((await box(page.getByTestId("editor-panel"))).x + (await box(page.getByTestId("editor-panel"))).width);
 });
 
-// Part 2 (#609): the @ list (CM-3c, CM-5) works with no agent wired, and Esc twice clears the draft (CM-1, Keys).
+// Part 2 (#609): the @ list (CM-3c, CM-5) works with no agent wired, and Esc twice keeps the draft (CM-1; V3-04's Esc ladder).
 for (const theme of ["light", "dark"] as const) {
   test(`@ lists the screens and agents; a pick is a grey chip (${theme})`, async ({ page }, info) => {
     await open(page, theme);
@@ -212,14 +215,17 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
-test("Esc leaves with the draft kept, Esc again clears it", async ({ page }) => {
+// V3-04 › The Esc ladder ("never losing a draft"): Esc leaves with the draft kept and gives the keys to the canvas;
+// the next Esc is the canvas's, and the draft stays.
+test("Esc leaves with the draft kept and focus on the canvas; Esc again keeps the draft", async ({ page }) => {
   await open(page);
   await page.keyboard.press("ControlOrMeta+k");
-  await page.keyboard.type("A draft to drop");
+  await page.keyboard.type("A draft to keep");
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("composer-input")).toHaveValue("A draft to drop");
+  await expect(page.getByTestId("composer-input")).toHaveValue("A draft to keep");
+  await expect(page.getByTestId("editor-canvas")).toBeFocused();
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("composer-input")).toHaveValue("");
+  await expect(page.getByTestId("composer-input")).toHaveValue("A draft to keep");
 });
 
 // Part 3 (#609, CM-10): the host wires the composer to the runs queue. With the fake agent connected, a prompt on a
@@ -253,7 +259,7 @@ test("a prompt on a selected screen sends one edit and the runs pill shows it wi
   await selectByName(page, "Invoices");
   await page.keyboard.press("ControlOrMeta+k");
   await expect(page.getByTestId("composer-noagent")).toHaveCount(0);
-  await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change to Invoices");
+  await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change");
   await page.keyboard.type("Overdue rows louder");
   await expect(page.getByTestId("composer-row-prompt")).toBeVisible();
   await page.screenshot({ path: info.outputPath("composer-send-ready.png") });
@@ -263,8 +269,8 @@ test("a prompt on a selected screen sends one edit and the runs pill shows it wi
   const edit = page.waitForRequest((r) => r.url().endsWith("/api/edit") && r.method() === "POST");
   const t0 = Date.now();
   await page.keyboard.press("Enter");
-  const pill = page.getByTestId("runs-pill");
-  await expect(pill).toBeVisible({ timeout: 1000 });
+  const stack = page.getByTestId("runs-stack");
+  await expect(stack.getByTestId("run-card").first()).toBeVisible({ timeout: 1000 });
   expect(Date.now() - t0).toBeLessThan(1500);
   await expect(page.getByTestId("composer-input")).toHaveValue("");
   const body = (await edit).postDataJSON() as { prompt: string; selection: { src: string }; route?: string };
@@ -272,8 +278,8 @@ test("a prompt on a selected screen sends one edit and the runs pill shows it wi
   expect(body.selection.src).toBe(src);
   expect(body.route).toBe("/invoices");
   expect((await leash).postDataJSON()).toMatchObject({ visualOnly: true });
-  await expect(page.getByTestId("runs-pill")).not.toContainText("Screen:");
-  await expect(pill).toHaveText(/1 landed/, { timeout: 60_000 });
+  await expect(stack).not.toContainText("Screen:");
+  await expect(stack).toHaveAttribute("data-landed", "1", { timeout: 60_000 });
 });
 
 test("a screen the project only links to fails as a card that says why, and sends nothing", async ({ page }) => {
@@ -286,18 +292,16 @@ test("a screen the project only links to fails as a card that says why, and send
   await page.keyboard.press("ControlOrMeta+k");
   await page.keyboard.type("Calmer header");
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("runs-pill")).toHaveText(/1 failed/, { timeout: 1000 });
-  await page.keyboard.press("Escape");
-  await page.keyboard.press("ControlOrMeta+j");
-  await page.getByTestId("runs-group-ended").click();
-  // RN-10's failure card (#824) shows the prompt and the reason without opening the error.
-  const card = page.getByTestId("runs-tray").getByTestId("run-failure");
+  await expect(page.getByTestId("runs-stack")).toHaveAttribute("data-failed", "1", { timeout: 1000 });
+  // RN-10's failure card (#824), the line grown into its card (V3-09 MO-RN-14), shows the prompt and the reason
+  // without opening the error.
+  const card = page.getByTestId("runs-stack").getByTestId("run-failure");
   await expect(card).toContainText("Calmer header");
   await expect(card.getByTestId("run-failure-error")).toContainText("Couldn't tell which file draws Dashboard (/dashboard), so nothing was changed.");
   // The composer keeps the prompt it refused, so the card can send it again (hostComposer's retry, canRetry for
   // `run-fail-` cards, since #927).
   await expect(card.getByTestId("run-fix")).toBeVisible();
-  if (process.env.INSPA_SHOTS) await page.getByTestId("runs-tray").screenshot({ path: `${process.env.INSPA_SHOTS}/refusal-card.png` });
+  if (process.env.INSPA_SHOTS) await page.getByTestId("runs-stack").screenshot({ path: `${process.env.INSPA_SHOTS}/refusal-card.png` });
   expect(edits).toBe(0);
 });
 
@@ -313,7 +317,8 @@ test("two selected screens and one prompt start two runs", async ({ page }) => {
   await page.mouse.move(b.x + 20, b.y + b.height - 20, { steps: 6 });
   await page.mouse.up();
   await expect(page.locator('[data-testid="editor-frame"][data-selected]')).toHaveCount(2);
-  await expect(page.getByTestId("composer-target")).toHaveText("2 screens");
+  // One chip per selected screen, each with its own ×.
+  await expect(page.getByTestId("composer-target")).toHaveText(["Dashboard", "Invoices"]);
   const srcs: string[] = [];
   page.on("request", (r) => {
     if (r.url().endsWith("/api/edit") && r.method() === "POST") srcs.push((r.postDataJSON() as { selection: { src: string } }).selection.src);
@@ -321,8 +326,8 @@ test("two selected screens and one prompt start two runs", async ({ page }) => {
   await page.keyboard.press("ControlOrMeta+k");
   await page.keyboard.type("Denser stat cards");
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("runs-pill")).toBeVisible({ timeout: 1000 });
-  await expect(page.getByTestId("runs-pill")).toHaveText(/2 landed/, { timeout: 120_000 });
+  await expect(page.getByTestId("runs-stack").getByTestId("run-card").first()).toBeVisible({ timeout: 1000 });
+  await expect(page.getByTestId("runs-stack")).toHaveAttribute("data-landed", "2", { timeout: 120_000 });
   expect(srcs).toHaveLength(2);
 });
 
@@ -357,13 +362,13 @@ for (const theme of ["light", "dark"] as const) {
     await expect(page.getByTestId("editor-sel")).toHaveAttribute("data-name", "StatusPill");
     await expect(page.getByTestId("composer-target")).toHaveText("StatusPill");
     await page.keyboard.press("ControlOrMeta+k");
-    await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change to StatusPill");
+    await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change");
     await page.keyboard.type("Softer pill");
     await page.screenshot({ path: info.outputPath(`composer-element-chip-${theme}.png`) });
     const edit = page.waitForRequest((q) => q.url().endsWith("/api/edit") && q.method() === "POST");
     const t0 = Date.now();
     await page.keyboard.press("Enter");
-    await expect(page.getByTestId("runs-pill")).toBeVisible({ timeout: 1000 });
+    await expect(page.getByTestId("runs-stack").getByTestId("run-card").first()).toBeVisible({ timeout: 1000 });
     expect(Date.now() - t0).toBeLessThan(1500);
     const body = (await edit).postDataJSON() as {
       prompt: string;
@@ -380,12 +385,12 @@ for (const theme of ["light", "dark"] as const) {
     expect(body.selection.component).toBe("StatusPill");
     expect(body.route).toBe("/invoices");
     expect(body.prompt).toBe("Softer pill\n\nScreen: Invoices (/invoices)");
-    await expect(page.getByTestId("runs-pill")).toHaveText(/1 landed/, { timeout: 60_000 });
+    await expect(page.getByTestId("runs-stack")).toHaveAttribute("data-landed", "1", { timeout: 60_000 });
     // ⌫ at the start of an empty input: the element chip goes, the screen is the target.
     await page.keyboard.press("ControlOrMeta+k");
     await page.keyboard.press("Backspace");
     await expect(page.getByTestId("composer-target")).toHaveText("Invoices");
-    await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change to Invoices");
+    await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "Describe a change");
   });
 }
 
@@ -436,18 +441,18 @@ test("offline, prompts queue locally and go in order once the connection is back
   await page.emulateMedia({ colorScheme: "light" });
   await page.waitForTimeout(300);
   expect(edits).toHaveLength(0);
-  await expect(page.getByTestId("runs-pill")).toHaveCount(0);
+  await expect(page.getByTestId("runs-stack").getByTestId("run-card")).toHaveCount(0);
 
   await setOnline(page, true);
   await expect(composer).not.toHaveAttribute("data-offline", "");
   await expect(page.getByTestId("composer-offline-rest")).toHaveCount(0);
-  await expect(page.getByTestId("runs-pill")).toBeVisible({ timeout: 2000 });
+  await expect(page.getByTestId("runs-stack").getByTestId("run-card").first()).toBeVisible({ timeout: 2000 });
   await expect.poll(() => edits.length, { timeout: 60_000 }).toBe(2);
   expect(edits.map((e) => [e.prompt.split("\n")[0], e.route])).toEqual([
     ["Overdue rows louder", "/invoices"],
     ["Calmer header", "/dashboard"],
   ]);
-  await expect(page.getByTestId("runs-pill")).toHaveText(/2 landed/, { timeout: 90_000 });
+  await expect(page.getByTestId("runs-stack")).toHaveAttribute("data-landed", "2", { timeout: 90_000 });
 });
 
 // CM-3e (acceptance criterion 7): ⇧Tab cycles the permission mode only while the input has focus (off it, ⇧Tab is the
@@ -486,9 +491,9 @@ test("⇧Tab cycles the permission mode in the input only; an Auto run lifts the
   });
   await page.keyboard.type("Overdue rows louder");
   await page.keyboard.press("Enter");
-  const pill = page.getByTestId("runs-pill");
-  await expect(pill).toBeVisible({ timeout: 1000 });
-  await expect(pill).toHaveText(/1 landed/, { timeout: 60_000 });
+  const stack = page.getByTestId("runs-stack");
+  await expect(stack.getByTestId("run-card").first()).toBeVisible({ timeout: 1000 });
+  await expect(stack).toHaveAttribute("data-landed", "1", { timeout: 60_000 });
   // The run's leash first, then the project's own controls back (Visual only by default).
   await expect.poll(() => puts.length, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
   expect(puts[0]).toMatchObject({ visualOnly: false });
@@ -497,32 +502,36 @@ test("⇧Tab cycles the permission mode in the input only; an Auto run lifts the
   await expect(mode).toHaveAttribute("data-mode", "visual");
 });
 
-// CM-1 "never under a panel", for the bottom-right islands too (#609 part 13): the navigator (SH-4) and the minimap
-// (SH-5) share the composer's band. Focused, with and without an agent and with the minimap open, the pair keeps 12 px
-// clear of both, stays 720 px wide, and its bottom edge stays 12 px up.
+// CM-1 "never under a panel", for the islands too (#609 part 13). V3-05 (#1089 P1) took zoom and the minimap out of
+// the composer's band: the bottom-right navigator is gone, zoom lives in the share island and the minimap is a card
+// under it, at the top. Focused, with and without an agent and with the minimap open, the pair stays 720 px wide,
+// 12 px up and inside the window; nothing island-like shares its band, and opening the minimap never moves it.
 async function clearOfIslands(page: Page) {
   const pair = await box(page.getByTestId("composer"));
   const tools = page.locator(".ed-tisl");
-  const left = (await tools.count()) ? Math.min(pair.x, (await box(tools)).x) : pair.x;
-  const nav = await box(page.getByTestId("editor-navigator"));
-  expect(pair.x + pair.width).toBeLessThanOrEqual(nav.x - 12 + 0.5);
+  // V3-08: the tools are the capsule's own first segment (hidden inside the card), so the capsule's edge is the pair's.
+  const left = (await tools.isVisible()) ? Math.min(pair.x, (await box(tools)).x) : pair.x;
+  await expect(page.getByTestId("editor-navigator")).toHaveCount(0);
   const map = page.getByTestId("editor-minimap");
   if (await map.isVisible()) {
     const m = await box(map);
-    if (pair.y < m.y + m.height) expect(pair.x + pair.width).toBeLessThanOrEqual(m.x - 12 + 0.5);
+    expect(m.y + m.height, "the minimap sits above the composer's band").toBeLessThan(pair.y);
   }
+  const vw = page.viewportSize()!.width;
+  expect(pair.x + pair.width).toBeLessThanOrEqual(vw - 12 + 0.5);
   expect(Math.round(900 - (pair.y + pair.height))).toBe(12);
   return { left, right: pair.x + pair.width };
 }
 
 for (const theme of ["light", "dark"] as const) {
-  test(`focused, the composer never sits under the navigator or the minimap (${theme})`, async ({ page }, info) => {
+  test(`focused, the composer has its band to itself; the minimap opens above it (${theme})`, async ({ page }, info) => {
     await open(page, theme, { noAgent: theme === "dark" });
     await page.keyboard.press("ControlOrMeta+k");
     await expect(page.getByTestId("composer")).toHaveAttribute("data-open", "");
-    await expect.poll(async () => Math.round((await box(page.locator(".ed-comp .v-cbox"))).width)).toBe(720);
-    await clearOfIslands(page);
-    await page.screenshot({ path: info.outputPath(`composer-focused-navigator-${theme}.png`) });
+    // V3-08: the card is the capsule (520) plus 60: 580 wide.
+    await expect.poll(async () => Math.round((await box(page.getByTestId("composer"))).width)).toBe(580);
+    const before = await clearOfIslands(page);
+    await page.screenshot({ path: info.outputPath(`composer-focused-${theme}.png`) });
     await page.keyboard.press("Escape");
 
     await page.keyboard.press("m");
@@ -530,25 +539,17 @@ for (const theme of ["light", "dark"] as const) {
     await page.keyboard.press("ControlOrMeta+k");
     await page.keyboard.type("Make overdue rows impossible to miss");
     await expect(page.getByTestId("composer")).toHaveAttribute("data-open", "");
-    await expect
-      .poll(async () => {
-        const pair = await box(page.getByTestId("composer"));
-        const m = await box(page.getByTestId("editor-minimap"));
-        return pair.x + pair.width <= m.x - 12 + 0.5;
-      })
-      .toBe(true);
     const { left, right } = await clearOfIslands(page);
-    // At 1440 the focused pair doesn't fit centred beside the navigator, so it moves left just enough: it ends 12 px
-    // short of the navigator, still 720 px wide, and doesn't reach the toasts' corner at the bottom left.
-    const nav = await box(page.getByTestId("editor-navigator"));
-    expect(Math.abs(right - (nav.x - 12))).toBeLessThanOrEqual(2);
+    // The minimap moved nothing: the pair is where it was without it.
+    expect(Math.round(left)).toBe(Math.round(before.left));
+    expect(Math.round(right)).toBe(Math.round(before.right));
     expect(left).toBeGreaterThan(200);
-    expect(Math.round((await box(page.locator(".ed-comp .v-cbox"))).width)).toBe(720);
+    expect(Math.round((await box(page.getByTestId("composer"))).width)).toBe(580);
     await page.screenshot({ path: info.outputPath(`composer-focused-minimap-${theme}.png`) });
   });
 }
 
-test("at 1280 and 1024 wide, the focused composer stays clear of the navigator and of the toasts' corner", async ({ page }, info) => {
+test("at 1280 and 1024 wide, the focused composer stays inside the window, centred", async ({ page }, info) => {
   await open(page);
   for (const [w, h] of [
     [1280, 800],
@@ -557,16 +558,21 @@ test("at 1280 and 1024 wide, the focused composer stays clear of the navigator a
     await page.setViewportSize({ width: w, height: h });
     await page.keyboard.press("ControlOrMeta+k");
     await expect(page.getByTestId("composer")).toHaveAttribute("data-open", "");
-    const nav = await box(page.getByTestId("editor-navigator"));
+    await expect(page.getByTestId("editor-navigator")).toHaveCount(0);
     await expect
       .poll(async () => {
         const p = await box(page.getByTestId("composer"));
-        return p.x + p.width <= nav.x - 12 + 0.5;
+        return p.x + p.width <= w - 12 + 0.5;
       })
       .toBe(true);
     const pair = await box(page.getByTestId("composer"));
-    const tools = await box(page.locator(".ed-tisl"));
-    expect(Math.min(pair.x, tools.x)).toBeGreaterThanOrEqual(200);
+    // Nothing pushes it sideways any more (no navigator in its band, V3-05): V3-08 centres it in the free canvas, right
+    // of the rail; the tools are inside the capsule (hidden in the card), so its edge is the pair's.
+    const rail = await box(page.locator(".ed-rail"));
+    const left = pair.x;
+    const right = pair.x + pair.width;
+    expect(left).toBeGreaterThanOrEqual(rail.x + rail.width + 12);
+    expect(Math.abs(left - (rail.x + rail.width) - (w - right))).toBeLessThanOrEqual(2);
     expect(Math.round(h - (pair.y + pair.height))).toBe(12);
     expect((await box(page.locator(".ed-comp .v-cbox"))).width).toBeGreaterThanOrEqual(280);
     await page.screenshot({ path: info.outputPath(`composer-focused-${w}.png`) });

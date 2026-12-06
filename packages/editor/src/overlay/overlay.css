@@ -12,6 +12,9 @@
 }
 .ed-ov-at { left: 0; top: 0; will-change: transform; }
 .ed-ov .k-selchip { z-index: 1; }
+/* V3-02 T-CV-06 / V3-03 › Name tab: near its frame's top the tab tucks inside the ring, off the header lane. There it
+   sits on the element it names, so it lets the pointer through to it (a double-click on the text still edits it). */
+.ed-ov .k-selchip[data-inside] { pointer-events: none; }
 .ed-ov-live {
   position: absolute;
   width: 1px;
@@ -64,17 +67,118 @@
 .ed-edit-notice:has(> button) { pointer-events: auto; }
 .ed-edit-notice > button { flex: none; white-space: nowrap; }
 
-.ed-element-bar {
-  position: absolute;
-  left: 50%;
-  /* Above the composer, never over the frame headers at the top of the canvas. */
-  bottom: 92px;
-  transform: translateX(-50%);
-  display: flex;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 10px;
-  background: var(--paper);
-  box-shadow: var(--sh-2);
-}
 .ed-ov .ed-sel-bounds { border-style: dashed; opacity: 0.6; }
+
+/* V3-03 Selection & overlay: hover (1 px 55% blue), selection ring (1.5 px), fused 18 px tab, member rings, text-edit halo, MO-SEL motion. */
+.ed-ov .k-hover {
+  border: var(--k-px) solid color-mix(in srgb, var(--k-color) 55%, transparent);
+  border-radius: 3px;
+}
+.ed-ov .k-next {
+  position: absolute;
+  box-sizing: border-box;
+  border: var(--k-px) dashed color-mix(in srgb, var(--sel) 55%, transparent);
+  border-radius: 3px;
+  opacity: 0.35;
+  pointer-events: none;
+}
+.ed-ov .k-next[hidden] { display: none; }
+.ed-ov .k-sel {
+  border-width: calc(1.5 * var(--k-px));
+}
+.ed-ov .ed-sel-member {
+  border: var(--k-px) solid color-mix(in srgb, var(--sel) 60%, transparent);
+  opacity: 0.85;
+}
+.ed-ov .k-selchip {
+  height: 18px;
+  border-radius: 4px 4px 4px 0;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.ed-ov .k-selchip[data-inside] {
+  border-radius: 4px;
+}
+.ed-ov .k-sel[data-editing]::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 5px;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--sel) 22%, transparent);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ed-ov .k-sel[data-state="entering"] {
+    animation: ed-sel-enter var(--dur-snap) var(--spring-snap) both;
+  }
+  .ed-ov .k-sel[data-state="closing"],
+  .ed-ov .k-selchip[data-state="closing"] {
+    animation: ed-sel-exit var(--dur-exit, 120ms) var(--ease-exit) both;
+  }
+  .ed-ov .k-selchip[data-state="entering"] {
+    animation: ed-tab-enter var(--dur-snap) var(--spring-snap) 40ms both;
+  }
+  .ed-ov .k-selchip--lock {
+    animation: ed-lock-in var(--dur-snap) var(--spring-snap) both;
+  }
+  .ed-ov .k-sel[data-editing]::after {
+    animation: k-fade var(--dur-fade) linear both;
+  }
+  .ed-ov .k-sel[data-pulse="focus"] {
+    animation: ed-sel-focus-pulse var(--dur-snap) var(--spring-snap);
+  }
+  .ed-ov .k-next[data-state="open"] {
+    animation: ed-next-in var(--dur-fade) linear both;
+  }
+}
+
+@keyframes ed-next-in {
+  from { opacity: 0; }
+  to { opacity: 0.35; }
+}
+@keyframes ed-sel-focus-pulse {
+  0%, 100% { scale: 1; }
+  40% { scale: 1.04; }
+}
+
+@keyframes ed-sel-enter {
+  from {
+    opacity: 0.55;
+    scale: 1.04;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+@keyframes ed-sel-exit {
+  from {
+    opacity: 1;
+    scale: 1;
+  }
+  to {
+    opacity: 0;
+    scale: 0.98;
+  }
+}
+@keyframes ed-tab-enter {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+@keyframes ed-lock-in {
+  from {
+    opacity: 0;
+    scale: 0.9;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}

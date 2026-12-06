@@ -82,6 +82,10 @@ export interface ComposerData {
   dropping: boolean;
   /** CM-10: prompts sent while offline, in the order they were sent. */
   queued: QueuedPrompt[];
+  /** V3-08: the composer's shape (`nextShape`); `open` is true exactly while it is "open". */
+  shape: ComposerShape;
+  /** The host is offline: a send keeps the card open (V3-08 MO-CM-19). */
+  offline: boolean;
 }
 
 export interface ComposerState extends ComposerData {
@@ -114,9 +118,42 @@ export interface ComposerState extends ComposerData {
   enqueue: (ps: readonly QueuedPrompt[]) => void;
   /** Empties the queue and returns what it held, so a flush can only ever send each prompt once. */
   takeQueued: () => QueuedPrompt[];
+  /** V3-08: moves the shape on (`nextShape`), keeping `open` in step. */
+  shapeEvent: (event: ShapeEvent) => void;
 }
 
 export type ComposerStore = StoreApi<ComposerState>;
+
+/**
+ * The composer's shape (master doc › V3-08 Composer, DOM contract; T-CM-01): the capsule at rest, the card while you
+ * write, sending while the drop is in the air, and the decide strip while a ×3 result waits for a pick. It is its own
+ * state, not the input's focus: after a send the composer is back at rest with focus still in the input, ready for the
+ * next prompt.
+ */
+export type ComposerShape = "rest" | "open" | "sending" | "deciding";
+export type ShapeEvent = "focus" | "type" | "send" | "landed" | "esc" | "blur" | "options" | "pick" | "keep";
+
+export function nextShape(shape: ComposerShape, event: ShapeEvent, opts: { offline?: boolean } = {}): ComposerShape {
+  if (shape === "deciding") return event === "pick" || event === "keep" ? "rest" : "deciding";
+  switch (event) {
+    case "options":
+      return "deciding";
+    case "focus":
+      return shape === "rest" ? "open" : shape;
+    case "type":
+      return shape === "rest" || shape === "sending" ? "open" : shape;
+    case "send":
+      // Offline blocks sending (the card says why); otherwise the drop leaves and the card sinks.
+      return shape === "open" && !opts.offline ? "sending" : shape;
+    case "landed":
+      return shape === "sending" ? "rest" : shape;
+    case "esc":
+    case "blur":
+      return shape === "open" ? "rest" : shape;
+    default:
+      return shape;
+  }
+}
 
 /** CM-3c: an @agent chip runs this prompt with that agent (the last one wins); otherwise the picker's agent. */
 export function promptAgent(s: Pick<ComposerData, "agent" | "mentions">): string {
@@ -148,9 +185,22 @@ export function createComposerStore(init: Partial<ComposerData> = {}): ComposerS
     menu: null,
     dropping: false,
     queued: [],
+    shape: "rest",
+    offline: false,
     ...init,
     setText: (text) => set((s) => (s.text === text ? s : { text, active: -1 })),
-    setOpen: (open) => set((s) => (s.open === open ? s : { open })),
+    // The old open flag drives the shape too: opening is a focus, closing a blur (a send has its own event).
+    setOpen: (open) =>
+      set((s) => {
+        if (s.open === open) return s;
+        const shape = open ? nextShape(s.shape === "sending" ? "rest" : s.shape, "focus") : nextShape(s.shape, "blur");
+        return { open, shape };
+      }),
+    shapeEvent: (event) =>
+      set((s) => {
+        const shape = nextShape(s.shape, event, { offline: s.offline });
+        return shape === s.shape ? s : { shape, open: shape === "open" };
+      }),
     setGoTo: (goTo) =>
       set((s) => (s.goTo === goTo ? s : goTo ? { goTo, active: -1, stash: s.text, text: "" } : { goTo, active: -1, text: s.stash, stash: "" })),
     cycleMode: () => set((s) => ({ mode: nextMode(s.mode) })),
@@ -172,6 +222,8 @@ export function createComposerStore(init: Partial<ComposerData> = {}): ComposerS
         attachments: [],
         skill: null,
         menu: null,
+        // V3-08 CM-10: ×3 resets after each send; one result stays the default.
+        x3: false,
       }),
     afterRun: () => set((s) => (s.mode === "auto" ? { mode: "visual" } : s)),
     clear: () => set((s) => (s.goTo ? { goTo: false, text: s.stash, stash: "", active: -1 } : { text: "", active: -1 })),

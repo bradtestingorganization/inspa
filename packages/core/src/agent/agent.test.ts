@@ -68,9 +68,7 @@ describe("FakeAgent", () => {
     const events: AgentEvent[] = [];
     const result = await new FakeAgent().run(task(6), { cwd: dir, onEvent: (e) => events.push(e) });
     const src = await readFile(join(dir, "src/App.tsx"), "utf8");
-    expect(src.split("\n")[5]).toBe(
-      `      <h1 data-inspa-edit="a" style={{ backgroundColor: "var(--inspa-fake-a, #fde68a)" }}>Invoices</h1>`,
-    );
+    expect(src.split(/\r?\n/)[5]).toBe(`      <h1 data-inspa-edit="a" style={{ backgroundColor: "var(--inspa-fake-a, #fde68a)" }}>Invoices</h1>`);
     expect(result.changedFiles).toEqual(["src/App.tsx"]);
     expect(result.summary).toContain('data-inspa-edit="a"');
     expect(events.map((e) => e.type)).toEqual(["status", "file-changed", "status"]);
@@ -84,11 +82,9 @@ describe("FakeAgent", () => {
 
   it("keeps an existing style object on a multi-line tag", async () => {
     await new FakeAgent().run(task(7, 1), { cwd: dir });
-    const lines = (await readFile(join(dir, "src/App.tsx"), "utf8")).split("\n");
+    const lines = (await readFile(join(dir, "src/App.tsx"), "utf8")).split(/\r?\n/);
     expect(lines[6]).toBe(`      <section data-inspa-edit="b"`);
-    expect(lines[8]).toBe(
-      `        style={{ ...({ padding: "var(--space-2)" }), backgroundColor: "var(--inspa-fake-b, #bfdbfe)" }}`,
-    );
+    expect(lines[8]).toBe(`        style={{ ...({ padding: "var(--space-2)" }), backgroundColor: "var(--inspa-fake-b, #bfdbfe)" }}`);
     expect(lines[9]).toBe(`        aria-label="Summary"`);
   });
 
@@ -135,9 +131,7 @@ describe("FakeAgent", () => {
       ["width", "181px"],
     ]);
     const once = applyFakeEdit(`const x = <Button>New invoice</Button>;\n`, { line: 1 }, 0, styles);
-    expect(once.source).toBe(
-      `const x = <Button data-inspa-edit="a" style={{ paddingLeft: "var(--space-5)", width: "181px" }}>New invoice</Button>;\n`,
-    );
+    expect(once.source).toBe(`const x = <Button data-inspa-edit="a" style={{ paddingLeft: "var(--space-5)", width: "181px" }}>New invoice</Button>;\n`);
     // A second design edit merges into the first; a shorthand replaces its sides.
     const twice = applyFakeEdit(once.source, { line: 1 }, 0, [["padding", "var(--space-2)"]]);
     expect(twice.source).toContain(`style={{ width: "181px", padding: "var(--space-2)" }}`);
@@ -315,7 +309,8 @@ describe("OpenAIAgent (no real AI: a stubbed Codex client, #530)", () => {
     const failed = stubCodex([{ type: "turn.failed", error: { message: "model not found" } }]);
     await expect(new OpenAIAgent({ codex: failed.codex }).run(task(6), { cwd: dir })).rejects.toThrow(/failed: model not found/);
     const errored = stubCodex([{ type: "error", message: "stream closed" }]);
-    await expect(new OpenAIAgent({ codex: errored.codex }).run(task(6), { cwd: dir })).rejects.toThrow(/stream closed/);  });
+    await expect(new OpenAIAgent({ codex: errored.codex }).run(task(6), { cwd: dir })).rejects.toThrow(/stream closed/);
+  });
 
   it("classifies a Codex auth failure and a missing CLI (#1222)", async () => {
     const auth = stubCodex([{ type: "turn.failed", error: { message: "unexpected status 401 Unauthorized: Missing bearer authentication" } }]);
@@ -390,9 +385,7 @@ describe("OpenAIAgent (no real AI: a stubbed Codex client, #530)", () => {
     const writes = stubCodex([
       { type: "item.completed", item: { id: "f", type: "file_change", status: "completed", changes: [{ path: "src/App.tsx", kind: "update" }] } },
     ]);
-    await expect(new OpenAIAgent({ codex: writes.codex }).plan({ prompt: "x", n: 2, context: task(6).context }, { cwd: dir })).rejects.toThrow(
-      /read-only/,
-    );
+    await expect(new OpenAIAgent({ codex: writes.codex }).plan({ prompt: "x", n: 2, context: task(6).context }, { cwd: dir })).rejects.toThrow(/read-only/);
   });
 });
 
@@ -424,7 +417,13 @@ describe("ClaudeAgent (no real AI: checks and a stubbed SDK)", () => {
     const events: AgentEvent[] = [];
     const result = await new ClaudeAgent({ query }).run(task(6), { cwd: dir, onEvent: (e) => events.push(e) });
     // #1370: a one-element edit runs scoped, and the result says so.
-    expect(result).toEqual({ changedFiles: ["src/App.tsx"], summary: "Made the header bigger.", headline: "Made the header bigger", mode: "scoped", announced: true });
+    expect(result).toEqual({
+      changedFiles: ["src/App.tsx"],
+      summary: "Made the header bigger.",
+      headline: "Made the header bigger",
+      mode: "scoped",
+      announced: true,
+    });
     expect(seenOptions.cwd).toBe(dir);
     expect(seenOptions.disallowedTools).toContain("Bash");
     expect(events.map((e) => e.type)).toEqual(["status", "text", "tool", "file-changed"]);
@@ -532,7 +531,10 @@ describe("FakeAgent state lines (#265)", () => {
   });
 
   it("edits the named rule: background-color replaces the background shorthand, others are appended", () => {
-    const out = applyCssRule(CSS, ".btn--primary:hover", [["background-color", "var(--color-success)"], ["color", "var(--x)"]]);
+    const out = applyCssRule(CSS, ".btn--primary:hover", [
+      ["background-color", "var(--color-success)"],
+      ["color", "var(--x)"],
+    ]);
     expect(out).toBe(
       `.btn--primary {\n  background: var(--color-accent);\n}\n\n.btn--primary:hover {\n  background: var(--color-success);\n  color: var(--x);\n}\n`,
     );

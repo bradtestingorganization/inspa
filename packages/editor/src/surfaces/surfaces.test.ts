@@ -19,15 +19,14 @@ import {
 import { createSurfaceStack } from "./stack.js";
 import { parseSide, placeTip, tip, TIP_DELAY, TIP_WARM, tipDelay } from "./tips.js";
 
-describe("SF-5 tooltip timing", () => {
-  it("waits 500 ms for the first tooltip", () => {
-    expect(TIP_DELAY).toBe(500);
-    expect(tipDelay(10_000, null)).toBe(500);
+describe("SF-5 tooltip timing (V3-11: 300 ms, warm for 600; T-SF-04 in tips.test.ts)", () => {
+  it("waits TIP_DELAY for the first tooltip", () => {
+    expect(tipDelay(10_000, null)).toBe(TIP_DELAY);
   });
   it("shows at once while moving along a toolbar, and waits again after a pause", () => {
     expect(tipDelay(10_000, 10_000 - 50)).toBe(0);
     expect(tipDelay(10_000, 10_000 - TIP_WARM)).toBe(0);
-    expect(tipDelay(10_000, 10_000 - TIP_WARM - 1)).toBe(500);
+    expect(tipDelay(10_000, 10_000 - TIP_WARM - 1)).toBe(TIP_DELAY);
   });
 });
 

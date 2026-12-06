@@ -6,6 +6,7 @@ import { ClaudeAgent } from "./agent/claude.js";
 import { FakeAgent } from "./agent/fake.js";
 import { getAgent, getAgentFor } from "./agent/index.js";
 import { parseSettings, readSettings, resolveAgentSettings, settingsPath, writeSettings } from "./settings.js";
+import { fakeCredentialUrl } from "../test-secrets.js";
 
 let root: string;
 beforeEach(() => {
@@ -51,6 +52,19 @@ describe("agent settings (#524)", () => {
     const r = resolveAgentSettings(root, { INSPA_AGENT: "claude", INSPA_MODEL: "sonnet" });
     expect(r).toMatchObject({ provider: "claude", edit: "sonnet", options: "sonnet", plan: "sonnet" });
     expect(r.env).toEqual({ provider: "claude", model: "sonnet" });
+  });
+});
+
+describe("Live URL (DA-6)", () => {
+  it("saves an http(s) address without its trailing slash, clears it with an empty string, refuses anything else", async () => {
+    await writeSettings(root, { liveUrl: " https://api.example.com/ " });
+    expect(readSettings(root).liveUrl).toBe("https://api.example.com");
+    await writeSettings(root, { liveUrl: "http://localhost:4000/v1/" });
+    expect(readSettings(root).liveUrl).toBe("http://localhost:4000/v1");
+    for (const bad of ["ftp://x.test", "not a url", fakeCredentialUrl("https", "user", "pw", "x.test"), 5])
+      await expect(writeSettings(root, { liveUrl: bad })).rejects.toThrow(/liveUrl/);
+    await writeSettings(root, { liveUrl: "" });
+    expect(readSettings(root).liveUrl).toBeUndefined();
   });
 });
 

@@ -29,7 +29,9 @@ export function useStateKeys(
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || (e.shiftKey && !spread) || isTextField(e.target)) return;
       // Something else has the keyboard (a panel's list, a resize handle, a menu): only the page itself or this frame.
       const t = e.target as Element | null;
-      const free = !t || t === document.body || t === document.documentElement || t.closest?.(`[data-frame="${CSS.escape(id)}"]`);
+      // The canvas region itself (V3-04: F6 or a click gives it focus) is the page's keyboard too.
+      const free =
+        !t || t === document.body || t === document.documentElement || t.matches?.('[data-region="canvas"]') || t.closest?.(`[data-frame="${CSS.escape(id)}"]`);
       if (!free || t?.closest?.('[role="menu"]')) return;
       const v = view.getState();
       if (v.selected !== id || v.selection.length !== 1) return;

@@ -32,7 +32,7 @@
 .ed-comp .v-in { width: 440px; max-width: 100%; }
 .ed-cline { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; }
 .ed-cline textarea { height: 19px; padding: 0; overflow: hidden; white-space: nowrap; line-height: 19px; }
-.ed-sugg { width: 720px; max-width: 100%; box-sizing: border-box; }
+.ed-sugg { width: calc(var(--ed-capsule, 520px) + 60px); max-width: 100%; box-sizing: border-box; }
 .ed-sugg .ed-sdesc { color: var(--muted); }
 /* CM-11 places with thumbnails: the kit's 44 x 30 .v-tn, so the row is the menu's 38 px thumbnail row (kit menu.css),
    not the suggestions' 32; the tile is cropped to the thumbnail, never stretched. */
@@ -46,51 +46,134 @@
 .ed-cmenu { align-self: flex-start; }
 /* rail.css (Layers) also defines .v-kind as a 9 px glyph box; in the @ list it is the kind tag (composer.css), so undo the box. */
 .ed-cmenu .v-kind { width: auto; height: auto; border: 0; border-radius: 0; }
-/* CM-2 the tools island (#883): 48 px, 14 px radius, paper and sh-2 like the composer; 34 px buttons 2 px apart. */
-.ed-tisl { position: relative; flex: none; height: 48px; }
-.ed-tbar {
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  height: 48px;
-  padding: 6px;
-  border-radius: 14px;
-  background: var(--paper);
-  box-shadow: var(--sh-2);
-  color: var(--ink);
-}
-.ed-tbar .v-ib { width: 34px; height: 34px; min-height: 0; padding: 0; border: 0; border-radius: 9px; }
-/* The classic sheet's :where(button) fill (as rail.css undoes it): at rest a tool is clear; hover and ink still win. */
-.ed-tbar .v-ib:not(:hover, :active, .v-ib--ink) { background: transparent; }
-/* Folded (composer expanded): the island keeps a 46 px place, the active tool with a grip line under it. Open (hover
-   or focus), the bar floats over the canvas from that place, right edge fixed, so the composer never moves. */
-.ed-tisl--fold { width: 46px; }
-.ed-tisl--fold > .ed-tbar { position: absolute; right: 0; bottom: 0; }
-.ed-tisl--fold:not([data-open]) > .ed-tbar::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  bottom: 3px;
-  width: 12px;
-  height: 2px;
-  margin-left: -6px;
-  border-radius: 1px;
-  background: var(--line-strong);
-}
-.ed-tisl[data-open] > .ed-tbar { z-index: 1; box-shadow: var(--sh-3); }
-/* Opening: the other tools slide in from the folded one and fade (140 ms, transform and opacity only). */
-.ed-tisl[data-open] .v-ib:not([aria-checked="true"]) { animation: ed-tools-in var(--dur-2) var(--ease-out) both; }
-@keyframes ed-tools-in {
-  from { opacity: 0; transform: translateX(8px); }
-}
-/* Reduced motion: no slide, an instant swap. */
-@media (prefers-reduced-motion: reduce) {
-  .ed-tisl[data-open] .v-ib:not([aria-checked="true"]) { animation: none; }
-}
 /* Rows are <button>s: left-aligned, with a detail or shortcut pushed to the right edge (E10 CM-3). */
 .ed-cmenu .v-li { justify-content: flex-start; width: 100%; text-align: left; }
 .ed-cmenu .v-li > :last-child:not(:first-child) { margin-left: auto; }
 
 /* CM-3d: words still being heard, grey until they settle into the input. */
 .ed-heard { color: var(--ink-3); font-size: 12px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* E16 Draw: the strip takes the tools row's place above the input (same 48 px island, so nothing else moves). The Draw
+   key at its head is lit while the mode is on; the tool in hand is ink. It fades in on the shared fade, as the tools do. */
+.ed-tbar--draw { animation: k-fade var(--dur-fade) linear both; }
+.ed-tbar .v-ib svg { width: 16px; height: 16px; }
+.ed-tbar--draw .v-ib { color: var(--ink-2); }
+.ed-tbar--draw .v-ib:hover { color: var(--ink); }
+.ed-tbar--draw .v-ib[aria-pressed="true"] { background: var(--ink); color: var(--on-ink); }
+.ed-tbar--draw .ed-draw-mode[aria-pressed="true"] { background: var(--sel); color: var(--on-ink); }
+.ed-tbar--draw .v-ib:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.ed-tdiv { flex: none; width: 1px; align-self: stretch; margin: 6px 4px; background: var(--line); }
+@media (prefers-reduced-motion: reduce) {
+  .ed-tbar--draw { animation: none; }
+}
+
+/* A chip's × (E10 CM-4): the chip's own button, 16 px, in the chip's blue; it fills on hover and rings on focus. */
+.v-chip2 .ed-chip-x { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; margin: 0 -4px 0 4px; border-radius: 4px; color: inherit; cursor: default; opacity: 0.7; }
+.v-chip2 .ed-chip-x svg { width: 10px; height: 10px; }
+.v-chip2 .ed-chip-x:hover { opacity: 1; background: var(--sel-soft); }
+.v-chip2 .ed-chip-x:focus-visible { opacity: 1; box-shadow: var(--focus-ring); }
+.ed-tbar--draw .ed-draw-mode[aria-pressed="true"] { color: var(--on-sel); }
+
+/* A locked tool: a small dot in the corner of its key. */
+.ed-tbar--draw .v-ib[data-locked] { position: relative; }
+.ed-tbar--draw .v-ib[data-locked]::after { content: ""; position: absolute; right: 4px; top: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--on-ink); box-shadow: 0 0 0 1px var(--ink); }
+
+/*
+ * V3-08 Composer, state A (CM-1, CM-2): ONE capsule. 52 px, radius 18, --float and --sh-lift, padding 6, as wide as the
+ * free canvas allows (--ed-capsule, set by placement: 520, or 360 under 1280 px windows). The tools are its first
+ * segment, divided from the input by a hairline; the active tool sits on one ink pill ([data-glide="tool-pill"]) that
+ * glides between them (MO-CM-1). Focused, the same element is the card, 60 px wider (580), and the tools step aside.
+ */
+.ed-comp.v-comp {
+  box-sizing: border-box;
+  width: var(--ed-capsule, 520px);
+  max-width: 100%;
+  height: auto;
+  min-height: 52px;
+  padding: 6px;
+  gap: 0;
+  border-radius: 18px;
+  background: var(--float, var(--paper));
+  box-shadow: var(--sh-lift, var(--sh-2));
+}
+.ed-comp.v-comp[data-open] { width: calc(var(--ed-capsule, 520px) + 60px); border-radius: 20px; }
+.ed-comp > .v-in { flex: 1 1 auto; width: auto; min-width: 0; height: 40px; border-radius: 12px; }
+.ed-comp > .v-cbox { flex: 1 1 auto; width: auto; }
+.ed-tisl { position: relative; display: flex; flex: none; align-items: center; height: 40px; margin-right: 6px; padding-right: 6px; border-right: 1px solid var(--line); }
+.ed-tisl[data-hidden] { display: none; }
+.ed-tbar { position: relative; box-sizing: border-box; display: flex; align-items: center; gap: 2px; height: 40px; padding: 2px; border-radius: 12px; color: var(--ink); }
+.ed-tbar .v-ib { position: relative; z-index: 1; width: 36px; height: 36px; min-height: 0; padding: 0; border: 0; border-radius: 12px; background: transparent; color: var(--ink-2); }
+.ed-tbar .v-ib:hover { color: var(--ink); background: transparent; }
+.ed-tbar > .v-ib[aria-checked="true"] { color: var(--on-ink); }
+.ed-tbar > .v-ib[aria-checked="true"]:hover { color: var(--on-ink); }
+.ed-tbar .v-ib:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.ed-tool-pill { position: absolute; top: 2px; left: 2px; width: 36px; height: 36px; border-radius: 12px; background: var(--ink); pointer-events: none; }
+/* MO-CM-2: every button sinks to .97 on press and springs back on snap. */
+.ed-comp :is(.v-ib, .v-mod, .v-cib, .v-send, .v-chip2) { transition: transform var(--dur-snap) var(--spring-snap); }
+.ed-comp :is(.v-ib, .v-mod, .v-cib, .v-send, .v-chip2):active { transform: scale(0.97); transition-duration: var(--dur-1); transition-timing-function: var(--ease-out); }
+
+/* CM-3: the selection chip's glyph is its kind (◇ a component, ▢ a frame, ✎ marks); the words are only the name. */
+.ed-tchip[data-kind="component"]::before { content: "◇"; margin-right: 4px; }
+.ed-tchip[data-kind="frame"]::before { content: "▢"; margin-right: 4px; }
+.ed-tchip[data-kind="marks"]::before { content: "✎"; margin-right: 4px; }
+/* MO-CM-5: a new chip crossfades in (the fade recipe); text after it follows in the same frame. */
+.ed-xfade { animation: k-fade var(--dur-fade) linear; }
+
+/*
+ * MO-CM-10 the send drop: one ink-blue drop (--sel: your intent, the selection's colour) gathers from the words, flies
+ * in an arc to the target and lands as a ring (flight.ts drives transform, opacity and clip-path on rAF).
+ */
+.ed-flight { position: fixed; z-index: 6; border-radius: 13px; background: var(--sel); pointer-events: none; transform-origin: 50% 50%; }
+.ed-flight-ring { position: fixed; z-index: 6; width: 40px; height: 40px; border: 2px solid var(--sel); border-radius: 50%; opacity: 0.5; pointer-events: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ed-comp :is(.v-ib, .v-mod, .v-cib, .v-send, .v-chip2) { transition: none; }
+  .ed-comp :is(.v-ib, .v-mod, .v-cib, .v-send, .v-chip2):active { transform: none; }
+  .ed-xfade { animation: none; }
+}
+
+/*
+ * V3-08 deciding (RN-8, RN-13; MO-CM-12, 13): the composer's third shape, the decide strip. The tools and the input step
+ * aside; three option cards (letter, title, metrics) sit on one ring that glides between them ([data-glide="decide-ring"],
+ * snap); the foot says the keys and names the Pick. The options not previewed dim to 55 % on the canvas (data-dim).
+ */
+.ed-comp.v-comp[data-state="deciding"] { width: calc(var(--ed-capsule, 520px) + 60px); border-radius: 20px; }
+.ed-comp[data-state="deciding"] > :not(.ed-decide) { display: none; }
+.ed-decide { display: flex; flex: 1 1 auto; flex-direction: column; gap: 6px; min-width: 0; }
+.ed-decide-cards { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
+.ed-decide-card {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--fill);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+.ed-decide-card .l { font: var(--fw-semibold) 12px / 16px var(--mono); }
+.ed-decide-card .t { max-width: 100%; overflow: hidden; font-size: var(--fs-small); font-weight: var(--fw-semibold); white-space: nowrap; text-overflow: ellipsis; }
+.ed-decide-card .m { max-width: 100%; overflow: hidden; color: var(--muted); font-size: var(--fs-label); white-space: nowrap; text-overflow: ellipsis; }
+.ed-decide-card[aria-disabled="true"] { opacity: 0.6; }
+.ed-decide-card:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.ed-decide-ring { position: absolute; top: 0; left: 0; z-index: 2; width: calc((100% - 12px) / 3); height: 100%; border-radius: 12px; box-shadow: inset 0 0 0 2px var(--sel); pointer-events: none; }
+.ed-decide-foot { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.ed-decide-foot .v-chint { flex: 1 1 auto; min-width: 0; }
+.ed-decide-pick { height: 32px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--ink); color: var(--on-ink); font: var(--fw-semibold) var(--fs-small) / 1 var(--sans); cursor: default; }
+.ed-decide-keep { height: 32px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); font: var(--fw-semibold) var(--fs-small) / 1 var(--sans); cursor: default; }
+.ed-decide-keep:hover { background: var(--fill); }
+.ed-decide-keep:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.ed-decide-pick[aria-disabled="true"] { background: var(--fill); color: var(--muted); }
+.ed-decide-pick:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.ed [data-frame^="option-"][data-dim] { opacity: 0.55; transition: opacity var(--dur-fade) linear; }
+.ed-comp .ed-f-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) {
+  .ed [data-frame^="option-"][data-dim] { transition: none; }
+}

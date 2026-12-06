@@ -1,7 +1,5 @@
 export { DEPTHS, createDepthStore, depthFlags, depthStore, isDepth, projectDepth } from "./depth.js";
 export type { Depth, DepthFlags, DepthStore } from "./depth.js";
-export { BLANK_DRAFTS_API, DRAFT_CODEGEN_UNREACHABLE, httpDraftCodegen } from "./draftCodegen.js";
-export type { HttpDraftCodegenResult } from "./draftCodegen.js";
 export { draftImportNotice, draftImportText, readDraftImports } from "./draftImports.js";
 export type { DraftImportNotice, DraftImportsReply } from "./draftImports.js";
 export { DepthGate, useDepth, useDepthFlags, useFileDepth, useShipsCode } from "./DepthSwitch.js";
@@ -18,8 +16,6 @@ export {
   shownDraftFrames,
 } from "./draftFrames.js";
 export type { DraftFrame, DraftFramesInput, RejectedChip } from "./draftFrames.js";
-export { DRAFT_LINK_UNREACHABLE, draftLinkApi } from "./draftLink-api.js";
-export type { DraftLinkApi, DraftLinked, DraftLinkTarget } from "./draftLink-api.js";
 export { EXPLORE_API_PATH, EXPLORE_DRAFTS_API_PATH, exploreApi } from "./explore-api.js";
 export type { ExploreApi, ExploreDesignSystemInfo } from "./explore-api.js";
 export {

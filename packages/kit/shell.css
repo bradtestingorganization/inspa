@@ -435,7 +435,7 @@
 /* The working mark winds: the line draws out from the centre to the rim and back, the innermost tenth always drawn so
    the centre never blinks out. Reduced motion keeps it still, whole, in the spark colours (rule above). */
 @media (prefers-reduced-motion: no-preference) {
-  :is(.v-mark--working, .v-mark[data-working]) .v-mark-spiral { animation: v-wind 2.4s ease-in-out infinite; }
+  :is(.v-mark--working, .v-mark[data-working]) .v-mark-spiral { animation: v-wind 2.4s var(--ease-in-out) infinite; }
 }
 @keyframes v-wind {
   0%, 100% { stroke-dashoffset: calc(var(--v-mark-len) * -0.9); }

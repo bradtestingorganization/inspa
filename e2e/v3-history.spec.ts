@@ -1,0 +1,328 @@
+// V3-10 History and changes (master doc › Canvas screens › V3-10): History lives in the right slot, morphs
+// with the inspector, previews turns by scrubbing the timeline, opens one change into an interactive compare split,
+// and restores without rewriting past turns. T-HI-05 to T-HI-12.
+import type { ChildProcess } from "node:child_process";
+import { existsSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+import { fakeHold, type FakeHold } from "./fake-hold";
+import { killTree, makeDemoCopy, removeDir, seedWorkspace, startInspa } from "./helpers";
+
+const REL = "src/billing/InvoiceTable.tsx";
+const WORKSPACE = {
+  schemaVersion: 2,
+  screens: [
+    { id: "s1", route: "/invoices", label: "Invoices", viewport: "desktop", x: 0, y: 0, w: 1280, h: 800 },
+    { id: "s2", route: "/dashboard", label: "Dashboard", viewport: "desktop", x: 1440, y: 0, w: 1280, h: 800 },
+  ],
+};
+
+let app = "";
+let inspa: ChildProcess | undefined;
+let baseUrl = "";
+let hold: FakeHold | undefined;
+let failFile = "";
+let selection: { src: string; component: string; tag: string; text: string };
+
+test.beforeEach(async () => {
+  test.setTimeout(120_000);
+  app = makeDemoCopy(".e2e-v3-history-");
+  seedWorkspace(app, WORKSPACE);
+  hold = fakeHold(app);
+  hold.release();
+  failFile = join(tmpdir(), `${basename(app)}.fake-fail`);
+  rmSync(failFile, { force: true });
+  const lines = readFileSync(join(app, REL), "utf8").split(/\r?\n/);
+  const at = lines.findIndex((l) => l.includes("<th") && l.includes("Status")) + 1;
+  expect(at).toBeGreaterThan(0);
+  selection = { src: `${REL}:${at}:11`, component: "InvoiceTable", tag: "th", text: "Status" };
+  const started = await startInspa(app, { ...hold.env, INSPA_FAKE_FAIL_FILE: failFile });
+  inspa = started.child;
+  baseUrl = started.url;
+});
+
+test.afterEach(async () => {
+  hold?.release();
+  if (inspa) await killTree(inspa);
+  hold?.remove();
+  if (failFile) rmSync(failFile, { force: true });
+  if (app) await removeDir(app);
+  expect(app && existsSync(app), `demo copy ${app} should be removed`).toBeFalsy();
+});
+
+async function open(page: Page) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(new URL("/", baseUrl).toString());
+  await expect(page.getByTestId("editor")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("editor-app-state")).toHaveText("Running", { timeout: 30_000 });
+  await expect(page.getByTestId("editor-overlay")).toHaveAttribute("data-boxes", /[1-9]/, { timeout: 30_000 });
+}
+
+async function send(page: Page, prompt: string) {
+  await page.evaluate(([p, sel]) => window.dispatchEvent(new CustomEvent("inspa:prompt", { detail: { prompt: p, selection: sel } })), [
+    prompt,
+    selection,
+  ] as const);
+  const title = prompt.split("\n")[0]!;
+  const card = page.getByTestId("runs-stack").locator(`[data-testid="run-card"][aria-label*=${JSON.stringify(title)}]`);
+  await expect(card).toHaveAttribute("data-status", "landed", { timeout: 60_000 });
+}
+
+async function selectStatusPill(page: Page) {
+  const pill = page.frameLocator("iframe.ed-app").first().locator(".invoice-table .pill").first();
+  await expect(pill).toBeVisible({ timeout: 30_000 });
+  const frameEl = page.locator("iframe.ed-app").first();
+  await expect(async () => {
+    const f = await frameEl.evaluate((el: HTMLIFrameElement) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.left, y: r.top, k: r.width / el.offsetWidth };
+    });
+    const b = await pill.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.left, y: r.top, width: r.width, height: r.height };
+    });
+    const cx = f.x + (b.x + b.width / 2) * f.k;
+    const cy = f.y + (b.y + b.height / 2) * f.k;
+    await page.mouse.move(cx, cy);
+    await expect(page.getByTestId("editor-hover")).toHaveAttribute("data-name", /StatusPill|span/, { timeout: 1500 });
+    await page.mouse.click(cx, cy);
+    await expect(page.getByTestId("editor-sel")).toHaveCount(1, { timeout: 2000 });
+    await expect(page.getByTestId("editor-inspector")).toHaveAttribute("data-state", "open", { timeout: 2000 });
+  }).toPass({ timeout: 20_000 });
+}
+
+test("T-HI-05: ⇧H and History button open [data-testid=history] in the right slot without covering the canvas", async ({ page }) => {
+  await open(page);
+  await page.getByTestId("editor-steps").click();
+  const history = page.getByTestId("history");
+  await expect(history).toBeVisible({ timeout: 5000 });
+  const hb = (await history.boundingBox())!;
+  expect(hb.x + hb.width).toBeGreaterThanOrEqual(1440 - 16);
+  expect(hb.x + hb.width).toBeLessThanOrEqual(1440);
+  expect(hb.y).toBeGreaterThanOrEqual(60);
+  expect(hb.y).toBeLessThanOrEqual(70);
+  // Canvas is still uncovered to the left of History's left edge.
+  const hitLeft = await page.evaluate((hx) => document.elementFromPoint(hx - 20, 300)?.closest('[data-testid="history"]') !== null, hb.x);
+  expect(hitLeft).toBe(false);
+
+  await page.keyboard.press("Shift+H");
+  await expect(history).toHaveCount(0, { timeout: 5000 });
+  await page.keyboard.press("Shift+H");
+  await expect(history).toBeVisible({ timeout: 5000 });
+});
+
+test("T-HI-06: with inspector open, History reuses the same right-slot island and Esc restores inspector selection", async ({ page }) => {
+  await open(page);
+  await selectStatusPill(page);
+  const slot = page.getByTestId("editor-inspector");
+  await expect(slot).toHaveAttribute("data-slot", "inspector");
+  const handle = await slot.elementHandle();
+
+  await page.keyboard.press("Shift+H");
+  await expect(slot).toHaveAttribute("data-slot", "history", { timeout: 5000 });
+  await expect(page.getByTestId("history")).toBeVisible();
+  const sameAfterOpen = await page.evaluate((el) => el === document.querySelector('[data-testid="editor-inspector"]'), handle);
+  expect(sameAfterOpen).toBe(true);
+
+  await page.keyboard.press("Escape");
+  await expect(slot).toHaveAttribute("data-slot", "inspector", { timeout: 5000 });
+  await expect(slot).toHaveAttribute("data-tenant", "inspect");
+  await expect(page.getByTestId("editor-sel")).toHaveCount(1);
+  const sameAfterEsc = await page.evaluate((el) => el === document.querySelector('[data-testid="editor-inspector"]'), handle);
+  expect(sameAfterEsc).toBe(true);
+});
+
+test("T-HI-07: arrowing down previews an older turn with banner and data-viewing; Esc clears both", async ({ page }) => {
+  test.setTimeout(180_000);
+  await open(page);
+  await send(page, "First table change\n- color: var(--color-danger)");
+  await send(page, "Second table change\n- font-weight: 700");
+
+  await page.keyboard.press("Shift+H");
+  const list = page.getByTestId("history-entries");
+  await expect(list.getByTestId("history-entry")).toHaveCount(2, { timeout: 10_000 });
+  await list.getByTestId("history-entry").first().focus();
+  await page.keyboard.press("ArrowDown");
+
+  const banner = page.getByTestId("history-viewing");
+  await expect(banner).toBeVisible({ timeout: 5000 });
+  await expect(banner).toContainText("Viewing 1 turn ago");
+  await expect(page.locator('[data-testid="editor-frame"][data-viewing]').first()).toBeVisible();
+
+  await page.keyboard.press("Escape");
+  await expect(banner).toHaveCount(0, { timeout: 5000 });
+  await expect(page.locator('[data-testid="editor-frame"][data-viewing]')).toHaveCount(0);
+});
+
+test("T-HI-08: opening a change shows [data-testid=compare-slider] at 50; ArrowRight sets 60; drag to 25% sets ~25", async ({ page }) => {
+  test.setTimeout(180_000);
+  await open(page);
+  await send(page, "Slider table change\n- color: var(--color-danger)");
+
+  await page.keyboard.press("Shift+H");
+  const entry = page.getByTestId("history-entry").first();
+  await entry.click();
+  await entry.getByTestId("history-open-change").first().click();
+  await expect(page.getByTestId("history-change-opened")).toBeVisible({ timeout: 5000 });
+
+  const slider = page.getByTestId("compare-slider");
+  await expect(slider).toBeVisible({ timeout: 5000 });
+  const handle = page.getByTestId("compare-handle");
+  await expect(handle).toHaveAttribute("aria-valuenow", "50");
+  await handle.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(handle).toHaveAttribute("aria-valuenow", "60");
+
+  const sb = (await slider.boundingBox())!;
+  const hb = (await handle.boundingBox())!;
+  await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(sb.x + sb.width * 0.25, hb.y + hb.height / 2, { steps: 6 });
+  await page.mouse.up();
+  const val = Number(await handle.getAttribute("aria-valuenow"));
+  expect(Math.abs(val - 25)).toBeLessThanOrEqual(2);
+});
+
+test("T-HI-09: Restore to here adds a Restore turn and reverts file content; Undo restore adds another and restores file", async ({ page }) => {
+  test.setTimeout(180_000);
+  await open(page);
+  await send(page, "Turn one change\n- color: var(--color-danger)");
+  const afterOne = readFileSync(join(app, REL), "utf8");
+  await send(page, "Turn two change\n- font-weight: 700");
+  const afterTwo = readFileSync(join(app, REL), "utf8");
+  expect(afterTwo).not.toBe(afterOne);
+
+  await page.keyboard.press("Shift+H");
+  const older = page.getByTestId("history-entry").nth(1);
+  await older.click();
+  await page.getByTestId("history-revert-turn").click();
+
+  await expect(page.getByTestId("history-entry")).toHaveCount(3, { timeout: 15_000 });
+  await expect.poll(() => readFileSync(join(app, REL), "utf8"), { timeout: 10_000 }).toBe(afterOne);
+
+  const undoBtn = page.getByTestId("editor-toast-action");
+  await expect(undoBtn).toBeVisible({ timeout: 5000 });
+  await undoBtn.click();
+  await expect(page.getByTestId("history-entry")).toHaveCount(4, { timeout: 15_000 });
+  await expect.poll(() => readFileSync(join(app, REL), "utf8"), { timeout: 10_000 }).toBe(afterTwo);
+});
+
+test("T-HI-10: landed run See changes opens History on that turn and fits the changed frame in the canvas safe area", async ({ page }) => {
+  test.setTimeout(180_000);
+  await open(page);
+  await send(page, "Camera fit change");
+  const seeBtn = page.getByTestId("runs-stack").getByTestId("run-see-change");
+  await seeBtn.click();
+
+  const history = page.getByTestId("history");
+  await expect(history).toBeVisible({ timeout: 5000 });
+  await expect(page.getByTestId("history-entry").first()).toContainText("Camera fit change");
+
+  await expect(async () => {
+    const [fb, hb] = await Promise.all([page.locator('[data-testid="editor-frame"][data-frame="s1"]').boundingBox(), history.boundingBox()]);
+    expect(fb && hb).toBeTruthy();
+    expect(fb!.x).toBeGreaterThanOrEqual(48);
+    expect(fb!.x + fb!.width).toBeLessThanOrEqual(hb!.x + 2);
+  }).toPass({ timeout: 5000 });
+});
+
+test.describe("T-HI-11 (motion on): slot morph curves, compositor-only, and single scrub dot", () => {
+  test.use({ reducedMotion: "no-preference" });
+
+  test("T-HI-11: History open enters on glide with compositor props and uses one [data-glide=history-scrub] dot", async ({ page }) => {
+    test.setTimeout(180_000);
+    await open(page);
+    await send(page, "One turn\n- color: var(--color-danger)");
+    await send(page, "Two turn\n- font-weight: 700");
+    await send(page, "Three turn\n- letter-spacing: 0.04em");
+
+    const sampling = page.evaluate(
+      () =>
+        new Promise<{ states: string[]; motions: string[]; props: string[] }>((resolve) => {
+          const states: string[] = [];
+          const motions: string[] = [];
+          const props = new Set<string>();
+          const t0 = performance.now();
+          const tick = () => {
+            const el = document.querySelector<HTMLElement>('[data-testid="editor-inspector"][data-slot="history"]');
+            if (el) {
+              if (el.dataset.state) states.push(el.dataset.state);
+              if (el.dataset.motion) motions.push(el.dataset.motion);
+              for (const a of el.getAnimations()) {
+                const eff = a.effect as KeyframeEffect | null;
+                if (!eff) continue;
+                for (const kf of eff.getKeyframes()) {
+                  for (const k of Object.keys(kf)) {
+                    if (k !== "offset" && k !== "easing" && k !== "composite" && k !== "computedOffset") props.add(k);
+                  }
+                }
+              }
+            }
+            if ((el?.dataset.state === "open" && states.includes("opening")) || performance.now() - t0 > 3000) {
+              return resolve({ states, motions, props: [...props] });
+            }
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }),
+    );
+
+    await page.keyboard.press("Shift+H");
+    const res = await sampling;
+    expect(res.states).toContain("open");
+    expect(res.motions).toContain("glide");
+    for (const p of res.props) expect(["transform", "opacity", "clipPath", "clip-path"]).toContain(p);
+
+    const scrub = page.locator('[data-glide="history-scrub"]');
+    await expect(scrub).toHaveCount(1);
+    const dotHandle = await scrub.elementHandle();
+    const entries = page.getByTestId("history-entry");
+    const count = await entries.count();
+    for (let i = 0; i < count; i++) {
+      await entries.nth(i).hover();
+    }
+    await expect(scrub).toHaveCount(1);
+    const sameDot = await page.evaluate((d) => d === document.querySelector('[data-glide="history-scrub"]'), dotHandle);
+    expect(sameDot).toBe(true);
+  });
+});
+
+test("T-HI-12: light and dark screenshots and axe audit across History open, viewing, and opened change", async ({ page }, info) => {
+  test.setTimeout(180_000);
+  const dir = process.env.INSPA_POLISH_DIR;
+  await open(page);
+  await send(page, "Visual turn one\n- color: var(--color-danger)");
+  await send(page, "Visual turn two\n- font-weight: 700");
+
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.evaluate((s) => {
+      document.documentElement.dataset.theme = s;
+    }, scheme);
+    await page.keyboard.press("Shift+H");
+    await expect(page.getByTestId("history")).toBeVisible({ timeout: 5000 });
+
+    const shot1 = await page.screenshot({ path: dir ? join(dir, `v3-history-timeline-${scheme}.png`) : info.outputPath(`v3-history-timeline-${scheme}.png`) });
+    expect(shot1.byteLength).toBeGreaterThan(1000);
+    const axe1 = await new AxeBuilder({ page }).include('[data-testid="editor-inspector"]').analyze();
+    expect(axe1.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
+
+    await page.getByTestId("history-entry").nth(1).hover();
+    await expect(page.getByTestId("history-viewing")).toBeVisible({ timeout: 5000 });
+    const axe2 = await new AxeBuilder({ page }).include('[data-testid="editor-inspector"]').analyze();
+    expect(axe2.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
+
+    await page.getByTestId("history-entry").first().getByTestId("history-open-change").first().click();
+    await expect(page.getByTestId("history-change-opened")).toBeVisible({ timeout: 5000 });
+    const shot2 = await page.screenshot({ path: dir ? join(dir, `v3-history-change-${scheme}.png`) : info.outputPath(`v3-history-change-${scheme}.png`) });
+    expect(shot2.byteLength).toBeGreaterThan(1000);
+    const axe3 = await new AxeBuilder({ page }).include('[data-testid="editor-inspector"]').analyze();
+    expect(axe3.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
+
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("history")).toHaveCount(0);
+  }
+});

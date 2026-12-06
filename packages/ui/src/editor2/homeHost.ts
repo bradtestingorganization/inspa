@@ -56,6 +56,7 @@ export function homeCommands(store: SessionStore, f: Fetch = (...a) => fetch(...
       return folders();
     },
     renameFolder: async (id, name) => listing(await call(f, "/api/home/folders", { method: "PATCH", body: JSON.stringify({ id, name }) })),
+    deleteFolder: async (id) => listing(await call(f, `/api/home/folders?id=${encodeURIComponent(id)}`, { method: "DELETE" })),
     fileItem: async (item: HomeItem, folder) => listing(await call(f, "/api/home/folders", { method: "PATCH", body: JSON.stringify({ item, folder }) })),
     // The route takes the open project's context; another project's needs a project field on it (#314).
     addContext: async (_project, input: ContextInput) => {

@@ -16,7 +16,8 @@
  * anywhere else still needs the token the launcher never writes down.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { configDir, type Env } from "../cloud-auth.js";
 import { LIFELINE_IMPORT, withoutLifeline } from "./owned.js";
@@ -67,13 +68,30 @@ export function readLauncherInfo(file: string): LauncherInfo | null {
   return { url, pid: v.pid as number, version: typeof v.version === "string" ? v.version : "" };
 }
 
-/** Does `url` answer as an Inspa launcher? */
-export async function isLauncher(url: string, timeoutMs = 1500): Promise<boolean> {
+/**
+ * Which build this process is: the CLI's own file (real path) and when it was built. A launcher left running from
+ * another checkout, version or an older build of this one has another identity, and is never reused.
+ */
+export function buildIdentity(file: string = fileURLToPath(import.meta.url)): string {
+  try {
+    const real = realpathSync(file);
+    return `${real}@${Math.floor(statSync(real).mtimeMs)}`;
+  } catch {
+    return file;
+  }
+}
+
+/** Reuse a launcher whose health answer is an Inspa launcher of this very build; anything else is stale. */
+export function isCurrentLauncher(health: { name?: unknown; build?: unknown } | null | undefined, mine: string = buildIdentity()): boolean {
+  return health?.name === "inspa-launcher" && health.build === mine;
+}
+
+/** Does `url` answer as an Inspa launcher of this build? A stale one is left running, untouched, and not used. */
+export async function isLauncher(url: string, timeoutMs = 1500, mine: string = buildIdentity()): Promise<boolean> {
   try {
     const res = await fetch(new URL("api/launcher/health", url), { signal: AbortSignal.timeout(timeoutMs) });
     if (!res.ok) return false;
-    const body = (await res.json()) as { name?: unknown };
-    return body?.name === "inspa-launcher";
+    return isCurrentLauncher((await res.json()) as { name?: unknown; build?: unknown }, mine);
   } catch {
     return false;
   }
@@ -101,7 +119,13 @@ export function cliCommand(execArgv: readonly string[] = process.execArgv, entry
  * Start `inspa desktop --port 0 --no-open --json` as a child and wait for its one JSON line. `cli` replaces the
  * command that runs this CLI (tests).
  */
-export function startLauncherChild({ timeoutMs = 30_000, cli = cliCommand() }: { timeoutMs?: number; cli?: { command: string; args: string[] } } = {}): Promise<StartedLauncher> {
+export function startLauncherChild({
+  timeoutMs = 30_000,
+  cli = cliCommand(),
+}: {
+  timeoutMs?: number;
+  cli?: { command: string; args: string[] };
+} = {}): Promise<StartedLauncher> {
   const { command, args } = cli;
   const child: ChildProcess = spawn(command, [...args, "desktop", "--port", "0", "--no-open", "--json"], {
     // stdin is the launcher's lifeline (owned.ts): a pipe only this process holds, never written to.

@@ -23,6 +23,7 @@ import {
   createSessionStore,
   Editor,
   NO_SNAPSHOTS,
+  compose,
   type Arrow,
   type DocData,
   type Depth,
@@ -48,6 +49,8 @@ import { harnessUrl } from "../components.js";
 import { pinnedFrames, screenRoute, screenTitle, stateFrames, type WorkspaceDoc } from "../canvasModel.js";
 import { stepTitle } from "../History.js";
 import { requestLauncher } from "../shell/InspaHome.js";
+import { claimProjectState } from "./projectState.js";
+import { launcherLink, nativeFolderPicker, type LauncherIntent } from "../shell/launcherLink.js";
 import { importCommands, readSampleData } from "./importHost.js";
 import { designTokens } from "./designTokens.js";
 import { useHostFrameMenu } from "./hostFrameMenu.js";
@@ -60,10 +63,10 @@ import { useHostEdits } from "./hostEdits.js";
 import { useHostConnectors } from "./hostConnectors.js";
 import { useHostFrameOps } from "./hostFrameOps.js";
 import { imageNoteCommand, notesCommands, notesOf } from "./hostNotes.js";
+import { useHostDataGaps } from "./hostDataGaps.js";
 import { useHostFrameStatus, useHostFrameUpdates } from "./hostFrameStatus.js";
 import { useHostStates } from "./hostStates.js";
 import { draftCommands, useHostDrafts } from "./hostDrafts.js";
-import { useHostFidelity } from "./hostFidelity.js";
 import { useHostViewports } from "./hostViewports.js";
 import { useHostLocks } from "./hostLocks.js";
 import { useHostRuns } from "./hostRuns.js";
@@ -289,7 +292,9 @@ export function snapshotsFor(search: string, doc?: DocStore, frames?: FramesStor
   return doc ? createDaemonSnapshots(doc, frames) : NO_SNAPSHOTS;
 }
 
-export function EditorHost({ api: apiProp, search, go = (url) => window.location.assign(url), room, store: storeProp, doc: docProp }: EditorHostProps) {
+const defaultGo = (url: string) => window.location.assign(url);
+
+export function EditorHost({ api: apiProp, search, go = defaultGo, room, store: storeProp, doc: docProp }: EditorHostProps) {
   const api = useMemo(() => apiProp ?? createApi(), [apiProp]);
   const [own] = useState(() => storeProp ?? createSessionStore());
   const store = storeProp ?? own;
@@ -314,7 +319,11 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
     let live = true;
     const facts = () => store.getState().facts;
     api.getConfig?.().then(
-      (c) => live && store.getState().mirror({ project: c.project ?? null, facts: { ...facts(), framework: c.framework ?? null, styling: c.styling ?? null } }),
+      (c) => {
+        // Another project's canvas state on this origin (a reused port) goes before this one's loads.
+        if (c.project && claimProjectState(c.project)) return window.location.reload();
+        if (live) store.getState().mirror({ project: c.project ?? null, facts: { ...facts(), framework: c.framework ?? null, styling: c.styling ?? null } });
+      },
       () => undefined,
     );
     api.getSetup?.().then(
@@ -427,6 +436,18 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   const pages = usePagesHost(api, doc, query);
   useHostConnectors(doc);
   useBranchFacts(store);
+  const toLauncher = (intent: LauncherIntent) =>
+    requestLauncher().then(
+      (url) => go(launcherLink(url, intent)),
+      () => undefined,
+    );
+  const chooseFolder = async () => {
+    const pick = nativeFolderPicker();
+    const folder = pick ? await pick().catch(() => null) : null;
+    // Cancelled native dialog: stay here. No dialog (a browser): the launcher's folder field, focused.
+    if (pick && !folder) return;
+    await toLauncher(folder ? { open: folder } : { focus: "open" });
+  };
   const commands = useMemo<EditorCommands>(
     () => ({
       home: () => {
@@ -434,11 +455,14 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
       },
       // Projects live in the launcher (recents, open a folder, new project): the project popover, Home's
       // "Start something new" and another project's design all go there. This project's own design opens in place.
-      switchProject: () => void requestLauncher().then(go, () => undefined),
-      openFolder: () => void requestLauncher().then(go, () => undefined),
-      startNew: () => void requestLauncher().then(go, () => undefined),
+      // Opening another project asks for a folder: the desktop shell's native dialog, else the launcher's folder field.
+      // The chosen folder is opened by the launcher fresh (its own session for that folder); nothing remembered is reused.
+      switchProject: () => void chooseFolder(),
+      openFolder: (folder) => (folder?.path ? void toLauncher({ open: folder.path }) : void chooseFolder()),
+      // Start something new is a new project (its own folder and session): the launcher's New project screen.
+      startNew: (kind) => void (kind === "open" ? chooseFolder() : toLauncher(kind === "blank" || kind === "prompt" ? { focus: "new", draft: kind } : null)),
       openItem: (item) => {
-        if (item.project !== store.getState().project) void requestLauncher().then(go, () => undefined);
+        if (item.project !== store.getState().project) void toLauncher({ focus: "recent" });
       },
       // Presence: your pointer on the canvas goes to the room (E13 PP-2); following a person toggles (PP-4).
       pointer: (at) => (room ?? presenceRoom()).pointer(at ? { x: at.x, y: at.y } : null),
@@ -505,17 +529,37 @@ export function EditorHost({ api: apiProp, search, go = (url) => window.location
   // RN-8: the options that lost a pick are on the canvas only while Screens › Drafts (or Explore) is on.
   const [showRejected, setShowRejected] = useState(false);
   const refreshDrafts = useHostDrafts(api, doc, base.store, appUrl, showRejected);
-  const fidelity = useHostFidelity(base.store);
   const drafted = useMemo(
-    () => ({ ...base, commands: { ...base.commands, ...fidelity, ...draftCommands(base.store, refreshDrafts, api, base.commands, { doc, appUrl }) } }),
-    [base, refreshDrafts, api, fidelity, doc, appUrl],
+    () => ({ ...base, commands: { ...base.commands, ...draftCommands(base.store, refreshDrafts, api, base.commands, { doc, appUrl }) } }),
+    [base, refreshDrafts, api, doc, appUrl],
   );
   const ops = useHostFrameOps(drafted, api, doc, store, appUrl, refreshDrafts);
   const frames = ops.frames;
   useEffect(() => void readSampleData(), []);
+  // A project started from a prompt opens with `?build=<prompt>` (launcher/Launcher.tsx withBuild): it becomes the
+  // first composer prompt, ready to send, once. The address loses it so a reload does not put it back.
+  useEffect(() => {
+    const text = new URLSearchParams(query).get("build")?.trim();
+    if (!text) return;
+    let tries = 0;
+    const t = setInterval(() => {
+      if (compose({ text }) || ++tries > 40) {
+        clearInterval(t);
+        try {
+          const u = new URL(window.location.href);
+          u.searchParams.delete("build");
+          window.history.replaceState(null, "", u);
+        } catch {
+          // no address to tidy
+        }
+      }
+    }, 250);
+    return () => clearInterval(t);
+  }, [query]);
   const imports = useMemo(() => importCommands(refreshDrafts, go), [refreshDrafts, go]);
   const editorCommands = useMemo(() => ({ ...commands, ...imports, ...ops.commands, showRejected: setShowRejected }), [commands, imports, ops.commands]);
   useHostFrameStatus(frames.store);
+  useHostDataGaps();
   useHostFrameUpdates(frames.store);
   // FR-8 Simple: on a draft file a crashed frame gets one fix by itself before the card asks the designer.
   useHostFrameFix(frames.store, runs.store, frames.commands?.fixError, depth === "draft", agentConnected(agentSetup));

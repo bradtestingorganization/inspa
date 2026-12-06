@@ -6,6 +6,7 @@
  * To add a feature, write `./<name>.ts` (see ../features.ts) and add its line below.
  * Only installers may be exported from this file.
  */
+export { installDataWorker } from "./data-worker.js";
 export { installDraw } from "./draw.js";
 export { installFidelity } from "./fidelity.js";
 export { installFileDrop } from "./file-drop.js";

@@ -7,10 +7,12 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { deriveStates, toMswHandlers } from "@inspa/core";
+import { migrateFixtures } from "@inspa/data/node";
 import { createFixtureStore, fixturesFilePath, importHarFile } from "./proxy/fixtures.js";
 
 export const FIXTURES_HELP = `Usage: inspa fixtures import <file.har> [--name <name>] [--origin <url>]
        inspa fixtures export-msw [--name <name>] [--out <file>]
+       inspa fixtures migrate [--write]
 
 Turns the API responses in a HAR file (Chrome DevTools › Network › Export HAR) into
 inspa/fixtures/<name>.json, so the canvas can show real data with no backend running.
@@ -26,6 +28,12 @@ your own repo and Storybook: "handlers" as recorded, and "states" with its empty
 loading and error versions. Nothing is written into your app unless you run it.
 
   --out <file>     Where to write it (default: handlers.ts). An existing file is replaced.
+
+migrate moves the old flat files (inspa/fixtures/<name>.json) into the new layout:
+inspa/fixtures/_manifest.json and one folder per state (data/, empty/, error/), one file per
+endpoint ("GET api.invoices.json"). Without --write it only lists what it would do. With
+--write it writes the new files and moves the old ones to .inspa/recovered/fixtures/;
+nothing is deleted.
 `;
 
 interface FixturesIO {
@@ -39,6 +47,7 @@ export function runFixtures(argv: readonly string[], io: FixturesIO, cwd: string
     return argv.length === 0 ? 1 : 0;
   }
   if (argv[0] === "export-msw") return exportMsw(argv.slice(1), io, cwd);
+  if (argv[0] === "migrate") return migrate(argv.slice(1), io, cwd);
   if (argv[0] !== "import") {
     io.err(`inspa fixtures: unknown command "${argv[0]}"\n\n${FIXTURES_HELP}`);
     return 1;
@@ -119,6 +128,29 @@ function exportMsw(argv: readonly string[], io: FixturesIO, cwd: string): number
   writeFileSync(target, toMswHandlers(deriveStates(fixtures, { name })));
   io.out(
     `MSW handlers for ${fixtures.length} fixture${fixtures.length === 1 ? "" : "s"} in ${path.relative(cwd, target)} (as recorded, empty, loading, error).\n`,
+  );
+  return 0;
+}
+
+/** `inspa fixtures migrate [--write]`: the old flat fixtures into the `@inspa/data` layout. */
+function migrate(argv: readonly string[], io: FixturesIO, cwd: string): number {
+  const bad = argv.find((a) => a !== "--write");
+  if (bad) {
+    io.err(`inspa fixtures migrate: unexpected "${bad}"\n\n${FIXTURES_HELP}`);
+    return 1;
+  }
+  const write = argv.includes("--write");
+  const { plan, written, moved } = migrateFixtures(cwd, { write });
+  if (plan.sources.length === 0) {
+    io.out("Nothing to migrate: no old flat fixtures files in inspa/fixtures.\n");
+    return 0;
+  }
+  for (const f of plan.files) io.out(`  ${written ? "wrote" : "would write"} inspa/fixtures/${f.state}/${f.name}\n`);
+  for (const c of plan.clashes) io.out(`  skipped ${c}: an earlier file already answers it\n`);
+  io.out(
+    written
+      ? `${plan.files.length} files in the new layout from ${plan.sources.join(", ")}; ${moved.length} old files moved to .inspa/recovered/fixtures.\n`
+      : `Dry run: ${plan.files.length} files from ${plan.sources.join(", ")}. Run with --write to apply; the old files are then moved to .inspa/recovered/fixtures.\n`,
   );
   return 0;
 }

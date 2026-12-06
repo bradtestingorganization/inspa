@@ -48,7 +48,8 @@ describe("FR-5 size menu rows", () => {
   it("lists the breakpoints by width, an unnamed one by its width, then the presets", () => {
     const rows = sizeRows(V, false);
     expect(rows.map((r) => r.label)).toEqual(["sm", "md", "900", "lg", "Phone", "Tablet", "Desktop"]);
-    expect(rows.map((r) => r.hint)).toEqual(["640", "768", null, "1024", "390", "834", "1440"]);
+    // Each row says its size as width × height: a preset its own height, a breakpoint the frame's.
+    expect(rows.map((r) => r.hint)).toEqual(["640 × 800", "768 × 800", "900 × 800", "1024 × 800", "390 × 844", "834 × 1112", "1440 × 900"]);
     expect(rows.slice(0, 4).every((r) => r.group === "breakpoints")).toBe(true);
   });
   it("has Phone, Tablet and Desktop only in Simple", () => {

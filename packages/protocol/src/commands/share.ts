@@ -111,6 +111,8 @@ export const shareSnapshotPublishCommand = defineCommand({
       siteBytes: z.number().int(),
       /** Recorded fixtures left out: snapshots answer the app's requests from synthetic ones only. */
       fixturesLeftOut: z.number().int(),
+      /** The snapshot ships sample data (DA-8): fixture files shipped, per state folder. The Share popover says "Includes sample data". */
+      sampleData: z.object({ fixtures: z.number().int(), states: z.record(z.string(), z.number().int()) }).optional(),
       /** Options of the open set shown as pictures (#633). */
       options: z.number().int().optional(),
       /** Options whose picture couldn't be taken, left out (the publish still goes ahead). */

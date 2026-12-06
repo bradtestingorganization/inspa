@@ -107,6 +107,25 @@ export interface SnapshotRecord {
    * the same way (`/about` → `app/about/`). `tanstack-start`: a TanStack Start app prerendered the same way.
    */
   kind?: SnapshotKind;
+  /** Sample data the snapshot ships with its worker (DA-8): what the Share popover's "Includes sample data" counts. */
+  data?: SnapshotDataSummary;
+}
+
+/** What shipped of `inspa/fixtures/`: fixture files per state folder (`{ data: 2, empty: 1 }`) and their total. */
+export interface SnapshotDataSummary {
+  fixtures: number;
+  states: Record<string, number>;
+}
+
+/**
+ * The data service worker's files for a snapshot (DA-8), built by the cli (core cannot import `@inspa/data`): the
+ * serialized `FixtureSet` (recorded and credential-shaped entries already left out) and the bundled worker.
+ */
+export interface SnapshotData extends SnapshotDataSummary {
+  /** `inspa-data/fixtures.json` under `app/`. */
+  fixturesJson: string;
+  /** `inspa-data-sw.js` under `app/` (its scope is `app/`, so it sits there, not in `inspa-data/`). */
+  worker: string;
 }
 
 export type SnapshotKind = "spa" | "pages" | "next" | "react-router" | "tanstack-start";
@@ -186,9 +205,27 @@ if(r&&r.charAt(0)==="/"&&r.charAt(1)!=="/"){q.delete(${JSON.stringify(ROUTE_PARA
 })();</script>`;
 }
 
+/** Where the worker and its fixtures are, relative to `app/`. */
+export const DATA_WORKER_FILE = "inspa-data-sw.js";
+export const DATA_FIXTURES_FILE = "inspa-data/fixtures.json";
+
+/**
+ * Registers the data worker (DA-8) with the scope `app/`, relative to the page so a Pages subpath (`/<repo>/s/<id>/app/`)
+ * just works. Same first-load guard as the daemon's (overlay data-worker.ts): the first requests go out before the worker
+ * controls the page, so it opens the page's address again once (a controlled page never does: no loop). No worker support or a
+ * refused registration changes nothing.
+ */
+export function dataRegisterScript(depth = 0): string {
+  return `<script data-inspa-data>(function(){var sw=navigator.serviceWorker;if(!sw)return;
+var u0=location.href,root=new URL(${JSON.stringify("../".repeat(depth) || "./")},u0),n=performance.getEntriesByType&&performance.getEntriesByType("navigation")[0],c=!!sw.controller,r=!!n&&n.type==="reload";
+sw.register(new URL(${JSON.stringify(`${DATA_WORKER_FILE}?static=${DATA_FIXTURES_FILE}`)},root).href,{scope:root.pathname}).then(function(){return sw.ready}).then(function(){if(!c&&!r)location.replace(u0)}).catch(function(){})})();</script>`;
+}
+
 /** The app's `index.html` with the boot script first in `<head>` and a `noindex` robots tag. */
-export function withBootScript(html: string, fixtures: readonly Fixture[], depth = 0, pinBase = true): string {
-  const inject = `${bootScript(fixtures, depth, pinBase)}<meta name="robots" content="noindex">`;
+export function withBootScript(html: string, fixtures: readonly Fixture[], depth = 0, pinBase = true, withData = false): string {
+  // The register script goes first: the boot script's route handling rewrites the address, and the worker's place and the
+  // reload (`location.replace(u0)`, the address the page was opened at) must come from the original one.
+  const inject = `${withData ? dataRegisterScript(depth) : ""}${bootScript(fixtures, depth, pinBase)}<meta name="robots" content="noindex">`;
   const head = /<head(?:\s[^>]*)?>/i.exec(html);
   if (head) return html.slice(0, head.index + head[0].length) + inject + html.slice(head.index + head[0].length);
   const htmlTag = /<html(?:\s[^>]*)?>/i.exec(html);
@@ -286,6 +323,8 @@ export interface AssembleOptions {
   fixtures?: readonly Fixture[];
   /** The open option set's options as pictures (#633): written to `options/<id>.png` and listed in the record. */
   options?: readonly SnapshotOptionShot[];
+  /** The data worker and its fixtures (DA-8); without it the snapshot is built exactly as before. */
+  data?: SnapshotData;
 }
 
 /** The option pictures' files and their record entries. Throws on an id that isn't a variant id. */
@@ -330,7 +369,18 @@ export function assembleSnapshot(opts: AssembleOptions): PagesFile[] {
   const index = opts.app.find((f) => f.path === "index.html");
   if (!index) throw new SnapshotBuildError("The build has no index.html.");
   const shots = optionFiles(opts.options ?? []);
-  const withOptions = (r: SnapshotRecord): SnapshotRecord => (shots.entries.length ? { ...r, options: shots.entries } : r);
+  const sample = opts.data?.fixtures ? opts.data : undefined;
+  const withOptions = (r: SnapshotRecord): SnapshotRecord => ({
+    ...r,
+    ...(shots.entries.length ? { options: shots.entries } : {}),
+    ...(sample ? { data: { fixtures: sample.fixtures, states: sample.states } } : {}),
+  });
+  const dataFiles: PagesFile[] = sample
+    ? [
+        { path: `app/${DATA_FIXTURES_FILE}`, data: sample.fixturesJson },
+        { path: `app/${DATA_WORKER_FILE}`, data: sample.worker },
+      ]
+    : [];
   if (opts.record.kind === "pages" || (opts.record.kind && PINNED_KINDS.has(opts.record.kind))) {
     // Every page gets the boot script (any of them can be opened, and links move between them); partials don't.
     // A Next export's (or React Router build's) own URLs are absolute under its base path, so it gets no `<base>` pin.
@@ -348,22 +398,34 @@ export function assembleSnapshot(opts: AssembleOptions): PagesFile[] {
       names.has(f.path)
         ? {
             path: `app/${f.path}`,
-            data: withBootScript(f.data.toString(), fixtures, f.path.split("/").length - 1, pinBase),
+            data: withBootScript(f.data.toString(), fixtures, f.path.split("/").length - 1, pinBase, !!sample),
           }
         : { path: `app/${f.path}`, data: f.data },
     );
-    return [{ path: "index.html", data: viewerHtml(record) }, { path: SNAPSHOT_RECORD, data: `${JSON.stringify(record, null, 2)}\n` }, ...shots.files, ...app];
+    return [
+      { path: "index.html", data: viewerHtml(record) },
+      { path: SNAPSHOT_RECORD, data: `${JSON.stringify(record, null, 2)}\n` },
+      ...shots.files,
+      ...dataFiles,
+      ...app,
+    ];
   }
   const app = opts.app.map((f) =>
     f === index
       ? {
           path: "app/index.html",
-          data: withBootScript(f.data.toString(), fixtures),
+          data: withBootScript(f.data.toString(), fixtures, 0, true, !!sample),
         }
       : { path: `app/${f.path}`, data: f.data },
   );
   const record = withOptions(opts.record);
-  return [{ path: "index.html", data: viewerHtml(record) }, { path: SNAPSHOT_RECORD, data: `${JSON.stringify(record, null, 2)}\n` }, ...shots.files, ...app];
+  return [
+    { path: "index.html", data: viewerHtml(record) },
+    { path: SNAPSHOT_RECORD, data: `${JSON.stringify(record, null, 2)}\n` },
+    ...shots.files,
+    ...dataFiles,
+    ...app,
+  ];
 }
 
 export interface PublishSnapshotOptions {
@@ -376,6 +438,8 @@ export interface PublishSnapshotOptions {
   fixtures?: readonly Fixture[];
   /** The open option set's options as pictures (#633); they pass the same scan as the build. */
   options?: readonly SnapshotOptionShot[];
+  /** The data worker and fixtures to ship (DA-8, cli `buildSnapshotData`); they pass the same scan as the build. */
+  data?: SnapshotData;
   /** The designer accepted that a Pages snapshot is public to anyone with the link (asked once per project). */
   publicAcknowledged: boolean;
   /** From {@link classifyPagesSupport}; when given and not ok, nothing is built, unless it says `canPublish` (Pages off). */
@@ -510,6 +574,7 @@ export async function publishSnapshot(opts: PublishSnapshotOptions): Promise<Pub
       app: readBuildDir(outDir),
       fixtures: opts.fixtures,
       options: opts.options,
+      data: opts.data,
     });
     const builtEnv = opts.env ?? readBuiltEnv(opts.root, process.env, await builtEnvOptions(opts.root));
     const findings = scanSnapshot(

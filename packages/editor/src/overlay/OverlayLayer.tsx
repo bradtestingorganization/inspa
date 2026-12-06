@@ -11,6 +11,7 @@
 import "@inspa/kit/canvas.css";
 import "@inspa/kit/surfaces.css";
 import "./overlay.css";
+import { liquid } from "@inspa/kit/motion";
 import { PROTOCOL_VERSION, type MarkBox } from "@inspa/protocol";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Frame } from "../doc.js";
@@ -20,7 +21,8 @@ import { BoundaryMark } from "./Boundary.js";
 import { boundaryAnnounce, boundaryOf, canEnter, confine, insideChip } from "./boundary-geometry.js";
 import { createBridge, frameOrigin, type Bridge } from "./bridge.js";
 import { type NoticeOffer, useOverlayCommands } from "./commands.js";
-import { buildTree, chipPlacement, EMPTY_TREE, hitTest, refOf, type BoxTree } from "./hit.js";
+import { buildTree, chipPlacement, EMPTY_TREE, hitTest, refOf, siblingOf, type BoxTree } from "./hit.js";
+import { announce } from "../regions.js";
 import {
   announceText,
   chipText,
@@ -33,20 +35,20 @@ import {
   type OverlayStore,
 } from "./selection.js";
 import { HoverLockChip, LockGlyph } from "./LockMark.js";
+import { LikeRings, type MarqueePreview } from "./LikeRings.js";
 import { Measure } from "./Measure.js";
 import { ElementMarquee } from "./ElementMarquee.js";
 import { ReorderDrag } from "./ReorderDrag.js";
 import { ResizeHandles } from "./ResizeHandles.js";
 import { SpacingHandles } from "./SpacingHandles.js";
-import { Sketch } from "./Sketch.js";
 import { SelectionChip } from "./SelectionChip.js";
+import { SelectionBar } from "../selectionBar/SelectionBar.js";
 import { panelLink } from "../panels/panelLink.js";
-import { ElementBar } from "./ElementBar.js";
 import { registerLockAnnouncer } from "./frame-lock.js";
-import { isLocked, lockAnnounce, lockChip } from "./locks.js";
+import { isLocked, lockChip } from "./locks.js";
 import { useBoundaryKeys } from "./useBoundaryKeys.js";
 import { INTERACT_BANNER, interactMessage, useInteractAttr } from "./interact.js";
-import { useOverlayKeys } from "./useOverlayKeys.js";
+import { indexOf, useOverlayKeys, walkTo } from "./useOverlayKeys.js";
 import { useLockKeys, useLocks } from "./useLockKeys.js";
 import { useDirectEdit } from "./useDirectEdit.js";
 import { EDITING_TEXT_CHIP, textEditingOf } from "./text-editing.js";
@@ -58,8 +60,55 @@ import { frameWords } from "./announce.js";
 const ENTER_MS = 100;
 /** And while the pointer is over it, at most this often. */
 const STALE_MS = 1000;
-/** The selection glides from the last one for this long (--dur-2), then follows the camera directly again. */
-const GLIDE_MS = 160;
+type ScreenRect = { x: number; y: number; width: number; height: number };
+type BaseRect = { left: number; top: number; width: number; height: number };
+
+/**
+ * The selection ring and its chip on liquid.glide (master doc › V3-01 Motion › glide, M1, M7): one persistent marker
+ * travels to the next element on snap, transform only, keeping its velocity when the selection moves again mid-flight.
+ * Every other placement (a camera move, the first selection, reduced motion) goes through glide too, instantly, so the
+ * kit's idea of where the marker is never goes stale. The target is the marker's own laid-out box moved by the screen
+ * rect, at that box's size, so the scale stays 1 and the 2.5 px stroke never stretches; the ring's width and height
+ * take the new element's size at once (no layout animation, M3).
+ */
+function createRingGlide() {
+  const bases = new WeakMap<HTMLElement, BaseRect>();
+  const flights = new Map<HTMLElement, number>();
+  let gen = 0;
+  // The same box liquid.glide measures on its first call (its own transform cleared), read just before that call.
+  const baseOf = (node: HTMLElement): BaseRect => {
+    let b = bases.get(node);
+    if (!b) {
+      const saved = node.style.transform;
+      node.style.transform = "";
+      const r = node.getBoundingClientRect();
+      node.style.transform = saved;
+      b = { left: r.left, top: r.top, width: r.width || 1, height: r.height || 1 };
+      bases.set(node, b);
+    }
+    return b;
+  };
+  return {
+    /** True while `node` is on its way to the last target: a draw for anything but the camera leaves it alone. */
+    flying: (node: HTMLElement) => flights.has(node),
+    /** Moves `node` to screen point (x, y): on snap when `animate`, else at once (data-motion fade under reduced motion). */
+    to(node: HTMLElement, x: number, y: number, animate: boolean, reduced: boolean) {
+      const b = baseOf(node);
+      const target = { left: b.left + x, top: b.top + y, width: b.width, height: b.height };
+      const mine = ++gen;
+      if (!animate || reduced) {
+        flights.delete(node);
+        void liquid.glide(node, target, { reduce: true });
+        if (!reduced) node.dataset.motion = "snap";
+        return;
+      }
+      flights.set(node, mine);
+      void liquid.glide(node, target, { spring: "snap", reduce: false }).then(() => {
+        if (flights.get(node) === mine) flights.delete(node);
+      });
+    },
+  };
+}
 
 interface FrameBoxes {
   tree: BoxTree;
@@ -101,8 +150,44 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   const viewSimple = useRef(simple);
   viewSimple.current = simple;
   const selection = useOverlay((s) => s.selection);
+  const likeAll = useOverlay((s) => s.likeAll);
   const interact = useOverlay((s) => s.interact);
   const unsized = useOverlay((s) => s.unsized);
+  const reducedMotion = useView((s) => s.reducedMotion);
+  // MO-SEL-2 / MO-SEL-4: ring + tab + bar share one lifecycle state (entering -> open -> closing on exit).
+  const [ringState, setRingState] = useState<"entering" | "open" | "closing">("open");
+  const [closingSel, setClosingSel] = useState<readonly ElementRef[]>([]);
+  const prevSelCount = useRef(0);
+  const [marqueePreview, setMarqueePreview] = useState<MarqueePreview | null>(null);
+  const marqueeRectRef = useRef<ScreenRect | null>(null);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const prev = prevSelCount.current;
+    prevSelCount.current = selection.length;
+    if (selection.length > 0) {
+      setClosingSel([]);
+      if (prev === 0) {
+        setRingState("entering");
+        timer = setTimeout(() => setRingState("open"), reducedMotion ? 0 : 220);
+      } else {
+        setRingState("open");
+      }
+      return () => clearTimeout(timer);
+    }
+    if (prev > 0 && !reducedMotion) {
+      setRingState("closing");
+      timer = setTimeout(() => {
+        setClosingSel([]);
+        setRingState("open");
+      }, 120);
+      return () => clearTimeout(timer);
+    }
+    setClosingSel([]);
+    setRingState("open");
+  }, [selection, reducedMotion]);
+  useEffect(() => {
+    if (selection.length > 0) setClosingSel(selection);
+  }, [selection]);
   // OV-10: the entered component instance, if any (its own store; ↵ enters, Esc leaves, double-click enters).
   const boundary = boundaryOf(store);
   const inside = useStore(boundary, (s) => s.inside);
@@ -118,6 +203,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
   locksRef.current = { locks, keyOf: commands.lockKeyOf };
   const [announceLock] = useState(() => (text: string) => {
     if (live.current) live.current.textContent = text;
+    announce(text);
   });
   useLockKeys(store, commands, locks, announceLock);
   useEffect(() => registerLockAnnouncer(store, announceLock), [store, announceLock]);
@@ -189,6 +275,17 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     [boundary],
   );
   useOverlayKeys(store, keyDeps);
+  // DR-12: the selection bar's Select parent is ⇧↵'s walk (the frame's box tree, confined to an entered component).
+  const barParentOf = useCallback(
+    (e: ElementRef): ElementRef | null => {
+      const tree = trees.current.get(e.frameId)?.tree;
+      const at = tree && indexOf(tree, e);
+      const to = tree && at !== null && at !== undefined ? walkTo(tree, at, "parent") : null;
+      return tree && to !== null ? keyDeps.ref(e.frameId, tree, to) : null;
+    },
+    [keyDeps],
+  );
+  const barRoot = useCallback(() => layer.current?.parentElement, []);
   useInteractAttr(
     store,
     useCallback(() => layer.current?.parentElement, []),
@@ -199,6 +296,12 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     const el = layer.current;
     if (!el) return;
     let raf = 0;
+    let nextTimer = 0;
+    let lastNextKey = "";
+    const ring = createRingGlide();
+    // What the last draw saw: the single selection's element (null for none or several) and the camera.
+    let lastKey: string | null = null;
+    let lastCam = view.getState().camera;
     const toScreen = (frameId: string, b: ElementRef["box"]) => {
       const f = framesRef.current.find((x) => x.id === frameId);
       if (!f) return null;
@@ -214,6 +317,8 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       raf = 0;
       const s = store.getState();
       const hover = el.querySelector<HTMLElement>("[data-testid=editor-hover]")!;
+      const chip = el.querySelector<HTMLElement>("[data-testid=editor-selchip]");
+      const chipH = chip ? chip.offsetHeight || 18 : 18;
       const hr = s.hover && !s.interact ? toScreen(s.hover.frameId, s.hover.box) : null;
       hover.hidden = !hr;
       if (hr) {
@@ -242,30 +347,96 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
           lockChipEl.style.transform = `translate(${hr.x}px, ${p.y}px)`;
         }
       }
-      const boxes = el.querySelectorAll<HTMLElement>("[data-testid=editor-sel]");
-      let first: { x: number; y: number; width: number; height: number } | null = null;
-      s.selection.forEach((e, i) => {
-        const r = toScreen(e.frameId, e.box);
-        const node = boxes[i];
-        if (!node || !r) return;
-        place(node, r);
-        if (i === 0) first = r;
-      });
-      // OV-4: the selection's shared bounds, one quiet box round all of it.
-      const bounds = el.querySelector<HTMLElement>("[data-testid=editor-sel-bounds]");
-      if (bounds && s.selection.length > 1) {
-        const rs = s.selection.map((e) => toScreen(e.frameId, e.box)).filter((r): r is NonNullable<typeof r> => !!r);
+      const ringNode = el.querySelector<HTMLElement>("[data-testid=editor-sel]");
+      const memberNodes = el.querySelectorAll<HTMLElement>("[data-testid=editor-sel-bounds]");
+      let primaryRect: ScreenRect | null = null;
+      // V3-03 T-SEL-03 / MO-SEL-3 / MO-SEL-10: one ring in the whole editor (around single element or union of multi);
+      // member rings sit inside for multi-selection. From nothing -> instant; selection -> next glides on snap;
+      // marquee release seeds glide from the marquee rect. Camera moves place at once.
+      const cam = view.getState().camera;
+      const camMoved = cam !== lastCam;
+      lastCam = cam;
+      const reduced = view.getState().reducedMotion;
+      const sel = s.selection;
+      const selKey = sel.length ? sel.map((e) => `${e.frameId}|${e.src}|${e.nth}`).join(";") : null;
+      const follows = selKey !== null && lastKey !== null && selKey !== lastKey;
+      lastKey = selKey;
+      if (sel.length && ringNode) {
+        const rs = sel.map((e) => toScreen(e.frameId, e.box)).filter((r): r is NonNullable<typeof r> => !!r);
         if (rs.length) {
-          const x1 = Math.min(...rs.map((r) => r.x));
-          const y1 = Math.min(...rs.map((r) => r.y));
-          place(bounds, { x: x1, y: y1, width: Math.max(...rs.map((r) => r.x + r.width)) - x1, height: Math.max(...rs.map((r) => r.y + r.height)) - y1 });
+          const union: ScreenRect =
+            rs.length === 1
+              ? rs[0]!
+              : (() => {
+                  const x1 = Math.min(...rs.map((r) => r.x));
+                  const y1 = Math.min(...rs.map((r) => r.y));
+                  return {
+                    x: x1,
+                    y: y1,
+                    width: Math.max(...rs.map((r) => r.x + r.width)) - x1,
+                    height: Math.max(...rs.map((r) => r.y + r.height)) - y1,
+                  };
+                })();
+          primaryRect = union;
+          const marq = marqueeRectRef.current;
+          marqueeRectRef.current = null;
+          if (marq && !reduced) {
+            ringNode.style.width = `${marq.width}px`;
+            ringNode.style.height = `${marq.height}px`;
+            ring.to(ringNode, marq.x, marq.y, false, true);
+          }
+          if (follows || camMoved || marq || !ring.flying(ringNode)) {
+            ringNode.style.width = `${union.width}px`;
+            ringNode.style.height = `${union.height}px`;
+            ring.to(ringNode, union.x, union.y, (follows && !camMoved) || (!!marq && !reduced), reduced);
+          }
+        }
+        if (sel.length > 1) {
+          sel.forEach((e, i) => {
+            const mr = toScreen(e.frameId, e.box);
+            const mNode = memberNodes[i];
+            if (mNode && mr) place(mNode, mr);
+          });
         }
       }
-      const chip = el.querySelector<HTMLElement>("[data-testid=editor-selchip]");
-      if (chip && first) {
-        const r = first as { x: number; y: number; width: number; height: number };
-        const p = chipPlacement(r, chip.offsetHeight || 20);
-        chip.style.transform = `translate(${r.x}px, ${p.y}px)`;
+      const nextNode = el.querySelector<HTMLElement>("[data-testid=editor-next-ring]");
+      const typingNow = textEditingOf(store).getState().editing !== null;
+      const single = !typingNow && sel.length === 1;
+      const nextKey = single ? `${selKey}@${cam.x},${cam.y},${cam.zoom}` : "";
+      if (nextKey !== lastNextKey) {
+        lastNextKey = nextKey;
+        window.clearTimeout(nextTimer);
+        if (nextNode) {
+          nextNode.hidden = true;
+          nextNode.dataset.state = "closed";
+        }
+        if (nextKey) {
+          nextTimer = window.setTimeout(() => {
+            const cur = store.getState().selection;
+            const n = el.querySelector<HTMLElement>("[data-testid=editor-next-ring]");
+            if (!n || cur.length !== 1 || textEditingOf(store).getState().editing !== null) return;
+            const firstEl = cur[0]!;
+            const tree = trees.current.get(firstEl.frameId)?.tree;
+            if (!tree) return;
+            const idx = indexOf(tree, firstEl);
+            const sib = idx !== null ? siblingOf(tree, idx, 1) : null;
+            const nr = sib !== null ? toScreen(firstEl.frameId, tree.nodes[sib]!.box) : null;
+            if (!nr) return;
+            place(n, nr);
+            n.hidden = false;
+            n.dataset.state = "open";
+          }, 80);
+        }
+      }
+      if (chip && primaryRect) {
+        const r = primaryRect;
+        // The frame's top on screen: a selection near it wears the chip inside, off the header lane (V3-02 T-CV-06).
+        const frameTop = sel[0] ? toScreen(sel[0].frameId, { x: 0, y: 0, width: 0, height: 0 })?.y : undefined;
+        const p = chipPlacement(r, chipH, 0, 4, frameTop);
+        if (p.inside) chip.dataset.inside = "";
+        else delete chip.dataset.inside;
+        // The ring's tab rides with it, on the same glide (V3-01 snap: "the selection ring and its tab").
+        if (follows || camMoved || !ring.flying(chip)) ring.to(chip, r.x, p.y, follows && !camMoved, reduced);
         if (p.below) chip.dataset.below = "";
         else delete chip.dataset.below;
       }
@@ -298,25 +469,13 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       offStore();
       offBoundary();
       if (raf) cancelAnimationFrame(raf);
+      window.clearTimeout(nextTimer);
       schedule.current = () => {};
     };
   }, [view, store, boundary]);
   useEffect(() => {
     schedule.current();
-  }, [locks, typing]);
-
-  // A selection that follows another glides there (data-glide, --dur-2); from nothing it appears at once.
-  const prevSel = useRef<readonly ElementRef[]>([]);
-  useEffect(() => {
-    const el = layer.current;
-    const was = prevSel.current;
-    prevSel.current = selection;
-    if (!el || !was.length || !selection.length || view.getState().reducedMotion) return;
-    const nodes = [...el.querySelectorAll<HTMLElement>("[data-testid=editor-sel], [data-testid=editor-selchip]")];
-    for (const n of nodes) n.dataset.glide = "";
-    const t = setTimeout(() => nodes.forEach((n) => delete n.dataset.glide), GLIDE_MS);
-    return () => clearTimeout(t);
-  }, [selection, view]);
+  }, [locks, typing, inside, selection]);
 
   // SY-2: the selection, said in a polite live region.
   useEffect(() => {
@@ -335,7 +494,9 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       // "md, light": the frame's size and theme, in the words its header chips use (announce.ts).
       const facts = framesStore.getState();
       const words = frame ? frameWords(frame, selectFrame(facts, frame.id), facts.viewports, viewSimple.current) : [];
-      node.textContent = gone ? "The selected element is gone after a reload. Selection cleared." : announceText(s.selection, frame?.name, likeThis, words);
+      const msg = gone ? "The selected element is gone after a reload. Selection cleared." : announceText(s.selection, frame?.name, likeThis, words);
+      node.textContent = msg;
+      announce(msg);
       lost.current = false;
     });
   }, [store, framesStore]);
@@ -343,7 +504,11 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     const node = live.current;
     if (!node) return;
     return boundary.subscribe((b, prev) => {
-      if (b.inside !== prev.inside) node.textContent = boundaryAnnounce(b.inside, prev.inside);
+      if (b.inside !== prev.inside) {
+        const msg = boundaryAnnounce(b.inside, prev.inside);
+        node.textContent = msg;
+        announce(msg);
+      }
     });
   }, [boundary]);
 
@@ -404,6 +569,9 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         if (m.type === "inspa:page-srcs") store.setState((s) => ({ srcs: { ...s.srcs, [f.id]: m.srcs } }));
         if (m.type === "inspa:ready") askSrcs();
         if (m.type === "inspa:ready" || m.type === "inspa:source" || m.type === "inspa:hot-update") refresh(f.id);
+        if (m.type === "inspa:ready" || m.type === "inspa:hot-update") {
+          for (const fn of paintListeners.current) fn(f.id);
+        }
         // OV-14: V and ⌘-click while the app's frame has the keyboard, forwarded by the in-frame overlay.
         const act = interactMessage(m, store.getState().interact);
         if (act && "interact" in act) store.getState().setInteract(false);
@@ -433,7 +601,10 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     // A frame's load (capture: load does not bubble) means a new page: ask for its boxes.
     const onLoad = (e: Event) => {
       const id = (e.target as Element | null)?.closest?.<HTMLElement>("[data-frame]")?.dataset.frame;
-      if (id && e.target instanceof HTMLIFrameElement) refresh(id);
+      if (id && e.target instanceof HTMLIFrameElement) {
+        refresh(id);
+        for (const fn of paintListeners.current) fn(id);
+      }
     };
     root.addEventListener("load", onLoad, true);
     // The page may have changed with no message (its data arrived, a timer ran): a frame is asked again when the
@@ -446,6 +617,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     return () => root.removeEventListener("load", onLoad, true);
   }, [frames, store, boundary]);
   const retry = useRef<(id: string, entered: boolean) => void>(() => {});
+  const paintListeners = useRef(new Set<(frameId: string) => void>());
 
   // The Layers panel (PN-4) selects and hovers through this store, and finds an element's box in these trees.
   useEffect(
@@ -454,7 +626,36 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
         store,
         resolve: (frameId, src, nth) => {
           const tree = trees.current.get(frameId)?.tree;
-          return tree ? findAgain(tree, { frameId, src, nth, box: { x: 0, y: 0, width: 0, height: 0 }, name: "", isComponent: false }) : null;
+          if (!tree) return null;
+          const found = findAgain(tree, { frameId, src, nth, box: { x: 0, y: 0, width: 0, height: 0 }, name: "", isComponent: false });
+          if (found) return found;
+          // A component instance is found by its call site too (a Library insert answers with where it wrote the element);
+          // `file:line` without a column matches any column, as the page's own lookup does.
+          const site = (u: string | undefined) => !!u && (u === src || (src.split(":").length === 2 && u.startsWith(`${src}:`)));
+          const at = tree.nodes.filter((n) => site(n.box.usage) || (n.box.src !== src && site(n.box.src)))[nth];
+          // Not there yet: a page that changed with no message (an insert's hot reload) is asked for its boxes again.
+          if (!at) retry.current(frameId, false);
+          return at ? refOf(frameId, tree, at.i) : null;
+        },
+        boxesFor: (frameId, sources) => {
+          const tree = trees.current.get(frameId)?.tree;
+          if (!tree || !sources.length) return [];
+          const stripLoc = (s: string) => s.replace(/:\d+(?::\d+)?$/, "");
+          const match = (cand: string, q: string) => {
+            if (cand === q || cand.endsWith(`/${q}`) || q.endsWith(`/${cand}`)) return true;
+            const fc = stripLoc(cand);
+            const fq = stripLoc(q);
+            return !!fc && !!fq && (fc === fq || fc.endsWith(`/${fq}`) || fq.endsWith(`/${fc}`));
+          };
+          return tree.nodes
+            .filter((n) => !!n.box.src && sources.some((q) => match(n.box.src!, q) || (n.box.usage ? match(n.box.usage, q) : false)))
+            .map((n) => refOf(frameId, tree, n.i));
+        },
+        onFramePaint: (fn) => {
+          paintListeners.current.add(fn);
+          return () => {
+            paintListeners.current.delete(fn);
+          };
         },
       }),
     [view, store],
@@ -550,6 +751,7 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
       // OV-14: a press on the canvas takes the keyboard back from an app frame (V works again).
       if (store.getState().interact && document.activeElement instanceof HTMLIFrameElement) document.activeElement.blur();
       if ((e.button ?? 0) !== 0 || (store.getState().interact && !(e.metaKey || e.ctrlKey))) return;
+      if (view.getState().historyViewing) return;
       const t = e.target as Element | null;
       if (!t?.closest?.(".ed-frame")) return;
       const hit = at(e, e.metaKey || e.ctrlKey);
@@ -618,21 +820,46 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
     };
   }, [view, store, boundary]);
 
-  const multi = selection.length > 1;
-  const first = selection[0];
-  const reducedMotion = useView((s) => s.reducedMotion);
+  const activeSel = selection.length > 0 ? selection : ringState === "closing" ? closingSel : [];
+  const multi = activeSel.length > 1;
+  const first = activeSel[0];
+  // Matching count for "Like this · n" and the tab badge (same src + usage as LikeRings).
+  const firstTree = first ? trees.current.get(first.frameId)?.tree : undefined;
+  const likeMatches = useMemo(() => {
+    if (!first || multi || !firstTree) return [] as ElementRef[];
+    return firstTree.nodes
+      .filter((n) => n.box.src === first.src && (n.box.usage ?? "") === (first.usage ?? ""))
+      .map((n) => refOf(first.frameId, firstTree, n.i));
+  }, [first, multi, firstTree]);
   // OV-3 "Click: shows it in Layers": the rail's Layers panel opens to the selection. Not in Simple, which has no Layers.
   const showInLayers = useCallback(() => panelLink(view)?.getState().setOpen("layers"), [view]);
   const canShow = !simple && !!panelLink(view);
   const chipLocked = !!first && isLocked(locks, first.src, commands.lockKeyOf);
   const chipInside = !!inside && !simple && !!first && !multi && first.frameId === inside.frameId && first.src === inside.src && first.nth === inside.nth;
+  const doneTextEdit = useCallback(() => {
+    if (!first) return;
+    bridges.current.get(first.frameId)?.bridge.post({ type: "inspa:text-commit-request" as never, version: PROTOCOL_VERSION } as never);
+    const frameEl = [...(layer.current?.parentElement?.querySelectorAll<HTMLElement>("[data-frame]") ?? [])].find((f) => f.dataset.frame === first.frameId);
+    const iframe = frameEl?.querySelector("iframe");
+    iframe?.blur();
+  }, [first]);
   return (
     <>
       <div ref={layer} className="ed-ov" aria-hidden="true" data-testid="editor-overlay">
         <div className="k-hover ed-ov-at" data-testid="editor-hover" hidden />
-        {selection.map((e, i) => (
-          <div key={multi ? `${e.src}#${e.nth}` : "primary"} className="k-sel ed-ov-at" data-testid="editor-sel" data-name={e.name}>
-            {!multi && i === 0 && !typing && unsized !== elementKey(e) && (
+        <div className="k-next ed-ov-at" data-testid="editor-next-ring" data-state="closed" hidden />
+        {activeSel.length > 0 && (
+          <div
+            key="sel-ring"
+            className="k-sel ed-ov-at"
+            data-testid="editor-sel"
+            data-name={first!.name}
+            data-glide="sel-ring"
+            data-state={ringState}
+            data-count={likeAll ? likeAll.count : activeSel.length}
+            data-editing={typing ? "" : undefined}
+          >
+            {!multi && !typing && unsized !== elementKey(first!) && (
               <>
                 <i />
                 <i />
@@ -641,11 +868,15 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
               </>
             )}
           </div>
-        ))}
-        {multi && <div className="k-sel k-sel--multi ed-ov-at ed-sel-bounds" data-testid="editor-sel-bounds" />}
+        )}
+        {multi &&
+          activeSel.map((e, i) => (
+            <div key={elementKey(e)} className="k-sel k-sel--multi ed-ov-at ed-sel-member" data-testid="editor-sel-bounds" data-member={i} />
+          ))}
         <BoundaryMark inside={simple ? null : inside} />
         <HoverLockChip />
         <Measure treeOf={treeOf} />
+        <LikeRings treeOf={treeOf} marquee={marqueePreview} />
         {!typing && (
           <>
             <SpacingHandles treeOf={treeOf} />
@@ -653,19 +884,27 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
             <ReorderDrag store={store} treeOf={treeOf} notify={notify} />
           </>
         )}
-        <ElementMarquee store={store} treeOf={treeOf} refOf={refOf} />
-        <Sketch store={store} treeOf={treeOf} />
-        {selection.length > 0 &&
+        <ElementMarquee
+          store={store}
+          treeOf={treeOf}
+          refOf={refOf}
+          onPreview={setMarqueePreview}
+          onCommitRect={(r) => {
+            marqueeRectRef.current = r;
+          }}
+        />
+        {activeSel.length > 0 &&
           (typing ? (
-            <SelectionChip key="typing" className="k-selchip ed-ov-at" text={EDITING_TEXT_CHIP} instant={reducedMotion} onShow={null} />
+            <SelectionChip key="typing" className="k-selchip ed-ov-at" text={EDITING_TEXT_CHIP} instant={reducedMotion} onShow={null} state={ringState} />
           ) : chipLocked && !chipInside ? (
             <SelectionChip
               key="lock"
               className="k-selchip k-selchip--lock ed-ov-at"
-              text={lockChip(multi ? chipText(selection, simple) : first!.name)}
+              text={lockChip(multi ? chipText(activeSel, simple) : first!.name)}
               instant={reducedMotion}
               onShow={canShow ? showInLayers : null}
               locked
+              state={ringState}
             >
               <LockGlyph />
             </SelectionChip>
@@ -673,12 +912,26 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
             <SelectionChip
               key={chipInside ? "inside" : "chip"}
               className={chipInside ? "k-selchip k-selchip--component ed-ov-at" : "k-selchip ed-ov-at"}
-              text={chipInside ? insideChip(inside) : chipText(selection, simple)}
+              text={chipInside ? insideChip(inside) : chipText(activeSel, simple, likeAll?.count)}
               instant={reducedMotion}
               onShow={canShow ? showInLayers : null}
+              state={ringState}
             />
           ))}
       </div>
+      <SelectionBar
+        store={store}
+        frames={frames}
+        commands={commands}
+        locks={locks}
+        parentOf={barParentOf}
+        structure={directEdit.structure}
+        typing={typing}
+        root={barRoot}
+        likeMatches={likeMatches}
+        ringState={ringState}
+        onDoneText={doneTextEdit}
+      />
       {interact && (
         <div className="v-banner v-banner--quiet ed-interact-banner" role="status" data-testid="editor-interact-banner">
           {INTERACT_BANNER}
@@ -687,19 +940,6 @@ function OverlayDraw({ store }: { store: OverlayStore }) {
           </button>
         </div>
       )}
-      <ElementBar
-        store={store}
-        commands={commands}
-        edit={directEdit}
-        locked={chipLocked}
-        onLock={() =>
-          first &&
-          void commands.setLock?.(first.src, !chipLocked).then(
-            () => announceLock(lockAnnounce(first.name, !chipLocked)),
-            () => announceLock("Couldn't change the lock"),
-          )
-        }
-      />
       {notice && (
         <div
           className={`v-banner v-banner--quiet ed-edit-notice${notice.failed ? " ed-edit-notice--failed" : ""}`}

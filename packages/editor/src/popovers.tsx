@@ -4,9 +4,11 @@
  *
  * - **inspa menu** (the mark, SH-8): Home, Connections, Settings, Keyboard shortcuts, What's new, Send feedback, the
  *   classic editor while the new one is behind its switch, Quit.
- * - **Project** (the name, SH-9): the client it runs under, if any (#278), the project's facts (Pro), then Switch to
- *   and Open a folder.
- * - **App status** (SH-10): the dev server, Start when stopped, Restart and Open in terminal (a repo file with "I ship code").
+ * - **Project menu** (the name, V3-05 state 5): Home, Open project…, Copy link to this canvas, Settings, Hide chrome.
+ * - **Project** (Open project…, SH-9): the client it runs under, if any (#278), the project's facts (Pro), then Switch
+ *   to and Open a folder.
+ * - **App status** (SH-10, V3-05's log): the dev server, Start when stopped, Restart and Open in terminal (a repo file
+ *   with "I ship code").
  * - **Session** (the chip, SH-11): where it started, steps, ready, behind main; Catch up, Fork, Rename, Switch, and
  *   Reset to main, which asks first.
  * - **Share** (SH-16), under the people island: people by email, the Live, Snapshot and Private links (FR-17,
@@ -14,12 +16,15 @@
  *
  * A command the host doesn't have yet stays in place, `aria-disabled`, with a tooltip that says so.
  *
- * Motion (docs/polish.md, "Menus, popovers"): it comes in from the island's side (the kit's `[data-starting-style]`
- * pose, 140 ms ease-out); a second popover while one is open swaps with no animation. Escape and a press anywhere
- * outside close it at once; Escape gives focus back to the button that opened it.
+ * Motion (V3-05 MO-ISL-9 to 11, V3-01 recipes): it grows from its button on glide (the Popover primitive's liquid
+ * mode; menus open 6 px below, dialogs 8), a menu's one highlight pill glides between rows on snap, and it leaves on
+ * the 120 ms fade toward the button, inert, before it unmounts; a second popover while one is open takes its place at
+ * once. Escape and a press anywhere outside close it; Escape gives focus back to the button that opened it.
  */
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Popover } from "./surfaces/Popover.js";
+import { toast } from "./surfaces/toasts.js";
+import { usePresence } from "./sheets/Sheet.js";
 import { ShareLinks, shareWords } from "./share/ShareLinks.js";
 import { appStatus, initials, personColor, type ProjectFacts } from "./session.js";
 import { toolTargets } from "./present/targets.js";
@@ -32,12 +37,14 @@ import { guarded, MenuSlotItems, useSlot } from "./cloud/SlotHosts.js";
 /** Which island button opens each popover, to give focus back to it. */
 const TRIGGER: Record<PopoverName, string> = {
   menu: "editor-mark",
+  "project-menu": "editor-project",
   project: "editor-project",
   status: "editor-app-state",
   session: "editor-session",
   share: "editor-share",
   export: "editor-export",
   zoom: "editor-zoom-pct",
+  more: "editor-more",
 };
 
 /** The tooltip on a command the host doesn't have yet. */
@@ -45,7 +52,9 @@ const NOT_YET = "Not wired in this editor yet (#312)";
 const CLOUD = "Needs inspa Cloud";
 
 export function Popovers() {
-  const popover = useView((s) => s.popover);
+  const open = useView((s) => s.popover);
+  // V3-05 MO-ISL-11: a closing popover stays through its 120 ms exit fade (liquid.exit), inert, then unmounts.
+  const { shown: popover, closing } = usePresence(open);
   /** The popover open before this one: a swap shows the new one in place, with no animation. */
   const last = useRef<PopoverName | null>(null);
   const swapped = popover !== null && last.current !== null && last.current !== popover;
@@ -54,9 +63,18 @@ export function Popovers() {
   }, [popover]);
 
   const animate = !swapped;
+  return <ClosingContext.Provider value={closing}>{which(popover, animate)}</ClosingContext.Provider>;
+}
+
+/** Whether the popover on screen is leaving (its exit fade); every island popover reads it through Pop. */
+const ClosingContext = createContext(false);
+
+function which(popover: PopoverName | null, animate: boolean) {
   switch (popover) {
     case "menu":
       return <MainMenu animate={animate} />;
+    case "project-menu":
+      return <ProjectMenu animate={animate} />;
     case "project":
       return <ProjectPop animate={animate} />;
     case "status":
@@ -90,10 +108,21 @@ function Pop({
   side?: "l" | "r";
   children: ReactNode;
 }) {
-  const popover = useView((s) => s.popover);
+  const open = useView((s) => s.popover);
+  const closing = useContext(ClosingContext);
+  // While it leaves, the view has no popover: it keeps its own anchor (the button it grew from).
+  const [popover] = useState(open);
   const view = useViewApi();
-  const anchor = useCallback(() => (popover ? document.querySelector<HTMLElement>(`[data-testid="${TRIGGER[popover]}"]`) : null), [popover]);
+  const anchor = useCallback(
+    () =>
+      popover
+        ? (document.querySelector<HTMLElement>(`[data-testid="${TRIGGER[popover]}"]`) ??
+          (popover === "share" ? document.querySelector<HTMLElement>('[data-testid="editor-more"]') : null))
+        : null,
+    [popover],
+  );
   const onClose = useCallback(() => view.getState().open(null), [view]);
+  // V3-05 › Menus: island menus open 6 px below their button (dialogs keep the kit's 8 px).
   return (
     <Popover
       anchor={anchor}
@@ -105,6 +134,9 @@ function Pop({
       testId={testId}
       {...(className ? { className } : {})}
       keepOpenOn=".ed-isl"
+      gap={role === "menu" ? 6 : 8}
+      liquid
+      closing={closing}
     >
       {children}
     </Popover>
@@ -122,22 +154,25 @@ function Item({
   danger,
   title,
   keepOpen,
+  icon,
 }: {
   cmd: (() => void) | undefined;
   children: ReactNode;
   kbd?: string;
   right?: ReactNode;
-  role?: "menuitem" | undefined;
+  role?: "menuitem" | null;
   testId?: string;
   danger?: boolean;
   title?: string;
   keepOpen?: boolean;
+  /** A 14 px icon's path, before the label. */
+  icon?: string;
 }) {
   const view = useViewApi();
   return (
     <button
       type="button"
-      role={role}
+      {...(role ? { role } : {})}
       className="ed-li ed-press"
       aria-disabled={!cmd || undefined}
       data-danger={danger ? "" : undefined}
@@ -149,10 +184,68 @@ function Item({
         cmd();
       }}
     >
+      {icon ? <RowIcon d={icon} /> : null}
       <span className="ed-li-t">{children}</span>
       {kbd ? <span className="ed-kbd">{kbd}</span> : null}
       {right ? <span className="ed-li-r">{right}</span> : null}
     </button>
+  );
+}
+
+/** A 14 px menu-row icon (V3-05 › Menus), in --muted. */
+function RowIcon({ d }: { d: string }) {
+  return (
+    <svg
+      className="ed-li-ic"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={d} />
+    </svg>
+  );
+}
+
+/**
+ * The project menu (V3-05, state 5): it unfolds from the project's name. Home, Open project… (the project's facts,
+ * its client and Switch to), Copy link to this canvas, Settings and Hide chrome.
+ */
+function ProjectMenu({ animate }: { animate: boolean }) {
+  const view = useViewApi();
+  const copy = () => {
+    const url = window.location.href;
+    void navigator.clipboard?.writeText(url).then(
+      () => toast("Link copied"),
+      () => toast("Couldn't copy the link"),
+    );
+  };
+  return (
+    <Pop label="Project" role="menu" animate={animate} testId="project-menu" className="ed-menu">
+      <Item cmd={() => view.getState().openSheet("home")} kbd="⌘⇧H" testId="project-menu-home" icon="M2.5 7.5L8 3l5.5 4.5V13H2.5z">
+        Home
+      </Item>
+      <Item cmd={() => view.getState().open("project")} kbd="⌘O" testId="project-menu-open" icon="M2 4.5h4l1.5 1.5H14V12.5H2z" keepOpen>
+        Open project…
+      </Item>
+      <Item cmd={copy} testId="project-menu-copy" icon="M6.5 9.5l3-3M7 4.5l1-1a2.5 2.5 0 013.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 014.5 9l1-1">
+        Copy link to this canvas
+      </Item>
+      <Item
+        cmd={() => view.getState().openSheet("settings", "general")}
+        kbd="⌘,"
+        testId="project-menu-settings"
+        icon="M8 5.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5zM8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"
+      >
+        Settings
+      </Item>
+      <Item cmd={() => view.getState().toggleChrome()} kbd="⌘\" testId="project-menu-hide" icon="M2 3h12v10H2zM6 3v10">
+        Hide chrome
+      </Item>
+    </Pop>
   );
 }
 
@@ -388,7 +481,11 @@ function SessionPop({ animate }: { animate: boolean }) {
         )}
         {confirming ? (
           <div className="ed-confirm" role="group" aria-label={ship ? "Reset to main?" : "Start over?"}>
-            <span>{ship ? "Reset this session to main?" : "Start this session over from the original?"} Its steps stay in History.</span>
+            <span>
+              {ship ? "Reset this session to main?" : "Start this session over from the original?"} Every file this session changed goes back to how it was when
+              the session started, including edits that were never recorded as a step. A copy of what is discarded is kept in .inspa/recovered, and the steps
+              stay in History. Drawings on the canvas are kept.
+            </span>
             <div className="ed-row">
               <Btn cmd={c.resetToMain}>Reset</Btn>
               <button type="button" className="ip-kit-btn ip-kit-btn--ghost ip-kit-btn--sm" data-autofocus onClick={() => setConfirming(false)}>
@@ -520,7 +617,7 @@ function SharePop({ animate }: { animate: boolean }) {
       <span className="ed-hr" />
       <div className="ed-share-group">
         <Item
-          role={undefined}
+          role={null}
           cmd={() =>
             view.getState().openTool({
               kind: "crit",
@@ -532,7 +629,7 @@ function SharePop({ animate }: { animate: boolean }) {
           Crit deck…
         </Item>
         <Item
-          role={undefined}
+          role={null}
           cmd={
             c.tools?.exportImage
               ? () =>
@@ -551,15 +648,15 @@ function SharePop({ animate }: { animate: boolean }) {
       <span className="ed-hr" />
       <div className="ed-share-group">
         {words.sessionRules && (
-          <Item role={undefined} cmd={c.sessionRules} title={CLOUD} right={<span className="ed-cloud">Cloud</span>} testId="editor-share-rules">
+          <Item role={null} cmd={c.sessionRules} title={CLOUD} right={<span className="ed-cloud">Cloud</span>} testId="editor-share-rules">
             Session rules
           </Item>
         )}
-        <Item role={undefined} cmd={c.copyPreviewUrl} testId="editor-share-copy">
+        <Item role={null} cmd={c.copyPreviewUrl} testId="editor-share-copy">
           Copy local preview URL
         </Item>
         {shareSlot && (
-          <Item role={undefined} cmd={guarded(shareSlot.run)} testId="slot-share-button">
+          <Item role={null} cmd={guarded(shareSlot.run)} testId="slot-share-button">
             {shareSlot.label}
           </Item>
         )}

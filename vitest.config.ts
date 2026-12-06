@@ -18,7 +18,11 @@ const packagesTest = {
   // Test packages against each other's source, so `npm test` works on a clean clone (no build).
   alias: {
     "@inspa/core": fileURLToPath(new URL("./packages/core/src/index.ts", import.meta.url)),
+    "@inspa/protocol/overlay/constants": fileURLToPath(new URL("./packages/protocol/src/overlay/constants.ts", import.meta.url)),
+    "@inspa/protocol": fileURLToPath(new URL("./packages/protocol/src/index.ts", import.meta.url)),
     "@inspa/agents": fileURLToPath(new URL("./packages/agents/src/index.ts", import.meta.url)),
+    "@inspa/data/node": fileURLToPath(new URL("./packages/data/src/node.ts", import.meta.url)),
+    "@inspa/data": fileURLToPath(new URL("./packages/data/src/index.ts", import.meta.url)),
     "@inspa/vite-plugin/transform": fileURLToPath(new URL("./packages/vite-plugin/src/transform.ts", import.meta.url)),
     "@inspa/vite-plugin/preview-env": fileURLToPath(new URL("./packages/vite-plugin/src/preview-env.ts", import.meta.url)),
     // @inspa/next still imports the overlay by this name (packages/next/src/overlay-client.ts); it is @inspa/overlay's

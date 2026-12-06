@@ -140,19 +140,19 @@
   box-shadow: inset 0 0 0 var(--k-px) var(--measure);
 }
 
-/* OV-7: edge bars, 4 × 16 px, 2 px radius, white with a 1.5 px ring in the box's colour. */
+/* OV-7: edge bars, 5 × 20 px, 2.5 px radius, white with a 2 px ring in the box's colour. */
 .k-sel > .k-edge {
-  width: calc(4 * var(--k-px));
-  height: calc(16 * var(--k-px));
-  border-radius: calc(2 * var(--k-px));
+  width: calc(5 * var(--k-px));
+  height: calc(20 * var(--k-px));
+  border-radius: calc(2.5 * var(--k-px));
   background: var(--white);
-  box-shadow: 0 0 0 calc(1.5 * var(--k-px)) var(--k-color);
+  box-shadow: 0 0 0 calc(2 * var(--k-px)) var(--k-color);
 }
-.k-sel > .k-edge:is([data-edge="n"], [data-edge="s"]) { width: calc(16 * var(--k-px)); height: calc(4 * var(--k-px)); }
-.k-sel > .k-edge[data-edge="n"] { top: calc(-2.5 * var(--k-px)); left: calc(50% - 8 * var(--k-px)); }
-.k-sel > .k-edge[data-edge="s"] { bottom: calc(-2.5 * var(--k-px)); left: calc(50% - 8 * var(--k-px)); }
-.k-sel > .k-edge[data-edge="e"] { right: calc(-2.5 * var(--k-px)); top: calc(50% - 8 * var(--k-px)); }
-.k-sel > .k-edge[data-edge="w"] { left: calc(-2.5 * var(--k-px)); top: calc(50% - 8 * var(--k-px)); }
+.k-sel > .k-edge:is([data-edge="n"], [data-edge="s"]) { width: calc(20 * var(--k-px)); height: calc(5 * var(--k-px)); }
+.k-sel > .k-edge[data-edge="n"] { top: calc(-3.75 * var(--k-px)); left: calc(50% - 10 * var(--k-px)); }
+.k-sel > .k-edge[data-edge="s"] { bottom: calc(-3.75 * var(--k-px)); left: calc(50% - 10 * var(--k-px)); }
+.k-sel > .k-edge[data-edge="e"] { right: calc(-3.75 * var(--k-px)); top: calc(50% - 10 * var(--k-px)); }
+.k-sel > .k-edge[data-edge="w"] { left: calc(-3.75 * var(--k-px)); top: calc(50% - 10 * var(--k-px)); }
 
 /* OV-7, OV-6, OV-13: a readout on the measure label (.k-measure: mono, tabular), at 4.5:1 in both themes. */
 .k-measure.k-readout {

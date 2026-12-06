@@ -1,30 +1,28 @@
 /**
- * The project island (master doc › E07 Islands, SH-7): 12 px from the top-left, 40 px tall, 4 px inset, 32 px
- * buttons. What you're in: the mark (SH-8, the inspa menu; it winds while an agent works), the project's name (SH-9,
- * its popover), the app status (SH-10), a divider, the session chip (SH-11, Pro only) and History (SH-12).
+ * The project island (master doc › Canvas screens › V3-05 Islands, which replaces E07 SH-7 to SH-12): top-left, 12 px
+ * from the window's edges, 44 px tall, 6 px inset, 32 px buttons. Who and where: the mark (the inspa menu; its ring
+ * winds in the spark colours while any run works), the project's name (the project menu), the app status (a repo file
+ * only: Running, Starting, or App stopped, a button that shows why), the Draft chip (a draft file), a divider, the
+ * branch chip (a repo file with "I ship code" on) and History (its count hides at zero).
  *
- * It never moves when panels open. ⌘\ hides it with the rest of the chrome (the kit's `[data-hidden]` pose). Hover and
- * press change colour in the same frame; nothing here animates but the mark and the step count's crossfade.
+ * Motion (V3-05 › Motion, recipes from V3-01): it arrives on soft when the editor opens (MO-ISL-1); ⌘\ hides it on
+ * the 120 ms fade and brings it back on glide (MO-ISL-2, 3, CSS in editor.css); the ring crossfades in and winds
+ * (MO-ISL-4) and stops at the end of its turn, never mid-turn; the app status chip FLIP-morphs to its new width on
+ * snap with its label crossfading (MO-ISL-5); History's count rolls (MO-ISL-6); buttons sink on press (MO-ISL-8).
  */
-import { useEffect, useRef, useState } from "react";
+import { liquid } from "@inspa/kit/motion";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useStore } from "zustand";
 import { Branch, Chevron, Clock, External } from "./icons.js";
+import { projectIslandModel, statusKind } from "./islands.js";
 import { Mark } from "./Mark.js";
+import { isLive, type RunsStore } from "./runs/store.js";
 import { appStatus, stepsLabel } from "./session.js";
+import { usePresence } from "./sheets/Sheet.js";
 import { useSession, useView, useViewApi } from "./stores.js";
 import type { Popover } from "./view.js";
 import { tip } from "./surfaces/tips.js";
-
-/** The app status chip's clock: "Starting · 4 s" counts, and Reloading shows once a reload passes 400 ms. */
-function useNow(active: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!active) return;
-    setNow(Date.now());
-    const t = setInterval(() => setNow(Date.now()), 200);
-    return () => clearInterval(t);
-  }, [active]);
-  return now;
-}
+import { useLiquid } from "./useLiquid.js";
 
 function usePopoverButton(p: Popover) {
   const popover = useView((s) => s.popover);
@@ -32,31 +30,87 @@ function usePopoverButton(p: Popover) {
   return { "aria-expanded": popover === p, onClick: () => view.getState().toggle(p) };
 }
 
-export function ProjectIsland() {
+const NO_RUNS: RunsStore = { getState: () => ({ runs: [] }), subscribe: () => () => {} } as unknown as RunsStore;
+
+/** Any run working: the host's agent signal, or a live run in the runs feed. */
+function useWorking(runs: RunsStore | undefined): boolean {
+  const agent = useSession((s) => s.agent === "working");
+  const live = useStore(runs ?? NO_RUNS, (s) => s.runs.some(isLive));
+  return agent || live;
+}
+
+/** Whether the motion is reduced right now. */
+function reduced(): boolean {
+  return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+/**
+ * MO-ISL-4: winds while working; when the work ends it finishes the turn it is in (its next `animationiteration`),
+ * then fades. A new run before then keeps it going, so the rotation never jumps. Reduced motion: it stops at once.
+ */
+function useWinding(working: boolean, ring: React.RefObject<HTMLElement | null>): boolean {
+  const [winding, setWinding] = useState(working);
+  useEffect(() => {
+    if (working) return setWinding(true);
+    if (!winding) return;
+    const el = ring.current;
+    if (!el || reduced()) return setWinding(false);
+    const stop = () => setWinding(false);
+    el.addEventListener("animationiteration", stop, { once: true });
+    // A turn is 2.4 s: never longer than that, even if the iteration event never comes (a hidden tab).
+    const t = setTimeout(stop, 2500);
+    return () => {
+      el.removeEventListener("animationiteration", stop);
+      clearTimeout(t);
+    };
+  }, [working, winding, ring]);
+  return winding;
+}
+
+export function ProjectIsland({ runs }: { runs?: RunsStore }) {
   const project = useSession((s) => s.project);
   const client = useSession((s) => s.client?.name ?? null);
-  const working = useSession((s) => s.agent === "working");
+  const cur = useSession((s) => s.cur);
+  const working = useWorking(runs);
+  const ring = useRef<HTMLSpanElement>(null);
+  const winding = useWinding(working, ring);
   const hidden = useView((s) => s.chromeHidden);
-  const simple = useView((s) => s.depth === "draft");
+  const draft = useView((s) => s.depth === "draft");
+  const shipCode = useView((s) => s.shipCode);
+  const model = projectIslandModel({ file: draft ? "draft" : "repo", shipCode, history: cur });
   const menu = usePopoverButton("menu");
-  const name = usePopoverButton("project");
+  const name = usePopoverButton("project-menu");
   return (
-    <div className="e-isl e-tl ed-isl" role="group" aria-label="Project" data-testid="project-island" data-hidden={hidden ? "" : undefined} inert={hidden}>
+    <div
+      className="e-isl e-tl ed-isl ed-isl--top"
+      // V3-04 › Regions: the first F6 region; the people island beside it is reached from it by Tab.
+      role="banner"
+      aria-label="Project"
+      data-region="banner"
+      data-testid="project-island"
+      data-state={hidden ? "closed" : "open"}
+      data-hidden={hidden ? "" : undefined}
+      inert={hidden}
+    >
       <button
         type="button"
         className="ed-tb ed-press ed-mark-btn"
-        aria-label={working ? "inspa menu: an agent is working" : "inspa menu"}
+        aria-label={winding ? "inspa menu, an agent is working" : "inspa menu"}
         {...tip("inspa menu")}
         aria-haspopup="menu"
         data-testid="editor-mark"
+        data-working={winding ? "" : undefined}
         {...menu}
       >
-        <Mark working={working} />
+        <span ref={ring} className="ed-mark-ring" aria-hidden="true">
+          <i />
+        </span>
+        <Mark working={winding} />
       </button>
       <button
         type="button"
         className="ed-tb ed-press ed-name"
-        aria-haspopup="dialog"
+        aria-haspopup="menu"
         {...tip(client ? `${client} · ${project ?? "This project"}` : (project ?? "This project"))}
         data-testid="editor-project"
         {...name}
@@ -74,35 +128,67 @@ export function ProjectIsland() {
         <b>{project ?? "This project"}</b>
         <Chevron />
       </button>
-      <AppStatus />
+      {model.appStatus ? <AppStatus /> : null}
+      {model.draftChip ? (
+        <span className="ed-draft-chip" data-testid="editor-draft-chip">
+          Draft
+        </span>
+      ) : null}
       <span className="ed-div" aria-hidden="true" />
-      {!simple && <SessionChip />}
-      <HistoryButton simple={simple} />
+      {model.branch ? <SessionChip /> : null}
+      <HistoryButton count={model.history.count} showCount={model.history.showCount} />
     </div>
   );
 }
 
+/** The chip's accessible name: what it says, as a sentence (V3-05 › Keys and accessibility › Status). */
+const SPOKEN = { running: "App running", starting: "App starting", stopped: "App stopped, show why" } as const;
+
+/**
+ * SH-10 / V3-05: the app status chip. Running (--ok-soft, a live dot), Starting (--warn-soft, a turning quarter
+ * ring), App stopped (--danger-soft): a button that opens the dev server's log and what to do. MO-ISL-5: on a new
+ * status the pill FLIP-morphs to its new width on snap (liquid.morph, its label counter-scaled so it never stretches)
+ * and the new label rises in.
+ */
 function AppStatus() {
   const app = useSession((s) => s.app);
   const depth = useView((s) => s.depth);
-  const ticking = app.state === "starting" || app.state === "reloading";
-  const now = useNow(ticking);
-  const status = appStatus(app, depth, now);
+  const status = appStatus(app, depth);
+  const kind = statusKind(app.state);
   const pop = usePopoverButton("status");
+  const ref = useRef<HTMLButtonElement>(null);
+  const last = useRef<{ label: string; rect: { left: number; top: number; width: number; height: number } } | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const saved = el.style.transform;
+    el.style.transform = "";
+    const r = el.getBoundingClientRect();
+    el.style.transform = saved;
+    const prev = last.current;
+    last.current = { label: status.label, rect: { left: r.left, top: r.top, width: r.width, height: r.height } };
+    if (prev && prev.label !== status.label && Math.abs(prev.rect.width - r.width) > 0.5) void liquid.morph(el, prev.rect, { spring: "snap", radius: 12 });
+  }, [status.label]);
   return (
     <button
+      ref={ref}
       type="button"
       className="ed-press ed-status"
       data-tone={status.tone}
       data-state={status.state}
+      data-status={kind}
       aria-haspopup="dialog"
-      aria-label={`App: ${status.label}`}
-      {...tip(status.hint ?? "The dev server's log")}
+      aria-label={kind === "running" && status.state !== "running" ? `App: ${status.label}` : SPOKEN[kind]}
+      {...tip(status.hint ?? (kind === "stopped" ? "Show why: the dev server's log" : "The dev server's log"))}
       data-testid="editor-app-state"
       {...pop}
     >
-      {status.state === "preview" ? <External /> : <span className="ed-dot" aria-hidden="true" />}
-      <span role="status">{status.label}</span>
+      <span className="ed-status-c" data-counter="">
+        {status.state === "preview" ? <External /> : <span className="ed-dot" aria-hidden="true" />}
+        <span key={status.label} className="ed-status-l" role="status">
+          {status.label}
+        </span>
+      </span>
     </button>
   );
 }
@@ -111,16 +197,15 @@ function SessionChip() {
   const session = useSession((s) => s.session);
   const behind = useSession((s) => s.branch.behind);
   const conflict = useSession((s) => s.branch.conflict);
-  const orig = useView((s) => (s.shipCode ? "main" : "the original"));
   const pop = usePopoverButton("session");
-  const name = session ?? "No session";
+  const name = session ?? "No branch";
   return (
     <button
       type="button"
       className="ed-tb ed-press ed-session"
       aria-haspopup="dialog"
-      aria-label={`Session ${name}${behind ? `, ${behind} behind ${orig}` : ""}${conflict ? ", conflicts with ${orig}" : ""}`}
-      {...tip(conflict ? `This session conflicts with ${orig}` : `Session ${name}`)}
+      aria-label={`Branch ${name}${behind ? `, ${behind} behind main` : ""}${conflict ? ", conflicts with main" : ""}`}
+      {...tip(conflict ? "This branch conflicts with main" : `Branch ${name}`)}
       data-conflict={conflict ? "" : undefined}
       data-testid="editor-session"
       {...pop}
@@ -137,18 +222,49 @@ function SessionChip() {
 }
 
 /**
- * Clock and step count (SH-12); Simple shows the clock only. The count crossfades when a step lands, and a blue dot
- * stays until History is opened after a new step (C11). It opens History and changes on the latest entry.
+ * MO-ISL-6: a count that rolls. The old number moves up 8 px and fades on the exit fade; the new one comes up from
+ * 8 px on snap. Only the new one carries `testId` (and data-tick once it has changed); reduced motion crossfades.
  */
-function HistoryButton({ simple }: { simple: boolean }) {
+export function RollingCount({ value, testId, className = "", arrived = false }: { value: number; testId: string; className?: string; arrived?: boolean }) {
+  const [prev, setPrev] = useState<{ value: number; key: number } | null>(null);
+  const shown = useRef(value);
+  // `arrived`: it mounts because the number just appeared (History's first change, the first change ready): that rolls in too.
+  const ticks = useRef(arrived ? 1 : 0);
+  useLayoutEffect(() => {
+    if (shown.current === value) return;
+    setPrev({ value: shown.current, key: ticks.current });
+    shown.current = value;
+    ticks.current += 1;
+    const t = setTimeout(() => setPrev(null), 160);
+    return () => clearTimeout(t);
+  }, [value]);
+  return (
+    <span className={`ed-roll ${className}`}>
+      {prev ? (
+        <span key={`out-${prev.key}`} className="ed-roll-out" aria-hidden="true">
+          {prev.value}
+        </span>
+      ) : null}
+      <span key={`in-${ticks.current}`} className="ed-roll-in" data-tick={ticks.current > 0 ? "" : undefined} data-testid={testId}>
+        {value}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * History (SH-12, V3-05): the clock, and the count in mono once there is one (zero shows the clock only, never "0").
+ * A blue dot stays until History is opened after a new step (C11). It opens History on the latest change.
+ */
+function HistoryButton({ count, showCount }: { count: number; showCount: boolean }) {
   const cur = useSession((s) => s.cur);
   const seenAt = useView((s) => s.historySeenAt);
   const open = useView((s) => s.sheet === "history");
   const fresh = useSession((s) => s.steps.some((x) => x.at !== undefined && x.at > seenAt));
   const view = useViewApi();
-  const first = useRef(cur);
-  const ticked = first.current !== cur;
   const dot = fresh && !open;
+  // The count as the island first showed it: a later first count rolls in (MO-ISL-6) rather than blinking on.
+  const first = useRef(count);
   return (
     <button
       type="button"
@@ -162,11 +278,40 @@ function HistoryButton({ simple }: { simple: boolean }) {
       onClick={() => view.getState().toggleHistory()}
     >
       <Clock />
-      {!simple && (
-        <span key={cur} className="ed-mono ed-count" data-tick={ticked ? "" : undefined} data-testid="editor-steps-count">
-          {Math.max(0, cur)}
-        </span>
-      )}
+      {showCount ? <RollingCount value={count} testId="editor-steps-count" className="ed-mono ed-count" arrived={first.current !== count} /> : null}
     </button>
+  );
+}
+
+/** How long the ⌘\ hint stays (V3-05 state 12: "gone after 2 s"). */
+export const CHROME_HINT_MS = 2000;
+
+/**
+ * V3-05 state 12: hiding the chrome (⌘\) says how to get it back: a small hint at the bottom that arrives on soft
+ * after the islands have left, and leaves on the fade after 2 s (or as soon as the chrome is back).
+ */
+export function ChromeHint() {
+  const hidden = useView((s) => s.chromeHidden);
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    if (!hidden) return setOn(false);
+    setOn(true);
+    const t = setTimeout(() => setOn(false), CHROME_HINT_MS);
+    return () => clearTimeout(t);
+  }, [hidden]);
+  const { shown, closing } = usePresence(on ? true : null);
+  if (!shown) return null;
+  return <Hint closing={closing} />;
+}
+
+function Hint({ closing }: { closing: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLiquid(ref, closing, { spring: "soft", origin: "50% 100%" });
+  return (
+    <div ref={ref} className="ed-chrome-hint" role="status" data-testid="chrome-hint">
+      <b>Chrome hidden</b>
+      <kbd className="ed-kbd">⌘\</kbd>
+      <span>to bring it back</span>
+    </div>
   );
 }

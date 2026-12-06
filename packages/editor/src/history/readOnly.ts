@@ -33,6 +33,16 @@ export function readOnlyWhile<T extends object>(viewing: boolean, commands: T, k
   return out as T;
 }
 
+export const VIEWING_PAST_REASON = "Viewing the past";
+
+export type ViewingAction = "select" | "send" | "directEdit" | "frameMenu" | "restore";
+
+/** T-HI-03: while viewing the past, canvas selection, composer send, direct edits and frame menus are refused; Restore stays allowed. */
+export function canMutateWhileViewing(viewing: boolean, action: ViewingAction): { ok: true } | { ok: false; reason: typeof VIEWING_PAST_REASON } {
+  if (!viewing || action === "restore") return { ok: true };
+  return { ok: false, reason: VIEWING_PAST_REASON };
+}
+
 /** The inspector's one line while viewing. */
 export function viewingNote(at: string): string {
   return `Viewing ${at} · read-only. Back to now to edit`;

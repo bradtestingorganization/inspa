@@ -10,6 +10,14 @@ export function useFrameBridge(): { frame: Frame | null; bridge: Bridge | null }
   const frames = useDoc((s) => s.frames);
   const found = frames.find((f) => f.id === selected);
   const frame = found && !found.draft && found.src ? found : null;
+  return { frame, bridge: useBridgeFor(frame) };
+}
+
+/** The frames a panel can talk to: live pages, not drafts. */
+export const isLiveFrame = (f: Frame): boolean => !f.draft && !!f.src;
+
+/** The overlay bridge to one given live frame. */
+export function useBridgeFor(frame: Frame | null): Bridge | null {
   const id = frame?.id;
   const src = frame?.src;
   const [bridge, setBridge] = useState<Bridge | null>(null);
@@ -24,5 +32,5 @@ export function useFrameBridge(): { frame: Frame | null; bridge: Bridge | null }
       setBridge(null);
     };
   }, [id, src]);
-  return { frame, bridge };
+  return bridge;
 }

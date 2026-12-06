@@ -26,4 +26,15 @@ describe("read-only while viewing a History step (E12 SF-10, SF-6)", () => {
     expect(viewingNote("13:30")).toBe("Viewing 13:30 · read-only. Back to now to edit");
     expect(viewingPlaceholder("13:30")).toBe("Viewing 13:30 · Back to now to ask the agent");
   });
+
+  it("T-HI-03: refuses selection, composer send, direct edits and frame menus with 'Viewing the past' while allowing Restore", async () => {
+    const mod = await import("./readOnly.js");
+    expect(mod.VIEWING_PAST_REASON).toBe("Viewing the past");
+    expect(mod.canMutateWhileViewing(true, "select")).toEqual({ ok: false, reason: "Viewing the past" });
+    expect(mod.canMutateWhileViewing(true, "send")).toEqual({ ok: false, reason: "Viewing the past" });
+    expect(mod.canMutateWhileViewing(true, "directEdit")).toEqual({ ok: false, reason: "Viewing the past" });
+    expect(mod.canMutateWhileViewing(true, "frameMenu")).toEqual({ ok: false, reason: "Viewing the past" });
+    expect(mod.canMutateWhileViewing(true, "restore")).toEqual({ ok: true });
+    expect(mod.canMutateWhileViewing(false, "select")).toEqual({ ok: true });
+  });
 });

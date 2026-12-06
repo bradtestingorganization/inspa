@@ -167,7 +167,7 @@ describe("@inspa/kit run cards (#313)", () => {
     expect(decl(rule(".e-ring", noPref), "animation")).toBe("e-ring 1.6s linear infinite");
     expect(block(css, "@keyframes e-ring {").replace(/\s+/g, " ").trim()).toBe("to { transform: rotate(1turn); }");
     const canvas = readFileSync(join(kit, "canvas.css"), "utf8");
-    expect(canvas).toMatch(/animation:\s*k-aura 3\.2s ease-in-out infinite alternate/);
+    expect(canvas).toMatch(/animation:\s*k-aura 3\.2s var\(--ease-in-out\) infinite alternate/);
     expect(canvas).not.toMatch(/k-comet/);
   });
 

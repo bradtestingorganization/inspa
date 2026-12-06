@@ -35,8 +35,12 @@ describe("Flows panel (FR-14)", () => {
       ["Pick", "↵"],
       ["Play", null],
       ["Report", null],
+      ["Delete flow", "⌫"],
     ]);
     expect(open[1]?.group).toBe(true);
+    // Delete flow (⌫) is last, set apart, and only there when the host can delete.
+    expect(open.at(-1)).toMatchObject({ id: "delete", label: "Delete flow", keys: "⌫", group: true, run: undefined });
+    expect(flowRowItems({ picked: false, steps: 1, remove: run }).at(-1)?.run).toBe(run);
     expect(flowRowItems({ picked: true, steps: 3, pick: run })[0]?.label).toBe("Put down");
     // No steps: nothing to play or report, so those items have no handler and the menu leaves them out.
     const empty = flowRowItems({ picked: false, steps: 0, pick: run, play: run, report: run });
