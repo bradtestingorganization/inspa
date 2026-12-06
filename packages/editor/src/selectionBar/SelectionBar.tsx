@@ -15,8 +15,8 @@ import { commentTargetOf } from "../people/target.js";
 import { compose } from "../composer/compose.js";
 import "@inspa/kit/menu.css";
 import "./selection-bar.css";
-import { flipTo, liquid } from "@inspa/kit/motion";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { liquid } from "@inspa/kit/motion";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Layer, Scene, SceneOp, ValueRef } from "@inspa/protocol";
 import type { Frame } from "../doc.js";
 import { tokensOf } from "../inspector/designModel.js";
@@ -229,18 +229,8 @@ export function SelectionBar(props: SelectionBarProps) {
   likeMatchesRef.current = likeMatches;
   const schedule = useRef<() => void>(() => {});
   const [typingScene, setTypingScene] = useState(false);
-  // MO-SEL-9: FLIP bar width when toggling inline text editing.
-  const flipBeforeRef = useRef<DOMRect | null>(null);
-  const prevTypingRef = useRef(typing);
-  if (prevTypingRef.current !== typing) {
-    prevTypingRef.current = typing;
-    if (bar.current && !reduced) flipBeforeRef.current = bar.current.getBoundingClientRect();
-  }
-  useLayoutEffect(() => {
-    const before = flipBeforeRef.current;
-    flipBeforeRef.current = null;
-    if (before && bar.current && !reduced) void flipTo(bar.current, before);
-  }, [typing, reduced]);
+  // MO-SEL-9: toggling inline text editing swaps the bar's controls. No FLIP on the bar: its glide owns the transform
+  // (a Web Animation over it would drop it at the origin) and a scale would stretch its text; the controls just swap.
   useEffect(() => {
     const el = root();
     if (!el) return;
@@ -289,21 +279,14 @@ export function SelectionBar(props: SelectionBarProps) {
     let lastBelow: boolean | null = null;
     let camTimer: ReturnType<typeof setTimeout> | undefined;
     let flipTimer: ReturnType<typeof setTimeout> | undefined;
-    let base: { left: number; top: number; width: number; height: number } | null = null;
     const placeBarAt = (b: HTMLElement, x: number, y: number, animate: boolean, isReduced: boolean) => {
-      if (!base) {
-        const saved = b.style.transform;
-        b.style.transform = "";
-        const r = b.getBoundingClientRect();
-        b.style.transform = saved;
-        base = { left: r.left, top: r.top, width: r.width || 1, height: r.height || 36 };
-      }
-      // Keep the kit glide at scale 1 (translate only) so changing bar width between modes never stretches text.
-      const targetRect = { left: base.left + Math.round(x), top: base.top + Math.round(y), width: base.width, height: base.height };
+      // Translate only: the bar's width changes with its controls and kind, so the glide never scales it (a size cached
+      // on the first call would stretch the bar, and its text, when the controls change or it is clicked).
+      const to = { left: Math.round(x), top: Math.round(y), width: 0, height: 0 };
       if (!animate || isReduced) {
-        void liquid.glide(b, targetRect, { reduce: true });
+        void liquid.glide(b, to, { reduce: true, offset: true });
       } else {
-        void liquid.glide(b, targetRect, { spring: "snap", reduce: false });
+        void liquid.glide(b, to, { spring: "snap", reduce: false, offset: true });
       }
     };
     const draw = () => {

@@ -40,7 +40,12 @@ type Rect = { x: number; y: number; width: number; height: number };
 
 async function open(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.addInitScript(() => localStorage.setItem("inspa.editor.welcomed", "1"));
+  // A reload restores the last selection ("inspa:last-selection") and opens its inspector over the right of the canvas,
+  // where the pill T-SEL-13 hovers in its second theme can sit: every open starts with nothing selected.
+  await page.addInitScript(() => {
+    localStorage.setItem("inspa.editor.welcomed", "1");
+    localStorage.removeItem("inspa:last-selection");
+  });
   await page.goto(baseUrl);
   await expect(page.locator("iframe.ed-app")).toHaveAttribute("data-loaded", "", { timeout: 60_000 });
   await expect(page.frameLocator("iframe.ed-app").locator(".pill").first()).toBeVisible({ timeout: 60_000 });

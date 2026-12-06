@@ -207,8 +207,20 @@ function StackList({ runs, host, you, simple, life }: { runs: Run[]; host: RunsH
     for (const el of list.current?.querySelectorAll<HTMLElement>(":scope > [data-run]") ?? []) {
       const id = el.dataset.run!;
       const was = rects.current.get(id);
-      if (was) flipTo(el, was, { spring: springs.snap });
-      next.set(id, el.getBoundingClientRect());
+      // A line that is entering, growing into its card or folding back (liquid sets data-state opening / closing) owns
+      // its transform: a FLIP on top of it would paint over the morph (a Web Animation beats the inline transform) and
+      // the card would jump instead of grow (T-RN-16). Its place is remembered untransformed, so the FLIP that follows
+      // the motion measures from where the line is, not from a frame of the motion.
+      const moving = el.dataset.state === "opening" || el.dataset.state === "closing";
+      if (was && !moving) flipTo(el, was, { spring: springs.snap });
+      if (moving) {
+        const inline = el.style.transform;
+        el.style.transform = "";
+        next.set(id, el.getBoundingClientRect());
+        el.style.transform = inline;
+      } else {
+        next.set(id, el.getBoundingClientRect());
+      }
     }
     rects.current = next;
   });
@@ -281,6 +293,8 @@ function RunLine({ run, host, you, simple, life }: { run: Run; host: RunsHost; y
       if (body) body.dataset.state = "open";
       return;
     }
+    // A list FLIP still running on this line would hold its own transform over the morph's: the morph takes over.
+    for (const a of el.getAnimations()) a.cancel();
     const p = liquid.morph(el, from, { spring: "glide", radius: open ? 16 : 14 });
     if (body) {
       body.dataset.motion = el.dataset.motion ?? "glide";

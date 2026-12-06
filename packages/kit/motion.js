@@ -685,7 +685,7 @@ const glideBase = new WeakMap();
  * it stays; a second glide mid-flight bends toward the new target with its velocity. Instant under reduced motion.
  * @param {HTMLElement} marker
  * @param {{ left: number, top: number, width: number, height: number }} toRect
- * @param {LiquidOptions} [o]
+ * @param {LiquidOptions & { offset?: boolean }} [o]
  * @returns {Promise<void>}
  */
 function glide(marker, toRect, o = {}) {
@@ -700,7 +700,11 @@ function glide(marker, toRect, o = {}) {
     base = { left: r.left, top: r.top, width: r.width || 1, height: r.height || 1 };
     glideBase.set(marker, base);
   }
-  const to = [toRect.left - base.left, toRect.top - base.top, toRect.width / base.width, toRect.height / base.height];
+  // `offset`: the rect's left and top are the translation itself and the size never scales, for a marker whose own
+  // width changes (a bar whose controls change): a cached first-call size would stretch it.
+  const to = o.offset
+    ? [toRect.left, toRect.top, 1, 1]
+    : [toRect.left - base.left, toRect.top - base.top, toRect.width / base.width, toRect.height / base.height];
   /** @param {number[]} x */
   const paint = (x) => {
     const [tx, ty, sx, sy] = /** @type {[number, number, number, number]} */ (x);

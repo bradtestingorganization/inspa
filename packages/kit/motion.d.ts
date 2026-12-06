@@ -145,6 +145,9 @@ export declare const liquid: {
   exit(el: HTMLElement, options?: LiquidOptions & { remove?: boolean }): Promise<void>;
   /** FLIP from `before` into its place now; `[data-counter]` counter-scales; `radius` keeps corners with clip-path. */
   morph(el: HTMLElement, before: RectLike, options?: LiquidOptions & { radius?: number; to?: "open" | "closed" }): Promise<void>;
-  /** One persistent marker travels to `toRect` with transform only (snap unless named). */
-  glide(marker: HTMLElement, toRect: RectLike, options?: LiquidOptions): Promise<void>;
+  /**
+   * One persistent marker travels to `toRect` with transform only (snap unless named). With `offset`, `toRect.left` and
+   * `toRect.top` are the translation itself and the size never scales (a marker whose own width changes).
+   */
+  glide(marker: HTMLElement, toRect: RectLike, options?: LiquidOptions & { offset?: boolean }): Promise<void>;
 };

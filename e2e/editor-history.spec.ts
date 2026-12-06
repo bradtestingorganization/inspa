@@ -66,6 +66,10 @@ async function open(page: Page) {
   await page.goto(new URL("/", baseUrl).toString());
   await expect(page.getByTestId("editor-rail")).toBeVisible({ timeout: 30_000 });
   await page.mouse.click(720, 450);
+  // That click selects the frame and its inspector enters on the same sheet History uses; on a busy machine Shift+H can
+  // land while it is still entering, and History would then open already opaque. Start from no inspector at all.
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("editor-inspector")).toHaveCount(0);
 }
 
 test("a run lands: its landed line, its run card and the History dot each open the sheet on that turn", async ({ page }, info) => {
