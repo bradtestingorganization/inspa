@@ -40,6 +40,7 @@ import { checkRows, checkWord, scoreMiss, scoreText, type CheckRow } from "./che
 import { allowLabel, approvalRule, approvalSummary, approvalTitle } from "./approval.js";
 import { closeCompare, openCompare } from "../surfaces/compare.js";
 import { errorLine, failureTitle, failureWhere, triedFixLine } from "./failure.js";
+import { clashLabels } from "./clash.js";
 import { useRunsKeys } from "./useRunsKeys.js";
 import { createLineLife, newlyEnded, type LineLife } from "./landed.js";
 import { useLiquid } from "../useLiquid.js";
@@ -1072,28 +1073,58 @@ export function QuestionCard({ run, commands }: { run: Run; commands: RunsComman
 /** RN-7 the clash card: both versions side by side, never a silent overwrite. No git words. */
 function ClashCard({ run, commands }: { run: Run; commands: RunsCommands }) {
   const m = run.merge!;
-  const pick = (c: "keep-ours" | "keep-theirs" | "combine" | "send-back") => commands.resolve?.(run.id, c);
+  const l = clashLabels(m);
+  // One pick per clash: the buttons go quiet until the server answers (a refusal comes back as needsError).
+  const [picked, setPicked] = useState(false);
+  useEffect(() => setPicked(false), [m, run.needsError]);
+  const off = !commands.resolve || picked;
+  const pick = (c: "keep-ours" | "keep-theirs" | "combine" | "send-back") => {
+    setPicked(true);
+    commands.resolve?.(run.id, c);
+  };
   return (
     <div className="v-card v-card--need ed-approval" data-testid="run-clash" data-run={run.id} role="group" aria-label="Clash">
       <div className="t">Two changes clashed. Pick one.</div>
       <div className="ed-approval-prompt">{m.element}</div>
-      <div className="e">
-        <b>{m.ours.who}</b>
+      <div className="e" data-testid="run-clash-ours">
+        <b>{l.ours}</b>
         <pre>{m.ours.source}</pre>
       </div>
-      <div className="e">
-        <b>{m.theirs.who}</b>
+      <div className="e" data-testid="run-clash-theirs">
+        <b>{l.theirs}</b>
         <pre>{m.theirs.source}</pre>
       </div>
+      {run.needsError && (
+        <div className="e" role="alert" data-testid="run-clash-error">
+          {run.needsError}
+        </div>
+      )}
       <div className="a">
-        <button type="button" className="v-act v-act--primary" data-testid="run-keep-ours" disabled={!commands.resolve} onClick={() => pick("keep-ours")}>
-          Keep {m.ours.who}
+        <button type="button" className="v-act v-act--primary" data-testid="run-keep-ours" disabled={off} onClick={() => pick("keep-ours")}>
+          {l.keepOurs}
         </button>
-        <button type="button" className="v-act" data-testid="run-keep-theirs" disabled={!commands.resolve} onClick={() => pick("keep-theirs")}>
-          Keep {m.theirs.who}
+        <button type="button" className="v-act" data-testid="run-keep-theirs" disabled={off} onClick={() => pick("keep-theirs")}>
+          {l.keepTheirs}
         </button>
-        <button type="button" className="v-act" data-testid="run-combine-clash" disabled={!commands.resolve} onClick={() => pick("combine")}>
+        <button
+          type="button"
+          className="v-act"
+          data-testid="run-combine-clash"
+          title="An agent makes one version with both changes"
+          disabled={off}
+          onClick={() => pick("combine")}
+        >
           Combine
+        </button>
+        <button
+          type="button"
+          className="v-act"
+          data-testid="run-send-back-clash"
+          title="The run tries again on the element as it is now"
+          disabled={off}
+          onClick={() => pick("send-back")}
+        >
+          Send back
         </button>
       </div>
     </div>
