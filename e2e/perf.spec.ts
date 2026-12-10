@@ -1343,15 +1343,17 @@ test("T-MO-08: the selection ring gliding across 20 elements runs no main-thread
     await page.goto(new URL("/", baseUrl).toString());
     const pill = page.frameLocator("iframe.ed-app").first().locator(".pill").first();
     await expect(pill).toBeVisible({ timeout: 30_000 });
-    const b = (await pill.boundingBox())!;
-    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
-    await expect(page.getByTestId("editor-hover")).toBeVisible({ timeout: 30_000 });
-    await page.mouse.down();
-    await page.mouse.up();
-    await expect(page.locator('[data-glide="sel-ring"]')).toHaveCount(1);
-    await page.waitForTimeout(700);
     const ring = page.locator('[data-glide="sel-ring"]');
     const result = await motionLongTask("the selection ring gliding across 20 elements", async () => {
+      // Each round walks from the same pill (#1131): a round that went on from where the last one ended walked off the
+      // frame's elements by the third round, and the ring stayed put.
+      const b = (await pill.boundingBox())!;
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+      await expect(page.getByTestId("editor-hover")).toBeVisible({ timeout: 30_000 });
+      await page.mouse.down();
+      await page.mouse.up();
+      await expect(ring).toHaveCount(1);
+      await page.waitForTimeout(700);
       const places = new Set<string>([await ring.evaluate((el) => el.style.transform)]);
       await longTasksStart(page);
       for (let i = 0; i < 20; i++) {
