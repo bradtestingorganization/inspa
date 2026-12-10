@@ -121,6 +121,7 @@ export * from "./proposals.js";
 export * from "./prototypes.js";
 export * from "./recipes.js";
 export * from "./routes.js";
+export { entryFiles, openRunContext } from "./open-run-context.js";
 export * from "./rules.js";
 export * from "./scratch-images.js";
 export * from "./scratch.js";

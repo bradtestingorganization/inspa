@@ -187,6 +187,26 @@ export function parseDrawnMarks(v: unknown): DrawnMark[] {
   });
 }
 
+/** An open run's target (#1133): the routes on the canvas and the one in focus. */
+export interface OpenTarget {
+  kind: "open";
+  visible?: string[];
+  focus?: string;
+}
+
+/** At most this many routes an open run names as on the canvas (protocol `EditTargetSchema`). */
+const MAX_OPEN_VISIBLE = 40;
+
+/** Validate an edit's `target` (#1133): undefined when absent; only kind `open`; bad routes are dropped. Throws BadRequest. */
+export function parseOpenTarget(v: unknown): OpenTarget | undefined {
+  if (v === undefined || v === null) return undefined;
+  const t = (typeof v === "object" ? v : {}) as Record<string, unknown>;
+  if (t.kind !== "open") throw new BadRequest('target.kind must be "open"');
+  const visible = Array.isArray(t.visible) ? [...new Set(t.visible.map(parseRoute).filter((r): r is string => !!r))].slice(0, MAX_OPEN_VISIBLE) : [];
+  const focus = parseRoute(t.focus);
+  return { kind: "open", ...(visible.length ? { visible } : {}), ...(focus ? { focus } : {}) };
+}
+
 /** Validate and normalise the request body into runEdit's inputs. Throws BadRequest. */
 export function parseEditRequest(raw: string): {
   selection: Selection;
@@ -206,6 +226,8 @@ export function parseEditRequest(raw: string): {
   viewStates?: ViewStates;
   /** RN-10 `fix` (#443): the failed run whose held step this edit starts from. */
   fromHeldStep?: string;
+  /** Open run (#1133): sent with nothing selected. `selection.src` is then empty until the route anchors the run. */
+  target?: OpenTarget;
 } {
   let body: unknown;
   try {
@@ -246,6 +268,21 @@ export function parseEditRequest(raw: string): {
   const route = parseRoute(rawRoute);
   const view = parseShotView(rawView);
   const viewStates = view ? parseViewStates(rawView) : undefined;
+  // Open run (#1133): nothing selected, `target: { kind: "open", visible?, focus? }`. The route anchors it (edit-api).
+  const target = parseOpenTarget((body as { target?: unknown }).target);
+  if (target && sel === undefined) {
+    if (typeof prompt !== "string" || !prompt.trim()) throw new BadRequest("prompt is required");
+    return {
+      selection: { src: "" },
+      target,
+      prompt: prompt.trim(),
+      ...(fresh === true ? { fresh: true } : {}),
+      ...(typeof replaces === "string" && replaces ? { replaces: replaces.slice(0, 64) } : {}),
+      ...(route ? { route } : {}),
+      ...(view ? { view } : {}),
+      ...(viewStates ? { viewStates } : {}),
+    };
+  }
   if (!sel || typeof sel !== "object") throw new BadRequest("selection is required");
   const s = sel as Record<string, unknown>;
   if (typeof s.src !== "string" || !s.src.trim()) throw new BadRequest("selection.src is required");

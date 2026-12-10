@@ -1421,7 +1421,8 @@ async function execute(
           task = await withAbort(
             planOpenRun(
               planning,
-              (prompt) => planOpen(planning, prompt, runOptions(guards[0]!, wrote)),
+              // Read-only, and quiet: the plan is the run's first event (the editor's contract), not the reads before it.
+              (prompt) => planOpen(planning, prompt, { ...runOptions(guards[0]!, wrote), onEvent: undefined }),
               (plan) => emit({ type: "plan", jobId, screens: planScreens(plan), items: plan.items }),
             ),
             signal,
