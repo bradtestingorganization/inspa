@@ -7,7 +7,17 @@
  * then re-fed from the saved layout (the frames, their facts and the flow arrows), so the row of states, the new draft
  * or the removed frame shows as the file says it. A failed read or save leaves everything as it was.
  */
-import { chromeCheckFor, openCompare, toast, type DocStore, type EditorCommands, type FrameCommands, type FramesProp, type SessionStore } from "@inspa/editor";
+import {
+  chromeCheckFor,
+  openCompare,
+  toast,
+  toasts,
+  type DocStore,
+  type EditorCommands,
+  type FrameCommands,
+  type FramesProp,
+  type SessionStore,
+} from "@inspa/editor";
 import { useMemo, useRef } from "react";
 import type { InspaApi } from "../api.js";
 import { isPinId, MAX_SCREEN_STATES, pinState, removeScreen, rerecordPinnedState, setScreenStates, type Screen, type WorkspaceDoc } from "../canvasModel.js";
@@ -97,6 +107,8 @@ export function useHostFrameOps(
     let captured: { id: string; recipe: StateRecipe; route: string } | null = null;
     // FR-10: the pinned frame whose Re-record was pressed; its next ⌘⇧S replaces that pin instead of adding one.
     let rerecording: string | null = null;
+    // Its "Open the state in this frame…" toast, which goes once the state is recorded again.
+    let rerecordHint: number | null = null;
     const commands: FrameCommands = {
       // Drafts aren't in the layout's screens: an explore draft, a blank draft or a proposal goes through the drafts'
       // own Remove (hostDrafts.ts), which this one used to shadow, so Remove from canvas did nothing on them.
@@ -216,6 +228,8 @@ export function useHostFrameOps(
           if (pin) {
             // Re-record: the same pin, its name kept, with what was just captured. No dialog: there is nothing to name.
             rerecording = null;
+            if (rerecordHint !== null) toasts.dismiss(rerecordHint);
+            rerecordHint = null;
             doc.getState().mirror({ pin: null });
             void save((ws) => rerecordPinnedState(ws, screenOf(id), pin, { route, recipe: r.recipe })).then((ok) => {
               if (ok) toast(`Re-recorded ${f?.name ?? "this state"}`);
@@ -229,7 +243,8 @@ export function useHostFrameOps(
       rerecordState: (id) => {
         if (!pinOfFrame(id)) return;
         rerecording = id;
-        toast("Open the state in this frame, then press ⌘⇧S to record it again");
+        if (rerecordHint !== null) toasts.dismiss(rerecordHint);
+        rerecordHint = toast("Open the state in this frame, then press ⌘⇧S to record it again");
       },
       pinConfirm: (name) => {
         const c = captured;

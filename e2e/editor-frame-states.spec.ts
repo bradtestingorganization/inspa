@@ -233,7 +233,9 @@ async function listenForRestores(page: Page) {
   return () => page.evaluate(() => (window as unknown as { __restores: Array<{ id?: string; ok: boolean; reason?: string; step?: number }> }).__restores);
 }
 
-test("⌘⇧S pins the selected frame's current state: a Pinned frame that survives a reload; a broken replay says so, and Re-record fixes the same pin", async ({ page }) => {
+test("⌘⇧S pins the selected frame's current state: a Pinned frame that survives a reload; a broken replay says so, and Re-record fixes the same pin", async ({
+  page,
+}) => {
   const restores = await listenForRestores(page);
   try {
     await open(page);
@@ -305,6 +307,7 @@ test("⌘⇧S pins the selected frame's current state: a Pinned frame that survi
     await page.keyboard.press("ControlOrMeta+Shift+S");
     await expect(page.getByText(/^Re-recorded /)).toBeVisible({ timeout: 10_000 });
     await expect(page.getByTestId("editor-pin-dialog")).toHaveCount(0);
+    await expect(page.getByText("Open the state in this frame, then press ⌘⇧S to record it again")).toHaveCount(0);
     await expect.poll(() => savedPins("s2")[0]?.recipe.steps[0]?.target?.selector, { timeout: 10_000 }).not.toBe("#gone-from-this-screen");
     const after = savedPins("s2");
     expect(after).toHaveLength(1);

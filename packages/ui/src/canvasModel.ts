@@ -1710,12 +1710,7 @@ export function pinState(
  * and place in the row, with the route and recipe just captured. Never adds a pin. Null when there is no such pin or
  * the capture isn't a route and recipe a pin can hold.
  */
-export function rerecordPinnedState(
-  doc: WorkspaceDoc,
-  id: string,
-  pinId: string,
-  next: { route: string; recipe: StateRecipe },
-): WorkspaceDoc | null {
+export function rerecordPinnedState(doc: WorkspaceDoc, id: string, pinId: string, next: { route: string; recipe: StateRecipe }): WorkspaceDoc | null {
   const s = doc.screens.find((x) => x.id === id);
   if (!s?.pinned?.some((p) => p.id === pinId) || !isPinRoute(next.route) || !isStateRecipe(next.recipe)) return null;
   return {
