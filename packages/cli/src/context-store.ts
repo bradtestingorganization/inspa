@@ -3,10 +3,10 @@
  * links, meeting transcripts, docs and files an agent run should know.
  *
  * - A project's context is `inspa/context/` in the project ({@link projectContextDir}).
- * - A draft keeps its own context with the draft, `<draft folder>/context/` ({@link draftContextDir}). The draft's
- *   folder is `inspa/drafts/<name>/`, so the context follows where the draft lives (`draft-location.ts`: with the
- *   project, on the side branch, or on this computer only). When Make it real links the draft to a repo,
- *   {@link moveDraftContextToProject} moves it into that project's `inspa/context/` and it is gone from the draft.
+ * - A draft keeps its own context with the draft (#1182, Terms › Draft): a draft is its own folder under the projects
+ *   folder (`~/Inspa/<name>`, `projectsRoot()`) with no repo, so its context is `<draft folder>/inspa/context/`
+ *   ({@link draftContextDir}). When Make it real links the draft to a repo, {@link moveDraftContextToProject} moves it
+ *   into that project's `inspa/context/` and it is gone from the draft (#722).
  * - Folders never hold context (`home-folders.ts`).
  *
  * How each kind is stored, by name (the kind is read back from the name):
@@ -21,7 +21,7 @@
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { DESIGN_DIR, draftDir, redactString } from "@inspa/core";
+import { DESIGN_DIR, redactString } from "@inspa/core";
 
 export const CONTEXT_DIR = "context";
 export const CONTEXT_PATH = `${DESIGN_DIR}/${CONTEXT_DIR}`;
@@ -65,8 +65,12 @@ export class ContextError extends Error {
 }
 
 export const projectContextDir = (root: string) => path.join(path.resolve(root), DESIGN_DIR, CONTEXT_DIR);
-/** A draft's own context: `inspa/drafts/<name>/context/` in the project that holds the draft. */
-export const draftContextDir = (root: string, draft: string) => path.join(draftDir(root, draft), CONTEXT_DIR);
+/**
+ * A draft's own context: `<draft folder>/inspa/context/`, where `draftsRoot` is the folder that holds the drafts (the
+ * projects folder, `projectsRoot()`) and `draft` the draft's folder name. Callers take `draft` from the drafts listing
+ * (`drafts-home.ts` `findDraft`), so it is never a path.
+ */
+export const draftContextDir = (draftsRoot: string, draft: string) => projectContextDir(path.join(path.resolve(draftsRoot), draft));
 
 /** `Q3 Brief (final).pdf` → `q3-brief-final`. Never empty, never a path. */
 export function contextSlug(name: string): string {
@@ -244,7 +248,7 @@ export const listDraftContext = (root: string, draft: string) => listContextIn(d
 export const removeDraftContext = (root: string, draft: string, name: string) => removeContextIn(draftContextDir(root, draft), name);
 
 /**
- * Make it real (#595 AC 3): the draft's context (in `from`, the project or computer that holds the draft) moves into
+ * Make it real (#595 AC 3, #722): the draft's context (`from` is the folder that holds the drafts) moves into
  * `toRoot`'s `inspa/context/`. A name already taken there gets `-2`. Answers the moved entries, by their new names.
  */
 export function moveDraftContextToProject(from: string, draft: string, toRoot: string): ContextEntry[] {

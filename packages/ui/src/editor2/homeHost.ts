@@ -5,9 +5,10 @@
  * says the route's own refusal.
  *
  * What Home lists comes from the session: the open project with its design (the session), and the recent projects.
- * Every design and draft across projects arrives with the engine's listing (#314).
+ * Drafts come from `/api/home/drafts` (#1182): every no-repo folder under the projects folder, keyed by its folder
+ * (HomeDraft.project), so opening one opens that folder. Every design across projects arrives with engine's (#314).
  */
-import type { ContextInput, EditorCommands, HomeFolderListing, HomeInfo, HomeItem, SessionStore } from "@inspa/editor";
+import type { ContextInput, EditorCommands, HomeDraft, HomeFolderListing, HomeInfo, HomeItem, SessionStore } from "@inspa/editor";
 
 type Fetch = typeof fetch;
 
@@ -32,10 +33,24 @@ export function homeCommands(store: SessionStore, f: Fetch = (...a) => fetch(...
       (r) => r.count ?? 0,
       () => 0,
     );
+  // A missing route (an older daemon) reads as no drafts.
+  const drafts = () =>
+    call<{ drafts?: Array<{ id: string; name: string; path: string; lastOpened: string; frames: number; context: number }> }>(f, "/api/home/drafts").then(
+      (r): HomeDraft[] =>
+        (r.drafts ?? []).map((d) => ({
+          project: d.path,
+          id: d.id,
+          name: d.name,
+          detail: `${d.frames} ${d.frames === 1 ? "frame" : "frames"} · Context · ${d.context}`,
+          lastOpened: d.lastOpened,
+          context: d.context,
+        })),
+      () => [],
+    );
   return {
     loadHome: async (): Promise<HomeInfo> => {
       const s = store.getState();
-      const [list, count] = await Promise.all([folders(), context()]);
+      const [list, count, draftList] = await Promise.all([folders(), context(), drafts()]);
       const open = s.project
         ? [
             {
@@ -49,7 +64,7 @@ export function homeCommands(store: SessionStore, f: Fetch = (...a) => fetch(...
           ]
         : [];
       const others = s.recent.filter((r) => r.name !== s.project).map((r) => ({ id: r.id, name: r.name, context: 0, designs: [] }));
-      return { ...list, projects: [...open, ...others], drafts: [] };
+      return { ...list, projects: [...open, ...others], drafts: draftList };
     },
     createFolder: async (name) => {
       await call(f, "/api/home/folders", { method: "POST", body: JSON.stringify({ name }) });
