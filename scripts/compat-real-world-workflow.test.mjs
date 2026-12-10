@@ -66,7 +66,8 @@ const runStep = (name, { env = {}, answers = [] } = {}) =>
 
 describe("the real-world workflow", () => {
   it("runs on a schedule and on demand on GitHub's hosted runners, one run at a time, with time limits, and not in ci", () => {
-    expect(yml).toMatch(/schedule:\n\s+- cron: "\d+ \d+ \* \* \*"/);
+    // Weekly since #1132 (docs/company.md, CI targets), with a comment line saying why.
+    expect(yml).toMatch(/schedule:\n(\s+#.*\n)*\s+- cron: "\d+ \d+ \* \* 0"/);
     expect(yml).toMatch(/workflow_dispatch:\n\s+inputs:\n\s+apps:\n[\s\S]+?default: "all"/);
     expect(yml).not.toMatch(/\n\s+(push|pull_request|pull_request_target|merge_group):/);
     expect(yml).toMatch(/concurrency:\n\s+group: compat-real-world\n\s+cancel-in-progress: false/);
