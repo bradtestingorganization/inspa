@@ -80,7 +80,7 @@
   font-weight: var(--fw-semibold);
 }
 /* RN-4: a teammate's run carries their avatar (kit .v-av, the person colour), sized like .k-agentchip's. */
-.ed-agenttag-av {
+.ed-agenttag > .ed-agenttag-av {
   width: 16px;
   height: 16px;
   margin-left: -3px;
