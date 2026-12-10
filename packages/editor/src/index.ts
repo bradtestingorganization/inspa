@@ -307,3 +307,4 @@ export { inBackground, runNotes, type NoteTarget, type NotifyCommand, type Syste
 export { SLOT_API_VERSION, type MenuItemFill, type MountFn, type RailPanelFill, type ShareButtonFill, type SlotApi } from "./cloud/slots.js";
 export { cloudStatusText, signedBytes, verifyBundle, type BundleCache, type BundleMount, type CloudStatus, type SignedBundle } from "./cloud/loader.js";
 export type { CloudHost } from "./cloud/useCloud.js";
+export { gridStates } from "./frames/spread.js";

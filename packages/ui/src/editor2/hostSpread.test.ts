@@ -145,4 +145,48 @@ describe("Spread sizes and themes, this person's view only (FR-7)", () => {
     expect(facts["a~size-640"]).toMatchObject({ viewport: 640, theme: "system", kind: "route" });
     expect(facts["a~theme-dark"]).toMatchObject({ viewport: 1280, theme: "dark", kind: "route" });
   });
+
+  it("states × sizes: one row per spread state under the size row, each cell in its width's column, 80 px apart", () => {
+    const a = withSpread(base(), { a: ["empty", "error"] }, {}).screens[0]!;
+    const all = axisFrames(a, { sizes: [640, 768], grid: true });
+    const sizes = all.filter((r) => !r.state);
+    const cells = all.filter((r) => r.state);
+    expect(cells.map((r) => r.id)).toEqual(["a~state-empty~size-640", "a~state-empty~size-768", "a~state-error~size-640", "a~state-error~size-768"]);
+    // Columns: a cell sits under the size frame of its width, at that width.
+    for (const c of cells) {
+      const col = sizes.find((s) => s.viewport === c.viewport)!;
+      expect([c.x, c.w]).toEqual([col.x, col.w]);
+    }
+    // Rows: 80 px under the one above, at the screen's height.
+    expect(cells[0]!.y).toBe(a.y + a.h + 80);
+    expect(cells[2]!.y - (cells[0]!.y + cells[0]!.h)).toBe(80);
+    expect(cells.map((c) => [c.state, c.viewport])).toEqual([
+      ["empty", 640],
+      ["empty", 768],
+      ["error", 640],
+      ["error", 768],
+    ]);
+    // Without `grid`, the sizes stay a single row.
+    expect(axisFrames(a, { sizes: [640, 768] }).every((r) => !r.state)).toBe(true);
+  });
+
+  it("states × sizes makes room for the whole grid: a screen under its rows moves aside, and comes back on Collapse", () => {
+    const ws = base();
+    const copy = structuredClone(ws);
+    const view = withSpread(ws, { a: ["empty"] }, { a: { sizes: [640, 768], grid: true } });
+    const grid = axisFrames(view.screens[0]!, { sizes: [640, 768], grid: true });
+    const right = Math.max(...grid.map((r) => r.x + r.w));
+    expect(xy(view, "c").x).toBe(right + 80);
+    expect(ws).toEqual(copy);
+    expect(xy(withSpread(ws, { a: [] }, {}), "c")).toEqual({ x: 0, y: 1000 });
+  });
+
+  it("keeps the grid flag across reloads only with sizes; factsOf gives each cell its state and width", () => {
+    setAxes("a", { sizes: [640], grid: true });
+    setAxes("b", { themes: ["dark"], grid: true } as never);
+    expect(readAxes()).toEqual({ a: { sizes: [640], grid: true }, b: { themes: ["dark"] } });
+    setSpread("a", ["empty"]);
+    const facts = factsOf(base());
+    expect(facts["a~state-empty~size-640"]).toMatchObject({ current: "empty", viewport: 640, kind: "route" });
+  });
 });

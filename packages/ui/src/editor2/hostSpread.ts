@@ -9,7 +9,7 @@
  * A screen's entry is its spread states; an empty list means "folded in my view" (it also hides a row of states an
  * older layout saved). No entry means the layout decides.
  */
-import { extentWidth, screenTitle, setScreenStates, STATE_GAP, type Screen, type WorkspaceDoc } from "../canvasModel.js";
+import { extentWidth, screenTitle, setScreenStates, STATE_GAP, stateLabel, type Screen, type WorkspaceDoc } from "../canvasModel.js";
 
 const KEY = "inspa.editor.spread";
 
@@ -55,6 +55,11 @@ export type SpreadTheme = "light" | "dark";
 export interface SpreadAxes {
   sizes?: number[];
   themes?: SpreadTheme[];
+  /**
+   * States × sizes in one Spread: under the size row, one row per spread state, each state at every width, so the
+   * sizes are columns and the states are rows (`<screen>~state-<s>~size-<w>`), 80 px apart.
+   */
+  grid?: boolean;
 }
 
 /** This person's size and theme spreads, by screen id. Empty when storage is blocked or holds something else. */
@@ -65,10 +70,11 @@ export function readAxes(): Record<string, SpreadAxes> {
     const out: Record<string, SpreadAxes> = {};
     for (const [id, a] of Object.entries(v as Record<string, unknown>)) {
       if (!a || typeof a !== "object") continue;
-      const { sizes, themes } = a as SpreadAxes;
+      const { sizes, themes, grid } = a as SpreadAxes;
       const s = Array.isArray(sizes) ? [...new Set(sizes.filter((w) => Number.isInteger(w) && w > 0))] : [];
       const t = Array.isArray(themes) ? [...new Set(themes.filter((x) => x === "light" || x === "dark"))] : [];
-      if (s.length || t.length) out[id] = { ...(s.length ? { sizes: s } : {}), ...(t.length ? { themes: t } : {}) };
+      if (s.length || t.length)
+        out[id] = { ...(s.length ? { sizes: s } : {}), ...(t.length ? { themes: t } : {}), ...(grid === true && s.length ? { grid: true } : {}) };
     }
     return out;
   } catch {
@@ -99,6 +105,8 @@ export interface AxisFrame {
   h: number;
   viewport: number;
   theme: "light" | "dark" | "system";
+  /** A states × sizes cell's data state (`grid`); absent for a size or theme frame, which shows the screen's own. */
+  state?: string;
 }
 
 const themeName = (t: SpreadTheme) => (t === "dark" ? "Dark" : "Light");
@@ -117,6 +125,15 @@ export function axisFrames(s: Screen, axes: SpreadAxes | undefined): AxisFrame[]
     out.push({ id: `${s.id}~size-${w}`, screen: s.id, label: `${screenTitle(s)} · ${w}`, x, y: s.y, w, h: s.h, viewport: w, theme });
     x += w + STATE_GAP;
   }
+  // States × sizes: each spread state is a row under the size row, its cells in the size columns.
+  if (axes.grid && axes.sizes?.length) {
+    const cols = out.slice();
+    (s.states ?? []).forEach((state, i) => {
+      const y = s.y + (i + 1) * (s.h + STATE_GAP);
+      for (const c of cols)
+        out.push({ id: `${s.id}~state-${state}~size-${c.viewport}`, screen: s.id, label: `${stateLabel(state)} · ${c.viewport}`, x: c.x, y, w: c.w, h: s.h, viewport: c.viewport, theme, state });
+    });
+  }
   for (const t of axes.themes ?? []) {
     out.push({ id: `${s.id}~theme-${t}`, screen: s.id, label: `${screenTitle(s)} · ${themeName(t)}`, x, y: s.y, w: s.w, h: s.h, viewport: s.w, theme: t });
     x += s.w + STATE_GAP;
@@ -134,8 +151,9 @@ export function withAxesRoom(ws: WorkspaceDoc, axes: Record<string, SpreadAxes>)
     const s = screens.find((x) => x.id === id);
     const row = s ? axisFrames(s, a) : [];
     if (!s || !row.length) continue;
-    const last = row[row.length - 1]!;
-    const fixed: Box[] = [{ x: s.x, y: s.y, w: last.x + last.w - s.x, h: Math.max(s.h, ...row.map((r) => r.h)) }];
+    const right = Math.max(...row.map((r) => r.x + r.w));
+    const bottom = Math.max(s.y + s.h, ...row.map((r) => r.y + r.h));
+    const fixed: Box[] = [{ x: s.x, y: s.y, w: right - s.x, h: bottom - s.y }];
     for (const o of screens.filter((x) => x.id !== id && x.x + extentWidth(x) > s.x).sort((p, q) => p.x - q.x)) {
       let cur = o;
       for (let guard = 0; guard <= fixed.length; guard++) {
