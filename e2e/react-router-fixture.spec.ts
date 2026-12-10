@@ -17,7 +17,16 @@ const SCREENS = [
 ];
 const WORKSPACE = {
   schemaVersion: 2,
-  screens: SCREENS.map((s, i) => ({ id: s.id, route: s.route, label: s.label, viewport: "desktop", x: (i % 2) * 1440, y: Math.floor(i / 2) * 1000, w: 1280, h: 800 })),
+  screens: SCREENS.map((s, i) => ({
+    id: s.id,
+    route: s.route,
+    label: s.label,
+    viewport: "desktop",
+    x: (i % 2) * 1440,
+    y: Math.floor(i / 2) * 1000,
+    w: 1280,
+    h: 800,
+  })),
 };
 
 let app = "";

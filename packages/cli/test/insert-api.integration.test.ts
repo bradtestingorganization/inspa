@@ -59,8 +59,7 @@ afterEach(async () => {
 });
 
 const headers = () => ({ "content-type": "application/json", origin: new URL(server!.url).origin });
-const post = (path: string, body: unknown = {}) =>
-  fetch(new URL(path, server!.url), { method: "POST", headers: headers(), body: JSON.stringify(body) });
+const post = (path: string, body: unknown = {}) => fetch(new URL(path, server!.url), { method: "POST", headers: headers(), body: JSON.stringify(body) });
 const get = (path: string) => fetch(new URL(path, server!.url), { headers: headers() });
 
 describe("insert API (#339)", () => {
@@ -90,7 +89,9 @@ describe("insert API (#339)", () => {
     expect(await res.json()).toMatchObject({ imported: true });
     const code = read(APP);
     expect(code).toContain('import { Button } from "./components/Button.js";');
-    expect(code).toContain('path === "/dashboard" ? (\n          <>\n          <DashboardPage />\n          <Button>Button</Button>\n          </>\n        ) :');
+    expect(code).toContain(
+      'path === "/dashboard" ? (\n          <>\n          <DashboardPage />\n          <Button>Button</Button>\n          </>\n        ) :',
+    );
     expect((await post("/api/undo")).status).toBe(200);
     expect(read(APP)).toBe(original);
   });
