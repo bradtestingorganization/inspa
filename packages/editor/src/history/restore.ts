@@ -58,10 +58,12 @@ export interface UndoTurnPlan {
  * the session back (that would rewrite where "now" is). A running turn, or one already undone, is skipped.
  */
 export function undoLastTurnPlan(entries: readonly HistoryEntry[], cur: number): UndoTurnPlan | null {
+  const taken = revertedSteps(entries.flatMap((e) => e.steps), cur);
   for (const e of entries) {
-    if (e.pending || e.undone) continue;
+    // An Undo or Restore turn is taken back by its toast's Undo; ⌘Z walks back past it to the turn before.
+    if (e.pending || e.undone || e.kind === "revert") continue;
     const steps = e.steps
-      .filter((s) => s.n <= cur)
+      .filter((s) => s.n <= cur && !taken.has(s.n))
       .map((s) => s.n)
       .sort((a, b) => b - a);
     if (steps.length) return { entryId: e.id, title: entryTitle(e), steps };
@@ -69,6 +71,21 @@ export function undoLastTurnPlan(entries: readonly HistoryEntry[], cur: number):
   return null;
 }
 
+/**
+ * The steps a revert in the files has taken back (#879 `reverts`), as core reads them: a revert step that a later
+ * revert took back no longer counts. Steps after `cur` (undone) count for nothing.
+ */
+export function revertedSteps(steps: readonly Pick<HistoryEntry["steps"][number], "n" | "reverts">[], cur: number): Set<number> {
+  const out = new Set<number>();
+  for (const s of [...steps].filter((x) => x.n <= cur).sort((a, b) => b.n - a.n)) {
+    if (out.has(s.n)) continue;
+    for (const r of s.reverts ?? []) if (r < s.n) out.add(r);
+  }
+  return out;
+}
+
+/** The toast: the turn's first line, as the card shows it. */
 export function undoTurnLabel(plan: Pick<UndoTurnPlan, "title">): string {
-  return `Undid "${plan.title}"`;
+  const first = plan.title.split("\n")[0]!.trim();
+  return `Undid "${first.length > 60 ? `${first.slice(0, 59)}…` : first}"`;
 }
