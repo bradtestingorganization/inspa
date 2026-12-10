@@ -25,7 +25,17 @@ import { pathToFileURL } from "node:url";
 import { RENDER_DIFF_BROWSER } from "./lib/matrix.mjs";
 import { resolveMode, screensOf } from "./lib/manifest.mjs";
 import { CLI_BIN, launchHelp, loadPlaywright, startInspa, stopInspa } from "./lib/measure.mjs";
-import { acquireLock, applyMode, gitBaseline, installKind, prepareLockfileFixture, prepareWorkspaceFixture, PRODUCT, resolveFixture, unlinkMode } from "./lib/prepare.mjs";
+import {
+  acquireLock,
+  applyMode,
+  gitBaseline,
+  installKind,
+  prepareLockfileFixture,
+  prepareWorkspaceFixture,
+  PRODUCT,
+  resolveFixture,
+  unlinkMode,
+} from "./lib/prepare.mjs";
 import { DEFAULT_TOLERANCE, percent, renderDiff } from "./lib/render-diff.mjs";
 import { loadManifest, UsageError } from "./run.mjs";
 
@@ -118,11 +128,22 @@ export async function main(argv, { log = (line) => console.log(`[render-diff] ${
   } catch (err) {
     throw new UsageError(err.message);
   }
-  if (!existsSync(join(PRODUCT, "packages", "cli", "dist", "index.js"))) throw new UsageError(`${relative(PRODUCT, CLI_BIN)} is not built: run \`npm run build\` first`);
+  if (!existsSync(join(PRODUCT, "packages", "cli", "dist", "index.js")))
+    throw new UsageError(`${relative(PRODUCT, CLI_BIN)} is not built: run \`npm run build\` first`);
   const outDir = resolve(opts.out ?? join(PRODUCT, "scripts", "compat", ".results", manifest.name, "render-diff"));
   mkdirSync(outDir, { recursive: true });
   const install = installKind(fixtureDir, manifest);
-  const record = { schemaVersion: RENDER_DIFF_SCHEMA_VERSION, fixture: manifest.name, base: BASE_BROWSER, browser: RENDER_DIFF_BROWSER, viewport: VIEWPORT, tolerance: opts.tolerance, startedAt: new Date().toISOString(), screens: [], error: null };
+  const record = {
+    schemaVersion: RENDER_DIFF_SCHEMA_VERSION,
+    fixture: manifest.name,
+    base: BASE_BROWSER,
+    browser: RENDER_DIFF_BROWSER,
+    viewport: VIEWPORT,
+    tolerance: opts.tolerance,
+    startedAt: new Date().toISOString(),
+    screens: [],
+    error: null,
+  };
 
   const cleanup = [];
   const runCleanup = async () => {
@@ -143,7 +164,11 @@ export async function main(argv, { log = (line) => console.log(`[render-diff] ${
     gitBaseline(prepared.workDir);
     let started;
     try {
-      started = await startInspa(manifest.app ? join(prepared.workDir, manifest.app) : prepared.workDir, { args: modeSpec.args, env: modeSpec.env, timeoutMs: opts.timeoutMs });
+      started = await startInspa(manifest.app ? join(prepared.workDir, manifest.app) : prepared.workDir, {
+        args: modeSpec.args,
+        env: modeSpec.env,
+        timeoutMs: opts.timeoutMs,
+      });
     } catch (err) {
       await stopInspa(err.child);
       throw err;
@@ -159,12 +184,27 @@ export async function main(argv, { log = (line) => console.log(`[render-diff] ${
         const shots = {};
         for (const b of [BASE_BROWSER, RENDER_DIFF_BROWSER]) shots[b] = await shoot(playwright, b, url, opts.timeoutMs);
         const d = renderDiff(shots[BASE_BROWSER], shots[RENDER_DIFF_BROWSER], { tolerance: opts.tolerance });
-        const files = { [BASE_BROWSER]: `${screen.name}.${BASE_BROWSER}.png`, [RENDER_DIFF_BROWSER]: `${screen.name}.${RENDER_DIFF_BROWSER}.png`, diff: `${screen.name}.diff.png` };
+        const files = {
+          [BASE_BROWSER]: `${screen.name}.${BASE_BROWSER}.png`,
+          [RENDER_DIFF_BROWSER]: `${screen.name}.${RENDER_DIFF_BROWSER}.png`,
+          diff: `${screen.name}.diff.png`,
+        };
         writeFileSync(join(outDir, files[BASE_BROWSER]), shots[BASE_BROWSER]);
         writeFileSync(join(outDir, files[RENDER_DIFF_BROWSER]), shots[RENDER_DIFF_BROWSER]);
         writeFileSync(join(outDir, files.diff), d.diff);
-        record.screens.push({ screen: screen.name, route: screen.route, ratio: d.ratio, differing: d.differing, total: d.total, sizeMatch: d.sizeMatch, over: d.over, files });
-        log(`${screen.name} (${screen.route}): ${percent(d.ratio)} of pixels differ${d.over ? `, over the ${percent(opts.tolerance)} tolerance: a WebKit-only difference` : ""}`);
+        record.screens.push({
+          screen: screen.name,
+          route: screen.route,
+          ratio: d.ratio,
+          differing: d.differing,
+          total: d.total,
+          sizeMatch: d.sizeMatch,
+          over: d.over,
+          files,
+        });
+        log(
+          `${screen.name} (${screen.route}): ${percent(d.ratio)} of pixels differ${d.over ? `, over the ${percent(opts.tolerance)} tolerance: a WebKit-only difference` : ""}`,
+        );
       } catch (err) {
         const error = String(err?.message ?? err);
         record.screens.push({ screen: screen.name, route: screen.route, over: false, error });

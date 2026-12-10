@@ -44,7 +44,12 @@ export async function openScreen(page, route, { deadline }) {
   const screen = page.locator(screenOf(found.id));
   const selector = `${screenOf(found.id)} iframe.ed-app`;
   const live = page.locator(selector);
-  if (!(await live.waitFor({ state: "attached", timeout: 3000 }).then(() => true, () => false))) {
+  if (
+    !(await live.waitFor({ state: "attached", timeout: 3000 }).then(
+      () => true,
+      () => false,
+    ))
+  ) {
     await screen.locator(".ed-frame").first().dblclick({ timeout: 10_000 });
     await live.waitFor({ state: "attached", timeout: Math.max(1000, deadline - Date.now()) });
     // The flight has landed when the screen's box holds still: an Escape mid-flight flies the camera back.
@@ -88,7 +93,10 @@ export function launchHelp(browserName, err) {
     .filter(Boolean)
     .slice(0, 2)
     .join(" ");
-  const deps = browserName === "webkit" ? " On Linux WebKit also needs system libraries: `npx playwright install-deps webkit` (uses the system's package manager, as root)." : "";
+  const deps =
+    browserName === "webkit"
+      ? " On Linux WebKit also needs system libraries: `npx playwright install-deps webkit` (uses the system's package manager, as root)."
+      : "";
   return `could not start ${browserName} (${first}). Install it once with \`npx playwright install ${browserName}\` in product/.${deps}`;
 }
 
@@ -165,7 +173,8 @@ export function snapshotFiles(dir) {
       if (COPY_SKIP.has(entry.name)) continue;
       const full = join(d, entry.name);
       if (entry.isDirectory()) walk(full);
-      else if (/\.(tsx?|jsx?|mjs|cjs|json|mdx?|html|css)$/.test(entry.name) && statSync(full).size < 1_000_000) out.set(relative(dir, full).split("\\").join("/"), readFileSync(full, "utf8"));
+      else if (/\.(tsx?|jsx?|mjs|cjs|json|mdx?|html|css)$/.test(entry.name) && statSync(full).size < 1_000_000)
+        out.set(relative(dir, full).split("\\").join("/"), readFileSync(full, "utf8"));
     }
   };
   walk(dir);
@@ -181,14 +190,35 @@ export function changedFiles(before, after) {
  * Drive the UI at `url` and measure. Never throws for something the app or Inspa did wrong: that
  * goes into the returned object (`error`, and the phases that could not run stay empty).
  */
-export async function measure({ url, t0, manifest, workDir, via = "plugin", browser: browserName = "chromium", stacks = null, timeoutMs = 120_000, headless = true, log = () => {} }) {
+export async function measure({
+  url,
+  t0,
+  manifest,
+  workDir,
+  via = "plugin",
+  browser: browserName = "chromium",
+  stacks = null,
+  timeoutMs = 120_000,
+  headless = true,
+  log = () => {},
+}) {
   // A Server Component's element (`server: true`) has no source without the build plugin (#1530, #1433): it must select nothing.
   const refuses = (el) => el.server === true && via === "proxy";
   const out = {
     firstSelectableMs: null,
     resolutionMs: null,
     sources: scoreSources([]),
-    edit: { attempted: false, element: null, text: manifest.edit.text, file: null, fileChanged: false, pageChanged: false, pageChangedVia: null, changedFiles: [], success: false },
+    edit: {
+      attempted: false,
+      element: null,
+      text: manifest.edit.text,
+      file: null,
+      fileChanged: false,
+      pageChanged: false,
+      pageChangedVia: null,
+      changedFiles: [],
+      success: false,
+    },
     hydration: [],
     error: null,
   };
@@ -231,15 +261,23 @@ export async function measure({ url, t0, manifest, workDir, via = "plugin", brow
     const selRing = page.locator('[data-testid="editor-sel"]');
     const pressOn = async (el, { timeout = 2000 } = {}) => {
       const frameEl = page.locator(appSel).first();
-      const f = await frameEl.evaluate((e) => {
-        const r = e.getBoundingClientRect();
-        return { x: r.left, y: r.top, k: r.width / (e.offsetWidth || r.width || 1) };
-      }, null, { timeout });
-      const hit = await target(el).evaluate((e) => {
-        const b = e.getBoundingClientRect();
-        const stamped = e.closest("[data-inspa-src]");
-        return { x: b.left + b.width / 2, y: b.top + b.height / 2, src: stamped?.getAttribute("data-inspa-src") ?? "", tag: e.tagName.toLowerCase() };
-      }, null, { timeout });
+      const f = await frameEl.evaluate(
+        (e) => {
+          const r = e.getBoundingClientRect();
+          return { x: r.left, y: r.top, k: r.width / (e.offsetWidth || r.width || 1) };
+        },
+        null,
+        { timeout },
+      );
+      const hit = await target(el).evaluate(
+        (e) => {
+          const b = e.getBoundingClientRect();
+          const stamped = e.closest("[data-inspa-src]");
+          return { x: b.left + b.width / 2, y: b.top + b.height / 2, src: stamped?.getAttribute("data-inspa-src") ?? "", tag: e.tagName.toLowerCase() };
+        },
+        null,
+        { timeout },
+      );
       const x = f.x + hit.x * f.k;
       const y = f.y + hit.y * f.k;
       const mod = process.platform === "darwin" ? "Meta" : "Control";
@@ -250,14 +288,22 @@ export async function measure({ url, t0, manifest, workDir, via = "plugin", brow
       await page.mouse.up();
       await page.keyboard.up(mod);
       // The editor's ring is up: that is the selection; record it with the stamp it came from.
-      if (await selRing.first().isVisible({ timeout: 1000 }).catch(() => false)) await noteSelect(hit.src, hit.tag);
+      if (
+        await selRing
+          .first()
+          .isVisible({ timeout: 1000 })
+          .catch(() => false)
+      )
+        await noteSelect(hit.src, hit.tag);
     };
     await page.goto(new URL("/?view=editor", url).toString(), { waitUntil: "domcontentloaded", timeout: timeoutMs });
     const deadline = t0 + timeoutMs;
     // The screen to measure on: the manifest's route (else the start page), live on the canvas (openScreen).
     const route = manifest.route ?? "/";
     let opened = await openScreen(page, route, { deadline });
-    log(`screen ${opened.matched ? route : `${route} not on the canvas; the first one`} open after ${((Date.now() - t0) / 1000).toFixed(1)}s (${opened.screens} on the canvas)`);
+    log(
+      `screen ${opened.matched ? route : `${route} not on the canvas; the first one`} open after ${((Date.now() - t0) / 1000).toFixed(1)}s (${opened.screens} on the canvas)`,
+    );
     let appSel = opened.selector;
     let app = page.frameLocator(appSel).first();
     const target = (el) => app.locator(el.selector).first();
@@ -321,7 +367,9 @@ export async function measure({ url, t0, manifest, workDir, via = "plugin", brow
     }
     if (out.firstSelectableMs === null) {
       const any = (await selects()).length;
-      throw new Error(any ? `the app frame reported ${any} selection(s), none with a source location` : "clicks in the app frame selected nothing before the timeout");
+      throw new Error(
+        any ? `the app frame reported ${any} selection(s), none with a source location` : "clicks in the app frame selected nothing before the timeout",
+      );
     }
     log(`first selectable after ${(out.firstSelectableMs / 1000).toFixed(1)}s`);
     await sleep(600); // let a last in-flight click land before counting messages
@@ -332,7 +380,10 @@ export async function measure({ url, t0, manifest, workDir, via = "plugin", brow
     // In editor 2 (#1007) the keys go to the editor page, and the selection's ring is the thing to wait on.
     const deselect = async () => {
       await page.keyboard.press("Escape").catch(() => {});
-      await selRing.first().waitFor({ state: "hidden", timeout: 2000 }).catch(() => {});
+      await selRing
+        .first()
+        .waitFor({ state: "hidden", timeout: 2000 })
+        .catch(() => {});
     };
 
     // Click `el` and return the source of the selection it caused (null when nothing came back).
@@ -344,7 +395,9 @@ export async function measure({ url, t0, manifest, workDir, via = "plugin", brow
         if (lastClicked === el) await sleep(600);
         else await sleep(100); // the deselection's own message lands before the count
         const seen = (await selects()).length;
-        await target(el).scrollIntoViewIfNeeded({ timeout: 5000 }).catch(() => {});
+        await target(el)
+          .scrollIntoViewIfNeeded({ timeout: 5000 })
+          .catch(() => {});
         await pressOn(el, { timeout: 5000 }).catch(() => {});
         lastClicked = el;
         for (const until = Date.now() + 4000; Date.now() < until; await sleep(50)) {
@@ -363,7 +416,15 @@ export async function measure({ url, t0, manifest, workDir, via = "plugin", brow
     for (const el of manifest.elements) {
       const here = rendered.includes(el) || (await isRendered(el));
       if (here && !rendered.includes(el)) rendered.push(el);
-      entries.push({ id: el.id, selector: el.selector, expected: el.source, located: here ? await locate(el) : null, rendered: here, optional: el.optional === true, refuse: refuses(el) });
+      entries.push({
+        id: el.id,
+        selector: el.selector,
+        expected: el.source,
+        located: here ? await locate(el) : null,
+        rendered: here,
+        optional: el.optional === true,
+        refuse: refuses(el),
+      });
     }
     out.sources = scoreSources(entries);
     log(`click-to-source ${out.sources.exact}/${out.sources.total} exact`);
@@ -397,7 +458,11 @@ export async function measure({ url, t0, manifest, workDir, via = "plugin", brow
           .then(() => true)
           .catch(() => false);
       // The optimistic text in the page isn't proof; only look once the edit left edit mode.
-      await app.locator("[contenteditable]").first().waitFor({ state: "detached", timeout: 15_000 }).catch(() => {});
+      await app
+        .locator("[contenteditable]")
+        .first()
+        .waitFor({ state: "detached", timeout: 15_000 })
+        .catch(() => {});
       if (out.edit.fileChanged && (await shown())) {
         // Rendered from the file, not just typed into the DOM: it must survive a reload of the app frame.
         out.edit.pageChangedVia = "hot-update";
@@ -406,7 +471,10 @@ export async function measure({ url, t0, manifest, workDir, via = "plugin", brow
         out.edit.pageChanged = await shown();
         if (!out.edit.pageChanged) out.edit.pageChangedVia = null;
       } else if (out.edit.fileChanged) {
-        await app.locator("body").evaluate(() => window.location.reload()).catch(() => {});
+        await app
+          .locator("body")
+          .evaluate(() => window.location.reload())
+          .catch(() => {});
         await sleep(500);
         out.edit.pageChanged = await shown();
         if (out.edit.pageChanged) out.edit.pageChangedVia = "reload";
