@@ -15,8 +15,17 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FakeAgent } from "@inspa/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { CHECKED_WRITES, EMPTY_AS_OBJECT, HELD_ID_REQUIRED, ROUTE_REFUSALS, RUN_BODY_NOT_OBJECT } from "./command-check.js";
+import {
+  CHECKED_BODY_LIMITS,
+  CHECKED_WRITES,
+  EMPTY_AS_OBJECT,
+  HELD_ID_REQUIRED,
+  MAX_CHECKED_BODY,
+  ROUTE_REFUSALS,
+  RUN_BODY_NOT_OBJECT,
+} from "./command-check.js";
 import { createEditApi } from "./edit-api.js";
+import { MAX_EDIT_BODY } from "./edit-routes/shared.js";
 import { startInspaServer, type InspaServer } from "./server.js";
 
 const fakeUi = fileURLToPath(new URL("../test/fixtures/fake-ui/", import.meta.url));
@@ -168,6 +177,35 @@ describe("the run cards' verbs are checked by the router, in the routes' words (
         expect(before).toMatchObject({ status: 400, json: { ok: false, reason: "invalid-request" } });
         expect(String(before.json.error)).toContain(JSON.stringify(id));
       }
+    }
+  });
+
+  it("reads a body over the check's usual cap up to the route's own limit, as the route does (#12 over-cap)", async () => {
+    for (const name of RUNS) expect(CHECKED_BODY_LIMITS.get(name), name).toBe(MAX_EDIT_BODY);
+    // Valid JSON padded past 1 MiB with whitespace: the route reads it up to MAX_EDIT_BODY and answers the run.
+    const pad = " ".repeat(MAX_CHECKED_BODY + 1);
+    const bodies: [string, string][] = [
+      ["/api/runs/approve", `{"id":"${RUN_ID}"${pad}}`],
+      ["/api/runs/reject", `{"id":"${RUN_ID}"${pad}}`],
+      ["/api/runs/answer", `{"runId":"${RUN_ID}","questionId":"q1","answer":"Every tab"${pad}}`],
+      ["/api/runs/resolve", `{"kind":"merge","runId":"${RUN_ID}","choice":"keep-ours"${pad}}`],
+    ];
+    for (const [path, body] of bodies) {
+      const reply = await routed(path, { raw: body });
+      expect(reply.status, path).toBe(404);
+      expect(reply).toEqual(await own(path, { raw: body }));
+    }
+    // An over-cap body the schema refuses is still refused in the route's words.
+    const missing = await routed("/api/runs/approve", { raw: `{}${pad}` });
+    expect(missing).toEqual(refused(HELD_ID_REQUIRED));
+    expect(missing).toEqual(await own("/api/runs/approve", { raw: `{}${pad}` }));
+    // Over the route's own limit: the route's too-large refusal (with nothing in front, the route drops the
+    // connection mid-upload instead, so there is no reply to compare).
+    const huge = { raw: " ".repeat(MAX_EDIT_BODY + 1) };
+    for (const [path] of bodies) {
+      const over = await routed(path, huge);
+      expect(over.status, path).toBe(400);
+      expect(over.json).toMatchObject({ ok: false, error: "Request body is too large" });
     }
   });
 
