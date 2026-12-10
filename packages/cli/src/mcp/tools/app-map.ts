@@ -35,7 +35,7 @@ function textResult(text: string): McpToolResult {
 export const getCanvas: McpTool = protocolTool({
   name: "get_canvas",
   description:
-    "List the app's screens (its routes): path, label and where each is declared. Found from react-router config, " +
+    "List the app's screens (its routes): path, label, where each is declared and the page file that draws it. Found from react-router config, " +
     "file-based route folders (src/pages, app/routes, ...) or nav links. Dynamic routes (`:id`, `*`) need a value " +
     "before they can be opened or screenshotted.",
   async run(_args, ctx) {
@@ -44,7 +44,12 @@ export const getCanvas: McpTool = protocolTool({
       if (routes.length === 0) return textResult("No routes found (no react-router config, route folders or nav links).");
       const lines = [
         `${routes.length} route${routes.length === 1 ? "" : "s"} (from ${router}):`,
-        ...routes.map((r) => `${r.path}  "${r.label}"${r.dynamic ? " [dynamic]" : ""}  (${r.file}:${r.line})`),
+        ...routes.map(
+          (r) =>
+            `${r.path}  "${r.label}"${r.dynamic ? " [dynamic]" : ""}  (${r.file}:${r.line})` +
+            (r.page ? `  drawn by ${r.page.file}:${r.page.line}${r.page.component ? ` (${r.page.component})` : ""}` : "") +
+            (r.layouts?.length ? `  in ${r.layouts.join(" > ")}` : ""),
+        ),
       ];
       return textResult(lines.join("\n"));
     } catch (err) {
