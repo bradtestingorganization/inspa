@@ -11,7 +11,9 @@ import { cleanEnv, COPY_SKIP, PRODUCT, registerGroup, unregisterGroup } from "./
 import { scoreSources } from "./result.mjs";
 
 export const CLI_BIN = join(PRODUCT, "packages", "cli", "bin", "inspa.js");
-const APP_FRAME = 'iframe[title="Your app"]';
+// The app frame: editor 2's first live screen on the canvas (#1007). Editor 1's single `iframe[title="Your app"]` went
+// with it on 30 Nov (master doc › Decisions, "Editor base"); each screen is now an `iframe.ed-app` in its frame.
+export const APP_FRAME = '[data-testid="editor-frame"] iframe.ed-app';
 /** The page script of `--stacks javascriptcore` (#1688). */
 export const JSC_STACKS = fileURLToPath(new URL("./jsc-stacks.js", import.meta.url));
 /** What React logs when the page it hydrates differs from the server's HTML (#1630). */
@@ -172,9 +174,39 @@ export async function measure({ url, t0, manifest, workDir, via = "plugin", brow
         if (d && d.type === "inspa:select") window.__compatSelects.push({ src: typeof d.src === "string" ? d.src : "", tag: d.tag, t: Date.now() });
       });
     });
+    // Editor 2 (#1007) shields its frames: the pointer reaches the canvas and the editor hit-tests the frame's boxes, so
+    // no `inspa:select` comes up any more. A click is a press at the element's place on the page, ⌘/Ctrl held so the
+    // editor selects the deepest stamped element (not the component around it), as a click in editor 1 did. The
+    // selection is the editor's ring (editor-sel); its source is the clicked element's nearest `data-inspa-src`, the
+    // stamp the editor's box tree is built from.
     const selects = () => page.evaluate(() => window.__compatSelects ?? []).catch(() => []);
+    const noteSelect = (src, tag) => page.evaluate(([src, tag]) => window.__compatSelects?.push({ src, tag, t: Date.now() }), [src, tag]).catch(() => {});
+    const selRing = page.locator('[data-testid="editor-sel"]');
+    const pressOn = async (el, { timeout = 2000 } = {}) => {
+      const frameEl = page.locator(APP_FRAME).first();
+      const f = await frameEl.evaluate((e) => {
+        const r = e.getBoundingClientRect();
+        return { x: r.left, y: r.top, k: r.width / (e.offsetWidth || r.width || 1) };
+      }, null, { timeout });
+      const hit = await target(el).evaluate((e) => {
+        const b = e.getBoundingClientRect();
+        const stamped = e.closest("[data-inspa-src]");
+        return { x: b.left + b.width / 2, y: b.top + b.height / 2, src: stamped?.getAttribute("data-inspa-src") ?? "", tag: e.tagName.toLowerCase() };
+      }, null, { timeout });
+      const x = f.x + hit.x * f.k;
+      const y = f.y + hit.y * f.k;
+      const mod = process.platform === "darwin" ? "Meta" : "Control";
+      await page.mouse.move(x, y);
+      await sleep(120); // the editor asks the frame's boxes when the pointer comes in (ENTER_MS)
+      await page.keyboard.down(mod);
+      await page.mouse.down();
+      await page.mouse.up();
+      await page.keyboard.up(mod);
+      // The editor's ring is up: that is the selection; record it with the stamp it came from.
+      if (await selRing.first().isVisible({ timeout: 1000 }).catch(() => false)) await noteSelect(hit.src, hit.tag);
+    };
     await page.goto(new URL("/?view=editor", url).toString(), { waitUntil: "domcontentloaded", timeout: timeoutMs });
-    const app = page.frameLocator(APP_FRAME);
+    const app = page.frameLocator(APP_FRAME).first();
     const target = (el) => app.locator(el.selector).first();
     const isRendered = (el) =>
       target(el)
@@ -222,9 +254,7 @@ export async function measure({ url, t0, manifest, workDir, via = "plugin", brow
     let lastClicked = null;
     for (let i = 0; Date.now() < deadline && out.firstSelectableMs === null; i++) {
       lastClicked = pair[i % pair.length];
-      await target(lastClicked)
-        .click({ timeout: 2000 })
-        .catch(() => {});
+      await pressOn(lastClicked).catch(() => {});
       for (const until = Date.now() + out.resolutionMs; Date.now() < until; await sleep(40)) {
         const first = (await selects()).find((s) => s.src);
         if (first) {
@@ -243,10 +273,10 @@ export async function measure({ url, t0, manifest, workDir, via = "plugin", brow
     // The selected element's quick-edit bar (the overlay's element bar) floats above or below it and
     // covers part of its neighbour: a click there lands on the bar, not on the element. Clear the
     // selection first, as a person would with Escape, and wait for the bar to go.
-    const elementBar = app.locator('[data-testid="element-bar"]');
+    // In editor 2 (#1007) the keys go to the editor page, and the selection's ring is the thing to wait on.
     const deselect = async () => {
-      await app.locator("body").press("Escape", { timeout: 2000 }).catch(() => {});
-      await elementBar.first().waitFor({ state: "hidden", timeout: 2000 }).catch(() => {});
+      await page.keyboard.press("Escape").catch(() => {});
+      await selRing.first().waitFor({ state: "hidden", timeout: 2000 }).catch(() => {});
     };
 
     // Click `el` and return the source of the selection it caused (null when nothing came back).
@@ -259,7 +289,7 @@ export async function measure({ url, t0, manifest, workDir, via = "plugin", brow
         else await sleep(100); // the deselection's own message lands before the count
         const seen = (await selects()).length;
         await target(el).scrollIntoViewIfNeeded({ timeout: 5000 }).catch(() => {});
-        await target(el).click({ timeout: 5000 }).catch(() => {});
+        await pressOn(el, { timeout: 5000 }).catch(() => {});
         lastClicked = el;
         for (const until = Date.now() + 4000; Date.now() < until; await sleep(50)) {
           const fresh = (await selects()).slice(seen);
