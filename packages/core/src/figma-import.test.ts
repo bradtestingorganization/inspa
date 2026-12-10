@@ -12,6 +12,8 @@ import {
   importFigmaFrame,
   discoverCodeConnect,
   libraryCodeConnect,
+  componentRoles,
+  figmaLayerRole,
   mapFigmaFrame,
   type FigmaFetch,
   type FigmaNode,
@@ -170,8 +172,11 @@ describe("Figma frame on-ramp (#557, FR-20, P1-1)", () => {
 
   it("without Code Connect, falls back to names and lists what it couldn't map", () => {
     const mapping = mapFigmaFrame(invoicesFrame(), components());
-    expect(mapping.unmapped.map((l) => l.name)).toEqual(["Divider", "Sparkline", "Tooltip", "Footer link"]);
-    expect(mapping.score).toBe(16 / 20);
+    expect(mapping.unmapped.map((l) => l.name)).toEqual(["Divider", "Sparkline", "Tooltip"]);
+    // "Footer link" isn't a repo component's exact name; its nearest by name is TextLink, marked as such.
+    expect(mapping.mapped.find((l) => l.name === "Footer link")).toMatchObject({ component: "TextLink", via: "layer-name", nearest: true });
+    expect(mapping.mapped.filter((l) => l.nearest).map((l) => l.name)).toEqual(["Footer link"]);
+    expect(mapping.score).toBe(17 / 20);
   });
 
   it("lands as a lo-fi explore draft with the frame beside it, git untouched and only GETs sent to Figma", async () => {
@@ -301,6 +306,108 @@ describe("Code Connect discovery (#557, FR-20)", () => {
     const m = mapFigmaFrame(entry, components(), discoverCodeConnect(root, "AbC123xyz"));
     expect(m.mapped).toEqual([]);
     expect(m.unmapped.map((l) => l.id)).toEqual(["5:2"]);
+  });
+});
+
+describe("nearest component by name and structure (#557, PF-Explore)", () => {
+  const repo = (files: Record<string, string>) => {
+    for (const [name, body] of Object.entries(files)) write(`src/components/${name}.tsx`, body);
+    return Object.keys(files).map((name) => ({ name, file: `src/components/${name}.tsx`, line: 1 }));
+  };
+  const frame = (...children: FigmaNode[]): FigmaNodesEntry => ({ document: { id: "1:2", name: "F", type: "FRAME", children } });
+  const box = (width: number, height: number) => ({ absoluteBoundingBox: { width, height } });
+  const label = (id: string): FigmaNode => ({ id, name: "Label", type: "TEXT", characters: "Go" });
+
+  it("reads each repo component's root element as its role", () => {
+    const comps = repo({
+      PayButton: `export function PayButton() {\n  return (\n    <button className="b">Pay</button>\n  );\n}\n`,
+      Separator: `export const Separator = () => <hr />;\n`,
+      Panel: `export function Panel() {\n  return <div />;\n}\n`,
+    });
+    expect(componentRoles(root, comps)).toEqual({ PayButton: "button", Separator: "divider" });
+  });
+
+  it("reads a layer's role from its shape alone", () => {
+    expect(figmaLayerRole({ id: "1", name: "x", type: "RECTANGLE", ...box(320, 1) })).toBe("divider");
+    expect(figmaLayerRole({ id: "1", name: "x", type: "RECTANGLE", fills: [{ type: "IMAGE" }] })).toBe("image");
+    expect(figmaLayerRole({ id: "1", name: "x", type: "FRAME", ...box(120, 40), children: [label("2")] })).toBe("control");
+    expect(figmaLayerRole({ id: "1", name: "x", type: "FRAME", ...box(320, 200), children: [label("2")] })).toBeUndefined();
+    expect(figmaLayerRole({ id: "1", name: "x", type: "RECTANGLE", ...box(80, 80) })).toBeUndefined();
+  });
+
+  it("maps a layer to the nearest component by name words and synonyms, when its shape agrees", () => {
+    const comps = repo({
+      PayButton: `export function PayButton() {\n  return <button />;\n}\n`,
+      Separator: `export const Separator = () => <hr />;\n`,
+      StatusBadge: `export function StatusBadge() {\n  return <span />;\n}\n`,
+    });
+    const m = mapFigmaFrame(
+      frame(
+        // "CTA" is a button word, and the 40 px box with one label is a control: PayButton.
+        { id: "3:1", name: "CTA / Primary", type: "INSTANCE", componentId: "c:cta", ...box(140, 40), children: [label("3:9")] },
+        // "Rule" is a divider word and the 1 px rectangle is a divider: Separator.
+        { id: "3:2", name: "Rule", type: "RECTANGLE", ...box(600, 1) },
+        // "Overdue pill" shares "pill" (a badge word) with StatusBadge; a span says nothing against it.
+        { id: "3:3", name: "Overdue pill", type: "INSTANCE", componentId: "c:pill" },
+      ),
+      comps,
+      {},
+      componentRoles(root, comps),
+    );
+    expect(m.mapped.map((l) => [l.name, l.component, l.via, l.nearest])).toEqual([
+      ["CTA / Primary", "PayButton", "layer-name", true],
+      ["Rule", "Separator", "layer-name", true],
+      ["Overdue pill", "StatusBadge", "layer-name", true],
+    ]);
+    expect(m.unmapped).toEqual([]);
+  });
+
+  it("never maps when the shape contradicts the name, or two components are equally near", () => {
+    const comps = repo({
+      PayButton: `export function PayButton() {\n  return <button />;\n}\n`,
+      HelpLink: `export const HelpLink = () => <a href="/help">Help</a>;\n`,
+      HelpCard: `export function HelpCard() {\n  return <section />;\n}\n`,
+    });
+    const m = mapFigmaFrame(
+      frame(
+        // Named like a button, but a 1 px rule: a button component would be a wrong guess.
+        { id: "4:1", name: "Button line", type: "RECTANGLE", ...box(600, 1) },
+        // "Help" is as near to HelpLink as to HelpCard and the shape says nothing: listed, not guessed.
+        { id: "4:2", name: "Help", type: "INSTANCE", componentId: "c:help" },
+        // A short box with one label agrees with HelpLink's <a>: that breaks the tie.
+        { id: "4:3", name: "Help", type: "INSTANCE", componentId: "c:help2", ...box(80, 24), children: [label("4:9")] },
+        // No shared words at all.
+        { id: "4:4", name: "Sparkline", type: "VECTOR" },
+      ),
+      comps,
+      {},
+      componentRoles(root, comps),
+    );
+    expect(m.mapped.map((l) => [l.id, l.component])).toEqual([["4:3", "HelpLink"]]);
+    expect(m.unmapped.map((l) => l.id)).toEqual(["4:1", "4:2", "4:4"]);
+  });
+
+  it("never nearest-matches a plain container: structure, not a part", () => {
+    const comps = repo({ InvoiceList: `export function InvoiceList() {\n  return <ul />;\n}\n` });
+    const m = mapFigmaFrame(
+      frame({ id: "5:1", name: "Invoice rows", type: "FRAME", children: [{ id: "5:2", name: "Bar", type: "RECTANGLE", ...box(80, 80) }] }),
+      comps,
+      {},
+      componentRoles(root, comps),
+    );
+    expect(m.mapped).toEqual([]);
+    expect(m.unmapped.map((l) => l.id)).toEqual(["5:2"]);
+  });
+
+  it("import keeps the nearest matches in figma.json, marked", async () => {
+    write("src/components/TextLink.tsx", `export const TextLink = () => <a href="#">x</a>;\n`);
+    const figma = fakeFigma(invoicesFrame());
+    const { draft, mapping } = await importFigmaFrame(root, s.id, LINK, { token: TOKEN, fetch: figma.fetch, image: false });
+    expect(mapping.mapped.find((l) => l.name === "Footer link")).toMatchObject({ component: "TextLink", nearest: true });
+    const read = await readExploreDraft(root, s.id, draft.id);
+    const json = JSON.parse(read!.files.get("figma.json")!.toString("utf8"));
+    expect(json.mapped.filter((l: { nearest?: boolean }) => l.nearest).map((l: { name: string }) => l.name)).toEqual(["Footer link"]);
+    expect(json.unmapped.map((l: { name: string }) => l.name)).toEqual(["Divider", "Sparkline", "Tooltip"]);
   });
 });
 
