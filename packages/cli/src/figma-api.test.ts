@@ -52,6 +52,38 @@ const FIGMA: Record<string, unknown> = {
     },
   },
   [`/v1/images/AbC123xyz?ids=${encodeURIComponent("1:2")}&format=png&scale=1`]: { images: {} },
+  // A frame built from a published library's components, plus a layer only a nearest match can name.
+  [`/v1/files/AbC123xyz/nodes?ids=${encodeURIComponent("1:3")}`]: {
+    nodes: {
+      "1:3": {
+        document: {
+          id: "1:3",
+          name: "Invoice header",
+          type: "FRAME",
+          children: [
+            { id: "6:1", name: "Overdue", type: "INSTANCE", componentId: "80:2" },
+            {
+              id: "6:2",
+              name: "Pay CTA",
+              type: "INSTANCE",
+              componentId: "90:1",
+              absoluteBoundingBox: { width: 120, height: 40 },
+              children: [{ id: "6:3", name: "Label", type: "TEXT", characters: "Pay" }],
+            },
+            { id: "6:4", name: "Sparkline", type: "VECTOR" },
+          ],
+        },
+        components: {
+          "80:2": { key: "lib-tag-red", name: "Tone=Red", componentSetId: "80:1", remote: true },
+          "90:1": { key: "local-cta", name: "CTA" },
+        },
+        componentSets: { "80:1": { key: "lib-tag-set", name: "Tone", remote: true } },
+      },
+    },
+  },
+  [`/v1/images/AbC123xyz?ids=${encodeURIComponent("1:3")}&format=png&scale=1`]: { images: {} },
+  "/v1/component_sets/lib-tag-set": { meta: { file_key: "LibKit42", node_id: "10:1" } },
+  "/v1/components/lib-tag-red": { meta: { file_key: "LibKit42", node_id: "10:3" } },
 };
 
 let dir: string;
@@ -191,6 +223,34 @@ describe("Figma on-ramp routes (#557)", () => {
     expect(got.body.draft).toMatchObject({ fidelity: "lo-fi" });
     expect(calls.every((c) => c.method === "GET")).toBe(true);
     // Nothing reached the working tree.
+    expect(git(root, "status", "--porcelain")).toBe("");
+  });
+
+  it("maps library components through Code Connect links into the library, and names the rest by name and structure", async () => {
+    const write = (f: string, text: string) => {
+      mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
+      writeFileSync(path.join(root, f), text);
+    };
+    write("src/components/Tag.tsx", "export function Tag() {\n  return <span />;\n}\n");
+    write("src/components/Tag.figma.tsx", `figma.connect(Tag, "https://www.figma.com/design/LibKit42/Kit?node-id=10-1");\n`);
+    write("src/components/PayButton.tsx", "export function PayButton() {\n  return <button />;\n}\n");
+    git(root, "add", ".");
+    git(root, "commit", "--quiet", "-m", "library code connect");
+    await call("POST", "/api/figma/token", { token: TOKEN });
+    const got = await call("POST", "/api/figma/frame", { link: `${FILE_LINK}?node-id=1-3` });
+    expect(got.status).toBe(200);
+    const mapping = got.body.mapping as { mapped: Array<{ id: string; component: string; via: string; nearest?: boolean }>; unmapped: Array<{ id: string }> };
+    expect(mapping.mapped).toEqual([
+      expect.objectContaining({ id: "6:1", component: "Tag", via: "code-connect" }),
+      expect.objectContaining({ id: "6:2", component: "PayButton", via: "layer-name", nearest: true }),
+    ]);
+    expect(mapping.unmapped.map((l) => l.id)).toEqual(["6:4"]);
+    // Only reads, with the token; the library set is looked up before its variant.
+    expect(calls.every((c) => c.method === "GET" && c.token === TOKEN)).toBe(true);
+    expect(calls.filter((c) => /\/v1\/(components|component_sets)\//.test(c.url)).map((c) => c.url)).toEqual([
+      "https://api.figma.com/v1/component_sets/lib-tag-set",
+      "https://api.figma.com/v1/components/lib-tag-red",
+    ]);
     expect(git(root, "status", "--porcelain")).toBe("");
   });
 });
