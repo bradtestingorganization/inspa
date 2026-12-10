@@ -49,13 +49,42 @@ function useSrcs(): Srcs {
  * `section`: drawn as an inspector section (the run inspector), headed "Screens" with its count, as IN-11's "Used on ·
  * 2 screens"; else a plain block inside a card.
  */
-export function RunBlast({ files, testId = "run-blast", section = false }: { files: readonly string[] | undefined; testId?: string; section?: boolean }) {
+/**
+ * The screens a run changes, in the canvas's order: every screen whose page renders one of `files`, plus the screens of
+ * `route`, the page the prompt was made on (as the canvas hold finds them, RunsCanvas): the selected screen's own page
+ * may not have reported its srcs (its notes are the editor's), and the run edits that page whatever its files. Drafts
+ * and option frames are not screens of the app. Empty when that is one screen or none: nothing to warn about.
+ */
+export function runScreens(
+  frames: readonly Frame[],
+  srcs: Readonly<Record<string, readonly string[] | undefined>>,
+  files: readonly string[] | undefined,
+  route: string | undefined,
+): Frame[] {
+  const screens = frames.filter((f) => !f.draft && !f.id.startsWith("option-"));
+  const hit = new Set(affectedScreens(screens, srcs, planTargets(files), null).map((f) => f.id));
+  const out = screens.filter((f) => hit.has(f.id) || (!!route && f.route === route));
+  return out.length < 2 ? [] : out;
+}
+
+export function RunBlast({
+  files,
+  route,
+  testId = "run-blast",
+  section = false,
+}: {
+  files: readonly string[] | undefined;
+  /** The app route the prompt was made on (`Run.route`). */
+  route?: string | undefined;
+  testId?: string;
+  section?: boolean;
+}) {
   const view = useViewApi();
   const frames = useDoc((s) => s.frames);
   const srcs = useSrcs();
   // A new array on most renders of the card: key the work on its contents.
   const key = (files ?? []).join("\n");
-  const hit = useMemo(() => affectedScreens(frames, srcs, planTargets(key ? key.split("\n") : []), null), [frames, srcs, key]);
+  const hit = useMemo(() => runScreens(frames, srcs, key ? key.split("\n") : [], route), [frames, srcs, key, route]);
   if (hit.length < 2) return null;
   const shown = hit.slice(0, TILES);
   const more = hit.length - shown.length;

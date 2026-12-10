@@ -712,7 +712,7 @@ export function ApprovalCard({ run, commands, you }: { run: Run; commands: RunsC
       {summary && !simple && <div>{summary}</div>}
       <div>{approvalRule(a)}</div>
       {/* P0-8: the screens the held step changes, before it is allowed. */}
-      <RunBlast files={a.files} />
+      <RunBlast files={a.files} route={run.route} />
       {shown && (
         <ul className="ed-approval-files" data-testid="run-approval-files" aria-label="What would change">
           {/* A draft file names no file (SY-3): See the change says what changes, not where. */}
@@ -978,7 +978,7 @@ function PlanCard({ run, commands }: { run: Run; commands: RunsCommands }) {
       </div>
       {touches.length > 0 && <div className="e">Touches {touches.join(", ")}</div>}
       {/* P0-8: the screens the plan's files render on, before anything is edited. */}
-      <RunBlast files={plan.files} />
+      <RunBlast files={plan.files} route={run.route} />
       {plan.questions.map((q, i) => (
         <label key={i} className="e">
           {q}
