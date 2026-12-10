@@ -103,7 +103,12 @@ export function createReplaceImageApi(opts: EditApiOptions) {
       let step: number | undefined;
       if (session) {
         try {
-          const how = [r.added ? `added ${r.asset}` : "", r.importAdded ?? "", r.importUpdated ? `import ${r.importUpdated}` : "", r.importRemoved ? `removed ${r.importRemoved}` : ""]
+          const how = [
+            r.added ? `added ${r.asset}` : "",
+            r.importAdded ?? "",
+            r.importUpdated ? `import ${r.importUpdated}` : "",
+            r.importRemoved ? `removed ${r.importRemoved}` : "",
+          ]
             .filter(Boolean)
             .join("; ");
           await checkpoint(session, {

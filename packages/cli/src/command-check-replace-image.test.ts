@@ -89,7 +89,10 @@ describe("Replace image is checked by the router, at the route's own limit and i
     [{ target: "  ", asset: "src/assets/logo.svg" }, "target is required"],
     [{ target: 7 }, "target is required"],
     [{ target: "src/App.tsx:4:16" }, "Send either asset or upload"],
-    [{ target: "src/App.tsx:4:16", asset: "src/assets/logo.svg", upload: { name: "a.png", mediaType: "image/png", data: "eA==" } }, "Send either asset or upload"],
+    [
+      { target: "src/App.tsx:4:16", asset: "src/assets/logo.svg", upload: { name: "a.png", mediaType: "image/png", data: "eA==" } },
+      "Send either asset or upload",
+    ],
     [{ target: "src/App.tsx:4:16", asset: 7 }, "asset must be a repo path"],
     [{ target: "src/App.tsx:4:16", asset: "" }, "asset must be a repo path"],
     [{ target: "src/App.tsx:4:16", upload: "x" }, "upload must be { name, mediaType, data }"],
