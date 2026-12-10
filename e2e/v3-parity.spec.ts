@@ -156,8 +156,21 @@ function assertNoOverlaps(rects: Rect[], context: string) {
   expect(hits, `${context}: overlapping chrome rects`).toEqual([]);
 }
 
-async function savePng(page: Page, name: string, testInfo: import("@playwright/test").TestInfo) {
-  const buf = await page.screenshot({ animations: "disabled" });
+// T-PAR-07: each state is compared against its committed baseline (e2e/v3-parity.spec.ts-snapshots, 12 pictures,
+// maxDiffPixelRatio 0.01). The apps inside the frames are hidden, not masked: they load and move on their own, and
+// the editor around them is what is under test; a mask would paint over the chrome that sits above the frames.
+// The same picture is also written out for the polish evidence.
+async function shot(page: Page, scheme: "light" | "dark", state: string, testInfo: import("@playwright/test").TestInfo) {
+  const name = `parity-${state}-${scheme}.png`;
+  const hideApps = await page.addStyleTag({ content: ":is(iframe.ed-app, .ed-snap) { visibility: hidden !important; }" });
+  try {
+    // Counts (History, Send to dev, the rail's checks badge) depend on how many runs this worker's app has seen.
+    const counts = page.locator('.v-count, [data-testid="editor-steps-count"], [data-testid="editor-handoff-count"]');
+    await expect(page).toHaveScreenshot(name, { mask: [counts], animations: "disabled", caret: "hide", maxDiffPixelRatio: 0.01 });
+  } finally {
+    await hideApps.evaluate((el) => el.remove());
+  }
+  const buf = await page.screenshot({ animations: "disabled", caret: "hide" });
   expect(buf.byteLength, `${name} PNG non-empty`).toBeGreaterThan(5000);
   const dir = process.env.INSPA_POLISH_DIR || testInfo.outputPath("parity-shots");
   mkdirSync(dir, { recursive: true });
@@ -313,7 +326,7 @@ for (const scheme of ["light", "dark"] as const) {
       expect(accent.projBg).not.toBe(expectedSel);
     });
 
-    test("T-PAR-03, T-PAR-07 & T-PAR-08: 6 states (no overlap, Axe 0 serious/critical, icon names/tips, PNG captures)", async ({ page }, testInfo) => {
+    test("T-PAR-03, T-PAR-07 & T-PAR-08: 6 states (no overlap, Axe 0 serious/critical, icon names/tips, screenshot baselines)", async ({ page }, testInfo) => {
       test.setTimeout(240_000);
       await open(page, scheme);
 
@@ -354,7 +367,7 @@ for (const scheme of ["light", "dark"] as const) {
           return issues;
         });
         expect(iconIssues, `${scheme}:${state} icon buttons`).toEqual([]);
-        await savePng(page, `parity-${scheme}-${state}.png`, testInfo);
+        await shot(page, scheme, state, testInfo);
       }
 
       // 1. Rest
