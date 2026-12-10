@@ -44,7 +44,11 @@ describe("Home's drafts listing (#1182)", () => {
     folder("empty");
     folder("broken", "{ not json");
     folder("odd", JSON.stringify({ frames: [1, 2] }));
-    expect(listDrafts(root).map((d) => [d.id, d.frames]).sort()).toEqual([
+    expect(
+      listDrafts(root)
+        .map((d) => [d.id, d.frames])
+        .sort(),
+    ).toEqual([
       ["broken", 0],
       ["empty", 0],
       ["odd", 0],

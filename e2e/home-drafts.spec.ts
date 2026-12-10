@@ -73,7 +73,11 @@ test.describe("Home › Drafts (#1182)", () => {
   const api = (page: Page, method: string, path: string, body?: unknown) =>
     page.evaluate(
       async ([m, p, b]) => {
-        const r = await fetch(p as string, { method: m as string, headers: { "content-type": "application/json" }, body: b === undefined ? undefined : JSON.stringify(b) });
+        const r = await fetch(p as string, {
+          method: m as string,
+          headers: { "content-type": "application/json" },
+          body: b === undefined ? undefined : JSON.stringify(b),
+        });
         return { status: r.status, json: (await r.json().catch(() => ({}))) as Record<string, unknown> };
       },
       [method, path, body] as const,
@@ -132,7 +136,10 @@ test.describe("Home › Drafts (#1182)", () => {
     await expect(home).toBeVisible();
     await page.locator(".ed-home-folder").filter({ hasText: "Client work" }).first().getByRole("button").first().click();
     await expect(page.getByTestId("editor-home-items")).toContainText("checkout-ideas");
-    await page.getByTestId("editor-home-folder-unfiled").getByRole("button", { name: /Unfiled/ }).click();
+    await page
+      .getByTestId("editor-home-folder-unfiled")
+      .getByRole("button", { name: /Unfiled/ })
+      .click();
     await expect(page.getByTestId("editor-home-items")).toContainText("moodboard");
     await expect(page.getByTestId("editor-home-items")).not.toContainText("checkout-ideas");
     expect(tree(join(projects, "checkout-ideas"))).toEqual(before);
