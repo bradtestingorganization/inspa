@@ -131,7 +131,18 @@ export function axisFrames(s: Screen, axes: SpreadAxes | undefined): AxisFrame[]
     (s.states ?? []).forEach((state, i) => {
       const y = s.y + (i + 1) * (s.h + STATE_GAP);
       for (const c of cols)
-        out.push({ id: `${s.id}~state-${state}~size-${c.viewport}`, screen: s.id, label: `${stateLabel(state)} · ${c.viewport}`, x: c.x, y, w: c.w, h: s.h, viewport: c.viewport, theme, state });
+        out.push({
+          id: `${s.id}~state-${state}~size-${c.viewport}`,
+          screen: s.id,
+          label: `${stateLabel(state)} · ${c.viewport}`,
+          x: c.x,
+          y,
+          w: c.w,
+          h: s.h,
+          viewport: c.viewport,
+          theme,
+          state,
+        });
     });
   }
   for (const t of axes.themes ?? []) {
