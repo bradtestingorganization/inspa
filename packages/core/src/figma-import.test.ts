@@ -11,6 +11,9 @@ import {
   figmaNameKey,
   importFigmaFrame,
   discoverCodeConnect,
+  libraryCodeConnect,
+  componentRoles,
+  figmaLayerRole,
   mapFigmaFrame,
   type FigmaFetch,
   type FigmaNode,
@@ -169,8 +172,11 @@ describe("Figma frame on-ramp (#557, FR-20, P1-1)", () => {
 
   it("without Code Connect, falls back to names and lists what it couldn't map", () => {
     const mapping = mapFigmaFrame(invoicesFrame(), components());
-    expect(mapping.unmapped.map((l) => l.name)).toEqual(["Divider", "Sparkline", "Tooltip", "Footer link"]);
-    expect(mapping.score).toBe(16 / 20);
+    expect(mapping.unmapped.map((l) => l.name)).toEqual(["Divider", "Sparkline", "Tooltip"]);
+    // "Footer link" isn't a repo component's exact name; its nearest by name is TextLink, marked as such.
+    expect(mapping.mapped.find((l) => l.name === "Footer link")).toMatchObject({ component: "TextLink", via: "layer-name", nearest: true });
+    expect(mapping.mapped.filter((l) => l.nearest).map((l) => l.name)).toEqual(["Footer link"]);
+    expect(mapping.score).toBe(17 / 20);
   });
 
   it("lands as a lo-fi explore draft with the frame beside it, git untouched and only GETs sent to Figma", async () => {
@@ -300,5 +306,193 @@ describe("Code Connect discovery (#557, FR-20)", () => {
     const m = mapFigmaFrame(entry, components(), discoverCodeConnect(root, "AbC123xyz"));
     expect(m.mapped).toEqual([]);
     expect(m.unmapped.map((l) => l.id)).toEqual(["5:2"]);
+  });
+});
+
+describe("nearest component by name and structure (#557, PF-Explore)", () => {
+  const repo = (files: Record<string, string>) => {
+    for (const [name, body] of Object.entries(files)) write(`src/components/${name}.tsx`, body);
+    return Object.keys(files).map((name) => ({ name, file: `src/components/${name}.tsx`, line: 1 }));
+  };
+  const frame = (...children: FigmaNode[]): FigmaNodesEntry => ({ document: { id: "1:2", name: "F", type: "FRAME", children } });
+  const box = (width: number, height: number) => ({ absoluteBoundingBox: { width, height } });
+  const label = (id: string): FigmaNode => ({ id, name: "Label", type: "TEXT", characters: "Go" });
+
+  it("reads each repo component's root element as its role", () => {
+    const comps = repo({
+      PayButton: `export function PayButton() {\n  return (\n    <button className="b">Pay</button>\n  );\n}\n`,
+      Separator: `export const Separator = () => <hr />;\n`,
+      Panel: `export function Panel() {\n  return <div />;\n}\n`,
+    });
+    expect(componentRoles(root, comps)).toEqual({ PayButton: "button", Separator: "divider" });
+  });
+
+  it("reads a layer's role from its shape alone", () => {
+    expect(figmaLayerRole({ id: "1", name: "x", type: "RECTANGLE", ...box(320, 1) })).toBe("divider");
+    expect(figmaLayerRole({ id: "1", name: "x", type: "RECTANGLE", fills: [{ type: "IMAGE" }] })).toBe("image");
+    expect(figmaLayerRole({ id: "1", name: "x", type: "FRAME", ...box(120, 40), children: [label("2")] })).toBe("control");
+    expect(figmaLayerRole({ id: "1", name: "x", type: "FRAME", ...box(320, 200), children: [label("2")] })).toBeUndefined();
+    expect(figmaLayerRole({ id: "1", name: "x", type: "RECTANGLE", ...box(80, 80) })).toBeUndefined();
+  });
+
+  it("maps a layer to the nearest component by name words and synonyms, when its shape agrees", () => {
+    const comps = repo({
+      PayButton: `export function PayButton() {\n  return <button />;\n}\n`,
+      Separator: `export const Separator = () => <hr />;\n`,
+      StatusBadge: `export function StatusBadge() {\n  return <span />;\n}\n`,
+    });
+    const m = mapFigmaFrame(
+      frame(
+        // "CTA" is a button word, and the 40 px box with one label is a control: PayButton.
+        { id: "3:1", name: "CTA / Primary", type: "INSTANCE", componentId: "c:cta", ...box(140, 40), children: [label("3:9")] },
+        // "Rule" is a divider word and the 1 px rectangle is a divider: Separator.
+        { id: "3:2", name: "Rule", type: "RECTANGLE", ...box(600, 1) },
+        // "Overdue pill" shares "pill" (a badge word) with StatusBadge; a span says nothing against it.
+        { id: "3:3", name: "Overdue pill", type: "INSTANCE", componentId: "c:pill" },
+      ),
+      comps,
+      {},
+      componentRoles(root, comps),
+    );
+    expect(m.mapped.map((l) => [l.name, l.component, l.via, l.nearest])).toEqual([
+      ["CTA / Primary", "PayButton", "layer-name", true],
+      ["Rule", "Separator", "layer-name", true],
+      ["Overdue pill", "StatusBadge", "layer-name", true],
+    ]);
+    expect(m.unmapped).toEqual([]);
+  });
+
+  it("never maps when the shape contradicts the name, or two components are equally near", () => {
+    const comps = repo({
+      PayButton: `export function PayButton() {\n  return <button />;\n}\n`,
+      HelpLink: `export const HelpLink = () => <a href="/help">Help</a>;\n`,
+      HelpCard: `export function HelpCard() {\n  return <section />;\n}\n`,
+    });
+    const m = mapFigmaFrame(
+      frame(
+        // Named like a button, but a 1 px rule: a button component would be a wrong guess.
+        { id: "4:1", name: "Button line", type: "RECTANGLE", ...box(600, 1) },
+        // "Help" is as near to HelpLink as to HelpCard and the shape says nothing: listed, not guessed.
+        { id: "4:2", name: "Help", type: "INSTANCE", componentId: "c:help" },
+        // A short box with one label agrees with HelpLink's <a>: that breaks the tie.
+        { id: "4:3", name: "Help", type: "INSTANCE", componentId: "c:help2", ...box(80, 24), children: [label("4:9")] },
+        // No shared words at all.
+        { id: "4:4", name: "Sparkline", type: "VECTOR" },
+      ),
+      comps,
+      {},
+      componentRoles(root, comps),
+    );
+    expect(m.mapped.map((l) => [l.id, l.component])).toEqual([["4:3", "HelpLink"]]);
+    expect(m.unmapped.map((l) => l.id)).toEqual(["4:1", "4:2", "4:4"]);
+  });
+
+  it("never nearest-matches a plain container: structure, not a part", () => {
+    const comps = repo({ InvoiceList: `export function InvoiceList() {\n  return <ul />;\n}\n` });
+    const m = mapFigmaFrame(
+      frame({ id: "5:1", name: "Invoice rows", type: "FRAME", children: [{ id: "5:2", name: "Bar", type: "RECTANGLE", ...box(80, 80) }] }),
+      comps,
+      {},
+      componentRoles(root, comps),
+    );
+    expect(m.mapped).toEqual([]);
+    expect(m.unmapped.map((l) => l.id)).toEqual(["5:2"]);
+  });
+
+  it("import keeps the nearest matches in figma.json, marked", async () => {
+    write("src/components/TextLink.tsx", `export const TextLink = () => <a href="#">x</a>;\n`);
+    const figma = fakeFigma(invoicesFrame());
+    const { draft, mapping } = await importFigmaFrame(root, s.id, LINK, { token: TOKEN, fetch: figma.fetch, image: false });
+    expect(mapping.mapped.find((l) => l.name === "Footer link")).toMatchObject({ component: "TextLink", nearest: true });
+    const read = await readExploreDraft(root, s.id, draft.id);
+    const json = JSON.parse(read!.files.get("figma.json")!.toString("utf8"));
+    expect(json.mapped.filter((l: { nearest?: boolean }) => l.nearest).map((l: { name: string }) => l.name)).toEqual(["Footer link"]);
+    expect(json.unmapped.map((l: { name: string }) => l.name)).toEqual(["Divider", "Sparkline", "Tooltip"]);
+  });
+});
+
+describe("Code Connect across files: published library components (#557, FR-20)", () => {
+  // The frame's file uses two library components: a Badge set and a lone Divider, plus one the token can't read.
+  const libraryFrame = (): FigmaNodesEntry => ({
+    document: {
+      id: "1:2",
+      name: "Invoices",
+      type: "FRAME",
+      children: [
+        // Layer names that match no repo component, so only Code Connect can map them.
+        { id: "3:1", name: "Overdue marker", type: "INSTANCE", componentId: "33:9" },
+        { id: "3:2", name: "Rule", type: "INSTANCE", componentId: "44:1" },
+        { id: "3:3", name: "Mystery", type: "INSTANCE", componentId: "55:1" },
+        // A remote component whose library link points at a different node: never mapped by id alone.
+        { id: "3:4", name: "Lookalike", type: "INSTANCE", componentId: "66:1" },
+      ],
+    },
+    components: {
+      "33:9": { key: "lib-badge-red", name: "Tone=Red", componentSetId: "33:1", remote: true },
+      "44:1": { key: "lib-divider", name: "Line", remote: true },
+      "55:1": { key: "lib-secret", name: "Secret", remote: true },
+      "66:1": { key: "lib-other", name: "Other", remote: true },
+    },
+    componentSets: { "33:1": { key: "lib-badge-set", name: "Tone", remote: true } },
+  });
+
+  const libraryFigma = (entry: FigmaNodesEntry) => {
+    const base = fakeFigma(entry);
+    const meta: Record<string, { file_key: string; node_id: string }> = {
+      "component_sets/lib-badge-set": { file_key: "LibKit42", node_id: "100:1" },
+      "components/lib-badge-red": { file_key: "LibKit42", node_id: "100:3" },
+      "components/lib-divider": { file_key: "LibKit42", node_id: "200:7" },
+      "components/lib-other": { file_key: "LibKit42", node_id: "300:1" },
+    };
+    const fetch: FigmaFetch = async (url, init) => {
+      const m = url.match(/^https:\/\/api\.figma\.com\/v1\/(components|component_sets)\/([^/?]+)$/);
+      if (m) {
+        base.calls.push({ url, method: init.method, headers: init.headers });
+        const body = meta[`${m[1]}/${decodeURIComponent(m[2]!)}`];
+        // An unreadable library answers 403, as Figma does.
+        const status = body ? 200 : 403;
+        return { ok: status === 200, status, json: async () => (body ? { meta: body } : {}), arrayBuffer: async () => new ArrayBuffer(0) };
+      }
+      return base.fetch(url, init);
+    };
+    return { fetch, calls: base.calls };
+  };
+
+  it("maps library instances through the repo's Code Connect links into the library file, with GETs only", async () => {
+    write("src/components/Chip.figma.tsx", `figma.connect(Chip, "https://www.figma.com/design/LibKit42/Kit?node-id=100-1")\n`);
+    write("src/components/Card.figma.tsx", `figma.connect(Card, "https://www.figma.com/design/LibKit42/Kit?node-id=200-7")\n`);
+    // Same node id as the "Other" library component, but in another file: must not match it.
+    write("src/components/Tabs.figma.tsx", `figma.connect(Tabs, "https://www.figma.com/design/SomeOther1/Kit?node-id=300-1")\n`);
+    const figma = libraryFigma(libraryFrame());
+    const { mapping } = await importFigmaFrame(root, s.id, LINK, { token: TOKEN, fetch: figma.fetch, image: false });
+
+    expect(mapping.mapped).toEqual([
+      expect.objectContaining({ id: "3:1", component: "Chip", via: "code-connect" }),
+      expect.objectContaining({ id: "3:2", component: "Card", via: "code-connect" }),
+    ]);
+    expect(mapping.unmapped.map((l) => l.name)).toEqual(["Mystery", "Lookalike"]);
+    for (const c of figma.calls) expect(c.method).toBe("GET");
+    expect(figma.calls.filter((c) => c.url.startsWith(FIGMA_API)).every((c) => c.headers["X-Figma-Token"] === TOKEN)).toBe(true);
+    // The set is looked up before its variants, and each key once.
+    const lookups = figma.calls.map((c) => c.url).filter((u) => /\/v1\/(components|component_sets)\//.test(u));
+    expect(lookups[0]).toBe(`${FIGMA_API}/v1/component_sets/lib-badge-set`);
+    expect(new Set(lookups).size).toBe(lookups.length);
+  });
+
+  it("sends no library lookups when the repo has no Code Connect links into another file", async () => {
+    write("src/components/Chip.figma.tsx", `figma.connect(Chip, "https://www.figma.com/design/AbC123xyz/Kit?node-id=70-1")\n`);
+    const figma = libraryFigma(libraryFrame());
+    const { mapping } = await importFigmaFrame(root, s.id, LINK, { token: TOKEN, fetch: figma.fetch, image: false });
+    expect(figma.calls.map((c) => c.url)).toEqual([`${FIGMA_API}/v1/files/AbC123xyz/nodes?ids=1%3A2`]);
+    expect(mapping.mapped).toEqual([]);
+  });
+
+  it("libraryCodeConnect returns component key → repo component, and skips keys Figma refuses", async () => {
+    const links = [
+      { fileKey: "LibKit42", nodeId: "200:7", component: "Card" },
+      { fileKey: "LibKit42", nodeId: "999:9", component: "Avatar" },
+    ];
+    const figma = libraryFigma(libraryFrame());
+    expect(await libraryCodeConnect(libraryFrame(), "AbC123xyz", links, { token: TOKEN, fetch: figma.fetch })).toEqual({ "lib-divider": "Card" });
   });
 });
