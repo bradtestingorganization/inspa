@@ -12,7 +12,7 @@ import {
   handoff,
   HandoffError,
   handoffSlug,
-  playwrightScreenshotter,
+  screenshotterWith,
   shootRequests,
   type ShotPage,
   prBody,
@@ -27,10 +27,7 @@ import {
 } from "./handoff.js";
 import { ScreenshotsUnavailableError } from "./screenshot-browser.js";
 
-const PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-  "base64",
-);
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
 const fakeShots: Screenshotter = async (reqs) => {
   const out: string[] = [];
@@ -87,12 +84,7 @@ let root: string;
 let bare: string;
 
 /** Every ref on the bare remote, one per line, sorted. */
-const remoteRefs = () =>
-  sh(bare, "for-each-ref", "--format=%(refname)")
-    .split("\n")
-    .filter(Boolean)
-    .sort()
-    .join("\n");
+const remoteRefs = () => sh(bare, "for-each-ref", "--format=%(refname)").split("\n").filter(Boolean).sort().join("\n");
 
 // Building the repo pair costs ~11 git processes, which take seconds on a loaded CI box. Build it once per
 // file and give each test a fresh copy: same files, refs and config, only the remote path is re-pointed (#401).
@@ -165,12 +157,7 @@ describe("handoff", () => {
     const ref = res.screenshotsRef!;
     const sha = sh(bare, "rev-parse", ref);
     expect(sh(root, "rev-parse", ref)).toBe(sha);
-    expect(sh(bare, "ls-tree", "--name-only", ref).split("\n").sort()).toEqual([
-      "after-element.png",
-      "after.png",
-      "before-element.png",
-      "before.png",
-    ]);
+    expect(sh(bare, "ls-tree", "--name-only", ref).split("\n").sort()).toEqual(["after-element.png", "after.png", "before-element.png", "before.png"]);
     expect(sh(bare, "rev-list", "--count", ref)).toBe("1");
     // Not reachable from the branch (exit 1 → throws).
     expect(() => sh(bare, "merge-base", "--is-ancestor", ref, "inspa/blue-header-a")).toThrow();
@@ -257,9 +244,7 @@ describe("handoff", () => {
       ]);
       const tree = sh(bare, "ls-tree", "-r", "--name-only", "inspa/blue-header-a");
       for (const s of res.screenshots) expect(tree).toContain(s);
-      expect(sh(bare, "log", "-1", "--format=%s", "inspa/blue-header-a")).toBe(
-        "Inspa handoff: Make the header blue",
-      );
+      expect(sh(bare, "log", "-1", "--format=%s", "inspa/blue-header-a")).toBe("Inspa handoff: Make the header blue");
       expect(sh(bare, "ls-tree", "-r", "--name-only", "main")).not.toContain(".inspa");
       expect(sh(root, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
       expect(sh(root, "for-each-ref", "refs/inspa/")).toBe("");
@@ -278,10 +263,7 @@ describe("handoff", () => {
       sh(root, "switch", "--quiet", "inspa/blue-header-a");
       const { selector: _s, ...opts } = legacy();
       const res = await handoff({ ...opts, run: mockRunner("ok").run });
-      expect(res.screenshots).toEqual([
-        ".inspa/handoffs/blue-header-a/before.png",
-        ".inspa/handoffs/blue-header-a/after.png",
-      ]);
+      expect(res.screenshots).toEqual([".inspa/handoffs/blue-header-a/before.png", ".inspa/handoffs/blue-header-a/after.png"]);
       expect(sh(root, "rev-parse", "--abbrev-ref", "HEAD")).toBe("inspa/blue-header-a");
       expect(existsSync(path.join(root, ".inspa", "handoffs", "blue-header-a", "after.png"))).toBe(true);
     });
@@ -346,16 +328,12 @@ describe("handoff", () => {
   it("no remote: manual steps push both the branch and the screenshots ref", async () => {
     sh(root, "remote", "remove", "origin");
     const res = await handoff({ ...base(), run: mockRunner("ok").run });
-    expect(res.manualSteps).toContain(
-      "git push origin +refs/inspa/screenshots/blue-header-a:refs/inspa/screenshots/blue-header-a",
-    );
+    expect(res.manualSteps).toContain("git push origin +refs/inspa/screenshots/blue-header-a:refs/inspa/screenshots/blue-header-a");
   });
 
   it("errors clearly when the branch does not exist", async () => {
     const { run } = mockRunner();
-    await expect(handoff({ ...base(), branch: "inspa/nope", run })).rejects.toThrow(
-      /Branch "inspa\/nope" does not exist/,
-    );
+    await expect(handoff({ ...base(), branch: "inspa/nope", run })).rejects.toThrow(/Branch "inspa\/nope" does not exist/);
   });
 
   it("errors clearly when the working tree is dirty", async () => {
@@ -441,9 +419,7 @@ describe("handoff helpers", () => {
     expect(body).toContain("> make the header blue");
     expect(body).toContain("Uses tokens");
     expect(body).toContain("`<App> src/App.tsx:3`");
-    expect(body).toContain(
-      "![before](https://github.com/acme/app/blob/inspa/x-a/.inspa/handoffs/x-a/before.png?raw=true)",
-    );
+    expect(body).toContain("![before](https://github.com/acme/app/blob/inspa/x-a/.inspa/handoffs/x-a/before.png?raw=true)");
     expect(body).toContain("- `.inspa/handoffs/x-a/after.png`");
   });
 
@@ -452,11 +428,15 @@ describe("handoff helpers", () => {
     expect(prBody(base)).not.toContain("Behaviour change");
     const body = prBody({
       ...base,
-      behaviourChange: { reasons: ['src/InvoiceTable.tsx: sorting/logic: "const rows = sortBy(invoices, (i) => !i.overdue)"', "package.json: new dependency\n `lodash`"] },
+      behaviourChange: {
+        reasons: ['src/InvoiceTable.tsx: sorting/logic: "const rows = sortBy(invoices, (i) => !i.overdue)"', "package.json: new dependency\n `lodash`"],
+      },
     });
-    expect(body.startsWith(
-      '## Design handoff from Inspa\n\n**Behaviour change**: src/InvoiceTable.tsx: sorting/logic: "const rows = sortBy(invoices, (i) => !i.overdue)"; package.json: new dependency \\`lodash\\`. Review it as code, not only how it looks.\n\n**Prompt**',
-    )).toBe(true);
+    expect(
+      body.startsWith(
+        '## Design handoff from Inspa\n\n**Behaviour change**: src/InvoiceTable.tsx: sorting/logic: "const rows = sortBy(invoices, (i) => !i.overdue)"; package.json: new dependency \\`lodash\\`. Review it as code, not only how it looks.\n\n**Prompt**',
+      ),
+    ).toBe(true);
     expect(behaviourChangeText({ reasons: [] })).toBe("**Behaviour change**: changes logic, not only how it looks");
     expect(behaviourChangeText({ reasons: ["x".repeat(2000)] }).length).toBeLessThan(700);
   });
@@ -521,8 +501,7 @@ describe("handoff design-system check", () => {
     sh(root, "commit", "--quiet", "-m", "tokens");
     sh(root, "branch", "-f", "inspa/blue-header-a", "main");
     commitOnBranch({
-      "App.tsx":
-        'export const App = () => (\n  <h1 style={{ color: "#3b82f6", padding: "12px", margin: "13px" }}>Hi</h1>\n);\n',
+      "App.tsx": 'export const App = () => (\n  <h1 style={{ color: "#3b82f6", padding: "12px", margin: "13px" }}>Hi</h1>\n);\n',
       "README.md": "color: #ff0000\n", // not a checked file
     });
     const bodies: string[] = [];
@@ -663,7 +642,7 @@ const chromiumAvailable = await (async () => {
   }
 })();
 
-describe.skipIf(!chromiumAvailable)("playwrightScreenshotter", () => {
+describe.skipIf(!chromiumAvailable)("screenshotterWith (playwrightScreenshotter on a given browser)", () => {
   let server: Server;
   let url: string;
   let out: string;
@@ -684,7 +663,11 @@ describe.skipIf(!chromiumAvailable)("playwrightScreenshotter", () => {
   });
 
   it("writes whole-page and element PNGs, skipping a missing element", async () => {
-    const written = await playwrightScreenshotter([
+    // Playwright's Chromium, the browser the skipIf above checks for, not whichever system browser
+    // sharedScreenshotBrowser() finds first: a runner's Edge took 38 s to over 60 s here (#1185).
+    const { chromium } = await import("playwright");
+    const shoot = screenshotterWith(() => chromium.launch({ headless: true }));
+    const written = await shoot([
       { url, pageFile: path.join(out, "a.png"), selector: "#title", elementFile: path.join(out, "a-el.png") },
       { url, pageFile: path.join(out, "b.png"), selector: "#missing", elementFile: path.join(out, "b-el.png") },
     ]);
@@ -777,9 +760,7 @@ describe("all-or-nothing handoff (#192)", () => {
   it("branch push fails: the already-pushed screenshots ref is deleted, steps lead, error in details", async () => {
     const mock = mockRunner("ok");
     const calls = mock.calls;
-    const { run } = wrap(mock.run, (args) =>
-      args[1] === "-u" ? "! [remote rejected] inspa/blue-header-a (pre-receive hook declined)" : null,
-    );
+    const { run } = wrap(mock.run, (args) => (args[1] === "-u" ? "! [remote rejected] inspa/blue-header-a (pre-receive hook declined)" : null));
     const res = await handoff({ ...base(), run });
     expect(res.prUrl).toBeNull();
     expect(res.manualReason).toBe("Pushing the branch failed, so no PR was opened.");
@@ -803,9 +784,7 @@ describe("all-or-nothing handoff (#192)", () => {
     expect(body).not.toContain("?raw=true"); // no image links (the footer links the review guide)
     expect(body).not.toContain("fatal");
     expect(body).not.toContain("413");
-    expect(body).toContain(
-      "Screenshots are on the designer's machine in `refs/inspa/screenshots/blue-header-a`; re-run the handoff to attach them.",
-    );
+    expect(body).toContain("Screenshots are on the designer's machine in `refs/inspa/screenshots/blue-header-a`; re-run the handoff to attach them.");
     expect(body).toContain("Inspa never merges");
   });
 
@@ -823,9 +802,7 @@ describe("all-or-nothing handoff (#192)", () => {
       "--jq",
       ".viewerPermission",
     ]);
-    expect(remoteRefs()).toBe(
-      "refs/heads/inspa/blue-header-a\nrefs/heads/main\nrefs/inspa/screenshots/blue-header-a",
-    );
+    expect(remoteRefs()).toBe("refs/heads/inspa/blue-header-a\nrefs/heads/main\nrefs/inspa/screenshots/blue-header-a");
   });
 });
 
@@ -838,8 +815,7 @@ describe("hand-off without gh (#1454)", () => {
   const upRefs = "refs/heads/inspa/blue-header-a\nrefs/heads/main\nrefs/inspa/screenshots/blue-header-a";
   /** Fail the chosen git pushes with `err`. */
   const failing = (inner: CommandRunner, failPush: (args: string[]) => boolean, err: string): CommandRunner => {
-    return async (cmd, args, opts) =>
-      cmd === "git" && args[0] === "push" && failPush(args) ? { code: 128, stdout: "", stderr: err } : inner(cmd, args, opts);
+    return async (cmd, args, opts) => (cmd === "git" && args[0] === "push" && failPush(args) ? { code: 128, stdout: "", stderr: err } : inner(cmd, args, opts));
   };
 
   it("no gh: pushes the branch and the screenshots ref, and returns the prefilled GitHub compare URL", async () => {
@@ -850,7 +826,9 @@ describe("hand-off without gh (#1454)", () => {
     expect(calls.filter((c) => c.cmd === "gh").map((c) => c.args[0])).toEqual(["--version"]);
     expect(res.prUrl).toBeNull();
     expect(res.warning).toBeUndefined();
-    expect(res.compareUrl).toMatch(/^https:\/\/github\.com\/acme\/app\/compare\/main\.\.\.inspa\/blue-header-a\?expand=1&title=Make%20the%20header%20blue&body=/);
+    expect(res.compareUrl).toMatch(
+      /^https:\/\/github\.com\/acme\/app\/compare\/main\.\.\.inspa\/blue-header-a\?expand=1&title=Make%20the%20header%20blue&body=/,
+    );
     expect(new URL(res.compareUrl!).searchParams.get("body")).toBe(res.prBody);
     expect(res.prBody).toContain("## Design handoff from Inspa");
     expect(res.manualReason).toContain("The GitHub CLI (gh) isn't installed, so Inspa pushed the branch with git");

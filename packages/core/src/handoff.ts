@@ -216,17 +216,26 @@ export const defaultRunner: CommandRunner = (cmd, args, { cwd }) =>
  * {@link sharedScreenshotBrowser} (Edge → Chrome → Playwright's Chromium → one-time download).
  * Throws {@link ScreenshotsUnavailableError} when no browser can be had.
  */
-export const playwrightScreenshotter: Screenshotter = async (requests) => {
-  const browser = await sharedScreenshotBrowser().launch();
-  try {
-    const page = await browser.newPage({
-      viewport: { width: 1280, height: 800 },
-    });
-    return await shootRequests(page, requests);
-  } finally {
-    await browser.close();
-  }
-};
+export const playwrightScreenshotter: Screenshotter = (requests) => screenshotterWith(() => sharedScreenshotBrowser().launch())(requests);
+
+/**
+ * A screenshotter on the browser `launch` opens (closed after the shots). Tests pass Playwright's
+ * Chromium here (#1185): the shared browser tries Edge and Chrome first, and on a CI runner that
+ * has them a cold system-browser launch alone can take most of a minute.
+ */
+export function screenshotterWith(launch: () => Promise<import("playwright").Browser>): Screenshotter {
+  return async (requests) => {
+    const browser = await launch();
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 1280, height: 800 },
+      });
+      return await shootRequests(page, requests);
+    } finally {
+      await browser.close();
+    }
+  };
+}
 
 /** The slice of a Playwright `Page` that {@link shootRequests} uses (stubbed in tests). */
 export interface ShotPage {
