@@ -14,6 +14,48 @@ export const CLI_BIN = join(PRODUCT, "packages", "cli", "bin", "inspa.js");
 // The app frame: editor 2's first live screen on the canvas (#1007). Editor 1's single `iframe[title="Your app"]` went
 // with it on 30 Nov (master doc › Decisions, "Editor base"); each screen is now an `iframe.ed-app` in its frame.
 export const APP_FRAME = '[data-testid="editor-frame"] iframe.ed-app';
+/** One screen on the canvas, by its `data-frame` id. */
+const screenOf = (id) => `[data-testid="editor-frame"][data-frame="${String(id).replace(/["\\]/g, "\\$&")}"]`;
+
+/**
+ * Open the screen of `route` on editor 2's canvas and return the selector of its live app (#1007). With several screens
+ * (a data router's routes) the editor opens at an overview zoom where every screen is a snapshot and no app runs
+ * (master doc › E03 Canvas, SH-3: live from 40%). A double-click on a screen focuses it and flies the camera to it
+ * (E04 FR-1), where it runs live; Escapes then leave the focus and the screen's selection, and the camera stays.
+ * A screen's `aria-label` is "<name>, <route>". With no screen for the route the first one is opened, and `matched` is
+ * false (the caller then navigates its app).
+ */
+export async function openScreen(page, route, { deadline }) {
+  const frames = page.locator('[data-testid="editor-frame"]');
+  await frames.first().waitFor({ state: "attached", timeout: Math.max(1000, deadline - Date.now()) });
+  const pick = () =>
+    frames.evaluateAll((els, route) => {
+      const hit = els.find((el) => (el.getAttribute("aria-label") ?? "").endsWith(`, ${route}`)) ?? null;
+      return { id: (hit ?? els[0])?.dataset.frame ?? null, matched: !!hit, count: els.length };
+    }, route);
+  // The screens come in as the editor finds the app's routes: give the route's screen a moment to show up.
+  let found = await pick();
+  for (const until = Math.min(deadline, Date.now() + 10_000); !found.matched && Date.now() < until; await sleep(250)) found = await pick();
+  const screen = page.locator(screenOf(found.id));
+  const selector = `${screenOf(found.id)} iframe.ed-app`;
+  const live = page.locator(selector);
+  if (!(await live.waitFor({ state: "attached", timeout: 3000 }).then(() => true, () => false))) {
+    await screen.locator(".ed-frame").first().dblclick({ timeout: 10_000 });
+    await live.waitFor({ state: "attached", timeout: Math.max(1000, deadline - Date.now()) });
+    // The flight has landed when the screen's box holds still: an Escape mid-flight flies the camera back.
+    let last = "";
+    for (; Date.now() < deadline; await sleep(200)) {
+      const box = JSON.stringify(await live.boundingBox().catch(() => null));
+      if (box !== "null" && box === last) break;
+      last = box;
+    }
+    for (let i = 0; i < 3 && (await screen.evaluate((el) => el.hasAttribute("data-focused") || el.hasAttribute("data-selected")).catch(() => false)); i++) {
+      await page.keyboard.press("Escape");
+      await sleep(150);
+    }
+  }
+  return { selector, matched: found.matched, screens: found.count };
+}
 /** The page script of `--stacks javascriptcore` (#1688). */
 export const JSC_STACKS = fileURLToPath(new URL("./jsc-stacks.js", import.meta.url));
 /** What React logs when the page it hydrates differs from the server's HTML (#1630). */
@@ -183,7 +225,7 @@ export async function measure({ url, t0, manifest, workDir, via = "plugin", brow
     const noteSelect = (src, tag) => page.evaluate(([src, tag]) => window.__compatSelects?.push({ src, tag, t: Date.now() }), [src, tag]).catch(() => {});
     const selRing = page.locator('[data-testid="editor-sel"]');
     const pressOn = async (el, { timeout = 2000 } = {}) => {
-      const frameEl = page.locator(APP_FRAME).first();
+      const frameEl = page.locator(appSel).first();
       const f = await frameEl.evaluate((e) => {
         const r = e.getBoundingClientRect();
         return { x: r.left, y: r.top, k: r.width / (e.offsetWidth || r.width || 1) };
@@ -206,16 +248,20 @@ export async function measure({ url, t0, manifest, workDir, via = "plugin", brow
       if (await selRing.first().isVisible({ timeout: 1000 }).catch(() => false)) await noteSelect(hit.src, hit.tag);
     };
     await page.goto(new URL("/?view=editor", url).toString(), { waitUntil: "domcontentloaded", timeout: timeoutMs });
-    const app = page.frameLocator(APP_FRAME).first();
+    const deadline = t0 + timeoutMs;
+    // The screen to measure on: the manifest's route (else the start page), live on the canvas (openScreen).
+    const route = manifest.route ?? "/";
+    let opened = await openScreen(page, route, { deadline });
+    let appSel = opened.selector;
+    let app = page.frameLocator(appSel).first();
     const target = (el) => app.locator(el.selector).first();
     const isRendered = (el) =>
       target(el)
         .isVisible({ timeout: 1000 })
         .catch(() => false);
-    const deadline = t0 + timeoutMs;
 
-    // The route to measure on, when it isn't the app's start page.
-    if ((manifest.route ?? "/") !== "/") {
+    // No screen for the route on the canvas: navigate the first screen's app there.
+    if (!opened.matched && route !== "/") {
       await app.locator("body").waitFor({ state: "attached", timeout: Math.max(1000, deadline - Date.now()) });
       // The frame starts as about:blank, where "/app" means Inspa's own page: wait for the app's document (#1688),
       // and for it to finish loading (#1774): a navigation while its modules are on their way cancels them, and
@@ -240,6 +286,10 @@ export async function measure({ url, t0, manifest, workDir, via = "plugin", brow
       if (Date.now() - lastReload > 45_000) {
         // A dev server's first page load can hang under load; ask again (as the e2e specs do).
         await page.reload({ waitUntil: "domcontentloaded" }).catch(() => {});
+        // The reloaded editor opens at its own camera again: open the screen again (a route it has; else the start page).
+        opened = await openScreen(page, opened.matched ? route : "/", { deadline }).catch(() => opened);
+        appSel = opened.selector;
+        app = page.frameLocator(appSel).first();
         lastReload = Date.now();
       }
       await sleep(250);
