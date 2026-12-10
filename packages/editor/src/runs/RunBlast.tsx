@@ -1,7 +1,7 @@
 /**
  * The blast radius of an agent's run, before it lands (#918; master doc › E09 Inspector IN-11 Used on, PANEL-Actions
  * P0-8, E11 RN-5 and the Run context): "Changes N screens", with a snapshot tile of every canvas screen that renders a
- * file the run would write. It shows on the Plan first card (the plan's files, before anything is edited), on the
+ * file the run would write, plus the screens of the page the prompt was made on (`runScreens`). It shows on the Plan first card (the plan's files, before anything is edited), on the
  * approval card (the held step's files, before it is allowed) and in the run inspector while either waits.
  *
  * The same model as Used on (`affectedScreens` over each screen's `inspa:page-srcs`, `planTargets` for whole files) and
@@ -95,7 +95,13 @@ export function RunBlast({
   };
   const Box = section ? "section" : "div";
   return (
-    <Box className={section ? "v-sec ed-run-blast" : "ed-run-blast"} data-testid={testId} data-count={hit.length} role={section ? undefined : "group"} aria-label={words}>
+    <Box
+      className={section ? "v-sec ed-run-blast" : "ed-run-blast"}
+      data-testid={testId}
+      data-count={hit.length}
+      role={section ? undefined : "group"}
+      aria-label={words}
+    >
       {section && (
         <span className="v-sh">
           Screens

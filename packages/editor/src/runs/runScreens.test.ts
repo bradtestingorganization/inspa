@@ -3,7 +3,13 @@ import type { Frame } from "../doc.js";
 import { runScreens } from "./RunBlast.js";
 
 const frame = (id: string, route: string, extra: Partial<Frame> = {}): Frame => ({ id, name: id, route, x: 0, y: 0, w: 10, h: 10, src: null, ...extra });
-const FRAMES = [frame("s1", "/invoices"), frame("s2", "/invoices"), frame("s3", "/invoices?state=empty"), frame("d1", "", { draft: true }), frame("option-b", "/invoices")];
+const FRAMES = [
+  frame("s1", "/invoices"),
+  frame("s2", "/invoices"),
+  frame("s3", "/invoices?state=empty"),
+  frame("d1", "", { draft: true }),
+  frame("option-b", "/invoices"),
+];
 const PILL = "src/components/StatusPill.tsx";
 
 describe("runScreens (#918, P0-8 on a run)", () => {

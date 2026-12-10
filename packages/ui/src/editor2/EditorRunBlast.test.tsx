@@ -42,14 +42,24 @@ async function mount(runs: Run[], reporting: readonly string[] = ["inv", "over",
   const session = createSessionStore({ app: { state: "running", url: ORIGIN } });
   const store = createRunsStore({ runs });
   const wins: Record<string, Window> = {};
-  render(<Editor session={session} doc={doc} view={view} snapshots={snapshots} runs={{ store, commands: { runPlan: vi.fn(), cancel: vi.fn(), approve: vi.fn(), skip: vi.fn() } }} />);
+  render(
+    <Editor
+      session={session}
+      doc={doc}
+      view={view}
+      snapshots={snapshots}
+      runs={{ store, commands: { runPlan: vi.fn(), cancel: vi.fn(), approve: vi.fn(), skip: vi.fn() } }}
+    />,
+  );
   for (const f of FRAMES) {
     const win = document.querySelector<HTMLIFrameElement>(`[data-frame="${f.id}"] iframe`)!.contentWindow!;
     wins[f.id] = win;
     vi.spyOn(win, "postMessage").mockImplementation((msg: unknown) => {
       const m = msg as { type: string; requestId: string };
       if (m.type === "inspa:get-boxes")
-        queueMicrotask(() => send(win, { type: "inspa:boxes", version: 1, requestId: m.requestId, scrollX: 0, scrollY: 0, width: 400, height: 300, boxes: [] }));
+        queueMicrotask(() =>
+          send(win, { type: "inspa:boxes", version: 1, requestId: m.requestId, scrollX: 0, scrollY: 0, width: 400, height: 300, boxes: [] }),
+        );
       if (m.type === "inspa:note-markers" && reporting.includes(f.id))
         queueMicrotask(() => send(win, { type: "inspa:page-srcs", version: 1, url: f.src!, srcs: SRCS[f.id] }));
     });
@@ -59,7 +69,10 @@ async function mount(runs: Run[], reporting: readonly string[] = ["inv", "over",
   return { snapshots, view, store, wins };
 }
 
-const titles = (el: HTMLElement) => within(el).getAllByTestId("run-blast-screen").map((t) => t.getAttribute("title"));
+const titles = (el: HTMLElement) =>
+  within(el)
+    .getAllByTestId("run-blast-screen")
+    .map((t) => t.getAttribute("title"));
 
 describe("a run's blast radius (#918, P0-8)", () => {
   it("Plan first: the card and the Run tab show the two screens StatusPill is on, with snapshots and no file names", async () => {
@@ -69,7 +82,11 @@ describe("a run's blast radius (#918, P0-8)", () => {
     const card = await screen.findByTestId("run-plan");
     const strip = within(card).getByTestId("run-blast");
     expect(titles(strip)).toEqual(["Invoices", "Overdue"]);
-    expect(within(strip).getAllByTestId("run-blast-screen").every((t) => t.classList.contains("hit"))).toBe(true);
+    expect(
+      within(strip)
+        .getAllByTestId("run-blast-screen")
+        .every((t) => t.classList.contains("hit")),
+    ).toBe(true);
     expect(within(strip).getAllByTestId("run-blast-thumb")).toHaveLength(2);
     expect(within(card).getByTestId("run-blast-changes").textContent).toBe("Changes 2 screens");
     expect(strip.textContent).not.toMatch(/\.tsx|src\//);

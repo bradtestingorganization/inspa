@@ -144,7 +144,10 @@ async function prompt(page: Page, text: string, plan = false) {
 }
 
 const lineOf = (page: Page, text: string) =>
-  page.getByTestId("runs-stack").getByTestId("runs-lines").locator(`[data-testid="run-card"][aria-label*=${JSON.stringify(text)}]`);
+  page
+    .getByTestId("runs-stack")
+    .getByTestId("runs-lines")
+    .locator(`[data-testid="run-card"][aria-label*=${JSON.stringify(text)}]`);
 
 // #918: the same blast radius on an agent's run, before it lands: the Plan first card (the plan's files) and the
 // approval card (a held step's files) show the screens they change, as snapshot tiles named after the screens.
