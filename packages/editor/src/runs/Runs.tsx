@@ -1116,7 +1116,14 @@ function ClashCard({ run, commands }: { run: Run; commands: RunsCommands }) {
         >
           Combine
         </button>
-        <button type="button" className="v-act" data-testid="run-send-back-clash" title="The run tries again on the element as it is now" disabled={off} onClick={() => pick("send-back")}>
+        <button
+          type="button"
+          className="v-act"
+          data-testid="run-send-back-clash"
+          title="The run tries again on the element as it is now"
+          disabled={off}
+          onClick={() => pick("send-back")}
+        >
           Send back
         </button>
       </div>
