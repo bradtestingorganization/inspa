@@ -1360,8 +1360,8 @@ describe("the workflow", () => {
   };
 
   it("runs on GitHub's hosted runners on a schedule and on demand, one run at a time, with time limits", () => {
-    // Weekly since the company setup (docs/company.md, CI targets: heavy suites run weekly so they don't starve PR runners).
-    expect(yml).toMatch(/schedule:\n(?:\s+#.*\n)*\s+- cron: "\d+ \d+ \* \* [0-6]"/);
+    // Weekly since #1132 (docs/company.md, CI targets), with a comment line saying why.
+    expect(yml).toMatch(/schedule:\n(\s+#.*\n)*\s+- cron: "\d+ \d+ \* \* 0"/);
     expect(yml).toMatch(/workflow_dispatch:\n\s+inputs:\n\s+ref:[\s\S]+?\n\s+fixtures:/);
     expect(yml).toMatch(/concurrency:\n\s+group: compat\n\s+cancel-in-progress: false/);
     expect(yml.match(/runs-on: ubuntu-latest/g)).toHaveLength(2);
