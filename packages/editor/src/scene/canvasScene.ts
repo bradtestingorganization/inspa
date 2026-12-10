@@ -57,14 +57,17 @@ export function bindSceneStorage(scene: CanvasScene, storage: SceneStorage): () 
     if (storage.save) {
       const done = storage.save(json);
       if (migrating)
-        void Promise.resolve(done).then(() => {
-          migrating = false;
-          try {
-            local()?.removeItem(KEY);
-          } catch {
-            // storage blocked: the copy stays, and is never read again while the document has a scene
-          }
-        }, () => undefined);
+        void Promise.resolve(done).then(
+          () => {
+            migrating = false;
+            try {
+              local()?.removeItem(KEY);
+            } catch {
+              // storage blocked: the copy stays, and is never read again while the document has a scene
+            }
+          },
+          () => undefined,
+        );
     } else
       try {
         local()?.setItem(KEY, JSON.stringify(json));
