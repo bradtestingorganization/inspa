@@ -33,9 +33,14 @@ export async function openScreen(page, route, { deadline }) {
       const hit = els.find((el) => (el.getAttribute("aria-label") ?? "").endsWith(`, ${route}`)) ?? null;
       return { id: (hit ?? els[0])?.dataset.frame ?? null, matched: !!hit, count: els.length };
     }, route);
-  // The screens come in as the editor finds the app's routes: give the route's screen a moment to show up.
+  // The screens come in as the editor finds the app's routes, and a first "/" screen can give way to them
+  // (react-router7: "/" becomes /home and /studio): pick once the set has held still for 1.5 s (10 s at most).
   let found = await pick();
-  for (const until = Math.min(deadline, Date.now() + 10_000); !found.matched && Date.now() < until; await sleep(250)) found = await pick();
+  for (let since = Date.now(), until = Math.min(deadline, Date.now() + 10_000); Date.now() < until && Date.now() - since < 1500; await sleep(250)) {
+    const next = await pick();
+    if (next.id !== found.id || next.count !== found.count || next.matched !== found.matched) since = Date.now();
+    found = next;
+  }
   const screen = page.locator(screenOf(found.id));
   const selector = `${screenOf(found.id)} iframe.ed-app`;
   const live = page.locator(selector);
@@ -262,7 +267,7 @@ export async function measure({ url, t0, manifest, workDir, via = "plugin", brow
         .catch(() => false);
 
     // No screen for the route on the canvas: navigate the first screen's app there.
-    if (!opened.matched && route !== "/") {
+    if (!opened.matched) {
       await app.locator("body").waitFor({ state: "attached", timeout: Math.max(1000, deadline - Date.now()) });
       // The frame starts as about:blank, where "/app" means Inspa's own page: wait for the app's document (#1688),
       // and for it to finish loading (#1774): a navigation while its modules are on their way cancels them, and
