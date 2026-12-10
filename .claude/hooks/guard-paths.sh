@@ -17,7 +17,7 @@ ROOT=$(git -C "$DIR" rev-parse --show-toplevel 2>/dev/null)
 REL="$FILE_PATH"
 [ -n "$ROOT" ] && REL="${FILE_PATH#"$ROOT"/}"
 case "/$REL" in
-  */LICENSE|/CLAUDE.md|/docs/architecture.md|/docs/ownership.md|/.claude/*)
+  */LICENSE|/CLAUDE.md|/docs/company.md|/docs/ownership.md|/.claude/*)
     echo "Blocked: $FILE_PATH is founder-owned. Comment on the platform ticket with the change you need." >&2
     exit 2 ;;
 esac

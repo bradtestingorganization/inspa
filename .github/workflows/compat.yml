@@ -60,7 +60,8 @@ run-name: "${{ github.event_name == 'schedule' && 'compat matrix main' || format
 
 on:
   schedule:
-    - cron: "23 5 * * *"
+    # Weekly (Sunday) since the company setup (docs/company.md, CI targets): daily runs held PR runners for 2 h.
+    - cron: "23 5 * * 0"
   workflow_dispatch:
     inputs:
       ref:

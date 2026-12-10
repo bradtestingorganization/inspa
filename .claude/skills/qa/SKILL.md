@@ -17,7 +17,7 @@ Not part of the scheduled runs since 29 Nov: engineers verify their own features
    - Does it meet every acceptance criterion? Is it tested?
    - Port PRs: no behaviour change, tests moved with the code, no legacy shims.
    - Boundaries and lanes: if it touches `package.json`, two packages, or `packages/protocol`, do the architect review yourself (a QA subagent can't start other agents): follow `.claude/agents/architect.md` against the diff and take its answer into account.
-   - UI changes in `packages/ui`: run `.claude/skills/polish-pass/SKILL.md` yourself, including publishing the screenshots and video with `tools/polish_evidence.py`; its problems are blocking only if they break `docs/polish.md` rules outright.
+   - UI changes in `packages/ui`: run `.claude/skills/polish-pass/SKILL.md` yourself, including publishing the screenshots and video with `tools/polish_evidence.py`; its problems are blocking only if they break the master doc's POL-Motion and POL-Feel pages rules outright.
    - Did it stay in the ticket's scope?
 5. Decide:
    - Good → `python3 tools/board.py pr-approve <PR> --note "<what you ran and saw>"` (labels it and merges once CI is green; `RED` → send it back with the log).
