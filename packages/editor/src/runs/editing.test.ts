@@ -131,4 +131,27 @@ describe("T-RN-03: frameAuras", () => {
     expect(mixed[0]!.periodMs).toBe(3200);
     expect(mixed[0]!.dim).toBe(false);
   });
+
+  // E11 RN-4: the chip says whose run it is; a teammate's run looks the same, with their avatar.
+  it("names whose run each tag is, with a teammate's initial for the avatar", () => {
+    const frameSrcs = { f1: ["src/Home.tsx:10:4", "src/Header.tsx:4:2"] };
+    const auras = frameAuras(
+      [
+        run({ id: "r1", src: "src/Home.tsx:10:4", agent: "Claude Code" }),
+        run({ id: "r2", src: "src/Header.tsx:4:2", agent: "Codex", by: "p2", byName: " maya" }),
+        run({ id: "r3", src: "src/Header.tsx:4:2", agent: "Codex", by: "p3" }),
+      ],
+      [],
+      frames,
+      frameSrcs,
+      [],
+      undefined,
+      "you",
+    );
+    expect(auras[0]!.tags.map((t) => [t.runId, t.who, t.avatar])).toEqual([
+      ["r1", "You", null],
+      ["r2", "maya", "M"],
+      ["r3", "", null],
+    ]);
+  });
 });
