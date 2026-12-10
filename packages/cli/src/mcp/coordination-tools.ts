@@ -1,11 +1,13 @@
 /**
  * The MCP coordination tools backed by a {@link ScopeCoordinator} (#199): `claim_scope`, `release_scope`,
- * `report_progress`, `list_runs`. Each takes its input schema from `@inspa/protocol` (`MCP_COORDINATION_TOOLS`) and
+ * `report_progress`, `ask_designer`, `post_comment`, `list_runs`. Each takes its input schema from `@inspa/protocol` (`MCP_COORDINATION_TOOLS`) and
  * answers with its structured result as JSON text.
  *
  * Not in `tools/` on purpose: that folder is discovered and always served, and these need a scheduler to stand on.
  * `createMcpServer` adds them only when it is given a coordinator, so a server without one never lists tools that
- * could only fail. `ask_designer` stays the runs desk's tool (`tools/ask-designer.ts`); `post_comment` comes later.
+ * could only fail. With a coordinator, this `ask_designer` (protocol shape: `question`, `options`, `elementId`; a
+ * `question.asked` card answered through `questions.answer`) is served in place of the runs desk's
+ * (`tools/ask-designer.ts`, `text`/`quickAnswers`/`target`), so a server never lists two tools of one name.
  */
 import { mcpCoordinationInput, mcpCoordinationJsonSchema, type McpCoordinationInput, type McpCoordinationToolName } from "@inspa/protocol";
 import type { ScopeCoordinator } from "./coordination.js";
@@ -20,7 +22,7 @@ const json = (value: unknown, isError = false): McpToolResult => ({
 function coordinationTool<N extends McpCoordinationToolName>(
   name: N,
   description: string,
-  run: (args: McpCoordinationInput<N>, ctx: McpToolContext, coordinator: ScopeCoordinator) => McpToolResult,
+  run: (args: McpCoordinationInput<N>, ctx: McpToolContext, coordinator: ScopeCoordinator) => McpToolResult | Promise<McpToolResult>,
   coordinator: ScopeCoordinator,
 ): McpTool {
   return {
@@ -61,6 +63,29 @@ export function coordinationTools(coordinator: ScopeCoordinator): McpTool[] {
       (args, ctx, c) => {
         const progress = { status: args.status, ...(args.plan ? { plan: args.plan } : {}), ...(args.step ? { step: args.step } : {}) };
         return c.report(ctx.client, args.runId, progress) ? json({ ok: true }) : json({ error: `No run ${args.runId} of yours.` }, true);
+      },
+      coordinator,
+    ),
+    coordinationTool(
+      "ask_designer",
+      "Ask the designer one short question on the canvas and wait for the answer, instead of guessing past it (which of " +
+        "two screens, apply everywhere or only here). `options` show as buttons; `elementId` (file:line[:col]) pins the card " +
+        "to that element. Do not edit anything the question is about until it is answered. Your leases stay held while you wait.",
+      async (args, ctx, c) => {
+        const answer = await c.ask(ctx.client, args, ctx.signal);
+        return answer === undefined
+          ? json({ error: "The question was withdrawn before the designer answered. Decide yourself and say what you assumed." }, true)
+          : json({ answer });
+      },
+      coordinator,
+    ),
+    coordinationTool(
+      "post_comment",
+      "Pin a comment to an element (file:line[:col]) for the designer, instead of editing it: a review note, a problem you " +
+        "found, a suggestion. It shows on the canvas next to that element.",
+      (args, ctx, c) => {
+        const comment = c.comment(ctx.client, args.elementId, args.body);
+        return json({ commentId: comment.id, elementId: comment.elementId });
       },
       coordinator,
     ),
