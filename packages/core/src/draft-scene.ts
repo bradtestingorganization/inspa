@@ -75,12 +75,12 @@ async function readDoc(home: SceneHome): Promise<{ doc: CanvasDoc; warning?: str
     const text = await readFile(file, "utf8");
     try {
       return { doc: parseDoc(text) };
-    } catch (e) {
+    } catch {
       const aside = `${file}.corrupt-${Date.now()}`;
       await rename(file, aside).catch(() => undefined);
       return {
         doc: {},
-        warning: `${CANVAS_DOC_PATH} could not be read (${(e as Error).message}); moved it to ${path.basename(aside)} and opened an empty drawing.`,
+        warning: `Your saved drawing couldn't be read, so this draft opened empty. The old file is kept beside it as ${path.basename(aside)}.`,
       };
     }
   }
@@ -88,11 +88,8 @@ async function readDoc(home: SceneHome): Promise<{ doc: CanvasDoc; warning?: str
   if (text === undefined) return { doc: {} };
   try {
     return { doc: parseDoc(text) };
-  } catch (e) {
-    return {
-      doc: {},
-      warning: `The saved drawing could not be read (${(e as Error).message}); opened an empty drawing. The old copy is kept in the explore history.`,
-    };
+  } catch {
+    return { doc: {}, warning: "Your saved drawing couldn't be read, so it opened empty. The old copy is kept in this design's history." };
   }
 }
 

@@ -66,7 +66,7 @@ describe("a draft with no repo", () => {
     writeFileSync(path.join(dir, CANVAS_DOC_PATH), "{ not json");
     const got = await readDraftScene(home);
     expect(got.scene).toBeNull();
-    expect(got.warning).toMatch(/inspa\/canvas\.json could not be read .*moved it to canvas\.json\.corrupt-\d+/);
+    expect(got.warning).toMatch(/couldn't be read, so this draft opened empty\. The old file is kept beside it as canvas\.json\.corrupt-\d+\./);
     const aside = readdirSync(path.join(dir, "inspa")).filter((f) => f.startsWith("canvas.json.corrupt-"));
     expect(aside).toHaveLength(1);
     expect(readFileSync(path.join(dir, "inspa", aside[0]!), "utf8")).toBe("{ not json");
@@ -129,6 +129,6 @@ describe("drawn frames in a repo design", () => {
     sh(root, "update-ref", exploreRef("s2"), commit);
     const got = await readDraftScene(home);
     expect(got.scene).toBeNull();
-    expect(got.warning).toMatch(/explore history/);
+    expect(got.warning).toMatch(/kept in this design's history/);
   });
 });

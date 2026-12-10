@@ -28,6 +28,15 @@ export const screenOf = (id: string) => id.split("~")[0]!;
 /** The frames drafts add (hostDrafts.ts): explore drafts, blank drafts and proposals. */
 const DRAFT_FRAME = /^(?:explore|bd|proposal):/;
 
+/**
+ * A saved drawing that couldn't be read opens empty (#1150, AC4): say so, in the route's plain words, so nobody
+ * thinks the drawing was simply lost. The bad copy is kept aside by the daemon.
+ */
+function showWarning<T extends { warning?: string }>(got: T): T {
+  if (got.warning) toast(got.warning);
+  return got;
+}
+
 export function useHostFrameOps(
   frames: FramesProp,
   api: InspaApi,
@@ -222,7 +231,7 @@ export function useHostFrameOps(
     // Each draft frame's own scene goes to the same canvas document, under `frames.<id>` (#1150).
     if (api.getDraftScene && api.saveDraftScene) {
       const { getDraftScene, saveDraftScene } = api;
-      setDraftSceneStorage({ load: async (id) => (await getDraftScene(id)).scene, save: (id, scene) => saveDraftScene(scene, id) });
+      setDraftSceneStorage({ load: async (id) => showWarning(await getDraftScene(id)).scene, save: (id, scene) => saveDraftScene(scene, id) });
     }
     return {
       frames: { ...frames, commands: { ...frames.commands, ...commands } },
@@ -233,6 +242,7 @@ export function useHostFrameOps(
         loadScene: async () => {
           if (api.getDraftScene) {
             const got = await api.getDraftScene().catch(() => null); // refused (no design open): the old key still opens
+            if (got) showWarning(got);
             if (got?.scene) return got.scene;
           }
           return (await api.getWorkspace!()).workspace.scene ?? null;
