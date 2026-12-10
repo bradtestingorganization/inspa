@@ -38,6 +38,7 @@ import {
 } from "./store.js";
 import { checkRows, checkWord, scoreMiss, scoreText, type CheckRow } from "./check.js";
 import { allowLabel, approvalRule, approvalSummary, approvalTitle } from "./approval.js";
+import { RunBlast } from "./RunBlast.js";
 import { closeCompare, openCompare } from "../surfaces/compare.js";
 import { errorLine, failureTitle, failureWhere, triedFixLine } from "./failure.js";
 import { useRunsKeys } from "./useRunsKeys.js";
@@ -710,6 +711,8 @@ export function ApprovalCard({ run, commands, you }: { run: Run; commands: RunsC
       {/* The agent's own sentence can name files, so a draft file's card keeps it behind See the change (SY-3). */}
       {summary && !simple && <div>{summary}</div>}
       <div>{approvalRule(a)}</div>
+      {/* P0-8: the screens the held step changes, before it is allowed. */}
+      <RunBlast files={a.files} />
       {shown && (
         <ul className="ed-approval-files" data-testid="run-approval-files" aria-label="What would change">
           {/* A draft file names no file (SY-3): See the change says what changes, not where. */}
@@ -974,6 +977,8 @@ function PlanCard({ run, commands }: { run: Run; commands: RunsCommands }) {
         </button>
       </div>
       {touches.length > 0 && <div className="e">Touches {touches.join(", ")}</div>}
+      {/* P0-8: the screens the plan's files render on, before anything is edited. */}
+      <RunBlast files={plan.files} />
       {plan.questions.map((q, i) => (
         <label key={i} className="e">
           {q}

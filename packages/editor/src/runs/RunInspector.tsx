@@ -16,6 +16,7 @@ import "./runs.css";
 import { useSession, useView } from "../stores.js";
 import { checkRows, checkWord, scoreText } from "./check.js";
 import { runInspector } from "./inspector.js";
+import { RunBlast } from "./RunBlast.js";
 import { CheckRows, Mark, type RunsHost } from "./Runs.js";
 import { SOLO } from "./store.js";
 
@@ -102,6 +103,8 @@ export function RunInspectorBody({ host, onClose }: { host: RunsHost; onClose?: 
                 </li>
               ))}
             </ol>
+            {/* P0-8: while the plan or a held step waits, the screens it would change. */}
+            {(run.plan || run.needs) && <RunBlast files={run.plan?.files ?? run.needs?.files} testId="run-inspector-blast" />}
             {m.changed && (
               <div className="e ed-run-insp-changed" data-testid="run-inspector-changed">
                 Changed {m.changed.join(", ")}
