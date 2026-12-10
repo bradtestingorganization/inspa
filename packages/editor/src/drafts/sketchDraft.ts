@@ -100,11 +100,19 @@ export const hasBox = (marks: readonly SketchDraftMark[]): boolean => marks.some
 export function marksBounds(marks: readonly SketchDraftMark[]): { x: number; y: number; w: number; h: number } | null {
   const xs: number[] = [];
   const ys: number[] = [];
+  const add = (x: number, y: number) => {
+    xs.push(x);
+    ys.push(y);
+  };
   for (const m of marks) {
-    if (m.kind === "box") xs.push(m.x, m.x + m.w), ys.push(m.y, m.y + m.h);
-    else if (m.kind === "arrow") xs.push(m.from.x, m.to.x), ys.push(m.from.y, m.to.y);
-    else if (m.kind === "pen") for (const p of m.points) xs.push(p.x), ys.push(p.y);
-    else xs.push(m.at.x), ys.push(m.at.y);
+    if (m.kind === "box") {
+      add(m.x, m.y);
+      add(m.x + m.w, m.y + m.h);
+    } else if (m.kind === "arrow") {
+      add(m.from.x, m.from.y);
+      add(m.to.x, m.to.y);
+    } else if (m.kind === "pen") for (const p of m.points) add(p.x, p.y);
+    else add(m.at.x, m.at.y);
   }
   if (!xs.length) return null;
   const x = Math.min(...xs);
@@ -113,7 +121,7 @@ export function marksBounds(marks: readonly SketchDraftMark[]): { x: number; y: 
 }
 
 /** The frame the drawing sits over: the one holding the centre of its bounds (the topmost, last, wins), or null. */
-export function frameUnder<F extends { id: string; x: number; y: number; w: number; h: number }>(
+export function drawnOver<F extends { id: string; x: number; y: number; w: number; h: number }>(
   frames: readonly F[],
   marks: readonly SketchDraftMark[],
 ): F | null {

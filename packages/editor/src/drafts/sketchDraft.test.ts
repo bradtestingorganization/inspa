@@ -2,7 +2,7 @@
 import { SketchDraftMarkSchema } from "@inspa/protocol";
 import type { Layer, Scene } from "@inspa/protocol";
 import { describe, expect, it } from "vitest";
-import { frameUnder, hasBox, layerMark, marksBounds, sketchDraftName, toSketchDraftMarks } from "./sketchDraft.js";
+import { drawnOver, hasBox, layerMark, marksBounds, sketchDraftName, toSketchDraftMarks } from "./sketchDraft.js";
 
 const box = (x: number, y: number, w: number, h: number) => ({ x, y, w, h });
 
@@ -100,18 +100,18 @@ describe("toSketchDraftMarks and hasBox", () => {
   });
 });
 
-describe("frameUnder: the screen a drawing sits over", () => {
+describe("drawnOver: the screen a drawing sits over", () => {
   const frames = [
     { id: "home", x: 0, y: 0, w: 1000, h: 800 },
     { id: "invoices", x: 1100, y: 0, w: 1000, h: 800 },
   ];
   it("the frame holding the centre of the drawing", () => {
-    expect(frameUnder(frames, [{ kind: "box", x: 1200, y: 100, w: 300, h: 200 }])?.id).toBe("invoices");
-    expect(frameUnder(frames, [{ kind: "box", x: 100, y: 100, w: 300, h: 200 }])?.id).toBe("home");
+    expect(drawnOver(frames, [{ kind: "box", x: 1200, y: 100, w: 300, h: 200 }])?.id).toBe("invoices");
+    expect(drawnOver(frames, [{ kind: "box", x: 100, y: 100, w: 300, h: 200 }])?.id).toBe("home");
   });
   it("none on the bare canvas", () => {
-    expect(frameUnder(frames, [{ kind: "box", x: 0, y: 2000, w: 100, h: 100 }])).toBeNull();
-    expect(frameUnder(frames, [])).toBeNull();
+    expect(drawnOver(frames, [{ kind: "box", x: 0, y: 2000, w: 100, h: 100 }])).toBeNull();
+    expect(drawnOver(frames, [])).toBeNull();
   });
   it("bounds cover every kind of mark", () => {
     expect(

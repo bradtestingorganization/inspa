@@ -33,7 +33,7 @@ import { useCommands, useView, useViewApi } from "../stores.js";
 import type { DrawnRef } from "../view.js";
 import type { OverlayCommands } from "../overlay/commands.js";
 import { isLocked } from "../overlay/locks.js";
-import { MakeThisButton } from "../drafts/MakeThisButton.js";
+import { MakeThisButton, useMakeThisCommand } from "../drafts/MakeThisButton.js";
 import { useOverlay, type ElementRef, type OverlayStore } from "../overlay/selection.js";
 import {
   ALIGN_MANY,
@@ -161,6 +161,8 @@ export function SelectionBar(props: SelectionBarProps) {
     sync();
     return () => doc.off("afterTransaction", sync);
   }, [doc]);
+  const drawIds = useMemo(() => drawSel.map((r) => r.id), [drawSel]);
+  useMakeThisCommand(scene, drawIds, frames);
   const [tokens, setTokens] = useState<readonly Token[]>([]);
   useEffect(() => {
     let live = true;
