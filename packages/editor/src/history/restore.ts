@@ -58,7 +58,10 @@ export interface UndoTurnPlan {
  * the session back (that would rewrite where "now" is). A running turn, or one already undone, is skipped.
  */
 export function undoLastTurnPlan(entries: readonly HistoryEntry[], cur: number): UndoTurnPlan | null {
-  const taken = revertedSteps(entries.flatMap((e) => e.steps), cur);
+  const taken = revertedSteps(
+    entries.flatMap((e) => e.steps),
+    cur,
+  );
   for (const e of entries) {
     // An Undo or Restore turn is taken back by its toast's Undo; ⌘Z walks back past it to the turn before.
     if (e.pending || e.undone || e.kind === "revert") continue;

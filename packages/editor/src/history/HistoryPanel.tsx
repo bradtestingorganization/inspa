@@ -317,7 +317,13 @@ export function HistoryPanel({ onClose, runs }: { onClose: () => void; runs?: Ru
     const onUndoKey = (e: KeyboardEvent) => {
       if (e.code !== "KeyZ" || !(e.metaKey || e.ctrlKey) || e.altKey || e.defaultPrevented) return;
       const t = e.target as Element | null;
-      if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || (t instanceof HTMLElement && t.isContentEditable)) return;
+      if (
+        t instanceof HTMLInputElement ||
+        t instanceof HTMLTextAreaElement ||
+        t instanceof HTMLSelectElement ||
+        (t instanceof HTMLElement && t.isContentEditable)
+      )
+        return;
       if (view.getState().popover) return;
       // ⌘⇧Z stays the session's Redo, except while viewing the past (read-only, T-HI-03): there it does nothing.
       if (e.shiftKey && !view.getState().historyViewing) return;
