@@ -72,7 +72,7 @@ export class PageResolver {
 
   private parse(rel: string): Parsed | null {
     if (this.parsed.has(rel)) return this.parsed.get(rel)!;
-    let out: Parsed | null = null;
+    let out: Parsed | null;
     try {
       const text = readFileSync(path.join(this.root, rel), "utf8");
       const kind = /\.[jt]sx$/.test(rel) ? ts.ScriptKind.TSX : rel.endsWith(".js") || rel.endsWith(".mjs") ? ts.ScriptKind.JSX : ts.ScriptKind.TS;

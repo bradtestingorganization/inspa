@@ -151,6 +151,56 @@ describe("route → page resolution (SR-1, #1136)", () => {
     expect(r["/"]!.layouts).toEqual(["src/routes/__root.tsx"]);
   });
 
+  it("React Router 7 app/routes.ts: route, index, layout and prefix", () => {
+    const root = project({
+      "app/routes.ts": [
+        `import { type RouteConfig, index, layout, prefix, route } from "@react-router/dev/routes";`,
+        `export default [`,
+        `  index("routes/home.tsx"),`,
+        `  route("about", "routes/about.tsx"),`,
+        `  layout("routes/shell.tsx", [`,
+        `    route("invoices", "routes/invoices.tsx", [route(":id", "routes/invoice.tsx")]),`,
+        `    ...prefix("admin", [route("users", "routes/admin/users.tsx")]),`,
+        `  ]),`,
+        `] satisfies RouteConfig;`,
+      ].join("\n"),
+      "app/routes/home.tsx": "export default function Home() {}",
+      "app/root.tsx": "export default function Root() {}",
+    });
+    const found = discoverRoutes(root);
+    expect(found.router).toBe("react-router");
+    const r = byPath(root);
+    expect(r["/"]!.page).toEqual({ file: "app/routes/home.tsx", line: 1 });
+    expect(r["/about"]!.page?.file).toBe("app/routes/about.tsx");
+    expect(r["/invoices"]!.layouts).toEqual(["app/routes/shell.tsx"]);
+    expect(r["/invoices/:id"]!.page?.file).toBe("app/routes/invoice.tsx");
+    expect(r["/invoices/:id"]!.layouts).toEqual(["app/routes/shell.tsx", "app/routes/invoices.tsx"]);
+    expect(r["/admin/users"]!.page?.file).toBe("app/routes/admin/users.tsx");
+    expect(r["/admin/users"]!.file).toBe("app/routes.ts");
+  });
+
+  it("TanStack code routes: createRoute({ component }) with parent layouts", () => {
+    const root = project({
+      "src/router.tsx": [
+        `import { createRootRoute, createRoute, createRouter } from "@tanstack/react-router";`,
+        `import { Shell } from "./Shell";`,
+        `import Posts from "./pages/Posts";`,
+        `const rootRoute = createRootRoute({ component: Shell });`,
+        `const postsRoute = createRoute({ getParentRoute: () => rootRoute, path: "posts", component: Posts });`,
+        `const postRoute = createRoute({ getParentRoute: () => postsRoute, path: "$postId", component: PostPage });`,
+        `function PostPage() { return null; }`,
+        `export const router = createRouter({ routeTree: rootRoute.addChildren([postsRoute.addChildren([postRoute])]) });`,
+      ].join("\n"),
+      "src/Shell.tsx": "export function Shell() { return null; }",
+      "src/pages/Posts.tsx": "export default function Posts() { return null; }",
+    });
+    const r = byPath(root);
+    expect(r["/posts"]!.page).toEqual({ file: "src/pages/Posts.tsx", line: 1, component: "Posts" });
+    expect(r["/posts"]!.layouts).toEqual(["src/Shell.tsx"]);
+    expect(r["/posts/:postId"]!.page).toEqual({ file: "src/router.tsx", line: 7, component: "PostPage" });
+    expect(r["/posts/:postId"]!.layouts).toEqual(["src/Shell.tsx", "src/pages/Posts.tsx"]);
+  });
+
   it("leaves page unset where nothing resolves, and ledgerly's links-only result is unchanged", () => {
     const found = discoverRoutes(EXAMPLE);
     expect(found.router).toBe("links");
