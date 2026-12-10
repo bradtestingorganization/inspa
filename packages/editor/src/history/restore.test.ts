@@ -2,7 +2,7 @@
 // another; no turn is ever removed or edited.
 import { describe, expect, it } from "vitest";
 import type { HistoryEntry } from "./turns.js";
-import { restoreLabel, restorePlan, undoRestorePlan } from "./restore.js";
+import { restoreLabel, restorePlan, undoLastTurnPlan, undoRestorePlan, undoTurnLabel } from "./restore.js";
 
 const turn = (id: number, title: string, stepNs: number[], undone = false): HistoryEntry => ({
   id,
@@ -53,5 +53,28 @@ describe("T-HI-04: restore plan & undo restore", () => {
     };
     expect(undoRestorePlan(restoreTurn, 5)).toEqual([5]);
     expect(undoRestorePlan(restoreTurn, 4)).toBeNull();
+  });
+});
+
+// V3-10 Keys: ⌘Z in History undoes the last turn as a new Undo turn, never a rewind.
+describe("⌘Z in History: undo the last turn", () => {
+  it("takes the newest turn still in the files, all its steps, newest first", () => {
+    const two: HistoryEntry[] = [turn(4, "Sort overdue first", [3, 4]), turn(2, "Overdue rows louder", [1, 2])];
+    expect(undoLastTurnPlan(two, 4)).toEqual({ entryId: 4, title: "Sort overdue first", steps: [4, 3] });
+  });
+
+  it("skips a running turn and an undone one", () => {
+    const pending: HistoryEntry = { ...turn(99, "Still running", []), pending: true };
+    const list: HistoryEntry[] = [pending, turn(4, "Undone", [4], true), turn(2, "Overdue rows louder", [1, 2])];
+    expect(undoLastTurnPlan(list, 4)?.entryId).toBe(2);
+  });
+
+  it("leaves out steps after where the files are, and has nothing to undo on an empty History", () => {
+    expect(undoLastTurnPlan([turn(3, "Partly undone", [2, 3])], 2)?.steps).toEqual([2]);
+    expect(undoLastTurnPlan([], 0)).toBeNull();
+  });
+
+  it("names the turn in the toast", () => {
+    expect(undoTurnLabel({ title: "Sort overdue first" })).toBe('Undid "Sort overdue first"');
   });
 });

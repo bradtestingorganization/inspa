@@ -44,3 +44,31 @@ export function undoRestorePlan(restoreTurn: Pick<HistoryEntry, "steps">, cur: n
   const active = restoreTurn.steps.filter((s) => s.n <= cur).map((s) => s.n);
   return active.length ? active : null;
 }
+
+/** What ⌘Z in History takes back (V3-10 Keys: "Undo the last turn (adds an Undo turn), same as the toast's Undo"). */
+export interface UndoTurnPlan {
+  entryId: number;
+  title: string;
+  /** The turn's steps that are still in the files (<= `cur`), newest first. */
+  steps: number[];
+}
+
+/**
+ * ⌘Z with History open: the newest turn whose changes are still in the files, reverted as one new step. It never moves
+ * the session back (that would rewrite where "now" is). A running turn, or one already undone, is skipped.
+ */
+export function undoLastTurnPlan(entries: readonly HistoryEntry[], cur: number): UndoTurnPlan | null {
+  for (const e of entries) {
+    if (e.pending || e.undone) continue;
+    const steps = e.steps
+      .filter((s) => s.n <= cur)
+      .map((s) => s.n)
+      .sort((a, b) => b - a);
+    if (steps.length) return { entryId: e.id, title: entryTitle(e), steps };
+  }
+  return null;
+}
+
+export function undoTurnLabel(plan: Pick<UndoTurnPlan, "title">): string {
+  return `Undid "${plan.title}"`;
+}
