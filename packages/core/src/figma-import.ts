@@ -46,13 +46,15 @@ interface FigmaComponentMeta {
   key?: string;
   name?: string;
   componentSetId?: string;
+  /** True when the component comes from a published library file, not this file. */
+  remote?: boolean;
 }
 
 /** `GET /v1/files/:key/nodes` (one entry of `nodes`). */
 export interface FigmaNodesEntry {
   document: FigmaNode;
   components?: Record<string, FigmaComponentMeta>;
-  componentSets?: Record<string, { key?: string; name?: string }>;
+  componentSets?: Record<string, { key?: string; name?: string; remote?: boolean }>;
 }
 
 export interface FigmaFrame {
@@ -220,16 +222,16 @@ const CODE_CONNECT_FILE = /\.figma\.(t|j)sx?$/;
 const CODE_CONNECT_CALL = /figma\.connect\(\s*([A-Za-z_$][\w$]*)\s*,\s*(["'`])(https?:\/\/[^"'`\s]+)\2/g;
 const SKIP_DIRS = new Set(["node_modules", ".git", ".inspa", "dist", "build", ".next", "coverage"]);
 
-/**
- * The repo's Code Connect mappings: every `figma.connect(Button, "https://figma.com/design/…?node-id=1-2")` in a
- * `*.figma.tsx` file, as Figma node id → component name (`1:2` → `Button`). Read from disk only.
- *
- * Node ids are only unique within one Figma file, so with `fileKey` only links into that file count: a mapping for
- * `1:2` in a library file must never label layer `1:2` of another file. (A file that uses a published library's
- * components therefore falls back to name matching for them.)
- */
-export function discoverCodeConnect(root: string, fileKey?: string, maxFiles = 2000): Record<string, string> {
-  const out: Record<string, string> = {};
+/** One `figma.connect(Component, url)` in the repo: the Figma file and node it points at. */
+export interface CodeConnectLink {
+  fileKey: string;
+  nodeId: string;
+  component: string;
+}
+
+/** Every `figma.connect(Button, "https://figma.com/design/…?node-id=1-2")` in the repo's `*.figma.tsx` files. Read from disk only. */
+export function discoverCodeConnectLinks(root: string, maxFiles = 2000): CodeConnectLink[] {
+  const out: CodeConnectLink[] = [];
   let seen = 0;
   const walk = (dir: string, depth: number) => {
     if (depth > 12 || seen >= maxFiles) return;
@@ -253,13 +255,81 @@ export function discoverCodeConnect(root: string, fileKey?: string, maxFiles = 2
         }
         for (const m of text.matchAll(CODE_CONNECT_CALL)) {
           const ref = parseFigmaUrl(m[3]!);
-          if (!ref?.nodeId || (fileKey !== undefined && ref.fileKey !== fileKey)) continue;
-          if (!(ref.nodeId in out)) out[ref.nodeId] = m[1]!;
+          if (ref?.nodeId) out.push({ fileKey: ref.fileKey, nodeId: ref.nodeId, component: m[1]! });
         }
       }
     }
   };
   walk(root, 0);
+  return out;
+}
+
+/**
+ * The repo's Code Connect mappings into one Figma file, as node id → component name (`1:2` → `Button`).
+ *
+ * Node ids are only unique within one Figma file, so with `fileKey` only links into that file count: a mapping for
+ * `1:2` in a library file must never label layer `1:2` of another file. A published library's components are matched
+ * by {@link libraryCodeConnect} instead, through their component keys.
+ */
+export function discoverCodeConnect(root: string, fileKey?: string, maxFiles = 2000): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const l of discoverCodeConnectLinks(root, maxFiles)) {
+    if (fileKey !== undefined && l.fileKey !== fileKey) continue;
+    if (!(l.nodeId in out)) out[l.nodeId] = l.component;
+  }
+  return out;
+}
+
+/** At most this many library components are looked up per import: one GET each. */
+export const LIBRARY_LOOKUP_LIMIT = 40;
+
+/**
+ * Code Connect across files. A frame that uses a published library's components holds them as `remote` components
+ * whose node ids belong to the library file, so the repo's `figma.connect` links point into that library, not into
+ * the frame's file. For each remote component set and component in the frame, Figma's `GET /v1/component_sets/:key`
+ * (`/v1/components/:key`) names the library file and node it lives at; when the repo has a Code Connect link to
+ * exactly that file and node, the key maps to that repo component. Returns component key → component name, which
+ * {@link mapFigmaFrame} already looks up (an instance's `meta.key` and its set's `setMeta.key`).
+ *
+ * Only GETs, only when the repo has links into another file, at most {@link LIBRARY_LOOKUP_LIMIT} of them. A lookup
+ * Figma refuses (a library the token can't read) is skipped: that layer falls back to name matching, and is listed
+ * if nothing matches.
+ */
+export async function libraryCodeConnect(
+  entry: FigmaNodesEntry,
+  fileKey: string,
+  links: readonly CodeConnectLink[],
+  opts: Pick<FigmaReadOptions, "token" | "fetch">,
+): Promise<Record<string, string>> {
+  const byNode = new Map<string, string>();
+  for (const l of links) {
+    const at = `${l.fileKey} ${l.nodeId}`;
+    if (l.fileKey !== fileKey && !byNode.has(at)) byNode.set(at, l.component);
+  }
+  const out: Record<string, string> = {};
+  if (!byNode.size) return out;
+  const wanted: Array<[key: string, kind: "components" | "component_sets"]> = [];
+  const seen = new Set<string>();
+  const want = (key: string | undefined, kind: "components" | "component_sets") => {
+    if (key && !seen.has(key)) {
+      seen.add(key);
+      wanted.push([key, kind]);
+    }
+  };
+  // Sets first: Code Connect links usually point at the component set, and one set covers all its variants.
+  for (const set of Object.values(entry.componentSets ?? {})) if (set.remote) want(set.key, "component_sets");
+  for (const c of Object.values(entry.components ?? {})) if (c.remote) want(c.key, "components");
+  const fetchFn = opts.fetch ?? (globalThis.fetch as unknown as FigmaFetch);
+  for (const [key, kind] of wanted.slice(0, LIBRARY_LOOKUP_LIMIT)) {
+    try {
+      const res = await figmaGet(fetchFn, `${FIGMA_API}/v1/${kind}/${encodeURIComponent(key)}`, opts.token, "a library component");
+      const meta = ((await res.json()) as { meta?: { file_key?: string; node_id?: string } }).meta;
+      const component = meta?.file_key && meta.node_id ? byNode.get(`${meta.file_key} ${meta.node_id}`) : undefined;
+      if (component) out[key] = component;
+    } catch {
+      // Not readable with this token: name matching still applies.
+    }
+  }
   return out;
 }
 
@@ -346,7 +416,14 @@ export async function importFigmaFrame(root: string, sessionId: string, link: st
   } catch {
     // No inventory: every layer comes in as plain markup, and is listed.
   }
-  const mapping = mapFigmaFrame(frame.entry, components, opts.codeConnect ?? discoverCodeConnect(root, frame.ref.fileKey));
+  let codeConnect = opts.codeConnect;
+  if (!codeConnect) {
+    const links = discoverCodeConnectLinks(root);
+    const local: Record<string, string> = {};
+    for (const l of links) if (l.fileKey === frame.ref.fileKey && !(l.nodeId in local)) local[l.nodeId] = l.component;
+    codeConnect = { ...(await libraryCodeConnect(frame.entry, frame.ref.fileKey, links, opts)), ...local };
+  }
+  const mapping = mapFigmaFrame(frame.entry, components, codeConnect);
   const files: Record<string, string | Uint8Array> = {
     "A.tsx": figmaFrameToTsx(frame.entry, mapping),
   };

@@ -11,6 +11,7 @@ import {
   figmaNameKey,
   importFigmaFrame,
   discoverCodeConnect,
+  libraryCodeConnect,
   mapFigmaFrame,
   type FigmaFetch,
   type FigmaNode,
@@ -300,5 +301,91 @@ describe("Code Connect discovery (#557, FR-20)", () => {
     const m = mapFigmaFrame(entry, components(), discoverCodeConnect(root, "AbC123xyz"));
     expect(m.mapped).toEqual([]);
     expect(m.unmapped.map((l) => l.id)).toEqual(["5:2"]);
+  });
+});
+
+describe("Code Connect across files: published library components (#557, FR-20)", () => {
+  // The frame's file uses two library components: a Badge set and a lone Divider, plus one the token can't read.
+  const libraryFrame = (): FigmaNodesEntry => ({
+    document: {
+      id: "1:2",
+      name: "Invoices",
+      type: "FRAME",
+      children: [
+        // Layer names that match no repo component, so only Code Connect can map them.
+        { id: "3:1", name: "Overdue marker", type: "INSTANCE", componentId: "33:9" },
+        { id: "3:2", name: "Rule", type: "INSTANCE", componentId: "44:1" },
+        { id: "3:3", name: "Mystery", type: "INSTANCE", componentId: "55:1" },
+        // A remote component whose library link points at a different node: never mapped by id alone.
+        { id: "3:4", name: "Lookalike", type: "INSTANCE", componentId: "66:1" },
+      ],
+    },
+    components: {
+      "33:9": { key: "lib-badge-red", name: "Tone=Red", componentSetId: "33:1", remote: true },
+      "44:1": { key: "lib-divider", name: "Line", remote: true },
+      "55:1": { key: "lib-secret", name: "Secret", remote: true },
+      "66:1": { key: "lib-other", name: "Other", remote: true },
+    },
+    componentSets: { "33:1": { key: "lib-badge-set", name: "Tone", remote: true } },
+  });
+
+  const libraryFigma = (entry: FigmaNodesEntry) => {
+    const base = fakeFigma(entry);
+    const meta: Record<string, { file_key: string; node_id: string }> = {
+      "component_sets/lib-badge-set": { file_key: "LibKit42", node_id: "100:1" },
+      "components/lib-badge-red": { file_key: "LibKit42", node_id: "100:3" },
+      "components/lib-divider": { file_key: "LibKit42", node_id: "200:7" },
+      "components/lib-other": { file_key: "LibKit42", node_id: "300:1" },
+    };
+    const fetch: FigmaFetch = async (url, init) => {
+      const m = url.match(/^https:\/\/api\.figma\.com\/v1\/(components|component_sets)\/([^/?]+)$/);
+      if (m) {
+        base.calls.push({ url, method: init.method, headers: init.headers });
+        const body = meta[`${m[1]}/${decodeURIComponent(m[2]!)}`];
+        // An unreadable library answers 403, as Figma does.
+        const status = body ? 200 : 403;
+        return { ok: status === 200, status, json: async () => (body ? { meta: body } : {}), arrayBuffer: async () => new ArrayBuffer(0) };
+      }
+      return base.fetch(url, init);
+    };
+    return { fetch, calls: base.calls };
+  };
+
+  it("maps library instances through the repo's Code Connect links into the library file, with GETs only", async () => {
+    write("src/components/Chip.figma.tsx", `figma.connect(Chip, "https://www.figma.com/design/LibKit42/Kit?node-id=100-1")\n`);
+    write("src/components/Card.figma.tsx", `figma.connect(Card, "https://www.figma.com/design/LibKit42/Kit?node-id=200-7")\n`);
+    // Same node id as the "Other" library component, but in another file: must not match it.
+    write("src/components/Tabs.figma.tsx", `figma.connect(Tabs, "https://www.figma.com/design/SomeOther1/Kit?node-id=300-1")\n`);
+    const figma = libraryFigma(libraryFrame());
+    const { mapping } = await importFigmaFrame(root, s.id, LINK, { token: TOKEN, fetch: figma.fetch, image: false });
+
+    expect(mapping.mapped).toEqual([
+      expect.objectContaining({ id: "3:1", component: "Chip", via: "code-connect" }),
+      expect.objectContaining({ id: "3:2", component: "Card", via: "code-connect" }),
+    ]);
+    expect(mapping.unmapped.map((l) => l.name)).toEqual(["Mystery", "Lookalike"]);
+    for (const c of figma.calls) expect(c.method).toBe("GET");
+    expect(figma.calls.filter((c) => c.url.startsWith(FIGMA_API)).every((c) => c.headers["X-Figma-Token"] === TOKEN)).toBe(true);
+    // The set is looked up before its variants, and each key once.
+    const lookups = figma.calls.map((c) => c.url).filter((u) => /\/v1\/(components|component_sets)\//.test(u));
+    expect(lookups[0]).toBe(`${FIGMA_API}/v1/component_sets/lib-badge-set`);
+    expect(new Set(lookups).size).toBe(lookups.length);
+  });
+
+  it("sends no library lookups when the repo has no Code Connect links into another file", async () => {
+    write("src/components/Chip.figma.tsx", `figma.connect(Chip, "https://www.figma.com/design/AbC123xyz/Kit?node-id=70-1")\n`);
+    const figma = libraryFigma(libraryFrame());
+    const { mapping } = await importFigmaFrame(root, s.id, LINK, { token: TOKEN, fetch: figma.fetch, image: false });
+    expect(figma.calls.map((c) => c.url)).toEqual([`${FIGMA_API}/v1/files/AbC123xyz/nodes?ids=1%3A2`]);
+    expect(mapping.mapped).toEqual([]);
+  });
+
+  it("libraryCodeConnect returns component key → repo component, and skips keys Figma refuses", async () => {
+    const links = [
+      { fileKey: "LibKit42", nodeId: "200:7", component: "Card" },
+      { fileKey: "LibKit42", nodeId: "999:9", component: "Avatar" },
+    ];
+    const figma = libraryFigma(libraryFrame());
+    expect(await libraryCodeConnect(libraryFrame(), "AbC123xyz", links, { token: TOKEN, fetch: figma.fetch })).toEqual({ "lib-divider": "Card" });
   });
 });
