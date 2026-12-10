@@ -8,6 +8,7 @@
  * or the removed frame shows as the file says it. A failed read or save leaves everything as it was.
  */
 import { chromeCheckFor, openCompare, toast, type DocStore, type EditorCommands, type FrameCommands, type FramesProp, type SessionStore } from "@inspa/editor";
+import { setDraftSceneStorage } from "@inspa/editor/scene";
 import { useMemo, useRef } from "react";
 import type { InspaApi } from "../api.js";
 import { isPinId, MAX_SCREEN_STATES, pinState, removeScreen, setScreenStates, type Screen, type WorkspaceDoc } from "../canvasModel.js";
@@ -218,6 +219,11 @@ export function useHostFrameOps(
         doc.getState().mirror({ pin: null });
       },
     };
+    // Each draft frame's own scene goes to the same canvas document, under `frames.<id>` (#1150).
+    if (api.getDraftScene && api.saveDraftScene) {
+      const { getDraftScene, saveDraftScene } = api;
+      setDraftSceneStorage({ load: async (id) => (await getDraftScene(id)).scene, save: (id, scene) => saveDraftScene(scene, id) });
+    }
     return {
       frames: { ...frames, commands: { ...frames.commands, ...commands } },
       commands: {

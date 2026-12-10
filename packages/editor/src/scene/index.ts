@@ -2,3 +2,4 @@
 export { applyOp, loadScene, readScene, saveScene, sceneUndo } from "./yscene.js";
 export { type BridgeOptions, type DraftBridge, createDraftBridge } from "./bridge.js";
 export { DRAFT_HOST_URL, DraftHostFrame, type DraftHostFrameProps } from "./DraftHostFrame.js";
+export { type DraftSceneStorage, openDraft, setDraftSceneStorage } from "./draftDocs.js";
